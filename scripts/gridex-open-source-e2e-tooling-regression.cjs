@@ -61,6 +61,8 @@ if (issues.length === 0) {
     [workflow, 'GRIDEX_E2E_EPHEMERAL_KINDS: api_key', 'Staging k6 API key is not provisioned per run.'],
     [workflow, 'node scripts/gridex-staging-e2e-ephemeral-auth.cjs cleanup', 'Per-run staging credentials are not revoked.'],
     [workflow, 'GRIDEX_E2E_STAGING_IDENTITY_MODE: served-alias', 'Staging alias revision binding is not wired.'],
+    [workflow, 'GRIDEX_E2E_K6_COMPANY_ID: ${{ vars.GRIDEX_E2E_K6_COMPANY_ID }}', 'The k6 API-key TEST company variable is not wired.'],
+    [ephemeralAuth, "env.GRIDEX_E2E_K6_COMPANY_ID || '').trim().toLowerCase() || companyId", 'The k6 company does not fall back to GRIDEX_E2E_REAL_COMPANY_ID.'],
     [ephemeralAuth, 'GRIDEX_E2E_BROWSER_EMAIL', 'Staging browser account email is not wired.'],
     [ephemeralAuth, 'GRIDEX_E2E_BROWSER_PASSWORD', 'Staging browser account password is not wired.'],
     [ephemeralAuth, 'GRIDEX_E2E_K6_BEARER_TOKEN', 'Staging k6 bearer token is not wired.'],
@@ -103,6 +105,13 @@ if (issues.length === 0) {
   const jobs = workflow.split(/\n  (?=[a-z0-9-]+:\n)/)
   if (jobs.some(job => job.includes('gridex-staging-e2e-ephemeral-auth.cjs provision') && !job.includes('environment: staging-e2e'))) {
     issues.push('Jobs that provision staging credentials must run in the staging-e2e environment.')
+  }
+  // The k6 company override is scoped to the k6 API-key steps only; the browser
+  // account keeps GRIDEX_E2E_REAL_COMPANY_ID.
+  const k6CompanyJobs = jobs.filter(job => job.includes('GRIDEX_E2E_K6_COMPANY_ID'))
+  if (k6CompanyJobs.length !== 1 || !k6CompanyJobs[0].startsWith('k6-staging-load:') ||
+      (k6CompanyJobs[0].split('GRIDEX_E2E_K6_COMPANY_ID: ${{ vars.GRIDEX_E2E_K6_COMPANY_ID }}').length - 1) !== 2) {
+    issues.push('GRIDEX_E2E_K6_COMPANY_ID must be wired only into the k6 API-key provisioning and cleanup steps.')
   }
   if (/secrets\.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY/.test(workflow.split('\n  browser-staging:')[0])) {
     issues.push('The public browser job must never receive the staging service role key.')

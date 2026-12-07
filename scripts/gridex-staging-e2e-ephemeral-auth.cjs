@@ -57,6 +57,9 @@ function readConfig(env) {
   const supabaseUrl = String(env.GRIDEX_E2E_SUPABASE_URL || '').trim().replace(/\/$/, '')
   const serviceKey = String(env.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY || '').trim()
   const companyId = String(env.GRIDEX_E2E_REAL_COMPANY_ID || '').trim().toLowerCase()
+  // The k6 API key may target a separate TEST company (vars.GRIDEX_E2E_K6_COMPANY_ID,
+  // a non-secret id); the browser account always uses GRIDEX_E2E_REAL_COMPANY_ID.
+  const apiCompanyId = String(env.GRIDEX_E2E_K6_COMPANY_ID || '').trim().toLowerCase() || companyId
   const actorUserId = String(env.GRIDEX_E2E_ACTOR_USER_ID || '').trim().toLowerCase()
   const run = String(env.GITHUB_RUN_ID || '').trim()
   const attempt = String(env.GITHUB_RUN_ATTEMPT || '').trim()
@@ -66,9 +69,10 @@ function readConfig(env) {
   if (supabaseUrl !== `https://${projectRef}.supabase.co`) fail('staging_supabase_url_not_staging_project')
   if (!serviceKey) fail('staging_service_role_key_missing')
   if (!uuidPattern.test(companyId)) fail('staging_company_id_missing')
+  if (!uuidPattern.test(apiCompanyId)) fail('staging_k6_company_id_invalid')
   if (!uuidPattern.test(actorUserId)) fail('staging_actor_user_id_missing')
   if (!positivePattern.test(run) || !positivePattern.test(attempt)) fail('workflow_run_identity_missing')
-  return { supabaseUrl, serviceKey, companyId, actorUserId, run, attempt, marker: `gh-${run}-${attempt}` }
+  return { supabaseUrl, serviceKey, companyId, apiCompanyId, actorUserId, run, attempt, marker: `gh-${run}-${attempt}` }
 }
 
 function parseKinds(value) {
@@ -366,7 +370,7 @@ async function cleanup({ env, fetchImpl = fetch, log = console.log, now = Date.n
       if (!uuidPattern.test(clientId)) fail('ephemeral_api_client_id_invalid')
       // Bound to this company and this run's marker: never revokes a foreign key.
       await request(
-        `/rest/v1/integration_api_clients?id=eq.${clientId}&company_id=eq.${config.companyId}` +
+        `/rest/v1/integration_api_clients?id=eq.${clientId}&company_id=eq.${config.apiCompanyId}` +
           `&metadata->>${MARKER_KEY}=eq.${config.marker}&status=neq.revoked`,
         {
           method: 'PATCH',
@@ -432,11 +436,16 @@ async function provision({
   }
 
   try {
-    await requireStagingTestCompany(request, config.companyId)
-    if (kinds.has('user')) await provisionUser({ config, request, exportValue, random })
+    if (kinds.has('user')) {
+      await requireStagingTestCompany(request, config.companyId)
+      await provisionUser({ config, request, exportValue, random })
+    }
     if (kinds.has('api_key')) {
+      // Same guards for the k6 company: it must be an active TEST tenant.
+      await requireStagingTestCompany(request, config.apiCompanyId)
       const allowedOrigin = String(env.GRIDEX_E2E_EPHEMERAL_ALLOWED_ORIGIN || '').trim().replace(/\/$/, '')
-      await provisionApiKey({ config, request, exportValue, random, allowedOrigin, now, log: emit })
+      const apiConfig = { ...config, companyId: config.apiCompanyId }
+      await provisionApiKey({ config: apiConfig, request, exportValue, random, allowedOrigin, now, log: emit })
     }
   } catch (error) {
     // Roll back whatever exists now; the always() cleanup step repeats this idempotently.

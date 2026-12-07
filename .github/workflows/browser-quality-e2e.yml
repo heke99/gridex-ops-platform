@@ -203,6 +203,8 @@ jobs:
           GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
           GRIDEX_E2E_REAL_COMPANY_ID: ${{ secrets.GRIDEX_E2E_REAL_COMPANY_ID }}
           GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          # Non-secret TEST company id for the k6 API key; defaults to the browser company.
+          GRIDEX_E2E_K6_COMPANY_ID: ${{ vars.GRIDEX_E2E_K6_COMPANY_ID }}
           GRIDEX_E2E_EPHEMERAL_KINDS: api_key
           GRIDEX_E2E_EPHEMERAL_ALLOWED_ORIGIN: ${{ env.GRIDEX_E2E_BASE_URL }}
         run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs provision
@@ -234,6 +236,8 @@ jobs:
           GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
           GRIDEX_E2E_REAL_COMPANY_ID: ${{ secrets.GRIDEX_E2E_REAL_COMPANY_ID }}
           GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          # Non-secret TEST company id for the k6 API key; defaults to the browser company.
+          GRIDEX_E2E_K6_COMPANY_ID: ${{ vars.GRIDEX_E2E_K6_COMPANY_ID }}
         run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs cleanup
       - name: Upload k6 evidence
         if: always()

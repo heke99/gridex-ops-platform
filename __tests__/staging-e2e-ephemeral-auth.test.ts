@@ -19,6 +19,7 @@ const RECEIPT = '55555555-5555-4555-8555-555555555555'
 const CLIENT = '66666666-6666-4666-8666-666666666666'
 const PUBLIC_OFFER = '77777777-7777-4777-8777-777777777777'
 const OFFER = '88888888-8888-4888-8888-888888888888'
+const K6_COMPANY = '99999999-9999-4999-8999-999999999999'
 const ORIGIN = 'https://gridex-ops-platform-env-staging-div3rsa.vercel.app'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON request bodies are asserted structurally
@@ -303,6 +304,51 @@ describe('staging E2E ephemeral auth provisioning', () => {
     expect(envFileValues(envFile).GRIDEX_E2E_K6_BEARER_TOKEN).toBeUndefined()
     const revoke = calls.find((call) => call.method === 'PATCH' && call.body?.status === 'revoked')!
     expect(revoke.path).toContain(`id=eq.${CLIENT}&company_id=eq.${COMPANY}&metadata->>gridex_e2e_ephemeral_run=eq.gh-77-2`)
+  })
+
+  it('mints the k6 key in GRIDEX_E2E_K6_COMPANY_ID when set, with the same TEST-company guard', async () => {
+    const { env } = baseEnv('api_key')
+    const { calls, fetchImpl } = fakeSupabase()
+    await provision({ env: { ...env, GRIDEX_E2E_K6_COMPANY_ID: K6_COMPANY }, fetchImpl, emit: () => {} })
+    const companyCheck = calls.find((call) => call.path.startsWith('/rest/v1/companies'))!
+    expect(companyCheck.path).toContain(`id=eq.${K6_COMPANY}`)
+    expect(calls.some((call) => call.path.startsWith('/rest/v1/companies') && call.path.includes(COMPANY))).toBe(false)
+    const feedCheck = calls.find((call) => call.path.startsWith('/rest/v1/public_contract_offers'))!
+    expect(feedCheck.path).toContain(`company_id=eq.${K6_COMPANY}`)
+    const receipt = calls.find((call) => call.method === 'POST' && call.path.startsWith('/rest/v1/tenant_website_installation_receipts'))!
+    const client = calls.find((call) => call.method === 'POST' && call.path.startsWith('/rest/v1/integration_api_clients'))!
+    expect(receipt.body.company_id).toBe(K6_COMPANY)
+    expect(client.body.company_id).toBe(K6_COMPANY)
+    for (const patch of calls.filter((call) => call.method === 'PATCH')) {
+      expect(patch.path).toContain(`company_id=eq.${K6_COMPANY}`)
+    }
+
+    const cleanupCalls = fakeSupabase()
+    await cleanup({
+      env: { ...env, GRIDEX_E2E_K6_COMPANY_ID: K6_COMPANY, GRIDEX_E2E_EPHEMERAL_API_CLIENT_ID: CLIENT },
+      fetchImpl: cleanupCalls.fetchImpl, log: () => {},
+    })
+    expect(cleanupCalls.calls[0].path).toContain(`id=eq.${CLIENT}&company_id=eq.${K6_COMPANY}&`)
+  })
+
+  it('keeps the browser account in GRIDEX_E2E_REAL_COMPANY_ID even when a k6 company is set', async () => {
+    const { env } = baseEnv('user')
+    const { calls, fetchImpl } = fakeSupabase()
+    await provision({ env: { ...env, GRIDEX_E2E_K6_COMPANY_ID: K6_COMPANY }, fetchImpl, emit: () => {} })
+    expect(calls.some((call) => call.path.includes(K6_COMPANY) || JSON.stringify(call.body ?? {}).includes(K6_COMPANY))).toBe(false)
+    expect(calls.find((call) => call.path === '/rest/v1/company_memberships')!.body.company_id).toBe(COMPANY)
+  })
+
+  it('refuses a k6 company that is not an active TEST tenant or not a uuid', async () => {
+    const { env } = baseEnv('api_key')
+    const prod = fakeSupabase({}, { operating_environment: 'production' })
+    await expect(provision({ env: { ...env, GRIDEX_E2E_K6_COMPANY_ID: K6_COMPANY }, fetchImpl: prod.fetchImpl, emit: () => {} }))
+      .rejects.toThrow('staging_company_not_test_environment')
+    expect(prod.calls.some((call) => call.method !== 'GET')).toBe(false)
+    const bad = fakeSupabase()
+    await expect(provision({ env: { ...env, GRIDEX_E2E_K6_COMPANY_ID: 'tenant-a' }, fetchImpl: bad.fetchImpl, emit: () => {} }))
+      .rejects.toThrow('staging_k6_company_id_invalid')
+    expect(bad.calls).toHaveLength(0)
   })
 
   it('refuses a Supabase URL that is not the declared staging project', async () => {
