@@ -114,6 +114,20 @@ export function stockholmDateForInstant(value: string | Date): string {
 
 
 /**
+ * Tiden i millisekunder för en äkta Date-instans med giltig tid, annars null.
+ * Date.prototype.getTime kastar för allt som inte är en Date, också för objekt
+ * som bara ser ut som en Date (Symbol.toStringTag eller Object.create(Date.prototype)).
+ */
+export function dateObjectTimeMs(value: unknown): number | null {
+  try {
+    const time = Date.prototype.getTime.call(value)
+    return Number.isFinite(time) ? time : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Sista millisekunden av ett kalenderdygn i Stockholm (inklusiv gräns för en
  * dagsfrist). Midnatt är aldrig tvetydig i Stockholm, eftersom omställningen
  * sker kl. 02–03.

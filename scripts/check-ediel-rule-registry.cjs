@@ -29,56 +29,156 @@ const {
 
 // Rena funktioner med uttrycklig tidpunkt eller datum som regler får importera
 // från lib/time/stockholm.ts. Funktioner med `now = new Date()` är inte tillåtna.
-const STOCKHOLM_ALLOWED = new Set(['addCalendarDays', 'stockholmDateForInstant', 'stockholmDayEndUtc', 'strictIsoDate'])
-// Globala namn som ger klocka, dynamisk laddning eller en väg runt spärren.
-const DENIED_IDENTIFIERS = new Set([
-  'Function',
-  'Temporal',
-  'eval',
+const STOCKHOLM_ALLOWED = new Set([
+  'addCalendarDays',
+  'dateObjectTimeMs',
+  'stockholmDateForInstant',
+  'stockholmDayEndUtc',
+  'strictIsoDate',
+])
+
+// Tillåtelselista över globala identifierare i rules/**. Varje annan fri
+// identifierare (inte deklarerad i filen och inte importerad) är ett fel.
+// Värdet är null = alla egenskaper, annars ett predikat för den egenskap som läses.
+const ALLOWED_GLOBALS = new Map([
+  ['Array', null],
+  ['Boolean', null],
+  ['Error', null],
+  ['Infinity', null],
+  ['JSON', null],
+  ['Map', null],
+  ['Math', (name) => name !== 'random'],
+  ['NaN', null],
+  ['Number', null],
+  ['Object', (name) => ['keys', 'values', 'entries', 'freeze', 'fromEntries'].includes(name)],
+  ['RangeError', null],
+  ['Set', null],
+  ['String', null],
+  ['Symbol', (name) => name === 'for'],
+  ['TypeError', null],
+  ['undefined', null],
+])
+
+// Egenskaper som når konstruktorer och prototyper, eller som läser värdens tidszon.
+const DENIED_PROPERTIES = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'getDate',
+  'getDay',
+  'getFullYear',
+  'getHours',
+  'getMilliseconds',
+  'getMinutes',
+  'getMonth',
+  'getSeconds',
+  'getTimezoneOffset',
+  'getYear',
+  'setDate',
+  'setFullYear',
+  'setHours',
+  'setMilliseconds',
+  'setMinutes',
+  'setMonth',
+  'setSeconds',
+  'toDateString',
+  'toLocaleDateString',
+  'toLocaleString',
+  'toLocaleTimeString',
+  'toString',
+  'toTimeString',
+])
+
+// Namn som inte får deklareras lokalt, så att en lokal inte kan dölja en global.
+const GLOBAL_NAMES = new Set([
+  ...Object.getOwnPropertyNames(globalThis),
+  'arguments',
+  'document',
+  'exports',
   'global',
-  'globalThis',
-  'performance',
-  'process',
+  'module',
   'require',
   'self',
   'window',
 ])
 
+const DECLARATION_KINDS = [
+  ts.isVariableDeclaration,
+  ts.isParameter,
+  ts.isFunctionDeclaration,
+  ts.isFunctionExpression,
+  ts.isClassDeclaration,
+  ts.isClassExpression,
+  ts.isEnumDeclaration,
+  ts.isImportClause,
+  ts.isNamespaceImport,
+  ts.isImportSpecifier,
+  ts.isImportEqualsDeclaration,
+]
+
+/** Namn som deklareras i filen (variabler, parametrar, funktioner, klasser, importer m.m.). */
+function declaredNames(source) {
+  const names = new Map()
+  const add = (name) => {
+    if (ts.isIdentifier(name)) names.set(name.text, name)
+    else if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+      for (const element of name.elements) if (ts.isBindingElement(element)) add(element.name)
+    }
+  }
+  const visit = (node) => {
+    if (node.name && DECLARATION_KINDS.some((is) => is(node))) add(node.name)
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return names
+}
+
+const NAMED_PARENTS = [
+  ...DECLARATION_KINDS,
+  ts.isEnumMember,
+  ts.isPropertyAssignment,
+  ts.isPropertyDeclaration,
+  ts.isPropertySignature,
+  ts.isMethodDeclaration,
+  ts.isMethodSignature,
+  ts.isGetAccessorDeclaration,
+  ts.isSetAccessorDeclaration,
+  ts.isTypeAliasDeclaration,
+  ts.isInterfaceDeclaration,
+  ts.isTypeParameterDeclaration,
+  ts.isLabeledStatement,
+]
+
+/** Identifieraren är ett namn (egenskap, deklaration, etikett), inte en referens till ett värde. */
 function isNameOnly(node) {
   const parent = node.parent
   if (!parent) return false
   if ((ts.isPropertyAccessExpression(parent) || ts.isQualifiedName(parent)) && parent.name === node) return true
-  if (
-    (ts.isPropertyAssignment(parent) ||
-      ts.isPropertyDeclaration(parent) ||
-      ts.isPropertySignature(parent) ||
-      ts.isMethodDeclaration(parent) ||
-      ts.isEnumMember(parent)) &&
-    parent.name === node
-  ) {
-    return true
-  }
-  return ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent) || ts.isImportClause(parent)
+  if (ts.isBindingElement(parent) || ts.isExportSpecifier(parent)) return true
+  if (ts.isBreakOrContinueStatement(parent) && parent.label === node) return true
+  return parent.name === node && NAMED_PARENTS.some((is) => is(parent))
 }
 
-/** `new Date(x, ...)` med minst ett argument och utan spridning är den enda tillåtna användningen av Date. */
-function isDateWithArgument(node) {
+/** `new Date(x)` med exakt ett argument och utan spridning är den enda tillåtna användningen av Date. */
+function isDateWithOneArgument(node) {
   const parent = node.parent
   return (
     ts.isNewExpression(parent) &&
     parent.expression === node &&
     parent.arguments !== undefined &&
-    parent.arguments.length > 0 &&
-    !parent.arguments.some((argument) => ts.isSpreadElement(argument))
+    parent.arguments.length === 1 &&
+    !ts.isSpreadElement(parent.arguments[0])
   )
 }
 
 /**
- * AST-kontroll av varje .ts under rules/: importgräns, inga cirkulära importer,
- * bara vitlistade namngivna importer från lib/time/stockholm.ts, ingen
- * klockläsning och ingen dynamisk laddning.
+ * AST-kontroll av varje .ts under rules/ med tillåtelselistor: importgräns,
+ * inga cirkulära importer, bara vitlistade namngivna importer från
+ * lib/time/stockholm.ts, bara tillåtna globala identifierare, Date bara som
+ * new Date(argument), inga konstruktor- eller prototypvägar, beräknad
+ * egenskapsåtkomst bara med literaler och inga tidszonsberoende Date-metoder.
  */
-function checkSources(root) {
+function checkSources(root = path.resolve(__dirname, '..')) {
   const violations = []
   const rulesRoot = path.join(root, RULES_DIR)
   const external = new Set(ALLOWED_EXTERNAL.map((file) => path.join(root, file)))
@@ -90,6 +190,10 @@ function checkSources(root) {
     const report = (node, text) => {
       const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
       violations.push(`${relative}:${line}: ${text}`)
+    }
+    const declared = declaredNames(source)
+    for (const [name, node] of declared) {
+      if (GLOBAL_NAMES.has(name) && !ALLOWED_GLOBALS.has(name)) report(node, `${name}: lokal deklaration döljer en global`)
     }
 
     const checkModule = (node, specifier, clause, exportClause) => {
@@ -125,15 +229,39 @@ function checkSources(root) {
       }
     }
 
+    const checkProperty = (node, name) => {
+      if (DENIED_PROPERTIES.has(name)) report(node, `egenskapen ${name} är inte tillåten`)
+    }
+
+    const checkIdentifier = (node) => {
+      const name = node.text
+      if (name === 'Date') {
+        if (!isDateWithOneArgument(node)) report(node, 'Date får bara användas som new Date(argument) med ett argument')
+        return
+      }
+      if (declared.has(name)) return
+      if (!ALLOWED_GLOBALS.has(name)) {
+        report(node, `${name} är inte en tillåten global`)
+        return
+      }
+      const member = ALLOWED_GLOBALS.get(name)
+      const parent = node.parent
+      const access = ts.isPropertyAccessExpression(parent) && parent.expression === node ? parent.name.text : null
+      if (member && (access === null || !member(access))) {
+        report(node, `${name}${access ? `.${access}` : ''} är inte tillåtet`)
+      }
+    }
+
     const visit = (node) => {
-      if (ts.isTypeNode(node) || ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node)) return
+      // Rena typnoder hoppas över. Arv (`extends X`) är ett värde och besöks.
+      if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return
+      if (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node)) return
       if (ts.isImportDeclaration(node)) {
         checkModule(node, node.moduleSpecifier, node.importClause, undefined)
         return
       }
       if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
-        if (node.isTypeOnly) return
-        checkModule(node, node.moduleSpecifier, undefined, node.exportClause ?? null)
+        if (!node.isTypeOnly) checkModule(node, node.moduleSpecifier, undefined, node.exportClause ?? null)
         return
       }
       if (ts.isImportEqualsDeclaration(node)) report(node, 'import = require är inte tillåtet')
@@ -141,13 +269,18 @@ function checkSources(root) {
         report(node, 'dynamisk import() är inte tillåten')
       }
       if (ts.isMetaProperty(node)) report(node, 'import.meta är inte tillåtet')
-      if (ts.isIdentifier(node) && !isNameOnly(node)) {
-        if (node.text === 'Date' && !isDateWithArgument(node)) {
-          report(node, 'läser klockan: Date får bara användas som new Date(argument)')
-        } else if (DENIED_IDENTIFIERS.has(node.text)) {
-          report(node, `${node.text} är inte tillåtet i regelregistret`)
-        }
+      if (ts.isPropertyAccessExpression(node)) checkProperty(node, node.name.text)
+      if (ts.isBindingElement(node)) {
+        const key = node.propertyName ?? node.name
+        if (ts.isIdentifier(key) || ts.isStringLiteral(key)) checkProperty(node, key.text)
+        else if (ts.isComputedPropertyName(key)) report(node, 'beräknad egenskap i destrukturering är inte tillåten')
       }
+      if (ts.isElementAccessExpression(node)) {
+        const key = node.argumentExpression
+        if (ts.isStringLiteral(key)) checkProperty(node, key.text)
+        else if (!ts.isNumericLiteral(key)) report(node, 'beräknad egenskapsåtkomst får bara ha en sträng- eller talliteral')
+      }
+      if (ts.isIdentifier(node) && !isNameOnly(node)) checkIdentifier(node)
       ts.forEachChild(node, visit)
     }
     ts.forEachChild(source, visit)
@@ -206,7 +339,7 @@ function checkEdielRuleRegistry(root = path.resolve(__dirname, '..')) {
   return violations
 }
 
-module.exports = { checkEdielRuleRegistry }
+module.exports = { checkEdielRuleRegistry, checkSources }
 
 if (require.main === module) {
   const violations = checkEdielRuleRegistry()

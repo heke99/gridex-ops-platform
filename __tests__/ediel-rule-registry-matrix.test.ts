@@ -17,8 +17,10 @@ type Rad = Record<string, unknown> & { id: string; kalla_dokument: string; kalla
 const ROOT = path.resolve(__dirname, '..')
 const AUDIT = 'quality/audits/ediel-regelgranskning-2026-12-03'
 // Lokalt kan granskningskatalogen anges med EDIEL_AUDIT_DIR (t.ex. en annan arbetskopia).
+// Är variabeln satt krävs katalogen: testerna körs och failar om den saknas.
+const uttryckligAuditDir = process.env.EDIEL_AUDIT_DIR !== undefined
 const auditDir = process.env.EDIEL_AUDIT_DIR ?? path.join(ROOT, AUDIT)
-const auditFinns = existsSync(auditDir)
+const hoppaOver = !uttryckligAuditDir && !existsSync(auditDir)
 const iAudit = (relative: string) =>
   relative.startsWith(`${AUDIT}/`) ? path.join(auditDir, relative.slice(AUDIT.length + 1)) : path.join(ROOT, relative)
 
@@ -58,7 +60,11 @@ describe('registret mot regelmatris v54', () => {
     }
   })
 
-  it.skipIf(!auditFinns)('källor med fil citeras ordagrant ur filen', () => {
+  it.runIf(uttryckligAuditDir)('EDIEL_AUDIT_DIR pekar på en befintlig katalog', () => {
+    expect(existsSync(auditDir), auditDir).toBe(true)
+  })
+
+  it.skipIf(hoppaOver)('källor med fil citeras ordagrant ur filen', () => {
     const medFil = kallor.filter(({ kalla }) => kalla.fil)
     expect(medFil.length).toBeGreaterThan(0)
     for (const { rule, kalla } of medFil) {
@@ -66,7 +72,7 @@ describe('registret mot regelmatris v54', () => {
     }
   })
 
-  it.skipIf(!auditFinns)('utdraget stämmer med hela exporten (regler_v54.jsonl.gz)', () => {
+  it.skipIf(hoppaOver)('utdraget stämmer med hela exporten (regler_v54.jsonl.gz)', () => {
     const gz = readFileSync(iAudit(utdrag.export.fil))
     expect(createHash('sha256').update(gz).digest('hex')).toBe(utdrag.export.sha256)
     const alla = gunzipSync(gz)

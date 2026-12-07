@@ -16,8 +16,9 @@ import { toInstant } from '@/lib/ediel/rules/defineRule'
 import { ALL_RULES } from '@/lib/ediel/rules/index.generated'
 
 const require = createRequire(import.meta.url)
-const { checkEdielRuleRegistry } = require('../scripts/check-ediel-rule-registry.cjs') as {
+const { checkEdielRuleRegistry, checkSources } = require('../scripts/check-ediel-rule-registry.cjs') as {
   checkEdielRuleRegistry: (root?: string) => string[]
+  checkSources: (root?: string) => string[]
 }
 const { editionHashOf, loadRules } = require('../scripts/generate-ediel-rule-index.cjs') as {
   editionHashOf: (rules: readonly unknown[], sources: unknown) => string
@@ -118,38 +119,60 @@ describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
     expect(hit(violations, `kvittens/${ACK}.ts`, `importerar @/lib/ediel/specRegistry utanför ${RULES}`)).toBe(true)
   })
 
-  // Varje kringgående av klockspärren som granskningen hittade, ett per fil.
-  const bypasses: Record<string, string> = {
-    DATE_NOW: 'export const t = () => Date.now()',
-    NEW_DATE_PARENS: 'export const t = () => new Date()',
-    NEW_DATE_UTAN_PARENTESER: 'export const t = () => new Date',
-    DATE_ANROP: 'export const t = () => Date()',
-    DATE_ELEMENT: "export const t = () => Date['now']()",
-    REFLECT_CONSTRUCT: 'export const t = () => Reflect.construct(Date, [])',
-    ALIAS: 'const D = Date\nexport const t = () => new D()',
-    SPRIDNING: 'export const t = () => new Date(...[])',
-    GLOBALTHIS: 'export const t = () => new globalThis.Date()',
-    PERFORMANCE: 'export const t = () => performance.now()',
-    LAT_IMPORT: "export const t = () => import('@/lib/time/stockholm')",
-    REQUIRE: "export const t = () => require('@/lib/time/stockholm')",
-    STOCKHOLM_NOW: "import { currentStockholmCalendarDate } from '@/lib/time/stockholm'\nexport const t = () => currentStockholmCalendarDate()",
-    STOCKHOLM_NAMESPACE: "import * as tid from '@/lib/time/stockholm'\nexport const t = () => tid.addCalendarDays('2026-01-01', 1)",
-    STOCKHOLM_REEXPORT: "export * from '@/lib/time/stockholm'",
-  }
+  // Varje kringgående av renhetsspärren som granskningarna hittade, ett per fil:
+  // [namn, källkod, förväntat fel].
+  const DATE_FEL = 'Date får bara användas som new Date(argument) med ett argument'
+  const bypasses: ReadonlyArray<readonly [string, string, string]> = [
+    ['DATE-NOW', 'export const t = () => Date.now()', DATE_FEL],
+    ['NEW-DATE-PARENS', 'export const t = () => new Date()', DATE_FEL],
+    ['NEW-DATE-UTAN-PARENTESER', 'export const t = () => new Date', DATE_FEL],
+    ['DATE-ANROP', 'export const t = () => Date()', DATE_FEL],
+    ['DATE-ELEMENT', "export const t = () => Date['now']()", DATE_FEL],
+    ['DATE-FLERA-ARGUMENT', 'export const t = () => new Date(2026, 0, 1)', DATE_FEL],
+    ['DATE-SPRIDNING', 'export const t = () => new Date(...[0])', DATE_FEL],
+    ['REFLECT-CONSTRUCT', 'export const t = () => Reflect.construct(Date, [])', DATE_FEL],
+    ['ALIAS', 'const D = Date\nexport const t = () => new D()', DATE_FEL],
+    ['EXTENDS-DATE', 'class K extends Date {}\nexport const t = () => new K()', DATE_FEL],
+    ['KONSTRUKTOR-NOW', 'export const t = () => (new Date(0).constructor as never as { now(): number }).now()', 'egenskapen constructor är inte tillåten'],
+    ['KONSTRUKTOR-HAKPARENTES', "export const t = () => new Date(0)['constructor']", 'egenskapen constructor är inte tillåten'],
+    ['FUNCTION-KONSTRUKTOR', "export const t = () => ''.constructor.constructor('return Date.now()')()", 'egenskapen constructor är inte tillåten'],
+    ['PROTO', 'export const t = (x: { __proto__: unknown }) => x.__proto__', 'egenskapen __proto__ är inte tillåten'],
+    ['PROTOTYP', 'export const t = () => Number.prototype', 'egenskapen prototype är inte tillåten'],
+    ['DESTRUKTURERING', 'export const t = () => {\n  const { constructor: c } = new Date(0)\n  return c\n}', 'egenskapen constructor är inte tillåten'],
+    ['BERAKNAD-NYCKEL', "const k = 'construct' + 'or'\nexport const t = (x: object) => (x as never)[k]", 'beräknad egenskapsåtkomst får bara ha en sträng- eller talliteral'],
+    ['GET-PROTOTYPE-OF', 'export const t = () => Object.getPrototypeOf(new Date(0))', 'Object.getPrototypeOf är inte tillåtet'],
+    ['OBJECT-SOM-VARDE', 'export const t = () => Object', 'Object är inte tillåtet'],
+    ['MATH-RANDOM', 'export const t = () => Math.random()', 'Math.random är inte tillåtet'],
+    ['MATH-ALIAS', 'const M = Math\nexport const t = () => M.random()', 'Math är inte tillåtet'],
+    ['SYMBOL-ITERATOR', 'export const t = () => Symbol.iterator', 'Symbol.iterator är inte tillåtet'],
+    ['INTL', 'export const t = () => Intl.DateTimeFormat().format()', 'Intl är inte en tillåten global'],
+    ['GETHOURS', 'export const t = (d: { getHours(): number }) => d.getHours()', 'egenskapen getHours är inte tillåten'],
+    ['GETTIMEZONEOFFSET', 'export const t = (d: { getTimezoneOffset(): number }) => d.getTimezoneOffset()', 'egenskapen getTimezoneOffset är inte tillåten'],
+    ['TOLOCALESTRING', 'export const t = (d: { toLocaleString(): string }) => d.toLocaleString()', 'egenskapen toLocaleString är inte tillåten'],
+    ['TOSTRING', 'export const t = (d: object) => d.toString()', 'egenskapen toString är inte tillåten'],
+    ['SKUGGAD-GLOBAL', 'export const t = (Intl: unknown) => Intl', 'Intl: lokal deklaration döljer en global'],
+    ['GLOBALTHIS', 'export const t = () => new globalThis.Date()', 'globalThis är inte en tillåten global'],
+    ['PERFORMANCE', 'export const t = () => performance.now()', 'performance är inte en tillåten global'],
+    ['PROCESS', 'export const t = () => process.hrtime()', 'process är inte en tillåten global'],
+    ['CRYPTO', 'export const t = () => crypto.randomUUID()', 'crypto är inte en tillåten global'],
+    ['SETTIMEOUT', 'export const t = () => setTimeout(() => 0, 1)', 'setTimeout är inte en tillåten global'],
+    ['FETCH', "export const t = () => fetch('https://example.invalid')", 'fetch är inte en tillåten global'],
+    ['WEAKREF', 'export const t = () => new WeakRef({})', 'WeakRef är inte en tillåten global'],
+    ['LAT-IMPORT', "export const t = () => import('@/lib/time/stockholm')", 'dynamisk import() är inte tillåten'],
+    ['REQUIRE', "export const t = () => require('@/lib/time/stockholm')", 'require är inte en tillåten global'],
+    ['STOCKHOLM-NOW', "import { currentStockholmCalendarDate } from '@/lib/time/stockholm'\nexport const t = () => currentStockholmCalendarDate()", 'currentStockholmCalendarDate är inte en vitlistad ren funktion'],
+    ['STOCKHOLM-NAMESPACE', "import * as tid from '@/lib/time/stockholm'\nexport const t = () => tid.addCalendarDays('2026-01-01', 1)", 'bara namngivna importer är tillåtna'],
+    ['STOCKHOLM-REEXPORT', "export * from '@/lib/time/stockholm'", 'bara namngivna importer är tillåtna'],
+  ]
 
-  it.each(Object.keys(bypasses))('nekar kringgående av klockspärren: %s', (namn) => {
-    const file = `kvittens/HJALP-${namn.replaceAll('_', '-')}.ts`
-    const violations = withFixture((root) => write(root, file, `${bypasses[namn]}\n`))
-    const expected: Record<string, string> = {
-      PERFORMANCE: 'performance är inte tillåtet',
-      LAT_IMPORT: 'dynamisk import() är inte tillåten',
-      REQUIRE: 'require är inte tillåtet',
-      GLOBALTHIS: 'globalThis är inte tillåtet',
-      STOCKHOLM_NOW: 'currentStockholmCalendarDate är inte en vitlistad ren funktion',
-      STOCKHOLM_NAMESPACE: 'bara namngivna importer är tillåtna',
-      STOCKHOLM_REEXPORT: 'bara namngivna importer är tillåtna',
-    }
-    expect(hit(violations, file, expected[namn] ?? 'läser klockan: Date får bara användas som new Date(argument)')).toBe(true)
+  it.each(bypasses)('nekar kringgående av renhetsspärren: %s', (namn, kod, fel) => {
+    const file = `kvittens/HJALP-${namn}.ts`
+    const violations = withFixture((root) => write(root, file, `${kod}\n`))
+    expect(hit(violations, file, fel), violations.join('\n')).toBe(true)
+  })
+
+  it('godtar de befintliga reglerna, fristberäkningen och registret', () => {
+    expect(checkSources(ROOT)).toEqual([])
   })
 
   it('godtar new Date med argument, typer och vitlistade importer', () => {
@@ -198,6 +221,8 @@ describe('toInstant', () => {
     ['2026-12-30T23:30:00.5Z', '2026-12-30T23:30:00.500Z'],
     ['2026-12-30T23:30:00.123456+00:00', '2026-12-30T23:30:00.123Z'], // mikrosekunder från PostgREST
     ['2028-02-29T12:00:00Z', '2028-02-29T12:00:00.000Z'],
+    ['2026-12-31T12:00:00+14:00', '2026-12-30T22:00:00.000Z'],
+    ['2026-12-30T12:00:00-12:00', '2026-12-31T00:00:00.000Z'],
   ])('godtar %s', (value, expected) => {
     expect(toInstant(value).toISOString()).toBe(expected)
   })
@@ -221,6 +246,10 @@ describe('toInstant', () => {
     '2026-12-30T23:30:00.1234567Z',
     '2026-12-30T23:30:00.Z',
     '2026-12-30T23:30:00+24:00',
+    '2026-12-30T23:30:00+14:01',
+    '2026-12-30T23:30:00+15:00',
+    '2026-12-30T23:30:00-12:01',
+    '2026-12-30T23:30:00-13:00',
     '2026-12-30T23:30:00+01:60',
     '2026-12-30T23:30',
     '2026-12-30',
@@ -230,12 +259,24 @@ describe('toInstant', () => {
     expect(() => toInstant(value)).toThrow('ediel_rule_invalid_instant')
   })
 
-  it.each([null, undefined, 0, 1_700_000_000_000, true, false, {}, [], new Date('ogiltig')])(
-    'avvisar %j',
-    (value) => {
-      expect(() => toInstant(value)).toThrow('ediel_rule_invalid_instant')
-    },
-  )
+  // Värdena skapas i testet: vitest kan inte formatera Object.create(Date.prototype) som testnamn.
+  const ickeTidpunkter: ReadonlyArray<readonly [string, () => unknown]> = [
+    ['null', () => null],
+    ['undefined', () => undefined],
+    ['0', () => 0],
+    ['ett tal i millisekunder', () => 1_700_000_000_000],
+    ['true', () => true],
+    ['false', () => false],
+    ['ett tomt objekt', () => ({})],
+    ['en tom lista', () => []],
+    ['en ogiltig Date', () => new Date('ogiltig')],
+    ['ett objekt med Symbol.toStringTag Date', () => ({ [Symbol.toStringTag]: 'Date', getTime: () => 0 })],
+    ['Object.create(Date.prototype)', () => Object.create(Date.prototype)],
+  ]
+
+  it.each(ickeTidpunkter)('avvisar %s', (_namn, skapa) => {
+    expect(() => toInstant(skapa())).toThrow('ediel_rule_invalid_instant')
+  })
 })
 
 describe('editionHash', () => {

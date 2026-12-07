@@ -25,7 +25,6 @@ const INFRA_FILES = new Set([
 const RESERVED_DIRS = new Set(['calendar', 'generated'])
 const RULE_FILE = /^([a-z]+)\/([A-Z0-9][A-Z0-9-]*)\.ts$/
 const REGISTRY_MODULES = new Set(['registry.ts', 'index.generated.ts'])
-const REGEL_MARKE = Symbol.for('gridex.ediel.defineRule')
 const HASHED_EXTRA = [`${RULES_DIR}/registry.ts`]
 
 function normalize(file) {
@@ -124,7 +123,7 @@ function createLoader(root, { allowRegistry = false } = {}) {
 function loadRules(root) {
   const { ruleFiles, violations } = discoverRuleFiles(root)
   const load = createLoader(root)
-  const { KATEGORIER } = load(path.join(root, RULES_DIR, 'defineRule.ts'))
+  const { KATEGORIER, isDefinedRule } = load(path.join(root, RULES_DIR, 'defineRule.ts'))
   const entries = []
   for (const file of ruleFiles) {
     let rule
@@ -134,7 +133,7 @@ function loadRules(root) {
       violations.push(`${file}: kunde inte laddas: ${error.message}`)
       continue
     }
-    if (!rule || rule[REGEL_MARKE] !== true) {
+    if (!isDefinedRule(rule)) {
       violations.push(`${file}: default-export saknas eller är inte skapad med defineRule`)
       continue
     }

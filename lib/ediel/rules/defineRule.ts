@@ -1,7 +1,10 @@
 // Typer och defineRule för Ediel-regelregistret.
 // Beroenderegel: lib/ediel/rules/** importerar ingenting utanför lib/ediel/rules
-// utom den importfria lib/time/stockholm.ts, och en regelfil importerar aldrig
-// registry.ts eller index.generated.ts.
+// utom vitlistade rena funktioner i lib/time/stockholm.ts, och en regelfil
+// importerar aldrig registry.ts eller index.generated.ts. Registerkontrollen
+// upprätthåller detta med en AST-analys och tillåtelselistor.
+
+import { dateObjectTimeMs } from '@/lib/time/stockholm'
 
 export type IsoDatum = `${number}-${number}-${number}`
 export type Sakerhet = 'KÄLLA' | 'HÄRLEDD' | 'BESLUT' | 'GRIDEX'
@@ -95,8 +98,9 @@ export type RegelDef<I extends string = string, P = unknown, F = never, D = unkn
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyRegel = RegelDef<string, any, any, any>
 
-/** Märkning som bara defineRule sätter. Kontrolleras av generatorn och registerkontrollen. */
-export const REGEL_MARKE: unique symbol = Symbol.for('gridex.ediel.defineRule')
+// Regler som skapats med defineRule. Generatorn och registerkontrollen frågar
+// isDefinedRule i samma laddade modul som regelfilerna använder.
+const DEFINIERADE = new Set<object>()
 
 const ID_MONSTER = /^[A-Z0-9][A-Z0-9-]*$/
 const DAGENHETER = new Set(['kalenderdagar', 'arbetsdagar'])
@@ -105,6 +109,9 @@ const DAGENHETER = new Set(['kalenderdagar', 'arbetsdagar'])
 const ISO_TIDPUNKT =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(?:Z|([+-])(\d{2}):(\d{2}))$/
 const DAGAR_I_MANAD = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+// Tillåten zonförskjutning: −12:00 till +14:00.
+const MINSTA_ZON_MINUTER = -12 * 60
+const STORSTA_ZON_MINUTER = 14 * 60
 
 function ogiltig(value: unknown): never {
   throw new Error(`ediel_rule_invalid_instant:${typeof value === 'string' ? value : typeof value}`)
@@ -112,7 +119,7 @@ function ogiltig(value: unknown): never {
 
 function dagarIManad(ar: number, manad: number): number {
   const skottar = (ar % 4 === 0 && ar % 100 !== 0) || ar % 400 === 0
-  return manad === 2 && skottar ? 29 : DAGAR_I_MANAD[manad - 1]
+  return manad === 2 && skottar ? 29 : (DAGAR_I_MANAD.at(manad - 1) ?? 0)
 }
 
 /**
@@ -121,9 +128,10 @@ function dagarIManad(ar: number, manad: number): number {
  * sekund högst 59). Allt annat ger ediel_rule_invalid_instant.
  */
 export function toInstant(value: unknown): Date {
-  if (Object.prototype.toString.call(value) === '[object Date]') {
-    const time = (value as { getTime(): number }).getTime()
-    if (!Number.isFinite(time)) ogiltig('Invalid Date')
+  if (typeof value === 'object' && value !== null) {
+    // Bara äkta Date-instanser: Date.prototype.getTime kastar för allt annat.
+    const time = dateObjectTimeMs(value)
+    if (time === null) return ogiltig(value)
     return new Date(time)
   }
   if (typeof value !== 'string') return ogiltig(value)
@@ -133,19 +141,21 @@ export function toInstant(value: unknown): Date {
   const sekund = Number(m[6] ?? '0')
   const zonTimme = Number(m[9] ?? '0')
   const zonMinut = Number(m[10] ?? '0')
+  const zon = (m[8] === '-' ? -1 : 1) * (zonTimme * 60 + zonMinut)
   if (manad < 1 || manad > 12 || dag < 1 || dag > dagarIManad(ar, manad)) return ogiltig(value)
-  if (timme > 23 || minut > 59 || sekund > 59 || zonTimme > 23 || zonMinut > 59) return ogiltig(value)
+  if (timme > 23 || minut > 59 || sekund > 59 || zonMinut > 59) return ogiltig(value)
+  if (zon < MINSTA_ZON_MINUTER || zon > STORSTA_ZON_MINUTER) return ogiltig(value)
   // Millisekunder är Date-precisionen; mikrosekunder trunkeras.
   const ms = (m[7] ?? '').padEnd(3, '0').slice(0, 3)
-  const zon = m[8] ? `${m[8]}${m[9]}:${m[10]}` : 'Z'
-  const normaliserad = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? '00'}.${ms}${zon}`
+  const zonText = m[8] ? `${m[8]}${m[9]}:${m[10]}` : 'Z'
+  const normaliserad = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? '00'}.${ms}${zonText}`
   const instant = new Date(normaliserad)
   if (!Number.isFinite(instant.getTime())) return ogiltig(value)
   return instant
 }
 
 export function isDefinedRule(value: unknown): value is AnyRegel {
-  return typeof value === 'object' && value !== null && (value as Record<symbol, unknown>)[REGEL_MARKE] === true
+  return typeof value === 'object' && value !== null && DEFINIERADE.has(value)
 }
 
 function tom(value: unknown): boolean {
@@ -161,9 +171,9 @@ export function validateRule(rule: AnyRegel): string[] {
   const id = typeof rule?.id === 'string' ? rule.id : '<saknar id>'
   const fel: string[] = []
   if (!ID_MONSTER.test(id) || id.startsWith('R-')) fel.push(`${id}: ogiltigt id`)
-  for (const key of ['namn', 'beskrivning', 'gor'] as const) {
-    if (tom(rule[key])) fel.push(`${id}: ${key} saknas`)
-  }
+  if (tom(rule.namn)) fel.push(`${id}: namn saknas`)
+  if (tom(rule.beskrivning)) fel.push(`${id}: beskrivning saknas`)
+  if (tom(rule.gor)) fel.push(`${id}: gor saknas`)
   if (!(KATEGORIER as readonly string[]).includes(rule.kategori)) fel.push(`${id}: okänd kategori ${String(rule.kategori)}`)
   if (!(STEG as readonly string[]).includes(rule.steg)) fel.push(`${id}: okänt steg ${String(rule.steg)}`)
   if (typeof rule.evaluate !== 'function') fel.push(`${id}: evaluate saknas`)
@@ -190,7 +200,7 @@ export function validateRule(rule: AnyRegel): string[] {
     if (typeof enhet === 'string' && DAGENHETER.has(enhet) && !rule.helgflytt) {
       fel.push(`${namn} har frist i dagar men regeln anger inte helgflytt`)
     }
-    const foregaende = perioder[index - 1]
+    const foregaende = index > 0 ? perioder.at(index - 1) : undefined
     if (foregaende) {
       const slut = foregaende.giltigTill
       if (slut === null || period.giltigFran === null || period.giltigFran <= slut) {
@@ -201,10 +211,11 @@ export function validateRule(rule: AnyRegel): string[] {
   return fel
 }
 
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+function deepFreeze<T>(value: T, besokta = new Set<object>()): T {
+  if (value && typeof value === 'object' && !besokta.has(value)) {
+    besokta.add(value)
     Object.freeze(value)
-    for (const child of Object.values(value)) deepFreeze(child)
+    for (const child of Object.values(value)) deepFreeze(child, besokta)
   }
   return value
 }
@@ -214,6 +225,7 @@ export function defineRule<I extends string, P, F = never, D = unknown>(
 ): Readonly<RegelDef<I, P, F, D>> {
   const fel = validateRule(def)
   if (fel.length) throw new Error(`ediel_rule_invalid:${fel.join('; ')}`)
-  Object.defineProperty(def, REGEL_MARKE, { value: true, enumerable: false })
-  return deepFreeze(def)
+  const fryst = deepFreeze(def)
+  DEFINIERADE.add(fryst)
+  return fryst
 }

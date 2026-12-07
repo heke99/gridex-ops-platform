@@ -91,10 +91,9 @@ export function periodAt(id: RuleId, at: Tidpunkt): Period<unknown> {
 
 export function param<I extends RuleId, K extends keyof ParamsAv<I>>(id: I, key: K, at: Tidpunkt): ParamsAv<I>[K] {
   const params = periodAt(id, at).params as ParamsAv<I>
-  if (!Object.prototype.hasOwnProperty.call(params, key)) {
-    throw new Error(`ediel_rule_param_unknown:${id}:${String(key)}`)
-  }
-  return params[key]
+  const traff = Object.entries(params as object).find(([namn]) => namn === key)
+  if (!traff) throw new Error(`ediel_rule_param_unknown:${id}:${String(key)}`)
+  return traff[1] as ParamsAv<I>[K]
 }
 
 function matchar(rule: AnyRegel, scope: ScopeFilter): boolean {
@@ -136,17 +135,17 @@ export function evaluateRule<I extends RuleId>(id: I, fakta: FaktaAv<I>, at: Tid
   }
 }
 
-const RIKTNING: Record<Riktning, string> = {
-  skickar: 'när Gridex skickar',
-  tar_emot: 'när Gridex tar emot',
-  bada: 'både när Gridex skickar och tar emot',
-}
+const RIKTNING = new Map<Riktning, string>([
+  ['skickar', 'när Gridex skickar'],
+  ['tar_emot', 'när Gridex tar emot'],
+  ['bada', 'både när Gridex skickar och tar emot'],
+])
 
-const LAGE: Record<Period<unknown>['lage'], string> = {
-  logg: 'logg (utfallet loggas men styr inget)',
-  aktiv: 'aktiv (utfallet styr behandlingen)',
-  manuell: 'manuell (utfallet går till manuell hantering)',
-}
+const LAGE = new Map<Period<unknown>['lage'], string>([
+  ['logg', 'logg (utfallet loggas men styr inget)'],
+  ['aktiv', 'aktiv (utfallet styr behandlingen)'],
+  ['manuell', 'manuell (utfallet går till manuell hantering)'],
+])
 
 const HELGFLYTT_SFS =
   'sista dagen flyttas enligt lag (1930:173) 2 § till nästa vardag när den är lördag, söndag, allmän helgdag, midsommarafton, julafton eller nyårsafton'
@@ -186,11 +185,11 @@ export function explainRule(id: RuleId, at: Tidpunkt): string {
     `Regel ${rule.id}: ${rule.namn}`,
     `Vad regeln är: ${rule.beskrivning}`,
     `Vad den gör: ${rule.gor}`,
-    `Omfattning: ${s.meddelanden.join(', ')}${s.varianter ? ` (varianter ${s.varianter.join(', ')})` : ''}; roller ${s.roller.join(', ')}; ${RIKTNING[s.riktning]}; steg ${rule.steg}; kategori ${rule.kategori}.`,
+    `Omfattning: ${s.meddelanden.join(', ')}${s.varianter ? ` (varianter ${s.varianter.join(', ')})` : ''}; roller ${s.roller.join(', ')}; ${RIKTNING.get(s.riktning)}; steg ${rule.steg}; kategori ${rule.kategori}.`,
   ]
   if (period) {
     rader.push(
-      `När den gäller ${datum}: perioden ${intervall(period)}, läge ${LAGE[period.lage]}, säkerhet ${period.sakerhet}.`,
+      `När den gäller ${datum}: perioden ${intervall(period)}, läge ${LAGE.get(period.lage)}, säkerhet ${period.sakerhet}.`,
       `Parametrar: ${parametrar(period.params)}.`,
       `Helgflytt: ${helgflyttFor(rule, period)}.`,
       `Källa: ${kalla(period.kalla)}`,
