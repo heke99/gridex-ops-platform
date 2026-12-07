@@ -1,5 +1,5 @@
 {
- "versions_id": "regelmatris-v55-omg20-b5d9a8626c20",
+ "versions_id": "regelmatris-v55-omg20-4f953ebd3909",
  "version": "regelmatris v55, omgång 20",
  "skapad": "2026-12-07",
  "last": false,
@@ -33,35 +33,47 @@
  },
  "filer": {
   "regler_v55.jsonl.gz": {
-   "sha256": "b5d9a8626c20995752216998e0b3aef1a100641c33eaa53ff0bec30993b4a5a2",
-   "byte": 11094577,
-   "rader": 50040
+   "sha256": "4f953ebd390994b8602bbf0a1875fefda055fbf07a525c692610d34e5ca3f660",
+   "byte": 11090103,
+   "rader": 49917
   },
   "regler_v55_utanfor.jsonl.gz": {
-   "sha256": "b1cf080c9e31b363d77ce5e54f410c5c561edb746edc97a71f02890e8280126c",
-   "byte": 904823,
-   "rader": 3854
+   "sha256": "08cd911927643c676e25b4f9fd898d06be62bf0424c4a7d1c1be897372578407",
+   "byte": 910773,
+   "rader": 3976
   },
   "regler_v55_meta.json": {
-   "sha256": "3efea6fe024cfe41a25e959e4edf9b4f353454ce6aef391a9fa8c9ed4162d693",
+   "sha256": "17efb5b17fba177e0a236bb6f723501e86201cd945ed722f78b165969be9f92d",
    "byte": 2912
   },
   "ANDRINGAR_v55.tsv": {
-   "sha256": "6dddbabb57f4f35af0953c92686002100408342378c86cc55909ad141017a30c",
-   "byte": 22979333,
-   "rader": 31829
+   "sha256": "65ada453351b0969ded102e1bd2431daab5d95439cd861820eebb8772a6b007a",
+   "byte": 23221576,
+   "rader": 32199
   },
   "KONTROLL_v55.md": {
-   "sha256": "fe1da1ca3e87e0a5ecfc20d07990e07d7c0a335581306252877903a313699e8d",
-   "byte": 7148
+   "sha256": "5e3b22ebe2fe8a15c2ec31484e30a72b91e0c70007ca29a04f790ac2c792deb9",
+   "byte": 7610
   },
   "README.md": {
-   "sha256": "42c5e6f4dbcdff90f1d2673c16c71c96942abeb230aee23f32d59c62cff85829",
-   "byte": 28109
+   "sha256": "abdbccd63ce2e15e064757d8e1653ee4d3101c43a140cc67c41efe9f15689e2c",
+   "byte": 48120
   },
   "bygg_v55.py": {
-   "sha256": "ccd1a59cdbe8f6ddf1d8ae721bad33659b4716edfdad3e51e77d6c3535f89529",
-   "byte": 142682
+   "sha256": "5c0aff69ccbaf5149719bae181c7a46830e8e2f0ae6c94553598b49a9cae6299",
+   "byte": 41471
+  },
+  "v55_gemensamt.py": {
+   "sha256": "e5380f69f5ccab8d33c84fb7fed0e3a8112538bc2c6ed75b27e8d6e5e0c53483",
+   "byte": 18917
+  },
+  "v55_rattelser.py": {
+   "sha256": "bb439af8410c11dfe11ab436c772e31dbf7b576c5df2992846cdbb4fec251fe5",
+   "byte": 81864
+  },
+  "v55_kontroller.py": {
+   "sha256": "46197b965453328b1611d03700e1a086ef74fd0d569ae730ada4791f14b52c8a",
+   "byte": 13779
   }
  },
  "kontroller": {
@@ -81,6 +93,7 @@
   "s19_fore_2027_04_01": 0,
   "hanvisning_till_flyttad_rad": 0,
   "n07_en_period_per_rad": 0,
+  "profil_e2se6a_efter_overgang": 0,
   "a904_260_enhetlig": 0,
   "flytt_skydd": 0,
   "tackning_fran_2027_04_01": 0
