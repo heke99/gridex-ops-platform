@@ -191,12 +191,11 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
     clean(siteInput?.move_in_date);
   const contractStatus = WEBSITE_APPLICATION_READY_CONTRACT_STATUS;
   const now = new Date().toISOString();
-  // The website API carries no server-verified signature record, so its POA
-  // claim is stored as pending_verification and cannot unlock Z03 by itself.
+  // The website's POA claim is stored as pending_verification and cannot
+  // unlock Z03 or any other fullmakt-gated step until staff verify it.
   const poaVerification = assessWebsitePoaVerification({
     signerIdentityNumber: input.structuredPoa?.signerIdentityNumber ?? null,
     customer,
-    signatureVerified: false,
   });
 
   const tenantContext = createTenantContext({
@@ -499,7 +498,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           signed_scopes: exactSignedScopes,
           scope: exactSignedScopes.includes("supplier_switch") ? "supplier_switch" : exactSignedScopes[0],
           status: poaVerification.status,
-          signed_at: poaVerification.status === "signed" ? input.structuredPoa.acceptedAt ?? now : null,
+          signed_at: null,
           accepted_at: input.structuredPoa.acceptedAt ?? now,
           valid_from: (input.structuredPoa.acceptedAt ?? now).slice(0, 10),
           legal_text_version_id: poaLegal?.id ?? input.structuredPoa.textVersionId ?? null,
@@ -535,7 +534,8 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
       : null,
     authorization_document: input.structuredPoa?.accepted
       ? {
-          status: "active",
+          // Uploaded, not active: the manual verification activates it.
+          status: "uploaded",
           title: `Signerad fullmakt POA-${input.applicationRowId}`,
           reference: `POA-${input.applicationRowId}`,
           notes: "Immutable website POA evidence created in canonical onboarding transaction.",

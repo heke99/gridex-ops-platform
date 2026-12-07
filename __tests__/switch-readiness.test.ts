@@ -127,6 +127,8 @@ function signedPoa(overrides: Partial<PowerOfAttorneyRow> = {}): PowerOfAttorney
     customer_id: 'customer-1',
     site_id: 'site-1',
     scope: 'supplier_switch',
+    signed_scope_snapshot: [],
+    contract_id: 'contract-1',
     status: 'signed',
     signed_at: '2026-04-20T10:00:00Z',
     valid_from: '2026-04-20',
@@ -470,5 +472,40 @@ describe('checkSupplierSwitchReadiness (unified gate)', () => {
     expect(result.ready).toBe(false)
     expect(result.blockers.map((blocker) => blocker.code)).toContain('supplier_switch_send_window_not_open')
     expect(result.readinessSnapshot.schedule).toMatchObject({ ok: false })
+  })
+})
+
+// ediel-defect: D6-Z03-FULLMAKT
+// The unified gate selects the governing fullmakt like the database send gate
+// (gridex_supplier_switch_power_of_attorney_v1): bound to the switch contract
+// and to the selected switch's metering point.
+describe('checkSupplierSwitchReadiness binds the fullmakt to the switch contract and metering point', () => {
+  const poaCodes = (result: Awaited<ReturnType<typeof checkSupplierSwitchReadiness>>) =>
+    result.blockers.map((blocker) => blocker.code).filter((code) => code.startsWith('power_of_attorney'))
+  const poa = (extra: Record<string, unknown>) => signedPoa(extra as unknown as Partial<PowerOfAttorneyRow>)
+
+  it('passes the selected switch metering point to the fullmakt gate', async () => {
+    dbMocks.listMeteringPointsForSite.mockResolvedValue([meteringPoint(), meteringPoint({ id: 'mp-2' })])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-2' })])
+    // switch-1 is for mp-1: a fullmakt bound to mp-2 does not authorize it.
+    expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-1' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual([])
+  })
+
+  it('requires the fullmakt to be bound to the contract the switch is for', async () => {
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ contract_id: 'contract-2' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ contract_id: 'contract-1', customer_contract_id: 'contract-2' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ contract_id: null, customer_contract_id: 'contract-1' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual([])
+  })
+
+  it('blocks a fullmakt awaiting verification even when every other gate passes', async () => {
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ status: 'pending_verification', signed_at: null })])
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(result.ready).toBe(false)
+    expect(poaCodes(result)).toEqual(['power_of_attorney_not_signed'])
   })
 })

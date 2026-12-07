@@ -375,7 +375,8 @@ export type WebsitePoaVerificationReason =
   | "signer_authority_unverified";
 
 export type WebsitePoaVerification = {
-  status: "signed" | "pending_verification";
+  /** A website claim is never verified at capture; staff verify it later. */
+  status: "pending_verification";
   reasons: WebsitePoaVerificationReason[];
   signerIdentityKind: SwedishIdentityKind | null;
   customerIdentityKind: SwedishIdentityKind | null;
@@ -383,35 +384,36 @@ export type WebsitePoaVerification = {
 };
 
 /**
- * Decide the stored status of a structured website fullmakt. The tenant site's
- * signer name, identity number and method are a claim; the fullmakt is
- * 'signed' (and can unlock Z03) only when OPS has a verified signature and the
- * signer is the customer. A company's signer must be an authorised
- * representative, which OPS cannot verify, so it goes to manual review unless
- * the organisation number is the signer's own personnummer (sole trader).
+ * Assess a structured website fullmakt. The tenant site's signer name,
+ * identity number and method are a claim: OPS holds no server-verified
+ * signature for it, so the fullmakt is stored as pending_verification and
+ * cannot unlock Z03 until staff verify it. The reasons tell the verification
+ * what to check: the signer must be the private customer, and a company's
+ * signer must be an authorised representative (manual review) unless the
+ * organisation number is the signer's own personnummer (sole trader).
  */
 export function assessWebsitePoaVerification(input: {
   signerIdentityNumber: string | null;
   customer: { customer_type?: string | null; personal_number?: string | null; org_number?: string | null } | null | undefined;
-  signatureVerified: boolean;
   today?: Date;
 }): WebsitePoaVerification {
-  const reasons: WebsitePoaVerificationReason[] = [];
-  if (!input.signatureVerified) reasons.push("signature_not_verified");
+  const reasons: WebsitePoaVerificationReason[] = ["signature_not_verified"];
   const signer = normalizeSwedishIdentityNumber(input.signerIdentityNumber, "person", input.today);
   if (!signer) reasons.push("signer_identity_invalid");
   const business = input.customer?.customer_type === "business";
   const customer = business
     ? normalizeSwedishIdentityNumber(input.customer?.org_number, "organization", input.today)
     : normalizeSwedishIdentityNumber(input.customer?.personal_number, "person", input.today);
+  // A sole trader's organisation number is the owner's personnummer as 10 digits.
   const signerMatchesCustomer = Boolean(
-    signer && customer && customer.kind !== "organization_number" && signer.value === customer.value,
+    signer && customer && customer.kind !== "organization_number" &&
+      (business ? signer.value.slice(2) : signer.value) === customer.value,
   );
   if (!customer) reasons.push("customer_identity_unverified");
   else if (customer.kind === "organization_number") reasons.push("signer_authority_unverified");
   else if (signer && !signerMatchesCustomer) reasons.push("signer_identity_mismatch");
   return {
-    status: reasons.length === 0 ? "signed" : "pending_verification",
+    status: "pending_verification",
     reasons,
     signerIdentityKind: signer?.kind ?? null,
     customerIdentityKind: customer?.kind ?? null,

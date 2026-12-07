@@ -84,7 +84,8 @@ import { assessWebsitePoaVerification, ApplicationSchema } from '@/lib/website/c
 import { assessWebsiteApplicationReadiness } from '@/lib/website/applicationReview'
 import { normalizeRawApplication } from '@/lib/website/customerApplicationCore'
 import { onboardCanonicalWebsiteCustomerGraph } from '@/lib/website/customerApplicationOnboarding'
-import { ensureWebsitePowerOfAttorney } from '@/lib/website/customerApplicationLegal'
+import { ensureWebsitePowerOfAttorney, websitePowerOfAttorneyResponseState } from '@/lib/website/customerApplicationLegal'
+import { websitePoaContinuationGate } from '@/lib/website/customerApplicationRepair'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import type { PowerOfAttorneyRow } from '@/lib/operations/types'
@@ -93,37 +94,37 @@ const TODAY = new Date('2026-12-07T12:00:00Z')
 
 describe('assessWebsitePoaVerification', () => {
   const privateCustomer = { customer_type: 'private', personal_number: PERSON }
-  it('requires a server-verified signature even when the signer is the customer', () => {
-    expect(assessWebsitePoaVerification({ signerIdentityNumber: '811218-9876', customer: privateCustomer, signatureVerified: false, today: TODAY }))
-      .toMatchObject({ status: 'pending_verification', reasons: ['signature_not_verified'], signerMatchesCustomer: true })
-  })
-  it('signs only a verified signature whose signer is the private customer (10 or 12 digits, with or without hyphen)', () => {
+  const assess = (signerIdentityNumber: string, customer: Row) => assessWebsitePoaVerification({ signerIdentityNumber, customer, today: TODAY })
+  it('keeps a website claim pending even when the signer is the private customer (10 or 12 digits, with or without hyphen)', () => {
     for (const signer of ['8112189876', '811218-9876', '19811218-9876']) {
-      expect(assessWebsitePoaVerification({ signerIdentityNumber: signer, customer: privateCustomer, signatureVerified: true, today: TODAY }))
-        .toMatchObject({ status: 'signed', reasons: [], signerIdentityKind: 'personal_number', signerMatchesCustomer: true })
+      expect(assess(signer, privateCustomer)).toEqual({ status: 'pending_verification', reasons: ['signature_not_verified'],
+        signerIdentityKind: 'personal_number', customerIdentityKind: 'personal_number', signerMatchesCustomer: true })
     }
   })
-  it('holds a signer who is not the private customer', () => {
-    expect(assessWebsitePoaVerification({ signerIdentityNumber: OTHER_PERSON, customer: privateCustomer, signatureVerified: true, today: TODAY }))
-      .toMatchObject({ status: 'pending_verification', reasons: ['signer_identity_mismatch'], signerMatchesCustomer: false })
+  it('records a signer who is not the private customer', () => {
+    expect(assess(OTHER_PERSON, privateCustomer))
+      .toMatchObject({ status: 'pending_verification', reasons: ['signature_not_verified', 'signer_identity_mismatch'], signerMatchesCustomer: false })
   })
-  it('holds an invalid signer identity (wrong check digit or free text)', () => {
+  it('records an invalid signer identity (wrong check digit or free text)', () => {
     for (const signer of ['811218-9875', 'synthetic-identity']) {
-      expect(assessWebsitePoaVerification({ signerIdentityNumber: signer, customer: privateCustomer, signatureVerified: true, today: TODAY }))
-        .toMatchObject({ status: 'pending_verification', reasons: ['signer_identity_invalid'], signerIdentityKind: null })
+      expect(assess(signer, privateCustomer)).toMatchObject({ reasons: ['signature_not_verified', 'signer_identity_invalid'], signerIdentityKind: null })
     }
   })
-  it('holds a customer without a valid identity', () => {
-    expect(assessWebsitePoaVerification({ signerIdentityNumber: PERSON, customer: { customer_type: 'private', personal_number: '811218-9875' }, signatureVerified: true, today: TODAY }))
-      .toMatchObject({ status: 'pending_verification', reasons: ['customer_identity_unverified'] })
+  it('records a customer without a valid identity', () => {
+    expect(assess(PERSON, { customer_type: 'private', personal_number: '811218-9875' }))
+      .toMatchObject({ reasons: ['signature_not_verified', 'customer_identity_unverified'] })
   })
   it('flags a business signer for manual authority review', () => {
-    expect(assessWebsitePoaVerification({ signerIdentityNumber: PERSON, customer: { customer_type: 'business', org_number: '556036-0793' }, signatureVerified: true, today: TODAY }))
-      .toMatchObject({ status: 'pending_verification', reasons: ['signer_authority_unverified'], customerIdentityKind: 'organization_number' })
+    expect(assess(PERSON, { customer_type: 'business', org_number: '556036-0793' }))
+      .toMatchObject({ reasons: ['signature_not_verified', 'signer_authority_unverified'], customerIdentityKind: 'organization_number' })
   })
-  it('accepts the owner of a sole trader whose organisation number is the personnummer', () => {
-    expect(assessWebsitePoaVerification({ signerIdentityNumber: PERSON, customer: { customer_type: 'business', org_number: '811218-9876' }, signatureVerified: true, today: TODAY }))
-      .toMatchObject({ status: 'signed', reasons: [], signerMatchesCustomer: true })
+  it('matches the owner of a sole trader stored with 10 or 12 digits', () => {
+    for (const orgNumber of ['811218-9876', '198112189876']) {
+      expect(assess(PERSON, { customer_type: 'business', org_number: orgNumber }))
+        .toMatchObject({ reasons: ['signature_not_verified'], customerIdentityKind: 'personal_number', signerMatchesCustomer: true })
+    }
+    expect(assess(OTHER_PERSON, { customer_type: 'business', org_number: '811218-9876' }))
+      .toMatchObject({ reasons: ['signature_not_verified', 'signer_identity_mismatch'] })
   })
 })
 
@@ -187,6 +188,10 @@ describe('website onboarding stores an unverified fullmakt as pending_verificati
     expect(poa.status).toBe('pending_verification')
     expect((poa.metadata as Row).poa_verification).toMatchObject({ reasons: ['signature_not_verified', 'signer_authority_unverified'] })
   })
+  it('stores the authorization document as uploaded, not active, until the verification', async () => {
+    await onboard({ customer_type: 'private', first_name: 'Syntetisk', last_name: 'Kund', personal_number: PERSON }, PERSON)
+    expect(io.commands.at(-1)?.authorization_document).toMatchObject({ status: 'uploaded' })
+  })
 })
 
 describe('website POA repair writer stores an unverified fullmakt as pending_verification', () => {
@@ -204,9 +209,33 @@ describe('website POA repair writer stores an unverified fullmakt as pending_ver
     expect(row).toMatchObject({ status: 'pending_verification', signed_at: null,
       metadata: { poa_verification: { reasons: ['signature_not_verified', 'signer_identity_mismatch'] } } })
     expect(io.inserts.some(item => item.table === 'power_of_attorney_scopes')).toBe(false)
-    // The evidence chain and archive stay available for the manual verification.
-    expect(io.inserts.some(item => item.table === 'customer_authorization_documents')).toBe(true)
+    // The evidence chain and archive stay available for the manual verification, but not as usable authority.
+    expect(io.inserts.find(item => item.table === 'customer_authorization_documents')?.row).toMatchObject({ status: 'uploaded' })
+    expect(io.inserts.find(item => item.table === 'authorization_scopes')?.row).toMatchObject({ status: 'draft' })
     expect(archive.calls).toHaveLength(1)
+  })
+})
+
+describe('website response state reflects the stored fullmakt with unchanged field formats', () => {
+  it('reports a pending fullmakt as not signed and not externally sendable', async () => {
+    io.rows.powers_of_attorney = [{ company_id: COMPANY, id: 'poa-pending', status: 'pending_verification' },
+      { company_id: COMPANY, id: 'poa-signed', status: 'signed' }]
+    expect(await websitePowerOfAttorneyResponseState({ companyId: COMPANY, powerOfAttorneyId: 'poa-pending', structuredComplete: true }))
+      .toEqual({ status: 'pending_verification', externally_sendable: false, requires_completion: false, verification_required: true })
+    expect(await websitePowerOfAttorneyResponseState({ companyId: COMPANY, powerOfAttorneyId: 'poa-signed', structuredComplete: true }))
+      .toEqual({ status: 'signed', externally_sendable: true, requires_completion: false, verification_required: false })
+    expect(await websitePowerOfAttorneyResponseState({ companyId: 'other-company', powerOfAttorneyId: 'poa-signed', structuredComplete: true }))
+      .toMatchObject({ status: 'draft', externally_sendable: false })
+  })
+})
+
+describe('the application continuation with a fullmakt awaiting verification', () => {
+  it('goes to manual verification, never to the customer completion mail, and continues once verified', () => {
+    expect(websitePoaContinuationGate({ powerOfAttorneyId: 'poa', storedStatus: 'pending_verification', snapshotSendable: false })).toBe('verification_required')
+    expect(websitePoaContinuationGate({ powerOfAttorneyId: 'poa', storedStatus: 'pending_verification', snapshotSendable: true })).toBe('verification_required')
+    expect(websitePoaContinuationGate({ powerOfAttorneyId: 'poa', storedStatus: 'signed', snapshotSendable: true })).toBe('continue')
+    expect(websitePoaContinuationGate({ powerOfAttorneyId: 'poa', storedStatus: 'draft', snapshotSendable: false })).toBe('completion_required')
+    expect(websitePoaContinuationGate({ powerOfAttorneyId: null, storedStatus: null, snapshotSendable: false })).toBe('completion_required')
   })
 })
 
@@ -217,8 +246,9 @@ describe('a pending_verification fullmakt does not unlock Z03', () => {
     meter_point_id: '735999225000000005', grid_owner_id: OWNER, grid_area_code: 'ABC', price_area_code: 'SE3' } as MeteringPointRow
   it('blocks the switch with a verification message', async () => {
     const poa = await onboard({ customer_type: 'private', first_name: 'Syntetisk', last_name: 'Kund', personal_number: PERSON }, PERSON)
+    // The onboarding RPC stores signed_scopes as signed_scope_snapshot.
     const row = { ...poa, id: 'poa-5e', company_id: COMPANY, customer_id: CUSTOMER, site_id: 'site-5e', scope: 'supplier_switch',
-      created_at: '2026-12-01T10:00:00Z' } as unknown as PowerOfAttorneyRow
+      signed_scope_snapshot: poa.signed_scopes, created_at: '2026-12-01T10:00:00Z' } as unknown as PowerOfAttorneyRow
     const result = evaluateSiteSwitchReadiness({ site, meteringPoints: [point], powersOfAttorney: [row], now: TODAY })
     expect(result.isReady).toBe(false)
     expect(result.issues.find(issue => issue.code === 'power_of_attorney_not_signed')?.description).toMatch(/verifier/)

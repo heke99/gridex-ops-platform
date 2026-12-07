@@ -66,12 +66,35 @@ function realCivilDate(year: number, month: number, dayRaw: number): Date | null
   return date
 }
 
+const STOCKHOLM_CIVIL_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit',
+})
+
+/** Today's Europe/Stockholm calendar date as a UTC midnight instant. The SQL
+ * twin gridex_normalize_swedish_identity receives the same civil date. */
+function civilToday(today: Date): { year: number; time: number } {
+  const [year, month, day] = STOCKHOLM_CIVIL_DATE.format(today).split('-').map(Number)
+  return { year, time: Date.UTC(year, month - 1, day) }
+}
+
+/** Personnummer are issued from the 1800s on; an earlier century is not a person. */
+const EARLIEST_BIRTH_YEAR = 1800
+
 /**
  * Canonical 12-digit form (YYYYMMDDNNNC) of a Swedish personnummer or
  * samordningsnummer, so 10- and 12-digit inputs for the same person collapse
- * to one value. For 10-digit input the century is the latest one that does not
- * put the birth date in the future; a '+' separator (Skatteverket notation for
- * age 100+) moves it back another 100 years. Returns null for invalid input.
+ * to one value. Returns null for invalid input.
+ *
+ * - 12 digits keep their century, which must be 18, 19 or 20, and the birth
+ *   date must not be after today.
+ * - 10 digits with '-' (or no separator) follow Skatteverket's notation for a
+ *   person under 100: the century that puts the birth date in the last 100
+ *   years, never in the future.
+ * - 10 digits with '+' mean the person has turned 100: the latest century
+ *   whose birth year is at most the current year minus 100 (the separator
+ *   changes in the year the person turns 100).
+ *
+ * "Today" is the Europe/Stockholm calendar date of `today`.
  */
 export function canonicalSwedishPersonalNumber(
   value: string | null | undefined,
@@ -82,61 +105,64 @@ export function canonicalSwedishPersonalNumber(
   const digits = digitsOnly(raw)
   const month = Number(digits.slice(-8, -6))
   const day = Number(digits.slice(-6, -4))
+  const civil = civilToday(today)
   if (digits.length === 12) {
-    return realCivilDate(Number(digits.slice(0, 4)), month, day) ? digits : null
+    const year = Number(digits.slice(0, 4))
+    const birth = realCivilDate(year, month, day)
+    return birth && year >= EARLIEST_BIRTH_YEAR && birth.getTime() <= civil.time ? digits : null
   }
   const yy = Number(digits.slice(0, 2))
-  const currentYear = today.getUTCFullYear()
-  let year = currentYear - (currentYear % 100) + yy
-  const todayUtc = Date.UTC(currentYear, today.getUTCMonth(), today.getUTCDate())
-  const birth = realCivilDate(year, month, day)
-  if (!birth || birth.getTime() > todayUtc) year -= 100
-  if (raw.includes('+')) year -= 100
+  let year: number
+  if (raw.includes('+')) {
+    const latest = civil.year - 100
+    year = latest - ((((latest - yy) % 100) + 100) % 100)
+  } else {
+    year = civil.year - (civil.year % 100) + yy
+    const birth = realCivilDate(year, month, day)
+    if (!birth || birth.getTime() > civil.time) year -= 100
+  }
   if (!realCivilDate(year, month, day)) return null
   return `${year}${digits.slice(2)}`
 }
 
 /**
- * Canonical organisation identity: a valid organisationsnummer as 10 digits
- * (an optional '16' century prefix is dropped). A sole trader (enskild firma)
- * uses the owner's personnummer as organisation number; that form is returned
- * as the canonical 12-digit personnummer. Returns null for invalid input.
+ * Canonical organisation identity: 10 digits (PRODAT SE1, field 227). An
+ * optional '16' century prefix is dropped. A sole trader (enskild firma) uses
+ * the owner's personnummer as organisation number; it is returned as the same
+ * 10 digits even when stored with 12. Returns null for invalid input.
  */
 export function canonicalSwedishOrganizationNumber(
   value: string | null | undefined,
   today: Date = new Date(),
 ): string | null {
-  const raw = value?.trim() ?? ''
-  if (!raw) return null
-  const digits = digitsOnly(raw)
-  if (isValidSwedishOrganizationNumber(raw)) {
-    return digits.length === 12 ? digits.slice(2) : digits
-  }
-  return canonicalSwedishPersonalNumber(raw, today)
+  return normalizeSwedishIdentityNumber(value, 'organization', today)?.value ?? null
 }
 
 export type SwedishIdentityKind = 'personal_number' | 'coordination_number' | 'organization_number'
 
 export type NormalizedSwedishIdentity = {
+  /** For `organization`, a sole trader's number has the owner's person kind. */
   kind: SwedishIdentityKind
-  /** 12 digits (YYYYMMDDNNNC) for a person, 10 digits for an organisation. */
+  /** `person`: 12 digits (YYYYMMDDNNNC). `organization`: always 10 digits. */
   value: string
 }
 
-function personIdentity(canonical: string): NormalizedSwedishIdentity {
-  // A samordningsnummer adds 60 to the birth day (DD in YYYYMMDD).
-  return { kind: Number(canonical.slice(6, 8)) > 60 ? 'coordination_number' : 'personal_number', value: canonical }
+function personKind(canonical: string): SwedishIdentityKind {
+  // A samordningsnummer adds 60 to the birth day (DD of YYMMDD in the last 10).
+  return Number(canonical.slice(-6, -4)) > 60 ? 'coordination_number' : 'personal_number'
 }
 
 /**
  * The one normalisation of a Swedish legal identity, built on the validators
  * above (civil date, Luhn check digit, organisationsnummer third digit >= 2).
+ * gridex_normalize_swedish_identity(value, kind, today) is its SQL twin and
+ * returns the same `value` for the same input and Stockholm date.
  *
  * - `person`: personnummer or samordningsnummer, 10 or 12 digits with or
  *   without separator, becomes 12 digits with century and check digit.
  * - `organization`: organisationsnummer (optionally with the 16 prefix)
  *   becomes 10 digits. A sole trader whose organisation number is the owner's
- *   personnummer is returned as that person (12 digits).
+ *   personnummer also becomes 10 digits; `kind` then says it is a person.
  *
  * Returns null for a missing or invalid value; callers must fail closed.
  */
@@ -145,13 +171,15 @@ export function normalizeSwedishIdentityNumber(
   expected: 'person' | 'organization',
   today: Date = new Date(),
 ): NormalizedSwedishIdentity | null {
-  if (expected === 'person') {
-    const canonical = canonicalSwedishPersonalNumber(value, today)
-    return canonical ? personIdentity(canonical) : null
+  const raw = value?.trim() ?? ''
+  if (!raw) return null
+  if (expected === 'organization' && isValidSwedishOrganizationNumber(raw)) {
+    const digits = digitsOnly(raw)
+    return { kind: 'organization_number', value: digits.length === 12 ? digits.slice(2) : digits }
   }
-  const canonical = canonicalSwedishOrganizationNumber(value, today)
-  if (!canonical) return null
-  return canonical.length === 10 ? { kind: 'organization_number', value: canonical } : personIdentity(canonical)
+  const person = canonicalSwedishPersonalNumber(raw, today)
+  if (!person) return null
+  return { kind: personKind(person), value: expected === 'organization' ? person.slice(2) : person }
 }
 
 export function isValidSwedishPostalCode(value: string | null | undefined): boolean {

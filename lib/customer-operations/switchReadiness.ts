@@ -213,17 +213,37 @@ export async function checkSupplierSwitchReadiness(
     blockers.push({ ...blocker, source: 'contract' })
   }
 
+  // The contract the switch is for: the request's exact contract, the caller's,
+  // or the latest signed contract for the site. Resolved before the POA gate,
+  // which (like gridex_supplier_switch_power_of_attorney_v1) binds to it.
+  let effectiveContractId = contractScopeUnverified ? null : exactRequestContractId ?? input.contractId ?? null
+  if (!effectiveContractId && !contractScopeUnverified) {
+    let contractQuery = supabaseService
+      .from('customer_contracts')
+      .select('id')
+      .eq('company_id', input.companyId)
+      .eq('customer_id', input.customerId)
+      .eq('status', 'signed')
+      .order('signed_at', { ascending: false })
+      .limit(1)
+    contractQuery = contractQuery.or(`customer_site_id.eq.${input.siteId},site_id.eq.${input.siteId}`)
+    const candidate = await contractQuery.maybeSingle()
+    if (!candidate.error && candidate.data?.id) effectiveContractId = String(candidate.data.id)
+  }
+
   const meteringPoints = await listMeteringPointsForSite(supabaseService, site.id)
   const powersOfAttorney = await listPowersOfAttorneyByCustomerId(supabaseService, input.customerId, {
     companyId: input.companyId,
   })
 
-  // The POA must cover the exact point of the selected switch, at evaluation time.
+  // The POA must cover the contract and the exact point of the selected switch,
+  // at evaluation time.
   const siteReadiness = evaluateSiteSwitchReadiness({
     site,
     meteringPoints,
     powersOfAttorney,
     meteringPointId: selectedSwitch?.metering_point_id ?? null,
+    contractId: effectiveContractId ?? undefined,
     now: input.now,
   })
 
@@ -289,27 +309,12 @@ export async function checkSupplierSwitchReadiness(
   // 2. Exact agreement chain. Missing schema is fail-closed: neither service
   // role nor a direct Ediel call may turn an unverifiable contract into a send.
   let contractSnapshot: Record<string, unknown> | null = null
-  let effectiveContractId = exactRequestContractId ?? input.contractId ?? null
   if (contractScopeUnverified) {
-    effectiveContractId = null
     blockers.push({
       code: 'contract_scope_unverified',
       message: 'Leverantörsbytesärendet har motstridiga eller ogiltiga avtalsreferenser.',
       source: 'contract',
     })
-  }
-  if (!effectiveContractId && !contractScopeUnverified) {
-    let contractQuery = supabaseService
-      .from('customer_contracts')
-      .select('id')
-      .eq('company_id', input.companyId)
-      .eq('customer_id', input.customerId)
-      .eq('status', 'signed')
-      .order('signed_at', { ascending: false })
-      .limit(1)
-    contractQuery = contractQuery.or(`customer_site_id.eq.${input.siteId},site_id.eq.${input.siteId}`)
-    const candidate = await contractQuery.maybeSingle()
-    if (!candidate.error && candidate.data?.id) effectiveContractId = String(candidate.data.id)
   }
 
   let legalAcceptanceCount = 0

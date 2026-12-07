@@ -11,7 +11,7 @@ import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLega
 import { communicationStatusSnapshot, companyEmailContext, dispatchInitialWebsiteApplicationEmails, eventVariables } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { normalizeRawApplication } from "./customerApplicationCore";
-import { assertWebsiteLegalAcceptances, consentAccepted, emailTriggerSucceeded, ensureWebsitePowerOfAttorney, persistCustomerLegalAcceptances } from "./customerApplicationLegal";
+import { assertWebsiteLegalAcceptances, consentAccepted, emailTriggerSucceeded, ensureWebsitePowerOfAttorney, persistCustomerLegalAcceptances, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
 import { ApplicationSchema, normalizeStructuredPoa, structuredPoaIsExternallySendable } from "./customerApplicationSchemas";
 import type { ApplicationInput, NormalizedStructuredPoa } from "./customerApplicationSchemas";
@@ -211,6 +211,11 @@ export async function repairMissingPoaOnIdempotentApplication(input: {
   const poaExternallySendable = structuredPoaIsExternallySendable(
     input.structuredPoa,
   );
+  const poaState = await websitePowerOfAttorneyResponseState({
+    companyId: input.client.company_id,
+    powerOfAttorneyId,
+    structuredComplete: poaExternallySendable,
+  });
   const poaLegalVersionId =
     input.structuredPoa?.textVersionId ??
     legalVersions.find((version) => version.type === "power_of_attorney")?.id ??
@@ -225,11 +230,9 @@ export async function repairMissingPoaOnIdempotentApplication(input: {
     ...responsePayload,
     power_of_attorney_id: powerOfAttorneyId,
     power_of_attorney: {
-      status: "signed",
+      ...poaState,
       scope: input.structuredPoa?.scope ?? [],
       method: input.structuredPoa?.method ?? null,
-      externally_sendable: poaExternallySendable,
-      requires_completion: !poaExternallySendable,
       text_version_id: poaLegalVersionId,
       document_url: poaDocumentUrl,
       repaired: true,
@@ -264,7 +267,7 @@ export async function repairMissingPoaOnIdempotentApplication(input: {
     payload: {
       application_id: existing.id,
       power_of_attorney_id: powerOfAttorneyId,
-      externally_sendable: poaExternallySendable,
+      externally_sendable: poaState.externally_sendable,
       reason: "idempotent_missing_power_of_attorney",
     },
   }).catch((eventError) => {
@@ -315,6 +318,22 @@ export type WebsiteCustomerApplicationContinuationOutcome = {
   status: "completed" | "needs_review" | "blocked";
   result: Record<string, unknown>;
 };
+
+/**
+ * Where the continuation goes with the application's fullmakt. A website claim
+ * awaiting verification goes to manual review: the customer has signed, so no
+ * completion mail is sent, and no fullmakt-gated step (facility lookup, Z03)
+ * runs. Verifying it on the customer card resumes the customer's next step.
+ */
+export function websitePoaContinuationGate(input: {
+  powerOfAttorneyId: string | null;
+  storedStatus: string | null;
+  snapshotSendable: boolean;
+}): "continue" | "verification_required" | "completion_required" {
+  if (!input.powerOfAttorneyId) return "completion_required";
+  if (input.storedStatus === "pending_verification") return "verification_required";
+  return input.snapshotSendable ? "continue" : "completion_required";
+}
 
 function recordValue(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -527,7 +546,43 @@ export async function continueWebsiteCustomerApplication(input: {
 
   const poaExternallySendable = snapshot.poa_externally_sendable === true;
   const powerOfAttorneyId = clean(responsePayload.power_of_attorney_id) ?? clean(recordValue(responsePayload.power_of_attorney).id);
-  if (!powerOfAttorneyId || !poaExternallySendable) {
+  const poaGate = websitePoaContinuationGate({
+    powerOfAttorneyId,
+    storedStatus: powerOfAttorneyId
+      ? (await websitePowerOfAttorneyResponseState({ companyId: input.companyId, powerOfAttorneyId, structuredComplete: poaExternallySendable })).status
+      : null,
+    snapshotSendable: poaExternallySendable,
+  });
+  if (poaGate === "verification_required") {
+    await transitionCustomerApplicationWorkflow({
+      companyId: input.companyId,
+      applicationId: input.applicationId,
+      state: "manual_review",
+      eventCode: "workflow.power_of_attorney_verification_required",
+      reasonCode: "power_of_attorney_pending_verification",
+      idempotencyKey: `workflow.power_of_attorney_verification_required:${input.applicationId}`,
+      snapshotPatch: { next_action: "verify_power_of_attorney" },
+    });
+    const result = {
+      reason_code: "power_of_attorney_pending_verification",
+      application_id: input.applicationId,
+      workflow_id: clean(workflow.id),
+      power_of_attorney_id: powerOfAttorneyId,
+      communication_events: communication.events,
+    };
+    await supabaseService
+      .from("website_customer_applications")
+      .update({
+        status: "pending_review",
+        next_step: "verify_power_of_attorney",
+        response_payload: { ...responsePayload, workflow_state: "manual_review", next_step: "verify_power_of_attorney", communication: communicationStatus },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.applicationId)
+      .eq("company_id", input.companyId);
+    return { status: "needs_review", result };
+  }
+  if (poaGate === "completion_required") {
     const email = normalizedEmail(body.customer.email) ?? normalizedEmail(customer.email);
     if (email) {
       const company = await companyEmailContext(input.companyId, contractId);
@@ -945,13 +1000,16 @@ export async function repairWebsiteCustomerApplication(
   const poaExternallySendable =
     structuredPoaIsExternallySendable(structuredPoa);
   const nextStatus = poaExternallySendable ? "completed" : "repaired";
+  const poaState = await websitePowerOfAttorneyResponseState({
+    companyId,
+    powerOfAttorneyId,
+    structuredComplete: poaExternallySendable,
+  });
   const updatedResponsePayload: Record<string, unknown> = {
     ...responsePayload,
     power_of_attorney_id: powerOfAttorneyId,
     power_of_attorney: {
-      status: "signed",
-      externally_sendable: poaExternallySendable,
-      requires_completion: !poaExternallySendable,
+      ...poaState,
       repaired: true,
     },
     repaired_at: new Date().toISOString(),
@@ -982,7 +1040,7 @@ export async function repairWebsiteCustomerApplication(
     payload: {
       application_id: applicationId,
       power_of_attorney_id: powerOfAttorneyId,
-      externally_sendable: poaExternallySendable,
+      externally_sendable: poaState.externally_sendable,
       previous_status: appRow.status,
       new_status: nextStatus,
     },

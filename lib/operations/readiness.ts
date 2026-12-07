@@ -36,17 +36,34 @@ function selectCandidateMeteringPoint(
   return meteringPoints[0] ?? null
 }
 
-/** The scope column defaults to supplier_switch; a non-empty signed scope
- * snapshot is the customer's exact grant and must itself include it. */
+/** The scope column defaults to supplier_switch; the signed scope snapshot is
+ * the customer's exact grant. Only an empty array (no recorded grant beyond the
+ * column) or an array that includes supplier_switch covers a Z03; any other
+ * value, including a missing or non-array snapshot, blocks. */
 function coversSupplierSwitch(poa: PowerOfAttorneyRow): boolean {
   if (poa.scope !== 'supplier_switch') return false
-  const signed = Array.isArray(poa.signed_scope_snapshot) ? poa.signed_scope_snapshot : []
+  const signed = poa.signed_scope_snapshot
+  if (!Array.isArray(signed)) return false
   return signed.length === 0 || signed.some((scope) => String(scope).trim().toLowerCase() === 'supplier_switch')
 }
 
+/** Two references to the same object must agree when both are present. */
+function consistent(a: string | null, b: string | null): boolean {
+  return !a || !b || a === b
+}
+
+/**
+ * The governing fullmakt, chosen like gridex_supplier_switch_power_of_attorney_v1:
+ * the newest row (created_at, then id) for the same company, customer, site
+ * and, when given, contract, whose signed scope covers supplier_switch and
+ * whose metering point (if any) is the target point. Validity is checked on
+ * that row only, so a newer revoked or pending fullmakt is not bypassed by an
+ * older one.
+ */
 function getRelevantPowerOfAttorney(
   site: CustomerSiteRow,
   meteringPointId: string | null,
+  contractId: string | undefined,
   powersOfAttorney: PowerOfAttorneyRow[]
 ): PowerOfAttorneyRow | null {
   // Site is an operational identity boundary. A POA for Site A (or a legacy
@@ -57,13 +74,17 @@ function getRelevantPowerOfAttorney(
   const exactSite = powersOfAttorney
     .filter(coversSupplierSwitch)
     .filter((poa) => {
-      const rowSite = poa.site_id ?? poaExtraString(poa, 'customer_site_id')
+      const siteId = poa.site_id, customerSiteId = poaExtraString(poa, 'customer_site_id')
+      const rowContract = poaExtraString(poa, 'contract_id'), rowCustomerContract = poaExtraString(poa, 'customer_contract_id')
       const rowPoint = poaExtraString(poa, 'metering_point_id')
-      return rowSite === site.id && poa.customer_id === site.customer_id
+      return (siteId ?? customerSiteId) === site.id && consistent(siteId, customerSiteId)
+        && poa.customer_id === site.customer_id
         && (!site.company_id || poa.company_id === site.company_id)
+        && (contractId === undefined || ((rowContract === contractId || rowCustomerContract === contractId)
+          && consistent(rowContract, rowCustomerContract)))
         && (!rowPoint || rowPoint === meteringPointId)
     })
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
 
   return exactSite[0] ?? null
 }
@@ -74,6 +95,8 @@ export function evaluateSiteSwitchReadiness(params: {
   powersOfAttorney: PowerOfAttorneyRow[]
   /** The metering point the Z03 is for; defaults to the site's candidate point. */
   meteringPointId?: string | null
+  /** The contract the Z03 is for. When given, the fullmakt must be bound to it. */
+  contractId?: string
   now?: Date
 }): SwitchReadinessResult {
   const { site, meteringPoints, powersOfAttorney } = params
@@ -83,7 +106,8 @@ export function evaluateSiteSwitchReadiness(params: {
   const candidateMeteringPoint = selectCandidateMeteringPoint(meteringPoints.filter(point => point.site_id === site.id
     && (!site.company_id || point.company_id === site.company_id)
     && (!point.customer_id || point.customer_id === site.customer_id)))
-  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, params.meteringPointId ?? candidateMeteringPoint?.id ?? null, powersOfAttorney)
+  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, params.meteringPointId ?? candidateMeteringPoint?.id ?? null,
+    params.contractId, powersOfAttorney)
 
   if (!latestPowerOfAttorney) {
     issues.push({

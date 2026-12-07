@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>io.
 vi.mock('@/lib/operations/db',async()=>({
  findCustomerSiteById:async(_client:unknown,id:string)=>structuredClone(io.db.tables.customer_sites.find(r=>r.id===id)??null),
  listMeteringPointsForSite:async(_client:unknown,id:string)=>structuredClone(io.db.tables.metering_points.filter(r=>r.site_id===id)),
- listPowersOfAttorneyByCustomerId:async()=>io.poa?[{id:PO,company_id:CO,customer_id:CU,site_id:SI,scope:'supplier_switch',status:'signed',accepted_at:'2027-02-01T12:00:00Z',created_at:'2027-02-01T12:00:00Z'}]:[],
+ listPowersOfAttorneyByCustomerId:async()=>io.poa?[{id:PO,company_id:CO,customer_id:CU,site_id:SI,scope:'supplier_switch',signed_scope_snapshot:[],contract_id:CT,customer_contract_id:CT,status:'signed',accepted_at:'2027-02-01T12:00:00Z',created_at:'2027-02-01T12:00:00Z'}]:[],
  findOpenSupplierSwitchRequestForSite:async(_client:unknown,scope:Row)=>structuredClone(io.db.tables.supplier_switch_requests.find(r=>r.company_id===scope.companyId&&r.customer_id===scope.customerId&&r.site_id===scope.siteId)??null),
  syncOperationTasksFromReadiness:async()=>undefined,
  createSupplierSwitchRequest:(await import('@/lib/operations/db.part-2')).createSupplierSwitchRequest,

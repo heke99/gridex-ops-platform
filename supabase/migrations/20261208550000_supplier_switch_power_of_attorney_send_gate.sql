@@ -46,8 +46,9 @@ as $$
        and coalesce(p.customer_site_id, p.site_id) = c.exact_site
        and (p.site_id is null or p.customer_site_id is null or p.site_id = p.customer_site_id)
        and p.scope = 'supplier_switch'
-       and (jsonb_typeof(p.signed_scope_snapshot) is distinct from 'array'
-            or jsonb_array_length(p.signed_scope_snapshot) = 0
+       -- Only an empty array or an array that includes supplier_switch covers a Z03.
+       and jsonb_typeof(p.signed_scope_snapshot) = 'array'
+       and (jsonb_array_length(p.signed_scope_snapshot) = 0
             or p.signed_scope_snapshot ? 'supplier_switch')
        and (p.metering_point_id is null or (
              (c.metering_point_id is null or p.metering_point_id = c.metering_point_id)

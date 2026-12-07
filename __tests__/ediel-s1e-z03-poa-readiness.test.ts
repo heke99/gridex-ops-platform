@@ -53,6 +53,23 @@ describe('Z03 requires a valid fullmakt in the application gate', () => {
     expect(evaluate([poa({ signed_scope_snapshot: ['facility_information_lookup'] })]).codes).toContain('power_of_attorney_missing')
   })
 
+  it.each([
+    ['an object', { supplier_switch: true }], ['a string', 'supplier_switch'], ['null', null], ['missing', undefined],
+  ])('blocks a signed scope snapshot that is %s, not an array', (_name, snapshot) => {
+    expect(evaluate([poa({ signed_scope_snapshot: snapshot })]).codes).toContain('power_of_attorney_missing')
+  })
+
+  it('binds the fullmakt to the contract when the caller names it, like the database gate', () => {
+    const CONTRACT = uuid(20)
+    const run = (extra: Record<string, unknown>) => evaluateSiteSwitchReadiness({ site, meteringPoints: [point(POINT_A)],
+      powersOfAttorney: [poa(extra)], contractId: CONTRACT, now: NOW }).issues.map(issue => issue.code)
+    expect(run({ contract_id: CONTRACT })).toEqual([])
+    expect(run({ customer_contract_id: CONTRACT })).toEqual([])
+    expect(run({})).toContain('power_of_attorney_missing')
+    expect(run({ contract_id: uuid(21) })).toContain('power_of_attorney_missing')
+    expect(run({ contract_id: CONTRACT, customer_contract_id: uuid(21) })).toContain('power_of_attorney_missing')
+  })
+
   it('does not accept another company, customer or site', () => {
     expect(evaluate([poa({ company_id: OTHER_COMPANY })]).codes).toContain('power_of_attorney_missing')
     expect(evaluate([poa({ customer_id: uuid(99) })]).codes).toContain('power_of_attorney_missing')

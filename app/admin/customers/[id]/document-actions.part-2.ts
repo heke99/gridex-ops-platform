@@ -14,6 +14,7 @@ import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutoma
 
 import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCoverage, powerOfAttorneyCoverageFromScopes, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
+import { requirePoaVerificationDecision, reviewPoaVerification, verifiedPoaVerificationMetadata } from '@/lib/customers/poaVerificationReview'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
@@ -636,6 +637,11 @@ Verifierad manuellt från kundkortet.`
     if (immutableScopes.length === 0) {
       throw new Error('Fullmaktens signerade scope saknas och får inte antas vid verifiering.')
     }
+    // A website claim awaiting verification: a signer who is not shown to be
+    // the customer needs an explicit, reasoned decision recorded in the audit log.
+    const pendingRow = linkedPowerOfAttorney as unknown as Record<string, unknown>
+    const verificationReview = reviewPoaVerification(pendingRow)
+    const overrideReason = requirePoaVerificationDecision(verificationReview, formValue(formData, 'verification_override_reason'))
     linkedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       id: linkedPowerOfAttorney.id,
       customer_id: linkedPowerOfAttorney.customer_id,
@@ -656,6 +662,24 @@ Verifierad manuellt från kundkortet.`
       signedScopes: immutableScopes,
       companyId: actionContext.companyId,
     })
+    if (verificationReview.pending) {
+      const { error: verificationError } = await supabase
+        .from('powers_of_attorney')
+        .update({ metadata: verifiedPoaVerificationMetadata(pendingRow, { actorUserId: actor.id, verifiedAt: new Date().toISOString(), overrideReason }) })
+        .eq('company_id', actionContext.companyId)
+        .eq('id', linkedPowerOfAttorney.id)
+      if (verificationError) throw verificationError
+      await createAuditLogEntry(supabase, {
+        companyId: actionContext.companyId,
+        actorUserId: actor.id,
+        entityType: 'power_of_attorney',
+        entityId: linkedPowerOfAttorney.id,
+        action: overrideReason ? 'power_of_attorney.verification_override' : 'power_of_attorney.verified',
+        oldValues: { status: 'pending_verification' },
+        newValues: { status: 'signed' },
+        metadata: { customer_id: customerId, document_id: existingDocument.id, reasons: verificationReview.reasons, override_reason: overrideReason },
+      })
+    }
   }
 
   if (!powerOfAttorneyId) {

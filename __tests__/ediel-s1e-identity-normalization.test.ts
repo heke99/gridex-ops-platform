@@ -1,13 +1,17 @@
 // ediel-defect: G2-SE2-SAND, D4-ID-FORMAT
 // One normalisation of Swedish legal identities, used by the PRODAT end-user
-// identity (Z01/Z03/Z03C and the other builders that resolve NAD+UD). SE2 is
-// sent as a 12-digit personnummer with century, SE1 as a 10-digit
-// organisationsnummer, and an invalid stored value stops the build (P 26.A r4
-// §2.6, Bil. 4 s. 126: a wrong 227 gives 42/227). All numbers are synthetic.
+// identity (Z01/Z03/Z03C and the other builders that resolve NAD+UD), in both
+// the customer record and the source-qualified masterdata branch. SE2 is sent
+// as a 12-digit personnummer with century, SE1 as a 10-digit
+// organisationsnummer (also for a sole trader), and an invalid stored value
+// stops the build (P 26.A r4 §2.6, Bil. 4 s. 126: a wrong 227 gives 42/227).
+// The SQL twin is proven equal in ediel-s1e-identity-sql-twin-sql.test.ts.
+// All numbers are synthetic.
 import { describe, expect, it } from 'vitest'
-import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
-import { resolveSwedishProdatCustomerIdentity } from '@/lib/ediel/prodat/customerIdentity'
+import { canonicalSwedishOrganizationNumber, normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
+import { resolveSwedishProdatCustomerIdentity, resolveSwedishProdatEndUserExport } from '@/lib/ediel/prodat/customerIdentity'
 import { prodatCustomerNadSegment } from '@/lib/ediel/prodat/render/segments'
+import type { SourceQualifiedCustomerMasterdataProjection } from '@/lib/ediel/production/customerMasterdataSource'
 
 const TODAY = new Date('2026-12-07T12:00:00Z')
 
@@ -18,9 +22,35 @@ describe('normalizeSwedishIdentityNumber', () => {
     expect(normalizeSwedishIdentityNumber(value, 'person', TODAY)).toEqual({ kind: 'personal_number', value: '198112189876' })
   })
 
-  it('chooses the century that keeps the birth date in the past, and + means 100 years older', () => {
+  it('reads 10 digits without + as a person under 100 (Skatteverket notation)', () => {
     expect(normalizeSwedishIdentityNumber('0101012383', 'person', TODAY)?.value).toBe('200101012383')
+    // 2026-12-01 has passed: born this year.
+    expect(normalizeSwedishIdentityNumber('261201-1235', 'person', TODAY)?.value).toBe('202612011235')
+    // 2026-12-31 has not: the person is 99.
+    expect(normalizeSwedishIdentityNumber('261231-1239', 'person', TODAY)?.value).toBe('192612311239')
+  })
+
+  it('reads + as a person who has turned 100: the latest century with birth year at most this year minus 100', () => {
+    expect(normalizeSwedishIdentityNumber('261231+1239', 'person', TODAY)?.value).toBe('192612311239')
+    expect(normalizeSwedishIdentityNumber('261201+1235', 'person', TODAY)?.value).toBe('192612011235')
     expect(normalizeSwedishIdentityNumber('811218+9876', 'person', TODAY)?.value).toBe('188112189876')
+    // 1900 is not a leap year, so 29 February 00 with + is not a date.
+    expect(normalizeSwedishIdentityNumber('000229+1235', 'person', TODAY)).toBeNull()
+    expect(normalizeSwedishIdentityNumber('000229-1235', 'person', TODAY)?.value).toBe('200002291235')
+  })
+
+  it('rejects 12 digits with a birth date after today or an unreasonable century', () => {
+    expect(normalizeSwedishIdentityNumber('208112189876', 'person', TODAY)).toBeNull()
+    expect(normalizeSwedishIdentityNumber('168112189876', 'person', TODAY)).toBeNull()
+    expect(normalizeSwedishIdentityNumber('202612081238', 'person', TODAY)).toBeNull()
+    expect(normalizeSwedishIdentityNumber('202612071239', 'person', TODAY)?.value).toBe('202612071239')
+    expect(normalizeSwedishIdentityNumber('188112189876', 'person', TODAY)?.value).toBe('188112189876')
+  })
+
+  it('uses the Europe/Stockholm calendar date', () => {
+    // 23:30 UTC on 7 December is already 8 December in Stockholm.
+    expect(normalizeSwedishIdentityNumber('261208-1238', 'person', new Date('2026-12-07T23:30:00Z'))?.value).toBe('202612081238')
+    expect(normalizeSwedishIdentityNumber('261208-1238', 'person', new Date('2026-12-07T22:30:00Z'))?.value).toBe('192612081238')
   })
 
   it('normalises a samordningsnummer (day + 60) and marks its kind', () => {
@@ -45,8 +75,11 @@ describe('normalizeSwedishIdentityNumber', () => {
     expect(normalizeSwedishIdentityNumber('556036-0794', 'organization', TODAY)).toBeNull()
   })
 
-  it('returns a sole trader organisation number as the owner personnummer', () => {
-    expect(normalizeSwedishIdentityNumber('811218-9876', 'organization', TODAY)).toEqual({ kind: 'personal_number', value: '198112189876' })
+  it('gives a sole trader one canonical form: 10 digits, even when stored with 12', () => {
+    for (const value of ['811218-9876', '8112189876', '198112189876', '19811218-9876']) {
+      expect(normalizeSwedishIdentityNumber(value, 'organization', TODAY)).toEqual({ kind: 'personal_number', value: '8112189876' })
+      expect(canonicalSwedishOrganizationNumber(value, TODAY)).toBe('8112189876')
+    }
   })
 
   it('does not accept an organisationsnummer as a personnummer', () => {
@@ -74,14 +107,15 @@ describe('PRODAT end-user identity sends normalised SE1/SE2 and stops on invalid
       .toContain('NAD+UD+5560360793:SE1:260')
   })
 
-  it('sends a sole trader organisation number as 10 digits under SE1', () => {
-    expect(resolveSwedishProdatCustomerIdentity({ org_number: '19811218-9876', company_name: 'Syntetisk Firma' }))
+  it.each([['19811218-9876'], ['8112189876']])('sends a sole trader organisation number %s as 10 digits under SE1', (stored) => {
+    expect(resolveSwedishProdatCustomerIdentity({ org_number: stored, company_name: 'Syntetisk Firma' }))
       .toEqual({ id: '8112189876', qualifier: 'SE1', name: 'Syntetisk Firma' })
   })
 
   it.each([
     [{ personal_number: '811218-9875' }],
     [{ personal_number: '19900101-1234' }],
+    [{ personal_number: '208112189876' }],
     [{ org_number: '556036-0794' }],
     // The organisation number decides the qualifier; an invalid one never falls back to SE2.
     [{ org_number: '556036-0794', personal_number: '811218-9876' }],
@@ -91,5 +125,26 @@ describe('PRODAT end-user identity sends normalised SE1/SE2 and stops on invalid
 
   it('still omits the legal identity when none is stored', () => {
     expect(resolveSwedishProdatCustomerIdentity({ customer_number: 'K-1', full_name: 'Kund' })).toEqual({ id: null, qualifier: null, name: 'Kund' })
+  })
+
+  describe('source-qualified masterdata branch (Z01/Z03 with customer masterdata)', () => {
+    const projection = (id: string, qualifier: 'SE1' | 'SE2') => ({
+      customerIdentity: { id, qualifier, agency: '260' },
+      endUserMasterdata: { nameParts: ['Syntetisk Kund'], streetParts: ['Gatan 1'], postalCode: '12345', city: 'Orten', country: 'SE' },
+      sourceContextId: '00000000-0000-4000-8000-000000000111',
+    }) as unknown as SourceQualifiedCustomerMasterdataProjection
+
+    it('sends the masterdata identity normalised: 811218-9876 becomes NAD+UD+198112189876:SE2:260', () => {
+      const endUser = resolveSwedishProdatEndUserExport({ customer: null, customerMasterdata: projection('811218-9876', 'SE2') })
+      expect(endUser.identity).toMatchObject({ id: '198112189876', qualifier: 'SE2' })
+      expect(prodatCustomerNadSegment({ customerId: endUser.identity.id, customerIdCodeListQualifier: endUser.identity.qualifier,
+        customerName: endUser.identity.name, country: 'SE' })).toContain('NAD+UD+198112189876:SE2:260')
+      expect(resolveSwedishProdatEndUserExport({ customer: null, customerMasterdata: projection('16556036-0793', 'SE1') }).identity.id).toBe('5560360793')
+    })
+
+    it('stops the build for an invalid masterdata identity', () => {
+      expect(() => resolveSwedishProdatEndUserExport({ customer: null, customerMasterdata: projection('811218-9875', 'SE2') }))
+        .toThrow('prodat_customer_identity_invalid')
+    })
   })
 })

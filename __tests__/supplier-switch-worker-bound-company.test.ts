@@ -60,7 +60,7 @@ beforeEach(() => {
       move_in_date: '2027-01-01', grid_owner_id: id(9), grid_area_code: 'TES', price_area_code: 'SE3', current_supplier_unknown: true }],
     metering_points: [{ id: id(5), company_id: id(2), customer_id: id(3), site_id: id(4), status: 'active',
       meter_point_id: '735123456789012345', ediel_metering_point_id: '735123456789012345', grid_owner_id: id(9), grid_area_code: 'TES', price_area_code: 'SE3' }],
-    powers_of_attorney: [{ id: id(10), company_id: id(2), customer_id: id(3), site_id: id(4), scope: 'supplier_switch', status: 'signed', signed_at: '2026-01-01' }],
+    powers_of_attorney: [{ id: id(10), company_id: id(2), customer_id: id(3), site_id: id(4), scope: 'supplier_switch', signed_scope_snapshot: [], status: 'signed', signed_at: '2026-01-01' }],
     gridex_verified_grid_owners_v: [{ grid_owner_id: id(9), verification_status: 'verified', verified_for_customer_flow: true, can_start_supplier_switch: true }],
     supplier_switch_requests: [{ id: id(11), company_id: id(2), customer_id: id(3), site_id: id(4), customer_site_id: id(4), metering_point_id: id(5), status: 'draft', request_type: 'move_in', requested_start_date: '2027-01-01' }],
   }

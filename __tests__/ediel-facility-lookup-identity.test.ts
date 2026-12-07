@@ -114,7 +114,7 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
   })
 
   it.each(['facility','masterdata'] as const)('uses the same registered dated UD and passes its private selector through %s Z01',async kind=>{
-    state.customer={org_number:'5566778899',company_name:'Mutable name'}
+    state.customer={org_number:'MUTABLE',company_name:'Mutable name'}
     state.customerLifeEvent=null
     state.customerMasterdata=await qualifiedMasterdata({customerIdentity:{id:'198112189876',qualifier:'SE2',agency:'260'},
       endUserMasterdata:{nameParts:['Source','Own name'],streetParts:['Own street','Box 12'],postalCode:'00123',city:'Own city',country:'FI'}})

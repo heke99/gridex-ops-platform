@@ -81,11 +81,11 @@ describe('saved switch compatibility respects operational direction',()=>{
   const p=input(),invoicee=selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'SE2','12345','Town','SE')
   p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',invoiceeObjects:[invoicee]}}}
   io.rpc.mockResolvedValueOnce({error:null,data:{status:'authorized',companyId:'company',customerId:'customer',environment:'test',asOf:'2026-10-01T00:00:00Z',sourceKind:'registered_customer_address',sourceReference:'source',sourceDigest:'d'.repeat(64),sourceContextId:'00000000-0000-4000-8000-000000000111',customerIdentity:{id:'198112189876',qualifier:'SE2',agency:'260'},endUserMasterdata:{nameParts:['Registered','Own name'],streetParts:['Street'],postalCode:'12345',city:'Town',country:'SE'}}})
-  io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'200101012383',full_name:'Mutable name'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:null,
+  io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'MUTABLE',full_name:'Mutable name'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:null,
    customerMasterdata:await prepareCustomerMasterdataSource({companyId:'company',customerId:'customer',actorUserId:'actor',environment:'test',asOf:'2026-10-01T00:00:00Z'})})
   const draft=await buildProdatZ03FromSwitch(p)
   expect(draft.rawPayload).toContain('NAD+UD+198112189876:SE2:260++Registered:Own name+Street+Town++12345+SE')
-  expect(draft.rawPayload).not.toContain('200101012383')
+  expect(draft.rawPayload).not.toContain('MUTABLE')
   expect(draft.parsedPayload?.customerMasterdataSourceContextId).toBe('00000000-0000-4000-8000-000000000111')
  })
  it('holds missing new-agreement declaration even when portal and prior DSO method look usable',async()=>{

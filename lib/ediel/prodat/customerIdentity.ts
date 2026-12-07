@@ -25,12 +25,14 @@ function field(customer: CustomerIdentitySource, key: string): string | null {
 
 /** SE1 is a 10-digit organisationsnummer and SE2 a 12-digit personnummer with
  * century (P 26.A r4 §2.6, Bil. 4 s. 126). A sole trader's organisation number
- * is the owner's personnummer, sent as 10 digits under SE1. An invalid stored
- * value stops the build instead of reaching the grid owner as 42/227. */
+ * is the owner's personnummer, sent as 10 digits under SE1. The database
+ * compares received and bound identities with the same normalisation
+ * (gridex_swedish_legal_identity_v1). An invalid value stops the build instead
+ * of reaching the grid owner as 42/227. */
 function legalIdentityValue(value: string, qualifier: SwedishProdatEndUserQualifier): string {
   const normalized = normalizeSwedishIdentityNumber(value, qualifier === 'SE1' ? 'organization' : 'person')
   if (!normalized) throw new Error('prodat_customer_identity_invalid')
-  return qualifier === 'SE1' ? normalized.value.slice(-10) : normalized.value
+  return normalized.value
 }
 
 /**
@@ -87,7 +89,7 @@ export function resolveSwedishProdatEndUserExport(input: {
   if (masterdata) {
     const nameLines = [...masterdata.endUserMasterdata.nameParts]
     return {
-      identity: { id: sanitize(masterdata.customerIdentity.id), qualifier: masterdata.customerIdentity.qualifier, name: nameLines.join(' ').trim() },
+      identity: { id: legalIdentityValue(sanitize(masterdata.customerIdentity.id), masterdata.customerIdentity.qualifier), qualifier: masterdata.customerIdentity.qualifier, name: nameLines.join(' ').trim() },
       nameLines,
       addressLines: [...masterdata.endUserMasterdata.streetParts],
       postalCode: masterdata.endUserMasterdata.postalCode || null,
