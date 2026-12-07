@@ -63,6 +63,31 @@ const SPECIAL_SITES = ['public.gridex_commit_customer_application_provisioning',
 // Pinned by GEN-capture regressions (z04c, z05c, Z02 generated facility id); left for a coordinated change.
 const UNCHANGED_SITES = ['gridex_received_sources.other_supply_scope_effect_v1', 'gridex_received_sources.gridex_apply_exact_z02_core_before_current_source_v1']
 const RAW_IDENTITY = /coalesce\(nullif\(btrim\((\w+)\.org_number\),\s*''\),\s*nullif\(btrim\(\1\.personal_number\),\s*''\)\)/g
+const TODAY_SQL = "(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date"
+const UNUSABLE = (alias: string) => `public.gridex_swedish_legal_identity_unusable_v1(${alias}.org_number,${alias}.personal_number,${TODAY_SQL})`
+// Where a NULL identity used to mean "none stored" and passed the check, the function also denies an
+// identity that is stored but cannot be normalised. Exactly these substitutions follow the identity one.
+const BIND_DENY: [string, string] = [
+  " OR own->>'customerIdentity' IS DISTINCT FROM identity OR nullif(own->>'li','') IS NULL",
+  ` OR own->>'customerIdentity' IS DISTINCT FROM identity OR (identity IS NULL AND EXISTS(SELECT FROM public.customers customer WHERE customer.id=s.customer_id AND customer.company_id=p_company_id AND ${UNUSABLE('customer')})) OR nullif(own->>'li','') IS NULL`,
+]
+const DENY: Record<string, Array<[string, string]>> = {
+  'public.ediel_bind_switch_original_before_method_v1': [BIND_DENY],
+  'public.ediel_bind_switch_correction_before_method_v1': [BIND_DENY],
+  'gridex_bilateral_prodat.bind_switch_h_v1': [BIND_DENY],
+  'gridex_bilateral_prodat.outbound_capability_v1': [[
+    "  IF customer.id IS NULL OR site.id IS NULL OR own->>'customerIdentity' IS DISTINCT FROM identity THEN RETURN NULL;END IF;",
+    `  IF customer.id IS NULL OR site.id IS NULL OR own->>'customerIdentity' IS DISTINCT FROM identity OR ${UNUSABLE('customer')} THEN RETURN NULL;END IF;`,
+  ]],
+  'gridex_regulated_supply.scope_v1': [[
+    " RETURN jsonb_build_object('companyId',c,'environment',env,'kind',kind,",
+    ` IF ${UNUSABLE('customer')} THEN RETURN NULL;END IF;\n RETURN jsonb_build_object('companyId',c,'environment',env,'kind',kind,`,
+  ]],
+  'public.gridex_gate_inbound_z02_required_payload': [[
+    "    elsif v_expected_customer_id is not null and regexp_replace(upper(v_expected_customer_id), '[^0-9A-Z]', '', 'g') <> regexp_replace(upper(v_ud_id), '[^0-9A-Z]', '', 'g') then",
+    "    elsif (v_expected_customer_qualifier is not null and v_expected_customer_id is null)\n       or (v_expected_customer_id is not null and regexp_replace(upper(v_expected_customer_id), '[^0-9A-Z]', '', 'g') <> regexp_replace(upper(v_ud_id), '[^0-9A-Z]', '', 'g')) then",
+  ]],
+}
 const NORMALISED = (alias: string) =>
   `public.gridex_swedish_legal_identity_v1(${alias}.org_number,${alias}.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date)`
 
@@ -94,6 +119,9 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
   let db: PGlite
   const before = new Map<string, { src: string; security: unknown }>()
   let legacyProvisioning: string
+  // After the GEN capture at merge, supabase/schema.sql already holds this migration: the "before"
+  // catalogue is the migrated one and the migration reapplies idempotently.
+  let captured = false
 
   const sqlNormalise = async (value: string, kind: string, today: string) =>
     (await db.query<{ v: string | null }>(`select public.gridex_normalize_swedish_identity($1, $2, $3::date) as v`, [value, kind, today])).rows[0].v
@@ -134,6 +162,8 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
     // Production retention catalog row for domain_events (the workflow commit emits events there).
     await db.exec(`insert into gridex_ediel_retention.record_class_catalog values ('portal_domain_event_history', 'domain_events',
       'ediel.retention.portal_history', 'redact_portal_domain_event_personal', '{"actor_user_id": null, "payload": {}}')`)
+    captured = (await db.query<{ v: boolean }>(
+      `select to_regprocedure('public.gridex_normalize_swedish_identity(text,text,date)') is not null as v`)).rows[0].v
     for (const name of [...IDENTITY_SITES, ...SPECIAL_SITES, ...UNCHANGED_SITES]) {
       const state = await functionState(name)
       before.set(name, { src: state.src, security: { secdef: state.secdef, config: state.config, acl: state.acl, owner: state.owner } })
@@ -146,7 +176,8 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
   }, 600_000)
 
   it('reproduces the provisioning refusal of a pending fullmakt before the migration', () => {
-    expect(legacyProvisioning).toBe('power_of_attorney_not_active')
+    // Once captured, the schema before this migration already holds the fix.
+    expect(legacyProvisioning).toBe(captured ? 'committed' : 'power_of_attorney_not_active')
   })
 
   it('gives exactly the TypeScript normalisation for every case, kind and Stockholm date', async () => {
@@ -203,7 +234,20 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
     for (const name of IDENTITY_SITES) {
       const original = before.get(name)!
       const after = await functionState(name)
-      const expected = original.src.replace(RAW_IDENTITY, (_match, alias: string) => NORMALISED(alias))
+      if (captured) {
+        // The captured body is the migrated one: reapplying changes nothing, and it carries every substitution.
+        expect(after.src, name).toBe(original.src)
+        expect(after.src.match(RAW_IDENTITY), name).toBeNull()
+        expect(after.src, name).toContain('public.gridex_swedish_legal_identity_v1(')
+        for (const [, to] of DENY[name] ?? []) expect(after.src, name).toContain(to)
+        expect({ secdef: after.secdef, config: after.config, acl: after.acl, owner: after.owner }, name).toEqual(original.security)
+        continue
+      }
+      let expected = original.src.replace(RAW_IDENTITY, (_match, alias: string) => NORMALISED(alias))
+      for (const [from, to] of DENY[name] ?? []) {
+        expect(expected.split(from).length - 1, `${name}: ${from}`).toBe(1)
+        expected = expected.replace(from, to)
+      }
       expect(expected, name).not.toBe(original.src)
       expect(after.src, name).toBe(expected)
       expect({ secdef: after.secdef, config: after.config, acl: after.acl, owner: after.owner }, name).toEqual(original.security)
@@ -214,17 +258,70 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
       expect({ secdef: after.secdef, config: after.config, acl: after.acl, owner: after.owner }, name).toEqual(before.get(name)!.security)
     }
     const basis = (await functionState('gridex_customer_masterdata.basis_v1')).src
+    if (captured) {
+      expect(basis).toBe(before.get('gridex_customer_masterdata.basis_v1')!.src)
+      expect(basis).toContain('public.gridex_normalize_swedish_identity(')
+      return
+    }
     expect(basis.replace(/ -- The projected identity[^\n]*\n -- An invalid value[^\n]*\n IF identity IS NOT NULL THEN identity:=jsonb_set\(identity,'\{id\}',coalesce\(to_jsonb\(public\.gridex_normalize_swedish_identity\([^\n]*\n/, ''))
       .toBe(before.get('gridex_customer_masterdata.basis_v1')!.src)
   })
 
   it('keeps the new functions IMMUTABLE with a locked search_path and service-role-only execute', async () => {
-    for (const fn of ['public.gridex_normalize_swedish_identity(text,text,date)', 'public.gridex_swedish_legal_identity_v1(text,text,date)']) {
+    for (const fn of ['public.gridex_normalize_swedish_identity(text,text,date)', 'public.gridex_swedish_legal_identity_v1(text,text,date)',
+      'public.gridex_swedish_legal_identity_unusable_v1(text,text,date)']) {
       const row = (await db.query(`select p.provolatile, p.prosecdef, p.proconfig,
           has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
           has_function_privilege('service_role', p.oid, 'execute') as service_role from pg_proc p where p.oid = '${fn}'::regprocedure`)).rows[0]
       expect(row).toEqual({ provolatile: 'i', prosecdef: false, proconfig: ['search_path=pg_catalog, pg_temp'], anon: false, authenticated: false, service_role: true })
     }
+  })
+
+  it('tells a stored identity with an invalid format apart from none stored', async () => {
+    const unusable = async (org: string | null, personal: string | null) => (await db.query<{ v: boolean }>(
+      `select public.gridex_swedish_legal_identity_unusable_v1($1, $2, '2026-12-07'::date) as v`, [org, personal])).rows[0].v
+    expect(await unusable(null, '19811318-9876')).toBe(true)
+    expect(await unusable('556036-07930', '811218-9876')).toBe(true)
+    expect(await unusable(null, '811218-9875')).toBe(false)
+    expect(await unusable(null, '811218-9876')).toBe(false)
+    expect(await unusable('  ', null)).toBe(false)
+    expect(await unusable(null, null)).toBe(false)
+  })
+
+  describe('the inbound Z02 gate denies a stored identity with an invalid format', () => {
+    const FACILITY = '735999000000000017'
+    const z02 = (ud: string) => [
+      "UNH+1+PRODAT:D:97A:UN:E2SE6A'", "BGM+Z02+S1E-Z02+9'",
+      `NAD+UD+${ud}:SE2:260++Syntetisk Kund++Orten++12345+SE'`,
+      `LIN+1++${FACILITY}:::9'`, "RFF+LI:S1E-LI-1'", "RFF+Z05:TST'", "CCI++Z04'CAV+E15'", "CCI++Z13'CAV+E03'",
+      `NAD+IT+${FACILITY}::9+++Gatan 1+Orten++12345+SE'`, "UNT+10+1'",
+    ].join('')
+    const gate = (personalNumber: string, ud: string) => withGraph({ id: uuid(), status: 'signed' }, async () => {
+      const request = uuid(), message = uuid(), job = uuid()
+      await db.exec('set local session_replication_role = replica')
+      await db.query(`update public.customers set personal_number = $1 where id = $2`, [personalNumber, CUSTOMER])
+      await db.query(`update public.customer_sites set street = 'Gatan 1', postal_code = '12345', city = 'Orten', country = 'SE', facility_id = $1 where id = $2`, [FACILITY, SITE])
+      await seed(db, 'public.customer_info_requests', { id: request, company_id: COMPANY, customer_id: CUSTOMER, site_id: SITE })
+      await seed(db, 'public.ediel_messages', { id: message, company_id: COMPANY, direction: 'inbound', message_family: 'PRODAT', message_code: 'Z02',
+        message_standard: 'edifact', raw_payload: z02(ud) })
+      await db.exec('set local session_replication_role = origin')
+      // Only the gate under test runs on the job; the other job triggers have their own tests.
+      await db.exec('alter table public.customer_operation_jobs disable trigger user')
+      await db.exec('alter table public.customer_operation_jobs enable trigger trg_customer_operation_job_z02_payload_validation')
+      await seed(db, 'public.customer_operation_jobs', { id: job, company_id: COMPANY, customer_id: CUSTOMER, customer_site_id: SITE,
+        job_type: 'apply_inbound_grid_owner_response', status: 'queued',
+        payload: { customer_info_request_id: request, ediel_message_id: message }, result: { z02_correlation_status: 'exact' } })
+      return (await db.query<{ status: string; reason: string | null; validation: string | null }>(
+        `select status, result->>'reason_code' as reason, result->>'z02_payload_validation_status' as validation from public.customer_operation_jobs where id = $1`, [job])).rows[0]
+    })
+
+    it('accepts the same identity in its normalised form', async () => {
+      expect(await gate('19811218-9876', '198112189876')).toEqual({ status: 'queued', reason: null, validation: 'valid' })
+    })
+
+    it('denies when the stored identity cannot be normalised instead of skipping the check', async () => {
+      expect(await gate('19811318-9876', '198113189876')).toMatchObject({ status: 'needs_review', reason: 'z02_end_user_identity_conflict' })
+    })
   })
 
   describe('website fullmakt awaiting verification', () => {
@@ -267,6 +364,59 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
       }
       expect(await statusFor('pending_verification')).toEqual({ inserted: 'draft', updated: 'draft' })
       expect(await statusFor('signed')).toEqual({ inserted: 'active', updated: 'active' })
+    })
+
+    it('activates the draft scope once the fullmakt is verified and signed', async () => {
+      const poaId = uuid(), documentId = uuid(), scopeId = uuid()
+      const result = await withGraph({ id: poaId, status: 'pending_verification' }, async () => {
+        await db.exec('set local session_replication_role = replica')
+        await seed(db, 'public.customer_authorization_documents', { id: documentId, company_id: COMPANY, customer_id: CUSTOMER,
+          site_id: SITE, power_of_attorney_id: poaId, document_type: 'power_of_attorney', status: 'uploaded' })
+        await db.exec('set local session_replication_role = origin')
+        await seed(db, 'public.authorization_scopes', { id: scopeId, company_id: COMPANY, customer_id: CUSTOMER,
+          authorization_document_id: documentId, scope_type: 'signed_customer_authorization', status: 'active' })
+        const pending = (await db.query<{ status: string }>(`select status from public.authorization_scopes where id = $1`, [scopeId])).rows[0].status
+        await db.query(`update public.powers_of_attorney set metadata = $1::jsonb, status = 'signed', signed_at = now() where id = $2`,
+          [JSON.stringify({ poa_verification: { status: 'verified', reasons: ['signature_not_verified'] } }), poaId])
+        await db.query(`update public.authorization_scopes set status = 'active' where id = $1`, [scopeId])
+        const verified = (await db.query<{ status: string }>(`select status from public.authorization_scopes where id = $1`, [scopeId])).rows[0].status
+        return { pending, verified }
+      })
+      expect(result).toEqual({ pending: 'draft', verified: 'active' })
+    })
+
+    describe('signing a fullmakt awaiting verification requires the recorded decision', () => {
+      const sign = (reasons: string[], verification: Record<string, unknown> | null, status = 'signed') => {
+        const poaId = uuid()
+        return withGraph({ id: poaId, status: 'pending_verification',
+          metadata: { poa_verification: { status: 'pending_verification', reasons } } }, async () => {
+          const metadata = verification ? { poa_verification: { reasons, ...verification } } : { poa_verification: { status: 'pending_verification', reasons } }
+          await db.query(`update public.powers_of_attorney set metadata = $1::jsonb, status = $2, signed_at = now() where id = $3`,
+            [JSON.stringify(metadata), status, poaId])
+          return (await db.query<{ status: string }>(`select status from public.powers_of_attorney where id = $1`, [poaId])).rows[0].status
+        }).catch((error: Error) => error.message)
+      }
+
+      it('refuses the status form or a direct update without the verification', async () => {
+        expect(await sign(['signature_not_verified'], null)).toBe('power_of_attorney_verification_required')
+        expect(await sign(['signature_not_verified'], null, 'active')).toBe('power_of_attorney_verification_required')
+      })
+
+      it('signs after the verification is recorded', async () => {
+        expect(await sign(['signature_not_verified'], { status: 'verified', override_reason: null })).toBe('signed')
+      })
+
+      it.each(['signer_identity_mismatch', 'signer_identity_invalid', 'customer_identity_unverified'])(
+        'requires a reasoned decision of at least 20 characters for %s', async (reason) => {
+          expect(await sign(['signature_not_verified', reason], { status: 'verified', override_reason: 'kort' }))
+            .toBe('power_of_attorney_verification_override_required')
+          expect(await sign(['signature_not_verified', reason], { status: 'verified', override_reason: 'Kontrollerat mot fullmaktsoriginalet.' }))
+            .toBe('signed')
+        })
+
+      it('still lets a pending fullmakt be revoked', async () => {
+        expect(await sign(['signer_identity_mismatch'], null, 'revoked')).toBe('revoked')
+      })
     })
   })
 })

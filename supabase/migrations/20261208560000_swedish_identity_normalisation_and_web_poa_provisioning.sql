@@ -22,6 +22,15 @@
 --    capture of main; the only change is the identity expression
 --    coalesce(nullif(btrim(x.org_number),''),nullif(btrim(x.personal_number),''))
 --    becoming public.gridex_swedish_legal_identity_v1(x.org_number,x.personal_number,<Stockholm date>).
+--    A stored identity with an invalid format normalises to NULL. Where NULL
+--    used to mean "none stored" and skipped or passed the check, the function
+--    also denies such an identity (gridex_swedish_legal_identity_unusable_v1):
+--    the three Z03 bind functions, gridex_bilateral_prodat.outbound_capability_v1,
+--    gridex_regulated_supply.scope_v1 and public.gridex_gate_inbound_z02_required_payload
+--    (rejected as z02_end_user_identity_conflict). The other functions already
+--    deny a NULL identity: they compare with IS DISTINCT FROM against a
+--    received value that must be present, test equality inside EXISTS, or
+--    return NULL for a NULL identity.
 --    Not changed here, because existing regressions pin their GEN-captured
 --    source and must be updated together with the capture:
 --    gridex_received_sources.other_supply_scope_effect_v1 and
@@ -40,6 +49,12 @@
 --    pending_verification. The manual verification on the customer card first
 --    signs the fullmakt and then turns this same draft row active
 --    (ensureAuthorizationScopeFromPowerOfAttorney); no second row is created.
+-- 6. A fullmakt awaiting verification becomes usable (signed, accepted,
+--    active, completed) only with a recorded verification decision:
+--    metadata.poa_verification.status = 'verified', and an override reason of
+--    at least 20 characters when its reasons include signer_identity_mismatch,
+--    signer_identity_invalid or customer_identity_unverified. Every other path
+--    (the status form on the customer card, a direct update) is refused.
 -- No stored data is changed.
 
 create or replace function public.gridex_normalize_swedish_identity(p_value text, p_kind text, p_today date)
@@ -154,10 +169,31 @@ $$;
 comment on function public.gridex_swedish_legal_identity_v1(text, text, date) is
   'The normalised PRODAT end-user identity of a stored customer: SE1 (10 digits) when an organisation number is stored, else SE2 (12 digits). NULL when the deciding value has an invalid format or date.';
 
+create or replace function public.gridex_swedish_legal_identity_unusable_v1(p_org_number text, p_personal_number text, p_today date)
+returns boolean
+language sql
+immutable
+parallel safe
+set search_path to 'pg_catalog', 'pg_temp'
+as $$
+  -- An identity is stored (the deciding value is not blank) but its format or
+  -- date is invalid, so it has no normalised form. Where a NULL identity used
+  -- to mean "none stored", this tells the two apart and the caller denies.
+  select coalesce(
+           nullif(btrim(coalesce(p_org_number, ''), U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF'), ''),
+           nullif(btrim(coalesce(p_personal_number, ''), U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF'), '')) is not null
+     and public.gridex_swedish_legal_identity_v1(p_org_number, p_personal_number, p_today) is null
+$$;
+
+comment on function public.gridex_swedish_legal_identity_unusable_v1(text, text, date) is
+  'True when a legal identity is stored but has an invalid format or date (gridex_swedish_legal_identity_v1 is NULL although a value exists). Callers that treat a NULL identity as none stored deny this case.';
+
 revoke all on function public.gridex_normalize_swedish_identity(text, text, date) from public, anon, authenticated;
 revoke all on function public.gridex_swedish_legal_identity_v1(text, text, date) from public, anon, authenticated;
 grant execute on function public.gridex_normalize_swedish_identity(text, text, date) to service_role;
 grant execute on function public.gridex_swedish_legal_identity_v1(text, text, date) to service_role;
+revoke all on function public.gridex_swedish_legal_identity_unusable_v1(text, text, date) from public, anon, authenticated;
+grant execute on function public.gridex_swedish_legal_identity_unusable_v1(text, text, date) to service_role;
 
 create or replace function public.gridex_authorization_scope_awaits_poa_verification_v1()
 returns trigger
@@ -190,6 +226,43 @@ drop trigger if exists authorization_scopes_await_poa_verification_tg on public.
 create trigger authorization_scopes_await_poa_verification_tg
   before insert or update of status, authorization_document_id on public.authorization_scopes
   for each row execute function public.gridex_authorization_scope_awaits_poa_verification_v1();
+
+create or replace function public.gridex_power_of_attorney_verified_before_signed_v1()
+returns trigger
+language plpgsql
+set search_path to 'pg_catalog', 'pg_temp'
+as $$
+declare
+  v_verification jsonb := coalesce(new.metadata -> 'poa_verification', '{}'::jsonb);
+  v_reasons jsonb := case when jsonb_typeof(v_verification -> 'reasons') = 'array' then v_verification -> 'reasons' else '[]'::jsonb end;
+begin
+  if old.status is distinct from 'pending_verification'
+     or new.status not in ('signed', 'accepted', 'active', 'completed') then
+    return new;
+  end if;
+  if v_verification ->> 'status' is distinct from 'verified' then
+    raise exception using errcode = '23514', message = 'power_of_attorney_verification_required',
+      detail = 'A fullmakt awaiting verification is signed only through the recorded verification decision.';
+  end if;
+  -- The same reasons as POA_VERIFICATION_OVERRIDE_REASONS in lib/customers/poaVerificationReview.ts.
+  if v_reasons ?| array['signer_identity_mismatch', 'signer_identity_invalid', 'customer_identity_unverified']
+     and length(btrim(coalesce(v_verification ->> 'override_reason', ''))) < 20 then
+    raise exception using errcode = '23514', message = 'power_of_attorney_verification_override_required',
+      detail = 'The signer is not shown to be the customer; a reasoned decision of at least 20 characters is required.';
+  end if;
+  return new;
+end;
+$$;
+
+comment on function public.gridex_power_of_attorney_verified_before_signed_v1() is
+  'Refuses pending_verification -> signed/accepted/active/completed unless metadata.poa_verification.status is verified, with an override reason (>= 20 characters) when the reasons require one.';
+
+revoke all on function public.gridex_power_of_attorney_verified_before_signed_v1() from public, anon, authenticated;
+
+drop trigger if exists powers_of_attorney_verified_before_signed_tg on public.powers_of_attorney;
+create trigger powers_of_attorney_verified_before_signed_tg
+  before update of status on public.powers_of_attorney
+  for each row execute function public.gridex_power_of_attorney_verified_before_signed_v1();
 
 -- public.gridex_commit_customer_application_provisioning: a website fullmakt awaiting verification binds the application workflow
 CREATE OR REPLACE FUNCTION public.gridex_commit_customer_application_provisioning(p_company_id uuid, p_customer_application_id uuid, p_customer_id uuid, p_customer_site_id uuid, p_metering_point_id uuid, p_contract_id uuid, p_power_of_attorney_id uuid, p_operation_id uuid, p_state text, p_snapshot jsonb DEFAULT '{}'::jsonb) RETURNS TABLE(operation_id uuid, state text, workflow_id uuid, continuation_job_id uuid)
@@ -528,7 +601,7 @@ BEGIN
   OR (r.payload->>'environment') IS DISTINCT FROM m.environment OR r.source_type IS DISTINCT FROM 'supplier_switch_request' OR r.source_id IS DISTINCT FROM s.id OR r.operation_id IS DISTINCT FROM s.id OR r.request_type IS DISTINCT FROM 'supplier_switch' OR r.customer_id IS DISTINCT FROM s.customer_id OR r.site_id IS DISTINCT FROM m.site_id OR r.metering_point_id IS DISTINCT FROM mp.id
   OR c.customer_id IS DISTINCT FROM s.customer_id OR c.metering_point_id IS DISTINCT FROM mp.id OR (c.status IN('signed','active')) IS NOT TRUE OR c.signed_at IS NULL OR nullif(c.signed_version,'') IS NULL
   OR mp.customer_id IS DISTINCT FROM s.customer_id OR mp.site_id IS DISTINCT FROM m.site_id OR own->>'installationPoint' IS DISTINCT FROM coalesce(nullif(mp.ediel_metering_point_id,''),nullif(mp.meter_point_id,'')) OR own->>'installationAgency' IS DISTINCT FROM '9'
-  OR own->>'customerQualifier' IS DISTINCT FROM identity_qualifier OR own->>'customerAgency' IS DISTINCT FROM '260' OR own->>'reason' IS DISTINCT FROM expected_reason OR own->>'customerIdentity' IS DISTINCT FROM identity OR nullif(own->>'li','') IS NULL
+  OR own->>'customerQualifier' IS DISTINCT FROM identity_qualifier OR own->>'customerAgency' IS DISTINCT FROM '260' OR own->>'reason' IS DISTINCT FROM expected_reason OR own->>'customerIdentity' IS DISTINCT FROM identity OR (identity IS NULL AND EXISTS(SELECT FROM public.customers customer WHERE customer.id=s.customer_id AND customer.company_id=p_company_id AND public.gridex_swedish_legal_identity_unusable_v1(customer.org_number,customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date))) OR nullif(own->>'li','') IS NULL
   OR gridex_received_sources.permission_date_v1(own->>'start') IS DISTINCT FROM s.requested_start_date THEN RAISE EXCEPTION 'switch_original_owned_source_required';END IF;
  PERFORM public.gridex_assert_supplier_switch_ready(p_company_id,c.id);
  before_state:=to_jsonb(s);
@@ -589,7 +662,7 @@ BEGIN
   OR (r.payload->>'environment') IS DISTINCT FROM m.environment OR r.source_type IS DISTINCT FROM 'manual' OR r.source_id IS DISTINCT FROM i.id OR r.operation_id IS DISTINCT FROM op.id OR r.request_type IS DISTINCT FROM 'supplier_switch' OR r.customer_id IS DISTINCT FROM s.customer_id OR r.site_id IS DISTINCT FROM m.site_id OR r.metering_point_id IS DISTINCT FROM mp.id
   OR c.id IS DISTINCT FROM old_origin.contract_id OR gridex_received_sources.production_contract_hash_v1(c) IS DISTINCT FROM old_origin.contract_hash OR c.customer_id IS DISTINCT FROM s.customer_id OR c.metering_point_id IS DISTINCT FROM mp.id OR (c.status IN('signed','active')) IS NOT TRUE OR c.signed_at IS NULL OR nullif(c.signed_version,'') IS NULL
   OR mp.customer_id IS DISTINCT FROM s.customer_id OR mp.site_id IS DISTINCT FROM m.site_id OR own->>'installationPoint' IS DISTINCT FROM coalesce(nullif(mp.ediel_metering_point_id,''),nullif(mp.meter_point_id,'')) OR own->>'installationAgency' IS DISTINCT FROM '9'
-  OR own->>'customerQualifier' IS DISTINCT FROM identity_qualifier OR own->>'customerAgency' IS DISTINCT FROM '260' OR own->>'reason' IS DISTINCT FROM expected_reason OR own->>'customerIdentity' IS DISTINCT FROM identity OR nullif(own->>'li','') IS NULL
+  OR own->>'customerQualifier' IS DISTINCT FROM identity_qualifier OR own->>'customerAgency' IS DISTINCT FROM '260' OR own->>'reason' IS DISTINCT FROM expected_reason OR own->>'customerIdentity' IS DISTINCT FROM identity OR (identity IS NULL AND EXISTS(SELECT FROM public.customers customer WHERE customer.id=s.customer_id AND customer.company_id=p_company_id AND public.gridex_swedish_legal_identity_unusable_v1(customer.org_number,customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date))) OR nullif(own->>'li','') IS NULL
   OR (own-'li'-'line') IS DISTINCT FROM (old_origin.original_object-'li'-'line') OR gridex_received_sources.permission_date_v1(own->>'start') IS DISTINCT FROM s.requested_start_date THEN RAISE EXCEPTION 'switch_original_owned_source_required';END IF;
  PERFORM public.gridex_assert_supplier_switch_ready(p_company_id,c.id);
  before_state:=to_jsonb(s);
@@ -638,7 +711,7 @@ BEGIN
   OR (r.payload->>'environment') IS DISTINCT FROM m.environment OR r.source_type IS DISTINCT FROM 'supplier_switch_request' OR r.source_id IS DISTINCT FROM s.id OR r.operation_id IS DISTINCT FROM s.id OR r.request_type IS DISTINCT FROM 'supplier_switch' OR r.customer_id IS DISTINCT FROM s.customer_id OR r.site_id IS DISTINCT FROM m.site_id OR r.metering_point_id IS DISTINCT FROM mp.id
   OR c.customer_id IS DISTINCT FROM s.customer_id OR c.metering_point_id IS DISTINCT FROM mp.id OR (c.status IN('signed','active')) IS NOT TRUE OR c.signed_at IS NULL OR nullif(c.signed_version,'') IS NULL
   OR mp.customer_id IS DISTINCT FROM s.customer_id OR mp.site_id IS DISTINCT FROM m.site_id OR own->>'installationPoint' IS DISTINCT FROM coalesce(nullif(mp.ediel_metering_point_id,''),nullif(mp.meter_point_id,'')) OR own->>'installationAgency' IS DISTINCT FROM '9'
-  OR own->>'customerQualifier' IS DISTINCT FROM identity_qualifier OR own->>'customerAgency' IS DISTINCT FROM '260' OR own->>'reason' IS DISTINCT FROM expected_reason OR own->>'customerIdentity' IS DISTINCT FROM identity OR nullif(own->>'li','') IS NULL
+  OR own->>'customerQualifier' IS DISTINCT FROM identity_qualifier OR own->>'customerAgency' IS DISTINCT FROM '260' OR own->>'reason' IS DISTINCT FROM expected_reason OR own->>'customerIdentity' IS DISTINCT FROM identity OR (identity IS NULL AND EXISTS(SELECT FROM public.customers customer WHERE customer.id=s.customer_id AND customer.company_id=p_company_id AND public.gridex_swedish_legal_identity_unusable_v1(customer.org_number,customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date))) OR nullif(own->>'li','') IS NULL
   OR gridex_received_sources.permission_date_v1(own->>'start') IS DISTINCT FROM s.requested_start_date THEN RAISE EXCEPTION 'switch_original_owned_source_required';END IF;
  PERFORM public.gridex_assert_supplier_switch_ready(p_company_id,c.id);
  before_state:=to_jsonb(s);
@@ -1856,7 +1929,7 @@ BEGIN
   IF coalesce(cardinality(ids),0)<>1 THEN RETURN NULL;END IF;SELECT * INTO point FROM public.metering_points WHERE id=ids[1] AND company_id=c;
   SELECT * INTO customer FROM public.customers WHERE id=point.customer_id AND company_id=c;SELECT * INTO site FROM public.customer_sites WHERE id=coalesce(point.customer_site_id,point.site_id) AND company_id=c AND customer_id=point.customer_id;
   identity:=public.gridex_swedish_legal_identity_v1(customer.org_number,customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date);
-  IF customer.id IS NULL OR site.id IS NULL OR own->>'customerIdentity' IS DISTINCT FROM identity THEN RETURN NULL;END IF;
+  IF customer.id IS NULL OR site.id IS NULL OR own->>'customerIdentity' IS DISTINCT FROM identity OR public.gridex_swedish_legal_identity_unusable_v1(customer.org_number,customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date) THEN RETURN NULL;END IF;
   own:=own||jsonb_build_object('identityAgency',(SELECT t#>>'{elements,3,3}' FROM jsonb_array_elements(gridex_received_sources.wire_tokens_bounded_v1(raw,10000))t WHERE t->>'tag'='LIN' AND t#>>'{elements,3,0}'=own->>'point' LIMIT 1));
   IF (own->>'identityAgency' IN('9','89')) IS NOT TRUE THEN RETURN NULL;END IF;
   event_at:=gridex_received_sources.permission_time_v1(own->>CASE kind WHEN 'normal_start_h' THEN 'start' ELSE 'end' END);IF event_at IS NULL THEN RETURN NULL;END IF;
@@ -1926,6 +1999,7 @@ BEGIN
  SELECT jsonb_build_object('profile',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM public.tenant_ediel_profiles p WHERE company_id=c AND environment=env AND market='electricity' AND is_enabled AND valid_from<=now() AND (valid_to IS NULL OR now()<valid_to)),
  'identifiers',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM public.tenant_actor_identifiers i WHERE company_id=c AND environment=env AND actor_id=legal AND identifier_type='EdielId' AND valid_from<=now() AND (valid_to IS NULL OR now()<valid_to)),
  'roles',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM public.tenant_actor_roles r WHERE company_id=c AND environment=env AND actor_id=legal AND role_code='electricity_supplier' AND valid_from<=now() AND (valid_to IS NULL OR now()<valid_to))) INTO legal_binding;
+ IF public.gridex_swedish_legal_identity_unusable_v1(customer.org_number,customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date) THEN RETURN NULL;END IF;
  RETURN jsonb_build_object('companyId',c,'environment',env,'kind',kind,'contractId',contract.id,'contractHash',gridex_received_sources.production_contract_hash_v1(contract),'contractDocumentBinding',to_jsonb(doc),'signatureHash',sig,
  'customerId',customer.id,'customerIdentity',public.gridex_swedish_legal_identity_v1(customer.org_number,customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date),'customerHash',encode(sha256(convert_to(to_jsonb(customer)::text,'UTF8')),'hex'),
  'meteringPointId',point.id,'point',point.ediel_metering_point_id,'identityAgency',selector->>'identityAgency','pointHash',encode(sha256(convert_to(to_jsonb(point)::text,'UTF8')),'hex'),'siteHash',encode(sha256(convert_to(to_jsonb(site)::text,'UTF8')),'hex'),
@@ -2247,7 +2321,8 @@ begin
       v_reason_code := 'z02_installation_id_line_item_mismatch'; v_reason_text := 'Z02 NAD+IT anläggnings-ID matchar inte LIN fält 209.';
     elsif v_expected_facility_id is not null and regexp_replace(upper(v_expected_facility_id), '[^0-9A-Z]', '', 'g') <> regexp_replace(upper(v_lin), '[^0-9A-Z]', '', 'g') then
       v_reason_code := 'z02_facility_identifier_conflict'; v_reason_text := 'Z02 anläggnings-ID matchar inte den anläggning som Gridex frågade om.';
-    elsif v_expected_customer_id is not null and regexp_replace(upper(v_expected_customer_id), '[^0-9A-Z]', '', 'g') <> regexp_replace(upper(v_ud_id), '[^0-9A-Z]', '', 'g') then
+    elsif (v_expected_customer_qualifier is not null and v_expected_customer_id is null)
+       or (v_expected_customer_id is not null and regexp_replace(upper(v_expected_customer_id), '[^0-9A-Z]', '', 'g') <> regexp_replace(upper(v_ud_id), '[^0-9A-Z]', '', 'g')) then
       v_reason_code := 'z02_end_user_identity_conflict'; v_reason_text := 'Z02 elanvändaridentitet matchar inte kunden i originating Z01.';
     elsif v_expected_customer_qualifier is not null and upper(coalesce(v_ud_qualifier,'')) <> v_expected_customer_qualifier then
       v_reason_code := 'z02_end_user_qualifier_conflict'; v_reason_text := 'Z02 elanvändarens ID-kvalificerare matchar inte kundens juridiska identitet.';

@@ -274,12 +274,20 @@ export default function CustomerOperationsCard({
  defaultValue={latestPowerOfAttorney?.status ?? 'draft'}
  className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 "
  >
+ {String(latestPowerOfAttorney?.status) === 'pending_verification' ? (
+ <option value="pending_verification">Väntar på verifiering</option>
+ ) : null}
  <option value="draft">Förbereds</option>
  <option value="sent">Skickad</option>
- <option value="signed">Signerad</option>
+ <option value="signed" disabled={String(latestPowerOfAttorney?.status) === 'pending_verification'}>Signerad</option>
  <option value="expired">Expired</option>
  <option value="revoked">Revoked</option>
  </select>
+ {String(latestPowerOfAttorney?.status) === 'pending_verification' ? (
+ <span className="text-xs text-amber-800">
+ Fullmakten väntar på verifiering. Signera den med Verifiera på fullmaktsdokumentet, där skälen visas och ett motiverat beslut kan krävas.
+ </span>
+ ) : null}
  </label>
 
  <label className="grid gap-2">

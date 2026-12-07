@@ -10,7 +10,8 @@ import { getCustomerSiteById, getMeteringPointById, saveCustomerSite, saveMeteri
 import { customerSiteInputSchema, meteringPointInputSchema, parseCheckbox } from "@/lib/masterdata/validators"
 import { supabaseService } from "@/lib/supabase/service"
 
-import { savePowerOfAttorney, syncCustomerOperationsForCustomer, syncCustomerOperationsForSite } from "@/lib/operations/db"
+import { getPowerOfAttorneyById, savePowerOfAttorney, syncCustomerOperationsForCustomer, syncCustomerOperationsForSite } from "@/lib/operations/db"
+import { assertPoaStatusChangeAllowed } from "@/lib/customers/poaVerificationReview"
 
 import type { CustomerAuthorizationDocumentRow, SupplierSwitchRequestType } from "@/lib/operations/types"
 
@@ -1001,6 +1002,12 @@ export async function createPowerOfAttorneyAction(
     customerId,
     powerOfAttorneyId,
   });
+  // A fullmakt awaiting verification is signed only by "Verifiera" (decision,
+  // metadata and audit entry); this form cannot bypass it.
+  if (powerOfAttorneyId) {
+    const existing = await getPowerOfAttorneyById(supabase, powerOfAttorneyId);
+    assertPoaStatusChangeAllowed(existing?.status, formValue(formData, "status"));
+  }
 
   const saved = await savePowerOfAttorney(supabase, {
     id: powerOfAttorneyId,

@@ -14,8 +14,27 @@ const REASON_LABELS: Record<string, string> = {
   signer_authority_unverified: 'Kontrollera att undertecknaren är behörig företrädare (firmatecknare).',
 }
 
-/** Reasons that show the signer is not, or cannot be shown to be, the customer. */
-const OVERRIDE_REASONS = new Set(['signer_identity_mismatch', 'signer_identity_invalid'])
+/** Reasons that show the signer is not, or cannot be shown to be, the customer
+ * (also when the customer's own identity cannot be read to compare with). The
+ * database trigger gridex_power_of_attorney_verified_before_signed_v1 uses the
+ * same list. */
+export const POA_VERIFICATION_OVERRIDE_REASONS: readonly string[] = ['signer_identity_mismatch', 'signer_identity_invalid', 'customer_identity_unverified']
+const OVERRIDE_REASONS = new Set(POA_VERIFICATION_OVERRIDE_REASONS)
+
+/** Statuses that make a fullmakt usable (Z03 and other fullmakt-gated steps). */
+const UNLOCKING_STATUSES = new Set(['signed', 'accepted', 'active', 'completed'])
+
+/**
+ * A fullmakt awaiting verification is signed only through the verification
+ * ("Verifiera" on the document), which records the decision and the audit
+ * entry. Any other form that would set an unlocking status is refused; the
+ * database trigger refuses it as well.
+ */
+export function assertPoaStatusChangeAllowed(currentStatus: string | null | undefined, requestedStatus: string | null | undefined): void {
+  if (currentStatus === 'pending_verification' && UNLOCKING_STATUSES.has(String(requestedStatus ?? ''))) {
+    throw new Error('Fullmakten väntar på verifiering. Verifiera den med "Verifiera" på fullmaktsdokumentet, där skälen visas och ett motiverat beslut kan krävas.')
+  }
+}
 
 export const POA_VERIFICATION_OVERRIDE_MIN_LENGTH = 20
 
