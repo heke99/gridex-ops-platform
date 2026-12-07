@@ -12,7 +12,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => {
   class Query {
     filters: Array<[string, string, unknown]> = []; orders: Array<[string, boolean]> = []
-    maximum = Infinity; offset = 0; mode = 'select'; fields = ''; embedFilters: Array<[string, unknown]> = []; pending: Row[] = []; patch: Row = {}; head = false
+    maximum = Infinity; offset = 0; mode = 'select'; fields = ''; embedFilters: Array<[string, unknown]> = []; embedOrders: Array<[string, boolean]> = []; pending: Row[] = []; patch: Row = {}; head = false
     constructor(readonly table: string) {}
     select(fields?: string, options?: { head?: boolean }) { this.fields = fields ?? ''; this.head = Boolean(options?.head); return this }
     eq(key: string, value: unknown) {
@@ -30,7 +30,12 @@ vi.mock('@/lib/supabase/service', () => {
     lt(key: string, value: unknown) { this.filters.push(['lt', key, value]); return this }
     lte(key: string, value: unknown) { this.filters.push(['lte', key, value]); return this }
     or(value: string) { this.filters.push(['or', '', value]); return this }
-    order(key: string, options: { ascending?: boolean } = {}) { this.orders.push([key, options.ascending ?? true]); return this }
+    order(key: string, options: { ascending?: boolean; referencedTable?: string } = {}) {
+      // A referenced-table order sorts only the embedded rows, as in PostgREST.
+      if (options.referencedTable) this.embedOrders.push([key, options.ascending ?? true])
+      else this.orders.push([key, options.ascending ?? true])
+      return this
+    }
     limit(value: number) { this.maximum = value; return this }
     range(from: number, to: number) { this.offset = from; this.maximum = to - from + 1; return this }
     insert(value: Row | Row[]) { this.mode = 'insert'; this.pending = (Array.isArray(value) ? value : [value]); return this }
@@ -86,6 +91,16 @@ vi.mock('@/lib/supabase/service', () => {
         rows = rows.map(row => ({ ...row, [alias]: (io.rows[child] ?? [])
           .filter(item => item.customer_application_id === row.id && this.embedFilters.every(([key, value]) => item[key] === value))
           .map(item => Object.fromEntries(columns.split(',').map(column => [column, item[column] ?? null]))) }))
+      }
+      // Price options embed their area prices through the composite tenant FK
+      // (company_id, contract_price_option_id) -> contract_price_options(company_id, id).
+      const areaEmbed = /contract_price_option_area_prices!contract_area_prices_company_option_fk\(([^)]*)\)/.exec(this.fields)
+      if (areaEmbed && this.mode === 'select') {
+        const columns = areaEmbed[1].split(',')
+        rows = rows.map(row => ({ ...row, contract_price_option_area_prices: (io.rows.contract_price_option_area_prices ?? [])
+          .filter(item => item.contract_price_option_id === row.id && item.company_id === row.company_id && this.embedFilters.every(([key, value]) => item[key] === value))
+          .sort((a, b) => { for (const [key, ascending] of this.embedOrders) { if (a[key] !== b[key]) return (String(a[key]) < String(b[key]) ? -1 : 1) * (ascending ? 1 : -1) } return 0 })
+          .map(item => Object.fromEntries(columns.map(column => [column, item[column] ?? null]))) }))
       }
       return { data: this.head ? null : single ? rows[0] ?? null : rows, error: null, count: rows.length }
     }

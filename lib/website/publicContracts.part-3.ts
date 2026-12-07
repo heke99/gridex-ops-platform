@@ -14,6 +14,8 @@ import { clean, customerTypeAllowed, mapOfferRow, numberOrNull, objectValue, pub
 import type { PortfolioPricingRows, PublicPriceOptionDiagnostic, PublishedPriceOptions } from './publicContracts.part-2'
 import { dateIsActive, hasExactCanonicalLegalVersions, isWebsitePublishedRow, loadLegalVersionsByBundle, loadPublicationReadinessByVersion, stockholmDate } from './publicContracts.part-2'
 
+const AREA_PRICE_EMBED = "contract_price_option_area_prices";
+
 export async function loadPublishedPriceOptions(
   companyId: string,
   offers: PublicContractOffer[],
@@ -27,39 +29,38 @@ export async function loadPublishedPriceOptions(
   );
   if (publicationIds.length === 0) return new Map();
 
+  // Area prices are embedded through the composite tenant foreign key
+  // (company_id, contract_price_option_id) so options and their prices arrive
+  // in one Data API round trip instead of two dependent reads on the public
+  // contract feed's critical path. Both levels stay filtered to the tenant.
   const optionQuery = await supabaseService
     .from("contract_price_options")
     .select(
-      "id,company_id,contract_product_version_id,price_plan_version_id,contract_publication_version_id,option_reference,option_code,customer_name,contract_type,customer_type,binding_months,notice_months,auto_renew_enabled,renewal_term_months,is_default,selection_required,valid_from,valid_to,earliest_start_date,latest_start_date,status,sort_order,metadata",
+      `id,company_id,contract_product_version_id,price_plan_version_id,contract_publication_version_id,option_reference,option_code,customer_name,contract_type,customer_type,binding_months,notice_months,auto_renew_enabled,renewal_term_months,is_default,selection_required,valid_from,valid_to,earliest_start_date,latest_start_date,status,sort_order,metadata,${AREA_PRICE_EMBED}!contract_area_prices_company_option_fk(company_id,contract_price_option_id,price_row_reference,price_area,amount,unit,valid_from,valid_to,status)`,
     )
     .eq("company_id", companyId)
     .in("contract_publication_version_id", publicationIds)
+    .eq(`${AREA_PRICE_EMBED}.company_id`, companyId)
     .order("sort_order", { ascending: true })
-    .order("option_reference", { ascending: true });
+    .order("option_reference", { ascending: true })
+    .order("price_area", { referencedTable: AREA_PRICE_EMBED, ascending: true });
   if (optionQuery.error) throw optionQuery.error;
 
   const optionRows = (optionQuery.data ?? []) as Array<Record<string, unknown>>;
-  const optionIds = optionRows.map((row) => String(row.id));
-  const areaRows =
-    optionIds.length === 0
-      ? []
-      : await (async () => {
-          const result = await supabaseService
-            .from("contract_price_option_area_prices")
-            .select(
-              "contract_price_option_id,price_row_reference,price_area,amount,unit,valid_from,valid_to,status",
-            )
-            .eq("company_id", companyId)
-            .in("contract_price_option_id", optionIds)
-            .order("price_area", { ascending: true });
-          if (result.error) throw result.error;
-          return (result.data ?? []) as Array<Record<string, unknown>>;
-        })();
-
   const areasByOption = new Map<string, Array<Record<string, unknown>>>();
-  for (const row of areaRows) {
-    const optionId = String(row.contract_price_option_id);
-    areasByOption.set(optionId, [...(areasByOption.get(optionId) ?? []), row]);
+  for (const row of optionRows) {
+    const optionId = String(row.id);
+    const embedded = Array.isArray(row[AREA_PRICE_EMBED])
+      ? (row[AREA_PRICE_EMBED] as Array<Record<string, unknown>>)
+      : [];
+    areasByOption.set(
+      optionId,
+      embedded.filter(
+        (area) =>
+          String(area.company_id) === companyId &&
+          String(area.contract_price_option_id) === optionId,
+      ),
+    );
   }
 
   const today = stockholmDate();
@@ -590,9 +591,7 @@ export async function listPublicContractOffers(input: {
   // the tenant, so they are read together instead of as three sequential round
   // trips (measured: load was ~87 % of public-contracts latency). Each was
   // already a separate statement; consistency is still enforced below.
-  const [tenantSlug, deliveryReadiness, primary] = await Promise.all([
-    loadCompanySlugById(input.client.company_id),
-    loadCanonicalDeliveryReadiness(input.client.company_id, "website"),
+  const primaryRead = Promise.resolve(
     supabaseService
       .from("canonical_visible_public_contracts_v")
       .select(CANONICAL_VISIBLE_CONTRACT_SELECT)
@@ -600,12 +599,38 @@ export async function listPublicContractOffers(input: {
       .eq("is_archived", false)
       .order("sort_order", { ascending: true })
       .order("public_name", { ascending: true }),
+  );
+  const offersRead = primaryRead.then((primary) =>
+    primary.error
+      ? null
+      : ((primary.data ?? []) as unknown as Array<Record<string, unknown>>)
+          .filter(isWebsitePublishedRow)
+          .map(mapOfferRow),
+  );
+  // The publication, legal, portfolio and price-option reads need only the
+  // feed rows, so they start as soon as those arrive instead of also waiting
+  // for the slug and the canonical readiness view. Their results are used only
+  // after every consistency check below has passed; if a check throws first,
+  // the speculative read outcome is deliberately discarded.
+  const loadRelated = (loaded: PublicContractOffer[]) =>
+    Promise.all([
+      loadPublicationReadinessByVersion(input.client.company_id, loaded),
+      loadLegalVersionsByBundle(input.client.company_id, loaded),
+      loadPortfolioPricingByOffer(input.client.company_id, loaded),
+      loadPublishedPriceOptions(input.client.company_id, loaded),
+    ]);
+  const relatedRead = offersRead.then((loaded) =>
+    loaded === null ? null : loadRelated(loaded),
+  );
+  relatedRead.catch(() => undefined);
+  const [tenantSlug, deliveryReadiness, primary] = await Promise.all([
+    loadCompanySlugById(input.client.company_id),
+    loadCanonicalDeliveryReadiness(input.client.company_id, "website"),
+    primaryRead,
   ]);
 
   if (primary.error) throw primary.error;
-  const offers = ((primary.data ?? []) as unknown as Array<Record<string, unknown>>)
-    .filter(isWebsitePublishedRow)
-    .map(mapOfferRow);
+  const offers = (await offersRead) as PublicContractOffer[];
   const readinessForRequest = deliveryReadiness.filter((row) => {
     const customerType = clean(row.customer_type);
     return (
@@ -659,12 +684,7 @@ export async function listPublicContractOffers(input: {
     legalByBundle,
     portfolioByOffer,
     priceOptionsByPublication,
-  ] = await Promise.all([
-    loadPublicationReadinessByVersion(input.client.company_id, offers),
-    loadLegalVersionsByBundle(input.client.company_id, offers),
-    loadPortfolioPricingByOffer(input.client.company_id, offers),
-    loadPublishedPriceOptions(input.client.company_id, offers),
-  ]);
+  ] = (await relatedRead)!;
 
   const result: PublicContractOffer[] = [];
   const consistencyIssues: PublicContractFeedConsistencyIssue[] = [];
