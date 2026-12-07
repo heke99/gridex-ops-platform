@@ -16,6 +16,8 @@ import type { SupplierSwitchRequestRow, SwitchReadinessResult } from '@/lib/oper
 import type { EdielEnvironment } from '@/lib/ediel/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { isUuid } from '@/lib/validation/uuid'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { customerIdentityChecksumValid } from '@/lib/ediel/prodat/customerIdentity'
 
 /**
  * Unified supplier switch readiness.
@@ -213,15 +215,61 @@ export async function checkSupplierSwitchReadiness(
     blockers.push({ ...blocker, source: 'contract' })
   }
 
+  // The contract the switch is for: the request's exact contract, the caller's,
+  // or the latest signed contract for the site. Resolved before the POA gate,
+  // which (like gridex_supplier_switch_power_of_attorney_v1) binds to it.
+  let effectiveContractId = contractScopeUnverified ? null : exactRequestContractId ?? input.contractId ?? null
+  if (!effectiveContractId && !contractScopeUnverified) {
+    let contractQuery = supabaseService
+      .from('customer_contracts')
+      .select('id')
+      .eq('company_id', input.companyId)
+      .eq('customer_id', input.customerId)
+      .eq('status', 'signed')
+      .order('signed_at', { ascending: false })
+      .limit(1)
+    contractQuery = contractQuery.or(`customer_site_id.eq.${input.siteId},site_id.eq.${input.siteId}`)
+    const candidate = await contractQuery.maybeSingle()
+    if (!candidate.error && candidate.data?.id) effectiveContractId = String(candidate.data.id)
+  }
+
+  // The fullmakt's metering point is compared with the contract's point, as in
+  // gridex_supplier_switch_power_of_attorney_v1 (the Z03 is sent for the
+  // contract). Without a readable contract the selected switch's point is used.
+  let targetMeteringPointId: string | null | undefined = selectedSwitch?.metering_point_id ?? undefined
+  if (effectiveContractId) {
+    const contractPoint = await tenantSelect(input.companyId, 'customer_contracts', 'id,metering_point_id')
+      .eq('id', effectiveContractId)
+      .maybeSingle()
+    const contractRow = contractPoint.data as { id?: unknown; metering_point_id?: unknown } | null
+    if (!contractPoint.error && contractRow?.id) {
+      targetMeteringPointId = typeof contractRow.metering_point_id === 'string' ? contractRow.metering_point_id : null
+    }
+  }
+
   const meteringPoints = await listMeteringPointsForSite(supabaseService, site.id)
   const powersOfAttorney = await listPowersOfAttorneyByCustomerId(supabaseService, input.customerId, {
     companyId: input.companyId,
   })
+  // The fullmakt's point may be linked to the site by customer_site_id only,
+  // which the SQL gate accepts; a failed read only narrows the accepted points.
+  let poaMeteringPoints: MeteringPointRow[] = []
+  try {
+    const linked = await tenantSelect(input.companyId, 'metering_points', 'id,company_id,customer_id,site_id,customer_site_id')
+      .or(`site_id.eq.${site.id},customer_site_id.eq.${site.id}`)
+    if (!linked.error && Array.isArray(linked.data)) poaMeteringPoints = linked.data as unknown as MeteringPointRow[]
+  } catch {
+    poaMeteringPoints = []
+  }
 
+  // The POA must cover the contract and its metering point at evaluation time.
   const siteReadiness = evaluateSiteSwitchReadiness({
     site,
     meteringPoints,
     powersOfAttorney,
+    meteringPointId: targetMeteringPointId,
+    contractId: effectiveContractId ?? undefined,
+    poaMeteringPoints,
     now: input.now,
   })
 
@@ -284,30 +332,34 @@ export async function checkSupplierSwitchReadiness(
     }
   }
 
+  // 1c. Customer legal identity. PRODAT sends the stored identity whenever its
+  // format is valid; a wrong check digit is a warning, not a blocker, until the
+  // identity backfill corrects stored data. The read is advisory: on failure no
+  // warning is added and the PRODAT build still enforces the format.
+  try {
+    const { data: customerIdentity } = await tenantSelect(input.companyId, 'customers', 'org_number,personal_number')
+      .eq('id', input.customerId)
+      .maybeSingle()
+    if (customerIdentityChecksumValid(customerIdentity as Record<string, unknown> | null, input.now) === false) {
+      warnings.push({
+        code: 'customer_identity_checksum_invalid',
+        message: 'Kundens person- eller organisationsnummer har fel kontrollsiffra. Kontrollera identiteten mot kundens underlag; bytet skickas med det lagrade numret.',
+        source: 'legal',
+      })
+    }
+  } catch {
+    // Advisory only; see above.
+  }
+
   // 2. Exact agreement chain. Missing schema is fail-closed: neither service
   // role nor a direct Ediel call may turn an unverifiable contract into a send.
   let contractSnapshot: Record<string, unknown> | null = null
-  let effectiveContractId = exactRequestContractId ?? input.contractId ?? null
   if (contractScopeUnverified) {
-    effectiveContractId = null
     blockers.push({
       code: 'contract_scope_unverified',
       message: 'Leverantörsbytesärendet har motstridiga eller ogiltiga avtalsreferenser.',
       source: 'contract',
     })
-  }
-  if (!effectiveContractId && !contractScopeUnverified) {
-    let contractQuery = supabaseService
-      .from('customer_contracts')
-      .select('id')
-      .eq('company_id', input.companyId)
-      .eq('customer_id', input.customerId)
-      .eq('status', 'signed')
-      .order('signed_at', { ascending: false })
-      .limit(1)
-    contractQuery = contractQuery.or(`customer_site_id.eq.${input.siteId},site_id.eq.${input.siteId}`)
-    const candidate = await contractQuery.maybeSingle()
-    if (!candidate.error && candidate.data?.id) effectiveContractId = String(candidate.data.id)
   }
 
   let legalAcceptanceCount = 0

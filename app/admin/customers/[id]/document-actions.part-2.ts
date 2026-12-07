@@ -12,8 +12,9 @@ import { archiveCustomerAuthorizationDocument, createAuditLogEntry, getCustomerA
 
 import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutomation'
 
-import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCoverage, powerOfAttorneyCoverageFromScopes, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
+import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCoverage, powerOfAttorneyCoverageFromScopes, requeueCustomerApplicationContinuationAfterVerifiedPowerOfAttorney, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
+import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
@@ -636,6 +637,30 @@ Verifierad manuellt från kundkortet.`
     if (immutableScopes.length === 0) {
       throw new Error('Fullmaktens signerade scope saknas och får inte antas vid verifiering.')
     }
+    // A website claim awaiting verification: a signer who is not shown to be
+    // the customer needs an explicit, reasoned decision. The verification RPC
+    // reads the reasons from the stored row, records metadata.poa_verification,
+    // sets status signed and writes the audit entry in one transaction; no
+    // other path can sign it (trigger powers_of_attorney_verified_before_signed_tg).
+    const pendingRow = linkedPowerOfAttorney as unknown as Record<string, unknown>
+    const verificationReview = reviewPoaVerification(pendingRow)
+    const overrideReason = requirePoaVerificationDecision(verificationReview, formValue(formData, 'verification_override_reason'))
+    if (verificationReview.pending) {
+      const { data: verification, error: verificationError } = await (supabase.rpc as unknown as (
+        fn: string, args: Record<string, unknown>) => Promise<{ data: { power_of_attorney_id?: string; status?: string } | null; error: Error | null }>)(
+        'gridex_verify_power_of_attorney_v1',
+        { p_power_of_attorney_id: linkedPowerOfAttorney.id, p_decision_reason: overrideReason },
+      )
+      if (verificationError) throw verificationError
+      if (verification?.power_of_attorney_id !== linkedPowerOfAttorney.id || verification.status !== 'signed') {
+        throw new Error('Fullmakten kunde inte verifieras.')
+      }
+      const verified = await getPowerOfAttorneyById(supabase, linkedPowerOfAttorney.id)
+      if (!verified || verified.status !== 'signed') throw new Error('Fullmakten kunde inte verifieras.')
+      linkedPowerOfAttorney = verified
+    } else {
+      assertPoaStatusChangeAllowed(pendingRow, 'signed')
+    }
     linkedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       id: linkedPowerOfAttorney.id,
       customer_id: linkedPowerOfAttorney.customer_id,
@@ -647,11 +672,14 @@ Verifierad manuellt från kundkortet.`
       valid_to: linkedPowerOfAttorney.valid_to,
       document_path: linkedPowerOfAttorney.document_path ?? existingDocument.file_path,
       reference: linkedPowerOfAttorney.reference ?? existingDocument.reference,
-      notes: linkedPowerOfAttorney.notes
-        ? `${linkedPowerOfAttorney.notes}
+      // The RPC has already noted the verification.
+      notes: verificationReview.pending
+        ? linkedPowerOfAttorney.notes
+        : linkedPowerOfAttorney.notes
+          ? `${linkedPowerOfAttorney.notes}
 
 Verifierad manuellt från kundkortet.`
-        : 'Verifierad manuellt från kundkortet.',
+          : 'Verifierad manuellt från kundkortet.',
       scopeSummary: linkedPowerOfAttorney.scope_summary ?? { scopes: immutableScopes },
       signedScopes: immutableScopes,
       companyId: actionContext.companyId,
@@ -705,6 +733,12 @@ Verifierad manuellt från kundkortet.`
     siteId,
     powerOfAttorneyId,
     authorizationDocumentId: document.id,
+  })
+  // A website application held for this fullmakt's verification continues:
+  // its continuation job goes from needs_review back to the queue.
+  const requeuedContinuationJobIds = await requeueCustomerApplicationContinuationAfterVerifiedPowerOfAttorney({
+    companyId: actionContext.companyId,
+    powerOfAttorneyId,
   })
   const automationDecision = await resolveUploadAutomationDecision({
     supabase,
@@ -826,6 +860,7 @@ Verifierad manuellt från kundkortet.`
       linkedPowerOfAttorneyId: powerOfAttorneyId,
       authorizationScopeId,
       resolvedPowerOfAttorneyBlockers: blockerResult.resolved,
+      requeuedContinuationJobIds,
       createdGridOwnerRequestIds,
       createdGridOwnerOutboundIds,
       switchRequestId,

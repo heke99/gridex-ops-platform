@@ -7,12 +7,13 @@ import { publicReference } from "@/lib/integrations/publicReferences";
 import { legalAcceptanceTypeForModule, type LegacyLegalAcceptanceType, type PublicContractOffer } from "@/lib/website/publicContracts";
 import { powerOfAttorneyCoverageFromScopes } from "@/lib/operations/powerOfAttorneyWorkflow";
 import { buildCustomerLegalDocuments, isCustomerLegalDocumentKind, type CustomerLegalDocument, type CustomerLegalModuleVersion } from "@/lib/legal/customerDocumentPackage";
-import { LegalAcceptanceSchema, structuredPoaIsExternallySendable } from "./customerApplicationSchemas";
+import { LegalAcceptanceSchema, assessWebsitePoaVerification, structuredPoaIsExternallySendable, websitePoaVerificationMetadata } from "./customerApplicationSchemas";
 import type { NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WebsiteApplicationError, clean, isObject, isUuid, missingSchema, schemaErrorDetail } from "./customerApplicationShared";
 import type { RequestAuditMetadata } from "./customerApplicationShared";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion';
+import { tenantSelect } from '@/lib/supabase/tenantQuery';
 
 export type WebsiteLegalAcceptanceVersion = {
   id: string;
@@ -835,6 +836,38 @@ async function loadLegalTextVersionById(
   return (legacy.data as WebsiteLegalAcceptanceVersion | null) ?? null;
 }
 
+/**
+ * The response-payload view of a stored website fullmakt. Field names and
+ * formats are unchanged; the values come from the stored status, so a claim
+ * awaiting verification is neither reported as signed nor as externally
+ * sendable.
+ */
+export async function websitePowerOfAttorneyResponseState(input: {
+  companyId: string;
+  powerOfAttorneyId: string;
+  structuredComplete: boolean;
+}) {
+  const { data, error } = await tenantSelect(input.companyId, "powers_of_attorney", "status")
+    .eq("id", input.powerOfAttorneyId)
+    .maybeSingle();
+  if (error) throw error;
+  const status = clean((data as { status?: unknown } | null)?.status) ?? "draft";
+  return {
+    status,
+    externally_sendable: input.structuredComplete && status === "signed",
+    requires_completion: !input.structuredComplete,
+    verification_required: status === "pending_verification",
+  };
+}
+
+async function loadPoaCustomerIdentity(companyId: string, customerId: string) {
+  const { data, error } = await tenantSelect(companyId, "customers", "customer_type,personal_number,org_number")
+    .eq("id", customerId)
+    .maybeSingle();
+  if (error) throw error;
+  return data as { customer_type?: string | null; personal_number?: string | null; org_number?: string | null } | null;
+}
+
 export async function ensureWebsitePowerOfAttorney(input: {
   companyId: string;
   customerId: string;
@@ -954,12 +987,12 @@ export async function ensureWebsitePowerOfAttorney(input: {
   let existingQuery = supabaseService
     .from("powers_of_attorney")
     .select(
-      "id,signer_name,signer_identity_number,method,valid_from,legal_text_version_id,signed_scope_snapshot,fullmakt_snapshot,evidence_payload,metadata",
+      "id,status,signer_name,signer_identity_number,method,valid_from,legal_text_version_id,signed_scope_snapshot,fullmakt_snapshot,evidence_payload,metadata",
     )
     .eq("company_id", input.companyId)
     .eq("customer_id", input.customerId)
     .eq("scope", "supplier_switch")
-    .in("status", ["active", "accepted", "signed"]);
+    .in("status", ["active", "accepted", "signed", "pending_verification"]);
 
   existingQuery = input.contractId
     ? existingQuery.eq("contract_id", input.contractId)
@@ -1028,6 +1061,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
         customerSiteId: input.customerSiteId,
         meteringPointId: input.meteringPointId,
         powerOfAttorneyId: existingPowerOfAttorneyId,
+        awaitingVerification: existingRow.status === "pending_verification",
         applicationId: input.applicationId,
         reference: `POA-${input.applicationId}`,
         validFrom: clean(existingRow.valid_from) ?? now.slice(0, 10),
@@ -1067,6 +1101,14 @@ export async function ensureWebsitePowerOfAttorney(input: {
   // record, because that would make a weak consent look externally sendable.
   const signerName = poa?.signerName ?? null;
   const signerIdentityNumber = poa?.signerIdentityNumber ?? null;
+  // A complete structured website claim is stored as pending_verification,
+  // never as signed: only the manual verification unlocks it.
+  const verification = externallySendableAtCapture
+    ? assessWebsitePoaVerification({
+        signerIdentityNumber,
+        customer: await loadPoaCustomerIdentity(input.companyId, input.customerId),
+      })
+    : null;
 
   const snapshot = {
     legal_text: {
@@ -1116,8 +1158,8 @@ export async function ensureWebsitePowerOfAttorney(input: {
     customer_site_id: input.customerSiteId,
     metering_point_id: input.meteringPointId,
     scope: "supplier_switch",
-    status: externallySendableAtCapture ? "signed" : "draft",
-    signed_at: externallySendableAtCapture ? now : null,
+    status: verification?.status ?? "draft",
+    signed_at: null,
     accepted_at: acceptedAt,
     valid_from: acceptedAt.slice(0, 10),
     legal_text_version_id: legal.id,
@@ -1153,6 +1195,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
         : "legacy_weak_consent",
       externally_sendable: externallySendableAtCapture,
       requires_completion: !externallySendableAtCapture,
+      ...(verification ? { poa_verification: websitePoaVerificationMetadata(verification, now) } : {}),
     },
     updated_at: now,
   };
@@ -1184,31 +1227,6 @@ export async function ensureWebsitePowerOfAttorney(input: {
 
   const powerOfAttorneyId = data?.id ? String(data.id) : null;
   if (powerOfAttorneyId) {
-    if (externallySendableAtCapture) {
-      const scopeResult = await supabaseService
-        .from("power_of_attorney_scopes")
-        .insert({
-          company_id: input.companyId,
-          power_of_attorney_id: powerOfAttorneyId,
-          customer_id: input.customerId,
-          site_id: input.customerSiteId,
-          metering_point_id: input.meteringPointId,
-          customer_contract_id: input.contractId,
-          scope_type: "supplier_switch",
-          status: "active",
-          is_active: true,
-          valid_from: acceptedAt.slice(0, 10),
-          metadata: {
-            source: "website_customer_applications",
-            application_id: input.applicationId,
-            signed_scopes: scopes,
-          },
-        });
-
-      if (scopeResult.error && !missingSchema(scopeResult.error))
-        throw scopeResult.error;
-    }
-
     // Immutable POA document snapshot (JSON) linked back onto the POA row.
     const documentId = await createPowerOfAttorneyDocumentSnapshot({
       companyId: input.companyId,
@@ -1229,6 +1247,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
           customerSiteId: input.customerSiteId,
           meteringPointId: input.meteringPointId,
           powerOfAttorneyId,
+          awaitingVerification: row.status === "pending_verification",
           applicationId: input.applicationId,
           reference: row.reference,
           validFrom: acceptedAt.slice(0, 10),
@@ -1376,6 +1395,8 @@ async function ensureWebsiteAuthorizationChainFromPowerOfAttorney(input: {
   snapshot: Record<string, unknown>;
   evidencePayload: Record<string, unknown>;
   internalSnapshotDocumentId?: string | null;
+  /** A pending_verification fullmakt gets a draft scope; verification activates it. */
+  awaitingVerification: boolean;
 }): Promise<string | null> {
   const now = new Date().toISOString();
   const existing = await supabaseService
@@ -1507,7 +1528,7 @@ async function ensureWebsiteAuthorizationChainFromPowerOfAttorney(input: {
       .eq("company_id", input.companyId)
       .eq("customer_id", input.customerId)
       .eq("authorization_document_id", authorizationDocumentId)
-      .eq("status", "active")
+      .in("status", ["active", "draft"])
       .limit(1)
       .maybeSingle();
     if (existingScope.error && !missingSchema(existingScope.error))
@@ -1538,15 +1559,16 @@ async function ensureWebsiteAuthorizationChainFromPowerOfAttorney(input: {
           customer_id: input.customerId,
           authorization_document_id: authorizationDocumentId,
           scope_type: "supplier_switch_data",
-          status: "active",
+          status: input.awaitingVerification ? "draft" : "active",
           covers_grid_owner_data: coverage.coversGridOwnerData,
           covers_current_supplier_contract:
             coverage.coversCurrentSupplierContract,
           covers_metering_data: coverage.coversMeteringData,
           signed_scope_snapshot: signedScopeSnapshot,
           valid_from: input.validFrom,
-          evidence_note:
-            "Signerad website-fullmakt verifierad och kopplad till uppgifts-/leverantörsbytesflödet.",
+          evidence_note: input.awaitingVerification
+            ? "Website-fullmakten väntar på verifiering; omfattningen är inte aktiv."
+            : "Signerad website-fullmakt verifierad och kopplad till uppgifts-/leverantörsbytesflödet.",
           metadata: {
             source: "website_customer_applications",
             application_id: input.applicationId,

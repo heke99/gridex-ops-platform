@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantUpdate } from '@/lib/supabase/tenantQuery'
 import type { PowerOfAttorneyRow } from '@/lib/operations/types'
 import { powerOfAttorneyValidityHasEnded } from '@/lib/customers/poaReadiness'
 
@@ -106,15 +107,18 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
   evidenceNote?: string | null
 }): Promise<string | null> {
   try {
+    // A document's scope row may be a draft: the website chain creates it as
+    // draft while its fullmakt awaits verification. That row is the one the
+    // verified fullmakt activates; no second row is inserted for the document.
     let existingQuery = supabaseService
       .from('authorization_scopes')
       .select('*')
       .eq('company_id', params.companyId)
       .eq('customer_id', params.customerId)
-      .eq('status', 'active')
+      .in('status', params.authorizationDocumentId ? ['active', 'draft'] : ['active'])
       .is('revoked_at', null)
       .order('created_at', { ascending: false })
-      .limit(1)
+      .limit(10)
 
     if (params.authorizationDocumentId) {
       existingQuery = existingQuery.eq('authorization_document_id', params.authorizationDocumentId)
@@ -128,7 +132,8 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
       throw existingError
     }
 
-    const existing = (existingRows ?? [])[0] as {
+    const candidates = (existingRows ?? []) as Array<{ id: string; status?: string | null }>
+    const existing = (candidates.find((row) => row.status === 'active') ?? candidates[0]) as {
       id: string
       covers_grid_owner_data?: boolean
       covers_current_supplier_contract?: boolean
@@ -188,6 +193,7 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
       const { error: updateError } = await supabaseService
         .from('authorization_scopes')
         .update({
+          status: 'active',
           covers_grid_owner_data: immutableCoverage.coversGridOwnerData,
           covers_current_supplier_contract: immutableCoverage.coversCurrentSupplierContract,
           covers_metering_data: immutableCoverage.coversMeteringData,
@@ -233,6 +239,41 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
     if (isMissingRelationError(error)) return null
     throw error
   }
+}
+
+/**
+ * Requeue the website application continuation held for this fullmakt's
+ * verification. The continuation stopped as needs_review with reason
+ * power_of_attorney_pending_verification; once the fullmakt is signed it runs
+ * again and continues the workflow from manual_review. Company scoped.
+ */
+export async function requeueCustomerApplicationContinuationAfterVerifiedPowerOfAttorney(params: {
+  companyId: string
+  powerOfAttorneyId: string
+}): Promise<string[]> {
+  const now = new Date().toISOString()
+  const { data, error } = await tenantUpdate(params.companyId, 'customer_operation_jobs', {
+    status: 'queued',
+    run_after: now,
+    locked_at: null,
+    locked_by: null,
+    lock_token: null,
+    completed_at: null,
+    last_error: null,
+    last_error_code: null,
+    last_error_message: null,
+    updated_at: now,
+  })
+    .eq('job_type', 'customer_application_continuation')
+    .eq('status', 'needs_review')
+    .eq('payload->>power_of_attorney_id', params.powerOfAttorneyId)
+    .eq('result->>reason_code', 'power_of_attorney_pending_verification')
+    .select('id')
+  if (error) {
+    if (isMissingRelationError(error)) return []
+    throw error
+  }
+  return ((data ?? []) as Array<{ id: unknown }>).map((row) => String(row.id))
 }
 
 export async function resolveCustomerBlockersAfterSignedPowerOfAttorney(params: {
