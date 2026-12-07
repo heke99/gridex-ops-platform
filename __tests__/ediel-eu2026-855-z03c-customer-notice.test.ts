@@ -255,3 +255,32 @@ describe('tenant case mail never carries the internal next action', () => {
       nextAction: 'Vi har stoppat leverantörsbytet innan det anmäldes till nätägaren. Du behöver inte göra något mer.' }))
   })
 })
+
+// The worker rechecks the exact switch right before sending the step 1.5 notice.
+describe('step 1.5 worker recheck', () => {
+  const SW = '88888888-8888-4888-8888-888888888888'
+  function run() {
+    return notifyCustomerForLifecycleEvent({ companyId: CO, customerId: CU, eventType: 'supplier_switch.current_supplier_information',
+      sourceEventId: `current_supplier_information:${CO}:${SW}`, siteId: SI,
+      payload: { supplier_switch_request_id: SW, case_message: 'Din nuvarande elleverantör uppger att ditt avtal har bindningstid.' } })
+  }
+
+  it('sends for a switch that still goes ahead', async () => {
+    io.db.tables.supplier_switch_requests = [{ id: SW, company_id: CO, customer_id: CU, request_type: 'switch', status: 'queued', prodat_variant: 'L', prodat_reason: 'Z22' }]
+    expect(await run()).toMatchObject({ queued: true, eventKey: 'switch.current_supplier_information' })
+    expect(io.trigger).toHaveBeenCalledOnce()
+  })
+
+  it.each(['cancellation_requested', 'cancellation_sent', 'cancelled', 'completed'])('skips a switch that is now %s', async status => {
+    io.db.tables.supplier_switch_requests = [{ id: SW, company_id: CO, customer_id: CU, request_type: 'switch', status, prodat_variant: 'L', prodat_reason: 'Z22' }]
+    expect(await run()).toEqual({ queued: false, eventKey: 'switch.current_supplier_information', skippedReason: 'switch_no_longer_active' })
+    expect(io.trigger).not.toHaveBeenCalled()
+  })
+
+  it('skips a switch of another company', async () => {
+    io.db.tables.supplier_switch_requests = [{ id: SW, company_id: OTHER_CO, customer_id: CU, request_type: 'switch', status: 'queued' }]
+    expect(await run()).toMatchObject({ queued: false, skippedReason: 'switch_no_longer_active' })
+    expect(io.trigger).not.toHaveBeenCalled()
+  })
+})
+

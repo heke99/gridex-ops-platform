@@ -1,5 +1,9 @@
 import { triggerEmailEvent } from '@/lib/email/emailEvents'
 import { supabaseService } from '@/lib/supabase/service'
+import { switchStillGoesAhead } from '@/lib/customer-operations/manualSupplierReadiness'
+
+/** The step 1.5 notice was intentionally not sent: the switch is no longer going ahead. */
+export const SWITCH_NO_LONGER_ACTIVE = 'switch_no_longer_active'
 
 type JsonRecord = Record<string, unknown>
 
@@ -147,6 +151,19 @@ export async function notifyCustomerForLifecycleEvent(input: {
 }): Promise<{ queued: boolean; eventKey: string | null; skippedReason?: string }> {
   const eventKey = templateForEvent(input.eventType)
   if (!eventKey) return { queued: false, eventKey: null, skippedReason: 'event_not_mapped' }
+
+  // Steg 1.5 says the switch goes ahead: recheck the exact switch right before
+  // sending, and skip if it has been cancelled, ended or is not a normal switch.
+  if (input.eventType === 'supplier_switch.current_supplier_information') {
+    const switchId = clean((input.payload ?? {}).supplier_switch_request_id)
+    const current = switchId ? await supabaseService.from('supplier_switch_requests')
+      .select('id,company_id,customer_id,request_type,status,prodat_variant,prodat_reason')
+      .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', switchId).maybeSingle() : { data: null, error: null }
+    if (current.error) throw current.error
+    if (!switchStillGoesAhead(current.data as Record<string, string | null> | null)) {
+      return { queued: false, eventKey, skippedReason: SWITCH_NO_LONGER_ACTIVE }
+    }
+  }
 
   const { data: customer, error: customerError } = await supabaseService
     .from('customers')

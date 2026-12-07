@@ -357,6 +357,8 @@ export async function processJob(job: JobRow): Promise<JobOutcome> {
         contractId: clean(payload.contract_id),
         payload: record(payload.payload),
       })
+      // An intentionally withheld notice (the switch was cancelled or ended) is done.
+      if (dispatched.skippedReason === 'switch_no_longer_active') return { status: 'completed', result: dispatched }
       if (dispatched.skippedReason) {
         return { status: 'needs_review', result: { ...dispatched, reason_code: dispatched.skippedReason } }
       }

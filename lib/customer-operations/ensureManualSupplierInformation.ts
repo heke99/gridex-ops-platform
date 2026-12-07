@@ -99,6 +99,17 @@ export async function ensureManualSupplierInformationForSite(input: {
     || (customerStatus !== null && GRIDEX_INACTIVE_CUSTOMER_STATUSES.has(customerStatus))) return hold('supplier_customer_context_invalid')
   if (held) {
     const heldReason = clean(record(site.metadata)[CURRENT_SUPPLIER_REVIEW_REASON_KEY])
+    if (heldReason === 'supplier_customer_context_invalid') {
+      // The direct facts above pass again: clear the stale hold without manual work.
+      const metadata = { ...record(site.metadata), [CURRENT_SUPPLIER_REVIEW_REASON_KEY]: null }
+      let release = tenantUpdate(companyId, 'customer_sites', { current_supplier_response_status: null, metadata, updated_at: new Date().toISOString() })
+        .eq('company_id', companyId).eq('customer_id', customerId).eq('id', siteId).eq('current_supplier_response_status', 'manual_review')
+      release = site.metadata == null ? release.is('metadata', null) : release.eq('metadata', JSON.stringify(site.metadata))
+      const released = await release.select('id').maybeSingle()
+      if (released.error) throw released.error
+      if (!released.data) return review('supplier_site_changed')
+      return ensureManualSupplierInformationForSite(input)
+    }
     return review(heldReason && GRIDEX_OWN_REVIEW_REASONS.has(heldReason) ? heldReason : 'supplier_information_already_requires_review')
   }
   if (!originalSupplierId) return hold('supplier_identity_missing')

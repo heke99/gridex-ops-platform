@@ -15,7 +15,7 @@ import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEve
 import { enqueueSupplierSwitchAutomation } from '@/lib/customer-operations/automation'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
-import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, CURRENT_SUPPLIER_CHECK_SOURCE, GRIDEX_OWN_REVIEW_BLOCKER_CODE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
+import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, switchStillGoesAhead, CURRENT_SUPPLIER_CHECK_SOURCE, GRIDEX_OWN_REVIEW_BLOCKER_CODE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { strictIsoDate } from '@/lib/time/stockholm'
@@ -111,7 +111,9 @@ function currentSupplierResponseReviewBlockers(site: CustomerSiteRow): SupplierS
  * would be untrue, so the customer notice waits until the hold is released and
  * a later reconcile still finds something to tell (idempotent per request).
  */
-function customerMessageUnlessGridexHold(site: CustomerSiteRow, blockers: SupplierSwitchOrchestrationBlocker[]): string | null {
+function customerMessageUnlessGridexHold(site: CustomerSiteRow, blockers: SupplierSwitchOrchestrationBlocker[],
+  request: Pick<SupplierSwitchRequestRow, 'request_type' | 'status' | 'prodat_variant' | 'prodat_reason'> | null): string | null {
+  if (!switchStillGoesAhead(request)) return null
   return blockers.some(blocker => blocker.code === GRIDEX_OWN_REVIEW_BLOCKER_CODE) ? null : currentSupplierCustomerMessage(site)
 }
 
@@ -133,7 +135,7 @@ export async function notifyCustomerOfCurrentSupplierFacts(input: { companyId: s
   const site = await findCustomerSiteById(supabaseService, siteId)
   if (!site || site.company_id !== companyId || site.customer_id !== customerId) return false
   const request = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
-  if (!request || request.company_id !== companyId || request.customer_id !== customerId || request.request_type !== 'switch') return false
+  if (!request || request.company_id !== companyId || request.customer_id !== customerId || !switchStillGoesAhead(request)) return false
   const customer = await tenantSelect(companyId, 'customers', 'id,company_id,status').eq('company_id', companyId).eq('id', customerId).maybeSingle()
   if (customer.error) throw customer.error
   const customerRow = customer.data as { id?: string; company_id?: string; status?: string | null } | null
@@ -640,7 +642,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
     await emitCurrentSupplierInformationTask({
       companyId, customerId, siteId, meteringPointId: candidate.id, requestId: updated.id,
       actorUserId: input.actorUserId, source: input.source, notices: currentSupplierInformation,
-      customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers), contractId: exactContractId,
+      customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers, updated), contractId: exactContractId,
     })
 
     if (shouldClearManagedBusinessBlock) {
@@ -756,7 +758,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
   await emitCurrentSupplierInformationTask({
     companyId, customerId, siteId, meteringPointId: candidate.id, requestId: request.id,
     actorUserId: input.actorUserId, source: input.source, notices: currentSupplierInformation,
-    customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers), contractId: exactContractId,
+    customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers, request), contractId: exactContractId,
   })
 
   return {

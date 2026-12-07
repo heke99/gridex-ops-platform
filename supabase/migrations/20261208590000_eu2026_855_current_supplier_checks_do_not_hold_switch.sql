@@ -17,12 +17,14 @@
 --      manual supplier terms and their source proof no longer refuse entry;
 --    * Gridex's own check still refuses, read directly: customer_sites
 --      .protected_identity, customer_sites.is_active, and the customer's status
---      inactive, terminated, archived, blocked or moved
---      (public.customers has no protected_identity or is_active column), joined
---      on company_id, independent of the supplier status and any stored reason;
---      and manual_review whose metadata->>'current_supplier_review_reason' is
---      supplier_customer_context_invalid or missing_automation_user (same lists
---      as lib/customer-operations/manualSupplierReadiness.ts);
+--      inactive, terminated, archived or blocked (not moved: a moved customer
+--      may have a new site) (public.customers has no protected_identity or
+--      is_active column), joined on company_id, independent of the supplier
+--      status and any stored reason; and manual_review whose
+--      metadata->>'current_supplier_review_reason' is missing_automation_user.
+--      The reason supplier_customer_context_invalid only records the direct
+--      facts and is re-read from them, so it clears when they do (same lists as
+--      lib/customer-operations/manualSupplierReadiness.ts);
 --    * the start-floor check (manual_supplier_transport_start_before_floor) is
 --      removed. The floor is gridex_manual_supplier_start_floor_v1 =
 --      max(terms.effectiveStartDate) of the current supplier's reply, computed by
@@ -73,9 +75,9 @@ begin
         and candidate.customer_id=m.customer_id and (
           candidate.protected_identity is true or candidate.is_active is false
           or exists(select 1 from public.customers c where c.id=candidate.customer_id and c.company_id=candidate.company_id
-            and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked','moved'))
+            and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked'))
           or (lower(coalesce(candidate.current_supplier_response_status,''))='manual_review'
-            and coalesce(candidate.metadata->>'current_supplier_review_reason','') in ('supplier_customer_context_invalid','missing_automation_user'))))
+            and coalesce(candidate.metadata->>'current_supplier_review_reason','') in ('missing_automation_user'))))
       then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
     return new; -- Unrelated legacy/native source admission remains its owner's job.
   end if;
@@ -114,9 +116,9 @@ begin
   -- do not (EU 2026/855 III.1 steg 1.2–1.4).
   if s.protected_identity is true or s.is_active is false
     or exists(select 1 from public.customers c where c.id=s.customer_id and c.company_id=s.company_id
-      and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked','moved'))
+      and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked'))
     or (lower(coalesce(s.current_supplier_response_status,''))='manual_review'
-      and coalesce(s.metadata->>'current_supplier_review_reason','') in ('supplier_customer_context_invalid','missing_automation_user'))
+      and coalesce(s.metadata->>'current_supplier_review_reason','') in ('missing_automation_user'))
     then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
   return new;
 end $$;

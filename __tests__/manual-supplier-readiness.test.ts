@@ -103,7 +103,17 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     expect(result.blockers).not.toContainEqual(expect.objectContaining({ code: 'current_supplier_termination_fee' }))
   })
 
-  it.each(['supplier_customer_context_invalid', 'missing_automation_user'])
+  it('does not block a moved customer (owner decision 2026-12-07)', async () => {
+    io.customer = { id: 'customer-1', company_id: 'company-1', status: 'moved' }
+    expect((await dispatch()).ready).toBe(true)
+  })
+
+  it('clears a stale supplier_customer_context_invalid reason when site and customer are active', async () => {
+    io.site = site({ current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: 'supplier_customer_context_invalid' } })
+    expect((await dispatch()).ready).toBe(true)
+  })
+
+  it.each(['missing_automation_user'])
   ('still blocks Gridex own customer review %s', async (reason) => {
     io.site = site({ current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: reason } })
     const result = await dispatch()
@@ -117,7 +127,6 @@ describe('manual supplier hard guards in unified dispatch readiness', () => {
     ['legacy manual_review plus inactive site', { current_supplier_response_status: 'manual_review', is_active: false }, 'active'],
     ['legacy manual_review plus inactive customer', { current_supplier_response_status: 'manual_review' }, 'inactive'],
     ['free_to_switch plus terminated customer', { current_supplier_response_status: 'free_to_switch' }, 'terminated'],
-    ['free_to_switch plus moved customer', { current_supplier_response_status: 'free_to_switch' }, 'moved'],
   ])('blocks %s', async (_label, sitePatch, customerStatus) => {
     io.site = site(sitePatch)
     io.customer = { id: 'customer-1', company_id: 'company-1', status: customerStatus }

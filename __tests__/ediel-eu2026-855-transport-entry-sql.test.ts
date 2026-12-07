@@ -197,7 +197,13 @@ describe('after 20261208590000: nothing from the current supplier holds or delay
     expect(await entered()).toBeInstanceOf(Date)
   })
 
-  it.each(['supplier_customer_context_invalid', 'missing_automation_user'])('manual_review for Gridex own check %s still refuses entry', async reason => {
+  it('a stale supplier_customer_context_invalid reason clears once the site and customer are active again', async () => {
+    await setReason('supplier_customer_context_invalid')
+    await enter()
+    expect(await entered()).toBeInstanceOf(Date)
+  })
+
+  it.each(['missing_automation_user'])('manual_review for Gridex own check %s still refuses entry', async reason => {
     await setReason(reason)
     await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
     expect(await entered()).toBeNull()
@@ -210,11 +216,16 @@ describe('after 20261208590000: nothing from the current supplier holds or delay
     ['legacy manual_review without reason plus inactive site', `update public.customer_sites set current_supplier_response_status='manual_review',is_active=false`],
     ['legacy manual_review without reason plus inactive customer', `update public.customer_sites set current_supplier_response_status='manual_review';update public.customers set status='inactive'`],
     ['free_to_switch plus terminated customer', `update public.customers set status='terminated'`],
-    ['free_to_switch plus moved customer', `update public.customers set status='moved'`],
   ])('%s still refuses entry', async (_label, sql) => {
     await db.exec(sql)
     await expect(enter()).rejects.toMatchObject({ code: '23514', message: 'manual_supplier_transport_not_ready' })
     expect(await entered()).toBeNull()
+  })
+
+  it('a moved customer is not a stop (owner decision 2026-12-07)', async () => {
+    await db.exec(`update public.customers set status='moved'`)
+    await enter()
+    expect(await entered()).toBeInstanceOf(Date)
   })
 
   it('a customer row of another company does not count', async () => {

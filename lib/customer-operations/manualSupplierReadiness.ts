@@ -87,7 +87,17 @@ type SiteFacts = Pick<CustomerSiteRow, 'current_supplier_response_status' | 'cur
 export type CustomerFacts = { status?: string | null } | null
 
 /** Customer statuses that are Gridex's own stop, kept identical to migration 20261208590000. */
-export const GRIDEX_INACTIVE_CUSTOMER_STATUSES: ReadonlySet<string> = new Set(['inactive', 'terminated', 'archived', 'blocked', 'moved'])
+// A moved customer is not a stop: the customer may have a new site with the
+// same company, and the site itself carries is_active. Owner decision 2026-12-07.
+export const GRIDEX_INACTIVE_CUSTOMER_STATUSES: ReadonlySet<string> = new Set(['inactive', 'terminated', 'archived', 'blocked'])
+
+/**
+ * Stored reasons that hold by themselves. supplier_customer_context_invalid is
+ * only a record of the direct facts (protected identity, inactive site or
+ * customer) and is re-read from them, so it clears automatically when they do.
+ * Kept identical to migration 20261208590000.
+ */
+export const STICKY_GRIDEX_REVIEW_REASONS: ReadonlySet<string> = new Set(['missing_automation_user'])
 
 /** The persisted manual_review reason, or null when none is recorded. */
 export function currentSupplierReviewReason(site: SiteFacts): string | null {
@@ -112,7 +122,10 @@ export function gridexOwnReviewBlockers(site: SiteFacts, customer: CustomerFacts
   const customerStatus = customer?.status?.trim().toLowerCase() || null
   const direct = site.protected_identity === true || site.is_active === false
     || (customerStatus !== null && GRIDEX_INACTIVE_CUSTOMER_STATUSES.has(customerStatus))
-  return direct || isGridexOwnReview(site)
+  const reason = currentSupplierReviewReason(site)
+  const status = site.current_supplier_response_status?.trim().toLowerCase() || null
+  const sticky = status === 'manual_review' && reason !== null && STICKY_GRIDEX_REVIEW_REASONS.has(reason)
+  return direct || sticky
     ? [{ code: GRIDEX_OWN_REVIEW_BLOCKER_CODE, message: 'Gridex egen kontroll av kunden (skyddad identitet, inaktiv kund eller anläggning, eller behörighet) behöver granskas innan leverantörsbytet skickas.' }]
     : []
 }
@@ -213,4 +226,22 @@ export async function evaluateManualSupplierReadiness(input: ManualSupplierReadi
     result.snapshot.sourceVerified = false
   }
   return result
+}
+
+type SwitchFacts = { request_type?: string | null; status?: string | null; prodat_variant?: string | null; prodat_reason?: string | null }
+
+const ENDED_OR_CANCELLING_SWITCH_STATUSES = new Set(['cancellation_requested', 'cancellation_sent', 'cancelled', 'canceled',
+  'completed', 'rejected', 'failed', 'aborted', 'closed'])
+
+/**
+ * The step 1.5 notice says the switch goes ahead. It only fits an open normal
+ * switch (Z03 L): not a move-in (LK), a cancellation (C, Z24) or a switch that
+ * is being cancelled or has ended. Also rechecked by the notification worker.
+ */
+export function switchStillGoesAhead(request: SwitchFacts | null): boolean {
+  if (!request || request.request_type !== 'switch') return false
+  if (ENDED_OR_CANCELLING_SWITCH_STATUSES.has(String(request.status ?? '').toLowerCase())) return false
+  const variant = String(request.prodat_variant ?? '').toUpperCase()
+  const reason = String(request.prodat_reason ?? '').toUpperCase()
+  return variant !== 'C' && variant !== 'LK' && reason !== 'Z23' && reason !== 'Z24'
 }

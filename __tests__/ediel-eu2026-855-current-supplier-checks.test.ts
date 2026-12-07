@@ -45,7 +45,7 @@ vi.mock('@/lib/grid-owners/verification', () => ({ getGridOwnerVerification: asy
 vi.mock('@/lib/legal/authorizationChain', () => ({ verifyAuthorizationScopeCoverage: async () => ({ covered: true, missing: [], healed: false, schemaAvailable: true }) }))
 vi.mock('@/lib/ediel/rulebook/canonicalEdielFacade', () => ({ canonicalProdatSubtypeForMessage: (_message: string, subtype: string | null) => subtype === 'LK' || subtype === 'C' ? subtype : 'L' }))
 
-import { reconcileSupplierSwitchAfterCustomerDataChange } from '@/lib/customer-operations/supplierSwitchOrchestration'
+import { notifyCustomerOfCurrentSupplierFacts, reconcileSupplierSwitchAfterCustomerDataChange } from '@/lib/customer-operations/supplierSwitchOrchestration'
 import { evaluateManualSupplierReadiness } from '@/lib/customer-operations/manualSupplierReadiness'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 
@@ -101,7 +101,8 @@ const NON_HOLDING: Array<[string, Row, string]> = [
 
 // Gridex's own checks of the customer (identity, inactive customer, missing
 // automation actor) are not the current supplier's veto and still hold.
-const GRIDEX_OWN = ['supplier_customer_context_invalid', 'missing_automation_user']
+// supplier_customer_context_invalid only records the direct facts and clears with them.
+const GRIDEX_OWN = ['missing_automation_user']
 
 describe('EU 2026/855 III.1 1.2–1.4: the current supplier cannot hold the switch', () => {
   it.each(NON_HOLDING)('%s ger ingen spärr: bytet köas', async (_label, sitePatch, code) => {
@@ -199,7 +200,7 @@ describe('EU 2026/855 III.1 1.2–1.4: the current supplier cannot hold the swit
   it.each([
     ['skyddad identitet', { current_supplier_response_status: 'binding_period', protected_identity: true }, null],
     ['avslutad kund', { current_supplier_response_status: 'termination_fee', current_supplier_termination_fee: 900 }, 'terminated'],
-    ['flyttad kund', { current_supplier_response_status: 'blocked' }, 'moved'],
+    ['spärrad kund', { current_supplier_response_status: 'blocked' }, 'blocked'],
   ])('sends no customer notice while Gridex holds the switch (%s), and sends it after release', async (_label, sitePatch, customerStatus) => {
     seed(sitePatch as Row)
     if (customerStatus) io.db.tables.customers = [{ id: CU, company_id: CO, status: customerStatus }]
@@ -289,3 +290,76 @@ describe('manual commercial readiness reports the facts as information', () => {
     expect(result.information).toEqual([])
   })
 })
+
+// The step 1.5 notice says the switch goes ahead. It must never reach a customer
+// whose switch is being cancelled, has ended or is not a normal switch.
+describe('step 1.5 notice gate', () => {
+  function customerNotices() {
+    return (io.db.tables.customer_operation_jobs ?? []).filter(job => (job.payload as Row).event_type === 'supplier_switch.current_supplier_information')
+  }
+  const notify = (companyId = CO) => notifyCustomerOfCurrentSupplierFacts({ companyId, customerId: CU, siteId: SI })
+
+  it.each([
+    { status: 'cancellation_requested' }, { status: 'cancellation_sent' },
+    { prodat_variant: 'C', prodat_reason: 'Z24' }, { request_type: 'move_in', prodat_variant: 'LK', prodat_reason: 'Z23' },
+  ])('sends no notice from the orchestration for %j', async requestPatch => {
+    seed({ current_supplier_response_status: 'binding_period' }, requestPatch)
+    await reconcile().catch(() => undefined)
+    expect(customerNotices()).toHaveLength(0)
+  })
+
+  describe('the real notifyCustomerOfCurrentSupplierFacts', () => {
+    it('notifies an open normal switch once per company and request', async () => {
+      seed({ current_supplier_response_status: 'termination_fee', current_supplier_termination_fee: 500 })
+      expect(await notify()).toBe(true)
+      expect(await notify()).toBe(true)
+      expect(customerNotices()).toHaveLength(1)
+      expect(customerNotices()[0]).toMatchObject({ company_id: CO, customer_id: CU,
+        idempotency_key: `lifecycle_notification:current_supplier_information:${CO}:${SW}:switch.current_supplier_information` })
+    })
+
+    it.each([
+      { status: 'cancellation_requested' }, { status: 'cancellation_sent' }, { status: 'cancelled' }, { status: 'completed' },
+      { prodat_variant: 'C', prodat_reason: 'Z24' }, { request_type: 'move_in', prodat_variant: 'LK', prodat_reason: 'Z23' },
+    ])('sends nothing for %j', async requestPatch => {
+      seed({ current_supplier_response_status: 'binding_period' }, requestPatch)
+      expect(await notify()).toBe(false)
+      expect(customerNotices()).toHaveLength(0)
+    })
+
+    it.each([
+      ['protected identity', { current_supplier_response_status: 'binding_period', protected_identity: true }, 'active'],
+      ['terminated customer', { current_supplier_response_status: 'binding_period' }, 'terminated'],
+    ])('sends nothing while Gridex holds the switch (%s)', async (_label, sitePatch, status) => {
+      seed(sitePatch as Row)
+      io.db.tables.customers = [{ id: CU, company_id: CO, status }]
+      expect(await notify()).toBe(false)
+      expect(customerNotices()).toHaveLength(0)
+    })
+
+    it('sends nothing for another company', async () => {
+      seed({ current_supplier_response_status: 'binding_period' })
+      expect(await notify('99999999-9999-4999-8999-999999999999')).toBe(false)
+      expect(customerNotices()).toHaveLength(0)
+    })
+
+    it('sends nothing when there is no restriction to tell', async () => {
+      seed({ current_supplier_response_status: 'waiting_response' })
+      expect(await notify()).toBe(false)
+    })
+  })
+})
+
+// Owner decision 2026-12-07: a moved customer may move in to a new site with the
+// same company; moved is not a stop.
+describe('moved customer with a new site', () => {
+  it('queues the move-in without a Gridex hold', async () => {
+    seed({ move_in_date: '2027-03-01' }, { request_type: 'move_in', prodat_variant: 'LK', prodat_reason: 'Z23' })
+    io.db.tables.customers = [{ id: CU, company_id: CO, status: 'moved' }]
+    const result = await reconcile()
+    expect(result.blockers).not.toContainEqual(expect.objectContaining({ code: 'gridex_customer_review_required' }))
+    expect(current()).toMatchObject({ status: 'queued', lifecycle_blocked: false })
+    expect(io.queue).toHaveBeenCalledOnce()
+  })
+})
+

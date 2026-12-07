@@ -307,7 +307,14 @@ describe('persisted manual_review reason', () => {
     expect(await ensureManualSupplierInformationForSite(input)).toEqual({ status: 'needs_review', blockerCode: 'supplier_customer_context_invalid' })
   })
 
-  it.each([['supplier_customer_context_invalid', 'supplier_customer_context_invalid'],
+  it('clears a stale supplier_customer_context_invalid hold once site and customer are active again', async () => {
+    Object.assign(site(), { current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: 'supplier_customer_context_invalid' } })
+    const result = await ensureManualSupplierInformationForSite(input)
+    expect(result.status).toBe('waiting_response')
+    expect(site()).toMatchObject({ current_supplier_response_status: 'waiting_response', metadata: { current_supplier_review_reason: null } })
+  })
+
+  it.each([['missing_automation_user', 'missing_automation_user'],
     ['supplier_conversation_requires_review', 'supplier_information_already_requires_review']])
   ('reports an existing %s hold as %s', async (reason, blockerCode) => {
     Object.assign(site(), { current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: reason } })
