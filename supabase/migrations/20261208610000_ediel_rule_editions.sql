@@ -3,7 +3,8 @@
 --   node scripts/generate-ediel-rule-edition-sql.cjs --migration <ny migrering>
 -- Tabellen är oföränderlig. Bara service_role får läsa, och bara funktionerna
 -- i schemat (SECURITY DEFINER med låst search_path) läser åt andra.
--- Ingen roll utom migreringens ägare kan skriva.
+-- Ingen roll utom migreringens ägare kan skriva. Ägaren kan fortfarande ändra
+-- tabellen med DDL (t.ex. stänga av triggers); det skyddet ligger i migreringsgranskningen.
 
 CREATE SCHEMA gridex_ediel_rules;
 REVOKE ALL ON SCHEMA gridex_ediel_rules FROM PUBLIC, anon, authenticated, service_role;
@@ -11,13 +12,19 @@ GRANT USAGE ON SCHEMA gridex_ediel_rules TO service_role;
 
 CREATE TABLE gridex_ediel_rules.editions (
   ordinal bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- Datahash: det som publiceras (regel-id, utvärderingstyp, perioder, parametrar).
+  -- Beredskapen jämför den med koden.
+  edition_data_hash text NOT NULL CHECK (edition_data_hash ~ '^[0-9a-f]{64}$'),
+  -- Källhash (EDIEL_RULE_EDITION_HASH) för spårbarhet till koden.
   edition_hash text NOT NULL CHECK (edition_hash ~ '^[0-9a-f]{64}$'),
   edition jsonb NOT NULL,
   published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT editions_data_hash_matches CHECK (edition->>'editionDataHash' = edition_data_hash),
   CONSTRAINT editions_hash_matches CHECK (edition->>'editionHash' = edition_hash),
   CONSTRAINT editions_schema CHECK (edition->>'schema' = 'gridex-ediel-rule-edition-v1'),
   CONSTRAINT editions_rules_object CHECK (jsonb_typeof(edition->'regler') = 'object')
 );
+CREATE INDEX editions_data_hash_idx ON gridex_ediel_rules.editions (edition_data_hash, ordinal);
 COMMENT ON TABLE gridex_ediel_rules.editions IS
   'Publicerade utgåvor av Ediel-regelregistret. Oföränderlig. Senaste ordinal är gällande utgåva. Skrivs bara av genererade migreringar.';
 
@@ -127,14 +134,22 @@ BEGIN
 END
 $$;
 
--- Hashen för gällande utgåva, för beredskapskontrollen i TS.
-CREATE FUNCTION public.gridex_ediel_rule_edition_hash_v1() RETURNS text
+-- Beredskapen i TS: gällande utgåva och om kodens datahash finns i historiken.
+CREATE FUNCTION public.gridex_ediel_rule_edition_status_v1(p_data_hash text) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT gridex_ediel_rules.current_edition()->>'editionHash'
+  SELECT jsonb_build_object(
+    'currentDataHash', current_edition.edition_data_hash,
+    'currentSourceHash', current_edition.edition_hash,
+    'currentOrdinal', current_edition.ordinal,
+    'codeOrdinal', (SELECT max(e.ordinal) FROM gridex_ediel_rules.editions e WHERE e.edition_data_hash = p_data_hash))
+  FROM (SELECT NULL::int AS one) seed
+  LEFT JOIN LATERAL (
+    SELECT e.edition_data_hash, e.edition_hash, e.ordinal FROM gridex_ediel_rules.editions e ORDER BY e.ordinal DESC LIMIT 1
+  ) current_edition ON true
 $$;
 
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA gridex_ediel_rules FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION gridex_ediel_rules.param(text, text, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION gridex_ediel_rules.current_edition() TO service_role;
-REVOKE ALL ON FUNCTION public.gridex_ediel_rule_edition_hash_v1() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gridex_ediel_rule_edition_hash_v1() TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_ediel_rule_edition_status_v1(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_rule_edition_status_v1(text) TO service_role;

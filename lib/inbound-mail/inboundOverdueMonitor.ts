@@ -1,5 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
-import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
+import { edielAckDeadlineMinutesAt, edielAckDeadlineShortestMinutes } from '@/lib/ediel/ackDeadline'
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -40,12 +40,15 @@ export async function createInboundOverdueTasks(input: {
   failedWrites: number
 }> {
   const now = nowIso()
-  // Kvittensfristen ur regelregistret (ACK-FRIST-30MIN) vid kontrolltiden.
-  const ackDeadline = input.ackDeadlineMinutes ?? edielAckDeadlineMinutesAt(now)
+  const nowMs = Date.parse(now)
+  // Kvittensfristen ur regelregistret (ACK-FRIST-30MIN) räknas vid varje rads ankare
+  // (sent_at). Läsningen förfiltrerar med den kortaste fristen i någon period.
+  const ackDeadlineAt = (anchor: Date) => input.ackDeadlineMinutes ?? edielAckDeadlineMinutesAt(anchor)
+  const ackPrefilter = input.ackDeadlineMinutes ?? edielAckDeadlineShortestMinutes()
   const z04Deadline = input.z04DeadlineMinutes ?? 24 * 60
   const z14Deadline = input.z14DeadlineMinutes ?? 24 * 60
   const limit = input.limit ?? 100
-  const ackCutoff = new Date(Date.parse(now) - ackDeadline * 60_000).toISOString()
+  const ackCutoff = new Date(nowMs - ackPrefilter * 60_000).toISOString()
   const z04Cutoff = new Date(Date.parse(now) - z04Deadline * 60_000).toISOString()
   const z14Cutoff = new Date(Date.parse(now) - z14Deadline * 60_000).toISOString()
 
@@ -57,18 +60,22 @@ export async function createInboundOverdueTasks(input: {
 
   const { data: ackRows, error: ackError } = await supabaseService
     .from('outbound_requests')
-    .select('id, company_id')
+    .select('id, company_id, sent_at')
     .in('status', ['sent', 'prepared', 'queued'])
     .is('acknowledged_at', null)
     .not('company_id', 'is', null)
     .lt('sent_at', ackCutoff)
+    .order('sent_at', { ascending: true })
     .limit(limit)
 
   if (!ackError) {
     for (const row of (ackRows ?? []) as Array<Record<string, unknown>>) {
       const companyId = typeof row.company_id === 'string' ? row.company_id : null
       const sourceId = typeof row.id === 'string' ? row.id : null
-      if (!companyId || !sourceId) continue
+      const anchor = typeof row.sent_at === 'string' ? new Date(row.sent_at) : null
+      if (!companyId || !sourceId || !anchor || !Number.isFinite(anchor.getTime())) continue
+      const ackDeadline = ackDeadlineAt(anchor)
+      if (anchor.getTime() + ackDeadline * 60_000 >= nowMs) continue
 
       const created = await recordOverdueTask({
         companyId, sourceId, monitor: 'ack_overdue', checkedAt: now, deadlineMinutes: ackDeadline,

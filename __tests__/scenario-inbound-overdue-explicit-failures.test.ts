@@ -15,7 +15,7 @@ vi.mock('@/lib/supabase/service', () => ({
     from: (table: string) => {
       let kind: 'ack' | 'Z03' | 'Z13' = 'ack'
       const chain: Record<string, unknown> = {}
-      for (const method of ['select', 'in', 'is', 'not', 'lt']) chain[method] = () => chain
+      for (const method of ['select', 'in', 'is', 'not', 'lt', 'order']) chain[method] = () => chain
       chain.eq = (column: string, value: 'Z03' | 'Z13') => { if (column === 'message_code') kind = value; return chain }
       chain.limit = async () => {
         io.reads.push(`${table}:${kind}`)
@@ -29,7 +29,7 @@ vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 
 import { createInboundOverdueTasks } from '@/lib/inbound-mail/inboundOverdueMonitor'
 
-const row = (n: number) => ({ id: `5c3e0008-0000-4000-8000-${String(n).padStart(12, '0')}`, company_id: '5c3e0008-0000-4000-8000-000000000001' })
+const row = (n: number) => ({ id: `5c3e0008-0000-4000-8000-${String(n).padStart(12, '0')}`, company_id: '5c3e0008-0000-4000-8000-000000000001', sent_at: '2026-01-01T00:00:00Z' })
 beforeEach(() => {
   io.reads.length = 0; io.rpc.mockReset(); io.readError = null
   io.rows = { ack: [row(1), row(2)], Z03: [row(3)], Z13: [] }

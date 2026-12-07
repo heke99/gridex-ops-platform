@@ -178,6 +178,32 @@ function editionHashOf(rules, sources) {
   return sha256(JSON.stringify({ kallkod: sources, regler: canonical(sorted) }))
 }
 
+/**
+ * Det som publiceras till SQL: per regel utvärderingstyp och perioder
+ * (giltigFran, giltigTill, lage, params), i kanonisk JSON och id-ordning.
+ * Kommentarer, formatering, källor och matris-ID ingår inte.
+ */
+function editionData(rules) {
+  const regler = {}
+  for (const rule of [...rules].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    regler[rule.id] = {
+      perioder: rule.perioder.map((period) => ({
+        giltigFran: period.giltigFran,
+        giltigTill: period.giltigTill,
+        lage: period.lage,
+        params: period.params,
+      })),
+      utvardering: rule.utvardering.typ,
+    }
+  }
+  return canonical({ regler, schema: 'gridex-ediel-rule-edition-data-v1' })
+}
+
+/** sha256 över editionData: ändras bara när det SQL läser ändras. */
+function editionDataHashOf(rules) {
+  return sha256(JSON.stringify(editionData(rules)))
+}
+
 function identifier(id) {
   return `regel_${String(id).replace(/[^A-Za-z0-9]/g, '_')}`
 }
@@ -198,6 +224,8 @@ function renderIndex(entries, sources) {
   lines.push('] as const', '')
   lines.push('/** sha256 över regler, perioder och källtexten som reglerna laddar. */')
   lines.push(`export const EDIEL_RULE_EDITION_HASH = '${editionHashOf(entries.map((entry) => entry.rule), sources)}'`, '')
+  lines.push('/** sha256 över det som publiceras till SQL (regel-id, utvärderingstyp, perioder och parametrar). */')
+  lines.push(`export const EDIEL_RULE_EDITION_DATA_HASH = '${editionDataHashOf(entries.map((entry) => entry.rule))}'`, '')
   return lines.join('\n')
 }
 
@@ -207,6 +235,8 @@ module.exports = {
   INDEX_FILE,
   RULES_DIR,
   createLoader,
+  editionData,
+  editionDataHashOf,
   editionHashOf,
   loadRules,
   renderIndex,

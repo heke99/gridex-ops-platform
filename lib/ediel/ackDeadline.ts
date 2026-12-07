@@ -2,9 +2,16 @@
 // Enda TS-källan för fristens längd: regeln ACK-FRIST-30MIN, parametern `langd`
 // i perioden som gäller vid tidpunkten. SQL läser samma utgåva genom
 // gridex_ediel_rules.param('ACK-FRIST-30MIN','langd',at).
-import { param } from '@/lib/ediel/rules/registry'
+import { getRule, param } from '@/lib/ediel/rules/registry'
 
 export const EDIEL_ACK_DEADLINE_RULE_ID = 'ACK-FRIST-30MIN' as const
+
+/**
+ * Referensdagen för den tekniska kvittensprojektionen som är publicerad i SQL
+ * (supabase/migrations/20261021052940_…, offset 30). Konstanter som måste vara
+ * deterministiska räknas vid den dagen, aldrig vid klockan.
+ */
+export const EDIEL_ACK_PROJECTION_REFERENCE_DATE = '2026-10-21'
 
 /** Kvittensfristen i minuter vid `at`. Fail closed för ogiltig tidpunkt och okänd enhet. */
 export function edielAckDeadlineMinutesAt(at: Date | string): number {
@@ -20,4 +27,15 @@ export function addEdielAckDeadline(anchor: Date): Date {
   const ms = anchor.getTime()
   if (!Number.isFinite(ms)) throw new Error('ediel_ack_deadline_anchor_invalid')
   return new Date(ms + edielAckDeadlineMinutesAt(anchor) * 60_000)
+}
+
+/** Kvittensfristen för en svensk kalenderdag (YYYY-MM-DD). Kl. 12 UTC ligger alltid på samma dag i Stockholm. */
+export function edielAckDeadlineMinutesOnDate(date: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`ediel_ack_deadline_date_invalid:${date}`)
+  return edielAckDeadlineMinutesAt(`${date}T12:00:00Z`)
+}
+
+/** Den kortaste fristen i någon period: en säker förfiltrering innan fristen räknas per ankare. */
+export function edielAckDeadlineShortestMinutes(): number {
+  return Math.min(...getRule(EDIEL_ACK_DEADLINE_RULE_ID).perioder.map((period) => period.params.langd))
 }

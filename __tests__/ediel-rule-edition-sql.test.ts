@@ -11,13 +11,13 @@ import { createRequire } from 'node:module'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ db: null as null | { query: (sql: string) => Promise<{ rows: Array<{ v: unknown }> }> } }))
+const io = vi.hoisted(() => ({ db: null as null | { query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<{ v: unknown }> }> } }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    rpc: async (name: string) => {
-      if (!/^[a-z0-9_]+$/.test(name) || !io.db) return { data: null, error: { message: 'unavailable' } }
+    rpc: async (name: string, args: { p_data_hash: string }) => {
+      if (name !== 'gridex_ediel_rule_edition_status_v1' || !io.db) return { data: null, error: { message: 'unavailable' } }
       try {
-        const result = await io.db.query(`select public.${name}() as v`)
+        const result = await io.db.query(`select public.gridex_ediel_rule_edition_status_v1($1) as v`, [args.p_data_hash])
         return { data: result.rows[0]?.v ?? null, error: null }
       } catch (error) {
         return { data: null, error }
@@ -26,7 +26,7 @@ vi.mock('@/lib/supabase/service', () => ({
   },
 }))
 
-import { allRuleIds, editionHash, getRule, param } from '@/lib/ediel/rules/registry'
+import { allRuleIds, editionDataHash, editionHash, getRule, param } from '@/lib/ediel/rules/registry'
 import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 import { compareEdielRuleEdition, readEdielRuleEditionReadiness } from '@/lib/ediel/ruleEditionReadiness'
 
@@ -34,7 +34,7 @@ const require = createRequire(import.meta.url)
 const root = path.resolve(__dirname, '..')
 const generator = require('../scripts/generate-ediel-rule-edition-sql.cjs') as {
   checkPublished: (root: string) => string[]
-  buildEdition: (root: string) => { editionHash: string; regler: Record<string, unknown> }
+  buildEdition: (root: string) => { editionHash: string; editionDataHash: string; regler: Record<string, unknown> }
   renderBlock: (edition: unknown) => string
 }
 const MIGRATIONS = ['20261208610000_ediel_rule_editions.sql', '20261208610100_ediel_rule_edition_publish.sql']
@@ -104,12 +104,32 @@ afterAll(async () => {
 describe('utgåvan i migreringarna', () => {
   it('den senast publicerade utgåvan är lika med registrets (--check)', () => {
     expect(generator.checkPublished(root)).toEqual([])
-    expect(generator.buildEdition(root).editionHash).toBe(editionHash())
+    expect(generator.buildEdition(root)).toMatchObject({ editionHash: editionHash(), editionDataHash: editionDataHash() })
   })
 
-  it('databasens hash är registrets editionHash', async () => {
-    const result = await db.query<{ v: string }>('select public.gridex_ediel_rule_edition_hash_v1() as v')
-    expect(result.rows[0].v).toBe(editionHash())
+  it('databasens gällande utgåva har registrets datahash och källhash', async () => {
+    const result = await db.query<{ v: Record<string, unknown> }>('select public.gridex_ediel_rule_edition_status_v1($1) as v', [editionDataHash()])
+    expect(result.rows[0].v).toEqual({ currentDataHash: editionDataHash(), currentSourceHash: editionHash(), currentOrdinal: 1, codeOrdinal: 1 })
+  })
+
+  it('datahashen räknas bara på publicerad data, inte på kommentarer', () => {
+    const { editionDataHashOf, editionHashOf, loadRules } = require('../scripts/generate-ediel-rule-index.cjs') as {
+      editionDataHashOf: (rules: unknown[]) => string
+      editionHashOf: (rules: unknown[], sources: Array<[string, string]>) => string
+      loadRules: (root: string) => { entries: Array<{ rule: Record<string, unknown> }>; sources: Array<[string, string]> }
+    }
+    const { entries, sources } = loadRules(root)
+    const rules = entries.map((entry) => entry.rule)
+    expect(editionDataHashOf(rules)).toBe(editionDataHash())
+    const annanKalltext = sources.map(([file, h]) => [file, file.endsWith('ACK-FRIST-30MIN.ts') ? 'f'.repeat(64) : h] as [string, string])
+    expect(editionHashOf(rules, annanKalltext)).not.toBe(editionHash())
+    const merMetadata = rules.map((rule) => ({ ...rule, beskrivning: 'annan text', perioder: (rule.perioder as Array<Record<string, unknown>>).map((p) => ({ ...p, matrisId: ['X'] })) }))
+    expect(editionDataHashOf(merMetadata)).toBe(editionDataHash())
+    const nyLangd = rules.map((rule) => rule.id !== 'ACK-FRIST-30MIN' ? rule
+      : { ...rule, perioder: (rule.perioder as Array<Record<string, unknown>>).map((p) => ({ ...p, params: { ...(p.params as object), langd: 31 } })) })
+    expect(editionDataHashOf(nyLangd)).not.toBe(editionDataHash())
+    const nyTyp = rules.map((rule) => ({ ...rule, utvardering: { typ: 'annan' } }))
+    expect(editionDataHashOf(nyTyp)).not.toBe(editionDataHash())
   })
 })
 
@@ -171,7 +191,7 @@ describe('param() är fail closed', () => {
     const result = await db.query<{ proname: string; provolatile: string; prosecdef: boolean; proconfig: string[] }>(
       `select p.proname, p.provolatile, p.prosecdef, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where (n.nspname = 'gridex_ediel_rules' and p.proname in ('param', 'current_edition'))
-          or (n.nspname = 'public' and p.proname = 'gridex_ediel_rule_edition_hash_v1') order by p.proname`,
+          or (n.nspname = 'public' and p.proname = 'gridex_ediel_rule_edition_status_v1') order by p.proname`,
     )
     expect(result.rows).toHaveLength(3)
     for (const row of result.rows) {
@@ -190,9 +210,9 @@ describe('utgåvan är oföränderlig och skrivskyddad', () => {
   it.each(['anon', 'authenticated'])('%s kan varken läsa, skriva eller anropa', async (role) => {
     await as(role, () => expect(db.query('select * from gridex_ediel_rules.editions')).rejects.toThrow(/permission denied/))
     await as(role, () => expect(db.query(`select gridex_ediel_rules.param('ACK-FRIST-30MIN','langd',now())`)).rejects.toThrow(/permission denied/))
-    await as(role, () => expect(db.query('select public.gridex_ediel_rule_edition_hash_v1()')).rejects.toThrow(/permission denied/))
+    await as(role, () => expect(db.query(`select public.gridex_ediel_rule_edition_status_v1('x')`)).rejects.toThrow(/permission denied/))
     await as(role, () =>
-      expect(db.query(`insert into gridex_ediel_rules.editions(edition_hash, edition) values (repeat('a',64), '{}')`)).rejects.toThrow(/permission denied/),
+      expect(db.query(`insert into gridex_ediel_rules.editions(edition_data_hash, edition_hash, edition) values (repeat('a',64), repeat('a',64), '{}')`)).rejects.toThrow(/permission denied/),
     )
   })
 
@@ -204,7 +224,7 @@ describe('utgåvan är oföränderlig och skrivskyddad', () => {
       expect(value.rows[0].v).toBe(30)
     })
     for (const statement of [
-      `insert into gridex_ediel_rules.editions(edition_hash, edition) values (repeat('a',64), '{}')`,
+      `insert into gridex_ediel_rules.editions(edition_data_hash, edition_hash, edition) values (repeat('a',64), repeat('a',64), '{}')`,
       `update gridex_ediel_rules.editions set published_at = now()`,
       `delete from gridex_ediel_rules.editions`,
     ]) {
@@ -215,6 +235,7 @@ describe('utgåvan är oföränderlig och skrivskyddad', () => {
   it('en utgåva med överlappande perioder publiceras inte', async () => {
     const edition = {
       editionHash: 'b'.repeat(64),
+      editionDataHash: 'b'.repeat(64),
       schema: 'gridex-ediel-rule-edition-v1',
       regler: {
         'X-1': {
@@ -226,30 +247,63 @@ describe('utgåvan är oföränderlig och skrivskyddad', () => {
       },
     }
     await expect(
-      db.query(`insert into gridex_ediel_rules.editions(edition_hash, edition) values ($1, $2::jsonb)`, [edition.editionHash, JSON.stringify(edition)]),
+      db.query(`insert into gridex_ediel_rules.editions(edition_data_hash, edition_hash, edition) values ($1, $1, $2::jsonb)`, [edition.editionHash, JSON.stringify(edition)]),
     ).rejects.toThrow('ediel_rule_edition_overlapping_periods')
   })
 })
 
-describe('beredskapen kräver att DB-hashen är registrets editionHash', () => {
-  it('jämförelsen', () => {
-    expect(compareEdielRuleEdition(editionHash()).status).toBe('match')
-    expect(compareEdielRuleEdition('c'.repeat(64)).status).toBe('mismatch')
-    expect(compareEdielRuleEdition(null).status).toBe('missing')
-    expect(compareEdielRuleEdition('inte-en-hash').status).toBe('missing')
+describe('beredskapen kräver att DB:s datahash är registrets editionDataHash', () => {
+  const kod = 'a'.repeat(64)
+  const db1 = (currentDataHash: string | null, currentOrdinal: number | null, codeOrdinal: number | null) => ({ currentDataHash, currentOrdinal, codeOrdinal })
+  const jamfor = (database: ReturnType<typeof db1> | null, publishedDataHash = kod) =>
+    compareEdielRuleEdition({ database, codeDataHash: kod, codeSourceHash: 'e'.repeat(64), publishedDataHash })
+
+  it('skiljer på fallen och skriver ut båda hasharna', () => {
+    expect(jamfor(db1(kod, 2, 2)).status).toBe('match')
+    const saknas = jamfor(db1(null, null, null))
+    expect(saknas.status).toBe('database_missing_edition')
+    expect(saknas.message).toContain('Kör väntande migreringar')
+    const aldre = jamfor(db1('c'.repeat(64), 1, null))
+    expect(aldre.status).toBe('database_missing_edition')
+    expect(aldre.message).toContain(`Databasens datahash: ${'c'.repeat(64)}`)
+    expect(aldre.message).toContain(`Kodens datahash: ${kod}`)
+    const nyare = jamfor(db1('c'.repeat(64), 3, 2))
+    expect(nyare.status).toBe('database_newer')
+    expect(nyare.message).toContain('tillbakarullad')
+    const andrad = jamfor(db1(kod, 2, 2), 'b'.repeat(64))
+    expect(andrad.status).toBe('code_unpublished_change')
+    expect(andrad.message).toContain('generate-ediel-rule-edition-sql.cjs --migration')
+    expect(andrad.message).toContain(`Kodens datahash: ${kod}`)
   })
 
-  it('läser den gällande utgåvan ur databasen; en nyare utgåva ger avvikelse', async () => {
-    expect(await readEdielRuleEditionReadiness()).toMatchObject({ status: 'match', databaseHash: editionHash() })
+  it('läser den gällande utgåvan ur databasen; en nyare utgåva ger database_newer', async () => {
+    expect(await readEdielRuleEditionReadiness()).toMatchObject({ status: 'match', databaseDataHash: editionDataHash() })
     await db.exec('begin')
     try {
-      const nyare = { ...generator.buildEdition(root), editionHash: 'd'.repeat(64) }
+      const nyare = { ...generator.buildEdition(root), editionDataHash: 'd'.repeat(64) }
       await db.exec(generator.renderBlock(nyare))
-      expect(await readEdielRuleEditionReadiness()).toMatchObject({ status: 'mismatch', databaseHash: 'd'.repeat(64), codeHash: editionHash() })
+      expect(await readEdielRuleEditionReadiness()).toMatchObject({ status: 'database_newer', databaseDataHash: 'd'.repeat(64), codeDataHash: editionDataHash() })
     } finally {
       await db.exec('rollback')
     }
     expect(await readEdielRuleEditionReadiness()).toMatchObject({ status: 'match' })
+  })
+
+  it('en tom databas ger database_missing_edition', async () => {
+    const tom = new PGlite()
+    try {
+      await tom.exec(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;`)
+      await tom.exec(migration(MIGRATIONS[0]))
+      const saved = io.db
+      io.db = tom
+      try {
+        expect((await readEdielRuleEditionReadiness()).status).toBe('database_missing_edition')
+      } finally {
+        io.db = saved
+      }
+    } finally {
+      await tom.close()
+    }
   })
 
   it('ett läsfel ger unavailable, inte match', async () => {

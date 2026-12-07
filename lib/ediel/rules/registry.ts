@@ -3,7 +3,7 @@
 // Perioden väljs efter kalenderdatumet i Stockholm för `at`.
 
 import type { Familj, Kalla, Period, Regel, Riktning, Roll, Steg, Utfall, VidFel } from './defineRule'
-import { ALL_RULES, EDIEL_RULE_EDITION_HASH } from './index.generated'
+import { ALL_RULES, EDIEL_RULE_EDITION_DATA_HASH, EDIEL_RULE_EDITION_HASH } from './index.generated'
 import { instant, isInstant, stockholmDatum, type Instant, type IsoDatum } from './tid'
 import { utvarderare } from './utvarderare/index'
 
@@ -47,6 +47,14 @@ const PER_STEG: ReadonlyMap<Steg, readonly Regel[]> = new Map(
 /** Utgåvans hash: sha256 över regler, perioder och regelkällkod. Sparas med varje beslut. */
 export function editionHash(): string {
   return EDIEL_RULE_EDITION_HASH
+}
+
+/**
+ * Datahash: sha256 över det som publiceras till SQL (regel-id, utvärderingstyp,
+ * perioder och parametrar). Beredskapen jämför den med databasens utgåva.
+ */
+export function editionDataHash(): string {
+  return EDIEL_RULE_EDITION_DATA_HASH
 }
 
 export function allRuleIds(): readonly RuleId[] {

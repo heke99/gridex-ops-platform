@@ -3,6 +3,7 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import {
  EDIEL_INSTRUCTION_SPECS,
  buildInstructionCoverage,
+ edielInstructionAckDeadlineMinutes,
  instructionStatusLabel,
  type EdielInstructionStatus,
 } from '@/lib/ediel/specRegistry'
@@ -34,7 +35,8 @@ function getValidFrom(spec: InstructionSpecRow): string {
 }
 
 function getAckDeadline(spec: InstructionSpecRow): string {
- return spec.ackDeadlineMinutes ? `${spec.ackDeadlineMinutes} min` : '—'
+ const minutes = edielInstructionAckDeadlineMinutes(spec, new Date())
+ return minutes ? `${minutes} min` : '—'
 }
 
 export default async function AdminEdielAnvisningarPage() {

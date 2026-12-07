@@ -8,7 +8,7 @@ import type {
 import { canonicalAckRequirements } from '@/lib/ediel/ack/canonicalAckEngine'
 import { PRODAT_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/prodatRulebook'
 import { UTILTS_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/utiltsRulebook'
-import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
+import { EDIEL_ACK_DEADLINE_RULE_ID, edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 
 export type EdielInstructionStatus =
   | 'runtime_ready'
@@ -27,7 +27,7 @@ export type EdielInstructionSpec = {
   requiresContrl: boolean
   requiresAperak: boolean
   supportsNegativeResponse: boolean
-  ackDeadlineMinutes: number | null
+  ackDeadline: EdielInstructionAckDeadline | null
   status: EdielInstructionStatus
   sourceTitle: string
   sourceVersion: string
@@ -47,12 +47,19 @@ export type EdielInstructionCoverage = {
   note: string
 }
 
-/**
- * Kvittensfristen för katalogens visning, läst ur regelregistret
- * (ACK-FRIST-30MIN) när modulen laddas. Beslut om en frist använder
- * edielAckDeadlineMinutesAt(ankare) från '@/lib/ediel/ackDeadline'.
- */
-export const EDIEL_ACK_DEADLINE_MINUTES = edielAckDeadlineMinutesAt(new Date())
+// Behålls bara för native-tester (se technicalExpectations.ts). Läser inte klockan.
+export { EDIEL_ACK_DEADLINE_MINUTES } from '@/lib/ediel/technicalExpectations'
+
+/** Kvittensfristen följer regeln ACK-FRIST-30MIN; en fast frist anges i minuter. */
+export type EdielInstructionAckDeadline = { ruleId: typeof EDIEL_ACK_DEADLINE_RULE_ID } | { minutes: number }
+
+const EDIEL_ACK_DEADLINE: EdielInstructionAckDeadline = Object.freeze({ ruleId: EDIEL_ACK_DEADLINE_RULE_ID })
+
+/** Kvittensfristen i minuter för en anvisning vid `at`, läst när den används. */
+export function edielInstructionAckDeadlineMinutes(spec: Pick<EdielInstructionSpec, 'ackDeadline'>, at: Date | string): number | null {
+  if (!spec.ackDeadline) return null
+  return 'minutes' in spec.ackDeadline ? spec.ackDeadline.minutes : edielAckDeadlineMinutesAt(at)
+}
 
 function canonicalAckFields(family: string, code: string) {
   const ack = canonicalAckRequirements({ family, code })
@@ -60,7 +67,7 @@ function canonicalAckFields(family: string, code: string) {
     requiresContrl: ack.requiresContrl,
     requiresAperak: ack.requiresAperak,
     supportsNegativeResponse: ack.supportsNegativeAperak || ack.supportsUtiltsErr,
-    ackDeadlineMinutes: ack.requiresContrl || ack.requiresAperak ? EDIEL_ACK_DEADLINE_MINUTES : null,
+    ackDeadline: ack.requiresContrl || ack.requiresAperak ? EDIEL_ACK_DEADLINE : null,
   }
 }
 
@@ -167,7 +174,7 @@ const OTHER_INSTRUCTION_SPECS = [
     requiresContrl: false,
     requiresAperak: false,
     supportsNegativeResponse: false,
-    ackDeadlineMinutes: null,
+    ackDeadline: null,
     status: 'runtime_ready',
     sourceTitle: 'AI-listan anvisning version 14.A.3',
     sourceVersion: 'Ver20140401',
@@ -184,7 +191,7 @@ const OTHER_INSTRUCTION_SPECS = [
     requiresContrl: false,
     requiresAperak: false,
     supportsNegativeResponse: false,
-    ackDeadlineMinutes: null,
+    ackDeadline: null,
     status: 'runtime_ready',
     sourceTitle: 'AI-listan anvisning version 14.A.3',
     sourceVersion: 'Ver20140401',
@@ -201,7 +208,7 @@ const OTHER_INSTRUCTION_SPECS = [
     requiresContrl: true,
     requiresAperak: true,
     supportsNegativeResponse: true,
-    ackDeadlineMinutes: EDIEL_ACK_DEADLINE_MINUTES,
+    ackDeadline: EDIEL_ACK_DEADLINE,
     status: 'documented_not_enabled',
     sourceTitle: 'DELFOR anvisning Ediel2',
     sourceVersion: 'Ediel2 revision 12',
@@ -218,7 +225,7 @@ const OTHER_INSTRUCTION_SPECS = [
     requiresContrl: true,
     requiresAperak: true,
     supportsNegativeResponse: true,
-    ackDeadlineMinutes: 6,
+    ackDeadline: { minutes: 6 },
     status: 'documented_not_enabled',
     sourceTitle: 'FCR QUOTES anvisning Ediel2',
     sourceVersion: 'Ediel2 revision 17',
@@ -235,7 +242,7 @@ const OTHER_INSTRUCTION_SPECS = [
     requiresContrl: false,
     requiresAperak: false,
     supportsNegativeResponse: true,
-    ackDeadlineMinutes: null,
+    ackDeadline: null,
     status: 'future_scope',
     sourceTitle: 'XML för eSett-utbyten',
     sourceVersion: '2025.A',
