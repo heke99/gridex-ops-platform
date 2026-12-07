@@ -174,6 +174,30 @@ describe('actual stage_v1: production receipts are plaintext only over TLS (TR-0
       expect(await exercise({ family }, {}, [{ tls: true, mode, encryption }])).toBeNull()
     })
 
+  // ASCII whitespace (tab, CR, LF, VT, FF) is trimmed like JS trim().
+  it.each([
+    { family: '\tCONTRL\n', mode: '\tunencrypted\r\n', encryption: 'smime' },
+    { family: 'APERAK\r\n', mode: '\t\n', encryption: '\n none\t' },
+    { family: '\vUTILTS_ERR\f', mode: '\f plain\v', encryption: null },
+  ])('admits receipt $family over a TLS profile with whitespace-padded mode $mode / encryption $encryption', async ({ family, mode, encryption }) => {
+    expect(await exercise({ family }, {}, [{ tls: true, mode, encryption }])).toBeNull()
+  })
+
+  it.each([
+    { family: '\tCONTRL\n', mode: '\trequired_encrypted\n', encryption: 'none' },
+    { family: 'APERAK\r\n', mode: '\t\n', encryption: '\nsmime\t' },
+  ])('refuses receipt $family over a TLS profile with whitespace-padded mode $mode / encryption $encryption', async ({ family, mode, encryption }) => {
+    expect(await exercise({ family }, {}, [{ tls: true, mode, encryption }])).toMatchObject({ message: refusal })
+  })
+
+  // JS trim() also strips Unicode whitespace; SQL then fails closed, never more permissive than TS.
+  it('fails closed on a Unicode-whitespace-padded profile mode', async () => {
+    expect(await exercise({ family: 'CONTRL' }, {}, [{ tls: true, mode: 'unencrypted\u00a0', encryption: 'none' }])).toMatchObject({ message: refusal })
+  })
+  it('fails closed on a Unicode-whitespace-padded receipt family', async () => {
+    expect(await exercise({ family: '\u00a0CONTRL' }, {}, [{ tls: true }])).toMatchObject({ message: refusal })
+  })
+
   it.each(receipts)('refuses %s plaintext when a second TLS profile of the route requires S/MIME', async family => {
     expect(await exercise({ family }, {}, [{ tls: true }, { tls: true, mode: 'required_encrypted' }])).toMatchObject({ message: refusal })
   })
