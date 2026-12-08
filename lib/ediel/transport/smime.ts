@@ -185,10 +185,17 @@ async function decryptSmimeWithPrivateStore(input: {
     }
   }
 
+  // Key cache (A-CERT-SERIAL): select keys by the envelope's issuer+serial
+  // instead of decoding every stored P12, and try exact matches first.
+  const recipientSerials = initialEnvelope.recipients.map(recipientSerial).filter((serial): serial is string => Boolean(serial))
   const loaded = await loadInboundPrivateCertificates({
     environment: input.environment,
     companyId: input.companyId,
+    recipientSerials,
   })
+  const envelopeRecipients = initialEnvelope.recipients
+  loaded.profiles.sort((left, right) =>
+    Number(envelopeRecipients.some((r) => recipientMatchesProfile(r, right))) - Number(envelopeRecipients.some((r) => recipientMatchesProfile(r, left))))
   const errors: string[] = []
 
   for (const [index, profile] of loaded.profiles.entries()) {

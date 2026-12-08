@@ -1110,6 +1110,7 @@
     "20261208610000_ediel_rule_editions.sql": "34f6d793c308cffb6688481320a805b1359dd9b5ae4a22332d682b9fc287a682",
     "20261208610100_ediel_rule_edition_publish.sql": "107164128c2bdfa4bf24c0c187c8b753c12dc6199c91c801abdfb7d7b17f1357",
     "20261208810000_ediel_trust_four_eyes_and_crl_snapshots.sql": "dee2cf0f94f67b91ba698f57e9f90e78236b56c5b4763ba674a0e6b22d43cc8c",
+    "20261208810100_ediel_plaintext_alarm_and_trust_admin_reads.sql": "d04034c30b1c96a38062af337e5ed850a29504d58d8c525f4893b210950212d3",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",
     "batch 4+5+6.sql": "006dffa68ba360e9d3d731a10bb5e6bd5fa24475e2c7f0e12e709f9d5f73663d",

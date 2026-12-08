@@ -43,6 +43,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | `/api/cron/pricing/spot-settlement` | `35 3 * * *` | month and price-area transaction lock | per-area result in `settlements` and `failed_areas` |
 | `/api/cron/ediel/actor-readiness?mode=full` | `25 2 * * *` | full readiness sweep |  |
 | `/api/cron/ediel/crl-refresh` | `17 * * * *` | hourly CRL snapshot refresh (allowlisted CDP hosts via `EDIEL_CRL_ALLOWED_HOSTS`); failure keeps the previous CRL and writes an alarm |  |
+| `/api/cron/ediel/recipient-certificate-refresh` | `43 3 * * *` | proactive lookup of receiver encryption certificates expiring within 30 days |  |
 | `/api/internal/webhooks/dispatch` | `0-55/5 * * * *` | `webhook_deliveries` status transitions, unique idempotency_key | max 8 attempts |
 | `/api/internal/customer-operations/cron` | `1-56/5 * * * *` | job claim locks; guarded status transitions | also resumes stuck intents |
 | `/api/internal/system/health` | `35 2 * * *` | read-only checks | returns a JSON health result |

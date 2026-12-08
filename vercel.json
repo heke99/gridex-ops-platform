@@ -6,7 +6,7 @@
       "codex/gridex-ops-qualification-21e392e7": false
     }
   },
-  "buildCommand": "npm run build && node scripts/verify-manual-mail-ai-deployment.cjs",
+  "buildCommand": "npm run build && node scripts/verify-manual-mail-ai-deployment.cjs && node scripts/check-openssl-runtime.cjs",
   "regions": ["arn1"],
   "crons": [
     {
@@ -44,6 +44,10 @@
     {
       "path": "/api/cron/ediel/crl-refresh",
       "schedule": "17 * * * *"
+    },
+    {
+      "path": "/api/cron/ediel/recipient-certificate-refresh",
+      "schedule": "43 3 * * *"
     },
     {
       "path": "/api/internal/webhooks/dispatch",

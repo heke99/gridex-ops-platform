@@ -1,5 +1,5 @@
 // masterplan: TR-09, AT-TR-09
-// Fel-ID: A-CRL-HAMTNING. Forward migration 20261208810000 runs in PGlite on top of
+// Fel-ID: A-CRL-HAMTNING, G2-TLS-KLARTEXT. Forward migration 20261208810000 runs in PGlite on top of
 // 20260930163734 against declared ports of companies/memberships/profiles/permission.
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const v1 = readFileSync('supabase/migrations/20260930163734_ediel_versioned_certificate_trust_authority_v1.sql', 'utf8')
 const forward = readFileSync('supabase/migrations/20261208810000_ediel_trust_four_eyes_and_crl_snapshots.sql', 'utf8')
+const admin = readFileSync('supabase/migrations/20261208810100_ediel_plaintext_alarm_and_trust_admin_reads.sql', 'utf8')
 const id = (n: number) => `40000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 const company = id(1), alice = id(2), bob = id(3), outsider = id(4)
 let db: PGlite
@@ -39,6 +40,7 @@ beforeAll(async () => {
   `)
   await db.exec(v1)
   await db.exec(forward)
+  await db.exec(admin)
 })
 afterAll(async () => { await db.close() })
 
@@ -90,5 +92,30 @@ describe('CRL snapshots', () => {
   })
   it('snapshots and alarms are immutable', async () => {
     await expect(db.query('delete from gridex_certificate_trust.crl_snapshots where source_id = $1', [source])).rejects.toThrow(/immutable/)
+  })
+})
+
+describe('plaintext alarm journal and admin overview', () => {
+  const message = id(50)
+  const overview = (actor: string) => svc<{ o: { proposals: unknown[]; crlAlarms: unknown[]; plaintextAlarms: { messageId: string }[] } }>(
+    'select public.gridex_ediel_certificate_trust_admin_overview_v1($1,$2) as o', [actor, company])
+  it('records one plaintext alarm per message (idempotent) with mandatory TLS', async () => {
+    const first = (await svc<{ a: string }>(`select public.gridex_ediel_plaintext_alarm_record_v1($1,'production',$2,'12345') as a`, [company, message]))[0].a
+    const again = (await svc<{ a: string }>(`select public.gridex_ediel_plaintext_alarm_record_v1($1,'production',$2,'12345') as a`, [company, message]))[0].a
+    expect(again).toBe(first)
+    expect((await db.query('select mandatory_tls from gridex_certificate_trust.plaintext_no_certificate_alarms')).rows).toEqual([{ mandatory_tls: true }])
+  })
+  it('lists open proposals, CRL alarms and plaintext alarms for an authorized actor only', async () => {
+    const o = (await overview(alice))[0].o
+    expect(o.proposals).toHaveLength(1)
+    expect(o.crlAlarms).toHaveLength(1)
+    expect(o.plaintextAlarms.map(a => a.messageId)).toEqual([message])
+    await expect(overview(outsider)).rejects.toThrow(/not_authorized/)
+  })
+  it('a proposal can be rejected by another actor but not by the proposer', async () => {
+    const open = (await overview(alice))[0].o.proposals as { id: string }[]
+    await expect(svc('select public.gridex_ediel_certificate_trust_reject_v2($1,$2)', [bob, open[0].id])).rejects.toThrow(/four_eyes_required/)
+    await svc('select public.gridex_ediel_certificate_trust_reject_v2($1,$2)', [alice, open[0].id])
+    expect((await overview(alice))[0].o.proposals).toHaveLength(0)
   })
 })
