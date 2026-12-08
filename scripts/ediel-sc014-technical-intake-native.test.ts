@@ -81,8 +81,8 @@ async function fixture(options: { platformTransport?: boolean } = {}) {
       ORDER BY n LIMIT 1), allocated AS(${allocation})
     SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
   expect(receiver).toMatch(/^5\d{4}$/)
-  if (options.platformTransport) sql(`INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from)
-    VALUES(${literal(companyId)},'production',${literal(transportActorId)},'ediel_transport_agent',true,clock_timestamp()-interval '1 day')`)
+  if (options.platformTransport) sql(`INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
+    VALUES(${literal(companyId)},'production',${literal(transportActorId)},'ediel_transport_agent',true,clock_timestamp()-interval '1 day','SYNTHETIC EDI agreement',DATE '2020-01-01',ARRAY['supplier'],DATE '2020-01-01')`)
   const legalReceiver = String(60000 + Number(receiver) - 50000)
   const interchange = randomUUID().replaceAll('-', '').slice(0, 14)
   const wire = ownerSource().raw_payload!.replace('+12345:14+54321:14+', `+12345:14+${receiver}:14+`)
@@ -266,8 +266,8 @@ async function registerLaterLegalIdentity(f: Fixture, ownCompany: boolean) {
     sql(`INSERT INTO public.platform_market_actors(id,name,source) VALUES(${literal(transportActor)},'SYNTHETIC competing legal transport agent','manual');
       INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,source,valid_from)
       VALUES(${literal(transportActor)},'EdielId',${literal(f.receiver)},'manual','2020-01-01');
-      INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from)
-      VALUES(${literal(companyId)},'production',${literal(transportActor)},'ediel_transport_agent',true,clock_timestamp()-interval '1 day')`)
+      INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
+      VALUES(${literal(companyId)},'production',${literal(transportActor)},'ediel_transport_agent',true,clock_timestamp()-interval '1 day','SYNTHETIC EDI agreement',DATE '2020-01-01',ARRAY['supplier'],DATE '2020-01-01')`)
   }
   const resolution = await resolveInboundTenantFromIdentifiers({ environment: 'production', senderEdielId: '12345', receiverEdielId: f.receiver,
     marketActorEdielId: f.legalReceiver, messageFamily: 'PRODAT', messageCode: 'Z04', applicationReference: '23-DDQ-PRODAT' })
