@@ -72,6 +72,35 @@ export function transportSecurityModeToEncryptionMode(mode?: string | null): 'sm
   return null
 }
 
+// TR-09 (owner decision 2026-12-07; T 24.A r7 §3.1 p. 20): receipts are sent
+// without S/MIME but always over TLS. Only PRODAT is encrypted by the standard;
+// UTILTS business messages keep S/MIME by owner decision.
+// The single receipt-family list; SQL stage_v1 (20261208580000) mirrors it.
+export const EDIEL_ACK_PLAINTEXT_TLS_FAMILIES = ['CONTRL', 'APERAK', 'UTILTS_ERR'] as const
+const ACK_PLAINTEXT_TLS_FAMILY_SET: ReadonlySet<string> = new Set(EDIEL_ACK_PLAINTEXT_TLS_FAMILIES)
+
+export function isEdielAckPlaintextTlsFamily(messageFamily?: string | null): boolean {
+  return ACK_PLAINTEXT_TLS_FAMILY_SET.has(upper(messageFamily) ?? '')
+}
+
+/**
+ * Production plaintext is admitted only for a receipt family on a route that
+ * requires TLS and whose agreed profile resolves to unencrypted. A route that
+ * requires or offers S/MIME, or still needs verification, keeps its profile.
+ */
+export function edielAckPlaintextOverTlsAllowed(input: {
+  messageFamily?: string | null
+  tlsRequired?: boolean | null
+  transportSecurityMode?: string | null
+  encryptionMode?: string | null
+}): boolean {
+  return isEdielAckPlaintextTlsFamily(input.messageFamily) && input.tlsRequired === true &&
+    resolveRouteTransportSecurityMode({
+      transportSecurityMode: input.transportSecurityMode,
+      encryptionMode: input.encryptionMode,
+    }) === 'unencrypted'
+}
+
 export function isAgtPortalProdatAddress(input: {
   receiverEdielId?: string | null
   receiverSubaddress?: string | null

@@ -3,8 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { createSupplierSwitchRequest } from '@/lib/operations/db.part-2'
 
-const servicePort = vi.hoisted(() => ({ rpc: vi.fn() }))
+const servicePort = vi.hoisted(() => ({ rpc: vi.fn(), event: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: servicePort.rpc } }))
+vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: servicePort.event }))
 
 const companyId = '10000000-0000-4000-8000-000000000001'
 const customerId = '10000000-0000-4000-8000-000000000002'
@@ -114,11 +115,15 @@ async function create(db: ReturnType<typeof database>, callerSite = site(), requ
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2027-01-31T12:00:00.000Z')) })
 afterEach(() => vi.useRealTimers())
 
+// EU 2026/855 bilaga tabell III.1 steg 1.2–1.4 (V46-EU-R21, V46-EU-R23): the
+// current supplier's dates (contract end, notice period, verified earliest
+// start) are recorded as evidence but never move the start. Every switch below
+// starts at Gridex's own market lead time, 2027-02-14, whatever the supplier said.
 describe('supplier-mail floors at actual switch creation', () => {
   it('loads the current scoped site before creating a switch from a stale job', async () => {
     const db = database(site({ metadata: { manual_supplier_terms: snapshot() } }))
     const result = await create(db)
-    expect(result.requested_start_date).toBe('2027-04-01')
+    expect(result.requested_start_date).toBe('2027-02-14')
     expect(db.reads.find((read) => read.table === 'customer_lifecycle_decisions')).toMatchObject({
       filters: { company_id: companyId, customer_id: customerId },
       lifecycleScope: [
@@ -136,58 +141,59 @@ describe('supplier-mail floors at actual switch creation', () => {
     expect(db.writes[0]).toMatchObject({
       p_company_id: companyId,
       p_request: {
-        company_id: companyId, customer_id: customerId, site_id: siteId, requested_start_date: '2027-04-01',
+        company_id: companyId, customer_id: customerId, site_id: siteId, requested_start_date: '2027-02-14',
         validation_snapshot: {
-          startDateCalculation: { floors: expect.arrayContaining([{ source: 'supplier_confirmed_start', date: '2027-04-01' }]) },
+          startDateCalculation: { floors: [{ source: 'market_lead_time', date: '2027-02-14' }],
+            currentSupplierDates: expect.arrayContaining([{ source: 'supplier_confirmed_start', date: '2027-04-01' }]) },
           manualSupplierTerms: { version: 1, inboundId, sourceHash, receivedAt: '2027-01-30T12:00:00.000Z' },
         },
       },
     })
   })
 
-  it('accepts an explicit confirmed earliest start without restarting a fulfilled notice period', async () => {
+  it('does not move the start to a confirmed earliest start', async () => {
     const accepted = snapshot({ earliestStartDate: '2027-02-15', effectiveStartDate: '2027-02-15' })
     const db = database(site({
       current_supplier_notice_period: '3 månader', current_supplier_response_status: 'free_to_switch',
       metadata: { manual_supplier_terms: accepted },
     }), '2027-02-15')
-    expect((await create(db)).requested_start_date).toBe('2027-02-15')
+    expect((await create(db)).requested_start_date).toBe('2027-02-14')
     expect(db.snapshotProofCalls).toEqual([{ p_company_id: companyId, p_customer_id: customerId, p_site_id: siteId, p_snapshot: accepted }])
     expect(db.callerPrivateCalls).toEqual([])
     expect(db.operations).toEqual(['caller:scoped-site-read', 'service:floor-proof', 'service:snapshot-proof', 'caller:canonical-create'])
   })
 
-  it.each(['received', null])('retains the current notice countdown without free-to-switch status: %s', async (status) => {
+  it.each(['received', null])('does not apply a notice countdown without free-to-switch status: %s', async (status) => {
     const db = database(site({
       current_supplier_notice_period: '3 månader', current_supplier_response_status: status,
       metadata: { manual_supplier_terms: snapshot({ earliestStartDate: '2027-02-15', effectiveStartDate: '2027-02-15' }) },
     }), '2027-02-15')
-    expect((await create(db)).requested_start_date).toBe('2027-04-30')
+    expect((await create(db)).requested_start_date).toBe('2027-02-14')
   })
 
-  it('retains notice when the stored start was derived only from contract end', async () => {
+  it('does not apply notice when the stored start was derived only from contract end', async () => {
     const db = database(site({
       current_supplier_notice_period: '3 månader', current_supplier_response_status: 'free_to_switch',
       metadata: { manual_supplier_terms: snapshot({ effectiveStartDate: '2027-02-15' }) },
     }), '2027-02-15')
-    expect((await create(db)).requested_start_date).toBe('2027-04-30')
+    expect((await create(db)).requested_start_date).toBe('2027-02-14')
   })
 
   it.each([
     { version: 2 }, { inboundId: '' }, { sourceHash: 'wrong' }, { receivedAt: 'yesterday' },
     { terms: { earliestStartDate: '2027-02-29', effectiveStartDate: '2027-02-29' } },
-  ])('does not bypass notice using an unverified snapshot: %j', async (invalid) => {
+  ])('does not apply notice with an unverified snapshot: %j', async (invalid) => {
     const db = database(site({
       current_supplier_notice_period: '3 månader', current_supplier_response_status: 'free_to_switch',
       metadata: { manual_supplier_terms: snapshot({ earliestStartDate: '2027-02-15', effectiveStartDate: '2027-02-15' }, invalid) },
     }), null)
-    expect((await create(db)).requested_start_date).toBe('2027-04-30')
+    expect((await create(db)).requested_start_date).toBe('2027-02-14')
   })
 
   it('does not consume caller-only metadata when it is absent from the loaded site', async () => {
     const db = database(site({ current_supplier_notice_period: '3 månader' }), null)
     const stale = site({ current_supplier_response_status: 'free_to_switch', metadata: { manual_supplier_terms: snapshot({ earliestStartDate: '2027-02-15' }) } })
-    expect((await create(db, stale)).requested_start_date).toBe('2027-04-30')
+    expect((await create(db, stale)).requested_start_date).toBe('2027-02-14')
   })
 
   it.each([null, site({ company_id: 'other-tenant' }), site({ customer_id: 'other-customer' }), site({ id: 'other-site' })])
@@ -226,37 +232,44 @@ describe('supplier-mail floors at actual switch creation', () => {
     expect(db.snapshotProofCalls).toHaveLength(0)
   })
 
-  it('does not waive notice when valid-looking metadata lacks applied inbound proof', async () => {
+  it('does not apply notice when valid-looking metadata lacks applied inbound proof', async () => {
     const db = database(site({
       current_supplier_notice_period: '3 månader', current_supplier_response_status: 'free_to_switch',
       metadata: { manual_supplier_terms: snapshot({ earliestStartDate: '2027-02-15', effectiveStartDate: '2027-02-15' }) },
     }), null)
-    expect((await create(db)).requested_start_date).toBe('2027-04-30')
+    expect((await create(db)).requested_start_date).toBe('2027-02-14')
   })
 
-  it('fails closed when the authoritative supplier-floor query fails', async () => {
+  // EU 2026/855 III.1 steg 1.2–1.4: a failed lookup of the current supplier's
+  // dates is logged and becomes an information task; the switch is created.
+  it('creates the switch and an information task when the supplier date lookup fails', async () => {
+    servicePort.event.mockReset()
     const db = database(site(), null, 'source proof unavailable')
-    await expect(create(db)).rejects.toMatchObject({ message: 'source proof unavailable' })
-    expect(db.writes).toHaveLength(0)
+    const result = await create(db)
+    expect(result.requested_start_date).toBe('2027-02-14')
+    expect(db.writes[0]).toMatchObject({ p_request: { validation_snapshot: { currentSupplierInformationUnavailable: ['supplier_start_floor_unavailable'] } } })
+    expect(servicePort.event).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId, customerId,
+      eventType: 'supplier_switch.current_supplier_information_unavailable', actionRequired: true,
+      idempotencyKey: `supplier_switch.current_supplier_information_unavailable:${companyId}:created-switch` }))
   })
 
-  it.each([false, null, 'true', 1, {}])('does not waive notice for a forged earliest date matching a real floor when snapshot proof is %j', async (snapshotProof) => {
+  it.each([false, null, 'true', 1, {}])('does not apply notice for a forged earliest date when snapshot proof is %j', async (snapshotProof) => {
     const forged = snapshot({ earliestStartDate: '2027-02-15', effectiveStartDate: '2027-02-15' })
     const db = database(site({
       current_supplier_notice_period: '3 månader', current_supplier_response_status: 'free_to_switch',
       metadata: { manual_supplier_terms: forged },
     }), '2027-02-15', null, snapshotProof)
     const result = await create(db)
-    expect(result.requested_start_date).toBe('2027-04-30')
+    expect(result.requested_start_date).toBe('2027-02-14')
     expect(db.snapshotProofCalls).toEqual([{ p_company_id: companyId, p_customer_id: customerId, p_site_id: siteId, p_snapshot: forged }])
   })
 
-  it('fails closed before creation when complete supplier snapshot verification fails', async () => {
+  it('creates the switch when complete supplier snapshot verification fails', async () => {
     const db = database(site({
       current_supplier_notice_period: '3 månader', current_supplier_response_status: 'free_to_switch',
       metadata: { manual_supplier_terms: snapshot({ earliestStartDate: '2027-02-15', effectiveStartDate: '2027-02-15' }) },
     }), '2027-02-15', null, null, 'snapshot proof unavailable')
-    await expect(create(db)).rejects.toMatchObject({ message: 'snapshot proof unavailable' })
-    expect(db.writes).toHaveLength(0)
+    expect((await create(db)).requested_start_date).toBe('2027-02-14')
+    expect(db.writes[0]).toMatchObject({ p_request: { validation_snapshot: { currentSupplierInformationUnavailable: ['supplier_terms_proof_unavailable'], manualSupplierTerms: null } } })
   })
 })

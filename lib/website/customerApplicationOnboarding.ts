@@ -16,7 +16,7 @@ import { fullName, selectedOfferFields, websiteLegalVersionsSnapshot } from "./c
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { explicitMeteringGridAreaCode, explicitMeteringGridOwnerId, explicitMeteringPriceAreaCode, requestedAnnualConsumption, requestedSiteMoveInDate, websiteSiteCanonicalFields } from "./customerApplicationCore";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
-import type { ApplicationInput, NormalizedStructuredPoa } from "./customerApplicationSchemas";
+import { assessWebsitePoaVerification, websitePoaVerificationMetadata, type ApplicationInput, type NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WEBSITE_APPLICATION_CONTRACT_CHANNEL, WEBSITE_APPLICATION_CONTRACT_SOURCE_TYPE, WEBSITE_APPLICATION_READY_CONTRACT_STATUS, WebsiteApplicationError, clean, digits, isUuid, normalizedEmail } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
 
@@ -191,6 +191,12 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
     clean(siteInput?.move_in_date);
   const contractStatus = WEBSITE_APPLICATION_READY_CONTRACT_STATUS;
   const now = new Date().toISOString();
+  // The website's POA claim is stored as pending_verification and cannot
+  // unlock Z03 or any other fullmakt-gated step until staff verify it.
+  const poaVerification = assessWebsitePoaVerification({
+    signerIdentityNumber: input.structuredPoa?.signerIdentityNumber ?? null,
+    customer,
+  });
 
   const tenantContext = createTenantContext({
     companyId,
@@ -491,8 +497,8 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
       ? {
           signed_scopes: exactSignedScopes,
           scope: exactSignedScopes.includes("supplier_switch") ? "supplier_switch" : exactSignedScopes[0],
-          status: "signed",
-          signed_at: input.structuredPoa.acceptedAt ?? now,
+          status: poaVerification.status,
+          signed_at: null,
           accepted_at: input.structuredPoa.acceptedAt ?? now,
           valid_from: (input.structuredPoa.acceptedAt ?? now).slice(0, 10),
           legal_text_version_id: poaLegal?.id ?? input.structuredPoa.textVersionId ?? null,
@@ -522,12 +528,14 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           accepted_user_agent: input.structuredPoa.userAgent ?? input.requestAudit?.userAgent ?? null,
           accepted_source: "website",
           reference: `POA-${input.applicationRowId}`,
-          metadata: { source: "website_customer_applications", application_id: input.applicationRowId },
+          metadata: { source: "website_customer_applications", application_id: input.applicationRowId,
+            poa_verification: websitePoaVerificationMetadata(poaVerification, now) },
         }
       : null,
     authorization_document: input.structuredPoa?.accepted
       ? {
-          status: "active",
+          // Uploaded, not active: the manual verification activates it.
+          status: "uploaded",
           title: `Signerad fullmakt POA-${input.applicationRowId}`,
           reference: `POA-${input.applicationRowId}`,
           notes: "Immutable website POA evidence created in canonical onboarding transaction.",

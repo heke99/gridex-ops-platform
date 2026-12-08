@@ -102,6 +102,8 @@ async function readFixture(input: RequestInfo | URL, init?: RequestInit): Promis
   const params = url.searchParams
   if (emptyBundleTables.has(table)) return Response.json([])
   if (table !== 'customer_sites' && table !== 'metering_points') throw new Error(`Unexpected synthetic table ${table}`)
+  // The metering section's supply-window read: this customer has no confirmed delivery (and no values).
+  if (table === 'customer_sites' && params.get('select') === 'id,company_id,customer_id') return Response.json([])
   if (table === 'customer_sites' && fixture.sitesUnavailable) {
     return Response.json({ code: '22000', message: 'Synthetic site read failure' }, { status: 400 })
   }

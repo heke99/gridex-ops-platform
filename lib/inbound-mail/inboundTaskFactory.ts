@@ -98,11 +98,12 @@ async function createHeldResponseManualReview(companyId: string, input: InboundM
   if (auditError) throw heldReviewFailure('held_response_review_audit_failed', companyId, auditError)
 }
 
-// ACK conflicts, negative receipts and transport reconciliation must reach an operator even when no canonical customer is
-// resolved: they become company-level manual review items (idempotent per message and issue type, references only).
+// ACK conflicts, negative receipts, transport reconciliation and held UTILTS values must reach an operator even when
+// no canonical customer is resolved (for example grid-area aggregates): they become company-level manual review
+// items (idempotent per message and issue type, references only).
 const COMPANY_LEVEL_REVIEW_TASK_TYPES = new Set([
   'ediel_negative_contrl', 'ediel_negative_aperak', 'ediel_inbound_ack_conflict', 'ediel_unmatched_ack', 'ediel_invalid_ack',
-  'ediel_outbox_reconciliation',
+  'ediel_outbox_reconciliation', 'ediel_utilts_meter_value_review',
 ])
 
 async function createCompanyLevelReviewItem(companyId: string, input: InboundMailTaskInput): Promise<void> {

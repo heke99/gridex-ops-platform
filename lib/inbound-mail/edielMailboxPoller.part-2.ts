@@ -295,15 +295,16 @@ export async function storeMailboxFetchMessage(input: {
   });
   const parseSource = smime.decryptedText ?? rawEmail;
   const parsedMime = splitMimeParts(smime.decryptedText ?? sourceBytes ?? rawEmail);
+  // The certificate that decrypted the mail (a company-bound certificate row or
+  // EDIEL_SMIME_CERT_COMPANY_ID) is evidence of the key, never of the tenant.
+  // Only a company-owned mailbox names a company at storage; the EDIFACT
+  // resolver decides for a platform-shared mailbox.
+  const storageCompanyId = isPlatformSharedMailbox(input.mailbox) ? null : input.mailbox.company_id;
 
   const stored = await storeInboundEmail({
     mailboxId: input.mailbox.id,
     actorUserId:input.actorUserId??null,
-    companyId:
-      smime.matchedCompanyId ??
-      (isPlatformSharedMailbox(input.mailbox)
-        ? null
-        : input.mailbox.company_id),
+    companyId: storageCompanyId,
     environment: input.mailbox.environment,
     internetMessageId: messageId,
     fromAddress,
@@ -348,7 +349,7 @@ export async function storeMailboxFetchMessage(input: {
     const { error: payloadError } = await supabaseService
       .from("ediel_message_payloads")
       .insert({
-        company_id:smime.matchedCompanyId??(isPlatformSharedMailbox(input.mailbox)?null:input.mailbox.company_id),
+        company_id:storageCompanyId,
         created_by:input.actorUserId??null,
         ediel_message_id: null,
         inbound_email_message_id:stored.id,

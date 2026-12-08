@@ -13,10 +13,10 @@ describe('PRODAT Swedish end-user identity compliance', () => {
   it('maps an explicit organisation number to SE1 and never lets a personal number override it', () => {
     expect(resolveSwedishProdatCustomerIdentity({
       org_number: '556677-8899',
-      personal_number: '199001011234',
+      personal_number: '198112189876',
       company_name: 'Grid AB',
     })).toEqual({
-      id: '556677-8899',
+      id: '5566778899',
       qualifier: 'SE1',
       name: 'Grid AB',
     })
@@ -24,10 +24,10 @@ describe('PRODAT Swedish end-user identity compliance', () => {
 
   it('maps an explicit personal identity number to SE2', () => {
     expect(resolveSwedishProdatCustomerIdentity({
-      personal_number: '19900101-1234',
+      personal_number: '19811218-9876',
       full_name: 'Anna Andersson',
     })).toEqual({
-      id: '19900101-1234',
+      id: '198112189876',
       qualifier: 'SE2',
       name: 'Anna Andersson',
     })
@@ -45,7 +45,7 @@ describe('PRODAT Swedish end-user identity compliance', () => {
   })
 
   it('does not use future-only source masterdata or manufacture end-user address values', () => {
-    const value=resolveSwedishProdatEndUserExport({customer:{personal_number:'199001011234',full_name:'Current Name'},
+    const value=resolveSwedishProdatEndUserExport({customer:{personal_number:'198112189876',full_name:'Current Name'},
       customerLifeEvent:{effectiveVersionCount:0,endUserMasterdata:{name:['Future Name'],street:['Future Street'],country:'FI'}} as never})
     expect(value.identity.name).toBe('Current Name')
     expect(value.nameLines).toBeUndefined()
@@ -56,8 +56,8 @@ describe('PRODAT Swedish end-user identity compliance', () => {
   })
 
   it('keeps a missing verified name empty and blocks required identity construction', () => {
-    const identity = resolveSwedishProdatCustomerIdentity({personal_number:'199001011234', customer_number:'INTERNAL'})
-    expect(identity).toEqual({id:'199001011234', qualifier:'SE2', name:''})
+    const identity = resolveSwedishProdatCustomerIdentity({personal_number:'198112189876', customer_number:'INTERNAL'})
+    expect(identity).toEqual({id:'198112189876', qualifier:'SE2', name:''})
     const result = validateProdatProfile({code:'Z03',subtype:'L',version:'26A',context:{code:'Z03',
       customerId:identity.id,customerIdCodeListQualifier:identity.qualifier,customerName:identity.name,
       meterPointId:'735123456789012345',startDate:'20261001',reasonForTransaction:'Z22'} as never})

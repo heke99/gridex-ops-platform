@@ -1,5 +1,6 @@
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { supabaseService } from '@/lib/supabase/service'
+import { meterValueWithinSupply, readCustomerSupplyWindows, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { requirePortalRetentionAccess } from '@/lib/ediel/retention/customerRecordClasses'
 import { isMissingPortalSchemaError } from '@/lib/customer-portal/customerResolver'
 import { PlatformSchemaNotReadyError } from '@/lib/platform/schemaReadiness'
@@ -360,24 +361,35 @@ export async function listPortalWebsiteApplications(context: PortalCustomerConte
   ])
 }
 
-const METERING_VALUES_SELECT = 'id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,grid_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,direction,created_at'
-const METERING_VALUES_LEGACY_SELECT = 'id,metering_point_id,customer_site_id,facility_id,price_area,period_start,period_end,quantity_kwh,resolution,status,created_at'
-const METERING_VALUES_MINIMAL_SELECT = 'id,metering_point_id,period_start,period_end,quantity_kwh,status,created_at'
+// company_id and customer_id are filtered on in every projection, so each schema has them.
+const METERING_VALUES_SELECT = 'id,company_id,customer_id,customer_site_id,site_id,metering_point_id,facility_id,price_area,grid_area,period_start,period_end,resolution,quantity_kwh,quality_status,source_type,status,direction,created_at'
+const METERING_VALUES_LEGACY_SELECT = 'id,company_id,customer_id,metering_point_id,customer_site_id,facility_id,price_area,period_start,period_end,quantity_kwh,resolution,status,created_at'
+const METERING_VALUES_MINIMAL_SELECT = 'id,company_id,customer_id,metering_point_id,period_start,period_end,quantity_kwh,status,created_at'
 
 export async function listPortalMeteringValues(context: PortalCustomerContext, route = '/api/v1/customer/metering-values', limit?: number | null) {
   await logPortalAccess({ context, route, action: 'read_metering_values' })
   const rowLimit = clampSectionLimit(limit, 500)
   const projections = [METERING_VALUES_SELECT, METERING_VALUES_LEGACY_SELECT, METERING_VALUES_MINIMAL_SELECT]
-  return listWithSchemaFallback(projections.map(columns => async () =>
-    await supabaseService
+  const scope = { companyId: context.companyId, customerId: context.customerId }
+  // A value is stored under the point's owner; the customer sees it only within its own deliveries.
+  // The windows bound the query first, so the row limit is spent on the customer's own candidates.
+  const windows = await readCustomerSupplyWindows(scope)
+  const bounds = supplyWindowBounds(windows)
+  if (!bounds) return []
+  const rows = await listWithSchemaFallback(projections.map(columns => async () => {
+    let query = supabaseService
       .from('normalized_metering_values')
       .select(columns)
       .eq('company_id', context.companyId)
       .eq('customer_id', context.customerId)
       .eq('revision_status', 'current')
+      .gte('period_start', bounds.from)
+    if (bounds.to) query = query.lt('period_start', bounds.to)
+    return await query
       .order('period_start', { ascending: false })
-      .limit(rowLimit) as ListResult,
-  ))
+      .limit(rowLimit) as ListResult
+  }))
+  return rows.filter(row => meterValueWithinSupply(scope, row, windows))
 }
 
 // Public projection (API-161): only the columns publicPortalInvoice maps.

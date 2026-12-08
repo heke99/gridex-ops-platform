@@ -52,6 +52,12 @@ on:
 permissions:
   contents: read
 
+# A newer push on the same PR cancels the stale PR run. Push runs on main get a
+# per-run group so they are never cancelled or replaced while pending.
+concurrency:
+  group: tenant-integrity-regression-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   tenant-integrity-regression:
     runs-on: ubuntu-latest

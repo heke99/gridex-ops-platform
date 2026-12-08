@@ -5,8 +5,8 @@ import type {
   ProdatEngineAckExpectation,
   ProdatEngineInput,
   ProdatEnginePortalSnapshot,
-  ProdatEngineProductionContext,
   ProdatEngineRenderResult,
+  ProdatLegacyAdapterContext,
 } from '@/lib/ediel/prodat/types'
 import { buildZ01Segments } from '@/lib/ediel/prodat/builders/z01'
 import { buildZ02Segments } from '@/lib/ediel/prodat/builders/z02'
@@ -41,6 +41,7 @@ export type {
   ProdatEngineRouteContext,
   ProdatEngineValidationIssue,
   ProdatEngineVersionContext,
+  ProdatLegacyAdapterContext,
 } from '@/lib/ediel/prodat/types'
 
 export class ProdatRenderValidationError extends Error {
@@ -181,37 +182,53 @@ export function renderProdat(input: ProdatEngineInput): ProdatEngineRenderResult
   return rendered
 }
 
+/**
+ * NAD+FR for the legacy adapter. A send-mode call (no portal snapshot) must
+ * carry the legal sender and otherwise stops. The only caller rendering a test
+ * message without one is the AGT adapter (lib/ediel/testing/agtEngine.ts, pinned
+ * by the DB01 native lock), whose UNB sender is the tenant's own AGT actor; it
+ * keeps that actor until AGT gets the ombud envelope (correction plan steps 4
+ * and 12). Every other renderer requires legalSenderId by type.
+ */
+function legacyAdapterLegalSenderId(input: { context: ProdatLegacyAdapterContext; portalSnapshot?: ProdatEnginePortalSnapshot }): string {
+  const legalSenderId = input.context.legalSenderId
+  if (legalSenderId == null && input.portalSnapshot) return input.context.senderEdielId
+  if (!legalSenderId?.trim()) throw new Error(`prodat_legal_sender_required:${input.context.code}`)
+  return legalSenderId
+}
+
 /** Legacy-compatible adapter. Guide/version and Application Reference are
  * resolved through the same canonical policy used by the production renderer. */
 export function renderProdat26A(input: {
-  context: ProdatEngineProductionContext
+  context: ProdatLegacyAdapterContext
   portalSnapshot?: ProdatEnginePortalSnapshot
   generatedAt?: Date
 }): ProdatEngineRenderResult {
+  const context = { ...input.context, legalSenderId: legacyAdapterLegalSenderId(input) }
   const generatedAt = input.generatedAt ?? new Date()
   const previewPolicy = resolveCanonicalEdielPolicy({
     family: 'PRODAT',
-    messageCode: input.context.code,
-    subtypeOrReasonCode: input.context.reasonForTransaction ?? input.context.contractClosureReason ?? null,
+    messageCode: context.code,
+    subtypeOrReasonCode: context.reasonForTransaction ?? context.contractClosureReason ?? null,
     direction: 'outbound',
     referenceDate: generatedAt.toISOString().slice(0, 10),
-    businessContext: input.context.businessContext ?? null,
-    bilateralCapabilityVerified: input.context.bilateralCapabilityVerified ?? undefined,
+    businessContext: context.businessContext ?? null,
+    bilateralCapabilityVerified: context.bilateralCapabilityVerified ?? undefined,
     prodatDependentFacts: {
       market: 'electricity',
-      ...resolveProdatRegisterConditionFacts(input.context.dependentConditionFacts,input.portalSnapshot),
+      ...resolveProdatRegisterConditionFacts(context.dependentConditionFacts,input.portalSnapshot),
     },
     mode: input.portalSnapshot ? 'catalog_evidence' : 'send',
   })
   const selectedVersion = previewPolicy.associationAssignedCode
-  if (!selectedVersion) throw new Error(`canonical_prodat_association_missing:${input.context.code}`)
+  if (!selectedVersion) throw new Error(`canonical_prodat_association_missing:${context.code}`)
 
   return renderProdat({
-    code: input.context.code,
+    code: context.code,
     mode: input.portalSnapshot ? 'test' : 'production',
     actor: {
-      senderEdielId: input.context.senderEdielId,
-      receiverEdielId: input.context.receiverEdielId,
+      senderEdielId: context.senderEdielId,
+      receiverEdielId: context.receiverEdielId,
     },
     route: {
       applicationReference: previewPolicy.applicationReference,
@@ -224,7 +241,7 @@ export function renderProdat26A(input: {
         ...previewPolicy.acceptedOutboundGuides.map((guide) => guide.associationAssignedCode).filter((value): value is string => Boolean(value)),
       ])],
     },
-    context: input.context,
+    context,
     portalSnapshot: input.portalSnapshot ?? null,
     generatedAt,
   })

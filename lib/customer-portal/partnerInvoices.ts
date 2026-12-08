@@ -1,6 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import type { CustomerInvoiceStatus } from '@/lib/customer-portal/types'
-import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
+import { invoiceDecimal, multiplyInvoiceDecimals, roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 
 type PartnerInvoiceLineInput = {
   lineType?: string | null
@@ -75,7 +75,8 @@ function normalizedPartnerInvoiceLine(
   const vatAmount =
     line.vatAmount ??
     (amountExVat !== null && vatRate !== null
-      ? roundMoney(amountExVat * vatRate)
+      // Exact net × rate, rounded once; a float product (2,75 × 0,06 = 0,16499…) is not.
+      ? roundInvoiceMoney(multiplyInvoiceDecimals(invoiceDecimal(amountExVat), invoiceDecimal(vatRate)))
       : null)
   const amountIncVat =
     line.amountIncVat ??

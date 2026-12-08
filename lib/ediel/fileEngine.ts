@@ -18,6 +18,7 @@ import {
 import { createEdielMessageEvent } from "@/lib/ediel/db";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 import { formatErrorMessage } from "@/lib/errors";
+import { addEdielAckDeadline } from "@/lib/ediel/ackDeadline";
 
 export {
   GRIDEX_TGT_EDIEL_ID,
@@ -610,10 +611,6 @@ function ackStatusesFor(params: {
   };
 }
 
-function computeAckDueAt(): string {
-  return new Date(Date.now() + 30 * 60 * 1000).toISOString();
-}
-
 async function withVersionValidation(params: {
   parsed: ParsedEdielFile;
   direction: EdielDirection;
@@ -859,7 +856,9 @@ export async function registerEdielFile(
       params.direction === "inbound" ? new Date().toISOString() : null,
     messageSentAt: null,
     ackDueAt:
-      ack.requiresContrl || ack.requiresAperak ? computeAckDueAt() : null,
+      ack.requiresContrl || ack.requiresAperak
+        ? addEdielAckDeadline(new Date()).toISOString()
+        : null,
   };
 
   const message =

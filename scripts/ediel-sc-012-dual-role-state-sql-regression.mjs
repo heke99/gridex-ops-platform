@@ -7,6 +7,10 @@ import { PGlite } from '@electric-sql/pglite'
 
 const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8')
 const hash = value => createHash('sha256').update(value).digest('hex')
+const IDENTITY_HELPERS = ['public.gridex_normalize_swedish_identity', 'public.gridex_swedish_legal_identity_v1']
+function callsIdentityHelpers() {
+  return definition('gridex_received_sources.normal_switch_scope_effect_v1').includes('public.gridex_swedish_legal_identity_v1(')
+}
 const functions = [
   'gridex_received_sources.wire_tokens_bounded_v1',
   'gridex_received_sources.closure_wire_tokens_v2',
@@ -31,6 +35,10 @@ const functions = [
   'gridex_ediel_services.lock_evidence_graph_v1',
   'gridex_service_permission.lock_request_writer_v1',
   'public.ediel_apply_permission_source_v1',
+  // The normalised NAD+UD identity normal_switch_scope_effect_v1 compares with
+  // (20261208560000); selected only when the captured effect calls it.
+  'public.gridex_normalize_swedish_identity',
+  'public.gridex_swedish_legal_identity_v1',
   'gridex_received_sources.normal_switch_scope_effect_v1',
   'gridex_regulated_supply.lock_graph_v1',
   'gridex_bilateral_prodat.lock_graph_v1',
@@ -45,7 +53,7 @@ const functions = [
   'gridex_bilateral_prodat.apply_supply_before_closure_v1',
   'gridex_supply_rescission.apply_supply_before_rescission_v1',
   'public.ediel_apply_supply_source_v1',
-]
+].filter(name => !IDENTITY_HELPERS.includes(name) || callsIdentityHelpers())
 
 function definition(name) {
   const start = schema.indexOf(`CREATE FUNCTION ${name}(`)

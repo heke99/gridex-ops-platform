@@ -36,22 +36,62 @@ function selectCandidateMeteringPoint(
   return meteringPoints[0] ?? null
 }
 
+/** The scope column defaults to supplier_switch; the signed scope snapshot is
+ * the customer's exact grant. Only an empty array (no recorded grant beyond the
+ * column) or an array that includes the exact string 'supplier_switch' covers
+ * a Z03, like jsonb `?` in gridex_supplier_switch_power_of_attorney_v1: no
+ * trimming or case folding, so 'Supplier_Switch' does not cover. Any other
+ * value, including a missing or non-array snapshot, blocks. */
+function coversSupplierSwitch(poa: PowerOfAttorneyRow): boolean {
+  if (poa.scope !== 'supplier_switch') return false
+  const signed = poa.signed_scope_snapshot as unknown
+  if (!Array.isArray(signed)) return false
+  return signed.length === 0 || signed.some((scope) => scope === 'supplier_switch')
+}
+
+/** Two references to the same object must agree when both are present. */
+function consistent(a: string | null, b: string | null): boolean {
+  return !a || !b || a === b
+}
+
+/**
+ * The governing fullmakt, chosen like gridex_supplier_switch_power_of_attorney_v1:
+ * the newest row (created_at, then id) for the same company, customer, site
+ * and, when given, contract, whose signed scope covers supplier_switch.
+ * Metering point rule, the same as SQL: a fullmakt bound to a point covers the
+ * switch only when that point belongs to the customer at this site and, when
+ * the target point is known, is that point. The target is the contract's
+ * metering point (customer_contracts.metering_point_id): the Z03 is sent for
+ * the contract, and the database gate compares with the contract. Validity is
+ * checked on the governing row only, so a newer revoked or pending fullmakt is
+ * not bypassed by an older one.
+ */
 function getRelevantPowerOfAttorney(
   site: CustomerSiteRow,
+  sitePointIds: ReadonlySet<string>,
+  meteringPointId: string | null,
+  contractId: string | undefined,
   powersOfAttorney: PowerOfAttorneyRow[]
 ): PowerOfAttorneyRow | null {
   // Site is an operational identity boundary. A POA for Site A (or a legacy
   // site-less POA) must never silently authorize Site B. If a future product
   // supports a true multi-site mandate it needs an explicit, typed scope model;
-  // null site is not such evidence.
+  // null site is not such evidence. A POA bound to one metering point likewise
+  // never authorizes another point at the same site.
   const exactSite = powersOfAttorney
-    .filter((poa) => poa.scope === 'supplier_switch')
+    .filter(coversSupplierSwitch)
     .filter((poa) => {
-      const rowSite = poa.site_id ?? poaExtraString(poa, 'customer_site_id')
-      return rowSite === site.id && poa.customer_id === site.customer_id
+      const siteId = poa.site_id, customerSiteId = poaExtraString(poa, 'customer_site_id')
+      const rowContract = poaExtraString(poa, 'contract_id'), rowCustomerContract = poaExtraString(poa, 'customer_contract_id')
+      const rowPoint = poaExtraString(poa, 'metering_point_id')
+      return (siteId ?? customerSiteId) === site.id && consistent(siteId, customerSiteId)
+        && poa.customer_id === site.customer_id
         && (!site.company_id || poa.company_id === site.company_id)
+        && (contractId === undefined || ((rowContract === contractId || rowCustomerContract === contractId)
+          && consistent(rowContract, rowCustomerContract)))
+        && (!rowPoint || (sitePointIds.has(rowPoint) && (!meteringPointId || rowPoint === meteringPointId)))
     })
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
 
   return exactSite[0] ?? null
 }
@@ -60,16 +100,36 @@ export function evaluateSiteSwitchReadiness(params: {
   site: CustomerSiteRow
   meteringPoints: MeteringPointRow[]
   powersOfAttorney: PowerOfAttorneyRow[]
+  /** The Z03's target metering point: the contract's metering point when a
+   * contract is given (null when the contract has none). Defaults to the
+   * site's candidate point when omitted. */
+  meteringPointId?: string | null
+  /** The contract the Z03 is for. When given, the fullmakt must be bound to it. */
+  contractId?: string
+  /** Further metering points of the site, also those linked only by
+   * customer_site_id, for the fullmakt's point rule. */
+  poaMeteringPoints?: MeteringPointRow[]
   now?: Date
 }): SwitchReadinessResult {
   const { site, meteringPoints, powersOfAttorney } = params
   const now = params.now ?? new Date()
 
   const issues: SwitchReadinessIssue[] = []
-  const candidateMeteringPoint = selectCandidateMeteringPoint(meteringPoints.filter(point => point.site_id === site.id
+  const sitePoints = meteringPoints.filter(point => point.site_id === site.id
     && (!site.company_id || point.company_id === site.company_id)
-    && (!point.customer_id || point.customer_id === site.customer_id)))
-  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, powersOfAttorney)
+    && (!point.customer_id || point.customer_id === site.customer_id))
+  const candidateMeteringPoint = selectCandidateMeteringPoint(sitePoints)
+  // The fullmakt's point, exactly as gridex_supplier_switch_power_of_attorney_v1:
+  // same company, the customer's point (a NULL customer_id does not qualify),
+  // linked to the site by site_id or customer_site_id.
+  const poaPointIds = new Set([...meteringPoints, ...(params.poaMeteringPoints ?? [])]
+    .filter(point => (!site.company_id || point.company_id === site.company_id)
+      && point.customer_id === site.customer_id
+      && (point.site_id === site.id || point.customer_site_id === site.id))
+    .map(point => point.id))
+  const latestPowerOfAttorney = getRelevantPowerOfAttorney(site, poaPointIds,
+    params.meteringPointId !== undefined ? params.meteringPointId : candidateMeteringPoint?.id ?? null,
+    params.contractId, powersOfAttorney)
 
   if (!latestPowerOfAttorney) {
     issues.push({
@@ -84,8 +144,9 @@ export function evaluateSiteSwitchReadiness(params: {
     issues.push({
       code: 'power_of_attorney_not_signed',
       title: 'Fullmakt inte giltig',
-      description:
-        'Det finns en fullmakt registrerad för anläggningen, men den är inte signerad eller inte längre giltig.',
+      description: String(latestPowerOfAttorney.status) === 'pending_verification'
+        ? 'Fullmakten väntar på verifiering av signatur och undertecknare. Den låser inte upp leverantörsbyte förrän den är verifierad.'
+        : 'Det finns en fullmakt registrerad för anläggningen, men den är inte signerad eller inte längre giltig.',
       priority: 'critical',
       taskType: 'power_of_attorney_not_signed',
     })

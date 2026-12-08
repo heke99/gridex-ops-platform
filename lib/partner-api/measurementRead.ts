@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { ApiInputError } from '@/lib/api/strictRequest'
+import { meterValueWithinSupply, readCustomerSupplyWindows, type ConsumptionWindow } from '@/lib/customer-portal/consumptionAccess'
 
 const PAGE_SIZE = 1000
 // Allows a 366-day quarter-hour range across the four supported gross/net
@@ -93,6 +94,29 @@ export function partnerSeriesReference(companyId: string, meteringPointId: unkno
 }
 
 export const MAX_PARTNER_MEASUREMENT_PAGE_SIZE = PAGE_SIZE
+
+export type PartnerMeasurementOwner = { companyId: string; customerId: string | null }
+
+/** The site's customer's confirmed supply windows (none for a site without a customer). */
+export async function readPartnerSupplyWindows(owner: PartnerMeasurementOwner): Promise<ConsumptionWindow[]> {
+  return owner.customerId ? readCustomerSupplyWindows({ companyId: owner.companyId, customerId: owner.customerId }) : []
+}
+
+/**
+ * Measurements are read by site but belong to its customer, the same rule as the
+ * customer portal: a row of another customer, or outside this customer's confirmed
+ * deliveries, is removed. Callers keep the continuation of the scanned page.
+ */
+export function partnerMeasurementsWithinSupply<T extends Record<string, unknown>>(
+  owner: PartnerMeasurementOwner,
+  rows: T[],
+  windows: ConsumptionWindow[],
+): T[] {
+  const customerId = owner.customerId
+  if (!customerId) return []
+  const scope = { companyId: owner.companyId, customerId }
+  return rows.filter(row => row.customer_id === customerId && meterValueWithinSupply(scope, row, windows))
+}
 
 /**
  * Read one client-visible page (API-109) strictly after `after`. A page that

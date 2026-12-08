@@ -4,6 +4,14 @@ import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+// Historical: this file executes the 20261018183448 definitions. Their supplier
+// start floor (requested_start_date raised to the current supplier's date and
+// manual_supplier_transport_start_before_floor) is removed from 2026-12-31 by
+// 20261208590000 (EU 2026/855 bilaga tabell III.1 steg 1.2–1.4, V46-EU-R21 and
+// V46-EU-R23). Tests that assert the floor are marked "historical"; the current
+// behaviour is asserted in manual-mail-multi-site-sql.test.ts (the forward
+// commercial-reply function needs the 20261019010000 helpers) and in
+// ediel-eu2026-855-transport-entry-sql.test.ts.
 const SQL_PATH = 'supabase/migrations/20261018183448_manual_mail_automatic_application.sql'
 const CO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -255,7 +263,7 @@ describe('commercial mail transaction', () => {
     await db.exec(`create function public.fail_mail_site_update() returns trigger language plpgsql as $$ begin raise exception 'forced_site_failure'; end $$; create trigger fail_mail_site before update on public.customer_sites for each row execute function public.fail_mail_site_update()`)
     try { await unchangedReject('') } finally { await db.exec('drop trigger fail_mail_site on public.customer_sites; drop function public.fail_mail_site_update()') }
   })
-  it('raises only unsent exact-identity switch dates and keeps later planned dates', async () => {
+  it('historical 20261018183448: raised only unsent exact-identity switch dates and kept later planned dates', async () => {
     await apply()
     expect(((await row('supplier_switch_requests')).requested_start_date as Date).toISOString().slice(0, 10)).toBe('2027-04-01')
     await db.exec(`update public.supplier_switch_requests set requested_start_date='2027-05-01'`)
@@ -281,7 +289,7 @@ describe('commercial mail transaction', () => {
     await apply()
     expect(((await row('supplier_switch_requests')).requested_start_date as Date).toISOString().slice(0, 10)).toBe('2027-05-01')
   })
-  it('blocks applying a date floor to an already bound outbound original', async () => {
+  it('historical 20261018183448: blocks applying a date floor to an already bound outbound original', async () => {
     await unchangedReject(`update public.supplier_switch_requests set outbound_z03_message_id='${OTHER}'`)
   })
   it('rolls back all facts when a binding appears after the first outbound check', async () => {
@@ -1033,7 +1041,7 @@ describe('manual supplier facts at first physical transport entry', () => {
     await enter()
     expect((await attempt()).entered_at).toBeInstanceOf(Date)
   })
-  it('denies a native-owned H/Z25 original below the verified floor', async () => {
+  it('historical 20261018183448: denies a native-owned H/Z25 original below the verified floor', async () => {
     await prepared(true, '202703010000+0100')
     await db.exec("update gridex_received_sources.switch_originals set original_object=jsonb_set(original_object,'{reason}','\"Z25\"');update public.supplier_switch_requests set prodat_variant='H'")
     await denied('manual_supplier_transport_start_before_floor')
@@ -1114,11 +1122,11 @@ describe('manual supplier facts at first physical transport entry', () => {
     await db.exec("update public.grid_owner_information_requests set status='cancelled',metadata=jsonb_set(metadata,'{counterparty_reply}','{\"requires_review\":true}')")
     await denied()
   })
-  it('denies a bound original whose date predates the verified floor even when the projected request date is correct', async () => {
+  it('historical 20261018183448: denies a bound original whose date predates the verified floor even when the projected request date is correct', async () => {
     await prepared(true, '202703010000+0100')
     await denied('manual_supplier_transport_start_before_floor')
   })
-  it('denies a changed projected request date below the verified floor', async () => {
+  it('historical 20261018183448: denies a changed projected request date below the verified floor', async () => {
     await prepared()
     await db.exec("update public.supplier_switch_requests set requested_start_date='2027-03-01'")
     await denied('manual_supplier_transport_start_before_floor')

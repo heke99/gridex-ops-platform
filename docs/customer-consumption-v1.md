@@ -17,7 +17,17 @@ Sites return `delivery_access.version = customer-supply-periods-v1`,
 `actual_start_date` together with a canonical `market_start_at` can grant access.
 A confirmed period lacking either authoritative start fails closed. Allowed period statuses are `active`,
 `confirmed_by_grid_owner`, `ending` and `ended`; ended periods require
-`actual_end_date`. Actual end dates are inclusive Swedish calendar dates and
+`actual_end_date`.
+
+This contract always reports `complete = true`, so a single confirmed period
+that cannot be interpreted (for example `active` without `market_start_at`, or
+`ended` without a source-verified end) makes both consumption endpoints answer
+a sanitized 503 for the customer. The other customer metering reads (Portal
+Bundle, `/api/v1/customer/metering-values`, the portal detail list and the
+Partner API measurements) instead exclude only that period: it grants no window,
+none of its values are returned, it is logged with its period id only, and the
+customer's other periods still apply. This difference is to be revisited when
+this contract gets a new version. Actual end dates are inclusive Swedish calendar dates and
 become the next local midnight in the half-open UTC interval. This preserves
 23/25-hour DST days. Market instants and a planned end may narrow the range;
 planned starts, move-in dates and contract dates never grant access. An authority

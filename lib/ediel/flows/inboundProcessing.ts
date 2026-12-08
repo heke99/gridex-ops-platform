@@ -1452,12 +1452,15 @@ export async function pollAndIngestEdielMailbox(params: {
   createDiagnosticMessagesForUnresolved?: boolean;
 }) {
   const actorUserId = ensureActorUserId(params.actorUserId);
-  const routeProfile = params.communicationRouteId
+  // A route id never selects the tenant; the caller supplies the company.
+  const companyId = params.companyId?.trim() || null;
+  if (params.communicationRouteId && !companyId) {
+    throw new Error("ediel_mailbox_route_company_required");
+  }
+  const routeProfile = params.communicationRouteId && companyId
     ? await getEdielRouteProfileByCommunicationRouteId(
         params.communicationRouteId,
-        {
-          companyId: params.companyId ?? null,
-        },
+        { companyId },
       )
     : null;
   const legacyMailboxAsId =
@@ -1468,12 +1471,11 @@ export async function pollAndIngestEdielMailbox(params: {
       : null;
   const resolvedMailboxId =
     params.mailboxId ?? routeProfile?.mailbox_id ?? legacyMailboxAsId;
-  const targetCompanyId = params.companyId ?? routeProfile?.company_id ?? null;
   const useSharedMailbox = params.sharedOnly ?? !resolvedMailboxId;
 
   const result = await runInboundEdielMailEngine({
     actorUserId,
-    companyId: useSharedMailbox ? null : targetCompanyId,
+    companyId: useSharedMailbox ? null : companyId,
     environment: params.environment ?? routeProfile?.environment ?? "test",
     mailboxId: resolvedMailboxId,
     sharedOnly: useSharedMailbox,
@@ -1488,7 +1490,7 @@ export async function pollAndIngestEdielMailbox(params: {
       params.createDiagnosticMessagesForUnresolved ?? false,
   });
   const incoming = await listEdielMessagesByIds(result.edielMessageIds, {
-    companyId: targetCompanyId,
+    companyId,
   });
 
   for (const message of incoming) {

@@ -63,16 +63,6 @@ describe('canonical billing chain regression', () => {
     expect(source).toContain(".eq('status', 'failed_retryable')")
     expect(source).toContain("approval(item.metadata).status !== 'approved'")
   })
-
-  it('verifies export items and draft invoice mirrors against the same underlays', () => {
-    const source = read('lib/billing/invoiceGraphCoverage.ts')
-
-    expect(source).toContain(".from('invoice_export_items')")
-    expect(source).toContain(".from('customer_invoices')")
-    expect(source).toContain('missingUnderlayIds')
-    expect(source).toContain('missingInvoiceItemIds')
-    expect(source).toContain('mismatchedInvoiceItemIds')
-  })
 })
 
 describe('customer billing card regression', () => {

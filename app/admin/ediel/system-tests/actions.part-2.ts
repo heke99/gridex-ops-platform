@@ -4,7 +4,7 @@ import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAc
 import { unstable_rethrow } from 'next/navigation'
 import { validateProdatPermissionMessage } from '@/lib/ediel/testing/prodatPermissionEngine'
 // Extracted from actions.ts; keep public imports on the facade module.
-import { applyUtiltsTestAckPlanOverride } from '@/lib/ediel/testing/utiltsAckOverrides'
+import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 
 import { redirect } from "next/navigation"
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards"
@@ -332,8 +332,9 @@ export async function resolveSystemTestAckDecision(params: {
 
   if (String(sourceMessage.message_family ?? "").toUpperCase() === "UTILTS") {
     const runtime = runUtiltsRuntimeForMessage(sourceMessage);
-    const ackPlan = applyUtiltsTestAckPlanOverride({
+    const ackPlan = await resolveCertifiedUtiltsAckPlan({
       runtime,
+      message: sourceMessage,
       testCaseCode: params.testCaseCode ?? null,
     });
 

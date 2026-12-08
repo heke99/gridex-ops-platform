@@ -12,16 +12,19 @@ const CIR = '33333333-3333-4333-8333-333333333333', OTHER = '44444444-4444-4444-
 const POSITIVE = '55555555-5555-4555-8555-555555555555'
 const HASH = 'a'.repeat(64)
 let db: PGlite
-const io = vi.hoisted(() => ({ rpc: vi.fn(), event: vi.fn() }))
+const io = vi.hoisted(() => ({ rpc: vi.fn(), event: vi.fn(), notifyFacts: vi.fn(async () => false) }))
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: io.rpc,
   // Every fixture has a completed/cancelled GOIR: the legacy open-only update
   // correctly matches no rows. New completed holds execute the actual SQL RPC.
-  from: () => { const q = { update: () => q, select: () => q, eq: () => q, in: () => q,
-    maybeSingle: async () => ({ data: null, error: null }) }; return q },
+  // Gridex's own check reads the tenant's customer row; it is active here.
+  from: (table: string) => { const q = { update: () => q, select: () => q, eq: () => q, in: () => q,
+    maybeSingle: async () => ({ data: table === 'customers'
+      ? { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', company_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'active' } : null, error: null }) }; return q },
 } }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: io.event }))
+vi.mock('@/lib/customer-operations/supplierSwitchOrchestration', () => ({ notifyCustomerOfCurrentSupplierFacts: io.notifyFacts }))
 import { recordManualCounterpartyReply } from '@/lib/inbound-mail/manualCounterpartyReply'
 import { assessManualReply } from '@/lib/inbound-mail/manualReplyAssessment'
 import { evaluateManualSupplierReadiness } from '@/lib/customer-operations/manualSupplierReadiness'
@@ -62,6 +65,20 @@ beforeAll(async () => {
   if (start >= 0) {
     const grant = sql.indexOf('grant execute on function public.gridex_hold_manual_counterparty_reply_v1', start)
     await db.exec(sql.slice(start, sql.indexOf(';', grant) + 1))
+  }
+  // ediel-defect: G2-BINDNINGSTID-SPARR (V46-EU-R23): run the current definition,
+  // the forward 20261208590000 one, in which the current supplier's PoA denial is
+  // recorded but never pauses the switch. It reads the two 20261019010000 source
+  // helpers, executed here verbatim. Its grants stay as above.
+  if (!process.env.GRIDEX_COUNTERPARTY_HOLD_SQL_PATH) {
+    const multi = fs.readFileSync('supabase/migrations/20261019010000_manual_mail_multi_site_application.sql', 'utf8')
+    for (const name of ['gridex_manual_reply_source_matches_v2', 'gridex_manual_reply_application_v2']) {
+      const at = multi.indexOf(`create or replace function public.${name}(`)
+      await db.exec(multi.slice(at, multi.indexOf('end $$;', at) + 'end $$;'.length))
+    }
+    const forward = fs.readFileSync('supabase/migrations/20261208590000_eu2026_855_current_supplier_checks_do_not_hold_switch.sql', 'utf8')
+    const at = forward.indexOf('CREATE OR REPLACE FUNCTION public.gridex_hold_manual_counterparty_reply_v1(')
+    await db.exec(forward.slice(at, forward.indexOf('end $_$;', at) + 'end $_$;'.length))
   }
 })
 afterAll(async () => { await db.close() })
@@ -133,18 +150,28 @@ describe('new counterparty denial after completed commercial facts', () => {
     expect(io.event).not.toHaveBeenCalled()
   })
 
-  it('blocks a newer verified rejection in the actual SQL command and canonical dispatch guard', async () => {
+  it('records a newer verified rejection in the actual SQL command as dispatch information', async () => {
     expect((await readiness()).ready).toBe(true)
     const original = await read('ediel_messages')
     const sentSwitch = await read('supplier_switch_requests', OTHER)
     const cancelSwitch = await read('supplier_switch_requests', CONTACT)
     const priorFacts = (await read('grid_owner_information_requests')).parsed_payload
     await reject()
-    expect((await readiness()).ready).toBe(false)
-    expect((await readiness()).blockers).toContainEqual(expect.objectContaining({ code: 'current_supplier_manual_review' }))
+    // EU 2026/855 III.1 steg 1.2–1.4: the current supplier's denial is information, not a hold.
+    expect((await readiness()).information).toContainEqual(expect.objectContaining({ code: 'current_supplier_manual_review' }))
+    expect((await readiness()).ready).toBe(true)
     expect(await read('grid_owner_information_requests')).toMatchObject({ status: 'completed', parsed_payload: priorFacts,
       metadata: { counterparty_reply: { requires_review: true, inbound_id: INBOUND } } })
-    expect(await read('supplier_switch_requests', REQUEST)).toMatchObject({ lifecycle_blocked: true, status: 'manual_followup_required' })
+    // V46-EU-R23: no veto. The denial is recorded on the switch, which is not paused.
+    expect(await read('supplier_switch_requests', REQUEST)).toMatchObject({ lifecycle_blocked: false, status: 'queued', paused_at: null,
+      lifecycle_block_source: null, metadata: { manual_counterparty_hold: { requires_review: true, inbound_id: INBOUND } } })
+    // The manual_review it sets records the current supplier's reason (information).
+    expect(await read('customer_sites')).toMatchObject({ current_supplier_response_status: 'manual_review',
+      metadata: { current_supplier_review_reason: 'current_supplier_poa_rejected' } })
+    expect(await read('customer_info_requests', CIR)).toMatchObject({ blocker_code: 'current_supplier_poa_rejected',
+      next_required_action: 'Granska motpartens fullmaktsbesked. Leverantörsbytet fortsätter; nuvarande leverantör har inget veto.' })
+    // Steg 1.5: the customer is told about any restriction the current supplier reported.
+    expect(io.notifyFacts).toHaveBeenCalledWith({ companyId: CO, customerId: CUSTOMER, siteId: SITE })
     expect(await read('supplier_switch_requests', OTHER)).toEqual(sentSwitch)
     expect(await read('supplier_switch_requests', CONTACT)).toEqual(cancelSwitch)
     expect(await read('ediel_messages')).toEqual(original)
@@ -153,13 +180,15 @@ describe('new counterparty denial after completed commercial facts', () => {
 
   it('closes the race when the caller saw an open request before its positive completion committed', async () => {
     await reject({ status: 'waiting_manual_response' })
-    expect((await readiness()).ready).toBe(false)
+    // EU 2026/855 III.1 steg 1.2–1.4: the current supplier's denial is information, not a hold.
+    expect((await readiness()).information).toContainEqual(expect.objectContaining({ code: 'current_supplier_manual_review' }))
   })
 
   it('records the hold once despite a repeated callback', async () => {
     await reject(); await reject({ status: 'completed' })
     expect((await db.query('select * from customer_operation_events')).rows).toHaveLength(1)
-    expect((await readiness()).ready).toBe(false)
+    // EU 2026/855 III.1 steg 1.2–1.4: the current supplier's denial is information, not a hold.
+    expect((await readiness()).information).toContainEqual(expect.objectContaining({ code: 'current_supplier_manual_review' }))
   })
 
   it.each([
@@ -183,7 +212,8 @@ describe('new counterparty denial after completed commercial facts', () => {
     expect((await read('grid_owner_information_requests')).received_at).toEqual(new Date('2026-10-14T10:00:00Z'))
     expect(await read('customer_info_requests')).toMatchObject({ status: 'manual_review_required',
       verified_payload: { counterparty_reply: { inbound_id: INBOUND } } })
-    expect((await readiness()).ready).toBe(false)
+    // EU 2026/855 III.1 steg 1.2–1.4: the current supplier's denial is information, not a hold.
+    expect((await readiness()).information).toContainEqual(expect.objectContaining({ code: 'current_supplier_manual_review' }))
   })
 
   it('retains the first held source when another authenticated denial has the same receipt time', async () => {
@@ -236,7 +266,8 @@ describe('new counterparty denial after completed commercial facts', () => {
   it('can stop a process even when the rejected POA is already expired or revoked', async () => {
     expect(await read('powers_of_attorney')).toMatchObject({ status: 'revoked' })
     await reject()
-    expect((await readiness()).ready).toBe(false)
+    // EU 2026/855 III.1 steg 1.2–1.4: the current supplier's denial is information, not a hold.
+    expect((await readiness()).information).toContainEqual(expect.objectContaining({ code: 'current_supplier_manual_review' }))
   })
 
   it('keeps a stronger pre-existing site hold intact', async () => {

@@ -24,7 +24,7 @@ function fixture() {
   const input: BuildProdatMessageInput = {
     dependentConditionFacts: { reportingPermission: selection },
     companyId: 'synthetic', role: 'energy_service_company', businessCode: 'Z14', transactionSubtype: 'VH',
-    sender: { edielId: '54321' }, receiver: { edielId: '12345' }, environment: 'test',
+    sender: { edielId: '54321' }, legalSenderId: '54321', receiver: { edielId: '12345' }, environment: 'test',
     meteringPoint: { id: 'A', identityAgency: '9', gridArea: 'ABC' },
     codedAttributes: { Z13: 'S18', Z04: 'Z04', Z12: 'D', Z14: '8716867000030', Z22: 'E17', Z23: 'A74' },
     references: { LI: 'CASE', Z09: 'PERMISSION' },

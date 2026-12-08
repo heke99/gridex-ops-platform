@@ -59,7 +59,7 @@ describe('Test Center raw EDIFACT import contract', () => {
     expect(processor).toContain('existingCompanyId: trustedExistingCompanyId')
 
     expect(resolver).toContain('existingCompanyId?: string | null')
-    expect(resolver).toContain('existingCompanyId: input.existingCompanyId ?? outbound.companyId')
+    expect(resolver).toContain('existingCompanyId: input.existingCompanyId,')
   })
 
   it('verifies selected test-customer ownership after EDIFACT masterdata materialization', () => {

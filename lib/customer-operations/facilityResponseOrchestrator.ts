@@ -4,6 +4,7 @@ import { evaluateAndRunNextCustomerStep } from '@/lib/customer-operations/custom
 import { emitCustomerProcessEvent } from '@/lib/customer-operations/customerProcessEvents'
 import { transitionCorrelatedCustomerApplicationWorkflow } from '@/lib/website/customerApplicationWorkflowBridge'
 import { ensureManualSupplierInformationForSite } from '@/lib/customer-operations/ensureManualSupplierInformation'
+import { GRIDEX_OWN_REVIEW_REASONS } from '@/lib/customer-operations/manualSupplierReadiness'
 
 type JsonRecord = Record<string, unknown>
 
@@ -33,7 +34,6 @@ export async function completeFacilityLookupAndRunNextSteps(input: CompleteFacil
 
   let intakeDecision: Awaited<ReturnType<typeof evaluateCustomerIntake>> | null = null
   let supplierSwitchResult: Awaited<ReturnType<typeof evaluateAndRunNextCustomerStep>> | null = null
-  let waitingForSupplierResponse = false
 
   if (completion.ok && (completion.meteringPointRecordId || input.automaticInbound)) {
     try {
@@ -51,13 +51,15 @@ export async function completeFacilityLookupAndRunNextSteps(input: CompleteFacil
           companyId: input.companyId, customerId: completion.customerId, siteId: completion.customerSiteId,
           actorUserId, operationId: completion.operationId, sourceRequestId: input.requestId,
         })
-        if (supplier.status === 'waiting_response' || supplier.status === 'needs_review') {
-          waitingForSupplierResponse = supplier.status === 'waiting_response'
+        // EU 2026/855 III.1 steg 1.2–1.4: the inquiry to the current supplier
+        // runs in parallel and never stops the switch. Only Gridex's own check
+        // of the customer (identity, inactive customer, automation actor) holds.
+        if (supplier.status === 'needs_review' && supplier.blockerCode && GRIDEX_OWN_REVIEW_REASONS.has(supplier.blockerCode)) {
           supplierSwitchResult = {
-            decision: supplier.status === 'needs_review' ? 'manual_review' : 'blocked',
-            actionTaken: supplier.status === 'needs_review' ? 'supplier_information_requires_review' : 'supplier_information_requested',
-            blockers: [{ code: supplier.blockerCode ?? (supplier.status === 'needs_review' ? 'supplier_information_requires_review' : 'current_supplier_response_waiting'),
-              message: supplier.status === 'needs_review' ? 'Elhandelsuppgifterna behöver granskas innan leverantörsbytet kan fortsätta.' : 'En separat förfrågan om elhandelsavtalet inväntar svar.',
+            decision: 'manual_review',
+            actionTaken: 'gridex_customer_review_required',
+            blockers: [{ code: supplier.blockerCode,
+              message: 'Gridex egen kontroll av kunden behöver granskas innan leverantörsbytet kan fortsätta.',
               metadata: { supplier_information_request_id: supplier.requestId ?? null } }],
           }
         }
@@ -88,7 +90,7 @@ export async function completeFacilityLookupAndRunNextSteps(input: CompleteFacil
       }
 
       const reviewRequired = supplierSwitchResult?.decision === 'manual_review'
-        || (supplierSwitchResult?.decision === 'blocked' && !waitingForSupplierResponse)
+        || supplierSwitchResult?.decision === 'blocked'
         || intakeDecision?.state === 'needs_admin_review' || intakeDecision?.nextAction === 'review_blocker'
       const reviewReasons = [...(supplierSwitchResult?.blockers ?? []), ...(intakeDecision?.blockers ?? [])].map(blocker => blocker.code)
       const workflowState = reviewRequired ? 'manual_review' : supplierSwitchResult?.decision === 'prepare_supplier_switch'

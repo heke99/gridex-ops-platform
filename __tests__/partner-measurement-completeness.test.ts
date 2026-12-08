@@ -43,13 +43,21 @@ vi.mock('@/lib/integrations/apiAuth', () => ({
   logIntegrationApiRequest: vi.fn(async () => {}),
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  async rpc(name: string) {
+    if (name !== 'gridex_portal_consumption_authority_v1') throw new Error(`Unexpected RPC ${name}`)
+    // Measurements are shown inside the site customer's confirmed delivery on its point.
+    const { activeSupplyAuthority } = await import('./helpers/supplyAuthorityFixture')
+    return { data: activeSupplyAuthority({ companyId: 'company_synthetic', customerId: 'customer_internal', siteId: 'site_internal', pointIds: ['point_internal'] }), error: null }
+  },
   from(table: string) {
+    // The supply-window read of the site customer; it is not a measurement page.
+    let supplyRead = false
     const filters: Array<(row: Row) => boolean> = []
     const filterKeys: unknown[][] = []
     const orders: Array<{ column: string; ascending: boolean }> = []
     let offset = 0, limit = Infinity, after: ((row: Row) => boolean) | null = null
     const q: any = {
-      select: () => q,
+      select: (columns?: string) => { supplyRead = table === 'customer_sites' && columns === 'id,company_id,customer_id'; return q },
       eq: (k: string, v: unknown) => { filterKeys.push(['eq', k, v]); filters.push(r => r[k] === v); return q },
       in: (k: string, vs: unknown[]) => { filterKeys.push(['in', k, vs]); filters.push(r => vs.includes(r[k])); return q },
       gte: (k: string, v: string) => { filterKeys.push(['gte', k, v]); const boundary = Date.parse(v); filters.push(r => rowTimestamp(r, k) >= boundary); return q },
@@ -65,6 +73,10 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
         return { data: filters.every(f => f(row)) ? row : null, error: null }
       },
       then(resolve: (v: unknown) => unknown) {
+        if (supplyRead) {
+          const site = { id: 'site_internal', company_id: 'company_synthetic', customer_id: 'customer_internal' }
+          return Promise.resolve({ data: filters.every(f => f(site)) ? [site] : [], error: null }).then(resolve)
+        }
         const key = JSON.stringify([table, filterKeys, orders])
         let rows = state.requestRows.get(key)
         if (rows === undefined) {
@@ -89,7 +101,7 @@ import { handlePartnerApi } from '@/lib/partner-api/core'
 
 beforeEach(() => { state.rows = []; state.cap = 1000; state.pages = []; state.failOffset = -1; state.repeat = false; state.databaseOrdered = false; state.live = false; state.lookups = []; state.rangeOffsets = []; state.afterPage = null; state.timestamps = new WeakMap(); state.requestRows = new Map(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 function reading(i: number, extra: Row = {}): Row & { id: string; period_start: string } {
-  return { id: `e0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, company_id: 'company_synthetic', customer_site_id: 'site_internal', period_start: new Date(Date.UTC(2026, 0, 1) + Math.floor(i / 2) * 900000).toISOString(), period_end: new Date(Date.UTC(2026, 0, 1) + (Math.floor(i / 2) + 1) * 900000).toISOString(), resolution: '15m', revision_status: 'current', quantity_kwh: i + 1, direction: i % 2 ? 'production' : 'consumption', unit: 'kWh', ...extra }
+  return { id: `e0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, company_id: 'company_synthetic', customer_id: 'customer_internal', customer_site_id: 'site_internal', metering_point_id: 'point_internal', period_start: new Date(Date.UTC(2026, 0, 1) + Math.floor(i / 2) * 900000).toISOString(), period_end: new Date(Date.UTC(2026, 0, 1) + (Math.floor(i / 2) + 1) * 900000).toISOString(), resolution: '15m', revision_status: 'current', quantity_kwh: i + 1, direction: i % 2 ? 'production' : 'consumption', unit: 'kWh', ...extra }
 }
 async function read(legacy = false, mounted = false, query = 'from_date=2026-01-01&to_date=2026-12-31&resolution=15m') {
   state.requestRows = new Map()
@@ -185,7 +197,9 @@ describe('Partner measurements return the complete supported range', () => {
     const outside = (await read())!
     expect(outside.status).toBe(200)
     expect((await outside.json()).measurements).toEqual([])
+    // normalized_metering_values_period_check keeps period_end after period_start.
     row.period_start = '2026-01-02T00:00:00.000Z'
+    row.period_end = '2026-01-02T00:15:00.000Z'
     const returned = (await read())!
     expect(returned.status).toBe(200)
     expect((await returned.json()).measurements.map((row: Row) => row.value)).toEqual([1])

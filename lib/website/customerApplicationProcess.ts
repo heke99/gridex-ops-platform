@@ -19,7 +19,7 @@ import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pric
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { normalizeRawApplication, patchWebsiteSiteCanonicalFields, requestedAnnualConsumption, runEnergyResolution } from "./customerApplicationCore";
-import { assertWebsiteLegalAcceptances, contractLegalMailEvidenceReady, persistCustomerLegalAcceptances } from "./customerApplicationLegal";
+import { assertWebsiteLegalAcceptances, contractLegalMailEvidenceReady, persistCustomerLegalAcceptances, websitePowerOfAttorneyResponseState } from "./customerApplicationLegal";
 import type { WebsiteLegalAcceptanceVersion } from "./customerApplicationLegal";
 import { onboardCanonicalWebsiteCustomerGraph } from "./customerApplicationOnboarding";
 import { applicationBusinessConflictError, createApplicationRow, duplicateApplicationError, expectsSiteOrMetering, failureResponse, hasCompleteSiteAndMetering, idempotencyPayloadMismatchError, idempotentFailure, isFailedIdempotentApplication, isRetryableFailedSiteProvisioningApplication, loadConflictingBusinessApplication, loadEquivalentCommittedApplication, loadIdempotentApplication, markApplicationFailed, releaseRetryableFailedIdempotency, reserveWebsiteApplicationIdempotency, resumeCommittedIdempotentApplication, storedApplicationPayloadHash, successResponse } from "./customerApplicationPersistence";
@@ -1335,14 +1335,17 @@ export async function processWebsiteCustomerApplication(input: {
             )
           : null;
       responsePayload.power_of_attorney_id = powerOfAttorneyId;
+      // status, externally_sendable and requires_completion follow the stored
+      // fullmakt: a website claim awaits verification and is not sendable yet.
+      // requires_completion still means the customer must complete the capture.
       responsePayload.power_of_attorney = {
-        status: "signed",
+        ...(await websitePowerOfAttorneyResponseState({
+          companyId: input.client.company_id,
+          powerOfAttorneyId,
+          structuredComplete: poaExternallySendable,
+        })),
         scope: structuredPoa?.scope ?? [],
         method: effectiveSignerMethod,
-        externally_sendable: poaExternallySendable,
-        // When the POA cannot be sent externally, fullmakt must be completed
-        // (signer identity/name) before automated grid-owner communication.
-        requires_completion: !poaExternallySendable,
         text_version_id: poaLegalVersionId,
         document_url: poaDocumentUrl,
       };

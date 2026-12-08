@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>io.
 vi.mock('@/lib/operations/db',async()=>({
  findCustomerSiteById:async(_client:unknown,id:string)=>structuredClone(io.db.tables.customer_sites.find(r=>r.id===id)??null),
  listMeteringPointsForSite:async(_client:unknown,id:string)=>structuredClone(io.db.tables.metering_points.filter(r=>r.site_id===id)),
- listPowersOfAttorneyByCustomerId:async()=>io.poa?[{id:PO,company_id:CO,customer_id:CU,site_id:SI,scope:'supplier_switch',status:'signed',accepted_at:'2027-02-01T12:00:00Z',created_at:'2027-02-01T12:00:00Z'}]:[],
+ listPowersOfAttorneyByCustomerId:async()=>io.poa?[{id:PO,company_id:CO,customer_id:CU,site_id:SI,scope:'supplier_switch',signed_scope_snapshot:[],contract_id:CT,customer_contract_id:CT,status:'signed',accepted_at:'2027-02-01T12:00:00Z',created_at:'2027-02-01T12:00:00Z'}]:[],
  findOpenSupplierSwitchRequestForSite:async(_client:unknown,scope:Row)=>structuredClone(io.db.tables.supplier_switch_requests.find(r=>r.company_id===scope.companyId&&r.customer_id===scope.customerId&&r.site_id===scope.siteId)??null),
  syncOperationTasksFromReadiness:async()=>undefined,
  createSupplierSwitchRequest:(await import('@/lib/operations/db.part-2')).createSupplierSwitchRequest,
@@ -56,6 +56,7 @@ const manualTerms = () => record(record(row('customer_sites').metadata).manual_s
 const continuation = () => record(record(record(row('manual_inbound_messages').extracted_payload).manual_automation).continuation)
 function seed(requested: string | null = '2027-03-10'){
  io.db=createFakeDb({
+ customers:[{id:CU,company_id:CO,status:'active'}],
  customer_sites:[{id:SI,company_id:CO,customer_id:CU,facility_id:'735999000000000001',grid_owner_id:GO,grid_area_code:'SYN',price_area_code:'SE3',move_in_date:null,current_supplier_id:SU,current_supplier_name:'Synthetic Supplier',current_supplier_unknown:false,current_supplier_response_status:'waiting_response',current_supplier_termination_fee:null,street:'Synthetic 1',postal_code:'11122',city:'Stockholm',address_hash:'synthetic-address-hash',metadata:{}}],
  metering_points:[{id:MP,company_id:CO,customer_id:CU,site_id:SI,meter_point_id:'735999000000000001',grid_owner_id:GO,grid_area_code:'SYN',price_area_code:'SE3',status:'active'}],
  supplier_switch_requests:[{id:SW,company_id:CO,customer_id:CU,site_id:SI,customer_site_id:SI,metering_point_id:MP,requested_start_date:requested,status:'queued',request_type:'switch',prodat_variant:'L',prodat_reason:'Z22',lifecycle_blocked:false,lifecycle_block_source:null,lifecycle_block_id:null,paused_at:null,paused_by:null,pause_reason:null,submitted_at:null,completed_at:null,outbound_z03_message_id:null,updated_at:'2027-02-01T12:00:00Z',metadata:{contract_id:CT,power_of_attorney_id:PO,supplier_switch_blockers:[]},validation_snapshot:{}}],
@@ -130,26 +131,31 @@ beforeEach(()=>{
 afterEach(()=>{
  vi.useRealTimers();vi.unstubAllGlobals()
 })
+// EU 2026/855 bilaga tabell III.1 steg 1.2–1.4 (V46-EU-R21, V46-EU-R23): the
+// current supplier's verified earliest start is recorded but never moves the
+// customer's own requested start.
 describe('commercial reply to canonical normal switch - actual TS composition',()=>{
- it('raises an earlier customer requested normal start to verified commercial floor and enqueues one real adapter job',async()=>{
+ it('keeps an earlier customer requested normal start and records the verified commercial date',async()=>{
+  seed('2027-03-20')
   expect(await apply()).toMatchObject({outcome:'applied',nextStepDecision:'supplier_terms_complete'})
   expect(record(manualTerms().terms).effectiveStartDate).toBe('2027-04-01')
-  expectScopedJob('2027-04-01')
+  expectScopedJob('2027-03-20')
  })
  it('preserves a later customer requested normal start rather than replacing it by the commercial floor',async()=>{
   seed('2027-05-01');await apply();expectScopedJob('2027-05-01')
  })
  it('anchors exact 30 calendar days to original Stockholm receipt across DST and uses the resulting normal start',async()=>{
+  seed('2027-03-20')
   await apply({earliest:'om 30 dagar',text:'Kunden kan starta om 30 dagar\nBrytavgift: Ingen',receivedAt:'2027-02-28T23:30:00Z'})
   expect(record(manualTerms().terms).effectiveStartDate).toBe('2027-03-31')
-  expectScopedJob('2027-03-31')
+  expectScopedJob('2027-03-20')
  })
  it('replaying the same applied source adds no second canonical job, no site term rewrite and no external/AI call',async()=>{
-  await apply();const after=structuredClone(row('customer_sites'));const calls=io.rpcCalls.length
+  seed('2027-03-20');await apply();const after=structuredClone(row('customer_sites'));const calls=io.rpcCalls.length
   await apply()
   expect(row('customer_sites')).toEqual(after)
   expect(io.rpcCalls.slice(calls).map(r=>r.name)).toEqual(['gridex_apply_manual_commercial_reply_v1'])
-  expectScopedJob('2027-04-01')
+  expectScopedJob('2027-03-20')
  })
  it.each(['identity','authority','route','poa'] as const)('persists review and refuses automatic work when %s is missing',async kind=>{
   if(kind==='identity')Object.assign(row('customer_contract_lifecycle_readiness_v'),{switch_ready:false,blockers:['customer_identity_missing']})
@@ -167,7 +173,8 @@ describe('commercial reply to canonical normal switch - actual TS composition',(
   expect(jobs()).toHaveLength(0)
   expect(row('supplier_switch_requests').requested_start_date).toBe(requested)
   expect(continuation()).toMatchObject({ status: 'completed', reviewRequired: true })
-  expect(continuation().reviewReasons).toContain('current_supplier_start_date_missing')
+  // Gridex's own date gate, not the current supplier's floor, keeps it in review.
+  expect(continuation().reviewReasons).not.toContain('current_supplier_start_date_missing')
  })
  it('independently executes real canonical normal schedule date/policy gates with same persisted scope',async()=>{
   row('supplier_switch_requests').requested_start_date='2027-04-01'
@@ -209,12 +216,12 @@ describe('first normal switch after verified commercial reply',()=>{
   expect(row('supplier_switch_requests').requested_start_date).toBe('2027-04-01')
   expectScopedJob('2027-04-01')
  })
- it('raises the exact earliest_possible expected date to the later verified supplier floor',async()=>{
+ it('keeps the exact earliest_possible expected date before the later verified supplier date',async()=>{
   seedFirst({expected:'2027-03-16'})
   await apply()
   expect(creationCalls()).toHaveLength(1)
-  expect(row('supplier_switch_requests').requested_start_date).toBe('2027-04-01')
-  expectScopedJob('2027-04-01')
+  expect(row('supplier_switch_requests').requested_start_date).toBe('2027-03-16')
+  expectScopedJob('2027-03-16')
  })
  it.each(['earliest_possible','specific_date'])('preserves the later exact signed contract date for first %s request',async mode=>{
   seedFirst({mode,requested:'2027-05-01',expected:'2027-05-01'})
@@ -237,11 +244,11 @@ describe('first normal switch after verified commercial reply',()=>{
   expect(io.rpcCalls.slice(calls).map(call=>call.name)).toEqual(['gridex_apply_manual_commercial_reply_v1'])
   expectScopedJob('2027-04-01')
  })
- it('keeps an unverified commercial source in review before first dispatch',async()=>{
+ it('does not wait for an unverified commercial source before first dispatch',async()=>{
   seedFirst();io.proof=false
   await apply()
-  expectFirstReview()
-  expect(continuation().reviewReasons).toContain('supplier_commercial_source_unverified')
+  expect(creationCalls()).toHaveLength(1)
+  expectScopedJob('2027-04-01')
  })
  it.each([null,'2027-02-30'])('refuses absent or malformed specific-date intent even with another expected date (%s)',async requested=>{
   seedFirst({mode:'specific_date',requested,expected:'2027-04-01'})

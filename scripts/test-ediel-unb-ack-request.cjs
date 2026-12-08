@@ -16,6 +16,12 @@ const root = path.resolve(__dirname, '..')
 // Load the actual pure header observation; its external ports remain denied.
 const headerNegativeIntake = '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 const headerNegativeIntakeFile = path.join(root, 'lib/inbound-mail/prodatAssignedHeaderRejectionIntake.ts')
+// The rule registry (ACK-FRIST-30MIN) reads Stockholm civil time; a pure helper without I/O.
+const pureStockholmTime = '@/lib/time/stockholm'
+const pureStockholmTimeFile = path.join(root, 'lib/time/stockholm.ts')
+// S1-E (PR #1331): PRODAT customer identity uses the import-free Swedish identity normaliser.
+const customerFields = '@/lib/validation/customerFields'
+const customerFieldsFile = path.join(root, 'lib/validation/customerFields.ts')
 const NOW = '2026-09-20T12:00:00.000Z'
 
 async function loadRuntime() {
@@ -56,10 +62,10 @@ async function loadRuntime() {
     if (sourceData) return sourceData
     if (boundaries.has(name)) return boundaries.get(name)
     if (name === 'crypto' || name === 'node:crypto') return crypto
-    assert(name.startsWith('@/lib/ediel/') || name.startsWith('.') || name === headerNegativeIntake, `Unexpected dependency: ${name}`)
+    assert(name.startsWith('@/lib/ediel/') || name.startsWith('.') || name === headerNegativeIntake || name === customerFields || name === pureStockholmTime, `Unexpected dependency: ${name}`)
     const base = name.startsWith('@/') ? path.join(root, name.slice(2)) : path.resolve(path.dirname(parent.identifier), name)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === headerNegativeIntakeFile), `Not a real Ediel source: ${name}`)
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === pureStockholmTimeFile || file === headerNegativeIntakeFile || file === customerFieldsFile), `Not a real Ediel source: ${name}`)
     if (!modules.has(file)) modules.set(file, new SourceTextModule(
       stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }),
       { context, identifier: file }))
@@ -235,7 +241,7 @@ function selections(id, company, user, lines = [], postalCode = '', city = '') {
     invoiceeObjects:[{meteringPointId:id,identityAgency:'9',endUser:{identity,address},invoicee:{identity,nameLines:['Invoicee'],address,availability:lines.length?'available':'unavailable'},event:{state:'none',reference:'no invoice-address change'},source:provenance}] }
 }
 for (const requestAck of [undefined,false,true]) test(`generic PRODAT alternate serializer ignores BGM requestAck=${requestAck} for technical ACK`, async () => {
-  const a = await api, input = {companyId:'test',role:'supplier',businessCode:'Z03',sender:{edielId:'12345'},receiver:{edielId:'54321'},
+  const a = await api, input = {companyId:'test',role:'supplier',businessCode:'Z03',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},
     meteringPoint:{id:'OBJECT'},customer:{id:'CUSTOMER',idAgency:'89',name:'Customer'},
     dates:{createdAt:NOW,startDate:'2026-10-01'},codedAttributes:{Z13:'Z22'},references:{documentReference:'DOC+1',LI:'CASE'},
     requestAck,environment:'test',dependentConditionFacts:selections('OBJECT','test','CUSTOMER')}

@@ -1,5 +1,11 @@
 import { triggerEmailEvent } from '@/lib/email/emailEvents'
 import { supabaseService } from '@/lib/supabase/service'
+import { gridexOwnReviewBlockers, readOwnCustomerFacts, switchNoticeDecision } from '@/lib/customer-operations/manualSupplierReadiness'
+
+/** The step 1.5 notice is withheld for good: the switch has ended or is not a normal switch. */
+export const SWITCH_NO_LONGER_ACTIVE = 'switch_no_longer_active'
+/** The step 1.5 notice is withheld for now: the switch is being cancelled or held; recheck later. */
+export const SWITCH_NOTICE_DEFERRED = 'switch_notice_deferred'
 
 type JsonRecord = Record<string, unknown>
 
@@ -9,6 +15,8 @@ export type CustomerLifecycleNotificationEvent =
   | 'supplier_switch.confirmed'
   | 'supplier_switch.rejected'
   | 'supplier_switch.manual_review_required'
+  | 'supplier_switch.cancellation_failed'
+  | 'supplier_switch.current_supplier_information'
   | 'supply_period.activated'
   | 'supply_period.active'
 
@@ -51,13 +59,17 @@ function lifecycleCaseMessage(eventType: string, payload: JsonRecord) {
     ?? clean(payload.message)
     ?? (eventType === 'supplier_switch.rejected'
       ? 'Nätägaren kunde inte godkänna leverantörsbytet. Vi granskar svaret och återkommer om du behöver komplettera något.'
-      : 'Leverantörsbytet behöver granskas innan det kan fortsätta. Vi kontaktar dig om någon uppgift behöver kompletteras.')
+      : eventType === 'supplier_switch.cancellation_failed'
+        ? 'Annulleringen kunde inte genomföras.'
+        : 'Leverantörsbytet behöver granskas innan det kan fortsätta. Vi kontaktar dig om någon uppgift behöver kompletteras.')
 }
 
 function templateForEvent(eventType: string): string | null {
   if (eventType === 'supplier_switch.requested') return 'switch.started'
   if (eventType === 'supplier_switch.accepted' || eventType === 'supplier_switch.confirmed') return 'switch.confirmed'
   if (eventType === 'supplier_switch.rejected' || eventType === 'supplier_switch.manual_review_required') return 'switch.action_required'
+  if (eventType === 'supplier_switch.cancellation_failed') return 'switch.cancellation_failed'
+  if (eventType === 'supplier_switch.current_supplier_information') return 'switch.current_supplier_information'
   if (eventType === 'supply_period.activated' || eventType === 'supply_period.active') return 'customer.welcome_active'
   return null
 }
@@ -141,6 +153,28 @@ export async function notifyCustomerForLifecycleEvent(input: {
 }): Promise<{ queued: boolean; eventKey: string | null; skippedReason?: string }> {
   const eventKey = templateForEvent(input.eventType)
   if (!eventKey) return { queued: false, eventKey: null, skippedReason: 'event_not_mapped' }
+
+  // Steg 1.5 says the switch goes ahead: recheck the exact switch right before
+  // sending, and skip if it has been cancelled, ended or is not a normal switch.
+  if (input.eventType === 'supplier_switch.current_supplier_information') {
+    const switchId = clean((input.payload ?? {}).supplier_switch_request_id)
+    const current = switchId ? await supabaseService.from('supplier_switch_requests')
+      .select('id,company_id,customer_id,request_type,status,prodat_variant,prodat_reason')
+      .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', switchId).maybeSingle() : { data: null, error: null }
+    if (current.error) throw current.error
+    const decision = switchNoticeDecision(current.data as Record<string, string | null> | null)
+    if (decision === 'withhold') return { queued: false, eventKey, skippedReason: SWITCH_NO_LONGER_ACTIVE }
+    if (decision === 'defer') return { queued: false, eventKey, skippedReason: SWITCH_NOTICE_DEFERRED }
+    // Gridex's own check, again at send time: protected identity, inactive or
+    // missing site or customer. A hold may be released, so recheck later.
+    const site = input.siteId ? await supabaseService.from('customer_sites').select('id,company_id,customer_id,protected_identity,is_active')
+      .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', input.siteId).maybeSingle() : { data: null, error: null }
+    const siteRow = site.error ? null : site.data as { protected_identity?: boolean | null; is_active?: boolean | null } | null
+    if (!siteRow || gridexOwnReviewBlockers({ current_supplier_response_status: null, current_supplier_termination_fee: null, ...siteRow },
+      await readOwnCustomerFacts(input.companyId, input.customerId)).length > 0) {
+      return { queued: false, eventKey, skippedReason: SWITCH_NOTICE_DEFERRED }
+    }
+  }
 
   const { data: customer, error: customerError } = await supabaseService
     .from('customers')

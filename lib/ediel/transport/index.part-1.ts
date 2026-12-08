@@ -25,7 +25,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
 import { evaluateCertificateStatus } from '@/lib/ediel/security/certificateStatus'
 import { routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
-import { isAgtPortalProdatAddress, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
+import { edielAckPlaintextOverTlsAllowed, isAgtPortalProdatAddress, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 
 
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -601,35 +601,6 @@ export function applyMessageFamilyEncryptionPolicy(params: {
   return params.requestedEncryptionMode
 }
 
-export async function resolveMailboxSecurityDefaults(params: {
-  mailbox?: string | null
-  environment?: string | null
-}): Promise<{
-  encryptionMode: string | null
-  certificateId: string | null
-} | null> {
-  const mailbox = String(params.mailbox ?? '').trim()
-  const environment = String(params.environment ?? '').trim()
-  if (!mailbox || !environment) return null
-
-  const { data, error } = await supabaseService
-    .from('ediel_mailboxes')
-    .select('encryption_mode,certificate_id')
-    .ilike('email_address', mailbox)
-    .eq('environment', environment)
-    .eq('is_active', true)
-    .order('updated_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  if (error) throw error
-  if (!data) return null
-  return {
-    encryptionMode: String(data.encryption_mode ?? '') || null,
-    certificateId: String(data.certificate_id ?? '') || null,
-  }
-}
-
 export async function assertRouteTransportSecurity(params: {
   message: EdielMessageRow
   routeProfile: Awaited<ReturnType<typeof getEdielRouteProfileByCommunicationRouteId>> | null
@@ -668,9 +639,12 @@ export async function assertRouteTransportSecurity(params: {
     throw new Error('Sändning stoppad: routen är explicit okrypterad men meddelandet försöker skickas som S/MIME.')
   }
 
+  // TR-09: a receipt is sent without S/MIME, but only over an agreed unencrypted route that requires TLS.
   if (
     message.environment === 'production' &&
-    effectiveEncryptionMode !== 'smime'
+    effectiveEncryptionMode !== 'smime' &&
+    !edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: routeProfile?.tls_required,
+      transportSecurityMode: routeProfile?.transport_security_mode, encryptionMode: routeProfile?.encryption_mode })
   ) {
     throw new Error(family === 'PRODAT'
       ? 'Sändning stoppad: real grid owner PRODAT i produktion kräver required_encrypted/S/MIME.'
@@ -689,6 +663,7 @@ export async function assertRouteTransportSecurity(params: {
       environment: message.environment,
       message_standard: message.message_standard,
       message_family: String(message.message_family),
+      tls_required: routeProfile?.tls_required ?? null,
       encryption_mode: normalizeRouteEncryptionMode(effectiveEncryptionMode),
       certificate_id: effectiveCertificateId,
       allow_unencrypted_production: routeProfile?.allow_unencrypted_production ?? false,
@@ -708,10 +683,18 @@ export async function assertRouteTransportSecurity(params: {
   }
 
   if (effectiveEncryptionMode === 'smime' && effectiveCertificateId) {
+    // Service role: bind the read to the message company. Only an explicitly
+    // shared platform certificate may cross the tenant boundary. The UUID is
+    // validated before it is interpolated into the PostgREST or() filter.
+    const companyId = String(message.company_id ?? '').trim().toLowerCase()
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(companyId)) {
+      throw new Error('ediel_transport_company_required')
+    }
     const { data, error } = await supabaseService
       .from('ediel_certificates')
       .select('id,valid_from,valid_to,certificate_valid_from,certificate_valid_to,renewal_window_days,warning_days_before_expiry,critical_days_before_expiry,status')
       .eq('id', effectiveCertificateId)
+      .or(`company_id.eq.${companyId},and(company_id.is.null,scope.eq.platform_shared)`)
       .maybeSingle()
 
     if (error) throw error
@@ -880,69 +863,6 @@ export function splitEdifactSegmentsLoose(rawPayload: string): string[] {
     .filter(Boolean)
 }
 
-export function inferAperakOutcomeFromPayload(rawPayload: string): 'positive' | 'negative' {
-  const segments = splitEdifactSegmentsLoose(rawPayload)
-
-  const erc = segments.find((segment) => segment.toUpperCase().startsWith('ERC+')) ?? null
-  const ftxAao = segments.find((segment) => segment.toUpperCase().startsWith('FTX+AAO')) ?? null
-
-  const ercCode = erc?.split('+')[1]?.split(':')[0]?.trim() ?? null
-  const freeText = ftxAao?.toUpperCase() ?? ''
-
-  // Edielportalens positiva APERAK i PRODAT-flödet använder ERC+100::260 och FTX+AAO+++OK.
-  // Viktigt: sök aldrig efter "12" i hela payloaden. UNT+12+1 betyder bara antal segment.
-  if (ercCode === '100' && freeText.includes('OK')) {
-    return 'positive'
-  }
-
-  if (ercCode && ercCode !== '100') {
-    return 'negative'
-  }
-
-  if (/\b(REJECT|REJECTED|ERROR|FAILED|NEGATIVE|AVVISAD|FEL)\b/i.test(rawPayload)) {
-    return 'negative'
-  }
-
-  return 'positive'
-}
-
-export function inferContrlOutcomeFromPayload(rawPayload: string): 'positive' | 'negative' {
-  const segments = splitEdifactSegmentsLoose(rawPayload)
-  const uci = segments.find((segment) => segment.toUpperCase().startsWith('UCI+')) ?? null
-
-  if (uci) {
-    const uciParts = uci.split('+')
-    const actionCode = uciParts[4]?.trim()
-    if (actionCode && actionCode !== '1') return 'negative'
-    return 'positive'
-  }
-
-  if (/\b(REJECT|REJECTED|ERROR|FAILED|NEGATIVE|AVVISAD|FEL)\b/i.test(rawPayload)) {
-    return 'negative'
-  }
-
-  return 'positive'
-}
-
-export function inferAckOutcomeFromPayload(params: {
-  family: 'CONTRL' | 'APERAK' | 'UTILTS_ERR'
-  rawPayload: string
-}): 'positive' | 'negative' {
-  if (params.family === 'APERAK') {
-    return inferAperakOutcomeFromPayload(params.rawPayload)
-  }
-
-  if (params.family === 'CONTRL') {
-    return inferContrlOutcomeFromPayload(params.rawPayload)
-  }
-
-  if (/\b(REJECT|REJECTED|ERROR|FAILED|NEGATIVE|AVVISAD|FEL)\b/i.test(params.rawPayload)) {
-    return 'negative'
-  }
-
-  return 'positive'
-}
-
 export function parseEdifactEnvelope(rawPayload: string, fallbackFamily: string, fallbackCode: string): ParsedInboundEnvelope {
   const segments = splitEdifactSegmentsLoose(rawPayload)
   const unb = segments.find((segment) => segment.toUpperCase().startsWith('UNB+')) ?? null
@@ -1021,71 +941,6 @@ export function parseEdifactEnvelope(rawPayload: string, fallbackFamily: string,
       lineItemReference,
     },
   }
-}
-
-export async function findRelatedOutboundForInboundAck(params: {
-  senderEdielId: string | null
-  receiverEdielId: string | null
-  applicationReference: string | null
-  transactionReference: string | null
-  externalReference: string | null
-}): Promise<EdielMessageRow | null> {
-  const exactRefs = [params.transactionReference, params.externalReference]
-    .filter((value): value is string => Boolean(value && value.trim()))
-
-  for (const ref of exactRefs) {
-    const { data, error } = await supabaseService
-      .from('ediel_messages')
-      .select('*')
-      .eq('direction', 'outbound')
-      .or('interchange_reference.eq.' + ref + ',transaction_reference.eq.' + ref + ',external_reference.eq.' + ref + ',correlation_reference.eq.' + ref)
-      .order('message_sent_at', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    if (error) throw error
-    if (data) return data as EdielMessageRow
-  }
-
-  if (params.applicationReference?.trim()) {
-    let applicationReferenceQuery = supabaseService
-      .from('ediel_messages')
-      .select('*')
-      .eq('direction', 'outbound')
-      .eq('application_reference', params.applicationReference.trim())
-      .in('status', ['draft', 'prepared', 'queued', 'sent', 'acknowledged'])
-
-    if (params.receiverEdielId) applicationReferenceQuery = applicationReferenceQuery.eq('sender_ediel_id', params.receiverEdielId)
-    if (params.senderEdielId) applicationReferenceQuery = applicationReferenceQuery.eq('receiver_ediel_id', params.senderEdielId)
-
-    const { data, error } = await applicationReferenceQuery
-      .order('message_sent_at', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    if (error) throw error
-    if (data) return data as EdielMessageRow
-  }
-
-  let query = supabaseService
-    .from('ediel_messages')
-    .select('*')
-    .eq('direction', 'outbound')
-    .in('status', ['draft', 'prepared', 'queued', 'sent', 'acknowledged'])
-
-  if (params.receiverEdielId) query = query.eq('sender_ediel_id', params.receiverEdielId)
-  if (params.senderEdielId) query = query.eq('receiver_ediel_id', params.senderEdielId)
-
-  const { data, error } = await query
-    .order('message_sent_at', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  if (error) throw error
-  return (data as EdielMessageRow | null) ?? null
 }
 
 export function assertTransportFamily(messageFamily: string | null | undefined, context: string) {

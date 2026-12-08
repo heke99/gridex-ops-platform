@@ -1,6 +1,7 @@
 import {captureEdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import {assertNoTgtLeakageInProductionMessage} from '@/lib/ediel/core/productionGuards'
 import {assertNoConfiguredPortalRecipient} from './productionRecipient'
+import {edielAckPlaintextOverTlsAllowed,isEdielAckPlaintextTlsFamily} from '@/lib/ediel/partyRegistry'
 import {loadRecoveryReportingValidationContext} from '@/lib/ediel/recovery/reportingContext'
 import {assertRequestedChangeSendSource} from '@/lib/ediel/production/requestedChangeSource'
 import {assertBrpChangeSendSource} from '@/lib/ediel/production/brpChangeSource'
@@ -60,7 +61,7 @@ import { sendCorrectionFencedEmail, type OutboundDispatchOwner } from '@/lib/edi
 import { SmtpDeliveryUncertainError } from './smtpOutcome'
 
 import type { EdielSmtpMimeMode, SmtpSendResult } from './index.part-1'
-import { applyMessageFamilyEncryptionPolicy, assertRouteTransportSecurity, assertTransportFamily, buildInnerEdifactMimeForSmime, buildMultipartValidationBase64Mime, buildOuterSmimeMime, buildSinglePartEdielBase64Mime, buildSinglePartEdielMime, encodeBase64Mime, encryptSmimeEnvelopedData, encryptionModeFromMimeMode, extractEdielSubjectFromPayload, findRelatedOutboundForInboundAck, inferAckOutcomeFromPayload, inferAttachmentExtension, inferBodyText, inferMimeType, inspectCmsRecipientInfo, isEdifactMessage, parseEdifactEnvelope, requireActorUserId, resolveSmtpMimeMode, routeCertificateEnvironment, safePreview, sanitizeMimeToken, sha256, storeTransportPayloadSnapshot } from './index.part-1'
+import { applyMessageFamilyEncryptionPolicy, assertRouteTransportSecurity, assertTransportFamily, buildInnerEdifactMimeForSmime, buildMultipartValidationBase64Mime, buildOuterSmimeMime, buildSinglePartEdielBase64Mime, buildSinglePartEdielMime, encodeBase64Mime, encryptSmimeEnvelopedData, encryptionModeFromMimeMode, extractEdielSubjectFromPayload, inferAttachmentExtension, inferBodyText, inferMimeType, inspectCmsRecipientInfo, isEdifactMessage, parseEdifactEnvelope, requireActorUserId, resolveSmtpMimeMode, routeCertificateEnvironment, safePreview, sanitizeMimeToken, sha256, storeTransportPayloadSnapshot } from './index.part-1'
 
 export function buildInboundProdatMessageInput(params: {
   rawPayload: string
@@ -183,125 +184,6 @@ export function buildInboundAiListMessageInput(params: {
     syntaxCheckStatus: 'not_checked',
     functionalCheckStatus: 'not_checked',
     messageReceivedAt: new Date().toISOString(),
-  }
-}
-
-export async function buildInboundAckMessageInput(params: {
-  rawPayload: string
-  family: 'CONTRL' | 'APERAK' | 'UTILTS_ERR'
-  code?: string | null
-  communicationRouteId?: string | null
-  mailbox?: string | null
-  mailboxMessageId?: string | null
-  senderEmail?: string | null
-  receiverEmail?: string | null
-  subject?: string | null
-}): Promise<CreateEdielMessageInput> {
-  const parsed = parseEdifactEnvelope(params.rawPayload, params.family, params.code ?? params.family)
-  const related = await findRelatedOutboundForInboundAck({
-    senderEdielId: parsed.senderEdielId,
-    receiverEdielId: parsed.receiverEdielId,
-    applicationReference: parsed.applicationReference,
-    transactionReference: parsed.transactionReference,
-    externalReference: parsed.externalReference,
-  })
-
-  const receivedAt = new Date().toISOString()
-  const isUnlinkedAck = !related
-  const isContrl = params.family === 'CONTRL'
-  const isAperak = params.family === 'APERAK'
-  const ackOutcome = inferAckOutcomeFromPayload({
-    family: params.family,
-    rawPayload: params.rawPayload,
-  })
-  const isNegative = ackOutcome === 'negative'
-  // The database requires acknowledgement outcome rows to be linked to the
-  // outbound/source message they acknowledge. When an old mailbox item is
-  // imported after the original outbound message was deleted or cannot be
-  // matched, keep the inferred outcome in parsed_payload/validation_report for
-  // manual review, but do not persist ack_outcome on the canonical row. This
-  // preserves the production constraint and prevents one unlinked APERAK/CONTRL
-  // from crashing the entire IMAP poll.
-  const persistedAckOutcome = related ? ackOutcome : null
-
-  return {
-    actorUserId: 'system',
-    direction: 'inbound',
-    messageStandard: 'edifact',
-    messageFamily: params.family,
-    messageCode: params.family,
-    messageVersion: parsed.messageVersion ?? (params.family === 'CONTRL' ? 'D96A' : params.family === 'APERAK' ? 'E2SE6A' : 'E5SE5A'),
-    processType: 'ack',
-    status: 'received',
-    transportType: 'imap',
-    mailbox: params.mailbox ?? null,
-    mailboxMessageId: params.mailboxMessageId ?? null,
-    senderEdielId: parsed.senderEdielId,
-    receiverEdielId: parsed.receiverEdielId,
-    senderSubAddress: parsed.senderSubAddress,
-    receiverSubAddress: parsed.receiverSubAddress,
-    senderEmail: params.senderEmail ?? null,
-    receiverEmail: params.receiverEmail ?? null,
-    subject: params.subject ?? null,
-    fileName: inferEdielFileName({ family: params.family, code: params.family, direction: 'inbound', extension: 'edi' }),
-    mimeType: 'application/edifact',
-    interchangeReference: parsed.interchangeReference,
-    externalReference: parsed.externalReference,
-    transactionReference: parsed.transactionReference,
-    applicationReference: parsed.applicationReference,
-    originalMessageId: related?.interchange_reference ?? null,
-    originalTransactionId: related?.transaction_reference ?? null,
-    originalMessageCode: related ? String(related.message_code) : null,
-    relatedMessageId: related?.id ?? null,
-    communicationRouteId: params.communicationRouteId ?? related?.communication_route_id ?? null,
-    outboundRequestId: related?.outbound_request_id ?? null,
-    switchRequestId: related?.switch_request_id ?? null,
-    gridOwnerDataRequestId: related?.grid_owner_data_request_id ?? null,
-    partnerExportId: related?.partner_export_id ?? null,
-    customerId: related?.customer_id ?? null,
-    siteId: related?.site_id ?? null,
-    meteringPointId: related?.metering_point_id ?? null,
-    gridOwnerId: related?.grid_owner_id ?? null,
-    rawPayload: params.rawPayload,
-    parsedPayload: {
-      ...parsed.parsedPayload,
-      ackFamily: params.family,
-      ackOutcome,
-      relatedOutboundMessageId: related?.id ?? null,
-      relatedOutboundFamily: related?.message_family ?? null,
-      relatedOutboundCode: related?.message_code ?? null,
-      importedVia: 'imap',
-      unlinkedInboundAck: isUnlinkedAck,
-      unlinkedReason: isUnlinkedAck
-        ? 'No matching outbound message was found during IMAP import. The acknowledgement was imported for manual review instead of blocking the mailbox poll.'
-        : null,
-    },
-    validationReport: isUnlinkedAck
-      ? {
-          ackLinkStatus: 'unlinked',
-          ackLinkSeverity: 'warning',
-          ackLinkReason:
-            'No matching outbound message was found during IMAP import. Review references and link manually if needed.',
-          parsedReferences: {
-            interchangeReference: parsed.interchangeReference,
-            externalReference: parsed.externalReference,
-            transactionReference: parsed.transactionReference,
-            applicationReference: parsed.applicationReference,
-          },
-        }
-      : undefined,
-    failureReason: isUnlinkedAck
-      ? 'Inkommande kvittens importerades utan automatisk koppling till outbound-meddelande.'
-      : null,
-    requiresContrl: false,
-    requiresAperak: false,
-    contrlStatus: 'not_required',
-    aperakStatus: 'not_required',
-    utiltsErrStatus: 'not_required',
-    ackOutcome: persistedAckOutcome,
-    syntaxCheckStatus: isContrl && related ? (isNegative ? 'failed' : 'ok') : 'not_checked',
-    functionalCheckStatus: (isAperak || params.family === 'UTILTS_ERR') && related ? (isNegative ? 'failed' : 'ok') : 'not_checked',
-    messageReceivedAt: receivedAt,
   }
 }
 
@@ -457,7 +339,7 @@ export async function sendEdielMessageViaSmtp(
 
   const routeProfile = message.communication_route_id
     ? await getEdielRouteProfileByCommunicationRouteId(message.communication_route_id, {
-        companyId: message.company_id ?? null,
+        companyId: message.company_id,
       })
     : null
   assertGasApplicabilitySendBoundary({...message,routeApplicationReference:routeProfile?.application_reference})
@@ -485,9 +367,17 @@ export async function sendEdielMessageViaSmtp(
     || effectiveCertificateId !== controlledBinding.certificateId)) {
     throw new Error('ops04_controlled_transport_binding_changed')
   }
+  // TR-09 (owner decision 2026-12-07): a production receipt (CONTRL, APERAK,
+  // UTILTS-ERR) is sent without S/MIME, but only over an agreed unencrypted
+  // route profile that requires TLS; S/MIME and unverified profiles still apply.
+  const ackPlaintext=message.environment==='production'&&!plaintextException&&effectiveEncryptionMode!=='smime'
+    &&isEdielAckPlaintextTlsFamily(message.message_family)
+  if(ackPlaintext&&!edielAckPlaintextOverTlsAllowed({messageFamily:message.message_family,tlsRequired:routeProfile?.tls_required,
+    transportSecurityMode:routeProfile?.transport_security_mode,encryptionMode:routeProfile?.encryption_mode}))
+    throw new Error('ediel_ack_plaintext_verified_tls_route_required')
   // Legacy route-level "allow unencrypted production" is never an incident
   // source. Only an exact private current capability can reserve plaintext.
-  if(message.environment==='production'&&effectiveEncryptionMode!=='smime'&&!plaintextException)
+  if(message.environment==='production'&&effectiveEncryptionMode!=='smime'&&!plaintextException&&!ackPlaintext)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
   if(plaintextException){
     if(!routeProfile||routeProfile.tls_required!==true||routeProfile.transport_security_mode==='needs_verification')
@@ -515,7 +405,7 @@ export async function sendEdielMessageViaSmtp(
     })
   const routeEncryptionMode = effectiveEncryptionMode
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
-  if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException)
+  if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
   const normalizedPayload = isEdifactMessage(message) || message.message_standard === 'ai_list'
     ? message.raw_payload ?? ''

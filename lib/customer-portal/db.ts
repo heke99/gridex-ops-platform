@@ -31,6 +31,7 @@ import { readPortalCustomerStatus } from '@/lib/customer-portal/supplierSwitchSt
 import { PORTAL_PUBLISHED_INVOICE_STATUSES } from '@/lib/customer-portal/format'
 import { buildPortalDatabasePage, decodePortalCursor, PortalCursorError, type PortalCursorTuple } from '@/lib/customer-portal/keysetPagination'
 import { withInvoiceCreditTotals } from '@/lib/customer-portal/invoiceCreditTotals'
+import { meterValueWithinSupply, readCustomerSupplyWindows, supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { readInvoiceFileAvailability, readRetiredInvoiceDocuments, type InvoiceFileAvailability } from '@/lib/customer-portal/invoiceFileAvailability'
 
 type PortalAccountLookupRow = {
@@ -386,22 +387,37 @@ export async function listPortalMeteringValues(
     currentOnly?: boolean
   } = {}
 ): Promise<CustomerPortalMeteringValueRow[]> {
-  if (context.customerIds.length === 0 || !context.companyId) return []
+  const companyId = context.companyId
+  if (context.customerIds.length === 0 || !companyId) return []
 
-  const columns = 'id,customer_id,site_id,metering_point_id,source_request_id,grid_owner_id,reading_type,value_kwh,quality_code,read_at,period_start,period_end,source_system,created_at'
-  const query = options.currentOnly
+  const columns = 'id,company_id,customer_id,site_id,metering_point_id,source_request_id,grid_owner_id,reading_type,value_kwh,quality_code,read_at,period_start,period_end,source_system,created_at'
+  // Values are stored under the point's owner; each customer sees only its own deliveries.
+  // The windows bound the query first, so the row limit is spent on the customers' own candidates.
+  const supplyWindows = await Promise.all(context.customerIds.map(async (customerId) =>
+    [customerId, await readCustomerSupplyWindows({ companyId, customerId })] as const))
+  const bounds = supplyWindowBounds(supplyWindows.flatMap(([, windows]) => windows))
+  if (!bounds) return []
+  let query = (options.currentOnly
     ? supabaseService.from('gridex_portal_current_metering_values_v1').select(`${columns},meter_point_id`)
-    : supabaseService.from('metering_values').select(columns)
-  const { data, error } = await query
-    .eq('company_id', context.companyId)
+    : supabaseService.from('metering_values').select(columns))
+    .eq('company_id', companyId)
     .in('customer_id', context.customerIds)
+    .gte('period_start', bounds.from)
+  if (bounds.to) query = query.lt('period_start', bounds.to)
+  const { data, error } = await query
     .order('period_start', { ascending: false, nullsFirst: false })
     .order('read_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(options.limit ?? 250)
 
   if (error) throw error
-  return (data ?? []) as CustomerPortalMeteringValueRow[]
+  // A legacy row without a valid interval cannot lie inside a delivery and is not shown.
+  const windows = new Map(supplyWindows)
+  return ((data ?? []) as CustomerPortalMeteringValueRow[]).filter((row) => {
+    const customerWindows = windows.get(row.customer_id)
+    if (!customerWindows) throw new Error('Foreign meter value')
+    return meterValueWithinSupply({ companyId, customerId: row.customer_id }, row, customerWindows, { invalidInterval: 'outside' })
+  })
 }
 
 /** Number of Europe/Stockholm calendar months shown on the portal consumption cards. */

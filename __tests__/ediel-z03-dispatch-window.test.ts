@@ -22,6 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
           op === 'eq' ? row[key] === value : op === 'neq' ? row[key] !== value :
             op === 'in' ? Array.isArray(value) && value.includes(row[key]) : true))
       } else if (table === 'customer_contracts') rows = [{ id: 'contract' }]
+      else if (table === 'customers') rows = [{ id: 'customer', company_id: 'company', status: 'active' }]
       else if (table === 'customer_contract_lifecycle_readiness_v') rows = [{
         customer_contract_id: 'contract', company_id: 'company', customer_id: 'customer',
         customer_site_id: 'site', accepted_document_count: 5, switch_ready: true, blockers: [],
@@ -104,7 +105,7 @@ beforeEach(async () => {
   ports.points.mockResolvedValue([{ id: 'point', company_id: 'company', customer_id: 'customer', site_id: 'site', status: 'active',
     meter_point_id: '735999000000000001', grid_owner_id: 'grid', grid_area_code: 'STH', price_area_code: 'SE3' }])
   ports.poa.mockResolvedValue([{ id: 'poa', company_id: 'company', customer_id: 'customer', site_id: 'site',
-    scope: 'supplier_switch', status: 'signed', signed_at: '2026-09-01T12:00:00Z',
+    scope: 'supplier_switch', signed_scope_snapshot: [], contract_id: 'contract', status: 'signed', signed_at: '2026-09-01T12:00:00Z',
     valid_from: '2026-09-01', valid_to: null }])
   ports.produce.mockResolvedValue({ id: 'original', message_code: 'Z03', outbound_request_id: 'outbound' })
 })

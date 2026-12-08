@@ -169,7 +169,7 @@ describe('ENV08 physical outbound payload and local UNB clocks', () => {
     const built = buildProdatMessage({ customer: { id: 'USR', name: 'Synthetic', idAgency: '89' }, companyId: 'tenant',
       dependentConditionFacts: { endUserAddressObjects: [selectedAddressFact('POINT', 'tenant', '9', 'USR')],
         invoiceeObjects: [selectedInvoiceeFact('POINT', 'tenant', '9', 'USR')] },
-      role: 'supplier', businessCode: 'Z03', sender: { edielId: '12345' }, receiver: { edielId: '54321' },
+      role: 'supplier', businessCode: 'Z03', sender: { edielId: '12345' }, legalSenderId: '12345', receiver: { edielId: '54321' },
       meteringPoint: { id: 'POINT' }, environment: 'test', references: { LI: 'CASE' }, codedAttributes: { Z13: 'Z22' },
       dates: { startDate: '2027-01-01', createdAt: instant } })
     const wire = tokenizeEdifact(built.rawEdifact)

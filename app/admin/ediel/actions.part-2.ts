@@ -302,15 +302,17 @@ export async function pollMailboxAction(formData: FormData) {
     ? (requestedCompanyId ?? scope.companyId)
     : scope.companyId;
 
-  if (!companyId && !communicationRouteId) {
+  // A route id never selects the tenant: the poll runs for an explicit company.
+  if (communicationRouteId && !companyId) {
     throw new Error(
-      "Mailboximport måste köras mot ett valt bolag eller en tenant-kopplad route.",
+      "Välj bolag för mailboximporten. Ett route-id räcker inte för att välja bolag.",
     );
   }
-
-  if (companyId) {
-    await requireCompanyOperationalForWrites(companyId);
+  if (!companyId) {
+    throw new Error("Mailboximport måste köras mot ett valt bolag.");
   }
+
+  await requireCompanyOperationalForWrites(companyId);
   const limitRaw = formString(formData.get("limit"));
   const limit = limitRaw ? Number(limitRaw) : 10;
 

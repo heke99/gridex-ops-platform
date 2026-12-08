@@ -39,8 +39,9 @@ export type BuildProdatMessageInput = {
   transactionSubtype?: string | null
   sender: { edielId: string; subAddress?: string | null }
   receiver: { edielId: string; subAddress?: string | null }
-  /** Legal NAD parties may differ from the technical UNB gateway. Omission preserves legacy calls. */
-  legalSenderId?: string | null
+  /** Legal NAD parties may differ from the technical UNB gateway. NAD+FR is
+   * always the legal sender; the UNB sender is never a substitute. */
+  legalSenderId: string
   legalReceiverId?: string | null
   legalSenderCountry?: string | null
   legalReceiverCountry?: string | null
@@ -99,6 +100,12 @@ function codedAttributeSegments(attributes: BuildProdatMessageInput['codedAttrib
     if (!descriptor) throw new Error('prodat_coded_attribute_not_allowed')
     return [`CCI++${escapeEdifactValue(code)}`, `CAV+${':'.repeat(descriptor.cavComponent ?? 0)}${escapeEdifactValue(clean)}`]
   })
+}
+
+function requireLegalSender(input: BuildProdatMessageInput): string {
+  const legalSenderId = input.legalSenderId?.trim()
+  if (!legalSenderId) throw new Error(`prodat_legal_sender_required:${input.businessCode.toUpperCase()}`)
+  return legalSenderId
 }
 
 export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatMessage {
@@ -176,7 +183,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
   const businessSegments = [
     renderProdatDocumentHeader({ code: businessCode, documentId: documentReference, acknowledgement: input.requestAck === false ? 'NA' : 'AB' }),
     ...dates.header,
-    prodatPartySegment('FR', input.legalSenderId ?? input.sender.edielId, input.legalSenderCountry ?? 'SE'),
+    prodatPartySegment('FR', requireLegalSender(input), input.legalSenderCountry ?? 'SE'),
     prodatPartySegment('DO', input.legalReceiverId ?? input.receiver.edielId, input.legalReceiverCountry ?? 'SE'),
     ...objectSegments,
   ]

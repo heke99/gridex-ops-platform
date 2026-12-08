@@ -115,6 +115,127 @@ export function canonicalSwedishOrganizationNumber(
   return canonicalSwedishPersonalNumber(raw, today)
 }
 
+// ---------------------------------------------------------------------------
+// The one normalisation of a sent or compared legal identity
+// ---------------------------------------------------------------------------
+// The input validators above are unchanged: new input still needs a valid
+// check digit. The normalisation below is format only, so a stored identity
+// with a wrong check digit is still sent and compared in its normalised form;
+// checksumValid reports the check digit separately (a readiness warning).
+
+const STOCKHOLM_CIVIL_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit',
+})
+
+/** Today's Europe/Stockholm calendar date as a UTC midnight instant. The SQL
+ * twin gridex_normalize_swedish_identity receives the same civil date. */
+function civilToday(today: Date): { year: number; time: number } {
+  const [year, month, day] = STOCKHOLM_CIVIL_DATE.format(today).split('-').map(Number)
+  return { year, time: Date.UTC(year, month - 1, day) }
+}
+
+/** Personnummer are issued from the 1800s on; an earlier century is not a person. */
+const EARLIEST_BIRTH_YEAR = 1800
+
+export type SwedishIdentityKind = 'personal_number' | 'coordination_number' | 'organization_number'
+
+export type NormalizedSwedishIdentity = {
+  /** For `organization`, a sole trader's number has the owner's person kind. */
+  kind: SwedishIdentityKind
+  /** `person`: 12 digits (YYYYMMDDNNNC). `organization`: always 10 digits. */
+  value: string
+  /** Luhn check digit of the last 10 digits. Not a condition for sending. */
+  checksumValid: boolean
+}
+
+function personKind(canonical: string): SwedishIdentityKind {
+  // A samordningsnummer adds 60 to the birth day (DD of YYMMDD in the last 10).
+  return Number(canonical.slice(-6, -4)) > 60 ? 'coordination_number' : 'personal_number'
+}
+
+/**
+ * A personnummer or samordningsnummer as 12 digits:
+ * - 12 digits keep their century, which must be 18, 19 or 20, and the birth
+ *   date must not be after today.
+ * - 10 digits with '-' (or no separator) follow Skatteverket's notation for a
+ *   person under 100: the century that puts the birth date in the last 100
+ *   years, never in the future.
+ * - 10 digits with '+' mean the person has turned 100: the latest century
+ *   whose birth year is at most the current year minus 100 (the separator
+ *   changes in the year the person turns 100).
+ * The date (day + 60 for a samordningsnummer) must be a real calendar date.
+ */
+function normalizePersonIdentity(raw: string, today: Date): NormalizedSwedishIdentity | null {
+  const digits = digitsOnly(raw)
+  const ten = digits.length === 12 ? digits.slice(2) : digits
+  if (!/^\d{10}$/.test(ten)) return null
+  const month = Number(ten.slice(2, 4))
+  const day = Number(ten.slice(4, 6))
+  const civil = civilToday(today)
+  let value: string
+  if (digits.length === 12) {
+    const year = Number(digits.slice(0, 4))
+    const birth = realCivilDate(year, month, day)
+    if (!birth || year < EARLIEST_BIRTH_YEAR || birth.getTime() > civil.time) return null
+    value = digits
+  } else {
+    const yy = Number(ten.slice(0, 2))
+    let year: number
+    if (raw.includes('+')) {
+      const latest = civil.year - 100
+      year = latest - ((((latest - yy) % 100) + 100) % 100)
+    } else {
+      year = civil.year - (civil.year % 100) + yy
+      const birth = realCivilDate(year, month, day)
+      if (!birth || birth.getTime() > civil.time) year -= 100
+    }
+    if (!realCivilDate(year, month, day)) return null
+    value = `${year}${ten.slice(2)}`
+  }
+  return { kind: personKind(value), value, checksumValid: hasLuhnChecksum(ten) }
+}
+
+/** Digits, '-', '+' and spaces (space, NBSP, tab), starting and ending with a digit. */
+const IDENTITY_CHARACTERS = /^[0-9](?:[0-9+\-  \t]*[0-9])?$/
+
+/**
+ * The one normalisation of a sent or compared Swedish legal identity.
+ * gridex_normalize_swedish_identity(value, kind, today) is its SQL twin and
+ * returns the same `value` for the same input and Stockholm date.
+ *
+ * - `person`: personnummer or samordningsnummer, 10 or 12 digits with or
+ *   without separator, becomes 12 digits with century (PRODAT SE2).
+ * - `organization`: organisationsnummer (third digit >= 2, optionally with the
+ *   16 prefix) becomes 10 digits (PRODAT SE1, field 227). A sole trader whose
+ *   organisation number is the owner's personnummer also becomes 10 digits;
+ *   `kind` then says it is a person.
+ *
+ * The trimmed value may hold only digits, '-', '+' and spaces (space, NBSP,
+ * tab), and must start and end with a digit; any other character (a letter,
+ * a leading '+') makes it invalid.
+ *
+ * Returns null only for an invalid format or date; callers must fail closed.
+ * A wrong check digit is reported in `checksumValid`, not by null.
+ */
+export function normalizeSwedishIdentityNumber(
+  value: string | null | undefined,
+  expected: 'person' | 'organization',
+  today: Date = new Date(),
+): NormalizedSwedishIdentity | null {
+  const raw = value?.trim() ?? ''
+  if (!IDENTITY_CHARACTERS.test(raw)) return null
+  if (expected === 'organization') {
+    const digits = digitsOnly(raw)
+    const ten = digits.length === 12 && digits.startsWith('16') ? digits.slice(2) : digits
+    if (/^\d{10}$/.test(ten) && Number(ten[2]) >= 2) {
+      return { kind: 'organization_number', value: ten, checksumValid: hasLuhnChecksum(ten) }
+    }
+    const person = normalizePersonIdentity(raw, today)
+    return person ? { ...person, value: person.value.slice(2) } : null
+  }
+  return normalizePersonIdentity(raw, today)
+}
+
 export function isValidSwedishPostalCode(value: string | null | undefined): boolean {
   if (!value) return true
   return /^\d{3}\s?\d{2}$/.test(value.trim())

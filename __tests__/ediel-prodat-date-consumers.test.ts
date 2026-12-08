@@ -83,7 +83,7 @@ describe('DTM source dates reach consumers without stale metadata or semantic al
 })
 
 describe('DTM production renderer and narrow source-backed exceptions', () => {
-  const base: ProdatEngineProductionContext = {code:'Z03',bgmReference:'DOCUMENT',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',meterPointId:point,customerId:'USR',customerName:'Synthetic User',customerIdAgency:'89',customerCountry:'SE',siteAddress:'Test street',siteCountry:'SE',reasonForTransaction:'Z22'}
+  const base: ProdatEngineProductionContext = {code:'Z03',bgmReference:'DOCUMENT',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:point,customerId:'USR',customerName:'Synthetic User',customerIdAgency:'89',customerCountry:'SE',siteAddress:'Test street',siteCountry:'SE',reasonForTransaction:'Z22'}
   it('preserves contract clock instead of flattening to midnight', () => {
     const result = buildProfiledProdatSegments({context:{...base,startDate:'2026-10-01T12:30'},generatedAt:new Date('2026-07-01T12:30Z')})
     expect(result.segments).toContain('DTM+92:202610011230:203')

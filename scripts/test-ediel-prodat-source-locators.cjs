@@ -75,7 +75,7 @@ for (const item of golden) {
   })
 }
 const context = {
-  bgmReference:'MESSAGE',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',
+  bgmReference:'MESSAGE',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',
   customerName:'TEST',customerId:'5560000000',customerIdCodeListQualifier:'SE1',meterPointId:'735999999999999999',
   gridAreaId:'ABC',siteAddress:'TEST',permissionId:'PERMISSION-A',permissionTimestamp:'202609151345',
   permissionEndDate:'202610311430',permissionEndReason:'Z01',startDate:'202609010015',

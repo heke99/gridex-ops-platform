@@ -3,6 +3,9 @@ import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDa
 
 afterEach(() => vi.useRealTimers())
 
+// EU 2026/855 bilaga tabell III.1 steg 1.2–1.4 (V46-EU-R21, V46-EU-R23): the
+// current supplier's contract end, notice period and earliest start are
+// information (currentSupplierDates) and never move a normal switch's start.
 describe('supplier reply switch-date floors', () => {
   it.each([
     ['30 dagar', '2027-03-02'],
@@ -18,10 +21,11 @@ describe('supplier reply switch-date floors', () => {
     ['ett år', '2028-01-31'],
     ['två månader', '2027-03-31'],
     ['tre månader', '2027-04-30'],
-  ])('respects an explicit simple notice period %s', (noticePeriod, expected) => {
+  ])('reports an explicit simple notice period %s without delaying the start', (noticePeriod, expected) => {
     const result = calculateEarliestSwitchStartDate({ requestType: 'switch', today: '2027-01-31', marketLeadDays: 0, noticePeriod })
-    expect(result.effectiveStartDate).toBe(expected)
-    expect(result.floors).toContainEqual({ source: 'notice_period', date: expected })
+    expect(result.effectiveStartDate).toBe('2027-01-31')
+    expect(result.floors.some((floor) => floor.source === 'notice_period')).toBe(false)
+    expect(result.currentSupplierDates).toContainEqual({ source: 'notice_period', date: expected })
   })
 
   it.each([
@@ -30,7 +34,8 @@ describe('supplier reply switch-date floors', () => {
     ['2028-02-29', '1 år', '2029-02-28'],
     ['2027-03-31', '1 månad', '2027-04-30'],
   ])('clamps the last day of %s when adding %s', (today, noticePeriod, expected) => {
-    expect(calculateEarliestSwitchStartDate({ requestType: 'switch', today, marketLeadDays: 0, noticePeriod }).effectiveStartDate).toBe(expected)
+    expect(calculateEarliestSwitchStartDate({ requestType: 'switch', today, marketLeadDays: 0, noticePeriod }).currentSupplierDates)
+      .toContainEqual({ source: 'notice_period', date: expected })
   })
 
   it.each([
@@ -40,7 +45,7 @@ describe('supplier reply switch-date floors', () => {
   ])('does not turn an ambiguous or invalid notice into an automatic date: %s', (noticePeriod) => {
     const result = calculateEarliestSwitchStartDate({ requestType: 'switch', today: '2027-01-31', marketLeadDays: 0, noticePeriod })
     expect(result.effectiveStartDate).toBe('2027-01-31')
-    expect(result.floors.some((floor) => floor.source === 'notice_period')).toBe(false)
+    expect(result.currentSupplierDates).toEqual([])
   })
 
   it('retains the market lead when notice is explicitly zero', () => {
@@ -48,28 +53,38 @@ describe('supplier reply switch-date floors', () => {
     expect(result.effectiveStartDate).toBe('2027-02-14')
   })
 
-  it('uses the supplier-confirmed earliest start as an independent floor', () => {
+  it('honours the customer request before the current supplier dates and keeps them as evidence', () => {
     const result = calculateEarliestSwitchStartDate({
-      requestType: 'switch', today: '2026-10-18', requestedStartDate: '2027-03-31',
-      contractEndDate: '2027-03-31', earliestSupplierStartDate: '2027-04-01',
+      requestType: 'switch', today: '2026-10-18', requestedStartDate: '2027-01-15',
+      contractEndDate: '2027-03-31', noticePeriod: '3 månader', earliestSupplierStartDate: '2027-04-01',
     })
-    expect(result.effectiveStartDate).toBe('2027-04-01')
-    expect(result.requestedTooEarly).toBe(true)
-    expect(result.floors).toContainEqual({ source: 'supplier_confirmed_start', date: '2027-04-01' })
-    expect(result.floors).toContainEqual({ source: 'current_contract_end_date', date: '2027-03-31' })
+    expect(result.effectiveStartDate).toBe('2027-01-15')
+    expect(result.requestedHonored).toBe(true)
+    expect(result.requestedTooEarly).toBe(false)
+    expect(result.floors).toEqual([{ source: 'market_lead_time', date: '2026-11-01' }])
+    expect(result.currentSupplierDates).toEqual([
+      { source: 'current_contract_end_date', date: '2027-03-31' },
+      { source: 'supplier_confirmed_start', date: '2027-04-01' },
+      { source: 'notice_period', date: '2027-01-18' },
+    ])
   })
 
-  it('preserves a later customer request while retaining supplier evidence', () => {
+  it('preserves a later customer request', () => {
     const result = calculateEarliestSwitchStartDate({
       requestType: 'switch', today: '2026-10-18', requestedStartDate: '2027-05-01', earliestSupplierStartDate: '2027-04-01',
     })
-    expect(result.earliestValidStartDate).toBe('2027-04-01')
     expect(result.effectiveStartDate).toBe('2027-05-01')
     expect(result.requestedHonored).toBe(true)
   })
 
-  it('preserves the existing contract-end floor without adding a global day', () => {
-    expect(calculateEarliestSwitchStartDate({ requestType: 'switch', today: '2026-10-18', contractEndDate: '2027-03-31' }).effectiveStartDate).toBe('2027-03-31')
+  it('still applies Gridex own market lead time when no date is requested', () => {
+    expect(calculateEarliestSwitchStartDate({ requestType: 'switch', today: '2026-10-18', contractEndDate: '2027-03-31' }).effectiveStartDate).toBe('2026-11-01')
+  })
+
+  it('still moves a customer request that is earlier than the market lead time', () => {
+    const result = calculateEarliestSwitchStartDate({ requestType: 'switch', today: '2026-10-18', requestedStartDate: '2026-10-20' })
+    expect(result.effectiveStartDate).toBe('2026-11-01')
+    expect(result.requestedTooEarly).toBe(true)
   })
 
   it.each(['move_in', 'move_out_takeover'])('keeps %s anchored to move-in date despite old supplier terms', (requestType) => {

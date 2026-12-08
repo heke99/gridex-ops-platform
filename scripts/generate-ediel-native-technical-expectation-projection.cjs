@@ -5,7 +5,8 @@ const argv=process.argv.slice(2),option=name=>argv[argv.indexOf(name)+1]
 const root=path.resolve(argv.includes('--repo-root')?option('--repo-root'):path.join(__dirname,'..')),target=path.resolve(option('--migration'))
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex'),inputs={},cache=new Map()
 function load(file){
- if(!path.extname(file))file+='.ts'
+ // './index.generated' has an extension-like suffix; only .ts and .json are complete paths.
+ if(!/\.(ts|json)$/.test(file))file+='.ts'
  if(cache.has(file))return cache.get(file).exports
  if(!file.startsWith(root+path.sep))throw Error('ACK guide projection input outside repository')
  const sourceFile=argv.includes('--shared-guide-source')&&file===path.join(root,'lib/ediel/rulebook/ackGuidePolicy.ts')?path.resolve(option('--shared-guide-source')):argv.includes('--shared-identity-source')&&file===path.join(root,'lib/ediel/utilts/headerIdentityGuide.ts')?path.resolve(option('--shared-identity-source')):file

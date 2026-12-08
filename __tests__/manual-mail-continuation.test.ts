@@ -167,18 +167,26 @@ describe('durable automatic reply continuation', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it.each(['waiting_response', 'needs_review'])('stops automatic post-network intake while supplier information is %s', async (status) => {
+  // EU 2026/855 bilaga tabell III.1 steg 1.2–1.4 (V46-EU-R21, V46-EU-R23):
+  // the inquiry to the current supplier runs in parallel and never stops intake.
+  it.each([['waiting_response', 'supplier_information_pending'], ['needs_review', 'supplier_conversation_requires_review']])
+  ('continues post-network intake while supplier information is %s (%s)', async (status, blockerCode) => {
     seed('facility', false)
-    io.ensureSupplier.mockResolvedValue({ status, requestId: 'supplier-request', blockerCode: 'supplier_information_pending' })
+    io.ensureSupplier.mockResolvedValue({ status, requestId: 'supplier-request', blockerCode })
+    await completeFacilityLookupAndRunNextSteps(facilityInput())
+    expect(io.intake).toHaveBeenCalled()
+  })
+
+  it.each(['supplier_customer_context_invalid', 'missing_automation_user'])('stops post-network intake for Gridex own customer review %s', async (blockerCode) => {
+    seed('facility', false)
+    io.ensureSupplier.mockResolvedValue({ status: 'needs_review', requestId: 'supplier-request', blockerCode })
     const result = await completeFacilityLookupAndRunNextSteps(facilityInput())
     expect(result.ok).toBe(true)
-    expect(result.supplierSwitchResult).toMatchObject({ decision: status === 'needs_review' ? 'manual_review' : 'blocked',
-      blockers: [{ code: 'supplier_information_pending' }] })
+    expect(result.supplierSwitchResult).toMatchObject({ decision: 'manual_review', blockers: [{ code: blockerCode }] })
     expect(io.intake).not.toHaveBeenCalled()
     expect(io.next).not.toHaveBeenCalled()
-    expect(continuation().status).toBe('completed')
-    expect(continuation().reviewRequired === true).toBe(status === 'needs_review')
-    expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ actionRequired: status === 'needs_review' }))
+    expect(continuation()).toMatchObject({ status: 'completed', reviewRequired: true })
+    expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ actionRequired: true }))
   })
 
   it('projects a canonical intake review into the workflow, event and completed mail continuation', async () => {

@@ -154,7 +154,10 @@ it.each([
   const result = await checkSupplierSwitchReadiness({ companyId, customerId, siteId, switchRequestId })
   expect(result.blockers.some(({ code }) => code === 'lifecycle_blocked')).toBe(blocked)
   expect(io.authorization).toHaveBeenCalledOnce()
-  expect(readings.some(url => url.pathname.endsWith('/customer_contracts'))).toBe(false)
+  // The only contract read is the exact request contract (for its metering point), never a guessed latest contract.
+  const contractReads = readings.filter(url => url.pathname.endsWith('/customer_contracts'))
+  expect(contractReads.map(url => [url.searchParams.get('id'), url.searchParams.get('company_id'), url.searchParams.get('order')]))
+    .toEqual([[`eq.${Object.values(aliases)[0]}`, `eq.${companyId}`, null]])
 })
 
 it('holds the single request with conflicting alias values before authorization healing', async () => {

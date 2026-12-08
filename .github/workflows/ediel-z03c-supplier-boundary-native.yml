@@ -2,6 +2,7 @@ name: Ediel Z03C supplier boundary
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scripts/ediel-at-z03c-supplier-boundary-native.test.ts'
       - 'scripts/ediel-at-z03c-supplier-boundary-native.config.ts'
@@ -38,6 +39,9 @@ concurrency:
 jobs:
   clock-capability-preflight:
     name: Ediel Z03C supplier boundary / clock-capability-preflight
+    # Draft PRs skip both jobs. ready_for_review starts a full run on the same
+    # head; a draft skip is NOT_RUN, never a pass for merge.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -586,6 +590,7 @@ jobs:
   z03c-supplier-boundary-native:
     name: Ediel Z03C supplier boundary / z03c-supplier-boundary-native
     needs: clock-capability-preflight
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

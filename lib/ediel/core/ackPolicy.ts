@@ -5,7 +5,7 @@ import type { EdielAckStatus, EdielMessageRow } from '@/lib/ediel/types'
 import { getEdielRouteRuntimeByCommunicationRouteId } from '@/lib/ediel/config'
 import {readOutboundAckOriginals} from './outboundAckOriginals'
 import type {ProdatAckObjectScope} from '@/lib/ediel/ack/sourceCorrelation'
-import { EDIEL_ACK_DEADLINE_MINUTES } from '@/lib/ediel/specRegistry'
+import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
 import {
   canonicalAckRequirementsForFamilyCode,
   type CanonicalAckMatrixRule,
@@ -119,9 +119,9 @@ function ensureInboundEdifactSource(sourceMessage: EdielMessageRow) {
 
 function addAckDeadlineMinutes(baseTime?: string | null): string | null {
   const base = baseTime ?? new Date().toISOString()
-  const baseMs = new Date(base).getTime()
-  if (!Number.isFinite(baseMs)) return null
-  return new Date(baseMs + EDIEL_ACK_DEADLINE_MINUTES * 60 * 1000).toISOString()
+  const baseDate = new Date(base)
+  if (!Number.isFinite(baseDate.getTime())) return null
+  return addEdielAckDeadline(baseDate).toISOString()
 }
 
 export function computeCanonicalAckDueAt(sourceMessage?: AckDueBaseInput | string | null): string | null {

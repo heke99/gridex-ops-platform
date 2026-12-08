@@ -43,7 +43,7 @@ function fixture(mode: Mode): Input {
     scopeBasisVersion: 1, permissionId: uid(3), permissionStateVersion: 0, code: 'Z13',
     environment: 'test', providerActorId: uid(4), dsoActorId: uid(5), legalSenderId: '21660',
     legalReceiverId: '54321', customerId: uid(6),
-    customer: { org_number: 'SYNTHETIC-CUSTOMER', company_name: 'Synthetic Customer', country: 'SE', birth_date: '1990-01-01' },
+    customer: { org_number: '5560360793', company_name: 'Synthetic Customer', country: 'SE', birth_date: '1990-01-01' },
     mode, requestedMethod: 'Z04', agreementReference: 'SOURCE-AGREEMENT', purposeCode: 'B72',
     frequency: 'D', reportingTerm: 'bounded', customerClassification: 'nonprivate', terminationReason: null,
     evidenceId: uid(7), evidenceSha256: 'a'.repeat(64), evidenceVersion: 'DECLARED-FIXTURE', li: null,
@@ -131,7 +131,7 @@ describe.each(['V', 'VH'] as const)('Z13%s route/legal/environment scope guard',
 describe('Z13 customer identity guards', () => {
   it.each(['V', 'VH'] as const)('Z13%s refuses an ambiguous organisation plus personal identity before rendering', async mode => {
     const input = fixture(mode)
-    input.basis = { ...input.basis, customer: { ...input.basis.customer, personal_number: '199001011234' } }
+    input.basis = { ...input.basis, customer: { ...input.basis.customer, personal_number: '198112189876' } }
     await expect(buildServicePermissionDraft(input)).rejects.toThrow('ediel_permission_customer_legal_identity_ambiguous')
     expect(io.render).not.toHaveBeenCalled()
   })
@@ -145,7 +145,7 @@ describe('Z13 customer identity guards', () => {
     const f = await rendered(fixture(mode))
     expect(f.raw).not.toContain('1990-01-01'); expect(f.raw).not.toContain('19900101'); expect(f.raw).not.toContain('DTM+329')
     const customers = f.wire.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, f.wire.una)[0] === 'UD')
-    expect(customers.map(s => segmentComposite(s, 2, f.wire.una))).toEqual([['SYNTHETIC-CUSTOMER', 'SE1', '260']])
+    expect(customers.map(s => segmentComposite(s, 2, f.wire.una))).toEqual([['5560360793', 'SE1', '260']])
   })
 })
 
@@ -210,7 +210,7 @@ describe.each([['V', 'S17'], ['VH', 'S18']] as const)('Z13%s/%s persisted reques
     ['transaction reason 223', `CCI++Z13'CAV+${reason}'`, `CCI++Z13'CAV+${reason === 'S17' ? 'S18' : 'S17'}'`],
     ['object line', "'LIN+1'", "'LIN+2'"],
     ['line reference', 'RFF+LI:OWN-Z13-LI', 'RFF+LI:OTHER-LI'],
-    ['customer party', 'NAD+UD+SYNTHETIC-CUSTOMER:SE1:260', 'NAD+UD+OTHER-CUSTOMER:SE1:260'],
+    ['customer party', 'NAD+UD+5560360793:SE1:260', 'NAD+UD+OTHER-CUSTOMER:SE1:260'],
     ['legal DSO party', 'NAD+DO+54321:160:SVK', 'NAD+DO+99999:160:SVK'],
     ['legal requester party', 'NAD+FR+21660:160:SVK', 'NAD+FR+11111:160:SVK'],
     ['agreement reference', 'RFF+ANJ:SOURCE-AGREEMENT', 'RFF+ANJ:OTHER-AGREEMENT'],

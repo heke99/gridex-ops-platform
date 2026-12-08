@@ -1,7 +1,7 @@
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 import {assertIncomingProdatEnergyProductReview} from '@/lib/ediel/prodat/prodatEnergyProduct'
 // Extracted from actions.ts; keep public imports on the facade module.
-import { applyUtiltsTestAckPlanOverride } from '@/lib/ediel/testing/utiltsAckOverrides'
+import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 
 
 
@@ -196,8 +196,9 @@ export async function resolveUtiltsErrMessageTextForAckAction(
   }
 
   const runtime = runUtiltsRuntimeForMessage(params.sourceMessage);
-  const ackPlan = applyUtiltsTestAckPlanOverride({
+  const ackPlan = await resolveCertifiedUtiltsAckPlan({
     runtime,
+    message: params.sourceMessage,
     testCaseCode: params.testCaseCode ?? null,
   });
   if (ackPlan.shouldSendUtiltsErr && ackPlan.utiltsErrCodes.length > 0) {
@@ -257,8 +258,9 @@ export async function resolveBackendAperakDecision(params: {
 
   if (params.sourceMessage.message_family === "UTILTS") {
     const runtime = runUtiltsRuntimeForMessage(params.sourceMessage);
-    const ackPlan = applyUtiltsTestAckPlanOverride({
+    const ackPlan = await resolveCertifiedUtiltsAckPlan({
       runtime,
+      message: params.sourceMessage,
       testCaseCode: params.testCaseCode ?? null,
     });
 

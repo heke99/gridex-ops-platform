@@ -71,10 +71,21 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
 
   try {
     let withdrawalConfirmations
+    let withdrawalConfirmationTraceId: string | null = null
     try {
       withdrawalConfirmations = await preparePendingWithdrawalConfirmations({ companyId, limit })
-    } catch {
+    } catch (error) {
+      // JOBS-05: the outbox still drains, but the failure is traceable.
       withdrawalConfirmations = null
+      withdrawalConfirmationTraceId = randomUUID()
+      const code = (error as { code?: unknown } | null)?.code
+      console.error('[tenant-email-outbox-cron] withdrawal confirmation preparation failed', {
+        event: 'withdrawal_confirmation_prepare_failed',
+        trace_id: withdrawalConfirmationTraceId,
+        company_id: companyId ?? null,
+        code: typeof code === 'string' ? code : null,
+        message: error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? error),
+      })
     }
     const result = await processTenantEmailOutbox({ companyId, limit })
     await logRun({
@@ -86,7 +97,10 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
       retried: result.retried,
       failed: result.failed,
       skipped: result.skipped,
-      metadata: { source: 'tenant_email_outbox_cron', result, withdrawalConfirmations },
+      metadata: {
+        source: 'tenant_email_outbox_cron', result, withdrawalConfirmations,
+        ...(withdrawalConfirmationTraceId ? { withdrawal_confirmation_trace_id: withdrawalConfirmationTraceId } : {}),
+      },
     })
     return NextResponse.json({ ok: true, source: 'tenant_email_outbox_cron', companyId: companyId ?? null, result })
   } catch (error) {

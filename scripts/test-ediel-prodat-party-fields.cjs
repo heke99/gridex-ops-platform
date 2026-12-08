@@ -14,6 +14,9 @@ const root = path.resolve(__dirname, '..')
 // Load this exact intake observer as real source; existing I/O ports stay denied.
 const headerNegativeIntake = '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 const headerNegativeIntakeFile = path.join(root, 'lib/inbound-mail/prodatAssignedHeaderRejectionIntake.ts')
+// The rule registry (ACK-FRIST-30MIN) reads Stockholm civil time; a pure helper without I/O.
+const pureStockholmTime = '@/lib/time/stockholm'
+const pureStockholmTimeFile = path.join(root, 'lib/time/stockholm.ts')
 async function runtime() {
   const modules = new Map()
   const crypto = new SyntheticModule(['randomUUID','createHash'], function(){this.setExport('randomUUID', require('node:crypto').randomUUID);this.setExport('createHash',require('node:crypto').createHash)})
@@ -69,10 +72,10 @@ async function runtime() {
     if (sourceData) return sourceData
     if (specifier === 'crypto' || specifier === 'node:crypto') return crypto
     if (unreachable.has(specifier)) return unreachable.get(specifier)
-    assert(specifier.startsWith('@/lib/ediel/') || specifier.startsWith('.') || specifier === headerNegativeIntake, `Unexpected dependency ${specifier}`)
+    assert(specifier.startsWith('@/lib/ediel/') || specifier.startsWith('.') || specifier === headerNegativeIntake || specifier === pureStockholmTime, `Unexpected dependency ${specifier}`)
     const base = specifier.startsWith('@/') ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === headerNegativeIntakeFile), 'Load only real Ediel sources')
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === pureStockholmTimeFile || file === headerNegativeIntakeFile), 'Load only real Ediel sources')
     if (!modules.has(file)) modules.set(file, new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }), { identifier: file }))
     return modules.get(file)
   })
@@ -250,7 +253,7 @@ for(const [qual,agency] of [['SE1','ZZZ'],['','89'],['1','260']])test(`staging $
  const a=await api,p=a.parseInboundProdatBusinessData(sourceMessage(wire([nad('UD',{2:['5566778899',qual,agency]})])))
  assert.equal(p.customer.orgNumber,null);assert.equal(p.customer.personalNumber,null)
 })
-const context=(code='Z04')=>({code,bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'TECH-SENDER',receiverEdielId:'TECH-RECEIVER',customerId:'000Customer',customerIdCodeListQualifier:'SE1',customerName:'User',customerAddress:'UD Street',customerCity:'UD Town',customerPostalCode:'001 23',customerCountry:'DK',meterPointId:'735999999999999999',siteAddress:'IT Street',siteCity:'IT Town',sitePostalCode:'004 56',siteCountry:'SE',balanceResponsibleId:'000BRP',reasonForTransaction:({Z06:'E64',Z08:'Z25',Z09:'Z27',Z10:'E58',Z13:'S17',Z14:'S17',Z15:'S17',Z18:'S17'}[code]??'Z22')})
+const context=(code='Z04')=>({code,bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'TECH-SENDER',legalSenderId:'000LegalFr',receiverEdielId:'TECH-RECEIVER',customerId:'000Customer',customerIdCodeListQualifier:'SE1',customerName:'User',customerAddress:'UD Street',customerCity:'UD Town',customerPostalCode:'001 23',customerCountry:'DK',meterPointId:'735999999999999999',siteAddress:'IT Street',siteCity:'IT Town',sitePostalCode:'004 56',siteCountry:'SE',balanceResponsibleId:'000BRP',reasonForTransaction:({Z06:'E64',Z08:'Z25',Z09:'Z27',Z10:'E58',Z13:'S17',Z14:'S17',Z15:'S17',Z18:'S17'}[code]??'Z22')})
 for(const code of ['Z01','Z02','Z03','Z04','Z05','Z06','Z08','Z09','Z10','Z13','Z14','Z15','Z18'])test(`profile ${code}: NAD parent and child exclusions use unchanged source usages`,async()=>{
  // P26.A p22: this is the supplied-UD positive control, hence E for Z06/Z09.
  const c={...context(code),...(['Z06','Z09'].includes(code)?{reasonForTransaction:'E34'}:{})}

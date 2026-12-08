@@ -1,8 +1,14 @@
 // Per-request nonce CSP from proxy.ts (OWASP ZAP 10055 "CSP: script-src
 // unsafe-inline"): calls the real proxy() with a NextRequest and checks the
 // policy, the forwarded nonce, the matcher boundaries and that the auth
-// redirects of the original matcher paths are unchanged.
+// redirects of the original matcher paths are unchanged. Styles (ZAP 10055
+// "style-src unsafe-inline"): <style> elements need the nonce or a pinned hash
+// of Next's built-in error pages, which are recomputed here by rendering those
+// components; only style attributes are allowed inline (style-src-attr).
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
@@ -13,7 +19,10 @@ vi.mock('@/lib/env/supabasePublic', () => ({
 }))
 
 import { config, isAuthProxyPath, proxy } from '@/proxy'
-import { contentSecurityPolicy } from '@/lib/security/securityHeaders'
+import { NEXT_BUILTIN_INLINE_STYLE_HASHES, contentSecurityPolicy } from '@/lib/security/securityHeaders'
+import { GET as logoutPage } from '@/app/logout/route'
+
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: vi.fn() }))
 
 const require = createRequire(import.meta.url)
 const { getMiddlewareMatchers } = require('next/dist/build/analysis/get-page-static-info') as {
@@ -32,11 +41,14 @@ const legacyAuthMatches = compile(['/admin/:path*', '/dashboard/:path*', '/porta
 const ORIGIN = 'https://gridex-csp-fixture.example.invalid'
 const request = (path: string, headers?: Record<string, string>) => new NextRequest(new URL(path, ORIGIN), { headers })
 
-function scriptSrc(response: Response): string[] {
+function directive(response: Response, name: string): string[] | undefined {
   const policy = response.headers.get('content-security-policy') ?? ''
-  const directive = policy.split(';').map((part) => part.trim()).find((part) => part.startsWith('script-src '))
-  return directive ? directive.split(/\s+/).slice(1) : []
+  const found = policy.split(';').map((part) => part.trim()).find((part) => part.split(/\s+/)[0] === name)
+  return found ? found.split(/\s+/).slice(1) : undefined
 }
+const scriptSrc = (response: Response) => directive(response, 'script-src') ?? []
+const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`
+const inlineStyles = (html: string) => [...html.matchAll(/<style([^>]*)>([\s\S]*?)<\/style>/g)].map((match) => ({ attributes: match[1], css: match[2] }))
 const nonceOf = (response: Response) => /'nonce-([^']+)'/.exec(response.headers.get('content-security-policy') ?? '')?.[1]
 const forwarded = (response: Response, name: string) => response.headers.get(`x-middleware-request-${name}`)
 
@@ -58,6 +70,47 @@ describe('nonce content security policy', () => {
     expect(sources).not.toContain("'unsafe-inline'")
     expect(sources).not.toContain("'unsafe-eval'")
     expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+  })
+
+  it.each(PAGE_PATHS)('%s allows <style> elements only with the nonce or a pinned hash', async (path) => {
+    const response = await proxy(request(path))
+    const nonce = nonceOf(response)
+    expect(directive(response, 'style-src')).toEqual(["'self'", `'nonce-${nonce}'`, ...NEXT_BUILTIN_INLINE_STYLE_HASHES])
+    expect(directive(response, 'style-src-elem')).toBeUndefined()
+    // React's style="…" attributes; CSP3 style-src-attr never covers elements.
+    expect(directive(response, 'style-src-attr')).toEqual(["'unsafe-inline'"])
+    // Anonymous /portal and /admin are login redirects without a page render.
+    if (response.headers.get('location') === null) {
+      expect(forwarded(response, 'content-security-policy')).toContain(`style-src 'self' 'nonce-${nonce}'`)
+    }
+  })
+
+  it("pins the hashes of the inline <style> of Next's built-in 404 and error pages", () => {
+    const { HTTPAccessErrorFallback } = require('next/dist/client/components/http-access-fallback/error-fallback') as {
+      HTTPAccessErrorFallback: (props: { status: number; message: string }) => unknown
+    }
+    const GlobalError = (require('next/dist/client/components/builtin/global-error') as { default: (props: { error: Error }) => unknown }).default
+    const rendered = [
+      renderToStaticMarkup(createElement(HTTPAccessErrorFallback as never, { status: 404, message: 'This page could not be found.' })),
+      renderToStaticMarkup(createElement(GlobalError as never, { error: new Error('synthetic') })),
+    ].flatMap(inlineStyles)
+    expect(rendered.length).toBeGreaterThanOrEqual(2)
+    // Rendered without a nonce, so only the hash can allow them.
+    for (const { attributes } of rendered) expect(attributes).not.toContain('nonce')
+    expect([...new Set(rendered.map(({ css }) => sha256(css)))].sort()).toEqual([...NEXT_BUILTIN_INLINE_STYLE_HASHES].sort())
+  })
+
+  it('renders the logout confirmation <style> with the request nonce only', async () => {
+    const proxied = await proxy(request('/logout'))
+    const nonce = nonceOf(proxied)!
+    const page = await logoutPage(new Request(`${ORIGIN}/logout`, { headers: { 'x-nonce': forwarded(proxied, 'x-nonce')! } }))
+    const [style] = inlineStyles(await page.text())
+    expect(style.attributes).toBe(` nonce="${nonce}"`)
+    expect(directive(proxied, 'style-src')).toContain(`'nonce-${nonce}'`)
+    for (const headers of [{}, { 'x-nonce': `"><script>alert(1)</script>` }] as Record<string, string>[]) {
+      const [unnonced] = inlineStyles(await (await logoutPage(new Request(`${ORIGIN}/logout`, { headers }))).text())
+      expect(unnonced.attributes).toBe('')
+    }
   })
 
   it('uses a fresh, unpredictable nonce for every request', async () => {
@@ -92,9 +145,12 @@ describe('nonce content security policy', () => {
   it('keeps unsafe-eval to the development server', async () => {
     vi.stubEnv('NODE_ENV', 'development')
     try {
-      expect(scriptSrc(await proxy(request('/')))).toEqual(
+      const response = await proxy(request('/'))
+      expect(scriptSrc(response)).toEqual(
         ["'self'", expect.stringMatching(/^'nonce-/), "'strict-dynamic'", "'unsafe-eval'"],
       )
+      // next dev injects HMR/overlay <style> elements without a nonce.
+      expect(directive(response, 'style-src')).toEqual(["'self'", "'unsafe-inline'"])
     } finally {
       vi.unstubAllEnvs()
     }
