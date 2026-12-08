@@ -269,3 +269,55 @@ describe('post-facility supplier inquiry continuation', () => {
     expect(io.queue).not.toHaveBeenCalled()
   })
 })
+
+// ediel-defect: G2-BINDNINGSTID-SPARR
+// ediel-rule: V46-EU-R21, V46-EU-R23
+// EU 2026/855 III.1 steg 1.2–1.4: the manual_review reason is persisted so a
+// current-supplier matter (information) is told apart from Gridex's own check.
+describe('persisted manual_review reason', () => {
+  const site = () => io.tables.customer_sites[0]
+
+  it('records Gridex own customer check for a protected identity', async () => {
+    io.tables.customers[0].protected_identity = true
+    expect(await ensureManualSupplierInformationForSite(input)).toEqual({ status: 'needs_review', blockerCode: 'supplier_customer_context_invalid' })
+    expect(site()).toMatchObject({ current_supplier_response_status: 'manual_review',
+      metadata: { current_supplier_review_reason: 'supplier_customer_context_invalid' } })
+  })
+
+  it('records a current-supplier reason for an unusable current supplier', async () => {
+    site().current_supplier_id = null
+    await ensureManualSupplierInformationForSite(input)
+    expect(site()).toMatchObject({ current_supplier_response_status: 'manual_review',
+      metadata: { current_supplier_review_reason: 'supplier_identity_missing' } })
+  })
+
+  it('clears the reason when it waits for the current supplier', async () => {
+    site().metadata = { current_supplier_review_reason: 'stale' }
+    await ensureManualSupplierInformationForSite(input)
+    expect(site()).toMatchObject({ current_supplier_response_status: 'waiting_response', metadata: { current_supplier_review_reason: null } })
+  })
+
+  it.each([
+    ['protected identity', () => { site().protected_identity = true }],
+    ['inactive site', () => { site().is_active = false }],
+    ['inactive customer', () => { io.tables.customers[0].status = 'inactive' }],
+  ])('checks Gridex own %s before trusting a legacy held status without reason', async (_label, mutate) => {
+    Object.assign(site(), { current_supplier_response_status: 'manual_review', metadata: {} })
+    mutate()
+    expect(await ensureManualSupplierInformationForSite(input)).toEqual({ status: 'needs_review', blockerCode: 'supplier_customer_context_invalid' })
+  })
+
+  it('clears a stale supplier_customer_context_invalid hold once site and customer are active again', async () => {
+    Object.assign(site(), { current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: 'supplier_customer_context_invalid' } })
+    const result = await ensureManualSupplierInformationForSite(input)
+    expect(result.status).toBe('waiting_response')
+    expect(site()).toMatchObject({ current_supplier_response_status: 'waiting_response', metadata: { current_supplier_review_reason: null } })
+  })
+
+  it.each([['missing_automation_user', 'missing_automation_user'],
+    ['supplier_conversation_requires_review', 'supplier_information_already_requires_review']])
+  ('reports an existing %s hold as %s', async (reason, blockerCode) => {
+    Object.assign(site(), { current_supplier_response_status: 'manual_review', metadata: { current_supplier_review_reason: reason } })
+    expect(await ensureManualSupplierInformationForSite(input)).toEqual({ status: 'needs_review', blockerCode })
+  })
+})

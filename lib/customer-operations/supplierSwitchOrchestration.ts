@@ -15,7 +15,8 @@ import { emitCustomerOperationEvent } from '@/lib/customers/customerOperationEve
 import { enqueueSupplierSwitchAutomation } from '@/lib/customer-operations/automation'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
-import { evaluateManualSupplierReadiness } from '@/lib/customer-operations/manualSupplierReadiness'
+import { currentSupplierCustomerMessage, currentSupplierInformationNotices, gridexOwnReviewBlockers, readOwnCustomerFacts, switchStillGoesAhead, CURRENT_SUPPLIER_CHECK_SOURCE, GRIDEX_OWN_REVIEW_BLOCKER_CODE, type CurrentSupplierInformationNotice } from '@/lib/customer-operations/manualSupplierReadiness'
+import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { strictIsoDate } from '@/lib/time/stockholm'
 
@@ -67,6 +68,12 @@ function missingSchema(error: unknown): boolean {
  * current_supplier_missing is intentionally NOT in this set: the customer must
  * still appear in company_switch_queue_v so tenant/superadmin can complete the
  * missing supplier data from the switch queue.
+ *
+ * No current-supplier fact is produced as a blocker any more (EU 2026/855,
+ * see currentSupplierInformationNotices); only Gridex's own customer review
+ * (gridex_customer_review_required) holds. The current_supplier_* and
+ * start-floor codes stay in this set so a hold written before that change is
+ * recognised as managed and released on the next reconcile.
  */
 const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
   'current_supplier_missing',
@@ -78,6 +85,9 @@ const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
   'current_supplier_termination_fee',
   'current_supplier_blocked',
   'supplier_commercial_start_too_early',
+  'gridex_customer_review_required',
+  'current_supplier_poa_rejected',
+  'current_supplier_poa_completion_required',
 ])
 
 const SUPPLIER_SWITCH_CREATION_BLOCKER_CODES = new Set<string>([
@@ -91,24 +101,106 @@ const SUPPLIER_SWITCH_CREATION_BLOCKER_CODES = new Set<string>([
   'facility_or_metering_point_missing',
 ])
 
+/** Only Gridex's own customer review holds; waiting for or reviewing the current supplier is information. */
 function currentSupplierResponseReviewBlockers(site: CustomerSiteRow): SupplierSwitchOrchestrationBlocker[] {
-  const status = clean(site.current_supplier_response_status)?.toLowerCase()
-  const blockers: SupplierSwitchOrchestrationBlocker[] = []
-  if (status === 'waiting_response') {
-    blockers.push({ code: 'current_supplier_response_pending', message: 'Svar från nuvarande leverantör inväntas.' })
-  } else if (status === 'manual_review') {
-    blockers.push({ code: 'current_supplier_manual_review', message: 'Nuvarande leverantör kräver manuell granskning före byte.' })
-  } else if (status === 'binding_period') {
-    blockers.push({ code: 'current_supplier_binding_period', message: 'Bindningstid måste kontrolleras innan leverantörsbytet skickas.' })
-  } else if (status === 'termination_fee') {
-    blockers.push({ code: 'current_supplier_termination_fee', message: 'Brytavgift måste hanteras innan leverantörsbytet skickas.' })
-  } else if (status === 'blocked') {
-    blockers.push({ code: 'current_supplier_blocked', message: 'Nuvarande leverantör har blockerat automatiskt leverantörsbyte.' })
+  return gridexOwnReviewBlockers(site)
+}
+
+/**
+ * Steg 1.5 says the switch goes ahead. While Gridex's own check holds it, that
+ * would be untrue, so the customer notice waits until the hold is released and
+ * a later reconcile still finds something to tell (idempotent per request).
+ */
+function customerMessageUnlessGridexHold(site: CustomerSiteRow, blockers: SupplierSwitchOrchestrationBlocker[],
+  request: Pick<SupplierSwitchRequestRow, 'request_type' | 'status' | 'prodat_variant' | 'prodat_reason'> | null): string | null {
+  if (!switchStillGoesAhead(request)) return null
+  return blockers.some(blocker => blocker.code === GRIDEX_OWN_REVIEW_BLOCKER_CODE) ? null : currentSupplierCustomerMessage(site)
+}
+
+/**
+ * Steg 1.5 after a current-supplier reply that does not otherwise reconcile the
+ * switch (for example a PoA denial): tell the customer about the current
+ * supplier's restrictions for the open normal switch, unless Gridex's own check
+ * holds it. Tenant-filtered; same idempotency key as the orchestration.
+ */
+export async function notifyCustomerOfCurrentSupplierFacts(input: { companyId: string; customerId: string; siteId: string }): Promise<boolean> {
+  let companyId: string, customerId: string, siteId: string
+  try {
+    companyId = requireUuid(input.companyId, 'company_id')
+    customerId = requireUuid(input.customerId, 'customer_id')
+    siteId = requireUuid(input.siteId, 'site_id')
+  } catch {
+    return false // No real tenant scope, so nothing to tell.
   }
-  if ((site.current_supplier_termination_fee ?? 0) > 0 && !blockers.some((blocker) => blocker.code === 'current_supplier_termination_fee')) {
-    blockers.push({ code: 'current_supplier_termination_fee', message: 'Registrerad brytavgift måste hanteras innan leverantörsbytet skickas.' })
+  const site = await findCustomerSiteById(supabaseService, siteId)
+  if (!site || site.company_id !== companyId || site.customer_id !== customerId) return false
+  const request = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
+  if (!request || request.company_id !== companyId || request.customer_id !== customerId || !switchStillGoesAhead(request)) return false
+  if (gridexOwnReviewBlockers(site, await readOwnCustomerFacts(companyId, customerId)).length > 0) return false
+  const message = currentSupplierCustomerMessage(site)
+  if (!message) return false
+  await enqueueCustomerLifecycleNotification({
+    companyId, customerId,
+    eventType: 'supplier_switch.current_supplier_information',
+    sourceEventId: `current_supplier_information:${companyId}:${request.id}`,
+    siteId, meteringPointId: request.metering_point_id ?? null, contractId: null,
+    payload: { supplier_switch_request_id: request.id, case_message: message, rule_source: CURRENT_SUPPLIER_CHECK_SOURCE },
+  })
+  return true
+}
+
+/**
+ * EU 2026/855 III.1 steg 1.2–1.5: the current supplier's binding period, fee or
+ * objection becomes one information task for the tenant's staff, never a hold.
+ * Idempotent per company, switch request and set of facts.
+ */
+async function emitCurrentSupplierInformationTask(input: {
+  companyId: string
+  customerId: string
+  siteId: string
+  meteringPointId: string | null
+  requestId: string
+  actorUserId?: string | null
+  source: string
+  notices: CurrentSupplierInformationNotice[]
+  /** Steg 1.5: the customer-facing text, or null when there is nothing to tell. */
+  customerMessage: string | null
+  contractId: string | null
+}) {
+  // Steg 1.5 (V46-EU-R24): the customer is told through the tenant's own
+  // lifecycle mail channel (template and sender per company). One notice per
+  // company and switch request; the staff task below stays.
+  if (input.customerMessage) {
+    await enqueueCustomerLifecycleNotification({
+      companyId: input.companyId,
+      customerId: input.customerId,
+      eventType: 'supplier_switch.current_supplier_information',
+      sourceEventId: `current_supplier_information:${input.companyId}:${input.requestId}`,
+      siteId: input.siteId,
+      meteringPointId: input.meteringPointId,
+      contractId: input.contractId,
+      payload: { supplier_switch_request_id: input.requestId, case_message: input.customerMessage, rule_source: CURRENT_SUPPLIER_CHECK_SOURCE },
+    })
   }
-  return blockers
+  if (input.notices.length === 0) return
+  const codes = input.notices.map(notice => notice.code).sort()
+  await emitCustomerOperationEvent({
+    companyId: input.companyId,
+    customerId: input.customerId,
+    actorUserId: input.actorUserId ?? null,
+    eventType: 'supplier_switch.current_supplier_information',
+    title: 'Information om kundens nuvarande avtal',
+    message: `${input.notices.map(notice => notice.message).join(' ')} Källa: ${input.notices[0].source}.`,
+    customerSiteId: input.siteId,
+    meteringPointId: input.meteringPointId,
+    status: 'in_progress',
+    severity: 'info',
+    actionRequired: true,
+    source: input.source,
+    actionUrl: `/admin/customers/${input.customerId}?tab=supplier-switch`,
+    payload: { supplier_switch_request_id: input.requestId, current_supplier_information: input.notices },
+    idempotencyKey: `supplier_switch.current_supplier_information:${input.companyId}:${input.requestId}:${codes.join(',')}`,
+  })
 }
 
 function splitReadinessIssuesForSwitchRequestCreation(input: {
@@ -141,9 +233,9 @@ function splitReadinessIssuesForSwitchRequestCreation(input: {
   return { creationBlockers, reviewBlockers }
 }
 
-// Retain the exact request state across both the monotonic date correction and
-// the later reconciliation patch. A concurrent binding, hold or date edit must
-// be retried rather than overwritten by a stale orchestration snapshot.
+// Retain the exact request state for the reconciliation patch. A concurrent
+// binding, hold or date edit must be retried rather than overwritten by a
+// stale orchestration snapshot.
 function matchingExistingSwitchUpdate(input: {
   companyId: string
   customerId: string
@@ -167,60 +259,6 @@ function matchingExistingSwitchUpdate(input: {
       : query.eq(column, column === 'metadata' ? JSON.stringify(value) : value)
   }
   return query
-}
-
-/** Raise only unsent normal dates; this is not permission to dispatch. */
-async function normalizeExistingManualSupplierDate(input: {
-  companyId: string
-  customerId: string
-  siteId: string
-  existing: SupplierSwitchRequestRow
-  site: CustomerSiteRow
-}): Promise<SupplierSwitchRequestRow> {
-  const { existing, site } = input
-  const state: JsonRecord = { ...existing }
-  if (existing.company_id !== input.companyId || existing.customer_id !== input.customerId
-    || existing.site_id !== input.siteId || (existing.customer_site_id != null && existing.customer_site_id !== input.siteId)
-    || existing.request_type !== 'switch' || !['queued', 'manual_followup_required'].includes(existing.status)
-    || ['LK', 'C'].includes(existing.prodat_variant ?? '') || ['Z23', 'Z24'].includes(existing.prodat_reason ?? '')
-    || existing.submitted_at != null || existing.completed_at != null || state.outbound_z03_message_id != null
-    || existing.lifecycle_block_id != null || site.current_supplier_unknown !== false || !clean(site.current_supplier_id)
-    || site.current_supplier_response_status !== 'free_to_switch' || site.current_supplier_termination_fee !== 0) return existing
-
-  const metadata = existing.metadata ?? {}
-  const previousBlockers = metadata.supplier_switch_blockers
-  if (previousBlockers != null && !Array.isArray(previousBlockers)) return existing
-  const pendingCodes = new Set(['current_supplier_response_pending', 'current_supplier_waiting_response', 'supplier_commercial_start_too_early'])
-  const reasons = (Array.isArray(previousBlockers) ? previousBlockers : []).map(blocker => clean((blocker as JsonRecord | null)?.code))
-  const pendingReason = clean(metadata.pending_review_reason)
-  if (pendingReason) reasons.push(pendingReason)
-  if (reasons.some(reason => !reason || !pendingCodes.has(reason))) return existing
-  const blockSource = clean(existing.lifecycle_block_source)
-  const managedPendingHold = existing.status === 'manual_followup_required' && reasons.length > 0
-    && Boolean(blockSource && pendingCodes.has(blockSource))
-  if ((existing.lifecycle_blocked || existing.paused_at || existing.pause_reason || blockSource) && !managedPendingHold) return existing
-  if (existing.status === 'manual_followup_required' && !managedPendingHold) return existing
-
-  const commercial = await evaluateManualSupplierReadiness({
-    companyId: input.companyId, customerId: input.customerId, siteId: input.siteId, site,
-    requestType: existing.request_type, requestStatus: existing.status,
-    transactionSubtype: existing.prodat_variant ?? existing.prodat_reason ?? null,
-    requestedStartDate: existing.requested_start_date, requireRequestedStartDate: true,
-  })
-  const floor = commercial.snapshot.earliestSupplierStartDate
-  if (commercial.snapshot.sourceVerified !== true || !commercial.snapshot.applies || !floor
-    || commercial.blockers.some(blocker => blocker.code !== 'supplier_commercial_start_too_early')
-    || !existing.requested_start_date || existing.requested_start_date >= floor) return existing
-
-  // The proof read and this request CAS are separate transactions. Only the
-  // monotonic date changes here; canonical readiness rereads the durable row
-  // and current source afterwards, and physical entry verifies it again.
-  const { data, error } = await matchingExistingSwitchUpdate({ ...input,
-    payload: { requested_start_date: floor, updated_at: new Date().toISOString() },
-  }).select('*').maybeSingle()
-  if (error) throw error
-  if (!data) throw new Error('supplier_switch_reconcile_changed')
-  return data as SupplierSwitchRequestRow
 }
 
 /**
@@ -410,9 +448,12 @@ export async function ensureSupplierSwitchRequestForReadySite(
       reviewBlockers.push(blocker)
     }
   }
+  const currentSupplierInformation = currentSupplierInformationNotices(site)
 
   const foundExisting = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
-  const existing = foundExisting ? await normalizeExistingManualSupplierDate({ companyId, customerId, siteId, existing: foundExisting, site }) : null
+  // EU 2026/855 III.1 steg 1.2–1.4: a date from the current supplier no longer
+  // raises an existing request's start date.
+  const existing = foundExisting
   const canonicalReadiness = await checkSupplierSwitchReadiness({
     companyId,
     customerId,
@@ -427,7 +468,9 @@ export async function ensureSupplierSwitchRequestForReadySite(
   if (!existing && !requestedStartDate && !site.move_in_date
     && commercial && typeof commercial === 'object' && !Array.isArray(commercial)
     && 'applies' in commercial && commercial.applies === true
-    && 'sourceVerified' in commercial && commercial.sourceVerified === true) {
+    // The customer's own signed start intent is Gridex's floor; whether the
+    // current supplier's reply is verified no longer matters (EU 2026/855).
+    && 'manualTermsPresent' in commercial && commercial.manualTermsPresent === true) {
     requestedStartDate = await readCanonicalNormalStartDate({ companyId, customerId, siteId, contractId: exactContractId })
     if (!requestedStartDate) {
       return {
@@ -524,6 +567,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
       }),
       contract_id: exactContractId,
       supplier_switch_blockers: reviewBlockers,
+      supplier_switch_information: currentSupplierInformation,
       pending_review_reason: reviewBlockers[0]?.code ?? null,
     }
 
@@ -553,6 +597,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
         candidateMeteringPointId: readiness.candidateMeteringPointId,
         latestPowerOfAttorneyId: readiness.latestPowerOfAttorneyId,
         businessBlockers: reviewBlockers,
+        currentSupplierInformation,
         currentSupplier: {
           id: site.current_supplier_id ?? null,
           name: site.current_supplier_name ?? null,
@@ -591,6 +636,11 @@ export async function ensureSupplierSwitchRequestForReadySite(
     if (updateError) throw updateError
     if (!updatedData) throw new Error('supplier_switch_reconcile_changed')
     const updated = updatedData as SupplierSwitchRequestRow
+    await emitCurrentSupplierInformationTask({
+      companyId, customerId, siteId, meteringPointId: candidate.id, requestId: updated.id,
+      actorUserId: input.actorUserId, source: input.source, notices: currentSupplierInformation,
+      customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers, updated), contractId: exactContractId,
+    })
 
     if (shouldClearManagedBusinessBlock) {
       await emitCustomerOperationEvent({
@@ -646,13 +696,16 @@ export async function ensureSupplierSwitchRequestForReadySite(
     businessBlockers: reviewBlockers,
     lifecycleBlocked: reviewBlockers.length > 0,
     lifecycleBlockSource: reviewBlockers[0]?.code ?? null,
-    metadata: contextMetadata({
-      source: input.source,
-      context,
-      site,
-      meteringPoint: candidate,
-      requestedStartDate,
-    }),
+    metadata: {
+      ...contextMetadata({
+        source: input.source,
+        context,
+        site,
+        meteringPoint: candidate,
+        requestedStartDate,
+      }),
+      supplier_switch_information: currentSupplierInformation,
+    },
   })
 
   const operationId = normalizeUuidOrNull(input.operationId, 'operation_id')
@@ -698,6 +751,11 @@ export async function ensureSupplierSwitchRequestForReadySite(
       metering_point_id: candidate.id,
     },
     idempotencyKey: `supplier_switch.request_created:${request.id}`,
+  })
+  await emitCurrentSupplierInformationTask({
+    companyId, customerId, siteId, meteringPointId: candidate.id, requestId: request.id,
+    actorUserId: input.actorUserId, source: input.source, notices: currentSupplierInformation,
+    customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers, request), contractId: exactContractId,
   })
 
   return {
