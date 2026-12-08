@@ -7,6 +7,7 @@ import { MISSING_AUTOMATION_USER_BLOCKER_CODE, resolveAutomationActorId } from '
 import { requireUuid } from '@/lib/validation/uuid'
 import { findOpenSupplierSwitchRequestForSite } from '@/lib/operations/db'
 import { canonicalProdatSubtypeForMessage } from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import { CURRENT_SUPPLIER_REVIEW_REASON_KEY, GRIDEX_INACTIVE_CUSTOMER_STATUSES, GRIDEX_OWN_REVIEW_REASONS } from '@/lib/customer-operations/manualSupplierReadiness'
 
 export type EnsureManualSupplierInformationResult = {
   status: 'ready' | 'waiting_response' | 'needs_review' | 'not_applicable'
@@ -65,26 +66,52 @@ export async function ensureManualSupplierInformationForSite(input: {
   let responseStatus = clean(site.current_supplier_response_status)
   const originalSupplierId = clean(site.current_supplier_id)
   const held = responseStatus !== null && (HELD_SITE.has(responseStatus) || /(?:manual|review|block|reject|completion)/i.test(responseStatus))
-  const setStatus = async (status: 'waiting_response' | 'manual_review'): Promise<boolean> => {
+  // The reason is persisted with the status so TS readiness and the SQL entry
+  // guard can tell Gridex's own customer check (holds) from a current-supplier
+  // matter (information only, EU 2026/855 III.1 steg 1.2–1.4).
+  const setStatus = async (status: 'waiting_response' | 'manual_review', reason: string | null = null): Promise<boolean> => {
     if (held) return status === 'manual_review'
-    let query = tenantUpdate(companyId, 'customer_sites', { current_supplier_response_status: status, updated_at: new Date().toISOString() })
+    const metadata = { ...record(site.metadata), [CURRENT_SUPPLIER_REVIEW_REASON_KEY]: reason }
+    let query = tenantUpdate(companyId, 'customer_sites', { current_supplier_response_status: status, metadata, updated_at: new Date().toISOString() })
       .eq('company_id', companyId).eq('customer_id', customerId).eq('id', siteId)
     query = originalSupplierId ? query.eq('current_supplier_id', originalSupplierId) : query.is('current_supplier_id', null)
     query = responseStatus ? query.eq('current_supplier_response_status', responseStatus) : query.is('current_supplier_response_status', null)
+    // Compare-and-set on the whole metadata value read above: a concurrent
+    // metadata write makes this update match nothing (supplier_site_changed)
+    // instead of being overwritten by the merged copy.
     query = site.metadata == null ? query.is('metadata', null) : query.eq('metadata', JSON.stringify(site.metadata))
     query = moveInDate ? query.eq('move_in_date', moveInDate) : query.is('move_in_date', null)
     const changed = await query.select('id').maybeSingle()
     if (changed.error) throw changed.error
     if (!changed.data) return false
     responseStatus = status
+    site.metadata = metadata
     return true
   }
   const hold = async (code: string, requestId?: string) => {
-    const applied = await setStatus('manual_review')
+    const applied = await setStatus('manual_review', code)
     return review(applied ? code : 'supplier_site_changed', requestId)
   }
-  if (held) return review('supplier_information_already_requires_review')
-  if (site.protected_identity === true || customer.protected_identity === true || site.is_active === false || customer.is_active === false) return hold('supplier_customer_context_invalid')
+  // Gridex's own customer check runs before any held status is trusted, so a
+  // legacy manual_review without a recorded reason can never hide it.
+  const customerStatus = clean(customer.status)?.toLowerCase() ?? null
+  if (site.protected_identity === true || customer.protected_identity === true || site.is_active === false || customer.is_active === false
+    || (customerStatus !== null && GRIDEX_INACTIVE_CUSTOMER_STATUSES.has(customerStatus))) return hold('supplier_customer_context_invalid')
+  if (held) {
+    const heldReason = clean(record(site.metadata)[CURRENT_SUPPLIER_REVIEW_REASON_KEY])
+    if (heldReason === 'supplier_customer_context_invalid') {
+      // The direct facts above pass again: clear the stale hold without manual work.
+      const metadata = { ...record(site.metadata), [CURRENT_SUPPLIER_REVIEW_REASON_KEY]: null }
+      let release = tenantUpdate(companyId, 'customer_sites', { current_supplier_response_status: null, metadata, updated_at: new Date().toISOString() })
+        .eq('company_id', companyId).eq('customer_id', customerId).eq('id', siteId).eq('current_supplier_response_status', 'manual_review')
+      release = site.metadata == null ? release.is('metadata', null) : release.eq('metadata', JSON.stringify(site.metadata))
+      const released = await release.select('id').maybeSingle()
+      if (released.error) throw released.error
+      if (!released.data) return review('supplier_site_changed')
+      return ensureManualSupplierInformationForSite(input)
+    }
+    return review(heldReason && GRIDEX_OWN_REVIEW_REASONS.has(heldReason) ? heldReason : 'supplier_information_already_requires_review')
+  }
   if (!originalSupplierId) return hold('supplier_identity_missing')
   const supplierRead = await tenantDb(companyId).unscoped().from('electricity_suppliers').select('id,company_id,name,is_active')
     .eq('id', originalSupplierId).or(`company_id.is.null,company_id.eq.${companyId}`).eq('is_active', true).maybeSingle()

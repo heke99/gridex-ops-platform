@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-07T18:23:22.473161+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47883179264",
-  "sha256": "c4caaa5d1f26edcf10568369a47c92ec22a264af38edbb9d71bc6db35ecddae9",
-  "latest_migration": "20261208570000_ediel_smime_payload_reattribution.sql",
-  "latest_migration_schema_effect": "Step-1 batch #1336 over 77ca6d7e: BRP settings company select policy (20261208510000), wire reference owner lookup (20261208520000), wire-namespace legacy ledger (20261208530000), outbound reference lookup indexes (20261208530100-20261208531100), supplier switch POA send gate (20261208550000), Swedish identity normalisation and web POA provisioning (20261208560000), S/MIME payload reattribution (20261208570000)",
+  "generated_at": "2026-12-08T06:01:10.368033+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47998255597",
+  "sha256": "ff37c4d0628afa4c5b07932312afc23e84a70d726dbd643ced2a5dbaa39b8d8c",
+  "latest_migration": "20261208610100_ediel_rule_edition_publish.sql",
+  "latest_migration_schema_effect": "Step-2 train #1349 over 3f6bb1a8: ACK plaintext over TLS stage (20261208580000), EU 2026/855 current-supplier checks do not hold switch (20261208590000), Z04L registry deadline and Z14 internal reminder (20261208600000), Ediel rule editions (20261208610000) and published edition (20261208610100)",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "63c05731c2f882ba3727e465032ccfdf429c9928",
+    "source_tree": "ee98177cad2df41cd5522ac02cb09485e4e705ee",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47998255597,
+    "workflow_job_id": 147246816079,
+    "attempt": 1,
+    "artifact_id": 16140696376,
+    "artifact_name": "staff-schema-capture-63c05731c2f882ba3727e465032ccfdf429c9928",
+    "artifact_archive_sha256": "60fcbd38073318e413ed8610099ad5e4806931b424b355e8b907a955496ec117",
+    "artifact_archive_bytes": 2355653,
+    "capture_receipt_sha256": "4299a2098edb411409bb06947a7cbf131c7efb8a022f5a697afeb57c084f5f20",
+    "raw_output_sha256": {
+      "database.types.ts": "ff37c4d0628afa4c5b07932312afc23e84a70d726dbd643ced2a5dbaa39b8d8c",
+      "schema.sql": "bdd7df35cede42353434a55603a9415b0993e4b27d230fc1567f62c231d7ca62",
+      "schema.fingerprint.json": "b62afae88c85be58cd8930491d9e5076e9d1647c1307afc4f683742333913ec0"
+    },
+    "schema_fingerprint": "2e489d27613818c04f40bb45774b1d8a803589681c69c2f3c50c2687c24f4a44",
+    "actual_capture_completed_at": "2026-12-08T06:01:10.368033+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1834,
+      "sha256": "0ec057bc8986dee43237abc038e9bc87fa88214c50f8e23715c31c6c84ff7188"
+    }
+  },
+  "pre_20261208_s2train1349_3f6bb_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "3f6bb1a84e52854923e3f4f1d9cb7a1b34c60b1c",
     "source_tree": "6fa15da93a8c0d3d016ba13853c8dac056d5371b",

@@ -7,6 +7,7 @@ import { ACTOR_TEST_CASES } from "@/lib/ediel/actorTesting"
 import { evaluateCanonicalActorTestReadiness, type CanonicalGoLiveReadinessSnapshot } from '@/lib/ediel/productionReadinessTestAuthority'
 import { evaluateCertificateStatus } from "@/lib/ediel/security/certificateStatus"
 import { getLatestSystemClockHealth } from "@/lib/ediel/operations/runtimeHealth"
+import { readEdielRuleEditionReadiness } from "@/lib/ediel/ruleEditionReadiness"
 
 
 import type { ActorSettingRow, BrpSettingRow, MailboxRow, ProductionReadinessIssue, ProductionReadinessResult, RouteProfileRow, SendLockRow } from './productionReadiness.part-1'
@@ -1025,6 +1026,21 @@ export async function getCompanyProductionReadiness(
       "first_live_send_pending",
       "Första live-send väntar",
       "Första production outbound kräver superadmin-godkännande.",
+    );
+  const ruleEdition = await readEdielRuleEditionReadiness();
+  if (ruleEdition.status === "match")
+    pass(
+      "safety",
+      "ediel_rule_edition_published",
+      "Regelutgåvan är publicerad",
+      ruleEdition.message,
+    );
+  else
+    block(
+      "safety",
+      `ediel_rule_edition_${ruleEdition.status}`,
+      "Regelutgåvan i databasen avviker från koden",
+      ruleEdition.message,
     );
 
   const status = deriveProductionReadinessStatus({

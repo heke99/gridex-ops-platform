@@ -25,7 +25,11 @@ export async function recordManualCounterpartyReply(input: {
       throw new Error('manual_counterparty_hold_scope_mismatch')
     }
     // All commercial holds use durable source ordering under the site lock.
-    // The command owns the hold and its idempotent audit together.
+    // The command owns the hold and its idempotent audit together. The current
+    // supplier's denial never pauses the switch (EU 2026/855 III.1 steg 1.4);
+    // the customer is told about any restrictions it reported (steg 1.5).
+    const { notifyCustomerOfCurrentSupplierFacts } = await import('@/lib/customer-operations/supplierSwitchOrchestration')
+    await notifyCustomerOfCurrentSupplierFacts({ companyId: input.companyId, customerId: String(result.customerId), siteId: String(result.customerSiteId) })
     return
   }
   const now = new Date().toISOString()

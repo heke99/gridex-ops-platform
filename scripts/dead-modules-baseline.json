@@ -1,0 +1,24 @@
+{
+  "description": "lib/ modules without importers. The list may only shrink; see scripts/check-dead-modules.cjs.",
+  "reasons": {
+    "locked_evidence": "Named as evidence by quality/audits/ediel-masterplan-v2/coverage.json or locked by a native workflow; removed together with that evidence.",
+    "source_text_reference": "Read as source text by a regression script or test; removed together with that assertion.",
+    "runtime_path_reference": "Loaded by file path at run time (worker thread), not through an import."
+  },
+  "maxEntries": 13,
+  "entries": [
+    { "path": "lib/customer-operations/businessProcesses.ts", "reason": "source_text_reference" },
+    { "path": "lib/customer-operations/customerCardAnchors.ts", "reason": "source_text_reference" },
+    { "path": "lib/ediel/ack/ackCorrelation.ts", "reason": "source_text_reference" },
+    { "path": "lib/ediel/ack/buildAperak.ts", "reason": "source_text_reference" },
+    { "path": "lib/ediel/ack/buildContrl.ts", "reason": "source_text_reference" },
+    { "path": "lib/ediel/flows/vhHistoryRequest.ts", "reason": "locked_evidence" },
+    { "path": "lib/ediel/operations/ackSlaMonitor.ts", "reason": "locked_evidence" },
+    { "path": "lib/ediel/transport/smtpSender.ts", "reason": "locked_evidence" },
+    { "path": "lib/ediel/xml/esett/acknowledgement.ts", "reason": "source_text_reference" },
+    { "path": "lib/ediel/xml/esett/renderer.ts", "reason": "source_text_reference" },
+    { "path": "lib/inbound-mail/manualMailDocumentParserWorker.cjs", "reason": "runtime_path_reference" },
+    { "path": "lib/integrations/websiteApiContract.ts", "reason": "source_text_reference" },
+    { "path": "lib/website/publicOfferReadiness.ts", "reason": "source_text_reference" }
+  ]
+}

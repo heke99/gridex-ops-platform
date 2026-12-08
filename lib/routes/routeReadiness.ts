@@ -3,6 +3,7 @@ import { routeScopeForProcess } from '@/lib/ediel/routeMatrix'
 import { projectCanonicalAckMode } from '@/lib/ediel/ack/routeAckModeProjection'
 import { resolveProdatApplicationReferenceForProcess } from '@/lib/ediel/core/applicationReferenceResolver'
 import { getCanonicalUtiltsProfile } from '@/lib/ediel/rulebook/utiltsRulebook'
+import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 
 export function routeScopeForBusinessProcess(process: BusinessProcess, messageCode?: string | null): RouteScope {
   if (process === 'ediel_ack') return 'customer_masterdata'
@@ -67,7 +68,7 @@ export function expectedApplicationReference(scope: RouteScope): string | null {
  * engine through projectCanonicalAckMode; UTILTS functional-error support is
  * projected from the canonical UTILTS profile.
  */
-export function buildAckPolicy(params: { family: string; code?: string | null }): Record<string, unknown> {
+export function buildAckPolicy(params: { family: string; code?: string | null; at?: Date | string }): Record<string, unknown> {
   const family = params.family.toUpperCase()
   const code = String(params.code ?? '').toUpperCase()
   const mode = projectCanonicalAckMode({ messageFamily: family, messageCode: code || null })
@@ -80,7 +81,7 @@ export function buildAckPolicy(params: { family: string; code?: string | null })
     requiresAperak,
     negativeAperakAlwaysOnErrors: requiresAperak,
     utiltsErrForFunctionalUtiltsErrors: utiltsProfile?.functionalErrorResult === 'utilts_err',
-    ackDeadlineMinutes: 30,
+    ackDeadlineMinutes: edielAckDeadlineMinutesAt(params.at ?? new Date()),
     messageCode: code || null,
   }
 }

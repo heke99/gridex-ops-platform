@@ -67,6 +67,7 @@ function seed(managed = false, date = '2027-03-01') {
     metadata: { contract_id: CT, supplier_switch_blockers: managed ? [{ code: 'current_supplier_response_pending' }] : [] }, validation_snapshot: {} }],
     customer_contract_lifecycle_readiness_v: [{ customer_contract_id: CT, company_id: CO, customer_id: CU, customer_site_id: SI,
       accepted_document_count: 5, blockers: [], switch_ready: true }],
+    customers: [{ id: CU, company_id: CO, status: 'active' }],
   })
 }
 function reconcile() {
@@ -86,15 +87,17 @@ beforeEach(() => {
   io.event.mockResolvedValue(undefined)
 })
 
+// EU 2026/855 bilaga tabell III.1 steg 1.2–1.4 (V46-EU-R21, V46-EU-R23): the
+// current supplier's verified earliest start (2027-04-01 here) no longer raises
+// an existing request's date, and its pending or too-early holds are released.
 describe('existing canonical switch date after verified commercial reply', () => {
-  it.each([false, true])('raises an earlier %s-managed pending date, reruns canonical gates, and queues the durable floor', async managed => {
+  it.each([false, true])('keeps the earlier %s-managed date and queues it', async managed => {
     seed(managed)
     const result = await reconcile()
-    expect(current()).toMatchObject({ requested_start_date: '2027-04-01', status: 'queued', lifecycle_blocked: false })
-    expect(result).toMatchObject({ requestedStartDate: '2027-04-01', blockers: [], jobId: 'synthetic-job' })
-    expect(io.schedule).toHaveBeenCalledWith(expect.objectContaining({ requestedStartDate: '2027-04-01' }))
-    expect(io.route).toHaveBeenCalled()
-    expect(io.queue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ payloadContext: expect.objectContaining({ requested_start_date: '2027-04-01' }) }))
+    expect(current()).toMatchObject({ requested_start_date: '2027-03-01', status: 'queued', lifecycle_blocked: false })
+    expect(result).toMatchObject({ requestedStartDate: '2027-03-01', blockers: [], jobId: 'synthetic-job' })
+    expect(dateWrites()).toHaveLength(0)
+    expect(io.queue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ payloadContext: expect.objectContaining({ requested_start_date: '2027-03-01' }) }))
   })
 
   it('keeps a later planned date', async () => {
@@ -105,24 +108,12 @@ describe('existing canonical switch date after verified commercial reply', () =>
     expect(io.queue).toHaveBeenCalledOnce()
   })
 
-  it('recovers the same orchestrator\'s prior too-early commercial hold with the exact new proof', async () => {
+  it.each(['supplier_commercial_start_too_early', 'current_supplier_waiting_response'])('releases a prior %s hold without moving the date', async code => {
     seed(true)
-    Object.assign(current(), { lifecycle_block_source: 'supplier_commercial_start_too_early',
-      metadata: { contract_id: CT, pending_review_reason: 'supplier_commercial_start_too_early',
-        supplier_switch_blockers: [{ code: 'supplier_commercial_start_too_early' }] } })
+    Object.assign(current(), { lifecycle_block_source: code,
+      metadata: { contract_id: CT, pending_review_reason: code, supplier_switch_blockers: [{ code }] } })
     const result = await reconcile()
-    expect(current()).toMatchObject({ requested_start_date: '2027-04-01', status: 'queued', lifecycle_blocked: false })
-    expect(result.blockers).toEqual([])
-    expect(io.queue).toHaveBeenCalledOnce()
-  })
-
-  it('recovers the canonical manual-readiness waiting_response hold after a verified clear reply', async () => {
-    seed(true)
-    Object.assign(current(), { lifecycle_block_source: 'current_supplier_waiting_response',
-      metadata: { contract_id: CT, pending_review_reason: 'current_supplier_waiting_response',
-        supplier_switch_blockers: [{ code: 'current_supplier_waiting_response' }] } })
-    const result = await reconcile()
-    expect(current()).toMatchObject({ requested_start_date: '2027-04-01', status: 'queued', lifecycle_blocked: false })
+    expect(current()).toMatchObject({ requested_start_date: '2027-03-01', status: 'queued', lifecycle_blocked: false })
     expect(result.blockers).toEqual([])
     expect(io.queue).toHaveBeenCalledOnce()
   })
@@ -136,11 +127,33 @@ describe('existing canonical switch date after verified commercial reply', () =>
     expect(io.queue).not.toHaveBeenCalled()
   })
 
-  it('does not rewrite a prepared sealed original', async () => {
-    Object.assign(current(), { status: 'prepared', outbound_z03_message_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' })
+  it('preserves a separate lifecycle hold', async () => {
+    seed(true)
+    Object.assign(current(), { lifecycle_block_source: 'credit_check_failed', pause_reason: 'Credit hold' })
+    await reconcile()
+    expect(current()).toMatchObject({ requested_start_date: '2027-03-01', lifecycle_blocked: true, lifecycle_block_source: 'credit_check_failed', pause_reason: 'Credit hold' })
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+
+  it.each([{ current_supplier_unknown: true }, { current_supplier_response_status: 'waiting_response' }])('does not wait for the current supplier %j', async fields => {
+    Object.assign(io.site, fields)
+    await reconcile()
+    expect(current().requested_start_date).toBe('2027-03-01')
+    expect(io.queue).toHaveBeenCalledOnce()
+  })
+
+  it('does not wait for the exact source proof', async () => {
+    io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_manual_supplier_start_floor_v1' ? '2027-04-01' : false, error: null }))
+    await reconcile()
+    expect(current().requested_start_date).toBe('2027-03-01')
+    expect(io.queue).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Gridex own route gates and their actual blocker', async () => {
+    io.route.mockResolvedValue({ ready: false, blockers: [{ code: 'route_missing', message: 'Missing route' }], warnings: [] })
     const result = await reconcile()
     expect(current().requested_start_date).toBe('2027-03-01')
-    expect(result.blockedBeforeDispatch).toBe(true)
+    expect(result.blockers).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'route_missing' })]))
     expect(io.queue).not.toHaveBeenCalled()
   })
 
@@ -153,61 +166,12 @@ describe('existing canonical switch date after verified commercial reply', () =>
     expect(dateWrites()).toHaveLength(0)
   })
 
-  it('preserves a separate lifecycle hold', async () => {
-    seed(true)
-    Object.assign(current(), { lifecycle_block_source: 'credit_check_failed', pause_reason: 'Credit hold' })
-    await reconcile()
-    expect(current()).toMatchObject({ requested_start_date: '2027-03-01', lifecycle_blocked: true, lifecycle_block_source: 'credit_check_failed', pause_reason: 'Credit hold' })
-    expect(io.queue).not.toHaveBeenCalled()
-  })
-
-  it.each([{ current_supplier_unknown: true }, { current_supplier_response_status: 'waiting_response' }])('requires a known supplier and complete clear reply %j', async fields => {
-    Object.assign(io.site, fields)
-    await reconcile()
-    expect(current().requested_start_date).toBe('2027-03-01')
-    expect(io.queue).not.toHaveBeenCalled()
-  })
-
-  it('requires the current exact source proof', async () => {
-    io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_manual_supplier_start_floor_v1' ? '2027-04-01' : false, error: null }))
-    await reconcile()
-    expect(current().requested_start_date).toBe('2027-03-01')
-    expect(io.queue).not.toHaveBeenCalled()
-  })
-
-  it('rechecks current proof in canonical readiness after the monotonic correction', async () => {
-    let verifiedReads = 0
-    io.rpc.mockImplementation(async (name: string) => ({ data: name === 'gridex_manual_supplier_start_floor_v1'
-      ? '2027-04-01' : ++verifiedReads === 1, error: null }))
-    const result = await reconcile()
-    expect(current().requested_start_date).toBe('2027-04-01')
-    expect(result.blockers).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'supplier_commercial_source_unverified' })]))
-    expect(verifiedReads).toBe(2)
-    expect(io.queue).not.toHaveBeenCalled()
-  })
-
-  it('reruns route gates after repairing the date and retains their actual blocker', async () => {
-    io.route.mockResolvedValue({ ready: false, blockers: [{ code: 'route_missing', message: 'Missing route' }], warnings: [] })
-    const result = await reconcile()
-    expect(current().requested_start_date).toBe('2027-04-01')
-    expect(result.blockers).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'route_missing' })]))
-    expect(io.queue).not.toHaveBeenCalled()
-  })
-
   it.each([{ requested_start_date: '2027-05-01' }, { outbound_z03_message_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
     { company_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }, { customer_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
-    { customer_site_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }])('fails closed if the exact row changes before date CAS %j', async fields => {
+    { customer_site_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }])('fails closed if the exact row changes before the reconcile CAS %j', async fields => {
     io.beforeWrite = () => { io.beforeWrite = null; Object.assign(current(), fields) }
     await expect(reconcile()).rejects.toThrow('supplier_switch_reconcile_changed')
     expect(current()).toMatchObject(fields)
-    expect(io.queue).not.toHaveBeenCalled()
-  })
-
-  it('does not restore a stale earlier date if another writer advances it after normalization', async () => {
-    let writes = 0
-    io.beforeWrite = () => { if (++writes === 2) Object.assign(current(), { requested_start_date: '2027-05-01' }) }
-    await expect(reconcile()).rejects.toThrow('supplier_switch_reconcile_changed')
-    expect(current().requested_start_date).toBe('2027-05-01')
     expect(io.queue).not.toHaveBeenCalled()
   })
 })

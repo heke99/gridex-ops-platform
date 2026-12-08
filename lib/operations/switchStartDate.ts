@@ -3,9 +3,14 @@
 // Swedish electricity market rules in practice:
 //   * A normal supplier switch (Z03L) needs the canonical market lead time
 //     before it can take effect.
-//   * If the customer's current contract has a binding period / notice period
-//     (uppsägningstid / bindningstid), the switch cannot take effect before the
-//     contract can legally end.
+//   * The current supplier's contract (contract end, notice period, the
+//     current supplier's earliest start) does NOT move the start. EU 2026/855
+//     bilaga tabell III.1 steg 1.2 (V46-EU-R21): "Denna kontrollprocess, som
+//     omfattar stegen 1.2–1.4, får inte hindra eller försena bytesprocessen";
+//     steg 1.4 (V46-EU-R23): the current supplier has no veto and may not
+//     delay. These dates are returned as information (currentSupplierDates).
+//     Gridex's own floors remain: market lead time, the customer's requested
+//     date, and the move-in date.
 //   * A move-in (Z03LK) is anchored to the move-in date itself and must not
 //     inherit the Z03L 14-day floor.
 //
@@ -47,6 +52,8 @@ export type SwitchStartDateResult = {
   requestedTooEarly: boolean;
   /** Human-readable floors that produced the earliest valid date. */
   floors: Array<{ source: string; date: string }>;
+  /** Dates from the current supplier's contract: information only, never a floor. */
+  currentSupplierDates: Array<{ source: string; date: string }>;
   reason: string;
 };
 
@@ -149,20 +156,14 @@ export function calculateEarliestSwitchStartDate(
     floors.push({ source: "move_in_date", date: moveInDate });
   }
 
+  const currentSupplierDates: Array<{ source: string; date: Date }> = [];
   if (!isMove) {
     const contractEnd = toDate(input.contractEndDate);
-    if (contractEnd) {
-      // Cannot switch before the current contract can legally end.
-      floors.push({ source: "current_contract_end_date", date: contractEnd });
-    }
+    if (contractEnd) currentSupplierDates.push({ source: "current_contract_end_date", date: contractEnd });
     const supplierStart = toDate(input.earliestSupplierStartDate);
-    if (supplierStart) {
-      floors.push({ source: "supplier_confirmed_start", date: supplierStart });
-    }
-    const noticeFloor = noticeFloorFromPeriod(input.noticePeriod, today);
-    if (noticeFloor) {
-      floors.push({ source: "notice_period", date: noticeFloor });
-    }
+    if (supplierStart) currentSupplierDates.push({ source: "supplier_confirmed_start", date: supplierStart });
+    const noticeEnd = noticeFloorFromPeriod(input.noticePeriod, today);
+    if (noticeEnd) currentSupplierDates.push({ source: "notice_period", date: noticeEnd });
   }
 
   const earliest = floors.reduce((max, f) => (f.date > max ? f.date : max), floors[0].date);
@@ -192,7 +193,7 @@ export function calculateEarliestSwitchStartDate(
     effective = earliest;
     reason = isMove
       ? "Inget begärt datum – använder tidigaste giltiga datum baserat på inflyttning/dagens datum."
-      : "Inget begärt datum – använder tidigaste giltiga datum baserat på uppsägningstid/marknadsledtid.";
+      : "Inget begärt datum – använder tidigaste giltiga datum baserat på marknadsledtid.";
   }
 
   return {
@@ -201,6 +202,7 @@ export function calculateEarliestSwitchStartDate(
     requestedHonored,
     requestedTooEarly,
     floors: floors.map((f) => ({ source: f.source, date: isoDate(f.date) })),
+    currentSupplierDates: currentSupplierDates.map((f) => ({ source: f.source, date: isoDate(f.date) })),
     reason,
   };
 }

@@ -1,12 +1,20 @@
 name: Mobile OPS isolated replay
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main, codex/mobile-ops-replay-baseline]
     paths: [.github/workflows/mobile-ops-isolated-replay.yml, 'scripts/mobile-*']
 permissions:
   contents: read
+# A newer push on the same PR cancels the stale PR run.
+concurrency:
+  group: mobile-ops-isolated-replay-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   replay:
+    # Draft PRs skip this Supabase replay. ready_for_review starts a full run on
+    # the same head; a draft skip is NOT_RUN, never a pass for merge.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:

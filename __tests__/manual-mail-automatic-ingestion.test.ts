@@ -5,7 +5,7 @@ import { createFakeDb } from './helpers/poaMailFakeDb'
 import { getManualMailReviewQueue } from '@/lib/inbound-mail/manualMailReviewQueue'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeDb>, correlationInput: null as Row | null,
+const io = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeDb>, notifyFacts: vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => false), correlationInput: null as Row | null,
   apply: vi.fn(), continuation: vi.fn(), facility: vi.fn(), pauseCorrelation: null as (() => Promise<void>) | null,
   documentRouting: vi.fn(), documentEligible: vi.fn(), multiSite: vi.fn(), continueMultiSite: vi.fn(),
   correlationOverride: null as Row | null }))
@@ -23,7 +23,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 } }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: async () => undefined }))
-vi.mock('@/lib/customer-operations/supplierSwitchOrchestration', () => ({ reconcileSupplierSwitchAfterCustomerDataChange: (...args: unknown[]) => io.continuation(...args) }))
+vi.mock('@/lib/customer-operations/supplierSwitchOrchestration', () => ({ reconcileSupplierSwitchAfterCustomerDataChange: (...args: unknown[]) => io.continuation(...args),
+  notifyCustomerOfCurrentSupplierFacts: (...args: unknown[]) => io.notifyFacts(...args) }))
 vi.mock('@/lib/customer-operations/manualFacilityResponseParser', async (original) => ({
   ...await original<typeof import('@/lib/customer-operations/manualFacilityResponseParser')>(),
   applyManualFacilityResponse: (...args: unknown[]) => io.facility(...args),
@@ -429,6 +430,8 @@ it.each([
     p_company_id: 'tenant-a', p_request_id: 'request-a', p_inbound_id: result.inboundId,
     p_assessment: expect.objectContaining({ outcome }),
   }))
+  // EU 2026/855 III.1 steg 1.4–1.5: no veto, but the customer is told about restrictions.
+  expect(io.notifyFacts).toHaveBeenCalledExactlyOnceWith({ companyId: 'tenant-a', customerId: 'customer-a', siteId: 'site-a' })
   expect(io.facility).not.toHaveBeenCalled(); expect(io.continuation).not.toHaveBeenCalled()
 })
 

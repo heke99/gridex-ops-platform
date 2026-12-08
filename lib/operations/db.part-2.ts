@@ -562,6 +562,10 @@ export async function createSupplierSwitchRequest(
   let supplierStartFloor: string | null = null;
   let manualSupplierTerms: Record<string, unknown> | null = null;
   let confirmedEarliestStart = false;
+  // The current supplier's dates are information only (EU 2026/855 bilaga
+  // tabell III.1 steg 1.2–1.4). A failed lookup is logged and shown to staff;
+  // it never stops creating the switch.
+  const currentSupplierInformationUnavailable: string[] = [];
   if (!isMove) {
     // A queued job can hold a site snapshot from before the supplier reply.
     // Reload its exact ownership scope before calculating or recording terms.
@@ -590,8 +594,13 @@ export async function createSupplierSwitchRequest(
       p_customer_id: params.readiness.customerId,
       p_site_id: params.site.id,
     });
-    if (proofError) throw proofError;
-    if (verifiedFloor !== null) supplierStartFloor = strictIsoDate(verifiedFloor, "supplier_start_floor");
+    if (proofError) {
+      console.warn("[supplier-switch-create] current supplier date lookup failed", proofError.code ?? "unknown");
+      currentSupplierInformationUnavailable.push("supplier_start_floor_unavailable");
+    } else if (verifiedFloor !== null) {
+      try { supplierStartFloor = strictIsoDate(verifiedFloor, "supplier_start_floor"); }
+      catch { currentSupplierInformationUnavailable.push("supplier_start_floor_invalid"); }
+    }
 
     const record = (value: unknown): Record<string, unknown> | null =>
       value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -626,8 +635,11 @@ export async function createSupplierSwitchRequest(
         p_site_id: params.site.id,
         p_snapshot: manualSupplierTerms,
       });
-      if (snapshotError) throw snapshotError;
-      confirmedEarliestStart = snapshotVerified === true;
+      if (snapshotError) {
+        console.warn("[supplier-switch-create] current supplier terms proof failed", snapshotError.code ?? "unknown");
+        currentSupplierInformationUnavailable.push("supplier_terms_proof_unavailable");
+      }
+      confirmedEarliestStart = !snapshotError && snapshotVerified === true;
       if (!confirmedEarliestStart) manualSupplierTerms = null;
     }
   }
@@ -717,6 +729,7 @@ export async function createSupplierSwitchRequest(
       },
       manualSupplierTerms,
       startDateCalculation,
+      currentSupplierInformationUnavailable,
       businessBlockers,
     },
     lifecycle_blocked: params.lifecycleBlocked ?? Boolean(primaryBusinessBlocker),
@@ -760,6 +773,25 @@ export async function createSupplierSwitchRequest(
   if (error) throw error;
 
   const request = (created as { request: SupplierSwitchRequestRow }).request;
+
+  if (currentSupplierInformationUnavailable.length > 0 && request?.id) {
+    const { emitCustomerOperationEvent } = await import("@/lib/customers/customerOperationEvents");
+    await emitCustomerOperationEvent({
+      companyId: switchRpcCompanyId,
+      customerId: params.readiness.customerId,
+      eventType: "supplier_switch.current_supplier_information_unavailable",
+      title: "Uppgifter om kundens nuvarande avtal saknas",
+      message: "Uppgifterna från nuvarande leverantör kunde inte läsas. Leverantörsbytet är skapat ändå. Kontrollera uppgifterna och informera kunden.",
+      customerSiteId: params.site.id,
+      meteringPointId: params.meteringPoint.id,
+      status: "in_progress",
+      severity: "info",
+      actionRequired: true,
+      source: "supplier_switch_create",
+      payload: { supplier_switch_request_id: request.id, reasons: currentSupplierInformationUnavailable },
+      idempotencyKey: `supplier_switch.current_supplier_information_unavailable:${switchRpcCompanyId}:${request.id}`,
+    });
+  }
 
   return request;
 }

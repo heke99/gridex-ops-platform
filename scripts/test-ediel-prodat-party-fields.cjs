@@ -14,6 +14,9 @@ const root = path.resolve(__dirname, '..')
 // Load this exact intake observer as real source; existing I/O ports stay denied.
 const headerNegativeIntake = '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 const headerNegativeIntakeFile = path.join(root, 'lib/inbound-mail/prodatAssignedHeaderRejectionIntake.ts')
+// The rule registry (ACK-FRIST-30MIN) reads Stockholm civil time; a pure helper without I/O.
+const pureStockholmTime = '@/lib/time/stockholm'
+const pureStockholmTimeFile = path.join(root, 'lib/time/stockholm.ts')
 async function runtime() {
   const modules = new Map()
   const crypto = new SyntheticModule(['randomUUID','createHash'], function(){this.setExport('randomUUID', require('node:crypto').randomUUID);this.setExport('createHash',require('node:crypto').createHash)})
@@ -69,10 +72,10 @@ async function runtime() {
     if (sourceData) return sourceData
     if (specifier === 'crypto' || specifier === 'node:crypto') return crypto
     if (unreachable.has(specifier)) return unreachable.get(specifier)
-    assert(specifier.startsWith('@/lib/ediel/') || specifier.startsWith('.') || specifier === headerNegativeIntake, `Unexpected dependency ${specifier}`)
+    assert(specifier.startsWith('@/lib/ediel/') || specifier.startsWith('.') || specifier === headerNegativeIntake || specifier === pureStockholmTime, `Unexpected dependency ${specifier}`)
     const base = specifier.startsWith('@/') ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === headerNegativeIntakeFile), 'Load only real Ediel sources')
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === pureStockholmTimeFile || file === headerNegativeIntakeFile), 'Load only real Ediel sources')
     if (!modules.has(file)) modules.set(file, new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }), { identifier: file }))
     return modules.get(file)
   })
