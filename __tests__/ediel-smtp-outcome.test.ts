@@ -1,8 +1,12 @@
+// ediel-s4: SMTP-strypning per motpart vid utkorgens gräns
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), writes: [] as Array<Record<string, unknown>>, from: vi.fn(), get: vi.fn(), claimLost: false, lockedAt: null as string | null, filters: [] as Array<[string, unknown]> }))
+// Steg 4: the per-counterparty throttle is proven in ediel-s4-smtp-throttle-retention; here it admits.
+const throttle = vi.hoisted(() => ({ take: async (): Promise<{ allowed: boolean; reason: string }> => ({ allowed: true, reason: 'token' }) }))
+vi.mock('@/lib/ediel/transport/smtpThrottle', () => ({ takeEdielSmtpToken: () => throttle.take() }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: mocks.get }))
 vi.mock('@/lib/ediel/transport/acceptedProjection', () => ({ readAcceptedEdielTransportProjection: vi.fn().mockResolvedValue(null) }))
 vi.mock('@/lib/ediel/transport', () => ({ sendEdielMessageViaSmtp: mocks.send }))
@@ -29,6 +33,17 @@ beforeEach(() => {
     })
   })
 const send = () => sendOutboxItem({ actorUserId: 'actor1', outboxItemId: 'outbox1', alreadyClaimed: true, workerId: 'worker1', sendAttemptId: 'attempt1' })
+
+describe('Steg 4: a throttled counterparty requeues before the provider', () => {
+  it('requeues the claimed row without sending when the bucket is empty', async () => {
+    throttle.take = async () => ({ allowed: false, reason: 'ediel_smtp_throttled' })
+    try {
+      expect(await send()).toEqual({ status: 'blocked', messageId: null, error: 'ediel_smtp_throttled' })
+      expect(mocks.send).not.toHaveBeenCalled()
+      expect(mocks.writes.at(-1)).toMatchObject({ status: 'queued', last_error: 'ediel_smtp_throttled', locked_at: null, locked_by: null })
+    } finally { throttle.take = async () => ({ allowed: true, reason: 'token' }) }
+  })
+})
 
 describe('SMTP uncertainty at the outbox boundary', () => {
   it.each([

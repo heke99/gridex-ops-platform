@@ -1,6 +1,7 @@
 import type { Database } from '@/supabase/database.types'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
+import { takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
@@ -253,6 +254,21 @@ export async function sendOutboxItem(params: {
         payload: { status: 'blocked', last_error: sendLockReason, locked_at: null, locked_by: null,
           updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: sendLockReason }
+    }
+    // Steg 4: per-counterparty SMTP throttle. Receipts are exempt (30-minute
+    // deadline); a throttled or unreadable bucket requeues the row untouched.
+    let throttleReason: string | null = null
+    try {
+      const throttle = await takeEdielSmtpToken(message)
+      if (!throttle.allowed) throttleReason = throttle.reason
+    } catch (error) {
+      throttleReason = error instanceof Error ? error.message : 'ediel_smtp_throttle_unavailable'
+    }
+    if (throttleReason) {
+      await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
+        payload: { status: 'queued', last_error: throttleReason, locked_at: null, locked_by: null,
+          updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
+      return { status: 'blocked', messageId: null, error: throttleReason }
     }
 
     const routeContract = await evaluateEdielRouteContract(message)

@@ -31,17 +31,23 @@ export type EdielDriftThresholds = {
   negativeRatioMax: number
 }
 
+/**
+ * The approved alarm thresholds (coordinator decision 2026-12-08), kept in one
+ * place. The receipt deadline is not a constant: it is read from the rule
+ * registry (ACK-FRIST-30MIN).
+ */
+export const EDIEL_DRIFT_ALARM_THRESHOLDS = Object.freeze({
+  cronMissedAfterMinutes: 15,
+  pollStaleAfterMinutes: 30,
+  queueMaxItems: 200,
+  queueMaxAgeMinutes: 30,
+  negativeRatioWindowHours: 24,
+  negativeRatioMinSample: 10,
+  negativeRatioMax: 0.2,
+})
+
 export function defaultEdielDriftThresholds(): EdielDriftThresholds {
-  return {
-    cronMissedAfterMinutes: 15,
-    pollStaleAfterMinutes: 30,
-    queueMaxItems: 200,
-    queueMaxAgeMinutes: 30,
-    ackDeadlineMinutes: edielAckDeadlineShortestMinutes(),
-    negativeRatioWindowHours: 24,
-    negativeRatioMinSample: 10,
-    negativeRatioMax: 0.2,
-  }
+  return { ...EDIEL_DRIFT_ALARM_THRESHOLDS, ackDeadlineMinutes: edielAckDeadlineShortestMinutes() }
 }
 
 export type EdielDriftSnapshot = {

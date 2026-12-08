@@ -50,3 +50,23 @@ export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredF
   if (error) throw error
   return chooseEdielSmtpFrom(message, (data ?? []) as MailboxRow[], configuredFrom)
 }
+
+/**
+ * Coordinator decision 2026-12-08: the configured fallback stays, but a
+ * production send that uses it raises a drift alarm for the company.
+ * The alarm write never blocks the send; its failure is logged.
+ */
+export async function raiseSmtpFromFallbackAlarm(message: SmtpFromMessage & { id?: string | null }, decision: SmtpFromDecision, now: Date = new Date()): Promise<boolean> {
+  if (decision.source !== 'configured_default' || message.environment !== 'production' || !message.company_id) return false
+  const call = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_raise_ediel_drift_alarm_v1', args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
+  const { error } = await call('gridex_raise_ediel_drift_alarm_v1', {
+    p_company_id: message.company_id, p_environment: 'production', p_alarm_kind: 'smtp_from_fallback', p_alarm_key: 'smtp-from',
+    p_severity: 'warning', p_summary: 'Ediel-sändning använde den globala avsändaren eftersom ingen registrerad brevlåda matchade.',
+    p_details: { messageId: message.id ?? null, senderEmailPresent: Boolean(message.sender_email) }, p_raised_at: now.toISOString(),
+  })
+  if (error) {
+    console.warn('[ediel-transport] smtp_from_fallback-larmet kunde inte sparas', error)
+    return false
+  }
+  return true
+}

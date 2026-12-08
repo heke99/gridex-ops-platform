@@ -27,7 +27,7 @@ import {assertRulebookAllowsSend, assertRegistryRulebookAllowsSend} from '@/lib/
 import { prepareEdielBusinessExpectationPlan, prepareEdielTechnicalExpectationPlan } from '@/lib/ediel/businessExpectations'
 import {prepareEdielMeteringMethodExpectationPlan} from '@/lib/ediel/meteringMethodExpectationPolicy'
 import {assertEdielSendLock} from './sendLock'
-import {resolveEdielSmtpFrom} from './smtpFromMailbox'
+import {raiseSmtpFromFallbackAlarm,resolveEdielSmtpFrom} from './smtpFromMailbox'
 import { inspectCmsRecipientCertificateSet } from './cmsRecipientSet'
 import { resolveSourceQualifiedNegativeFixtureForMessage } from '@/lib/ediel/testing/negativeFixtureAuthority'
 import { readProdatTransportRetryBasis } from '@/lib/ediel/recovery/transportRetry'
@@ -395,6 +395,7 @@ export async function sendEdielMessageViaSmtp(
   const fromDecision = await resolveEdielSmtpFrom(message, edielMail.from)
     .catch(() => ({ from: edielMail.from, source: 'configured_default' as const }))
   const from = fromDecision.from
+  await raiseSmtpFromFallbackAlarm(message, fromDecision).catch(() => false)
   const replyTo = edielMail.replyTo
 
   const extension = inferAttachmentExtension(message)

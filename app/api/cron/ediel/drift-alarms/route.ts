@@ -40,10 +40,17 @@ export async function POST(request: NextRequest) {
     const { runEdielDriftAlarms } = await import('@/lib/ediel/ops/driftAlarms')
     const runs = []
     for (const environment of environments) runs.push(await runEdielDriftAlarms({ environment }))
+    // Gallring of operational logs, always inside the floor/ceiling bounds.
+    const { purgeEdielOperationalLogs } = await import('@/lib/ediel/retention/operationalLogRetention')
+    let purged: Record<string, number> | null = null
+    let purgeError: string | null = null
+    try { purged = await purgeEdielOperationalLogs() } catch (error) { purgeError = error instanceof Error ? error.message : 'ediel_retention_purge_failed' }
     // A read or write failure is reported, never hidden behind a green run.
-    const degraded = runs.some((run) => Object.keys(run.unavailable).length > 0 || run.failedWrites > 0)
+    const degraded = purgeError !== null || runs.some((run) => Object.keys(run.unavailable).length > 0 || run.failedWrites > 0)
     return NextResponse.json({
       ok: !degraded,
+      purged,
+      purgeError,
       runs: runs.map(({ alarms, ...run }) => ({ ...run, alarmKinds: alarms.map((alarm) => alarm.kind) })),
     }, { status: degraded ? 503 : 200 })
   } catch (error) {
