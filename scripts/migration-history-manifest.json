@@ -1106,6 +1106,8 @@
     "20261208570000_ediel_smime_payload_reattribution.sql": "6207da37d510acb2ce5694dbd65aa692bfa4f8d61c5ffe5ccf17abfa74861f6f",
     "20261208580000_ediel_ack_plaintext_tls_stage.sql": "277b7587ac17c26d30744521fda382c89dbb7366a77c9c8e0ca610c2a17a0164",
     "20261208590000_eu2026_855_current_supplier_checks_do_not_hold_switch.sql": "b3c6fbd39d548c4e338959dda324de44775b98468f0741ddda52ecee170ba2c1",
+    "20261208610000_ediel_rule_editions.sql": "34f6d793c308cffb6688481320a805b1359dd9b5ae4a22332d682b9fc287a682",
+    "20261208610100_ediel_rule_edition_publish.sql": "cbc4fda28ac6bdeb1486501b60d8859928040426d0ef8739d4556802867db165",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
     "batch 3.sql": "3f3fedc11337f1b97653bdcfa46db016441a6da6e4f41ba5dfc68845cd5c2918",
     "batch 4+5+6.sql": "006dffa68ba360e9d3d731a10bb5e6bd5fa24475e2c7f0e12e709f9d5f73663d",

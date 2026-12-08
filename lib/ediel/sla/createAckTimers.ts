@@ -1,7 +1,7 @@
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { supabaseService } from '@/lib/supabase/service'
-import { EDIEL_ACK_DEADLINE_MINUTES } from '@/lib/ediel/specRegistry'
+import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 import { canonicalAckRequirementsForFamilyCode } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 
 export type EdielAckTimerPlan = {
@@ -25,7 +25,9 @@ function addMinutes(iso: string, minutes: number): string {
 export function buildAckTimerPlan(message: EdielMessageRow, params?: { testRunStartedAt?: string | null }): EdielAckTimerPlan {
   const receivedAt = message.message_received_at ?? message.created_at
   if (!receivedAt) throw new Error('ack_timer_anchor_invalid')
-  const dueAt = addMinutes(receivedAt, EDIEL_ACK_DEADLINE_MINUTES)
+  const anchor = new Date(receivedAt)
+  if (!Number.isFinite(anchor.getTime())) throw new Error('ack_timer_anchor_invalid')
+  const dueAt = addMinutes(receivedAt, edielAckDeadlineMinutesAt(anchor))
   return {
     receivedAt,
     anchorKind: message.message_received_at ? 'local_ingress_at' : 'local_record_created_at',
