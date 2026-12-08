@@ -77,6 +77,8 @@ beforeAll(async () => {
   await db().exec(`
     CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
     CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL);
+    CREATE TABLE public.customer_sites (id uuid PRIMARY KEY, company_id uuid, customer_id uuid);
+    CREATE TABLE public.metering_points (id uuid PRIMARY KEY, company_id uuid, site_id uuid);
     CREATE TABLE public.company_email_templates (id uuid PRIMARY KEY, company_id uuid, template_key text, language text, is_active boolean);
     CREATE TABLE public.customer_operation_jobs (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid, customer_site_id uuid, metering_point_id uuid,
@@ -133,6 +135,18 @@ describe('vid anvisning', () => {
     await expect(startAssignedSupplyInformation({ companyId: '', customerId: customerA, sourceMessageId: messageA, assignedAt: '2027-01-15T10:00:00+01:00' }))
       .rejects.toThrow(/company_required/)
     expect(await tasks()).toHaveLength(0)
+  })
+
+  it('anläggning och mätpunkt måste tillhöra bolaget, kunden och anläggningen', async () => {
+    const siteA = 'a0000000-0000-4000-8000-000000000001', siteB = 'a0000000-0000-4000-8000-000000000002'
+    const mpA = 'b0000000-0000-4000-8000-000000000001', mpB = 'b0000000-0000-4000-8000-000000000002'
+    await db().query(`INSERT INTO customer_sites VALUES ($1,$2,$3),($4,$5,$6) ON CONFLICT DO NOTHING`, [siteA, companyA, customerA, siteB, companyB, customerB])
+    await db().query(`INSERT INTO metering_points VALUES ($1,$2,$3),($4,$5,$6) ON CONFLICT DO NOTHING`, [mpA, companyA, siteA, mpB, companyB, siteB])
+    const base = { companyId: companyA, customerId: customerA, sourceMessageId: messageA, assignedAt: '2027-01-15T10:00:00+01:00' }
+    await expect(startAssignedSupplyInformation({ ...base, siteId: siteB })).rejects.toThrow(/assigned_supply_info_site_not_in_company/)
+    await expect(startAssignedSupplyInformation({ ...base, meteringPointId: mpB })).rejects.toThrow(/assigned_supply_info_metering_point_not_in_company/)
+    expect(await tasks()).toHaveLength(0)
+    expect(await startAssignedSupplyInformation({ ...base, siteId: siteA, meteringPointId: mpA })).toMatchObject({ schedule: 'created' })
   })
 })
 

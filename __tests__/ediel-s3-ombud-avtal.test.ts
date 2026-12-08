@@ -149,6 +149,22 @@ describe('ombudets avtal', () => {
     await db().query(`DELETE FROM tenant_actor_roles WHERE role_code = 'DGI'`)
   })
 
+  it('aktiveringen tar ett transaktionslås per bolag och miljö före kontrollen; två aktiveringar ger bara ett aktivt ombud', async () => {
+    const first = await createTransportAgentRelation({ companyId: companyA, environment: 'test', counterpartyActorId: agentActor, validFrom: '2026-12-08T10:00:00Z', actorUserId: actorUser })
+    const second = await createTransportAgentRelation({ companyId: companyA, environment: 'test', counterpartyActorId: otherAgent, validFrom: '2026-12-09T10:00:00Z', actorUserId: actorUser })
+    await complete(first)
+    await complete(second)
+    await db().exec('BEGIN;SET LOCAL ROLE service_role')
+    try {
+      await db().query(`SELECT public.gridex_admin_set_ediel_transport_agent_status_v1($1,$2,true,'Avtal klart',$3)`, [companyA, first, actorUser])
+      const locks = await db().query<{ n: number }>(`SELECT count(*)::int n FROM pg_catalog.pg_locks l WHERE l.locktype = 'advisory' AND l.granted
+        AND ((l.classid::bigint << 32) | l.objid::bigint)::int = pg_catalog.hashtext('ediel_transport_agent:' || $1 || ':test')`, [companyA])
+      expect(locks.rows[0].n).toBe(1)
+    } finally { await db().exec('COMMIT') }
+    await expect(setTransportAgentStatus({ companyId: companyA, relationId: second, enabled: true, reason: 'Andra', actorUserId: actorUser })).rejects.toThrow(/ambiguous/)
+    expect((await relations()).filter((row) => row.is_enabled)).toHaveLength(1)
+  })
+
   it('funktionerna kan inte anropas av authenticated eller anon', async () => {
     for (const role of ['authenticated', 'anon']) {
       await db().exec(`BEGIN;SET LOCAL ROLE ${role}`)

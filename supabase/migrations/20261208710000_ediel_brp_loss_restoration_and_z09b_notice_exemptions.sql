@@ -87,13 +87,17 @@ BEGIN
       AND p_effective_at > l.notified_at) THEN
     RETURN 'brp_loss_restoration';
   END IF;
-  -- b) Leveransgrunden är en mottagen Z04 i samma bolag och miljö, och Z09B
-  --    gäller från leveransens start.
-  IF EXISTS (SELECT FROM public.ediel_messages m
+  -- b) Leveransgrunden är en mottagen Z04 i samma bolag och miljö som kom SENT,
+  --    dvs. efter månadsspärrens gräns (leveransstart - 1 månad, samma tidszon
+  --    som spärren), Z09B gäller från leveransens start och prövningen sker
+  --    tidigast 2027-01-01 (regelns giltighet).
+  IF p_at >= timestamptz '2027-01-01 00:00:00+01' AND EXISTS (SELECT FROM public.ediel_messages m
       JOIN public.customer_supply_periods sp ON sp.id = p_supply_period_id AND sp.company_id = c
     WHERE m.id = p_supply_source_message_id AND m.company_id = c
       AND m.environment = p_environment AND m.direction = 'inbound'
       AND m.message_family = 'PRODAT' AND m.message_code = 'Z04'
+      AND m.message_received_at IS NOT NULL
+      AND m.message_received_at > ((p_effective_at AT TIME ZONE 'Etc/GMT-1' - interval '1 month') AT TIME ZONE 'Etc/GMT-1')
       AND sp.metering_point_id = p_metering_point_id
       AND (sp.source_message_id IS NULL OR sp.source_message_id = m.id)
       AND p_effective_at = coalesce(sp.market_start_at,
@@ -219,6 +223,12 @@ BEGIN
     UPDATE public.customer_operation_tasks t SET status = 'done', resolved_at = p_checked_at, updated_at = p_checked_at
       WHERE t.company_id = loss.company_id AND t.task_type = 'ediel_brp_loss_restore' AND t.status = 'open'
         AND t.metadata->>'sourceId' = loss.id::text;
+    INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, company_id, entity_type, entity_id, action,
+      previous_status, new_status, metadata)
+    VALUES (NULL, 'system', 'ediel_brp_loss_watch', loss.company_id, 'ediel_brp_loss_notice', loss.id::text,
+      'ediel_brp_loss_restored', 'open', 'restored',
+      jsonb_build_object('ruleId', loss.rule_id, 'editionHash', p_edition_hash, 'checkedAt', p_checked_at,
+        'dueAt', loss.restore_due_at, 'restoredEventId', p_restored_event_id));
     RETURN 'updated';
   END IF;
 
@@ -234,6 +244,12 @@ BEGIN
     loss.restore_due_at,
     jsonb_build_object('sourceId', loss.id, 'ruleId', loss.rule_id, 'editionHash', p_edition_hash, 'checkedAt', p_checked_at,
       'dueAt', loss.restore_due_at, 'createdBy', 'ediel_brp_loss_watch'));
+  INSERT INTO public.audit_logs (actor_user_id, actor_type, system_actor, company_id, entity_type, entity_id, action,
+    previous_status, new_status, metadata)
+  VALUES (NULL, 'system', 'ediel_brp_loss_watch', loss.company_id, 'ediel_brp_loss_notice', loss.id::text,
+    'ediel_brp_loss_overdue', 'open', 'overdue',
+    jsonb_build_object('ruleId', loss.rule_id, 'editionHash', p_edition_hash, 'checkedAt', p_checked_at,
+      'dueAt', loss.restore_due_at, 'restoredEventId', p_restored_event_id));
   RETURN 'updated';
 END $$;
 

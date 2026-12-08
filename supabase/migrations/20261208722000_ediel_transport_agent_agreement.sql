@@ -187,7 +187,11 @@ BEGIN
     RETURN jsonb_build_object('relationId',relation.id,'enabled',p_enabled,'changed',false,'agtRequired',false);
   END IF;
   IF p_enabled THEN
-    -- Högst ett aktivt ombud per bolag och miljö.
+    -- Högst ett aktivt ombud per bolag och miljö. Låset serialiserar samtidiga
+    -- aktiveringar i samma bolag och miljö så att kontrollen inte blir racig.
+    -- Ett partiellt unikt index går inte att använda: giltigheten beror på
+    -- valid_to mot now(), som inte får ingå i ett indexpredikat.
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ediel_transport_agent:' || p_company_id::text || ':' || relation.environment));
     PERFORM 1 FROM public.tenant_counterparty_relations r
       WHERE r.company_id = p_company_id AND r.environment = relation.environment AND r.relation_type = 'ediel_transport_agent'
         AND r.is_enabled AND r.id <> relation.id AND (r.valid_to IS NULL OR r.valid_to > now());

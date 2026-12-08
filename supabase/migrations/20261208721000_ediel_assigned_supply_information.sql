@@ -40,6 +40,22 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'assigned_supply_info_customer_not_in_company' USING ERRCODE = '42501';
   END IF;
+  -- Anläggning och mätpunkt måste tillhöra samma bolag (och kund respektive anläggning).
+  IF p_site_id IS NOT NULL THEN
+    PERFORM 1 FROM public.customer_sites s
+      WHERE s.company_id = p_company_id AND s.id = p_site_id AND s.customer_id = p_customer_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'assigned_supply_info_site_not_in_company' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  IF p_metering_point_id IS NOT NULL THEN
+    PERFORM 1 FROM public.metering_points mp
+      WHERE mp.company_id = p_company_id AND mp.id = p_metering_point_id
+        AND (p_site_id IS NULL OR mp.site_id = p_site_id);
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'assigned_supply_info_metering_point_not_in_company' USING ERRCODE = '42501';
+    END IF;
+  END IF;
 
   INSERT INTO public.customer_operation_tasks (
     company_id, customer_id, site_id, metering_point_id, task_type, status, priority, title, description, due_at, metadata

@@ -54,10 +54,13 @@ beforeAll(async () => {
     CREATE TABLE public.metering_points(id uuid PRIMARY KEY,company_id uuid,customer_id uuid,site_id uuid,ediel_metering_point_id text);
     CREATE TABLE public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean,accepted_at timestamptz);
     CREATE TABLE public.customer_supply_periods(id uuid PRIMARY KEY,company_id uuid,metering_point_id uuid,start_date date,market_start_at timestamptz,source_message_id uuid);
-    CREATE TABLE public.ediel_messages(id uuid PRIMARY KEY,company_id uuid,environment text,direction text,message_family text,message_code text);
+    CREATE TABLE public.ediel_messages(id uuid PRIMARY KEY,company_id uuid,environment text,direction text,message_family text,message_code text,message_received_at timestamptz);
     CREATE TABLE public.customer_operation_tasks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid NOT NULL,customer_id uuid,site_id uuid,
       metering_point_id uuid,task_type text,status text,priority text,title text,description text,due_at timestamptz,resolved_at timestamptz,
       metadata jsonb NOT NULL DEFAULT '{}',created_by uuid,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+    CREATE TABLE public.audit_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),actor_user_id uuid,actor_type text NOT NULL,system_actor text,company_id uuid,
+      entity_type text NOT NULL,entity_id text NOT NULL,action text NOT NULL,previous_status text,new_status text,metadata jsonb,
+      CHECK (actor_user_id IS NOT NULL OR nullif(system_actor,'') IS NOT NULL));
     CREATE SCHEMA gridex_brp_changes;
     CREATE TABLE gridex_brp_changes.events(id uuid PRIMARY KEY,company_id uuid,environment text,metering_point_id uuid,effective_at timestamptz);
     CREATE TABLE gridex_brp_changes.origins(event_id uuid PRIMARY KEY,company_id uuid,message_id uuid,reserved_at timestamptz);
@@ -155,6 +158,8 @@ describe('registrering och bevakning', () => {
       INSERT INTO gridex_brp_changes.origins VALUES('${uid(30)}','${companyA}','${uid(31)}','2027-01-19T10:00:00+01:00')`)
     expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-19T12:00:00+01:00' })).toEqual({ restored: 1, overdue: 0, failed: 0 })
     expect((await rows('SELECT status,restored_event_id FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0]).toEqual({ status: 'restored', restored_event_id: uid(30) })
+    expect(await rows('SELECT company_id,action,new_status,system_actor FROM public.audit_logs WHERE entity_id=$1', [lossId]))
+      .toEqual([{ company_id: companyA, action: 'ediel_brp_loss_restored', new_status: 'restored', system_actor: 'ediel_brp_loss_watch' }])
     expect((await rows(`SELECT status FROM public.customer_operation_tasks WHERE task_type='ediel_brp_loss_restore'`))[0].status).toBe('done')
   })
 
@@ -163,6 +168,8 @@ describe('registrering och bevakning', () => {
     expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-25T23:00:00+01:00' })).toEqual({ restored: 0, overdue: 0, failed: 0 })
     expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-26T00:00:01+01:00' })).toEqual({ restored: 0, overdue: 1, failed: 0 })
     expect((await rows('SELECT status FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0].status).toBe('overdue')
+    expect(await rows('SELECT company_id,action,new_status FROM public.audit_logs WHERE entity_id=$1', [lossId]))
+      .toEqual([{ company_id: companyA, action: 'ediel_brp_loss_overdue', new_status: 'overdue' }])
     expect(await rows(`SELECT task_type FROM public.customer_operation_tasks ORDER BY task_type`)).toEqual([
       { task_type: 'ediel_brp_loss_overdue' }, { task_type: 'ediel_brp_loss_restore' }])
     expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-27T00:00:00+01:00' })).toEqual({ restored: 0, overdue: 0, failed: 0 })
@@ -184,13 +191,27 @@ describe('C2-Z09B: undantag från månadsspärren', () => {
   })
 
   it('Z09B efter mottagen Z04 med samma startdatum är undantagen; annan källa eller annat datum är det inte', async () => {
-    await db().exec(`INSERT INTO public.ediel_messages VALUES('${uid(40)}','${companyA}','test','inbound','PRODAT','Z04'),
-        ('${uid(41)}','${companyA}','test','outbound','PRODAT','Z03'),('${uid(42)}','${companyB}','test','inbound','PRODAT','Z04');
+    await db().exec(`INSERT INTO public.ediel_messages VALUES('${uid(40)}','${companyA}','test','inbound','PRODAT','Z04','2027-01-20T08:00:00+01:00'),
+        ('${uid(41)}','${companyA}','test','outbound','PRODAT','Z03','2027-01-20T08:00:00+01:00'),('${uid(42)}','${companyB}','test','inbound','PRODAT','Z04','2027-01-20T08:00:00+01:00');
       INSERT INTO public.customer_supply_periods VALUES('${uid(50)}','${companyA}','${mpA}','2027-02-15',null,'${uid(40)}')`)
     expect(await exemption({ period: uid(50), source: uid(40), effective: '2027-02-15T00:00:00+01:00' })).toBe('late_z04_same_start')
     expect(await exemption({ period: uid(50), source: uid(40), effective: '2027-03-01T00:00:00+01:00' })).toBeNull()
     expect(await exemption({ period: uid(50), source: uid(41), effective: '2027-02-15T00:00:00+01:00' })).toBeNull()
     expect(await exemption({ period: uid(50), source: uid(42), effective: '2027-02-15T00:00:00+01:00' })).toBeNull()
+  })
+
+  it('Z04 som kom i tid (före månadsgränsen) eller prövning före 2027-01-01 hålls av månadsspärren', async () => {
+    await db().exec(`INSERT INTO public.ediel_messages VALUES('${uid(43)}','${companyA}','test','inbound','PRODAT','Z04','2027-01-10T08:00:00+01:00'),
+        ('${uid(44)}','${companyA}','test','inbound','PRODAT','Z04',null),('${uid(45)}','${companyA}','test','inbound','PRODAT','Z04','2026-12-20T08:00:00+01:00');
+      INSERT INTO public.customer_supply_periods VALUES('${uid(51)}','${companyA}','${mpA}','2027-02-15',null,'${uid(43)}'),
+        ('${uid(52)}','${companyA}','${mpA}','2027-02-15',null,'${uid(44)}'),('${uid(53)}','${companyA}','${mpA}','2027-01-15',null,'${uid(45)}')`)
+    // Z04 mottagen 2027-01-10, gränsen är 2027-01-15 00:00: i tid, inget undantag.
+    expect(await exemption({ period: uid(51), source: uid(43), effective: '2027-02-15T00:00:00+01:00' })).toBeNull()
+    // Saknad mottagningstid: inget undantag.
+    expect(await exemption({ period: uid(52), source: uid(44), effective: '2027-02-15T00:00:00+01:00' })).toBeNull()
+    // Sen Z04 men prövning före 2027-01-01: inget undantag.
+    expect(await exemption({ period: uid(53), source: uid(45), effective: '2027-01-15T00:00:00+01:00', at: '2026-12-28T12:00:00+01:00' })).toBeNull()
+    expect(await exemption({ period: uid(53), source: uid(45), effective: '2027-01-15T00:00:00+01:00', at: '2027-01-02T12:00:00+01:00' })).toBe('late_z04_same_start')
   })
 
   it('ersätter månadsspärren med samma kropp som 20260930200545, utökad bara med undantaget', () => {
