@@ -27,6 +27,7 @@ import {assertRulebookAllowsSend, assertRegistryRulebookAllowsSend} from '@/lib/
 import { prepareEdielBusinessExpectationPlan, prepareEdielTechnicalExpectationPlan } from '@/lib/ediel/businessExpectations'
 import {prepareEdielMeteringMethodExpectationPlan} from '@/lib/ediel/meteringMethodExpectationPolicy'
 import {assertEdielSendLock} from './sendLock'
+import {resolveEdielSmtpFrom} from './smtpFromMailbox'
 import { inspectCmsRecipientCertificateSet } from './cmsRecipientSet'
 import { resolveSourceQualifiedNegativeFixtureForMessage } from '@/lib/ediel/testing/negativeFixtureAuthority'
 import { readProdatTransportRetryBasis } from '@/lib/ediel/recovery/transportRetry'
@@ -390,7 +391,10 @@ export async function sendEdielMessageViaSmtp(
   })
 
   const edielMail = assertEdielSmtpReadiness()
-  const from = edielMail.from
+  // A-SMTP-FROM: From is the Ediel mailbox address of this message lane.
+  const fromDecision = await resolveEdielSmtpFrom(message, edielMail.from)
+    .catch(() => ({ from: edielMail.from, source: 'configured_default' as const }))
+  const from = fromDecision.from
   const replyTo = edielMail.replyTo
 
   const extension = inferAttachmentExtension(message)
@@ -477,6 +481,7 @@ export async function sendEdielMessageViaSmtp(
       routeEncryptionMode,
       smtpProvider: edielMail.provider,
       senderLane: 'ediel_strato',
+      smtpFromSource: fromDecision.source,
       canonicalRawEdifactBeforePackaging: true,
     },
   }).catch((error) => {

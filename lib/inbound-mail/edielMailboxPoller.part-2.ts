@@ -16,7 +16,7 @@ import { supabaseService } from "@/lib/supabase/service"
 import {requireAiBiPersonalDataStorage} from '@/lib/ediel/aiBiPersonalDataStorage'
 import { unpackInboundSmimeIfNeeded } from "@/lib/ediel/transport/smime"
 import type { EdielMailboxRow, InboundEngineRunResult, InboundProcessingJobRow, InboundLeaseReceipt, PollMailboxResult, StoreInboundEmailInput } from './edielMailboxPoller.part-1'
-import { IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MAILBOX_POLL_PARTIAL, makeWorkerId, MULTIPLE_EDIFACT_ORIGINALS, readInboundLeaseReceipt, readRetainedImapMime, bufferToUtf8, diagnosticMessageCode, envInt, extractHeader, findExistingInboundEmail, isPlatformSharedMailbox, isPostgresUniqueViolation, isUnsafeBatch7aTransactionConflict, markMailboxPollFinished, markMailboxPollStarted, metadataBool, normalizeEnvironment, normalizeImapMailboxFolder, nowIso, parseInboundDedupeFacts, postgresErrorCode, postgresErrorMessage, resolveEffectiveMailboxForPolling, resolveMailboxPasswordFromSecretReference, sha256, splitMimeParts, stringOrNull } from './edielMailboxPoller.part-1'
+import { IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MAILBOX_POLL_PARTIAL, makeWorkerId, MULTIPLE_EDIFACT_ORIGINALS, readInboundLeaseReceipt, readRetainedImapMime, bufferToUtf8, diagnosticMessageCode, envInt, extractHeader, findExistingInboundEmail, isPlatformSharedMailbox, isPostgresUniqueViolation, isUnsafeBatch7aTransactionConflict, markMailboxPollFinished, markMailboxPollStarted, metadataBool, startMailboxLeaseHeartbeat, normalizeEnvironment, normalizeImapMailboxFolder, nowIso, parseInboundDedupeFacts, postgresErrorCode, postgresErrorMessage, resolveEffectiveMailboxForPolling, resolveMailboxPasswordFromSecretReference, sha256, splitMimeParts, stringOrNull } from './edielMailboxPoller.part-1'
 
 type VerifiedImapTransport = {
   identity: {
@@ -440,6 +440,7 @@ export async function pollEdielMailbox(input: {
     return result;
   }
 
+  const heartbeat = startMailboxLeaseHeartbeat(locked);
   try {
     const mailbox = resolveEffectiveMailboxForPolling(input.mailbox);
     if (!mailbox.imap_host || !mailbox.username) {
@@ -848,6 +849,7 @@ export async function pollEdielMailbox(input: {
 
     const partial = hasPendingSources;
     const complete = transportHold === null && !partial;
+    heartbeat.stop();
     const committed = await markMailboxPollFinished({
       claim: locked,
       ok: complete,
@@ -859,6 +861,7 @@ export async function pollEdielMailbox(input: {
     else result.errors.push("mailbox_poll_claim_lost");
     return result;
   } catch (error) {
+    heartbeat.stop();
     const message =
       error instanceof Error ? error.message : "Okänt pollingfel.";
     result.errors.push(message);

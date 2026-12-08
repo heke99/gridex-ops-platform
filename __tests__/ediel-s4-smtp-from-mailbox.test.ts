@@ -1,0 +1,53 @@
+// ediel-s4: A-SMTP-FROM
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const db = vi.hoisted(() => ({ rows: [] as Array<{ company_id: string | null; email_address: string | null }>, filters: [] as string[] }))
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    from: (table: string) => {
+      db.filters.push(`table:${table}`)
+      const chain = {
+        select: () => chain,
+        eq: (column: string, value: unknown) => { db.filters.push(`${column}=${String(value)}`); return chain },
+        or: (expr: string) => { db.filters.push(`or:${expr}`); return Promise.resolve({ data: db.rows, error: null }) },
+      }
+      return chain
+    },
+  },
+}))
+
+import { chooseEdielSmtpFrom, resolveEdielSmtpFrom } from '@/lib/ediel/transport/smtpFromMailbox'
+
+const message = { company_id: 'company-a', environment: 'test', sender_email: 'Ediel-A@Example.se' }
+
+describe('A-SMTP-FROM: From is the mailbox address', () => {
+  beforeEach(() => { db.rows = []; db.filters = [] })
+
+  it('uses the registered mailbox the original was delivered to, not the global sender', () => {
+    const decision = chooseEdielSmtpFrom(message, [
+      { company_id: 'company-a', email_address: 'ediel-a@example.se' },
+      { company_id: 'company-a', email_address: 'other-a@example.se' },
+    ], 'global@gridex.se')
+    expect(decision).toEqual({ from: 'ediel-a@example.se', source: 'message_mailbox' })
+  })
+
+  it('never uses another company mailbox even when the address matches', () => {
+    const decision = chooseEdielSmtpFrom(message, [{ company_id: 'company-b', email_address: 'ediel-a@example.se' }], 'global@gridex.se')
+    expect(decision).toEqual({ from: 'global@gridex.se', source: 'configured_default' })
+  })
+
+  it('falls back to the single company or shared mailbox for messages without a sender mailbox', () => {
+    expect(chooseEdielSmtpFrom({ ...message, sender_email: null }, [{ company_id: 'company-a', email_address: 'a@x.se' }], 'g@x.se'))
+      .toEqual({ from: 'a@x.se', source: 'company_mailbox' })
+    expect(chooseEdielSmtpFrom({ ...message, sender_email: null }, [{ company_id: null, email_address: 'shared@x.se' }], 'g@x.se'))
+      .toEqual({ from: 'shared@x.se', source: 'shared_mailbox' })
+    expect(chooseEdielSmtpFrom({ ...message, sender_email: null }, [{ company_id: 'company-a', email_address: 'a@x.se' }, { company_id: 'company-a', email_address: 'b@x.se' }], 'g@x.se'))
+      .toEqual({ from: 'g@x.se', source: 'configured_default' })
+  })
+
+  it('reads only active mailboxes of the message company/shared scope and environment', async () => {
+    db.rows = [{ company_id: 'company-a', email_address: 'ediel-a@example.se' }]
+    await expect(resolveEdielSmtpFrom(message, 'global@gridex.se')).resolves.toEqual({ from: 'ediel-a@example.se', source: 'message_mailbox' })
+    expect(db.filters).toEqual(['table:ediel_mailboxes', 'environment=test', 'is_active=true', 'or:company_id.eq.company-a,company_id.is.null'])
+  })
+})
