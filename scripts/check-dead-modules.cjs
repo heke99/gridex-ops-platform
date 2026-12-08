@@ -26,7 +26,7 @@ const path = require('path')
 const { spawnSync } = require('child_process')
 const ts = require('typescript')
 
-const MAX_ENTRIES_CEILING = 14
+const MAX_ENTRIES_CEILING = 13
 const CEILING_PATTERN = /^const MAX_ENTRIES_CEILING = \d+$/m
 const KNOWN_REASONS = new Set(['locked_evidence', 'source_text_reference', 'runtime_path_reference'])
 const CODE = /\.(?:ts|tsx|js|jsx|cjs|mjs|mts|cts)$/
