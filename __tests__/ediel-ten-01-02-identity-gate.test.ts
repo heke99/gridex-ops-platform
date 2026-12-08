@@ -85,7 +85,7 @@ describe('TEN-02 own legal Ediel id; shared mailbox is transport only',()=>{
   expect(context.senderEdielId).not.toBe(gridex);expect(context.representedByTransportAgent).toBe(false)
  })
  it('uses a transport agent only from an explicit, distinct relation; the legal id stays the tenant own',async()=>{
-  io.rows.tenant_counterparty_relations=[{...scope,id:'rel',counterparty_actor_id:'gridex-actor',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['DDQ'],svk_approved_on:'2026-01-02'}]
+  io.rows.tenant_counterparty_relations=[{...scope,id:'rel',counterparty_actor_id:'gridex-actor',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['energy_service_company'],svk_approved_on:'2026-01-02'}]
   const identity=await resolveCanonicalTenantEdielIdentity({companyId:company,environment:'test'})
   expect(identity).toMatchObject({legalEdielId:legal,transportEdielId:gridex,representedByTransportAgent:true,transportRelationId:'rel'})
   io.rows.platform_actor_identifiers=[{id:'x',actor_id:'gridex-actor',identifier_type:'EdielId',identifier_value:legal,valid_from:null,valid_to:null}]

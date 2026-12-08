@@ -4,9 +4,10 @@
 // till steg 12 i Ediel-rättningsplanen. Databasen loggar före- och efterläge
 // i ediel_gate_admin_audit; här loggas dessutom adminhändelsen.
 import { revalidatePath } from 'next/cache'
-import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { requireAdminActionAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { adminSetEdielActorIdentifier, adminSetEdielMessageCapability } from '@/lib/ediel/capabilityGates'
+import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? '').trim()
@@ -49,6 +50,24 @@ export async function setEdielActorIdentifierAction(formData: FormData) {
     companyId, actorUserId: admin.userId, action: 'ediel_identity.set', label: `Ediel-id satt till ${result.edielId}`,
     entityType: 'tenant_actor_identifiers', entityId: companyId, source: 'platform_go_live_superadmin',
     metadata: { reason: text(formData, 'reason'), ediel_id: result.edielId },
+  })
+  revalidatePath(`/admin/platform/go-live/${companyId}`)
+}
+
+/** Operatörsåtgärden "köa om" med nytt UNB/0020. Bolaget är sessionens; SQL
+ * prövar dessutom operatörens medlemskap och sändbehörighet i bolaget. */
+export async function requeueEdielOutboundAction(formData: FormData) {
+  const actor = await requireAdminActionAccess({ allOf: ['communication.read', 'communication.send'] })
+  const companyId = text(formData, 'company_id')
+  if (!actor.companyId || actor.companyId !== companyId) throw new Error('Åtgärden gäller bara det egna bolaget.')
+  const outboxId = text(formData, 'outbox_id')
+  const reason = text(formData, 'reason')
+  const result = await requeueEdielOutboundWithNewInterchange({ companyId, outboxId, actorUserId: actor.userId, reason })
+  await logAdminActionAndUsage({
+    companyId, actorUserId: actor.userId, action: 'ediel_outbox.requeue_new_interchange',
+    label: `Ediel-sändning köad om med nytt UNB/0020 ${result.interchangeReference}`,
+    entityType: 'ediel_outbox', entityId: result.outboxId, source: 'ediel_operator',
+    metadata: { reason, original_outbox_id: outboxId, new_message_id: result.messageId, requeue_id: result.requeueId },
   })
   revalidatePath(`/admin/platform/go-live/${companyId}`)
 }

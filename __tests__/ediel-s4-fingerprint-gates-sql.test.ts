@@ -69,6 +69,10 @@ beforeAll(async () => {
   await db.exec(routeHistory.slice(routeHistory.indexOf('create or replace function public.gridex_capture_ediel_route_profile_history'), routeHistory.lastIndexOf('commit;')))
   await db.exec(migration('20260930165148_ediel_monotonic_route_security_dependencies.sql'))
   await db.exec(migration('20261208800000_ediel_capability_fingerprint_gates.sql'))
+  await db.exec(`alter table ediel_messages add column interchange_reference text, add column related_message_id uuid, add column created_at timestamptz not null default now();
+   create table public.ediel_outbox(id uuid primary key default gen_random_uuid(),company_id uuid,ediel_message_id uuid not null,status text not null,lock_key text not null unique,payload jsonb not null default '{}',attempts integer not null default 0,last_error text,queued_at timestamptz,created_by uuid,updated_by uuid,created_at timestamptz not null default now());
+   alter table tenant_counterparty_relations add column mandate_roles text[] not null default array[]::text[]`)
+  await db.exec(migration('20261208801000_ediel_requeue_new_interchange.sql'))
   await db.exec(`insert into companies values('${company}'),('${otherCompany}');insert into platform_runtime_readiness values(true,true);
    insert into ediel_messages values('${message}','${company}','production','outbound','PRODAT','Z01',repeat('a',64),'UNB+UNOC:3+54321:14+91101:14+260930:1200+I++23-DDQ-PRODAT''UNH+1+PRODAT:D:97A:UN:E2SE6A''BGM+Z01+DOC+9''CCI++Z13''CAV+Z22''','${uid(4)}','${uid(5)}','${uid(100)}','${uid(101)}',null,'queued','{}');
    insert into ediel_rule_packs values('${uid(100)}','PRODAT','electricity','active',repeat('a',64),'26.A','3','2000-01-01',null);
@@ -228,4 +232,60 @@ it('fingeravtrycket i SQL är samma som i TypeScript', async () => {
   const sql = await db.query<{ fp: string }>('select gridex_ediel_readiness.capability_fingerprint_v1($1::jsonb) fp', [JSON.stringify(components)])
   expect(sql.rows[0].fp).toBe(fingerprint)
   expect(fingerprint).toBe(createHash('sha256').update(JSON.stringify({ bundleHash: components.bundleHash, editionHash: components.editionHash, migrationHead: components.migrationHead })).digest('hex'))
+})
+
+describe('köa om med nytt UNB/0020', () => {
+  const original = uid(800), outbox = uid(801), operator = uid(802)
+  const raw = "UNB+UNOC:3+54321:14+91101:14+261208:1200+OLDREF++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z01+DOC+9'UNT+3+1'UNZ+1+OLDREF'"
+  const requeue = (newRaw: string, ref: string, actor = operator, box = outbox, c = company) => db.query<{ r: { messageId: string; outboxId: string } }>(
+    'select public.ediel_requeue_outbound_new_interchange_v1($1,$2,$3,$4,$5,$6) r', [c, box, actor, newRaw, ref, 'Mottagaren svarade inte'])
+  beforeAll(async () => {
+    await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,interchange_reference,parsed_payload) values($1,$2,'production','outbound','PRODAT','Z01',$3,'failed','OLDREF','{"k":1}')`, [original, company, raw])
+    await db.query(`insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,last_error,attempts) values($1,$2,$3,'failed','orig-lock','smtp 550',3)`, [outbox, company, original])
+    await db.query(`insert into user_profiles values($1,'active')`, [operator])
+  })
+
+  it('kräver operatör med medlemskap och sändbehörighet i just detta bolag', async () => {
+    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF1'), 'NEWREF1')).rejects.toThrow(/ediel_requeue_actor_forbidden/)
+    await db.query(`insert into company_memberships values($1,$2,'active',true)`, [otherCompany, operator])
+    await db.query(`insert into company_permissions_fixture values($1,$2,'communication.send')`, [otherCompany, operator])
+    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF1'), 'NEWREF1')).rejects.toThrow(/ediel_requeue_actor_forbidden/)
+    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF1'), 'NEWREF1', operator, outbox, otherCompany)).rejects.toThrow(/ediel_requeue_outbox_not_found/)
+    await db.query(`insert into company_memberships values($1,$2,'active',true)`, [company, operator])
+    await db.query(`insert into company_permissions_fixture values($1,$2,'communication.send')`, [company, operator])
+  })
+
+  it('vägrar återanvänt id och ändrat affärsinnehåll', async () => {
+    await expect(requeue(raw, 'OLDREF')).rejects.toThrow(/interchange_reference_not_new/)
+    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF1').replace('BGM+Z01+DOC', 'BGM+Z01+XXX'), 'NEWREF1')).rejects.toThrow(/interchange_reference_not_new/)
+  })
+
+  it('skapar nytt meddelande och ny outbox-post, länkar och journalför, originalet orört', async () => {
+    const snapshot = async () => (await db.query('select to_jsonb(m)::text m from ediel_messages m where id=$1 union all select to_jsonb(o)::text from ediel_outbox o where id=$2', [original, outbox])).rows
+    const before = await snapshot()
+    const result = (await requeue(raw.replaceAll('OLDREF', 'NEWREF1'), 'NEWREF1')).rows[0].r
+    expect(await snapshot()).toEqual(before)
+    const created = (await db.query<Record<string, unknown>>('select status,interchange_reference,related_message_id,raw_payload,parsed_payload,company_id from ediel_messages where id=$1', [result.messageId])).rows[0]
+    expect(created).toMatchObject({ status: 'queued', interchange_reference: 'NEWREF1', related_message_id: original, company_id: company, parsed_payload: { k: 1 } })
+    expect(String(created.raw_payload).replaceAll('NEWREF1', 'OLDREF')).toBe(raw)
+    const box = (await db.query<Record<string, unknown>>('select status,ediel_message_id,attempts,last_error,payload from ediel_outbox where id=$1', [result.outboxId])).rows[0]
+    expect(box).toMatchObject({ status: 'queued', ediel_message_id: result.messageId, attempts: 0, last_error: null, payload: { requeueOfOutboxId: outbox } })
+    const journal = (await db.query<Record<string, unknown>>('select original_status,original_interchange_reference,new_interchange_reference,actor_user_id from ediel_outbound_requeues where original_message_id=$1', [original])).rows
+    expect(journal).toEqual([{ original_status: 'failed', original_interchange_reference: 'OLDREF', new_interchange_reference: 'NEWREF1', actor_user_id: operator }])
+    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF2'), 'NEWREF2')).rejects.toThrow(/already_superseded/)
+    await expect(db.exec('delete from ediel_outbound_requeues')).rejects.toThrow(/ediel_scoped_evidence_immutable/)
+  })
+
+  it('en köad sändning kan inte köas om', async () => {
+    const queued = (await db.query<{ id: string }>(`select id from ediel_outbox where status='queued' limit 1`)).rows[0].id
+    await expect(requeue('x', 'NEWREF3', operator, queued)).rejects.toThrow(/status_not_requeueable/)
+  })
+})
+
+describe('mandatroller prövas mot bolagets roller', () => {
+  it('ett ombud kan inte få mandat för en roll som bolaget inte har', async () => {
+    await expect(db.query(`insert into tenant_counterparty_relations(id,company_id,environment,relation_type,is_enabled,mandate_roles) values($1,$2,'production','ediel_transport_agent',true,array['grid_owner'])`, [uid(900), company]))
+      .rejects.toThrow(/ediel_transport_agent_mandate_role_not_held/)
+    await db.query(`insert into tenant_counterparty_relations(id,company_id,environment,relation_type,is_enabled,mandate_roles) values($1,$2,'production','ediel_transport_agent',true,array['electricity_supplier'])`, [uid(901), company])
+  })
 })

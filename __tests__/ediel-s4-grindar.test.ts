@@ -183,7 +183,7 @@ describe('ombudsavtalet kontrolleras i drift', () => {
     }
   })
   const relation = (extra: Record<string, unknown>) => ({ ...scope, id: 'rel', counterparty_actor_id: 'agent', relation_type: 'ediel_transport_agent', is_enabled: true, ...extra })
-  const agreement = { edi_agreement_reference: 'EDI-1', edi_agreement_signed_on: '2026-01-01', mandate_roles: ['DDQ'], svk_approved_on: '2026-01-02' }
+  const agreement = { edi_agreement_reference: 'EDI-1', edi_agreement_signed_on: '2026-01-01', mandate_roles: ['electricity_supplier'], svk_approved_on: '2026-01-02' }
 
   it.each([
     ['EDI-avtal', { edi_agreement_reference: null }],
@@ -193,6 +193,12 @@ describe('ombudsavtalet kontrolleras i drift', () => {
     io.rows.tenant_counterparty_relations = [relation({ ...agreement, ...missing })]
     await expect(resolveCanonicalTenantEdielIdentity({ companyId: company, environment: 'production' }))
       .rejects.toThrow(`tenant_ediel_transport_agent_agreement_incomplete:${company}:production:${gap}`)
+  })
+
+  it('ett mandat för en roll som bolaget inte har just nu löses inte', async () => {
+    io.rows.tenant_counterparty_relations = [relation({ ...agreement, mandate_roles: ['grid_owner'] })]
+    await expect(resolveCanonicalTenantEdielIdentity({ companyId: company, environment: 'production' }))
+      .rejects.toThrow('tenant_ediel_transport_agent_mandate_role_not_held')
   })
 
   it('ett ombud med komplett avtal löses', async () => {
@@ -216,5 +222,34 @@ describe('omsändning med nytt UNB/0020', () => {
     expect(() => assertNewInterchangeReference({ originalReference: 'REF1', resendReference: 'REF1' })).toThrow('ediel_interchange_reference_reused')
     expect(() => assertNewInterchangeReference({ originalReference: 'REF1', resendReference: 'REF2' })).not.toThrow()
     expect(['blocked', 'failed', 'delivery_uncertain', 'sent', 'queued'].map(isRequeueableOutboundStatus)).toEqual([true, true, true, false, false])
+  })
+})
+
+describe('operatörsåtgärden köa om', () => {
+  it('skickar ny referens och omskrivet innehåll till databasens enda väg, och vägrar fel status', async () => {
+    const { requeueEdielOutboundWithNewInterchange } = await import('@/lib/ediel/outbox/requeueOutbound')
+    const { supabaseService } = await import('@/lib/supabase/service')
+    const outboxId = '44444444-4444-4444-8444-444444444444', messageId = '55555555-5555-4555-8555-555555555555'
+    const raw = "UNB+UNOC:3+54321:14+91101:14+261208:1200+OLDREF++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'UNT+2+1'UNZ+1+OLDREF'"
+    const rows: Record<string, Record<string, unknown>> = {
+      ediel_outbox: { id: outboxId, company_id: company, ediel_message_id: messageId, status: 'failed' },
+      ediel_messages: { id: messageId, company_id: company, direction: 'outbound', status: 'failed', raw_payload: raw, interchange_reference: 'OLDREF' },
+    }
+    const single = (table: string): unknown => {
+      const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: rows[table], error: null }) }
+      return q
+    }
+    const from = vi.spyOn(supabaseService as unknown as { from: (t: string) => unknown }, 'from').mockImplementation(single)
+    try {
+      io.rpc.mockResolvedValue({ data: { requeueId: 'q', messageId: 'new', outboxId: 'newbox', interchangeReference: 'NEWREF' }, error: null })
+      await requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, () => 'NEWREF')
+      expect(io.rpc).toHaveBeenCalledWith('ediel_requeue_outbound_new_interchange_v1', expect.objectContaining({
+        p_company_id: company, p_outbox_id: outboxId, p_new_interchange_reference: 'NEWREF', p_new_raw_payload: raw.replaceAll('OLDREF', 'NEWREF') }))
+      rows.ediel_outbox = { ...rows.ediel_outbox, status: 'sent' }
+      await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, () => 'NEWREF'))
+        .rejects.toThrow('ediel_requeue_status_not_requeueable')
+    } finally {
+      from.mockRestore()
+    }
   })
 })

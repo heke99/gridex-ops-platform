@@ -187,6 +187,14 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
     throw new Error(`tenant_ediel_transport_agent_agreement_incomplete:${input.companyId}:${input.environment}:${agreementGaps.join(',')}`)
   }
 
+  // Mandatet ska avse roller som bolaget har just nu (tenant_actor_roles).
+  const heldRoles = new Set(roleCodes.map((role) => role.toUpperCase()))
+  const mandateRoles = (Array.isArray(relation.mandate_roles) ? relation.mandate_roles : []).map((role) => String(role).trim().toUpperCase())
+  const unheld = mandateRoles.filter((role) => !heldRoles.has(role))
+  if (unheld.length > 0) {
+    throw new Error(`tenant_ediel_transport_agent_mandate_role_not_held:${input.companyId}:${input.environment}:${unheld.join(',')}`)
+  }
+
   const transportActorId = clean(relation.counterparty_actor_id)
   if (!transportActorId) throw new Error(`tenant_ediel_transport_agent_actor_missing:${input.companyId}:${input.environment}`)
   const transportEdielId = await platformActorEdielId(transportActorId, evaluation)
