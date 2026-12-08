@@ -11,9 +11,21 @@ const facility = '735999000000001234'
 const from = '2026-10-12T01:00:00.000Z'
 const latest = '2026-10-12T02:00:00.000Z'
 const to = '2026-10-12T03:00:00.000Z'
+const siteId = '00000000-0000-4000-8000-000000000003'
+const pointId = '00000000-0000-4000-8000-000000000004'
+// The Portal Bundle shows values only inside confirmed supply: one active delivery covers the fixture.
+const supplyAuthority = {
+  points: [{ id: pointId, company_id: companyId, customer_id: customerId, site_id: siteId, customer_site_id: siteId, status: 'active' }],
+  point_count: 1,
+  periods: [{
+    id: '00000000-0000-4000-8000-000000000005', company_id: companyId, customer_id: customerId, metering_point_id: pointId,
+    status: 'active', actual_start_date: '2026-10-01', actual_end_date: null, end_date: null,
+    market_start_at: '2026-09-30T22:00:00.000Z', market_end_at: null, market_state_version: 1,
+  }],
+  period_count: 1,
+}
 const emptyBundleTables = new Set([
   'customer_contracts',
-  'customer_sites',
   'metering_points',
   'customer_legal_acceptances',
   'powers_of_attorney',
@@ -59,6 +71,12 @@ vi.mock('@/lib/supabase/service', () => ({
         expect(url.origin).toBe('http://127.0.0.1:54321')
         const table = url.pathname.split('/').at(-1)
         if (table && emptyBundleTables.has(table)) return Response.json([])
+        if (table === 'gridex_portal_consumption_authority_v1') return Response.json(supplyAuthority)
+        if (table === 'customer_sites') {
+          // The Bundle's site list stays empty; the supply authority reads the customer's site ids.
+          return Response.json(url.searchParams.get('select') === 'id,company_id,customer_id'
+            ? [{ id: siteId, company_id: companyId, customer_id: customerId }] : [])
+        }
         if (table !== 'normalized_metering_values') throw new Error(`Unsupported synthetic table ${table}`)
         io.queries.push(url)
         if (io.remainingSchemaFallbacks > 0) {
@@ -102,7 +120,7 @@ import { logCustomerPortalSuccess } from '@/lib/customer-portal/externalApi'
 function reading(id: number, quantity: number, start: string, end: string): Row {
   return {
     id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
-    company_id: companyId, customer_id: customerId, facility_id: facility,
+    company_id: companyId, customer_id: customerId, facility_id: facility, metering_point_id: pointId,
     period_start: start, period_end: end, quantity_kwh: quantity, resolution: 'PT60M',
     status: 'stored', revision_status: 'current', created_at: latest,
   }
@@ -177,8 +195,9 @@ describe('latest revisions in Customer metering responses', () => {
     const second = await (await getMeteringValues(new NextRequest(`${path}?${params}`))).json()
     expect([...first.data, ...second.data].map((row: Row) => row.quantity_kwh)).toEqual([2.25, 1.75])
     for (const query of io.queries) expect(query.searchParams.get('order')).toBe('period_start.desc,id.desc')
-    expect(io.queries[0].searchParams.getAll('period_start')).toEqual([])
-    expect(io.queries[1].searchParams.getAll('period_start')).toEqual([`lte.${latest}`])
+    // The coarse bound of the customer's supply (active since 2026-10-01) precedes the cursor bound.
+    expect(io.queries[0].searchParams.getAll('period_start')).toEqual(['gte.2026-09-30T22:00:00.000Z'])
+    expect(io.queries[1].searchParams.getAll('period_start')).toEqual(['gte.2026-09-30T22:00:00.000Z', `lte.${latest}`])
   })
 
   it.each([0, 1, 2])('filters before the Portal Bundle limit through %i schema fallbacks', async fallbacks => {

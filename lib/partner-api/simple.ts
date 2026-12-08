@@ -27,11 +27,14 @@ import { PARTNER_API_VERSION, partnerOpenApi } from './openApi'
 import {
   MAX_PARTNER_MEASUREMENT_PAGE_SIZE,
   partnerMeasurementAfterFilter,
+  partnerMeasurementsWithinSupply,
   partnerSeriesReference,
   readCompletePartnerMeasurements,
   readPartnerMeasurementPage,
+  readPartnerSupplyWindows,
   type PartnerMeasurementKey,
 } from './measurementRead'
+import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmInvoiceDate, stockholmNextDayStartUtc } from './partnerTime'
 
@@ -1158,10 +1161,14 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
       resource: `partner_site_measurements:${site.id}:${from}:${to}:${resolution}`,
     }
     const cursor = paged ? decodePortalCursor({ ...cursorScope, cursor: cursorParam }) : null
+    // The customer's supply windows bound the read, so pages are spent on its own candidates.
+    const owner = { companyId: context.client.company_id, customerId: String(customer.id) }
+    const windows = await readPartnerSupplyWindows(owner)
+    const bounds = supplyWindowBounds(windows)
     const readPage = (after: PartnerMeasurementKey | null, size: number) => {
       let query = supabaseService
         .from('normalized_metering_values')
-        .select('id,period_start,quantity_kwh,direction,metering_point_id')
+        .select('id,company_id,customer_id,period_start,period_end,quantity_kwh,direction,metering_point_id')
         .eq('company_id', context.client.company_id)
         .eq('customer_site_id', site.id)
         // Only the current revision; replaced/superseded/void corrections are filtered before the limit.
@@ -1172,16 +1179,21 @@ async function getMeasurements(request: NextRequest, customerReference: string, 
         .gte('period_start', stockholmDayStartUtc(from).toISOString())
         .lt('period_start', stockholmNextDayStartUtc(to).toISOString())
         .in('resolution', resolutionValues)
+      if (bounds) query = query.gte('period_start', bounds.from)
+      if (bounds?.to) query = query.lt('period_start', bounds.to)
       if (after) query = query.or(partnerMeasurementAfterFilter(after))
       return query
         .order('period_start', { ascending: true })
         .order('id', { ascending: true })
         .limit(size)
     }
+    // Without a delivery there is nothing to read; the walk ends with an empty page.
     const page = paged
-      ? await readPartnerMeasurementPage(readPage, cursor ? { period_start: cursor.orderValue, id: cursor.id } : null, pageSize)
+      ? bounds ? await readPartnerMeasurementPage(readPage, cursor ? { period_start: cursor.orderValue, id: cursor.id } : null, pageSize) : { rows: [], next: null }
       : null
-    const rows = page ? page.rows : await readCompletePartnerMeasurements(readPage)
+    const completeRows = page ? [] : bounds ? await readCompletePartnerMeasurements(readPage) : []
+    // Only the customer's own deliveries; a paged walk keeps the scanned page's continuation.
+    const rows = partnerMeasurementsWithinSupply(owner, page ? page.rows : completeRows, windows)
     const measurements = rows.map((row) => ({
       timestamp: row.period_start,
       // quantity_kwh is the canonical kWh amount normalized at ingest (source Wh/MWh already converted);

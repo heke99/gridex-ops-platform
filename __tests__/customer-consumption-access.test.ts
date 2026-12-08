@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { consumptionWindows, meterValueWithinSupply, needsVerifiedSupplyEnd } from '@/lib/customer-portal/consumptionAccess'
 const scope = { companyId: 'company-a', customerId: 'customer-a' }
 const site = { id: 'site-a', company_id: scope.companyId, customer_id: scope.customerId }
@@ -20,11 +20,18 @@ describe('confirmed customer consumption authority', () => {
   it.each(['planned', 'cancelled', 'rejected', 'terminated'])('does not grant %s supply', status => {
     expect(consumptionWindows(scope, [site], [point], [{ ...period, status }])).toEqual([])
   })
+  // An inconsistent period fails closed on its own: it grants no window (ediel-defect D-1-PORTAL-BUNDLE).
   it('holds a confirmed period without a canonical market instant', () => {
-    expect(() => consumptionWindows(scope, [site], [point], [{ ...period, market_start_at: null }])).toThrow('Confirmed supply authority unavailable')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(consumptionWindows(scope, [site], [point], [{ ...period, market_start_at: null }])).toEqual([])
+    expect(warn).toHaveBeenCalledWith(expect.any(String), { periodId: period.id, reason: 'Confirmed supply authority unavailable' })
+    warn.mockRestore()
   })
   it('requires the actual end for ended supply', () => {
-    expect(() => consumptionWindows(scope, [site], [point], [{ ...period, actual_end_date: null }])).toThrow('Unverified supply end')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(consumptionWindows(scope, [site], [point], [{ ...period, actual_end_date: null }])).toEqual([])
+    expect(warn).toHaveBeenCalledWith(expect.any(String), { periodId: period.id, reason: 'Unverified supply end' })
+    warn.mockRestore()
   })
   it('uses the current version of an independently verified exclusive end', () => {
     const ended = {
@@ -103,7 +110,9 @@ describe('normal Z05 delivery day and exclusive market cutoff', () => {
   })
 
   it('holds ended supply when the exact proof is absent or stale', () => {
-    expect(() => consumptionWindows(scope, [site], [point], [end])).toThrow('Unverified supply end')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(consumptionWindows(scope, [site], [point], [end])).toEqual([])
+    warn.mockRestore()
     expect(() => consumptionWindows(scope, [site], [point], [end], [
       { ...proof, market_state_version: end.market_state_version - 1 },
     ])).toThrow('Mismatched verified supply end')
@@ -136,12 +145,18 @@ describe('grid-owner confirmed move-in awaiting activation', () => {
     expect(windows[0].from).toBe('2026-03-28T23:00:00.000Z')
   })
   it('still holds a confirmation without the planned market instant', () => {
-    expect(() => consumptionWindows(scope, [site, site2], [point, point2], [{ ...awaiting, market_start_at: null }])).toThrow('Confirmed supply authority unavailable')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const windows = consumptionWindows(scope, [site, site2], [point, point2], [period, { ...awaiting, market_start_at: null }])
+    expect(windows.map(window => window.from)).toEqual(['2026-03-28T23:00:00.000Z'])
+    expect(warn).toHaveBeenCalledWith(expect.any(String), { periodId: awaiting.id, reason: 'Confirmed supply authority unavailable' })
+    warn.mockRestore()
   })
   it('still verifies ownership of the awaiting site', () => {
     expect(() => consumptionWindows(scope, [site, { ...site2, customer_id: 'customer-b' }], [point, point2], [awaiting])).toThrow('Unverified supply ownership')
   })
   it('still requires an actual start for active supply', () => {
-    expect(() => consumptionWindows(scope, [site2], [point2], [{ ...awaiting, status: 'active' }])).toThrow('Confirmed supply authority unavailable')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    expect(consumptionWindows(scope, [site2], [point2], [{ ...awaiting, status: 'active' }])).toEqual([])
+    warn.mockRestore()
   })
 })

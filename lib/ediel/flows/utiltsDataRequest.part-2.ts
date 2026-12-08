@@ -6,7 +6,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {requireDataRequestStructure} from '@/lib/ediel/sources/dataRequestStructure'
 import {dataRequestLegalParties} from '@/lib/ediel/sources/dataRequestLegalParties'
 // Extracted from utiltsDataRequest.ts; keep public imports on the facade module.
-import { applyCertifiedUtiltsAckPolicy } from '@/lib/ediel/rulebook/utiltsAckPolicy'
+import { applyCertifiedUtiltsAckPolicy, verifyUtiltsTestRunForAckOverride } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from '@/lib/masterdata/db'
 import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
@@ -557,8 +557,10 @@ export async function processInboundUtiltsMessage(params: {
     return {message,matchedDataRequest:canonicalLinks.matchedDataRequest,ackIds:[],internalReviewRequired:true,outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
   }
   const structuralDecisionRequired = structuralQualification.hasInternalReview || structuralQualification.hasNationalMismatch
+  // Test-centre fixtures apply only to a verified test run; production keeps the canonical plan.
+  const verifiedTestRun = structuralDecisionRequired ? null : await verifyUtiltsTestRunForAckOverride({ message, testCaseCode: runtimeTestCaseCode })
   const ackPlan = structuralDecisionRequired ? runtime.ackPlan : applyCertifiedUtiltsAckPolicy({
-    runtime, testCaseCode: runtimeTestCaseCode,
+    runtime, message, testCaseCode: runtimeTestCaseCode, verifiedTestRun,
   })
   let transactionDispositions = runtime.transactionDispositions
   let transactionPersistenceResults: Awaited<ReturnType<typeof persistUtiltsTransactionResults>> = []
@@ -749,7 +751,7 @@ export async function processInboundUtiltsMessage(params: {
   normalizedPayload.utiltsTransactionDispositions = transactionDispositions
   normalizedPayload.utiltsTransactionPersistenceResults = transactionPersistenceResults
   const forcedPositiveTgtAckPlan =
-    !structuralDecisionRequired && (runtimeTestCaseCode === 'U3.1.1' || runtimeTestCaseCode === 'U3.1.2')
+    !structuralDecisionRequired && verifiedTestRun !== null && (runtimeTestCaseCode === 'U3.1.1' || runtimeTestCaseCode === 'U3.1.2')
   const shouldRejectByAckPlan =
     ackPlan.contrlOutcome === 'negative' ||
     ackPlan.shouldSendUtiltsErr ||

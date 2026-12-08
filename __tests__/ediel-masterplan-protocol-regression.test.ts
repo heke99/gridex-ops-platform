@@ -23,7 +23,7 @@ describe('masterplan PRODAT parent applicability', () => {
   it('omits Z14N parent groups at construction even when customer and site data are populated', () => {
     const context = {
       code: 'Z14' as const, bgmReference: 'MESSAGE', transactionReference: 'CASE',
-      senderEdielId: '12345', receiverEdielId: '54321', customerName: 'TEST CUSTOMER',
+      senderEdielId: '12345', legalSenderId: '12345', receiverEdielId: '54321', customerName: 'TEST CUSTOMER',
       customerId: 'CUSTOMER', meterPointId: 'OBJECT', siteAddress: 'TEST STREET',
     }
     const rejected = buildProfiledProdatSegments({ context, variant: 'N', mode: 'test', generatedAt: new Date('2026-09-15T12:00:00Z') })

@@ -1,4 +1,4 @@
-import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
+import { resolveCanonicalEdielPolicy, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { UTILTS_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/utiltsRulebook'
 
 export type UtiltsInboundBusinessOutcomeKind =
@@ -121,6 +121,29 @@ export function resolveUtiltsInboundBusinessOutcome(policy: CanonicalEdielPolicy
   if (semantics.businessEffect === 'deliver_values') return dataOutcome(policy)
 
   throw new Error(`utilts_inbound_business_effect_unmapped:${policy.code}:${semantics.businessEffect}`)
+}
+
+/**
+ * Whether a received UTILTS has a canonical metering-value writer: its canonical
+ * outcome allows metering-value ingest (actual E30/E66 values). Fails closed:
+ * a message whose policy cannot be resolved has no writer and must be held.
+ */
+export function receivedUtiltsHasCanonicalMeteringWriter(input: {
+  messageCode: string
+  applicationReference: string | null
+  referenceDate: string
+}): boolean {
+  try {
+    return resolveUtiltsInboundBusinessOutcome(resolveCanonicalEdielPolicy({
+      family: 'UTILTS',
+      messageCode: input.messageCode,
+      direction: 'inbound',
+      referenceDate: input.referenceDate,
+      applicationReference: input.applicationReference,
+    })).allowMeteringValueIngest
+  } catch {
+    return false
+  }
 }
 
 /** Coverage assertion: every canonical UTILTS/UTILTS_ERR profile must be capable

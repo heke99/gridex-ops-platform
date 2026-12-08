@@ -73,8 +73,10 @@ export type ProdatEngineProductionContext = ProdatDateInputs & Omit<ProdatMeterR
   transactionReference: string
   senderEdielId: string
   receiverEdielId: string
-  /** Legal counterparties may differ from the technical UNB routing actors. */
-  legalSenderId?: string | null
+  /** Legal counterparties may differ from the technical UNB routing actors.
+   * NAD+FR (P26.A field 207) is always the legal sender: the UNB sender, which
+   * is the ombud for a represented tenant, is never a substitute. */
+  legalSenderId: string
   legalReceiverId?: string | null
   legalSenderCountry?: string | null
   legalReceiverCountry?: string | null
@@ -123,6 +125,11 @@ export type ProdatEngineProductionContext = ProdatDateInputs & Omit<ProdatMeterR
    */
   reportingContext?:ExpectedContext
   dependentConditionFacts?: ProdatDependentConditionFacts | null
+}
+
+/** Context accepted only by the legacy renderProdat26A adapter; see engine.ts. */
+export type ProdatLegacyAdapterContext = Omit<ProdatEngineProductionContext, 'legalSenderId'> & {
+  legalSenderId?: string | null
 }
 
 export type ProdatEngineInput = {

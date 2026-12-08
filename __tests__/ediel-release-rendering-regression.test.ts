@@ -10,7 +10,7 @@ import type { ProdatEngineProductionContext } from '@/lib/ediel/prodat/types'
 // No transport, database, portal or real customer is involved.
 const context: ProdatEngineProductionContext = {
   code: 'Z18', bgmReference: 'DOC', transactionReference: 'CASE',
-  senderEdielId: '12345', receiverEdielId: '54321', meterPointId: '735999999999999999',
+  senderEdielId: '12345', legalSenderId: '12345', receiverEdielId: '54321', meterPointId: '735999999999999999',
   customerId: 'SYNTHETIC', customerName: 'Synthetic User', customerIdAgency: '89',
   customerCountry: 'SE', reasonForTransaction: 'S17', permissionId: 'PERMIT',
   permissionEndReason: '1', permissionTimestamp: '202609171230', permissionEndDate: '202611151330',

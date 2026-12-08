@@ -238,7 +238,7 @@ function selections(id, company, user, lines = [], postalCode = '', city = '') {
     invoiceeObjects:[{meteringPointId:id,identityAgency:'9',endUser:{identity,address},invoicee:{identity,nameLines:['Invoicee'],address,availability:lines.length?'available':'unavailable'},event:{state:'none',reference:'no invoice-address change'},source:provenance}] }
 }
 for (const requestAck of [undefined,false,true]) test(`generic PRODAT alternate serializer ignores BGM requestAck=${requestAck} for technical ACK`, async () => {
-  const a = await api, input = {companyId:'test',role:'supplier',businessCode:'Z03',sender:{edielId:'12345'},receiver:{edielId:'54321'},
+  const a = await api, input = {companyId:'test',role:'supplier',businessCode:'Z03',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},
     meteringPoint:{id:'OBJECT'},customer:{id:'CUSTOMER',idAgency:'89',name:'Customer'},
     dates:{createdAt:NOW,startDate:'2026-10-01'},codedAttributes:{Z13:'Z22'},references:{documentReference:'DOC+1',LI:'CASE'},
     requestAck,environment:'test',dependentConditionFacts:selections('OBJECT','test','CUSTOMER')}

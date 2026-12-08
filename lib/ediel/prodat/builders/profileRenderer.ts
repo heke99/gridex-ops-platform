@@ -75,6 +75,14 @@ function objectValue(value: unknown): Record<string, unknown> | null {
     : null
 }
 
+/** NAD+FR names the legal market sender (P26.A field 207). Behind an Ediel
+ * ombud the UNB sender is the transport agent, so it is never a substitute. */
+function requireProdatLegalSender(context: ProdatEngineProductionContext): string {
+  const legalSenderId = context.legalSenderId?.trim()
+  if (!legalSenderId) throw new Error(`prodat_legal_sender_required:${context.code}`)
+  return legalSenderId
+}
+
 function portalString(portalData: ProdatEnginePortalSnapshot, key: string): string | null {
   const value = portalData?.[key]
   return typeof value === 'string' && value.trim().length > 0 ? sanitizeProdatText(value) : null
@@ -223,7 +231,7 @@ export function buildProfiledProdatSegments(input: {
   const segments: string[] = [
     bgmSegment,
     ...dates.header,
-    prodatPartySegment('FR', context.legalSenderId ?? context.senderEdielId, context.legalSenderCountry ?? 'SE'),
+    prodatPartySegment('FR', requireProdatLegalSender(context), context.legalSenderCountry ?? 'SE'),
     prodatPartySegment('DO', context.legalReceiverId ?? context.receiverEdielId, context.legalReceiverCountry ?? 'SE'),
   ]
 

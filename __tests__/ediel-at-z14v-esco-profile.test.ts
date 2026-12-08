@@ -17,7 +17,7 @@ function fixture(): BuildProdatMessageInput {
   // Z14 builder and reporting suites; response bytes cannot create its scope.
   return { dependentConditionFacts: { reportingPermission: reportingZ14Selection() },
     companyId: 'synthetic', role: 'energy_service_company', businessCode: 'Z14', transactionSubtype: 'V',
-    sender: { edielId: '54321' }, receiver: { edielId: '12345' }, environment: 'test',
+    sender: { edielId: '54321' }, legalSenderId: '54321', receiver: { edielId: '12345' }, environment: 'test',
     meteringPoint: { id: 'A', gridArea: 'ABC' },
     codedAttributes: { Z13: 'S17', Z04: 'Z04', Z12: 'D', Z14: '8716867000030', Z22: 'E17', Z23: 'A74' },
     references: { LI: 'CASE', Z09: 'PERMISSION' }, customer: { id: 'ID', name: 'User', idAgency: '89', country: 'SE' },

@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const call = { table, filters: [] as Array<[string, unknown]> }; state.calls.push(call)
     const methods: Record<string, unknown> = {}
-    for (const method of ['select', 'eq', 'in', 'or', 'gte', 'lte', 'order', 'limit']) methods[method] = (...args: unknown[]) => { call.filters.push([method, args]); return methods }
+    for (const method of ['select', 'eq', 'in', 'or', 'gte', 'lte', 'lt', 'order', 'limit']) methods[method] = (...args: unknown[]) => { call.filters.push([method, args]); return methods }
     methods.maybeSingle = () => ({ ...methods, then: (resolve: (r: unknown) => unknown) => resolve({ data: null, error: null }) })
     methods.then = (resolve: (r: unknown) => unknown) => resolve(state.result.shift() ?? { data: [], count: 0, error: null })
     return methods
@@ -70,6 +70,20 @@ describe('SITE01.03 old ended site keeps its history next to the new active site
     expect(state.calls[2]).toEqual({ table: 'gridex_portal_verified_supply_ends_v1', filters: [['rpc', { p_company_id: 'company-a', p_customer_id: 'customer-a', p_period_ids: [ended.id] }]] })
   })
 
+  // consumption-v1 publishes delivery_access.complete as always true, so a period that cannot be
+  // interpreted keeps the 503 answer here; the other customer reads exclude only that period.
+  it('answers 503 without customer data when one period cannot be interpreted', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    state.result = [ok([newSite, oldSite]), authority([oldPoint, newPoint], [ended, active]), ok([])]
+    const response = await customerConsumptionSites(req('sites'))
+    expect(response.status).toBe(503)
+    const raw = await response.text()
+    expect(JSON.parse(raw)).not.toHaveProperty('data')
+    for (const internal of [ended.id, active.id, oldSite.id, newSite.id, oldPoint.id, newPoint.id, 'Adress Alfa', 'Adress Beta', 'FAC-OLD', 'FAC-NEW']) {
+      expect(raw).not.toContain(internal)
+    }
+  })
+
   it('returns 200 with the old address history inside supply and drops readings after the source end', async () => {
     state.result = [ok([oldSite]), authority([oldPoint], [ended]), ok([verified]), ok([afterEnd, inside])]
     const response = await customerConsumptionMeteringValues(req(oldHistory))
@@ -84,6 +98,7 @@ describe('SITE01.03 old ended site keeps its history next to the new active site
   })
 
   it('still fails closed (503, no values read) when the ended period has no source-verified end', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     state.result = [ok([oldSite]), authority([oldPoint], [ended]), ok([])]
     const response = await customerConsumptionMeteringValues(req(oldHistory))
     expect(response.status).toBe(503)

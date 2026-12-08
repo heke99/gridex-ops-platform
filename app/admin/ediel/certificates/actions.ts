@@ -13,6 +13,10 @@ import {
 import { evaluateCertificateStatus } from "@/lib/ediel/security/certificateStatus";
 import { validateP12FromEnvReferences } from "@/lib/ediel/security/envP12CertificateValidator";
 import { invalidateEdielAgtReadiness } from "@/lib/ediel/testing/retestInvalidation";
+import {
+  findCanonicalTenantCandidatesByLegalEdielId,
+  resolveCanonicalTenantEdielIdentity,
+} from "@/lib/ediel/tenant/tenantEdielIdentity";
 import { formatErrorMessage } from "@/lib/errors";
 
 function stringValue(formData: FormData, key: string): string | null {
@@ -20,6 +24,66 @@ function stringValue(formData: FormData, key: string): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+type CertificateActorIdentityModel =
+  | "tenant_ediel_id_via_div3rsa_ombud"
+  | "direct_actor_ediel_id"
+  | "unresolved";
+
+type CertificateOmbud = {
+  ombudEdielId: string | null;
+  actorIdentityModel: CertificateActorIdentityModel;
+};
+
+const UNRESOLVED_CERTIFICATE_OMBUD: CertificateOmbud = {
+  ombudEdielId: null,
+  actorIdentityModel: "unresolved",
+};
+
+// Canonical identity outcomes meaning "no single answer". Any other failure,
+// such as a database error, is rethrown rather than read as a direct actor.
+const UNRESOLVED_IDENTITY_ERROR =
+  /^(tenant_ediel_profile_not_enabled|tenant_legal_ediel_identity_not_unique|tenant_market_roles_missing|tenant_ediel_transport_agent_ambiguous|tenant_ediel_transport_agent_actor_missing|transport_actor_ediel_identity_not_unique|tenant_ediel_transport_agent_not_distinct):/;
+
+/**
+ * The ombud belongs to the certificate owner: it is read from the owner's own
+ * canonical transport-agent relation, never from a hard-coded Ediel id or from
+ * the administrator's selected company. Without exactly one tenant whose legal
+ * Ediel id is the owner, the representation is recorded as unresolved.
+ */
+async function resolveCertificateOmbud(input: {
+  explicitOmbudEdielId: string | null;
+  ownerEdielId: string | null;
+  environment: "test" | "production";
+}): Promise<CertificateOmbud> {
+  if (input.explicitOmbudEdielId) {
+    return {
+      ombudEdielId: input.explicitOmbudEdielId,
+      actorIdentityModel: "tenant_ediel_id_via_div3rsa_ombud",
+    };
+  }
+  if (!input.ownerEdielId) return UNRESOLVED_CERTIFICATE_OMBUD;
+  const candidates = await findCanonicalTenantCandidatesByLegalEdielId({
+    legalEdielId: input.ownerEdielId,
+    environment: input.environment,
+  });
+  if (candidates.length !== 1) return UNRESOLVED_CERTIFICATE_OMBUD;
+  try {
+    const identity = await resolveCanonicalTenantEdielIdentity({
+      companyId: candidates[0],
+      environment: input.environment,
+    });
+    if (identity.legalEdielId !== input.ownerEdielId) return UNRESOLVED_CERTIFICATE_OMBUD;
+    return identity.representedByTransportAgent
+      ? { ombudEdielId: identity.transportEdielId, actorIdentityModel: "tenant_ediel_id_via_div3rsa_ombud" }
+      : { ombudEdielId: null, actorIdentityModel: "direct_actor_ediel_id" };
+  } catch (error) {
+    if (error instanceof Error && UNRESOLVED_IDENTITY_ERROR.test(error.message)) {
+      return UNRESOLVED_CERTIFICATE_OMBUD;
+    }
+    throw error;
+  }
 }
 
 function normalizeEnvironment(value: string | null): "test" | "production" {
@@ -536,6 +600,7 @@ async function registerPrivateP12EnvReference(input: {
   ownerSubaddress: string | null;
   messageType: string | null;
   ombudEdielId: string | null;
+  actorIdentityModel: CertificateActorIdentityModel;
 }) {
   const now = new Date().toISOString();
   const fingerprint = envReferenceFingerprint({
@@ -561,9 +626,7 @@ async function registerPrivateP12EnvReference(input: {
     ombudEdielId: input.ombudEdielId,
     delegatedByEdielId: input.ombudEdielId,
     representativeEdielId: input.ombudEdielId,
-    actorIdentityModel: input.ombudEdielId
-      ? "tenant_ediel_id_via_div3rsa_ombud"
-      : "direct_actor_ediel_id",
+    actorIdentityModel: input.actorIdentityModel,
     p12SecretReference: input.p12SecretReference,
     p12_secret_reference: input.p12SecretReference,
     p12SecretRef: input.p12SecretReference,
@@ -717,7 +780,11 @@ async function importEdielP12Certificate(
 
     const ownerEdielId = stringValue(formData, "ownerEdielId");
     const ownerSubaddress = stringValue(formData, "ownerSubaddress");
-    const ombudEdielId = stringValue(formData, "ombudEdielId") ?? "21660";
+    const { ombudEdielId, actorIdentityModel } = await resolveCertificateOmbud({
+      explicitOmbudEdielId: stringValue(formData, "ombudEdielId"),
+      ownerEdielId,
+      environment,
+    });
     const messageType =
       stringValue(formData, "messageType")?.toUpperCase() ?? "PRODAT";
 
@@ -736,6 +803,7 @@ async function importEdielP12Certificate(
       ownerSubaddress,
       messageType,
       ombudEdielId,
+      actorIdentityModel,
     });
 
     await supabaseService
@@ -756,6 +824,7 @@ async function importEdielP12Certificate(
           ownerSubaddress,
           messageType,
           ombudEdielId,
+          actorIdentityModel,
           p12SecretReference,
           passwordSecretReference,
           privateKeySecretReference,

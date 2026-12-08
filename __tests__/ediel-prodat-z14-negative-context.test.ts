@@ -62,8 +62,8 @@ for(const alphabet of alphabets){
 }
 
 it('generic and profiled builders reject emitted purpose on N',()=>{
- expect(()=>buildProdatMessage({companyId:'synthetic',role:'energy_service_company',businessCode:'Z14',transactionSubtype:'N',sender:{edielId:'12345'},receiver:{edielId:'54321'},environment:'test',codedAttributes:{Z13:'Z96',Z24:'B71'}})).toThrow(/Z14:323/)
- const result=buildZ14Segments({context:{code:'Z14',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',meterPointId:'',customerName:'',reasonForTransaction:'Z96',permissionPurpose:'B71'}})
+ expect(()=>buildProdatMessage({companyId:'synthetic',role:'energy_service_company',businessCode:'Z14',transactionSubtype:'N',sender:{edielId:'12345'},legalSenderId:'12345',receiver:{edielId:'54321'},environment:'test',codedAttributes:{Z13:'Z96',Z24:'B71'}})).toThrow(/Z14:323/)
+ const result=buildZ14Segments({context:{code:'Z14',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:'',customerName:'',reasonForTransaction:'Z96',permissionPurpose:'B71'}})
  expect(result.issues.some(i=>i.description.includes('Z14:323'))).toBe(true)
 })
 it('direct inbound canonical validation preserves its existing parse-only contract',()=>{

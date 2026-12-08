@@ -235,7 +235,7 @@ test('empty or misplaced forbidden CCI/CAV cannot evade exclusion',async()=>{
 })
 test('real permission renderer emits independently specified fourth/fifth and coded components',async()=>{
   const a=await api
-  const context={code:'Z14',bgmReference:'MESSAGE',transactionReference:'CASE',senderEdielId:'12345',receiverEdielId:'54321',customerName:'TEST',customerId:'5560000000',customerIdCodeListQualifier:'SE1',meterPointId:'735999999999999999',gridAreaId:'ABC',siteAddress:'TEST',permissionId:'PERMISSION',startDate:'202609171200',reportingFrequency:'D',energyProductId:'8716867000030',installationDirection:'E17',permissionStatus:'A74',permissionPurpose:'B71'}
+  const context={code:'Z14',bgmReference:'MESSAGE',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',customerName:'TEST',customerId:'5560000000',customerIdCodeListQualifier:'SE1',meterPointId:'735999999999999999',gridAreaId:'ABC',siteAddress:'TEST',permissionId:'PERMISSION',startDate:'202609171200',reportingFrequency:'D',energyProductId:'8716867000030',installationDirection:'E17',permissionStatus:'A74',permissionPurpose:'B71'}
   const result=a.buildProfiledProdatSegments({context,variant:'V',mode:'test',generatedAt:new Date('2026-09-17T12:00:00Z')})
   for(const [cci,cav] of [['Z12','CAV+:::D'],['Z14','CAV+::::8716867000030'],['Z22','CAV+E17'],['Z23','CAV+A74'],['Z24','CAV+B71']]) {
     const index=result.segments.indexOf(`CCI++${cci}`)

@@ -5,7 +5,7 @@ import { buildProfiledProdatSegments } from '@/lib/ediel/prodat/builders/profile
 import type { ProdatEngineProductionContext } from '@/lib/ediel/prodat/types'
 
 const base: ProdatEngineProductionContext = {
-  code: 'Z13', bgmReference:'REQUEST', transactionReference:'CASE', senderEdielId:'12345', receiverEdielId:'54321',
+  code: 'Z13', bgmReference:'REQUEST', transactionReference:'CASE', senderEdielId:'12345', legalSenderId:'12345', receiverEdielId:'54321',
   meterPointId:'', customerId:'5590000000', customerIdCodeListQualifier:'SE1', customerName:'Synthetic legal customer',
   reasonForTransaction:'S17', installationDirection:'E17', permissionPurpose:'B72', reportingFrequency:'D',
   energyProductId:'8716867000030', startDate:'2026-09-29', customerCountry:'SE',
