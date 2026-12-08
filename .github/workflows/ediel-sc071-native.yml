@@ -2,6 +2,7 @@ name: Ediel SC071 native feedback
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'scripts/ediel-sc-071-projection-revocation-native.test.ts'
       - 'quality/audits/ediel-masterplan-v2/sc071-revocation/native.config.ts'
@@ -32,6 +33,9 @@ concurrency:
 # ordinary required gates and independent whole-card review remain mandatory.
 jobs:
   sc071-native:
+    # Draft PRs skip this native job. ready_for_review starts a full run on the
+    # same head; a draft skip is NOT_RUN, never a pass for merge.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
