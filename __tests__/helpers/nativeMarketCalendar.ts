@@ -83,3 +83,18 @@ export function shiftDeep<T>(value: T, days: number): T {
 export function viaOriginalCalendar<A extends unknown[], R>(helper: (...args: A) => R, days: number): (...args: A) => R {
   return (...args: A) => shiftDeep(helper(...(shiftDeep(args, -days) as A)), days)
 }
+
+/**
+ * Replaces a whole Ediel party id (for example 91100 or 21660) in a shifted fixture wire. A plain
+ * replaceAll also rewrites the same digits inside a shifted date: with shift 72 the date
+ * 202609110000 contains "91100" and became the impossible 202609900100. Only a digit run that
+ * equals the id is replaced.
+ */
+export function edielPartyIdPattern(id: string): RegExp {
+  if (!/^\d+$/.test(id)) throw new Error(`Ediel party id must be digits: ${id}`)
+  return new RegExp(`(?<![0-9])${id}(?![0-9])`, 'g')
+}
+
+export function replaceEdielPartyId(text: string, from: string, to: string): string {
+  return text.replace(edielPartyIdPattern(from), () => to)
+}
