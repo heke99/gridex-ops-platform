@@ -57,19 +57,42 @@ export function mapSvkImportRun(row: Record<string, unknown>): SvkImportRunStatu
   }
 }
 
-export async function loadSvkImportRunStatus(options: { needsActionOnly?: boolean; limit?: number } = {}): Promise<SvkImportRunStatusRow[]> {
+export type SvkImportRunStatusResult = {
+  rows: SvkImportRunStatusRow[]
+  // Exact count of all SVK runs needing action, independent of the row limit.
+  needsActionCount: number
+}
+
+function svkRunsQuery(columns: string, options?: { head: true; count: 'exact' }) {
+  return supabaseService
+    .from('platform_data_import_runs')
+    .select(columns, options)
+    .eq('source', 'svk_arcgis')
+    .eq('import_type', 'grid_area_geometries')
+}
+
+const RECONCILIATION_STATUS_PATH = 'metadata->>reconciliation_status'
+
+export async function loadSvkImportRunStatus(options: { needsActionOnly?: boolean; limit?: number } = {}): Promise<SvkImportRunStatusResult> {
   // Same platform-admin gate as the SVK import API; throws before any read.
   await requirePlatformAdminActionAccess()
   // Platform-global operational data, read server-side after the gate (as the
   // network-owners import history does). Never imported into client code.
-  const { data, error } = await supabaseService
-    .from('platform_data_import_runs')
-    .select('id,status,started_at,completed_at,metadata,error_log')
-    .eq('source', 'svk_arcgis')
-    .eq('import_type', 'grid_area_geometries')
-    .order('started_at', { ascending: false })
-    .limit(Math.min(Math.max(options.limit ?? 50, 1), 200))
-  if (error) throw error
-  const rows = ((data ?? []) as Record<string, unknown>[]).map(mapSvkImportRun)
-  return options.needsActionOnly ? rows.filter((row) => row.needsAction) : rows
+  // The needs-action filter runs in the query, before the limit, so older runs
+  // needing action are never hidden behind newer ones.
+  let rowsQuery = svkRunsQuery('id,status,started_at,completed_at,metadata,error_log')
+  if (options.needsActionOnly) rowsQuery = rowsQuery.in(RECONCILIATION_STATUS_PATH, [...SVK_IMPORT_RUN_ACTION_STATUSES])
+  const [rowsResult, countResult] = await Promise.all([
+    rowsQuery
+      .order('started_at', { ascending: false })
+      .limit(Math.min(Math.max(options.limit ?? 50, 1), 200)),
+    svkRunsQuery('id', { head: true, count: 'exact' })
+      .in(RECONCILIATION_STATUS_PATH, [...SVK_IMPORT_RUN_ACTION_STATUSES]),
+  ])
+  if (rowsResult.error) throw rowsResult.error
+  if (countResult.error) throw countResult.error
+  return {
+    rows: ((rowsResult.data ?? []) as unknown as Record<string, unknown>[]).map(mapSvkImportRun),
+    needsActionCount: countResult.count ?? 0,
+  }
 }

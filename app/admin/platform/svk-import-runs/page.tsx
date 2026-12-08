@@ -34,13 +34,20 @@ export default async function SvkImportRunsPage({
   const params = await searchParams
   const needsActionOnly = params?.filter === 'needs_action'
   let rows: SvkImportRunStatusRow[] = []
+  let actionCount = 0
   let loadFailed = false
   try {
-    rows = await loadSvkImportRunStatus({ needsActionOnly })
-  } catch {
+    const result = await loadSvkImportRunStatus({ needsActionOnly })
+    rows = result.rows
+    actionCount = result.needsActionCount
+  } catch (error) {
     loadFailed = true
+    // Code only: never log the raw error payload.
+    console.error('[svk-import-runs] load failed', {
+      event: 'svk_import_runs_load_failed',
+      code: (error as { code?: unknown } | null)?.code ?? null,
+    })
   }
-  const actionCount = rows.filter((row) => row.needsAction).length
 
   return (
     <div className="min-h-screen">
@@ -72,15 +79,16 @@ export default async function SvkImportRunsPage({
           ) : (
             <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200">
               <table className="min-w-full text-sm">
+                <caption className="sr-only">SVK-geometriimporter: status, avstämning, försök, tider och felkod</caption>
                 <thead className="bg-slate-50 text-left text-slate-700">
                   <tr>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Avstämning</th>
-                    <th className="px-4 py-3 font-medium">Försök</th>
-                    <th className="px-4 py-3 font-medium">Senaste försök</th>
-                    <th className="px-4 py-3 font-medium">Startad</th>
-                    <th className="px-4 py-3 font-medium">Avslutad</th>
-                    <th className="px-4 py-3 font-medium">Felkod</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Avstämning</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Försök</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Senaste försök</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Startad</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Avslutad</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Felkod</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 bg-white">
