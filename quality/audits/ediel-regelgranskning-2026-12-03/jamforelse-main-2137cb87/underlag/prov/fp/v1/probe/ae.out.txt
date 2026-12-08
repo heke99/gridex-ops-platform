@@ -1,0 +1,30 @@
+UNA:+.? 'UNB+UNOC:3+S+R+260917:1200+I++23-DDQ-PRODAT'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z10+D+9+AB'DTM+137:202609171200:203'DTM+ZZZ:1:805'NAD+FR+12345:160:SVK+++++++SE'NAD+DO+54321:160:SVK+++++++SE'LIN+1++735123456789012345:::9'DTM+157:202610010000:203'DTM+354:15:806'CCI++Z13'CAV+E58'CCI++Z04'CAV+Z04'CCI++Z12'CAV+:::D'RFF+MG:NEW'RFF+Z02:OLD'RFF+Z05:NET'RFF+LI:EVENT'NAD+Z02+54321:160:SVK+++++++SE'UNT+21+M'UNZ+1+I'
+SYN base ok=true 
+SYN UNOB2 ok=true 
+SYN UNOA1 ok=true 
+SYN UNOC2 ok=true 
+SYN UNT0n ok=true 
+SYN UNZ01 ok=true 
+SYN ref15 ok=true 
+SYN S002len40 ok=true 
+SYN 0026len22 ok=true 
+SYN trailSpace ok=true 
+SYN nbsp ok=true 
+SYN crlfInside ok=true 
+SYN ctrl7 ok=false character_repertoire_invalid
+RUN base app=accepted syn=accepted plan={"o":"positive","e":[]}
+   WIRE UNH+1+APERAK:D:96A:UN:E2SE6A | BGM+++34 | DTM+137:202612062102:203 | DTM+178:202609301300:203 | ERC+100::260 | FTX+AAO+++OK
+RUN DOwrong app=accepted syn=accepted plan={"o":"positive","e":[]}
+   WIRE UNH+1+APERAK:D:96A:UN:E2SE6A | BGM+++34 | DTM+137:202612062102:203 | DTM+178:202609301300:203 | ERC+100::260 | FTX+AAO+++OK
+RUN 205future app=accepted syn=accepted plan={"o":"positive","e":[]}
+   WIRE UNH+1+APERAK:D:96A:UN:E2SE6A | BGM+++34 | DTM+137:202612062102:203 | DTM+178:202609301300:203 | ERC+100::260 | FTX+AAO+++OK
+RUN 224eq225 app=accepted syn=accepted plan={"o":"positive","e":[]}
+   WIRE UNH+1+APERAK:D:96A:UN:E2SE6A | BGM+++34 | DTM+137:202612062102:203 | DTM+178:202609301300:203 | ERC+100::260 | FTX+AAO+++OK
+RUN Z08 app=rejected syn=accepted plan={"o":"negative","e":[["42","223","Felaktigt Transaktionstyp (undertyp) E58"]]}
+   WIRE UNH+1+APERAK:D:96A:UN:E2SE6A | BGM+++34 | DTM+137:202612062102:203 | DTM+178:202609301300:203 | ERC+42::260 | FTX+AAO++223::260+Felaktigt Transaktionstyp (undertyp) E58
+RUN no313 app=rejected syn=accepted plan={"o":"negative","e":[["41","313","Kvittensbegäran saknas"]]}
+   WIRE UNH+1+APERAK:D:96A:UN:E2SE6A | BGM+++27 | DTM+137:202612062102:203 | DTM+178:202609301300:203 | ERC+41::260 | FTX+AAO++313::260+Kvittensbegäran saknas
+RUN summer app=accepted syn=accepted plan={"o":"positive","e":[]}
+   WIRE UNH+1+APERAK:D:96A:UN:E2SE6A | BGM+++34 | DTM+137:202607011200:203 | DTM+178:202609301300:203 | ERC+100::260 | FTX+AAO+++OK
+RUN winter app=accepted syn=accepted plan={"o":"positive","e":[]}
+   WIRE UNH+1+APERAK:D:96A:UN:E2SE6A | BGM+++34 | DTM+137:202612011100:203 | DTM+178:202609301300:203 | ERC+100::260 | FTX+AAO+++OK

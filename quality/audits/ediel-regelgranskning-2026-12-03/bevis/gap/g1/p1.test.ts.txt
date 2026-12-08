@@ -1,0 +1,81 @@
+import fs from 'node:fs'
+import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
+import { buildContrlDraft, buildAperakDraft } from '@/lib/ediel/ack'
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
+import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
+const out: string[] = []
+const log = (k: string, v: unknown) => out.push(k + ' => ' + (typeof v === 'string' ? v : JSON.stringify(v)))
+const prodat = (ref: string, code: string, doc: string, mp: string, n = '1') => `UNH+${n}+PRODAT:D:97A:UN:E2SE6A'BGM+${code}+${doc}+9+AB'DTM+137:202612031000:203'NAD+MS+11111::260'NAD+DO+22222::260'LIN+1++${mp}:::9'DTM+92:202612150000:203'RFF+LI:${ref}'UNT+9+${n}'`
+const ich = (ref: string, body: string, count: number, o: { tail?: string; snd?: string; recv?: string; app?: string; syn?: string } = {}) => `UNA:+.? 'UNB+${o.syn ?? 'UNOC:3'}+${o.snd ?? '11111:ZZ'}+${o.recv ?? '22222:ZZ'}+261203:1000+${ref}++${o.app ?? '23-DDQ-PRODAT'}${o.tail ?? '+++1'}'${body}UNZ+${count}+${ref}'`
+const syn = (raw: string, fam = 'PRODAT') => { try { const r = validateEdifactSyntax({ raw_payload: raw, message_family: fam, message_code: 'Z04', status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null } as never); return { ok: r.ok, q: r.grammarQualification, issues: r.issues.map(i => i.severity[0] + ':' + i.code) } } catch (e) { return 'THROW ' + (e as Error).message } }
+const row = (raw: string, fam = 'PRODAT', extra: Record<string, unknown> = {}) => ({ id: '00000000-0000-4000-8000-000000000001', company_id: '00000000-0000-4000-8000-0000000000aa', direction: 'inbound', message_standard: 'edifact', message_family: fam, message_code: 'Z04', environment: 'test', raw_payload: raw, sender_ediel_id: '11111', receiver_ediel_id: '22222', receiver_email: 'in@example.test', sender_email: 'gs@example.test', mailbox: 'in@example.test', interchange_reference: 'X', application_reference: '23-DDQ-PRODAT', ...extra }) as never
+const P = prodat('TXA', 'Z04', 'DOCA', '735999000000000011')
+it('p1', () => {
+  const ok = ich('ICH1', P, 1)
+  log('ENV base', syn(ok))
+  log('ENV-07 styrtecken BEL i BGM-id', syn(ich('I7', prodat('TXA', 'Z04', 'DO\u0007CA', '735999000000000011'), 1)))
+  log('ENV-07 TAB i RFF', syn(ich('I7', prodat('TX\tA', 'Z04', 'DOCA', '735999000000000011'), 1)))
+  log('ENV-08 avslutande blank RFF', syn(ich('I8', prodat('TXA ', 'Z04', 'DOCA', '735999000000000011'), 1)))
+  log('ENV-21 NBSP sist', syn(ich('I8', prodat('TXA ', 'Z04', 'DOCA', '735999000000000011'), 1)))
+  log('ENV-09 nollor numeriskt UNT 09', syn(ich('I9', P.replace('UNT+9+1', 'UNT+09+1'), 1)))
+  log('ENV-09 nollor numeriskt LIN 01 (n..6)', syn(ich('I9', P.replace('LIN+1+', 'LIN+01+'), 1)))
+  log('ENV-09 nollor numeriskt UNZ 01', syn(ich('I9', P, 1).replace("UNZ+1+", "UNZ+01+")))
+  log('ENV-09 nollor alfanum BGM-id 000DOC', syn(ich('I9', prodat('TXA', 'Z04', '000DOC', '735999000000000011'), 1)))
+  log('ENV-13 UN/EDIFACT-segment ej använt i Sverige (FTX i PRODAT huvud)', syn(ich('I13', P.replace("NAD+MS", "FTX+AAI+++text'NAD+MS").replace('UNT+9', 'UNT+10'), 1)))
+  log('ENV-13 extra komponent i NAD C082 (3055 annan kod)', syn(ich('I13', P.replace("NAD+MS+11111::260", "NAD+MS+11111::260+++++++SE"), 1)))
+  log('ENV-18 okänt segment XYZ', syn(ich('I18', P.replace("RFF+LI", "XYZ+1'RFF+LI").replace('UNT+9', 'UNT+10'), 1)))
+  log('ENV-19 för många element i DTM', syn(ich('I19', P.replace("DTM+137:202612031000:203", "DTM+137:202612031000:203+X+Y"), 1)))
+  log('ENV-19 för många komponenter i DTM C507', syn(ich('I19', P.replace("DTM+137:202612031000:203", "DTM+137:202612031000:203:9:9"), 1)))
+  log('ENV-17 35 tecken med släppt kolon i RFF (an..35)', syn(ich('I17', prodat('A'.repeat(34) + '?:', 'Z04', 'DOCA', '735999000000000011'), 1)))
+  log('ENV-17 36 tecken i RFF', syn(ich('I17', prodat('A'.repeat(36), 'Z04', 'DOCA', '735999000000000011'), 1)))
+  log('ENV-06 M-element saknas (DTM utan C507)', syn(ich('I6', P.replace("DTM+137:202612031000:203", "DTM"), 1)))
+  log('ENV-06 BGM saknas', syn(ich('I6', P.replace("BGM+Z04+DOCA+9+AB'", "").replace('UNT+9', 'UNT+8'), 1)))
+  log('ENV-06/ACK-T22 BGM/1004 saknas', syn(ich('I6', P.replace("BGM+Z04+DOCA+9+AB", "BGM+Z04++9+AB"), 1)))
+  log('ENV-02 UNOB:2 på PRODAT', syn(ich('I2', P, 1, { syn: 'UNOB:2' })))
+  log('ENV-02 UNOA:1 på PRODAT', syn(ich('I2', P, 1, { syn: 'UNOA:1' })))
+  log('ENV-03 UNB-ref 15 tecken', syn(ich('ABCDEFGHIJKLMNO', P, 1)))
+  log('ENV-05 gemener i id (mottagning)', syn(ich('I5', prodat('txa', 'Z04', 'doca', '735999000000000011'), 1)))
+  log('ENV-16 kvalificerare 14/ZZZ', syn(ich('I16', P, 1, { snd: '7350000000016:14', recv: '10X1001A1001A450:ZZZ' })))
+  log('ENV-16 okänd kvalificerare 99', syn(ich('I16', P, 1, { snd: '11111:99' })))
+  log('ENV-11 UTILTS/PRODAT flera meddelanden', syn(ich('I11', P + prodat('TXB', 'Z04', 'DOCB', '735999000000000028', '2'), 2)))
+  log('ENV-12 PRODAT blandade funktioner Z04+Z05', syn(ich('I12', P + prodat('TXB', 'Z05', 'DOCB', '735999000000000028', '2'), 2)))
+  log('ENV-23 2400 i DTM', syn(ich('I23', P.replace('202612150000', '202612142400'), 1)))
+  log('GOV-08 E2SE5A', syn(ich('I', P.replace('E2SE6A', 'E2SE5A'), 1)))
+  log('GOV-08 E2SE7A', syn(ich('I', P.replace('E2SE6A', 'E2SE7A'), 1)))
+  // CONTRL build
+  const contrl = (raw: string, outcome: 'positive' | 'negative') => { try { return (buildContrlDraft({ sourceMessage: row(raw), outcome }) as { rawPayload: string }).rawPayload.replace(/\+\d{6}:\d{4}\+[0-9A-F]{14}/, '+<dt>+<ref>').replace(/UNZ\+1\+[0-9A-F]{14}/, 'UNZ+1+<ref>') } catch (e) { return 'THROW ' + (e as Error).message } }
+  log('ACK-02 CONTRL pos (test, 0031=1 i original)', contrl(ok, 'positive'))
+  log('ACK-02 CONTRL neg', contrl(ich('ICHNEG', P.replace('UNT+9', 'UNT+7'), 1), 'negative'))
+  log('ACK-02 CONTRL prod (ingen testflagga)', contrl(ich('ICHP', P, 1, { tail: '' }), 'positive'))
+  log('ENV-15 CONTRL med subadresser', contrl(ich('ICHS', P, 1, { snd: '91100:ZZ:PRODAT', recv: '88888:ZZ:SCH' }), 'positive'))
+  log('ENV-20 CONTRL på UNB-ref 20 tecken', contrl(ich('ABCDEFGHIJKLMNOPQRST', P, 1), 'negative'))
+  log('ENV-16 CONTRL med GLN/EIC-kvalificerare', contrl(ich('ICHQ', P, 1, { snd: '7350000000016:14', recv: '10X1001A1001A450:ZZZ' }), 'positive'))
+  log('ACK-02 CONTRL neg på otokeniserbar fil (hängande ?)', contrl(ok.replace("RFF+LI:TXA'", "RFF+LI:TXA?"), 'negative'))
+  log('ACK-02 CONTRL neg när UNZ saknas', contrl(ok.replace(/UNZ.*$/, ''), 'negative'))
+  log('ACK-02 CONTRL neg när UNB saknar Application Reference-position', contrl(`UNA:+.? 'UNB+UNOC:3+11111:ZZ+22222:ZZ+261203:1000+ICHX'${P}UNZ+1+ICHX'`, 'negative'))
+  // never CONTRL on CONTRL, never APERAK on APERAK
+  const contrlIn = `UNA:+.? 'UNB+UNOB:2+11111:ZZ+22222:ZZ+261203:1000+CIN++23-DDQ-PRODAT'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+ABC+22222:ZZ+11111:ZZ+1'UNT+3+1'UNZ+1+CIN'`
+  try { buildContrlDraft({ sourceMessage: row(contrlIn, 'CONTRL') }); log('ACK-22 CONTRL på CONTRL', 'BYGGDES') } catch (e) { log('ACK-22 CONTRL på CONTRL THROW', (e as Error).message) }
+  try { buildContrlDraft({ sourceMessage: row(contrlIn, 'PRODAT') }); log('ACK-22 CONTRL på CONTRL (fel lagrad familj)', 'BYGGDES') } catch (e) { log('ACK-22 CONTRL på CONTRL (fel lagrad familj) THROW', (e as Error).message) }
+  const aperakIn = `UNA:+.? 'UNB+UNOC:3+11111:ZZ+22222:ZZ+261203:1000+AIN++23-DDQ-PRODAT+++1'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+++34'DTM+137:202612031000:203'RFF+ACW:DOCX'NAD+FR+11111::260'NAD+DO+22222::260'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735999000000000011'RFF+LI:TXA'UNT+10+1'UNZ+1+AIN'`
+  log('ENV APERAK in syntax', syn(aperakIn, 'APERAK'))
+  try { buildAperakDraft({ sourceMessage: row(aperakIn, 'APERAK') }); log('ACK-22 APERAK på APERAK', 'BYGGDES') } catch (e) { log('ACK-22 APERAK på APERAK THROW', (e as Error).message) }
+  log('ACK-22 CONTRL på APERAK', (() => { try { return (buildContrlDraft({ sourceMessage: row(aperakIn, 'APERAK'), outcome: 'positive' }) as { rawPayload: string }).rawPayload.replace(/\+\d{6}:\d{4}\+[0-9A-F]{14}/, '+<dt>+<ref>').replace(/UNZ\+1\+[0-9A-F]{14}/, 'UNZ+1+<ref>') } catch (e) { return 'THROW ' + (e as Error).message } })())
+  // ENV-22 CONTRL with UNOB:2 parse
+  log('ENV-22 CONTRL UNOB:2 syntax', syn(contrlIn, 'CONTRL'))
+  try { const p = parseEdifactPayload(contrlIn); log('ENV-22 CONTRL UNOB:2 parsed', { fam: p.messageFamily, ich: p.interchangeReference, snd: p.senderEdielId, recv: p.receiverEdielId }) } catch (e) { log('ENV-22 parse THROW', (e as Error).message) }
+  // outgoing envelope
+  const enc = (o: Record<string, unknown>) => { try { return EdifactEnvelopeCodec.encode({ sender: '22222', receiver: '11111', applicationReference: '23-DDQ-PRODAT', acknowledgementRequest: true, interchangeReference: 'REF1', environment: 'production', createdAt: new Date('2026-07-01T10:30:00Z'), messages: [{ messageReference: '1', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: ["BGM+Z03+DOC1+9+AB"] }], ...o } as never) } catch (e) { return 'THROW ' + (e as Error).message } }
+  log('ENV-01/02/04/ID-06 ut prod sommartid 10:30Z', enc({}))
+  log('ID-06 ut test', enc({ environment: 'test' }))
+  log('ENV-04 ut vintertid 2026-12-03T23:30Z', enc({ createdAt: new Date('2026-12-03T23:30:00Z') }))
+  log('ENV-03 ut ref 15 tecken', enc({ interchangeReference: 'ABCDEFGHIJKLMNO' }))
+  log('ENV-05 ut gemener/å i avsändare', enc({ sender: 'abcå1' }))
+  log('ENV-05 ut blank i ref', enc({ interchangeReference: 'AB CD' }))
+  log('ENV-14 ut subadress', enc({ senderSubAddress: 'SCH', receiverSubAddress: 'PRODAT' }))
+  log('ENV-14 ut subadress gemener/åäö', enc({ senderSubAddress: 'schö' }))
+  log('ENV-16 ut kvalificerare 14', enc({ receiver: '7350000000016', receiverQualifier: '14' }))
+  log('ENV-12 ut blandade PRODAT-funktioner', enc({ messages: [{ messageReference: '1', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: ["BGM+Z03+DOC1+9+AB"] }, { messageReference: '2', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: ["BGM+Z09+DOC2+9+AB"] }] }))
+  log('ACK-01 ut utan begäran av CONTRL tillåts?', enc({ acknowledgementRequest: false }))
+  fs.writeFileSync(new URL('./p1.out', import.meta.url), out.join('\n'))
+})

@@ -1,0 +1,206 @@
+164
+R-PRODAT-X-150 KÄLLA AT-L1 1 Portal/provsteg | Starta testfall L1 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.2.1
+R-PRODAT-X-151 KÄLLA AT-L1 2 Ut | Aktören skickar ett Z03-meddelande till testsystemet. |  | AGT_P AT §3.2.1
+R-PRODAT-X-152 KÄLLA AT-L1 3 In | Om aktören begärt CONTRL skickar testsystemet tillbaka ett positivt CONTRL. |  | AGT_P AT §3.2.1
+R-PRODAT-X-153 KÄLLA AT-L1 4 In | Testsystemet skickar ett negativt APERAK till aktören. | OBS! Om APERAK-meddelandet inte kommer fram till testaktören är testaktören skyldig att | AGT_P AT §3.2.1
+R-PRODAT-X-154 KÄLLA AT-L2 1 Portal/provsteg | Starta testfall L2 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.2.2
+R-PRODAT-X-155 KÄLLA AT-L2 2 In | Ett Z04-meddelande skickas från testsystemet till aktören. CONTRL begärs i avsänt Z04. |  | AGT_P AT §3.2.2
+R-PRODAT-X-156 KÄLLA AT-L2 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_P AT §3.2.2
+R-PRODAT-X-157 KÄLLA AT-L2 4 Ut | Aktören skickar ett negativt APERAK till testsystemet. |  | AGT_P AT §3.2.2
+R-PRODAT-X-158 KÄLLA AT-L3 1 Portal/provsteg | Starta testfall L3 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.2.3
+R-PRODAT-X-159 KÄLLA AT-L3 2 In | Ett Z05-meddelande skickas från testsystemet till aktören. CONTRL begärs i avsänt Z05. |  | AGT_P AT §3.2.3
+R-PRODAT-X-160 KÄLLA AT-L3 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_P AT §3.2.3
+R-PRODAT-X-161 KÄLLA AT-L3 4 Ut | Aktören skickar ett negativt APERAK till testsystemet. |  | AGT_P AT §3.2.3
+R-PRODAT-X-162 KÄLLA AT-L4 1 Portal/provsteg | Starta testfall L4 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.2.4
+R-PRODAT-X-163 KÄLLA AT-L4 2 In | Ett Z06-meddelande skickas från testsystemet till aktören. CONTRL begärs i avsänt Z06. |  | AGT_P AT §3.2.4
+R-PRODAT-X-164 KÄLLA AT-L4 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_P AT §3.2.4
+R-PRODAT-X-165 KÄLLA AT-L4 4 Ut | Aktören skickar ett negativt APERAK till testsystemet. |  | AGT_P AT §3.2.4
+R-PRODAT-X-166 KÄLLA AT-L5 1 Portal/provsteg | Starta testfall L5 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.2.5
+R-PRODAT-X-167 KÄLLA AT-L5 2 In | Ett Z10-meddelande skickas från testsystemet till aktören. CONTRL begärs i avsänt Z10. |  | AGT_P AT §3.2.5
+R-PRODAT-X-168 KÄLLA AT-L5 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_P AT §3.2.5
+R-PRODAT-X-169 KÄLLA AT-L5 4 Ut | Aktören skickar ett negativt APERAK till testsystemet. |  | AGT_P AT §3.2.5
+R-PRODAT-X-170 KÄLLA AT-L7 1 Portal/provsteg | Starta testfall L7 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.2.6
+R-PRODAT-X-171 KÄLLA AT-L7 2 Ut | Aktören skickar ett Z09-meddelande till testsystemet. |  | AGT_P AT §3.2.6
+R-PRODAT-X-172 KÄLLA AT-L7 3 In | Om aktören begärt CONTRL skickar testsystemet tillbaka ett positivt CONTRL. |  | AGT_P AT §3.2.6
+R-PRODAT-X-173 KÄLLA AT-L7 4 In | Testsystemet skickar ett negativt APERAK till aktören. | OBS! Om APERAK-meddelandet inte kommer fram till testaktören är testaktören skyldig att | AGT_P AT §3.2.6
+R-PRODAT-X-174 KÄLLA AT-E3 1 Portal/provsteg | Starta testfall E3 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.3.1
+R-PRODAT-X-175 KÄLLA AT-E3 2 Ut | Aktören skickar ett Z13V-meddelande till testsystemet. |  | AGT_P AT §3.3.1
+R-PRODAT-X-176 KÄLLA AT-E3 3 In | Om aktören begärt CONTRL skickar testsystemet tillbaka ett positivt CONTRL. |  | AGT_P AT §3.3.1
+R-PRODAT-X-177 KÄLLA AT-E3 4 In | Testsystemet skickar ett negativt APERAK till aktören. | OBS! Om APERAK-meddelandet inte kommer fram till testaktören är testaktören skyldig att | AGT_P AT §3.3.1
+R-PRODAT-X-178 KÄLLA AT-E4 1 Portal/provsteg | Starta testfall E4 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.3.2
+R-PRODAT-X-179 KÄLLA AT-E4 2 Ut | Aktören skickar ett Z13VH-meddelande till testsystemet. |  | AGT_P AT §3.3.2
+R-PRODAT-X-180 KÄLLA AT-E4 3 In | Om aktören begärt CONTRL skickar testsystemet tillbaka ett positivt CONTRL. |  | AGT_P AT §3.3.2
+R-PRODAT-X-181 KÄLLA AT-E4 4 In | Testsystemet skickar ett negativt APERAK till aktören. | OBS! Om APERAK-meddelandet inte kommer fram till testaktören är testaktören skyldig att | AGT_P AT §3.3.2
+R-PRODAT-X-182 KÄLLA AT-E5 1 Portal/provsteg | Starta testfall E5 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.3.3
+R-PRODAT-X-183 KÄLLA AT-E5 2 In | Ett Z14V-meddelande skickas från testsystemet till aktören. CONTRL begärs i avsänt |  | AGT_P AT §3.3.3
+R-PRODAT-X-184 KÄLLA AT-E5 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_P AT §3.3.3
+R-PRODAT-X-185 KÄLLA AT-E5 4 Ut | Aktören skickar ett negativt APERAK till testsystemet. |  | AGT_P AT §3.3.3
+R-PRODAT-X-186 KÄLLA AT-E6 1 Portal/provsteg | Starta testfall E6 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.3.4
+R-PRODAT-X-187 KÄLLA AT-E6 2 In | Ett Z14N-meddelande skickas från testsystemet till aktören. CONTRL begärs i avsänt |  | AGT_P AT §3.3.4
+R-PRODAT-X-188 KÄLLA AT-E6 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_P AT §3.3.4
+R-PRODAT-X-189 KÄLLA AT-E6 4 Ut | Aktören skickar ett negativt APERAK till testsystemet. |  | AGT_P AT §3.3.4
+R-PRODAT-X-190 KÄLLA AT-E7 1 Portal/provsteg | Starta testfall E7 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.3.5
+R-PRODAT-X-191 KÄLLA AT-E7 2 In | Ett Z15V-meddelande skickas från testsystemet till aktören. CONTRL begärs i avsänt Z05. |  | AGT_P AT §3.3.5
+R-PRODAT-X-192 KÄLLA AT-E7 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_P AT §3.3.5
+R-PRODAT-X-193 KÄLLA AT-E7 4 Ut | Aktören skickar ett negativt APERAK till testsystemet. |  | AGT_P AT §3.3.5
+R-PRODAT-X-194 KÄLLA AT-E8 1 Portal/provsteg | Starta testfall E8 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_P AT §3.3.6
+R-PRODAT-X-195 KÄLLA AT-E8 2 Ut | Aktören skickar ett Z18V-meddelande till testsystemet. |  | AGT_P AT §3.3.6
+R-PRODAT-X-196 KÄLLA AT-E8 3 In | Om aktören begärt CONTRL skickar testsystemet tillbaka ett positivt CONTRL. |  | AGT_P AT §3.3.6
+R-PRODAT-X-197 KÄLLA AT-E8 4 In | Testsystemet skickar ett negativt APERAK till aktören. | OBS! Om APERAK-meddelandet inte kommer fram till testaktören är testaktören skyldig att | AGT_P AT §3.3.6
+R-UTILTS-X-150 KÄLLA UT-UL1 1 Portal/provsteg | Starta testfall UL1 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_U UT §3.2.1
+R-UTILTS-X-151 KÄLLA UT-UL1 2 In | Ett UTILTS S03-meddelande skickas från testsystemet till aktören, CONTRL begärs. |  | AGT_U UT §3.2.1
+R-UTILTS-X-152 KÄLLA UT-UL1 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_U UT §3.2.1
+R-UTILTS-X-153 KÄLLA UT-UL1 4 Ut | Aktören skickar ett negativt UTILTS till testsystemet. |  | AGT_U UT §3.2.1
+R-UTILTS-X-154 KÄLLA UT-UL1 5 In | Testsystemet skickar ett APERAK till Aktören. |  | AGT_U UT §3.2.1
+R-UTILTS-X-155 KÄLLA UT-UL2 1 Portal/provsteg | Starta testfall UL2 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_U UT §3.2.2
+R-UTILTS-X-156 KÄLLA UT-UL2 2 In | Ett UTILTS E66-meddelande med timvärden skickas från testsystemet till aktören, |  | AGT_U UT §3.2.2
+R-UTILTS-X-157 KÄLLA UT-UL2 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_U UT §3.2.2
+R-UTILTS-X-158 KÄLLA UT-UL2 4 Ut | Aktören skickar ett negativt UTILTS till testsystemet. |  | AGT_U UT §3.2.2
+R-UTILTS-X-159 KÄLLA UT-UL2 5 In | Testsystemet skickar ett APERAK till Aktören. |  | AGT_U UT §3.2.2
+R-UTILTS-X-160 KÄLLA UT-UL3 1 Portal/provsteg | Starta testfall UL3 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_U UT §3.2.3
+R-UTILTS-X-161 KÄLLA UT-UL3 2 In | Ett UTILTS E66-SCH-meddelande skickas från testsystemet till aktören. CONTRL begärs. |  | AGT_U UT §3.2.3
+R-UTILTS-X-162 KÄLLA UT-UL3 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_U UT §3.2.3
+R-UTILTS-X-163 KÄLLA UT-UL3 4 Ut | Aktören skickar ett negativt UTILTS till testsystemet. |  | AGT_U UT §3.2.3
+R-UTILTS-X-164 KÄLLA UT-UL3 5 In | Testsystemet skickar ett APERAK till Aktören. |  | AGT_U UT §3.2.3
+R-UTILTS-X-165 KÄLLA UT-UL4 1 Portal/provsteg | Starta testfall UL4 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_U UT §3.2.4
+R-UTILTS-X-166 KÄLLA UT-UL4 2 In | Ett UTILTS S02-meddelande skickas från testsystemet till aktören, CONTRL begärs. |  | AGT_U UT §3.2.4
+R-UTILTS-X-167 KÄLLA UT-UL4 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_U UT §3.2.4
+R-UTILTS-X-168 KÄLLA UT-UL4 4 Ut | Aktören skickar ett negativt UTILTS till testsystemet. |  | AGT_U UT §3.2.4
+R-UTILTS-X-169 KÄLLA UT-UL4 5 In | Testsystemet skickar ett APERAK till Aktören. |  | AGT_U UT §3.2.4
+R-UTILTS-X-170 KÄLLA UT-UL6 1 Portal/provsteg | Starta testfall UL6 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_U UT §3.2.5
+R-UTILTS-X-171 KÄLLA UT-UL6 2 In | Ett UTILTS E31-SCH-meddelande skickas från testsystemet till aktören. CONTRL begärs. |  | AGT_U UT §3.2.5
+R-UTILTS-X-172 KÄLLA UT-UL6 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_U UT §3.2.5
+R-UTILTS-X-173 KÄLLA UT-UL6 4 Ut | Aktören skickar ett negativt UTILTS till testsystemet. |  | AGT_U UT §3.2.5
+R-UTILTS-X-174 KÄLLA UT-UL6 5 In | Testsystemet skickar ett APERAK till Aktören. |  | AGT_U UT §3.2.5
+R-UTILTS-X-200 KÄLLA UT-UE1 1 Portal/provsteg | Starta testfall UE1 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_U UT §3.4.1
+R-UTILTS-X-201 KÄLLA UT-UE1 2 In | Ett UTILTS E66-meddelande med timvärden skickas från testsystemet till aktören, |  | AGT_U UT §3.4.1
+R-UTILTS-X-202 KÄLLA UT-UE1 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_U UT §3.4.1
+R-UTILTS-X-203 KÄLLA UT-UE1 4 Ut | Aktören skickar ett negativt UTILTS till testsystemet. |  | AGT_U UT §3.4.1
+R-UTILTS-X-204 KÄLLA UT-UE1 5 In | Testsystemet skickar ett APERAK till Aktören. |  | AGT_U UT §3.4.1
+R-UTILTS-X-205 KÄLLA UT-UE2 1 Portal/provsteg | Starta testfall UE2 (under ”Test och certifiering > Initiera Test > Initiera Aktörtest”). |  | AGT_U UT §3.4.2
+R-UTILTS-X-206 KÄLLA UT-UE2 2 In | Ett UTILTS E66-SCH-meddelande skickas från testsystemet till aktören. CONTRL begärs. |  | AGT_U UT §3.4.2
+R-UTILTS-X-207 KÄLLA UT-UE2 3 Ut | Aktören skickar ett positivt CONTRL till testsystemet. |  | AGT_U UT §3.4.2
+R-UTILTS-X-208 KÄLLA UT-UE2 4 Ut | Aktören skickar ett negativt UTILTS till testsystemet. |  | AGT_U UT §3.4.2
+R-UTILTS-X-209 KÄLLA UT-UE2 5 In | Testsystemet skickar ett APERAK till Aktören. |  | AGT_U UT §3.4.2
+R-PRODAT-X-198 KÄLLA GT-1.1.1 1 Ut | Sändning av PRODAT Z01 (avsändare=testaktör). |  | TGT_SV GT §5.1.1
+R-PRODAT-X-200 KÄLLA GT-1.1.1 3 In | Mottagning av PRODAT Z02 (mottagare=testaktör). |  | TGT_SV GT §5.1.1
+R-PRODAT-X-203 KÄLLA GT-1.2.1 1 Ut | Sändning av PRODAT Z03 (avsändare=testaktör). |  | TGT_SV GT §5.1.2
+R-PRODAT-X-206 KÄLLA GT-1.2.1 4 In | Mottagning av PRODAT Z04 (mottagare=testaktör). |  | TGT_SV GT §5.1.2
+R-PRODAT-X-209 KÄLLA GT-1.2.2 1 Ut | Sändning av PRODAT Z03 (avsändare=testaktör). |  | TGT_SV GT §5.1.2
+R-PRODAT-X-212 KÄLLA GT-1.2.2 4 In | Mottagning av PRODAT Z04 (mottagare=testaktör). |  | TGT_SV GT §5.1.2
+R-PRODAT-X-215 KÄLLA GT-1.2.5 1 In | Mottagning av PRODAT Z04 (mottagare=testaktör). |  | TGT_SV GT §5.1.2
+R-PRODAT-X-218 KÄLLA GT-1.3.1 1 Ut | Sändning av PRODAT Z03 (avsändare=testaktör). |  | TGT_SV GT §5.1.3
+R-PRODAT-X-221 KÄLLA GT-1.3.2 1 Ut | Sändning av PRODAT Z03 (LK) (avsändare=testaktör). |  | TGT_SV GT §5.1.3
+R-PRODAT-X-224 KÄLLA GT-1.3.3 1 Ut | Sändning av PRODAT Z03 (L) (avsändare=testaktör). |  | TGT_SV GT §5.1.3
+R-PRODAT-X-227 KÄLLA GT-1.3.4 1 Ut | Sändning av PRODAT Z03 (avsändare=testaktör). |  | TGT_SV GT §5.1.3
+R-PRODAT-X-230 KÄLLA GT-1.3.4b 1 Ut | Sändning av PRODAT Z03 (avsändare=testaktör). |  | TGT_SV GT §5.1.3
+R-PRODAT-X-233 KÄLLA GT-1.4.2 1 Ut | Sändning av PRODAT Z03 (avsändare=testaktör). |  | TGT_SV GT §5.1.4
+R-PRODAT-X-236 KÄLLA GT-1.4.2 4 In | Mottagning av PRODAT Z04 (mottagare=testaktör). |  | TGT_SV GT §5.1.4
+R-PRODAT-X-239 KÄLLA GT-1.4.2b 1 Ut | Sändning av PRODAT Z03 (avsändare=testaktör). |  | TGT_SV GT §5.1.4
+R-PRODAT-X-242 KÄLLA GT-1.4.2b 4 In | Mottagning av PRODAT Z04 (mottagare=testaktör). |  | TGT_SV GT §5.1.4
+R-PRODAT-X-245 KÄLLA GT-1.4.3 1 In | Mottagning av PRODAT Z04 (mottagare=testaktör). |  | TGT_SV GT §5.1.4
+R-PRODAT-X-248 KÄLLA GT-1.5.1 1 Ut | Sändning av PRODAT Z03 (avsändare=testaktör). |  | TGT_SV GT §5.1.5
+R-PRODAT-X-251 KÄLLA GT-1.5.1 4 In | Mottagning av PRODAT Z04 (mottagare=testaktör). |  | TGT_SV GT §5.1.5
+R-PRODAT-X-253 KÄLLA GT-1.5.1 6 In | Mottagning av PRODAT Z04 (mottagare=testaktör). |  | TGT_SV GT §5.1.5
+R-PRODAT-X-255 KÄLLA GT-2.1.1 1 In | Mottagning av PRODAT Z06F (mottagare=testaktör). |  | TGT_SV GT §5.2.1
+R-PRODAT-X-258 KÄLLA GT-2.1.2 1 In | Mottagning av PRODAT Z06F (mottagare=testaktör). |  | TGT_SV GT §5.2.1
+R-PRODAT-X-261 KÄLLA GT-2.1.3 1 In | Mottagning av PRODAT Z06G (mottagare=testaktör). | Notera att uppgifterna i mottagarens databas innan testen görs skall vara andra än de som | TGT_SV GT §5.2.1
+R-PRODAT-X-264 KÄLLA GT-2.2.1 1 In | Mottagning av PRODAT Z06F (mottagare=testaktör). |  | TGT_SV GT §5.2.2
+R-PRODAT-X-267 KÄLLA GT-2.2.2 1 In | Mottagning av PRODAT Z06F (mottagare=testaktör). |  | TGT_SV GT §5.2.2
+R-PRODAT-X-270 KÄLLA GT-2.3.1 1 In | Mottagning av PRODAT Z10M (mottagare=testaktör). |  | TGT_SV GT §5.2.3
+R-PRODAT-X-273 KÄLLA GT-2.3.2 1 In | Mottagning av PRODAT Z10M (mottagare=testaktör). |  | TGT_SV GT §5.2.3
+R-PRODAT-X-276 KÄLLA GT-2.4.1 1 In | Mottagning av PRODAT Z10M (mottagare=testaktör). |  | TGT_SV GT §5.2.4
+R-PRODAT-X-279 KÄLLA GT-2.4.2 1 In | Mottagning av PRODAT Z10M (mottagare=testaktör). |  | TGT_SV GT §5.2.4
+R-PRODAT-X-282 KÄLLA GT-2.5.1 1 Ut | Sändning av PRODAT Z09F (avsändare=testaktör). |  | TGT_SV GT §5.2.5
+R-PRODAT-X-285 KÄLLA GT-2.5.2 1 Ut | Sändning av PRODAT Z09G (avsändare=testaktör). |  | TGT_SV GT §5.2.5
+R-PRODAT-X-288 KÄLLA GT-2.5.3 1 Ut | Sändning av PRODAT Z09D (avsändare=testaktör). |  | TGT_SV GT §5.2.5
+R-PRODAT-X-291 KÄLLA GT-3.1.1 1 In | Mottagning av PRODAT Z05 (mottagare=testaktör). |  | TGT_SV GT §5.3.1
+R-PRODAT-X-294 KÄLLA GT-3.1.2 1 In | Mottagning av PRODAT Z05 (mottagare=testaktör). |  | TGT_SV GT §5.3.1
+R-PRODAT-X-297 KÄLLA GT-3.2.1 1 In | Mottagning av PRODAT Z05LK (mottagare=testaktör). |  | TGT_SV GT §5.3.2
+R-PRODAT-X-420 KÄLLA GT-8.1.1 1 Ut | Sändning av PRODAT Z13V (avsändare=testaktör). |  | TGT_SV GT §5.7.1
+R-PRODAT-X-423 KÄLLA GT-8.1.1 4 In | Mottagning av PRODAT Z14V (mottagare=testaktör). |  | TGT_SV GT §5.7.1
+R-PRODAT-X-426 KÄLLA GT-8.1.2 1 Ut | Sändning av PRODAT Z13V (avsändare=testaktör). |  | TGT_SV GT §5.7.1
+R-PRODAT-X-429 KÄLLA GT-8.1.2 4 In | Mottagning av PRODAT Z14N (mottagare=testaktör). |  | TGT_SV GT §5.7.1
+R-PRODAT-X-432 KÄLLA GT-8.1.3 1 Ut | Sändning av PRODAT Z13VH (avsändare=testaktör). |  | TGT_SV GT §5.7.1
+R-PRODAT-X-435 KÄLLA GT-8.1.3 4 In | Mottagning av PRODAT Z14VH (mottagare=testaktör). |  | TGT_SV GT §5.7.1
+R-PRODAT-X-438 KÄLLA GT-8.2.1 1 In | Mottagning av PRODAT Z14V (mottagare=testaktör). |  | TGT_SV GT §5.7.2
+R-PRODAT-X-441 KÄLLA GT-9.1.1 1 In | Mottagning av PRODAT Z15V (mottagare=testaktör). |  | TGT_SV GT §5.8.1
+R-PRODAT-X-444 KÄLLA GT-9.1.2 1 Ut | Sändning av PRODAT Z18V (avsändare=testaktör). |  | TGT_SV GT §5.8.1
+R-PRODAT-X-447 KÄLLA GT-9.1.2 4 In | Mottagning av PRODAT Z15V (mottagare=testaktör). |  | TGT_SV GT §5.8.1
+R-PRODAT-X-450 KÄLLA GT-9.2.1 1 In | Mottagning av PRODAT Z15V (mottagare=testaktör). |  | TGT_SV GT §5.8.2
+R-UTILTS-X-210 KÄLLA GT-U1.1.1 1 In | Mottagning av UTILTS-S02 (avsändare=Portalen). |  | TGT_SV GT §6.1.1
+R-UTILTS-X-213 KÄLLA GT-U1.2.1 1 In | Mottagning av felaktigt UTILTS-S02 (avsändare=Portalen). |  | TGT_SV GT §6.1.2
+R-UTILTS-X-215 KÄLLA GT-U1.2.1 3 Ut | Sändning av ett negativt APERAK (avsändare=testaktör) | BGM/1001 = 313
+ERC/C901/9321 = 41
+FTX+AAO/C107/4441 = 264
+FTX+AAO/C108/4440 = MANDATORY FIELD MISSING
+ERC/C901/9321 = 42
+FTX+AAO/C107/4441 = 508
+FTX+AAO/C108/4440 = INCORRECT DATA 60 (eller: INCORRECT | TGT_SV GT §6.1.2
+R-UTILTS-X-216 KÄLLA GT-U1.2.1b 1 Ut | Sändning av två negativa APERAK (avsändare=testaktör) | BGM/1001 = 313
+ERC/C901/9321 = 41
+FTX+AAO/C107/4441 = 264
+FTX+AAO/C108/4440 = MANDATORY FIELD MISSING
+BGM/1001 = 313
+ERC/C901/9321 = 42
+FTX+AAO/C107/4441 = 508
+FTX+AAO/C108/4440 = INCORRECT DATA 60 (e | TGT_SV GT §6.1.2
+R-UTILTS-X-217 KÄLLA GT-U1.2.2 1 In | Mottagning av felaktigt UTILTS-S02 (avsändare=Portalen). |  | TGT_SV GT §6.1.2
+R-UTILTS-X-222 KÄLLA GT-U1.3.1 1 In | Mottagning av UTILTS-S03 (avsändare=Portalen). |  | TGT_SV GT §6.1.3
+R-UTILTS-X-225 KÄLLA GT-U1.3.1b 1 Ut | Sändning av ett positivt APERAK per transaktion (avsändare=testaktör) | BGM/1001 = 312
+ERC/C901/9321 = 100
+FTX+AAO/C108/4440 = OK | TGT_SV GT §6.1.3
+R-UTILTS-X-229 KÄLLA GT-U1.4.1 1 In | Mottagning av felaktigt UTILTS-S03 (avsändare=Portalen). |  | TGT_SV GT §6.1.4
+R-UTILTS-X-232 KÄLLA GT-U1.4.2 1 In | Mottagning av felaktigt UTILTS-S03 (avsändare=Portalen). |  | TGT_SV GT §6.1.4
+R-UTILTS-X-246 KÄLLA GT-U2.1.1 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.1
+R-UTILTS-X-249 KÄLLA GT-U2.1.2 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.1
+R-UTILTS-X-252 KÄLLA GT-U2.1.4 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.1
+R-UTILTS-X-254 KÄLLA GT-U2.1.4 3 Ut | Sändning av ett positivt APERAK (avsändare=testaktör) med referens till respektive | BGM/1001 = 312
+ERC/C901/9321 = 100
+FTX+AAO/C108/4440 = OK | TGT_SV GT §6.2.1
+R-UTILTS-X-255 KÄLLA GT-U2.1.4b 1 Ut | Sändning av två positiva APERAK (avsändare=testaktör) med referens till respektive transaktion i UTILTS, där det för bägge UTILTS-transaktionerna gäller BGM/1001 = 312, ERC/C901/9321 = 100 och FTX+AAO/C108/4440 = OK (TGT 6.0.6 tes | BGM/1001 = 312
+ERC/C901/9321 = 100
+FTX+AAO/C108/4440 = OK | TGT_SV GT §6.2.1
+R-UTILTS-X-256 KÄLLA GT-U2.1.5 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.1
+R-UTILTS-X-259 KÄLLA GT-U2.1.6 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.1
+R-UTILTS-X-262 KÄLLA GT-U2.1.7 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.1
+R-UTILTS-X-268 KÄLLA GT-U2.1.8 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.1
+R-UTILTS-X-270 KÄLLA GT-U2.1.8 3 Ut | Sändning av ett positivt APERAK (avsändare=testaktör) | BGM/1001 = 312
+ERC/C901/9321 = 100
+FTX+AAO/C108/4440 = OK | TGT_SV GT §6.2.1
+R-UTILTS-X-271 KÄLLA GT-U2.1.8b 1 Ut | Sändning av två positiva APERAK (avsändare=testaktör) där samma uppgifter gäller: | BGM/1001 = 312
+ERC/C901/9321 = 100
+FTX+AAO/C108/4440 = OK | TGT_SV GT §6.2.1
+R-UTILTS-X-272 KÄLLA GT-U2.2.1 1 In | Mottagning av felaktigt UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.2
+R-UTILTS-514-001 KÄLLA GT-U2.2.1 3 Ut | Sändning av ett negativt APERAK (avsändare=testaktör), jfr U2.2.1b nedan | BGM/1001 = 313
+ERC/C901/9321 = 41
+FTX+AAO/C107/4441 = 224
+FTX+AAO/C108/4440 = MANDATORY FIELD MISSING
+ERC/C901/9321 = 41
+FTX+AAO/C108/4441 = 514, 517, 224 eller 527
+FTX+AAO/C108/4440 = MANDATORY FIELD | TGT_SV GT §6.2.2
+R-UTILTS-X-274 KÄLLA GT-U2.2.1b 1 Ut | Sändning av två negativa APERAK (avsändare=testaktör) | BGM/1001 = 313
+ERC/C901/9321 = 41
+FTX+AAO/C107/4441 = 224
+FTX+AAO/C108/4440 = MANDATORY FIELD MISSING
+BGM/1001 = 313
+ERC/C901/9321 = 41
+FTX+AAO/C108/4441 = 514, 517, 224 eller 527
+FTX+AAO/C108/4440 =  | TGT_SV GT §6.2.2
+R-UTILTS-X-275 KÄLLA GT-U2.2.2 1 In | Mottagning av felaktigt UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.2
+R-UTILTS-X-278 KÄLLA GT-U2.2.3 1 In | Mottagning av felaktigt UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.2
+R-UTILTS-X-283 KÄLLA GT-U2.2.4 1 In | Mottagning av felaktigt UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.2.2
+R-UTILTS-X-285 HÄRLEDD GT-U2.2.4 3 Ut | Ett negativt UTILTS-meddelande skickas (avsändare=testaktör) | Transaktion 1: STS+E01::260+41+E87::260' eller STS+E01::260+41+E50::260'.
+Transaktion 2: STS+E01::260+41+E62::260' (räkneverket kan inte identifieras).
+Båda transaktionerna ligger i ett enda UTILTS-ER | TGT_SV GT §6.2.2
+R-UTILTS-X-288 KÄLLA GT-U2.3.2 1 In | Mottagning av UTILTS-E31 (avsändare=Portalen). |  | TGT_SV GT §6.2.3
+R-UTILTS-X-294 KÄLLA GT-U2.4.1 1 In | Mottagning av felaktigt UTILTS-E31 (avsändare=Portalen). |  | TGT_SV GT §6.2.4
+R-UTILTS-X-297 KÄLLA GT-U2.4.3 1 In | Mottagning av felaktigt UTILTS-E31 (avsändare=Portalen). |  | TGT_SV GT §6.2.4
+R-UTILTS-X-319 KÄLLA GT-U3.1.1 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.3.1
+R-UTILTS-X-322 KÄLLA GT-U3.1.2 1 In | Mottagning av UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.3.1
+R-UTILTS-X-325 KÄLLA GT-U3.2.1 1 In | Mottagning av felaktigt UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.3.2
+R-UTILTS-X-328 KÄLLA GT-U3.2.2 1 In | Mottagning av felaktigt UTILTS-E66 (avsändare=Portalen). |  | TGT_SV GT §6.3.2
+R-UTILTS-X-330 KÄLLA GT-U3.2.2 3 Ut | Ett negativt UTILTS-meddelande skickas (avsändare=testaktör) där följande gäller | STS+E01::260+41+E87::260'
+E87 = Number of observations does not fit observation period/resolution
+STS+E01::260+41+E50::260'
+E50 = Invalid period | TGT_SV GT §6.3.2

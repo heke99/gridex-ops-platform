@@ -1,0 +1,1041 @@
+#55 FK-ENV-UNB-S003-0010|KÄLLA|Kuvert (UN|UNB/S003/0010||skickar och tar emot|Fältkatalog DDQ DGI|L=L-Svk14,L-Svk36|P=
+  R: Mottagar-ID för utbytet.
+  F: Kuvert UNB/S003/0010: sänt kuvert följer an..35 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#56 FK-ENV-UNB-S003-0007|KÄLLA|Kuvert (UN|UNB/S003/0007||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: ZZ för femsiffrigt Ediel-ID.
+  F: Kuvert UNB/S003/0007: sänt kuvert följer an..4 (R); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#57 FK-ENV-UNB-S003-0014|KÄLLA|Kuvert (UN|UNB/S003/0014||skickar och tar emot|Fältkatalog DDQ DGI|L=L-Svk36|P=
+  R: Mottagarens valfria subadress i PRODAT, MSCONS, DELFOR eller QUOTES och deras tillämpliga APERAK.
+  F: Kuvert UNB/S003/0014: sänt kuvert följer an..14 (O); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#58 FK-ENV-UNB-S004-0017|KÄLLA|Kuvert (UN|UNB/S004/0017||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: YYMMDD för när kuvertet skapades.
+  F: Kuvert UNB/S004/0017: sänt kuvert följer n6 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#59 FK-ENV-UNB-S004-0019|KÄLLA|Kuvert (UN|UNB/S004/0019||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: HHmm för när kuvertet skapades.
+  F: Kuvert UNB/S004/0019: sänt kuvert följer n4 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#60 FK-ENV-UNB-0020|KÄLLA|Kuvert (UN|UNB/0020||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Tilldela avsändarens unika interchange-referens, även för nytt utbyte vid omsändning.
+  F: Kuvert UNB/0020: sänt kuvert följer an..14 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#61 FK-ENV-UNB-S005-0022|KÄLLA|Kuvert (UN|UNB/S005/0022||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Utelämna lösenordsfältet.
+  F: Kuvert UNB/S005/0022: sänt kuvert följer an..14 (X); vid mottagning: Används inte.
+#62 FK-ENV-UNB-S005-0025|KÄLLA|Kuvert (UN|UNB/S005/0025||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Utelämna lösenordskvalificeraren.
+  F: Kuvert UNB/S005/0025: sänt kuvert följer an2 (X); vid mottagning: Används inte.
+#63 FK-ENV-UNB-0026|KÄLLA|Kuvert (UN|UNB/0026||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Application Reference för PRODAT och UTILTS samt deras CONTRL och APERAK.
+  F: Kuvert UNB/0026: sänt kuvert följer an..14 (D); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#64 FK-ENV-UNB-0029|KÄLLA|Kuvert (UN|UNB/0029||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Utelämna prioritet. Bevara positionen om senare fält används.
+  F: Kuvert UNB/0029: sänt kuvert följer a1 (X); vid mottagning: Används inte.
+#65 FK-ENV-UNB-0031|KÄLLA|Kuvert (UN|UNB/0031||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Sätt 0031 till 1 för tillämpliga Ediel-EDIFACT, även MSCONS, DELFOR och APERAK.
+  F: Kuvert UNB/0031: sänt kuvert följer n1 (D); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#66 FK-ENV-UNB-0032|KÄLLA|Kuvert (UN|UNB/0032||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Utelämna kommunikationsavtalsfältet.
+  F: Kuvert UNB/0032: sänt kuvert följer an..35 (X); vid mottagning: Används inte.
+#67 FK-ENV-UNB-0035|KÄLLA|Kuvert (UN|UNB/0035||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: 1 när teknisk testindikator ska sättas.
+  F: Kuvert UNB/0035: sänt kuvert följer n1 (D); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#68 FK-ENV-UNZ-0036|KÄLLA|Kuvert (UN|UNZ/0036||skickar och tar emot|Fältkatalog DDQ DGI|L=L-Svk22|P=
+  R: Antal meddelanden i utbytet.
+  F: Kuvert UNZ/0036: sänt kuvert följer n..6 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#69 FK-ENV-UNZ-0020|KÄLLA|Kuvert (UN|UNZ/0020||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Samma kontrollreferens som UNB/0020.
+  F: Kuvert UNZ/0020: sänt kuvert följer an..14 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#70 FK-ENV-UNH-S009-0065|KÄLLA|Kuvert (UN|UNH/S009/0065||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Ange meddelandefamiljen enligt vald profil, exempelvis PRODAT, UTILTS, DELFOR, MSCONS, APERAK eller CONTRL.
+  F: Kuvert UNH/S009/0065: sänt kuvert följer an..6 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#71 FK-ENV-UNH-S009-0052|KÄLLA|Kuvert (UN|UNH/S009/0052||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: D för PRODAT, UTILTS och deras APERAK samt för fristående APERAK enligt tillämplig guide.
+  F: Kuvert UNH/S009/0052: sänt kuvert följer an..3 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#72 FK-ENV-UNH-S009-0054|KÄLLA|Kuvert (UN|UNH/S009/0054||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: 97A för PRODAT. 96A för PRODAT-APERAK och fristående APERAK för DELFOR/MSCONS.
+  F: Kuvert UNH/S009/0054: sänt kuvert följer an..3 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#73 FK-ENV-UNH-S009-0051|KÄLLA|Kuvert (UN|UNH/S009/0051||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: UN i varje listad profil.
+  F: Kuvert UNH/S009/0051: sänt kuvert följer an..2 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#74 FK-ENV-UNH-S009-0057|KÄLLA|Kuvert (UN|UNH/S009/0057||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: E2SE6A för PRODAT 26.A och dess APERAK.
+  F: Kuvert UNH/S009/0057: sänt kuvert följer an..6 (R); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#75 FK-ENV-UNH-0062|KÄLLA|Kuvert (UN|UNH/0062||skickar och tar emot|Fältkatalog DDQ DGI|L=L-Svk22|P=
+  R: UNH/0062 ska vara unikt i utbytet.
+  F: Kuvert UNH/0062: sänt kuvert följer an..14 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#76 FK-ENV-UNT-0074|KÄLLA|Kuvert (UN|UNT/0074||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Antal segment inklusive UNH och UNT.
+  F: Kuvert UNT/0074: sänt kuvert följer n..6 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#77 FK-ENV-UNT-0062|KÄLLA|Kuvert (UN|UNT/0062||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Samma referens som meddelandets UNH/0062.
+  F: Kuvert UNT/0062: sänt kuvert följer an..14 (M); vid mottagning: Syntaxfel: negativt CONTRL med UCI/0083=4 (T 24.A r7 §2.1.1–2.1.2 s.
+#78 FK-ENV-UNH-0068|KÄLLA|Kuvert (UN|UNH/0068||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Utelämna vid svensk sändning.
+  F: Kuvert UNH/0068: sänt kuvert följer an..35 (X); vid mottagning: Används inte.
+#79 FK-ENV-UNH-S010-0070|KÄLLA|Kuvert (UN|UNH/S010/0070||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Utelämna vid svensk sändning.
+  F: Kuvert UNH/S010/0070: sänt kuvert följer n..2 (X); vid mottagning: Används inte.
+#80 FK-ENV-UNH-S010-0073|KÄLLA|Kuvert (UN|UNH/S010/0073||skickar och tar emot|Fältkatalog DDQ DGI|L=|P=
+  R: Utelämna vid svensk sändning.
+  F: Kuvert UNH/S010/0073: sänt kuvert följer a1 (X); vid mottagning: Används inte.
+#81 MSG-T-CONTRL|KÄLLA|CONTRL|X||ej angiven|Meddelanden och undertyper|L=|P=
+  R: Familj: CONTRL; Meddelande eller variant: CONTRL; Funktion och kod på tråden: UNH CONTRL:2:2:UN:EDIEL2; UCI/0083=1 eller 4 i basprofilen; Roll eller riktning: Verifierad mottagare → Originalets avsändare; Giltighet eller status: Generella regler 24.A r7; När den används och vad som byggs: Skilj mottagnings-/syntaxutfall från anvisnings- och affärsutfall. Använd originalets referenser i UCI. Skapa inget CONTRL på CONTRL.
+  F: CONTRL: Skilj mottagnings-/syntaxutfall från anvisnings- och affärsutfall.
+#82 ENV-UNA-1|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNA/Komponentseparator: status M; format an1; värde :.
+  F: UNB: Inled varje utbyte med UNA:+.? ' före UNB.
+#83 ENV-UNA-2|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNA/Elementseparator: status M; format an1; värde +.
+  F: UNB: Läs tecknet på den angivna positionen i UNA före UNB.
+#84 ENV-UNA-3|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNA/Decimaltecken: status M; format an1; värde ..
+  F: UNB: Läs tecknet på den angivna positionen i UNA före UNB.
+#85 ENV-UNA-4|KÄLLA|ALLM|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNA/Frigöringstecken: status M; format an1; värde ?.
+  F: ALLM: Tolka ? följt av apostrof, plus, kolon eller frågetecken som ett datatecken.
+#86 ENV-UNA-5|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNA/Reserverad position: status M; format an1; värde Ett blanksteg.
+  F: UNB: Läs tecknet på den angivna positionen i UNA före UNB.
+#87 ENV-UNA-6|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNA/Segmentavslut: status M; format an1; värde '.
+  F: UNB: Läs tecknet på den angivna positionen i UNA före UNB.
+#88 ENV-UNB-S001-0001|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S001/0001: status M; format a4; värde UNOC för PRODAT, UTILTS och deras APERAK. CONTRL får använda UNOB eller UNOC. MSCONS, DELFOR, QUOTES och deras APERAK får använda UNOB:2 eller UNOC:3 enligt tillämplig kanalprofil. Med UNOB används 7-bitars ISO 646 och å, ä, ö, Å, Ä, Ö skrivs }, {, |, ], [, \..
+  F: UNB: Kontrollera teckenuppsättning för deklarerad syntax och meddelandefamilj.
+#89 ENV-UNB-S001-0002|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S001/0002: status M; format n1; värde 3 med UNOC. 2 med UNOB..
+  F: UNB: Validera paret innan meddelandet tolkas.
+#90 ENV-UNB-S002-0004|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S002/0004: status M; format an..35; värde Avsändar-ID för utbytet. Använd styrkt identitet i aktuell roll och väg. PRODAT använder normalt femsiffrigt Ediel-ID. Avvikande identitet kräver tillämpligt stöd..
+  F: UNB: Matcha registrerad avsändarväg och ombud där det används.
+#91 ENV-UNB-S002-0007|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S002/0007: status R; format an..4; värde ZZ för femsiffrigt Ediel-ID. 14 för tillåten GLN. ZZZ för tillåten EIC..
+  F: UNB: Validera kvalificeraren mot den faktiskt använda identifierartypen.
+#92 ENV-UNB-S002-0008|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S002/0008: status O; format an..14; värde Avsändarens valfria returadress i PRODAT, MSCONS, DELFOR eller QUOTES och deras tillämpliga APERAK. Använd registrerad subadress med versaler utan Å, Ä, Ö. Utelämna i UTILTS och dess APERAK..
+  F: UNB: Tillämpa registrerat adressval för profilen och källans kvittensriktning.
+#93 ENV-UNB-S003-0010|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S003/0010: status M; format an..35; värde Mottagar-ID för utbytet. Använd styrkt identitet i aktuell roll och väg. PRODAT använder normalt femsiffrigt Ediel-ID. Avvikande identitet kräver tillämpligt stöd..
+  F: UNB: Verifiera mottagare, registrerad kanal och relevant ombudsrelation före affärseffekt.
+#94 ENV-UNB-S003-0007|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S003/0007: status R; format an..4; värde ZZ för femsiffrigt Ediel-ID. 14 för tillåten GLN. ZZZ för tillåten EIC..
+  F: UNB: Validera kvalificeraren mot den faktiskt använda identifierartypen.
+#95 ENV-UNB-S003-0014|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S003/0014: status O; format an..14; värde Mottagarens valfria subadress i PRODAT, MSCONS, DELFOR eller QUOTES och deras tillämpliga APERAK. Använd registrerad subadress med versaler utan Å, Ä, Ö. Utelämna i UTILTS och dess APERAK..
+  F: UNB: Använd subadress endast inom understödd och registrerad adressväg.
+#96 ENV-UNB-S004-0017|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S004/0017: status M; format n6; värde YYMMDD för när kuvertet skapades. Lokal tid..
+  F: UNB: Validera format och datum.
+#97 ENV-UNB-S004-0019|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S004/0019: status M; format n4; värde HHmm för när kuvertet skapades. Lokal tid..
+  F: UNB: Validera klockslaget.
+#98 ENV-UNB-0020|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/0020: status M; format an..14; värde Tilldela avsändarens unika interchange-referens, även för nytt utbyte vid omsändning..
+  F: UNB: Matcha UNZ/0020 exakt.
+#99 ENV-UNB-S005-0022|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S005/0022: status X; format an..14; värde Utelämna lösenordsfältet. Bevara positionen om senare fält används..
+  F: UNB: Tillämpa nationell mottagningsregel i T §7.5 för syntaktiskt giltig extrainformation.
+#100 ENV-UNB-S005-0025|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/S005/0025: status X; format an2; värde Utelämna lösenordskvalificeraren..
+  F: UNB: Tillämpa T §7.5.
+#101 ENV-UNB-0026|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/0026: status D; format an..14; värde Application Reference för PRODAT och UTILTS samt deras CONTRL och APERAK. Välj enligt bekräftad process och roll i T §5.2.3. Vid Request avser värdet den begärda typen. Utelämna fältet i kvarvarande MSCONS/DELFOR och deras generiska APERAK..
+  F: UNB: Kontrollera profilens BPI.
+#102 ENV-UNB-0029|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/0029: status X; format a1; värde Utelämna prioritet. Bevara positionen om senare fält används..
+  F: UNB: Tillämpa T §7.5.
+#103 ENV-UNB-0031|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/0031: status D; format n1; värde Sätt 0031 till 1 för tillämpliga Ediel-EDIFACT, även MSCONS, DELFOR och APERAK. Utelämna i CONTRL..
+  F: UNB: Kvittera även om 0031 saknas.
+#104 ENV-UNB-0032|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/0032: status X; format an..35; värde Utelämna kommunikationsavtalsfältet. Bevara positionen om senare fält används..
+  F: UNB: Tillämpa T §7.5.
+#105 ENV-UNB-0035|KÄLLA|UNB|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNB/0035: status D; format n1; värde 1 när teknisk testindikator ska sättas. Utelämna vid ordinarie trafik. Följ portalprovets egna regler..
+  F: UNB: Bind trafikklassen till verifierad testväg eller ordinarie väg.
+#106 ENV-UNZ-0036|KÄLLA|UNZ|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNZ/0036: status M; format n..6; värde Antal meddelanden i utbytet. Svensk UTILTS paketeras som ett meddelande per utbyte..
+  F: UNZ: Räkna UNH–UNT. Pröva syntaktiskt korrekt räknare och svensk paketeringsregel som separata kontroller.
+#107 ENV-UNZ-0020|KÄLLA|UNZ|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNZ/0020: status M; format an..14; värde Samma kontrollreferens som UNB/0020..
+  F: UNZ: Avvikelse från UNB/0020 är syntaxfel enligt T §2.1.2.
+#108 ENV-UNH-PRODAT|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/PRODAT: status M/R; format an..6, an..3, an..3, an..2, an..6; värde PRODAT:D:97A:UN:E2SE6A.
+  F: UNH: Kontrollera full profilidentitet, giltighetsdatum, marknad och meddelandefamilj.
+#109 ENV-UNH-PRODAT-APERAK|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/PRODAT-APERAK: status M/R; format an..6, an..3, an..3, an..2, an..6; värde APERAK:D:96A:UN:E2SE6A.
+  F: UNH: Kontrollera full profilidentitet, giltighetsdatum, marknad och meddelandefamilj.
+#110 ENV-UNH-UTILTS|HÄRLEDD|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/UTILTS: status M/R; format an..6, an..3, an..3, an..2, an..6; värde UTILTS:D:02B:UN:E5SE5A.
+  F: UNH: Kontrollera full profilidentitet, giltighet, marknad och att detta är ett UTILTS-meddelande, inklusive Request eller ERR när respektive gren är tillämplig.
+#111 ENV-UNH-UTILTS-APERAK|HÄRLEDD|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/UTILTS-APERAK: status M/R; format an..6, an..3, an..3, an..2, an..6; värde APERAK:D:04A:UN:E5SE5A.
+  F: UNH: Kontrollera full UTILTS-APERAK-profil före matchning mot originalets BGM och IDE enligt UTILTS-anvisningen.
+#112 ENV-UNH-CONTRL|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/CONTRL: status M/R; format an..6, an..3, an..3, an..2, an..6; värde CONTRL:2:2:UN:EDIEL2.
+  F: UNH: Kontrollera den svenska syntaxkvittensprofilen CONTRL:2:2:UN:EDIEL2. Det kvitterade originalets profil och referenser tolkas i korrelationen separat.
+#113 ENV-UNH-S009-0065|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/0065: status M; format an..6; värde Ange meddelandefamiljen enligt vald profil, exempelvis PRODAT, UTILTS, DELFOR, MSCONS, APERAK eller CONTRL. Följ originalfamiljens anvisning för den fullständiga S009-kombinationen..
+  F: UNH: Validera komponenten tillsammans med hela profilkombinationen för meddelandet.
+#114 ENV-UNH-S009-0052|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/0052: status M; format an..3; värde D för PRODAT, UTILTS och deras APERAK samt för fristående APERAK enligt tillämplig guide. 2 för CONTRL. För DELFOR och MSCONS följs respektive meddelandeguide..
+  F: UNH: Validera komponenten tillsammans med hela profilkombinationen för meddelandet.
+#115 ENV-UNH-S009-0054|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/0054: status M; format an..3; värde 97A för PRODAT. 96A för PRODAT-APERAK och fristående APERAK för DELFOR/MSCONS. 02B för UTILTS och ERR. 04A för UTILTS-APERAK. 2 för CONTRL. Originaltypen DELFOR eller MSCONS följer sin egen meddelandeguide..
+  F: UNH: Validera komponenten tillsammans med hela profilkombinationen för meddelandet.
+#116 ENV-UNH-S009-0051|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/0051: status M; format an..2; värde UN i varje listad profil..
+  F: UNH: Validera komponenten tillsammans med hela profilkombinationen för meddelandet.
+#117 ENV-UNH-S009-0057|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S009/0057: status R; format an..6; värde E2SE6A för PRODAT 26.A och dess APERAK. E2SE7A för 27.A från 1 april 2027. E2SE6B för PRODAT och dess APERAK på naturgasmarknaden. E5SE5A för UTILTS och dess APERAK. EDIEL2 för CONTRL, MSCONS-TIM, DELFOR-SCH/TIM och övriga meddelanden, t.ex. QUOTES. E2SE5B för MSCONS-SCH och APERAK på MSCONS-SCH/TIM. E2SE3B för APERAK på DELFOR-SCH/TIM och APERAK på övriga meddelanden. E2SE8A är inte giltig..
+  F: UNH: Validera komponenten tillsammans med hela profilkombinationen för meddelandet.
+#118 ENV-UNH-0062|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/0062: status M; format an..14; värde UNH/0062 ska vara unikt i utbytet. Värdet får återanvändas i ett annat utbyte..
+  F: UNH: Kontrollera unikhet i utbytet samt matchning mot meddelandets eget UNT/0062. UNB/UNZ använder 0020.
+#119 ENV-UNT-0074|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNT/0074: status M; format n..6; värde Antal segment inklusive UNH och UNT..
+  F: UNH: Avvikelse från räknat antal är syntaxfel enligt T §2.1.2. REV7-STR-03: I UTILTS kräver de svenska delfälten 202 och 203 att BGM innehåller C002 respektive C106. UTILTS-APERAK kräver C106 för A203. I PRODAT och PRODAT-APERAK visar UNT-tabellen ob
+#120 ENV-UNT-0062|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNT/0062: status M; format an..14; värde Samma referens som meddelandets UNH/0062..
+  F: UNH: Avvikelse från tillhörande UNH/0062 är syntaxfel enligt T §2.1.2. REV7-STR-03: I UTILTS kräver de svenska delfälten 202 och 203 att BGM innehåller C002 respektive C106. UTILTS-APERAK kräver C106 för A203. I PRODAT och PRODAT-APERAK visar UNT-tab
+#121 ENV-UNH-0068|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/0068: status X; format an..35; värde Utelämna vid svensk sändning. P och CONTRL markerar positionen X. Den ingår inte i UTILTS-familjens svenska UNH-tabell..
+  F: UNH: Bedöm UNSM-syntax först.
+#122 ENV-UNH-S010-0070|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S010/0070: status X; format n..2; värde Utelämna vid svensk sändning. P och CONTRL markerar positionen X. Den ingår inte i UTILTS-familjens svenska UNH-tabell..
+  F: UNH: Bedöm UNSM-syntax först.
+#123 ENV-UNH-S010-0073|KÄLLA|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element UNH/S010/0073: status X; format a1; värde Utelämna vid svensk sändning. P och CONTRL markerar positionen X. Den ingår inte i UTILTS-familjens svenska UNH-tabell..
+  F: UNH: Bedöm UNSM-syntax först.
+#124 ENV-LEX-ID|HÄRLEDD|UNH|X||ej angiven|EDIFACT-kuvert|L=L-Svk36|P=
+  R: Element Identifierare och koder: status Formatregel; format Enligt elementet; värde Bevara avsiktliga inledande nollor i alfanumeriska värden. Använd normalt versaler utan blanktecken och tillämpa förbudet mot Å, Ä, Ö i de identifierarfält T anger..
+  F: UNH: Ändra aldrig ett avkodat identifierarvärde före korrelation.
+#125 ENV-LEX-NUMBER|HÄRLEDD|UNH|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element Variabelt numeriskt fält (n..): status Formatregel; format Enligt elementet; värde Utelämna icke-betydelsebärande inledande nollor. Använd punkt där numeriskt fält kan ha decimaler..
+  F: UNH: Exempel: UNT med räknaren 003 avvisas vid syntaxkontrollen.
+#126 ENV-LEX-TEXT|HÄRLEDD|ALLM|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element Alfanumerisk text i UNOC: status Formatregel; format Enligt elementet; värde Använd ISO 8859-1 i tillåtna textfält, inklusive tillåtna svenska bokstäver. Sänd inga styrtecken eller avslutande blanktecken..
+  F: ALLM: Bedöm styrtecken i EDIFACT-nyttolasten efter transportavkodning.
+#127 ENV-LEX-EXTRA|HÄRLEDD|PRODAT|X||ej angiven|EDIFACT-kuvert|L=|P=
+  R: Element Extra element och segment: status Formatregel; format Enligt elementet; värde Utelämna X och streck vid sändning. I PRODAT och UTILTS behandlas D som O om noten saknar ett tillämpligt villkor eller om villkoret i noten inte är uppfyllt..
+  F: PRODAT: Acceptera syntaktiskt giltig extrainformation enligt §7.5. Svensk X-klass ensam ger inget negativt CONTRL.
+#128 CERT-SERIAL|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält serialNumber (certifikatets nummer): Fält. Knyt nummer till utfärdare och certifikat. Detta är inte ett fristående aktörs-ID. Jämför samma utfärdare vid CRL- och mottagarkorrelation.
+  F: ALLM: Certifikatets serienummer från utfärdaren
+#129 CERT-SIGNATURE|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält signatureAlgorithm och signerad certifikatinformation: Fält. T beskriver sha-1WithRSAEncryption för äldre V2 och sha-256WithRSAEncryption för V3. Matcha tillåten verklig V2-/V3-kedja, signerade uppgifter och känt CA-förtroende.
+  F: ALLM: Information för att verifiera certifikatsignaturen
+#130 CERT-ISSUER|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält issuer DN: Fält. Verifiera full DN och kedjan med den valda utfärdarens nyckel. Behandla DN:s serialNumber som namnkomponent, skilt från certifikatets serialNumber.
+  F: ALLM: Utfärdarens namn med countryName, organizationName, organizationUnitName, serialNumber och commonName enligt tabellen
+#131 CERT-NOTBEFORE|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält validity/notBefore: Fält. Jämför betrodd referenstid med giltighetens början. Ett ännu ej giltigt certifikat är ingen krypteringsmottagare.
+  F: ALLM: Start för signerad certifikatgiltighet
+#132 CERT-NOTAFTER|HÄRLEDD|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält validity/notAfter: Fält. Använd faktisk signerad sluttid, även när en tjänsts nyutfärdandelängd har ändrats. Håll CA- och systemcertifikatens klockor var för sig.
+  F: ALLM: Slut för signerad certifikatgiltighet
+#133 CERT-SUBJECT-OU|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält subject/organizationUnitName: Valfri när den finns. Inkludera i verifierad DN när uppgiften är utfärdad. Fältet får saknas enligt tabellen.
+  F: ALLM: Organisationsenhet
+#134 CERT-SUBJECT-L|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält subject/locality: Utgår från certifikatets Subject enligt T. Katalogobjektklassen medger localityName, medan funktionscertifikatets Subject-tabell inte innehåller det.
+  F: ALLM: Lokalitetsnamn
+#135 CERT-SUBJECT-CA|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält subject: Fält. Använd i verifierad kedja. Tabellen specificerar inga ytterligare komponenter för CA-subject.
+  F: ALLM: Utfärdarcertifikatets eget namn
+#136 CERT-PUBLIC-KEY|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält subjectPublicKeyInfo: rsaEncryption. Passa nyckelanvändningen till certifikatslag. T anger i A.3.7 2 048 bitar för systemcertifikat och V2 samt 4 096 för V3. Verifiera den faktiska profilen och certifikatet.
+  F: ALLM: Publik RSA-nyckel
+#137 CERT-SKI|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält subjectKeyIdentifier: Icke-kritiskt. T beskriver SHA-1 för V2 och SHA-256 för V3. Använd utfärdad identifierare med det signerade certifikatets nyckel.
+  F: ALLM: Identifierare för subjektets publika nyckel
+#138 CERT-KEY-USAGE-EDI|HÄRLEDD|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält keyUsage: Kritiskt. Krypteringsvalet kräver relevant keyEncipherment. Att digitalSignature förekommer i certifikatet bevisar ingen avsändarsignatur i ett EnvelopedData-meddelande.
+  F: ALLM: keyEncipherment, digitalSignature
+#139 CERT-KEY-USAGE-CA|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält keyUsage: Kritiskt. Verifiera behörighet för den verifierade kedjans och CRL:ens signering. Betrodda rötter och aktuellt användningsändamål är separata kontroller.
+  F: ALLM: keyEncipherment, digitalSignature, keyCertSign, cRLSign
+#140 CERT-POLICIES|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält certificatePolicies: Icke-kritiskt. T anger värden bestämda vid installation av CA. Använd styrkt policykonfiguration för aktuell tjänst, med CP-SVK-1 v5 som historisk tillämpningskälla när relevant.
+  F: ALLM: Certifikatpolicy-ID:n för tjänsten
+#141 CERT-SAN|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält subjectAltName: Icke-kritiskt. För mottagarens funktionscertifikat kontrollera aktuell registrerad SMTP-identitet. En okänd extension kan tekniskt hanteras som icke-kritisk, men ruttspecifik identitetsbindning kräver fortfarande tillräckligt bevis.
+  F: ALLM: RFC 822-e-postadress
+#142 CERT-BASIC-CONSTRAINTS|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält basicConstraints: Kritiskt. Pröva CA-roll och behörig kedja. Använd inte funktionscertifikat för CA-rollen.
+  F: ALLM: cA = TRUE
+#143 CERT-DIR-DN|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält distinguishedName: Ett katalogobjekt per EDI-mottagare. Jämför med utfärdad objektidentitet efter uppslag.
+  F: ALLM: Identifierar en mottagares objekt, skilt från dess certifikat.
+#144 CERT-DIR-C|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält countryName: Land · se. Använd konfigurerad tillämplig katalogbas.
+  F: ALLM: Översta nivån i den angivna X.500-hierarkin.
+#145 CERT-DIR-O|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält organizationName: Organisation. Objektet ska tillhöra styrkt aktör eller ombud.
+  F: ALLM: Aktörens organisationsnamn.
+#146 CERT-DIR-OU|HÄRLEDD|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält organizationalUnitName: Valfri. Tomt medges i kataloghierarkin.
+  F: ALLM: Organisationens enhet.
+#147 CERT-DIR-CN|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält commonName: Obligatoriskt i applicationProcess. Pröva katalogobjektets tillhörighet.
+  F: ALLM: Processens eller systemets namn.
+#148 CERT-DIR-MAIL|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält mail: Obligatoriskt i securedEdielProcess. Sök på verifierad mottagares SMTP-identitet med tillämplig cachepolicy.
+  F: ALLM: Registrerad e-postadress och uppslagsattribut.
+#149 CERT-DIR-CERT|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält userCertificate: Valfritt · 0..n. Verifiera varje kandidat separat. Förekomst i katalog är otillräcklig som giltighetsbevis.
+  F: ALLM: Objektets utfärdade certifikat, även overifierade, spärrade eller utgångna poster kan finnas.
+#150 CERT-MIME-OUTER|HÄRLEDD|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Content-Type och Content-Transfer-Encoding i yttre MIME: application/pkcs7-mime och base64. Den serialiserade entiteten bär validerbar EnvelopedData. A.3.7 visar smime-type=enveloped-data och frivillig Content-Disposition i exemplet.
+  F: PRODAT: S/MIME transportbehållare
+#151 CERT-MIME-INNER|KÄLLA|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Content-Type i inre MIME: application/EDIFACT. Inre nyttolast har base64. Inget multipart. Sändaren utelämnar inre MIME-Version. Mottagare bör kunna avkoda även om headern finns.
+  F: PRODAT: MIME-entiteten som krypteras
+#152 CERT-CMS-ALGO|KÄLLA|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält EncryptedContentInfo/contentEncryptionAlgorithm: 1.2.840.113549.3.7. Verifiera faktiskt fält i serialiserat CMS mot profilen. Ett välformat CMS med annan algoritm visar inte att Ediels kompatibilitetsprofil följts.
+  F: PRODAT: 3DES-EDE3-CBC för denna specificerade kompatibilitetsprofil
+#153 CERT-CMS-IV|KÄLLA|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält contentEncryptionAlgorithm/parameters (CBCParameter): OCTET STRING, 8 oktetter. Kontrollera typ och byteantal i serialiserat CMS.
+  F: PRODAT: Initieringsparameter för innehållskryptering
+#154 CERT-CMS-KEY|KÄLLA|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält RecipientInfo/keyEncryptionAlgorithm: rsaEncryption 1.2.840.113549.1.1.1. Kontrollera en tillämplig mottagarpost för varje giltigt mottagarcertifikat. Avsändaridentitet bevisas separat.
+  F: PRODAT: Kryptering av innehållsnyckeln till mottagarcertifikats publika nyckel
+#155 CERT-NYUTFÄRDANDE|HÄRLEDD|PRODAT|X|2027-01-07|ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Krav. Använd utfärdandegränsen när du kontrollerar beställnings-/utfärdandetjänsten. Vid användning är faktiskt signerade notBefore och notAfter, kedja och spärrstatus styrande.
+  F: PRODAT: Nya certifikat för aktörers EDI-system utfärdade från 2027-01-07 får två års giltighet (A.3.3 s. 45, A.4.8 s. 54).
+#156 CERT-VID-FÖRNYELSE|HÄRLEDD|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Krav. Skyddad PKCS#12 innehåller certifikat, privata och publika nycklar och utfärdarcertifikatet. PIN levereras separat enligt T. Endast verifierad CA installeras som betrodd. Behåll fungerande överlapp.
+  F: PRODAT: Beställ nytt certifikat minst två veckor innan föregående går ut och installera det snarast.
+#157 CERT-NY-ADRESS|KÄLLA|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Krav. Byt till redan korrekt certifikat för nya adressen eller beställ nytt. Verifiera tajmning, registrering och uppslagsmatch före aktivering.
+  F: PRODAT: Certifikatets identitet är knuten till SMTP-adressen.
+#158 CERT-OVERLAP|HÄRLEDD|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Krav. Avsändaren krypterar innehållsnyckeln till samtliga giltiga mottagarcertifikat. Mottagaren ska kunna hantera flera egna certifikat och CA-certifikat. T beskriver prov med ny egen nyckel före den gamla.
+  F: PRODAT: Mottagaren kan ha överlappande systemcertifikat och mer än en verifierad CA under rotbyte.
+#159 CERT-CACHE|KÄLLA|PRODAT|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Krav med villkor. Vid inget giltigt cert eller samtliga inom certmarginal, sök via mail högst en gång/timme. Finns giltigt utanför marginal, sök inte normalt. Verifierad spärr är också en särskild sökutlösare. Hämta CRL när giltig saknas, valfritt inom CRL-marginal, avstå utanför marginalen.
+  F: PRODAT: Certifikat och CRL cachas och hämtas enligt skilda kontrollkriterier.
+#160 CERT-CRL-PUBLICERING|HÄRLEDD|ALLM|X||ej angiven|Certifikat och kryptering|L=L-Svk34|P=
+  R: Fält Process och ansvar: Källvariation. Bevara ursprungsuppgifterna var för sig. Utgå från signerad listas thisUpdate/nextUpdate, aktuell verifierad tjänstpolicy och lokal hämtningstid för faktiskt beslutsunderlag. Konfigurera kontrollerad hämtmarginal.
+  F: ALLM: T A.3.4 beskriver regelbunden publicering en gång per dygn.
+#161 CERT-CA-GILTIGHET|HÄRLEDD|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Källvariation. För faktisk användning kontrollera signerad giltighet, aktiv betrodd källa och aktuell CA. Använd inte en allmän maxålder från dokumentet som ersättning för notAfter.
+  F: ALLM: T A.3.3 anger elva år och V2:s utgång 2028-01-14. A.4.8 anger tio år och tre månaders marginal i sin processöversikt.
+#162 CERT-CRL-FEL|HÄRLEDD|PRODAT|X||ej angiven|Certifikat och kryptering|L=L-Svk34|P=
+  R: Fält Process och ansvar: Källkonflikt – beslut enligt T (Q26). Följ T 24.A r7 A.3.2.1 s. 44: kan ny CRL inte hämtas används närmast föregående CRL, även om giltighetstiden gått ut, och händelsen larmas till administratören. CP v5 §4.4.7 c s. 17 (certifikat accepteras inte när spärrkontroll inte kan genomföras) mildras av att användningen då sker på förlitande parts egen risk; T är nyare och Ediel-specifik. Ingen Ediel-handling avgör företrädet (ä
+  F: PRODAT: Fält Process och ansvar: Källkonflikt – beslut enligt T (Q26). Följ T 24.A r7 A.3.2.1 s. 44: kan ny CRL inte hämtas används närmast föregående CRL, även om giltighetstiden gått ut, och händelsen larmas till administratören. CP v5 §4.4.7 c s. 
+#163 CERT-CRL-FORCERAD|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Driftsätt. Knyt sändningsbeslut till aktuell verifierad lista och dess faktiska hämtning. Avgränsa certifikatrisk om tjänsten pålitligt meddelat spärr innan cache förnyats.
+  F: ALLM: En forcerad CRL påverkar inte ordinarie schema.
+#164 CERT-CP-OID|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Tjänstepolicy. Använd inom gällande tjänst för Edielkryptering. Separera policyn från transportcertifikat och aktuell Expisoft-katalog.
+  F: ALLM: OID 1.2.752.54.9.2.16.1 identifierar den bifogade policyn.
+#165 CERT-CP-NAMNFÄLT|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Tjänstepolicy. Skilj certifikatets serialNumber i T:s profil från brevlådenumret som CP:s text kallar serienummer. Använd respektive tjänsts verifierade mappning.
+  F: ALLM: Land, organisation, e-postadress för Edielkommunikation, brevlådenummer och systemnamn/commonName krävs i äldre certifikatpolicy.
+#166 CERT-CP-REG-UTF|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Tjänstepolicy. Godkänd signerad beställning ska kunna spåras till behörig person. Vid utlämnande av PIN enligt den äldre policyn styrks identiteten. PIN lagras och överförs separat.
+  F: ALLM: PCA håller register över behöriga certifikatinnehavare.
+#167 CERT-CP-SPÄRR|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=L-Svk34|P=
+  R: Fält Process och ansvar: Tjänstepolicy. Begär snarast. Dokumentera tid och anledning. Utfärdaren får besluta spärr trots misslyckad identifiering om missbruksrisk finns. Publicera information snarast och behåll under certifikatets giltighet.
+  F: ALLM: Spärrning kan begäras av PCA, certifikatinnehavare eller RA.
+#168 CERT-CP-CRL|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Tjänstepolicy. Verifiera signaturen, certifieringskedjan och signerad giltighet. Korsreferenserna 4.4.8 och 4.4.9 på andra ställen saknar egna avsnitt i denna PDF. Använd de uttryckliga §§4.4.6–4.4.7.
+  F: ALLM: Minst en ny CRL per dygn.
+#169 CERT-CP-CA-NYCKEL|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Krav på utfärdare. För plattformen är en styrkt aktuell kedja och kontrollerad rotövergång relevanta. Kraven på utfärdarens säkerhetskopior och manuella CA-processer hör till CA-rollen.
+  F: ALLM: CA har tvåpersonskontroll för privata utfärdarnycklar.
+#170 CERT-CPS-OMFATTNING|KÄLLA|ALLM|X||ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Process och ansvar: Historiskt tjänstutförande. Registrera version, tjänst och faktisk kedja. Nuvarande T A.3.7 beskriver andra nyckelstorlekar för aktuella certifikatgenerationer.
+  F: ALLM: CPS v5 från 2005 beskriver Sterias förfarande.
+#171 CERT-PER-BOLAG|HÄRLEDD|PRODAT|X|2027-01-07|ej angiven|Certifikat och kryptering|L=|P=
+  R: Fält Certifikat, SMTP-adress och bolag: Beslut 2026-12-05 (Svk35, härlett): ett certifikat räcker för ombudets gemensamma adress (T bilaga A.4.2 s. 52 och A.1.4 s. 41); PRODAT-certifikat utfärdade från 2027-01-07 gäller två år (T §1.6, A.3.3 s. 45, A.4.8 s. 54) och förnyas vartannat år; varje bolag och roll verifieras separat i testprofilen före drift. Beslut 2026-12-05 (Svk35, härlett): ett certifikat räcker för ombudets gemensamma adress (T bil
+  F: PRODAT: Certifikatet är knutet till SMTP-adressen (T A.4.2 s. 52).
+#172 T7-LEGACY-UNB|HÄRLEDD|UNB|X||ej angiven|Kanaler och ECP|L=|P=
+  R: Fält UNB/S001, S002, S003 och 0026: Villkorad. Använd verifierad partneridentitet och registrerade underadresser för aktuell typ. Vid generiskt APERAK vänd originalparter och behåll tillhörande subadresser enligt A05 §7.2.
+  F: UNB: UNOB:2 eller UNOC:3 för dessa original och kvittenser.
+#173 T7-LEGACY-TECKEN|HÄRLEDD|ALLM|X||ej angiven|Kanaler och ECP|L=|P=
+  R: Fält ISO 646 svensk representation: Krav med konverteringsrekommendation. För de fyra sist angivna diakritiska tecknen konverteras normalt endast kontaktpersoner, fritext och ortnamn. Konvertera särskilt aldrig @ till É i e-postadress. UNOC använder faktiska Latin-1-tecken.
+  F: ALLM: Å=], å=}, Ä=[, ä={, Ö=backslash och ö=|.
+#174 T7-SMTP-SPF|KÄLLA|PRODAT|X|2024-10-01|ej angiven|Kanaler och ECP|L=|P=
+  R: Fält SPF: Krav. Bind SPF-resultat och adress-/aktörsprofil var för sig. TLS transportskydd och eventuell PRODAT-nyttolastkryptering bedöms i andra kontroller.
+  F: PRODAT: SPF verifierar om den angivna domänen godtar det sändande systemet.
+#175 T7-SMTP-TLS-OMFÅNG|KÄLLA|PRODAT|X||ej angiven|Kanaler och ECP|L=|P=
+  R: Fält Tillämpligt TLS-krav: Krav / rekommendation. Avgör verkligt transportkrav från kanal, aktörsversion och avtal. Behåll skillnaden mellan tvingande TLS för transport och S/MIME för nyttolast.
+  F: PRODAT: TLS krävs för eSett och automatiska Edielmeddelanden mellan svenska aktörer.
+#176 T7-EDI-SUBJECT|HÄRLEDD|UNB|X||ej angiven|Kanaler och ECP|L=|P=
+  R: Fält Subject: Krav. Bygg ämnet ur samma UNB som filen. Ämnet underlättar spårning och styr inte tolkningen.
+  F: UNB: Ämnesraden är meddelandets namn, ett mellanslag och hela UNB-segmentet ur den bifogade filen.
+#177 T7-EDI-MIME|HÄRLEDD|ALLM|X||ej angiven|Kanaler och ECP|L=|P=
+  R: Fält MIME-Version, Content-Type, Content-Transfer-Encoding, Content-Disposition: Krav. Sänd exakt dessa rubriker. Vid mottagning: avkoda både med och utan Mime-Version.
+  F: ALLM: Content-Type: application/EDIFACT.
+#178 T7-EDI-FIL|HÄRLEDD|UNB|X||ej angiven|Kanaler och ECP|L=|P=
+  R: Fält Bilagan: Krav. Kontrollera före sändning: en UNB, inga CR/LF, inga styrtecken, rätt teckenset.
+  F: UNB: Ett utbyte (en UNB–UNZ) som enda bilaga per SMTP-meddelande.
+#179 T7-EDI-SMIME|HÄRLEDD|PRODAT|X||ej angiven|Kanaler och ECP|L=|P=
+  R: Fält S/MIME: Krav för PRODAT. Kryptera till mottagarens samtliga giltiga certifikat. Se Certifikat och kryptering.
+  F: PRODAT: Kryptera alla typer av PRODAT med S/MIME.
+#180 CONTRL-UNA|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNA; Fältväg: Tjänstetecken; Sändstatus: Basprofil; Kod eller villkor: UNA:+.? '
+  F: CONTRL: Tjänstetecken
+#181 CONTRL-UNB-S001-0001|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 1; Komponentposition: 1; Fältväg: UNB/S001/0001; Sändstatus: M; Format: a4; Kod eller villkor: UNOB, UNOC Svenska syntaxpar är UNOB:2 eller UNOC:3. PRODAT och UTILTS samt deras APERAK kräver UNOC:3. CONTRL får använda båda. T §4.2.1 s. 24.
+  F: CONTRL: UNOB, UNOC Svenska syntaxpar är UNOB:2 eller UNOC:3. PRODAT och UTILTS samt deras APERAK kräver UNOC:3. CONTRL får använda båda.
+#182 CONTRL-UNB-S001-0002|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 1; Komponentposition: 2; Fältväg: UNB/S001/0002; Sändstatus: M; Format: n1; Kod eller villkor: 2, 3 Använd version 2 med UNOB och version 3 med UNOC. T §4.2.1 s. 24.
+  F: CONTRL: 2, 3 Använd version 2 med UNOB och version 3 med UNOC.
+#183 CONTRL-UNB-S002-0004|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 2; Komponentposition: 1; Fältväg: UNB/S002/0004; Sändstatus: M; Format: an..35; Kod eller villkor: Svarets avsändare är originalets mottagare. Kopiera originalets UNB/S003/0010. Femsiffrigt Ediel-id, GLN eller EIC enligt originalet. T §2.1.4 s. 18 och §4.2.1 s. 24.
+  F: CONTRL: Svarets avsändare är originalets mottagare.
+#184 CONTRL-UNB-S002-0007|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 2; Komponentposition: 2; Fältväg: UNB/S002/0007; Sändstatus: R; Format: an..4; Kod eller villkor: ZZ, 14 eller ZZZ. Kopiera originalets UNB/S003/0007. ZZ för femsiffrigt Ediel-id, 14 för GLN, ZZZ för EIC. T §2.1.4 s. 18 och §4.2.1 s. 24.
+  F: CONTRL: ZZ, 14 eller ZZZ. Kopiera originalets UNB/S003/0007. ZZ för femsiffrigt Ediel-id, 14 för GLN, ZZZ för EIC.
+#185 CONTRL-UNB-S002-0008|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 2; Komponentposition: 3; Fältväg: UNB/S002/0008; Sändstatus: O; Format: an..14; Kod eller villkor: Valfri (O). Källan ger ingen egen regel för CONTRL. Utelämna, eller ange svarandens egen registrerade subadress med versaler utan Å, Ä, Ö. Används inte i CONTRL på UTILTS. T §4.2.1 s. 24 och §5.2.3 s. 27.
+  F: CONTRL: Valfri (O). Källan ger ingen egen regel för CONTRL.
+#186 CONTRL-UNB-S003-0010|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 3; Komponentposition: 1; Fältväg: UNB/S003/0010; Sändstatus: M; Format: an..35; Kod eller villkor: Svarets mottagare är originalets avsändare. Kopiera originalets UNB/S002/0004. T §2.1.4 s. 18 och §4.2.1 s. 24.
+  F: CONTRL: Svarets mottagare är originalets avsändare.
+#187 CONTRL-UNB-S003-0007|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 3; Komponentposition: 2; Fältväg: UNB/S003/0007; Sändstatus: R; Format: an..4; Kod eller villkor: ZZ, 14 eller ZZZ. Kopiera originalets UNB/S002/0007. T §2.1.4 s. 18 och §4.2.1 s. 24–25.
+  F: CONTRL: ZZ, 14 eller ZZZ. Kopiera originalets UNB/S002/0007. T §2.1.4 s. 18 och §4.2.1 s. 24–25.
+#188 CONTRL-UNB-S003-0014|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 3; Komponentposition: 3; Fältväg: UNB/S003/0014; Sändstatus: O; Format: an..14; Kod eller villkor: Kopiera originalets UNB/S002/0008 (avsändarens returadress) när den finns. Utelämna annars. Exempel: original från 91100:ZZ:PRODAT besvaras med mottagaren 91100:ZZ:PRODAT. Används inte i CONTRL på UTILTS. T §2.1.4 s. 18 och §4.2.1 s. 25.
+  F: CONTRL: Kopiera originalets UNB/S002/0008 (avsändarens returadress) när den finns.
+#189 CONTRL-UNB-S004-0017|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 4; Komponentposition: 1; Fältväg: UNB/S004/0017; Sändstatus: M; Format: n6; Kod eller villkor: Datum när CONTRL-utbytet skapas. YYMMDD i avsändarens lokala tid (för svensk avsändare svensk tid, även sommartid). Exempel 250110. T §4.2.1 s. 25 och §5.2.5 s. 29.
+  F: CONTRL: Datum när CONTRL-utbytet skapas.
+#190 CONTRL-UNB-S004-0019|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 4; Komponentposition: 2; Fältväg: UNB/S004/0019; Sändstatus: M; Format: n4; Kod eller villkor: Klockslag när CONTRL-utbytet skapas. HHmm i avsändarens lokala tid, alltid fyra siffror, t.ex. 0905. Exempel 1410. T §4.2.1 s. 25 och §5.2.5 s. 29.
+  F: CONTRL: Klockslag när CONTRL-utbytet skapas.
+#191 CONTRL-UNB-0020|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 5; Fältväg: UNB/0020; Sändstatus: M; Format: an..14; Kod eller villkor: Ny egen interchange-referens för svaret, högst 14 tecken, unik över tiden för den svarande avsändaren. Inte originalets 0020. Samma värde i svarets UNZ/0020. Originalets 0020 återges i UCI/0020. T §4.2.1 s. 25 och §4.3.1 s. 26.
+  F: CONTRL: Ny egen interchange-referens för svaret, högst 14 tecken, unik över tiden för den svarande avsändaren.
+#192 CONTRL-UNB-S005-0022|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 6; Komponentposition: 1; Fältväg: UNB/S005/0022; Sändstatus: X; Format: an..14
+  F: CONTRL: UNB/S005/0022
+#193 CONTRL-UNB-S005-0025|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 6; Komponentposition: 2; Fältväg: UNB/S005/0025; Sändstatus: X; Format: an2
+  F: CONTRL: UNB/S005/0025
+#194 CONTRL-UNB-0026|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 7; Fältväg: UNB/0026; Sändstatus: D; Format: an..14; Kod eller villkor: Kopiera originalets UNB/0026 (Application Reference) oförändrad, t.ex. 23-DDQ-PRODAT eller 23-DDK-E31-T. Utelämna när originalet saknar 0026 (MSCONS, DELFOR, QUOTES och deras APERAK). T §4.2.1 s. 25, §5.2.3 s. 29 och §5.2.4 s. 29. Se T-28 och ES-32.
+  F: CONTRL: Kopiera originalets UNB/0026 (Application Reference) oförändrad, t.ex. 23-DDQ-PRODAT eller 23-DDK-E31-T.
+#195 CONTRL-UNB-0029|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 8; Fältväg: UNB/0029; Sändstatus: X; Format: a1
+  F: CONTRL: UNB/0029
+#196 CONTRL-UNB-0031|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 9; Fältväg: UNB/0031; Sändstatus: X; Format: n1; Kod eller villkor: Utelämna i CONTRL. Övriga Ediel-EDIFACT begär med 0031=1. Kvittera även vid saknad flagga. Se EDIFACT-kuvert rad 28.
+  F: CONTRL: Utelämna i CONTRL. Övriga Ediel-EDIFACT begär med 0031=1. Kvittera även vid saknad flagga.
+#197 CONTRL-UNB-0032|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 10; Fältväg: UNB/0032; Sändstatus: X; Format: an..35
+  F: CONTRL: UNB/0032
+#198 CONTRL-UNB-0035|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNB; Elementposition: 11; Fältväg: UNB/0035; Sändstatus: D; Format: n1; Kod eller villkor: 1 endast när CONTRL-utbytet är ett testmeddelande. Utelämna annars. TGT: testsystemet sänder ingen testflagga och kontrollerar den inte. AGT: portalens filer saknar flagga, aktörens flagga spelar ingen roll. Bilateralt test: kom överens i förväg. T §4.2.1 s. 25. Frågan gäller: UNB/0035 i CONTRL som svar på ett mottaget testmeddelande med 0035=1; T 
+  F: CONTRL: 1 endast när CONTRL-utbytet är ett testmeddelande.
+#199 CONTRL-UNH-0062|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 1; Fältväg: UNH/0062; Sändstatus: M; Format: an..14; Kod eller villkor: Svarets egen UNH/0062, unik i utbytet. Samma värde i svarets UNT/0062.
+  F: CONTRL: Svarets egen UNH/0062, unik i utbytet.
+#200 CONTRL-UNH-S009-0065|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 2; Komponentposition: 1; Fältväg: UNH/S009/0065; Sändstatus: M; Format: an..6; Kod eller villkor: CONTRL. Hela S009 är CONTRL:2:2:UN:EDIEL2. Exempel: UNH+1+CONTRL:2:2:UN:EDIEL2'. T §2.1.3 s. 15.
+  F: CONTRL: CONTRL. Hela S009 är CONTRL:2:2:UN:EDIEL2. Exempel: UNH+1+CONTRL:2:2:UN:EDIEL2'.
+#201 CONTRL-UNH-S009-0052|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 2; Komponentposition: 2; Fältväg: UNH/S009/0052; Sändstatus: M; Format: an..3; Kod eller villkor: 2. Ediel avviker här från syntaxreglerna 1997 (D). T §2.1.1 s. 12.
+  F: CONTRL: 2. Ediel avviker här från syntaxreglerna 1997 (D).
+#202 CONTRL-UNH-S009-0054|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 2; Komponentposition: 3; Fältväg: UNH/S009/0054; Sändstatus: M; Format: an..3; Kod eller villkor: 2. Ediel avviker här från syntaxreglerna 1997 (3). T §2.1.1 s. 12.
+  F: CONTRL: 2. Ediel avviker här från syntaxreglerna 1997 (3).
+#203 CONTRL-UNH-S009-0051|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 2; Komponentposition: 4; Fältväg: UNH/S009/0051; Sändstatus: M; Format: an..2; Kod eller villkor: UN
+  F: CONTRL: UNH/S009/0051
+#204 CONTRL-UNH-S009-0057|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 2; Komponentposition: 5; Fältväg: UNH/S009/0057; Sändstatus: R; Format: an..6; Kod eller villkor: EDIEL2
+  F: CONTRL: UNH/S009/0057
+#205 CONTRL-UNH-0068|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 3; Fältväg: UNH/0068; Sändstatus: X; Format: an..35
+  F: CONTRL: UNH/0068
+#206 CONTRL-UNH-S010-0070|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 4; Komponentposition: 1; Fältväg: UNH/S010/0070; Sändstatus: X; Format: n..2
+  F: CONTRL: UNH/S010/0070
+#207 CONTRL-UNH-S010-0073|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNH; Elementposition: 4; Komponentposition: 2; Fältväg: UNH/S010/0073; Sändstatus: X; Format: a1
+  F: CONTRL: UNH/S010/0073
+#208 CONTRL-UCI-0020|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 1; Fältväg: UCI/0020; Sändstatus: M; Format: an..14; Kod eller villkor: Återge originalets UNB/0020. Om det avkodade värdet är för långt, ta dess första 14 tecken och frigör reserverade tecken i svaret. Bevara hela originalreferensen internt. T §2.1.3 s. 16, T-28 och GW7-04.
+  F: CONTRL: Återge originalets UNB/0020. Om det avkodade värdet är för långt, ta dess första 14 tecken och frigör reserverade tecken i svaret.
+#209 CONTRL-UCI-S002-0004|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 2; Komponentposition: 1; Fältväg: UCI/S002/0004; Sändstatus: M; Format: an..35; Kod eller villkor: Kopiera originalets UNB/S002/0004 (originalets avsändare). T §2.1.3 s. 16. Exempel s. 18: UCI+E250110557641+91100:ZZ:PRODAT+88888:ZZ+1'.
+  F: CONTRL: Kopiera originalets UNB/S002/0004 (originalets avsändare).
+#210 CONTRL-UCI-S002-0007|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 2; Komponentposition: 2; Fältväg: UCI/S002/0007; Sändstatus: D; Format: an..4; Kod eller villkor: Kopiera originalets UNB/S002/0007 när den finns. T §2.1.3 s. 16.
+  F: CONTRL: Kopiera originalets UNB/S002/0007 när den finns.
+#211 CONTRL-UCI-S002-0008|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 2; Komponentposition: 3; Fältväg: UCI/S002/0008; Sändstatus: D; Format: an..14; Kod eller villkor: Kopiera originalets UNB/S002/0008 när den finns. Utelämna annars. T §2.1.3 s. 16.
+  F: CONTRL: Kopiera originalets UNB/S002/0008 när den finns.
+#212 CONTRL-UCI-S003-0010|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 3; Komponentposition: 1; Fältväg: UCI/S003/0010; Sändstatus: M; Format: an..35; Kod eller villkor: Kopiera originalets UNB/S003/0010 (originalets mottagare). T §2.1.3 s. 16.
+  F: CONTRL: Kopiera originalets UNB/S003/0010 (originalets mottagare).
+#213 CONTRL-UCI-S003-0007|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 3; Komponentposition: 2; Fältväg: UCI/S003/0007; Sändstatus: D; Format: an..4; Kod eller villkor: Kopiera originalets UNB/S003/0007 när den finns. T §2.1.3 s. 16.
+  F: CONTRL: Kopiera originalets UNB/S003/0007 när den finns.
+#214 CONTRL-UCI-S003-0014|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 3; Komponentposition: 3; Fältväg: UCI/S003/0014; Sändstatus: D; Format: an..14; Kod eller villkor: Kopiera originalets UNB/S003/0014 när den finns. Utelämna annars. T §2.1.3 s. 16.
+  F: CONTRL: Kopiera originalets UNB/S003/0014 när den finns.
+#215 CONTRL-UCI-0083|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 4; Fältväg: UCI/0083; Sändstatus: M; Format: an..3; Kod eller villkor: 1 eller 4. 1 = utbytet godkänt (positivt CONTRL). 4 = minst ett syntaxfel, utbytet avvisat (negativt CONTRL). Andra koder bara efter bilateral överenskommelse. T §2.1.1 s. 12, §2.1.2 s. 13 och §2.1.3 s. 16.
+  F: CONTRL: 1 eller 4. 1 = utbytet godkänt (positivt CONTRL).
+#216 CONTRL-UCI-0085|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 5; Fältväg: UCI/0085; Sändstatus: X; Format: an..3
+  F: CONTRL: UCI/0085
+#217 CONTRL-UCI-0013|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 6; Fältväg: UCI/0013; Sändstatus: X; Format: a3
+  F: CONTRL: UCI/0013
+#218 CONTRL-UCI-S011-0098|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 7; Komponentposition: 1; Fältväg: UCI/S011/0098; Sändstatus: X; Format: n..3
+  F: CONTRL: UCI/S011/0098
+#219 CONTRL-UCI-S011-0104|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UCI; Elementposition: 7; Komponentposition: 2; Fältväg: UCI/S011/0104; Sändstatus: X; Format: n..3
+  F: CONTRL: UCI/S011/0104
+#220 CONTRL-UNT-0074|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNT; Elementposition: 1; Fältväg: UNT/0074; Sändstatus: M; Format: n..6; Kod eller villkor: 3. Räkna UNH, UCI och UNT. Skriv utan inledande nollor. T §2.1.3 s. 17, §2.1.2 s. 13 och exempel s. 18.
+  F: CONTRL: 3. Räkna UNH, UCI och UNT.
+#221 CONTRL-UNT-0062|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNT; Elementposition: 2; Fältväg: UNT/0062; Sändstatus: M; Format: an..14; Kod eller villkor: Samma värde som svarets UNH/0062. T §2.1.3 s. 17.
+  F: CONTRL: Samma värde som svarets UNH/0062. T §2.1.3 s. 17.
+#222 CONTRL-UNZ-0036|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNZ; Elementposition: 1; Fältväg: UNZ/0036; Sändstatus: M; Format: n..6; Kod eller villkor: 1
+  F: CONTRL: UNZ/0036
+#223 CONTRL-UNZ-0020|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: UNZ; Elementposition: 2; Fältväg: UNZ/0020; Sändstatus: M; Format: an..14; Kod eller villkor: Samma värde som svarets egen UNB/0020, inte originalets. T §4.3.1 s. 26.
+  F: CONTRL: Samma värde som svarets egen UNB/0020, inte originalets.
+#224 CONTRL-SÄND-NÄR|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: Hela meddelandet; Fältväg: Utlösare; Sändstatus: Krav; Kod eller villkor: Skicka CONTRL på varje mottaget EDIFACT-utbyte av annan typ än CONTRL, även på APERAK. Skicka även när UNB/0031 saknas. Positivt CONTRL (0083=1) när inga syntaxfel finns, negativt (0083=4) vid minst ett fel. Ett CONTRL per mottaget Ediel-meddelande, oavsett antal transaktioner. Skicka aldrig CONTRL på CONTRL.
+  F: CONTRL: Skicka CONTRL på varje mottaget EDIFACT-utbyte av annan typ än CONTRL, även på APERAK.
+#225 CONTRL-SÄND-FRIST|HÄRLEDD|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: Hela meddelandet; Fältväg: Sändfrist; Sändstatus: Krav; Kod eller villkor: Skicka omgående. Normalt inom 3 minuter från att meddelandet kom fram till mottagarens EDI-konverterare. Senast inom 30 minuter från att avsändaren sände meddelandet.
+  F: CONTRL: Skicka omgående. Normalt inom 3 minuter från att meddelandet kom fram till mottagarens EDI-konverterare.
+#226 CONTRL-LARM|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: Hela meddelandet; Fältväg: Avsändarens bevakning; Sändstatus: Krav; Kod eller villkor: Avsändaren larmar automatiskt när ett negativt CONTRL kommer in, för felsökning och åtgärd. Hantera också uteblivet CONTRL inom 30 minuter som en felsituation.
+  F: CONTRL: Avsändaren larmar automatiskt när ett negativt CONTRL kommer in, för felsökning och åtgärd.
+#227 CONTRL-TRANSPORT|KÄLLA|CONTRL|X||ej angiven|CONTRL|L=|P=
+  R: Segment: Hela meddelandet; Fältväg: SMTP; Sändstatus: Krav; Kod eller villkor: Skicka som eget SMTP-meddelande med ett utbyte (UNB) som enda bilaga. Ämnesrad: CONTRL, mellanslag och svarets UNB-segment. Kvittenser krypteras inte med S/MIME, men förbindelsen ska alltid använda TLS. Se Kanaler och ECP och Flöden T-18–T-21.
+  F: CONTRL: Skicka som eget SMTP-meddelande med ett utbyte (UNB) som enda bilaga.
+#228 BYGG-C-01|KÄLLA|CONTRL|X||ej angiven|Bygg varje meddelande|L=|P=
+  R: UNH använder CONTRL:2:2:UN:EDIEL2. UCI återger originalets kontrollreferens och ursprungliga partskompositer. 1 anger godkänd nivå med undernivåer, 4 avvisning. Begär aldrig CONTRL på CONTRL.
+  F: CONTRL: UNH använder CONTRL:2:2:UN:EDIEL2. UCI återger originalets kontrollreferens och ursprungliga partskompositer.
+#229 SF-04|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Byggregel Logga varje fysiskt försök. På avsändarsidan kan UCI 1 och UCI 4 med lika referens och parter vara svåra att knyta till ett visst fysiskt försök. Bevara båda och öppna avvikelse om extra bevis saknas. Överskriv inte ett bekräftat originalutfall. Rätta och sänd ett helt avvisat PRODAT när det aktuella avvisade utbytet går att identifiera utan motstridigt bevis.
+  F: UNB: Byggregel Logga varje fysiskt försök.
+#230 ES-20|HÄRLEDD|UNB|311||ej angiven|Flöden och byggregler|L=|P=
+  R: Fält och format `UNB/0026` fält 311, `23-DGI-PRODAT`. `UNH` svensk profil `E2SE6A` Användning i de aktuella varianterna DGI för ESCO-processen i båda riktningarna enligt T och P:s exempel. T §5.2.3 använder även referensen i tillhörande CONTRL och APERAK. Behåll avsändare och mottagare som separata kontrollerade rollbärare.
+  F: UNB fält 311: Fält och format `UNB/0026` fält 311, `23-DGI-PRODAT`.
+#231 KRAV-44268AB|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Beslut i systemet Använd T:s CONTRL-regler när förutsättningar finns för ett säkert och korrelerbart svar. Skapa ingen PRODAT- eller mätvärdeseffekt. Ett transportfel skapar inte ett affärsbesked.
+  F: CONTRL: Beslut i systemet Använd T:s CONTRL-regler när förutsättningar finns för ett säkert och korrelerbart svar.
+#232 T-04|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll UNB ska identifiera avsändare och mottagare, tidpunkt för kuvertskapande, kontrollreferens och tillämplig applikationsreferens. `ZZ` är kvalificerare för femsiffrigt Ediel-ID, `14` för tillåtet GS1 GLN och `ZZZ` för tillåtet EIC-ID. PRODAT använder femsiffrigt Ediel-ID enligt sin anvisning, såvida annat inte överenskommits bilateralt. Fält för lösenord, prioritet och kommunikationsavtal används inte i profilen.
+  F: UNB: Regel och kontroll UNB ska identifiera avsändare och mottagare, tidpunkt för kuvertskapande, kontrollreferens och tillämplig applikationsreferens.
+#233 T-05|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll `UNB/0020` är avsändarens unika interchange-id, högst 14 tecken. Kontrollera samma referens i UNZ samt att UNZ:s räknare motsvarar meddelandena i utbytet. För varje UNH–UNT måste referensen stämma och segmenträknaren inkludera både UNH och UNT. Dubblett av samma interchange-id från avsändaren ger negativt CONTRL enligt mottagarens aktuella dubblettkontroll.
+  F: UNB: Regel och kontroll `UNB/0020` är avsändarens unika interchange-id, högst 14 tecken.
+#234 T-06|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll UNB:s skapandedatum och tid är lokal tid för kuvertets skapande. Håll isär kuvertets tid, meddelandets tid, affärstid, mätperiod och mottagningstid. Midnatt som enskild tid eller start uttrycks som `0000`. Slut uttrycks också som `0000` i senare profiler. Endast EDIEL2 tillåter `2400` som sluttidpunkt.
+  F: UNB: Regel och kontroll UNB:s skapandedatum och tid är lokal tid för kuvertets skapande.
+#235 T-07|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll Begär CONTRL med `UNB/0031=1` i de tillämpliga EDIFACT-utbytena, inklusive APERAK och UTILTS-ERR. Utelämna det i CONTRL. Mottagaren ska skicka CONTRL även om begäran saknas. CONTRL kvitteras aldrig med CONTRL. `UNB/0035=1` är testindikatorn. Trafikklass avgörs genom den verifierade vägen och aktuellt prov eller avtal. Portalen sätter ingen testflagga i de aktuella AGT- och TGT-testfilerna. Aktörens egen flagga får användas enli
+  F: CONTRL: Regel och kontroll Begär CONTRL med `UNB/0031=1` i de tillämpliga EDIFACT-utbytena, inklusive APERAK och UTILTS-ERR.
+#236 T-08|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=L-Svk36|P=
+  R: Regel och kontroll Identifierare och koder skrivs normalt med versaler utan blanktecken. Svenska diakritiska tecken är förbjudna i angivna identitetsfält och subadresser. Tillåt ISO 8859-1 i berättigade textfält. Avkoda transporten innan kontrollen av C0, DEL och C1. Styrtecken i EDIFACT-nyttolasten ger negativt CONTRL när det kan skickas säkert. Ingen CR/LF mellan segment och inget BOM ingår i nyttolasten. Base64-radbrytningar i den omgivande MI
+  F: CONTRL: Regel och kontroll Identifierare och koder skrivs normalt med versaler utan blanktecken.
+#237 T-09|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll Ett fält märkt `D` utan uppfyllt villkor behandlas som `O` enligt den generella regeln. Extra nationellt oanvända fält märkta `X` eller streck och villkorade fält utan uppfyllt villkor får inom UNSM:s syntax inte i sig orsaka CONTRL-avvisning. De får generellt ignoreras eller behandlas utan negativt APERAK enbart för extrainformationen. Tillämpa dokumenterad specifik regel där en meddelandeanvisning avgränsar exempelvis en kodk
+  F: CONTRL: Regel och kontroll Ett fält märkt `D` utan uppfyllt villkor behandlas som `O` enligt den generella regeln.
+#238 T-11|HÄRLEDD|UNB|311||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll Lägg Application Reference i `UNB/0026` för PRODAT, UTILTS och deras CONTRL/APERAK. För PRODAT svensk el används `23-DDQ-PRODAT` i leverantörsflödet och `23-DGI-PRODAT` i energitjänsteflödet. Det underordnade rollvärdet gäller processen och ska inte bytas när nätägaren svarar. CONTRL och APERAK återger normalt originalets referens. Om PRODAT fält 311 saknas eller är fel ska negativ PRODAT-APERAK i stället bära det förväntade vä
+  F: UNB fält 311: Regel och kontroll Lägg Application Reference i `UNB/0026` för PRODAT, UTILTS och deras CONTRL/APERAK.
+#239 T-15|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll Vid CONTRL, APERAK eller UTILTS-ERR ska sändande aktör vara den som ursprunget adresserades till och SMTP-frånadressen ska vara den adress ursprunget skickades till. Destinationen hittas från ursprunglig avsändare, tillämplig applikationsreferens, adressdata och reglerna för respektive meddelandetyp. I CONTRL UCI bevaras originalets avsändar-/mottagarriktning även om svarskuvertets riktning är omvänd.
+  F: CONTRL: Regel och kontroll Vid CONTRL, APERAK eller UTILTS-ERR ska sändande aktör vara den som ursprunget adresserades till och SMTP-frånadressen ska vara den adress ursprunget skickades till.
+#240 T-16|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll Designval: skilj validering av deklarerad avsändare från behörighetsbeslut. Bind ett utbyte till ett enda bolag, miljö och rollgrupp genom registrerad väg, UNB-parter, eventuell underordnad roll, faktisk affärspart enligt familjens segment och giltig ombudsrelation där sådan finns. Tvetydighet eller konflikt får ingen affärseffekt och ska hanteras av behörig operatör. Om legitima fel kan kvitteras enligt källan får den omtvista
+  F: UNB: Regel och kontroll Designval: skilj validering av deklarerad avsändare från behörighetsbeslut.
+#241 T-18|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll SMTP-ämnet för EDIFACT innehåller meddelandenamn, mellanslag och UNB från den bifogade filen. I en kvittens är detta svarets UNB. Originalets UNB används för korrelation enligt kvittensprofilen. Skicka exakt ett EDIFACT-utbyte (en UNB–UNZ-grupp) som en bilaga per SMTP-meddelande. Det är skilt från räkningen av UNH-meddelanden i utbytet. Sänd färdigt meddelande skyndsamt.
+  F: UNB: Regel och kontroll SMTP-ämnet för EDIFACT innehåller meddelandenamn, mellanslag och UNB från den bifogade filen.
+#242 T-26|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Skilj SMTP-händelse, mottaget transportobjekt, syntaxutfall, nationellt anvisningsutfall, affärsutfall och affärseffekt. En positiv kvittens för en begäran aktiverar inget mätvärdestillstånd eller elleverans i sig, där det krävs ett senare affärsbeslut. Ediel-delen (vad CONTRL kvitterar) står på T-26-EDIEL.
+  F: CONTRL: Skilj SMTP-händelse, mottaget transportobjekt, syntaxutfall, nationellt anvisningsutfall, affärsutfall och affärseffekt. En positiv kvittens för en begäran aktiverar inget mätvärdestillstånd eller elleverans i sig, där det krävs ett senare af
+#243 T-26-EDIEL|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: CONTRL är en kvittens på om EDIFACT-syntaxen (från UNA till UNZ) i ett avsänt Ediel-meddelande är godkänd av mottagarens EDI-system, och ett mottaget CONTRL visar också att datakommunikationen har fungerat och att meddelandet är mottagaren tillhanda. CONTRL ska alltid skickas som svar på alla andra typer av Ediel-meddelanden.
+  F: CONTRL: CONTRL är en kvittens på om EDIFACT-syntaxen (från UNA till UNZ) i ett avsänt Ediel-meddelande är godkänd av mottagarens EDI-system, och ett mottaget CONTRL visar också att datakommunikationen har fungerat och att meddelandet är mottagaren ti
+#244 T-27|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll CONTRL provar UNSM-nivån, inklusive standardsegment, lexikalt format, repetitioner, komponentantal, separatorer, referenser, segmentantal och om avsändarens interchange-id redan har använts. Avslutande blanktecken i dataelement är otillåtna. Ledande nollor bevaras i alfanumerisk identitet och vid föreskriven fast bredd, exempelvis UNB:s datum och tid. Otillåtna utfyllnadsnollor i variabelt numeriskt fält, exempelvis `UNT+003`, 
+  F: CONTRL: Regel och kontroll CONTRL provar UNSM-nivån, inklusive standardsegment, lexikalt format, repetitioner, komponentantal, separatorer, referenser, segmentantal och om avsändarens interchange-id redan har använts.
+#245 T-28|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Regel och kontroll Skapa CONTRL med `UNH–UCI–UNT` enligt nationell profil och eventuella detaljer endast enligt den avtalade profilen. `UCI/0083=1` betyder godkänd nivå med undernivåer och `4` avvisning. Kopiera originalets UNB/0020, S002 och S003 till UCI. Om originalets kontrollreferens är för lång, använder UCI dess första 14 tecken enligt T. Spara den exakta råreferensen internt. Utfärda CONTRL skyndsamt för mottaget EDIFACT enligt T även om 
+  F: CONTRL: Regel och kontroll Skapa CONTRL med `UNH–UCI–UNT` enligt nationell profil och eventuella detaljer endast enligt den avtalade profilen.
+#246 T-34|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=L-Ei3|P=
+  R: Regel och kontroll Räkna mottagarens lagstadgade 30 minuter från när rapporten/underrättelsen kom mottagaren tillhanda, exempelvis ankomst till mottagarens postserver och före intern pollning. T anger normalt tekniskt CONTRL inom tre minuter från EDI-konverteraren och en yttersta CONTRL-gräns på 30 minuter från avsändarens sändning (T §2.1 s. 12, GT7-06). Håll isär mottagnings-SLA, skickat svar och avsändarens 30-minutersövervakning. Larma automa
+  F: CONTRL: Regel och kontroll Räkna mottagarens lagstadgade 30 minuter från när rapporten/underrättelsen kom mottagaren tillhanda, exempelvis ankomst till mottagarens postserver och före intern pollning.
+#247 T-35|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Omsändning efter negativt CONTRL och ny BGM efter negativt APERAK.
+  F: CONTRL: Omsändning efter negativt CONTRL och ny BGM efter negativt APERAK.
+#248 T-35-LUCKA|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Gridex eget krav: UCI-korrelation över flera försök.
+  F: CONTRL: Gridex eget krav: UCI-korrelation över flera försök.
+#249 T-35-SVAR|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Bara en kvittens per meddelande, och motsägande kvittenser är förbjudna. Saknas kvittens ska meddelandet sändas om. Negativt CONTRL och APERAK larmas automatiskt. SMTP-fel kommer som DSN (multipart/report) och ska visas för administratören.
+  F: CONTRL: Bara en kvittens per meddelande, och motsägande kvittenser är förbjudna. Saknas kvittens ska meddelandet sändas om. Negativt CONTRL och APERAK larmas automatiskt. SMTP-fel kommer som DSN (multipart/report) och ska visas för administratören.
+#250 TK-02|KÄLLA|UNZ|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Kvittens och behandling Sänd CONTRL med `UCI/0083=4` för identifierbart original, även om kvittensbegäran saknas. Ingen APERAK eller affärshantering för något av utbytets meddelanden. Ett syntaktiskt korrekt syskon med eget UNH före ett felaktigt UNH får ingen affärseffekt i den svenska basprofilen, eftersom UCI-kod 4 omfattar samtliga undernivåer. Fakta som bevaras Utbytesidentitet, intern rad för varje observerat UNH, omfattning och byte-/segme
+  F: UNZ: Kvittens och behandling Sänd CONTRL med `UCI/0083=4` för identifierbart original, även om kvittensbegäran saknas.
+#251 TK-04|GRIDEX|UNH|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Kvittens och behandling Sänd CONTRL `UCI/0083=1` skyndsamt. APERAK och UTILTS-ERR får CONTRL som andra EDIFACT-typer. Ett inkommet CONTRL får inget svar. Designval: arkivera positiva syntaxutfall före affärssteget och låt det befintliga kvittensuppdraget överleva en processkrasch. Fakta som bevaras EDI-ankomst, syntaxutfall, mottaget eller sänt CONTRL med koppling till originalets utbyte och kvittensuppdragets leveransstatus.
+  F: UNH: Kvittens och behandling Sänd CONTRL `UCI/0083=1` skyndsamt.
+#252 KRAV-74263CA|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Matchningsfält inom validerat sammanhang `UCI/0020 + S002 + S003` → originalets `UNB/0020 + S002 + S003`. Svarskuvertet har eget `UNB/0020`. `UNB/0026` i svaret är originalets tillämpliga BPI. Kontroll UCI bevarar originalets riktning och subadresser. Svarskuvertet har omvänd riktning enligt T:s regler för adress och ombud. Om lång råreferens har trunkerats i UCI, matcha endast vid entydighet och bevara båda formerna. T §§2.1.3, 5.4.4 s. 16, 30–3
+  F: CONTRL: Matchningsfält inom validerat sammanhang `UCI/0020 + S002 + S003` → originalets `UNB/0020 + S002 + S003`.
+#253 KRAV-B6C5856|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Systemets nästa steg Räkna mottagarens tillämpliga 30 minuter redan från mottagarens postserver eller motsvarande mottagningsgräns. Mät även teknisk CONTRL-tid från ankomst till EDI-konverteraren, normalt tre minuter. En genererad eller kölagd kvittens räknas internt som väntande tills den faktiskt har sänts.
+  F: CONTRL: Systemets nästa steg Räkna mottagarens tillämpliga 30 minuter redan från mottagarens postserver eller motsvarande mottagningsgräns.
+#254 KRAV-3086540|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Systemets nästa steg Rätta och sänd om hela meddelandet. Generera ett nytt, unikt interchange-id. Länka försöket till originalet. Designval: bevara samma BGM-id när den nationella affärsnyttolasten är identisk och originalet stoppades vid syntaxkontrollen, enligt normalregeln att BGM beskriver den funktionella meddelandeidentiteten.
+  F: CONTRL: Systemets nästa steg Rätta och sänd om hela meddelandet.
+#255 KRAV-8491D54|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Råd om tjänstetecken, 1 segment Värde i svensk basprofil `UNA:+.? '` med blanktecknet på reserverad plats och apostrof som segmentavslut.
+  F: CONTRL: Betydelse och format Råd om tjänstetecken, 1 segment Värde i svensk basprofil `UNA:+.? '` med blanktecknet på reserverad plats och apostrof som segmentavslut.
+#256 KRAV-16100F0|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Syntax, kuvertets avsändare och mottagare, lokalt skapandedatum `n6` och tid `n4`, utbytesreferens `an..14` Värde i svensk basprofil `UNOC:3` kan användas, T tillåter också `UNOB:2` för CONTRL. Egen kontrollreferens och verifierad adress för svarets avsändare och mottagare.
+  F: UNB: Betydelse och format Syntax, kuvertets avsändare och mottagare, lokalt skapandedatum `n6` och tid `n4`, utbytesreferens `an..14` Värde i svensk basprofil `UNOC:3` kan användas, T tillåter också `UNOB:2` för CONTRL.
+#257 KRAV-ED318D5|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Applikationsreferens `an..14`, begäran om CONTRL `n1`, testindikator `n1` Värde i svensk basprofil Kopiera originalets relevanta PRODAT/UTILTS-referens. `0031` utelämnas på CONTRL. `0035=1` endast för testmeddelanden.
+  F: UNB: Betydelse och format Applikationsreferens `an..14`, begäran om CONTRL `n1`, testindikator `n1` Värde i svensk basprofil Kopiera originalets relevanta PRODAT/UTILTS-referens.
+#258 KRAV-25A2FCE|KÄLLA|UNH|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Meddelandereferensnummer, obligatoriskt `an..14` Värde i svensk basprofil Svarsmekanismens meddelande-id. Samma i UNT.
+  F: UNH: Betydelse och format Meddelandereferensnummer, obligatoriskt `an..14` Värde i svensk basprofil Svarsmekanismens meddelande-id.
+#259 KRAV-2D85A14|KÄLLA|UNH|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format `0065` meddelandetyp `an..6`, `0052` versionsnummer `an..3`, `0054` utgåvenummer `an..3`, `0051` kontrollerande organisation `an..2`, `0057` tilldelad profilkod `an..6` Värde i svensk basprofil `CONTRL:2:2:UN:EDIEL2`. De fyra första är obligatoriska i EDIFACT och profilkoden är obligatorisk i svensk Ediel. `0068` och `S010` används ej.
+  F: UNH: Betydelse och format `0065` meddelandetyp `an..6`, `0052` versionsnummer `an..3`, `0054` utgåvenummer `an..3`, `0051` kontrollerande organisation `an..2`, `0057` tilldelad profilkod `an..6` Värde i svensk basprofil `CONTRL:2:2:UN:EDIEL2`.
+#260 KRAV-996EF3B|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Originalets utbyteskontrollreferens, obligatorisk `an..14` Värde i svensk basprofil Kopiera originalets UNB/0020. Vid för lång originalreferens återges de första 14 tecknen.
+  F: UNB: Betydelse och format Originalets utbyteskontrollreferens, obligatorisk `an..14` Värde i svensk basprofil Kopiera originalets UNB/0020. Vid för lång originalreferens återges de första 14 tecknen.
+#261 KRAV-1D02A16|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Ursprunglig avsändare. `0004` identifierare `an..35`, `0007` kvalificerare `an..4`, `0008` återsvarsadress `an..14` Värde i svensk basprofil Kopiera originalets S002 och förekommande villkorliga komponenter.
+  F: CONTRL: Betydelse och format Ursprunglig avsändare.
+#262 KRAV-5B6BF79|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Ursprunglig mottagare. `0010` identifierare `an..35`, `0007` kvalificerare `an..4`, `0014` routningsadress `an..14` Värde i svensk basprofil Kopiera originalets S003 och förekommande villkorliga komponenter.
+  F: CONTRL: Betydelse och format Ursprunglig mottagare.
+#263 KRAV-8A92398|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Åtgärdskod, obligatorisk `an..3` Värde i svensk basprofil `1` godkänner nivån och alla undernivåer. `4` avvisar nivån och alla undernivåer. `0085`, `0013` och sammansatt `S011` (positionerna `0098`, `0104`) används ej i basprofilen.
+  F: CONTRL: Betydelse och format Åtgärdskod, obligatorisk `an..3` Värde i svensk basprofil `1` godkänner nivån och alla undernivåer.
+#264 KRAV-754F9F4|HÄRLEDD|UNH|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Segmentantal `n..6`, meddelandereferens `an..14`, obligatoriska Värde i svensk basprofil `3` med endast UNH, UCI, UNT. `0062` måste vara samma som i UNH.
+  F: UNH: Betydelse och format Segmentantal `n..6`, meddelandereferens `an..14`, obligatoriska Värde i svensk basprofil `3` med endast UNH, UCI, UNT.
+#265 KRAV-B5831C1|HÄRLEDD|UNZ|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Betydelse och format Meddelandeantal `n..6`, utbyteskontrollreferens `an..14`, obligatoriska Värde i svensk basprofil `1` för ett sådant svar. `0020` måste vara samma som i svarets UNB.
+  F: UNZ: Betydelse och format Meddelandeantal `n..6`, utbyteskontrollreferens `an..14`, obligatoriska Värde i svensk basprofil `1` för ett sådant svar.
+#266 WD-04|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: När det gäller Transporten ger fel eller utebliven leverans Beteende Fel vid inlämning till första SMTP-servern larmas hos avsändaren. Fel i ett relä kan komma som MIME-rapporten `multipart/report` med `report-type=delivery-status`, som tas emot och visas för drift. Behandlingsfel före avkodad, verifierad EDIFACT-nyttolast larmas hos mottagaren. Teknisk rapport tillbaka rekommenderas vid begärd kvittens och verifierad svarsväg. När EDIFACT har av
+  F: CONTRL: När det gäller Transporten ger fel eller utebliven leverans Beteende Fel vid inlämning till första SMTP-servern larmas hos avsändaren.
+#267 WD-09|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: När det gäller Ett identifierat utbyte återkommer Beteende Dubblettkontroll för CONTRL knyts till avsändaren och utbyteskontrollreferensen enligt T, med bolags-, miljö- och motpartsbindning som designvillkor. T:s 30 dagar avser utväxlingsloggens bevarandetid. Designval: dimensionera separat hur länge dubbletter ska kännas igen och hur en omsändning knyts till affärsbeslut och gamla kvittenser.
+  F: CONTRL: När det gäller Ett identifierat utbyte återkommer Beteende Dubblettkontroll för CONTRL knyts till avsändaren och utbyteskontrollreferensen enligt T, med bolags-, miljö- och motpartsbindning som designvillkor.
+#268 WD-15|HÄRLEDD|UNH|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad wire-effekt Grundordningen är UNH, BGM, DTM, SG1, SG2, eventuella SG3 med SG4 under respektive ERC och UNT. För generell APERAK anger T D.96A. Svensk profilkod i `UNH/0057` är `E2SE5B` för MSCONS och `E2SE3B` för DELFOR. Acceptera `UNOB:2` och `UNOC:3`. Meddelandedatum `DTM+137` krävs enligt §6.8. `DTM+178` är valfritt enligt §6.1 och tas ej med i SvK:s egna svar enligt revision 5. `SG1/RFF+ACW` pekar på originalets BGM/1004. Två SG2/NA
+  F: UNH: Förväntad wire-effekt Grundordningen är UNH, BGM, DTM, SG1, SG2, eventuella SG3 med SG4 under respektive ERC och UNT.
+#269 VW-01|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad kontroll Skicka `UNA → UNB → UNH → UCI → UNT → UNZ`, en av varje. `UNH/0062` är eget meddelande-id inom svarskuvertet. `UNH/S009` är `CONTRL:2:2:UN:EDIEL2`. `UCI/0083=1` godkänner hela ursprungsutbytet med undernivåer. `4` avvisar det med undernivåer. `UNT/0074=3`, `UNZ/0036=1`. I T:s diagram markerar fetstilen UNH, UCI och UNT. Sänd inga nedre felgrupper eller UCI-felkomponenter i basprofilen. Ett internationellt eller bilateralt avvik
+  F: CONTRL: Förväntad kontroll Skicka `UNA → UNB → UNH → UCI → UNT → UNZ`, en av varje.
+#270 VW-02|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: I CONTRL anges UCI/0083 normalt med kod 1 eller 4; används andra koder ska det avtalas bilateralt.
+  F: CONTRL: I CONTRL anges UCI/0083 normalt med kod 1 eller 4; används andra koder ska det avtalas bilateralt.
+#271 VW-02-SVAR|KÄLLA|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Att D.3/1997 har koderna 4, 7 och 8 och att Ediel avviker med 1/4: Ediels giltiga koder i 0083 är: 1 Acknowledged (this level and all lower levels) 4 This level and all lower levels rejected. Detta avviker mot syntaxreglerna från 1997, se [7], där följande koder istället är giltiga: 4 … 7 This level acknowledged, next lower level acknowledged if not explicitly rejected 8 Interchange received.
+  F: CONTRL: Att D.3/1997 har koderna 4, 7 och 8 och att Ediel avviker med 1/4: Ediels giltiga koder i 0083 är: 1 Acknowledged (this level and all lower levels) 4 This level and all lower levels rejected. Detta avviker mot syntaxreglerna från 1997, se [7]
+#272 VW-02-LUCKA|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: CONTRL inom Ediel använder bara UNH, UCI och UNT. UCM, UCS, UCD och UCF används inte, så positionerna i D.3 behövs inte.
+  F: CONTRL: CONTRL inom Ediel använder bara UNH, UCI och UNT. UCM, UCS, UCD och UCF används inte, så positionerna i D.3 behövs inte.
+#273 VW-03|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad kontroll Skapa tillämpligt CONTRL när originalet kan identifieras, alla obligatoriska värden kan återges på ett giltigt sätt och svarsvägen är verifierad. Vid en för lång `UNB/0020` ska UCI enligt nationell specialregel innehålla de första 14 tecknen. Räkna det avkodade värdet när frigöringstecken förekommer. Frigör reserverade tecken på nytt i svaret. Om obligatorisk referens eller part saknas och giltigt svar därför inte kan byggas, d
+  F: CONTRL: Förväntad kontroll Skapa tillämpligt CONTRL när originalet kan identifieras, alla obligatoriska värden kan återges på ett giltigt sätt och svarsvägen är verifierad.
+#274 VW-04|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad kontroll Verifiera svarskuvertet och UCI:s originalriktning. Sök endast ett original inom verifierat bolag, miljö, roll och motpart. Jämför partskomponenterna, ursprunglig kontrollreferens och tillämplig BPI. Ett giltigt `UCI=1` registrerar godkänd syntax, ett giltigt `UCI=4` avvisad syntax för det matchade originalet. En okänd kod, oläsbart svar, tvetydig referens eller motsägande efterföljande kvittens lämnar avsändningsärendet för ut
+  F: CONTRL: Förväntad kontroll Verifiera svarskuvertet och UCI:s originalriktning.
+#275 VW-05|GRIDEX|UNH|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad kontroll Validera först UNSM för meddelandetyp, release och version. Pröva svensk `UNH/0057`, tillämplig `UNB/0026` och nationellt beroende fält enligt den verifierade meddelandeprofilen. Vid fel väljs rätt nationell avvisning för den kända profilen. Ett okänt eller omöjligt UNSM-val ska få en egen diagnos före effekter. Om underlaget är otillräckligt för att veta vilken nationell kvittens som kan byggas, stanna för manuell utredning. E
+  F: UNH: Förväntad kontroll Validera först UNSM för meddelandetyp, release och version.
+#276 VW-06|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Inledande nollor, avslutande blanktecken, NBSP och SHY.
+  F: UNB: Inledande nollor, avslutande blanktecken, NBSP och SHY.
+#277 VW-06-LUCKA|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Flera inledande nollor godkänns i alfanumeriska fält men inte i numeriska fält, där de ger negativt CONTRL (till exempel UNT 0074 = 003); fasta numeriska format som datum och klockslag i UNB/S004 kontrolleras mot sitt format.
+  F: UNB: Flera inledande nollor godkänns i alfanumeriska fält men inte i numeriska fält, där de ger negativt CONTRL (till exempel UNT 0074 = 003); fasta numeriska format som datum och klockslag i UNB/S004 kontrolleras mot sitt format.
+#278 VW-08|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad kontroll Tillämpa §§2.1.2 och 7.5 ihop. Ett standardtillåtet nationellt `X`, eller `D` utan uppfyllt villkor, får i sig inte ge negativt CONTRL. Om mottagaren väljer att läsa sådan information får den ensamt heller inte ge negativt APERAK enligt T. För en specifik tillämplig begränsning i P, U eller A används den regeln för den faktiska kontrollen. Segment, element, ordning, format och repetition prövas alltid mot vald standardgrammatik
+  F: CONTRL: Förväntad kontroll Tillämpa §§2.1.2 och 7.5 ihop.
+#279 VW-09|HÄRLEDD|UNB|X|2024-10-01|ej angiven|Flöden och byggregler|L=|P=
+  R: Ediel-filen ska vara en enda MIME-entitet med Content-Type application/EDIFACT och Content-Transfer-Encoding base64, inte multipart. Ämnet är ”<Namn på meddelandet> <UNB-fältet>”. S/MIME har yttertypen application/pkcs7-mime; smime-type=enveloped-data. DSN är multipart/report.
+  F: UNB: Ediel-filen ska vara en enda MIME-entitet med Content-Type application/EDIFACT och Content-Transfer-Encoding base64, inte multipart. Ämnet är ”<Namn på meddelandet> <UNB-fältet>”. S/MIME har yttertypen application/pkcs7-mime; smime-type=envelope
+#280 VW-17|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad kontroll För kvarvarande MSCONS/DELFOR är `UNB/0026` outnyttjat och korrelation följer A med `RFF+ACW` och vid seriedetaljer `RFF+AES` enligt rätt profil. MSCONS-APERAK markerar meddelandekvittens, serier bedöms i sin egen process. T behåller äldre hänvisningar till QUOTES, medan A 05.B.5 tar bort QUOTES och SLSRPT. Aktivera eventuell sådan trafik först med egen verifierad guide och avtal. Vid XML till eller från eSett avser nyttolasten
+  F: UNB: Förväntad kontroll För kvarvarande MSCONS/DELFOR är `UNB/0026` outnyttjat och korrelation följer A med `RFF+ACW` och vid seriedetaljer `RFF+AES` enligt rätt profil.
+#281 FW-01|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Bygg ämnesraden från den slutliga serialiserade filen (se FW-01-EDIEL). Spara en avvikelse mellan ämne och bilaga som transportdiagnos och låt verifierat filinnehåll och registrerad väg styra vidare behandling.
+  F: UNB: Bygg ämnesraden från den slutliga serialiserade filen (se FW-01-EDIEL). Spara en avvikelse mellan ämne och bilaga som transportdiagnos och låt verifierat filinnehåll och registrerad väg styra vidare behandling.
+#282 FW-01-EDIEL|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Subject-fältet (ämnesraden) i ett Ediel-meddelande som skickas via SMTP ska för EDIFACT innehålla meddelandets namn, ett mellanslag och UNB-fältet (<Namn på meddelandet><mellanslag><UNB-fältet>).
+  F: UNB: Subject-fältet (ämnesraden) i ett Ediel-meddelande som skickas via SMTP ska för EDIFACT innehålla meddelandets namn, ett mellanslag och UNB-fältet (<Namn på meddelandet><mellanslag><UNB-fältet>).
+#283 FW-02|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Kontroll Håll omvänd svarsadress och återgivna UCI-parter separata Tillämpning I UCI är `S002/0004` och `S003/0010` obligatoriska. UCI:s `0007`, `0008` och `0014` är beroende av vilka värden originalet innehöll. Om exempelvis originalets kvalificerare saknas medan en subadress finns, ska en validerbar och verifierad UCI-svarsväg bevara den tomma positionen framför subadressen. Lägg inte in `ZZ` i kopian bara för att svarskuvertets egna UNB använd
+  F: UNB: Kontroll Håll omvänd svarsadress och återgivna UCI-parter separata Tillämpning I UCI är `S002/0004` och `S003/0010` obligatoriska.
+#284 FW-03|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Kontroll Hantera ankomst, skapande och sändning på rätt klocka Tillämpning Spara registrerad ankomst till mottagarens transportsystem, ankomst till EDI-konverteraren, applikationens skapandetid för svaret, svarets lokala `UNB/S004` och observerad sändning var för sig. Fastställ mottagarens 30-minutersfrist för tillämpligt utbyte från tillhandatid. Normal CONTRL-tid tre minuter mäts från konverterarens ankomst. Båda frister mäts med dokumenterad t
+  F: UNB: Kontroll Hantera ankomst, skapande och sändning på rätt klocka Tillämpning Spara registrerad ankomst till mottagarens transportsystem, ankomst till EDI-konverteraren, applikationens skapandetid för svaret, svarets lokala `UNB/S004` och observera
+#285 RW-02|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Portalen utan flagga; 91100/PRODAT; bilateral överenskommelse.
+  F: UNB: Portalen utan flagga; 91100/PRODAT; bilateral överenskommelse.
+#286 RW-02-LUCKA|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=K-14|P=
+  R: Gridex eget krav: Triage vid konflikt mellan flagga och väg.
+  F: UNB: Gridex eget krav: Triage vid konflikt mellan flagga och väg.
+#287 RW-02-SVAR|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Testsystemet använder 91109 som balansansvarig om testdata inte anger något annat.
+  F: UNB: Testsystemet använder 91109 som balansansvarig om testdata inte anger något annat.
+#288 RW-03|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=L-Svk34|P=
+  R: Förväntad hantering och bevis Anmäl ändringen minst 14 dagar i förväg och utför bytet på en vardag. Den bytande aktören tar emot på gammal och ny adress under den vardagen. SvK anger i T att de nya adressuppgifterna inte kontrolleras av SvK vid ändringen. Den lokala verifieringen behöver därför kontrollera den nya vägen och, för krypterad trafik, certifikat som svarar mot den nya adressen. Ett original som togs emot på den gamla adressen har kvar
+  F: CONTRL: Förväntad hantering och bevis Anmäl ändringen minst 14 dagar i förväg och utför bytet på en vardag.
+#289 RW-09|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=L-Svk34|P=
+  R: Förväntad hantering och bevis Hantera DSN som `multipart/report` med `report-type=delivery-status`, skilt från MIME för EDIFACT-nyttolasten. Läs per mottagare `Final-Recipient`, `Action` och `Status`. Koppla rapporten till rätt dokumentförsök och verifierad transportkälla, med `Original-Envelope-Id` när tillgängligt. `delayed` är fördröjning. `delivered` bevisar en transporthändelse i den beskrivna kanalen. `failed` betyder misslyckad leverans ti
+  F: CONTRL: Förväntad hantering och bevis Hantera DSN som `multipart/report` med `report-type=delivery-status`, skilt från MIME för EDIFACT-nyttolasten.
+#290 GW7-04|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Exakt regel och verifierbar systemverkan UCI återger de första 14 tecknen i det avkodade värdet, med ny korrekt EDIFACT-frigöring. Korrelationsnyckeln behöver skilja full ursprunglig referens, observerat `UCI/0020` och aktivt sändningsförsök. Vid mottagning av negativt CONTRL måste en möjlig trunkering räknas in när tidigare avvikande utgående bytes kan ha skickats. En giltig exakt 14-teckensreferens och ett längre tidigare avvikande original kan
+  F: CONTRL: Exakt regel och verifierbar systemverkan UCI återger de första 14 tecknen i det avkodade värdet, med ny korrekt EDIFACT-frigöring.
+#291 KRAV-62EE846|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Nycklar och relationer UNB-kontrollreferens, UNH-referens, affärsreferens, familj, riktning, profil och ordningsposition inom originalet Viktiga invarianta regler Affärsreferenser är inte globala. Korrelationsnyckeln inkluderar relevanta marknadskontextfält och jämför exakt original när det krävs.
+  F: UNB: Nycklar och relationer UNB-kontrollreferens, UNH-referens, affärsreferens, familj, riktning, profil och ordningsposition inom originalet Viktiga invarianta regler Affärsreferenser är inte globala.
+#292 SYS-23|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Beslut och beständig effekt Jämför betrodd miljö, transportidentitet, avsändare och mottagare med registrerad relation och aktuell subadress. Registrera extern adress för aktören, marknaden och meddelandefamiljen. Styrning per roll eller profil sker internt efter verifiering. Spara vilken extern adress och aktör originalet riktades till för varje CONTRL, APERAK eller negativ UTILTS enligt BD-11. Pröva verksamhetsrollen mot meddelandeprofilen. Exa
+  F: CONTRL: Beslut och beständig effekt Jämför betrodd miljö, transportidentitet, avsändare och mottagare med registrerad relation och aktuell subadress.
+#293 SYS-26|GRIDEX|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Beslut och beständig effekt Sök med miljö, trafikklass, bolag, styrkt partsrelation och profilspecifika originalreferenser. Svarskuvertet följer omvänd partriktning. BPI:s underordnade roll förblir knuten till samma process. CONTRL:s UCI behåller originalets parter och riktning. Verifiera separat meddelande- och transaktionsnivå. Exakt en tillämplig träff uppdaterar kvittenslagret. Noll eller flera går till utredning och ändrar inga marknadstills
+  F: CONTRL: Beslut och beständig effekt Sök med miljö, trafikklass, bolag, styrkt partsrelation och profilspecifika originalreferenser.
+#294 SYS-37|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Systembeslut Identifiera den logiska effekten med bolag, miljö, roll, motpart, affärsobjekt, händelse/åtgärd och den profilspecifika identifieraren för händelsen eller revisionen. Råmottagnings-ID, UNB och originalhash sparas som bevis för försöket. Nytt kuvert får egen teknisk kvittens när profilen anger det och den redan utförda effekten förblir unik. När samma referens får återanvändas för en korrekt rättelse beslutas ny effekt på särskild ver
+  F: UNB: Systembeslut Identifiera den logiska effekten med bolag, miljö, roll, motpart, affärsobjekt, händelse/åtgärd och den profilspecifika identifieraren för händelsen eller revisionen.
+#295 RA-02|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad hantering Validera `UNB/0020` i den verifierade sender-/protokollkontexten enligt T. Använd en kontrollerad, gemensam allokering för utgående UNB. Vid mottagning ska aktiv dubblettkontroll följa standarden. Den interna läs- och affärsnyckeln binds fortsatt till bolag, miljö, roll och verifierad relation. Samma interna referens i två olika bolag får aldrig ge åtkomst till det andra bolagets försök eller ärende. Råfilens hash är ett bevis
+  F: UNB: Förväntad hantering Validera `UNB/0020` i den verifierade sender-/protokollkontexten enligt T.
+#296 RA-03|GRIDEX|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntad hantering Vid en ny, verifierat dubblettklassad leverans loggas det nya försöket och negativ CONTRL korreleras till rätt interchange. En tidigare positiv syntaxkvittens och affärseffekt bevaras. En intern omläsning av samma försök återanvänder beslut och redan registrerade utkorgsavsikter. Nya identiteter och ett känt affärsobjekt går till profilens egen beslutstabell för omförsök, rättelse eller avvisning.
+  F: UNB: Förväntad hantering Vid en ny, verifierat dubblettklassad leverans loggas det nya försöket och negativ CONTRL korreleras till rätt interchange.
+#297 CT-02|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Förväntat beteende och bevis Markera körningen innan start. Avsluta hela fallet inom 24 timmar. Sänd testaktörens CONTRL respektive APERAK inom 30 minuter när respektive svar hör till provet. Använd unika transaktionsreferenser och behandla ny körning efter utgång som en ny provinstans. Spara tidsstämplar för mottagning/sändning, original och varje korrelerat steg. En genomförd provkörning utan markeringen kan användas för felsökning och behöver 
+  F: CONTRL: Förväntat beteende och bevis Markera körningen innan start.
+#298 FC-04|PROV|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=T-07
+  R: Källresultat TGT 1.5.1 och 4.5.1 anger felaktigt antal segment i UNT och saknat BGM/1004. Testsändaren begär ingen CONTRL på feloriginalet och begär ingen heller på den korrigerade omsändningen. Krav på genomförande och bevis Feloriginalet ger negativ CONTRL. Det korrigerade originalet leder till positiv APERAK i respektive provsekvens. Den tryckta provsekvensen anger ingen positiv CONTRL för den korrigerade filen. Ordinarie tekniskt utfall följe
+  F: CONTRL: Källresultat TGT 1.5.1 och 4.5.1 anger felaktigt antal segment i UNT och saknat BGM/1004. Testsändaren begär ingen CONTRL på feloriginalet och begär ingen heller på den korrigerade omsändningen.
+#299 BP-06|PROV|UNB|X||ej angiven|Flöden och byggregler|L=|P=BD-06
+  R: Beslut BD-06 Byggsteg och indata Samma rapport matas in som intern omläsning, ny nätleverans med gammalt aktivt UNB och ny rapport med nya UNB/BGM/IDE och samma 512/532. Förväntat utfall Omläsning återanvänder beslut. Den tekniska dubbletten får negativ CONTRL. Den nya identiska serien skapar ingen ny mätvärdesrevision. Isolerade mottagningar påverkar ingen annan tenant.
+  F: UNB: Beslut BD-06 Byggsteg och indata Samma rapport matas in som intern omläsning, ny nätleverans med gammalt aktivt UNB och ny rapport med nya UNB/BGM/IDE och samma 512/532. Förväntat utfall Omläsning återanvänder beslut.
+#300 BP-11|PROV|UNB|X||ej angiven|Flöden och byggregler|L=|P=BD-11
+  R: Beslut BD-11 Byggsteg och indata Bevara yttre adresserad mailbox, aktör i UNB och juridiska parter för varje original. Kör en vanlig leverans, adressbyte, två bolag bakom delad inkorg och certifikatöverlapp enligt SF-10. Förväntat utfall Kvittensens yttre avsändaradress är rätt originaladress även utan adressbyte. UNB och tillämplig juridisk mottagarroll behåller verifierad korrelation. Fel bolag ger ingen affärseffekt.
+  F: UNB: Beslut BD-11 Byggsteg och indata Bevara yttre adresserad mailbox, aktör i UNB och juridiska parter för varje original.
+#301 UA-311|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: UNB/0026 (Application reference) används alltid för UTILTS, inklusive CONTRL- och APERAK-svar.
+  F: UNB: UNB/0026 (Application reference) används alltid för UTILTS, inklusive CONTRL- och APERAK-svar.
+#302 UA-311-SVAR|KÄLLA|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Kontroll enligt bilaga 1: UNB/0026 311 Application Reference Giltiga koder för Application Reference, se ovan 3.7. För mer information se Ediels generella tekniska anvisning.
+  F: UNB: Kontroll enligt bilaga 1: UNB/0026 311 Application Reference Giltiga koder för Application Reference, se ovan 3.7. För mer information se Ediels generella tekniska anvisning.
+#303 UA-311-LUCKA|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Upptäcks fel i huvudet på ett mottaget UTILTS-meddelande skickas negativt APERAK som svar på hela meddelandet, med ERC efter feltyp (41 när ett fält saknas, 42 vid fel innehåll) och utan referens till någon UTILTS-transaktion (ingen RFF+ACW). UNB-regler och adressering följer T.
+  F: UNB: Upptäcks fel i huvudet på ett mottaget UTILTS-meddelande skickas negativt APERAK som svar på hela meddelandet, med ERC efter feltyp (41 när ett fält saknas, 42 vid fel innehåll) och utan referens till någon UTILTS-transaktion (ingen RFF+ACW). UN
+#304 UA-312|KÄLLA|UNH|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Status R Tekniskt fält och behandling UNH/S009/0057 använder originalets nationella version. Om versionen var fel och ett negativt APERAK kan skickas, används förväntad version i svaret.
+  F: UNH: Status R Tekniskt fält och behandling UNH/S009/0057 använder originalets nationella version.
+#305 TD-03|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Tid och följd Kvittera inom 30 faktiska minuter från dokumenterad tillhandatid. På omvandlarnivå ska CONTRL normalt skickas inom tre minuter från ankomst till EDI-konverteraren. T anger dessutom en yttre gräns på 30 minuter från avsändarens sändning för CONTRL.
+  F: CONTRL: Tid och följd Kvittera inom 30 faktiska minuter från dokumenterad tillhandatid. På omvandlarnivå ska CONTRL normalt skickas inom tre minuter från ankomst till EDI-konverteraren. T anger dessutom en yttre gräns på 30 minuter från avsändarens s
+#306 FT-14|HÄRLEDD|UNB|X||ej angiven|Flöden och byggregler|L=|P=
+  R: Exakt tidsbeslut Tre klockor i samma Ediel-utbyte. T kräver avsändarens lokala tid i `UNB/0017-0019` utan hänsyn till meddelandets tidzon. PRODAT `DTM+137` och dess affärstidpunkter använder normaltid UTC+01 året runt. UTILTS använder ett angivet offset för alla egna datum/tider, svensk standard `+0100`. Kvittensens klocka startar från styrkt tillhandatid. Under den upprepade hösttimmen kan två giltiga utbyten få samma UNB-klockslag. Behåll refer
+  F: UNB: Exakt tidsbeslut Tre klockor i samma Ediel-utbyte.
+#307 RT-09|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=L-Ei3|P=
+  R: Iakttagelse och operativt beslut Förlorad kvittens får en egen avvikelseklocka. Svensk föreskriftskvittens räknas 30 minuter från när rapporten kom tillhanda. CONTRL ska normalt sändas inom tre minuter från mottagarens EDI-konverterare, och T anger separat en yttre tid från avsändarens skicktid. Vid fel ska negativ kvittens, när den förekommer, knytas till rätt syntax- eller affärsspärr. Avsändarens skyldighet vid saknad kvittens enligt E kap. 7–
+  F: CONTRL: Iakttagelse och operativt beslut Förlorad kvittens får en egen avvikelseklocka.
+#308 GT7-06|HÄRLEDD|CONTRL|X||ej angiven|Flöden och byggregler|L=|P=
+  R: När klockan startar och vad systemet ska göra Ankomst till mottagarens transportsystem efter avslutad överföring startar tillhandaklockan. Mät också ankomst till EDI-konverteraren, faktisk utgående expediering och inkommet svar. T §2 anger en mottagargräns efter tillhandatid och en övervakning från avsändarens skickhändelse som uttryckligen tar hänsyn till kommunikationstid. T §2.1 beskriver 3 minuter normalt från konverteraren och anger samtidig
+  F: CONTRL: När klockan startar och vad systemet ska göra Ankomst till mottagarens transportsystem efter avslutad överföring startar tillhandaklockan.
+#309 REK-003|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Avsändaren ska utelämna 0031 i CONTRL. Mottagaren aldrig ny kvittens tillbaka.
+  F: CONTRL: Väntat utfall: {"kind":"no_action","family":null,"outcome":null,"canAutoSend":false,"syntax":true,"inboundOutcome":"positive"}
+#310 REK-004|KÄLLA|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Inget svar. Separat klassificerare prövar mottaget utfall.
+  F: CONTRL: Väntat utfall: {"kind":"no_action","family":null,"outcome":null,"canAutoSend":false,"inboundOutcome":"invalid"}
+#311 REK-005|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Inget svar även när obligatoriskt UCI saknas.
+  F: CONTRL: Väntat utfall: {"kind":"no_action","family":null,"outcome":null,"canAutoSend":false,"inboundOutcome":"invalid"}
+#312 REK-007|GRIDEX|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Kontrollerat inget svar för lexikalt oläsbar fil.
+  F: CONTRL: Väntat utfall: {"kind":"no_action","family":null,"outcome":null,"canAutoSend":false,"syntax":false}
+#313 REK-008|GRIDEX|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Fysiskt UNH ska stoppa loop när sparad familj avviker.
+  F: CONTRL: Väntat utfall: {"kind":"no_action","family":null,"outcome":null,"canAutoSend":false,"syntax":true,"inboundOutcome":"positive"}
+#314 REK-056|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Ingen ny CONTRL på en mottagen CONTRL. 0031 ska redan vara utelämnad i standardprofilen.
+  F: CONTRL: Väntat utfall: {"kind":"no_action","family":null,"outcome":null,"canAutoSend":false,"syntax":false,"issuesInclude":"unz_count_mismatch"}
+#315 ACK-C-01|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Positiv UCI med rätt originalreferens och speglade avsändar- och mottagarkompositer
+  F: CONTRL: Väntat utfall: {"classification":"positive","scope":"interchange","whole":"positive","candidateStatus":"unique","lookup":["UNB_REF"],"ackRefs":["OUT-REF-01"]}
+#316 ACK-C-08|GRIDEX|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: UCI BPI saknas. Läsning och lokal originalbindning har varsin spärr
+  F: CONTRL: Väntat utfall: {"classification":"positive","bpi":null,"scope":"interchange","physicalError":null,"candidateStatus":"invalid","candidateReason":"ack_correlation_wire_context_invalid"}
+#317 ACK-C-12|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Två olika original delar de första 14 tecknen som är synliga i UCI
+  F: CONTRL: Väntat utfall: {"classification":"positive","scope":"interchange","candidateStatus":"ambiguous","candidateCount":2}
+#318 K15-K01|HÄRLEDD|UNZ|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Räkna och skriv UNT/0074 och UNZ/0036
+  F: UNZ: Byggbeslut: Kontrollera den fysiska ordformen och längden före numerisk tolkning.
+#319 K15-K06|GRIDEX|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Bevara kvalificerad originalbindning
+  F: CONTRL: Byggbeslut: Låt varje tekniskt svar återge det egna skyddade originalet och den beslutade syntaxstatusen.
+#320 V15-UK-DELINTERVALL|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Vid upplösning i minuter ska den valda volymperioden kunna delas i sina intervall.
+  F: CONTRL: Byggbeslut: Välj periodgrenen först och kontrollera dividerbarhet.
+#321 V15-UK-PERIODFÄLT|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Energi-IDE ska ha kvalificerad fysisk leveransperiod i format 719.
+  F: CONTRL: Byggbeslut: Knyt valideringen till varje IDE:s egna dataelement.
+#322 V15-UK-REGTID|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Registreringstid för mätvärdesperiod är lika med eller senare än periodslut.
+  F: CONTRL: Byggbeslut: Jämför de normaliserade tiderna inom varje energi-IDE och uttryckligen tillåt likhet.
+#323 V15-UK-QTYANTAL|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Varje energi-IDE ska ha sina periodiska energivärden i rätt antal.
+  F: CONTRL: Byggbeslut: Räkna egna QTY+136 per IDE efter validerad period och upplösning.
+#324 V15-UK-NULL|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Saknad energi förekommer som NULL med egen efterföljande STS+8+46.
+  F: CONTRL: Byggbeslut: Knyt 46 till närmast föregående egen QTY i det fysiska observationsträdet.
+#325 V15-UK-UPPLÖSNINGSFORMAT|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Fysisk kvart anges som DTM+354:15:806.
+  F: CONTRL: Byggbeslut: Validera fysiskt format och värde i tillämplig nationell gren innan normalisering för intern räkning eller paketering.
+#326 V15-UK-TIMAVTAL|KÄLLA|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: 60:806 efter 1 november 2023 kräver bilateral överenskommelse.
+  F: CONTRL: Byggbeslut: Knyt timgrenen till skyddad, tidsriktig överenskommelse.
+#327 V15-UK-BYGGTID|GRIDEX|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Utkastets egna periodgränser ska ge rätt fysiska intervall och energivärden.
+  F: CONTRL: Byggbeslut: Knyt utkastets period till en faktiskt kvalificerad observationsserie och obligatorisk uppdelning.
+#328 BI-ÄNDRING|HÄRLEDD|CONTRL|X||ej angiven|Krav från kodflikar|L=|P=
+  R: BI:s nuvarande identitet, ändringspar och förbjudna fält
+  F: CONTRL: Byggbeslut: Kräv nuvarande identitet och rätt kodlista i D01–D03. Lägg ändrat område i D04, nytt ID och ny 9/89-kodlista tillsammans i D05–D06 och nytt nätföretags Ediel-id i D07. Lämna respektive grupp tom vid oförändrad uppgift.
+#329 V15-K-ACK-U-UNH|GRIDEX|UNH|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Behåll meddelande-, process- och transaktionsomfattning vid kvittens av grupperade UTILTS
+  F: UNH: Byggbeslut: Behåll befintliga produktspärrar och kontrastprov.
+#330 V22-C-20|GRIDEX|UNB|210||ej angiven|Krav från kodflikar|L=|P=
+  R: Fel juridisk part medan UNB lämnas lika får inte välja egen tidigare Z03 eller period
+  F: UNB fält 210: Förväntat utfall: Fysisk kontroll skiljer fältkällan.
+#331 V22-C-23|GRIDEX|UNB|X||ej angiven|Krav från kodflikar|L=|P=
+  R: C behåller skilda affärsriktningar och egen DDQ-profil
+  F: UNB: Förväntat utfall: Fel riktning har ingen verkställande policy.
+#332 V27-E-24|GRIDEX|UNB|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Kvittensens identitet och replay kan varken byta tenant eller låna dokument
+  F: UNB: Förväntat utfall: Varken främmande dokument eller företag godtas.
+#333 V28-UPPGIFT-R01|GRIDEX|UNB|202||ej angiven|Krav från kodflikar|L=|P=
+  R: Bind F226 till exakt den aktuella L/LK-begäran och eget registerindex. Prioritera aldrig BGM, UNH eller ACI före fysiskt LI.
+  F: UNB fält 202: Bind F226 till exakt den aktuella L/LK-begäran och eget registerindex.
+#334 V28-UPPGIFT-R05|GRIDEX|UNB|X||ej angiven|Krav från kodflikar|L=|P=
+  R: Separera UI/policy, exakt skyddad actor/tenant, egen dispatch och rätt tid innan beständig Z02.
+  F: UNB: Fält eller omfång: UNB teknisk spegling, NAD FR/DO, registrerad DSO, environment och aktuell behandling/READ · Del: Förlopp
+#335 V28-UPPGIFT-R06|GRIDEX|CONTRL|203||ej angiven|Krav från kodflikar|L=|P=
+  R: Tillåt inga statusbärande scope för felaktig ACW/F203, fel LI/Z07, annan legal/transportpart eller annat tenant.
+  F: CONTRL fält 203: Fält eller omfång: CONTRL UCI från UNB;
+#336 V29-S19-05|HÄRLEDD|CONTRL|223||ej angiven|Krav från kodflikar|L=|P=
+  R: S19 i en äldre profil ger eget F223-fel
+  F: CONTRL fält 223: Förväntat utfall: Gamla profilens fysiska fel kan kvalificeras nationellt.
+#337 V29-S19-17|HÄRLEDD|UNH|226||ej angiven|Krav från kodflikar|L=|P=
+  R: Separata LIN med separata LI behåller varje egen relation
+  F: UNH fält 226: Förväntat utfall: Egen fysisk bindning per objekt bibehålls.
+#338 V29-S19-25|GRIDEX|CONTRL|313||ej angiven|Krav från kodflikar|L=|P=
+  R: Sen ACK får inte riva upp eget marknadsbeslut
+  F: CONTRL fält 313: Förväntat utfall: Sena tekniska eller applikationskvittenser ändrar inte redan etablerat marknadstillstånd i den rena state machine.
+#339 V29-S19-27|GRIDEX|UNB|313||ej angiven|Krav från kodflikar|L=|P=
+  R: Egna parter, tenant och miljö måste matcha efter fysisk referens
+  F: UNB fält 313: Förväntat utfall: Ingen ny kvalificerad rätt på annan tenant, miljö eller avsändare.
+#340 V29-S19-K09|HÄRLEDD|CONTRL|223||ej angiven|Krav från kodflikar|L=|P=
+  R: Tekniskt fel får negativ CONTRL innan fältnivå. Rätt avvisande egen F223 kräver tolkbar syntax. Utelämnad 313 är inget fel (VP-07). Bruten LIN-sekvens ger helavvisning A204=27 med ERC 42 och A904 314 (härlett, Svk3).
+  F: CONTRL fält 223: Byggvillkor: Bevara fysiska hel-/objektövergångar och prova när det tidiga kvittensbeskedet finns även om nya guidegränsen håller.
+#341 V30-DGI-25|GRIDEX|UNB|226||ej angiven|Krav från kodflikar|L=|P=
+  R: Egen ACK-korrelation kräver rätt miljö och speglad legal part
+  F: UNB fält 226: Förväntat utfall: Exakt ref räcker först när båda egna parter och miljön stämmer.
+#342 V30-DGI-K10|HÄRLEDD|CONTRL|313||ej angiven|Krav från kodflikar|L=|P=
+  R: Avsändaren ska sätta AB i PRODAT. Koden NA betyder ingen begäran om positiv APERAK. Ett tekniskt fel ska ha ett tekniskt besked innan en nationell applikationsplan.
+  F: CONTRL fält 313: Byggvillkor: Uttryck lokal obligatorisk 313, faktisk AB-begäran och negativ hantering som skilda regler.
+#343 EIFS-D-01-04-002|KÄLLA|CONTRL|X||ej angiven|EIFS krav per paragraf|L=|P=
+  R: Mottagaren av Ediel-meddelanden ska kvittera mottagna meddelanden inom 30 minuter efter att rapporter och underrättelser har kommit mottagaren tillhanda.
+  F: CONTRL: Mottagaren av Ediel-meddelanden ska kvittera mottagna meddelanden inom 30 minuter efter att rapporter och underrättelser har kommit mottagaren tillhanda.
+#344 EIFS-D-07-12-005|KÄLLA|CONTRL|X||ej angiven|EIFS krav per paragraf|L=|P=
+  R: Vid rapportering av elanvändares mätvärden till berättigade parter enligt första stycket bör Ediel-meddelanden utformas i linje med informationsobjekten i kommissionens genomförandeförordning (EU) 2023/1162, samt 10 och 11 kap.
+  F: CONTRL: Vid rapportering av elanvändares mätvärden till berättigade parter enligt första stycket bör Ediel-meddelanden utformas i linje med informationsobjekten i kommissionens genomförandeförordning (EU) 2023/1162, samt 10 och 11 kap.
+#345 EIFS-D-12-06-001|KÄLLA|CONTRL|X||ej angiven|EIFS krav per paragraf|L=|P=
+  R: Nätföretaget ska kontrollera identiteten på berättigade parter som begär tillgång till mätvärden och när nätföretag ger berättigade parter tillgång till elanvändares mätvärden enligt kommissionens genomförandeförordning (EU) 2023/1162. Identifiering av berättigade parter ska ske genom kontaktvägarna i Ediel-systemet och avser de berättigade parter som godkänts som Ediel-aktör.
+  F: CONTRL: Nätföretaget ska kontrollera identiteten på berättigade parter som begär tillgång till mätvärden och när nätföretag ger berättigade parter tillgång till elanvändares mätvärden enligt kommissionens genomförandeförordning (EU) 2023/1162.
+#346 H-7.5.1-09|HÄRLEDD|CONTRL|X||ej angiven|Avräkning och rapportering|L=|P=
+  R: Avräkningsperiod: Månad; Ansvarig roll: Elnätsföretag; Kontroll: Antal rapporterade uttagspunkter stämmer; När utfallet avviker: Elhandelsföretaget konstaterar avvikelse i antalet; Förväntad hantering: Ta fram och rapportera AI-listan till berörda elhandelsföretag.; Handboksavsnitt: 7.5.1; Tryckt sida: 167; Utlösande händelse: elhandelsföretaget konstaterar avvikelse i antal uttagspunkter; Startpunkt: påtalandet; Fristvärde: ingen frist i källan;
+  F: CONTRL: kvittens för AI-listan anges inte (AI-anvisningen 14.A har ingen kvittensregel) — Gridex tolkning (Svk39): AI-listan kvitteras inte, varken med CONTRL, APERAK eller annan extern kvittens;
+#347 V43-REQ-F03|HÄRLEDD|UNB|203||ej angiven|Fält som styr byggval v43|L=|P=
+  R: UNZ/0020 speglar UNB/0020 och UNT/0062 speglar eget UNH/0062. F203 identifierar hela UTILTS-dokumentet. Avsändarens F505 identifierar respektive IDE och ska vara unikt över tid. Håll datasvarets egna funktionella id åtskilda från begärans.
+  F: UNB fält 203 – EDI-kuvert, tekniskt meddelande och funktionellt dokument/transaktion har varsin identitet. ⇒ UNZ/0020 speglar UNB/0020 och UNT/0062 speglar eget UNH/0062. F203 identifierar hela UTILTS-dokumentet.
+#348 V43-REQ-F08|KÄLLA|CONTRL|X||ej angiven|Fält som styr byggval v43|L=|P=
+  R: Begär kontraktsenligt CONTRL via UNB/0031. UCI återger inkommande interchange-id, avsändare och mottagare. 0083 kod 1 anger godkänd syntax och kod 4 avvisning av denna och underliggande nivåer. Andra 0083-koder kräver bilateral specifikation.
+  F: CONTRL – Syntaxnivån besvarar ett inkommet EDIFACT-utbyte. ⇒ Begär kontraktsenligt CONTRL via UNB/0031. UCI återger inkommande interchange-id, avsändare och mottagare.
+#349 V43-REQ-R05|HÄRLEDD|CONTRL|X||ej angiven|Regler som styr byggval v43|L=|P=
+  R: Skicka CONTRL omgående, normalt inom tre minuter från ankomst till EDI-konverteraren och senast inom 30 minuter från sändning enligt T7. Negativ CONTRL spärrar vidare applikationsbehandling enligt flödet. Positiv CONTRL lämnar anvisning, rättighet, data och svar öppna.
+  F: CONTRL – Ett inkommet utbyte passerar eller faller genom mottagarens syntaktiska kontroll. ⇒ Skicka CONTRL omgående, normalt inom tre minuter från ankomst till EDI-konverteraren och senast inom 30 minuter från sändning enligt T7. Negativ CONTRL spärr
+#350 V13-O01|GRIDEX|CONTRL|X||ej angiven|Utgående verifiering|L=|P=
+  R: Område: CONTRL och fysisk ram; Byggregel eller bevisgräns: Knyt validering till det fysiska kuvertet och till kvalificerat original. Skyddat källkvitto och transport är egna bevis.
+  F: CONTRL: Område: CONTRL och fysisk ram;
+#351 V13-O02|KÄLLA|UNB|X||ej angiven|Utgående verifiering|L=|P=
+  R: Obligatoriska UNB-element, fältbredd och UNOC:3.
+  F: UNB: Obligatoriska UNB-element, fältbredd och UNOC:3.
+#352 V13-O02-LUCKA|GRIDEX|UNB|X||ej angiven|Utgående verifiering|L=|P=
+  R: Gridex eget krav: Kontrollen görs som grind innan meddelandet blir sändbart.
+  F: UNB: Gridex eget krav: Kontrollen görs som grind innan meddelandet blir sändbart.
+#353 V36-AF-T-0083|KÄLLA|CONTRL|X||ej angiven|Kvittensfält prognos och bud|L=|P=
+  R: 1 är positiv teknisk kvittens, 4 negativ. Andra koder kräver bilateral specifikation.
+  F: CONTRL: 1 är positiv teknisk kvittens, 4 negativ.
+#354 V36-AF-T-COUNTS|KÄLLA|CONTRL|203||ej angiven|Kvittensfält prognos och bud|L=|P=
+  R: UNT räknar segment inkl. UNH/UNT. UNZ räknar meddelanden. Egen referens matchar mot UNH respektive UNB.
+  F: CONTRL fält 203: UNT räknar segment inkl. UNH/UNT.
+#355 V36-AK-T-MISSING-M|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Ett fysiskt UNSM-M-segment eller element saknas. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#356 V36-AK-T-FORMAT|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Ett dataelement bryter fysiskt UNSM-format. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#357 V36-AK-T-REPEAT|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Ett segment eller en grupp överskrider UNSM:s tillåtna repetitioner. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#358 V36-AK-T-COMPONENT|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Segment eller komposit har fler komponenter än tillåtet. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#359 V36-AK-T-UNT|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Antal segment i eget UNH–UNT stämmer inte. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#360 V36-AK-T-UNZ|KÄLLA|UNZ|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: UNZ fält 531 – Antalet meddelanden i eget UNB–UNZ stämmer inte. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#361 V36-AK-T-DELIMITER|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Faktiska avgränsare stämmer inte med UNA. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#362 V36-AK-T-UNB-REF|KÄLLA|UNB|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: UNB fält 531 – UNB/0020 och UNZ/0020 stämmer inte mot samma egna utbyte. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#363 V36-AK-T-UNH-REF|KÄLLA|UNH|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: UNH fält 531 – UNH/0062 och UNT/0062 stämmer inte mot samma eget meddelande. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#364 V36-AK-T-UNB-DUP|KÄLLA|UNB|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: UNB fält 531 – Eget UNB-interchange-id är dubblett från samma avsändare i relevant aktiv logg. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#365 V36-AK-T-NUM-ZERO|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för prognos|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Flera inledande nollor i ett numeriskt dataelement, till skillnad från tillåtet i alfanumeriskt. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#366 V36-AK-T-OK|KÄLLA|CONTRL|X||ej angiven|Kvittensregler för prognos|L=|P=
+  R: CONTRL 1 med eget UCI. Gå vidare till separat anvisningskontroll på huvud och transaktion.
+  F: CONTRL – Originalets tekniska profil, kuvert och UNSM-struktur klarar den grova kontrollen. ⇒ CONTRL 1 med eget UCI.
+#367 V36-AK-T-LONG|KÄLLA|CONTRL|203||ej angiven|Kvittensregler för prognos|L=|P=
+  R: UCI-regeln säger de första 14 tecknen om mottaget utbytesfält var längre.
+  F: CONTRL fält 203 – Ett läsbart men överlångt UNB/0020 återges i UCI för teknisk kvittens. ⇒ UCI-regeln säger de första 14 tecknen om mottaget utbytesfält var längre.
+#368 V33-GRÄNS-16|HÄRLEDD|UNH|X||ej angiven|Request och mätvärdesgränser|L=|P=
+  R: Scenario: Historiskt inkommande i tvåveckorsfönstret; Indata: Datum hör till 1–14 oktober 2026 och UNT/UNH visar E5SE5A.; Förväntat agerande: Pröva aktuell och närmast föregående giltiga guide enligt §1.4. Associationskoden ensam avgör inte revisionen.
+  F: UNH – Datum hör till 1–14 oktober 2026 och UNT/UNH visar E5SE5A. ⇒ Pröva aktuell och närmast föregående giltiga guide enligt §1.4. Associationskoden ensam avgör inte revisionen.
+#369 V44-ST-F15|HÄRLEDD|CONTRL|512||ej angiven|Fält för mätvärden v44|L=|P=
+  R: 0083 använder normalt 1 vid accepterad syntax och 4 vid avvisning. En aktiv transportdubblett från samma avsändare ger negativ CONTRL. Värde, period, register och senare F512 bedöms i applikationen.
+  F: CONTRL fält 512 – Utbytet prövas på EDIFACT-syntaxnivå och refereras med eget UNB-id och parter. ⇒ 0083 använder normalt 1 vid accepterad syntax och 4 vid avvisning.
+#370 TS2026-KOL-C|KÄLLA|UNB|502||ej angiven|Tidsserieproduktens kolumner|L=|P=
+  R: Processklass. Används som suffix i UNB/0026 där aktuell S01/S05-profil kräver processkod.
+  F: UNB fält 502: Processklass. Används som suffix i UNB/0026 där aktuell S01/S05-profil kräver processkod.
+#371 V36-AC-CODE-4|KÄLLA|CONTRL|X||ej angiven|Kvittenskoder prognos och bud|L=|P=
+  R: Teknisk avvisning vid fel i UNSM-syntax.
+  F: CONTRL – Egen källa och rätt nivå enligt villkoren. ⇒ Teknisk avvisning vid fel i UNSM-syntax.
+#372 DGI-END-ACK|HÄRLEDD|CONTRL|203||ej angiven|Svenska avslutsprocesser|L=|P=
+  R: CONTRL alltid för andra Ediel-meddelanden, begärs i UNB/0031. APERAK-AB i BGM/4343. Positiv APERAK 34/100/OK. Positiv på Z18 ger egen verksamhetsgren för Z15.
+  F: CONTRL fält 203 – Grov syntax respektive PRODAT-applikation ska kontrolleras ⇒ CONTRL alltid för andra Ediel-meddelanden, begärs i UNB/0031. APERAK-AB i BGM/4343. Positiv APERAK 34/100/OK.
+#373 V31-AF-T07|HÄRLEDD|CONTRL|X||ej angiven|Kvittensfält avslut|L=|P=
+  R: 1 = tekniskt positivt svar. 4 = teknisk avvisning. Guiden beskriver 7 och 8 separat i samband med bilateralt avtalad form.
+  F: CONTRL: 1 = tekniskt positivt svar.
+#374 V31-AF-T11|HÄRLEDD|CONTRL|313||ej angiven|Kvittensfält avslut|L=|P=
+  R: Avsändaren begär CONTRL i Ediel-utbytet. Mottagaren svarar efter mottagen PRODAT eller APERAK.
+  F: CONTRL fält 313: Avsändaren begär CONTRL i Ediel-utbytet.
+#375 V31-AK-T-CCC|KÄLLA|CONTRL|X||ej angiven|Kvittensregler avslut|L=|P=
+  R: T7:s segmentstruktur och svenska exempel använder UNH/UCI/UNT.
+  F: CONTRL – En tänkt CCC-tag har föreslagits i den svenska CONTRL-kedjan. ⇒ T7:s segmentstruktur och svenska exempel använder UNH/UCI/UNT.
+#376 V31-AK-T-ACK|KÄLLA|CONTRL|X||ej angiven|Kvittensregler avslut|L=|P=
+  R: CONTRL ska skickas på APERAK. Ett mottaget CONTRL ska inte självt besvaras med CONTRL.
+  F: CONTRL – En APERAK har skickats som nytt Ediel-utbyte. ⇒ CONTRL ska skickas på APERAK.
+#377 V31-AK-T-RECEIVE|KÄLLA|CONTRL|X||ej angiven|Kvittensregler avslut|L=|P=
+  R: T7:s svenska form anger 1/4. Andra koder behöver bilateral specifikation.
+  F: CONTRL – En annan kod än 1/4 föreslås. ⇒ T7:s svenska form anger 1/4. Andra koder behöver bilateral specifikation.
+#378 V31-AC-U4|KÄLLA|UNB|X||ej angiven|Kvittenskoder avslut|L=|P=
+  R: Denna och alla lägre nivåer avvisade.
+  F: UNB – Svensk standard när minst ett tekniskt fel är funnet. ⇒ Denna och alla lägre nivåer avvisade.
+#379 V31-AC-U7|KÄLLA|UNB|X||ej angiven|Kvittenskoder avslut|L=|P=
+  R: UCI/0083: Ediel använder 1 (godkänd) och 4 (avvisad); kod 7 endast efter bilateral överenskommelse
+  F: UNB: UCI/0083: Ediel använder 1 (godkänd) och 4 (avvisad); kod 7 endast efter bilateral överenskommelse
+#380 V44-B12|HÄRLEDD|UNB|206||ej angiven|Källbesked för mätvärden v44|L=|P=
+  R: Mätvärden registreras i svensk normaltid. UTILTS anger +0100, med halvöppet leveransintervall. UNB använder lokal tid för sin egen händelse. Föreskrivna rapporttidpunkter följer aktuell tid och den tillämpliga vardagskalendern.
+  F: UNB fält 206 – F206, UNB och svenska rapportklockor ⇒ Källstyrkta tidszoner och lokala prov
+#381 V31-WIRE-K01|GRIDEX|UNB|X||ej angiven|Avslut lästa exempelvillkor|L=|P=
+  R: Använd hela tryckta tråden från UNA till UNZ och bevara fortsättningssidans position. Proven har maskerade sambandsvärden.
+  F: UNB – V31-WIRE-P26-Z15V V31-WIRE-P26-Z15C V31-WIRE-P26-Z18V V31-WIRE-P27-Z15V V31-WIRE-P27-Z15C V31-WIRE-P27-Z18V ⇒ Bilaga 5, UNB/UNZ och UNH/UNT
+#382 V31-WIRE-K02|HÄRLEDD|UNB|223||ej angiven|Avslut lästa exempelvillkor|L=|P=
+  R: Behåll både guideassociation och faktisk undertyp i provet. Ange 27.A:s egna giltighetsdatum när S19 hämtas ur normtexten.
+  F: UNB fält 223 – V31-WIRE-P26-Z15V V31-WIRE-P26-Z15C V31-WIRE-P26-Z18V V31-WIRE-P27-Z15V V31-WIRE-P27-Z15C V31-WIRE-P27-Z18V V31-WIRE-SY… ⇒ UNB DGI, UNH E2SE6A/E2SE7A och 223
+#383 V35-REGEL-12|HÄRLEDD|CONTRL|503||ej angiven|Byggregler för avräkning|L=|P=
+  R: CONTRL avser syntaktisk mottagning. APERAK DOC och i egen transaktionskvittens ACW hänvisar till BGM och IDE. Ett styrkt funktionsfel ger egen ERR-gren med F503/F504/F529. Begär APERAK för ERR och kvittera ERR:s egen form.
+  F: CONTRL fält 503 – Ett styrkt EDIFACT-utbyte behandlas med rätt guide och original. ⇒ CONTRL avser syntaktisk mottagning.
+#384 V35-AF-T-0083|KÄLLA|CONTRL|X||ej angiven|Kvittensfält för avräkning|L=|P=
+  R: 1 är positiv teknisk kvittens, 4 negativ. Andra koder kräver bilateral specifikation.
+  F: CONTRL: 1 är positiv teknisk kvittens, 4 negativ.
+#385 V35-AF-T-COUNTS|KÄLLA|CONTRL|203||ej angiven|Kvittensfält för avräkning|L=|P=
+  R: UNT räknar segment inkl. UNH/UNT. UNZ räknar meddelanden. Egen referens matchar mot UNH respektive UNB.
+  F: CONTRL fält 203: UNT räknar segment inkl. UNH/UNT.
+#386 V35-AK-T-MISSING-M|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Ett fysiskt UNSM-M-segment eller element saknas. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#387 V35-AK-T-FORMAT|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Ett dataelement bryter fysiskt UNSM-format. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#388 V35-AK-T-REPEAT|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Ett segment eller en grupp överskrider UNSM:s tillåtna repetitioner. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#389 V35-AK-T-COMPONENT|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Segment eller komposit har fler komponenter än tillåtet. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#390 V35-AK-T-UNT|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Antal segment i eget UNH–UNT stämmer inte. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#391 V35-AK-T-UNZ|KÄLLA|UNZ|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: UNZ fält 531 – Antalet meddelanden i eget UNB–UNZ stämmer inte. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#392 V35-AK-T-DELIMITER|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Faktiska avgränsare stämmer inte med UNA. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#393 V35-AK-T-UNB-REF|KÄLLA|UNB|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: UNB fält 531 – UNB/0020 och UNZ/0020 stämmer inte mot samma egna utbyte. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#394 V35-AK-T-UNH-REF|KÄLLA|UNH|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: UNH fält 531 – UNH/0062 och UNT/0062 stämmer inte mot samma eget meddelande. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#395 V35-AK-T-UNB-DUP|KÄLLA|UNB|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: UNB fält 531 – Eget UNB-interchange-id är dubblett från samma avsändare i relevant aktiv logg. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#396 V35-AK-T-NUM-ZERO|KÄLLA|CONTRL|531||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+  F: CONTRL fält 531 – Flera inledande nollor i ett numeriskt dataelement, till skillnad från tillåtet i alfanumeriskt. ⇒ Negativt CONTRL med UCI/0083=4 och eget UNB-eko när korrelationen kan tas fram.
+#397 V35-AK-T-OK|KÄLLA|CONTRL|X||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: CONTRL 1 med eget UCI. Gå vidare till separat anvisningskontroll på huvud och transaktion.
+  F: CONTRL – Originalets tekniska profil, kuvert och UNSM-struktur klarar den grova kontrollen. ⇒ CONTRL 1 med eget UCI.
+#398 V35-AK-T-LONG|KÄLLA|CONTRL|203||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: UCI-regeln säger de första 14 tecknen om mottaget utbytesfält var längre.
+  F: CONTRL fält 203 – Ett läsbart men överlångt UNB/0020 återges i UCI för teknisk kvittens. ⇒ UCI-regeln säger de första 14 tecknen om mottaget utbytesfält var längre.
+#399 V35-AK-DEADLINE|HÄRLEDD|CONTRL|X||ej angiven|Kvittensregler för avräkning|L=|P=
+  R: CONTRL normalt inom tre minuter efter EDI-ankomst och senast 30 minuter från avsänd sändning. APERAK/ERR inom 30 minuter från tillhanda enligt U3/U5. EIFS 1 kap. 4 § har egen 30-minutersregel inom sitt scope.
+  F: CONTRL – Rätt faktisk överföring med känd sändningstid och EDI-ankomst. ⇒ CONTRL normalt inom tre minuter efter EDI-ankomst och senast 30 minuter från avsänd sändning.
+#400 V35-AC-CODE-4|KÄLLA|CONTRL|X||ej angiven|Kvittenskoder för avräkning|L=|P=
+  R: Teknisk avvisning vid fel i UNSM-syntax.
+  F: CONTRL – Egen källa och rätt nivå enligt villkoren. ⇒ Teknisk avvisning vid fel i UNSM-syntax.
+#401 V45-PORTAL-G09|HÄRLEDD|CONTRL|X||ej angiven|Gränsfall för period v45|L=|P=
+  R: Portalen sänder provet, testaktören returnerar CONTRL och ERR. Första IDE får E87 eller E50 i STS, andra E62. Portalen kvitterar ERR med eget APERAK. U3.2.2 nyttjar endast första felet i ESCO-riktning.
+  F: CONTRL – PDF beskriver ett dygn med bara 22 timmars observationer i första IDE och annan kod än 901 i den andra. ⇒ Portalen sänder provet, testaktören returnerar CONTRL och ERR.

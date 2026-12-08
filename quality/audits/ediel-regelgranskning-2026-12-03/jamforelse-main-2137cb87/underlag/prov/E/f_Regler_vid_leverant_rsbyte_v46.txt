@@ -1,0 +1,1 @@
+437 V46-SV-ANKOMST-APERAK KÄLLA APERAK//X gf= P=| Registrera kvittens mot mottagen fil och eget objekt. Syntaxfel hör till CONTRL. För Edielmeddelanden enligt EIFS 7–11 kap. ska avsändaren vid saknad kvittens uppmärksamma mottagaren inom tre vardagar enligt 1 kap. 4 §. Hantera denna skyldighet separat från uppföljningen av affärsbekräftelsen Z04L/LK.

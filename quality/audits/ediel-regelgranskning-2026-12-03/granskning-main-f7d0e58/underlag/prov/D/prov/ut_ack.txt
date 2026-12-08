@@ -1,0 +1,19 @@
+#### A Z15V base: syntax=accepted app=accepted plan=["CONTRL:positive","APERAK:positive"] errs=[] issues=[]
+     WIRE BGM+++34'RFF+ACW:D'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789012345'RFF+LI:CASE-ALPHA
+#### B Z15V two LIN second missing 325: syntax=accepted app=rejected plan=["CONTRL:positive","APERAK:negative"] errs=["41/325"] issues=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+     WIRE BUILD-THROW APERAK_PRODAT_OBJECT_OUTCOME_MISSING
+#### C Z14V base: syntax=accepted app=accepted plan=["CONTRL:positive","APERAK:positive"] errs=[] issues=[]
+     WIRE BGM+++34'RFF+ACW:D'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789012345'RFF+LI:CASE-ALPHA
+#### D Z14V two LIN second missing 325: syntax=accepted app=rejected plan=["CONTRL:positive","APERAK:negative"] errs=["41/325"] issues=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+     WIRE BUILD-THROW APERAK_PRODAT_OBJECT_OUTCOME_MISSING
+#### E Z15V +DTM+90 (302) period: syntax=accepted app=accepted plan=["CONTRL:positive","APERAK:positive"] errs=[] issues=[]
+     WIRE BGM+++34'RFF+ACW:D'ERC+100::260'FTX+AAO+++OK'RFF+Z07:735123456789012345'RFF+LI:CASE-ALPHA
+#### F Z15V 311 missing: syntax=accepted app=manual_review plan=["CONTRL:positive"] errs=[] issues=["CANONICAL_POLICY_RESOLUTION_FAILED"]
+     WIRE -
+#### G Z15V 311=23-DDQ-PRODAT: syntax=accepted app=manual_review plan=["CONTRL:positive"] errs=[] issues=["CANONICAL_POLICY_RESOLUTION_FAILED"]
+     WIRE -
+#### H Z15V 311=XX-DGI: syntax=accepted app=manual_review plan=["CONTRL:positive"] errs=[] issues=["CANONICAL_POLICY_RESOLUTION_FAILED"]
+     WIRE -
+#### I Z14N base: syntax=accepted app=accepted plan=["CONTRL:positive","APERAK:positive"] errs=[] issues=[]
+     WIRE BGM+++34'RFF+ACW:D'ERC+100::260'FTX+AAO+++OK'RFF+LI:CASE-ALPHA
+RAW15

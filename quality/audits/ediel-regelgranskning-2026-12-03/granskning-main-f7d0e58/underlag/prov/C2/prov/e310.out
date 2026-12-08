@@ -1,0 +1,13 @@
+Z06F 310=Z41 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06F 310=Z42 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06F utan310 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06G 310=Z41 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06G 310=Z42 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06G utan310 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06E 310=Z41 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06E 310=Z42 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",[]],["APERAK","negative",[["42","310"]]]]}
+Z06E utan310 {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06E utanUD {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06E UD fel 3055 {"s":"accepted","a":"rejected","plan":[["CONTRL","positive",[]],["APERAK","negative",[["42","227"]]]]}
+Z06E 260 fem tecken {"s":"accepted","a":"accepted","plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06E 260 NET-1 base area: RFF+Z05:NET-1

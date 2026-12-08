@@ -1,0 +1,11 @@
+import fs from 'node:fs'
+import { evaluateSupplierSwitchSendWindow, loadSupplierSwitchPolicy } from '@/lib/operations/supplierSwitchScheduler'
+it('win', () => {
+  const out: string[] = []; const now = new Date('2026-12-03T09:00:00Z')
+  for (const [sub, d] of [['L', '2026-12-17'], ['L', '2026-12-16'], ['L', '2026-12-08'], ['L', '2028-02-03'], ['L', '2028-02-04'], ['LK', '2026-12-03'], ['LK', '2026-12-02'], ['L', '2026-13-40']] as const) {
+    const policy = loadSupplierSwitchPolicy({ subtype: sub })
+    let r: unknown; try { const w = evaluateSupplierSwitchSendWindow({ requestedStartDate: d, policy, now }); r = { open: w.windowOpen, reason: w.reason, opens: w.sendWindowOpensAt, closes: w.sendWindowClosesAt } } catch (e) { r = 'THROW ' + (e as Error).message }
+    out.push(`Z03${sub} start ${d} (nu 2026-12-03 10:00 lokal) => ${JSON.stringify(r)}`)
+  }
+  fs.writeFileSync(new URL('./win.out', import.meta.url), out.join('\n'))
+})

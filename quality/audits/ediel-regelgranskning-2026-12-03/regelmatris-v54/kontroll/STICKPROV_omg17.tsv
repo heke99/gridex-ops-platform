@@ -1,0 +1,41 @@
+nr	id	niva	andrad_omg16	andrad_omg17	bedomning	motivering
+1	BD-03-SVAR	HÄRLEDD	ja	nej	RÄTT	"EU 2026/855 art. 12 och bilagan (citatet) belägger 24 timmar för steg 1.13–1.19 från 2026-12-31; ""vilken arbetsdag som helst"" står i art. 1.1. HÄRLEDD (sammanläsning) stämmer."
+2	CERT-CRL-FEL	HÄRLEDD	ja	ja	RÄTT	Följer T 24.A r7 A.3.2.1 s. 44 (föregående CRL och larm; klartext utan certifikat), båda ordagrant i citatet. Ägarens paus avviker och förs inte in enligt den stående regeln; konflikten mot CP-SVK står som R-11. HÄRLEDD, inte BESLUT, stämmer.
+3	CERT-PER-BOLAG	HÄRLEDD	ja	nej	RÄTT	Ett certifikat per registrerad adress och två års giltighet från 2027-01-07 stöds av T (A.1.4, A.4.2, §1.6) och F-065. Märkt härlett, inte ägarens val. Anmärkning: samma mening står två gånger i regeltexten.
+4	FK-P27-PF-Z14S-217	HÄRLEDD	nej	ja	RÄTT	"P 27.A §2.3 s. 36 (citatet) och exemplet s. 141 belägger Z04 och 15:806 i positivt Z14S. Grunden säger nu ""ägarens svar F-063""; ägarens val om mottagen Z03 står i BESLUT-raderna."
+5	FT-01	HÄRLEDD	ja	nej	RÄTT	EU 2026/855 art. 3 och 12 (citatet) och steg 1.16 i tabell III.1 (villkorad möjlighet inom 24 timmar efter omkopplingen). HÄRLEDD stämmer.
+6	FT-17-LUCKA	HÄRLEDD	ja	nej	RÄTT	Källan säger inte om Z15C ska bära DTM+693 (ägarens svar F-014, citatet); hanteringen är märkt Gridex tolkning. Nivå och märkning stämmer.
+7	H-7.5.4-01	HÄRLEDD	ja	ja	RÄTT	Helgflytten följer fristens källa: ja för EIFS 9 kap. 2–6 §§ (citaten), nej för handbokens eSett-frist (citat H s. 152). Ingen motsägelse kvar.
+8	MSG-P-APERAK	HÄRLEDD	ja	nej	RÄTT	Helavvisning med 27 vid 314-fel står i Bilaga 4 s. 122 och §3.5 s. 100 (citaten); ERC 42/A904 314 är märkt härlett (Svk3). Gridex tolkning stämmer.
+9	N27-16	HÄRLEDD	ja	nej	RÄTT	SFS 2026:1281 11 kap. 29–31 §§ och 12 kap. 4 och 6 §§ (citaten, kontrollerade i lagtexten: uppsägningstid högst 14 dagar, pris per kWh inte bestämt för viss tidsperiod, fritt val under 100 000 kWh). Sammanläsning, HÄRLEDD.
+10	R-UTILTS-X-007	HÄRLEDD	ja	ja	RÄTT	Helgflytten följer fristens källa: ja för dagfristerna i EIFS 7 kap. 5 § (citaten), vardagsfristen räknas redan i vardagar, och 09.00-fristen bevakas utan helgflytt som tidigare intern deadline (ägarens svar Ei nr 2). Entydig.
+11	R-Z01-X-002-LUCKA	HÄRLEDD	ja	nej	RÄTT	EIFS 1 kap. 4 § anger ingen starttid (ägarens svar F-043, citatet); att räkna från sändningen är märkt Gridex tolkning och stämmer med F-043:s tillämpning (spara tiderna, följ upp).
+12	R-Z04L-X-001	HÄRLEDD	ja	ja	RÄTT	Helgflytten följer fristens källa: ja för EIFS 11 kap. 8 § första stycket (citatet), nej för handbokens tre dagar (citat H s. 193). Ingen motsägelse kvar.
+13	R-Z06F-X-010	HÄRLEDD	ja	ja	RÄTT	Helgflytten följer fristens källa: fristen står bara i handboken (citat H s. 193), så nej. Ei2-meningen om framflyttning är struken ur räknesättet. Entydig.
+14	R-Z09D-X-003	HÄRLEDD	ja	ja	RÄTT	Helgflytten följer fristens källa: handbokens frist (citat H §4.1.13 s. 95), nej. Entydig.
+15	Svk-TD24	HÄRLEDD	ja	nej	RÄTT	Testfallen och E87/E50 står i TGT (citatet s. 96); att Gridex sänder E87 är märkt Gridex tolkning. Nivå stämmer.
+16	Svk15	HÄRLEDD	ja	nej	RÄTT	BPI och version enligt Bilaga 4 s. 121 och T §5.2.3 (citaten); ERC 42/A904 311/312 härledd ur §3.3. Gridex tolkning stämmer.
+17	Svk18	HÄRLEDD	ja	nej	RÄTT	Tre veckor (EIFS 12 kap. 10 §), slutdag samma veckodag (lag 1930:173 1 §) och ny Z13 efter fristen (H s. 202, citatet). Anmärkning: uppskattad starttid är Gridex val inom samma rad.
+18	Svk35	HÄRLEDD	ja	nej	RÄTT	Certifikat knutet till SMTP-adressen och ombud i UNB/NAD enligt T (citatet); märkt härlett. Nivå stämmer.
+19	Svk4	HÄRLEDD	ja	nej	RÄTT	T §2.2 s. 18 går före P Bilaga 4 (citaten); ERC 42/A904 313 för ogiltigt värde härledd. Gridex tolkning stämmer.
+20	Svk6	HÄRLEDD	ja	nej	RÄTT	H 26B §11.4.3 (citatet): Z15 med E37 vid avslutat nätavtal; Z18 med B77–B80. Samma innehåll som E30-raderna, samma nivå.
+21	T-24	HÄRLEDD	ja	ja	RÄTT	Följer T A.3.2.1 s. 44 (citatet); CP-SVK §4.4.7 c anges och konflikten står som R-11; ägarens paus förs inte in enligt den stående regeln. HÄRLEDD stämmer.
+22	V18-Z04L-K02-LUCKA	HÄRLEDD	ja	nej	RÄTT	P27 s. 89 (citatet) belägger avvisning per anläggning; koden för dubbletten är märkt Gridex tolkning (ägarens svar F-010: källan ger ingen kod).
+23	V22-TID-20	HÄRLEDD	ja	ja	RÄTT	Helgflytten följer fristens källa: ja för EIFS 11 kap. 8 § första stycket, nej för handbokens tre dagar (citaten). Entydig.
+24	V22-TID-23	HÄRLEDD	ja	ja	RÄTT	"Helgflytten följer fristens källa: ja för EIFS 11 kap. 10 §, nej för handbokens ""snarast möjligt"" (citaten). Entydig."
+25	V30-TID-KÄLLA-02	HÄRLEDD	ja	ja	RÄTT	Tidsregeln står ordagrant i H s. 202 (citatet); D14-satsen hänvisar nu till Gridex eget krav D14 (GRIDEX). HÄRLEDD, samma nivå som syskonraderna.
+26	V30-TID-KÄLLA-11	HÄRLEDD	ja	ja	RÄTT	Helgflytten följer fristens källa: EIFS 12 kap. 8 § (citatet), veckofrist enligt lag 1930:173 1 § och helgflytt enligt 2 §. Entydig.
+27	V31-KOM-096	HÄRLEDD	ja	ja	RÄTT	"Z18-modellen mot den gemensamma 324-listan och H §11.4.3 (citaten); ""Beslut 2026-12-05 (E30)"" är ersatt av ""Härlett"", som grunden. Samma nivå som de andra E30-raderna."
+28	V32-AK-Z03-Z25-F314-START	HÄRLEDD	ja	nej	RÄTT	Helavvisning 27 enligt Bilaga 4 s. 122 och §3.5 (citaten); ERC 42/A904 314 härledd ur §3.3 s. 96. Gridex tolkning stämmer.
+29	V46-I03-SVAR	HÄRLEDD	ja	nej	RÄTT	EU 2026/855 (citatet): högst 24 timmar och vilken arbetsdag som helst; art. 3 från 2026-12-31.
+30	V46-JWG-R01	HÄRLEDD	ja	nej	RÄTT	EU 2026/855 bilagan och JWG (citaten): steg 1.13–1.19 inom 24 timmar, framtida startdatum, 1.19 på bytesdagen.
+31	V46-JWG-R02	HÄRLEDD	ja	nej	RÄTT	Svensk EUT (citatet) och engelsk EUT för steg 1.16; raden pekar ut skillnaden och det som behöver dokumenteras.
+32	V47-I02-LUCKA	HÄRLEDD	ja	nej	RÄTT	E30/E66-delen följer U s. 59, bilaga 1 och exempel 6a (citaten); S07-delen är märkt Gridex tolkning (T §7.5) med R-08.
+33	VF-09	HÄRLEDD	ja	nej	RÄTT	P Bilaga 5 s. 141 (citatet): Z15C bär upphörandetiden från originalets Z15. Testkravet stämmer.
+34	VP-07	HÄRLEDD	ja	nej	RÄTT	T §2.2 s. 18 före P Bilaga 4 (citaten). Anmärkning: historiktext om ersatt driftval står kvar i regeltexten, men den säger samma sak som regeln.
+35	Z04L-SWEDISH-24H-2027-01-01	HÄRLEDD	ja	nej	RÄTT	ETG-protokollet och SFS 2026:1849 20 § (citaten); svenska kravet från 2027-01-01 enligt ägarens svar F-018.
+36	Z05-2027-EU-24H	HÄRLEDD	ja	nej	RÄTT	EU 2026/855 bilagan och art. 12 (citaten).
+37	Z05C-K-314-ORDER	HÄRLEDD	ja	nej	RÄTT	Bilaga 4 s. 122 och §3.5 s. 100 (citaten); koden märkt härledd. Gridex tolkning stämmer.
+38	Z05C-K-314-START	HÄRLEDD	ja	nej	RÄTT	Som Z05C-K-314-ORDER (citaten s. 49 och 122).
+39	Z05C-ORDER-DEDUP	HÄRLEDD	ja	ja	RÄTT	P §2.1 s. 15 (citatet) och A903 103/104 (§3.3 s. 94); regeltexten innehåller inte ägarens E9-val, och E9-meningen i kolumnen Bevisgräns följer nu ägarens text.
+40	Z1518-K-F324-E37-Z18	HÄRLEDD	nej	ja	RÄTT	Z18-modellen och H §11.4.3 (citaten); samma text och nivå som de andra E30-raderna (S16-04).

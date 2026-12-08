@@ -1,0 +1,112 @@
+202 38 | P Bilaga 4: Giltiga koder: Z01, Z02, Z03, Z04, Z05, Z06, Z08, Z09, Z10, Z13, Z14, Z15, Z18
+203 38 | P Bilaga 4: Ej blankt
+204 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..3.
+205 38 | P Bilaga 4: Korrekt datum/rätt format (CCYYMMDDHHmm), ej framåt i tiden
+206 38 | P Bilaga 4: Giltigt värde: Offset till UTC, alltid "1" i Sverige
+207 38 | P Bilaga 4: Giltigt Ediel-id för en godkänd aktör enligt Ediel-register i Edielportalen. För PRODAT Z13 förutsätts avsändaren ha ett avtal med mottagaren.
+208 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35; Ediel-ID, listkvalificerare 160, ansvarig SVK.
+209 38 | P Bilaga 4: Z01, Z03 - anläggn.id måste finnas i mottagarens system. Kodlisteansvarig måste stämma överens med angiven identitet. Z02, Z04L, LK, K - samma anl.id som i avsänd Z03 Z04A, Z04D - ej blankt
+210 38 | P Bilaga 4: Giltigt datum enligt Handboken. Z01, Z03 - datum får ej vara större än 14 månader framåt
+211 38 | P Bilaga 4: Giltigt datum enligt Handboken. Om både fält 210 och 211 skickas i PRODAT Z09D avvisas med kod 109 i fält A903.
+212 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet 203, CCYYMMDDHHmm.
+213 38 | P Bilaga 4: Numeriskt och >= noll
+214 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 tekniskt, mätarkonstant.
+215 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 tekniskt, gammal mätarkonstant.
+216 38 | P Bilaga 4: Giltigt datum enligt Handboken.
+217 17 | P Bilaga 4: Giltiga koder: Z01, Z02, Z03, Z04
+217 13 | Z01, Z03, Z04 (elmarknaden). Bygg CCI++Z04 följt av CAV+<kod>.
+217 6 | Z03, Z04
+217 1 | Z04
+217 1 | Z03
+218 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 tekniskt, antal heltalssiffror.
+219 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 tekniskt, antal heltalssiffror gammal mätare.
+220 29 | P Bilaga 4: Giltiga koder: P, A
+220 9 | P, A
+222 24 | P Bilaga 4: Giltiga koder: D, W, M, Q, Y
+222 10 | D, W, M, Q, Y
+222 4 | D, W, M, Q, Y (dygn, vecka, månad, kvartal, år). I Z13 avses önskad rapporteringsfrekvens.
+223 5 | Z22
+223 6 | Z23
+223 4 | Z24
+223 1 | Z26
+223 2 | Z70
+223 2 | E34
+223 2 | E64
+223 2 | E32
+223 4 | Z25
+223 1 | Z27
+223 1 | E58
+223 4 | S17
+223 3 | S18
+223 1 | Z96
+224 38 | P Bilaga 4: Ej blankt Z10: fält 224 får ej ha samma värde som fält 225
+225 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35.
+226 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35.
+227 38 | P Bilaga 4: Ej blankt om orgnr kontrolleras 10 tecken och korrekt checksiffra. om födelsedatum måste detta ha formatet CCYYMMDD, födelsedatum kan inte skickas i PRODAT Z13. om personnummer (eller samordningsnummer), kontrolleras 12 tecken och korrekt checksiffra, baserat på de tio sista siffrorna i personnumret (samordningsnumret). I förekommande fall kontrolleras också att elanvändaren är knuten 
+228 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 per rad, 1–2 rader.
+229 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 per rad.
+231 38 | P Bilaga 4: Ej blankt
+232 38 | P Bilaga 4: Ej blankt
+233 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 tekniskt; svensk maxlängd 25 tecken. Kodlista 3055 an..3, 9 eller 89..
+234 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 per rad, första obligatorisk i gruppen.
+235 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..9.
+236 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35.
+237 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..3, ISO 3166. SE för svenskt objekt.
+240 38 | Bara naturgas (senare etapp); inga koder i el.
+242 28 | P Bilaga 4: Giltiga koder se tabell vid segmentbeskrivningen ovan (el), 6109, 6113 (naturgas)
+242 10 | L633Q, L634Q, L635Q, L636Q, L637Q, L638Q, L639Q, L640Q, L641Q, L642Q, L651Q, L652Q, L653Q, L654Q, L917
+249 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet 102, CCYYMMDD.
+250 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35, 1131 och 3055 enligt regler för kund-ID.
+251 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 per rad, 1–2 rader.
+252 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 per rad, första obligatorisk i gruppen.
+253 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..9.
+254 28 | P Bilaga 4: Giltiga koder: Z31, Z32
+254 10 | Z31, Z32
+258 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet n..6.
+259 38 | P Bilaga 4: Giltiga koder: enligt Svenska kraftnäts kodlista för räkneverkskoder.
+260 38 | P Bilaga 4: Z01, Z03 - områdesid måste finnas i mottag. System Z02, Z04L, LK, K - samma omr.id som i avsänd Z01 resp. Z03 Z04A - giltigt omr.id där leverantören är anvisad leverantör. Övriga - områdesid måste finnas i mottag. System
+261 38 | P Bilaga 4: Ej blankt
+262 13 | P Bilaga 4: Giltigt Ediel-id för balansansv. enligt Ediel-register i Edielportalen
+262 25 | Giltigt Ediel-id för balansansvarig enligt Ediel-registret (P Bilaga 4 s. 127). 160 (DE 1131) och SVK (DE 3055) är kodlistans kvalificerare, inte tillåtna värden.
+301 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..70.
+302 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet 203, CCYYMMDDHHmm.
+303 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..70.
+306 29 | P Bilaga 4: Giltiga koder: Z11, Z12
+306 9 | Z11, Z12
+307 38 | P Bilaga 4: Giltiga koder: enligt bilateral ök.
+308 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35.
+310 35 | P Bilaga 4: Giltiga koder: Z41
+310 3 | Z41
+311 38 | P Bilaga 4: Giltiga koder: 23-DDQ-PRODAT, 23-DGI-PRODAT (för PRODAT i elmarknaden), 27-DDQ-PRODAT (för PRODAT i naturgasmarknaden). Om koden är fel eller saknas anges i APERAK-svarets UNB-segment den kod det borde ha varit.
+312 38 | E2SE6A (gällande elprofil i 26.A, P 26.A r4 omslag och §1.7). P Bilaga 4 s. 122 trycker inaktuellt "E2SE5A (elmarknaden) E2SE6B (naturgasmarknaden)"; se rättelsepost K-02. Från 2027-04-01 gäller E2SE7A (27.A-raderna).
+313 2 | AB, NA
+313 36 | AB
+314 38 | P Bilaga 4: Ska börja med 1 för första anläggningen. Varje nytt LIN-segment måste ha ett högre nummer än föregående LIN-segment. Saknas något nummer i sekvensen, de kommer i fel ordning, eller första inte börjar med 1, returneras negativt APERAK (kod 27) och hela meddelandet avvisas.
+315 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 tekniskt; organisationsnummer.
+316 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..3 tekniskt, ISO 3166.
+317 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35.
+318 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..3, ISO 3166.
+319 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35 EDIFACT, max 25 tecken i Ediel.
+320 38 | Bara naturgas (senare etapp); inga koder i el.
+321 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet 203, CCYYMMDDHHmm.
+322 32 | P Bilaga 4: Giltiga koder: A74, A75, A76, A13
+322 3 | A74
+322 1 | A13, A76
+322 2 | A74, A75 (giltigt respektive ogiltigt tillstånd i Z15).
+323 34 | P Bilaga 4: Giltiga koder: B71, B72, B73, B74, B75, B76
+323 4 | B71, B72, B73, B74, B75, B76
+324 35 | P Bilaga 4: Giltiga koder: B77, B78, B79, B80, E37
+324 2 | B77, B78, B79, B80, E37.
+324 1 | B77, B78, B79, B80, E37. I Z15C: samma kod som i det Z15 som annulleras.
+325 38 | Ingen kodlista för fältet i P 26.A r4 §2.2 eller Bilaga 4; värdet följer formatet an..35.
+326 38 | P Bilaga 4: Giltigt datum enligt Handboken.
+327 38 | P Bilaga 4: Giltigt datum enligt Handboken.
+506 34 | P Bilaga 4: Giltig kod: 8716867000030
+506 4 | 8716867000030
+508 27 | P Bilaga 4: Numeriskt och >= 1 I SG8/DTM/C507/2379 tillåts koderna: 801, 802, 804 och 806.
+508 11 | DTM+354:<värde>:<2379>. Värde numeriskt ≥ 1. 2379 = 801 år, 802 månader, 804 dagar, 806 minuter. Elmarknaden ska kunna hantera 15:806 (kvart) och 1:802 (månad). 60:806 (timme), 1:801 (år) och 804 (dagar) endast efter överenskommelse.
+513 34 | P Bilaga 4: Giltiga koder: E17, E18, E19
+513 4 | E17, E18, E19
+END_USER_GROUP 38 | Gruppen har inga egna koder; se gruppens fält.
+INSTALLATION_GROUP 38 | Gruppen har inga egna koder; se gruppens fält.
+INVOICEE_GROUP 38 | Gruppen har inga egna koder; se gruppens fält.

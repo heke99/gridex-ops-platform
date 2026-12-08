@@ -1,0 +1,58 @@
+import fs from 'node:fs'
+import {vi} from 'vitest'
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async()=>({data:null,error:{message:'no db'}}),from:()=>{throw new Error('no db')}}}))
+import { renderProdat26A } from '@/lib/ediel/prodat/engine'
+import { validateEdielMessageRowWithRulebook } from '@/lib/ediel/rulebook/validator'
+import { selectedAddressFact, selectedInvoiceeFact } from '<repo>/__tests__/fixtures/prodat-ud'
+const out: string[] = []
+const now=new Date()
+const iso=(d:Date)=>d.toISOString().slice(0,10)
+const plus=(n:number)=>iso(new Date(now.getTime()+n*86400000))
+const env=(segs:string[],appRef:string)=>{const m=['UNH+1+PRODAT:D:97A:UN:E2SE6A',...segs];return "UNA:+.? '"+[`UNB+UNOC:3+11111:ZZ+22222:ZZ+${iso(now).slice(2).replace(/-/g,'')}:1000+REF1++${appRef}++1`,...m,`UNT+${m.length+1}+1`,'UNZ+1+REF1'].join("'")+"'"}
+const ignore=/PRODAT_DEPENDENT_CONDITION_UNDETERMINED/
+const show = (name: string, ctx: Record<string, unknown>,mut?:(s:string[])=>string[]) => {
+  try { const r = renderProdat26A({ context: ctx as never, generatedAt: now }) as any
+    const segs=mut?mut(r.segments):r.segments
+    let g=''
+    try{const raw=env(segs,r.diagnostics?.rulebookApplicationReference);const v=validateEdielMessageRowWithRulebook({id:'00000000-0000-4000-8000-000000000009',company_id:'00000000-0000-4000-8000-0000000000aa',direction:'outbound',message_standard:'edifact',message_family:'PRODAT',message_code:ctx.code,raw_payload:raw,parsed_payload:{},validation_report:{},application_reference:r.diagnostics?.rulebookApplicationReference,environment:'test',test_flag:1,sender_ediel_id:'11111',receiver_ediel_id:'22222',process_type:r.diagnostics?.rulebookProcessGroup,status:'queued',created_at:now.toISOString()} as never,'send') as any;const iss=(v?.issues??[]).filter((i:any)=>!ignore.test(i.code));g=iss.length?JSON.stringify(iss.map((i:any)=>`${i.severity}${i.blocking?'/block':''}:${i.code}:${String(i.description).slice(0,110)}`)):'inga fel utöver obundna D-villkor'}catch(e){g='THROW: '+(e as Error).message.slice(0,400)}
+    out.push(`### ${name}\n  nyckelsegment: ${segs.filter((s:string)=>/^(DTM\+9|DTM\+157|CAV|NAD\+UD|NAD\+Z02|RFF\+ANJ)/.test(s)).join(' | ')}\n  byggfel=${JSON.stringify((r.issues ?? []).map((i: any) => i.severity + ':' + i.code))}\n  sändvalidering: ${g}`) }
+  catch (e) { out.push(`### ${name}\n  BYGGE THROW ${(e as Error).message.slice(0, 300)}`) }
+}
+const pid='196805029268'
+const facts = (mp='49068',id=pid,q:any='SE2')=>({ endUserAddressObjects: [selectedAddressFact(mp, 'A', '89', id, ['Stora kyrkvägen 126'], q)], invoiceeObjects: [selectedInvoiceeFact(mp, 'A', '89', id, ['Stora kyrkvägen 126'], q, '29037', 'Arkelstorp')] })
+const base = { bgmReference: 'BGM0001', transactionReference: 'LI0001', senderEdielId: '11111', receiverEdielId: '22222', customerName: 'Olsson Ulla', customerNameLines: ['Olsson Ulla'], customerIdAgency: '260', customerId: pid, customerIdCodeListQualifier: 'SE2',
+  meterPointId: '49068', meterPointIdAgency: '89', gridAreaId: 'SYL', customerAddress: 'Stora kyrkvägen 126', customerAddressLines: ['Stora kyrkvägen 126'], customerCity: 'Arkelstorp', customerPostalCode: '29037', customerCountry: 'SE', balanceResponsibleId: '13333', powerOfAttorneyReference: 'AVTALNR123', contractReference: 'AVTALNR123', dependentConditionFacts: facts() }
+const z03={...base,code:'Z03',reasonForTransaction:'Z22',meteringMethod:'Z03',startDate:plus(20)}
+const z09={...base,code:'Z09',powerOfAttorneyReference:undefined,contractReference:undefined}
+it('p3b', () => {
+  show('U1 Z03L start om 20 dagar', z03)
+  show('U2 Z03L utan balansansvarig', { ...z03, balanceResponsibleId: null })
+  show('U3 Z03L start om 5 dagar', { ...z03, startDate: plus(5) })
+  show('U4 Z03L start om 15 månader', { ...z03, startDate: plus(460) })
+  show('U5 Z03L start i går', { ...z03, startDate: plus(-1) })
+  show('U7 Z03LK start i går', { ...z03, reasonForTransaction:'Z23', startDate: plus(-1) })
+  show('U9 Z03 mätmetod Z02', { ...z03, meteringMethod:'Z02' })
+  show('U10 Z03 mätmetod Z01', { ...z03, meteringMethod:'Z01' })
+  show('U13 Z03L personnr fel checksiffra', { ...z03, customerId:'196805029269', dependentConditionFacts:facts('49068','196805029269') })
+  show('U13b Z03L orgnr fel checksiffra', { ...z03, customerId:'5560600349', customerIdCodeListQualifier:'SE1', dependentConditionFacts:facts('49068','5560600349','SE1') })
+  show('U13c Z03L personnr 10 siffror som SE2', { ...z03, customerId:'6805029268', dependentConditionFacts:facts('49068','6805029268') })
+  show('U15b Z03L födelsedatum ogiltigt 19681340', { ...z03, customerId:'19681340', customerIdCodeListQualifier:'1', dependentConditionFacts:facts('49068','19681340','1') })
+  show('U18 Z03L två namnrader (35+rest)', { ...z03, customerName: 'Aktiebolaget Mycket Långt Företagsn', customerNameLines: ['Aktiebolaget Mycket Långt Företagsn','amn Sverige Holding'], customerId: '5560600348', customerIdCodeListQualifier: 'SE1', dependentConditionFacts:facts('49068','5560600348','SE1') })
+  show('U26 Z03L tecken utanför ISO 8859-1', { ...z03, customerName: 'Petrović Lesław', customerNameLines: ['Petrović Lesław'] })
+  show('U22 Z01L start om 15 månader', { ...base, code:'Z01', reasonForTransaction:'Z22', startDate:plus(460) })
+  show('U23 Z08H slut i dag', { ...base, code:'Z08', reasonForTransaction:'Z25', endDate:plus(0) })
+  show('U24 Z08H slut i går', { ...base, code:'Z08', reasonForTransaction:'Z25', endDate:plus(-1) })
+  show('U30 Z09B giltig 1:a om >1 månad', { ...z09, reasonForTransaction:'Z27', validityStartDate:'2027-02-01', startDate:'2027-02-01' })
+  show('U31 Z09B giltig den 15:e', { ...z09, reasonForTransaction:'Z27', validityStartDate:'2027-02-15', startDate:'2027-02-15' })
+  show('U32 Z09B giltig 1:a om <1 månad', { ...z09, reasonForTransaction:'Z27', validityStartDate:'2027-01-01', startDate:'2027-01-01' })
+  show('U33 Z09D start', { ...z09, reasonForTransaction:'Z70', startDate:plus(0) })
+  show('U34 Z09D slut', { ...z09, reasonForTransaction:'Z70', endDate:plus(0) })
+  show('U35 Z09D start och slut', { ...z09, reasonForTransaction:'Z70', startDate:plus(0), endDate:plus(5) })
+  show('U36 Z09F mätmetod Z04', { ...z09, reasonForTransaction:'E64', meteringMethod:'Z04', validityStartDate:plus(1), startDate:plus(1) })
+  show('U37 Z09F mätmetod Z03 (fel)', { ...z09, reasonForTransaction:'E64', meteringMethod:'Z03', validityStartDate:plus(1), startDate:plus(1) })
+  show('U38 Z09G mätmetod Z03', { ...z09, reasonForTransaction:'E32', meteringMethod:'Z03', validityStartDate:plus(1), startDate:plus(1) })
+  show('U39 Z09G mätmetod Z04 (fel)', { ...z09, reasonForTransaction:'E32', meteringMethod:'Z04', validityStartDate:plus(1), startDate:plus(1) })
+  show('U40 Z09F retroaktivt datum', { ...z09, reasonForTransaction:'E64', meteringMethod:'Z04', validityStartDate:plus(-3), startDate:plus(-3) })
+  show('U41 Z09E utan bilateral/kundstatus', { ...z09, reasonForTransaction:'E34', validityStartDate:plus(0), startDate:plus(0) })
+  fs.writeFileSync(new URL('./p3b.out', import.meta.url), out.join('\n\n'))
+})

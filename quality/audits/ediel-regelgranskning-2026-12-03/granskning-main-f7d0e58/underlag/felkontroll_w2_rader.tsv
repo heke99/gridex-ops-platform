@@ -1,0 +1,300 @@
+id	kluster	nytt_utfall	skal
+FK-PF-Z06E-210	G2-Z06-210		B-Z06-210. Prov w2.probe: Z06F med DTM+92:202613990000 (månad 13) och utan 210 gav positiv APERAK. Bil. 4: "Giltigt datum"; s. 121: alla datum bör formatkontrolleras. Saknad 210 är villkorad (TROLIG).
+FK-PF-Z06F-210	G2-Z06-210		B-Z06-210. Prov w2.probe: Z06F med DTM+92:202613990000 (månad 13) och utan 210 gav positiv APERAK. Bil. 4: "Giltigt datum"; s. 121: alla datum bör formatkontrolleras. Saknad 210 är villkorad (TROLIG).
+FK-PF-Z06G-210	G2-Z06-210		B-Z06-210. Prov w2.probe: Z06F med DTM+92:202613990000 (månad 13) och utan 210 gav positiv APERAK. Bil. 4: "Giltigt datum"; s. 121: alla datum bör formatkontrolleras. Saknad 210 är villkorad (TROLIG).
+MSG-P-DELNING-26	V2-ED-DGI		Energidelning som DGI (S17) saknas; ägarbeslutet om manuell hantering gäller elhandlarrollen. Befintligt kluster.
+BD-11	A-SMTP-FROM		Svar skickas från global EDIEL_SMTP_FROM (transport/index.part-2.ts:502). Befintligt kluster (TROLIG).
+BD-13	E-AI-HUVUD-SEMIKOLON		aiListFormat.ts:26-50 avvisar huvud med avslutande avgränsare. Befintligt kluster.
+SF-05	A-UNB-DUBBLETT		Stickprov dedupe.ts:90-100: UNB-dubblett ger 40/103, nytt UNB med gammalt BGM/1004 räknas som original. Samma grundorsak som klustret.
+SF-10	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+KRAV-ABD02E5-LUCKA	G-S19-ENERGIDELNING-PRODAT		Ändringstest av energidelning förutsätter 27.A/S19. Befintligt kluster.
+KRAV-ABD02E5-SVAR	G-SISTAHAND		Sistahandsleverantör från 2027-07-01 saknas (git grep sistah: 0). Befintligt kluster.
+P-08-GRIDEX	G2-Z04A-INFO		Z04A går till granskad arbetsyta (runtimeDecision.ts:826). Separat kännedomstid och kvartalsinformation till anvisade kunder saknas; gäller bara om Gridex är anvisad elhandlare, och regimen ersätts 2027-07-01.
+P-12	C2-Z09B		SQL-spärren (ediel_brp_change_source_origination.sql:226-228) saknar H §4.2.2:s undantag. Befintligt kluster.
+P-15	C2-SANDFRIST		Sändfrister för Z08H/Z09D/Z09F/G finns bara som katalogdata (deadlinePolicy.ts:121-127). Befintligt kluster.
+P-35	E-FEL-MOTTAGARE-208		resolveInboundTenant.ts:109-136: fel NAD+DO ger ingen 42/208. Befintligt kluster.
+P-35-SVAR	E-FEL-MOTTAGARE-208		resolveInboundTenant.ts:109-136: fel NAD+DO ger ingen 42/208. Befintligt kluster.
+P-41	E-AI-HUVUD-SEMIKOLON		aiListFormat.ts:26-50 avvisar huvud med avslutande avgränsare. Befintligt kluster.
+PRODAT-28EABE0	V2-KORRELATION		prodatPriorPermissionFlow.ts:63-101: fel mot eget original ger intern granskning i stället för 42. Befintligt kluster.
+PRODAT-F7C4506	G-SISTAHAND		Sistahandsleverantör från 2027-07-01 saknas (git grep sistah: 0). Befintligt kluster.
+PRODAT-F7C4506-SVAR	G-SISTAHAND		Sistahandsleverantör från 2027-07-01 saknas (git grep sistah: 0). Befintligt kluster.
+PRODAT-15346F0-LUCKA	G2-GRIDEX-319		Gridex eget krav: kontroll av produktionsmätning och nätets LI för 319 i Z04D görs inte i runtime-kedjan.
+PRODAT-15346F0-SVAR	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+PRODAT-CD2BC15	G2-Z10M-214		B-Z10M-214. Prov w2.probe: Z10M (med 218/259, dvs. mätarställningar) utan 214, 214=0, -5 och ABC gav positiv CONTRL och APERAK. P 26.A: 214 D, obligatorisk om mätarställningar skickas; Bil. 4 "Numerisk och > noll". TGT 2.4.2 väntar 41/214.
+PRODAT-3909AED	V2-Z14-MOTT		Mottagen Z14V/VH prövas inte mot kodlistor och 233=209 (canonicalPolicyFieldValidator.ts:303-304). Befintligt kluster.
+PRODAT-1C1F690	V2-KORRELATION		prodatPriorPermissionFlow.ts:63-101: fel mot eget original ger intern granskning i stället för 42. Befintligt kluster.
+KRAV-EE44403	A-KVITTENSKLOCKOR		createAckTimers.ts:24-39 har bara en klocka (+30 min). Befintligt kluster.
+KRAV-E9DCF1A	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+KRAV-297A964	V2-Z13-21D		Ingen spärr mot ny Z13 inom 21 dagar. Befintligt kluster.
+KRAV-63EA4E6	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+KRAV-7E88640-LUCKA	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+KRAV-43CC6AC	C2-Z10M		216 kl 06:00 och 224=225 godtas; konstanten 214 se G2-Z10M-214. Befintligt kluster.
+VP-09	V2-KORRELATION		prodatPriorPermissionFlow.ts:63-101: fel mot eget original ger intern granskning i stället för 42. Befintligt kluster.
+FP-06	A-UNB-DUBBLETT		Stickprov dedupe.ts:90-100: UNB-dubblett ger 40/103, nytt UNB med gammalt BGM/1004 räknas som original. Samma grundorsak som klustret.
+FP-08	V2-Z14-MOTT		Mottagen Z14V/VH prövas inte mot kodlistor och 233=209 (canonicalPolicyFieldValidator.ts:303-304). Befintligt kluster.
+RP-01	A-UNB-DUBBLETT		Stickprov dedupe.ts:90-100: UNB-dubblett ger 40/103, nytt UNB med gammalt BGM/1004 räknas som original. Samma grundorsak som klustret.
+RP-03-LUCKA	27A-GLOBAL		git grep E2SE7A -- lib: 0; 26.A utan slutdatum. Befintligt kluster.
+RP-07	V2-KODLISTA-MOTT		217/259 prövas inte mot kodlista vid mottagning (prodat26AFieldMatrix.ts:68,76). Befintligt kluster.
+GP7-03	V2-Z14-MOTT		Mottagen Z14V/VH prövas inte mot kodlistor och 233=209 (canonicalPolicyFieldValidator.ts:303-304). Befintligt kluster.
+GP7-05	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+GA7-04	E-AI-HUVUD-SEMIKOLON		aiListFormat.ts:26-50 avvisar huvud med avslutande avgränsare. Befintligt kluster.
+PR-04-GRIDEX	G2-Z04A-INFO		Z04A går till granskad arbetsyta (runtimeDecision.ts:826). Separat kännedomstid och kvartalsinformation till anvisade kunder saknas; gäller bara om Gridex är anvisad elhandlare, och regimen ersätts 2027-07-01.
+PR-10	C2-Z09B		SQL-spärren (ediel_brp_change_source_origination.sql:226-228) saknar H §4.2.2:s undantag. Befintligt kluster.
+ST-14	G2-AVTALSSLUT-INFO		Elmarknadslagen 12 kap. 11 § (ellagen 9:15): 90-60 dagar före tidsbestämt avtals slut. Kontraktstyp fixed med binding_months finns; ingen avisering (git grep: 0). Lagkrav i Gridex roll, utanför Ediel.
+ST-11	C2-Z09B		SQL-spärren (ediel_brp_change_source_origination.sql:226-228) saknar H §4.2.2:s undantag. Befintligt kluster.
+VS-1202	G2-DYNPRIS-SAMTYCKE		Elmarknadslagen 12 kap. 23-24 § (ellagen 9:23 b): särskilt samtycke före avtal med dynamiskt pris. variable_hourly/quarterly finns; portalen kräver bara villkor, integritet, ånger (status.ts:256).
+VS-1402	G2-AVTALSSLUT-INFO		Elmarknadslagen 12 kap. 11 § (ellagen 9:15): 90-60 dagar före tidsbestämt avtals slut. Kontraktstyp fixed med binding_months finns; ingen avisering (git grep: 0). Lagkrav i Gridex roll, utanför Ediel.
+VS-1404	G2-HAVNING-SOCIALNAMND		Elmarknadslagen 16 kap. 3 §: meddelande till socialnämnden före avbrytande vid utebliven betalning. git grep socialnämnd: 0. Lagkrav i Gridex roll, utanför Ediel.
+VS-4102	G2-Z04A-INFO		Z04A går till granskad arbetsyta (runtimeDecision.ts:826). Separat kännedomstid och kvartalsinformation till anvisade kunder saknas; gäller bara om Gridex är anvisad elhandlare, och regimen ersätts 2027-07-01.
+KRAV-1705209	G2-PRELFAKT-8M		Ej Ediel- eller lagkrav: elmarknadslagen 12 kap. 26 § tillåter beräknade mängder. 8 månader och 15 % är Elhandel 2025 K, som Gridex tillämpar (invoicePaymentPeriod.ts:5). Preliminärfakturering finns (consumptionEstimate.ts) utan gräns.
+KRAV-FFA3AA0	G2-VILLKORSANDRING		Elmarknadslagen 12 kap. 17 §: särskilt meddelande två månader (konsument) före. Bara villkorsmodulen terms_change_notice finns (canonicalModules.ts:24), ingen utskicksfrist.
+KRAV-0BB795F	G2-FAKTURAINFO		EIFS 2024:2 7 §, elsystemförordningen 12 kap. 13 och 19-20 §§, EIFS 2025:4: kostnad per timme/kvart, årsjämförelse, energimix och ursprung, 3 års historik. git grep residualmix/energimix: 0. Lagkrav i Gridex roll, utanför Ediel.
+FS-01	E-Z10-224-225		Z10M med 224=225 gav positiv APERAK (B-prov). Befintligt kluster.
+FS-03	C2-SANDFRIST		Sändfrister för Z08H/Z09D/Z09F/G finns bara som katalogdata (deadlinePolicy.ts:121-127). Befintligt kluster.
+FS-08	G2-ANGERFUNKTION		Distansavtalslagen 2 kap. 10 a § och 15 §: ångerfunktion i onlinegränssnittet och ersättning vid begärd tidig start. git grep: ingen ångerfunktion i portal/webb-API. Lagkrav i Gridex roll, utanför Ediel.
+FS-09	G2-ANGERFUNKTION		Distansavtalslagen 2 kap. 10 a § och 15 §: ångerfunktion i onlinegränssnittet och ersättning vid begärd tidig start. git grep: ingen ångerfunktion i portal/webb-API. Lagkrav i Gridex roll, utanför Ediel.
+FS-10	G2-Z13-NATAVTAL	OK	Kontrollen görs i SQL-lagret: ediel_service_assignment_assessment_v1 (schema.sql:26110) kräver verifierat dso_contract per tjänsteuppdrag (dso_actor_id), och current_request_timing_v1 kräver dso_contract med nätavtalsperiod.
+KRAV-1B772AA	E-Z10-224-225		Z10M med 224=225 gav positiv APERAK (B-prov). Befintligt kluster.
+KRAV-63223C3	G2-ANGERFUNKTION		Distansavtalslagen 2 kap. 10 a § och 15 §: ångerfunktion i onlinegränssnittet och ersättning vid begärd tidig start. git grep: ingen ångerfunktion i portal/webb-API. Lagkrav i Gridex roll, utanför Ediel.
+KRAV-7FA748F	G2-Z13-NATAVTAL	OK	Kontrollen görs i SQL-lagret: ediel_service_assignment_assessment_v1 (schema.sql:26110) kräver verifierat dso_contract per tjänsteuppdrag (dso_actor_id), och current_request_timing_v1 kräver dso_contract med nätavtalsperiod.
+KRAV-E841611	C2-Z09B		SQL-spärren (ediel_brp_change_source_origination.sql:226-228) saknar H §4.2.2:s undantag. Befintligt kluster.
+KRAV-0404DD0	C2-Z09B		SQL-spärren (ediel_brp_change_source_origination.sql:226-228) saknar H §4.2.2:s undantag. Befintligt kluster.
+KRAV-0E451B1	C2-Z09B		SQL-spärren (ediel_brp_change_source_origination.sql:226-228) saknar H §4.2.2:s undantag. Befintligt kluster.
+GS7-03	G2-FAKTURAINFO		EIFS 2024:2 7 §, elsystemförordningen 12 kap. 13 och 19-20 §§, EIFS 2025:4: kostnad per timme/kvart, årsjämförelse, energimix och ursprung, 3 års historik. git grep residualmix/energimix: 0. Lagkrav i Gridex roll, utanför Ediel.
+GS7-04	G2-FAKTURAINFO		EIFS 2024:2 7 §, elsystemförordningen 12 kap. 13 och 19-20 §§, EIFS 2025:4: kostnad per timme/kvart, årsjämförelse, energimix och ursprung, 3 års historik. git grep residualmix/energimix: 0. Lagkrav i Gridex roll, utanför Ediel.
+GS7-04-LUCKA	G2-FAKTURAINFO		EIFS 2024:2 7 §, elsystemförordningen 12 kap. 13 och 19-20 §§, EIFS 2025:4: kostnad per timme/kvart, årsjämförelse, energimix och ursprung, 3 års historik. git grep residualmix/energimix: 0. Lagkrav i Gridex roll, utanför Ediel.
+GS7-04-SVAR	G2-FAKTURAINFO		EIFS 2024:2 7 §, elsystemförordningen 12 kap. 13 och 19-20 §§, EIFS 2025:4: kostnad per timme/kvart, årsjämförelse, energimix och ursprung, 3 års historik. git grep residualmix/energimix: 0. Lagkrav i Gridex roll, utanför Ediel.
+GS7-09	G2-FAKTURAINFO		EIFS 2024:2 7 §, elsystemförordningen 12 kap. 13 och 19-20 §§, EIFS 2025:4: kostnad per timme/kvart, årsjämförelse, energimix och ursprung, 3 års historik. git grep residualmix/energimix: 0. Lagkrav i Gridex roll, utanför Ediel.
+GS7-09-LUCKA	G2-FAKTURAINFO		EIFS 2024:2 7 §, elsystemförordningen 12 kap. 13 och 19-20 §§, EIFS 2025:4: kostnad per timme/kvart, årsjämförelse, energimix och ursprung, 3 års historik. git grep residualmix/energimix: 0. Lagkrav i Gridex roll, utanför Ediel.
+GS7-10	G2-GDPR-INCIDENT	UTANFÖR	Allmän GDPR art. 33, inte Ediel och inte elhandelsspecifikt; incidenthantering är en organisatorisk rutin, inget kodkrav i Ediel-matrisens avgränsning.
+ES-32	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+KRAV-A02A95B	V2-KORRELATION		prodatPriorPermissionFlow.ts:63-101: fel mot eget original ger intern granskning i stället för 42. Befintligt kluster.
+T-13	A-UTILTS-SUBADRESS		utilts.ts:550-583 skriver registrerad subadress. Befintligt kluster.
+T-21	A-SMIME-KVITTENS		Kvittenser tvingas till S/MIME (index.part-2.ts:473-491) mot TR-09. Befintligt kluster.
+T-21-LUCKA	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+T-21-SVAR	G2-TLS-KLARTEXT		B-TLS-KLARTEXT. index.part-2.ts:490 kastar transport_exception_actual_approved_plaintext_source_required; klartext kräver publicerat undantag (bara rollen gridex_ediel_transport_exception_owner). T 24.A r7 A.3.2.1 s. 44: saknas certifikat skall klartext skickas och larm gå; E53: paus bara som eget motiverat beslut.
+T-24	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+T-29	V2-313		Utelämnad 313 ger 41/313 (prodatHeaderDateRejection.ts:31-36) trots T 24.A r7 §2.2 s. 18. Befintligt kluster (även E-F313-UTELAMNAD).
+T-30	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+TK-05	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+TK-05-LUCKA	E-FEL-MOTTAGARE-208		resolveInboundTenant.ts:109-136: fel NAD+DO ger ingen 42/208. Befintligt kluster.
+TK-05-SVAR	E-FEL-MOTTAGARE-208		resolveInboundTenant.ts:109-136: fel NAD+DO ger ingen 42/208. Befintligt kluster.
+WD-07	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+VW-12	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+VW-12-SVAR	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+RW-04	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+RW-04-SVAR	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+CT-04-GRIDEX	G-PROVREGISTER		tgtRegistry.part-3.ts:178,1006,1057,1107: fel riktning/facit i registret. Befintligt kluster.
+CT-06	A-UTILTS-SUBADRESS		utilts.ts:550-583 skriver registrerad subadress. Befintligt kluster.
+BP-13	E-AI-HUVUD-SEMIKOLON		aiListFormat.ts:26-50 avvisar huvud med avslutande avgränsare. Befintligt kluster.
+MC-09	V2-313		Utelämnad 313 ger 41/313 (prodatHeaderDateRejection.ts:31-36) trots T 24.A r7 §2.2 s. 18. Befintligt kluster (även E-F313-UTELAMNAD).
+KRAV-1605773	G2-STRUKTUR-MAX		B-STRUKTUR-MAX. Prov bekräftar positiv APERAK för FTX x2 och SG4 x3. Men positiv CONTRL är rätt: T 24.A r7 §2.1.2 s. 12, CONTRL prövar bara UNSM, inte Ediel-anvisningens maxantal. Kvar: APERAK prövar inte P:s maxantal (TROLIG, LÅG).
+KRAV-02EC4DA	G2-STRUKTUR-MAX		B-STRUKTUR-MAX. Prov bekräftar positiv APERAK för FTX x2 och SG4 x3. Men positiv CONTRL är rätt: T 24.A r7 §2.1.2 s. 12, CONTRL prövar bara UNSM, inte Ediel-anvisningens maxantal. Kvar: APERAK prövar inte P:s maxantal (TROLIG, LÅG).
+KRAV-1D112E2	G2-STRUKTUR-MAX		B-STRUKTUR-MAX. Prov bekräftar positiv APERAK för FTX x2 och SG4 x3. Men positiv CONTRL är rätt: T 24.A r7 §2.1.2 s. 12, CONTRL prövar bara UNSM, inte Ediel-anvisningens maxantal. Kvar: APERAK prövar inte P:s maxantal (TROLIG, LÅG).
+KRAV-F51F560	E-DUBBLETT-SG4		duplicateResponses.ts:58-70 lägger alla RFF under ett ERC. Befintligt kluster.
+TD-05	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+TF-26	G2-BRP-ANSVAR		H 26B s. 97-98: en BRP per område och riktning; återställ balansansvar inom 10 vardagar. Ingen kontroll eller frist i koden.
+REV3-FLOW-09	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+REK-051	G2-ACKRAD-TEST		Rådmotorn i lib/ediel/testing/ackDecisionEngine.ts:86,693 (testverktyg). Ingen dubbelsändning; påverkar inte produktion.
+R-PRODAT-X-004	G2-ACKRAD-TEST		Rådmotorn i lib/ediel/testing/ackDecisionEngine.ts:86,693 (testverktyg). Ingen dubbelsändning; påverkar inte produktion.
+R-PRODAT-217-001	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+R-PRODAT-217-002	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+V27-TID-01	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+V29-S19-K08-LUCKA	27A-GLOBAL		git grep E2SE7A -- lib: 0; 26.A utan slutdatum. Befintligt kluster.
+P-S-046-05	G2-STRUKTUR-MAX		B-STRUKTUR-MAX. Prov bekräftar positiv APERAK för FTX x2 och SG4 x3. Men positiv CONTRL är rätt: T 24.A r7 §2.1.2 s. 12, CONTRL prövar bara UNSM, inte Ediel-anvisningens maxantal. Kvar: APERAK prövar inte P:s maxantal (TROLIG, LÅG).
+P-S-055-05	G2-STRUKTUR-MAX		B-STRUKTUR-MAX. Prov bekräftar positiv APERAK för FTX x2 och SG4 x3. Men positiv CONTRL är rätt: T 24.A r7 §2.1.2 s. 12, CONTRL prövar bara UNSM, inte Ediel-anvisningens maxantal. Kvar: APERAK prövar inte P:s maxantal (TROLIG, LÅG).
+P-S-040-SG4	G2-STRUKTUR-MAX		B-STRUKTUR-MAX. Prov bekräftar positiv APERAK för FTX x2 och SG4 x3. Men positiv CONTRL är rätt: T 24.A r7 §2.1.2 s. 12, CONTRL prövar bara UNSM, inte Ediel-anvisningens maxantal. Kvar: APERAK prövar inte P:s maxantal (TROLIG, LÅG).
+P-S-040-SG6	G2-STRUKTUR-MAX		B-STRUKTUR-MAX. Prov bekräftar positiv APERAK för FTX x2 och SG4 x3. Men positiv CONTRL är rätt: T 24.A r7 §2.1.2 s. 12, CONTRL prövar bara UNSM, inte Ediel-anvisningens maxantal. Kvar: APERAK prövar inte P:s maxantal (TROLIG, LÅG).
+EIFS-D-10-02-012	G2-TVIST		EIFS 2025:1 10 kap.: anmälan får inte skickas vid pågående tvist om avtalets giltighet. switchLifecycleBlocks.ts:22-33 och prodatProductionContract saknar tvistbegrepp; generell manuell paus finns.
+E34-SUPPORTED-CUSTOMER-FIELDS	V2-Z06E-UD		NAD+UD i mottagen Z06E kontrolleras inte. Befintligt kluster.
+V43-M-F-PRODAT-F242	C2-217-254-KOD		Produktkombination 242/217/254 prövas bara för Z06 (prodatProductScope.ts:59-60,79). Befintligt kluster.
+V43-M-L654Q-STRICT	C2-L654Q		L654Q saknar startdatum 2026-10-01. Befintligt kluster.
+V46-PRODAT-R04	G2-Z10M-214		B-Z10M-214. Prov w2.probe: Z10M (med 218/259, dvs. mätarställningar) utan 214, 214=0, -5 och ABC gav positiv CONTRL och APERAK. P 26.A: 214 D, obligatorisk om mätarställningar skickas; Bil. 4 "Numerisk och > noll". TGT 2.4.2 väntar 41/214.
+V46-PRODAT-R08	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+V13-O03	V2-SEND-KODLISTA		217 i Z03/Z09F/G tas som fri token vid sändning. Befintligt kluster.
+V13-O04	27A-GLOBAL		git grep E2SE7A -- lib: 0; 26.A utan slutdatum. Befintligt kluster.
+V16-O01	V2-Z06-A904		L917 med Z32 avvisas med A904=242 i stället för 217/254. Befintligt kluster.
+V16-O02	C2-217-254-KOD		Produktkombination 242/217/254 prövas bara för Z06 (prodatProductScope.ts:59-60,79). Befintligt kluster.
+V16-O09	27A-GLOBAL		git grep E2SE7A -- lib: 0; 26.A utan slutdatum. Befintligt kluster.
+Ö-03	G-SISTAHAND		Sistahandsleverantör från 2027-07-01 saknas (git grep sistah: 0). Befintligt kluster.
+Ö-03-SVAR	G-SISTAHAND		Sistahandsleverantör från 2027-07-01 saknas (git grep sistah: 0). Befintligt kluster.
+R-PRODAT-X-017	G-PROVREGISTER		tgtRegistry.part-3.ts:178,1006,1057,1107: fel riktning/facit i registret. Befintligt kluster.
+R-PRODAT-X-020	G-PROVREGISTER		tgtRegistry.part-3.ts:178,1006,1057,1107: fel riktning/facit i registret. Befintligt kluster.
+R-PRODAT-X-030	G-PROVREGISTER		tgtRegistry.part-3.ts:178,1006,1057,1107: fel riktning/facit i registret. Befintligt kluster.
+R-PRODAT-X-031	G-PROVREGISTER		tgtRegistry.part-3.ts:178,1006,1057,1107: fel riktning/facit i registret. Befintligt kluster.
+R-PRODAT-X-032	G-PROVREGISTER		tgtRegistry.part-3.ts:178,1006,1057,1107: fel riktning/facit i registret. Befintligt kluster.
+R-PRODAT-X-033	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+R-PRODAT-X-037	E-Z10-224-225		Z10M med 224=225 gav positiv APERAK (B-prov). Befintligt kluster.
+R-PRODAT-X-038	G2-Z10M-214		B-Z10M-214. Prov w2.probe: Z10M (med 218/259, dvs. mätarställningar) utan 214, 214=0, -5 och ABC gav positiv CONTRL och APERAK. P 26.A: 214 D, obligatorisk om mätarställningar skickas; Bil. 4 "Numerisk och > noll". TGT 2.4.2 väntar 41/214.
+R-PRODAT-X-044	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+R-PRODAT-X-079	V2-KORRELATION		prodatPriorPermissionFlow.ts:63-101: fel mot eget original ger intern granskning i stället för 42. Befintligt kluster.
+R-PRODAT-X-082	V2-KORRELATION		prodatPriorPermissionFlow.ts:63-101: fel mot eget original ger intern granskning i stället för 42. Befintligt kluster.
+R-PRODAT-X-095	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+R-PRODAT-X-096	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+R-PRODAT-X-102	G-PROVREGISTER		tgtRegistry.part-3.ts:178,1006,1057,1107: fel riktning/facit i registret. Befintligt kluster.
+R-PRODAT-X-103	G-PROVREGISTER		tgtRegistry.part-3.ts:178,1006,1057,1107: fel riktning/facit i registret. Befintligt kluster.
+PD-08	V2-KORRELATION		prodatPriorPermissionFlow.ts:63-101: fel mot eget original ger intern granskning i stället för 42. Befintligt kluster.
+V16-EX-3338-130-Z04D	C2-217-254-KOD		Produktkombination 242/217/254 prövas bara för Z06 (prodatProductScope.ts:59-60,79). Befintligt kluster.
+V16-EX-3338-133-Z06F	V2-Z06-A904		L917 med Z32 avvisas med A904=242 i stället för 217/254. Befintligt kluster.
+V31-TIDPROV-02	G2-F327-KLOCKA	FEL MOT BESLUT	B-F327-KLOCKA. Prov: renderProdatDateField(327, 2026-06-18T00:00+02:00) = 202606172300; 2027-04-01 ger 202703312300 (fel dag). Beslut E19 (BESLUTSTABELL_v54 rad 45): dygnsgräns skrivs 0000 i normaltid och räknas inte om, inte heller sommartid.
+V31-TIDPROV-04	G2-F327-KLOCKA	FEL MOT BESLUT	B-F327-KLOCKA. Prov: renderProdatDateField(327, 2026-06-18T00:00+02:00) = 202606172300; 2027-04-01 ger 202703312300 (fel dag). Beslut E19 (BESLUTSTABELL_v54 rad 45): dygnsgräns skrivs 0000 i normaltid och räknas inte om, inte heller sommartid.
+V31-TIDPROV-05	G2-F327-KLOCKA	FEL MOT BESLUT	B-F327-KLOCKA. Prov: renderProdatDateField(327, 2026-06-18T00:00+02:00) = 202606172300; 2027-04-01 ger 202703312300 (fel dag). Beslut E19 (BESLUTSTABELL_v54 rad 45): dygnsgräns skrivs 0000 i normaltid och räknas inte om, inte heller sommartid.
+V31-TIDPROV-08	G2-F327-KLOCKA	FEL MOT BESLUT	B-F327-KLOCKA. Prov: renderProdatDateField(327, 2026-06-18T00:00+02:00) = 202606172300; 2027-04-01 ger 202703312300 (fel dag). Beslut E19 (BESLUTSTABELL_v54 rad 45): dygnsgräns skrivs 0000 i normaltid och räknas inte om, inte heller sommartid.
+V31-TIDPROV-09	G2-F327-KLOCKA	FEL MOT BESLUT	B-F327-KLOCKA. Prov: renderProdatDateField(327, 2026-06-18T00:00+02:00) = 202606172300; 2027-04-01 ger 202703312300 (fel dag). Beslut E19 (BESLUTSTABELL_v54 rad 45): dygnsgräns skrivs 0000 i normaltid och räknas inte om, inte heller sommartid.
+V46-PRODAT-G06	E-A903-KODER		A903 105/102 m.fl. genereras inte i huvudvägen (bara Z05-H, receivedZ05RejectedIdentityRuntime.ts:16-19). Befintligt kluster.
+EIFS-D-01-02-001	C1-HELGDAG		marketCalendar.ts:13-40: bara lördag/söndag, inga helgdagar (EIFS 1 kap. 2 §). Befintligt kluster.
+EIFS-D-01-04-005	27A-GLOBAL		git grep E2SE7A -- lib: 0; 26.A utan slutdatum. Befintligt kluster.
+EIFS-D-10-01-007	G2-SE2-SAND		C1A-SE2-SAND. Prov w2.probe: personal_number 650102-2773 ger NAD+UD+650102-2773:SE2:260. P 26.A §2.6: personnummer med sekelsiffror, 12 siffror. Bilaga 4 s. 126: mottagaren kontrollerar 12 tecken och checksiffra, så nätet avvisar.
+EIFS-D-10-01-012	G2-TVIST		EIFS 2025:1 10 kap.: anmälan får inte skickas vid pågående tvist om avtalets giltighet. switchLifecycleBlocks.ts:22-33 och prodatProductionContract saknar tvistbegrepp; generell manuell paus finns.
+EIFS-D-10-01-014	G2-SKYDDAD-ID		customerIdentity.ts:34-44 väljer bara SE1/SE2. P 26.A §2.6 prioritering: personnummer, födelsedatum (1), nätägarens kundid (89). Ingen gren för skyddad identitet.
+EU-III2-2.3	G2-KUNDBESKED-ANNULLERING		EU 2026/855 tabell III.2 steg 2.3 och 2.10 (art. 3 från 2026-12-31): ny leverantör informerar kunden med skäl. engine.ts:316-330 skapar bara manuell uppföljning. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+EU-III2-2.10	G2-KUNDBESKED-ANNULLERING		EU 2026/855 tabell III.2 steg 2.3 och 2.10 (art. 3 från 2026-12-31): ny leverantör informerar kunden med skäl. engine.ts:316-330 skapar bara manuell uppföljning. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+SF-13	G2-FELADRESS		EDI-avtal 2026 p. 4.3: omedelbart meddela avsändaren. Feladresserad post läggs i karantän (edielInboundProcessor.ts:212); meddelandet till avsändaren är manuellt.
+SF-14	G2-ATERKALLELSE	OK	EDI-avtal p. 7.5 ger avsändaren rätt att återkalla per e-post. Det är en rättighet hanterad per e-post, inget kodkrav.
+T-37	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+T-40	C1-Z04-BEVAKNING		inboundOverdueMonitor.ts:42,82-89: inline 24 h för alla Z03, ingen datumstyrning eller helgflytt. Befintligt kluster.
+KRAV-29E356A	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+WD-06	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+FW-05	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+RW-06	A-CERT-SERIAL		smime.ts:114-136 reservmatchning på serienummer utan utfärdare. Befintligt kluster.
+RW-07	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+KRAV-709E4B2	C1-Z04-BEVAKNING		inboundOverdueMonitor.ts:42,82-89: inline 24 h för alla Z03, ingen datumstyrning eller helgflytt. Befintligt kluster.
+E-01-02	C1-HELGDAG		marketCalendar.ts:13-40: bara lördag/söndag, inga helgdagar (EIFS 1 kap. 2 §). Befintligt kluster.
+E-01-04	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+KRAV-5292764	G2-SLUTFAKTURA		Elmarknadslagen 12 kap. 9 § (från 2027-01-01): slutfaktura inom sex veckor. final_invoice_pending (supplyEndTaskReview.ts:12-23) saknar frist. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+TD-02	C1-HELGDAG		marketCalendar.ts:13-40: bara lördag/söndag, inga helgdagar (EIFS 1 kap. 2 §). Befintligt kluster.
+TD-04	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+TM-18	G2-SLUTFAKTURA		Elmarknadslagen 12 kap. 9 § (från 2027-01-01): slutfaktura inom sex veckor. final_invoice_pending (supplyEndTaskReview.ts:12-23) saknar frist. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+TM-20	G2-AVTALSSLUT-INFO		Elmarknadslagen 12 kap. 11 § (ellagen 9:15): 90-60 dagar före tidsbestämt avtals slut. Kontraktstyp fixed med binding_months finns; ingen avisering (git grep: 0). Lagkrav i Gridex roll, utanför Ediel.
+VT-24	G2-AVTALSSLUT-INFO		Elmarknadslagen 12 kap. 11 § (ellagen 9:15): 90-60 dagar före tidsbestämt avtals slut. Kontraktstyp fixed med binding_months finns; ingen avisering (git grep: 0). Lagkrav i Gridex roll, utanför Ediel.
+FT-11	G2-SLUTFAKTURA		Elmarknadslagen 12 kap. 9 § (från 2027-01-01): slutfaktura inom sex veckor. final_invoice_pending (supplyEndTaskReview.ts:12-23) saknar frist. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+FT-12	G2-ANGERFUNKTION		Distansavtalslagen 2 kap. 10 a § och 15 §: ångerfunktion i onlinegränssnittet och ersättning vid begärd tidig start. git grep: ingen ångerfunktion i portal/webb-API. Lagkrav i Gridex roll, utanför Ediel.
+FW-05-SVAR	A-CRL-HAMTNING		certificateTrust.ts:35-70: ingen automatisk CRL-hämtning, föregående CRL bara via godkänt undantag. Befintligt kluster. T-37:s klocksynk ±2 s är driftkrav, inte kod.
+FW-08-LUCKA	G2-AAO-ID		T 24.A r7 kap. 6 s. 34: å/ä/ö förbjudna i identifierande fält. edifactValidation.ts:138-151 har ingen sådan APERAK-kontroll (Gridex tolkning 42).
+FW-08-SVAR	G2-AAO-ID		T 24.A r7 kap. 6 s. 34: å/ä/ö förbjudna i identifierande fält. edifactValidation.ts:138-151 har ingen sådan APERAK-kontroll (Gridex tolkning 42).
+FW-08-SVAR2	G2-AAO-ID		T 24.A r7 kap. 6 s. 34: å/ä/ö förbjudna i identifierande fält. edifactValidation.ts:138-151 har ingen sådan APERAK-kontroll (Gridex tolkning 42).
+SYS-14-SVAR	G2-FELADRESS		EDI-avtal 2026 p. 4.3: omedelbart meddela avsändaren. Feladresserad post läggs i karantän (edielInboundProcessor.ts:212); meddelandet till avsändaren är manuellt.
+TF-03-SVAR	G2-TVIST		EIFS 2025:1 10 kap.: anmälan får inte skickas vid pågående tvist om avtalets giltighet. switchLifecycleBlocks.ts:22-33 och prodatProductionContract saknar tvistbegrepp; generell manuell paus finns.
+VT-24-LUCKA	G2-AVTALSSLUT-INFO		Elmarknadslagen 12 kap. 11 § (ellagen 9:15): 90-60 dagar före tidsbestämt avtals slut. Kontraktstyp fixed med binding_months finns; ingen avisering (git grep: 0). Lagkrav i Gridex roll, utanför Ediel.
+FT-11-SVAR	G2-SLUTFAKTURA		Elmarknadslagen 12 kap. 9 § (från 2027-01-01): slutfaktura inom sex veckor. final_invoice_pending (supplyEndTaskReview.ts:12-23) saknar frist. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+V28-FRIST-05	A-KVITTENSKLOCKOR		createAckTimers.ts:24-39 har bara en klocka (+30 min). Befintligt kluster.
+P26-E2SE6A-Z01L-227-SG8-1	G2-SE2-SAND		C1A-SE2-SAND. Prov w2.probe: personal_number 650102-2773 ger NAD+UD+650102-2773:SE2:260. P 26.A §2.6: personnummer med sekelsiffror, 12 siffror. Bilaga 4 s. 126: mottagaren kontrollerar 12 tecken och checksiffra, så nätet avvisar.
+P26-E2SE6A-Z01L-227-SG8-N	G2-SE2-SAND		C1A-SE2-SAND. Prov w2.probe: personal_number 650102-2773 ger NAD+UD+650102-2773:SE2:260. P 26.A §2.6: personnummer med sekelsiffror, 12 siffror. Bilaga 4 s. 126: mottagaren kontrollerar 12 tecken och checksiffra, så nätet avvisar.
+P26-E2SE6A-Z01LK-227-SG8-1	G2-SE2-SAND		C1A-SE2-SAND. Prov w2.probe: personal_number 650102-2773 ger NAD+UD+650102-2773:SE2:260. P 26.A §2.6: personnummer med sekelsiffror, 12 siffror. Bilaga 4 s. 126: mottagaren kontrollerar 12 tecken och checksiffra, så nätet avvisar.
+P26-E2SE6A-Z01LK-227-SG8-N	G2-SE2-SAND		C1A-SE2-SAND. Prov w2.probe: personal_number 650102-2773 ger NAD+UD+650102-2773:SE2:260. P 26.A §2.6: personnummer med sekelsiffror, 12 siffror. Bilaga 4 s. 126: mottagaren kontrollerar 12 tecken och checksiffra, så nätet avvisar.
+V46-SE-F-CHANGE	G2-SLUTFAKTURA		Elmarknadslagen 12 kap. 9 § (från 2027-01-01): slutfaktura inom sex veckor. final_invoice_pending (supplyEndTaskReview.ts:12-23) saknar frist. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+V46-EU-F02	G2-SE2-SAND		C1A-SE2-SAND. Prov w2.probe: personal_number 650102-2773 ger NAD+UD+650102-2773:SE2:260. P 26.A §2.6: personnummer med sekelsiffror, 12 siffror. Bilaga 4 s. 126: mottagaren kontrollerar 12 tecken och checksiffra, så nätet avvisar.
+R-Z04LK-X-002	27A-GLOBAL		git grep E2SE7A -- lib: 0; 26.A utan slutdatum. Befintligt kluster.
+V18-K-Z04LK-REGELPACK	27A-GLOBAL		git grep E2SE7A -- lib: 0; 26.A utan slutdatum. Befintligt kluster.
+V19-Z05L-K02	V2-205		DTM+137 framåt i tiden godtas. Befintligt kluster.
+V19-Z05L-K04	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+V19-Z05L-K05	G2-Z05-BRP		supply_wire_v1 läser inte NAD+Z02; BRP i mottagen Z05 jämförs inte med egen relation. Låg påverkan.
+V19-K-Z05LK-260	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+V20-Z05C-K03	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+V22-C-K06	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+V22-C-R03	C1-HELGDAG		marketCalendar.ts:13-40: bara lördag/söndag, inga helgdagar (EIFS 1 kap. 2 §). Befintligt kluster.
+V23-Z03-K05	G2-SE2-SAND		C1A-SE2-SAND. Prov w2.probe: personal_number 650102-2773 ger NAD+UD+650102-2773:SE2:260. P 26.A §2.6: personnummer med sekelsiffror, 12 siffror. Bilaga 4 s. 126: mottagaren kontrollerar 12 tecken och checksiffra, så nätet avvisar.
+V18-Z04L-K02-LUCKA	G2-DUBBEL-LI		C1A-DUBBEL-LI. Två RFF+LI i samma LIN ger positiv APERAK, två 223 ger 42/223. L-Svk9 besvarad: 42/226.
+V20-Z05C-K03-LUCKA	G2-233-209		C1b-N4. C1b-prov: Z04L och Z02L med 233 != 209 gav positiv APERAK. Bilaga 4 s. 126 (vit rad): 233 "Om med, alltid samma värde som fält 209".
+V22-C-K04-LUCKA	G2-SG14-KARDINALITET		C1b-N3. C1b-prov: CCI++Z13 med två CAV (Z24+Z22) gav positiv APERAK; två CCI Z13 ger 42/223. P 26.A s. 40: SG14 CAV R 1. L-Svk9 (ägarsvar 2026-12-06): upprepning ger 42 med A904 för fältet.
+V23-Z03-08-SVAR	G-BEVAKNING-PATAL		inboundOverdueMonitor.ts:42 skapar bara internt ärende efter 30 min; påtal inom tre vardagar saknas. Befintligt kluster.
+V23-Z03-K08-LUCKA	G2-SG14-KARDINALITET		C1b-N3. C1b-prov: CCI++Z13 med två CAV (Z24+Z22) gav positiv APERAK; två CCI Z13 ger 42/223. P 26.A s. 40: SG14 CAV R 1. L-Svk9 (ägarsvar 2026-12-06): upprepning ger 42 med A904 för fältet.
+V28-UPPGIFT-K04-GRIDEX	V2-KODLISTA-MOTT		217/259 prövas inte mot kodlista vid mottagning (prodat26AFieldMatrix.ts:68,76). Befintligt kluster.
+V46-B03	C1-Z04-BEVAKNING		inboundOverdueMonitor.ts:42,82-89: inline 24 h för alla Z03, ingen datumstyrning eller helgflytt. Befintligt kluster.
+Z0102-K-WRONG-LI	V2-KORRELATION		Korrelationsfel mot eget original (LI, 211, 260) ger positiv APERAK och sedan hållning, inte 42 (C1b-N7, N13). Samma grundorsak som klustret.
+Z0102-K-F209-MISSING	G2-FELKOD-41-42		C1b-prov out5: Z02 och Z05L utan 209 ger 42/209; FK-PF-Z02L-209 TF1 kräver 41/209. 223 i fel komponent ger 42/223 medan 217 i fel komponent ger 41/217 (inkonsekvent, TROLIG).
+Z0102-K-F260-WRONG	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+Z0102-K-F217-EL-HOUR	V2-KODLISTA-MOTT		217/259 prövas inte mot kodlista vid mottagning (prodat26AFieldMatrix.ts:68,76). Befintligt kluster.
+Z0102-K-Z01-IT-MISMATCH	G2-233-209		C1b-N4. C1b-prov: Z04L och Z02L med 233 != 209 gav positiv APERAK. Bilaga 4 s. 126 (vit rad): 233 "Om med, alltid samma värde som fält 209".
+Z0102-K-Z02-NO-F313	V2-313		Utelämnad 313 ger 41/313 (prodatHeaderDateRejection.ts:31-36) trots T 24.A r7 §2.2 s. 18. Befintligt kluster (även E-F313-UTELAMNAD).
+Z0102-K-F311-REPLY	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+R-ALLM-X-029	G2-DYNPRIS-SAMTYCKE		Elmarknadslagen 12 kap. 23-24 § (ellagen 9:23 b): särskilt samtycke före avtal med dynamiskt pris. variable_hourly/quarterly finns; portalen kräver bara villkor, integritet, ånger (status.ts:256).
+R-ALLM-X-033	G2-AVTALSSLUT-INFO		Elmarknadslagen 12 kap. 11 § (ellagen 9:15): 90-60 dagar före tidsbestämt avtals slut. Kontraktstyp fixed med binding_months finns; ingen avisering (git grep: 0). Lagkrav i Gridex roll, utanför Ediel.
+R-ALLM-X-035	G2-HAVNING-SOCIALNAMND		Elmarknadslagen 16 kap. 3 §: meddelande till socialnämnden före avbrytande vid utebliven betalning. git grep socialnämnd: 0. Lagkrav i Gridex roll, utanför Ediel.
+R-ALLM-X-035-LUCKA	G2-HAVNING-SOCIALNAMND		Elmarknadslagen 16 kap. 3 §: meddelande till socialnämnden före avbrytande vid utebliven betalning. git grep socialnämnd: 0. Lagkrav i Gridex roll, utanför Ediel.
+R-ALLM-X-043-SVAR	G2-BRP-ANSVAR		H 26B s. 97-98: en BRP per område och riktning; återställ balansansvar inom 10 vardagar. Ingen kontroll eller frist i koden.
+R-ALLM-X-046-SVAR	G2-SAKNADE-SERIER		H 26B s. 165: efterlys saknade mätvärden inom 12 dagar. Ingen bevakning (git grep: 0).
+V46-SE-R-TIMELINE	G-Z04L-24H		Inga datumgrenar för 2026-12-31/2027-01-01 i deadlinePolicy.ts:34-49. Befintligt kluster.
+V46-SE-R-AGREEMENT-ORDER	G2-NATAVTAL-ORDNING		Elmarknadslagen 12 kap. 2-3 §§: avtal bara med den som har nätavtal; omedelbar anmälan. Z01 är frivillig; nätets Z03-prövning fångar fel kund.
+V46-SE-R-CANCEL	G2-Z03C-SPARR		C1b-N1. Prov w2.probe: assessWithdrawal ger cannot_stop_switch vid start-3 och start-1 även för LK (engine.ts:266, ingen variant i indata). SQL (schema.sql:47567) håller Z03C efter start-4 (L)/startdagen (LK) i stället för omedelbar sändning "så långt som möjligt" (EIFS 10 kap. 3 §, 11 kap. 8 § nätet bekräftar till dagen före start). Delen "UTC+1 under sommartid" är FALSKT POSITIV: leveransstart är 00:00 normaltid (H s. 39), fristen räknas konsekvent i normaltid.
+V46-SE-R-TERMINATION	G2-UPPSAGNING-ANMALAN		Elmarknadslagen 12 kap. 12 § (2027-01-01): egen uppsägning anmäls samma dag till den systemansvariga (= nätföretaget, 1 kap. def.). git grep: ingen anmälan. Teknisk Ediel-mappning är inte publicerad.
+V46-SE-R-FAST	G2-FASTKRAFT	UTANFÖR	Gäller bara den som erbjuder fastkraftsavtal (12 kap. 3 § tredje st.). Gridex har ingen sådan avtalstyp (adminContractSchema.ts:63-70; git grep fastkraft: 0).
+V46-SE-R-JULY	G-SISTAHAND		Sistahandsleverantör från 2027-07-01 saknas (git grep sistah: 0). Befintligt kluster.
+V46-SV-LK-FLYTT-NYANSLUTNING	C1-Z04-BEVAKNING		inboundOverdueMonitor.ts:42,82-89: inline 24 h för alla Z03, ingen datumstyrning eller helgflytt. Befintligt kluster.
+V46-EU-R11	G2-SLUTFAKTURA		Elmarknadslagen 12 kap. 9 § (från 2027-01-01): slutfaktura inom sex veckor. final_invoice_pending (supplyEndTaskReview.ts:12-23) saknar frist. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+V46-EU-R17	G2-FAKTURAINFO		EIFS 2024:2 7 §, elsystemförordningen 12 kap. 13 och 19-20 §§, EIFS 2025:4: kostnad per timme/kvart, årsjämförelse, energimix och ursprung, 3 års historik. git grep residualmix/energimix: 0. Lagkrav i Gridex roll, utanför Ediel.
+V46-EU-R21	G2-BINDNINGSTID-SPARR		C1b-N11. supplierSwitchOrchestration.ts:71-80,94-113 och manual_mail_automatic_application.sql:1122 håller Z03 vid waiting_response, binding_period, termination_fee och blocked. EU 2026/855 art. 3 (från 2026-12-31) och tabell III.1 steg 1.2-1.4: kontrollen får inte hindra eller försena bytet; nuvarande leverantör har inget veto.
+V46-EU-R43	G2-Z03C-SPARR		C1b-N1. Prov w2.probe: assessWithdrawal ger cannot_stop_switch vid start-3 och start-1 även för LK (engine.ts:266, ingen variant i indata). SQL (schema.sql:47567) håller Z03C efter start-4 (L)/startdagen (LK) i stället för omedelbar sändning "så långt som möjligt" (EIFS 10 kap. 3 §, 11 kap. 8 § nätet bekräftar till dagen före start). Delen "UTC+1 under sommartid" är FALSKT POSITIV: leveransstart är 00:00 normaltid (H s. 39), fristen räknas konsekvent i normaltid.
+V46-EU-R44	G2-KUNDBESKED-ANNULLERING		EU 2026/855 tabell III.2 steg 2.3 och 2.10 (art. 3 från 2026-12-31): ny leverantör informerar kunden med skäl. engine.ts:316-330 skapar bara manuell uppföljning. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+V46-EU-R51	G2-KUNDBESKED-ANNULLERING		EU 2026/855 tabell III.2 steg 2.3 och 2.10 (art. 3 från 2026-12-31): ny leverantör informerar kunden med skäl. engine.ts:316-330 skapar bara manuell uppföljning. Lagkrav i Gridex roll, utanför Ediel-utbytet.
+V46-KLOCK-R01	C1-HELGDAG		marketCalendar.ts:13-40: bara lördag/söndag, inga helgdagar (EIFS 1 kap. 2 §). Befintligt kluster.
+V46-KLOCK-R02	C1-Z04-BEVAKNING		inboundOverdueMonitor.ts:42,82-89: inline 24 h för alla Z03, ingen datumstyrning eller helgflytt. Befintligt kluster.
+V46-KLOCK-R03	C1-Z04-BEVAKNING		inboundOverdueMonitor.ts:42,82-89: inline 24 h för alla Z03, ingen datumstyrning eller helgflytt. Befintligt kluster.
+V46-SE-R-TIMELINE-SVAR	G-SISTAHAND		Sistahandsleverantör från 2027-07-01 saknas (git grep sistah: 0). Befintligt kluster.
+V46-SE-R-AGREEMENT-ORDER-LUCKA	G2-NATAVTAL-ORDNING		Elmarknadslagen 12 kap. 2-3 §§: avtal bara med den som har nätavtal; omedelbar anmälan. Z01 är frivillig; nätets Z03-prövning fångar fel kund.
+Z01Z02-PROTECTED	G2-SKYDDAD-ID		customerIdentity.ts:34-44 väljer bara SE1/SE2. P 26.A §2.6 prioritering: personnummer, födelsedatum (1), nätägarens kundid (89). Ingen gren för skyddad identitet.
+Z01Z02-OWN-ORIGINAL	V2-KORRELATION		Korrelationsfel mot eget original (LI, 211, 260) ger positiv APERAK och sedan hållning, inte 42 (C1b-N7, N13). Samma grundorsak som klustret.
+V23-TESTCELL-037	G-PROVREGISTER		tgtTestData.part-3.ts:434-470 saknar provdata för TGT 1.3.1-1.3.4b. Provverktyg, samma kluster.
+V23-TESTCELL-038	G-PROVREGISTER		tgtTestData.part-3.ts:434-470 saknar provdata för TGT 1.3.1-1.3.4b. Provverktyg, samma kluster.
+V23-TESTCELL-039	G-PROVREGISTER		tgtTestData.part-3.ts:434-470 saknar provdata för TGT 1.3.1-1.3.4b. Provverktyg, samma kluster.
+V23-TESTCELL-040	G-PROVREGISTER		tgtTestData.part-3.ts:434-470 saknar provdata för TGT 1.3.1-1.3.4b. Provverktyg, samma kluster.
+V23-TESTCELL-041	G-PROVREGISTER		tgtTestData.part-3.ts:434-470 saknar provdata för TGT 1.3.1-1.3.4b. Provverktyg, samma kluster.
+V23-TESTCELL-042	G-PROVREGISTER		tgtTestData.part-3.ts:434-470 saknar provdata för TGT 1.3.1-1.3.4b. Provverktyg, samma kluster.
+V23-TESTCELL-043	G-PROVREGISTER		tgtTestData.part-3.ts:434-470 saknar provdata för TGT 1.3.1-1.3.4b. Provverktyg, samma kluster.
+P26-E2SE6A-Z04C-260-SG8-1	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+P26-E2SE6A-Z04C-260-SG8-N	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+P26-E2SE6A-Z04C-233-SG8-1	G2-233-209		C1b-N4. C1b-prov: Z04L och Z02L med 233 != 209 gav positiv APERAK. Bilaga 4 s. 126 (vit rad): 233 "Om med, alltid samma värde som fält 209".
+P26-E2SE6A-Z04C-233-SG8-N	G2-233-209		C1b-N4. C1b-prov: Z04L och Z02L med 233 != 209 gav positiv APERAK. Bilaga 4 s. 126 (vit rad): 233 "Om med, alltid samma värde som fält 209".
+Z03C-Z04C-G-GEM-SG8-SG14	G2-SG14-KARDINALITET		C1b-N3. C1b-prov: CCI++Z13 med två CAV (Z24+Z22) gav positiv APERAK; två CCI Z13 ger 42/223. P 26.A s. 40: SG14 CAV R 1. L-Svk9 (ägarsvar 2026-12-06): upprepning ger 42 med A904 för fältet.
+Z03C-Z04C-K-Z04C-PROD-Z03	C2-217-254-KOD		Produktkombination 242/217/254 prövas bara för Z06 (prodatProductScope.ts:59-60,79). Befintligt kluster.
+Z03C-Z04C-K-DUP-203	A-UNB-DUBBLETT		P 26.A Bil. 3: 103 = dubblett av BGM/1004 (fält 203). dedupe.ts:94-97 behandlar nytt UNB med gammalt BGM som nytt original. Klustrets 203-del.
+Z03C-Z04C-K-DUP-226-OWN	E-A903-KODER		104 (ärendedubblett, P 26.A Bil. 3) finns bara som text i prodatAperakText.ts:41. Befintligt kluster.
+Z03-PREVIOUS-AGREEMENT	G2-BINDNINGSTID-SPARR		C1b-N11. supplierSwitchOrchestration.ts:71-80,94-113 och manual_mail_automatic_application.sql:1122 håller Z03 vid waiting_response, binding_period, termination_fee och blocked. EU 2026/855 art. 3 (från 2026-12-31) och tabell III.1 steg 1.2-1.4: kontrollen får inte hindra eller försena bytet; nuvarande leverantör har inget veto.
+Z03-SWITCH-JULY-DEFAULT	G-SISTAHAND		Sistahandsleverantör från 2027-07-01 saknas (git grep sistah: 0). Befintligt kluster.
+P26-E2SE6A-Z04L-260-REG1	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+P26-E2SE6A-Z04L-233-REG1	G2-233-209		C1b-N4. C1b-prov: Z04L och Z02L med 233 != 209 gav positiv APERAK. Bilaga 4 s. 126 (vit rad): 233 "Om med, alltid samma värde som fält 209".
+P26-E2SE6A-Z04LK-260-REG1	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+P26-E2SE6A-Z04LK-233-REG1	G2-233-209		C1b-N4. C1b-prov: Z04L och Z02L med 233 != 209 gav positiv APERAK. Bilaga 4 s. 126 (vit rad): 233 "Om med, alltid samma värde som fält 209".
+Z04L-LK-PROV-STATUS-SOFTWARE-MSG-DUP	A-UNB-DUBBLETT		P 26.A Bil. 3: 103 = dubblett av BGM/1004 (fält 203). dedupe.ts:94-97 behandlar nytt UNB med gammalt BGM som nytt original. Klustrets 203-del.
+Z04L-LK-PROV-STATUS-SOFTWARE-CASE-DUP	E-A903-KODER		104 (ärendedubblett, P 26.A Bil. 3) finns bara som text i prodatAperakText.ts:41. Befintligt kluster.
+Z04L-LK-PROV-METHOD-Z03-PROD	C2-217-254-KOD		Produktkombination 242/217/254 prövas bara för Z06 (prodatProductScope.ts:59-60,79). Befintligt kluster.
+Z04L-LK-PROV-PROD-INVALID	C2-217-254-KOD		Produktkombination 242/217/254 prövas bara för Z06 (prodatProductScope.ts:59-60,79). Befintligt kluster.
+Z04L-LK-PROV-ADR-FIELD	G2-GRATT-FRIVILLIGT	OK	Bilaga 4 s. 126: 251 är grått, och s. 121 säger "behöver inte kontrolleras", alltså frivilligt, inte förbjudet. FK-PF-Z04L-251 (KÄLLA) väntar själv 41/251 när NAD+IV finns. Koden gör rätt.
+Z04L-LK-PROV-ADR-LIN-NAD	G2-233-209		C1b-N4. C1b-prov: Z04L och Z02L med 233 != 209 gav positiv APERAK. Bilaga 4 s. 126 (vit rad): 233 "Om med, alltid samma värde som fält 209".
+Z04LK-MONITOR-MOVE-IN-15	G2-Z04LK-DATUM		C1b-N2. runtime_prerequisites.sql:869-878 kräver o.start=own.start mot eget Z03LK; H 26B s. 79 exempel (Z03LK 1 feb, Z04LK 13 feb) hålls med normal_z04_exact_sent_original_required. Ny Z04LK efter Z04C stoppas också av statuslistan.
+Z04LK-CHANGE-AND-CANCEL	G2-Z04LK-DATUM		C1b-N2. runtime_prerequisites.sql:869-878 kräver o.start=own.start mot eget Z03LK; H 26B s. 79 exempel (Z03LK 1 feb, Z04LK 13 feb) hålls med normal_z04_exact_sent_original_required. Ny Z04LK efter Z04C stoppas också av statuslistan.
+Z04L-LK-GRAY	G2-DTM51-DUBBEL		C1b-prov p2/p3: dubbel DTM+51 ger app=rejected utan APERAK (PRODAT_APERAK_TEXT_UNREADY). 212 är grått (s. 121, kontroll frivillig) och L-Svk9 ger 42 för upprepning; inget av dem tillåter utebliven kvittens.
+V18-Z04L-FORM-217-DUBBEL-KONFLIKT	G2-SG14-KARDINALITET		C1b-N3. C1b-prov: CCI++Z13 med två CAV (Z24+Z22) gav positiv APERAK; två CCI Z13 ger 42/223. P 26.A s. 40: SG14 CAV R 1. L-Svk9 (ägarsvar 2026-12-06): upprepning ger 42 med A904 för fältet.
+V18-Z04L-FORM-242-DUBBEL-KONFLIKT	G2-SG14-KARDINALITET		C1b-N3. C1b-prov: CCI++Z13 med två CAV (Z24+Z22) gav positiv APERAK; två CCI Z13 ger 42/223. P 26.A s. 40: SG14 CAV R 1. L-Svk9 (ägarsvar 2026-12-06): upprepning ger 42 med A904 för fältet.
+V18-Z04L-FORM-254-DUBBEL-KONFLIKT	G2-SG14-KARDINALITET		C1b-N3. C1b-prov: CCI++Z13 med två CAV (Z24+Z22) gav positiv APERAK; två CCI Z13 ger 42/223. P 26.A s. 40: SG14 CAV R 1. L-Svk9 (ägarsvar 2026-12-06): upprepning ger 42 med A904 för fältet.
+V18-Z04L-DATUM-212-DUBBEL	G2-DTM51-DUBBEL		C1b-prov p2/p3: dubbel DTM+51 ger app=rejected utan APERAK (PRODAT_APERAK_TEXT_UNREADY). 212 är grått (s. 121, kontroll frivillig) och L-Svk9 ger 42 för upprepning; inget av dem tillåter utebliven kvittens.
+V18-Z04L-DATUM-212-DUBBEL-LIKA	G2-DTM51-DUBBEL		C1b-prov p2/p3: dubbel DTM+51 ger app=rejected utan APERAK (PRODAT_APERAK_TEXT_UNREADY). 212 är grått (s. 121, kontroll frivillig) och L-Svk9 ger 42 för upprepning; inget av dem tillåter utebliven kvittens.
+P26-E2SE6A-Z05C-260-SG8-1	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+P26-E2SE6A-Z05C-260-SG8-N	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+Z05C-K-C-OWN-ID	A-UNB-DUBBLETT		P 26.A Bil. 3: 103 = dubblett av BGM/1004 (fält 203). dedupe.ts:94-97 behandlar nytt UNB med gammalt BGM som nytt original. Klustrets 203-del.
+Z05C-K-VERIFIED-CASE-DUP	E-A903-KODER		104 (ärendedubblett, P 26.A Bil. 3) finns bara som text i prodatAperakText.ts:41. Befintligt kluster.
+Z05C-K-R226-MISMATCH	V2-KORRELATION		Korrelationsfel mot eget original (LI, 211, 260) ger positiv APERAK och sedan hållning, inte 42 (C1b-N7, N13). Samma grundorsak som klustret.
+Z05C-K-F223-MISPLACED	G2-FELKOD-41-42		C1b-prov out5: Z02 och Z05L utan 209 ger 42/209; FK-PF-Z02L-209 TF1 kräver 41/209. 223 i fel komponent ger 42/223 medan 217 i fel komponent ger 41/217 (inkonsekvent, TROLIG).
+Z05C-K-MIXED-SG8	V2-KORRELATION		Korrelationsfel mot eget original (LI, 211, 260) ger positiv APERAK och sedan hållning, inte 42 (C1b-N7, N13). Samma grundorsak som klustret.
+V20-Z05C-VAG-311-SAKNAS	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+V20-Z05C-VAG-311-DGI	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+V20-Z05C-VAG-311-GAS	V2-311-312		Fel/saknad 311 ger manual_review utan APERAK; rätt kod i APERAK-UNB bara för saknad 311 i 23-DDQ-PRODAT. Provraderna pekar på P27-regeln men beteendet är detsamma i 26.A. Befintligt kluster.
+V20-Z05C-223-TVA-CAV	G2-SG14-KARDINALITET		C1b-N3. C1b-prov: CCI++Z13 med två CAV (Z24+Z22) gav positiv APERAK; två CCI Z13 ger 42/223. P 26.A s. 40: SG14 CAV R 1. L-Svk9 (ägarsvar 2026-12-06): upprepning ger 42 med A904 för fältet.
+V20-Z05C-REFERENS-260-5-TECKEN	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+V20-Z05C-LIN-314-TOM	G2-314-TOM	OK	Tom 314 ger BGM 27 med ERC 41/314. FK-PF-Z05L-314 TF1: saknas ger 41/314. Provet (42) strider mot fältkatalogen; koden följer katalogen.
+Z05C-WITHDRAW-ORIGINATOR	G2-Z03C-SPARR		C1b-N1. Prov w2.probe: assessWithdrawal ger cannot_stop_switch vid start-3 och start-1 även för LK (engine.ts:266, ingen variant i indata). SQL (schema.sql:47567) håller Z03C efter start-4 (L)/startdagen (LK) i stället för omedelbar sändning "så långt som möjligt" (EIFS 10 kap. 3 §, 11 kap. 8 § nätet bekräftar till dagen före start). Delen "UTC+1 under sommartid" är FALSKT POSITIV: leveransstart är 00:00 normaltid (H s. 39), fristen räknas konsekvent i normaltid.
+Z05C-2027-JANUARY	G2-UPPSAGNING-ANMALAN		Elmarknadslagen 12 kap. 12 § (2027-01-01): egen uppsägning anmäls samma dag till den systemansvariga (= nätföretaget, 1 kap. def.). git grep: ingen anmälan. Teknisk Ediel-mappning är inte publicerad.
+P26-E2SE6A-Z05L-260-SG8-1	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+P26-E2SE6A-Z05L-260-SG8-N	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+P26-E2SE6A-Z05LK-260-SG8-1	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+P26-E2SE6A-Z05LK-260-SG8-N	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+Z05-K-L-H-WRONG-END	V2-KORRELATION		Korrelationsfel mot eget original (LI, 211, 260) ger positiv APERAK och sedan hållning, inte 42 (C1b-N7, N13). Samma grundorsak som klustret.
+Z05-K-Z05-SMID	A-UNB-DUBBLETT		P 26.A Bil. 3: 103 = dubblett av BGM/1004 (fält 203). dedupe.ts:94-97 behandlar nytt UNB med gammalt BGM som nytt original. Klustrets 203-del.
+Z05-K-LK-SAME-LI-SVAR	E-A903-KODER		104 (ärendedubblett, P 26.A Bil. 3) finns bara som text i prodatAperakText.ts:41. Befintligt kluster.
+Z05-STOP-PROD-EXPLICIT-AGREEMENT	C2-SANDFRIST		Sändfrister för Z08H/Z09D/Z09F/G finns bara som katalogdata (deadlinePolicy.ts:121-127). Befintligt kluster.
+Z05-RESCIND-CONDITIONS	C2-SANDFRIST		Sändfrister för Z08H/Z09D/Z09F/G finns bara som katalogdata (deadlinePolicy.ts:121-127). Befintligt kluster.
+Z05-SUPPLIER-TERMINATION-2027	G2-UPPSAGNING-ANMALAN		Elmarknadslagen 12 kap. 12 § (2027-01-01): egen uppsägning anmäls samma dag till den systemansvariga (= nätföretaget, 1 kap. def.). git grep: ingen anmälan. Teknisk Ediel-mappning är inte publicerad.
+R-Z05L-X-007	V2-KORRELATION		Korrelationsfel mot eget original (LI, 211, 260) ger positiv APERAK och sedan hållning, inte 42 (C1b-N7, N13). Samma grundorsak som klustret.
+V19-Z05L-260-LANG-KOD	V2-260		260 prövas bara för närvaro; femställigt 260 gav positiv APERAK för Z05 (C1b-prov out1). Befintligt kluster.
+V19-Z05L-FALT-223-TVA-CAV	G2-SG14-KARDINALITET		C1b-N3. C1b-prov: CCI++Z13 med två CAV (Z24+Z22) gav positiv APERAK; två CCI Z13 ger 42/223. P 26.A s. 40: SG14 CAV R 1. L-Svk9 (ägarsvar 2026-12-06): upprepning ger 42 med A904 för fältet.
+V19-Z05L-FALT-314-TOM	G2-314-TOM	OK	Tom 314 ger BGM 27 med ERC 41/314. FK-PF-Z05L-314 TF1: saknas ger 41/314. Provet (42) strider mot fältkatalogen; koden följer katalogen.

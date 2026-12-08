@@ -1,0 +1,279 @@
+Källa: regelmatris v52 (SHA-256 a65892201fd983d3…), flikar Versionsval (V03, V04, V11–V15, V46-EDIEL, V48-EDIEL), PRODAT 27A varianter, PRODAT 27A övergång (PV-001–PV-012), PRODAT 27A APERAK, PRODAT 27A per undertyp, Leverantörsbyte över årsskiftet, Källbesked för byte v46 (V46-B01–V46-B10), Energidelning januari och april, Källbesked energidelning v48 (V48-B01–V48-B13), Versionsskifte energidelning (V29-ÖVERGÅNG-01–06), Z03L LK profiler 2027 (V23-GUIDE-*), Certifikat och kryptering (CERT-NYUTFÄRDANDE), Flöden och byggregler (BD-01, BD-03, FT-01–FT-17, GT7-01–GT7-11, RT-14, T-39, VT-26), Meddelanden och undertyper (MSG-P-DELNING-26/27).
+
+# 99 Ändringar 2027
+
+Vad som ändras för elhandelsföretag (DDQ) och energitjänsteföretag (DGI) under 2027, i datumordning, och exakt vilka meddelandefält som berörs. Förkortningar för källor som i 00_kuvert_och_transport.md. **L** = elmarknadslagen (SFS 2026:1281), **IL** = lag om införande (SFS 2026:1282), **F** = elsystemförordningen (SFS 2026:1522), **EU** = förordning (EU) 2026/855.
+
+## 1. Tidslinje
+
+| Datum | Ändring | Påverkar meddelanden? | v52-ID |
+|---|---|---|---|
+| 2026-05-06 | EU 2026/855 träder i kraft | Nej | V46-B03 |
+| 2026-07-01 | EDI-avtal 2026 tas i bruk | Nej (avtal) | T-39 |
+| **2026-12-31** | EU 2026/855 art. 3 (referensmodell för leverantörsbyte, 24 timmar) tillämpas | Tidskrav på Z03L → Z04L | FT-01, GT7-01 |
+| **2027-01-01** | Ellagen ersätts av elmarknadslagen; mätförordningen och förordning 2023:242 ersätts av elsystemförordningen; EIFS gäller oförändrade; EDI-avtal 2026 gäller alla aktörer; Ei behörig myndighet för EU 2026/855 | Z04L inom 24 h; uppsägning samma dag; inga fält ändras | V11, V46-B01, GT7-02, GT7-04, GT7-05, VT-26, FT-03, FT-04 |
+| **2027-01-01** | Energidelning tillåten enligt lag | Z13/Z14/Z15/Z18 med `S17` i E2SE6A | V11, FT-07, FT-08, MSG-P-DELNING-26 |
+| 2027-01-01 – 2027-06-30 | Övergångsregler för anvisade elavtal och förlorat balansansvar | Inga nya fält | V13, FT-05 |
+| **2027-01-07** | Nya systemcertifikat utfärdas med 2 års giltighet | S/MIME-certifikat | V15, CERT-NYUTFÄRDANDE |
+| **2027-04-01** | PRODAT/APERAK 27.A, `E2SE7A`; energidelning med `S19` | UNH/0057, fält 223, 217, 508, 513 | V03, V12, PV-001–PV-012 |
+| 2027-04-01 – 2027-04-14 | Mottagning av föregående `E2SE6A` (två veckor) | UNH/0057 vid mottagning | V04, PV-002, FT-09 |
+| **2027-07-01** | Sistahandsleverantör ersätter anvisad leverantör på elmarknaden | Z04A (`Z26`) får ny innebörd; ingen ny UNH-kod | V14, PV-008 |
+| 2027-07-01 | Svensk mappning av EU 2026/855 rapporteras (senast) | Nej | GT7-04 |
+| 2028-01-14 | CA-certifikat V2 upphör | S/MIME-kedja | CERT-CA-GILTIGHET |
+
+UTILTS (`E5SE5A`, 25.A r5) och CONTRL (`EDIEL2`) ändras inte under 2027 (V48-B01, V09).
+
+---
+
+## 2. Lagbytet 2027-01-01
+
+### 2.1 Vad som byts
+
+| Före | Från 2027-01-01 | Följd för Gridex | v52-ID | Källa |
+|---|---|---|---|---|
+| Ellagen (1997:857) | Elmarknadslagen (2026:1281) | Versionsbind laghänvisningar i regler och kundtexter | V11, VT-26 | IL |
+| Mätförordningen (1999:716), förordning (2023:242) | Elsystemförordningen (2026:1522); 10 kap. 9 § behåller tim-/kvartsrätten | Fakturafrister enligt nya 12 kap. 10 § | FT-10, VT-26 | F |
+| EIFS 2025:1 m.fl. | Gäller **oförändrade** (Ei:s besked) | Alla EIFS-frister i 95 gäller | GT7-05 | Ei föreskriftsregister |
+| – | EIFS 2026:8 (nätets information till elanvändare) tillämplig | Påverkar inte Ediel | VT-26 | |
+| EDI-avtal 2016 | EDI-avtal 2026 gäller alla aktörer | Registrera avtalsversion per bolag | T-39 | Edielportalen |
+| Ingen ny Ediel-version vid årsskiftet | PRODAT `E2SE6A` gäller till 2027-03-31 | – | V11, V46-B08 | T §2.2 s. 19 |
+
+### 2.2 Leverantörsbyte (EU 2026/855 och svensk branschväg)
+
+| Regel | Innehåll | Fält/meddelande | v52-ID | Källa |
+|---|---|---|---|---|
+| EU art. 3, bilaga III.1 | Tekniskt byte steg 1.13–1.19 (begäran, validering, resultat, notifiering, registrering) inom **24 timmar**, varje arbetsdag, från 2026-12-31. Framtidsdaterat 1.19 ingår i 24 timmar från 1.13. | Z03L → APERAK → Z04L/Z05L; svensk mappning av alla steg öppen | FT-01, GT7-01, V46-B03, V46-B04 | EU art. 3, 12, bilaga III.1 |
+| Svensk branschväg | Från 2027-01-01: APERAK på Z03L inom 30 min; vid godkänd Z03L **Z04L inom 24 timmar** från nätets mottagning | PRODAT Z04L (`223=Z22`) | GT7-02, V46-B01, BD-03 | Energiföretagen 2026-09-04 |
+| Framförhållning | Z03L fortsatt senast 14 dagar före önskad start (tidigast 14 månader) | Fält 210 (`DTM+92`) | FT-03, V46-B02 | H §10.2.1 s. 192 |
+| L 12 kap. 3 § | Möjlighet till övertagande senast 14 dagar från anmälan (motsvarar ellagen 9 kap. 2 §) | – | GT7-03 | L |
+| L 12 kap. 7 § | Byte inom tre veckor från kundens begäran | – | V46-B02 | L |
+| L 12 kap. 2 § | Kunden ska ha nätavtal när leveransavtalet ingås; EIFS tillåter bevakad fullständig anmälan i väntan på registrering | Z03LK | V46-B10 | L |
+| EU bilaga III.2 | Annullering bara innan ny leverans startat; efter start = nytt ärende | Z03C / Z04C / Z05C | FT-02, RT-14 | EU bilaga III.2 |
+| Profil | Den vid sändningen giltiga (`E2SE6A` vid årsskiftet, `E2SE7A` från 2027-04-01) | UNH/0057 | V46-B08 | T §1.4 |
+
+Gridex-ändring: bevaka Z04L 24 timmar räknat från egen sändtid för Z03L (fristen löper från nätets mottagning, som bara kan ligga senare), i stället för tredje dagen. Löpande timmar, ingen helgflytt (helgregeln är öppen, V46-SV-HELG-OCH-CUT-OFF). Larm vid passerad frist, kontakta nätet. Z03L som nätet tog emot t.o.m. 2026-12-31 följer tredje dagen; om 24 h från sändtid går ut 2027-01-01 eller senare larmar Gridex på det tidigaste av de två (V46-B03, V46-SV-ARSSKIFTE; eget beslut). Samma regel i 12, 13 och 95.
+
+### 2.3 Uppsägning samma dag (L 12 kap. 12 §)
+
+En elleverantör som säger upp ett leveransavtal ska samma dag anmäla uppsägningen till systemansvarig. Inget Ediel-meddelande är definierat; Z08H (hävning) kan inte ensam mappa plikten (FT-04, Q28 delfråga 1). Gridex registrerar uppsägningsdag och anmälningstid men sänder inget nytt meddelande tills besked finns.
+
+### 2.4 Balansansvar och anvisade avtal (2027-01-01 – 2027-06-30)
+
+* Förlorat balansansvar kan återställas inom **10 vardagar, högst 15 kalenderdagar** från dagen efter att elhandlaren tog/kunde ta del av första underrättelsen (L 11 kap. 21–22 §§). Nytt balansansvar gäller från dagen efter att systemansvarig tog emot meddelandet. Uteblir återställande gäller införandelagens tillfälliga anvisning (FT-05). Ediel: Z09B (`223=Z27`) enligt process; inga nya fält.
+* Anvisade elavtal under övergången följer IL 21–24 §§ (V13). Spara anvisningsdag, kundinformation, villkor och startdag.
+
+---
+
+## 3. Energidelning
+
+### 3.1 Rättslig grund (från 2027-01-01)
+
+* Energidelning av förnybar el inom samma elområde; deltagarvillkor, leveransavtal vid uttag och balansansvar vid inmatning prövas (L 14 kap.; V48-B02).
+* Elleverantör som behöver mätvärden för energidelning ska ha **rollen energitjänsteföretag** och använder Z13, Z14, Z15 och Z18 (P27 §2.3 s. 36).
+* Elleverantören för register över anmälningar (mottagare, upphörande, överlåtelse) och gör **avdrag kvart för kvart** i debiteringen: andel av uppmätt inmatning mot kundens uppmätta uttag i samma kvart (F 13 kap.; V48-B04, V48-B11, GT7-09).
+* Särskilda regler för organisatör med faktureringsuppdrag (L 14 kap. 11–23 §§; GT7-10, V48-B05).
+* 6 MW-gränsen och "stor elanvändare" (V48-B03).
+
+### 3.2 Ediel januari–mars 2027 (`E2SE6A`, 26.A)
+
+| Fält | Värde vid energidelning | v52-ID | Källa |
+|---|---|---|---|
+| UNH/0057 (312) | `E2SE6A` | MSG-P-DELNING-26 | P §2.6 s. 43 |
+| UNB/0026 (311) | `23-DGI-PRODAT` | ES-32 | T §5.2.3 s. 28 |
+| 223 Transaktionstyp | `S17` (`S18` används inte vid energidelning) | V48-B07, FT-08 | P §2.3 s. 36 not 1 |
+| 508 Tidslängd / 217 Mätmetod | 15 minuter / kvart | FT-08 | P §2.3 |
+| Z14N | `Z96`; Z15C `Z24` | MSG-P-DELNING-26 | |
+| UTILTS E66 till DGI | `23-DGI-E66-T`, fält 223 = `E23` | V48-B10 | U §3.6.11 s. 40–41 |
+
+Energidelningen syns inte i koden; den identifieras genom behörigt affärsunderlag (V48-B07).
+
+### 3.3 Ediel från 2027-04-01 (`E2SE7A`, 27.A) – fält för fält
+
+Nya varianter: Z13S, Z14S, Z15S, Z18S (`S19`). Ordinarie mätvärdesåtkomst behåller Z13V/VH (`S17`/`S18`) (MSG-P-DELNING-27, PV-004).
+
+| Fält | Segment | Z13S (DGI → nät) | Z14S (nät → DGI) | Z15S (nät → DGI) | Z18S (DGI → nät) | Ändring mot 26.A | v52-ID |
+|---|---|---|---|---|---|---|---|
+| 312 Version | UNH/S009/0057 | `E2SE7A` | `E2SE7A` | `E2SE7A` | `E2SE7A` | Ny kod | PV-001 |
+| 311 BPI | UNB/0026 | `23-DGI-PRODAT` | samma | samma | samma | Oförändrad | MSG-P27-* |
+| 202 Funktion | BGM/1001 | `Z13` | `Z14` | `Z15` | `Z18` | – | |
+| 223 Transaktionstyp | CCI++Z13 / CAV | `S19` | `S19` | `S19` | `S19` | **Ny kod S19**; S17/S18 används inte vid energidelning | PV-004 |
+| 217 Mätmetod | CCI++Z04 / CAV | R: begäran; `Z03` (nätet avgör) eller `Z04` godtas. **Gridex sänder `Z04`.** | R: `Z04` (bekräftad kvart) | – | – | Kvart krävs vid delning | PV-005, FT-16, V12 |
+| 508 Tidslängd | DTM+354 | utelämnas | R: `DTM+354:15:806` | – | – | Bara 15 minuter | PV-005 |
+| 222 Rapporteringsfrekvens | CCI++Z12 / `CAV+:::D` | R (önskad) | R | – | – | Oförändrad | PV-005 |
+| 513 Riktning | CCI++Z22 / CAV | `E18` delande produktion; `E17` mottagande förbrukning (vid behov); `E19` kombination/ej spec. (t.ex. delar med sig själv) | bekräftat objekts riktning | – | – | Förtydligat i 27.A.1 | PV-006 |
+| 506 Energiprodukt | CCI++Z14 / `CAV+::::8716867000030` | R | R | – | – | – | |
+| 322 Status | CCI++Z23 | – | `A74` | enligt Z15 | – | – | PV-007 |
+| 323 Syfte | CCI++Z24 | R (B71–B76) | samma som Z13 | – | – | – | |
+| 324 Orsak | CCI++Z25 | – | – | R (`B77`–`B80`, `E37`) | R (`B80` vid DGI:s uppsägning) | – | Q15 |
+| 302 Rapportstart | DTM+90 | R | R | – | – | – | |
+| 326 Tillståndets tidsstämpel | DTM+693 | – | R | enligt Z15 | – | – | |
+| 327 Upphör | DTM+164 | – | – | R | R | – | PV-011 |
+| 226 Ärendereferens | RFF+LI | eget LI | Z13:s LI | Z18S:s LI när Z15S svarar på Z18S | eget LI | – | MSG-P27-Z15S |
+| 325 Tillståndets id | RFF+Z09 | – | R | R (känt) | R (känt) | Avslut av S17-tillstånd skapat före 2027-04-01: Z18S med känt 325 | PV-011, Q16 |
+| 209 Anläggnings-id | LIN | utelämnas | R per objekt | R | R | – | |
+| Z14N | `CAV+Z96`, `A76`/`A13` | | nekad delning | | | Oförändrad | PV-007 |
+| Z15C | `CAV+Z24` | | | annullering | | Oförändrad | PV-007 |
+
+Källa: P27 §§2.1–2.3 s. 14–15, 36, modeller s. 33–36, §2.6 s. 65–67, 74, bilaga 4 s. 124, bilaga 5 s. 139–143.
+
+### 3.4 PRODAT-APERAK 27.A
+
+Oförändrade fält (A204, A205, A901, A255, A207–A209, A226, A902–A905); ny profilkod `APERAK:D:96A:UN:E2SE7A`. Svar på ett original över gränsen följer VD-02 (öppet). Positiv APERAK på Z13S har ingen A209 (P27-AP-*, PV-012).
+
+### 3.5 Exempel – Z13S från Gridex (DGI) efter 2027-04-01
+
+```edifact
+UNA:+.? '
+UNB+UNOC:3+33333:ZZ+22222:ZZ+270615:1000+GX0000002701++23-DGI-PRODAT++1'
+UNH+1+PRODAT:D:97A:UN:E2SE7A'
+BGM+Z13+GXZ13S20270615001+9+AB'
+DTM+137:202706150859:203'
+DTM+ZZZ:1:805'
+NAD+FR+33333:160:SVK+++++++SE'
+NAD+DO+22222:160:SVK+++++++SE'
+LIN+1'
+DTM+90:202707010000:203'
+CCI++Z04'
+CAV+Z04'
+CCI++Z12'
+CAV+:::D'
+CCI++Z13'
+CAV+S19'
+CCI++Z14'
+CAV+::::8716867000030'
+CCI++Z22'
+CAV+E18'
+CCI++Z24'
+CAV+B72'
+RFF+ANJ:DELNING-AVT-1'
+RFF+LI:GXLS20270615001'
+NAD+UD+5560000001:SE1:260++Exempelbolaget AB+++++SE'
+UNT+24+1'
+UNZ+1+GX0000002701'
+```
+
+UNB-tiden 10.00 är lokal sommartid; `DTM+137` 08.59 är normaltid (UTC+01).
+
+### 3.6 Exempel – Z14S till Gridex (DGI)
+
+```edifact
+UNA:+.? '
+UNB+UNOC:3+22222:ZZ+33333:ZZ+270615:1803+N2706150042++23-DGI-PRODAT++1'
+UNH+4+PRODAT:D:97A:UN:E2SE7A'
+BGM+Z14+NZ1420270615042+9+AB'
+DTM+137:202706151702:203'
+DTM+ZZZ:1:805'
+NAD+FR+22222:160:SVK+++++++SE'
+NAD+DO+33333:160:SVK+++++++SE'
+LIN+1++735999000000000037:::9'
+DTM+90:202707010000:203'
+DTM+354:15:806'
+DTM+693:202706151700:203'
+CCI++Z04'
+CAV+Z04'
+CCI++Z12'
+CAV+:::D'
+CCI++Z13'
+CAV+S19'
+CCI++Z14'
+CAV+::::8716867000030'
+CCI++Z22'
+CAV+E18'
+CCI++Z23'
+CAV+A74'
+CCI++Z24'
+CAV+B72'
+RFF+Z05:TES'
+RFF+LI:GXLS20270615001'
+RFF+Z09:TILL0001'
+NAD+UD+5560000001:SE1:260++Exempelbolaget AB+++++SE'
+NAD+IT+735999000000000037::9+++Solvägen 3+Exempelstad++11144+SE'
+UNT+30+4'
+UNZ+1+N2706150042'
+```
+
+Gridex kontrollerar: `S19` med `E2SE7A`, `Z04` och `15:806`, LI = egen Z13S, tillstånds-id `TILL0001` sparas, riktning `E18` för produktionsanläggningen.
+
+### 3.7 Negativt exempel – S19 före 2027-04-01
+
+Gridex får aldrig sända `S19` i `E2SE6A` (PV-004). Ett nätföretag som tar emot en sådan Z13 svarar med objektfel på fält 223:
+
+```edifact
+UNA:+.? '
+UNB+UNOC:3+22222:ZZ+33333:ZZ+270320:1005+NAPS19001++23-DGI-PRODAT++1'
+UNH+1+APERAK:D:96A:UN:E2SE6A'
+BGM+++34'
+DTM+137:202703201004:203'
+RFF+ACW:GXZ13S20270320001'
+NAD+FR+22222:160:SVK+++++++SE'
+NAD+DO+33333:160:SVK+++++++SE'
+ERC+42::260'
+FTX+AAO++223::260+Felaktigt Transaktionstyp (undertyp) S19'
+RFF+LI:GXLS20270320001'
+UNT+10+1'
+UNZ+1+NAPS19001'
+```
+
+Gridex: tillstånd skapas inte; larm; rätta till `S17` (januari–mars) eller vänta till 2027-04-01 och sänd ny Z13S med nytt BGM-id.
+
+---
+
+## 4. PRODAT 27.A från 2027-04-01 (alla varianter)
+
+| Fält / ändring | 26.A r4 | 27.A r1 | Gridex-åtgärd | v52-ID | Källa |
+|---|---|---|---|---|---|
+| 312 / UNH/0057 PRODAT | `E2SE6A` | `E2SE7A` | Sänd `E2SE7A` från 2027-04-01 00:00 (sändtid); ta emot `E2SE6A` t.o.m. 2027-04-14; från 2027-04-15 ger `E2SE6A` fel 312 (ingen obligatorisk avvisningskod i T) | PV-001, PV-002, V23-GUIDE-11 | P27 s. 42; T §1.4 s. 4 |
+| A312 / APERAK UNH/0057 | `E2SE6A` | `E2SE7A` | Svar på mottaget original: använd den då aktuella profilen; korrelation över gränsen enligt VD-02 | P27-AP-UNH0057 | P27 s. 99 |
+| Omsändning | – | Sändtidens version | Bevara originalets profil; ny 203 efter negativ APERAK | PV-003 | T §1.4 |
+| 223 | – | `S19` (Z13/Z14/Z15/Z18) | se 3.3 | PV-004 | P27 bilaga 4 s. 124 |
+| 223 `Z26` text | Anvisad leverantör | Anvisad leverantör / sistahandsleverantör | se 5 | PV-008 | P27 s. 15 |
+| 513 | E17/E18/E19 | Samma koder; förtydligat vid energidelning | se 3.3 | PV-006 | P27 §2.3 |
+| Z06E efter Z09E | – | Text förtydligad; Z05LK kan komma som separat information vid utflytt | Ingen fältändring | PV-009 | P27 bilaga 1 |
+| 228/251 långa namn | – | Rekommendation: sammanfoga två 3036-komponenter med blanksteg vid 34 tecken i första | Visningsregel, ingen valideringsregel | PV-010 | P27 bilaga 3 s. 119 |
+| Övriga fält och APERAK-koder | – | Oförändrade | – | PV-012 | P27 §§3.1–3.5 |
+| Gas (`E2SE6B`) | – | Oförändrad | – | V06 | |
+
+Gridex nuläge enligt v52: kodvalet för `E2SE7A` saknas (ediel_guide_resolution_missing för 2027-04-01 och utgående 2027-04-01 ger fortfarande `E2SE6A`) och måste byggas före 2027-04-01 (V23-GUIDE-05, -07).
+
+Prov: dag före (2027-03-31), dag 1 (2027-04-01), dag 14 (2027-04-14), dag 15 (2027-04-15) för både sändning och mottagning (V04, V23-GUIDE-*, V29-ÖVERGÅNG-*). S19-specifika prov i Edielportalen hör till apriländringen för deltagande aktörer (V48-B13).
+
+---
+
+## 5. Sistahandsleverantör från 2027-07-01
+
+| Regel | Innehåll | Fält/meddelande | v52-ID | Källa |
+|---|---|---|---|---|
+| Begrepp | "Anvisad leverantör" ersätts av "sistahandsleverantör" på elmarknaden; kvar på gasmarknaden | 223 `Z26` (Z04A) | V14, PV-008 | P27 §1.7 s. 8, §2.1 s. 15 |
+| Rutiner | Rutinerna för sistahandsleverantör skiljer sig helt från anvisad leverantör (se Handboken, väntas 2027-04-01) | – | V14 | P27 §2.1 s. 15 |
+| Mottagning av Z04A | "Ett PRODAT Z04A gällande sistahandsleverantör bör avvisas om inte förutsättningarna att ta emot PRODAT Z04A är uppfyllda." Ingen felkod anges. Gridex tar emot Z04A som i dag och lägger det i handläggning när rollen inte är styrkt; ingen egen APERAK-felkod väljs. | Z04A, fält 260 (`giltigt omr.id där leverantören är anvisad leverantör / sistahandsleverantör`) | PV-008, Q28 delfråga 2 | P27 §2.1 s. 15, bilaga 4 s. 125 |
+| Övertagande vid bristande balansansvar | Efter systemansvarigs anmälan; sistahandsleverantören tar över leveransen (L 11 kap. 26–28 §§); 100 000 kWh påverkar kundens fria avtalsval | Z04A | V14, FT-06 | L 11 kap. 26–33 §§ |
+| Leverans på elanvändarens begäran | Område och förväntad årsförbrukning under 100 000 kWh | – | V14 | L 12 kap. 4–6 §§ |
+| Anvisat avtal 2027-06-30 | Från 2027-07-01 byts villkoren hos befintlig elhandlare till erbjudande i marknadsfört utbud; pris per kWh inte bundet; uppsägningstid högst 14 dagar; information snarast efter juni (IL 25–26 §§). Samma elhandlare – inget leverantörsbyte i Ediel. | Inget meddelande | FT-06, V14 | IL 25–26 §§ |
+| Ediel-version | **Ingen ny UNH-kod i juli** | – | V14 | P27 §1.7 |
+
+---
+
+## 6. Certifikat från 2027-01-07
+
+| Fält/objekt | Före | Efter | Gridex-åtgärd | v52-ID | Källa |
+|---|---|---|---|---|---|
+| Systemcertifikat (S/MIME, PRODAT) `validity` | 5 år | **2 år** för certifikat utfärdade från 2027-01-07 | Förnyelse vartannat år; beställ minst 2 veckor före `notAfter`; äldre certifikat behåller 5 år | V15, CERT-NYUTFÄRDANDE, T-25 | T A.3.3 s. 45–46 not 4–5, A.4.8 s. 54 not 6 |
+| Omfattning | Ändringsloggen §1.6 nämner bara PRODAT-krypteringscertifikat | Löptexten gäller alla EDI-systemcertifikat – löptexten följs | – | CERT-NYUTFÄRDANDE | T §1.6 s. 6 |
+| CA V2 | – | Upphör 2028-01-14; V3 (sha-256, 4096 bit) finns sedan 2022 | Installera V3-rot och dess CRL (CDP V3) | VW-14, CERT-CA-GILTIGHET | T A.3.3–A.3.4 s. 45–47 |
+| Mottagning | – | Hantera två egna certifikat under överlapp | Dekryptera med nyaste först | CERT-OVERLAP | T A.3.2.3 s. 45 |
+
+Ingen ändring i MIME, CMS-algoritmer (3DES/RSA) eller LDAP-katalog.
+
+---
+
+## 7. Öppna frågor inför 2027
+
+| # | Fråga | Tills vidare | Hänvisning |
+|---|---|---|---|
+| 1 | Meddelande för uppsägning samma dag (L 12 kap. 12 §) | Registrera dag; inget meddelande | Q28 delfråga 1, FT-04 |
+| 2 | Förutsättningar och felkod för att avvisa Z04A för sistahandsleverantör | Ta emot och handlägg | Q28 delfråga 2, PV-008 |
+| 3 | Avslut av energidelningstillstånd skapat med `S17` före 2027-04-01 | Ta emot S17 och S19 i Z15; eget Z18 sänt från 2027-04-01 är Z18S med `S19` och känt 325 | Q16, PV-011, FT-17 |
+| 4 | Begäran och svar på var sin sida av 2027-04-01 | Svar i då aktuell profil; korrelation på LI/BGM | VD-02 |
+| 5 | Svensk mappning av EU-steg 1.13–1.19 och ärenden över årsskiftet | Z04L 24 h från 2027-01-01, bevakad från egen sändtid; ärenden som nätet tog emot t.o.m. 2026-12-31 följer tredje dagen, larm på det tidigaste av tredje dagen och 24 h om 24 h går ut efter årsskiftet | V46-B03–V46-B06, V46-SV-ARSSKIFTE |
+| 6 | `Z03` eller `Z04` i fält 217 i Z13S | Båda godtas; Gridex sänder `Z04` | PV-005, V48-B09 |
+| 7 | Avrundning och rättelse av energidelningsavdrag | Dokumentera metod per kund | V48-B11 |

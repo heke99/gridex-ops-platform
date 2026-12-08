@@ -1,0 +1,136 @@
+### U1 Z03L start om 20 dagar
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U2 Z03L utan balansansvarig
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE
+  byggfel=[]
+  sändvalidering: ["error/block:FIELD_MATRIX_REQUIRED_FIELD_MISSING:NAD+Z02/C082/3039 krävs för PRODAT Z03."]
+
+### U3 Z03L start om 5 dagar
+  nyckelsegment: DTM+92:202612080000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U4 Z03L start om 15 månader
+  nyckelsegment: DTM+92:202803070000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U5 Z03L start i går
+  nyckelsegment: DTM+92:202612020000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U7 Z03LK start i går
+  nyckelsegment: DTM+92:202612020000:203 | CAV+Z23 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U9 Z03 mätmetod Z02
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z02 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U10 Z03 mätmetod Z01
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z01 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U13 Z03L personnr fel checksiffra
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029269:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U13b Z03L orgnr fel checksiffra
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+5560600349:SE1:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U13c Z03L personnr 10 siffror som SE2
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+6805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U15b Z03L födelsedatum ogiltigt 19681340
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+19681340:1:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U18 Z03L två namnrader (35+rest)
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+5560600348:SE1:260++Aktiebolaget Mycket Långt Företagsn:amn Sverige Holding+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U26 Z03L tecken utanför ISO 8859-1
+  nyckelsegment: DTM+92:202612230000:203 | CAV+Z22 | CAV+Z03 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Petrović Lesław+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U22 Z01L start om 15 månader
+  nyckelsegment: DTM+92:202803070000:203 | CAV+Z22 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U23 Z08H slut i dag
+  nyckelsegment: DTM+93:202612030000:203 | CAV+Z25 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: ["error/block:FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:RFF+ANJ är markerat som - för PRODAT Z08 och blockeras."]
+
+### U24 Z08H slut i går
+  nyckelsegment: DTM+93:202612020000:203 | CAV+Z25 | RFF+ANJ:AVTALNR123 | NAD+UD+196805029268:SE2:260++Olsson Ulla+Stora kyrkvägen 126+Arkelstorp++29037+SE | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: ["error/block:FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:RFF+ANJ är markerat som - för PRODAT Z08 och blockeras."]
+
+### U30 Z09B giltig 1:a om >1 månad
+  nyckelsegment: DTM+157:202702010000:203 | CAV+Z27 | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U31 Z09B giltig den 15:e
+  nyckelsegment: DTM+157:202702150000:203 | CAV+Z27 | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U32 Z09B giltig 1:a om <1 månad
+  nyckelsegment: DTM+157:202701010000:203 | CAV+Z27 | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U33 Z09D start
+  BYGGE THROW prodat_render_blocked:Z09:PRODAT_DATE_EVENT_UNDETERMINED,PRODAT_DATE_EVENT_UNDETERMINED,PRODAT_DATE_EVENT_UNDETERMINED,PRODAT_DATE_EVENT_UNDETERMINED
+
+### U34 Z09D slut
+  BYGGE THROW prodat_render_blocked:Z09:PRODAT_DATE_EVENT_UNDETERMINED,PRODAT_DATE_EVENT_UNDETERMINED,PRODAT_DATE_EVENT_UNDETERMINED,PRODAT_DATE_EVENT_UNDETERMINED
+
+### U35 Z09D start och slut
+  BYGGE THROW prodat_date_z09d_contract_start_end_exclusive
+
+### U36 Z09F mätmetod Z04
+  nyckelsegment: DTM+157:202612040000:203 | CAV+E64 | CAV+Z04 | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U37 Z09F mätmetod Z03 (fel)
+  nyckelsegment: DTM+157:202612040000:203 | CAV+E64 | CAV+Z04 | NAD+Z02+13333:160:SVK
+  byggfel=["warning:z09_metering_method_normalized"]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U38 Z09G mätmetod Z03
+  nyckelsegment: DTM+157:202612040000:203 | CAV+E32 | CAV+Z03 | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U39 Z09G mätmetod Z04 (fel)
+  nyckelsegment: DTM+157:202612040000:203 | CAV+E32 | CAV+Z03 | NAD+Z02+13333:160:SVK
+  byggfel=["warning:z09_metering_method_normalized"]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U40 Z09F retroaktivt datum
+  nyckelsegment: DTM+157:202611300000:203 | CAV+E64 | CAV+Z04 | NAD+Z02+13333:160:SVK
+  byggfel=[]
+  sändvalidering: inga fel utöver obundna D-villkor
+
+### U41 Z09E utan bilateral/kundstatus
+  BYGGE THROW prodat_e34_business_context_or_bilateral_required:Z09

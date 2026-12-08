@@ -1,0 +1,76 @@
+56 AI14-AI-EH-H02 KÄLLA ALLM//X gf= P=| Fält Huvud 2 · Elnätsföretagets Ediel-ID: R. Mottagande nätföretag
+57 AI14-BI-N-H02 KÄLLA ALLM//X gf= P=| Fält Huvud 2 · Elnätsföretagets Ediel-ID: R. Befintligt och sändande nätföretag
+58 AI14-AI-EH-H03 KÄLLA ALLM//X gf= P=| Fält Huvud 3 · Elnätsföretagets namn: R. Mottagande nätföretag
+59 AI14-BI-N-H03 KÄLLA ALLM//X gf= P=| Fält Huvud 3 · Elnätsföretagets namn: R. Befintligt och sändande nätföretag
+60 AI14-AI-N-H04 KÄLLA ALLM//X gf= P=| Fält Huvud 4 · Elhandelsföretagets Ediel-ID: R. Mottagande elhandelsföretag
+61 AI14-BI-N-H04 KÄLLA ALLM//X gf= P=| Fält Huvud 4 · Elhandelsföretagets Ediel-ID: R. Mottagande elhandelsföretag i teknisk grundprofil
+62 AI14-AI-N-H05 KÄLLA ALLM//X gf= P=| Fält Huvud 5 · Elhandelsföretagets namn: R. Mottagande elhandelsföretag
+63 AI14-BI-N-H05 KÄLLA ALLM//X gf= P=| Fält Huvud 5 · Elhandelsföretagets namn: R. Mottagande elhandelsföretag i teknisk grundprofil
+64 AI14-AI-N-H06 KÄLLA ALLM//X gf= P=| Fält Huvud 6 · SkapatDatum: R. CCYYMMDDHHmm
+65 AI14-AI-EH-H06 KÄLLA ALLM//X gf= P=| Fält Huvud 6 · SkapatDatum: R. CCYYMMDDHHmm
+66 AI14-BI-N-H06 KÄLLA ALLM//X gf= P=| Fält Huvud 6 · SkapatDatum: R. CCYYMMDDHHmm
+67 AI14-AI-N-H07 KÄLLA ALLM//X gf= P=| Fält Huvud 7 · GiltighetsDatum: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+68 AI14-AI-EH-H07 KÄLLA ALLM//X gf= P=| Fält Huvud 7 · GiltighetsDatum: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+69 AI14-BI-N-H07 KÄLLA ALLM//X gf= P=| Fält Huvud 7 · GiltighetsDatum: R. CCYYMMDD. Lägg faktisk ändring på dess dokumenterade giltighetsdag, oavsett när aviseringen skapades
+70 AI14-BI-N-H08 KÄLLA ALLM//X gf= P=| Fält Huvud 8 · FrånDatum: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+71 AI14-BI-N-H09 KÄLLA ALLM//X gf= P=| Fält Huvud 9 · TillDatum: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+72 AI14-AI-N-D01 KÄLLA ALLM//X gf= P=| Fält Detalj 1 · Nuvarande nätavräkningsområde: R. Aktuellt nätavräkningsområde för detaljens giltighet
+73 AI14-AI-EH-D01 KÄLLA ALLM//X gf= P=| Fält Detalj 1 · Nuvarande nätavräkningsområde: R. Aktuellt nätavräkningsområde för detaljens giltighet
+74 AI14-BI-N-D01 KÄLLA ALLM//X gf= P=| Fält Detalj 1 · Nuvarande nätavräkningsområde: R. Befintligt område före BI-ändring
+75 AI14-AI-N-D04 KÄLLA ALLM//X gf= P=| Fält Detalj 4 · Nytt nätavräkningsområde: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+76 AI14-AI-EH-D04 KÄLLA ALLM//X gf= P=| Fält Detalj 4 · Nytt nätavräkningsområde: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+77 AI14-BI-N-D04 KÄLLA ALLM//X gf= P=| Fält Detalj 4 · Nytt nätavräkningsområde: D. Krävs vid områdeändring. Tomt annars
+78 AI14-AI-N-D05 KÄLLA ALLM//X gf= P=| Fält Detalj 5 · Nytt AnläggningsID: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+79 AI14-AI-EH-D05 KÄLLA ALLM//X gf= P=| Fält Detalj 5 · Nytt AnläggningsID: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+80 AI14-BI-N-D05 KÄLLA ALLM//X gf= P=| Fält Detalj 5 · Nytt AnläggningsID: D. Krävs vid byte av anläggnings-ID. Tomt annars; kontrollera samtidigt nya kodlistan i detalj 6
+81 AI14-AI-N-D06 KÄLLA ALLM//X gf= P=| Fält Detalj 6 · Kodlista för nytt AnläggningsID: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+82 AI14-AI-EH-D06 KÄLLA ALLM//X gf= P=| Fält Detalj 6 · Kodlista för nytt AnläggningsID: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+83 AI14-BI-N-D06 KÄLLA ALLM//X gf= P=| Fält Detalj 6 · Kodlista för nytt AnläggningsID: D. 9 eller 89 när detalj 5 ändras. Tomt annars
+84 AI14-AI-N-D07 KÄLLA ALLM//X gf= P=| Fält Detalj 7 · Nytt nätföretags Ediel-ID: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+85 AI14-AI-EH-D07 KÄLLA ALLM//X gf= P=| Fält Detalj 7 · Nytt nätföretags Ediel-ID: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+86 AI14-BI-N-D07 KÄLLA ALLM//X gf= P=| Fält Detalj 7 · Nytt nätföretags Ediel-ID: D. Krävs vid byte av elnätsföretag. Tomt annars. Håll skilt från det sändande nätföretaget i huvudet
+87 AI14-AI-N-D08 KÄLLA ALLM//X gf= P=| Fält Detalj 8 · Adress: D. Känd adress anges när tillåten
+88 AI14-AI-EH-D08 KÄLLA ALLM//X gf= P=| Fält Detalj 8 · Adress: D. Känd adress anges när tillåten
+89 AI14-BI-N-D08 KÄLLA ALLM//X gf= P=| Fält Detalj 8 · Adress: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+90 AI14-AI-N-D09 KÄLLA ALLM//X gf= P=| Fält Detalj 9 · Postnr: D. Känt postnummer anges när tillåtet
+91 AI14-AI-EH-D09 KÄLLA ALLM//X gf= P=| Fält Detalj 9 · Postnr: D. Känt postnummer anges när tillåtet
+92 AI14-BI-N-D09 KÄLLA ALLM//X gf= P=| Fält Detalj 9 · Postnr: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+93 AI14-AI-N-D10 KÄLLA ALLM//X gf= P=| Fält Detalj 10 · Ort: D. Känd ort anges när tillåten
+94 AI14-AI-EH-D10 KÄLLA ALLM//X gf= P=| Fält Detalj 10 · Ort: D. Känd ort anges när tillåten
+95 AI14-BI-N-D10 KÄLLA ALLM//X gf= P=| Fält Detalj 10 · Ort: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+96 AI14-AI-N-D11 KÄLLA ALLM//X gf= P=| Fält Detalj 11 · BalansansvarsID: R. Krävs i giltig AI-rad
+97 AI14-AI-EH-D11 KÄLLA ALLM//X gf= P=| Fält Detalj 11 · BalansansvarsID: R. Krävs i giltig AI-rad
+98 AI14-BI-N-D11 KÄLLA ALLM//X gf= P=| Fält Detalj 11 · BalansansvarsID: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+99 AI14-AI-N-D12 KÄLLA ALLM//X gf= P=| Fält Detalj 12 · Mätarnummer: R. Skicka nätföretagets giltiga mätarnummer
+100 AI14-AI-EH-D12 KÄLLA ALLM//X gf= P=| Fält Detalj 12 · Mätarnummer: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+101 AI14-BI-N-D12 KÄLLA ALLM//X gf= P=| Fält Detalj 12 · Mätarnummer: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+102 AI14-AI-N-D13 KÄLLA ALLM//X gf= P=| Fält Detalj 13 · Avräkningsmetod: R. Z31 månadsavräkning; Z32 dygnsavräkning
+103 AI14-AI-EH-D13 KÄLLA ALLM//X gf= P=| Fält Detalj 13 · Avräkningsmetod: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+104 AI14-BI-N-D13 KÄLLA ALLM//X gf= P=| Fält Detalj 13 · Avräkningsmetod: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+105 AI14-AI-EH-D14 KÄLLA ALLM//X gf= P=| Fält Detalj 14 · Årsförbrukning: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+106 AI14-BI-N-D14 KÄLLA ALLM//X gf= P=| Fält Detalj 14 · Årsförbrukning: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+107 AI14-AI-N-D15 KÄLLA ALLM//X gf= P=| Fält Detalj 15 · Rapporteringsfrekvens: R. D dygn, W vecka, M månad, Q kvartal, Y år
+108 AI14-AI-EH-D15 KÄLLA ALLM//X gf= P=| Fält Detalj 15 · Rapporteringsfrekvens: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+109 AI14-BI-N-D15 KÄLLA ALLM//X gf= P=| Fält Detalj 15 · Rapporteringsfrekvens: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+110 AI14-AI-N-D16 KÄLLA Z01//X gf=2023-10-01 P=| Fält Detalj 16 · Mätmetod: R. Z01 profil, Z02 timme där den ännu är timmätt, Z04 kvart. Z04 kan användas från 2023-10-01 och endast för huvud-FrånDatum ≥ 2023-11-01
+111 AI14-AI-EH-D16 KÄLLA ALLM//X gf= P=| Fält Detalj 16 · Mätmetod: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+112 AI14-BI-N-D16 KÄLLA ALLM//X gf= P=| Fält Detalj 16 · Mätmetod: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+113 AI14-AI-N-D17 KÄLLA PRODAT//X gf= P=| Fält Detalj 17 · Produktkod: R. Samma kod som används i den tillämpliga PRODAT-/produktprofilen
+114 AI14-AI-EH-D17 KÄLLA ALLM//X gf= P=| Fält Detalj 17 · Produktkod: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+115 AI14-BI-N-D17 KÄLLA ALLM//X gf= P=| Fält Detalj 17 · Produktkod: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+116 AI14-AI-N-D18 KÄLLA PRODAT//X gf= P=| Fält Detalj 18 · Elanvändarens ID-nr: R. ID som används i PRODAT, i första hand person-/organisationsnummer, med samma regler för skyddad identitet
+117 AI14-AI-EH-D18 KÄLLA PRODAT//X gf= P=| Fält Detalj 18 · Elanvändarens ID-nr: R. ID som används i PRODAT, i första hand person-/organisationsnummer, med samma regler för skyddad identitet
+118 AI14-BI-N-D18 KÄLLA ALLM//X gf= P=| Fält Detalj 18 · Elanvändarens ID-nr: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+119 AI14-AI-N-D19 KÄLLA PRODAT//X gf= P=| Fält Detalj 19 · Elanvändarens namn: R. Namnvärde vid SkapatDatum, med samma skyddsregler som i PRODAT
+120 AI14-AI-EH-D19 KÄLLA PRODAT//X gf= P=| Fält Detalj 19 · Elanvändarens namn: R. Namnvärde vid SkapatDatum, med samma skyddsregler som i PRODAT
+121 AI14-BI-N-D19 KÄLLA ALLM//X gf= P=| Fält Detalj 19 · Elanvändarens namn: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+122 AI14-AI-N-D20 KÄLLA ALLM//X gf= P=| Fält Detalj 20 · Detaljens FrånDatum: D. CCYYMMDD när det faktiska datumet ligger inom huvudperioden. Tomt om start ligger före huvudperioden
+123 AI14-AI-EH-D20 KÄLLA ALLM//X gf= P=| Fält Detalj 20 · Detaljens FrånDatum: D. CCYYMMDD när det faktiska datumet ligger inom huvudperioden. Tomt om start ligger före huvudperioden
+124 AI14-BI-N-D20 KÄLLA ALLM//X gf= P=| Fält Detalj 20 · Detaljens FrånDatum: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+125 AI14-BI-N-D21 KÄLLA ALLM//X gf= P=| Fält Detalj 21 · Detaljens TillDatum: Tomt. Lämna kolumnen tom på sin fasta position. Behåll semikolonavgränsningen.
+126 AI14-REGEL-SYFTE HÄRLEDD ALLM//X gf= P=| Fält Process: Krav. Jämför giltiga rader med egna uppgifter. Lägg saknade eller skilda uppgifter i avstämningsunderlag. Utred före ändring.
+127 AI14-REGEL-UTSÖKNING KÄLLA ALLM//X gf= P=| Fält Process: Krav och medgiven månadsdelning. Kontrollera att varje fil har sin faktiska huvudperiod och att delarnas innehåll och perioder tillsammans täcker begäran. En månadsdelning är tillåten, inget generellt förbud mot längre fil framgår.
+128 AI14-REGEL-GILTIGHET KÄLLA ALLM//X gf= P=| Fält Process: Krav. Andra fält återger värdet vid SkapatDatum. Håll detaljens giltighet och huvudets utsökningsperiod åtskilda. En ändring exakt vid inkluderande FrånDatum hör till perioden, en ändring vid exkluderande TillDatum hör till nästa.
+129 AI14-REGEL-NÄTSTRUKTUR KÄLLA PRODAT//X gf= P=| Fält Process: Krav. Fyll i de villkorade nya värdena i detaljfält 4–7 när respektive strukturuppgift ändras. Övriga nya värden lämnas tomma. Fält 5 och 6 hör ihop vid nytt ID. Teknikformatets mottagarfält avser elhandelsföretag. Handbokens separata ESCO-relation kräver verifierad tillämpning.
+130 AI14-REGEL-AVGRÄNSNING KÄLLA ALLM//X gf= P=| Fält Process: Krav/rekommendation. Huvud kan fyllas med avslutande semikolon för att få samma antal som detaljen. Detaljens tomma verkliga fält måste ligga kvar. Specifikationen anger ingen standard för inbäddade semikolon, bytekodning, BOM eller radslut.
+131 AI14-REGEL-FILNAMN KÄLLA ALLM//X gf= P=| Fält Process: Rekommendation. AI_nnnnn_lllll_CCYYMMDD_CCYYMMDD_CCYYMMDDHHmm.csv. BI_nnnnn_lllll_CCYYMMDD_CCYYMMDDHHmm.csv. nnnnn är faktisk avsändare och lllll faktisk mottagare. AI fyller i huvudets FrånDatum och TillDatum, BI dess GiltighetsDatum. Sista gruppen är SkapatDatum.

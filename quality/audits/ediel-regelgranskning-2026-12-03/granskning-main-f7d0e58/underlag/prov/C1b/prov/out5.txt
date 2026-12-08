@@ -1,0 +1,6 @@
+#### Z04L 217 misplaced: positive [] || app=rejected ctrl=positive ap=negative fn=34 errs=[["41","217","CASE-1"]]
+#### Z02 -209: negative [["41",null,"CASE-1"]] || app=rejected ctrl=positive ap=negative fn=34 errs=[["42","209","CASE-1"]]
+#### Z05L -209: negative [["41",null,"CASE-1"]] || app=rejected ctrl=positive ap=negative fn=34 errs=[["42","209","CASE-1"]]
+#### Z05L +310 Z41: positive [] || app=accepted ctrl=positive ap=positive fn=34 errs=[]
+#### Z05C 223 misplaced: negative [["42","223","CASE-1"]] || app=rejected ctrl=positive ap=negative fn=34 errs=[["42","223","CASE-1"]]
+#### Z05L +210: positive [] || app=accepted ctrl=positive ap=positive fn=34 errs=[]

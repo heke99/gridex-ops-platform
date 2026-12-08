@@ -1,0 +1,24 @@
+import fs from 'node:fs'
+import { renderProdat26A } from '@/lib/ediel/prodat/engine'
+import { selectedAddressFact, selectedInvoiceeFact } from '<repo>/__tests__/fixtures/prodat-ud'
+const out: string[] = []
+const show = (name: string, ctx: Record<string, unknown>) => {
+  try { const r = renderProdat26A({ context: ctx as never, generatedAt: new Date('2026-12-03T09:13:00Z') }) as any
+    out.push(`### ${name}\n${(r.segments ?? []).join("'\n")}'\nissues=${JSON.stringify((r.issues ?? []).map((i: any) => i.severity + ':' + i.code + ':' + String(i.description).slice(0, 110)))}\nappRef=${r.diagnostics?.rulebookApplicationReference} profile=${r.diagnostics?.profileKey}`) }
+  catch (e) { out.push(`### ${name}\nTHROW ${(e as Error).message.slice(0, 700)}`) }
+}
+const facts = { endUserAddressObjects: [selectedAddressFact('49068', 'A', '89', '196805029268', ['Stora kyrkvägen 126'], 'SE2')], invoiceeObjects: [selectedInvoiceeFact('49068', 'A', '89', '196805029268', ['Stora kyrkvägen 126'], 'SE2', '29037', 'Arkelstorp')] }
+const z03 = { code: 'Z03', bgmReference: '03082812480004', transactionReference: '03082812480004', senderEdielId: '11111', receiverEdielId: '22222', customerName: 'Olsson Ulla', customerNameLines: ['Olsson Ulla'], customerIdAgency: '260', customerId: '196805029268', customerIdCodeListQualifier: 'SE2',
+  meterPointId: '49068', meterPointIdAgency: '89', gridAreaId: 'SYL', startDate: '2026-12-31', customerAddress: 'Stora kyrkvägen 126', customerAddressLines: ['Stora kyrkvägen 126'], customerCity: 'Arkelstorp', customerPostalCode: '29037', customerCountry: 'SE',
+  reasonForTransaction: 'Z22', meteringMethod: 'Z03', balanceResponsibleId: '13333', powerOfAttorneyReference: 'AVTALNR123', contractReference: 'AVTALNR123', dependentConditionFacts: facts }
+it('live', () => {
+  show('Z03L levande byggare', z03)
+  show('Z03L utan balansansvarig (nekat fall)', { ...z03, balanceResponsibleId: null })
+  show('Z03L start om 5 dagar (för sent enligt 14-dagarsregeln)', { ...z03, startDate: '2026-12-08' })
+  show('Z03L start om 15 månader (för tidigt)', { ...z03, startDate: '2028-03-15' })
+  show('Z03L långt företagsnamn', { ...z03, customerName: 'Aktiebolaget Mycket Långt Företagsnamn Sverige Holding', customerNameLines: undefined, customerId: '5560600348', customerIdCodeListQualifier: 'SE1' })
+  show('Z03L namn utanför ISO 8859-1', { ...z03, customerName: 'Petrović Lesław', customerNameLines: ['Petrović Lesław'] })
+  show('Z13V levande byggare', { code: 'Z13', bgmReference: '02382812480004', transactionReference: '02382812480014', senderEdielId: '11111', receiverEdielId: '22222', customerName: 'Olsson Ulla', customerNameLines: ['Olsson Ulla'], customerIdAgency: '260', customerId: '196805029268', customerIdCodeListQualifier: 'SE2', customerCountry: 'SE',
+    meterPointId: '', reasonForTransaction: 'S17', meteringMethod: 'Z03', reportingFrequency: 'D', installationDirection: 'E19', permissionPurpose: 'B72', energyProductId: '8716867000030', reportStartDate: '2026-12-10', powerOfAttorneyReference: '38923', contractReference: '38923' })
+  fs.writeFileSync(new URL('./live.out', import.meta.url), out.join('\n\n'))
+})

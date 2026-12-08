@@ -1,0 +1,31 @@
+{
+ "testEnvNoFlag": "ERR ack_correlation_wire_context_invalid",
+ "testEnvFlag": {
+  "classification": {
+   "family": "CONTRL",
+   "profile": null,
+   "outcome": "positive",
+   "code": "1",
+   "reason": null
+  },
+  "scope": "interchange",
+  "acknowledgedReferences": [
+   "ORIG1"
+  ],
+  "lookupReferences": [
+   {
+    "type": "UNB_REF",
+    "value": "ORIG1"
+   }
+  ],
+  "wholeSourceOutcome": "positive"
+ },
+ "qualTestFlagOrigNoflagAck": {
+  "status": "invalid",
+  "sourceMessage": null,
+  "correlation": null,
+  "candidateIds": [],
+  "reason": "ack_correlation_wire_context_invalid"
+ },
+ "qualTestFlagBoth": "unique"
+}

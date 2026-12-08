@@ -1,0 +1,47 @@
+import type { EdielMessageRow } from '@/lib/ediel/types'
+export type Tx = { id: string; mp?: string; start: string; end: string; reg?: string; res?: string; resFmt?: string; values: (string | { v: string; sts?: string })[]; reason?: string; unit?: string; extra?: string[] }
+export function e66(opts: { txs: Tx[]; msgDate?: string; tz?: string; appRef?: string; role?: string; docId?: string; version?: string; sender?: string; receiver?: string }) {
+  const segs: string[] = []
+  const d = opts.msgDate ?? '202611300800'
+  segs.push(`UNB+UNOC:3+${opts.sender ?? '91100'}:ZZ+${opts.receiver ?? '21660'}:ZZ+${d.slice(2, 8)}:${d.slice(8)}+REF${opts.docId ?? '1'}++${opts.appRef ?? '23-DDQ-E66-T'}++1'`)
+  const body: string[] = []
+  body.push(`UNH+1+UTILTS:D:02B:UN:${opts.version ?? 'E5SE5A'}'`)
+  body.push(`BGM+E66::260+${opts.docId ?? 'DOC0001'}+9+AB'`)
+  body.push(`DTM+137:${d}:203'`)
+  body.push(`DTM+735:?${opts.tz ?? '+0100'}:406'`)
+  body.push(`MKS+23+E02::260'`)
+  body.push(`NAD+MS+${opts.sender ?? '91100'}:SVK:260'`)
+  body.push(`NAD+MR+${opts.receiver ?? '21660'}:SVK:260'`)
+  body.push(`NAD+${opts.role ?? 'DDQ'}'`)
+  for (const t of opts.txs) {
+    body.push(`IDE+24+${t.id}'`)
+    body.push(`LOC+172+${t.mp ?? '735999260731000007'}::9'`)
+    body.push(`LOC+239+TES:SVK:260'`)
+    body.push(`LIN+++8716867000030:::9'`)
+    body.push(`DTM+324:${t.start}${t.end}:719'`)
+    body.push(`DTM+597:${t.reg ?? t.end}:203'`)
+    body.push(`DTM+354:${t.res ?? '15'}:${t.resFmt ?? '806'}'`)
+    body.push(`STS+7++${t.reason ?? (opts.role === 'DGI' ? 'E23' : 'E88')}::260'`)
+    body.push(`MEA+AAZ++${t.unit ?? 'KWH'}'`)
+    body.push(`CCI+++E12::260'`)
+    body.push(`CAV+E17::260'`)
+    for (const x of t.extra ?? []) body.push(x)
+    t.values.forEach((v, i) => {
+      body.push(`SEQ++${i + 1}'`)
+      const o = typeof v === 'string' ? { v } : v
+      body.push(`QTY+136:${o.v}'`)
+      if (o.sts) body.push(`STS+8++${o.sts}'`)
+    })
+  }
+  body.push(`UNT+${body.length + 1}+1'`)
+  segs.push(...body)
+  segs.push(`UNZ+1+REF${opts.docId ?? '1'}'`)
+  return ["UNA:+.? '", ...segs].join('\n')
+}
+export function msg(raw: string, o: Partial<EdielMessageRow> & { matched?: string[]; txs?: Tx[] } = {}): EdielMessageRow {
+  const { matched, txs, ...rest } = o as any
+  const base: any = { id: 'a3-probe', message_family: 'UTILTS', message_code: 'E66', direction: 'inbound', environment: 'test', raw_payload: raw, validation_report: null, syntax_check_status: 'not_checked', functional_check_status: 'not_checked', message_received_at: '2026-11-30T08:05:00+01:00', created_at: '2026-11-30T08:05:00+01:00', company_id: '11111111-1111-4111-8111-111111111111', ...rest }
+  if (txs) base.parsed_payload = { utiltsTransactionMatches: txs.map(t => ({ transactionReference: t.id, externalMeteringPointId: t.mp ?? '735999260731000007', externalGridAreaId: 'TES', meteringPointId: (matched ?? []).includes(t.id) ? 'mp-' + t.id : null, gridOwnerId: 'go-1', matchStatus: (matched ?? []).includes(t.id) ? 'matched' : 'unmatched' })) }
+  return base
+}
+export const vals = (n: number, v = '1.234') => Array.from({ length: n }, () => v)

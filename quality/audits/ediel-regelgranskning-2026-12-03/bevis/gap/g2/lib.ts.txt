@@ -1,0 +1,18 @@
+import type {EdielMessageRow} from '@/lib/ediel/types'
+export const seg=(s:string[])=>s.join("'")+"'"
+export function wrap(body:string[],o:{code?:string,appRef?:string,from?:string,to?:string,ref?:string,bgm?:string,ack?:string,unh?:string,ver?:string,dtm?:string}={}){
+  const ref=o.ref??'331403',unh=o.unh??'1'
+  const msg=[`UNH+${unh}+PRODAT:D:97A:UN:${o.ver??'E2SE6A'}`,`BGM+${o.code??'Z04'}+${o.bgm??'205436160319'}+9${o.ack===''?'':'+'+(o.ack??'AB')}`,`DTM+137:${o.dtm??'202612010800'}:203`,'DTM+ZZZ:1:805',`NAD+FR+${o.from??'33333'}:160:SVK+++++++SE`,`NAD+DO+${o.to??'44444'}:160:SVK+++++++SE`,...body]
+  return "UNA:+.? '"+seg([`UNB+UNOC:3+${o.from??'33333'}:ZZ+${o.to??'44444'}:ZZ+261201:0900+${ref}++${o.appRef??'23-DDQ-PRODAT'}++1`,...msg,`UNT+${msg.length+1}+${unh}`,`UNZ+1+${ref}`])
+}
+export const z04obj=(n:string,id:string,li:string,extra:{omit?:RegExp,add?:string[],sub?:string}={})=>{
+  const s=[`LIN+${n}++${id}:::9`,'DTM+92:202612310000:203','DTM+354:1:802','QTY+31:11087:KWH','CCI++Z02','CAV+:::1','CCI++Z04','CAV+Z01','CCI++Z05','CAV+:::5','CCI++Z07','CAV+Z12','CCI++Z12','CAV+:::M','CCI++Z13',`CAV+${extra.sub??'Z22'}`,'CCI++Z16','CAV+:::101','CCI++Z15','CAV+Z31','CCI++Z14','CAV+:::L917','RFF+MG:38230',`RFF+LI:${li}`,'RFF+Z05:SUV','NAD+UD+195705172590:SE2:260++HENRIK HENRIKSSON+VANGATAN 10 LGH 2112+SUNDSVALL++85733+SE',`NAD+IT+${id}::9+++BRAGEGATAN 10+SUNDSVALL++85733+SE`,'NAD+Z02+88888:160:SVK',...(extra.add??[])]
+  return extra.omit?s.filter(x=>!extra.omit!.test(x)):s
+}
+export function row(raw:string,code='Z04',o:Partial<EdielMessageRow>={}):EdielMessageRow{
+  return {id:'00000000-0000-4000-8000-000000000001',company_id:'00000000-0000-4000-8000-0000000000aa',message_received_at:'2026-12-01T08:05:00.000000Z',created_at:'2026-12-01T08:05:00.000000Z',direction:'inbound',message_standard:'edifact',message_family:'PRODAT',message_code:code,raw_payload:raw,parsed_payload:{},validation_report:{},application_reference:'23-DDQ-PRODAT',environment:'test',test_flag:1,sender_ediel_id:'33333',receiver_ediel_id:'44444',status:'received',requires_aperak:true,requires_contrl:true,...o} as EdielMessageRow
+}
+export function brief(d:any){
+  const ap=(d.responsePlan??[]).map((p:any)=>`${p.family}:${p.outcome}${p.applicationErrors?' errs='+JSON.stringify(p.applicationErrors.map((e:any)=>({erc:e.errorCode??e.erc,f:e.fieldNumber??e.field,ftx:e.freeTextCode,t:e.text??e.description,obj:e.objectId??e.meteringPointId,li:e.lineItemReference,all:Object.keys(e).join(',')}))):''} reason=${String(p.reason??'').slice(0,160)}`)
+  return `syntax=${d.syntaxDecision} app=${d.applicationDecision} func=${d.functionalDecision} disp=${JSON.stringify(d.prodatProcessingDisposition)?.slice(0,300)}\n  plan=${ap.join('\n       ')}\n  issues=${JSON.stringify((d.issues??[]).map((i:any)=>`${i.layer}/${i.severity}/${i.code}/${String(i.description).slice(0,90)}`)).slice(0,1500)}`
+}

@@ -1,0 +1,24 @@
+Z04H (Z25) base => syn=accepted app=manual_review C=positive A=- [] iss=["CANONICAL_POLICY_RESOLUTION_FAILED"]
+Z04C (Z24) base => syn=accepted app=accepted C=positive A=positive [] iss=[]
+   WIRE BGM+++34 | DTM+137:202612070904:203 | DTM+178:202609221100:203 | RFF+ACW:BASE | ERC+100::260 | FTX+AAO+++OK | RFF+Z07:735123456789012345 | RFF+LI:CASE-1
+Z04L 302 = 210 => syn=accepted app=accepted C=positive A=positive [] iss=[]
+Z04L 302 != 210 => syn=accepted app=accepted C=positive A=positive [] iss=[]
+Z04L 302 bad date => syn=accepted app=rejected C=positive A=negative ["42/302/Felaktigt Rapportstartdatum 202613020000"] iss=["FIELD_MATRIX_FIELD_FORMAT_INVALID"]
+Z04L no 210 => syn=accepted app=rejected C=positive A=negative ["41/210/Avtal, startdatum saknas"] iss=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04L no 214 (meter readings in UTILTS) => syn=accepted app=accepted C=positive A=positive [] iss=[]
+Z04L no 222 => syn=accepted app=rejected C=positive A=negative ["41/222/Rapporteringsfrekvens saknas"] iss=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04L no 242 => syn=accepted app=rejected C=positive A=negative ["41/242/Produktkod saknas"] iss=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04L no 260 => syn=accepted app=rejected C=positive A=negative ["41/260/Nätområdesid saknas"] iss=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04L no 262 => syn=accepted app=rejected C=positive A=negative ["41/262/Balansansvarig saknas"] iss=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+Z04L no 213 => syn=accepted app=rejected C=positive A=negative ["41/213/Uppskattad årsenergi saknas"] iss=["FIELD_MATRIX_REQUIRED_FIELD_MISSING","PRODAT_DEPENDENT_FIELD_MISSING"]
+Z04L 208 wrong => syn=accepted app=accepted C=positive A=positive [] iss=[]
+   WIRE BGM+++34 | DTM+137:202612070904:203 | DTM+178:202609221100:203 | RFF+ACW:BASE | ERC+100::260 | FTX+AAO+++OK | RFF+Z07:735123456789012345 | RFF+LI:CASE-1
+Z04L 205 future => syn=accepted app=accepted C=positive A=positive [] iss=[]
+Z04L 313 missing => syn=accepted app=rejected C=positive A=negative ["41/313/Kvittensbegäran saknas"] iss=["FIELD_MATRIX_REQUIRED_FIELD_MISSING"]
+   WIRE BGM+++27 | DTM+137:202612070904:203 | DTM+178:202609221100:203 | RFF+ACW:BASE | ERC+41::260 | FTX+AAO++313::260+Kvittensbegäran saknas
+Z04L 313 NA => syn=accepted app=accepted C=positive A=positive [] iss=[]
+Z04L 2 objects one bad => THROW APERAK_PRODAT_OBJECT_OUTCOME_MISSING
+Z04L unknown 202 Z99 => syn=accepted app=rejected C=positive A=negative ["42/202/Felaktigt Meddelandenamn Z99"] iss=["CANONICAL_POLICY_RESOLUTION_FAILED","PRODAT_HEADER_202_POLICY"]
+   WIRE BGM+++27 | DTM+137:202612070904:203 | DTM+178:202609221100:203 | RFF+ACW:BASE | ERC+42::260 | FTX+AAO++202::260+Felaktigt Meddelandenamn Z99
+Z04L Z08 received (not impl) => syn=accepted app=rejected C=positive A=negative ["42/223/Felaktigt Transaktionstyp (undertyp) Z22"] iss=["CANONICAL_POLICY_RESOLUTION_FAILED","PRODAT_TRANSACTION_REASON_INVALID"]
+   WIRE BGM+++34 | DTM+137:202612070904:203 | DTM+178:202609221100:203 | RFF+ACW:BASE | ERC+42::260 | FTX+AAO++223::260+Felaktigt Transaktionstyp (undertyp) Z22 | RFF+Z07:735123456789012345 | RFF+LI:CASE-1

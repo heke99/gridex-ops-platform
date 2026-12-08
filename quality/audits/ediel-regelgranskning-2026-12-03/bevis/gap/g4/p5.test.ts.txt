@@ -1,0 +1,24 @@
+import fs from 'node:fs'
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { buildAperakDraft } from '@/lib/ediel/ack'
+import { wire, msg, vals, day, type Tx, type Opt } from './g'
+const out: string[] = []
+function rt(o: Opt, m: any = {}) {
+  const row = msg(m.raw ?? wire(o), { txs: o.txs, code: o.code, ...m, raw: undefined })
+  const pol: any = resolveCanonicalMessagePolicy(row, undefined, { admissionAt: row.message_received_at } as any)
+  return { row, r: runUtiltsRuntimeForMessage(row, { canonicalPolicy: pol }) }
+}
+const R = (v: string, t: string, reg = 'AES:901', mg?: string): any => ({ v, q: '220', pre: [`RFF+${reg}'`, ...(mg ? [`RFF+MG:${mg}'`] : [])], post: [`DTM+597:${t}:203'`, `CCI+++E22::260'`, `CAV+E27::260'`] })
+const mon = (extra: Partial<Tx> = {}): Tx => ({ id: 'TX1', start: '202611010000', end: '202612010000', res: '1', resFmt: '802', values: ['412'], reg: '202612010000', ...extra })
+it('p5', () => {
+  const show = (n: string, f: () => any) => { try { out.push('### ' + n + '\n' + JSON.stringify(f())) } catch (e: any) { out.push('### ' + n + '\nTHROW ' + e.message) } }
+  show('a dubblerad mätarställning: APERAK-fel', () => rt({ txs: [mon({ values: ['412', R('1000', '202611010000', 'AES:201', 'M123'), R('1000', '202611010000', 'AES:201')] })] }).r.ackPlan.aperakApplicationErrors)
+  show('b decimalkomma 1,234', () => rt({ txs: [day({ values: ['1,234', ...vals(95)] })] }).r.ackPlan.aperakApplicationErrors)
+  show('c roll NAD saknas', () => { const x = rt({ txs: [day()], role: null, appRef: '23-DDQ-E66-T' }); return [x.r.validation.classification, x.r.validation.issues.map((i: any) => i.code)] })
+  show('d roll NAD+DGI men appref DDQ', () => { const x = rt({ txs: [day()], role: 'DGI', appRef: '23-DDQ-E66-T' }); return [x.r.validation.classification, x.r.validation.issues.map((i: any) => i.code), x.r.transactionDispositions.map((d: any) => d.disposition)] })
+  show('e fel dokumenttyp i BGM (E66:SVK:260)', () => { const x = rt({ txs: [day()], bgmCode: 'E66:SVK:260' }); return [x.r.validation.classification, x.r.ackPlan.aperakApplicationErrors] })
+  show('f S02 positivt APERAK DOC-segment', () => { const s02: Tx = { id: 'TX1', start: '202701010000', end: '202801010000', res: '1', resFmt: '802', reg: '202612030000', regQ: '368', reason: 'Z01', cci: null, values: Array.from({ length: 12 }, (_, i) => ({ v: String(100 + i), q: '135' })) }; const x = rt({ code: 'S02', txs: [s02] }); const d: any = buildAperakDraft({ sourceMessage: x.row, outcome: 'positive', messageText: 'OK', ackScope: 'transaction', relatedTransactionReference: 'TX1' }); return String(d.rawPayload).split("'").filter((s: string) => /DOC|UNB|NAD/.test(s)) })
+  show('g mottaget UTILTS-ERR: kvittensplan', () => { const raw = ["UNA:+.? '", "UNB+UNOC:3+91100:ZZ+21660:ZZ+261203:0705+REFE1++23-DDQ-E73-T++1'", "UNH+1+UTILTS:D:02B:UN:E5SE5A'", "BGM+ERR::260+ERRDOC1+9+AB'", "DTM+137:202612030705:203'", "DTM+735:?+0100:406'", "MKS+23+E02::260'", "NAD+MS+91100:SVK:260'", "NAD+MR+21660:SVK:260'", "NAD+DDQ'", "IDE+24+ERRTX1'", "LOC+172+735999260731000007::9'", "DTM+324:202612020000202612030000:719'", "STS+7++E88::260'", "STS+E01::260+41+E10::260'", "RFF+TN:OURTX1'", "RFF+E73:OURDOC1'", "UNT+15+1'", "UNZ+1+REFE1'"].join('\n'); const row = msg(raw, { code: 'ERR', message_family: 'UTILTS_ERR' }); let pol: any; try { pol = resolveCanonicalMessagePolicy(row, undefined, { admissionAt: row.message_received_at } as any) } catch (e: any) { return 'POLICY_THROW ' + e.message } const r = runUtiltsRuntimeForMessage({ ...row, message_family: 'UTILTS' } as any, { referenceDate: row.message_received_at! }); return [pol?.family, pol?.code, r.validation.classification, r.ackPlan.shouldSendAperak, r.ackPlan.aperakOutcome, r.ackPlan.shouldSendUtiltsErr] })
+  fs.writeFileSync(new URL('./p5.out', import.meta.url), out.join('\n') + '\n')
+}, 120000)

@@ -1,0 +1,14 @@
+import fs from 'node:fs'
+import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
+import { contrlSourceEnvelope } from '@/lib/ediel/contrlEngine'
+const out: string[] = []
+const body = `UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+DOCA+9+AB'DTM+137:202612031000:203'NAD+MS+11111::260'NAD+DO+22222::260'LIN+1++735999000000000011:::9'DTM+92:202612150000:203'RFF+LI:TXA'UNT+9+1'`
+const mk = (tail: string) => `UNA:+.? 'UNB+UNOC:3+11111:ZZ+22222:ZZ+261203:1000+ICHT++23-DDQ-PRODAT${tail}'${body}UNZ+1+ICHT'`
+it('ti', () => {
+  for (const t of ['++1++1', '++1', '++1++0', '++1++2', '']) {
+    const raw = mk(t); const r = validateEdifactSyntax({ raw_payload: raw, message_family: 'PRODAT', message_code: 'Z04', status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null } as never)
+    let env = ''; try { env = JSON.stringify(contrlSourceEnvelope(raw).testIndicator) } catch { env = 'THROW' }
+    out.push(`UNB tail [${t}] syntax ok=${r.ok} ${JSON.stringify(r.issues.map(i => i.code))} contrlTestIndicator=${env}`)
+  }
+  fs.writeFileSync(new URL('./ti.out', import.meta.url), out.join('\n'))
+})

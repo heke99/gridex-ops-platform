@@ -1,0 +1,150 @@
+### 01 giltigt dygn DDQ/E88 96
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 02 tz +0200 (UTL-U13)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 03 tz saknas
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_TIMEZONE_MISSING/ERC41/f206/\"MANDATORY FIELD MISSING\"@-"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":true}}
+### 04 framtida meddelandedatum 205 (UTL-03)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_MESSAGE_DATE_INVALID/ERC42/f205/\"INCORRECT DATA 202612040705\"@-"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":true}}
+### 05 framtida leveransperiod 245 (UTL-03)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 06 framtida registreringstid 512 (UTL-03)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 07 slut före start (UTL-04)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 08 start = slut (UTL-02/U16)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 09 två dygn kvart i en transaktion, E88 dygnsavräknad (UTL-04/U25)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 10 slut senare än registreringstid (UTL-04/U26)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 11 95 värden (UTL-05)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_E66_OBSERVATION_COUNT_MISMATCH/E87@TX1","e/functional/UTILTS_DST_INTERVAL_COUNT_MISMATCH/E87/ERC41/f512/\"MANDATORY FIELD MISSING\"@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E87"],"contrl":"positive","hdr":false}}
+### 12 4 decimaler kvart (UTL-06)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_QUANTITY_PRECISION_INVALID/E51@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E51"],"contrl":"positive","hdr":false}}
+### 13 månad med decimaler (UTL-06)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["w/application/UTILTS_E66_ENERGY_ONLY_WITHOUT_METER_READING/ERC41/f514/\"MANDATORY FIELD MISSING\"@TX1","e/functional/UTILTS_QUANTITY_PRECISION_INVALID/E51@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E51"],"contrl":"positive","hdr":false}}
+### 14 enhet XXX okänd (UTL-07: APERAK 42 f264)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_STANDARD_ENERGY_UNIT_REQUIRED/E73@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E73"],"contrl":"positive","hdr":false}}
+### 15 enhet MWH giltig men fel för serien (UTL-07: E73)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_STANDARD_ENERGY_UNIT_REQUIRED/E73@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E73"],"contrl":"positive","hdr":false}}
+### 16 reaktiv produkt …047 med K3 (UTL-N54)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 17 reaktiv produkt …047 med KWH (bör ge E73)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 18 aktiv produkt med K3 (bör ge E73)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_STANDARD_ENERGY_UNIT_REQUIRED/E73@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E73"],"contrl":"positive","hdr":false}}
+### 19 NULL + STS+8+46
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 20 NULL utan status
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_MISSING_QUANTITY_QUALITY_REQUIRED/ERC41/f520/\"MANDATORY FIELD MISSING\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 21 status 56
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 22 status 21
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 23 status 99 ogiltig kod (UTL-11/U22)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 24 status 113 i E66
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 25 status 125 i E66
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 26 värde med status 46
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 27 negativt energivärde -1.5 i E66
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 28 orimligt stort värde 999999999.999 (MV-H01)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 29 RFF+TN felaktigt värde (UTL-10)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 30 RFF+TN:P
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 31 RFF fel kvalificerare ZZ (UTL-U23)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 32 DDQ anledning E44 (UTL-N55)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 33 DDQ anledning E23 (UTL-N55)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 34 två anledningar i samma meddelande (UTL-U1)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_PACKAGING_MIXED_REASONS/ERC42/f223/\"INCORRECT DATA E88\"@TX1","e/application/UTILTS_PACKAGING_MIXED_REASONS/ERC42/f223/\"INCORRECT DATA E44\"@TX2"],"disp":["TX1:guide_rejected:negative_aperak","TX2:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 35 BGM 1225=5 (UTL-U10)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 36 BGM 4343=NA (UTL-U10)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 37 BGM 4343 saknas
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_ACK_REQUEST_MISSING/ERC41/f313/\"MANDATORY FIELD MISSING\"@-"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":true}}
+### 38 version E5SE4A (UTL-U12)
+{"POLICY_THROW":"ediel_guide_resolution_missing:UTILTS:2026-12-03:E5SE4A","THROW":"ediel_guide_resolution_missing:UTILTS:2026-12-03:E5SE4A"}
+### 39 två UNH i en UNB (UTL-U1)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_PACKAGING_MESSAGE_COUNT/ERC42/fUNH/0062/\"INCORRECT DATA 1\"@TX1","e/application/UTILTS_PACKAGING_MESSAGE_COUNT/ERC42/fUNH/0062/\"INCORRECT DATA 2\"@TX9"],"disp":["TX1:guide_rejected:negative_aperak","TX9:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 40 kvart + månad i samma meddelande (UTL-U1)
+{"pol":"25-A-5","cls":"application_rejected","issues":["w/application/UTILTS_E66_ENERGY_ONLY_WITHOUT_METER_READING/ERC41/f514/\"MANDATORY FIELD MISSING\"@TX2","e/application/UTILTS_PACKAGING_MIXED_RESOLUTIONS/ERC42/f508/\"INCORRECT DATA 15\"@TX1","e/application/UTILTS_PACKAGING_MIXED_RESOLUTIONS/ERC42/f508/\"INCORRECT DATA 1\"@TX2"],"disp":["TX1:guide_rejected:negative_aperak","TX2:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 41 delmånad 1:802, en observation (UTL-N44)
+{"pol":"25-A-5","cls":"accepted","issues":["w/application/UTILTS_E66_ENERGY_ONLY_WITHOUT_METER_READING/ERC41/f514/\"MANDATORY FIELD MISSING\"@TX1"],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 42 månad: energi + 2 mätarställningar ett register
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 43 månad: slutställning lägre än start (UTL-U19)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 44 månad: summa registerdiff ≠ energi (UTL-U19)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 45 månad: två register, en energi (UTL-N43)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 46 mätarställningar FÖRE energin (UTL-N41/U24)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 47 mätarställning utanför leveransperioden (UTL-N66: E50)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 48 samma mätarställning och tid två gånger (UTL-U24)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_METER_READING_DUPLICATED/ERC42/f517/\"INCORRECT DATA\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 49 blandade block energi/ställning/energi (UTL-U24)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_OBSERVATION_BLOCK_NOT_CONTIGUOUS/ERC42/fQTY/6063/\"INCORRECT DATA\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 50 saknat värde månad: QTY+220:NULL + QTY+136:NULL+STS 46 (MV-N20/N50)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 51 hel månad kvartsvärden 2880 (UTL-N45)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 52 del av dygn 00:00–08:15, 33 värden (UTL-N46)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak","TX2:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 53 NAD-ordning roll,MR,MS (UTL-N41)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 54 tre tx: ok / anvisningsfel (STS+7 saknas) / funktionsfel (95 värden) (ACK-U29)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/application/UTILTS_FIELD_223_MISSING/ERC41/f223/\"MANDATORY FIELD MISSING\"@TX2","e/functional/UTILTS_E66_OBSERVATION_COUNT_MISMATCH/E87@TX3","e/functional/UTILTS_DST_INTERVAL_COUNT_MISMATCH/E87/ERC41/f512/\"MANDATORY FIELD MISSING\"@TX3"],"disp":["TX1:accepted:positive_aperak","TX2:guide_rejected:negative_aperak","TX3:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E87"],"contrl":"positive","hdr":false}}
+### 55 okänd anläggning (E10)
+{"pol":"25-A-5","cls":"functional_rejected","issues":["e/functional/UTILTS_E66_UNKNOWN_METERING_POINT/E10@TX1"],"disp":["TX1:processability_rejected:utilts_err"],"ack":{"aperak":"none","err":["E10"],"contrl":"positive","hdr":false}}
+### 56 LIN saknas (41)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_FIELD_506_MISSING/ERC41/f506/\"MANDATORY FIELD MISSING\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 57 DTM+597 saknas kvart (41 f512)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_E66_MISSING_REGISTRATION_TIME/ERC41/f512/\"MANDATORY FIELD MISSING\"@TX1","e/application/UTILTS_FIELD_512_MISSING/ERC41/f512/\"MANDATORY FIELD MISSING\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 58 timvärden 60:806 24 st
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 59 produktion CAV E18
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 60 1000 transaktioner (UTL-U3)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":"1000 st: accepted","ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 61 duplicerat transaktions-id inom meddelandet
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak","TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 62 DGI/E23 utan avtalsunderlag (periodicReasonAuthority saknas)
+{"pol":"25-A-5","cls":"internal_review","issues":["w/application/UTILTS_PERIODIC_REASON_SOURCE_UNAVAILABLE@-"],"disp":["TX1:internal_review:none"],"ack":{"aperak":"none","err":"none","contrl":"positive","hdr":false}}
+### 63 DGI/E88
+{"pol":"25-A-5","cls":"internal_review","issues":["w/application/UTILTS_PERIODIC_REASON_SOURCE_UNAVAILABLE@-"],"disp":["TX1:internal_review:none"],"ack":{"aperak":"none","err":"none","contrl":"positive","hdr":false}}
+### 64 MKS skede E03 för E66
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 65 MKS skede E04 för E66 (UTL-U14: fel)
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 66 Z06F nollvärden 96 x 0
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 67 anläggnings-id saknas (LOC+172)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_PROFILE_METERING_POINT_MISSING/ERC41/f209/\"MANDATORY FIELD MISSING\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 68 nätområde saknas
+{"pol":"25-A-5","cls":"accepted","issues":[],"disp":["TX1:accepted:positive_aperak"],"ack":{"aperak":"positive","err":"none","contrl":"positive","hdr":false}}
+### 70 S02 tolv månader (UTL-N57)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_FIELD_513_FORBIDDEN/ERC42/f513/\"INCORRECT DATA\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 71 S02 elva månader
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_FIELD_513_FORBIDDEN/ERC42/f513/\"INCORRECT DATA\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 72 S02 negativt värde (MV-H11)
+{"pol":"25-A-5","cls":"application_rejected","issues":["e/application/UTILTS_FIELD_513_FORBIDDEN/ERC42/f513/\"INCORRECT DATA\"@TX1"],"disp":["TX1:guide_rejected:negative_aperak"],"ack":{"aperak":"negative","err":"none","contrl":"positive","hdr":false}}
+### 73 S03 negativt andelstal (UTL-U17/N58: korrekt)
+{"pol":"25-A-5","cls":"syntax_rejected","issues":["e/syntax/UNSM_MESSAGE_STRUCTURE_INVALID@-"],"disp":["TX1:syntax_rejected:negative_contrl"],"ack":{"aperak":"none","err":"none","contrl":"negative","hdr":false}}
+### 74 S03 positivt andelstal
+{"pol":"25-A-5","cls":"syntax_rejected","issues":["e/syntax/UNSM_MESSAGE_STRUCTURE_INVALID@-"],"disp":["TX1:syntax_rejected:negative_contrl"],"ack":{"aperak":"none","err":"none","contrl":"negative","hdr":false}}
+### 75 E31 negativt slutligt andelstal (UTL-N59/N60: korrekt)
+{"pol":"25-A-5","cls":"syntax_rejected","issues":["e/syntax/UNSM_MESSAGE_STRUCTURE_INVALID@-"],"disp":["TX1:syntax_rejected:negative_contrl"],"ack":{"aperak":"none","err":"none","contrl":"negative","hdr":false}}
+### 76 E31 positivt
+{"pol":"25-A-5","cls":"syntax_rejected","issues":["e/syntax/UNSM_MESSAGE_STRUCTURE_INVALID@-"],"disp":["TX1:syntax_rejected:negative_contrl"],"ack":{"aperak":"none","err":"none","contrl":"negative","hdr":false}}

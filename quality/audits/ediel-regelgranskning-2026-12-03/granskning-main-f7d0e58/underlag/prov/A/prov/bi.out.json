@@ -1,0 +1,13 @@
+{
+ "korrekt_nytt_id": "GODTAS rows=1",
+ "ingen_andring": "GODTAS rows=1",
+ "nytt_id_utan_kodlista": "GODTAS rows=1",
+ "kodlista_utan_nytt_id": "GODTAS rows=1",
+ "ny_kodlista_ogiltig": "GODTAS rows=1",
+ "nytt_id_9_ej_gsrn": "GODTAS rows=1",
+ "nytt_omrade_lika": "GODTAS rows=1",
+ "nytt_natforetag_ogiltigt": "GODTAS rows=1",
+ "dubblett_anlaggning": "GODTAS rows=2",
+ "d08_ifyllt": "AVVISAS ai_list_bi_unused_field_present",
+ "d03_ogiltig": "AVVISAS ai_list_detail_object_invalid"
+}

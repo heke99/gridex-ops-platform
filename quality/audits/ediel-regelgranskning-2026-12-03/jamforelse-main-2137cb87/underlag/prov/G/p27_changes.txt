@@ -1,0 +1,396 @@
+202 | 1 Z01L 
+    Ange Z01 i BGM/C002/1001. Kombinationen med fält 223=Z22 identifierar Z01L.
+202 | 1 Z01LK 
+    Ange Z01 i BGM/C002/1001. Kombinationen med fält 223=Z23 identifierar Z01LK.
+202 | 1 Z02L 
+    Ange Z02 i BGM/C002/1001. Kombinationen med fält 223=Z22 identifierar Z02L.
+202 | 1 Z02LK 
+    Ange Z02 i BGM/C002/1001. Kombinationen med fält 223=Z23 identifierar Z02LK.
+202 | 1 Z03L 
+    Ange Z03 i BGM/C002/1001. Kombinationen med fält 223=Z22 identifierar Z03L.
+202 | 1 Z03LK 
+    Ange Z03 i BGM/C002/1001. Kombinationen med fält 223=Z23 identifierar Z03LK.
+202 | 1 Z03C 
+    Ange Z03 i BGM/C002/1001. Kombinationen med fält 223=Z24 identifierar Z03C.
+202 | 1 Z03-Z25 
+    Ange Z03 i BGM/C002/1001. Kombinationen med fält 223=Z25 identifierar Z03-Z25.
+202 | 1 Z04L 
+    Ange Z04 i BGM/C002/1001. Kombinationen med fält 223=Z22 identifierar Z04L.
+202 | 1 Z04LK 
+    Ange Z04 i BGM/C002/1001. Kombinationen med fält 223=Z23 identifierar Z04LK.
+202 | 1 Z04C 
+    Ange Z04 i BGM/C002/1001. Kombinationen med fält 223=Z24 identifierar Z04C.
+202 | 1 Z04-Z25 
+    Ange Z04 i BGM/C002/1001. Kombinationen med fält 223=Z25 identifierar Z04-Z25.
+202 | 1 Z04A 
+    Ange Z04 i BGM/C002/1001. Kombinationen med fält 223=Z26 identifierar Z04A.
+202 | 1 Z04D 
+    Ange Z04 i BGM/C002/1001. Kombinationen med fält 223=Z70 identifierar Z04D.
+202 | 1 Z05L 
+    Ange Z05 i BGM/C002/1001. Kombinationen med fält 223=Z22 identifierar Z05L.
+202 | 1 Z05LK 
+    Ange Z05 i BGM/C002/1001. Kombinationen med fält 223=Z23 identifierar Z05LK.
+202 | 1 Z05C 
+    Ange Z05 i BGM/C002/1001. Kombinationen med fält 223=Z24 identifierar Z05C.
+202 | 1 Z05-Z25 
+    Ange Z05 i BGM/C002/1001. Kombinationen med fält 223=Z25 identifierar Z05-Z25.
+202 | 1 Z06G 
+    Ange Z06 i BGM/C002/1001. Kombinationen med fält 223=E32 identifierar Z06G.
+202 | 1 Z06E 
+    Ange Z06 i BGM/C002/1001. Kombinationen med fält 223=E34 identifierar Z06E.
+202 | 1 Z06F 
+    Ange Z06 i BGM/C002/1001. Kombinationen med fält 223=E64 identifierar Z06F.
+202 | 1 Z08LK 
+    Ange Z08 i BGM/C002/1001. Kombinationen med fält 223=Z23 identifierar Z08LK.
+202 | 1 Z08H 
+    Ange Z08 i BGM/C002/1001. Kombinationen med fält 223=Z25 identifierar Z08H.
+202 | 1 Z09G 
+    Ange Z09 i BGM/C002/1001. Kombinationen med fält 223=E32 identifierar Z09G.
+202 | 1 Z09E 
+    Ange Z09 i BGM/C002/1001. Kombinationen med fält 223=E34 identifierar Z09E.
+202 | 1 Z09F 
+    Ange Z09 i BGM/C002/1001. Kombinationen med fält 223=E64 identifierar Z09F.
+202 | 1 Z09B 
+    Ange Z09 i BGM/C002/1001. Kombinationen med fält 223=Z27 identifierar Z09B.
+202 | 1 Z09D 
+    Ange Z09 i BGM/C002/1001. Kombinationen med fält 223=Z70 identifierar Z09D.
+202 | 1 Z10M 
+    Ange Z10 i BGM/C002/1001. Kombinationen med fält 223=E58 identifierar Z10M.
+202 | 1 Z13V 
+    Ange Z13 i BGM/C002/1001. Kombinationen med fält 223=S17 identifierar Z13V.
+202 | 1 Z13VH 
+    Ange Z13 i BGM/C002/1001. Kombinationen med fält 223=S18 identifierar Z13VH.
+202 | 1 Z13S 
+    Ange Z13 i BGM/C002/1001. Kombinationen med fält 223=S19 identifierar Z13S.
+202 | 1 Z14V 
+    Ange Z14 i BGM/C002/1001. Kombinationen med fält 223=S17 identifierar Z14V.
+202 | 1 Z14VH 
+    Ange Z14 i BGM/C002/1001. Kombinationen med fält 223=S18 identifierar Z14VH.
+202 | 1 Z14S 
+    Ange Z14 i BGM/C002/1001. Kombinationen med fält 223=S19 identifierar Z14S.
+202 | 1 Z14N 
+    Ange Z14 i BGM/C002/1001. Kombinationen med fält 223=Z96 identifierar Z14N.
+202 | 1 Z15V 
+    Ange Z15 i BGM/C002/1001. Kombinationen med fält 223=S17 identifierar Z15V.
+202 | 1 Z15VH 
+    Ange Z15 i BGM/C002/1001. Kombinationen med fält 223=S18 identifierar Z15VH.
+202 | 1 Z15S 
+    Ange Z15 i BGM/C002/1001. Kombinationen med fält 223=S19 identifierar Z15S.
+202 | 1 Z15C 
+    Ange Z15 i BGM/C002/1001. Kombinationen med fält 223=Z24 identifierar Z15C.
+202 | 1 Z18V 
+    Ange Z18 i BGM/C002/1001. Kombinationen med fält 223=S17 identifierar Z18V.
+202 | 1 Z18S 
+    Ange Z18 i BGM/C002/1001. Kombinationen med fält 223=S19 identifierar Z18S.
+203 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+204 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+205 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+206 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+207 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+208 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+209 | 1 Z13S 
+    Bygg LIN/1082 utan C212. Begäran identifierar kunden och ärendet; om en extra punkt mottas tillför det ingen tillståndsgrund.
+209 | 3 Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval.
+210 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+211 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+212 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+213 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+214 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+215 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+216 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+217 | 1 Z14S 
+    Ange bekräftad kvartsmätning med CCI++Z04 följt av CAV+Z04. Z03 i begäran (Z13S) godtas, men positivt Z14S bekräftar alltid Z04 och 15:806 (§2.3 s. 36).
+217 | 1 Z13S 
+    Bygg CCI++Z04 följt av CAV+Z04 i eget Z13S-objekt (§2.3 s. 36: "Enbart ... mätmetod 15 minuter förekommer vid energidelning"). Bil. 5 s. 139 visar CAV+Z03 när nätägaren avgör; vi sänder ändå Z04. Mottagen Z03 godtas (modell s. 33). §2.3 avser utfallet vid energidelning: kvart, bekräftat med Z04 och 
+217 | 2 Z15S,Z18S 
+    Utelämna vid avslutsmeddelandet. Det underliggande energidelningsflödets mätmetod och tidslängd styr rapporteringen och tillhör ej denna fältuppsättning.
+217 | 1 Z13V 
+    Z13V: Z04 vid avtal om kvart och Z03 när nätföretaget avgör. S18 för historik används inte för energidelning. Ny energidelningsbegäran i 27.A har varianten Z13S.
+217 | 1 Z13VH 
+    Z13VH: Z04 vid avtal om kvart och Z03 när nätföretaget avgör. S18 för historik används inte för energidelning. Ny energidelningsbegäran i 27.A har varianten Z13S.
+218 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+219 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+220 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+222 | 1 Z14S 
+    Ange den bekräftade frekvensen. SG14/CCI++Z12 följt av CAV+:::<kod>, första 7110. 222 anger överföringsintervall och skils från observationslängden 508. D betyder dygn och är koden i energidelningsexemplen. Q betyder kvartal.
+222 | 1 Z13S 
+    Ange önskad rapporteringsfrekvens. SG14/CCI++Z12 följt av CAV+:::<kod>, första 7110. 222 anger överföringsintervall och skils från observationslängden 508. D betyder dygn och är koden i energidelningsexemplen. Q betyder kvartal.
+222 | 2 Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+223 | 1 Z06G 
+    Bygg CCI++Z13 följt av CAV+E32. Kontrollera tillåtlig kombination med BGM/1001=Z06 och variantens affärsvillkor.
+223 | 1 Z09G 
+    Bygg CCI++Z13 följt av CAV+E32. Kontrollera tillåtlig kombination med BGM/1001=Z09 och variantens affärsvillkor.
+223 | 1 Z06E 
+    Bygg CCI++Z13 följt av CAV+E34. Kontrollera tillåtlig kombination med BGM/1001=Z06 och variantens affärsvillkor. Den tryckta översiktens Z34 är en källavvikelse.
+223 | 1 Z09E 
+    Bygg CCI++Z13 följt av CAV+E34. Kontrollera tillåtlig kombination med BGM/1001=Z09 och variantens affärsvillkor. Den tryckta översiktens Z34 är en källavvikelse.
+223 | 1 Z10M 
+    Bygg CCI++Z13 följt av CAV+E58. Kontrollera tillåtlig kombination med BGM/1001=Z10 och variantens affärsvillkor.
+223 | 1 Z06F 
+    Bygg CCI++Z13 följt av CAV+E64. Kontrollera tillåtlig kombination med BGM/1001=Z06 och variantens affärsvillkor.
+223 | 1 Z09F 
+    Bygg CCI++Z13 följt av CAV+E64. Kontrollera tillåtlig kombination med BGM/1001=Z09 och variantens affärsvillkor.
+223 | 1 Z13V 
+    Bygg CCI++Z13 följt av CAV+S17. Kontrollera tillåtlig kombination med BGM/1001=Z13 och variantens affärsvillkor. Avser ordinarie mätvärdesrapportering i 27.A. För tillämplig energidelning välj S19.
+223 | 1 Z14V 
+    Bygg CCI++Z13 följt av CAV+S17. Kontrollera tillåtlig kombination med BGM/1001=Z14 och variantens affärsvillkor. Avser ordinarie mätvärdesrapportering i 27.A. För tillämplig energidelning välj S19.
+223 | 1 Z15V 
+    Bygg CCI++Z13 följt av CAV+S17. Kontrollera tillåtlig kombination med BGM/1001=Z15 och variantens affärsvillkor. Avser ordinarie mätvärdesrapportering i 27.A. För tillämplig energidelning välj S19.
+223 | 1 Z18V 
+    Bygg CCI++Z13 följt av CAV+S17. Kontrollera tillåtlig kombination med BGM/1001=Z18 och variantens affärsvillkor. Avser ordinarie mätvärdesrapportering i 27.A. För tillämplig energidelning välj S19.
+223 | 1 Z13VH 
+    Bygg CCI++Z13 följt av CAV+S18. Kontrollera tillåtlig kombination med BGM/1001=Z13 och variantens affärsvillkor.
+223 | 1 Z14VH 
+    Bygg CCI++Z13 följt av CAV+S18. Kontrollera tillåtlig kombination med BGM/1001=Z14 och variantens affärsvillkor.
+223 | 1 Z15VH 
+    Bygg CCI++Z13 följt av CAV+S18. Kontrollera tillåtlig kombination med BGM/1001=Z15 och variantens affärsvillkor.
+223 | 1 Z13S 
+    Bygg CCI++Z13 följt av CAV+S19 i Z13S. Kombinationen kräver energidelning, svensk el och aktiv 27.A-profil. För vanlig rapportering välj relevant S17/S18-gren.
+223 | 1 Z14S 
+    Bygg CCI++Z13 följt av CAV+S19 i Z14S. Kombinationen kräver energidelning, svensk el och aktiv 27.A-profil. För vanlig rapportering välj relevant S17/S18-gren.
+223 | 1 Z15S 
+    Bygg CCI++Z13 följt av CAV+S19 i Z15S. Kombinationen kräver energidelning, svensk el och aktiv 27.A-profil. För vanlig rapportering välj relevant S17/S18-gren.
+223 | 1 Z18S 
+    Bygg CCI++Z13 följt av CAV+S19 i Z18S. Kombinationen kräver energidelning, svensk el och aktiv 27.A-profil. För ordinarie avslutsbegäran med BGM Z18 väljs Z18V/S17.
+223 | 1 Z01L 
+    Bygg CCI++Z13 följt av CAV+Z22. Kontrollera tillåtlig kombination med BGM/1001=Z01 och variantens affärsvillkor.
+223 | 1 Z02L 
+    Bygg CCI++Z13 följt av CAV+Z22. Kontrollera tillåtlig kombination med BGM/1001=Z02 och variantens affärsvillkor.
+223 | 1 Z03L 
+    Bygg CCI++Z13 följt av CAV+Z22. Kontrollera tillåtlig kombination med BGM/1001=Z03 och variantens affärsvillkor.
+223 | 1 Z04L 
+    Bygg CCI++Z13 följt av CAV+Z22. Kontrollera tillåtlig kombination med BGM/1001=Z04 och variantens affärsvillkor.
+223 | 1 Z05L 
+    Bygg CCI++Z13 följt av CAV+Z22. Kontrollera tillåtlig kombination med BGM/1001=Z05 och variantens affärsvillkor.
+223 | 1 Z01LK 
+    Bygg CCI++Z13 följt av CAV+Z23. Kontrollera tillåtlig kombination med BGM/1001=Z01 och variantens affärsvillkor.
+223 | 1 Z02LK 
+    Bygg CCI++Z13 följt av CAV+Z23. Kontrollera tillåtlig kombination med BGM/1001=Z02 och variantens affärsvillkor.
+223 | 1 Z03LK 
+    Bygg CCI++Z13 följt av CAV+Z23. Kontrollera tillåtlig kombination med BGM/1001=Z03 och variantens affärsvillkor.
+223 | 1 Z04LK 
+    Bygg CCI++Z13 följt av CAV+Z23. Kontrollera tillåtlig kombination med BGM/1001=Z04 och variantens affärsvillkor.
+223 | 1 Z05LK 
+    Bygg CCI++Z13 följt av CAV+Z23. Kontrollera tillåtlig kombination med BGM/1001=Z05 och variantens affärsvillkor.
+223 | 1 Z08LK 
+    Bygg CCI++Z13 följt av CAV+Z23. Kontrollera tillåtlig kombination med BGM/1001=Z08 och variantens affärsvillkor.
+223 | 1 Z03C 
+    Bygg CCI++Z13 följt av CAV+Z24. Kontrollera tillåtlig kombination med BGM/1001=Z03 och variantens affärsvillkor.
+223 | 1 Z04C 
+    Bygg CCI++Z13 följt av CAV+Z24. Kontrollera tillåtlig kombination med BGM/1001=Z04 och variantens affärsvillkor.
+223 | 1 Z05C 
+    Bygg CCI++Z13 följt av CAV+Z24. Kontrollera tillåtlig kombination med BGM/1001=Z05 och variantens affärsvillkor.
+223 | 1 Z15C 
+    Bygg CCI++Z13 följt av CAV+Z24. Kontrollera tillåtlig kombination med BGM/1001=Z15 och variantens affärsvillkor.
+223 | 1 Z03-Z25 
+    Bygg CCI++Z13 följt av CAV+Z25. Kontrollera tillåtlig kombination med BGM/1001=Z03 och variantens affärsvillkor.
+223 | 1 Z04-Z25 
+    Bygg CCI++Z13 följt av CAV+Z25. Kontrollera tillåtlig kombination med BGM/1001=Z04 och variantens affärsvillkor.
+223 | 1 Z05-Z25 
+    Bygg CCI++Z13 följt av CAV+Z25. Kontrollera tillåtlig kombination med BGM/1001=Z05 och variantens affärsvillkor.
+223 | 1 Z08H 
+    Bygg CCI++Z13 följt av CAV+Z25. Kontrollera tillåtlig kombination med BGM/1001=Z08 och variantens affärsvillkor.
+223 | 1 Z04A 
+    Bygg CCI++Z13 följt av CAV+Z26. Kontrollera tillåtlig kombination med BGM/1001=Z04 och variantens affärsvillkor. Skilj giltig anvisad elhandlare från rollen sistahandsleverantör från 2027-07-01 enligt aktuell verksamhetsregel.
+223 | 1 Z09B 
+    Bygg CCI++Z13 följt av CAV+Z27. Kontrollera tillåtlig kombination med BGM/1001=Z09 och variantens affärsvillkor.
+223 | 1 Z04D 
+    Bygg CCI++Z13 följt av CAV+Z70. Kontrollera tillåtlig kombination med BGM/1001=Z04 och variantens affärsvillkor.
+223 | 1 Z09D 
+    Bygg CCI++Z13 följt av CAV+Z70. Kontrollera tillåtlig kombination med BGM/1001=Z09 och variantens affärsvillkor.
+223 | 1 Z14N 
+    Bygg CCI++Z13 följt av CAV+Z96. Kontrollera tillåtlig kombination med BGM/1001=Z14 och variantens affärsvillkor.
+224 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+225 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+226 | 1 Z15S 
+    Ange avslutsärendets LI. Om beskedet besvarar Z18S, återge begärans LI. Vid självständigt avslutsbesked bind eget LI till samma tillstånd 325 och objekt.
+226 | 1 Z18S 
+    Ange en egen LI för avslutsbegäran. Tillståndets redan etablerade identitet bärs separat i 325. Ett korrelerat Z15S återger avslutsärendets LI.
+226 | 1 Z13S 
+    Sätt unik ärendereferens i RFF+LI per begäran. Nätet återger denna i det matchade Z14-svaret. 261 är referens till avtal/fullmakt.
+226 | 1 Z14S 
+    Återge LI från den egna matchade Z13S-begäran. Bind till mottagande DGI, nätföretag, kund, tillstånd och berört objekt i tillämpningen.
+227 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+228 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+229 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+231 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+232 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+233 | 1 Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+233 | 3 Z13S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+234 | 1 Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+234 | 3 Z13S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+235 | 1 Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+235 | 3 Z13S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+236 | 1 Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+236 | 3 Z13S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+237 | 1 Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+237 | 3 Z13S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+242 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+249 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+250 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+251 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+252 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+253 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+254 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+258 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+259 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+260 | 3 Z04A,Z04A,Z04A 
+    Ange det giltiga nätområde där mottagaren har den relation som faktiskt gäller, som anvisad leverantör eller sistahandsleverantör. Skilj tidsgräns för affärsroll från profilens giltighet. Följ §2.1 och handboken för rollprövning.
+260 | 3 Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+260 | 1 Z13S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+261 | 1 Z13S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+261 | 3 Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+262 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+301 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+302 | 2 Z13S,Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+302 | 2 Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+303 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+306 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+307 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+308 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+310 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+311 | 29 Z01L,Z01LK,Z02L,Z02LK,Z03L,Z03LK,Z03C,Z04L,Z04LK,Z04C,Z04A,Z04D,Z05L,Z05LK,Z05C,Z06E,Z06F,Z06G,Z08H,Z08LK,Z09B,Z09D,Z09E,Z09F,Z09G,Z10M,Z03-Z25,Z04-Z2 
+    Ange 23-DDQ-PRODAT i UNB/0026 för den svenska elprocessen. Matcha BPI, roll och mottagningsväg. TGT har separat provkonfiguration.
+311 | 13 Z13V,Z13VH,Z14V,Z14VH,Z14N,Z15V,Z15VH,Z15C,Z18V,Z13S,Z14S,Z15S,Z18S 
+    Ange 23-DGI-PRODAT i UNB/0026 för den svenska elprocessen. Matcha BPI, roll och mottagningsväg. TGT har separat provkonfiguration.
+312 | 42 Z01L,Z01LK,Z02L,Z02LK,Z03L,Z03LK,Z03C,Z04L,Z04LK,Z04C,Z04A,Z04D,Z05L,Z05LK,Z05C,Z06E,Z06F,Z06G,Z08H,Z08LK,Z09B,Z09D,Z09E,Z09F,Z09G,Z10M,Z13V,Z13VH,Z14 
+    Sätt UNH/S009 till PRODAT:D:97A:UN:E2SE7A vid tillämplig utgående 27.A. Teknisk övergång hanteras i separat regel; gasprofilen har egen marknadsnyckel.
+313 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+314 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+315 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+316 | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+317 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+318 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+319 | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+321 | 2 Z13S,Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+321 | 2 Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+322 | 1 Z15S 
+    Bygg CCI++Z23 och CAV med status som motsvarar faktiskt tillstånd. A75 betyder ogiltigt eller saknas och A74 giltigt. Z15/positiv statusvärdering är en annan fråga än den tekniska APERAK-kvittensen och tillståndets framtida upphörandetid.
+322 | 1 Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+322 | 2 Z13S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+323 | 2 Z13S,Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval.
+323 | 2 Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+324 | 1 Z18S 
+    Ange styrkt avslutsorsak i CCI++Z25/CAV. B77 syftet uppnått, B78 sluttid uppnådd, B79 återkallat av slutkund, B80 uppsagt. E37 ingår i Z15-modellen, medan Z18-modellen anger endast B77–B80.
+324 | 1 Z15S 
+    Ange styrkt orsak i CCI++Z25/CAV. B77 syftet uppnått, B78 sluttid uppnådd, B79 återkallat av slutkund, B80 uppsagt, E37 ej giltigt nätavtal.
+324 | 2 Z13S,Z14S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+325 | 2 Z15S,Z18S 
+    Ange befintligt och matchat tillstånd i RFF+Z09. Vid nytt avslut av äldre energidelning är fortsatt användning av detta ID implementeringens härledning; motpartens acceptans före drift står som VD-02.
+325 | 1 Z14S 
+    Ange det faktiskt beviljade tillståndets identitet i RFF+Z09. Bind den till varje bekräftat objekt och den relevanta rättigheten.
+325 | 1 Z13S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+326 | 1 Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval.
+326 | 2 Z15S,Z18S 
+    Om tillståndets skapandetid skickas, ange dess faktiskt bevarade tid i DTM+693 med 203. Skapa ingen ny tillståndsstämpel för ett avslutsärende.
+326 | 1 Z13S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+327 | 2 Z15S,Z18S 
+    Ange tjänstens eller rapporteringens upphörandetid i DTM+164:CCYYMMDDHHmm:203. Håll rättighetens användningsstopp och nätets rapportstopp enligt tillämplig process separata.
+327 | 2 Z13S,Z14S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+506 | 2 Z13S,Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+506 | 2 Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+508 | 1 Z14S 
+    Bygg DTM+354:15:806. 15 är tidslängden och 806 betyder minuter. Kontrollera båda; dygn som överföringsintervall i 222 påverkar inte mätperioden.
+508 | 1 Z13S 
+    Utelämna observationslängden i Z13S. Kvartsmätning avser det faktiska utfallet och gör inte DTM+354 till ett förfrågningsfält.
+508 | 2 Z15S,Z18S 
+    Utelämna vid avslutsmeddelandet. Det underliggande energidelningsflödets mätmetod och tidslängd styr rapporteringen och tillhör ej denna fältuppsättning.
+513 | 1 Z14S 
+    Ange bekräftat objekts faktiska riktning via CCI++Z22 och CAV. E18 avser delande produktion, E17 mottagande förbrukning där tillämpligt och E19 kombination/ospecificerat i tillåten gren. Exemplet använder E18.
+513 | 1 Z13S 
+    Bygg CCI++Z22 följt av CAV med E18 för delande produktion, E17 vid behov för mottagande förbrukning eller E19 för kombination/ospecificerat. Exemplet använder E19. Valet i begäran är skilt från varje objekt som faktiskt bekräftas.
+513 | 1 Z13V 
+    För ordinarie begäran anges oftast E19 (kombination/ospecificerat) före kundens val av anläggningar. Tillåten kodlista E17/E18/E19. Tillämpa energidelningens särskilda riktning i S-varianten.
+513 | 1 Z13VH 
+    För ordinarie begäran anges oftast E19 (kombination/ospecificerat) före kundens val av anläggningar. Tillåten kodlista E17/E18/E19. Tillämpa energidelningens särskilda riktning i S-varianten. S18 avser historiska mätvärden och används inte för energidelning.
+513 | 1 Z14V 
+    För ordinarie positiv Z14 bekräftas faktiska objekt och deras riktning. E17 förbrukning, E18 produktion, E19 kombination/ospecificerat enligt den tillämpliga egenskapen. Energidelningsgrenen använder Z14S.
+513 | 1 Z14VH 
+    För ordinarie positiv Z14 bekräftas faktiska objekt och deras riktning. E17 förbrukning, E18 produktion, E19 kombination/ospecificerat enligt den tillämpliga egenskapen. Energidelningsgrenen använder Z14S. S18 avser historiska mätvärden och används inte för energidelning.
+513 | 2 Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+Anläggning | 1 Z14S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+Anläggning | 3 Z13S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.
+Elanvändare | 4 Z13S,Z14S,Z15S,Z18S 
+    Fältnärvaro och affärsvillkor från oförändrad basregel. Läs basregelns tillämpning med detta blads nationella profilval. S-förfarandet följer huvudtypens oförändrade fältstruktur enligt angiven modell.
+Fakturamottagare | 4 Z13S,Z14S,Z15S,Z18S 
+    Utelämna vid sändning. Bedöm ett mottaget extra syntaktiskt giltigt fält enligt den generella mottagningsregeln och undertryck ogrundad affärseffekt.

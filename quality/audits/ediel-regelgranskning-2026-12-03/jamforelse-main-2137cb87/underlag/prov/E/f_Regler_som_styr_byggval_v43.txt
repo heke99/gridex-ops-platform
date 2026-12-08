@@ -1,0 +1,1 @@
+436 V43-REQ-R17 HÄRLEDD APERAK//X gf= P=| APERAK eller tillämpligt ERR ska gå inom 30 minuter från den egna UTILTS-payloadens tillhandahållande. Datasvarets eget CONTRL och applikationsutfall har egna original och klockor. Vid ERR tillbaka ska det själv kvitteras. §3.3 ger ingen allmän 30-minutersfrist för affärsdatasvaret.

@@ -1,0 +1,41 @@
+nr	id	niva_fore	niva	fraga	bedomning	kommentar
+1	V48-B06-LUCKA	LUCKA	KÄLLA	F-021	RÄTT	Regeln återger kontrollens regel och citat; uttrycklig källa, citat och sida finns.
+2	FP-04-LUCKA	LUCKA	KÄLLA	F-039	RÄTT	DELVIS rättad enligt kontrollen: saknat BGM/1004 är syntaxfel (TGT s. 47 och 67), inte positivt CONTRL.
+3	GP7-06-LUCKA	LUCKA	KÄLLA	F-017	RÄTT	Regeln återger kontrollens regel och citat; uttrycklig källa, citat och sida finns.
+4	V37-L654Q-REPORT	LUCKA	KÄLLA	F-057	RÄTT	Summeringsfrågan hänvisas till V47-E-R-GROUP-EQUAL (BESLUT); raden påstår bara den uttryckliga gränsen.
+5	Ö-03	LUCKA	HÄRLEDD	F-019	RÄTT	"HÄRLEDD, eftersom ""inget PRODAT"" följer av att 25–26 §§ inte föreskriver något meddelande. Inmatningsdelen står kvar som parkerad (P-06)."
+6	ES-24-LUCKA	LUCKA	HÄRLEDD	F-012	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+7	V49-SE-R-AGENT	GRIDEX	HÄRLEDD	F-047	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+8	R-S07-530a-001	LUCKA	HÄRLEDD	F-062	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+9	V48-AV-R12	LUCKA	HÄRLEDD	F-051	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+10	V48-SE-F-SHARE-LUCKA	LUCKA	HÄRLEDD	F-036	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+11	WD-07	LUCKA	HÄRLEDD	F-065	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+12	V48-U11	LUCKA	HÄRLEDD	F-014	RÄTT	Delfråga (b) i F-014; att S19 inte upprepas i Z15C följer av att fält 223 bär Z24.
+13	V47-I02-LUCKA	LUCKA	HÄRLEDD	F-062	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+14	RU-06-LUCKA	LUCKA	HÄRLEDD	F-031	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+15	V48-SE-R-EU-METER-DATA	LUCKA	HÄRLEDD	F-049	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+16	V31-KOM-074	LUCKA	BESLUT	F-014	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+17	R-Z01-X-002-LUCKA	LUCKA	BESLUT	F-043	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+18	E34-K-BILAT-OTHER-PARTY-LUCKA	LUCKA	BESLUT	F-022	RÄTT	Hänvisningen till kod 110 är P 27.A §3.3 (rättad från §3.5).
+19	Z04A-BILAT-CLARIFICATION	LUCKA	BESLUT	F-041	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+20	RW-08-LUCKA	LUCKA	BESLUT	F-001	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+21	Z04L-SWEDISH-24H-2027-01-01-LUCKA	LUCKA	BESLUT	F-016	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+22	Z04A-P27-ACK	LUCKA	BESLUT	F-011	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+23	Z1518-K-F226-ORIGINAL-NOTFOUND	LUCKA	BESLUT	F-015	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+24	Z09D-K-DUP-92	LUCKA	BESLUT	F-010	RÄTT	DTM+92 är fält 210 i Z09D; 40/109 och 41/210–211 är uttryckliga, koden för dubbletten är Gridex val.
+25	Z1314-K-TRANS-SWAPPED	LUCKA	BESLUT	F-028	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+26	KRAV-7E88640-LUCKA	LUCKA	BESLUT	F-037	RÄTT	DELVIS rättad enligt kontrollen: bilaga 4 s. 122 ger APERAK-svarets UNB den kod det borde ha varit; för CONTRL samma kod som Gridex val.
+27	MC-14-LUCKA	LUCKA	BESLUT	F-034	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+28	V31-KOM-076	LUCKA	BESLUT	F-014	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+29	V46-B03-LUCKA	LUCKA	BESLUT	F-016	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+30	GT7-02	LUCKA	BESLUT	F-016	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+31	Z05-K-LK-SAME-LI-LUCKA	LUCKA	BESLUT	F-010	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+32	P27-PF-Z04A-260-LUCKA	LUCKA	BESLUT	F-011	RÄTT	Under stickprovet: giltig_till 2027-06-30 stämde inte med regeln, som gäller även efter 2027-07-01; rättat till öppen giltighet före slutbedömningen.
+33	PRODAT-F7C4506	LUCKA	BESLUT	F-011	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+34	U-06-S2-LUCKA	LUCKA	BESLUT	F-005	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+35	TF-08-LUCKA	LUCKA	BESLUT	F-016	RÄTT	"Radens öppna punkt är ägarens tolkning eller Gridex val enligt kontrollen; regeln återger ägarens tolkning, märkningen ""Ägarens beslut 2026-12-06 (F-nnn)"" och källan som tolkas finns."
+36	V48-PRO-EX13	PROV	PROV	F-063	RÄTT	Provraden följer ägarens beslut F-063 (R-09); förväntat utfall och testfall är uppdaterade.
+37	Z13S-F-217	HÄRLEDD	HÄRLEDD	F-063	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+38	FK-P27-PF-Z14S-217	HÄRLEDD	HÄRLEDD	F-063	RÄTT	"Fältkatalogens Byggregel vid sändning: meningen ""Z03 används inte i Z13S"" struken; resten är oförändrad källregel."
+39	P27-PF-Z13S-217	HÄRLEDD	HÄRLEDD	F-063	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.
+40	V12	HÄRLEDD	HÄRLEDD	F-063	RÄTT	Regeln är en sammanläsning av de citerade ställena och stämmer med kontrollens regel; citat och sida finns.

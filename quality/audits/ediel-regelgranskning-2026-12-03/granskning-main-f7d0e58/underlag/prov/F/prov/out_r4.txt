@@ -1,0 +1,11 @@
+E66 SG7 CCI tom C240 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG7 CCI E99 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG12 CCI tom C240 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG12 CCI E99 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG5 STS utan C601 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_FIELD_223_MISSING:41/223/"]}
+E66 SG5 STS kategori 8 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_FIELD_223_MISSING:41/223/"]}
+E66 IDE utan C206 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_TRANSACTION_ID_MISSING:41/505/","a:UTILTS_FIELD_505_MISSING:41/505/"]}
+E66 DTM137 utan 2379 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_MESSAGE_DATE_INVALID:42/205/"]}
+E66 LOC172 utan C517 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_PROFILE_METERING_POINT_MISSING:41/209/","a:UTILTS_METERING_POINT_ID_MISSING:41/209/"]}
+E66 dubbel DTM735 olika => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_TIMEZONE_INVALID:42/206/"]}
+E66 UNB 0031 saknas och 4343 saknas => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_ACK_REQUEST_MISSING:41/313/"]}

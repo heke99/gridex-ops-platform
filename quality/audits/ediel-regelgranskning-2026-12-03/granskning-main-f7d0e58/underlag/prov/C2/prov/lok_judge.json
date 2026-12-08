@@ -1,0 +1,2477 @@
+{
+"V21-Z08-LK-MED-EGET-314-FEL": {
+"checks": [],
+"ok": true,
+"act": "sänd=spärr PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_STRUCTURE_INVALID:314; mott=accepted/manual_review CONTRL=positive APERAK=- ",
+"prov": "FK-P27-PF-Z08H-314",
+"krav": "Fysisk LIN-sekvens 1,3 bryter 314. P26 anger A204 27 i APERAK BGM/1225 för det avvisade hela meddelandet. Det här rena LK-provet saknar bilateral grund och undersöker vilken kontroll som nås."
+},
+"V21-Z08-VAG-312-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:312; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/312",
+"prov": "P-F-003/Z08",
+"krav": "Fysiskt nationellt fält 312 är R. Lagrad E2SE6A får inte ersätta frånvaro."
+},
+"V21-Z08-223-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_TRANSACTION_REASON_INVALID:223; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/223",
+"prov": "FK-PF-Z08H-223",
+"krav": "Egen 223 är R."
+},
+"V21-Z08-223-TOM": {
+"checks": [],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_TRANSACTION_REASON_INVALID:223; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "FK-PF-Z08H-223",
+"krav": "CCI finns men värdet är tomt. Teknisk tom CAV kontrolleras före nationellt värde."
+},
+"V21-Z08-223-FEL-FALL": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_TRANSACTION_REASON_INVALID:223; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z08H-223",
+"krav": "Fysisk nationell kod listas Z25. Observera om normalisering innan validering accepterar små bokstäver."
+},
+"V21-Z08-223-TVA-CCI-H-H": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_TRANSACTION_REASON_INVALID:223; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z08H-223",
+"krav": "Dubbla lika 223 i två CCI är fortfarande flera förekomster."
+},
+"V21-Z08-223-CAV-X-KOMPONENT": {
+"checks": [
+[
+"rav=false",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-PF-Z08H-223",
+"krav": "CAV 1131, 3055 och 7110 har X för 223. Avsändaren har endast eget 7111."
+},
+"V21-Z08-223-EFTER-RFF": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=n/a(teknisk)",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_TRANSACTION_REASON_INVALID:223; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "FK-PF-Z08H-223",
+"krav": "SG14 får inte ligga efter SG16 i samma LIN. Nationell fältprojection behöver egen riktig plats."
+},
+"V21-Z08-DATUM-211-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/211",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:211; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "Egen 211 R för Z08H."
+},
+"V21-Z08-DATUM-211-TOM": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:211; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "Tomt 211 uppfyller inte den obligatoriska fysiska uppgiften. Exakt APP-facit förutsätter läsbart tekniskt segment."
+},
+"V21-Z08-DATUM-211-EXTRA-KOMPONENT": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=n/a(teknisk)",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:211; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "FK-PF-Z08H-211",
+"krav": "En extra komponent utanför D.97A:s C507 förkastas tekniskt före nationell 211."
+},
+"V21-Z08-DATUM-211-KALENDERFEL": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/211",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:211; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "Icke-existerande kalenderdag får inte normaliseras."
+},
+"V21-Z08-DATUM-211-DUBBEL-LIKA": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/211",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:211; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "En entydig DTM förekomst per eget 211."
+},
+"V21-Z08-DATUM-211-DUBBEL-SKILDA": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/211",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:211; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "Två olika 211 kan inte representera ett eget slut."
+},
+"V21-Z08-DATUM-211-RETRO-MOT-205": {
+"checks": [
+[
+"rav=false",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-205",
+"krav": "Föregående kalenderdag före 205. Inkommande APP-form och kvalificerad sänd-/periodtid är separata. Källan tillåter ingen retroaktiv hävning."
+},
+"V21-Z08-DATUM-BARA-216": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/211",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:216,FIELD_MATRIX_REQUIRED_FIELD_MISSING:211; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "En annan DTM ersätter aldrig eget 211."
+},
+"V21-Z08-REF-226-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/226",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:226; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/226",
+"prov": "FK-P27-PF-Z08H-226",
+"krav": "Eget LI krävs för Z08. Det binds i ett eventuellt senare Z05L."
+},
+"V21-Z08-REF-226-DUBBEL-SKILDA": {
+"checks": [
+[
+"rav=false",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-226",
+"krav": "Två olika LI uppfyller inte entydig egen 226 och kan inte bära ett exakt APERAK-utpekande."
+},
+"V21-Z08-REF-226-EFTER-NAD": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/226",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:226; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/226",
+"prov": "FK-P27-PF-Z08H-226",
+"krav": "NAD:s RFF i SG17 uppfyller inte egen SG16-referens."
+},
+"V21-Z08-REF-226-35": {
+"checks": [
+[
+"rav=true",
+true
+],
+[
+"mot=accepted",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"pos100",
+true
+]
+],
+"ok": true,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-226",
+"krav": "Nationell 226 tillåter 35 tecken."
+},
+"V21-Z08-REF-260-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/260",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:260; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/260",
+"prov": "FK-P27-PF-Z08H-260",
+"krav": "Eget 260 är R och källvärdet måste finnas hos mottagaren efter fysisk validering."
+},
+"V21-Z08-REF-260-EFTER-NAD": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/260",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:260; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/260",
+"prov": "FK-P27-PF-Z08H-260",
+"krav": "SG17-RFF kan inte fylla kravet på eget nätområde under SG16."
+},
+"V21-Z08-REF-260-DUBBEL": {
+"checks": [
+[
+"rav=false",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-260",
+"krav": "Flera olika nätområden gör eget 260 tvetydigt."
+},
+"V21-Z08-REF-260-LANGD-5": {
+"checks": [
+[
+"rav=false",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-260",
+"krav": "Nationellt fält 260 har exakt tre tecken. Teknisk RFF har längre ram."
+},
+"V21-Z08-REF-224-AVC-FEL-308": {
+"checks": [],
+"ok": true,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-308",
+"krav": "Nationellt 308 använder RFF+VC. AVC i bred teknisk syntax fyller ingen svensk 308."
+},
+"V21-Z08-LIN-BLANDAD-H-C": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_TRANSACTION_REASON_INVALID:223; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z08H-223",
+"krav": "Otillåten 223 i andra objektet får ej döljas bakom giltig H i första."
+},
+"V21-Z08-LIN-314-HOPP": {
+"checks": [
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_STRUCTURE_INVALID:314; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314",
+"prov": "Z08-R-F314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V21-Z08-LIN-314-DUBBEL": {
+"checks": [
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_STRUCTURE_INVALID:314; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314",
+"prov": "Z08-R-F314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V21-Z08-LIN-314-FORSTA-TVA": {
+"checks": [
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_STRUCTURE_INVALID:314; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314 42/314",
+"prov": "Z08-R-F314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V21-Z08-LIN-314-TOM": {
+"checks": [
+[
+"mot=rejected",
+false
+],
+[
+"a204=27",
+false
+],
+[
+"42/314",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:314,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_STRUCTURE_INVALID:314; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "Z08-R-F314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V21-Z08-LIN-211-BARA-LIN2": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/211",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:211; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "Eget 211 kan aldrig lånas av nästa självständiga objekt."
+},
+"V21-Z08-LIN-211-BARA-LIN1": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/211",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:211; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "Eget 211 kan aldrig lånas av tidigare självständigt objekt."
+},
+"V21-Z08-LIN-260-BARA-LIN1": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/260",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:260; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/260",
+"prov": "FK-P27-PF-Z08H-260",
+"krav": "Eget 260 får inte lånas från en tidigare fristående LIN."
+},
+"V21-Z08-LIN-223-BARA-LIN1": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_TRANSACTION_REASON_INVALID:223; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/223",
+"prov": "FK-PF-Z08H-223",
+"krav": "Egen fysiska 223 är R i andra objektet."
+},
+"V21-Z08-LIN-C829-211-BARA-SENARE": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:258,FIELD_MATRIX_REQUIRED_FIELD_MISSING:211,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:258,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/258 42/258 41/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "Otillåten C829 kan inte kvalificera den senare radens 211 som första objektets värde."
+},
+"V21-Z08-LIN-C829-211-ENKEL-LIN2": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:258,FIELD_MATRIX_REQUIRED_FIELD_MISSING:211,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:258,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/258 42/258 41/211",
+"prov": "FK-PF-Z08H-211",
+"krav": "Ett ensamt fortsättningsnummer får ej flytta ett senare 211 bakåt."
+},
+"V21-Z08-PART-262-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/262",
+"prov": "FK-PF-Z08H-262",
+"krav": "Nuvarande balansansvarig NAD+Z02 är R i Z08."
+},
+"V21-Z08-PART-229-OTILLGANGLIG-MEN-SKICKAD": {
+"checks": [
+[
+"rav=false",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-229",
+"krav": "229:s källval får inte ersättas med lös fysisk adress när källan valts otillgänglig."
+},
+"V21-Z08-PART-IV-252-SAKNAS": {
+"checks": [
+[
+"rav=false",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-252",
+"krav": "Under vald, skild fakturaadress är egen 252 villkorat obligatorisk."
+},
+"V21-Z08-EXTRA-217-EXTRA": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:217; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-217",
+"krav": "217 har streck för Z08 även om koden är giltig för en annan svensk funktion."
+},
+"V21-Z08-EXTRA-508-EXTRA": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:508; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-508",
+"krav": "508 har streck. Nationellt giltig längd för en annan funktion ändrar ej Z08."
+},
+"V21-Z08-EXTRA-249-VALFRI": {
+"checks": [
+[
+"rav=true",
+true
+],
+[
+"mot=accepted",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"pos100",
+true
+]
+],
+"ok": true,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-249",
+"krav": "249 är O i Z08:s svenska tabell. Det syntetiska födelsedatumet fungerar endast som formuppgift."
+},
+"V21-Z08-EXTRA-240-GAS-SERIE": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:240; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-240",
+"krav": "240 hör till vissa naturgasfunktioner och har streck i Z08."
+},
+"V21-Z08-EXTRA-261-AVTAL": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:261; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-261",
+"krav": "261 har streck i Z08 i motsats till det valfria avtalsnumret 308."
+},
+"V21-Z08-EXTRA-213-ENERGI": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:213; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z08H-213",
+"krav": "Årsenergi 213 har streck i Z08."
+},
+"V24-Z09D-START-VARKEN": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+false
+],
+[
+"a204=34",
+false
+],
+[
+"41/210|211",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/manual_review CONTRL=positive APERAK=- ",
+"prov": "PF-Z09D-210",
+"krav": "När varken 210 eller 211 finns för eget objekt kräver TGT 5.4.1 negativ APERAK A204 34, ERC 41 och A904 210 och/eller 211."
+},
+"V24-Z09D-START-Q-FEL": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+false
+],
+[
+"a204=34",
+false
+],
+[
+"41/210|211",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/manual_review CONTRL=positive APERAK=- ",
+"prov": "Svk10",
+"krav": "Kvalificerare 91 fyller varken 210 eller 211. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1)."
+},
+"V24-Z09D-START-Q-WHITESPACE": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+false
+],
+[
+"a204=34",
+false
+],
+[
+"41/210|211",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=- ",
+"prov": "Svk10",
+"krav": "Ledande/avslutande blank ska inte reparera fysisk kvalificerare. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1)."
+},
+"V24-Z09D-SLUT-VARKEN": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+false
+],
+[
+"a204=34",
+false
+],
+[
+"41/210|211",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/manual_review CONTRL=positive APERAK=- ",
+"prov": "PF-Z09D-210",
+"krav": "När varken 210 eller 211 finns för eget objekt kräver TGT 5.4.1 negativ APERAK A204 34, ERC 41 och A904 210 och/eller 211."
+},
+"V24-Z09D-SLUT-Q-FEL": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+false
+],
+[
+"a204=34",
+false
+],
+[
+"41/210|211",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/manual_review CONTRL=positive APERAK=- ",
+"prov": "Svk10",
+"krav": "Kvalificerare 91 fyller varken 210 eller 211. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1)."
+},
+"V24-Z09D-SLUT-Q-WHITESPACE": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+false
+],
+[
+"a204=34",
+false
+],
+[
+"41/210|211",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=- ",
+"prov": "Svk10",
+"krav": "Ledande/avslutande blank ska inte reparera fysisk kvalificerare. Objektet saknar då både 210 och 211: BGM 34, ERC 41, A904 210 och/eller 211 (TGT 5.4.1)."
+},
+"V24-Z09D-HUVUD-DO-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/208",
+"prov": "Z09D-F-208",
+"krav": "Juridisk mottagare F208 ska finnas separat från UNB."
+},
+"V24-Z09D-HUVUD-DO-AGENCY-FEL": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/208",
+"prov": "Z09D-F-208",
+"krav": "F208 ska bära rätt identitetslista 160 och SVK."
+},
+"V24-Z09D-223-LOWER": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_REGISTER_EVIDENCE_INVALID,PRODAT_TR; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09D-223",
+"krav": "Guidevärdet är fysiskt Z70. Kvalificering får särskilja normalization från norm."
+},
+"V24-Z09D-223-BGM-KOD": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_REGISTER_EVIDENCE_INVALID,PRODAT_TR; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "FK-PF-Z09D-223",
+"krav": "Z09D betyder BGM Z09 och fysisk F223 Z70. Ordsträngen Z09D i CAV fyller ej guidevärdet."
+},
+"V24-Z09D-223-WRONG-CCI": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_REGISTER_EVIDENCE_INVALID,PRODAT_TR; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/223",
+"prov": "FK-PF-Z09D-223",
+"krav": "F223 finns under CCI Z13. En annan CCI får inte kasta om rollen för CAV."
+},
+"V24-Z09D-223-NO-CCI": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_REGISTER_EVIDENCE_INVALID,PRODAT_TR; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "FK-PF-Z09D-223",
+"krav": "Ett ensamt CAV kan inte bilda F223."
+},
+"V24-Z09D-223-DUBBEL": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_REGISTER_EVIDENCE_INVALID,PRODAT_TR; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09D-223",
+"krav": "Dubbel förekomst av egen F223 ska synliggöras; den första får inte styra två avsnitt."
+},
+"V24-Z09D-223-EXTRA": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-PF-Z09D-223",
+"krav": "Använd CAV-kodkomponent för Z70; CAV:s andra värdekomponenter är X för F223."
+},
+"V24-Z09D-LIN-BRUTEN-HOPP": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314",
+"prov": "Z09D-R-314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V24-Z09D-LIN-BRUTEN-SAMMA": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314",
+"prov": "Z09D-R-314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V24-Z09D-LIN-BRUTEN-OMVAND": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314 42/314",
+"prov": "Z09D-R-314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V24-Z09D-LIN-BRUTEN-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_REGISTER_EVIDENCE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/27 41/314",
+"prov": "Z09D-R-314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V25-Z09F-223-FEL-CCI": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/223",
+"prov": "FK-PF-Z09F-223",
+"krav": "CCI Z13 krävs för F223. En annan kvalificerare kan inte fylla fältet."
+},
+"V25-Z09F-223-DUBBEL-CAV": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-PF-Z09F-223",
+"krav": "Eget CCI-dokument innehåller två motstridiga CAV. Förekomst och kvittens projiceras separat."
+},
+"V25-Z09F-223-KONFLIKT-CAV": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09F-223",
+"krav": "Två egna anledningsgrupper ger motstridiga underformer."
+},
+"V25-Z09F-223-KONFLIKT-OMVANT": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09F-223",
+"krav": "Omvänd konflikt får ej avgöras av första/sista gruppen."
+},
+"V25-Z09F-223-DUBBEL-LIKA": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09F-223",
+"krav": "Eget transaktionstypfält ska vara entydigt."
+},
+"V25-Z09F-223-X": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-PF-Z09F-223",
+"krav": "F223 CAV-komponenter som är X ska utelämnas vid sändning. Mottagaren följer Bilaga 4 vid obrukad data."
+},
+"V25-Z09F-LIN-BRUTEN": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_SCOPE_INVALID:314,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_ST; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314",
+"prov": "Z09F-G-R-F314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V25-Z09G-223-FEL-CCI": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/223",
+"prov": "FK-PF-Z09G-223",
+"krav": "CCI Z13 krävs för F223. En annan kvalificerare kan inte fylla fältet."
+},
+"V25-Z09G-223-DUBBEL-LIKA": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09G-223",
+"krav": "Eget transaktionstypfält ska vara entydigt."
+},
+"V25-Z09G-223-X": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-PF-Z09G-223",
+"krav": "F223 CAV-komponenter som är X ska utelämnas vid sändning. Mottagaren följer Bilaga 4 vid obrukad data."
+},
+"V26-Z09B-PROFIL-BGM-SAKNAS-ID": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:203; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/203",
+"prov": "FK-P27-PF-Z09B-203",
+"krav": "F203 är meddelandeidentitet skild från LI."
+},
+"V26-Z09B-PROFIL-BGM-6": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_CODE_LIST_INVALID:204; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/204",
+"prov": "FK-PF-Z09B-204",
+"krav": "Generell F204 beskriver 9 och 5. Kod 6 är en negativ kontrast."
+},
+"V26-Z09B-PROFIL-BGM-ACK-TOM": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=accepted",
+false
+],
+[
+"a204=34",
+true
+]
+],
+"ok": false,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:313; mott=accepted/rejected CONTRL=positive APERAK=negative/27 41/313",
+"prov": "Z09B-R-ACK",
+"krav": "Egen sändning ska ha 313=AB (R). Utelämnad eller tom 313 är inget fel. Ingen avvisning; APERAK sänds ändå (T 24.A rev 7 §2.2 s. 18; VP-07)."
+},
+"V26-Z09B-PROFIL-UNK-ACK": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_CODE_LIST_INVALID:313; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/313",
+"prov": "Z09B-F-313",
+"krav": "Fel F313 utanför kodlista."
+},
+"V26-Z09B-PROFIL-FR-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:207; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/207",
+"prov": "Z09B-F-207",
+"krav": "F207 kan inte hämtas från teknisk UNB-sändare."
+},
+"V26-Z09B-PROFIL-XA-EXTRA": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:315; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z09B-315",
+"krav": "F315/RFF XA används endast i Z03."
+},
+"V26-Z09B-223-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/223",
+"prov": "FK-PF-Z09B-223",
+"krav": "F223 är R för eget dokument."
+},
+"V26-Z09B-223-BLANK": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"CONTRL neg",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "FK-PF-Z09B-223",
+"krav": "Tom eller blank CAV 7111 uppfyller inte teknisk obligatorisk komponent."
+},
+"V26-Z09B-223-OKAND": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09B-223",
+"krav": "Okänd transaktionstyp avgör ingen B-variant."
+},
+"V26-Z09B-223-LOWER": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09B-223",
+"krav": "Fysisk kod Z27 skrivs med versaler."
+},
+"V26-Z09B-223-FEL-CCI": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/223",
+"prov": "FK-PF-Z09B-223",
+"krav": "Rätt CAV-kod i annan CCI än Z13 uppfyller inte 223."
+},
+"V26-Z09B-223-ENSAM-CAV": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"CONTRL neg",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr CANONICAL_POLICY_VALIDATION_FAILED,PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "FK-PF-Z09B-223",
+"krav": "CAV behöver egen kvalificerad CCI."
+},
+"V26-Z09B-223-DUBBEL-CAV": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-PF-Z09B-223",
+"krav": "Egen transaktionsgrupp måste vara entydig."
+},
+"V26-Z09B-223-DUBBEL-LIKA": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09B-223",
+"krav": "Dubbla egna grupper är inte en enda egen 223."
+},
+"V26-Z09B-223-DUBBEL-OLIKA": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09B-223",
+"krav": "Oklar undertyp får inte väljas från första CCI."
+},
+"V26-Z09B-223-DUBBEL-OMVANT": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/223",
+"prov": "FK-PF-Z09B-223",
+"krav": "Motprovar omvänt förstaval för egen fysisk anledning."
+},
+"V26-Z09B-223-X": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-PF-Z09B-223",
+"krav": "F223:s oanvända CAV-komponenter ska utelämnas i sändning. Bilaga 4 styr separat mottagningsutfall."
+},
+"V26-Z09B-FALT-262-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "F262 är R och får inte härledas från någon annan part."
+},
+"V26-Z09B-FALT-262-BLANK": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"CONTRL neg",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:262; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "FK-PF-Z09B-262",
+"krav": "Tomt eget BRP-id fyller inte F262. Tekniskt utfall och nationell modell har olika nivåer."
+},
+"V26-Z09B-FALT-262-FEL-AGENCY": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "Egen kodlisteansvarig måste vara SVK."
+},
+"V26-Z09B-FALT-262-UTAN-160": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "Egen kvalificerare är obligatorisk."
+},
+"V26-Z09B-FALT-262-UTAN-SVK": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "Det kvalificerade svenska identitetsfältet anger SVK."
+},
+"V26-Z09B-FALT-262-MED-POST": {
+"checks": [
+[
+"rav=false",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-PF-Z09B-262",
+"krav": "F262 anger kvalificerat Ediel-id. Obrukade NAD-adressfält ska utelämnas där §2.6 har X."
+},
+"V26-Z09B-FALT-262-UNANOTHER": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:262,PRODAT_DEPENDENT_END_USER_FORBIDDEN,PRODAT_DEPENDENT_END_USER_INVALID,PRODAT_END_USER_ADDRESS_PARENT_FORBIDDEN; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "Oanvänt UD och eget F262 får inte fylla varandra."
+},
+"V26-Z09B-FALT-262-ERSATTS-RFF": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:225,FIELD_MATRIX_REQUIRED_FIELD_MISSING:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "RFF+Z02 är inte F262. Kvalificeraren avser annat fält i annan process."
+},
+"V26-Z09B-FALT-209-GS1": {
+"checks": [
+[
+"rav=true",
+true
+],
+[
+"mot=accepted",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"pos100",
+true
+]
+],
+"ok": true,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z09B-209",
+"krav": "F209 GS1-lista 9 är positiv fysisk form, syntetiskt id med giltig längd/kontrollsiffra."
+},
+"V26-Z09B-FALT-209-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/209",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:209,PRODAT_DEATH_STATUS_SCOPE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/209",
+"prov": "FK-P27-PF-Z09B-209",
+"krav": "F209 är R för eget dokument."
+},
+"V26-Z09B-FALT-209-AGENCY-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/209",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:209,PRODAT_DEATH_STATUS_SCOPE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/209",
+"prov": "FK-P27-PF-Z09B-209",
+"krav": "F209 behöver korrekt vald kodlista."
+},
+"V26-Z09B-FALT-209-AGENCY-FEL": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/209",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:209,PRODAT_DEATH_STATUS_SCOPE_INVALID; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/209",
+"prov": "FK-P27-PF-Z09B-209",
+"krav": "Fel kodlisteansvarig anger ej korrekt GS1/nättilldelning."
+},
+"V26-Z09B-FALT-226-BLANK": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/226",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:226; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/226",
+"prov": "FK-P27-PF-Z09B-226",
+"krav": "Blank LI fyller inte R226."
+},
+"V26-Z09B-FALT-226-ESCAPE": {
+"checks": [
+[
+"rav=true",
+true
+],
+[
+"mot=accepted",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"pos100",
+true
+]
+],
+"ok": true,
+"act": "sänd=godkänd; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z09B-226",
+"krav": "Exakt korrekt release bevarar egna tecken i F226 och kvittens."
+},
+"V26-Z09B-FALT-260-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/260",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:260; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/260",
+"prov": "FK-P27-PF-Z09B-260",
+"krav": "Eget nätområde är R och får ej hämtas från annan rad."
+},
+"V26-Z09B-FALT-260-BLANK": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/260",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:260; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/260",
+"prov": "FK-P27-PF-Z09B-260",
+"krav": "Blank nätområdeskod anger inget aktivt eget område."
+},
+"V26-Z09B-FALT-261-ERSATTER-LI": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/226",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:261,FIELD_MATRIX_REQUIRED_FIELD_MISSING:226; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/226",
+"prov": "FK-P27-PF-Z09B-226",
+"krav": "ANJ får aldrig fylla obligatoriskt LI."
+},
+"V26-Z09B-FALT-IT": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT,FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:233,FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:234,FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:235,; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z09B-209",
+"krav": "Installationsadress har streck. F209 identifierar objektet."
+},
+"V26-Z09B-FALT-217": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:217; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z09B-217",
+"krav": "B ska inte sända 217. Metoduppgift och eget balansansvar är två skilda attribut."
+},
+"V26-Z09B-FALT-FTX": {
+"checks": [],
+"ok": true,
+"act": "sänd=spärr PRODAT_FTX_SEND_CONFORMANCE; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z09B-303",
+"krav": "Diagrammets frivilliga objektsfritext och streck i tabellens F303 redovisas med separat källräckvidd."
+},
+"V26-Z09B-LIN-FORSTA-262-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "Senare BRP får inte fylla den första radens R262."
+},
+"V26-Z09B-LIN-SENARE-262-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "Första radens BRP får inte fylla senare R262."
+},
+"V26-Z09B-LIN-SENARE-262-FEL": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"42/262",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FIELD_FORMAT_INVALID:262; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/262",
+"prov": "FK-PF-Z09B-262",
+"krav": "Egen 262 på andra rad med fel 3055."
+},
+"V26-Z09B-LIN-SENARE-226-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/226",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:226; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/226",
+"prov": "FK-P27-PF-Z09B-226",
+"krav": "Egen R226 får inte lånas från annan rad."
+},
+"V26-Z09B-LIN-SENARE-260-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/260",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:260; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/260",
+"prov": "FK-P27-PF-Z09B-260",
+"krav": "Eget nätområde måste finnas i senare dokumentdel."
+},
+"V26-Z09B-LIN-SENARE-223-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=34",
+true
+],
+[
+"41/223",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_EVIDENCE_INVALID,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_DEPENDENT_CONDITION_UNDETERMINED,PRODAT_DEPENDENT_CONDITION_UNDETERMINED:223,PRODAT_; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/223",
+"prov": "FK-PF-Z09B-223",
+"krav": "Både första och senare dokument har egen F223."
+},
+"V26-Z09B-LIN-B-F-217-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:217; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/217",
+"prov": "FK-P27-PF-Z09B-217",
+"krav": "Egen senare F har eget 217-villkor oavsett första Z27."
+},
+"V26-Z09B-LIN-C829": {
+"checks": [
+[
+"rav=false",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr FIELD_MATRIX_FORBIDDEN_FIELD_PRESENT:258,PRODAT_DATE_EVENT_SCOPE_INVALID:258,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVO; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/258",
+"prov": "FK-P27-PF-Z09B-258",
+"krav": "F258 har streck i Z09."
+},
+"V26-Z09B-LIN-BRUTEN-HOPP": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_SCOPE_INVALID:314,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_ST; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314",
+"prov": "Z09B-R-314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V26-Z09B-LIN-BRUTEN-SAMMA": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_SCOPE_INVALID:314,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_ST; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314",
+"prov": "Z09B-R-314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V26-Z09B-LIN-BRUTEN-OMVANT": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+true
+]
+],
+"ok": true,
+"act": "sänd=spärr PRODAT_DATE_EVENT_SCOPE_INVALID:314,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOICEE_SCOPE_INVALID:314,PRODAT_REGISTER_ST; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314 42/314",
+"prov": "Z09B-R-314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V26-Z09B-LIN-BRUTEN-SAKNAS": {
+"checks": [
+[
+"rav=false",
+true
+],
+[
+"mot=rejected",
+true
+],
+[
+"a204=27",
+true
+],
+[
+"42/314",
+false
+]
+],
+"ok": false,
+"act": "sänd=spärr FIELD_MATRIX_REQUIRED_FIELD_MISSING:314,PRODAT_DATE_EVENT_SCOPE_INVALID:314,PRODAT_DEATH_STATUS_SCOPE_INVALID,PRODAT_END_USER_ADDRESS_SCOPE_INVALID,PRODAT_INVOI; mott=accepted/rejected CONTRL=positive APERAK=negative/27 41/314",
+"prov": "Z09B-R-314",
+"krav": "Bruten 314-sekvens: helavvisning BGM+++27' med ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (Bil. 4 s. 122; §3.5 s. 105; D10)."
+},
+"V27-Z06E-010": {
+"checks": [
+[
+"41/310",
+false
+]
+],
+"ok": false,
+"act": "sänd=-; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "P27-PF-Z06E-310",
+"krav": "Känt dödsfall, explicit tomt värde i egen CAV har inget Z41."
+},
+"V27-Z06E-011": {
+"checks": [
+[
+"42/310",
+true
+]
+],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/310",
+"prov": "P27-PF-Z06E-310",
+"krav": "Vid kvalificerat dödsfall är Z41 enda giltiga 310-kod."
+},
+"V27-Z06E-012": {
+"checks": [
+[
+"42/310",
+true
+]
+],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/310",
+"prov": "P27-PF-Z06E-310",
+"krav": "Kodlistan föreskriver exakt Z41."
+},
+"V27-Z06E-036": {
+"checks": [
+[
+"41/216",
+true
+]
+],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/216",
+"prov": "FK-P27-PF-Z06E-216",
+"krav": "Egen 216 är obligatorisk i Z06E och Z09E."
+},
+"V27-Z06E-038": {
+"checks": [
+[
+"42/216",
+true
+]
+],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/216",
+"prov": "P27-PF-Z06E-216",
+"krav": "157 kräver 203 CCYYMMDDHHmm."
+},
+"V27-Z06E-039": {
+"checks": [
+[
+"42/216",
+true
+]
+],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/216",
+"prov": "FK-P27-PF-Z06E-216",
+"krav": "Ogiltigt kalenderdatum kan inte användas."
+},
+"V27-Z06E-044": {
+"checks": [
+[
+"41/226",
+true
+]
+],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/226",
+"prov": "FK-P27-PF-Z06E-226",
+"krav": "Ärendereferens 226 är egen, tom eller saknad medför att bedömningen saknar exakt LI."
+},
+"V27-Z06E-064": {
+"checks": [],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/262",
+"prov": "FK-PF-Z06E-262",
+"krav": "F262 BRP är R i båda E-typer och ska inte lånas."
+},
+"V27-Z06E-078": {
+"checks": [],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/27 42/314 41/258 41/258",
+"prov": "FK-P27-PF-Z06E-216",
+"krav": "Senare objekts F216/226/260 och UD fyller inte första objektets fält."
+},
+"V27-Z06E-101": {
+"checks": [],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/222",
+"prov": "FK-P27-PF-Z06E-222",
+"krav": "F222 är R för Z06 även i E. Fysiskt utelämnande ska ge egen obligatorisk diagnos."
+},
+"V27-Z06E-103": {
+"checks": [],
+"ok": true,
+"act": "sänd=-; mott=accepted/rejected CONTRL=positive APERAK=negative/34 41/222",
+"prov": "FK-PF-Z06E-222",
+"krav": "F222 rapporteringsfrekvens M hör till CAV-komponent 4, inte till 7111."
+},
+"V27-Z09E-010": {
+"checks": [
+[
+"41/310",
+false
+]
+],
+"ok": false,
+"act": "sänd=godkänd; mott=rejected/not_applicable CONTRL=negative APERAK=- ",
+"prov": "P27-PF-Z09E-310",
+"krav": "Känt dödsfall, explicit tomt värde i egen CAV har inget Z41."
+},
+"V27-Z09E-011": {
+"checks": [
+[
+"42/310",
+true
+]
+],
+"ok": true,
+"act": "sänd=godkänd; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/310",
+"prov": "P27-PF-Z09E-310",
+"krav": "Vid kvalificerat dödsfall är Z41 enda giltiga 310-kod."
+},
+"V27-Z09E-012": {
+"checks": [
+[
+"42/310",
+true
+]
+],
+"ok": true,
+"act": "sänd=godkänd; mott=accepted/rejected CONTRL=positive APERAK=negative/34 42/310",
+"prov": "P27-PF-Z09E-310",
+"krav": "Kodlistan föreskriver exakt Z41."
+},
+"V27-Z06E-GAS-08": {
+"checks": [],
+"ok": true,
+"act": "sänd=-; mott=accepted/accepted CONTRL=positive APERAK=positive/34 ",
+"prov": "FK-P27-PF-Z06E-240",
+"krav": "Rätt elprofil. Gasfält F240 får inte skickas och ignoreras på mottagarsidan."
+}
+}

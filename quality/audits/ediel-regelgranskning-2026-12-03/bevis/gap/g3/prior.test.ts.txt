@@ -1,0 +1,15 @@
+import fs from 'node:fs'
+import { assessPriorPermissionFlow, priorPermissionWire } from '@/lib/ediel/prodat/prodatPriorPermissionFlow'
+import { msg, prior, scopeRecords } from '<repo>/__tests__/fixtures/prodat-prior-flow'
+it('prior', () => {
+  const out: string[] = []
+  const r = (name: string, m: any, cands: any[]) => { const c = assessPriorPermissionFlow(m, scopeRecords(), cands); out.push(`${name}: testFlag=${JSON.stringify(priorPermissionWire(m).testFlag)} env=${m.environment} -> ${c.kind}${c.reason ? ' (' + c.reason + ')' : ''}`) }
+  const z14 = msg('Z14'); r('Z14 med testflagga, eget Z13 finns', z14, [prior('Z13')])
+  r('Z14 med testflagga, inget eget Z13 (okänd ärendereferens, ACK-T26)', z14, [])
+  const strip = (m: any) => ({ ...m, raw_payload: m.raw_payload.replace("23-DGI-PRODAT++++1'", "23-DGI-PRODAT'") })
+  const z14nf = strip(z14); out.push('  (kontroll: flagga borttagen=' + (z14nf.raw_payload !== z14.raw_payload) + ')')
+  r('Z14 UTAN testflagga i testmiljö (som portalen sänder, TEST-20/21), eget Z13 finns', z14nf, [prior('Z13')])
+  const z15 = msg('Z15'); r('Z15 med föregående eget Z18', z15, [prior('Z18')])
+  r('Z15 utan föregående Z18 (kund återkallar/utflytt; TGT 9.1.1)', z15, [prior('Z13')])
+  fs.writeFileSync(new URL('./prior.out', import.meta.url), out.join('\n'))
+})

@@ -1,0 +1,267 @@
+### Z13V privat, tills vidare
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ:PRODAT+91100:ZZ:PRODAT+261203:2041+ICH0001++23-DGI-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z13+02382812480004+9+AB'
+DTM+137:202612032041:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+91100:160:SVK+++++++SE'
+LIN+1'
+DTM+90:202612100000:203'
+CCI++Z13'
+CAV+S17'
+CCI++Z04'
+CAV+Z03'
+CCI++Z12'
+CAV+:::D'
+CCI++Z14'
+CAV+::::8716867000030'
+CCI++Z22'
+CAV+E19'
+CCI++Z24'
+CAV+B72'
+RFF+LI:02382812480014'
+RFF+ANJ:38923'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+++++SE'
+UNT+24+1'
+UNZ+1+ICH0001'
+testFlag=1 recvSub=PRODAT
+
+### Z13VH privat, historisk period
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ:PRODAT+91100:ZZ:PRODAT+261203:2041+ICH0001++23-DGI-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z13+02382812480004+9+AB'
+DTM+137:202612032041:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+91100:160:SVK+++++++SE'
+LIN+1'
+DTM+90:202601010000:203'
+DTM+91:202612010000:203'
+CCI++Z13'
+CAV+S18'
+CCI++Z04'
+CAV+Z03'
+CCI++Z12'
+CAV+:::D'
+CCI++Z14'
+CAV+::::8716867000030'
+CCI++Z22'
+CAV+E19'
+CCI++Z24'
+CAV+B72'
+RFF+LI:02382812480014'
+RFF+ANJ:38923'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+++++SE'
+UNT+25+1'
+UNZ+1+ICH0001'
+testFlag=1 recvSub=PRODAT
+
+### Z13V företag utan syfte (ES-02)
+THROW ediel_service_reporting_source_unqualified
+
+### Z13V företag med syfte
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ:PRODAT+91100:ZZ:PRODAT+261203:2041+ICH0001++23-DGI-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z13+02382812480004+9+AB'
+DTM+137:202612032041:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+91100:160:SVK+++++++SE'
+LIN+1'
+DTM+90:202612100000:203'
+CCI++Z13'
+CAV+S17'
+CCI++Z04'
+CAV+Z03'
+CCI++Z12'
+CAV+:::D'
+CCI++Z14'
+CAV+::::8716867000030'
+CCI++Z22'
+CAV+E19'
+CCI++Z24'
+CAV+B72'
+RFF+LI:02382812480014'
+RFF+ANJ:38923'
+NAD+UD+5560600348:SE1:260++Testbolaget AB+++++SE'
+UNT+24+1'
+UNZ+1+ICH0001'
+testFlag=1 recvSub=PRODAT
+
+### Z13V privat utan syfte
+THROW ediel_service_reporting_source_unqualified
+
+### Z13V kund-id födelsedatum (ES-03)
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ:PRODAT+91100:ZZ:PRODAT+261203:2041+ICH0001++23-DGI-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z13+02382812480004+9+AB'
+DTM+137:202612032041:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+91100:160:SVK+++++++SE'
+LIN+1'
+DTM+90:202612100000:203'
+CCI++Z13'
+CAV+S17'
+CCI++Z04'
+CAV+Z03'
+CCI++Z12'
+CAV+:::D'
+CCI++Z14'
+CAV+::::8716867000030'
+CCI++Z22'
+CAV+E19'
+CCI++Z24'
+CAV+B72'
+RFF+LI:02382812480014'
+RFF+ANJ:38923'
+NAD+UD+19680502:SE2:260++Olsson Ulla+++++SE'
+UNT+24+1'
+UNZ+1+ICH0001'
+testFlag=1 recvSub=PRODAT
+
+### Z13V kund-id födelsedatum 8 tecken via birth_date
+THROW ediel_permission_actual_customer_identity_required
+
+### Z13V utan avtalsreferens
+THROW ediel_permission_source_agreement_reference_required
+
+### Z13V frekvens månad, mätmetod Z04
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ:PRODAT+91100:ZZ:PRODAT+261203:2041+ICH0001++23-DGI-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z13+02382812480004+9+AB'
+DTM+137:202612032041:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+91100:160:SVK+++++++SE'
+LIN+1'
+DTM+90:202612100000:203'
+CCI++Z13'
+CAV+S17'
+CCI++Z04'
+CAV+Z04'
+CCI++Z12'
+CAV+:::M'
+CCI++Z14'
+CAV+::::8716867000030'
+CCI++Z22'
+CAV+E19'
+CCI++Z24'
+CAV+B72'
+RFF+LI:02382812480014'
+RFF+ANJ:38923'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+++++SE'
+UNT+24+1'
+UNZ+1+ICH0001'
+testFlag=1 recvSub=PRODAT
+
+### Z13V produktion
+THROW prodat_dependent_condition_undetermined:Z13:321,Z13:323
+
+### Z13V två objekt
+THROW ediel_service_reporting_source_unqualified
+
+### Z18
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ:PRODAT+91100:ZZ:PRODAT+261203:2041+ICH0001++23-DGI-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z18+02382812480004+9+AB'
+DTM+137:202612032041:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+91100:160:SVK+++++++SE'
+LIN+1++735999888999999996:::9'
+DTM+164:202612150000:203'
+CCI++Z13'
+CAV+S17'
+CCI++Z25'
+CAV+B80'
+RFF+LI:02382812480099'
+RFF+Z05:SYL'
+RFF+Z09:P015673'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+++++SE'
+UNT+17+1'
+UNZ+1+ICH0001'
+testFlag=1 recvSub=PRODAT
+
+### Z18 orsak B79
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ:PRODAT+91100:ZZ:PRODAT+261203:2041+ICH0001++23-DGI-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z18+02382812480004+9+AB'
+DTM+137:202612032041:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+91100:160:SVK+++++++SE'
+LIN+1++735999888999999996:::9'
+DTM+164:202612150000:203'
+CCI++Z13'
+CAV+S17'
+CCI++Z25'
+CAV+B79'
+RFF+LI:02382812480099'
+RFF+Z05:SYL'
+RFF+Z09:P015673'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+++++SE'
+UNT+17+1'
+UNZ+1+ICH0001'
+testFlag=1 recvSub=PRODAT
+
+### Z18 mode VH
+THROW prodat_subtype_not_allowed:Z18:VH
+
+### Z18 utan tillstånds-id
+UNA:+.? '
+UNB+UNOC:3+11111:ZZ:PRODAT+91100:ZZ:PRODAT+261203:2041+ICH0001++23-DGI-PRODAT++1++1'
+UNH+1+PRODAT:D:97A:UN:E2SE6A'
+BGM+Z18+02382812480004+9+AB'
+DTM+137:202612032041:203'
+DTM+ZZZ:1:805'
+NAD+FR+11111:160:SVK+++++++SE'
+NAD+DO+91100:160:SVK+++++++SE'
+LIN+1++735999888999999996:::9'
+DTM+164:202612150000:203'
+CCI++Z13'
+CAV+S17'
+CCI++Z25'
+CAV+B80'
+RFF+LI:02382812480099'
+RFF+Z05:SYL'
+NAD+UD+196805029268:SE2:260++Olsson Ulla+++++SE'
+UNT+16+1'
+UNZ+1+ICH0001'
+testFlag=1 recvSub=PRODAT
+
+T V start idag: OK
+
+T V start imorgon: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T V start 3 år bakåt exakt: OK
+
+T V start 3 år + 1 dag bakåt: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T V start före nätavtalets start: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T V med framtida slut: OK
+
+T V med historiskt slut: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T V med slut idag: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T VH start igår slut idag: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T VH start idag: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T VH utan slut: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T VH framtida slut: NEKAS ediel_service_request_source_period_outside_captured_bounds
+
+T VH historisk: OK
+
+T VH start >3 år: NEKAS ediel_service_request_source_period_outside_captured_bounds

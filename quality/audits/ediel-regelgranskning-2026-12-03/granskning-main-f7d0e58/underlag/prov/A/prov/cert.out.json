@@ -1,0 +1,36 @@
+{
+ "ski_ok": {
+  "verified": true,
+  "registrationId": "reg",
+  "registerVersion": "v1",
+  "leafFingerprint": "2e1627ff92fd2940ec40ff1be7c3dc61a53c01983822f37fe856e28af6cfb305",
+  "chainFingerprints": [
+   "2e1627ff92fd2940ec40ff1be7c3dc61a53c01983822f37fe856e28af6cfb305",
+   "fe0cdeafb53b98c15af6ade9ec4b6ce0547587e85dc4bcb90cdcdf0aebd6fb9f"
+  ],
+  "crlSha256": [
+   "2dec2260e3b079fc5996b02187642f862901c7194dfeeea31c3379f6f17b82cb"
+  ],
+  "verifiedAt": "2026-12-07T07:54:19.530Z"
+ },
+ "okand_kritisk_ext": {
+  "verified": false,
+  "code": "certificate_trust_pkix_or_fresh_authenticated_crl_failed"
+ },
+ "spärrad": {
+  "verified": false,
+  "code": "certificate_trust_pkix_or_fresh_authenticated_crl_failed"
+ },
+ "crl_saknas_for_utf": {
+  "verified": false,
+  "code": "certificate_trust_pkix_or_fresh_authenticated_crl_failed"
+ },
+ "fel_rot": {
+  "verified": false,
+  "code": "certificate_trust_chain_missing_or_ambiguous"
+ },
+ "ingen_crl": {
+  "verified": false,
+  "code": "certificate_trust_originals_missing_or_unbounded"
+ }
+}

@@ -1,0 +1,75 @@
+E66 RAW: UNA:+.? 'UNB+UNOC:3+91100:ZZ+21660:ZZ+260831:1811+260831181101++23-DDQ-E66-T++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+GRIDEX2607E66MSG001+9+AB'DTM+137:202610201811:203'DTM+735:?+0200:406'MKS+23+E02::260'NAD+MS+91100:SVK:260'NAD+MR+21660:SVK:260'NAD+DDQ'IDE+24+GRIDEX2607E66001'LOC+172+735999260731000007::9'LOC+239+TES:SVK:260'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+597:202607010020:203'DTM+354:15:806'STS+7++E88::260'MEA+AAZ++KWH'CCI+++E12::260'CAV+E17::260'SEQ++1'QTY+136:500'DTM+597:202607010000:203'STS+7++21::260'UNT+24+1'UNZ+1+260831181101'
+E66 base => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 BGM 1131=SVK i E66 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 BGM 3055=9 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_DOCUMENT_AGENCY_INVALID:42/202/"]}
+E66 DTM137 format 102 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_MESSAGE_DATE_INVALID:42/205/"]}
+E66 DTM735 +0100 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 DTM735 +0300 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 DTM735 format 405 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_TIMEZONE_INVALID:42/206/"]}
+E66 MKS utan 3055 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_PHASE_AGENCY_MISSING:41/502/"]}
+E66 MKS 3055=9 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_PHASE_AGENCY_INVALID:42/502/"]}
+E66 MKS 1131=SVK => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 NAD MS 3055=9 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_NAD_GS1_CHECK_DIGIT_INVALID:42/207/"]}
+E66 NAD MS utan 1131 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_NAD_QUALIFIER_MISSING:41/207/"]}
+E66 NAD MS utan 3055 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_NAD_AGENCY_MISSING:41/207/"]}
+E66 NAD MR 3055=9 GLN => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_NAD_GS1_CHECK_DIGIT_INVALID:42/208/"]}
+E66 LOC172 3055=260 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_METERING_POINT_AGENCY_INVALID:42/209/"]}
+E66 LOC172 3055=89 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 LOC172 utan 3055 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_METERING_POINT_AGENCY_MISSING:41/209/"]}
+E66 LOC172 1131=SVK => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 LOC239 utan 1131 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_GRID_AREA_COMPONENT_MISSING:41/260a/"]}
+E66 LOC239 utan 3055 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_GRID_AREA_COMPONENT_MISSING:41/260a/"]}
+E66 LOC239 3055=9 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_GRID_AREA_COMPONENT_INVALID:42/260a/"]}
+E66 LIN utan 3055 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 LIN 3055=260 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 DTM324 2379=718 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_E66_DELIVERY_PERIOD_INVALID:42/245/"]}
+E66 DTM354 2379=805 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 DTM597 trans 2379=204 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_E66_REGISTRATION_DATE_INVALID:42/512/"]}
+E66 STS7 utan 3055 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 STS7 1131=SVK => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 STS7 C601 1131/3055 (X) => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 STS7 C555 satt => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 MEA 6311=AAA => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_PROFILE_UNIT_MISSING:41/264/","a:UTILTS_QUANTITY_UNIT_SCOPE_INVALID:42/264/"]}
+E66 MEA utan C174 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_PROFILE_UNIT_MISSING:41/264/","a:UTILTS_TRANSACTION_UNIT_SCOPE_MISSING:41/264/"]}
+E66 CCI utan 3055 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 CCI 1131=SVK => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 CAV utan 3055 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 CAV 3055=9 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SEQ utan C286 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG11 STS+8+21 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG11 STS+8 C601 1131/3055 (X) => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG11 STS+8+56 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG11 STS+8+99 (okänd kod) => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG11 DTM597 2379=204 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 UNB 0029=A (X) => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 UNB S005 satt (X) => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 UNB 0032 satt (X) => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 UNB 0035=1 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 UNB S002/0008 subadress => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 UNB S002/0007=14 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 UNB utan 0031 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 UNH 0051=XX => "THROW ediel_unsm_directory_source_unavailable"
+E66 UNH 0054=01B => "THROW ediel_unsm_directory_source_unavailable"
+E66 UNH 0052=S => "THROW ediel_unsm_directory_source_unavailable"
+E66 RFF+TN:P i E66 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 RFF+TN:123 i E66 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG8 RFF MG+AES => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG8 RFF tre st => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 SG8 RFF utan 1154 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 QTY 136 NULL utan STS46 => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_MISSING_QUANTITY_QUALITY_REQUIRED:41/520/"]}
+E66 E66 NA => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+E66 NULL med STS46 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S02 RAW: UNA:+.? 'UNB+UNOC:3+91100:ZZ+21660:ZZ+261001:1811+S02NATIVE001++23-DDQ-S02-S++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+S02:SVK:260+S02-DOCUMENT-001+9+AB'DTM+137:202610011811:203'DTM+735:?+0100:406'MKS+23+E04::260'NAD+MS+91100:SVK:260'NAD+MR+21660:SVK:260'NAD+DDQ'IDE+24+A'LOC+172+735999260731000007::9'LOC+239+TES:SVK:260'LIN+++8716867000030:::9'DTM+324:202610010000202611010000:719'DTM+368:202610011810:203'DTM+354:1:802'STS+7++Z01:SVK:260'MEA+AAZ++KWH'SEQ++1'QTY+135:5'UNT+20+1'UNZ+1+S02NATIVE001'
+S02 base => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S02 BGM utan SVK => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_DOCUMENT_QUALIFIER_MISSING:41/202/"]}
+S02 STS7 Z01 utan SVK => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S02 STS7 E23 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S02 STS8 56 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S02 STS8 21 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S02 MKS E02 => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S02 LOC172 saknas => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_METERING_POINT_ID_MISSING:41/209/"]}
+S02 LOC239 saknas => {"cls":"application_rejected","a":"negative","err":[],"iss":["a:UTILTS_PROFILE_GRID_AREA_MISSING:41/260a/"]}
+S02 DTM368 efter period => {"cls":"accepted","a":"positive","err":[],"iss":[]}
+S02 tolv månader en QTY => {"cls":"functional_rejected","a":null,"err":["E87"],"iss":["f:UTILTS_S02_OBSERVATION_COUNT_MISMATCH://E87"]}
+S02 QTY 213 årsenergi => {"cls":"functional_rejected","a":null,"err":["E87"],"iss":["f:UTILTS_S02_OBSERVATION_COUNT_MISMATCH://E87"]}
+S02 QTY decimal => {"cls":"functional_rejected","a":null,"err":["E51"],"iss":["f:UTILTS_QUANTITY_PRECISION_INVALID://E51"]}

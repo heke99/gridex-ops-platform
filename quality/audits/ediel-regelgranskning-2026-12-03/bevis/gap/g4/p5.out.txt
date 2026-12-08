@@ -1,0 +1,14 @@
+### a dubblerad mätarställning: APERAK-fel
+[{"ercCode":"42","fieldCode":"517","text":"INCORRECT DATA 1000","referenceQualifier":"ACW","referenceNumber":"TX1","lineItemReference":"TX1"}]
+### b decimalkomma 1,234
+[{"ercCode":"42","fieldCode":"516","text":"INCORRECT DATA 1,234","referenceQualifier":"ACW","referenceNumber":"TX1","lineItemReference":"TX1"}]
+### c roll NAD saknas
+["accepted",[]]
+### d roll NAD+DGI men appref DDQ
+["accepted",[],["accepted"]]
+### e fel dokumenttyp i BGM (E66:SVK:260)
+["accepted",[]]
+### f S02 positivt APERAK DOC-segment
+["UNB+UNOC:3+21660:ZZ+91100:ZZ+261203:2049+25AC1CA5A97FD7++23-DDQ-S02-S++1","DOC+S02:SVK:260+DOC0001","NAD+MS+21660:SVK:260","NAD+MR+91100:SVK:260","NAD+DDQ"]
+### g mottaget UTILTS-ERR: kvittensplan
+["UTILTS_ERR","ERR","syntax_rejected",false,null,false]

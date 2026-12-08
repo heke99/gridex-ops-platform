@@ -1,0 +1,26 @@
+import fs from 'node:fs'
+import { buildProdatMessage } from '@/lib/ediel/prodat/buildProdat'
+import { selectedAddressFact, selectedInvoiceeFact } from '<repo>/__tests__/fixtures/prodat-ud'
+const out: string[] = []
+const show = (name: string, fn: () => { rawEdifact: string; applicationReference: string; validation: unknown }) => {
+  try { const b = fn(); out.push(`### ${name}\napp=${b.applicationReference}\n${b.rawEdifact.replace(/'/g, "'\n")}validation=${JSON.stringify(b.validation).slice(0, 600)}`) }
+  catch (e) { out.push(`### ${name}\nTHROW ${(e as Error).message}`) }
+}
+const cust = { identity: '196805029268', identityQualifier: 'SE2', idAgency: '260' as const, name: "Olsson Ulla", nameLines: ['Olsson Ulla'], address: 'Stora kyrkvägen 126', city: 'Arkelstorp', postalCode: '29037', country: 'SE' }
+it('outbound', () => {
+  const z03 = (over: Record<string, unknown> = {}) => buildProdatMessage({ companyId: 'A', role: 'supplier', businessCode: 'Z03', transactionSubtype: 'L', sender: { edielId: '11111' }, receiver: { edielId: '22222' },
+    dependentConditionFacts: { endUserAddressObjects: [selectedAddressFact('49068', 'A', '89', '196805029268', ['Stora kyrkvägen 126'], 'SE2')], invoiceeObjects: [selectedInvoiceeFact('49068', 'A', '89', '196805029268', ['Stora kyrkvägen 126'], 'SE2', '29037', 'Arkelstorp')] }, meteringPoint: { id: '49068', gridArea: 'SYL', identityAgency: '89' }, customer: cust, brp: { edielId: '13333' }, references: { LI: '03082812480004', ANJ: 'AVTALNR123' }, codedAttributes: { Z13: 'Z22', Z04: 'Z03' }, dates: { startDate: '2026-12-31' }, environment: 'test', ...over } as never)
+  show('Z03L supplier bolag A (test)', () => z03())
+  show('Z03L production', () => z03({ environment: 'production' }))
+  show('Z03L role=energy_service_company (nekat fall)', () => z03({ role: 'energy_service_company' }))
+  show("Z03L namn med specialtecken", () => z03({ customer: { ...cust, name: "O'Brien + Söner: Vad?", nameLines: ["O'Brien + Söner: Vad?"] } }))
+  show('Z03L långt företagsnamn 50 tecken', () => z03({ customer: { ...cust, identity: '5560600348', identityQualifier: 'SE1', name: 'Aktiebolaget Mycket Långt Företagsnamn Sverige Holding', nameLines: undefined } }))
+  show('Z03L tecken utanför ISO 8859-1', () => z03({ customer: { ...cust, name: 'Petrović Lesław', nameLines: ['Petrović Lesław'] } }))
+  const z13 = (over: Record<string, unknown> = {}) => buildProdatMessage({ companyId: 'B', role: 'energy_service_company', businessCode: 'Z13', transactionSubtype: 'V', sender: { edielId: '11111' }, receiver: { edielId: '22222' },
+    customer: { identity: '196805029268', identityQualifier: 'SE2', idAgency: '260' as const, name: 'Olsson Ulla', nameLines: ['Olsson Ulla'], country: 'SE' }, references: { LI: '02382812480014', ANJ: '38923' },
+    codedAttributes: { Z04: 'Z03', Z22: 'E19', Z14: '8716867000030', Z12: 'D', Z13: 'S17', Z24: 'B72' }, dates: { reportStartDate: '2026-12-10' }, environment: 'test', ...over } as never)
+  show('Z13V esco bolag B', () => z13())
+  show('Z13V role=supplier (nekat fall)', () => z13({ role: 'supplier' }))
+  show('Z13V appref 23-DDQ-PRODAT (nekat fall)', () => z13({ applicationReference: '23-DDQ-PRODAT' }))
+  fs.writeFileSync(new URL('./out.out', import.meta.url), out.join('\n\n'))
+})

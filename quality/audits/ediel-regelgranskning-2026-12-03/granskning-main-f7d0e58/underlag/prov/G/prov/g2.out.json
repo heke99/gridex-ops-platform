@@ -1,0 +1,197 @@
+{
+ "ai_header_10": {
+  "ok": true,
+  "value": 1
+ },
+ "ai_header_padded": {
+  "ok": false,
+  "error": "ai_list_header_invalid"
+ },
+ "ai_header_padded_lf_bom": {
+  "ok": true,
+  "value": 1
+ },
+ "syntax_with_una": {
+  "ok": false,
+  "issues": [
+   "UNSM_MESSAGE_STRUCTURE_INVALID"
+  ]
+ },
+ "syntax_without_una": {
+  "ok": false,
+  "issues": [
+   "UNSM_MESSAGE_STRUCTURE_INVALID"
+  ]
+ },
+ "syntax_unob2": {
+  "ok": false,
+  "issues": [
+   "UNSM_MESSAGE_STRUCTURE_INVALID"
+  ]
+ },
+ "env_with_una": {
+  "ok": true,
+  "issues": []
+ },
+ "env_without_una": {
+  "ok": true,
+  "issues": []
+ },
+ "env_unob2": {
+  "ok": true,
+  "issues": []
+ },
+ "env_unoa3": {
+  "ok": true,
+  "issues": []
+ },
+ "v2026-09-30": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-3"
+  ],
+  "utiltsOut": [
+   "25-A-3"
+  ],
+  "grace": false,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "v2026-10-01": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-5",
+   "25-A-3"
+  ],
+  "utiltsOut": [
+   "25-A-5"
+  ],
+  "grace": true,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "v2026-10-14": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-5",
+   "25-A-3"
+  ],
+  "utiltsOut": [
+   "25-A-5"
+  ],
+  "grace": true,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "v2026-10-15": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-5"
+  ],
+  "utiltsOut": [
+   "25-A-5"
+  ],
+  "grace": false,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "v2026-12-07": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-5"
+  ],
+  "utiltsOut": [
+   "25-A-5"
+  ],
+  "grace": false,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "v2027-03-31": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-5"
+  ],
+  "utiltsOut": [
+   "25-A-5"
+  ],
+  "grace": false,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "v2027-04-01": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-5"
+  ],
+  "utiltsOut": [
+   "25-A-5"
+  ],
+  "grace": false,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "v2027-04-14": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-5"
+  ],
+  "utiltsOut": [
+   "25-A-5"
+  ],
+  "grace": false,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "v2027-04-15": {
+  "prodat": "PRODAT:D:97A:UN:E2SE6A",
+  "prodatTo": null,
+  "aperakP": "APERAK:D:96A:UN:E2SE6A",
+  "aperakU": "APERAK:D:04A:UN:E5SE5A",
+  "utiltsIn": [
+   "25-A-5"
+  ],
+  "utiltsOut": [
+   "25-A-5"
+  ],
+  "grace": false,
+  "contrl": "CONTRL:2:2:UN:EDIEL2"
+ },
+ "e2se7a": {
+  "ok": false,
+  "error": "ediel_guide_resolution_missing:PRODAT:2027-04-02:E2SE7A"
+ },
+ "e2se5a": {
+  "ok": false,
+  "error": "ediel_guide_resolution_missing:PRODAT:2026-12-07:E2SE5A"
+ },
+ "utilts_u3_after": {
+  "ok": true,
+  "value": [
+   "25-A-5"
+  ]
+ },
+ "a905_long": {
+  "kind": "unready",
+  "reason": "capacity"
+ },
+ "smtp_conn_timeout": true,
+ "smtp_connect_syscall": false,
+ "timer_negative_contrl": "cancelled"
+}

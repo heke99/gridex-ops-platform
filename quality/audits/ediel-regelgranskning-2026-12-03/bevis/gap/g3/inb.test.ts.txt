@@ -1,0 +1,50 @@
+import fs from 'node:fs'
+import { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision'
+import { classifyProductionInboundDecision } from '@/lib/ediel/inbound/productionInboundDecisionEngine'
+import { msg } from '<repo>/__tests__/fixtures/prodat-prior-flow'
+const env = (code: string, body: string, n: number, test = true) => `UNA:+.? 'UNB+UNOC:3+22222:ZZ+11111:ZZ+261203:0801+MBC32++23-DGI-PRODAT${test ? '++++1' : ''}'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+${code}+876540005+9+AB'DTM+137:202612030701:203'DTM+ZZZ:1:805'NAD+FR+22222:160:SVK+++++++SE'NAD+DO+11111:160:SVK+++++++SE'${body}UNT+${n + 7}+1'UNZ+1+MBC32'`
+const cnt = (b: string) => b.split("'").length - 1
+type O = { sub?: string; status?: string | null; mp?: string; it?: boolean; z09?: boolean; d90?: boolean; d91?: string; purpose?: string | null; li?: string; lin?: number; d693?: string; z05?: boolean; ud?: string; dir?: string; prod?: boolean }
+const z14o = (o: O = {}) => { const mp = o.mp ?? '735999888999999996'; return `LIN+${o.lin ?? 1}++${mp}:::9'${o.d90 === false ? '' : "DTM+90:202612100000:203'"}${o.d91 ? `DTM+91:${o.d91}:203'` : ''}DTM+354:15:806'DTM+693:${o.d693 ?? '202612020700'}:203'CCI++Z04'CAV+Z04'CCI++Z12'CAV+:::D'CCI++Z13'CAV+${o.sub ?? 'S17'}'${o.prod === false ? '' : "CCI++Z14'CAV+::::8716867000030'"}CCI++Z22'CAV+${o.dir ?? 'E19'}'${o.status === null ? '' : `CCI++Z23'CAV+${o.status ?? 'A74'}'`}${o.purpose === null ? '' : `CCI++Z24'CAV+${o.purpose ?? 'B72'}'`}${o.z05 === false ? '' : "RFF+Z05:SYL'"}RFF+LI:${o.li ?? '02382812480014'}'${o.z09 === false ? '' : "RFF+Z09:P015673'"}NAD+UD+${o.ud ?? '196805029268'}:SE2:260++Olsson Ulla+++++SE'${o.it === false ? '' : `NAD+IT+${mp}::9+++BRAGEGATAN 10+SUNDSVALL++85733+SE'`}` }
+const z14n = (status = 'A13', extra = '') => `LIN+1'CCI++Z13'CAV+Z96'CCI++Z23'CAV+${status}'${extra}RFF+LI:02382812480014'NAD+UD+196805029268:SE2:260++Olsson Ulla+++++SE'`
+const z15o = (o: { sub?: string; status?: string | null; reason?: string | null; z09?: boolean; d164?: boolean } = {}) => `LIN+1++735999888999999996:::9'${o.d164 === false ? '' : "DTM+164:202612150000:203'"}DTM+693:202612020700:203'CCI++Z13'CAV+${o.sub ?? 'S17'}'${o.status === null ? '' : `CCI++Z23'CAV+${o.status ?? 'A75'}'`}${o.reason === null ? '' : `CCI++Z25'CAV+${o.reason ?? 'B80'}'`}RFF+Z05:SYL'RFF+LI:02382812480014'${o.z09 === false ? '' : "RFF+Z09:P015673'"}NAD+UD+196805029268:SE2:260++Olsson Ulla+++++SE'`
+const out: string[] = []
+const run = (name: string, code: string, body: string, test = true) => {
+  const raw = env(code, body, cnt(body), test)
+  const m: any = { ...msg(code === 'Z15' ? 'Z15' : 'Z14'), raw_payload: raw, message_code: code, sender_ediel_id: '22222', receiver_ediel_id: '11111', test_flag: test ? 1 : 0, environment: test ? 'test' : 'production', interchange_reference: 'MBC32', external_reference: '876540005' }
+  try { const d: any = resolveCanonicalRuntimeDecision(m)
+    const plan = d.responsePlan.map((p: any) => `${p.family}:${p.outcome}${p.applicationErrors?.length ? '[' + p.applicationErrors.map((e: any) => `ERC${e.ercCode}/${e.fieldCode ?? '-'} "${e.text}" LI=${e.lineItemReference ?? '-'}`).join('; ') + ']' : ''}`).join(' | ')
+    const iss = d.issues.filter((i: any) => i.severity === 'error').map((i: any) => i.code + (i.prodatDiagnostic?.fieldNumber ? `(${i.prodatDiagnostic.fieldNumber}:${i.prodatDiagnostic.errorKind})` : '')).slice(0, 8).join(', ')
+    let c = ''; try { c = classifyProductionInboundDecision({ messageFamily: 'PRODAT', messageCode: code, rawPayload: raw } as any).scenario } catch (e) { c = 'THROW ' + (e as Error).message.slice(0, 60) }
+    out.push(`${name}\n  syntax=${d.syntaxDecision} app=${d.applicationDecision} func=${d.functionalDecision} subtype=${d.policy?.subtype ?? '-'} scenario=${c}\n  plan: ${plan}\n  fel: ${iss || '-'}`) }
+  catch (e) { out.push(`${name}\n  THROW ${(e as Error).message.slice(0, 300)}`) }
+}
+it('inb', () => {
+  run('1 Z14V giltig', 'Z14', z14o())
+  run('2 Z14VH giltig (S18, DTM91)', 'Z14', z14o({ sub: 'S18', d91: '202612010000' }))
+  run('3 Z14V utan NAD+IT (ES-22)', 'Z14', z14o({ it: false }))
+  run('4 Z14V utan RFF+Z09', 'Z14', z14o({ z09: false }))
+  run('5 Z14V utan DTM+90', 'Z14', z14o({ d90: false }))
+  run('6 Z14V status A76 (fel för V)', 'Z14', z14o({ status: 'A76' }))
+  run('7 Z14V utan syfte, privatkund', 'Z14', z14o({ purpose: null }))
+  run('8 Z14N A13', 'Z14', z14n('A13'))
+  run('9 Z14N A76', 'Z14', z14n('A76'))
+  run('10 Z14N A74 (fel)', 'Z14', z14n('A74'))
+  run('11 Z14N med anläggnings-id', 'Z14', z14n('A13').replace("LIN+1'", "LIN+1++735999888999999996:::9'"))
+  run('12 Z14V två anläggningar', 'Z14', z14o() + z14o({ lin: 2, mp: '735999888999999989' }))
+  run('13 Z14V två anläggningar, andra utan Z09', 'Z14', z14o() + z14o({ lin: 2, mp: '735999888999999989', z09: false }))
+  run('14 Z14V utan energiprodukt', 'Z14', z14o({ prod: false }))
+  run('15 Z14V i produktion (ingen testflagga)', 'Z14', z14o(), false)
+  run('16 Z14V godkänd 2026-10-01 (DTM693 långt före)', 'Z14', z14o({ d693: '202601010700' }))
+  run('20 Z15V giltig A75/B80', 'Z15', z15o())
+  run('21 Z15V ogiltig status A13 (ACK-T27)', 'Z15', z15o({ status: 'A13' }))
+  run('22 Z15V ogiltig orsak B81 (ACK-T27)', 'Z15', z15o({ reason: 'B81' }))
+  run('23 Z15V orsak E37', 'Z15', z15o({ reason: 'E37' }))
+  run('24 Z15V orsak B77', 'Z15', z15o({ reason: 'B77' }))
+  run('25 Z15V utan status', 'Z15', z15o({ status: null }))
+  run('26 Z15V utan Z09', 'Z15', z15o({ z09: false }))
+  run('27 Z15C (CAV Z24?) A74', 'Z15', z15o({ sub: 'Z24', status: 'A74' }))
+  run('28 Z15 undertyp C som bokstav', 'Z15', z15o({ sub: 'C', status: 'A74' }))
+  run('29 Z15VH S18', 'Z15', z15o({ sub: 'S18' }))
+  fs.writeFileSync(new URL('./inb.out', import.meta.url), out.join('\n'))
+})

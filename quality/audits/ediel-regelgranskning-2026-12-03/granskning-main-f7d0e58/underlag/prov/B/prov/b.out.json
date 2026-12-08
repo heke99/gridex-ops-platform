@@ -1,0 +1,366 @@
+{
+ "Z04L base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "hdrFTX1": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "hdrFTX2": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "linFTX1": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "linFTX2": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "SG4x3": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "SG6x1": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "SG6x2": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06E base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06E 210 del": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06E 210 bad": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06E 210 fmt": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06E 210 future20y": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06F base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06F 210 del": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06F 210 bad": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06F 210 fmt": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06F 210 future20y": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06G base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06G 210 del": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06G 210 bad": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06G 210 fmt": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06G 210 future20y": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15V base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15V 223=S18": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15V 223=Z24": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15VH base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15VH 223=S17": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15VH 223=Z24": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15C base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15C 223=S17": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z15C 223=S18": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z04D ex 217=Z02 242=L641": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z04D ctl 217=Z04 L639Q": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06F ex 217=Z02 L917 Z32 60": {
+  "syn": "accepted",
+  "app": "rejected",
+  "contrl": "positive",
+  "aperak": "negative",
+  "errs": [
+   "42/242"
+  ],
+  "reason": ""
+ },
+ "Z06F ctl 217=Z04 L917 Z31": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06G ex Z01 L917 Z31": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z10 base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z14V base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z14N base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z10 same meter": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z10 no 214": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z10 214=0": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ },
+ "Z06F no 218": {
+  "syn": "accepted",
+  "app": "rejected",
+  "contrl": "positive",
+  "aperak": "negative",
+  "errs": [
+   "41/218"
+  ],
+  "reason": ""
+ },
+ "Z05LK base": {
+  "syn": "accepted",
+  "app": "accepted",
+  "contrl": "positive",
+  "aperak": "positive",
+  "errs": [],
+  "reason": ""
+ }
+}

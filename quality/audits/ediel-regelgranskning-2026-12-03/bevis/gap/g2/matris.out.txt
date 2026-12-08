@@ -1,0 +1,4 @@
+spec rader 75 kod rader 77
+spec-nycklar utan sifferträff: ['-']
+kod-nycklar som saknas i spec: ['END_USER_GROUP', 'INSTALLATION_GROUP', 'INVOICEE_GROUP']
+jämförda celler 962 avvikelser 0

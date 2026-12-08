@@ -1,0 +1,490 @@
+id	kluster	nytt_utfall	skal
+TF-16	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+TF-17	G2-Z09B-MANADSSTART		TROLIG: effective_at har bara CHECK på sekunder; ingen månadsstartskontroll i källa, renderare eller SQL
+TF-18	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+FT-04	G2-UPPSAGNING-2027		BEKRÄFTAD: Bara Z08H-hävning finns; avtalshändelsen terminated ger ingen uppgift, bevakning eller anmälan; ingen Ediel-mappning publicerad
+FT-05	G2-BRP-BORTFALL		BEKRÄFTAD: Ingen registrering av underrättelsen, ingen frist; en återställande Z09B hålls dessutom av månadsspärren (C2-Z09B)
+FT-06	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+P26P27-Z06-311	V2-311-312		BEKRÄFTAD: Manuell granskning utan APERAK
+P26P27-Z10-311	V2-311-312		BEKRÄFTAD: Manuell granskning utan APERAK
+R-Z06F-X-003-GRIDEX	C2-217-254-KOD		BEKRÄFTAD: Bara Z06 prövas
+R-Z06F-X-005	C2-X1131		BEKRÄFTAD: 42/242
+V21-Z08-K05-LUCKA	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+V21-Z08-K07	V2-260		BEKRÄFTAD: Bara närvaro prövas
+V24-Z09D-12	G2-Z09D-SLUT-Z03		TROLIG: ceased kräver start_event_id av typen signed med tidigare boundary
+V24-Z09D-K06	V2-260		BEKRÄFTAD: Bara närvaro prövas
+V24-Z09D-R03	G2-Z09D-SLUT-Z03		TROLIG: ceased kräver start_event_id av typen signed med tidigare boundary
+V25-Z09FG-K06	V2-260		BEKRÄFTAD: Bara närvaro prövas
+V25-Z09FG-R03	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+R-Z09F-216-003	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+V26-Z09B-32	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+V26-Z09B-33	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+V26-Z09B-34	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+V26-Z09B-35	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+V26-Z09B-K06	V2-260		BEKRÄFTAD: Bara närvaro prövas
+V26-Z09B-R08	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+R-Z04D-216-001	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+R-Z04D-216-001-LUCKA	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+R-Z04D-X-003	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+V27-E-16	V2-Z06E-UD		BEKRÄFTAD: Utan UD godtas
+V27-E-K05	V2-260		BEKRÄFTAD: Bara närvaro prövas
+V27-E-K06	V2-Z06E-UD		BEKRÄFTAD: Utan UD godtas
+R-Z06F-X-012-LUCKA	G-BEVAKNING-PATAL		BEKRÄFTAD: Bara 30-minuterstimer
+R-Z06F-X-012-SVAR	G-BEVAKNING-PATAL		BEKRÄFTAD: Bara 30-minuterstimer
+P27-R1-EXAMPLE-PL-F19	27A-GLOBAL		BEKRÄFTAD: Saknas
+V17-Z04D-K01	C2-217-254-KOD		BEKRÄFTAD: Bara Z06 prövas
+V17-Z04D-K07	G2-Z04D-319		TROLIG: Positiv APERAK för två RFF+Z07 och för 319 lika med 209; affärseffekt kräver ändå reglerad grund
+V17-K-Z10M-216	C2-Z10M		BEKRÄFTAD: 06:00 och 224=225 godtas
+V17-K-Z10M-217	C2-217-254-KOD		BEKRÄFTAD: Bara Z06 prövas
+P26-R4-04D-UNKNOWN-319	G2-Z04D-319		TROLIG: Positiv APERAK för två RFF+Z07 och för 319 lika med 209; affärseffekt kräver ändå reglerad grund
+P26-R4-10-FUTURE-START-MISSING	G2-210-FRAMTID		TROLIG: D-villkor för datumhändelser utvärderas bara i send-läge; saknad 210 godtas
+P26-R4-10-HEADER-FUTURE-205	V2-205		BEKRÄFTAD: Godtas
+Z04D-BRP-RETARGET	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+Z10M-READING-DATES	C2-Z10M		BEKRÄFTAD: 06:00 och 224=225 godtas
+L654Q-2026-10-CUTOVER	C2-L654Q		BEKRÄFTAD: Inget startdatum
+Z09D-K-Z03-START	G2-Z09D-SLUT-Z03		TROLIG: ceased kräver start_event_id av typen signed med tidigare boundary
+Z09D-BRP-Z04D-CORRECTION	C2-Z09B		BEKRÄFTAD: notice alltid true; spärren saknar undantag
+Z09F-G-K-F216-PAST	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+Z09F-G-K-UNDO-F-PAST	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+Z09FG-THREE-DATES	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+Z09B-K-F260-BAD	V2-260		BEKRÄFTAD: Bara närvaro prövas
+Z09B-LOSS-NOTICE-CHAIN	G2-BRP-BORTFALL		BEKRÄFTAD: Ingen registrering av underrättelsen, ingen frist; en återställande Z09B hålls dessutom av månadsspärren (C2-Z09B)
+Z09B-LOSS-NOTICE-CHAIN-GRIDEX	G2-BRP-BORTFALL		BEKRÄFTAD: Ingen registrering av underrättelsen, ingen frist; en återställande Z09B hålls dessutom av månadsspärren (C2-Z09B)
+Z09B-RESTORE-10-WORK-15-CALENDAR	G2-BRP-BORTFALL		BEKRÄFTAD: Ingen registrering av underrättelsen, ingen frist; en återställande Z09B hålls dessutom av månadsspärren (C2-Z09B)
+E34-K-BILAT-OTHER-PARTY	G2-Z06E-ICKEDOD		BEKRÄFTAD: Z06E utan 310 ger positiv APERAK; ingen kontroll av överenskommelse per avsändare
+E34-K-BILAT-OTHER-PARTY-LUCKA	E-A903-KODER		BEKRÄFTAD: Genereras inte
+E34-K-BILAT-OTHER-PARTY-SVAR	G2-Z06E-ICKEDOD		BEKRÄFTAD: Z06E utan 310 ger positiv APERAK; ingen kontroll av överenskommelse per avsändare
+E34-FUTURE-SUPPLIER-AND-PERIOD	G2-210-FRAMTID		TROLIG: D-villkor för datumhändelser utvärderas bara i send-läge; saknad 210 godtas
+Z04AZ25-R-A-AREA	V2-260		BEKRÄFTAD: Bara närvaro prövas
+Z04AZ25-K-F210-14M	G2-Z03Z25-14M	UTANFÖR	Bilaga 4 (P26 s.115) är mottagarens (nätets) innehållskontroll av Z03, 42/210. Gridex tar aldrig emot Z03.
+Z04AZ25-K-F260-CONTENT	V2-260		BEKRÄFTAD: Bara närvaro prövas
+Z04AZ25-K-F209-UNKNOWN	E-A903-KODER		BEKRÄFTAD: Genereras inte
+Z04A-SUPPLIER-INFO	G2-ANVISAD-INFO		BEKRÄFTAD: assigned_supply_started skapar ingen kundnotis eller uppgift; välkomstbrev skickas bara vid supplier_switch_completed
+Z04A-BALANCE-RESTORE	G2-BRP-BORTFALL		BEKRÄFTAD: Ingen registrering av underrättelsen, ingen frist; en återställande Z09B hålls dessutom av månadsspärren (C2-Z09B)
+Z04A-SISTA-EFFECT	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+Z04A-SISTA-REQUEST	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+Z04A-SISTA-CONVERT	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+Z04A-F-312	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+V17-Z04D-319-TVA	G2-Z04D-319		TROLIG: Positiv APERAK för två RFF+Z07 och för 319 lika med 209; affärseffekt kräver ändå reglerad grund
+V17-Z04D-313-SAKNAS	V2-313		BEKRÄFTAD: 41/313
+V17-Z04D-RUTT-FEL-FYSISK-DGI	V2-311-312		BEKRÄFTAD: Manuell granskning utan APERAK
+V32-BESLUT-08	G-SISTAHAND		BEKRÄFTAD: Saknas
+V32-BESLUT-09	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+V32-BESLUT-14	G-SISTAHAND		BEKRÄFTAD: Saknas
+Z04A-FUTURE-ACTOR-SVAR	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+Z04A-P27-ACK-SVAR	G-SISTAHAND		BEKRÄFTAD: Saknas
+Z04A-BILAT-CLARIFICATION	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+V16-Z06F-DELAD-242-SENARE-SKA-IGNORERAS	G2-REG2-242		BEKRÄFTAD: Produktpar utanför registerposition 1 klassas som misplaced -> PRODAT_DEPENDENT_PRODUCT_SCOPE_INVALID -> negativ APERAK 42/242, även när vär
+V16-Z06G-DELAD-242-SENARE-SKA-IGNORERAS	G2-REG2-242		BEKRÄFTAD: Produktpar utanför registerposition 1 klassas som misplaced -> PRODAT_DEPENDENT_PRODUCT_SCOPE_INVALID -> negativ APERAK 42/242, även när vär
+R-Z04D-X-004	C2-217-254-KOD		BEKRÄFTAD: Bara Z06 prövas
+R-Z04D-X-012	C2-Z10M		BEKRÄFTAD: 06:00 och 224=225 godtas
+V21-Z08-223-CAV-X-KOMPONENT	G2-SANDKONTROLL		BEKRÄFTAD: Mutationerna ger inga nya spärrar; renderarna skriver aldrig formerna, så felet är ett saknat skydd
+V21-Z08-DATUM-211-RETRO-MOT-205	C2-SANDFRIST		BEKRÄFTAD: Fristerna finns bara som katalogdata
+V21-Z08-REF-226-DUBBEL-SKILDA	G2-SANDKONTROLL		BEKRÄFTAD: Mutationerna ger inga nya spärrar; renderarna skriver aldrig formerna, så felet är ett saknat skydd
+V21-Z08-REF-260-DUBBEL	V2-260		BEKRÄFTAD: Bara närvaro prövas
+V21-Z08-REF-260-LANGD-5	V2-260		BEKRÄFTAD: Bara närvaro prövas
+V24-TESTCELL-001	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V24-TESTCELL-006	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V24-TESTCELL-010	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V25-CELL-001	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V25-CELL-006	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V25-CELL-007	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V25-CELL-008	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V25-CELL-013	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V25-CELL-014	G-PROVREGISTER		BEKRÄFTAD: Block saknas
+V26-Z09B-PROFIL-BGM-ACK-TOM	G2-MOTTAGARSIM	OK	Gridex skickar alltid 313=AB i Z09B. Utfallet bygger på Gridex mottagarlogik som simulerar nätets mottagning; det är inte Gridex roll.
+V26-Z09B-FALT-262-MED-POST	G2-SANDKONTROLL		BEKRÄFTAD: Mutationerna ger inga nya spärrar; renderarna skriver aldrig formerna, så felet är ett saknat skydd
+V32-GRÄNS-07	C2-SISTAHAND		TROLIG: Saknas; sistahandsplikten gäller bara om Gridex utses
+V32-GRÄNS-10	G-SISTAHAND		BEKRÄFTAD: Saknas
+UT-S02	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+BYGG-U-03	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+BD-06	A-UNB-DUBBLETT		BEKRÄFTAD: Ingen negativ CONTRL
+BD-08	E-UTILTS-DOC-SVK		BEKRÄFTAD: DOC+<typ>:SVK:260 alltid
+U-01-CEB36B7	G-E16-E31T-BPI		BEKRÄFTAD: 23-DDQ-E31-T godtas
+U-02-41B6CF2	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+U-02-227A5E2	G2-E73-260A		BEKRÄFTAD: gridAreaId = gridOwner.owner_code ?? ediel_id; i registermodellen är owner_code = Ediel-id (gridOwnerReconciliation.ts:237, platformGridOwne
+U-02-1F3ED9C	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+U-03-C40267A	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+U-03-7FCC239	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+U-05f-SVAR	A-UNB-DUBBLETT		BEKRÄFTAD: Ingen negativ CONTRL
+U-06-S3-LUCKA	G2-E73-SVAR		TROLIG: authorizesBusinessEffect:false; automationKey per månad hindrar ny begäran för resterande delperiod
+U-07-B71058C	G2-KVITTENS-PER-IDE		BEKRÄFTAD: Loop per disposition skapar ett ERR/APERAK per transaktion
+KRAV-D6A1F14	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+KRAV-CE29482	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+KRAV-99CD39B	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+KRAV-83E92A2	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+VU-01	F-502		BEKRÄFTAD: Bara E02/E03/E04 prövas; E73 hårdkodar E02
+RU-01	A-UNB-DUBBLETT		BEKRÄFTAD: Ingen negativ CONTRL
+RU-02	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+RU-03	F-ERR-MOTTAG		BEKRÄFTAD: Alltid positiv APERAK
+GU7-09-LUCKA	G2-E73-SVAR		TROLIG: authorizesBusinessEffect:false; automationKey per månad hindrar ny begäran för resterande delperiod
+T-12	F-311		BEKRÄFTAD: Undantag kastas
+WD-03	A-SMTP-FROM		TROLIG: Global EDIEL_SMTP_FROM
+GW7-03	E-UTILTS-DOC-SVK		BEKRÄFTAD: DOC+<typ>:SVK:260 alltid
+BP-08	F-ERR-MOTTAG		BEKRÄFTAD: Alltid positiv APERAK
+MC-11	F-OANVANT-X		BEKRÄFTAD: 42/262, 42/532, 42/533
+KRAV-0851F9B-SVAR	G2-SG8-RFF-ANTAL	OK	Bilaga 1 (U s.121-127) prövar obligatoriska element och koder, inte antal SG8-RFF; kontrollen är frivillig.
+TM-09	G2-E73-TIDPUNKT		BEKRÄFTAD: Ingen vardagsgrind och ingen skillnad mellan NULL och uteblivet; prepareAndQueueUtiltsE73 köar direkt
+VT-28	G2-E73-TIDPUNKT		BEKRÄFTAD: Ingen vardagsgrind och ingen skillnad mellan NULL och uteblivet; prepareAndQueueUtiltsE73 köar direkt
+WIRE3-09	G-E16-E31T-BPI		BEKRÄFTAD: 23-DDQ-E31-T godtas
+R-UTILTS-X-003	F-ERR-MOTTAG		BEKRÄFTAD: Alltid positiv APERAK
+ACK-U-10	F-311		BEKRÄFTAD: Undantag kastas
+ACK-E-04	F-ERR-MOTTAG		BEKRÄFTAD: Alltid positiv APERAK
+V15-UK-SUFFIX	F-311-BPI		TROLIG: Prövas inte
+V15-U-E66-OFFSET	G2-206-OFFSET		TROLIG: Ensam +0200 eller +0300 ger positiv APERAK; två olika ger 42/206
+V15-U-E66-BPI-RAD	F-311		BEKRÄFTAD: Undantag kastas
+V15-U-E66-UPPLÖSNINGSFORMAT	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+V15-U-E66-TIMAVTAL	G2-508-TIMAVTAL	OK	60:806 är giltig kod i Bilaga 1 s.125; avtalskravet efter 2023-11-01 binder avsändaren (nätet). Mottagarkontroll frivillig.
+U-DE-078-21	G2-E73-260A		BEKRÄFTAD: gridAreaId = gridOwner.owner_code ?? ediel_id; i registermodellen är owner_code = Ediel-id (gridOwnerReconciliation.ts:237, platformGridOwne
+U-DE-079-19	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-079-26	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-079-27	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-080-22	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-081-16	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-17	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-18	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-19	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-20	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-21	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-22	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-23	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-24	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-25	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-26	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-27	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-28	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-29	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-30	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-31	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-32	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-33	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-34	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-35	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-36	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-37	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-38	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-081-39	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U-DE-082-22	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-083-27	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+U-DE-083-28	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-088-19	F-254-513		BEKRÄFTAD: Saknad eller E99 godtas
+U-DE-088-28	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-089-26	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-090-20	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-091-20	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-093-18	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-094-18	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-096-25	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-097-18	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-097-24	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-098-24	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-098-31	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U-DE-099-32	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+H-7.4.3-01	G2-ELHANDEL-KONTROLLER		TROLIG: Bara månadsvis fullständighet vid fakturering; S03/E31 lagras som aggregat utan jämförelse; data-quality-scan är månadsbaserad
+H-7.4.3-05	G2-ELHANDEL-KONTROLLER		TROLIG: Bara månadsvis fullständighet vid fakturering; S03/E31 lagras som aggregat utan jämförelse; data-quality-scan är månadsbaserad
+H-7.5.4-01	G2-ELHANDEL-KONTROLLER		TROLIG: Bara månadsvis fullständighet vid fakturering; S03/E31 lagras som aggregat utan jämförelse; data-quality-scan är månadsbaserad
+H-7.5.4-02	G2-ELHANDEL-KONTROLLER		TROLIG: Bara månadsvis fullständighet vid fakturering; S03/E31 lagras som aggregat utan jämförelse; data-quality-scan är månadsbaserad
+H-7.5.4-03	G2-ELHANDEL-KONTROLLER		TROLIG: Bara månadsvis fullständighet vid fakturering; S03/E31 lagras som aggregat utan jämförelse; data-quality-scan är månadsbaserad
+R-UTILTS-X-014-LUCKA	G-BEVAKNING-PATAL		BEKRÄFTAD: Bara 30-minuterstimer
+V43-M-F-EDIEL-STRUCTURE	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V43-REQ-R07	G-E7-UTILTS-531-ORDNING		BEKRÄFTAD: En SG5 per kod i körordning
+V43-REQ-R10-LUCKA	G2-E73-SVAR		TROLIG: authorizesBusinessEffect:false; automationKey per månad hindrar ny begäran för resterande delperiod
+V43-REQ-R13	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+V33-AK-T-UNB-DUP	A-UNB-DUBBLETT		BEKRÄFTAD: Ingen negativ CONTRL
+V33-AK-T-TIME	A-KVITTENSKLOCKOR		BEKRÄFTAD: En 30-minutersklocka från mottagning
+V34-AF-511	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+V34-AK-T-UNB-DUP	A-UNB-DUBBLETT		BEKRÄFTAD: Ingen negativ CONTRL
+V34-AK-T-NORMAL-TIME	A-KVITTENSKLOCKOR		BEKRÄFTAD: En 30-minutersklocka från mottagning
+V36-AK-S02-HEAD	F-311		BEKRÄFTAD: Undantag kastas
+V36-AK-S02-BILATERAL	G2-S02-AVTAL	AVVIKELSE MOT GRIDEX-KRAV	Källan säger bara att S02 utan överenskommelse troligen avvisas; mottagarkontrollen är inte föreskriven. Kravet bärs av Gridex kombinationsfacit (V36-S02-KOMB).
+V36-AK-ACK-FRIST	A-KVITTENSKLOCKOR		BEKRÄFTAD: En 30-minutersklocka från mottagning
+V36-AD-S02-SCH	F-311		BEKRÄFTAD: Undantag kastas
+U4-S03-L915	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U4-S05-S	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+U4-S05-PROCESS	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+U4-E73-E66	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+U4-E73-S02	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+U35-K082	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U35-K083	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U35-K084	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U35-K085	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+U35-K092	F-ERR-531		BEKRÄFTAD: Genereras aldrig
+U35-K103	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+U35-K105	F-254-513		BEKRÄFTAD: Saknad eller E99 godtas
+V33-BESLUT-13	E-UTILTS-DOC-SVK		BEKRÄFTAD: DOC+<typ>:SVK:260 alltid
+UTILTS-SEG-r5-SG5/NAD-C082	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/NAD-C082/1131	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/NAD-C082/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/LIN-C212/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/PIA-C212[1]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[1]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[1]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[1]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[2]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[2]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[2]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[2]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[2]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[3]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[3]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[3]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[3]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[3]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[4]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[4]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[4]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[4]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[4]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[5]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[5]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[5]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[5]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/PIA-C212[5]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-SEG-r5-SG5/DTM-C507/2379	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/STS-C556/1131	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-SEG-r5-SG5/STS-C556/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG7/CCI-C240	F-254-513		BEKRÄFTAD: Saknad eller E99 godtas
+UTILTS-SEG-r5-SG5/SG7/CCI-C240/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG7/CAV-C889/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SEQ-C286	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SG10/PRI-C509	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SG10/CUX-C504	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SG11/DTM-C507/2379	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SG11/STS-C601	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SG11/STS-C555	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SG11/SG12/CCI-C240	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SG11/SG12/CCI-C240/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-SG5/SG8/SG11/SG12/CAV-C889/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-SEG-r5-UNB-S002/0008	A-UTILTS-SUBADRESS		BEKRÄFTAD: Skrivs i 0008/0014
+UTILTS-SEG-r5-UNB-S003/0014	A-UTILTS-SUBADRESS		BEKRÄFTAD: Skrivs i 0008/0014
+UTILTS-G-MKS	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-G-SG2/NAD	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-G-SG5/NAD	F-OANVANT-X		BEKRÄFTAD: 42/262, 42/532, 42/533
+UTILTS-G-SG5/DTM	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-G-SG5/STS	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+UTILTS-G-SG5/SG8/SEQ	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V33-B1-42	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+UTILTS-D-HOUR	G2-508-TIMAVTAL	OK	Som V15-U-E66-TIMAVTAL: överenskommelsen binder nätets sändning; ingen föreskriven mottagaravvisning.
+UTILTS-E66-ROLE	F-311-BPI		TROLIG: Prövas inte
+UTILTS-E73-ROLE	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-E73-DGI	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-E73-S02	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-REQUEST-ACK	F-311		BEKRÄFTAD: Undantag kastas
+UTILTS-E73-MONTH-NO-REPORT	G2-E73-TIDPUNKT		BEKRÄFTAD: Ingen vardagsgrind och ingen skillnad mellan NULL och uteblivet; prepareAndQueueUtiltsE73 köar direkt
+UTILTS-E73-MONTH-REPORTED-NULL	G2-E73-TIDPUNKT		BEKRÄFTAD: Ingen vardagsgrind och ingen skillnad mellan NULL och uteblivet; prepareAndQueueUtiltsE73 köar direkt
+UTILTS-F203-02	G2-E73-BGM-IDE		BEKRÄFTAD: externalReference = transactionReference = E73<begäran-id>
+UTILTS-F531-29	G-E7-UTILTS-531-ORDNING		BEKRÄFTAD: En SG5 per kod i körordning
+V34-REGEL-09	G-E16-E31T-BPI		BEKRÄFTAD: 23-DDQ-E31-T godtas
+UTILTS-V34-SEG-r5-SG5/NAD-C082	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/NAD-C082/1131	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/NAD-C082/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/LIN-C212/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/PIA-C212[1]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[1]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[1]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[1]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[2]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[2]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[2]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[2]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[2]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[3]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[3]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[3]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[3]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[3]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[4]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[4]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[4]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[4]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[4]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[5]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[5]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[5]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[5]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/PIA-C212[5]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-SEG-r5-SG5/DTM-C507/2379	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/STS-C556/1131	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-V34-SEG-r5-SG5/STS-C556/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/SG7/CCI-C240	F-254-513		BEKRÄFTAD: Saknad eller E99 godtas
+UTILTS-V34-SEG-r5-SG5/SG7/CCI-C240/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/SG7/CAV-C889/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/SG8/SEQ-C286	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/SG8/SG11/STS-C601	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/SG8/SG11/STS-C555	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/SG8/SG11/SG12/CCI-C240	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/SG8/SG11/SG12/CCI-C240/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-SG5/SG8/SG11/SG12/CAV-C889/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V34-SEG-r5-UNB-S002/0008	A-UTILTS-SUBADRESS		BEKRÄFTAD: Skrivs i 0008/0014
+UTILTS-V34-SEG-r5-UNB-S003/0014	A-UTILTS-SUBADRESS		BEKRÄFTAD: Skrivs i 0008/0014
+UTILTS-V34-G-SG2/NAD	F-509		BEKRÄFTAD: Saknad godtas
+UTILTS-V34-G-SG5/NAD	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+UTILTS-V34-G-SG5/PIA	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-G-SG5/STS	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+UTILTS-V34-K-PIA	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-CHK-42	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+UTILTS-V34-N-B1-PIA-TYPO	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V34-N-UNIQUE-FIELD-ID	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+AGG-F531	G-E7-UTILTS-531-ORDNING		BEKRÄFTAD: En SG5 per kod i körordning
+V36-REGEL-13	F-ERR-MOTTAG		BEKRÄFTAD: Alltid positiv APERAK
+V36-S02-KOMB-097	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-098	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-099	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-100	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-101	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-102	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-103	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-104	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-105	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-106	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-107	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-108	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-109	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-110	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-111	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+V36-S02-KOMB-112	G2-S02-AVTAL		BEKRÄFTAD: bilateralRequired:false; S02 utan avtal ger positiv APERAK
+UTILTS-V36-SEG-r5-SG5/LIN-C212/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/DTM-C507/2379	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/STS-C556/1131	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-V36-SEG-r5-SG5/STS-C556/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG7/CCI-C240	F-254-513		BEKRÄFTAD: Saknad eller E99 godtas
+UTILTS-V36-SEG-r5-SG5/SG7/CCI-C240/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG7/CAV-C889/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG8/SEQ-C286	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG8/SG11/DTM-C507/2379	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG8/SG11/STS-C601	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG8/SG11/STS-C555	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG8/SG11/SG12/CCI-C240	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG8/SG11/SG12/CCI-C240/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-SG5/SG8/SG11/SG12/CAV-C889/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-SEG-r5-UNB-S002/0008	A-UTILTS-SUBADRESS		BEKRÄFTAD: Skrivs i 0008/0014
+UTILTS-V36-SEG-r5-UNB-S003/0014	A-UTILTS-SUBADRESS		BEKRÄFTAD: Skrivs i 0008/0014
+UTILTS-V36-G-SG2/NAD	F-509		BEKRÄFTAD: Saknad godtas
+UTILTS-V36-G-SG5/STS	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+UTILTS-V36-G-SG5/SG8/SG11/STS	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V36-CHK-42	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+V44-F524	F-OANVANT-X		BEKRÄFTAD: 42/262, 42/532, 42/533
+V44-F311	F-311-BPI		TROLIG: Prövas inte
+V44-M-F-OBJECT-CLASS	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V44-M-F-FLSI-PIA	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+V44-M-F-METER-COUNT	F-VILLKOR		TROLIG: dependent_condition utvärderas inte
+V44-MATAXLAR	F-502		BEKRÄFTAD: Bara E02/E03/E04 prövas; E73 hårdkodar E02
+V45-D-F-PT	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V45-D-F-PT-SVAR	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V45-D-R-TECH-GUIDE	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V47-REQ-F16	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+V47-REQ-R09	F-311		BEKRÄFTAD: Undantag kastas
+V47-REQ-R16-LUCKA	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+TS2026-KOL-AR	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V48-UTILTS-F18	E-UTILTS-DOC-SVK		BEKRÄFTAD: DOC+<typ>:SVK:260 alltid
+V48-UTILTS-F20	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+V48-UTILTS-R11	F-311		BEKRÄFTAD: Undantag kastas
+V48-UTILTS-R12	F-312		BEKRÄFTAD: Undantag
+V49-PRO-R-STOPP-TID-GRIDEX	G-INTERN-BEVAKNING		BEKRÄFTAD: as_soon_as_possible utan ankare
+V49-PRO-R-REVISION	G-S19-ENERGIDELNING-PRODAT		BEKRÄFTAD: Saknas; energidelning manuell enligt ägarbeslut
+UR-009	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UR-014	G2-S05-VALUTA		BEKRÄFTAD: MOA utan valuta, PRI utan CUX och tom PRI ger positiv APERAK
+UR-015	F-VILLKOR		TROLIG: dependent_condition utvärderas inte
+UR-035	E-UTILTS-DOC-SVK		BEKRÄFTAD: DOC+<typ>:SVK:260 alltid
+UR-037	F-311		BEKRÄFTAD: Undantag kastas
+UR-050	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UR-051	F-506		BEKRÄFTAD: Okänd LIN-produkt godtas
+UR-052	F-506		BEKRÄFTAD: Okänd LIN-produkt godtas
+U35-B10	E-UTILTS-DOC-SVK		BEKRÄFTAD: DOC+<typ>:SVK:260 alltid
+UTILTS-OPEN-NODATA	G2-E73-SVAR		TROLIG: authorizesBusinessEffect:false; automationKey per månad hindrar ny begäran för resterande delperiod
+V37-KV-12	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+V43-I06	G2-E73-SVAR		TROLIG: authorizesBusinessEffect:false; automationKey per månad hindrar ny begäran för resterande delperiod
+R-UTILTS-X-096	F-E10		BEKRÄFTAD: S02 med okänd anläggning godtas
+R-UTILTS-X-103	G2-DGI-HOLD		BEKRÄFTAD: SQL kastar current_contract_source_fact_required -> held; guiden gör accepted och processability_rejected till internal_review med shouldSen
+R-UTILTS-X-104	G2-DGI-HOLD		BEKRÄFTAD: SQL kastar current_contract_source_fact_required -> held; guiden gör accepted och processability_rejected till internal_review med shouldSen
+V29-UTILTS_AGT-UE1	G2-DGI-HOLD		BEKRÄFTAD: SQL kastar current_contract_source_fact_required -> held; guiden gör accepted och processability_rejected till internal_review med shouldSen
+V29-UTILTS_AGT-UE2	G2-DGI-HOLD		BEKRÄFTAD: SQL kastar current_contract_source_fact_required -> held; guiden gör accepted och processability_rejected till internal_review med shouldSen
+V33-WIRE-K03	G2-TESTLANK		TROLIG: Inga egna testfall för exemplen enligt granskaren
+V34-PROFIL-L915-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V34-PROFIL-L916-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V34-PROFIL-L917-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V34-PROFIL-L918-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V34-PROFIL-M350-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V34-PROFIL-U915-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V34-PROFIL-U916-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V34-PROFIL-U917-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+V34-PROFIL-U918-DDQ	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+R-E31-X-012	F-264		BEKRÄFTAD: Fel felkod (ERR E73 resp. 41+42)
+R-E31-X-014	F-509		BEKRÄFTAD: Saknad godtas
+V35-REGEL-03	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+V35-S05-5031	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+V35-S05-M346Q	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+UTILTS-V35-SEG-r5-SG5/NAD-C082	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/NAD-C082/1131	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/NAD-C082/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/LIN-C212/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/PIA-C212[1]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[1]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[1]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[1]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[2]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[2]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[2]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[2]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[2]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[3]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[3]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[3]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[3]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[3]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[4]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[4]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[4]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[4]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[4]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[5]	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[5]/7140	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[5]/7143	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[5]/1131	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/PIA-C212[5]/3055	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+UTILTS-V35-SEG-r5-SG5/DTM-C507/2379	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/STS-C556/1131	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+UTILTS-V35-SEG-r5-SG5/STS-C556/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG7/CCI-C240	F-254-513		BEKRÄFTAD: Saknad eller E99 godtas
+UTILTS-V35-SEG-r5-SG5/SG7/CCI-C240/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG7/CAV-C889/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG8/SEQ-C286	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG8/SG10/PRI-C509	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG8/SG10/CUX-C504	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG8/SG11/STS-C601	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG8/SG11/STS-C555	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG8/SG11/SG12/CCI-C240	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG8/SG11/SG12/CCI-C240/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-SG5/SG8/SG11/SG12/CAV-C889/3055	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-SEG-r5-UNB-S002/0008	A-UTILTS-SUBADRESS		BEKRÄFTAD: Skrivs i 0008/0014
+UTILTS-V35-SEG-r5-UNB-S003/0014	A-UTILTS-SUBADRESS		BEKRÄFTAD: Skrivs i 0008/0014
+UTILTS-V35-G-SG5/NAD	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+UTILTS-V35-G-SG5/STS	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+UTILTS-V35-G-SG5/SG8/SEQ	G2-ELEMENT-MOTT		BEKRÄFTAD: Positiv APERAK för LIN utan 3055, DTM354 805, STS7 utan 3055, CCI/CAV utan 3055, SEQ utan C286, STS+8+99, DTM597 204, SG12 CAV utan 3055, NA
+UTILTS-V35-G-SG5/SG8/MOA	G2-S05-VALUTA		BEKRÄFTAD: MOA utan valuta, PRI utan CUX och tom PRI ger positiv APERAK
+UTILTS-V35-G-SG5/SG8/SG10/PRI–CUX	G2-S05-VALUTA		BEKRÄFTAD: MOA utan valuta, PRI utan CUX och tom PRI ger positiv APERAK
+UTILTS-V35-P-S05-23-DDQ-S05-<processtyp>	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+UTILTS-V35-CHK-42	F-223		BEKRÄFTAD: Z03, XX9 och E88 i S05/E31 godtas
+UTILTS-V35-N-B1-PIA	F-511		BEKRÄFTAD: Fel 7143, ordning, saknad 1131, fyra C212 och U99 godtas
+AVR-S01-S05-TIME-EDGE	G2-S05-532		BEKRÄFTAD: Positiv APERAK, ingen ERR E50
+AVR-S01-PROCESS-ROUTING	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+AVR-S01-S05-VALUE-GROUPS	G2-S05-VALUTA		BEKRÄFTAD: MOA utan valuta, PRI utan CUX och tom PRI ger positiv APERAK
+AVR-F506	F-506		BEKRÄFTAD: Okänd LIN-produkt godtas
+AVR-F531	G-E7-UTILTS-531-ORDNING		BEKRÄFTAD: En SG5 per kod i körordning
+V35-AF-311	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+V35-AF-312	F-312		BEKRÄFTAD: Undantag
+V35-AF-509	F-509		BEKRÄFTAD: Saknad godtas
+V35-AF-502223	F-502		BEKRÄFTAD: Bara E02/E03/E04 prövas; E73 hårdkodar E02
+V35-AF-533	F-OANVANT-X		BEKRÄFTAD: 42/262, 42/532, 42/533
+V35-AF-506	F-506		BEKRÄFTAD: Okänd LIN-produkt godtas
+V35-AF-264254	F-254-513		BEKRÄFTAD: Saknad eller E99 godtas
+V35-AF-522269a	G2-S05-VALUTA		BEKRÄFTAD: MOA utan valuta, PRI utan CUX och tom PRI ger positiv APERAK
+V35-AK-SG11-ON	G2-S05-VALUTA		BEKRÄFTAD: MOA utan valuta, PRI utan CUX och tom PRI ger positiv APERAK
+V35-AK-CCY-CROSS	G2-S05-VALUTA		BEKRÄFTAD: MOA utan valuta, PRI utan CUX och tom PRI ger positiv APERAK
+V35-AC-BPI-S05-DDQ	G2-S05-PROCESSTYP		BEKRÄFTAD: Tillåten lista har bara 23-DDQ-S05-S; S05 med A06 ger THROW utilts_application_reference_not_allowed, ingen APERAK
+V35-WIRE-K06	F-PRODKATALOG		BEKRÄFTAD: Katalogen används bara för S01
+OBJ-PROV-UL4	F-E10		BEKRÄFTAD: S02 med okänd anläggning godtas
+V36-WIRE-K02	F-E10		BEKRÄFTAD: S02 med okänd anläggning godtas
+V43-REQ-G25	G2-E73-TIDPUNKT		BEKRÄFTAD: Ingen vardagsgrind och ingen skillnad mellan NULL och uteblivet; prepareAndQueueUtiltsE73 köar direkt
+V48-UTILTS-G09	F-E73-BYGG		BEKRÄFTAD: STS+7++E73, MKS E02 hårdkodad, ingen roll-NAD/CCI E12, extra RFF+TN och DTM+597
+V49-PRO-B-F325-FEL	G2-Z15-DODKOD	OK	z15HandleTermination.ts är död kod. Produktionsvägen applyInboundZ15PermissionState -> ediel_apply_permission_source_v1 binder p_expected_permission_id.

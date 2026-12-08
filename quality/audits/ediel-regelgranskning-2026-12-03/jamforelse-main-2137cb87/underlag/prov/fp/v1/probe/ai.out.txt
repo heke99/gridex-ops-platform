@@ -1,0 +1,3 @@
+srcExampleHeaderWithSemicolon ERR ai_list_header_invalid
+headerWithoutSemicolon OK rows=1
+srcBIexample ERR ai_list_header_invalid

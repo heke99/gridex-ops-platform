@@ -1,0 +1,107 @@
+{
+ "Z03/Z22": {
+  "syntax": "accepted",
+  "app": "accepted",
+  "plan": [
+   {
+    "f": "CONTRL",
+    "o": "positive",
+    "e": []
+   },
+   {
+    "f": "APERAK",
+    "o": "positive",
+    "e": []
+   }
+  ],
+  "issues": []
+ },
+ "Z03/S19": {
+  "syntax": "accepted",
+  "app": "rejected",
+  "plan": [
+   {
+    "f": "CONTRL",
+    "o": "positive",
+    "e": []
+   },
+   {
+    "f": "APERAK",
+    "o": "negative",
+    "e": [
+     "42/223/Felaktigt Transaktionstyp (undertyp) S19"
+    ]
+   }
+  ],
+  "issues": [
+   "CANONICAL_POLICY_RESOLUTION_FAILED",
+   "PRODAT_TRANSACTION_REASON_INVALID"
+  ]
+ },
+ "Z04/S19": {
+  "syntax": "accepted",
+  "app": "rejected",
+  "plan": [
+   {
+    "f": "CONTRL",
+    "o": "positive",
+    "e": []
+   },
+   {
+    "f": "APERAK",
+    "o": "negative",
+    "e": [
+     "42/223/Felaktigt Transaktionstyp (undertyp) S19"
+    ]
+   }
+  ],
+  "issues": [
+   "CANONICAL_POLICY_RESOLUTION_FAILED",
+   "PRODAT_TRANSACTION_REASON_INVALID"
+  ]
+ },
+ "Z14/S19": {
+  "syntax": "accepted",
+  "app": "rejected",
+  "plan": [
+   {
+    "f": "CONTRL",
+    "o": "positive",
+    "e": []
+   },
+   {
+    "f": "APERAK",
+    "o": "negative",
+    "e": [
+     "42/223/Felaktigt Transaktionstyp (undertyp) S19"
+    ]
+   }
+  ],
+  "issues": [
+   "CANONICAL_POLICY_RESOLUTION_FAILED",
+   "PRODAT_TRANSACTION_REASON_INVALID"
+  ]
+ },
+ "Z13/S19": {
+  "syntax": "accepted",
+  "app": "rejected",
+  "plan": [
+   {
+    "f": "CONTRL",
+    "o": "positive",
+    "e": []
+   },
+   {
+    "f": "APERAK",
+    "o": "negative",
+    "e": [
+     "42/223/Felaktigt Transaktionstyp (undertyp) S19"
+    ]
+   }
+  ],
+  "issues": [
+   "CANONICAL_POLICY_RESOLUTION_FAILED",
+   "PRODAT_TRANSACTION_REASON_INVALID"
+  ]
+ }
+}

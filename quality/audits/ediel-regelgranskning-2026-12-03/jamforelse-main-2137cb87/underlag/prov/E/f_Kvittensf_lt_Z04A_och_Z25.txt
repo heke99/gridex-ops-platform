@@ -1,0 +1,28 @@
+790 V32-AF-T07 HÄRLEDD Z04A//X gf= P=| 1 = tekniskt positivt svar. 4 = teknisk avvisning. Guiden beskriver 7 och 8 separat i samband med bilateralt avtalad form.
+791 V32-AF-T11 HÄRLEDD Z04A//313 gf= P=| Avsändaren begär CONTRL i Ediel-utbytet. Mottagaren svarar efter mottagen PRODAT eller APERAK.
+792 V32-AF-Z04A KÄLLA Z04A//202 gf= P=| Elnätsföretag → anvisad elleverantör. P27 omfattar även separat kvalificerad sistahandsleverantör. F202=Z04 och F223=Z26 i egen anläggningsrad.
+793 V32-AF-Z04-Z25 KÄLLA Z04A//202 gf= P=| Elnätsföretag → mottagare i Z04-riktningen enligt egen överenskommelse. F202=Z04 och F223=Z25 i egen anläggningsrad.
+794 V32-AF-204 KÄLLA Z04A//204 gf= P=| O. 9 anger original, 5 ersättning i PRODAT.
+795 V32-AF-205 KÄLLA Z04A//205 gf= P=| R. Datum då PRODAT skapats i avsändande applikation.
+796 V32-AF-208 KÄLLA Z04A//208 gf= P=| R. Egen legal mottagare och rätt roll för F202/F223.
+797 V32-AF-209 KÄLLA Z04A//209 gf= P=| R. Punktidentiteten hör till egen rad. Svarets A209 använder egna värdet i RFF+Z07.
+798 V32-AF-210 KÄLLA Z04A//210 gf= P=| R i Z03/Z04 i första registret. Eget Z04A använder egen leveransstartsgrund.
+799 V32-AF-226 HÄRLEDD Z04A//226 gf= P=| R, ej blank och hör till eget ärende. Z04A använder egen LI. Z04C återger just den Z04A som tas tillbaka. En ny Z04A får ny LI.
+800 V32-AF-258 KÄLLA Z04A//258 gf= P=| D vid flera register. Bilaga 2 anger vilka data som måste finnas på andra/senare register.
+801 V32-AF-260 HÄRLEDD Z04A//260 gf= P=| R i första registret. Bilaga 4 kräver befintligt nätområde för Z03. Z04A kräver område där mottagaren har relevant anvisad roll, i P27 även sistahandsrollen. Övrig Z04/Z05-gren kräver befintligt område.
+802 V32-AF-262 KÄLLA Z04A//262 gf= P=| R. Giltigt Ediel-id enligt Edielregistret. För Z05 avses den gamla balansansvarige.
+803 V32-AF-302 HÄRLEDD Z04A//302 gf= P=| O i §2.2. Anges för Z04 endast när tim-/kvartserier skickas via MSCONS/UTILTS och egen rapportstart avviker från avtalsstart.
+804 V32-AF-311 KÄLLA Z04A//311 gf= P=| R. Basfamiljen använder 23-DDQ-PRODAT. 23-DGI-PRODAT tillhör DGI-tillämpningen. Vid fel/saknad referens anges förväntad i eget APERAK-UNB enligt Bilaga 4.
+805 V32-AF-314 KÄLLA Z04A//314 gf= P=| R. Första LIN har 1 och följande LIN ökar med 1 inom eget PRODAT/UNH.
+806 V32-AF-A02 KÄLLA Z04A//X gf= P=| BGM+++34' för behandlat meddelande med minst en inläsbar anläggning, inklusive partiell behandling. BGM+++27' vid belagd exceptionell helavvisning.
+807 V32-AF-A03 KÄLLA Z04A//X gf= P=| R. När mottagande applikation skapade APERAK.
+808 V32-AF-A04 KÄLLA Z04A//X gf= P=| O. Faktisk mottagning av det egna PRODAT som kvitteras.
+809 V32-AF-A07 KÄLLA Z04A//X gf= P=| R. Ackens mottagande aktör enligt Ediel-registret och landskod.
+810 V32-AF-A10 HÄRLEDD Z04A//X gf= P=| R. 40/41/42 anger negativa utfall. 100 godkänner anläggningen. Separata ERC för separata fel i samma objekt.
+811 V32-AF-A11 KÄLLA Z04A//X gf= P=| R under ERC 40. Tillåtna A903 är 100, 102 till 110.
+812 V32-AF-A12 KÄLLA Z04A//X gf= P=| R under ERC 41/42. Välj det felaktiga originalfältets tre första siffror, exempelvis 228 för 228-1.
+813 V32-AF-A13 KÄLLA Z04A//227 gf= P=| R efter varje ERC. 40 har fast text per A903. 41 saknas-text. 42 felaktigt fältnamn och faktiskt värde. 100 exakt FTX+AAO+++OK'.
+814 V32-AF-213 KÄLLA Z04A//213 gf= P=| R i första och senare register av Z04. Numeriskt och ≥ 0 enligt Bilaga 4.
+815 V32-AF-222 KÄLLA Z04A//222 gf= P=| R för Z04 i första registret. Kodlista D, W, M, Q, Y i Bilaga 4.
+816 V32-AF-242 KÄLLA Z04A//242 gf= P=| R för Z04 i första registret och giltighetskod enligt eltabellen i P26/P27.
+817 V32-AF-R2 KÄLLA Z04A//214 gf= P=| Villkorliga egna uppgifter i Bilaga 2 när mätarställningar skickas i MSCONS/UTILTS.

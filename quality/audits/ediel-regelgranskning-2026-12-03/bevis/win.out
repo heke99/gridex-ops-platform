@@ -1,0 +1,8 @@
+Z03L start 2026-12-17 (nu 2026-12-03 10:00 lokal) => {"open":true,"reason":"open","opens":"2025-10-16T22:00:00.000Z","closes":"2026-12-03T22:59:59.999Z"}
+Z03L start 2026-12-16 (nu 2026-12-03 10:00 lokal) => {"open":false,"reason":"expired","opens":"2025-10-15T22:00:00.000Z","closes":"2026-12-02T22:59:59.999Z"}
+Z03L start 2026-12-08 (nu 2026-12-03 10:00 lokal) => {"open":false,"reason":"expired","opens":"2025-10-07T22:00:00.000Z","closes":"2026-11-24T22:59:59.999Z"}
+Z03L start 2028-02-03 (nu 2026-12-03 10:00 lokal) => {"open":true,"reason":"open","opens":"2026-12-02T23:00:00.000Z","closes":"2028-01-20T22:59:59.999Z"}
+Z03L start 2028-02-04 (nu 2026-12-03 10:00 lokal) => {"open":false,"reason":"too_early","opens":"2026-12-03T23:00:00.000Z","closes":"2028-01-21T22:59:59.999Z"}
+Z03LK start 2026-12-03 (nu 2026-12-03 10:00 lokal) => {"open":true,"reason":"open","opens":"2025-10-02T22:00:00.000Z","closes":"2026-12-03T22:59:59.999Z"}
+Z03LK start 2026-12-02 (nu 2026-12-03 10:00 lokal) => {"open":false,"reason":"expired","opens":"2025-10-01T22:00:00.000Z","closes":"2026-12-02T22:59:59.999Z"}
+Z03L start 2026-13-40 (nu 2026-12-03 10:00 lokal) => {"open":false,"reason":"invalid_start_date","opens":null,"closes":null}

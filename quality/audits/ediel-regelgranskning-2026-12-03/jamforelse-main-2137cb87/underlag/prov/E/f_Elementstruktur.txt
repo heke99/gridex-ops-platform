@@ -1,0 +1,191 @@
+240 P-DE-099-08 KÄLLA APERAK//X gf= P=| Element 0062 (MESSAGE) i UNH: status M; format an..14. Skriv meddelandets unika referens, satt av EDI-applikationen. Samma värde i UNT/0062.
+241 P-DE-099-11 KÄLLA APERAK//X gf= P=| Element S009 (MESSAGE IDENTIFIER) i UNH: status M. Komposit. Skicka när någon komponent skickas.
+242 P-DE-099-12 KÄLLA APERAK//X gf= P=| Element 0065 (Message type identifier) i UNH: status M; format an..6. Skriv alltid APERAK.
+243 P-DE-099-13 KÄLLA APERAK//X gf= P=| Element 0052 (Message type version no) i UNH: status M; format an..3. Skriv alltid D.
+244 P-DE-099-14 KÄLLA APERAK//X gf= P=| Element 0054 (Message type release no) i UNH i APERAK-meddelandet: status M; format an..3. Skriv 96A i denna instans; UNH i det andra meddelandet har eget värde.
+245 P-DE-099-15 KÄLLA APERAK//X gf= P=| Element 0051 (Controlling agency) i UNH: status M; format an..2. Skriv alltid UN.
+246 P-DE-099-16 KÄLLA APERAK//312 gf= P=| Element 0057 (Association assigned) i UNH: status R; format an..6. Skriv E2SE6A i svensk el enligt 26.A (fält 312). Från 27.A:s giltighetsdag 1 april 2027 skrivs E2SE7A. Naturgas: E2SE6B.
+247 P-DE-099-18 KÄLLA APERAK//X gf= P=| Element 0068 (COMMON ACCESS) i UNH: status X; format an..35. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+248 P-DE-099-20 KÄLLA APERAK//X gf= P=| Element S010 (STATUS OF THE) i UNH: status X. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+249 P-DE-099-22 KÄLLA APERAK//X gf= P=| Element 0070 (Sequence message) i UNH: status X; format n..2.
+250 P-DE-099-24 KÄLLA APERAK//X gf= P=| Element 0073 (First/last seq. mess.) i UNH: status X; format a1.
+251 P-DE-100-08 KÄLLA APERAK//X gf= P=| Element C002 (DOCUMENT/MESSAG) i BGM: status X. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+252 P-DE-100-10 KÄLLA APERAK//X gf= P=| Element 1001 (Document/message) i BGM: status X; format an..3. Skickas inte (X). Lämna positionen tom om en senare komponent skickas.
+253 P-DE-100-12 KÄLLA APERAK//X gf= P=| Element 1131 (Code list qualifier) i BGM: status X; format an..3. Skickas inte (X). Lämna positionen tom om en senare komponent skickas.
+254 P-DE-100-13 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible) i BGM: status X; format an..3. Skickas inte (X). Lämna positionen tom om en senare komponent skickas.
+255 P-DE-100-15 KÄLLA APERAK//X gf= P=| Element 1000 (Document/message) i BGM: status X; format an..35. Skickas inte (X). Lämna positionen tom om en senare komponent skickas.
+256 P-DE-100-17 KÄLLA APERAK//X gf= P=| Element 1004 (DOCUMENT/MESSAG) i BGM: status X; format an..35. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+257 P-DE-100-19 KÄLLA APERAK//X gf= P=| Element 1225 (MESSAGE) i BGM: status R; format an..3. Skriv 34 när minst en anläggning kan läsas in. Skriv 27 bara när hela PRODAT-meddelandet avvisas (fält A204, s.100).
+258 P-DE-100-22 KÄLLA APERAK//X gf= P=| Element 4343 (RESPONSE TYPE,) i BGM: status X; format an..3. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+259 P-DE-101-09 KÄLLA APERAK//X gf= P=| Element C507 (DATE/TIME/PERIOD) i DTM: status M.
+260 P-DE-101-11 KÄLLA APERAK//X gf= P=| Element 2005 (Date/time/period) i DTM – Meddelandedatum (fält A205): status M; format an..3. Skriv 137 i denna instans; övriga DTM-instanser har egna värden.
+261 P-DE-101-13 KÄLLA APERAK//X gf= P=| Element 2380 (Date/time/period) i DTM: status R; format an..35. Skriv värdet för fält A205.
+262 P-DE-101-14 KÄLLA APERAK//X gf= P=| Element 2379 (Date/time/period format) i DTM – Meddelandedatum (fält A205): status R; format an..3. Skriv 203 i denna instans; övriga DTM-instanser har egna värden.
+263 P-DE-101-20 KÄLLA APERAK//X gf= P=| Element C507 (DATE/TIME/PERIOD) i DTM: status M.
+264 P-DE-101-22 KÄLLA APERAK//X gf= P=| Element 2005 (Date/time/period) i DTM – Ankomstdatum (fält A901): status M; format an..3. Skriv 178 i denna instans; övriga DTM-instanser har egna värden.
+265 P-DE-101-24 KÄLLA APERAK//X gf= P=| Element 2380 (Date/time/period) i DTM: status R; format an..35. Skriv värdet för fält A901.
+266 P-DE-101-25 KÄLLA APERAK//X gf= P=| Element 2379 (Date/time/period format) i DTM – Ankomstdatum (fält A901): status R; format an..3. Skriv 203 i denna instans; övriga DTM-instanser har egna värden.
+267 P-DE-102-08 KÄLLA APERAK//X gf= P=| Element C506 (REFERENCE) i SG1/RFF: status M.
+268 P-DE-102-09 KÄLLA APERAK//X gf= P=| Element 1153 (Reference qualifier) i SG1/RFF – Referens till tidigare meddelande (fält A255): status M; format an..3. Skriv ACW i denna instans; övriga RFF-instanser har egna värden.
+269 P-DE-102-11 KÄLLA APERAK//X gf= P=| Element 1154 (Reference number) i SG1/RFF: status R; format an..35. Skriv värdet för fält A255.
+270 P-DE-102-13 KÄLLA APERAK//X gf= P=| Element 1156 (Line number) i SG1/RFF: status X; format an..6.
+271 P-DE-102-14 KÄLLA APERAK//X gf= P=| Element 4000 (Reference version) i SG1/RFF: status X; format an..35.
+272 P-DE-103-09 KÄLLA APERAK//X gf= P=| Element 3035 (PARTY QUALIFIER) i SG2/NAD – Avsändare (fält A207): status M; format an..3. Skriv FR i denna instans; övriga NAD-instanser har egna värden.
+273 P-DE-103-10 KÄLLA APERAK//X gf= P=| Element C082 (PARTY ID DETAILS) i SG2/NAD: status R.
+274 P-DE-103-11 KÄLLA APERAK//X gf= P=| Element 3039 (Party id identification) i SG2/NAD: status M; format an..35. Skriv värdet för fält A207.
+275 P-DE-103-12 KÄLLA APERAK//X gf= P=| Element 1131 (Code list qualifier) i SG2/NAD: status R; format an..3. Skriv alltid 160.
+276 P-DE-103-13 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible) i SG2/NAD: status R; format an..3. Skriv alltid SVK.
+277 P-DE-103-15 KÄLLA APERAK//X gf= P=| Element C058 (NAME AND ADDRESS) i SG2/NAD: status X.
+278 P-DE-103-16 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+279 P-DE-103-17 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+280 P-DE-103-18 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+281 P-DE-103-19 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+282 P-DE-103-20 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+283 P-DE-103-21 KÄLLA APERAK//X gf= P=| Element C080 (PARTY NAME) i SG2/NAD: status X.
+284 P-DE-103-22 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+285 P-DE-103-23 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+286 P-DE-103-24 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+287 P-DE-103-25 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+288 P-DE-103-26 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+289 P-DE-103-27 KÄLLA APERAK//X gf= P=| Element 3045 (Party name format, coded) i SG2/NAD: status X; format an..3.
+290 P-DE-103-28 KÄLLA APERAK//X gf= P=| Element C059 (STREET) i SG2/NAD: status X.
+291 P-DE-103-29 KÄLLA APERAK//X gf= P=| Element 3042 (Street and no/P.O. Box) i SG2/NAD: status X; format an..35.
+292 P-DE-103-30 KÄLLA APERAK//X gf= P=| Element 3042 (Street and no/P.O. Box) i SG2/NAD: status X; format an..35.
+293 P-DE-103-31 KÄLLA APERAK//X gf= P=| Element 3042 (Street and no/P.O. Box) i SG2/NAD: status X; format an..35.
+294 P-DE-103-32 KÄLLA APERAK//X gf= P=| Element 3164 (CITY NAME) i SG2/NAD: status X; format an..35.
+295 P-DE-103-33 KÄLLA APERAK//X gf= P=| Element 3229 (COUNTRY SUB-ENTITY) i SG2/NAD: status X; format an..9.
+296 P-DE-103-35 KÄLLA APERAK//X gf= P=| Element 3251 (POSTCODE ID) i SG2/NAD: status X; format an..9.
+297 P-DE-103-36 KÄLLA APERAK//X gf= P=| Element 3207 (COUNTRY, CODED) i SG2/NAD: status R; format an..3. Skriv alltid SE (fält A207).
+298 P-DE-104-07 KÄLLA APERAK//X gf= P=| Element 3035 (PARTY QUALIFIER) i SG2/NAD – Mottagare (fält A208): status M; format an..3. Skriv DO i denna instans; övriga NAD-instanser har egna värden.
+299 P-DE-104-08 KÄLLA APERAK//X gf= P=| Element C082 (PARTY ID DETAILS) i SG2/NAD: status R.
+300 P-DE-104-09 KÄLLA APERAK//X gf= P=| Element 3039 (Party id identification) i SG2/NAD: status M; format an..35. Skriv värdet för fält A208.
+301 P-DE-104-10 KÄLLA APERAK//X gf= P=| Element 1131 (Code list qualifier) i SG2/NAD: status R; format an..3. Skriv alltid 160.
+302 P-DE-104-11 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible) i SG2/NAD: status R; format an..3. Skriv alltid SVK.
+303 P-DE-104-13 KÄLLA APERAK//X gf= P=| Element C058 (NAME AND ADDRESS) i SG2/NAD: status X. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+304 P-DE-104-14 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+305 P-DE-104-15 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+306 P-DE-104-16 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+307 P-DE-104-17 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+308 P-DE-104-18 KÄLLA APERAK//X gf= P=| Element 3124 (Name and address line) i SG2/NAD: status X; format an..35.
+309 P-DE-104-19 KÄLLA APERAK//X gf= P=| Element C080 (PARTY NAME) i SG2/NAD: status X. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+310 P-DE-104-20 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+311 P-DE-104-21 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+312 P-DE-104-22 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+313 P-DE-104-23 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+314 P-DE-104-24 KÄLLA APERAK//X gf= P=| Element 3036 (Party name) i SG2/NAD: status X; format an..35.
+315 P-DE-104-25 KÄLLA APERAK//X gf= P=| Element 3045 (Party name format, coded) i SG2/NAD: status X; format an..3.
+316 P-DE-104-26 KÄLLA APERAK//X gf= P=| Element C059 (STREET) i SG2/NAD: status X. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+317 P-DE-104-27 KÄLLA APERAK//X gf= P=| Element 3042 (Street and no/P.O. Box) i SG2/NAD: status X; format an..35.
+318 P-DE-104-28 KÄLLA APERAK//X gf= P=| Element 3042 (Street and no/P.O. Box) i SG2/NAD: status X; format an..35.
+319 P-DE-104-29 KÄLLA APERAK//X gf= P=| Element 3042 (Street and no/P.O. Box) i SG2/NAD: status X; format an..35.
+320 P-DE-104-30 KÄLLA APERAK//X gf= P=| Element 3164 (CITY NAME) i SG2/NAD: status X; format an..35. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+321 P-DE-104-31 KÄLLA APERAK//X gf= P=| Element 3229 (COUNTRY SUB-ENTITY) i SG2/NAD: status X; format an..9. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+322 P-DE-104-33 KÄLLA APERAK//X gf= P=| Element 3251 (POSTCODE ID) i SG2/NAD: status X; format an..9. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+323 P-DE-104-34 KÄLLA APERAK//X gf= P=| Element 3207 (COUNTRY, CODED) i SG2/NAD: status R; format an..3. Skriv alltid SE (fält A208).
+324 P-DE-105-14 KÄLLA APERAK//X gf= P=| Element C901 (APPLICATION) i SG3/ERC: status M.
+325 P-DE-105-16 KÄLLA APERAK//X gf= P=| Element 9321 (Application error, coded) i SG3/ERC: status M; format an..3. Skriv 100 för godkänd anläggning. Skriv 40, 41 eller 42 för avvisad (fält A902, §3.3 s.93).
+326 P-DE-105-23 KÄLLA APERAK//X gf= P=| Element 1131 (Code list qualifier) i SG3/ERC: status X; format an..3.
+327 P-DE-105-24 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible) i SG3/ERC: status R; format an..3. Skriv alltid 260.
+328 P-DE-106-12 KÄLLA APERAK//X gf= P=| Element 4451 (TEXT SUBJECT) i SG3/FTX i APERAK (båda instanserna: godkänd och avvisad anläggning): status M; format an..3. Skriv AAO i SG3/FTX; FTX på meddelandenivå i PRODAT (AAI) och SG8/FTX (ACB) har andra värden.
+329 P-DE-106-14 KÄLLA APERAK//X gf= P=| Element 4453 (TEXT FUNCTION,) i SG3/FTX: status X; format an..3. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+330 P-DE-106-16 KÄLLA APERAK//X gf= P=| Element C107 (TEXT REFERENCE) i SG3/FTX: status X. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+331 P-DE-106-17 KÄLLA APERAK//X gf= P=| Element 4441 (Free text, coded) i SG3/FTX: status X; format an..3.
+332 P-DE-106-18 KÄLLA APERAK//X gf= P=| Element 1131 (Code list qualifier) i SG3/FTX: status X; format an..3.
+333 P-DE-106-19 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible) i SG3/FTX: status X; format an..3.
+334 P-DE-106-21 KÄLLA APERAK//X gf= P=| Element C108 (TEXT LITERAL) i SG3/FTX: status R.
+335 P-DE-106-22 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status M; format an..70. Skriv OK (godkänd anläggning, A902=100).
+336 P-DE-106-24 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status X; format an..70.
+337 P-DE-106-25 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status X; format an..70.
+338 P-DE-106-26 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status X; format an..70.
+339 P-DE-106-27 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status X; format an..70.
+340 P-DE-106-28 KÄLLA APERAK//X gf= P=| Element 3453 (LANGUAGE) i SG3/FTX: status X; format an..3. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+341 P-DE-106-34 KÄLLA APERAK//X gf= P=| Element 4451 (TEXT SUBJECT) i SG3/FTX i APERAK (båda instanserna: godkänd och avvisad anläggning): status M; format an..3. Skriv AAO i SG3/FTX; FTX på meddelandenivå i PRODAT (AAI) och SG8/FTX (ACB) har andra värden.
+342 P-DE-106-36 KÄLLA APERAK//X gf= P=| Element 4453 (TEXT FUNCTION,) i SG3/FTX: status X; format an..3. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+343 P-DE-106-38 KÄLLA APERAK//X gf= P=| Element C107 (TEXT REFERENCE) i SG3/FTX: status R.
+344 P-DE-106-39 KÄLLA APERAK//X gf= P=| Element 4441 (Free text, coded) i SG3/FTX: status R; format an..3.
+345 P-DE-106-42 KÄLLA APERAK//X gf= P=| Element 1131 (Code list qualifier) i SG3/FTX: status X; format an..3.
+346 P-DE-106-43 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible) i SG3/FTX: status R; format an..3. Skriv alltid 260.
+347 P-DE-106-45 KÄLLA APERAK//X gf= P=| Element C108 (TEXT LITERAL) i SG3/FTX: status R.
+348 P-DE-106-46 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status M; format an..70. Skriv A905-texten enligt §3.3 s.95–96.
+349 P-DE-106-47 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status X; format an..70.
+350 P-DE-106-48 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status X; format an..70.
+351 P-DE-106-49 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status X; format an..70.
+352 P-DE-106-50 KÄLLA APERAK//X gf= P=| Element 4440 (Free text) i SG3/FTX: status X; format an..70.
+353 P-DE-106-51 KÄLLA APERAK//X gf= P=| Element 3453 (LANGUAGE) i SG3/FTX: status X; format an..3. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+354 P-DE-107-10 KÄLLA APERAK//X gf= P=| Element C506 (REFERENCE) i SG4/RFF: status M.
+355 P-DE-107-11 KÄLLA APERAK//X gf= P=| Element 1153 (Reference qualifier) i SG4/RFF – Referens till anläggning (fält A209): status M; format an..3. Skriv Z07 i denna instans; övriga RFF-instanser har egna värden.
+356 P-DE-107-12 KÄLLA APERAK//X gf= P=| Element 1154 (Reference number) i SG4/RFF: status R; format an..35. Skriv värdet för fält A209.
+357 P-DE-107-14 KÄLLA APERAK//X gf= P=| Element 1156 (Line number) i SG4/RFF: status X; format an..6.
+358 P-DE-107-15 KÄLLA APERAK//X gf= P=| Element 4000 (Reference version) i SG4/RFF: status X; format an..35.
+359 P-DE-107-22 KÄLLA APERAK//X gf= P=| Element C506 (REFERENCE) i SG4/RFF: status M.
+360 P-DE-107-23 KÄLLA APERAK//X gf= P=| Element 1153 (Reference qualifier) i SG4/RFF – Referens till ärendereferens (fält A226): status M; format an..3. Skriv LI i denna instans; övriga RFF-instanser har egna värden.
+361 P-DE-107-24 KÄLLA APERAK//X gf= P=| Element 1154 (Reference number) i SG4/RFF: status R; format an..35. Skriv värdet för fält A226.
+362 P-DE-107-26 KÄLLA APERAK//X gf= P=| Element 1156 (Line number) i SG4/RFF: status X; format an..6.
+363 P-DE-107-27 KÄLLA APERAK//X gf= P=| Element 4000 (Reference version) i SG4/RFF: status X; format an..35.
+364 P-DE-107-33 KÄLLA APERAK//X gf= P=| Element 0074 (NUMBER OF SEGMENTS) i UNT: status M; format n..6. Skriv antalet segment i meddelandet, inklusive UNH och UNT.
+365 P-DE-107-35 KÄLLA APERAK//X gf= P=| Element 0062 (MESSAGE REFERENCE) i UNT: status M; format an..14. Skriv samma värde som i UNH/0062.
+366 U-DE-112-09 KÄLLA APERAK//X gf= P=| Element 0062 (MESSAGE REFERENCE) i UNH: status M; format an..14. Meddelandenummer från avsändarens EDI-system. Samma värde i UNT/0062.
+367 U-DE-112-11 KÄLLA APERAK//X gf= P=| Element S009 (MESSAGE IDENTIFIER) i UNH: status M. Komposit. Skicka när någon komponent skickas.
+368 U-DE-112-12 KÄLLA APERAK//X gf= P=| Element 0065 (Message type) i UNH i APERAK-meddelandet: status M; format an..6. Skriv APERAK i denna instans; UNH i det andra meddelandet har eget värde. Exempel UNH+1+APERAK:D:04A:UN:E5SE5A.
+369 U-DE-112-13 KÄLLA APERAK//X gf= P=| Element 0052 (Message version number) i UNH: status M; format an..3. Skriv alltid D.
+370 U-DE-112-14 KÄLLA APERAK//X gf= P=| Element 0054 (Message release number) i UNH i APERAK-meddelandet: status M; format an..3. Skriv 04A i denna instans; UNH i det andra meddelandet har eget värde.
+371 U-DE-112-15 KÄLLA APERAK//X gf= P=| Element 0051 (Controlling agency) i UNH: status M; format an..2. Skriv alltid UN.
+372 U-DE-112-16 KÄLLA APERAK//X gf= P=| Element 0057 (Association assigned code) i UNH: status R; format an..6. Skriv E5SE5A (fält A312). Var originalets version fel anges förväntad version (§5.3 s.108).
+373 U-DE-113-09 KÄLLA APERAK//X gf= P=| Element C002 (DOCUMENT/MESSAGE) i BGM: status R. Komposit. Skicka när någon komponent skickas.
+374 U-DE-113-11 KÄLLA APERAK//X gf= P=| Element 1001 (Document name code) i BGM: status R; format an..3. 312 när alla refererade transaktioner är ok. 313 vid fel i huvudet eller i transaktionerna. Exempel BGM+313+1234+9.
+375 U-DE-113-14 KÄLLA APERAK//X gf= P=| Element 1131 (Code list identification code) i BGM: status N; format an..17. Skickas inte (N). Lämna positionen tom om en senare komponent skickas.
+376 U-DE-113-15 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible agency) i BGM: status N; format an..3. Skickas inte (N). Lämna positionen tom om en senare komponent skickas.
+377 U-DE-113-17 KÄLLA APERAK//X gf= P=| Element 1000 (Document name) i BGM: status N; format an..35. Skickas inte (N). Lämna positionen tom om en senare komponent skickas.
+378 U-DE-113-18 HÄRLEDD APERAK//X gf= P=| Kompositen C106 i BGM innehåller 1004 (dokument-id för APERAK, fält A203) med status R och skickas därför alltid i UTILTS-APERAK.
+379 U-DE-113-20 KÄLLA APERAK//X gf= P=| Element 1004 (Document identifier) i BGM: status R; format an..35. Unikt APERAK-meddelandenummer (fält A203).
+380 U-DE-113-23 KÄLLA APERAK//X gf= P=| Element 1056 (Version identifier) i BGM: status N; format an..9. Skickas inte (N). Lämna positionen tom om en senare komponent skickas.
+381 U-DE-113-24 KÄLLA APERAK//X gf= P=| Element 1060 (Revision identifier) i BGM: status N; format an..6. Skickas inte (N). Lämna positionen tom om en senare komponent skickas.
+382 U-DE-113-25 KÄLLA APERAK//X gf= P=| Element 1225 (MESSAGE FUNCTION) i BGM: status R; format an..3. Skriv alltid 9.
+383 U-DE-113-27 KÄLLA APERAK//X gf= P=| Element 4343 (RESPONSE TYPE CODE) i BGM: status N; format an..3. Skickas inte (N). Lämna positionen tom om ett senare dataelement skickas.
+384 U-DE-114-10 KÄLLA APERAK//X gf= P=| Element C507 (DATE/TIME/PERIOD) i DTM: status M.
+385 U-DE-114-11 KÄLLA APERAK//X gf= P=| Element 2005 (Date or time or period function) i DTM: status M; format an..3. Ett DTM per kvalificerare.
+386 U-DE-114-14 KÄLLA APERAK//X gf= P=| Element 2380 (Date or time or period text) i DTM: status R; format an..35. Meddelandedatum eller tidzon enligt formatet i 2379.
+387 U-DE-114-16 KÄLLA APERAK//X gf= P=| Element 2379 (Date or time or period format) i DTM: status R; format an..3. Exempel DTM+137:201001011515:203 och DTM+735:?+0100:406.
+388 U-DE-115-12 KÄLLA APERAK//X gf= P=| Element C002 (DOCUMENT/MESSAGE) i DOC: status D.
+389 U-DE-115-14 KÄLLA APERAK//X gf= P=| Element 1001 (Document name code) i DOC: status R; format an..3. Originalets BGM/1001 (fält A503), om det finns.
+390 U-DE-115-29 KÄLLA APERAK//X gf= P=| Element 1131 (Code list identification code) i DOC: status D; format an..17. Skriv SVK när 1001 är S01–S07.
+391 U-DE-115-30 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible agency) i DOC: status R; format an..3. Skriv alltid 260.
+392 U-DE-115-32 KÄLLA APERAK//X gf= P=| Element 1000 (Document name) i DOC: status N; format an..35.
+393 U-DE-115-33 KÄLLA APERAK//X gf= P=| Element C503 (DOCUMENT/MESSAGE) i DOC: status D.
+394 U-DE-115-35 KÄLLA APERAK//X gf= P=| Element 1004 (Document identifier) i DOC: status R; format an..35. Originalets BGM/1004 (fält A504), om det finns.
+395 U-DE-115-36 KÄLLA APERAK//X gf= P=| Element 1373 (Document status code) i DOC: status N; format an..3.
+396 U-DE-115-37 KÄLLA APERAK//X gf= P=| Element 1366 (Document source description) i DOC: status N; format an..70.
+397 U-DE-115-38 KÄLLA APERAK//X gf= P=| Element 3453 (Language name coded) i DOC: status N; format an..3.
+398 U-DE-115-39 KÄLLA APERAK//X gf= P=| Element 1056 (Version identifier) i DOC: status N; format an..9.
+399 U-DE-115-40 KÄLLA APERAK//X gf= P=| Element 1060 (Revision identifier) i DOC: status N; format an..6.
+400 U-DE-115-41 KÄLLA APERAK//X gf= P=| Element 3153 (COMMUNICATION) i DOC: status N; format an..3.
+401 U-DE-115-43 KÄLLA APERAK//X gf= P=| Element 1220 (DOCUMENT COPIES) i DOC: status N; format n..2.
+402 U-DE-115-45 KÄLLA APERAK//X gf= P=| Element 1218 (DOCUMENT ORIGINALS) i DOC: status N; format n..2.
+403 U-DE-116-11 KÄLLA APERAK//X gf= P=| Element 3035 (PARTY FUNCTION CODE) i NAD: status M; format an..3. Underordnad roll anges om fältet finns i mottaget UTILTS. C082 skickas inte för underordnad roll.
+404 U-DE-116-35 KÄLLA APERAK//X gf= P=| Element C082 (PARTY IDENTIFICATION) i NAD: status D.
+405 U-DE-116-37 KÄLLA APERAK//X gf= P=| Element 3039 (Party identifier) i NAD: status M; format an..35. Ediel-id för avsändare (A207) eller mottagare (A208).
+406 U-DE-116-39 KÄLLA APERAK//X gf= P=| Element 1131 (Code list identification code) i NAD: status D; format an..17. Skriv SVK när Ediel-id används.
+407 U-DE-116-40 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible agency) i NAD: status R; format an..3. Samma kodrymd som i mottaget UTILTS.
+408 U-DE-117-10 KÄLLA APERAK//X gf= P=| Element C901 (APPLICATION ERROR) i ERC: status M.
+409 U-DE-117-12 KÄLLA APERAK//X gf= P=| Element 9321 (Application error code) i ERC: status M; format an..8. Acceptanskod (fält A902). Exempel ERC+100::260.
+410 U-DE-117-13 KÄLLA APERAK//X gf= P=| Element 1131 (Code list identification code) i ERC: status N; format an..17.
+411 U-DE-117-14 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible agency) i ERC: status R; format an..3. Skriv alltid 260.
+412 U-DE-118-11 KÄLLA APERAK//X gf= P=| Element 4451 (TEXT SUBJECT CODE) i FTX: status M; format an..3. Skriv alltid AAO.
+413 U-DE-118-13 KÄLLA APERAK//X gf= P=| Element 4453 (FREE TEXT FUNCTION) i FTX: status X; format an..3. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+414 U-DE-118-15 KÄLLA APERAK//X gf= P=| Element C107 (TEXT REFERENCE) i FTX: status D.
+415 U-DE-118-16 KÄLLA APERAK//X gf= P=| Element 4441 (Free text description code) i FTX: status M; format an..17.
+416 U-DE-118-17 KÄLLA APERAK//X gf= P=| Element 1131 (Code list identification code) i FTX: status X; format an..17.
+417 U-DE-118-18 KÄLLA APERAK//X gf= P=| Element 3055 (Code list responsible agency) i FTX: status R; format an..3. Skriv 260 när C107 skickas.
+418 U-DE-118-20 KÄLLA APERAK//X gf= P=| Element C108 (TEXT LITERAL) i FTX: status R.
+419 U-DE-118-21 KÄLLA APERAK//X gf= P=| Element 4440 (Free Text) i FTX: status M; format an..512. Beskrivning (fält A905) efter acceptanskoden.
+420 U-DE-118-22 KÄLLA APERAK//X gf= P=| Element 4440 (Free Text) i FTX: status X; format an..512.
+421 U-DE-118-23 KÄLLA APERAK//X gf= P=| Element 4440 (Free Text) i FTX: status X; format an..512.
+422 U-DE-118-24 KÄLLA APERAK//X gf= P=| Element 4440 (Free Text) i FTX: status X; format an..512.
+423 U-DE-118-25 KÄLLA APERAK//X gf= P=| Element 4440 (Free Text) i FTX: status X; format an..512.
+424 U-DE-118-26 KÄLLA APERAK//X gf= P=| Element 3453 (LANGUAGE NAME CODE) i FTX: status X; format an..3. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+425 U-DE-118-27 KÄLLA APERAK//X gf= P=| Element 4447 (FREE TEXT FORMAT) i FTX: status X; format an..3. Skickas inte (X). Lämna positionen tom om ett senare dataelement skickas.
+426 U-DE-119-13 KÄLLA APERAK//X gf= P=| Element C506 (REFERENCE) i RFF: status M.
+427 U-DE-119-14 KÄLLA APERAK//X gf= P=| Element 1153 (Reference code qualifier) i RFF: status M; format an..3. RFF+DM i varje SG5. RFF+ACW utom vid fel i meddelandehuvudet.
+428 U-DE-119-17 KÄLLA APERAK//X gf= P=| Element 1154 (Reference identifier) i RFF: status R; format an..70. APERAK-transaktionsnr (DM) eller UTILTS-transaktionsnr ur IDE/7402 (ACW).
+429 U-DE-120-09 KÄLLA APERAK//X gf= P=| Element 0074 (NUMBER OF SEGMENTS) i UNT: status M; format n..6. Antal segment från UNH till UNT, båda medräknade.
+430 U-DE-120-12 KÄLLA APERAK//X gf= P=| Element 0062 (MESSAGE REFERENCE) i UNT: status M; format an..14. Samma meddelandenummer som i UNH/0062.

@@ -1,0 +1,62 @@
+{
+ "2026-09-30/E5SE5A": {
+  "current": "25-A-3",
+  "inb": [
+   "25-A-3:E5SE5A"
+  ],
+  "grace": false
+ },
+ "2026-09-30/null": {
+  "current": "25-A-3",
+  "inb": [
+   "25-A-3:E5SE5A"
+  ],
+  "grace": false
+ },
+ "2026-10-01/E5SE5A": {
+  "current": "25-A-5",
+  "inb": [
+   "25-A-5:E5SE5A",
+   "25-A-3:E5SE5A"
+  ],
+  "grace": true
+ },
+ "2026-10-01/null": {
+  "current": "25-A-5",
+  "inb": [
+   "25-A-5:E5SE5A",
+   "25-A-3:E5SE5A"
+  ],
+  "grace": true
+ },
+ "2026-10-14/E5SE5A": {
+  "current": "25-A-5",
+  "inb": [
+   "25-A-5:E5SE5A",
+   "25-A-3:E5SE5A"
+  ],
+  "grace": true
+ },
+ "2026-10-14/null": {
+  "current": "25-A-5",
+  "inb": [
+   "25-A-5:E5SE5A",
+   "25-A-3:E5SE5A"
+  ],
+  "grace": true
+ },
+ "2026-10-15/E5SE5A": {
+  "current": "25-A-5",
+  "inb": [
+   "25-A-5:E5SE5A"
+  ],
+  "grace": false
+ },
+ "2026-10-15/null": {
+  "current": "25-A-5",
+  "inb": [
+   "25-A-5:E5SE5A"
+  ],
+  "grace": false
+ }
+}

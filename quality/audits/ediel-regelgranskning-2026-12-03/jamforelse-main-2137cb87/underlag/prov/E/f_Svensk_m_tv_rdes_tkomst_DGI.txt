@@ -1,0 +1,1 @@
+945 DGI-REFS HÄRLEDD APERAK//203 gf= P=| DGI sätter f226 i Z13. Z14 och Z14N svarar med samma LI. F203 identifierar respektive eget dokument och A255 binder APERAK till exakt det dokumentet. F325 identifierar beviljat tillstånd. F326 beskriver när tillståndet skapades.

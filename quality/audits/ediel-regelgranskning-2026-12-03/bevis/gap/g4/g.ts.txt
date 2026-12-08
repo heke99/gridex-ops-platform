@@ -1,0 +1,59 @@
+import type { EdielMessageRow } from '@/lib/ediel/types'
+export type Obs = string | { v: string; sts?: string; q?: string; pre?: string[]; post?: string[] }
+export type Tx = { id: string; mp?: string; start?: string; end?: string; reg?: string | null; res?: string | null; resFmt?: string; values?: Obs[]; reason?: string | null; unit?: string | null; lin?: string | null; cav?: string; head?: string[]; rawObs?: string[]; noPeriod?: boolean; ga?: string | null; regQ?: string; afterLoc?: string[]; afterLin?: string[]; cci?: string[] | null }
+export type Opt = { txs: Tx[]; code?: string; bgmCode?: string; msgDate?: string; tz?: string | null; appRef?: string; role?: string | null; docId?: string; version?: string; sender?: string; receiver?: string; fn?: string; ack?: string; mks?: string; nadOrder?: string; rawHead?: string[]; unb?: string }
+export function body(o: Opt, n = 1): string[] {
+  const d = o.msgDate ?? '202612030705'
+  const b: string[] = []
+  const code = o.code ?? 'E66'
+  b.push(`UNH+${n}+UTILTS:D:02B:UN:${o.version ?? 'E5SE5A'}'`)
+  b.push(`BGM+${o.bgmCode ?? (/^S0/.test(code) ? code + ':SVK:260' : code + '::260')}+${o.docId ?? 'DOC0001'}+${o.fn ?? '9'}${o.ack === '' ? '' : '+' + (o.ack ?? 'AB')}'`)
+  b.push(`DTM+137:${d}:203'`)
+  if (o.tz !== null) b.push(`DTM+735:?${o.tz ?? '+0100'}:406'`)
+  b.push(`MKS+23+${o.mks ?? (['S02','S03'].includes(code) ? 'E04' : 'E02')}::260'`)
+  const nads = { MS: `NAD+MS+${o.sender ?? '91100'}:SVK:260'`, MR: `NAD+MR+${o.receiver ?? '21660'}:SVK:260'`, R: o.role === null ? '' : `NAD+${o.role ?? 'DDQ'}'` }
+  for (const k of (o.nadOrder ?? 'MS,MR,R').split(',')) if ((nads as any)[k]) b.push((nads as any)[k])
+  for (const x of o.rawHead ?? []) b.push(x)
+  for (const t of o.txs) {
+    b.push(`IDE+24+${t.id}'`)
+    if (t.mp !== '') b.push(`LOC+172+${t.mp ?? '735999260731000007'}::9'`)
+    if (t.ga !== null) b.push(`LOC+239+${t.ga ?? 'TES'}:SVK:260'`)
+    for (const x of t.afterLoc ?? []) b.push(x)
+    if (t.lin !== null) b.push(`LIN+++${t.lin ?? '8716867000030'}:::9'`)
+    for (const x of t.afterLin ?? []) b.push(x)
+    if (!t.noPeriod) b.push(`DTM+324:${t.start}${t.end}:719'`)
+    if (t.reg !== null) b.push(`DTM+${t.regQ ?? '597'}:${t.reg ?? t.end}:203'`)
+    if (t.res !== null) b.push(`DTM+354:${t.res ?? '15'}:${t.resFmt ?? '806'}'`)
+    if (t.reason !== null) b.push(`STS+7++${t.reason ?? (o.role === 'DGI' ? 'E23' : 'E88')}${/^Z/.test(t.reason ?? '') ? ':SVK:260' : '::260'}'`)
+    if (t.unit !== null) b.push(`MEA+AAZ++${t.unit ?? 'KWH'}'`)
+    for (const x of t.head ?? []) b.push(x)
+    if (t.cci === undefined) { b.push(`CCI+++E12::260'`); b.push(`CAV+${t.cav ?? 'E17'}::260'`) } else for (const x of t.cci ?? []) b.push(x)
+    if (t.rawObs) for (const x of t.rawObs) b.push(x)
+    else (t.values ?? []).forEach((v, i) => {
+      b.push(`SEQ++${i + 1}'`)
+      const ob = typeof v === 'string' ? { v } as any : v
+      for (const x of ob.pre ?? []) b.push(x)
+      b.push(`QTY+${ob.q ?? '136'}:${ob.v}'`)
+      if (ob.sts) b.push(`STS+8+${ob.sts}'`)
+      for (const x of ob.post ?? []) b.push(x)
+    })
+  }
+  b.push(`UNT+${b.length + 1}+${n}'`)
+  return b
+}
+export function wire(o: Opt, extra: Opt[] = []) {
+  const d = o.msgDate ?? '202612030705'
+  const code = o.code ?? 'E66'
+  const ar = o.appRef ?? `23-${o.role ?? 'DDQ'}-${code}-${(o.txs[0]?.resFmt ?? '806') === '806' ? 'T' : 'S'}`
+  const all = [o, ...extra]
+  return ["UNA:+.? '", o.unb ?? `UNB+UNOC:3+${o.sender ?? '91100'}:ZZ+${o.receiver ?? '21660'}:ZZ+${d.slice(2, 8)}:${d.slice(8)}+REF${o.docId ?? '1'}++${ar}++1'`, ...all.flatMap((x, i) => body(x, i + 1)), `UNZ+${all.length}+REF${o.docId ?? '1'}'`].join('\n')
+}
+export function msg(raw: string, o: any = {}): EdielMessageRow {
+  const { matched, txs, code, ...rest } = o
+  const recv = rest.recv ?? '2026-12-03T08:05:00+01:00'; delete rest.recv
+  const base: any = { id: '22222222-2222-4222-8222-222222222222', message_family: 'UTILTS', message_code: code ?? 'E66', direction: 'inbound', environment: 'test', message_standard: 'edifact', raw_payload: raw, validation_report: null, syntax_check_status: 'not_checked', functional_check_status: 'not_checked', message_received_at: recv, created_at: recv, company_id: '11111111-1111-4111-8111-111111111111', ...rest }
+  if (txs) base.parsed_payload = { utiltsTransactionMatches: txs.map((t: Tx) => ({ transactionReference: t.id, externalMeteringPointId: t.mp ?? '735999260731000007', externalGridAreaId: t.ga ?? 'TES', meteringPointId: (matched ?? txs.map((x: Tx) => x.id)).includes(t.id) ? 'mp-' + t.id : null, gridOwnerId: 'go-1', matchStatus: (matched ?? txs.map((x: Tx) => x.id)).includes(t.id) ? 'matched' : 'unmatched' })) }
+  return base
+}
+export const vals = (n: number, v = '1.234') => Array.from({ length: n }, () => v)
+export const day = (extra: Partial<Tx> = {}, n = 96): Tx => ({ id: 'TX1', start: '202612020000', end: '202612030000', values: vals(n), ...extra })

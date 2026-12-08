@@ -1,0 +1,25 @@
+UTILTS E66 receiverRoles => ["supplier","grid_owner","producer","customer","imbalance_settlement_responsible","energy_service_company","system_operator"]
+UTILTS S02 receiverRoles => ["supplier"]
+UTILTS E31 receiverRoles => ["imbalance_settlement_responsible","balance_responsible","supplier"]
+PRODAT Z04 receiverRole => supplier
+PRODAT Z14 receiverRole => esco
+PRODAT Z15 receiverRole => esco
+PRODAT Z05 receiverRole => supplier
+PRODAT Z06 receiverRole => supplier
+PRODAT Z10 receiverRole => supplier
+APERAK receiverRoles => []
+CONTRL receiverRoles => []
+UTILTS_ERR receiverRoles => ["supplier","grid_owner","balance_responsible","imbalance_settlement_responsible","energy_service_company","producer","customer","metering_collector","system_operator"]
+TR-06 ämnesrad => PRODAT UNB+UNOC:3+22222:ZZ+11111:ZZ:PRODAT+261203:1000+REF1++23-DDQ-PRODAT++1'
+TR-06 ämnesrad CONTRL => CONTRL UNB+UNOC:3+22222:ZZ+11111:ZZ+261203:1000+REF2++23-DDQ-PRODAT'
+TR-01 singelpart huvuden => ["From: a@example.test","To: b@example.test","Subject: S","MIME-Version: 1.0","Content-Type: application/EDIFACT","Content-Transfer-Encoding: base64","Content-Disposition: attachment; filename=f.edi"]
+TR-01 kropp avkodad latin1 innehåller Ö som en byte 0xD6 => true
+TR-14 inre MIME huvuden => ["Content-Type: application/EDIFACT","Content-Transfer-Encoding: base64","Content-Disposition: attachment; filename=f.edi"]
+TR-14 yttre MIME huvuden => ["From: a@example.test","To: b@example.test","Subject: S","MIME-Version: 1.0","Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name=smime.p7m","Content-Transfer-Encoding: base64","Content-Disposition: attachment; filename=smime.p7m"]
+TR-20 tecken utanför 8859-1 THROW => edifact_character_not_iso8859_1:118:U+0142
+ACK-03 CONTRL in kod 1 => {"family":"CONTRL","profile":null,"outcome":"positive","code":"1","reason":null}
+ACK-03 CONTRL in kod 4 => {"family":"CONTRL","profile":null,"outcome":"negative","code":"4","reason":null}
+ACK-03 CONTRL in kod 7 => {"family":"CONTRL","profile":null,"outcome":"invalid","code":"7","reason":"contrl_uci_action_invalid:7"}
+ACK-03 CONTRL in utan kod => {"family":"CONTRL","profile":null,"outcome":"invalid","code":null,"reason":"contrl_uci_action_missing"}
+GOV-04 frist minuter => 30
+GOV-04 timerplan (ankomst 10:00Z) => {"receivedAt":"2026-12-03T10:00:00.000Z","anchorKind":"local_ingress_at","anchorCertainty":"observed","contrlDueAt":"2026-12-03T10:30:00.000Z","aperakDueAt":"2026-12-03T10:30:00.000Z","warningAt":"2026-12-03T10:20:00.000Z","criticalAt":"2026-12-03T10:25:00.000Z","expiredAt":"2026-12-03T10:30:00.000Z","finalApprovalDeadline":null}

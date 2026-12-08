@@ -1,0 +1,105 @@
+import fs from 'node:fs'
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { wire, msg, vals, day, type Tx, type Opt } from './g'
+const out: string[] = []
+function run(name: string, o: Opt, m: any = {}, extra: Opt[] = []) {
+  const raw = m.raw ?? wire(o, extra); delete m.raw
+  const row = msg(raw, { txs: o.txs, code: o.code, ...m })
+  let res: any
+  try {
+    let pol: any
+    try { pol = resolveCanonicalMessagePolicy(row, undefined, { admissionAt: row.message_received_at } as any) } catch (e: any) { res = { POLICY_THROW: e.message } }
+    const r = runUtiltsRuntimeForMessage(row, pol ? { canonicalPolicy: pol } : { referenceDate: row.message_received_at! })
+    res = { ...(res ?? {}), pol: pol ? pol.guide?.guideRevision : 'none', cls: r.validation.classification,
+      issues: [...new Set(r.validation.issues.map((i: any) => `${i.severity[0]}/${i.kind}/${i.code}${i.utiltsErrCode ? '/' + i.utiltsErrCode : ''}${i.aperakErcCode ? '/ERC' + i.aperakErcCode : ''}${i.aperakFieldCode ? '/f' + i.aperakFieldCode : ''}${i.aperakText ? '/"' + i.aperakText + '"' : ''}@${i.referenceNumber ?? '-'}`))],
+      disp: r.transactionDispositions.length > 6 ? r.transactionDispositions.length + ' st: ' + [...new Set(r.transactionDispositions.map((d: any) => d.disposition))].join(',') : r.transactionDispositions.map((d: any) => `${d.transactionId}:${d.disposition}:${d.responseType}`),
+      ack: { aperak: r.ackPlan.shouldSendAperak ? r.ackPlan.aperakOutcome : 'none', err: r.ackPlan.shouldSendUtiltsErr ? r.ackPlan.utiltsErrCodes : 'none', contrl: r.ackPlan.contrlOutcome, hdr: !!(r.ackPlan as any).utiltsHeaderRejection } }
+  } catch (e: any) { res = { ...(res ?? {}), THROW: String(e.message).slice(0, 300) } }
+  out.push('### ' + name + '\n' + JSON.stringify(res))
+}
+const R = (v: string, t: string, reg = 'AES:901', mg?: string): any => ({ v, q: '220', pre: [`RFF+${reg}'`, ...(mg ? [`RFF+MG:${mg}'`] : [])], post: [`DTM+597:${t}:203'`, `CCI+++E22::260'`, `CAV+E27::260'`] })
+const mon = (extra: Partial<Tx> = {}): Tx => ({ id: 'TX1', start: '202611010000', end: '202612010000', res: '1', resFmt: '802', values: ['412'], reg: '202612010000', ...extra })
+it('p1', () => {
+  run('01 giltigt dygn DDQ/E88 96', { txs: [day()] })
+  run('02 tz +0200 (UTL-U13)', { txs: [day()], tz: '+0200' })
+  run('03 tz saknas', { txs: [day()], tz: null })
+  run('04 framtida meddelandedatum 205 (UTL-03)', { txs: [day()], msgDate: '202612040705' })
+  run('05 framtida leveransperiod 245 (UTL-03)', { txs: [day({ start: '202612050000', end: '202612060000', reg: '202612030000' })] })
+  run('06 framtida registreringstid 512 (UTL-03)', { txs: [day({ reg: '202612050000' })] })
+  run('07 slut före start (UTL-04)', { txs: [day({ start: '202612030000', end: '202612020000', reg: '202612030000' })] })
+  run('08 start = slut (UTL-02/U16)', { txs: [day({ start: '202612020000', end: '202612020000', reg: '202612030000', values: vals(1) })] })
+  run('09 två dygn kvart i en transaktion, E88 dygnsavräknad (UTL-04/U25)', { txs: [day({ start: '202612010000', end: '202612030000' }, 192)] })
+  run('10 slut senare än registreringstid (UTL-04/U26)', { txs: [day({ reg: '202612021200' })] })
+  run('11 95 värden (UTL-05)', { txs: [day({}, 95)] })
+  run('12 4 decimaler kvart (UTL-06)', { txs: [day({ values: ['1.2345', ...vals(95)] })] })
+  run('13 månad med decimaler (UTL-06)', { txs: [mon({ values: ['412.5'] })] })
+  run('14 enhet XXX okänd (UTL-07: APERAK 42 f264)', { txs: [day({ unit: 'XXX' })] })
+  run('15 enhet MWH giltig men fel för serien (UTL-07: E73)', { txs: [day({ unit: 'MWH' })] })
+  run('16 reaktiv produkt …047 med K3 (UTL-N54)', { txs: [day({ lin: '8716867000047', unit: 'K3' })] })
+  run('17 reaktiv produkt …047 med KWH (bör ge E73)', { txs: [day({ lin: '8716867000047', unit: 'KWH' })] })
+  run('18 aktiv produkt med K3 (bör ge E73)', { txs: [day({ unit: 'K3' })] })
+  run('19 NULL + STS+8+46', { txs: [day({ values: [{ v: 'NULL', sts: '46' }, ...vals(95)] })] })
+  run('20 NULL utan status', { txs: [day({ values: ['NULL', ...vals(95)] })] })
+  run('21 status 56', { txs: [day({ values: [{ v: '1.0', sts: '56' }, ...vals(95)] })] })
+  run('22 status 21', { txs: [day({ values: [{ v: '1.0', sts: '21' }, ...vals(95)] })] })
+  run('23 status 99 ogiltig kod (UTL-11/U22)', { txs: [day({ values: [{ v: '1.0', sts: '99' }, ...vals(95)] })] })
+  run('24 status 113 i E66', { txs: [day({ values: [{ v: '1.0', sts: '113' }, ...vals(95)] })] })
+  run('25 status 125 i E66', { txs: [day({ values: [{ v: '1.0', sts: '125' }, ...vals(95)] })] })
+  run('26 värde med status 46', { txs: [day({ values: [{ v: '1.0', sts: '46' }, ...vals(95)] })] })
+  run('27 negativt energivärde -1.5 i E66', { txs: [day({ values: ['-1.5', ...vals(95)] })] })
+  run('28 orimligt stort värde 999999999.999 (MV-H01)', { txs: [day({ values: ['999999999.999', ...vals(95)] })] })
+  run('29 RFF+TN felaktigt värde (UTL-10)', { txs: [day({ head: ["RFF+TN:OKANT-ARENDE-1'"] })] })
+  run('30 RFF+TN:P', { txs: [day({ head: ["RFF+TN:P'"] })] })
+  run('31 RFF fel kvalificerare ZZ (UTL-U23)', { txs: [day({ head: ["RFF+ZZ:ABC'"] })] })
+  run('32 DDQ anledning E44 (UTL-N55)', { txs: [day({ reason: 'E44' })] })
+  run('33 DDQ anledning E23 (UTL-N55)', { txs: [day({ reason: 'E23' })] })
+  run('34 två anledningar i samma meddelande (UTL-U1)', { txs: [day(), day({ id: 'TX2', mp: '735999260731000014', reason: 'E44' })] })
+  run('35 BGM 1225=5 (UTL-U10)', { txs: [day()], fn: '5' })
+  run('36 BGM 4343=NA (UTL-U10)', { txs: [day()], ack: 'NA' })
+  run('37 BGM 4343 saknas', { txs: [day()], ack: '' })
+  run('38 version E5SE4A (UTL-U12)', { txs: [day()], version: 'E5SE4A' })
+  run('39 två UNH i en UNB (UTL-U1)', { txs: [day()] }, {}, [{ txs: [day({ id: 'TX9', mp: '735999260731000014' })], docId: 'DOC0002' }])
+  run('40 kvart + månad i samma meddelande (UTL-U1)', { txs: [day(), mon({ id: 'TX2' })] })
+  run('41 delmånad 1:802, en observation (UTL-N44)', { txs: [mon({ start: '202611100000', end: '202612010000' })], appRef: '23-DDQ-E66-S' })
+  run('42 månad: energi + 2 mätarställningar ett register', { txs: [mon({ values: ['412', R('1000', '202611010000', 'AES:201', 'M123'), R('1412', '202612010000', 'AES:201')] })] })
+  run('43 månad: slutställning lägre än start (UTL-U19)', { txs: [mon({ values: ['412', R('99000', '202611010000', 'AES:201', 'M123'), R('412', '202612010000', 'AES:201')] })] })
+  run('44 månad: summa registerdiff ≠ energi (UTL-U19)', { txs: [mon({ values: ['412', R('1000', '202611010000', 'AES:201', 'M123'), R('1300', '202612010000', 'AES:201')] })] })
+  run('45 månad: två register, en energi (UTL-N43)', { txs: [mon({ values: ['412', R('1000', '202611010000', 'AES:201', 'M123'), R('1300', '202612010000', 'AES:201'), R('500', '202611010000', 'AES:202', 'M123'), R('612', '202612010000', 'AES:202')] })] })
+  run('46 mätarställningar FÖRE energin (UTL-N41/U24)', { txs: [mon({ values: [R('1000', '202611010000', 'AES:201', 'M123'), R('1412', '202612010000', 'AES:201'), '412'] })] })
+  run('47 mätarställning utanför leveransperioden (UTL-N66: E50)', { txs: [mon({ values: ['412', R('1000', '202610150000', 'AES:201', 'M123'), R('1412', '202612010000', 'AES:201')] })] })
+  run('48 samma mätarställning och tid två gånger (UTL-U24)', { txs: [mon({ values: ['412', R('1000', '202611010000', 'AES:201', 'M123'), R('1000', '202611010000', 'AES:201')] })] })
+  run('49 blandade block energi/ställning/energi (UTL-U24)', { txs: [day({ values: ['1.0', R('1000', '202612020000', 'AES:901', 'M1'), ...vals(95)] })] })
+  run('50 saknat värde månad: QTY+220:NULL + QTY+136:NULL+STS 46 (MV-N20/N50)', { txs: [mon({ values: [{ v: 'NULL', sts: '46' }, R('1000', '202611010000', 'AES:201', 'M123'), R('NULL', '202612010000', 'AES:201')] })] })
+  run('51 hel månad kvartsvärden 2880 (UTL-N45)', { txs: [day({ start: '202611010000', end: '202612010000', reg: '202612010000' }, 2880)] })
+  run('52 del av dygn 00:00–08:15, 33 värden (UTL-N46)', { txs: [day({ start: '202612020000', end: '202612020815' }, 33), day({ id: 'TX2', start: '202612020815', end: '202612030000' }, 63)] })
+  run('53 NAD-ordning roll,MR,MS (UTL-N41)', { txs: [day()], nadOrder: 'R,MR,MS' })
+  run('54 tre tx: ok / anvisningsfel (STS+7 saknas) / funktionsfel (95 värden) (ACK-U29)', { txs: [day(), day({ id: 'TX2', mp: '735999260731000014', reason: null }), day({ id: 'TX3', mp: '735999260731000021' }, 95)] })
+  run('55 okänd anläggning (E10)', { txs: [day()] }, { matched: [] })
+  run('56 LIN saknas (41)', { txs: [day({ lin: null })] })
+  run('57 DTM+597 saknas kvart (41 f512)', { txs: [day({ reg: null })] })
+  run('58 timvärden 60:806 24 st', { txs: [day({ res: '60' }, 24)] })
+  run('59 produktion CAV E18', { txs: [day({ cav: 'E18' })] })
+  run('60 1000 transaktioner (UTL-U3)', { txs: Array.from({ length: 1000 }, (_, i) => day({ id: 'T' + i, values: vals(96, '1') })) })
+  run('61 duplicerat transaktions-id inom meddelandet', { txs: [day(), day({ mp: '735999260731000014' })] })
+  run('62 DGI/E23 utan avtalsunderlag (periodicReasonAuthority saknas)', { txs: [day()], role: 'DGI' })
+  run('63 DGI/E88', { txs: [day({ reason: 'E88' })], role: 'DGI' })
+  run('64 MKS skede E03 för E66', { txs: [day()], mks: 'E03' })
+  run('65 MKS skede E04 för E66 (UTL-U14: fel)', { txs: [day()], mks: 'E04' })
+  run('66 Z06F nollvärden 96 x 0', { txs: [day({ values: vals(96, '0') })] })
+  run('67 anläggnings-id saknas (LOC+172)', { txs: [day({ mp: '' })] })
+  run('68 nätområde saknas', { txs: [day({ ga: null })] })
+  // S02
+  const s02: Tx = { id: 'TX1', start: '202701010000', end: '202801010000', res: '1', resFmt: '802', reg: '202612030000', regQ: '368', reason: 'Z01', values: Array.from({ length: 12 }, (_, i) => ({ v: String(100 + i), q: '135', sts: i < 3 ? '56' : undefined })) }
+  run('70 S02 tolv månader (UTL-N57)', { code: 'S02', txs: [s02] })
+  run('71 S02 elva månader', { code: 'S02', txs: [{ ...s02, values: s02.values!.slice(0, 11) }] })
+  run('72 S02 negativt värde (MV-H11)', { code: 'S02', txs: [{ ...s02, values: [{ v: '-5', q: '135' }, ...s02.values!.slice(1)] }] })
+  // S03
+  const s03: Tx = { id: 'TX1', mp: '', start: '202701010000', end: '202702010000', res: '1', resFmt: '802', reg: '202612030000', regQ: '368', reason: 'Z01', head: ["NAD+DDQ+21660:SVK:260'", "PIA+1+L915:PC:SVK:260'"], values: [{ v: '-123456', q: '135' }] }
+  run('73 S03 negativt andelstal (UTL-U17/N58: korrekt)', { code: 'S03', txs: [s03] })
+  run('74 S03 positivt andelstal', { code: 'S03', txs: [{ ...s03, values: [{ v: '123456', q: '135' }] }] })
+  const e31: Tx = { id: 'TX1', mp: '', start: '202610010000', end: '202611010000', res: '1', resFmt: '802', reg: '202612030000', regQ: '368', reason: 'E43', head: ["NAD+DDQ+21660:SVK:260'", "PIA+1+L917:PC:SVK:260'"], values: [{ v: '-123456', q: '136' }] }
+  run('75 E31 negativt slutligt andelstal (UTL-N59/N60: korrekt)', { code: 'E31', txs: [e31] })
+  run('76 E31 positivt', { code: 'E31', txs: [{ ...e31, values: [{ v: '123456', q: '136' }] }] })
+  fs.writeFileSync(new URL('./p1.out', import.meta.url), out.join('\n') + '\n')
+})

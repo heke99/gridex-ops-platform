@@ -1,0 +1,38 @@
+import fs from 'node:fs'
+import {vi} from 'vitest'
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:async()=>({data:null,error:{message:'no db'}}),from:()=>{throw new Error('no db')}}}))
+import {resolveCanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import {wrap,z04obj,row} from './lib'
+const out:string[]=[]
+const run=(name:string,raw:string,code:string,o={})=>{try{const d=resolveCanonicalRuntimeDecision(row(raw,code,o),{observedAt:new Date('2026-12-01T08:05:00Z')} as never) as any
+  const errs=(d.responsePlan??[]).flatMap((p:any)=>(p.applicationErrors??[]).map((e:any)=>`ERC ${e.ercCode}/${e.fieldCode} "${e.text}"`))
+  const iss=(d.issues??[]).filter((i:any)=>i.severity==='error'||!/DEPENDENT_CONDITION_UNDETERMINED/.test(i.code)).map((i:any)=>`${i.severity}:${i.code}:${String(i.description).slice(0,100)}`)
+  out.push(`### ${name}\n  syntax=${d.syntaxDecision} app=${d.applicationDecision} func=${d.functionalDecision} disp=${d.prodatProcessingDisposition?.kind}:${JSON.stringify(d.prodatProcessingDisposition?.reasons?.map((r:any)=>r.reason??r.code)).slice(0,200)}\n  plan=${(d.responsePlan??[]).map((p:any)=>p.family+':'+p.outcome).join(',')} ${errs.join(' ; ')}\n  övrigt=${JSON.stringify(iss).slice(0,700)}`)}catch(e){out.push(`### ${name}\n  THROW ${(e as Error).message.slice(0,400)}`)}}
+const A='735999888777777778',B='735999888000000116'
+const z05=(sub:string,end:string,extra:string[]=[])=>[`LIN+1++${A}:::9`,`DTM+93:${end}:203`,'CCI++Z13',`CAV+${sub}`,...extra,'RFF+LI:1380197','RFF+Z05:SUV','NAD+UD+195705172590:SE2:260++HENRIK HENRIKSSON+VANGATAN 10+SUNDSVALL++85733+SE',`NAD+IT+${A}::9+++BRAGEGATAN 10+SUNDSVALL++85733+SE`,'NAD+Z02+88888:160:SVK']
+const z06f=(extra:{sub?:string,pre?:string[],omit?:RegExp}={})=>{const s=[`LIN+1++${A}:::9`,...(extra.pre??[]),'DTM+157:202611150000:203','DTM+354:60:806','CCI++Z02','CAV+:::2','CCI++Z07','CAV+Z12','CCI++Z04','CAV+Z04','CCI++Z12','CAV+:::D','CCI++Z14','CAV+:::L639Q','CCI++Z16','CAV+:::101','CCI++Z15','CAV+Z32','CCI++Z05','CAV+:::5','CCI++Z13',`CAV+${extra.sub??'E64'}`,'RFF+Z05:TES','RFF+LI:201506081231','NAD+Z02+91109:160:SVK',`NAD+IT+${A}::9+++Ormingevägen 18+SKELLEFTEÅ++93130+SE`];return extra.omit?s.filter(x=>!extra.omit!.test(x)):s}
+const z10=(newM='187654',oldM='14035',date='202611260000')=>[`LIN+1++${A}:::9`,`DTM+157:${date}:203`,'DTM+354:15:806','CCI++Z02','CAV+:::1','CCI++Z04','CAV+Z04','CCI++Z05','CAV+:::6','CCI++Z06','CAV+:::6','CCI++Z12','CAV+:::D','CCI++Z13','CAV+E58','CCI++Z14','CAV+:::L639Q','CCI++Z15','CAV+Z32','CCI++Z16','CAV+:::901',`RFF+MG:${newM}`,`RFF+Z02:${oldM}`,'RFF+Z05:TES','RFF+LI:20078350','NAD+Z02+88888:160:SVK']
+const z02=[`LIN+1++${A}:::9`,'CCI++Z04','CAV+Z01','CCI++Z13','CAV+Z22','RFF+LI:Z01REF1','RFF+Z05:SUV','NAD+UD+195705172590:SE2:260++HENRIK HENRIKSSON+VANGATAN 10+SUNDSVALL++85733+SE',`NAD+IT+${A}::9+++BRAGEGATAN 10+SUNDSVALL++85733+SE`]
+it('p4',()=>{
+  run('I1 Z05L slut i framtiden',wrap(z05('Z22','202612310000'),{code:'Z05'}),'Z05')
+  run('I2 Z05LK retroaktivt utflyttsdatum (2026-10-01)',wrap(z05('Z23','202610010000'),{code:'Z05'}),'Z05')
+  run('I3 Z05C',wrap(z05('Z24','202612310000'),{code:'Z05'}),'Z05')
+  run('I4 Z05LK med kundstatus Z41 (dödsfall)',wrap(z05('Z23','202611200000',['CCI++Z17','CAV+Z41']),{code:'Z05'}),'Z05')
+  run('I5 Z04A anvisning (Z26)',wrap(z04obj('1',A,'1380197',{sub:'Z26'})),'Z04')
+  run('I6 Z04C (Z24)',wrap(z04obj('1',A,'1380197',{sub:'Z24'})),'Z04')
+  run('I7 Z04LK (Z23)',wrap(z04obj('1',A,'1380197',{sub:'Z23'})),'Z04')
+  run('I8 Z04D med 319',wrap(z04obj('1',A,'1380197',{sub:'Z70',add:[]}).flatMap(s=>s.startsWith('RFF+Z05')?[s,'RFF+Z07:735999888777777779']:[s])),'Z04')
+  run('I9 Z04 Z25 (bilateral)',wrap(z04obj('1',A,'1380197',{sub:'Z25'})),'Z04')
+  run('I10 Z06F (E64) exempel',wrap(z06f(),{code:'Z06'}),'Z06')
+  run('I11 Z06G (E32)',wrap(z06f({sub:'E32'}),{code:'Z06'}),'Z06')
+  run('I12 Z06E (E34) utan kundstatus',wrap(z06f({sub:'E34'}),{code:'Z06'}),'Z06')
+  run('I13 Z06F före leveransstart med DTM+92',wrap(z06f({pre:['DTM+92:202612310000:203']}),{code:'Z06'}),'Z06')
+  run('I14 Z06F okänd produktkod L999',wrap(z06f().map(s=>s.replace('L639Q','L999')),{code:'Z06'}),'Z06')
+  run('I15 Z10M exempel',wrap(z10(),{code:'Z10'}),'Z10')
+  run('I16 Z10M samma nya och gamla mätarnummer',wrap(z10('14035','14035'),{code:'Z10'}),'Z10')
+  run('I17 Z10M giltighetstid 12:30 (ej 00:00)',wrap(z10('187654','14035','202611261230'),{code:'Z10'}),'Z10')
+  run('I18 Z02L',wrap(z02,{code:'Z02'}),'Z02')
+  run('I19 Z04L två register (LIN +1:1, +1:2)',wrap([...z04obj('1',A,'1380197').map(s=>s.startsWith('LIN+1')?s+'+1:1':s),`LIN+2++${A}:::9+1:2`,'QTY+31:500:KWH','CCI++Z02','CAV+:::1','CCI++Z05','CAV+:::5','CCI++Z16','CAV+:::102']),'Z04')
+  run('I20 Z04L kund-id kort (10 siffror som SE2)',wrap(z04obj('1',A,'1380197').map(s=>s.replace('195705172590','5705172590'))),'Z04')
+  fs.writeFileSync(new URL('./p4.out',import.meta.url),out.join('\n\n'))
+})

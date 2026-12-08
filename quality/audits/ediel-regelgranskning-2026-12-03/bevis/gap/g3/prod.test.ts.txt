@@ -1,0 +1,27 @@
+import fs from 'node:fs'
+import { vi } from 'vitest'
+vi.mock('@/lib/ediel/core/versionRegistry', async (orig) => ({ ...(await orig() as object), resolveCanonicalOutboundVersion: async () => 'E2SE6A' }))
+import { buildServicePermissionDraft } from '@/lib/ediel/intent/renderers/servicePermission'
+import { assertCapturedServiceRequestTiming } from '@/lib/ediel/services/requestTiming'
+const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const out: string[] = []
+const route: any = { companyId: U(1), environment: 'test', actor: { tenantIdentity: { legalActorId: U(2) }, legalActorEdielId: '11111', marketRoles: ['energy_service_company'] },
+  senderEdielId: '11111', receiverEdielId: '91100', senderSubAddress: 'PRODAT', receiverSubAddress: 'PRODAT', receiverMessageSubAddress: 'PRODAT', applicationReference: '23-DGI-PRODAT', mailbox: 'test@example.invalid', receiverEmail: '91100@example.invalid', senderName: 'Bolag B', receiverName: 'Test', route: { id: U(3) }, defaultMessageVersion: 'E2SE6A' }
+const basis = (o: any = {}) => ({ status: 'authorized', companyId: U(1), assignmentId: U(4), assignmentVersion: 1, scopeBasisVersion: 1, permissionId: U(5), permissionStateVersion: 1, code: 'Z13', environment: 'test',
+  providerActorId: U(2), dsoActorId: U(6), legalSenderId: '11111', legalReceiverId: '91100', customerId: U(7),
+  customer: { full_name: 'Olsson Ulla', personal_number: '196805029268', country: 'SE', street: 'Storgatan 1', postal_code: '11122', city: 'Stockholm' }, mode: 'V',
+  agreementReference: '38923', requestedMethod: 'Z03', purposeCode: 'B72', frequency: 'D', terminationReason: null, evidenceId: U(8), evidenceSha256: 'a'.repeat(64), evidenceVersion: '1', li: null,
+  reportingTerm: 'indefinite', customerClassification: 'private', objects: [{ point: null, permissionId: null, product: '8716867000030', reportStart: '2026-12-09T23:00:00Z', reportEnd: null }], ...o })
+const intent = (code: string, o: any = {}) => ({ id: U(9), payload: { externalReference: '02382812480004', authorizationReference: '38923' }, routeProfileId: U(10), transactionReference: '02382812480014', interchangeReference: 'ICH0001', messageReference: '1', applicationReference: '23-DGI-PRODAT', ...o })
+const show = async (name: string, b: any, i: any = intent(b.code), r: any = route) => {
+  try { const d = await buildServicePermissionDraft({ actorUserId: U(11), basis: b, intent: i, routeContext: r, outboundRequestId: U(12) })
+    out.push(`### ${name}\n${String(d.rawPayload).replace(/'/g, "'\n")}testFlag=${d.testFlag} recvSub=${d.receiverSubAddress}`) }
+  catch (e) { out.push(`### ${name}\nTHROW ${(e as Error).message.slice(0, 600)}`) }
+}
+it('prod', async () => {
+  const pr = { ...route, environment: 'production' }
+  await show('P1 Z13V produktion', basis({ environment: 'production' }), intent('Z13'), pr)
+  await show('P2 Z13VH produktion', basis({ environment: 'production', mode: 'VH', reportingTerm: 'bounded', objects: [{ point: null, permissionId: null, product: '8716867000030', reportStart: '2025-12-31T23:00:00Z', reportEnd: '2026-11-30T23:00:00Z' }] }), intent('Z13'), pr)
+  await show('P3 Z18 produktion', basis({ environment: 'production', code: 'Z18', li: '02382812480099', terminationReason: 'B80', objects: [{ point: '735999888999999996', permissionId: 'P015673', product: '8716867000030', gridArea: 'SYL', permissionEnd: '2026-12-14T23:00:00Z' }] }), intent('Z18'), pr)
+  fs.writeFileSync(new URL('./prod.out', import.meta.url), out.join('\n\n'))
+})

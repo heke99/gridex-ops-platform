@@ -1,0 +1,9 @@
+#### PRODAT Z14 to X via ombud (UNB 21660, DO 55555): status=resolved company=X cands=["X"] reason=Inbound tenant löstes via verified_legal_identity för receiver 21660.
+#### PRODAT Z14 to Gridex own (UNB 21660, DO 21660): status=resolved company=GRIDEX cands=["GRIDEX"] reason=Inbound tenant löstes via verified_legal_identity för receiver 21660.
+#### PRODAT Z14 to X direct UNB 55555 (no ombud): status=unassigned company=null cands=[] reason=Juridisk mottagare, teknisk transportidentitet och tenantkontext är inte entydigt verifierade; inga lokala objektfel skapas.
+#### PRODAT Z14 DO missing: status=unassigned company=null cands=[] reason=UNB receiver 21660 kunde inte matchas säkert till tenant i test.
+#### CONTRL for X message, reference found: status=ambiguous company=null cands=["GRIDEX","X"] reason=Juridisk mottagare, teknisk transportidentitet och tenantkontext är inte entydigt verifierade; inga lokala objektfel skapas.
+#### CONTRL for X message, reference NOT found: status=resolved company=GRIDEX cands=["GRIDEX"] reason=Inbound tenant löstes via verified_legal_identity för receiver 21660.
+#### APERAK for X message (DO 55555), reference found: status=ambiguous company=null cands=["GRIDEX","X"] reason=Juridisk mottagare, teknisk transportidentitet och tenantkontext är inte entydigt verifierade; inga lokala objektfel skapas.
+#### APERAK for X message (DO 55555), reference NOT found: status=resolved company=GRIDEX cands=["GRIDEX"] reason=Inbound tenant löstes via verified_legal_identity för receiver 21660.
+#### CONTRL for X, ref found, mailbox bound to GRIDEX: status=ambiguous company=null cands=["GRIDEX","X"] reason=Juridisk mottagare, teknisk transportidentitet och tenantkontext är inte entydigt verifierade; inga lokala objektfel skapas.

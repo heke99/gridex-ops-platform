@@ -1,0 +1,11 @@
+E66 533 ok => {"cls":"accepted","a":"positive","err":[],"erc":[],"iss":[]}
+E66 533 bad GS1 => {"cls":"application_rejected","a":"negative","err":[],"erc":["42/533/INCORRECT DATA 735999260731000008"],"iss":["a:UTILTS_REGULATING_OBJECT_GS1_CHECK_DIGIT_INVALID:42/533/"]}
+E66 533 agency ZZ => {"cls":"application_rejected","a":"negative","err":[],"erc":["42/533/INCORRECT DATA ZZ"],"iss":["a:UTILTS_REGULATING_OBJECT_AGENCY_INVALID:42/533/"]}
+E66 533 blank => {"cls":"application_rejected","a":"negative","err":[],"erc":["41/533/MANDATORY FIELD MISSING"],"iss":["a:UTILTS_REGULATING_OBJECT_ID_MISSING:41/533/"]}
+E66 533 89 any => {"cls":"accepted","a":"positive","err":[],"erc":[],"iss":[]}
+E66 512 2005 598 => {"cls":"application_rejected","a":"negative","err":[],"erc":["41/512/MANDATORY FIELD MISSING"],"iss":["a:UTILTS_E66_MISSING_REGISTRATION_TIME:41/512/","a:UTILTS_FIELD_512_MISSING:41/512/"]}
+E66 SG12 CCI Z99 => {"cls":"accepted","a":"positive","err":[],"erc":[],"iss":[]}
+E66 SG12 CCI E07 3055 9 => {"cls":"accepted","a":"positive","err":[],"erc":[],"iss":[]}
+E66 SG12 CAV E07 3055 9 => {"cls":"accepted","a":"positive","err":[],"erc":[],"iss":[]}
+S02 245 2005 325 => {"cls":"application_rejected","a":"negative","err":[],"erc":["41/245/MANDATORY FIELD MISSING"],"iss":["a:UTILTS_PROFILE_PERIOD_MISSING:41/245/","a:UTILTS_FIELD_245_MISSING:41/245/"]}
+S02 PIA forbidden? => {"cls":"accepted","a":"positive","err":[],"erc":[],"iss":[]}

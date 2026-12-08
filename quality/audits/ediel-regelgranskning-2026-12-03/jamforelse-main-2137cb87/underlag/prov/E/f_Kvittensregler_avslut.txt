@@ -1,0 +1,138 @@
+970 V31-AK-A903-100 KÄLLA Z15V//X gf= P=| ERC 40 / A903 100 / A905 Meddelandetyp/funktion är inte implementerad i applikationen.
+971 V31-AK-A903-102 HÄRLEDD Z15V//203 gf= P=| ERC 40 / A903 102 / A905 Meddelandehuvudet kunde inte läsas.
+972 V31-AK-A903-103 HÄRLEDD Z15V//X gf= P=| ERC 40 / A903 103 / A905 Dubblett av meddelandet.
+973 V31-AK-A903-104 KÄLLA Z15V//226 gf= P=| ERC 40 / A903 104 / A905 Liknande meddelande mottaget tidigare.
+974 V31-AK-A903-105 HÄRLEDD Z15V//X gf= P=| ERC 40 / A903 105 / A905 Anläggningen kan inte identifieras.
+975 V31-AK-A903-106 KÄLLA Z15V//X gf= P=| ERC 40 / A903 106 / A905 Liknande meddelande mottaget från annan aktör.
+976 V31-AK-A903-107 KÄLLA Z15V//X gf= P=| ERC 40 / A903 107 / A905 Aktören är inte knuten till aktuell anläggning.
+977 V31-AK-A903-108 KÄLLA Z15V//X gf= P=| ERC 40 / A903 108 / A905 Aktören är redan knuten till aktuell anläggning.
+978 V31-AK-A903-109 KÄLLA Z15V//X gf= P=| ERC 40 / A903 109 / A905 En period anges där endast en dag/tidpunkt förväntas.
+979 V31-AK-A903-110 KÄLLA Z15V//X gf= P=| ERC 40 / A903 110 / A905 Okänd eller ogiltig avsändare.
+980 V31-AK-Z15V-SCOPE HÄRLEDD Z15V//X gf= P=| 34 på behandlat original. Ett eget 100/OK för varje rätt objekt och 40/41/42 per faktiskt felobjekt.
+981 V31-AK-Z15VH-SCOPE HÄRLEDD Z15VH//X gf= P=| 34 på behandlat original. Ett eget 100/OK för varje rätt objekt och 40/41/42 per faktiskt felobjekt.
+982 V31-AK-Z15C-SCOPE HÄRLEDD Z15C//X gf= P=| 34 på behandlat original. Ett eget 100/OK för varje rätt objekt och 40/41/42 per faktiskt felobjekt.
+983 V31-AK-Z18V-SCOPE HÄRLEDD Z18V//X gf= P=| 34 på behandlat original. Ett eget 100/OK för varje rätt objekt och 40/41/42 per faktiskt felobjekt.
+984 V31-AK-Z15V-SEQ-START HÄRLEDD Z15V//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+985 V31-AK-Z15VH-SEQ-START HÄRLEDD Z15VH//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+986 V31-AK-Z15C-SEQ-START HÄRLEDD Z15C//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+987 V31-AK-Z18V-SEQ-START HÄRLEDD Z18V//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+988 V31-AK-Z15V-SEQ-LUCKA HÄRLEDD Z15V//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+989 V31-AK-Z15VH-SEQ-LUCKA HÄRLEDD Z15VH//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+990 V31-AK-Z15C-SEQ-LUCKA HÄRLEDD Z15C//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+991 V31-AK-Z18V-SEQ-LUCKA HÄRLEDD Z18V//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+992 V31-AK-Z15V-SEQ-DUB HÄRLEDD Z15V//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+993 V31-AK-Z15VH-SEQ-DUB HÄRLEDD Z15VH//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+994 V31-AK-Z15C-SEQ-DUB HÄRLEDD Z15C//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+995 V31-AK-Z18V-SEQ-DUB HÄRLEDD Z18V//314 gf= P=| Helavvisning: BGM+++27' (A204=27) med minst ett ERC (P §3.5 s. 105): ERC+42::260 och FTX+AAO++314::260+Felaktigt Sekvensnummer <värde> (A902 42, A904 314, text enligt §3.3 s. 96).
+996 V31-AK-Z15V-P209 HÄRLEDD Z15V//209 gf= P=| 34 när minst en rad går att läsa. ERC 41, A904 209, A226 egen LI, uteslut A209 och lägg eget kända F227 i A905.
+997 V31-AK-Z15VH-P209 HÄRLEDD Z15VH//209 gf= P=| 34 när minst en rad går att läsa. ERC 41, A904 209, A226 egen LI, uteslut A209 och lägg eget kända F227 i A905.
+998 V31-AK-Z15C-P209 HÄRLEDD Z15C//209 gf= P=| 34 när minst en rad går att läsa. ERC 41, A904 209, A226 egen LI, uteslut A209 och lägg eget kända F227 i A905.
+999 V31-AK-Z18V-P209 HÄRLEDD Z18V//209 gf= P=| 34 när minst en rad går att läsa. ERC 41, A904 209, A226 egen LI, uteslut A209 och lägg eget kända F227 i A905.
+1000 V31-AK-Z15V-P226 HÄRLEDD Z15V//226 gf= P=| 34 om minst en rad går att läsa. ERC 41/A904 226. Återge eget A209, uteslut A226 och lägg känt eget F227 i A905.
+1001 V31-AK-Z15VH-P226 HÄRLEDD Z15VH//226 gf= P=| 34 om minst en rad går att läsa. ERC 41/A904 226. Återge eget A209, uteslut A226 och lägg känt eget F227 i A905.
+1002 V31-AK-Z15C-P226 HÄRLEDD Z15C//226 gf= P=| 34 om minst en rad går att läsa. ERC 41/A904 226. Återge eget A209, uteslut A226 och lägg känt eget F227 i A905.
+1003 V31-AK-Z18V-P226 HÄRLEDD Z18V//226 gf= P=| 34 om minst en rad går att läsa. ERC 41/A904 226. Återge eget A209, uteslut A226 och lägg känt eget F227 i A905.
+1004 V31-AK-Z15V-BOTHREF HÄRLEDD Z15V//209 gf= P=| Källans fältregler ger 41/209 och 41/226 i egna ERC/FTX; känt eget F227 används i A905. A209/A226 ska inte fabriceras.
+1005 V31-AK-Z15VH-BOTHREF HÄRLEDD Z15VH//209 gf= P=| Källans fältregler ger 41/209 och 41/226 i egna ERC/FTX; känt eget F227 används i A905. A209/A226 ska inte fabriceras.
+1006 V31-AK-Z15C-BOTHREF HÄRLEDD Z15C//209 gf= P=| Källans fältregler ger 41/209 och 41/226 i egna ERC/FTX; känt eget F227 används i A905. A209/A226 ska inte fabriceras.
+1007 V31-AK-Z18V-BOTHREF HÄRLEDD Z18V//209 gf= P=| Källans fältregler ger 41/209 och 41/226 i egna ERC/FTX; känt eget F227 används i A905. A209/A226 ska inte fabriceras.
+1008 V31-AK-Z15V-HEAD HÄRLEDD Z15V//203 gf= P=| ERC 40/A903 102 är känd gren. 27 gäller först när villkoret för helavvisning är belagt.
+1009 V31-AK-Z15VH-HEAD HÄRLEDD Z15VH//203 gf= P=| ERC 40/A903 102 är känd gren. 27 gäller först när villkoret för helavvisning är belagt.
+1010 V31-AK-Z15C-HEAD HÄRLEDD Z15C//203 gf= P=| ERC 40/A903 102 är känd gren. 27 gäller först när villkoret för helavvisning är belagt.
+1011 V31-AK-Z18V-HEAD HÄRLEDD Z18V//203 gf= P=| ERC 40/A903 102 är känd gren. 27 gäller först när villkoret för helavvisning är belagt.
+1012 V31-AK-Z15V-SENDNEW KÄLLA Z15V//203 gf= P=| Skicka rättad PRODAT med nytt F203/BGM1004 och bind eget nytt ACW till den.
+1013 V31-AK-Z15VH-SENDNEW KÄLLA Z15VH//203 gf= P=| Skicka rättad PRODAT med nytt F203/BGM1004 och bind eget nytt ACW till den.
+1014 V31-AK-Z15C-SENDNEW KÄLLA Z15C//203 gf= P=| Skicka rättad PRODAT med nytt F203/BGM1004 och bind eget nytt ACW till den.
+1015 V31-AK-Z18V-SENDNEW KÄLLA Z18V//203 gf= P=| Skicka rättad PRODAT med nytt F203/BGM1004 och bind eget nytt ACW till den.
+1016 V31-AK-Z15V-209-42 KÄLLA Z15V//209 gf= P=| ERC 42, A904 209. A905 = Felaktigt Anläggnings-id <faktiskt felvärde> enligt guidens regel.
+1017 V31-AK-Z15V-223-41 KÄLLA Z15V//223 gf= P=| ERC 41, A904 223. A905 = Transaktionstyp (undertyp) saknas enligt guidens namnsättning.
+1018 V31-AK-Z15V-223-42 KÄLLA Z15V//223 gf= P=| ERC 42, A904 223. A905 = Felaktigt Transaktionstyp (undertyp) <faktiskt felvärde> enligt guidens regel.
+1019 V31-AK-Z15V-322-41 KÄLLA Z15V//322 gf= P=| ERC 41, A904 322. A905 = Tillståndets status saknas enligt guidens namnsättning.
+1020 V31-AK-Z15V-322-42 KÄLLA Z15V//322 gf= P=| ERC 42, A904 322. A905 = Felaktigt Tillståndets status <faktiskt felvärde> enligt guidens regel.
+1021 V31-AK-Z15V-324-41 KÄLLA Z15V//324 gf= P=| ERC 41, A904 324. A905 = Orsak till tillståndets upphörande saknas enligt guidens namnsättning.
+1022 V31-AK-Z15V-324-42 KÄLLA Z15V//324 gf= P=| ERC 42, A904 324. A905 = Felaktigt Orsak till tillståndets upphörande <faktiskt felvärde> enligt guidens regel.
+1023 V31-AK-Z15V-260-41 KÄLLA Z15V//260 gf= P=| ERC 41, A904 260. A905 = Nätområdesid saknas enligt guidens namnsättning.
+1024 V31-AK-Z15V-260-42 KÄLLA Z15V//260 gf= P=| ERC 42, A904 260. A905 = Felaktigt Nätområdesid <faktiskt felvärde> enligt guidens regel.
+1025 V31-AK-Z15V-226-42 KÄLLA Z15V//226 gf= P=| ERC 42, A904 226. A905 = Felaktigt Ärendereferens <faktiskt felvärde> enligt guidens regel.
+1026 V31-AK-Z15V-325-41 KÄLLA Z15V//325 gf= P=| ERC 41, A904 325. A905 = Tillståndets id saknas enligt guidens namnsättning.
+1027 V31-AK-Z15V-325-42 KÄLLA Z15V//325 gf= P=| ERC 42, A904 325. A905 = Felaktigt Tillståndets id <faktiskt felvärde> enligt guidens regel.
+1028 V31-AK-Z15V-327-41 KÄLLA Z15V//327 gf= P=| ERC 41, A904 327. A905 = Tjänsten/rapporteringen upphör saknas enligt guidens namnsättning.
+1029 V31-AK-Z15V-327-42 KÄLLA Z15V//327 gf= P=| ERC 42, A904 327. A905 = Felaktigt Tjänsten/rapporteringen upphör <faktiskt felvärde> enligt guidens regel.
+1030 V31-AK-Z15V-227-41 KÄLLA Z15V//227 gf= P=| ERC 41, A904 227. A905 = Kund-id saknas enligt guidens namnsättning.
+1031 V31-AK-Z15V-227-42 KÄLLA Z15V//227 gf= P=| ERC 42, A904 227. A905 = Felaktigt kund-id <faktiskt felvärde> vid sändning (TGT 4.3.5 s. 63); vid mottagning godtas både ”Felaktigt kund-id” och ”Felaktigt Kund-id”.
+1032 V31-AK-Z15V-326-O HÄRLEDD Z15V//326 gf= P=| Inget 41/326 på grund av utelämnandet.
+1033 V31-AK-Z15V-226-LINK HÄRLEDD Z15V//X gf= P=| Ingen egen kausal LI-koppling. 42/226 har stöd vid bevisat brott mot den specifika LI-regeln.
+1034 V31-AK-Z15VH-209-42 KÄLLA Z15VH//209 gf= P=| ERC 42, A904 209. A905 = Felaktigt Anläggnings-id <faktiskt felvärde> enligt guidens regel.
+1035 V31-AK-Z15VH-223-41 KÄLLA Z15VH//223 gf= P=| ERC 41, A904 223. A905 = Transaktionstyp (undertyp) saknas enligt guidens namnsättning.
+1036 V31-AK-Z15VH-223-42 KÄLLA Z15VH//223 gf= P=| ERC 42, A904 223. A905 = Felaktigt Transaktionstyp (undertyp) <faktiskt felvärde> enligt guidens regel.
+1037 V31-AK-Z15VH-322-41 KÄLLA Z15VH//322 gf= P=| ERC 41, A904 322. A905 = Tillståndets status saknas enligt guidens namnsättning.
+1038 V31-AK-Z15VH-322-42 KÄLLA Z15VH//322 gf= P=| ERC 42, A904 322. A905 = Felaktigt Tillståndets status <faktiskt felvärde> enligt guidens regel.
+1039 V31-AK-Z15VH-324-41 KÄLLA Z15VH//324 gf= P=| ERC 41, A904 324. A905 = Orsak till tillståndets upphörande saknas enligt guidens namnsättning.
+1040 V31-AK-Z15VH-324-42 KÄLLA Z15VH//324 gf= P=| ERC 42, A904 324. A905 = Felaktigt Orsak till tillståndets upphörande <faktiskt felvärde> enligt guidens regel.
+1041 V31-AK-Z15VH-260-41 KÄLLA Z15VH//260 gf= P=| ERC 41, A904 260. A905 = Nätområdesid saknas enligt guidens namnsättning.
+1042 V31-AK-Z15VH-260-42 KÄLLA Z15VH//260 gf= P=| ERC 42, A904 260. A905 = Felaktigt Nätområdesid <faktiskt felvärde> enligt guidens regel.
+1043 V31-AK-Z15VH-226-42 KÄLLA Z15VH//226 gf= P=| ERC 42, A904 226. A905 = Felaktigt Ärendereferens <faktiskt felvärde> enligt guidens regel.
+1044 V31-AK-Z15VH-325-41 KÄLLA Z15VH//325 gf= P=| ERC 41, A904 325. A905 = Tillståndets id saknas enligt guidens namnsättning.
+1045 V31-AK-Z15VH-325-42 KÄLLA Z15VH//325 gf= P=| ERC 42, A904 325. A905 = Felaktigt Tillståndets id <faktiskt felvärde> enligt guidens regel.
+1046 V31-AK-Z15VH-327-41 KÄLLA Z15VH//327 gf= P=| ERC 41, A904 327. A905 = Tjänsten/rapporteringen upphör saknas enligt guidens namnsättning.
+1047 V31-AK-Z15VH-327-42 KÄLLA Z15VH//327 gf= P=| ERC 42, A904 327. A905 = Felaktigt Tjänsten/rapporteringen upphör <faktiskt felvärde> enligt guidens regel.
+1048 V31-AK-Z15VH-227-41 KÄLLA Z15VH//227 gf= P=| ERC 41, A904 227. A905 = Kund-id saknas enligt guidens namnsättning.
+1049 V31-AK-Z15VH-227-42 KÄLLA Z15VH//227 gf= P=| ERC 42, A904 227. A905 = Felaktigt kund-id <faktiskt felvärde> vid sändning (TGT 4.3.5 s. 63); vid mottagning godtas både ”Felaktigt kund-id” och ”Felaktigt Kund-id”.
+1050 V31-AK-Z15VH-326-O HÄRLEDD Z15VH//326 gf= P=| Inget 41/326 på grund av utelämnandet.
+1051 V31-AK-Z15VH-226-LINK HÄRLEDD Z15VH//X gf= P=| Ingen egen kausal LI-koppling. 42/226 har stöd vid bevisat brott mot den specifika LI-regeln.
+1052 V31-AK-Z15C-209-42 KÄLLA Z15C//209 gf= P=| ERC 42, A904 209. A905 = Felaktigt Anläggnings-id <faktiskt felvärde> enligt guidens regel.
+1053 V31-AK-Z15C-223-41 KÄLLA Z15C//223 gf= P=| ERC 41, A904 223. A905 = Transaktionstyp (undertyp) saknas enligt guidens namnsättning.
+1054 V31-AK-Z15C-223-42 KÄLLA Z15C//223 gf= P=| ERC 42, A904 223. A905 = Felaktigt Transaktionstyp (undertyp) <faktiskt felvärde> enligt guidens regel.
+1055 V31-AK-Z15C-322-41 KÄLLA Z15C//322 gf= P=| ERC 41, A904 322. A905 = Tillståndets status saknas enligt guidens namnsättning.
+1056 V31-AK-Z15C-322-42 KÄLLA Z15C//322 gf= P=| ERC 42, A904 322. A905 = Felaktigt Tillståndets status <faktiskt felvärde> enligt guidens regel.
+1057 V31-AK-Z15C-324-41 KÄLLA Z15C//324 gf= P=| ERC 41, A904 324. A905 = Orsak till tillståndets upphörande saknas enligt guidens namnsättning.
+1058 V31-AK-Z15C-324-42 KÄLLA Z15C//324 gf= P=| ERC 42, A904 324. A905 = Felaktigt Orsak till tillståndets upphörande <faktiskt felvärde> enligt guidens regel.
+1059 V31-AK-Z15C-260-41 KÄLLA Z15C//260 gf= P=| ERC 41, A904 260. A905 = Nätområdesid saknas enligt guidens namnsättning.
+1060 V31-AK-Z15C-260-42 KÄLLA Z15C//260 gf= P=| ERC 42, A904 260. A905 = Felaktigt Nätområdesid <faktiskt felvärde> enligt guidens regel.
+1061 V31-AK-Z15C-226-42 KÄLLA Z15C//226 gf= P=| ERC 42, A904 226. A905 = Felaktigt Ärendereferens <faktiskt felvärde> enligt guidens regel.
+1062 V31-AK-Z15C-325-41 KÄLLA Z15C//325 gf= P=| ERC 41, A904 325. A905 = Tillståndets id saknas enligt guidens namnsättning.
+1063 V31-AK-Z15C-325-42 KÄLLA Z15C//325 gf= P=| ERC 42, A904 325. A905 = Felaktigt Tillståndets id <faktiskt felvärde> enligt guidens regel.
+1064 V31-AK-Z15C-327-41 KÄLLA Z15C//327 gf= P=| ERC 41, A904 327. A905 = Tjänsten/rapporteringen upphör saknas enligt guidens namnsättning.
+1065 V31-AK-Z15C-327-42 KÄLLA Z15C//327 gf= P=| ERC 42, A904 327. A905 = Felaktigt Tjänsten/rapporteringen upphör <faktiskt felvärde> enligt guidens regel.
+1066 V31-AK-Z15C-227-41 KÄLLA Z15C//227 gf= P=| ERC 41, A904 227. A905 = Kund-id saknas enligt guidens namnsättning.
+1067 V31-AK-Z15C-227-42 KÄLLA Z15C//227 gf= P=| ERC 42, A904 227. A905 = Felaktigt kund-id <faktiskt felvärde> vid sändning (TGT 4.3.5 s. 63); vid mottagning godtas både ”Felaktigt kund-id” och ”Felaktigt Kund-id”.
+1068 V31-AK-Z15C-326-O HÄRLEDD Z15C//326 gf= P=| Inget 41/326 på grund av utelämnandet.
+1069 V31-AK-Z15C-226-LINK HÄRLEDD Z15C//X gf= P=| I Z15C ska ärendereferensen (fält 226) vara samma som i det Z15 som annulleras. En felaktig ärendereferens är fel innehåll och ger ERC 42 med A904 226.
+1070 V31-AK-Z18V-209-42 KÄLLA Z18V//209 gf= P=| ERC 42, A904 209. A905 = Felaktigt Anläggnings-id <faktiskt felvärde> enligt guidens regel.
+1071 V31-AK-Z18V-223-41 KÄLLA Z18V//223 gf= P=| ERC 41, A904 223. A905 = Transaktionstyp (undertyp) saknas enligt guidens namnsättning.
+1072 V31-AK-Z18V-223-42 KÄLLA Z18V//223 gf= P=| ERC 42, A904 223. A905 = Felaktigt Transaktionstyp (undertyp) <faktiskt felvärde> enligt guidens regel.
+1073 V31-AK-Z18V-324-41 KÄLLA Z18V//324 gf= P=| ERC 41, A904 324. A905 = Orsak till tillståndets upphörande saknas enligt guidens namnsättning.
+1074 V31-AK-Z18V-324-42 KÄLLA Z18V//324 gf= P=| ERC 42, A904 324. A905 = Felaktigt Orsak till tillståndets upphörande <faktiskt felvärde> enligt guidens regel.
+1075 V31-AK-Z18V-260-41 KÄLLA Z18V//260 gf= P=| ERC 41, A904 260. A905 = Nätområdesid saknas enligt guidens namnsättning.
+1076 V31-AK-Z18V-260-42 KÄLLA Z18V//260 gf= P=| ERC 42, A904 260. A905 = Felaktigt Nätområdesid <faktiskt felvärde> enligt guidens regel.
+1077 V31-AK-Z18V-226-42 KÄLLA Z18V//226 gf= P=| ERC 42, A904 226. A905 = Felaktigt Ärendereferens <faktiskt felvärde> enligt guidens regel.
+1078 V31-AK-Z18V-325-41 KÄLLA Z18V//325 gf= P=| ERC 41, A904 325. A905 = Tillståndets id saknas enligt guidens namnsättning.
+1079 V31-AK-Z18V-325-42 KÄLLA Z18V//325 gf= P=| ERC 42, A904 325. A905 = Felaktigt Tillståndets id <faktiskt felvärde> enligt guidens regel.
+1080 V31-AK-Z18V-327-41 KÄLLA Z18V//327 gf= P=| ERC 41, A904 327. A905 = Tjänsten/rapporteringen upphör saknas enligt guidens namnsättning.
+1081 V31-AK-Z18V-327-42 KÄLLA Z18V//327 gf= P=| ERC 42, A904 327. A905 = Felaktigt Tjänsten/rapporteringen upphör <faktiskt felvärde> enligt guidens regel.
+1082 V31-AK-Z18V-227-41 KÄLLA Z18V//227 gf= P=| ERC 41, A904 227. A905 = Kund-id saknas enligt guidens namnsättning.
+1083 V31-AK-Z18V-227-42 KÄLLA Z18V//227 gf= P=| ERC 42, A904 227. A905 = Felaktigt kund-id <faktiskt felvärde> vid sändning (TGT 4.3.5 s. 63); vid mottagning godtas både ”Felaktigt kund-id” och ”Felaktigt Kund-id”.
+1084 V31-AK-Z18V-326-O HÄRLEDD Z18V//326 gf= P=| Inget 41/326 på grund av utelämnandet.
+1085 V31-AK-Z18V-226-LINK KÄLLA Z18V//X gf= P=| Ingen egen kausal LI-koppling. 42/226 har stöd vid bevisat brott mot den specifika LI-regeln.
+1086 V31-AK-A-F313-NA KÄLLA Z15V//313 gf= P=| Ett PRODAT avvisas inte enbart för NA enligt Bilaga 4. Avsändaren ska begära APERAK enligt §3.2.
+1087 V31-AK-A-F313-MISSING KÄLLA Z15V//313 gf= P=| T7 §2.2 säger att utelämnad begäran inte är ett fel. Bilaga 4 anger frånvaro som ett möjligt avvisningsvillkor.
+1088 V31-AK-A-F311 KÄLLA Z15V//311 gf= P=| Bilaga 4 säger att korrekt förväntad referens anges i eget APERAK-UNB. Separat SG1/RFF+ACW återger exakt F203.
+1089 V31-AK-A-F312 HÄRLEDD Z15V//312 gf= P=| Använd den aktuella guideprofilen med verifierad utgåva; dokumentera avvikande Bilaga 4-text öppet.
+1090 V31-AK-A-SUB KÄLLA Z15V//X gf= P=| Negativ APERAK om möjligt. Om inget når någon applikation får negativt CONTRL skickas.
+1091 V31-AK-A-ERC43 KÄLLA Z15V//X gf= P=| §3.3/§3.5 listar endast 40/41/42/100 som A902: Endast följande koder används i Sverige vid svar på PRODAT: 40 … 41 … 42 … 100.
+1092 V31-AK-A-RFF261 KÄLLA Z15V//261 gf= P=| ANJ är F261 för avtal/fullmakt. RFF+Z09 är F325, RFF+LI är F226/A226, ACW är A255.
+1093 V31-AK-A-AP27-100 HÄRLEDD Z15V//X gf= P=| A204=27 utesluter ERC=100. Pröva helavvisning på originalet först. Ett godkänt objekt i en giltig 34-kvittens får ERC=100. Utred motstridigt mottaget svar mot originalet.
+1094 V31-AK-A901-O KÄLLA Z15V//X gf= P=| A901 är O. Frånvaron ändrar inte dokument-/objektkorrelationen.
+1095 V31-AK-A901-SEM KÄLLA Z15V//X gf= P=| A901:s semantik är fel. Ankomsttiden ska vara faktisk mottagning av det kvitterade originalet.
+1096 V31-AK-A208-WRONG HÄRLEDD Z15V//X gf= P=| Ingen egen legal mottagarbindning. Eget ACW ersätter ingen legal part.
+1097 V31-AK-A209-CROSS HÄRLEDD Z15V//209 gf= P=| Positiv egen objektskorrelation saknas. A209 ska uttryckligen återge den aktuella originalraden.
+1098 V31-AK-A226-CROSS HÄRLEDD Z15V//226 gf= P=| Positiv egen objektskorrelation saknas. A226 ska otvetydigt höra till den egna originalraden.
+1099 V31-AK-A903-MISSING KÄLLA Z15V//X gf= P=| Ingen giltig 40-gren enligt A903-villkoret. Koden hör till PRODAT-APERAK:s egen §3.3-tabell.
+1100 V31-AK-A904-MISSING KÄLLA Z15V//X gf= P=| Kvittensen saknar obligatorisk fältangivelse. För fältnummer med suffix tas bara tre första siffrorna.
+1101 V31-AK-A905-FTX KÄLLA Z15V//X gf= P=| A905 är R efter varje ERC. AAO är 4451. Positiv FTX ska återge OK. Negativ FTX refererar rätt A903/A904.
+1102 V31-AK-A-HEAD-203 HÄRLEDD Z15V//203 gf= P=| F203 ska vara unikt och icke blankt. Om det saknas i en läsbar appgren styr fältklassning 41/203, samtidigt blir ett fullständigt eget ACW öppet.
+1103 V31-AK-A-HEAD-205 HÄRLEDD Z15V//205 gf= P=| Vid saknat F205 efter giltig UNSM används 41/205. Vid faktiskt fel format/värde som ligger på appnivå används 42/205.
+1104 V31-AK-A-HEAD-206 HÄRLEDD Z15V//X gf= P=| DTM+ZZZ:1:805' är den angivna svenska profilen. 41/206 respektive 42/206 gäller vid påvisat appfältfel.
+1105 V31-AK-A-HEAD-207 KÄLLA Z15V//X gf= P=| 41/207 vid saknat obligatoriskt appfält. 42/207 vid konkret fältformatsfel. 40/A903 110 är en separat dokumenterad gren för okänd/ogiltig avsändare.
+1106 V31-AK-A-HEAD-208 HÄRLEDD Z15V//X gf= P=| Fälttabellen skiljer 41/208 vid saknat obligatoriskt appfält, 42/208 vid konkret fältformatsfel och fel faktisk legal mottagare enligt §3.2.
+1107 V31-AK-A-Z18-E37 PROV Z18//324 gf= P=P26-E2SE6A-Z18V-324-SG8-1-ED| Registrera skillnaden i källorna och lämna positivt respektive negativt mottagningsutfall öppet.

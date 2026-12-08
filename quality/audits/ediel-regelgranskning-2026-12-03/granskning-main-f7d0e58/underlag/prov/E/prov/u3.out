@@ -1,0 +1,11 @@
+base => {"ok":true,"g":"qualified","iss":[]}
+0065 UTILTX => {"ok":true,"g":"not_applicable","iss":[]}
+0052 S => {"ok":false,"g":"unavailable","iss":[]}
+0054 01B => {"ok":false,"g":"unavailable","iss":[]}
+0051 XX => {"ok":false,"g":"unavailable","iss":[]}
+0057 E5SE4A => {"ok":true,"g":"qualified","iss":[]}
+0057 E5SE9Z => {"ok":true,"g":"qualified","iss":[]}
+0057 missing => {"ok":true,"g":"qualified","iss":[]}
+0026 bogus => {"ok":true,"g":"qualified","iss":[]}
+0026 missing => {"ok":true,"g":"qualified","iss":[]}
+APERAK no BGM => {"ok":false,"g":"qualified","iss":["unt_count_mismatch","UNSM_MESSAGE_STRUCTURE_INVALID","missing_bgm"]}

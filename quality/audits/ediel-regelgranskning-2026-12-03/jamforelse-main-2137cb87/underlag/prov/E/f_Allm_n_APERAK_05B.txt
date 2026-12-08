@@ -1,0 +1,120 @@
+670 A05-KONTROLL-DELFOR-201 KÄLLA APERAK//201 gf= P=| Fält 201: R. DELFOR respektive MSCONS
+671 A05-KONTROLL-MSCONS-201 KÄLLA APERAK//201 gf= P=| Fält 201: R. DELFOR respektive MSCONS
+672 A05-KONTROLL-DELFOR-202 KÄLLA APERAK//202 gf= P=| Fält 202: R. 241 i DELFOR och 7 i MSCONS
+673 A05-KONTROLL-MSCONS-202 KÄLLA APERAK//202 gf= P=| Fält 202: R. 241 i DELFOR och 7 i MSCONS
+674 A05-KONTROLL-DELFOR-203 HÄRLEDD APERAK//203 gf= P=| Fält 203: R*. Kontrollera förekomst av originalets BGM/1004. Använd dess värde i SG1/RFF+ACW/C506/1154 när APERAK ska byggas.
+675 A05-KONTROLL-MSCONS-203 HÄRLEDD APERAK//203 gf= P=| Fält 203: R*. Förekomst. Kopiera originalets värde i kvittensens RFF+ACW när det går att referera
+676 A05-KONTROLL-DELFOR-204 HÄRLEDD APERAK//204 gf= P=| Fält 204: Grå. Ingen kontroll i bilaga 1
+677 A05-KONTROLL-MSCONS-204 HÄRLEDD APERAK//204 gf= P=| Fält 204: Grå. Ingen kontroll i bilaga 1
+678 A05-KONTROLL-DELFOR-205 KÄLLA APERAK//205 gf= P=| Fält 205: R. Korrekt kalenderdatum, aldrig framåt i tiden
+679 A05-KONTROLL-MSCONS-205 KÄLLA APERAK//205 gf= P=| Fält 205: R. Korrekt kalenderdatum, aldrig framåt i tiden
+680 A05-KONTROLL-DELFOR-206 KÄLLA APERAK//206 gf= P=| Fält 206: R. Offset till UTC är alltid 1 i Sverige enligt bilagans värde. Använd respektive originalprofils representation
+681 A05-KONTROLL-MSCONS-206 KÄLLA APERAK//206 gf= P=| Fält 206: R. Offset till UTC är alltid 1 i Sverige enligt bilagans värde. Använd respektive originalprofils representation
+682 A05-KONTROLL-DELFOR-207 KÄLLA APERAK//207 gf= P=| Fält 207: R. Giltigt Ediel-ID enligt Edielregistrets aktörsuppgifter
+683 A05-KONTROLL-MSCONS-207 KÄLLA APERAK//207 gf= P=| Fält 207: R. Giltigt Ediel-ID enligt Edielregistrets aktörsuppgifter
+684 A05-KONTROLL-DELFOR-256 HÄRLEDD APERAK//256 gf= P=| Fält 256: D*. Pröva förekomst om aktuell originalprofil kräver ombud. Ingen innehållskontroll enligt denna bilaga
+685 A05-KONTROLL-MSCONS-256 HÄRLEDD APERAK//256 gf= P=| Fält 256: D*. Pröva förekomst om aktuell originalprofil kräver ombud. Ingen innehållskontroll enligt denna bilaga
+686 A05-KONTROLL-DELFOR-208 KÄLLA APERAK//208 gf= P=| Fält 208: R. Mottagarens eget Ediel-ID
+687 A05-KONTROLL-MSCONS-208 KÄLLA APERAK//208 gf= P=| Fält 208: R. Mottagarens eget Ediel-ID
+688 A05-KONTROLL-DELFOR-257 HÄRLEDD APERAK//257 gf= P=| Fält 257: D*. Pröva förekomst om aktuell originalprofil kräver ombud. Ingen innehållskontroll enligt denna bilaga
+689 A05-KONTROLL-MSCONS-257 HÄRLEDD APERAK//257 gf= P=| Fält 257: D*. Pröva förekomst om aktuell originalprofil kräver ombud. Ingen innehållskontroll enligt denna bilaga
+690 A05-KONTROLL-DELFOR-238 KÄLLA APERAK//238 gf= P=| Fält 238: R. Enligt gällande Ediel-anvisning och/eller implementationsguide
+691 A05-KONTROLL-MSCONS-238 HÄRLEDD APERAK//238 gf= P=| Fält 238: Grå. Enligt gällande Ediel-anvisning och/eller implementationsguide
+692 A05-KONTROLL-DELFOR-239 KÄLLA APERAK//239 gf= P=| Fält 239: R. Enligt gällande Ediel-anvisning och/eller implementationsguide
+693 A05-KONTROLL-MSCONS-239 HÄRLEDD APERAK//239 gf= P=| Fält 239: Grå. Enligt gällande Ediel-anvisning och/eller implementationsguide
+694 A05-KONTROLL-DELFOR-240 KÄLLA APERAK//240 gf= P=| Fält 240: R. Enligt gällande Ediel-anvisning och/eller implementationsguide
+695 A05-KONTROLL-MSCONS-240 HÄRLEDD APERAK//240 gf= P=| Fält 240: Grå. Enligt gällande Ediel-anvisning och/eller implementationsguide
+696 A05-KONTROLL-DELFOR-241 KÄLLA APERAK//241 gf= P=| Fält 241: R. Enligt gällande Ediel-anvisning och/eller implementationsguide
+697 A05-KONTROLL-MSCONS-241 HÄRLEDD APERAK//241 gf= P=| Fält 241: Grå. Enligt gällande Ediel-anvisning och/eller implementationsguide
+698 A05-KONTROLL-DELFOR-265 KÄLLA APERAK//265 gf= P=| Fält 265: D. Villkor och värde enligt Svenska kraftnäts produktkodlista
+699 A05-KONTROLL-MSCONS-265 HÄRLEDD APERAK//265 gf= P=| Fält 265: Grå. Villkor och värde enligt Svenska kraftnäts produktkodlista
+700 A05-KONTROLL-DELFOR-266 KÄLLA APERAK//266 gf= P=| Fält 266: D. Villkor och värde enligt Svenska kraftnäts produktkodlista
+701 A05-KONTROLL-MSCONS-266 HÄRLEDD APERAK//266 gf= P=| Fält 266: Grå. Villkor och värde enligt Svenska kraftnäts produktkodlista
+702 A05-KONTROLL-DELFOR-267 KÄLLA APERAK//267 gf= P=| Fält 267: D. Villkor och värde enligt Svenska kraftnäts produktkodlista
+703 A05-KONTROLL-MSCONS-267 HÄRLEDD APERAK//267 gf= P=| Fält 267: Grå. Villkor och värde enligt Svenska kraftnäts produktkodlista
+704 A05-KONTROLL-DELFOR-268 KÄLLA APERAK//268 gf= P=| Fält 268: D. Villkor och värde enligt Svenska kraftnäts produktkodlista
+705 A05-KONTROLL-MSCONS-268 HÄRLEDD APERAK//268 gf= P=| Fält 268: Grå. Villkor och värde enligt Svenska kraftnäts produktkodlista
+706 A05-KONTROLL-DELFOR-224 HÄRLEDD APERAK//224 gf= P=| Fält 224: Grå. Ingen kontroll i bilaga 1
+707 A05-KONTROLL-MSCONS-224 HÄRLEDD APERAK//224 gf= P=| Fält 224: Grå. Ingen kontroll i bilaga 1
+708 A05-KONTROLL-DELFOR-226 HÄRLEDD APERAK//226 gf= P=| Fält 226: Grå. Ingen kontroll i bilaga 1
+709 A05-KONTROLL-MSCONS-226 HÄRLEDD APERAK//226 gf= P=| Fält 226: Grå. Ingen kontroll i bilaga 1
+710 A05-KONTROLL-DELFOR-242 KÄLLA APERAK//242 gf= P=| Fält 242: R. In-/utmatning, aktiv/reaktiv m.m. enligt Svenska kraftnäts eller gasbranschens produktkodlista
+711 A05-KONTROLL-MSCONS-242 HÄRLEDD APERAK//242 gf= P=| Fält 242: Grå. In-/utmatning, aktiv/reaktiv m.m. enligt Svenska kraftnäts eller gasbranschens produktkodlista
+712 A05-KONTROLL-DELFOR-264 KÄLLA APERAK//264 gf= P=| Fält 264: D. Villkor och värde enligt gällande Ediel-anvisning och/eller implementationsguide
+713 A05-KONTROLL-MSCONS-264 HÄRLEDD APERAK//264 gf= P=| Fält 264: Grå. Villkor och värde enligt gällande Ediel-anvisning och/eller implementationsguide
+714 A05-KONTROLL-DELFOR-269 KÄLLA APERAK//269 gf= P=| Fält 269: D. Anges beroende på produktkod. Kontrollera giltig valutakod enligt ISO 4217
+715 A05-KONTROLL-MSCONS-269 HÄRLEDD APERAK//269 gf= P=| Fält 269: Grå. Anges beroende på produktkod. Kontrollera giltig valutakod enligt ISO 4217
+716 A05-KONTROLL-DELFOR-243 KÄLLA APERAK//243 gf= P=| Fält 243: R. Enligt gällande Ediel-anvisning och/eller implementationsguide
+717 A05-KONTROLL-MSCONS-243 HÄRLEDD APERAK//243 gf= P=| Fält 243: Grå. Enligt gällande Ediel-anvisning och/eller implementationsguide
+718 A05-KONTROLL-DELFOR-244 KÄLLA APERAK//244 gf= P=| Fält 244: R. Enligt gällande Ediel-anvisning och/eller implementationsguide
+719 A05-KONTROLL-MSCONS-244 HÄRLEDD APERAK//244 gf= P=| Fält 244: Grå. Enligt gällande Ediel-anvisning och/eller implementationsguide
+720 A05-KONTROLL-DELFOR-245 KÄLLA APERAK//245 gf= P=| Fält 245: R. Enligt gällande Ediel-anvisning och/eller implementationsguide
+721 A05-KONTROLL-MSCONS-245 HÄRLEDD APERAK//245 gf= P=| Fält 245: Grå. Enligt gällande Ediel-anvisning och/eller implementationsguide
+722 A05-KONTROLL-DELFOR-214 HÄRLEDD APERAK//214 gf= P=| Fält 214: Grå. Ingen kontroll i bilaga 1
+723 A05-KONTROLL-MSCONS-214 HÄRLEDD APERAK//214 gf= P=| Fält 214: Grå. Ingen kontroll i bilaga 1
+724 A05-KONTROLL-DELFOR-218 HÄRLEDD APERAK//218 gf= P=| Fält 218: Grå. Ingen kontroll i bilaga 1
+725 A05-KONTROLL-MSCONS-218 HÄRLEDD APERAK//218 gf= P=| Fält 218: Grå. Ingen kontroll i bilaga 1
+726 A05-KONTROLL-DELFOR-259 HÄRLEDD APERAK//259 gf= P=| Fält 259: Grå. Ingen kontroll i bilaga 1
+727 A05-KONTROLL-MSCONS-259 HÄRLEDD APERAK//259 gf= P=| Fält 259: Grå. Ingen kontroll i bilaga 1
+728 A05-KONTROLL-DELFOR-248 HÄRLEDD APERAK//248 gf= P=| Fält 248: Grå. Ingen kontroll i bilaga 1
+729 A05-KONTROLL-MSCONS-248 HÄRLEDD APERAK//248 gf= P=| Fält 248: Grå. Ingen kontroll i bilaga 1
+730 A05-KONTROLL-DELFOR-309 HÄRLEDD APERAK//309 gf= P=| Fält 309: Grå. Ingen kontroll i bilaga 1
+731 A05-KONTROLL-MSCONS-309 HÄRLEDD APERAK//309 gf= P=| Fält 309: Grå. Ingen kontroll i bilaga 1
+732 A05-KONTROLL-DELFOR-246 KÄLLA APERAK//246 gf= P=| Fält 246: R. Enligt gällande implementationsguide
+733 A05-KONTROLL-MSCONS-246 HÄRLEDD APERAK//246 gf= P=| Fält 246: Grå. Enligt gällande implementationsguide
+734 A05-FÄLT-UNH KÄLLA APERAK//X gf= P=| Fält UNH: M × 1. Öppna meddelandet med ett UNH. Välj internationell D.96A och rätt nationell profilkod i S009.
+735 A05-FÄLT-UNH-0057 HÄRLEDD APERAK//X gf= P=| Fält UNH/S009/0057: 6 tecken.
+736 A05-FÄLT-BGM KÄLLA APERAK//X gf= P=| Fält BGM/1225: R · BGM M × 1. 27 helavvisning, 29 helt godkänt, 34 serie-/delutfall för DELFOR. Kod 12 får inte användas i svensk profil. MSCONS medger enbart 27 eller 29.
+737 A05-FÄLT-DTM137 KÄLLA APERAK//X gf= P=| Fält DTM+137/C507/2380: R · DTM upp till 2. Ange APERAK-meddelandets datum enligt tillämplig implementationsguide. 137 är kvalificeraren. Använd inte originalets mottagningstid som värde här.
+738 A05-FÄLT-DTM178 KÄLLA APERAK//X gf= P=| Fält DTM+178/C507/2380: O. 178 är kvalificeraren. SvK utelämnar uppgiften i sina egna generiska svar sedan revision 5. Frånvaro av 178 säger inget om 137 finns.
+739 A05-FÄLT-SG1 HÄRLEDD APERAK//X gf= P=| Fält SG1/RFF: SG1 R × 1, RFF M × 1. En obligatorisk referensgrupp för exakt ett ursprungligt EDIFACT-meddelande.
+740 A05-FÄLT-ACW-1153 KÄLLA APERAK//X gf= P=| Fält SG1/RFF/C506/1153: R. Sänd ACW. Tolka endast som originalets dokumentreferens, skilt från en AES-seriereferens.
+741 A05-FÄLT-ACW-1154 KÄLLA APERAK//203 gf= P=| Fält SG1/RFF+ACW/C506/1154: R. Kopiera originalets dokumentnummer. Vid saknat eller oläsligt 1004 kvarstår brist på obligatorisk ACW. Använd aldrig kuvert- eller meddelandets tekniska referens som ersättningsvärde.
+742 A05-FÄLT-SG2 HÄRLEDD APERAK//X gf= P=| Fält SG2/NAD: SG2 R × 2, NAD M × 1. NAD+FR respektive NAD+DO. Två partgrupper i svaret. Håll skilt från UNB:s transportpar och eventuella subadresser.
+743 A05-FÄLT-NAD-FR KÄLLA APERAK//X gf= P=| Fält SG2/NAD+FR/C082/3039: R. Identifiera avsändare med partkvalificerare FR. A05 §6.8 anger C082/3039, tillämpa övriga positioner enligt tillämplig implementationsguide.
+744 A05-FÄLT-NAD-DO KÄLLA APERAK//X gf= P=| Fält SG2/NAD+DO/C082/3039: R. Identifiera mottagare med partkvalificerare DO. A05 §6.8 anger C082/3039, tillämpa övriga positioner enligt tillämplig implementationsguide.
+745 A05-FÄLT-CTA KÄLLA APERAK//X gf= P=| Fält SG2/CTA: O · beskriven i text.
+746 A05-FÄLT-COM KÄLLA APERAK//X gf= P=| Fält SG2/COM: O · högst 2 enligt prosa. Lämna kontaktvärde om COM används. Tillåt högst två COM. Verifiera den valfria strukturen mot den tillämpliga implementationsguiden och motparten.
+747 A05-FÄLT-SG3 HÄRLEDD APERAK//X gf= P=| Fält SG3/ERC/FTX: SG3 D × max 999. Bygg en separat grupp per upptäckt fel för samma serie. Vid BGM 29 utelämnas SG3. Vid DELFOR 34 kan ERC 100/FTX OK ange godkänd serie.
+748 A05-FÄLT-ERC-9321 HÄRLEDD APERAK//X gf= P=| Fält SG3/ERC/C901/9321: M inom tillämplig SG3. Sänd tillämplig kod enligt §6.2. Koder 100 och 101 får inte användas när DELFOR kvitteras på meddelandenivå. Svensk profil använder aldrig 101.
+749 A05-FÄLT-ERC-3055 HÄRLEDD APERAK//X gf= P=| Fält SG3/ERC/C901/3055: Kodlisteansvarig. Ange ZZZ. Blanda inte med 260 som används i FTX.
+750 A05-FÄLT-FTX-AAO HÄRLEDD APERAK//X gf= P=| Fält SG3/FTX/4451: FTX R × 1 per grupp.
+751 A05-FÄLT-FTX-4441 KÄLLA APERAK//X gf= P=| Fält SG3/FTX+AAO/C107/4441: D. Välj en kod i positionen. 41/42 refererar till berört originalfält enligt bilaga 1. 40 och 50–52 använder relevant särskild felkod. 999 är fri förklaring enligt §6.4. Sänd inte två koder i samma FTX.
+752 A05-FÄLT-FTX-3055 HÄRLEDD APERAK//X gf= P=| Fält SG3/FTX+AAO/C107/3055: Kodlisteansvarig. Ange 260 för felkoderna i tabellen. ERC använder annan kodlisteansvarig, ZZZ.
+753 A05-FÄLT-FTX-4440 KÄLLA APERAK//X gf= P=| Fält SG3/FTX+AAO/C108/4440: D. Vid ERC 41 kan texten vara '<fält> saknas'. Vid ERC 42 kan texten vara 'Felaktigt <fält> <värde>'. Använd tydlig svensk/engelsk förklaring enligt profilen. DELFOR 34/ERC 100 kräver OK trots att §6.8:s korttabell beskriver feltext.
+754 A05-FÄLT-SG4 HÄRLEDD APERAK//X gf= P=| Fält SG3/SG4/RFF: SG4 D × max 2, RFF M × 1. SG4 ligger under föregående ERC/FTX. DELFOR 34 bär kvitterat serie-ID. Vid 27 används referensen när ID finns. Utelämna alltid SG4 i MSCONS-APERAK.
+755 A05-FÄLT-AES-1153 KÄLLA APERAK//X gf= P=| Fält SG3/SG4/RFF/C506/1153: D. Ange AES. Använd varken ACW (dokumentnivå) eller LI (PRODAT) som serieidentifierare.
+756 A05-FÄLT-AES-1154 KÄLLA APERAK//X gf= P=| Fält SG3/SG4/RFF+AES/C506/1154: D. Hämta serie-ID från SG4/LOC i DELFOR. Samma ID upprepas i separata felgrupper för samma serie. Utelämnas i MSCONS.
+757 A05-FÄLT-UNT KÄLLA APERAK//X gf= P=| Fält UNT: M × 1. Slutför meddelandet och låt det följa normala UNT-kontroller för referens och antal.
+758 A05-FÄLT-UNB-SYNTAX KÄLLA APERAK//X gf= P=| Fält UNB/S001/0001 + 0002: M under utbyte. Ta emot UNOB:2 enligt ISO 646:s svenska representation samt UNOC:3 enligt ISO 8859-1. Med UNOC används Å/Ä/Ö direkt i avsedda textfält.
+759 A05-FÄLT-UNB-PARTER HÄRLEDD APERAK//X gf= P=| Fält UNB/S002 och S003: M under utbyte. Vänd originalets avsändare och mottagare, med eventuella återsvars-/routningsadresser för respektive aktör. Kontrollera verifierad svarsidentitet.
+760 A05-FÄLT-UNB-TEST HÄRLEDD APERAK//X gf= P=| Fält UNB/0035: Rekommendation.
+761 A05-FÄLT-BGM-4343 HÄRLEDD APERAK//X gf= P=| Fält Originalets BGM/4343: AB / NA. AB begär APERAK. NA avstår från begäran. Saknad begäran ensam avvisar inte originalet och tar inte bort skyldighet till negativt svar vid tillämpligt fel eller MSCONS specifika svarskrav.
+762 A05-ERC-40 HÄRLEDD APERAK//X gf= P=| Fält 40: ZZZ. Använd vid faktisk matchnings-/inläsningsbrist, med särskild FTX-kod eller tillämplig fri förklaring.
+763 A05-ERC-41 HÄRLEDD APERAK//X gf= P=| Fält 41: ZZZ. FTX/4441 = tillämpligt fältnummer. Feltext kan anges som '<fält> saknas'.
+764 A05-ERC-42 HÄRLEDD APERAK//X gf= P=| Fält 42: ZZZ. FTX/4441 = tillämpligt fältnummer. Feltext kan anges som 'Felaktigt <fält> <värde>'.
+765 A05-ERC-50 HÄRLEDD APERAK//X gf= P=| Fält 50: ZZZ. Underkod 400 när för gammal eller 401 när detaljdatum ligger utanför huvudperiod.
+766 A05-ERC-51 HÄRLEDD APERAK//X gf= P=| Fält 51: ZZZ.
+767 A05-ERC-52 HÄRLEDD APERAK//X gf= P=| Fält 52: ZZZ.
+768 A05-ERC-100 HÄRLEDD APERAK//100 gf= P=| Fält 100: ZZZ. För DELFOR BGM 34 ange FTX-text OK och serie-ID i SG4/RFF+AES. Använd inte kod 100 på meddelandenivå.
+769 A05-ERC-101 HÄRLEDD APERAK//101 gf= P=| Fält 101: ZZZ. Används inte i Sverige.
+770 A05-ERC-999 HÄRLEDD APERAK//999 gf= P=| Fält 999: ZZZ. Använd som undantag med tydlig FTX-förklaring.
+771 A05-FTX-40-100 HÄRLEDD APERAK//100 gf= P=| Fält 100: 260.
+772 A05-FTX-40-102 HÄRLEDD APERAK//102 gf= P=| Fält 102: 260.
+773 A05-FTX-40-103 HÄRLEDD APERAK//103 gf= P=| Fält 103: 260.
+774 A05-FTX-40-104 HÄRLEDD APERAK//104 gf= P=| Fält 104: 260.
+775 A05-FTX-40-105 HÄRLEDD APERAK//105 gf= P=| Fält 105: 260.
+776 A05-FTX-40-106 HÄRLEDD APERAK//106 gf= P=| Fält 106: 260.
+777 A05-FTX-40-107 HÄRLEDD APERAK//107 gf= P=| Fält 107: 260.
+778 A05-FTX-40-108 HÄRLEDD APERAK//108 gf= P=| Fält 108: 260.
+779 A05-FTX-50-400 HÄRLEDD APERAK//400 gf= P=| Fält 400: 260.
+780 A05-FTX-50-401 HÄRLEDD APERAK//401 gf= P=| Fält 401: 260.
+781 A05-FTX-51-450 HÄRLEDD APERAK//450 gf= P=| Fält 450: 260.
+782 A05-FTX-52-550 HÄRLEDD APERAK//550 gf= P=| Fält 550: 260.
+783 A05-FTX-Tillämplig-ERC-999 HÄRLEDD APERAK//999 gf= P=| Fält 999: 260.
+784 A05-REGEL-RÄCKVIDD HÄRLEDD APERAK//X gf= P=| Fält Process: Källstyrd. Identifiera originalfamilj, avtalad kanal och UNH-version före bygg eller tolkning.
+785 A05-REGEL-BEGÄRAN-DELFOR HÄRLEDD APERAK//X gf= P=| Fält Process: Krav. Begär alltid APERAK för DELFOR via BGM/4343=AB vid sändning, både för planer/prognoser och för fördelningstal. Tillämpa kap. 4 och förväntad kvittensnivå. Ett svar gäller exakt ett original.
+786 A05-REGEL-DELFOR-DOKUMENT HÄRLEDD APERAK//X gf= P=| Fält Process: Rekommenderad nivå. BGM=29 helt godkänt utan SG3/SG4. BGM=27 helavvisat med ERC/FTX och tillämplig serie-ID-referens. ERC 100/101 används inte.
+787 A05-REGEL-DELFOR-SERIE HÄRLEDD APERAK//X gf= P=| Fält Process: Rekommenderad nivå. Samtliga beaktade serier får separat utfall. Godkänd serie: 100, FTX OK och RFF+AES. Avvisad serie: relevant ERC, FTX och RFF+AES. Flera fel på samma serie: flera grupper med samma AES.
+788 A05-REGEL-MSCONS-DOKUMENT HÄRLEDD APERAK//X gf= P=| Fält Process: Krav. 29 utan SG3 vid godkänt mottagningsutfall. 27 med ERC/FTX för tillämpligt fel i bilaga 1:s R-fält för MSCONS. SG4 och serieutfall är aldrig del av svaret.
+789 A05-REGEL-ROUTNING HÄRLEDD APERAK//X gf= P=| Fält Process: Krav eller medgiven felväg. Kontrollera bekräftad svarsidentitet och korrelationsdata innan ett svar byggs.

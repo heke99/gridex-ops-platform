@@ -1,0 +1,172 @@
+{
+ "2026-04-01": {
+  "prodat": [
+   "26A",
+   "PRODAT:D:97A:UN:E2SE6A",
+   null,
+   [
+    "26A"
+   ]
+  ],
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "inbound": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2026-12-06": {
+  "prodat": [
+   "26A",
+   "PRODAT:D:97A:UN:E2SE6A",
+   null,
+   [
+    "26A"
+   ]
+  ],
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "inbound": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2027-03-31": {
+  "prodat": [
+   "26A",
+   "PRODAT:D:97A:UN:E2SE6A",
+   null,
+   [
+    "26A"
+   ]
+  ],
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "inbound": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2027-04-01": {
+  "prodat": [
+   "26A",
+   "PRODAT:D:97A:UN:E2SE6A",
+   null,
+   [
+    "26A"
+   ]
+  ],
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "inbound": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2027-04-14": {
+  "prodat": [
+   "26A",
+   "PRODAT:D:97A:UN:E2SE6A",
+   null,
+   [
+    "26A"
+   ]
+  ],
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "inbound": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2027-04-15": {
+  "prodat": [
+   "26A",
+   "PRODAT:D:97A:UN:E2SE6A",
+   null,
+   [
+    "26A"
+   ]
+  ],
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "inbound": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "2027-07-01": {
+  "prodat": [
+   "26A",
+   "PRODAT:D:97A:UN:E2SE6A",
+   null,
+   [
+    "26A"
+   ]
+  ],
+  "aperak": "APERAK:D:96A:UN:E2SE6A",
+  "inbound": [
+   "26-A"
+  ],
+  "grace": false
+ },
+ "U2026-09-30": {
+  "current": "25-A-3",
+  "inbound": [
+   "25-A-3"
+  ],
+  "grace": false,
+  "sel": [
+   "E5SE5A",
+   "UTILTS:D:02B:UN:E5SE5A",
+   null,
+   [
+    "E5SE5A"
+   ]
+  ]
+ },
+ "U2026-10-01": {
+  "current": "25-A-5",
+  "inbound": [
+   "25-A-5",
+   "25-A-3"
+  ],
+  "grace": true,
+  "sel": [
+   "E5SE5A",
+   "UTILTS:D:02B:UN:E5SE5A",
+   null,
+   [
+    "E5SE5A"
+   ]
+  ]
+ },
+ "U2026-10-14": {
+  "current": "25-A-5",
+  "inbound": [
+   "25-A-5",
+   "25-A-3"
+  ],
+  "grace": true,
+  "sel": [
+   "E5SE5A",
+   "UTILTS:D:02B:UN:E5SE5A",
+   null,
+   [
+    "E5SE5A"
+   ]
+  ]
+ },
+ "U2026-10-15": {
+  "current": "25-A-5",
+  "inbound": [
+   "25-A-5"
+  ],
+  "grace": false,
+  "sel": [
+   "E5SE5A",
+   "UTILTS:D:02B:UN:E5SE5A",
+   null,
+   [
+    "E5SE5A"
+   ]
+  ]
+ },
+ "E2SE7A": "ediel_guide_resolution_missing:PRODAT:2027-04-02:E2SE7A",
+ "E2SE5A": "ediel_guide_resolution_missing:PRODAT:2027-04-02:E2SE5A",
+ "contrl": "CONTRL:2:2:UN:EDIEL2"
+}

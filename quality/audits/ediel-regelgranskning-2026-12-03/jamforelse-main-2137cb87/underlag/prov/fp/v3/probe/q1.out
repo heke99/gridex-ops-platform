@@ -1,0 +1,18 @@
+Z06F RAW: UNA:+.? 'UNB+UNOC:3+12345:14+54321:14+260917:1200+I++23-DDQ-PRODAT'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z06+BASE+9+AB'DTM+137:202609171200:203'DTM+ZZZ:1:805'NAD+FR+12345:160:SVK+++++++SE'NAD+DO+54321:160:SVK+++++++SE'LIN+1++735123456789012345:::9'DTM+92:202610010000:203'DTM+157:202610150000:203'DTM+354:15:806'QTY+31:1000:KWH'CCI++Z13'CAV+E64'CCI++Z04'CAV+Z04'CCI++Z07'CAV+Z12'CCI++Z12'CAV+:::D'CCI++Z15'CAV+Z32'CCI++Z14'CAV+:::L639Q:8716867000030'CCI++Z16'CAV+:::101'CCI++Z02'CAV+:::1'CCI++Z05'CAV+:::6'RFF+MG:METER-1'RFF+Z05:NET-1'RFF+LI:CASE-1'NAD+IT+735123456789012345::9+++Street+Town++12345+SE'NAD+Z02+11111:160:SVK'UNT+35+M'UNZ+1+I'
+Z06F baseline => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06F 242 i 7111 L639Q => {"syntax":"rejected","app":"not_applicable","issues":[["UNSM_ELEMENT_LENGTH_INVALID",null]],"plan":[["CONTRL","negative",[]]]}
+Z06F 242 i 7111 L91 (3 tecken) => {"syntax":"accepted","app":"rejected","issues":[["PRODAT_DEPENDENT_PRODUCT_INVALID","242"],["FIELD_MATRIX_REQUIRED_FIELD_MISSING","242"]],"plan":[["CONTRL","positive",[]],["APERAK","negative",[["42","242"],["41","242"]]]]}
+Z06F 254=Z99 => {"syntax":"accepted","app":"rejected","issues":[["PRODAT_DEPENDENT_PRODUCT_INVALID","242"]],"plan":[["CONTRL","positive",[]],["APERAK","negative",[["42","242"]]]]}
+Z06F 217=Z99 => {"syntax":"accepted","app":"rejected","issues":[["PRODAT_DEPENDENT_PRODUCT_INVALID","242"]],"plan":[["CONTRL","positive",[]],["APERAK","negative",[["42","242"]]]]}
+Z06F 217=Z02 242=L639Q 254=Z32 => {"syntax":"accepted","app":"rejected","issues":[["PRODAT_DEPENDENT_PRODUCT_INVALID","242"]],"plan":[["CONTRL","positive",[]],["APERAK","negative",[["42","242"]]]]}
+Z06F 242 gemen l639q => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z06F 242 X i 1131 => {"syntax":"accepted","app":"rejected","issues":[["PRODAT_DEPENDENT_PRODUCT_INVALID","242"]],"plan":[["CONTRL","positive",[]],["APERAK","negative",[["42","242"]]]]}
+Z04 baseline => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z04 217=Z99 => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z04 254=Z99 => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z04 242=L999Q => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z10 RAW: UNA:+.? 'UNB+UNOC:3+12345:14+54321:14+260917:1200+I++23-DDQ-PRODAT'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z10+BASE+9+AB'DTM+137:202609171200:203'DTM+ZZZ:1:805'NAD+FR+12345:160:SVK+++++++SE'NAD+DO+54321:160:SVK+++++++SE'LIN+1++735123456789012345:::9'DTM+157:202610150000:203'DTM+354:15:806'CCI++Z13'CAV+E58'CCI++Z04'CAV+Z04'CCI++Z12'CAV+:::D'CCI++Z16'CAV+:::101'CCI++Z02'CAV+:::1'CCI++Z05'CAV+:::6'RFF+MG:NEW'RFF+Z02:METER-1'RFF+Z05:NET'RFF+LI:EVENT'NAD+Z02+54321:160:SVK+++++++SE'UNT+27+M'UNZ+1+I'
+Z10 baseline => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z10 utan RFF+Z02 (225) => {"syntax":"accepted","app":"rejected","issues":[["FIELD_MATRIX_REQUIRED_FIELD_MISSING","225"]],"plan":[["CONTRL","positive",[]],["APERAK","negative",[["41","225"]]]]}
+Z10 MG=Z02 => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
+Z10 157 kl 06 => {"syntax":"accepted","app":"accepted","issues":[],"plan":[["CONTRL","positive",[]],["APERAK","positive",[]]]}
