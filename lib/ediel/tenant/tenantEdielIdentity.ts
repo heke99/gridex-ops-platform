@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { transportAgentAgreementGaps } from './transportAgentAgreement'
 import { createIdentityEvaluation, identityRows, type IdentityEvaluation, type TenantIdentityEvidence } from './tenantEdielIdentityEvidence'
 
 export const EDIEL_TRANSPORT_AGENT_RELATION_TYPE = 'ediel_transport_agent' as const
@@ -86,7 +87,7 @@ async function actorRoles(companyId: string, environment: 'test' | 'production',
 async function transportAgentRelation(companyId: string, environment: 'test' | 'production', evaluation: IdentityEvaluation) {
   let query = supabaseService
     .from('tenant_counterparty_relations')
-    .select('id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to', evaluation.exactCounts ? {count:'exact'} : undefined)
+    .select('id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on', evaluation.exactCounts ? {count:'exact'} : undefined)
     .eq('company_id', companyId)
     .eq('environment', environment)
     .eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION_TYPE)
@@ -171,6 +172,19 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
       representedByTransportAgent: false,
       transportRelationId: null,
     }
+  }
+
+  // Ombudsavtalet kontrolleras även i drift (rättningsplanen steg 4,
+  // G2-D-OMBUD-AVTAL): ett aktivt ombud utan EDI-avtal, mandat per roll eller
+  // Svk-godkännande löses aldrig som bolagets transportidentitet.
+  const agreementGaps = transportAgentAgreementGaps({
+    edi_agreement_reference: clean(relation.edi_agreement_reference),
+    edi_agreement_signed_on: clean(relation.edi_agreement_signed_on),
+    mandate_roles: Array.isArray(relation.mandate_roles) ? relation.mandate_roles.filter((role): role is string => typeof role === 'string' && role.trim().length > 0) : [],
+    svk_approved_on: clean(relation.svk_approved_on),
+  })
+  if (agreementGaps.length > 0) {
+    throw new Error(`tenant_ediel_transport_agent_agreement_incomplete:${input.companyId}:${input.environment}:${agreementGaps.join(',')}`)
   }
 
   const transportActorId = clean(relation.counterparty_actor_id)

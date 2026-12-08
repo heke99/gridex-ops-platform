@@ -1,10 +1,20 @@
 import type { NextConfig } from "next";
 import { securityHeaderRules } from "./lib/security/securityHeaders";
+import { computeEdielBuildIdentity } from "./lib/ediel/capabilityBuildIdentity";
+
+// Förmågefingeravtrycket (Ediel-rättningsplanen steg 4): byggets migreringshuvud
+// och Ediel-bundlens hash bäddas in, så att grindbeviset binds till förmågan och
+// inte till release-SHA. Värdena är hashar, inga hemligheter.
+const edielBuildIdentity = computeEdielBuildIdentity(process.cwd());
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
   // Do not advertise the framework in an X-Powered-By response header.
   poweredByHeader: false,
+  env: {
+    EDIEL_CAPABILITY_MIGRATION_HEAD: edielBuildIdentity.migrationHead,
+    EDIEL_CAPABILITY_BUNDLE_HASH: edielBuildIdentity.bundleHash,
+  },
   serverExternalPackages: ['pdf-lib', 'xlsx'],
   // The resource-bounded document worker is loaded by its filesystem path.
   // Include its runtime dependencies in the two mail-ingestion functions.
