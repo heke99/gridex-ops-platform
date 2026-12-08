@@ -1,0 +1,100 @@
+// ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST
+// Kontrollerar att varje matris-ID och varje citat i registret finns ordagrant i
+// regelmatris v54 eller i det angivna dokumentet. Utdraget i quality/sources
+// prövas alltid. Hela exporten och planen prövas när granskningskatalogen finns;
+// finns katalogen men en fil saknas eller avviker, failar testet.
+// TODO(#1339): ta bort skipIf när granskningskatalogen finns på main.
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { createRequire } from 'node:module'
+import { describe, expect, it } from 'vitest'
+import type { Kalla, Regel } from '@/lib/ediel/rules/defineRule'
+
+// Regelfilerna importeras först när registerkontrollen är grön.
+const { checkEdielRuleRegistry } = createRequire(import.meta.url)('../scripts/check-ediel-rule-registry.cjs') as {
+  checkEdielRuleRegistry: (root?: string) => string[]
+}
+const forhandskontroll = checkEdielRuleRegistry(path.resolve(__dirname, '..'))
+if (forhandskontroll.length) throw new Error(`Registerkontrollen är röd:\n${forhandskontroll.join('\n')}`)
+const { ALL_RULES } = await import('@/lib/ediel/rules/index.generated')
+
+type Rad = Record<string, unknown> & { id: string; kalla_dokument: string; kalla_sida: string }
+
+const ROOT = path.resolve(__dirname, '..')
+const AUDIT = 'quality/audits/ediel-regelgranskning-2026-12-03'
+// Lokalt kan granskningskatalogen anges med EDIEL_AUDIT_DIR (t.ex. en annan arbetskopia).
+// Är variabeln satt krävs katalogen: testerna körs och failar om den saknas.
+const uttryckligAuditDir = process.env.EDIEL_AUDIT_DIR !== undefined
+const auditDir = process.env.EDIEL_AUDIT_DIR ?? path.join(ROOT, AUDIT)
+const hoppaOver = !uttryckligAuditDir && !existsSync(auditDir)
+const iAudit = (relative: string) =>
+  relative.startsWith(`${AUDIT}/`) ? path.join(auditDir, relative.slice(AUDIT.length + 1)) : path.join(ROOT, relative)
+
+const utdrag = JSON.parse(
+  readFileSync(path.join(ROOT, 'quality/sources/ediel-regelmatris-v54/regelregister-utdrag.json'), 'utf8'),
+) as { export: { fil: string; sha256: string; antal: number }; falt: string[]; rader: Rad[] }
+const rader = new Map(utdrag.rader.map((rad) => [rad.id, rad]))
+
+const regler = ALL_RULES as readonly Regel[]
+const perioder = regler.flatMap((rule) => rule.perioder.map((period) => ({ rule, period })))
+const kallor = perioder.flatMap(({ rule, period }) =>
+  [period.kalla, ...(period.ovrigaKallor ?? []), ...(period.avvikelser ?? []).flatMap((a) => a.kallor)].map(
+    (kalla: Kalla) => ({ rule, kalla }),
+  ),
+)
+const refererade = new Set([
+  ...perioder.flatMap(({ period }) => period.matrisId),
+  ...kallor.flatMap(({ kalla }) => (kalla.matrisId ? [kalla.matrisId] : [])),
+])
+
+describe('registret mot regelmatris v54', () => {
+  it('varje matris-ID finns i utdraget, och utdraget har inga överblivna rader', () => {
+    expect([...refererade].filter((id) => !rader.has(id))).toEqual([])
+    expect(utdrag.rader.map((rad) => rad.id).filter((id) => !refererade.has(id))).toEqual([])
+  })
+
+  it('varje matriskälla har ordagrant dokument, avsnitt och citat ur sin rad', () => {
+    for (const { rule, kalla } of kallor) {
+      expect(kalla.matrisId || kalla.fil, `${rule.id}: källan saknar matrisId och fil`).toBeTruthy()
+      if (!kalla.matrisId) continue
+      const rad = rader.get(kalla.matrisId)
+      expect(rad, `${rule.id}: ${kalla.matrisId} saknas`).toBeDefined()
+      expect(kalla.dokument).toBe(rad!.kalla_dokument)
+      expect(kalla.avsnitt).toBe(rad!.kalla_sida)
+      const text = String(rad![kalla.matrisFalt ?? 'kalla_citat'])
+      expect(text.includes(kalla.citat), `${rule.id}: citat ur ${kalla.matrisId}.${kalla.matrisFalt ?? 'kalla_citat'}`).toBe(true)
+    }
+  })
+
+  it.runIf(uttryckligAuditDir)('EDIEL_AUDIT_DIR pekar på en befintlig katalog', () => {
+    expect(existsSync(auditDir), auditDir).toBe(true)
+  })
+
+  it.skipIf(hoppaOver)('källor med fil citeras ordagrant ur filen', () => {
+    const medFil = kallor.filter(({ kalla }) => kalla.fil)
+    expect(medFil.length).toBeGreaterThan(0)
+    for (const { rule, kalla } of medFil) {
+      expect(readFileSync(iAudit(kalla.fil!), 'utf8').includes(kalla.citat), `${rule.id}: citat ur ${kalla.fil}`).toBe(true)
+    }
+  })
+
+  it.skipIf(hoppaOver)('utdraget stämmer med hela exporten (regler_v54.jsonl.gz)', () => {
+    const gz = readFileSync(iAudit(utdrag.export.fil))
+    expect(createHash('sha256').update(gz).digest('hex')).toBe(utdrag.export.sha256)
+    const alla = gunzipSync(gz)
+      .toString('utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Rad)
+    expect(alla).toHaveLength(utdrag.export.antal)
+    const perId = new Map(alla.map((rad) => [rad.id, rad]))
+    expect(perId.size).toBe(alla.length) // kolumnen id är unik
+    for (const rad of utdrag.rader) {
+      const full = perId.get(rad.id)
+      expect(full, rad.id).toBeDefined()
+      expect(Object.fromEntries(utdrag.falt.map((falt) => [falt, full![falt]]))).toEqual(rad)
+    }
+  })
+})

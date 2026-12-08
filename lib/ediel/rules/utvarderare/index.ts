@@ -1,0 +1,22 @@
+// Granskade utvärderare som regler väljer med `utvardering.typ`. Betrodd
+// infrastruktur: en ny utvärderare läggs till här och i INFRA_FILES i
+// scripts/generate-ediel-rule-index.cjs, och granskas som vanlig kod.
+
+import type { Period, Regel, Utfall } from '../defineRule'
+import type { Instant } from '../tid'
+import * as frist from './frist'
+
+export type Utvarderare = {
+  /** Kontrollerar regelns konfiguration och parametrar. Tom lista = giltig. */
+  readonly validera: (rule: Regel) => string[]
+  /** Ren: samma indata ger samma utfall. Fakta är kopierade och frysta. */
+  readonly utvardera: (rule: Regel, fakta: Readonly<Record<string, unknown>>, params: Period['params'], at: Instant) => Utfall
+}
+
+const UTVARDERARE: Readonly<Record<string, Utvarderare>> = Object.freeze({
+  frist: Object.freeze({ validera: frist.validera, utvardera: frist.utvardera }),
+})
+
+export function utvarderare(typ: unknown): Utvarderare | null {
+  return typeof typ === 'string' && Object.hasOwn(UTVARDERARE, typ) ? UTVARDERARE[typ] : null
+}
