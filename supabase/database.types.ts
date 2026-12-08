@@ -107019,6 +107019,14 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_ediel_close_z14_reminder_v1: {
+        Args: {
+          p_closed_at: string
+          p_company_id: string
+          p_request_id: string
+        }
+        Returns: number
+      }
       gridex_ediel_dsn_attempt_candidates_v1: {
         Args: {
           p_company_id: string
@@ -107173,6 +107181,10 @@ export type Database = {
         Args: { p_company_id: string; p_outbox_id: string }
         Returns: string
       }
+      gridex_ediel_rule_edition_status_v1: {
+        Args: { p_data_hash: string }
+        Returns: Json
+      }
       gridex_ediel_smime_payload_reattribution_v1: {
         Args: { p_apply: boolean; p_limit?: number }
         Returns: Json
@@ -107188,6 +107200,10 @@ export type Database = {
           p_message_id: string
         }
         Returns: Json
+      }
+      gridex_ediel_z14_reminders_v1: {
+        Args: { p_after_minutes: number; p_checked_at: string; p_limit: number }
+        Returns: number
       }
       gridex_edifact_cci_cav_value: {
         Args: { p_cci_code: string; p_raw: string }
@@ -110363,6 +110379,27 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_record_z04l_anchor_missing_task_v1: {
+        Args: {
+          p_checked_at: string
+          p_company_id: string
+          p_request_id: string
+        }
+        Returns: string
+      }
+      gridex_record_z04l_overdue_task_v1: {
+        Args: {
+          p_checked_at: string
+          p_company_id: string
+          p_due_at: string
+          p_edition_hash: string
+          p_period_from: string
+          p_period_mode: string
+          p_request_id: string
+          p_rule_id: string
+        }
+        Returns: string
+      }
       gridex_recover_invoice_file_receipt_v2: {
         Args: {
           p_actor_user_id: string
@@ -112145,6 +112182,22 @@ export type Database = {
           p_source: string
         }
         Returns: boolean
+      }
+      gridex_z04l_watch_candidates_v1: {
+        Args: {
+          p_after_id: string
+          p_after_sent_at: string
+          p_limit: number
+          p_max_sent_at: string
+          p_min_sent_at: string
+          p_request_types: string[]
+        }
+        Returns: {
+          company_id: string
+          id: string
+          request_type: string
+          sent_at: string
+        }[]
       }
       integration_api_rate_limit_check: {
         Args: {

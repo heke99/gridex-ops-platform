@@ -245,6 +245,12 @@ CREATE SCHEMA gridex_ediel_readiness;
 CREATE SCHEMA gridex_ediel_retention;
 
 --
+-- Name: gridex_ediel_rules; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA gridex_ediel_rules;
+
+--
 -- Name: gridex_ediel_services; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -26076,6 +26082,117 @@ BEGIN
 END$$;
 
 --
+-- Name: current_edition(); Type: FUNCTION; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_rules.current_edition() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT e.edition FROM gridex_ediel_rules.editions e ORDER BY e.ordinal DESC LIMIT 1
+$$;
+
+--
+-- Name: immutable(); Type: FUNCTION; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_rules.immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+BEGIN
+  RAISE EXCEPTION 'ediel_rule_edition_immutable' USING ERRCODE = '55000';
+END
+$$;
+
+--
+-- Name: param(text, text, timestamp with time zone); Type: FUNCTION; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_rules.param(p_rule_id text, p_key text, p_at timestamp with time zone) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  edition jsonb;
+  day date;
+  selected jsonb;
+BEGIN
+  IF p_rule_id IS NULL OR p_key IS NULL OR p_at IS NULL OR NOT isfinite(p_at) THEN
+    RAISE EXCEPTION 'ediel_rule_param_input_invalid' USING ERRCODE = '22023';
+  END IF;
+  edition := gridex_ediel_rules.current_edition();
+  IF edition IS NULL THEN
+    RAISE EXCEPTION 'ediel_rule_edition_missing' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT (edition->'regler') ? p_rule_id THEN
+    RAISE EXCEPTION 'ediel_rule_unknown:%', p_rule_id USING ERRCODE = 'P0002';
+  END IF;
+  day := (p_at AT TIME ZONE 'Europe/Stockholm')::date;
+  SELECT p.value INTO selected
+  FROM jsonb_array_elements(edition->'regler'->p_rule_id->'perioder') WITH ORDINALITY AS p(value, n)
+  WHERE (p.value->>'giltigFran' IS NULL OR (p.value->>'giltigFran')::date <= day)
+    AND (p.value->>'giltigTill' IS NULL OR day <= (p.value->>'giltigTill')::date)
+  ORDER BY p.n
+  LIMIT 1;
+  IF selected IS NULL THEN
+    RAISE EXCEPTION 'ediel_rule_not_valid:%:%', p_rule_id, day USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT (selected->'params') ? p_key THEN
+    RAISE EXCEPTION 'ediel_rule_param_unknown:%:%', p_rule_id, p_key USING ERRCODE = 'P0002';
+  END IF;
+  RETURN selected->'params'->p_key;
+END
+$$;
+
+--
+-- Name: validate_edition(); Type: FUNCTION; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_rules.validate_edition() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE
+  rule record;
+  period record;
+  previous_end date;
+  first_period boolean;
+  period_start date;
+  period_end date;
+BEGIN
+  FOR rule IN SELECT key, value FROM jsonb_each(NEW.edition->'regler') LOOP
+    IF rule.key !~ '^[A-Z0-9][A-Z0-9-]*$' OR jsonb_typeof(rule.value->'perioder') IS DISTINCT FROM 'array'
+       OR jsonb_array_length(rule.value->'perioder') = 0 THEN
+      RAISE EXCEPTION 'ediel_rule_edition_invalid_rule:%', rule.key USING ERRCODE = '22023';
+    END IF;
+    previous_end := NULL;
+    first_period := true;
+    FOR period IN SELECT value FROM jsonb_array_elements(rule.value->'perioder') WITH ORDINALITY AS p(value, n) ORDER BY n LOOP
+      IF jsonb_typeof(period.value->'params') IS DISTINCT FROM 'object'
+         OR jsonb_typeof(period.value->'giltigFran') NOT IN ('string', 'null')
+         OR jsonb_typeof(period.value->'giltigTill') NOT IN ('string', 'null')
+         OR coalesce(period.value->>'giltigFran', '2000-01-01') !~ '^\d{4}-\d{2}-\d{2}$'
+         OR coalesce(period.value->>'giltigTill', '2000-01-01') !~ '^\d{4}-\d{2}-\d{2}$' THEN
+        RAISE EXCEPTION 'ediel_rule_edition_invalid_period:%', rule.key USING ERRCODE = '22023';
+      END IF;
+      period_start := (period.value->>'giltigFran')::date;
+      period_end := (period.value->>'giltigTill')::date;
+      IF period_start IS NOT NULL AND period_end IS NOT NULL AND period_start > period_end THEN
+        RAISE EXCEPTION 'ediel_rule_edition_invalid_period:%', rule.key USING ERRCODE = '22023';
+      END IF;
+      IF NOT first_period AND (previous_end IS NULL OR period_start IS NULL OR period_start <= previous_end) THEN
+        RAISE EXCEPTION 'ediel_rule_edition_overlapping_periods:%', rule.key USING ERRCODE = '22023';
+      END IF;
+      previous_end := period_end;
+      first_period := false;
+    END LOOP;
+  END LOOP;
+  RETURN NEW;
+END
+$_$;
+
+--
 -- Name: actor_current_v1(uuid, uuid, boolean); Type: FUNCTION; Schema: gridex_ediel_services; Owner: -
 --
 
@@ -48150,7 +48267,12 @@ BEGIN
   SELECT * INTO STRICT m FROM public.ediel_messages WHERE id=mid AND company_id=c FOR SHARE;
   IF b IS NULL OR b='null'::jsonb THEN
    IF m.direction='outbound' AND m.environment='production'
-    AND i#>>'{binding,mimeMode}' IS DISTINCT FROM 'ediel-smime-enveloped' THEN RAISE EXCEPTION 'transport_exception_actual_approved_plaintext_source_required';END IF;
+    AND i#>>'{binding,mimeMode}' IS DISTINCT FROM 'ediel-smime-enveloped'
+    AND NOT (upper(btrim(m.message_family,E' \t\r\n\x0B\f')) IN ('CONTRL','APERAK','UTILTS_ERR')
+     AND EXISTS(SELECT FROM public.ediel_route_profiles p WHERE p.company_id=c AND p.communication_route_id=m.communication_route_id)
+     AND NOT EXISTS(SELECT FROM public.ediel_route_profiles p WHERE p.company_id=c AND p.communication_route_id=m.communication_route_id
+      AND (p.tls_required IS NOT TRUE OR lower(coalesce(nullif(btrim(p.transport_security_mode,E' \t\r\n\x0B\f'),''),btrim(p.encryption_mode,E' \t\r\n\x0B\f'),'')) NOT IN ('unencrypted','none','plain'))))
+    THEN RAISE EXCEPTION 'transport_exception_actual_approved_plaintext_source_required';END IF;
    RETURN;
   END IF;
   a:=gridex_transport_exception.read_v1(c,mid,actor,(b->>'approvalId')::uuid);
@@ -70806,17 +70928,14 @@ begin
     or (terms ? 'contractStatus' and site->>'current_supplier_contract_status' is not null and site->>'current_supplier_contract_status'<>terms->>'contractStatus')
     or (fee is not null and site->>'current_supplier_termination_fee' is not null and (site->>'current_supplier_termination_fee')::numeric<>fee)
     then return jsonb_build_object('ok',false,'code','manual_reply_existing_fact_conflict'); end if;
-  -- Native original binding locks the switch row before sealing its date.
-  -- Serialize existing normal switches before examining any outbound reference;
-  -- a concurrent binder must either finish first or observe the raised date.
+  -- Serialize the existing normal switches whose metadata is recorded below.
   perform ss.id from public.supplier_switch_requests ss
     where ss.company_id=p_company_id and ss.customer_id=v_customer_id and coalesce(ss.customer_site_id,ss.site_id)=v_site_id
       and ss.request_type='switch' and (ss.site_id is null or ss.site_id=v_site_id) and (ss.customer_site_id is null or ss.customer_site_id=v_site_id)
     order by ss.id for update;
-  if effective is not null and exists(select 1 from public.supplier_switch_requests ss
-    where ss.company_id=p_company_id and ss.customer_id=v_customer_id and coalesce(ss.customer_site_id,ss.site_id)=v_site_id
-      and ss.outbound_z03_message_id is not null)
-    then return jsonb_build_object('ok',false,'code','manual_reply_outbound_original_bound'); end if;
+  -- manual_reply_outbound_original_bound is removed: it protected the raised
+  -- date. No date changes now, so terms after a bound Z03 are recorded as
+  -- information; bound originals are never rewritten (see the update below).
   complete := earliest is not null and coalesce(fee=0,false);
   response_status := case when fee>0 then 'termination_fee' when complete then 'free_to_switch' else 'waiting_response' end;
   snapshot:=jsonb_build_object('version',1,'inboundId',p_inbound_id,'sourceHash',p_payload->>'sourceHash','receivedAt',received,'companyId',p_company_id,'customerId',v_customer_id,'siteId',v_site_id,'requestId',p_request_id,'customerInfoRequestId',ctx#>'{request,metadata,customer_info_request_id}','supplierId',ctx#>'{request,metadata,supplier_id}','supplierActorId',ctx#>'{request,metadata,supplier_actor_id}','supplierContactId',ctx#>'{request,metadata,supplier_contact_id}','powerOfAttorneyId',ctx#>'{request,poa_id}','authorizationDocumentId',ctx#>'{request,metadata,authorization_document_id}','terms',terms,'evidence',evidence,'fieldSources',field_sources,'extracted',p_payload->'extracted');
@@ -70830,7 +70949,8 @@ begin
     current_supplier_notice_period=coalesce(terms->>'noticePeriod',current_supplier_notice_period),
     current_supplier_termination_fee=coalesce(fee,current_supplier_termination_fee),
     current_supplier_response_status=response_status,
-    metadata=coalesce(metadata,'{}'::jsonb)||jsonb_build_object('manual_supplier_terms',snapshot),updated_at=now()
+    -- The status now comes from the reply, so no manual_review reason applies.
+    metadata=coalesce(metadata,'{}'::jsonb)||jsonb_build_object('manual_supplier_terms',snapshot,'current_supplier_review_reason',null),updated_at=now()
     where company_id=p_company_id and customer_id=v_customer_id and id=v_site_id;
   update public.grid_owner_information_requests set status=case when complete then 'completed' else 'manual_response_received' end,
     completed_at=case when complete then now() else null end,next_follow_up_at=case when complete then null else next_follow_up end,received_at=received,
@@ -70852,7 +70972,8 @@ begin
     on conflict(company_id,idempotency_key) where idempotency_key is not null do nothing;
   perform public.gridex_store_manual_reply_application_v2(p_company_id,p_request_id,p_inbound_id,result_payload);
   if effective is not null then
-    update public.supplier_switch_requests ss set requested_start_date=greatest(ss.requested_start_date,effective),
+    -- The current supplier's date is recorded, never applied (EU 2026/855).
+    update public.supplier_switch_requests ss set
       metadata=coalesce(ss.metadata,'{}'::jsonb)||jsonb_build_object('manual_supplier_terms',snapshot),updated_at=now()
       where ss.company_id=p_company_id and ss.customer_id=v_customer_id and coalesce(ss.customer_site_id,ss.site_id)=v_site_id
         and ss.request_type='switch' and (ss.site_id is null or ss.site_id=v_site_id) and (ss.customer_site_id is null or ss.customer_site_id=v_site_id)
@@ -70860,13 +70981,6 @@ begin
         and ss.submitted_at is null and ss.completed_at is null and ss.paused_at is null
         and ss.outbound_z03_message_id is null and ss.lifecycle_blocked=false;
   end if;
-  -- Defense in depth against a binding introduced by a statement trigger or
-  -- another application hook after the first check. Raising rolls back every
-  -- site/request/source/event write in this command, including hook effects.
-  if effective is not null and exists(select 1 from public.supplier_switch_requests ss
-    where ss.company_id=p_company_id and ss.customer_id=v_customer_id and coalesce(ss.customer_site_id,ss.site_id)=v_site_id
-      and ss.outbound_z03_message_id is not null)
-    then raise exception 'manual_reply_outbound_original_bound' using errcode='40001'; end if;
   return jsonb_build_object('ok',true,'applied',true,'alreadyApplied',false,'complete',complete,'effectiveStartDate',effective,'customerId',v_customer_id,'customerSiteId',v_site_id);
 exception when others then
   -- PL/pgSQL exception block rolls back every write in this command.
@@ -89522,6 +89636,32 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_ediel_close_z14_reminder_v1(uuid, uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_close_z14_reminder_v1(p_company_id uuid, p_request_id uuid, p_closed_at timestamp with time zone) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  closed integer;
+BEGIN
+  IF p_company_id IS NULL OR p_request_id IS NULL OR p_closed_at IS NULL THEN
+    RAISE EXCEPTION 'z14_reminder_close_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.customer_operation_tasks t
+    SET status = 'done', resolved_at = p_closed_at, updated_at = p_closed_at,
+        metadata = t.metadata || jsonb_build_object('closedBy','z14_received','closedAt',p_closed_at)
+    WHERE t.company_id = p_company_id
+      AND t.task_type IN ('ediel_z14_reminder','ediel_z14_overdue')
+      AND t.metadata->>'sourceId' = p_request_id::text
+      AND t.status IN ('open','in_progress','blocked');
+  GET DIAGNOSTICS closed = ROW_COUNT;
+  RETURN closed;
+END;
+$$;
+
+--
 -- Name: gridex_ediel_dsn_attempt_candidates_v1(uuid, text, text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -90518,6 +90658,25 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_ediel_rule_edition_status_v1(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_rule_edition_status_v1(p_data_hash text) RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT jsonb_build_object(
+    'currentDataHash', current_edition.edition_data_hash,
+    'currentSourceHash', current_edition.edition_hash,
+    'currentOrdinal', current_edition.ordinal,
+    'codeOrdinal', (SELECT max(e.ordinal) FROM gridex_ediel_rules.editions e WHERE e.edition_data_hash = p_data_hash))
+  FROM (SELECT NULL::int AS one) seed
+  LEFT JOIN LATERAL (
+    SELECT e.edition_data_hash, e.edition_hash, e.ordinal FROM gridex_ediel_rules.editions e ORDER BY e.ordinal DESC LIMIT 1
+  ) current_edition ON true
+$$;
+
+--
 -- Name: gridex_ediel_smime_payload_reattribution_v1(boolean, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -90690,6 +90849,54 @@ BEGIN
  SELECT (SELECT count(*) FROM entered),coalesce(jsonb_agg(jsonb_build_object('attemptId',q.id,'lane',q.lane,'companyId',q.company_id,'messageId',q.message_id,'environment',q.environment,'mimeArchiveRef',q.binding->>'mimeArchiveRef','mimeSha256',q.binding->>'mimeSha256','mimeLength',(q.binding->>'mimeLength')::bigint,'rfcMessageId',q.binding->>'rfcMessageId','mimePayloadSnapshotId',q.snapshot_id,'enteredAt',q.entered_at,'observedAt',q.observed_at,'smtpClassification',q.classification,'archiveReadbackRequired',true) ORDER BY q.entered_at,q.id),'[]'::jsonb) INTO entered_count,copies FROM qualified q;
  RETURN jsonb_build_object('status',CASE WHEN jsonb_array_length(copies)>0 THEN 'available' WHEN entered_count>0 THEN 'held' ELSE 'unavailable' END,'companyId',m.company_id,'messageId',m.id,'environment',m.environment,'copies',copies,'blocker',CASE WHEN entered_count>0 AND jsonb_array_length(copies)=0 THEN 'entered_mime_archive_binding_not_qualified' END,'authorizesResend',false,'deliveryProven',false,'reconciliationCases',gridex_ediel_transport.read_reconciliation_cases_v1(m.company_id,m.environment,m.id));
 END $_$;
+
+--
+-- Name: gridex_ediel_z14_reminders_v1(timestamp with time zone, integer, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_z14_reminders_v1(p_checked_at timestamp with time zone, p_after_minutes integer, p_limit integer) RETURNS integer
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  created integer;
+BEGIN
+  IF p_checked_at IS NULL OR p_after_minutes IS NULL OR p_after_minutes < 60
+     OR p_limit IS NULL OR p_limit < 1 OR p_limit > 1000 THEN
+    RAISE EXCEPTION 'z14_reminder_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  WITH candidates AS (
+    SELECT r.* FROM public.outbound_requests r
+    WHERE r.company_id IS NOT NULL AND r.message_code = 'Z13'
+      AND r.status IN ('syntax_accepted','application_accepted','acknowledged')
+      AND r.acknowledged_at < p_checked_at - make_interval(mins => p_after_minutes)
+      AND NOT EXISTS (SELECT FROM public.customer_operation_tasks t
+        WHERE t.company_id = r.company_id AND t.task_type = 'ediel_z14_reminder'
+          AND t.metadata->>'sourceId' = r.id::text)
+    ORDER BY r.acknowledged_at, r.id
+    LIMIT p_limit
+    FOR UPDATE OF r SKIP LOCKED
+  ), inserted AS (
+    INSERT INTO public.customer_operation_tasks (
+      company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,metadata
+    )
+    SELECT c.company_id,c.customer_id,c.site_id,c.metering_point_id,'ediel_z14_reminder','open','normal',
+      'Påminnelse: Z14 har inte kommit',
+      format('Mätvärdesåtkomst %s kvitterades %s men Z14 har inte kommit efter %s minuter. Påminnelsen är intern; begäran är varken nekad eller avbruten.',c.id,c.acknowledged_at,p_after_minutes),
+      jsonb_build_object('monitor','z14_reminder','internal',true,'checkedAt',p_checked_at,'sourceId',c.id,
+        'createdBy','ediel_z14_internal_reminder','outboundRequest',jsonb_build_object(
+          'id',c.id,'company_id',c.company_id,'customer_id',c.customer_id,'site_id',c.site_id,
+          'metering_point_id',c.metering_point_id,'grid_owner_id',c.grid_owner_id,'request_type',c.request_type,
+          'message_family',c.message_family,'message_code',c.message_code,'sent_at',c.sent_at,
+          'acknowledged_at',c.acknowledged_at,'external_reference',c.external_reference))
+    FROM candidates c
+    ON CONFLICT (company_id, ((metadata->>'sourceId'))) WHERE task_type = 'ediel_z14_reminder' DO NOTHING
+    RETURNING 1
+  )
+  SELECT count(*)::integer INTO created FROM inserted;
+  RETURN created;
+END;
+$$;
 
 --
 -- Name: gridex_edifact_cci_cav_value(text, text); Type: FUNCTION; Schema: public; Owner: -
@@ -100108,55 +100315,6 @@ begin
 end $$;
 
 --
--- Name: gridex_guard_manual_supplier_start_floor_v1(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.gridex_guard_manual_supplier_start_floor_v1() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO 'public'
-    AS $_$
-declare floor_date date; resolved_site uuid; resolved_supplier uuid;
-begin
-  if new.request_type is distinct from 'switch' or new.status not in ('draft','pending','ready','ready_to_send','waiting','waiting_for_start','scheduled')
-    or new.submitted_at is not null or new.completed_at is not null or new.paused_at is not null
-    or new.outbound_z03_message_id is not null or new.lifecycle_blocked is distinct from false
-    then return new; end if;
-  resolved_site:=coalesce(new.customer_site_id,new.site_id);
-  if (new.customer_site_id is not null and new.customer_site_id<>resolved_site)
-    or (new.site_id is not null and new.site_id<>resolved_site) then return new; end if;
-  -- Serializes a newly created switch with an incoming source application.
-  select s.current_supplier_id into resolved_supplier from public.customer_sites s where s.company_id=new.company_id and s.customer_id=new.customer_id and s.id=resolved_site for update;
-  if not found then return new; end if;
-  -- Inline evidence join keeps an authenticated caller subject to its own RLS
-  -- without granting execution of the internal floor helper.
-  select max((r.parsed_payload#>>'{terms,effectiveStartDate}')::date) into floor_date
-    from public.grid_owner_information_requests r
-    join public.manual_inbound_messages i on i.id::text=r.parsed_payload->>'inbound_id'
-      and i.company_id=r.company_id and i.customer_id=r.customer_id and public.gridex_manual_reply_source_matches_v2(to_jsonb(i),to_jsonb(r),false)
-    where r.company_id=new.company_id and r.customer_id=new.customer_id and r.customer_site_id=resolved_site
-      and r.metadata->>'supplier_id'=resolved_supplier::text
-      and r.request_type='current_supplier_contract_information_request'
-      and r.parsed_payload->>'customerInfoRequestId'=r.metadata->>'customer_info_request_id'
-      and r.parsed_payload->>'supplierId'=r.metadata->>'supplier_id'
-      and r.parsed_payload->>'supplierActorId'=r.metadata->>'supplier_actor_id'
-      and r.parsed_payload->>'powerOfAttorneyId'=r.poa_id::text
-      and r.parsed_payload->>'authorizationDocumentId'=r.metadata->>'authorization_document_id'
-      and r.parsed_payload->'applied'='true'::jsonb and r.parsed_payload->'version'='1'::jsonb
-      and r.parsed_payload->>'companyId'=new.company_id::text and r.parsed_payload->>'customerId'=new.customer_id::text
-      and r.parsed_payload->>'siteId'=resolved_site::text and r.parsed_payload->>'requestId'=r.id::text and r.parsed_payload->>'inboundId'=i.id::text
-      and r.parsed_payload#>>'{terms,effectiveStartDate}' ~ '^\d{4}-\d{2}-\d{2}$'
-      and i.resolution_status='matched' and i.processing_state='applied'
-      and i.extracted_payload->'sender_credible'='true'::jsonb and i.extracted_payload#>>'{sender_verification,status}'='verified'
-      and i.extracted_payload->'manual_reply_structure_requires_review' is distinct from 'true'::jsonb
-      and i.extracted_payload->'mime_requires_review' is distinct from 'true'::jsonb
-      and coalesce(i.extracted_payload->'customer_identity_review_reasons','[]'::jsonb)='[]'::jsonb
-      and i.extracted_payload#>>'{manual_automation,sourceHash}'=r.parsed_payload->>'sourceHash'
-      and public.gridex_manual_reply_application_v2(to_jsonb(i),to_jsonb(r))=r.parsed_payload;
-  if floor_date is not null then new.requested_start_date:=greatest(new.requested_start_date,floor_date); end if;
-  return new;
-end $_$;
-
---
 -- Name: gridex_guard_manual_supplier_transport_entry_v1(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -100169,11 +100327,6 @@ declare
   ss public.supplier_switch_requests%rowtype;
   s public.customer_sites%rowtype;
   resolved_site uuid;
-  snapshot jsonb;
-  manual_workflow boolean;
-  source_verified boolean;
-  floor_date date;
-  original_start date;
   original_reason text;
 begin
   if new.entered_at is null or (tg_op='UPDATE' and old.entered_at is not null) then return new; end if;
@@ -100187,11 +100340,12 @@ begin
       and candidate.outbound_z03_message_id=m.id and candidate.request_type='switch')
       or exists(select 1 from public.customer_sites candidate where candidate.id=m.site_id and candidate.company_id=m.company_id
         and candidate.customer_id=m.customer_id and (
-          lower(coalesce(candidate.current_supplier_response_status,'')) in ('waiting_response','manual_review','binding_period','termination_fee','blocked')
-          or coalesce(candidate.current_supplier_termination_fee,0)>0 or coalesce(candidate.metadata,'{}'::jsonb) ? 'manual_supplier_terms'
-          or exists(select 1 from public.grid_owner_information_requests r where r.company_id=candidate.company_id and r.customer_id=candidate.customer_id
-            and r.customer_site_id=candidate.id and r.request_type='current_supplier_contract_information_request'
-            and r.metadata->>'supplier_id'=candidate.current_supplier_id::text and (r.status not in ('cancelled','closed') or r.metadata#>'{counterparty_reply,requires_review}'='true'::jsonb))))
+          candidate.protected_identity is true or candidate.is_active is false
+          or not exists(select 1 from public.customers c where c.id=candidate.customer_id and c.company_id=candidate.company_id)
+          or exists(select 1 from public.customers c where c.id=candidate.customer_id and c.company_id=candidate.company_id
+            and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked'))
+          or (lower(coalesce(candidate.current_supplier_response_status,''))='manual_review'
+            and coalesce(candidate.metadata->>'current_supplier_review_reason','') in ('missing_automation_user'))))
       then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
     return new; -- Unrelated legacy/native source admission remains its owner's job.
   end if;
@@ -100223,29 +100377,19 @@ begin
     or (ss.customer_site_id is not null and ss.customer_site_id<>s.id) or (ss.site_id is not null and ss.site_id<>s.id)
     or m.switch_request_id is distinct from ss.id or m.customer_id is distinct from s.customer_id or m.site_id is distinct from s.id
     then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
-  if lower(coalesce(s.current_supplier_response_status,'')) in ('waiting_response','manual_review','binding_period','termination_fee','blocked')
-    or coalesce(s.current_supplier_termination_fee,0)>0
+  -- Only Gridex's own check of the customer holds the Z03: protected identity
+  -- and an inactive site or an inactive or missing customer, read directly
+  -- whatever the supplier status says, and a manual_review whose recorded
+  -- reason is Gridex's own.
+  -- Waiting for or reviewing the current supplier, its terms and its dates
+  -- do not (EU 2026/855 III.1 steg 1.2–1.4).
+  if s.protected_identity is true or s.is_active is false
+    or not exists(select 1 from public.customers c where c.id=s.customer_id and c.company_id=s.company_id)
+    or exists(select 1 from public.customers c where c.id=s.customer_id and c.company_id=s.company_id
+      and lower(coalesce(c.status,'')) in ('inactive','terminated','archived','blocked'))
+    or (lower(coalesce(s.current_supplier_response_status,''))='manual_review'
+      and coalesce(s.metadata->>'current_supplier_review_reason','') in ('missing_automation_user'))
     then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
-  select exists(select 1 from public.grid_owner_information_requests r
-    where r.company_id=s.company_id and r.customer_id=s.customer_id and r.customer_site_id=s.id
-      and r.request_type='current_supplier_contract_information_request' and r.metadata->>'supplier_id'=s.current_supplier_id::text
-      and (r.status not in ('cancelled','closed') or r.metadata#>'{counterparty_reply,requires_review}'='true'::jsonb)) into manual_workflow;
-  snapshot:=s.metadata->'manual_supplier_terms';
-  if not manual_workflow and not (coalesce(s.metadata,'{}'::jsonb) ? 'manual_supplier_terms')
-    and not (coalesce(ss.metadata,'{}'::jsonb) ? 'manual_supplier_terms') then return new; end if;
-  -- This is a separate post-lock SPI statement. Under READ COMMITTED a
-  -- hold writer we waited for has committed before this proof snapshot starts.
-  select public.gridex_manual_supplier_terms_verified_v1(s.company_id,s.customer_id,s.id,snapshot) into source_verified;
-  if lower(coalesce(s.current_supplier_response_status,''))<>'free_to_switch'
-    or source_verified is distinct from true
-    then raise exception 'manual_supplier_transport_not_ready' using errcode='23514'; end if;
-  floor_date:=public.gridex_manual_supplier_start_floor_v1(s.company_id,s.customer_id,s.id);
-  select gridex_received_sources.permission_date_v1(o.original_object->>'start') into original_start
-    from gridex_received_sources.switch_originals o where o.message_id=m.id and o.company_id=m.company_id and o.switch_id=ss.id
-      and o.original_object->>'reason' in ('Z22','Z25');
-  if floor_date is null or ss.requested_start_date is null or original_start is null
-    or ss.requested_start_date<floor_date or original_start<floor_date
-    then raise exception 'manual_supplier_transport_start_before_floor' using errcode='23514'; end if;
   return new;
 end $$;
 
@@ -100901,19 +101045,25 @@ begin
     received_payload=coalesce(received_payload,'{}'::jsonb)||jsonb_build_object('counterparty_reply',hold_payload),
     last_error_code=p_assessment#>>'{reason_codes,0}',last_error_message=left(p_assessment->>'message',500),updated_at=now()
     where company_id=p_company_id and id=r.id;
-  update public.customer_sites set current_supplier_response_status=case
+  -- The manual_review it sets records the current supplier's reason, which is
+  -- information and never one of Gridex's own customer checks.
+  update public.customer_sites set
+    metadata=case when current_supplier_response_status is null or current_supplier_response_status in ('free_to_switch','waiting_response','received','response_received')
+      then coalesce(metadata,'{}'::jsonb)||jsonb_build_object('current_supplier_review_reason',blocker) else metadata end,
+    current_supplier_response_status=case
       when current_supplier_response_status is null or current_supplier_response_status in ('free_to_switch','waiting_response','received','response_received') then 'manual_review'
       else current_supplier_response_status end,updated_at=now()
     where company_id=p_company_id and customer_id=r.customer_id and id=r.customer_site_id;
   update public.customer_info_requests set status='manual_review_required',blocker_code=blocker,
     blocker_reason=left(p_assessment->>'message',500),blocker_details=jsonb_build_object('manual_supplier_request_id',r.id,'inbound_id',i.id),
-    next_required_action='Granska motpartens fullmaktsbesked innan leverantörsbytet fortsätter.',
+    next_required_action='Granska motpartens fullmaktsbesked. Leverantörsbytet fortsätter; nuvarande leverantör har inget veto.',
     verified_payload=coalesce(verified_payload,'{}'::jsonb)||jsonb_build_object('counterparty_reply',hold_payload),updated_at=now()
     where company_id=p_company_id and customer_id=r.customer_id and site_id=r.customer_site_id and id=cir.id;
-  -- Only untouched normal-switch projections are paused. Sent/submitted rows,
-  -- cancellation flows and immutable market originals are not rewritten.
-  update public.supplier_switch_requests ss set status='manual_followup_required',lifecycle_blocked=true,lifecycle_block_source=blocker,
-    pause_reason=left(p_assessment->>'message',500),paused_at=coalesce(paused_at,now()),
+  -- The current supplier has no veto (EU 2026/855 III.1 steg 1.4): its PoA
+  -- denial is recorded on untouched normal-switch projections as information
+  -- and never pauses them. Sent/submitted rows, cancellation flows and
+  -- immutable market originals are not rewritten.
+  update public.supplier_switch_requests ss set
     metadata=coalesce(metadata,'{}'::jsonb)||jsonb_build_object('manual_counterparty_hold',hold_payload),updated_at=now()
     where ss.company_id=p_company_id and ss.customer_id=r.customer_id and coalesce(ss.customer_site_id,ss.site_id)=r.customer_site_id
       and (ss.site_id is null or ss.site_id=r.customer_site_id) and (ss.customer_site_id is null or ss.customer_site_id=r.customer_site_id)
@@ -123044,54 +123194,30 @@ CREATE FUNCTION public.gridex_record_inbound_overdue_task_v1(p_company_id uuid, 
     AS $$
 DECLARE
   request public.outbound_requests%ROWTYPE;
-  overdue_task_type text;
-  task_title text;
-  task_description text;
-  source_time timestamptz;
   existing_task boolean;
 BEGIN
+  IF p_monitor IN ('z04_overdue','z14_overdue') THEN
+    RAISE EXCEPTION 'inbound_overdue_monitor_retired' USING ERRCODE = '22023';
+  END IF;
   IF p_company_id IS NULL OR p_request_id IS NULL OR p_checked_at IS NULL
      OR p_deadline_minutes IS NULL OR p_deadline_minutes < 0
-     OR p_monitor IS NULL OR p_monitor NOT IN ('ack_overdue','z04_overdue','z14_overdue') THEN
+     OR p_monitor IS DISTINCT FROM 'ack_overdue' THEN
     RAISE EXCEPTION 'inbound_overdue_invalid_input' USING ERRCODE = '22023';
   END IF;
   SELECT * INTO request FROM public.outbound_requests r
     WHERE r.company_id = p_company_id AND r.id = p_request_id FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
-  IF p_monitor = 'ack_overdue' THEN
-    IF request.status NOT IN ('sent','prepared','queued') OR request.acknowledged_at IS NOT NULL THEN
-      RETURN false;
-    END IF;
-    source_time := request.sent_at;
-    overdue_task_type := 'ediel_ack_overdue';
-    task_title := 'Ediel-kvittens saknas';
-    task_description := format('Utskick %s har varit skickat längre än %s minuter utan säker inbound-kvittens.',request.id,p_deadline_minutes);
-  ELSE
-    IF request.status NOT IN ('syntax_accepted','application_accepted','acknowledged')
-       OR request.message_code IS DISTINCT FROM (CASE p_monitor WHEN 'z04_overdue' THEN 'Z03' ELSE 'Z13' END) THEN
-      RETURN false;
-    END IF;
-    source_time := request.acknowledged_at;
-    IF p_monitor = 'z04_overdue' THEN
-      overdue_task_type := 'ediel_z04_overdue';
-      task_title := 'Z04-svar saknas';
-      task_description := format('Leverantörsbyte %s har kvitterats tekniskt men saknar Z04 efter %s minuter.',request.id,p_deadline_minutes);
-    ELSE
-      overdue_task_type := 'ediel_z14_overdue';
-      task_title := 'Z14-svar saknas';
-      task_description := format('Mätvärdesåtkomst %s har kvitterats tekniskt men saknar Z14 efter %s minuter.',request.id,p_deadline_minutes);
-    END IF;
-  END IF;
-  IF source_time IS NULL OR source_time >= p_checked_at - make_interval(mins => p_deadline_minutes) THEN
+  IF request.status NOT IN ('sent','prepared','queued') OR request.acknowledged_at IS NOT NULL
+     OR request.sent_at IS NULL OR request.sent_at >= p_checked_at - make_interval(mins => p_deadline_minutes) THEN
     RETURN false;
   END IF;
 
   SELECT EXISTS (SELECT FROM public.customer_operation_tasks t
-    WHERE t.company_id = request.company_id AND t.task_type = overdue_task_type
+    WHERE t.company_id = request.company_id AND t.task_type = 'ediel_ack_overdue'
       AND t.status = 'open' AND t.metadata @> jsonb_build_object('sourceId',request.id)
   ) INTO existing_task;
 
-  UPDATE public.outbound_requests r SET status = 'waiting_attention', updated_at = p_checked_at, failure_reason = task_title
+  UPDATE public.outbound_requests r SET status = 'waiting_attention', updated_at = p_checked_at, failure_reason = 'Ediel-kvittens saknas'
     WHERE r.company_id = request.company_id AND r.id = request.id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'inbound_overdue_request_update_rejected';
@@ -123101,7 +123227,8 @@ BEGIN
   INSERT INTO public.customer_operation_tasks (
     company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,metadata
   ) VALUES (
-    request.company_id,request.customer_id,request.site_id,request.metering_point_id,overdue_task_type,'open','high',task_title,task_description,
+    request.company_id,request.customer_id,request.site_id,request.metering_point_id,'ediel_ack_overdue','open','high','Ediel-kvittens saknas',
+    format('Utskick %s har varit skickat längre än %s minuter utan säker inbound-kvittens.',request.id,p_deadline_minutes),
     jsonb_build_object('monitor',p_monitor,'checkedAt',p_checked_at,'sourceId',request.id,
       'createdBy','batch_7a_overdue_monitor','outboundRequest',jsonb_build_object(
         'id',request.id,'company_id',request.company_id,'customer_id',request.customer_id,'site_id',request.site_id,
@@ -124012,6 +124139,134 @@ BEGIN
   RETURN request.id;
 END
 $$;
+
+--
+-- Name: gridex_record_z04l_anchor_missing_task_v1(uuid, uuid, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_record_z04l_anchor_missing_task_v1(p_company_id uuid, p_request_id uuid, p_checked_at timestamp with time zone) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  request public.outbound_requests%ROWTYPE;
+  inserted integer;
+BEGIN
+  IF p_company_id IS NULL OR p_request_id IS NULL OR p_checked_at IS NULL THEN
+    RAISE EXCEPTION 'z04l_anchor_missing_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO request FROM public.outbound_requests r
+    WHERE r.company_id = p_company_id AND r.id = p_request_id FOR UPDATE;
+  IF NOT FOUND OR request.message_code IS DISTINCT FROM 'Z03' OR request.request_type IS DISTINCT FROM 'supplier_switch'
+     OR request.sent_at IS NOT NULL
+     OR request.status NOT IN ('syntax_accepted','application_accepted','acknowledged') THEN
+    RETURN 'skipped';
+  END IF;
+  -- En återtagen Z03L bevakas inte.
+  IF request.source_type = 'supplier_switch_request' AND EXISTS (
+    SELECT FROM public.supplier_switch_requests s
+    WHERE s.company_id = request.company_id AND s.id = request.source_id
+      AND s.status IN ('cancellation_requested','cancellation_sent','cancelled','cancelled_before_start')
+  ) THEN
+    RETURN 'skipped';
+  END IF;
+  INSERT INTO public.customer_operation_tasks (
+    company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,metadata
+  ) VALUES (
+    request.company_id,request.customer_id,request.site_id,request.metering_point_id,'ediel_z04l_anchor_missing','open','high',
+    'Z04L kan inte bevakas: leveranstid saknas',
+    format('Utskick %s är kvitterat men saknar leveranstid, så Z04L-fristen kan inte räknas. Kontrollera utskicket och bevaka Z04L manuellt.',request.id),
+    jsonb_build_object('monitor','z04_overdue','checkedAt',p_checked_at,'sourceId',request.id,'ruleId','Z04L-FRIST',
+      'reason','anchor_missing','createdBy','ediel_z04l_registry_monitor','outboundRequest',jsonb_build_object(
+        'id',request.id,'company_id',request.company_id,'request_type',request.request_type,
+        'message_code',request.message_code,'status',request.status,'external_reference',request.external_reference))
+  ) ON CONFLICT (company_id, task_type, ((metadata->>'sourceId')))
+    WHERE task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing') AND metadata->>'createdBy' = 'ediel_z04l_registry_monitor'
+    DO NOTHING;
+  GET DIAGNOSTICS inserted = ROW_COUNT;
+  RETURN CASE WHEN inserted = 1 THEN 'created' ELSE 'existing' END;
+END;
+$$;
+
+--
+-- Name: gridex_record_z04l_overdue_task_v1(uuid, uuid, timestamp with time zone, timestamp with time zone, text, text, date, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_record_z04l_overdue_task_v1(p_company_id uuid, p_request_id uuid, p_checked_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text) RETURNS text
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  request public.outbound_requests%ROWTYPE;
+  inserted integer;
+BEGIN
+  IF p_company_id IS NULL OR p_request_id IS NULL OR p_checked_at IS NULL OR p_due_at IS NULL
+     OR p_rule_id IS DISTINCT FROM 'Z04L-FRIST' OR p_edition_hash IS NULL OR p_edition_hash !~ '^[0-9a-f]{64}$'
+     OR p_period_from IS NULL OR p_period_mode IS NULL OR p_period_mode NOT IN ('logg','aktiv','manuell') THEN
+    RAISE EXCEPTION 'z04l_overdue_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO request FROM public.outbound_requests r
+    WHERE r.company_id = p_company_id AND r.id = p_request_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN 'skipped'; END IF;
+  -- Bara Z03L, och bara en Z03L som nätet har tagit emot och inte avvisat.
+  IF request.message_code IS DISTINCT FROM 'Z03' OR request.request_type IS DISTINCT FROM 'supplier_switch'
+     OR request.status NOT IN ('syntax_accepted','application_accepted','acknowledged')
+     OR request.sent_at IS NULL THEN
+    RETURN 'skipped';
+  END IF;
+  -- Ankaret är leveranstiden: fristen ligger efter den och har passerat.
+  IF p_due_at <= request.sent_at OR p_checked_at <= p_due_at THEN
+    RETURN 'skipped';
+  END IF;
+  -- En återtagen Z03L bevakas inte.
+  IF request.source_type = 'supplier_switch_request' AND EXISTS (
+    SELECT FROM public.supplier_switch_requests s
+    WHERE s.company_id = request.company_id AND s.id = request.source_id
+      AND s.status IN ('cancellation_requested','cancellation_sent','cancelled','cancelled_before_start')
+  ) THEN
+    RETURN 'skipped';
+  END IF;
+
+  INSERT INTO public.customer_operation_tasks (
+    company_id,customer_id,site_id,metering_point_id,task_type,status,priority,title,description,due_at,metadata
+  ) VALUES (
+    request.company_id,request.customer_id,request.site_id,request.metering_point_id,'ediel_z04_overdue','open',
+    CASE WHEN p_period_mode = 'logg' THEN 'low' ELSE 'high' END,
+    CASE WHEN p_period_mode = 'logg' THEN 'Z04L-bevakning (logg)' ELSE 'Z04L saknas efter fristen' END,
+    format('Leverantörsbyte %s (Z03L levererad %s) har inte fått Z04L inom fristen %s. Kontakta nätföretaget.',request.id,request.sent_at,p_due_at),
+    p_due_at,
+    jsonb_build_object('monitor','z04_overdue','checkedAt',p_checked_at,'sourceId',request.id,
+      'ruleId',p_rule_id,'editionHash',p_edition_hash,'dueAt',p_due_at,'periodFrom',p_period_from,'lage',p_period_mode,
+      'anchor','Z03L_LEVERANSTID','anchorAt',request.sent_at,
+      'createdBy','ediel_z04l_registry_monitor','outboundRequest',jsonb_build_object(
+        'id',request.id,'company_id',request.company_id,'customer_id',request.customer_id,'site_id',request.site_id,
+        'metering_point_id',request.metering_point_id,'grid_owner_id',request.grid_owner_id,'request_type',request.request_type,
+        'message_family',request.message_family,'message_code',request.message_code,'sent_at',request.sent_at,
+        'status',request.status,'external_reference',request.external_reference))
+  ) ON CONFLICT (company_id, task_type, ((metadata->>'sourceId')))
+    WHERE task_type IN ('ediel_z04_overdue','ediel_z04l_anchor_missing') AND metadata->>'createdBy' = 'ediel_z04l_registry_monitor'
+    DO NOTHING;
+  GET DIAGNOSTICS inserted = ROW_COUNT;
+  -- En loggad uppgift lyfts när perioden är aktiv eller manuell. Den kan inte sänkas igen.
+  IF inserted = 0 AND p_period_mode <> 'logg' THEN
+    UPDATE public.customer_operation_tasks t
+      SET priority = 'high', title = 'Z04L saknas efter fristen', due_at = p_due_at, updated_at = p_checked_at,
+          metadata = t.metadata || jsonb_build_object('lage',p_period_mode,'checkedAt',p_checked_at,'ruleId',p_rule_id,
+            'editionHash',p_edition_hash,'dueAt',p_due_at,'periodFrom',p_period_from,'raisedFrom','logg')
+      WHERE t.company_id = request.company_id AND t.task_type = 'ediel_z04_overdue'
+        AND t.metadata->>'createdBy' = 'ediel_z04l_registry_monitor'
+        AND t.metadata->>'sourceId' = request.id::text AND t.metadata->>'lage' = 'logg';
+  END IF;
+
+  -- Bara en aktiv regel styr utskicket. I 'logg' och 'manuell' är uppgiften hela effekten.
+  IF p_period_mode = 'aktiv' THEN
+    UPDATE public.outbound_requests r SET status = 'waiting_attention', updated_at = p_checked_at, failure_reason = 'Z04L saknas efter fristen'
+      WHERE r.company_id = request.company_id AND r.id = request.id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'z04l_overdue_request_update_rejected'; END IF;
+  END IF;
+  RETURN CASE WHEN inserted = 1 THEN 'created' ELSE 'existing' END;
+END;
+$_$;
 
 --
 -- Name: gridex_recover_invoice_file_receipt_v2(uuid, uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -140801,6 +141056,43 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_z04l_watch_candidates_v1(text[], timestamp with time zone, timestamp with time zone, timestamp with time zone, uuid, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_z04l_watch_candidates_v1(p_request_types text[], p_min_sent_at timestamp with time zone, p_max_sent_at timestamp with time zone, p_after_sent_at timestamp with time zone, p_after_id uuid, p_limit integer) RETURNS TABLE(id uuid, company_id uuid, request_type text, sent_at timestamp with time zone)
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  IF p_request_types IS NULL OR p_min_sent_at IS NULL OR p_max_sent_at IS NULL
+     OR p_limit IS NULL OR p_limit < 1 OR p_limit > 1000 THEN
+    RAISE EXCEPTION 'z04l_candidates_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  RETURN QUERY
+  SELECT r.id, r.company_id, r.request_type, r.sent_at
+  FROM public.outbound_requests r
+  WHERE r.company_id IS NOT NULL AND r.message_code = 'Z03'
+    AND r.request_type = ANY (p_request_types)
+    AND r.status IN ('syntax_accepted','application_accepted','acknowledged')
+    AND (r.sent_at IS NULL OR (r.sent_at >= p_min_sent_at AND r.sent_at < p_max_sent_at))
+    AND NOT EXISTS (SELECT FROM public.supplier_switch_requests s
+      WHERE r.source_type = 'supplier_switch_request' AND s.company_id = r.company_id AND s.id = r.source_id
+        AND s.status IN ('cancellation_requested','cancellation_sent','cancelled','cancelled_before_start'))
+    -- En uppgift i läget aktiv eller manuell avslutar bevakningen av raden. En
+    -- loggad uppgift gör det inte: när perioden blir aktiv ska raden larma.
+    -- Uppgiften för saknad leveranstid gäller bara så länge sent_at saknas.
+    AND NOT EXISTS (SELECT FROM public.customer_operation_tasks t
+      WHERE t.company_id = r.company_id AND t.metadata->>'sourceId' = r.id::text
+        AND ((t.task_type = 'ediel_z04_overdue' AND t.metadata->>'lage' IN ('aktiv','manuell'))
+          OR (t.task_type = 'ediel_z04l_anchor_missing' AND r.sent_at IS NULL)))
+    AND (p_after_id IS NULL OR (coalesce(r.sent_at,'-infinity'::timestamptz), r.id)
+         > (coalesce(p_after_sent_at,'-infinity'::timestamptz), p_after_id))
+  ORDER BY coalesce(r.sent_at,'-infinity'::timestamptz), r.id
+  LIMIT p_limit;
+END;
+$$;
+
+--
 -- Name: guard_ediel_test_run_message_evidence(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -147304,6 +147596,45 @@ CREATE VIEW gridex_ediel_retention.supply_rescission_source_originals WITH (secu
     NULL::timestamp with time zone AS document_purged_at,
     (to_jsonb(a.*) - 'source_bytes'::text) AS source_metadata
    FROM gridex_supply_rescission.artifacts a;
+
+--
+-- Name: editions; Type: TABLE; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE TABLE gridex_ediel_rules.editions (
+    ordinal bigint NOT NULL,
+    edition_data_hash text NOT NULL,
+    edition_hash text NOT NULL,
+    edition jsonb NOT NULL,
+    published_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT editions_data_hash_matches CHECK (((edition ->> 'editionDataHash'::text) = edition_data_hash)),
+    CONSTRAINT editions_edition_data_hash_check CHECK ((edition_data_hash ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT editions_edition_hash_check CHECK ((edition_hash ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT editions_hash_matches CHECK (((edition ->> 'editionHash'::text) = edition_hash)),
+    CONSTRAINT editions_rules_object CHECK ((jsonb_typeof((edition -> 'regler'::text)) = 'object'::text)),
+    CONSTRAINT editions_schema CHECK (((edition ->> 'schema'::text) = 'gridex-ediel-rule-edition-v1'::text))
+);
+
+ALTER TABLE ONLY gridex_ediel_rules.editions FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: TABLE editions; Type: COMMENT; Schema: gridex_ediel_rules; Owner: -
+--
+
+COMMENT ON TABLE gridex_ediel_rules.editions IS 'Publicerade utgåvor av Ediel-regelregistret. Oföränderlig. Senaste ordinal är gällande utgåva. Skrivs bara av genererade migreringar.';
+
+--
+-- Name: editions_ordinal_seq; Type: SEQUENCE; Schema: gridex_ediel_rules; Owner: -
+--
+
+ALTER TABLE gridex_ediel_rules.editions ALTER COLUMN ordinal ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME gridex_ediel_rules.editions_ordinal_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 --
 -- Name: issuer_keys; Type: TABLE; Schema: gridex_ediel_services; Owner: -
@@ -174846,6 +175177,13 @@ ALTER TABLE ONLY gridex_ediel_retention.revocations
     ADD CONSTRAINT revocations_pkey PRIMARY KEY (decision_id);
 
 --
+-- Name: editions editions_pkey; Type: CONSTRAINT; Schema: gridex_ediel_rules; Owner: -
+--
+
+ALTER TABLE ONLY gridex_ediel_rules.editions
+    ADD CONSTRAINT editions_pkey PRIMARY KEY (ordinal);
+
+--
 -- Name: artifacts artifacts_company_id_environment_assignment_id_scope_basis__key; Type: CONSTRAINT; Schema: gridex_ediel_services; Owner: -
 --
 
@@ -182587,6 +182925,12 @@ CREATE INDEX ediel_scoped_readiness_evidence_lookup ON gridex_ediel_readiness.ev
 CREATE INDEX record_tombstones_company_customer_created_idx ON gridex_ediel_retention.record_tombstones USING btree (company_id, customer_id, created_at DESC);
 
 --
+-- Name: editions_data_hash_idx; Type: INDEX; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE INDEX editions_data_hash_idx ON gridex_ediel_rules.editions USING btree (edition_data_hash, ordinal);
+
+--
 -- Name: ediel_reconciliation_case_scope_idx; Type: INDEX; Schema: gridex_ediel_transport; Owner: -
 --
 
@@ -184763,6 +185107,18 @@ CREATE INDEX customer_operation_tasks_company_customer_created_chain_idx ON publ
 --
 
 CREATE INDEX customer_operation_tasks_company_status_created_perf_idx ON public.customer_operation_tasks USING btree (company_id, status, created_at DESC);
+
+--
+-- Name: customer_operation_tasks_ediel_z04l_source_uidx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX customer_operation_tasks_ediel_z04l_source_uidx ON public.customer_operation_tasks USING btree (company_id, task_type, ((metadata ->> 'sourceId'::text))) WHERE ((task_type = ANY (ARRAY['ediel_z04_overdue'::text, 'ediel_z04l_anchor_missing'::text])) AND ((metadata ->> 'createdBy'::text) = 'ediel_z04l_registry_monitor'::text));
+
+--
+-- Name: customer_operation_tasks_ediel_z14_reminder_source_uidx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX customer_operation_tasks_ediel_z14_reminder_source_uidx ON public.customer_operation_tasks USING btree (company_id, ((metadata ->> 'sourceId'::text))) WHERE (task_type = 'ediel_z14_reminder'::text);
 
 --
 -- Name: customer_operation_tasks_open_lookup_idx; Type: INDEX; Schema: public; Owner: -
@@ -192367,6 +192723,12 @@ CREATE INDEX outbound_requests_grid_owner_information_request_idx ON public.outb
 CREATE INDEX outbound_requests_source_operation_idx ON public.outbound_requests USING btree (company_id, source_type, source_id, request_type, operation_id, created_at DESC) WHERE (operation_id IS NOT NULL);
 
 --
+-- Name: outbound_requests_z04l_watch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX outbound_requests_z04l_watch_idx ON public.outbound_requests USING btree (message_code, status, COALESCE(sent_at, '-infinity'::timestamp with time zone), id) WHERE (message_code = 'Z03'::text);
+
+--
 -- Name: partner_exports_customer_case_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -196928,6 +197290,24 @@ CREATE TRIGGER revocations_immutable BEFORE DELETE OR UPDATE ON gridex_ediel_ret
 --
 
 CREATE TRIGGER revocations_no_truncate BEFORE TRUNCATE ON gridex_ediel_retention.revocations FOR EACH STATEMENT EXECUTE FUNCTION gridex_received_sources.reject_mutation();
+
+--
+-- Name: editions immutable_rows; Type: TRIGGER; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE TRIGGER immutable_rows BEFORE DELETE OR UPDATE ON gridex_ediel_rules.editions FOR EACH ROW EXECUTE FUNCTION gridex_ediel_rules.immutable();
+
+--
+-- Name: editions immutable_truncate; Type: TRIGGER; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE TRIGGER immutable_truncate BEFORE TRUNCATE ON gridex_ediel_rules.editions FOR EACH STATEMENT EXECUTE FUNCTION gridex_ediel_rules.immutable();
+
+--
+-- Name: editions validate_edition; Type: TRIGGER; Schema: gridex_ediel_rules; Owner: -
+--
+
+CREATE TRIGGER validate_edition BEFORE INSERT ON gridex_ediel_rules.editions FOR EACH ROW EXECUTE FUNCTION gridex_ediel_rules.validate_edition();
 
 --
 -- Name: artifacts artifacts_immutable; Type: TRIGGER; Schema: gridex_ediel_services; Owner: -
@@ -203752,12 +204132,6 @@ CREATE TRIGGER gridex_manual_inbound_provenance_v1 BEFORE INSERT OR DELETE OR UP
 --
 
 CREATE TRIGGER gridex_manual_request_provenance_v1 BEFORE INSERT OR DELETE OR UPDATE ON public.grid_owner_information_requests FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_manual_mail_provenance_v1();
-
---
--- Name: supplier_switch_requests gridex_manual_supplier_start_floor_v1; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER gridex_manual_supplier_start_floor_v1 BEFORE INSERT OR UPDATE OF requested_start_date, company_id, customer_id, site_id, customer_site_id ON public.supplier_switch_requests FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_manual_supplier_start_floor_v1();
 
 --
 -- Name: platform_grid_areas gridex_partner_postal_revision; Type: TRIGGER; Schema: public; Owner: -
@@ -221839,6 +222213,12 @@ ALTER TABLE gridex_ediel_retention.reviews ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE gridex_ediel_retention.revocations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: editions; Type: ROW SECURITY; Schema: gridex_ediel_rules; Owner: -
+--
+
+ALTER TABLE gridex_ediel_rules.editions ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: artifacts; Type: ROW SECURITY; Schema: gridex_ediel_services; Owner: -
@@ -242522,6 +242902,12 @@ GRANT USAGE ON SCHEMA gridex_ediel_retention TO postgres;
 GRANT USAGE ON SCHEMA gridex_ediel_retention TO gridex_price_series_inspection_reader;
 
 --
+-- Name: SCHEMA gridex_ediel_rules; Type: ACL; Schema: -; Owner: -
+--
+
+GRANT USAGE ON SCHEMA gridex_ediel_rules TO service_role;
+
+--
 -- Name: SCHEMA gridex_ediel_source_rules; Type: ACL; Schema: -; Owner: -
 --
 
@@ -247223,6 +247609,32 @@ REVOKE ALL ON FUNCTION gridex_ediel_retention.storage_guard_v1() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION gridex_ediel_retention.supply_rescission_original_guard_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION current_edition(); Type: ACL; Schema: gridex_ediel_rules; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_rules.current_edition() FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_ediel_rules.current_edition() TO service_role;
+
+--
+-- Name: FUNCTION immutable(); Type: ACL; Schema: gridex_ediel_rules; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_rules.immutable() FROM PUBLIC;
+
+--
+-- Name: FUNCTION param(p_rule_id text, p_key text, p_at timestamp with time zone); Type: ACL; Schema: gridex_ediel_rules; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_rules.param(p_rule_id text, p_key text, p_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_ediel_rules.param(p_rule_id text, p_key text, p_at timestamp with time zone) TO service_role;
+
+--
+-- Name: FUNCTION validate_edition(); Type: ACL; Schema: gridex_ediel_rules; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_rules.validate_edition() FROM PUBLIC;
 
 --
 -- Name: FUNCTION actor_current_v1(c uuid, actor uuid, review boolean); Type: ACL; Schema: gridex_ediel_services; Owner: -
@@ -256899,6 +257311,13 @@ REVOKE ALL ON FUNCTION public.gridex_ediel_certificate_trust_read_v1(p_company_i
 GRANT ALL ON FUNCTION public.gridex_ediel_certificate_trust_read_v1(p_company_id uuid, p_environment text, p_receiver_ediel_id text) TO service_role;
 
 --
+-- Name: FUNCTION gridex_ediel_close_z14_reminder_v1(p_company_id uuid, p_request_id uuid, p_closed_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_close_z14_reminder_v1(p_company_id uuid, p_request_id uuid, p_closed_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_close_z14_reminder_v1(p_company_id uuid, p_request_id uuid, p_closed_at timestamp with time zone) TO service_role;
+
+--
 -- Name: FUNCTION gridex_ediel_dsn_attempt_candidates_v1(p_company_id uuid, p_environment text, p_rfc_message_id text, p_final_recipient text, p_mailbox_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -257087,6 +257506,13 @@ REVOKE ALL ON FUNCTION public.gridex_ediel_restriction_personal_segments_v1(p_se
 REVOKE ALL ON FUNCTION public.gridex_ediel_restriction_process_gate_v1(p_company_id uuid, p_outbox_id uuid) FROM PUBLIC;
 
 --
+-- Name: FUNCTION gridex_ediel_rule_edition_status_v1(p_data_hash text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_rule_edition_status_v1(p_data_hash text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_rule_edition_status_v1(p_data_hash text) TO service_role;
+
+--
 -- Name: FUNCTION gridex_ediel_smime_payload_reattribution_v1(p_apply boolean, p_limit integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -257106,6 +257532,13 @@ GRANT ALL ON FUNCTION public.gridex_ediel_transport_attempt_v1(p_input jsonb) TO
 
 REVOKE ALL ON FUNCTION public.gridex_ediel_transport_copy_v1(p_company_id uuid, p_actor_user_id uuid, p_message_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_ediel_transport_copy_v1(p_company_id uuid, p_actor_user_id uuid, p_message_id uuid) TO service_role;
+
+--
+-- Name: FUNCTION gridex_ediel_z14_reminders_v1(p_checked_at timestamp with time zone, p_after_minutes integer, p_limit integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_z14_reminders_v1(p_checked_at timestamp with time zone, p_after_minutes integer, p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_z14_reminders_v1(p_checked_at timestamp with time zone, p_after_minutes integer, p_limit integer) TO service_role;
 
 --
 -- Name: FUNCTION gridex_edifact_cci_cav_value(p_raw text, p_cci_code text); Type: ACL; Schema: public; Owner: -
@@ -257794,13 +258227,6 @@ GRANT ALL ON FUNCTION public.gridex_guard_manual_mail_provenance_v1() TO service
 
 REVOKE ALL ON FUNCTION public.gridex_guard_manual_multi_site_outbox_v2() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_guard_manual_multi_site_outbox_v2() TO service_role;
-
---
--- Name: FUNCTION gridex_guard_manual_supplier_start_floor_v1(); Type: ACL; Schema: public; Owner: -
---
-
-REVOKE ALL ON FUNCTION public.gridex_guard_manual_supplier_start_floor_v1() FROM PUBLIC;
-GRANT ALL ON FUNCTION public.gridex_guard_manual_supplier_start_floor_v1() TO service_role;
 
 --
 -- Name: FUNCTION gridex_guard_manual_supplier_transport_entry_v1(); Type: ACL; Schema: public; Owner: -
@@ -260458,6 +260884,20 @@ REVOKE ALL ON FUNCTION public.gridex_record_website_facility_request_v1(p_compan
 GRANT ALL ON FUNCTION public.gridex_record_website_facility_request_v1(p_company_id uuid, p_application_id uuid, p_request_id uuid, p_actor_user_id uuid, p_next_step text, p_warnings jsonb) TO service_role;
 
 --
+-- Name: FUNCTION gridex_record_z04l_anchor_missing_task_v1(p_company_id uuid, p_request_id uuid, p_checked_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_record_z04l_anchor_missing_task_v1(p_company_id uuid, p_request_id uuid, p_checked_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_record_z04l_anchor_missing_task_v1(p_company_id uuid, p_request_id uuid, p_checked_at timestamp with time zone) TO service_role;
+
+--
+-- Name: FUNCTION gridex_record_z04l_overdue_task_v1(p_company_id uuid, p_request_id uuid, p_checked_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_record_z04l_overdue_task_v1(p_company_id uuid, p_request_id uuid, p_checked_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_record_z04l_overdue_task_v1(p_company_id uuid, p_request_id uuid, p_checked_at timestamp with time zone, p_due_at timestamp with time zone, p_rule_id text, p_edition_hash text, p_period_from date, p_period_mode text) TO service_role;
+
+--
 -- Name: FUNCTION gridex_recover_invoice_file_receipt_v2(p_company_id uuid, p_actor_user_id uuid, p_billing_month text, p_intent_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -262216,6 +262656,13 @@ REVOKE ALL ON FUNCTION public.gridex_yield_e66_readiness_v1(p_company uuid, p_en
 GRANT ALL ON FUNCTION public.gridex_yield_e66_readiness_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_next integer) TO service_role;
 
 --
+-- Name: FUNCTION gridex_z04l_watch_candidates_v1(p_request_types text[], p_min_sent_at timestamp with time zone, p_max_sent_at timestamp with time zone, p_after_sent_at timestamp with time zone, p_after_id uuid, p_limit integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_z04l_watch_candidates_v1(p_request_types text[], p_min_sent_at timestamp with time zone, p_max_sent_at timestamp with time zone, p_after_sent_at timestamp with time zone, p_after_id uuid, p_limit integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_z04l_watch_candidates_v1(p_request_types text[], p_min_sent_at timestamp with time zone, p_max_sent_at timestamp with time zone, p_after_sent_at timestamp with time zone, p_after_id uuid, p_limit integer) TO service_role;
+
+--
 -- Name: FUNCTION guard_ediel_test_run_message_evidence(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -262625,6 +263072,12 @@ GRANT SELECT,UPDATE ON TABLE gridex_metering_method_changes.contract_request_dec
 --
 
 GRANT SELECT,UPDATE ON TABLE gridex_metering_method_changes.events TO gridex_ediel_retention_owner;
+
+--
+-- Name: TABLE editions; Type: ACL; Schema: gridex_ediel_rules; Owner: -
+--
+
+GRANT SELECT ON TABLE gridex_ediel_rules.editions TO service_role;
 
 --
 -- Name: TABLE attempts; Type: ACL; Schema: gridex_ediel_transport; Owner: -
