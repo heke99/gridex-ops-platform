@@ -45,6 +45,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     items: [
       { key: 'dashboard', label: 'Översikt', href: '/admin', description: 'Status, arbetskö och nästa åtgärd', pageKey: 'dashboard' },
       { key: 'work_queue', label: 'Arbetskö', href: '/admin/work-queue', description: 'Kundärenden som kräver åtgärd', pageKey: 'operations.tasks' },
+      { key: 'lagkrav', label: 'Lagkrav mot kund och nät', href: '/admin/operations/lagkrav', description: 'Anmälan av uppsägning och information vid anvisning', pageKey: 'operations.tasks' },
       { key: 'events', label: 'Händelser', href: '/admin/events', description: 'Historik för kunder, anläggningar och avtal', pageKey: 'operations.tasks' },
       { key: 'customer_portfolio', label: 'Portföljöversikt', href: '/admin/analytics/portfolio', description: 'Kunder, fullmakter och förbrukningsprognos för ert bolag', pageKey: 'analytics.workspace' },
     ],
@@ -201,6 +202,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'ediel.bilateral_prodat_sources', label: 'Bilaterala PRODAT-underlag', href: '/admin/ediel/bilateral-prodat-sources', description: 'Original och separat granskning av eget meddelandescope', requiredPermissions: ['communication.read'] },
       { key: 'ediel.customer_record_retention', label: 'Klassbunden gallring', href: '/retention/customer-records', description: 'Separata gallringsunderlag för kundens uppgiftsklasser', requiredPermissions: ['ediel.retention.submit'] },
       { key: 'ediel.agt', label: 'Aktörstester', href: '/admin/ediel/agt', description: 'AGT-status och testpaket', pageKey: 'platform.actor_testing', platformOnly: true },
+      { key: 'ediel.ombud', label: 'Ombud och avtal', href: '/admin/ediel/ombud', description: 'EDI-avtal, mandat per roll och Svk-godkännande', pageKey: 'platform.actor_testing', platformOnly: true },
     ],
   },
   {

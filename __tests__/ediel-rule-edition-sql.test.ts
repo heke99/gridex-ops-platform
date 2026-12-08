@@ -37,8 +37,13 @@ const generator = require('../scripts/generate-ediel-rule-edition-sql.cjs') as {
   buildEdition: (root: string) => { editionHash: string; editionDataHash: string; regler: Record<string, unknown> }
   renderBlock: (edition: unknown) => string
 }
-const MIGRATIONS = ['20261208610000_ediel_rule_editions.sql', '20261208610100_ediel_rule_edition_publish.sql', '20261208710100_ediel_rule_edition_brp_bortfall.sql']
-// En utgåva per publiceringsmigrering; den senaste är gällande.
+const MIGRATIONS = [
+  '20261208610000_ediel_rule_editions.sql',
+  '20261208610100_ediel_rule_edition_publish.sql',
+  '20261208710100_ediel_rule_edition_brp_bortfall.sql',
+  '20261208729000_ediel_rule_edition_s3_kundinfo.sql',
+]
+// Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1
 const migration = (name: string) => readFileSync(path.join(root, 'supabase/migrations', name), 'utf8')
 
@@ -249,8 +254,8 @@ describe('utgåvan är oföränderlig och skrivskyddad', () => {
   it('service_role kan läsa och anropa men inte skriva', async () => {
     await as('service_role', async () => {
       const rows = await db.query<{ edition_hash: string }>('select edition_hash from gridex_ediel_rules.editions')
-      expect(rows.rows.map((row) => row.edition_hash)).toHaveLength(PUBLICERADE)
       expect(rows.rows.map((row) => row.edition_hash).at(-1)).toBe(editionHash())
+      expect(rows.rows).toHaveLength(PUBLICERADE)
       const value = await db.query<{ v: number }>(`select (gridex_ediel_rules.param('ACK-FRIST-30MIN','langd',now()))::integer as v`)
       expect(value.rows[0].v).toBe(30)
     })

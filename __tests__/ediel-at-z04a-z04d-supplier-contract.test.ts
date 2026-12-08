@@ -3,6 +3,7 @@
 // source admission, legal ground, field 319, durable periods or persisted ACKs,
 // so neither whole acceptance ID is tagged or promoted by this suite.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+const assignedInfo = vi.hoisted(() => vi.fn(async () => ({ notice: 'queued', schedule: 'created' })))
 import { applyInboundBusinessStateMachine } from '@/lib/ediel/flows/inboundBusinessStateMachine'
 import { applySupplyMarketSource, type SupplyMarketResult } from '@/lib/ediel/flows/supplyMarketTransition'
 import { decideProdatLifecycle } from '@/lib/ediel/stateMachines/prodatLifecycle'
@@ -13,6 +14,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from:
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.event }))
 vi.mock('@/lib/website/customerApplicationWorkflowBridge', () => ({ transitionCorrelatedCustomerApplicationWorkflow: io.workflow }))
 vi.mock('@/lib/customer-notifications/notificationOrchestrator', () => ({ enqueueCustomerLifecycleNotification: io.notification }))
+// G2-ANVISAD-INFO: informationen vid anvisning har en egen svit (ediel-s3-anvisad-information.test.ts).
+vi.mock('@/lib/customer-notifications/assignedSupplyInformation', () => ({ startAssignedSupplyInformation: assignedInfo }))
 
 const cases = [
   { subtype: 'A', reason: 'Z26', outcome: 'assigned_supply_started', process: 'assigned_supply' },
@@ -68,6 +71,11 @@ describe.each(cases)('Z04$subtype supplier consumer', ({ subtype, reason, outcom
     expect(io.workflow).not.toHaveBeenCalled()
     expect(io.notification).not.toHaveBeenCalled()
     expect(io.event).toHaveBeenCalledTimes(1)
+    // G2-ANVISAD-INFO: bara en anvisning (Z04A) informerar kunden; mottagningsplikt (Z04D) gör det inte.
+    if (subtype === 'A') {
+      expect(assignedInfo).toHaveBeenCalledExactlyOnceWith({ companyId: row.company_id, customerId: row.customer_id, siteId: null,
+        meteringPointId: null, sourceMessageId: row.id, assignedAt: '2026-10-01T12:00:00Z' })
+    } else expect(assignedInfo).not.toHaveBeenCalled()
   })
 
   it('reuses the native result already committed in this reception without a second apply', async () => {

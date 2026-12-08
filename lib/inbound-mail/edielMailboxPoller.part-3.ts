@@ -5,6 +5,7 @@
 
 import { createInboundOverdueTasks } from "@/lib/inbound-mail/inboundOverdueMonitor"
 import { watchBrpLossDeadlines } from "@/lib/ediel/brpLoss"
+import { watchGridTerminationNotices } from "@/lib/customer-contracts/terminationGridNotice"
 
 
 import type { InboundEngineRunResult } from './edielMailboxPoller.part-1'
@@ -108,6 +109,10 @@ export async function runInboundEdielMailEngine(
   // efter fristen. Ett fel här stoppar inte pollningen; uppgifterna finns kvar.
   await watchBrpLossDeadlines().catch((error: unknown) => {
     console.warn("[brp-loss-watch] Bevakningen kunde inte köras", error instanceof Error ? error.message : error);
+  });
+  // G2-UPPSAGNING-2027: bevakningen av anmälan till nätföretaget körs med samma cykel.
+  await watchGridTerminationNotices({ checkedAt: new Date().toISOString() }).catch((error) => {
+    console.warn("[inbound-overdue] Bevakningen av uppsägningsanmälan kunde inte köras", error);
   });
   const inboundEmailMessageIds = results.flatMap(
     (item) => item.inboundEmailMessageIds,

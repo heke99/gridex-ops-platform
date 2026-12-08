@@ -35,6 +35,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     return query
   },
   rpc: async (name: string, params: Record<string, unknown>) => {
+    // G2-UPPSAGNING-2027: en uppsägning från 2027 skapar anmälningsuppgiften (egen svit).
+    if (name === 'gridex_record_termination_grid_notice_task_v1') return { data: 'created', error: null }
     if (name !== 'gridex_record_customer_contract_event_v1') throw new Error('Unexpected unit command')
     pricingFixture.noticeCommands.push({ ...params })
     return { data: { event: { id: 'unit-event' } }, error: null }
