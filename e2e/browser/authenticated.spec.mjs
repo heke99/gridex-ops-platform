@@ -42,9 +42,10 @@ test('staging user logs in and traverses dashboard, operations and customers', a
   // An aborted login server action is decided after login: it is accepted only
   // when its response carried a redirect that the page then followed.
   const abortedLoginActions = []
+  let loginActionsSettled = false
   page.on('requestfailed', (request) => {
     if (isAbortedRscPrefetch(request, baseUrl)) ignoredRequests.push(ignoredRequestEvidence(request))
-    else if (isLoginActionRequest(request, baseUrl) && request.failure()?.errorText === ABORTED_ERROR_TEXT) abortedLoginActions.push(ignoredRequestEvidence(request))
+    else if (!loginActionsSettled && isLoginActionRequest(request, baseUrl) && request.failure()?.errorText === ABORTED_ERROR_TEXT) abortedLoginActions.push(ignoredRequestEvidence(request))
     else browserFailures.push('request_failed')
   })
 
@@ -65,9 +66,12 @@ test('staging user logs in and traverses dashboard, operations and customers', a
   const loginRedirect = (await loginResponse.allHeaders())['x-action-redirect'] ?? ''
   expect(loginRedirect, 'login server action redirect header').toMatch(/^\/(?!\/)[^;\s]*(;(push|replace))?$/)
   const loginTarget = new URL(loginRedirect.split(';')[0], baseUrl)
+  expect(loginTarget.pathname.startsWith('/login'), 'login server action redirected back to /login').toBe(false)
   await page.waitForURL((url) => url.pathname === loginTarget.pathname, { timeout: 30_000 })
   expect(abortedLoginActions.length, 'at most one aborted login server action').toBeLessThanOrEqual(1)
   ignoredRequests.push(...abortedLoginActions.map((evidence) => ({ ...evidence, accepted_because: 'redirect_followed' })))
+  // A login action abort reported after this point is an ordinary failure.
+  loginActionsSettled = true
 
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 })
   await expectApplicationPage(page, '/dashboard')
