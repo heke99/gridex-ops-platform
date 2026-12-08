@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
+import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { scanCompanyDataQuality } from '@/lib/analytics/dataQuality'
 import { readAnalyticsMonth } from '@/lib/analytics/utils'
 
@@ -12,12 +13,14 @@ export async function POST(request: NextRequest) {
   if (month === null) {
     return NextResponse.json({ ok: false, error: 'Månaden måste anges som ÅÅÅÅ-MM.' }, { status: 400 })
   }
-  const companies = await listAnalyticsCompanyIds()
-  const results = []
-  for (const companyId of companies) {
-    results.push({ companyId, ...(await scanCompanyDataQuality(companyId, month)) })
+  let companies: string[]
+  try {
+    companies = await listAnalyticsCompanyIds()
+  } catch (error) {
+    return analyticsCronFailure('data-quality/scan', error)
   }
-  return NextResponse.json({ ok: true, month, results })
+  const { results, failed } = await runAnalyticsCompanyBatch('data-quality/scan', companies, (companyId) => scanCompanyDataQuality(companyId, month))
+  return analyticsCronResponse({ month, results, failed })
 }
 
 export async function GET(request: NextRequest) {

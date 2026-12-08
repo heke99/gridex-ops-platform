@@ -53,7 +53,11 @@ export async function GET(request: NextRequest) {
     if (retryCandidates.error) throw retryCandidates.error
     const retryable = retryCandidates.data?.find((run) => importMetadata(run.metadata).reconciliation_status === 'failed_retryable')
     if (retryable?.id) {
-      const retryResult = await retrySvkGridOwnerReconciliation(String(retryable.id))
+      const retryResult = await retrySvkGridOwnerReconciliation(String(retryable.id), { automatic: true })
+      if (retryResult.error === 'reconciliation_retry_not_due') {
+        // JOBS-03: the reconciliation still has priority, but waits out its backoff.
+        return NextResponse.json({ ok: true, resumed: false, started: false, reconciliation_retry: false, reason: 'reconciliation_retry_backoff', run_id: retryResult.runId })
+      }
       return NextResponse.json(
         { ok: retryResult.ok, resumed: false, started: false, reconciliation_retry: true, result: retryResult },
         { status: retryResult.ok ? 200 : 502 },

@@ -57,7 +57,9 @@ vi.mock('@/lib/api/strictRequest', async (importOriginal) => ({
 }))
 
 function customer(id: string, companyId = COMPANY_A, overrides: Row = {}): Row {
-  return { id, company_id: companyId, customer_number: id, email: 'customer@example.test', personal_number: '199001011234', org_number: null, ...overrides }
+  const row: Row = { id, company_id: companyId, customer_number: id, email: 'customer@example.test', personal_number: '199001011234', org_number: null, ...overrides }
+  // customers.normalized_email is the stored generated column lower(btrim(email)).
+  return { ...row, normalized_email: String(row.email ?? '').trim().toLowerCase() || null }
 }
 
 async function sync(factors: Row = {}) {
