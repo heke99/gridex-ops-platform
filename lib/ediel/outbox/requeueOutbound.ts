@@ -4,7 +4,7 @@
 // Originalet ändras aldrig; ersättningen journalförs av databasen.
 import { supabaseService } from '@/lib/supabase/service'
 import { buildEdielInterchangeReference } from '@/lib/ediel/core/referenceRegistry'
-import { isRequeueableOutboundStatus, reissueEdifactInterchangeReference } from '@/lib/ediel/outbox/interchangeReissue'
+import { isRequeueableOutboundStatus, readEdifactInterchangeReference, renewEdifactWireReferences } from '@/lib/ediel/outbox/interchangeReissue'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -30,8 +30,10 @@ export async function requeueEdielOutboundWithNewInterchange(input: {
   if (!message || message.direction !== 'outbound' || typeof message.raw_payload !== 'string') throw new Error('ediel_requeue_message_not_found')
   if (!isRequeueableOutboundStatus(outbox.status) && message.status !== 'delivery_uncertain') throw new Error('ediel_requeue_status_not_requeueable')
 
-  const reference = allocateReference()
-  const rawPayload = reissueEdifactInterchangeReference(message.raw_payload, reference)
+  // Alla egna reserverade referenser förnyas (UNB, UNH, BGM, IDE, RFF+DM);
+  // databasen kontrollerar att innehållet i övrigt är originalets.
+  const { rawPayload } = renewEdifactWireReferences(message.raw_payload, allocateReference)
+  const reference = readEdifactInterchangeReference(rawPayload)
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as Rpc
   const { data, error } = await rpc('ediel_requeue_outbound_new_interchange_v1', {
     p_company_id: input.companyId, p_outbox_id: input.outboxId, p_actor_user_id: input.actorUserId,

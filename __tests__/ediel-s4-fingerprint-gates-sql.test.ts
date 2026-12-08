@@ -5,8 +5,10 @@
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { computeEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerprint'
+import { readEdifactInterchangeReference, reissueEdifactInterchangeReference, renewEdifactWireReferences } from '@/lib/ediel/outbox/interchangeReissue'
 
 const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
 const uid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
@@ -27,7 +29,7 @@ const receipt = (releaseSha: string, ci: string, deployment: string, comps = com
 const requireSend = (msg = message) => db.query('select public.ediel_require_scoped_capability_for_message_v1($1,$2)', [company, msg])
 
 beforeAll(async () => {
-  db = new PGlite()
+  db = new PGlite({ extensions: { btree_gist } })
   await db.exec(`create role anon;create role authenticated;create role service_role;create schema extensions;create schema gridex_utilts_binding;create schema auth;
    create function auth.uid() returns uuid language sql stable as 'select null::uuid';
    create function extensions.digest(bytea,text) returns bytea language sql immutable as 'select sha256($1)';
@@ -72,7 +74,16 @@ beforeAll(async () => {
   await db.exec(`alter table ediel_messages add column interchange_reference text, add column related_message_id uuid, add column created_at timestamptz not null default now();
    create table public.ediel_outbox(id uuid primary key default gen_random_uuid(),company_id uuid,ediel_message_id uuid not null,status text not null,lock_key text not null unique,payload jsonb not null default '{}',attempts integer not null default 0,last_error text,queued_at timestamptz,created_by uuid,updated_by uuid,created_at timestamptz not null default now());
    alter table tenant_counterparty_relations add column mandate_roles text[] not null default array[]::text[]`)
+  // Verkliga insert-objekt på ediel_messages: namnrymdstriggern och de unika
+  // indexen/uteslutningsvillkoret för affärskälla och kvittens, ur sina migreringar.
+  await db.exec(`alter table ediel_messages add column outbound_request_id uuid, add column receiver_ediel_id text, add column message_version text,
+   add column transaction_reference text, add column message_reference text, add primary key (id);create extension if not exists btree_gist schema extensions`)
+  for (const name of ['20260930171116_ediel_wire_reference_namespace.sql', '20261002233500_ediel_wire_namespace_aperak_message_level_bgm.sql']) await db.exec(migration(name))
+  const scope = migration('20261009121545_ediel_source_bound_ack_origination_index.sql')
+  const constant = (tag: string) => scope.slice(scope.indexOf(`$${tag}$`) + tag.length + 2, scope.indexOf(`$${tag}$`, scope.indexOf(`$${tag}$`) + 1))
+  await db.exec(`${constant('post')};${constant('ack')};${constant('ddl')}`)
   await db.exec(migration('20261208801000_ediel_requeue_new_interchange.sql'))
+  await db.exec(migration('20261208802000_ediel_requeue_wire_references.sql'))
   await db.exec(`insert into companies values('${company}'),('${otherCompany}');insert into platform_runtime_readiness values(true,true);
    insert into ediel_messages values('${message}','${company}','production','outbound','PRODAT','Z01',repeat('a',64),'UNB+UNOC:3+54321:14+91101:14+260930:1200+I++23-DDQ-PRODAT''UNH+1+PRODAT:D:97A:UN:E2SE6A''BGM+Z01+DOC+9''CCI++Z13''CAV+Z22''','${uid(4)}','${uid(5)}','${uid(100)}','${uid(101)}',null,'queued','{}');
    insert into ediel_rule_packs values('${uid(100)}','PRODAT','electricity','active',repeat('a',64),'26.A','3','2000-01-01',null);
@@ -234,46 +245,85 @@ it('fingeravtrycket i SQL är samma som i TypeScript', async () => {
   expect(fingerprint).toBe(createHash('sha256').update(JSON.stringify({ bundleHash: components.bundleHash, editionHash: components.editionHash, migrationHead: components.migrationHead })).digest('hex'))
 })
 
-describe('köa om med nytt UNB/0020', () => {
-  const original = uid(800), outbox = uid(801), operator = uid(802)
-  const raw = "UNB+UNOC:3+54321:14+91101:14+261208:1200+OLDREF++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z01+DOC+9'UNT+3+1'UNZ+1+OLDREF'"
-  const requeue = (newRaw: string, ref: string, actor = operator, box = outbox, c = company) => db.query<{ r: { messageId: string; outboxId: string } }>(
+describe('köa om med nya trådreferenser genom de verkliga insert-triggrarna', () => {
+  // Namnrymdstriggern (20260930171116 och följande), ux_ediel_outbound_source,
+  // ux_ediel_ack_related och ediel_ack_business_legacy_scope_excl är de verkliga
+  // objekten ur sina migreringar. Inga RPC:er är mockade.
+  const original = uid(800), outbox = uid(801), operator = uid(802), request = uid(803)
+  const raw = "UNB+UNOC:3+54321:14+91101:14+261208:1200+OLDREF++23-DDQ-PRODAT'UNH+OLDUNH+PRODAT:D:97A:UN:E2SE6A'BGM+Z01+DOC800+9'IDE+24+TX800'RFF+DM:OWN800'UNT+5+OLDUNH'UNZ+1+OLDREF'"
+  let counter = 0
+  const allocate = () => `R${String(++counter).padStart(6, '0')}N`
+  const requeue = (newRaw: string, ref: string, actor = operator, box = outbox, c = company) => db.query<{ r: { messageId: string; outboxId: string; renewedReferences: Record<string, string> } }>(
     'select public.ediel_requeue_outbound_new_interchange_v1($1,$2,$3,$4,$5,$6) r', [c, box, actor, newRaw, ref, 'Mottagaren svarade inte'])
   beforeAll(async () => {
-    await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,interchange_reference,parsed_payload) values($1,$2,'production','outbound','PRODAT','Z01',$3,'failed','OLDREF','{"k":1}')`, [original, company, raw])
+    await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,interchange_reference,message_reference,transaction_reference,outbound_request_id,receiver_ediel_id,message_version,parsed_payload)
+      values($1,$2,'production','outbound','PRODAT','Z01',$3,'failed','OLDREF','OLDUNH','TX800',$4,'91101','E2SE6A','{"k":1}')`, [original, company, raw, request])
     await db.query(`insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,last_error,attempts) values($1,$2,$3,'failed','orig-lock','smtp 550',3)`, [outbox, company, original])
     await db.query(`insert into user_profiles values($1,'active')`, [operator])
   })
 
+  it('namnrymdstriggern avvisar en kopia som bara byter UNB/0020', async () => {
+    await expect(db.query(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status) values($1,$2,'production','outbound','PRODAT','Z01',$3,'queued')`,
+      [uid(899), company, reissueEdifactInterchangeReference(raw, 'ONLYUNB')])).rejects.toThrow(/ediel_wire_reference/)
+  })
+
   it('kräver operatör med medlemskap och sändbehörighet i just detta bolag', async () => {
-    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF1'), 'NEWREF1')).rejects.toThrow(/ediel_requeue_actor_forbidden/)
+    const renewed = renewEdifactWireReferences(raw, allocate).rawPayload
+    await expect(requeue(renewed, readEdifactInterchangeReference(renewed))).rejects.toThrow(/ediel_requeue_actor_forbidden/)
     await db.query(`insert into company_memberships values($1,$2,'active',true)`, [otherCompany, operator])
     await db.query(`insert into company_permissions_fixture values($1,$2,'communication.send')`, [otherCompany, operator])
-    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF1'), 'NEWREF1')).rejects.toThrow(/ediel_requeue_actor_forbidden/)
-    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF1'), 'NEWREF1', operator, outbox, otherCompany)).rejects.toThrow(/ediel_requeue_outbox_not_found/)
+    await expect(requeue(renewed, readEdifactInterchangeReference(renewed))).rejects.toThrow(/ediel_requeue_actor_forbidden/)
+    await expect(requeue(renewed, readEdifactInterchangeReference(renewed), operator, outbox, otherCompany)).rejects.toThrow(/ediel_requeue_outbox_not_found/)
     await db.query(`insert into company_memberships values($1,$2,'active',true)`, [company, operator])
     await db.query(`insert into company_permissions_fixture values($1,$2,'communication.send')`, [company, operator])
   })
 
-  it('vägrar återanvänt id och ändrat affärsinnehåll', async () => {
-    await expect(requeue(raw, 'OLDREF')).rejects.toThrow(/interchange_reference_not_new/)
-    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF1').replace('BGM+Z01+DOC', 'BGM+Z01+XXX'), 'NEWREF1')).rejects.toThrow(/interchange_reference_not_new/)
+  it('vägrar återanvända referenser och ändrat affärsinnehåll', async () => {
+    await expect(requeue(raw, 'OLDREF')).rejects.toThrow(/wire_references_not_new/)
+    const onlyUnb = reissueEdifactInterchangeReference(raw, 'ONLYUNB2')
+    await expect(requeue(onlyUnb, 'ONLYUNB2')).rejects.toThrow(/wire_references_not_new|business_content_changed/)
+    const changed = renewEdifactWireReferences(raw.replace('BGM+Z01', 'BGM+Z03'), allocate).rawPayload
+    await expect(requeue(changed, readEdifactInterchangeReference(changed))).rejects.toThrow(/business_content_changed/)
   })
 
-  it('skapar nytt meddelande och ny outbox-post, länkar och journalför, originalet orört', async () => {
+  it('skapar nytt meddelande och ny outbox-post genom triggrar och unika index, originalet orört', async () => {
     const snapshot = async () => (await db.query('select to_jsonb(m)::text m from ediel_messages m where id=$1 union all select to_jsonb(o)::text from ediel_outbox o where id=$2', [original, outbox])).rows
     const before = await snapshot()
-    const result = (await requeue(raw.replaceAll('OLDREF', 'NEWREF1'), 'NEWREF1')).rows[0].r
+    const { rawPayload, renewed } = renewEdifactWireReferences(raw, allocate)
+    const result = (await requeue(rawPayload, readEdifactInterchangeReference(rawPayload))).rows[0].r
     expect(await snapshot()).toEqual(before)
-    const created = (await db.query<Record<string, unknown>>('select status,interchange_reference,related_message_id,raw_payload,parsed_payload,company_id from ediel_messages where id=$1', [result.messageId])).rows[0]
-    expect(created).toMatchObject({ status: 'queued', interchange_reference: 'NEWREF1', related_message_id: original, company_id: company, parsed_payload: { k: 1 } })
-    expect(String(created.raw_payload).replaceAll('NEWREF1', 'OLDREF')).toBe(raw)
+    expect(result.renewedReferences).toEqual(renewed)
+    const created = (await db.query<Record<string, unknown>>('select status,interchange_reference,message_reference,transaction_reference,related_message_id,requeue_of_message_id,outbound_request_id,raw_payload,parsed_payload from ediel_messages where id=$1', [result.messageId])).rows[0]
+    expect(created).toMatchObject({ status: 'queued', interchange_reference: renewed.OLDREF, message_reference: renewed.OLDUNH, transaction_reference: renewed.TX800,
+      related_message_id: null, requeue_of_message_id: original, outbound_request_id: request, parsed_payload: { k: 1 } })
+    let restored = String(created.raw_payload)
+    for (const [old, fresh] of Object.entries(renewed)) restored = restored.replaceAll(fresh, old)
+    expect(restored).toBe(raw)
+    const reservations = (await db.query<{ n: number }>('select count(*)::int n from gridex_ediel_wire_namespace.reservations where source_message_id=$1', [result.messageId])).rows[0].n
+    expect(reservations).toBe(5)
     const box = (await db.query<Record<string, unknown>>('select status,ediel_message_id,attempts,last_error,payload from ediel_outbox where id=$1', [result.outboxId])).rows[0]
     expect(box).toMatchObject({ status: 'queued', ediel_message_id: result.messageId, attempts: 0, last_error: null, payload: { requeueOfOutboxId: outbox } })
     const journal = (await db.query<Record<string, unknown>>('select original_status,original_interchange_reference,new_interchange_reference,actor_user_id from ediel_outbound_requeues where original_message_id=$1', [original])).rows
-    expect(journal).toEqual([{ original_status: 'failed', original_interchange_reference: 'OLDREF', new_interchange_reference: 'NEWREF1', actor_user_id: operator }])
-    await expect(requeue(raw.replaceAll('OLDREF', 'NEWREF2'), 'NEWREF2')).rejects.toThrow(/already_superseded/)
+    expect(journal).toEqual([{ original_status: 'failed', original_interchange_reference: 'OLDREF', new_interchange_reference: renewed.OLDREF, actor_user_id: operator }])
+    const again = renewEdifactWireReferences(raw, allocate).rawPayload
+    await expect(requeue(again, readEdifactInterchangeReference(again))).rejects.toThrow(/already_superseded/)
     await expect(db.exec('delete from ediel_outbound_requeues')).rejects.toThrow(/ediel_scoped_evidence_immutable/)
+    // Utan ersättningsmarkering gäller affärskällans unika index fortfarande.
+    await expect(db.query(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,status,outbound_request_id,receiver_ediel_id,message_version) values($1,$2,'production','outbound','PRODAT','Z01','draft',$3,'91101','E2SE6A')`, [uid(898), company, request]))
+      .rejects.toThrow(/ux_ediel_outbound_source|duplicate key/)
+  })
+
+  it('en kvittens behåller länken till det kvitterade meddelandet', async () => {
+    const inbound = uid(810), ack = uid(811), ackBox = uid(812)
+    const ackRaw = "UNB+UNOC:3+54321:14+91101:14+261208:1300+ACKREF++23-DDQ-PRODAT'UNH+ACKUNH+APERAK:D:96A:UN:E2SE6A'BGM+++27'RFF+ACE:IN810'UNT+4+ACKUNH'UNZ+1+ACKREF'"
+    await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,status) values($1,$2,'production','inbound','PRODAT','Z01','received')`, [inbound, company])
+    await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,interchange_reference,related_message_id,outbound_request_id,receiver_ediel_id,transaction_reference)
+      values($1,$2,'production','outbound','APERAK','APERAK',$3,'failed','ACKREF',$4,$5,'91101','IN810')`, [ack, company, ackRaw, inbound, request])
+    await db.query(`insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key) values($1,$2,$3,'blocked','ack-lock')`, [ackBox, company, ack])
+    const renewed = renewEdifactWireReferences(ackRaw, allocate).rawPayload
+    const result = (await requeue(renewed, readEdifactInterchangeReference(renewed), operator, ackBox)).rows[0].r
+    const created = (await db.query<Record<string, unknown>>('select related_message_id,requeue_of_message_id,transaction_reference from ediel_messages where id=$1', [result.messageId])).rows[0]
+    expect(created).toEqual({ related_message_id: inbound, requeue_of_message_id: ack, transaction_reference: 'IN810' })
   })
 
   it('en köad sändning kan inte köas om', async () => {

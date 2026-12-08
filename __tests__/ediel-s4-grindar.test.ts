@@ -242,9 +242,9 @@ describe('operatörsåtgärden köa om', () => {
     const from = vi.spyOn(supabaseService as unknown as { from: (t: string) => unknown }, 'from').mockImplementation(single)
     try {
       io.rpc.mockResolvedValue({ data: { requeueId: 'q', messageId: 'new', outboxId: 'newbox', interchangeReference: 'NEWREF' }, error: null })
-      await requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, () => 'NEWREF')
+      await requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, (() => { const refs = ['NEWREF', 'NEWUNH']; return () => refs.shift() ?? 'EXTRA' })())
       expect(io.rpc).toHaveBeenCalledWith('ediel_requeue_outbound_new_interchange_v1', expect.objectContaining({
-        p_company_id: company, p_outbox_id: outboxId, p_new_interchange_reference: 'NEWREF', p_new_raw_payload: raw.replaceAll('OLDREF', 'NEWREF') }))
+        p_company_id: company, p_outbox_id: outboxId, p_new_interchange_reference: 'NEWREF', p_new_raw_payload: raw.replaceAll('OLDREF', 'NEWREF').replace('UNH+1+', 'UNH+NEWUNH+').replace('UNT+2+1', 'UNT+2+NEWUNH') }))
       rows.ediel_outbox = { ...rows.ediel_outbox, status: 'sent' }
       await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, () => 'NEWREF'))
         .rejects.toThrow('ediel_requeue_status_not_requeueable')

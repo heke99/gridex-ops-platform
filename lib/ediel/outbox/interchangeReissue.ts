@@ -77,3 +77,53 @@ export function assertNewInterchangeReference(input: { originalReference: string
   if (!resend) throw new Error('ediel_interchange_reference_unreadable')
   if (input.originalReference?.trim() && input.originalReference.trim() === resend) throw new Error('ediel_interchange_reference_reused')
 }
+
+/**
+ * Förnyar alla egna referenser som namnrymdstriggern reserverar per avsändare
+ * (gridex_ediel_wire_namespace.keys): UNB/0020 (och UNZ), UNH/0062 (och UNT),
+ * BGM/1004, varje IDE och RFF+DM. En omsändning är en ny överföring och ett nytt
+ * dokument: originalet kan redan ha nått mottagaren, så BGM/IDE återanvänds inte.
+ * Samma gamla värde får samma nya värde; allt annat är byte för byte oförändrat.
+ */
+export function renewEdifactWireReferences(raw: string, allocate: () => string): { rawPayload: string; renewed: Record<string, string> } {
+  const s = syntax(raw)
+  const renewed: Record<string, string> = {}
+  const fresh = (old: string) => {
+    if (!renewed[old]) {
+      const value = allocate()
+      if (!REFERENCE.test(value) || raw.includes(value) || Object.values(renewed).includes(value)) throw new Error('ediel_interchange_reference_invalid')
+      renewed[old] = value
+    }
+    return renewed[old]
+  }
+  const setComponent = (element: string, index: number) => {
+    const components = split(element, s.component, s.release)
+    if (components.length <= index || !components[index]) return element
+    components[index] = fresh(components[index])
+    return components.join(s.component)
+  }
+  const rewritten = split(s.body, s.segment, s.release).map((segment) => {
+    const lead = /^[\r\n]*/.exec(segment)?.[0] ?? ''
+    const elements = split(segment.slice(lead.length), s.element, s.release)
+    switch (elements[0]) {
+      case 'UNB': if (elements[5]) elements[5] = setComponent(elements[5], 0); break
+      case 'UNZ': if (elements[2]) elements[2] = setComponent(elements[2], 0); break
+      case 'UNH': if (elements[1]) elements[1] = setComponent(elements[1], 0); break
+      case 'UNT': if (elements[2]) elements[2] = setComponent(elements[2], 0); break
+      case 'BGM': if (elements[2]) elements[2] = setComponent(elements[2], 0); break
+      case 'IDE': if (elements[2]) elements[2] = setComponent(elements[2], 0); break
+      case 'RFF': {
+        const qualifier = split(elements[1] ?? '', s.component, s.release)
+        if (qualifier[0] !== 'DM') return segment
+        if (qualifier[1]) elements[1] = setComponent(elements[1], 1)
+        else if (elements[2]) elements[2] = setComponent(elements[2], 0)
+        break
+      }
+      default: return segment
+    }
+    return lead + elements.join(s.element)
+  })
+  const rawPayload = s.prefix + rewritten.join(s.segment)
+  readEdifactInterchangeReference(rawPayload)
+  return { rawPayload, renewed }
+}

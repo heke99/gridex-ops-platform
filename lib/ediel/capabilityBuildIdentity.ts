@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
 /**
  * Byggets bidrag till förmågefingeravtrycket: senaste migrering och hash av
- * Ediel-källkoden. Körs bara i byggsteget (next.config.ts), aldrig i en
+ * Ediel-källkoden (lib/ediel, lib/inbound-mail och Ediel-routerna under app/api). Körs bara i byggsteget (next.config.ts), aldrig i en
  * request. Tester och genererade testfixturer ingår inte, så en ändring som
  * bara rör tester ger samma fingeravtryck.
  */
 export type EdielBuildIdentity = { migrationHead: string; bundleHash: string }
+
+// Ediel-koden: motor, inkommande post och alla Ediel-routes (API och cron).
+const EDIEL_SOURCE_ROOTS = [['lib', 'ediel'], ['lib', 'inbound-mail'], ['app', 'api', 'ediel'], ['app', 'api', 'admin', 'ediel'], ['app', 'api', 'cron', 'ediel'], ['app', 'api', 'internal', 'ediel']]
 
 const MIGRATION_FILE = /^(\d{14})_[A-Za-z0-9_]+\.sql$/
 const SOURCE_FILE = /\.(ts|tsx|cjs|mjs|js|json)$/
@@ -36,7 +39,10 @@ export function computeEdielBuildIdentity(rootDir: string): EdielBuildIdentity {
   const migrationHead = heads.at(-1)
   if (!migrationHead) throw new Error('ediel_capability_migration_head_missing')
   const hash = createHash('sha256')
-  const files = sourceFiles(join(rootDir, 'lib', 'ediel'))
+  const files = EDIEL_SOURCE_ROOTS.flatMap((parts) => {
+    const dir = join(rootDir, ...parts)
+    return existsSync(dir) ? sourceFiles(dir) : []
+  })
     .map((path) => ({ path, name: relative(rootDir, path).split(sep).join('/') }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   for (const file of files) {
