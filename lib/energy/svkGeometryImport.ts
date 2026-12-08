@@ -260,12 +260,21 @@ export async function retrySvkGridOwnerReconciliation(
 
   const attempts = reconciliationAttempts(metadata) + 1
   const attemptedAt = now.toISOString()
+  const terminal = attempts >= SVK_RECONCILIATION_MAX_ATTEMPTS
+  // Claim the attempt before running it: if a later write fails, the attempt is still
+  // counted, so the automatic retry keeps its backoff and still reaches needs_review.
+  const claimedMetadata = {
+    ...metadata,
+    reconciliation_status: terminal ? 'needs_review' : 'failed_retryable',
+    reconciliation_attempts: attempts,
+    reconciliation_last_attempt_at: attemptedAt,
+  }
+  await writeSvkImportRunOrThrow(runId, { metadata: claimedMetadata })
   const { error: reconciliationError } = await supabaseService.rpc('gridex_reconcile_grid_owner_mappings_v1', {
     p_apply: true,
   })
   if (reconciliationError) {
     const failure = serializeSvkImportError(reconciliationError)
-    const terminal = attempts >= SVK_RECONCILIATION_MAX_ATTEMPTS
     console.error('[svk-geometry-import] grid-owner reconciliation retry failed', {
       event: 'svk_reconciliation_retry_failed',
       runId,
@@ -278,12 +287,7 @@ export async function retrySvkGridOwnerReconciliation(
       status: 'failed',
       completed_at: attemptedAt,
       error_log: [failure],
-      metadata: {
-        ...metadata,
-        reconciliation_status: terminal ? 'needs_review' : 'failed_retryable',
-        reconciliation_attempts: attempts,
-        reconciliation_last_attempt_at: attemptedAt,
-      },
+      metadata: claimedMetadata,
     })
     return { ok: false, runId, error: reconciliationError.message }
   }
@@ -293,7 +297,7 @@ export async function retrySvkGridOwnerReconciliation(
     completed_at: attemptedAt,
     error_log: [],
     metadata: {
-      ...metadata,
+      ...claimedMetadata,
       reconciliation_status: 'completed',
       reconciliation_attempts: attempts,
       reconciliation_completed_at: attemptedAt,
@@ -336,6 +340,9 @@ export async function runSvkGeometryImport(input: {
   queryUrl.searchParams.set('orderByFields', 'OBJECTID ASC')
   queryUrl.searchParams.set('outSR', '4326')
 
+  // Set once the geodata is promoted: from then on any failure leaves a reconciliation
+  // that the cron must retry, so the catch below records it as failed_retryable.
+  let pendingReconciliationMetadata: Record<string, unknown> | null = null
   try {
     const response = await withDependencyCircuit('svk.arcgis', () => fetch(queryUrl.toString(), {
       cache: 'no-store',
@@ -396,6 +403,16 @@ export async function runSvkGeometryImport(input: {
         p_geodata_version_id: geodata.id,
       })
       if (promoteError) throw promoteError
+      pendingReconciliationMetadata = {
+        service_url: serviceUrl,
+        layer_id: layerId,
+        page_size: limit,
+        next_offset: nextOffset,
+        has_more: false,
+        geodata_version: geodata.versionKey,
+        reconciliation_status: 'failed_retryable',
+        reconciliation_attempts: 1,
+      }
 
       const { error: reconciliationError } = await supabaseService.rpc('gridex_reconcile_grid_owner_mappings_v1', {
         p_apply: true,
@@ -408,17 +425,7 @@ export async function runSvkGeometryImport(input: {
           status: 'failed',
           completed_at: failedAt,
           error_log: [reconciliationFailure],
-          metadata: {
-            service_url: serviceUrl,
-            layer_id: layerId,
-            page_size: limit,
-            next_offset: nextOffset,
-            has_more: false,
-            geodata_version: geodata.versionKey,
-            reconciliation_status: 'failed_retryable',
-            reconciliation_attempts: 1,
-            reconciliation_last_attempt_at: failedAt,
-          },
+          metadata: { ...pendingReconciliationMetadata, reconciliation_last_attempt_at: failedAt },
         })
         return {
           ok: false,
@@ -436,16 +443,28 @@ export async function runSvkGeometryImport(input: {
   } catch (error) {
     const now = new Date().toISOString()
     const failure = serializeSvkImportError(error)
-    await updateSvkImportRun(runId, {
-      status: 'failed',
-      completed_at: now,
-      error_log: [failure],
-    })
-    await supabaseService
-      .from('energy_geodata_versions')
-      .update({ status: 'failed', coverage_status: 'failed', completed_at: now, updated_at: now })
-      .eq('id', geodata.id)
-      .eq('status', 'importing')
+    // Best effort: the original error is always rethrown, even if these writes fail.
+    try {
+      await updateSvkImportRun(runId, {
+        status: 'failed',
+        completed_at: now,
+        error_log: [failure],
+        ...(pendingReconciliationMetadata
+          ? { metadata: { ...pendingReconciliationMetadata, reconciliation_last_attempt_at: now } }
+          : {}),
+      })
+      await supabaseService
+        .from('energy_geodata_versions')
+        .update({ status: 'failed', coverage_status: 'failed', completed_at: now, updated_at: now })
+        .eq('id', geodata.id)
+        .eq('status', 'importing')
+    } catch (writeError) {
+      console.error('[svk-geometry-import] could not record import failure', {
+        event: 'svk_import_failure_write_failed',
+        runId,
+        code: (writeError as { code?: unknown } | null)?.code ?? null,
+      })
+    }
     throw error
   }
 }
