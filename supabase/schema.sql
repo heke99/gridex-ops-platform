@@ -8469,6 +8469,39 @@ BEGIN
 END $_$;
 
 --
+-- Name: loss_restoration_receipt_v1(uuid, text, uuid, timestamp with time zone); Type: FUNCTION; Schema: gridex_brp_changes; Owner: -
+--
+
+CREATE FUNCTION gridex_brp_changes.loss_restoration_receipt_v1(p_company_id uuid, p_environment text, p_metering_point_id uuid, p_notified_at timestamp with time zone) RETURNS TABLE(received_at timestamp with time zone, event_id uuid)
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
+  SELECT rc.received_at, o.event_id
+  FROM gridex_brp_changes.origins o
+  JOIN gridex_brp_changes.events e ON e.id = o.event_id AND e.company_id = p_company_id
+  JOIN public.ediel_messages m ON m.id = o.message_id AND m.company_id = p_company_id
+    AND m.environment = p_environment AND m.direction = 'outbound'
+    AND m.message_family = 'PRODAT' AND m.message_code = 'Z09'
+  CROSS JOIN LATERAL (
+    SELECT min(a.message_received_at) AS received_at
+    FROM gridex_ack_authority.source_correlations c
+    JOIN public.ediel_messages a ON a.id = c.ack_message_id AND a.company_id = c.company_id
+      AND a.environment = c.environment AND a.direction = 'inbound'
+    WHERE c.source_message_id = o.message_id AND c.company_id = p_company_id
+      AND c.environment = p_environment AND c.source_payload_hash = o.payload_hash
+      AND c.ack_family IN ('CONTRL','APERAK') AND c.ack_outcome = 'positive'
+  ) rc
+  WHERE o.company_id = p_company_id AND o.message_id IS NOT NULL AND o.payload_hash IS NOT NULL
+    AND e.environment = p_environment AND e.metering_point_id = p_metering_point_id
+    AND e.effective_at > p_notified_at AND o.reserved_at >= p_notified_at
+    AND rc.received_at IS NOT NULL AND rc.received_at >= p_notified_at
+    AND NOT EXISTS (SELECT FROM gridex_ack_authority.source_correlations n
+      WHERE n.source_message_id = o.message_id AND n.company_id = p_company_id AND n.ack_outcome = 'negative')
+  ORDER BY rc.received_at, o.event_id
+  LIMIT 1
+$$;
+
+--
 -- Name: origins; Type: TABLE; Schema: gridex_brp_changes; Owner: -
 --
 
@@ -76355,16 +76388,10 @@ BEGIN
     RAISE EXCEPTION 'brp_loss_candidates_invalid_input' USING ERRCODE = '22023';
   END IF;
   RETURN QUERY
-  SELECT l.id, l.company_id, l.notified_at, l.restore_due_at, r.reserved_at, r.event_id
+  SELECT l.id, l.company_id, l.notified_at, l.restore_due_at, r.received_at, r.event_id
   FROM public.ediel_brp_loss_notices l
-  LEFT JOIN LATERAL (
-    SELECT o.reserved_at, o.event_id FROM gridex_brp_changes.origins o
-      JOIN gridex_brp_changes.events e ON e.id = o.event_id AND e.company_id = l.company_id
-    WHERE o.company_id = l.company_id AND o.message_id IS NOT NULL
-      AND e.environment = l.environment AND e.metering_point_id = l.metering_point_id
-      AND e.effective_at > l.notified_at AND o.reserved_at >= l.notified_at
-    ORDER BY o.reserved_at, o.event_id LIMIT 1
-  ) r ON true
+  LEFT JOIN LATERAL gridex_brp_changes.loss_restoration_receipt_v1(
+    l.company_id, l.environment, l.metering_point_id, l.notified_at) r ON true
   WHERE l.status = 'open'
   ORDER BY l.restore_due_at, l.id
   LIMIT p_limit;
@@ -92202,6 +92229,61 @@ begin
   );
 end
 $$;
+
+--
+-- Name: gridex_energy_sharing_add_point_v1(uuid, uuid, text, text, numeric, date, date, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_energy_sharing_add_point_v1(p_company_id uuid, p_case_id uuid, p_metering_point_id text, p_point_type text, p_share numeric, p_valid_from date, p_valid_to date, p_note text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_case public.energy_sharing_cases%rowtype;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_total numeric;
+  v_id uuid;
+BEGIN
+  IF p_company_id IS NULL OR p_case_id IS NULL OR p_metering_point_id IS NULL
+     OR p_metering_point_id !~ '^[0-9]{18}$' OR p_point_type IS NULL OR p_point_type NOT IN ('uttag', 'inmatning')
+     OR p_share IS NULL OR p_share <= 0 OR p_share > 1 OR p_valid_from IS NULL
+     OR (p_valid_to IS NOT NULL AND p_valid_to < p_valid_from) OR length(coalesce(v_note, '')) > 1000 THEN
+    RAISE EXCEPTION 'energy_sharing_invalid_command' USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.gridex_actor_has_company_permission(v_actor, p_company_id, 'ediel.energy_sharing.manage') THEN
+    RAISE EXCEPTION 'energy_sharing_forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_case FROM public.energy_sharing_cases
+  WHERE id = p_case_id AND company_id = p_company_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'energy_sharing_case_not_found' USING ERRCODE = 'P0002'; END IF;
+  IF v_case.status IN ('avvisad', 'avslutad') THEN
+    RAISE EXCEPTION 'energy_sharing_case_closed' USING ERRCODE = '23514';
+  END IF;
+  IF NOT EXISTS (SELECT FROM public.metering_points mp
+    WHERE mp.company_id = p_company_id AND mp.ediel_metering_point_id = p_metering_point_id) THEN
+    RAISE EXCEPTION 'energy_sharing_point_not_in_company' USING ERRCODE = '42501';
+  END IF;
+  SELECT coalesce(sum(p.share), 0) INTO v_total FROM public.energy_sharing_case_points p
+  WHERE p.company_id = p_company_id AND p.case_id = p_case_id AND p.point_type = p_point_type
+    AND p.valid_from <= coalesce(p_valid_to, 'infinity'::date)
+    AND coalesce(p.valid_to, 'infinity'::date) >= p_valid_from;
+  IF v_total + p_share > 1 THEN
+    RAISE EXCEPTION 'energy_sharing_share_total_exceeded' USING ERRCODE = '23514';
+  END IF;
+  INSERT INTO public.energy_sharing_case_points (company_id, case_id, metering_point_id, point_type, share,
+    valid_from, valid_to, handler_note, created_by)
+  VALUES (p_company_id, p_case_id, p_metering_point_id, p_point_type, p_share, p_valid_from, p_valid_to, v_note, v_actor)
+  RETURNING id INTO v_id;
+  UPDATE public.energy_sharing_cases SET updated_at = now() WHERE id = p_case_id;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, new_values, metadata)
+  VALUES (p_company_id, v_actor, 'energy_sharing_case', p_case_id::text, 'energy_sharing.point_added',
+    jsonb_build_object('point_id', v_id, 'metering_point_id', p_metering_point_id, 'point_type', p_point_type,
+      'share', p_share, 'valid_from', p_valid_from, 'valid_to', p_valid_to),
+    jsonb_build_object('finding', 'V2-ED-DDQ', 'manual', true));
+  RETURN v_id;
+END
+$_$;
 
 --
 -- Name: gridex_energy_sharing_register_v1(uuid, uuid, text, timestamp with time zone, date, text); Type: FUNCTION; Schema: public; Owner: -
@@ -122965,8 +123047,20 @@ BEGIN
          AND e.metering_point_id = loss.metering_point_id) THEN
       RAISE EXCEPTION 'brp_loss_restoration_event_mismatch' USING ERRCODE = '42501';
     END IF;
+    -- Återställt bara med bevisad mottagning: samma händelse och samma mottagningstid
+    -- som kvittensauktoriteten visar, och mottagen senast vid fristens slut.
+    IF NOT EXISTS (SELECT FROM gridex_brp_changes.loss_restoration_receipt_v1(
+         loss.company_id, loss.environment, loss.metering_point_id, loss.notified_at) x
+       WHERE x.event_id = p_restored_event_id AND x.received_at = p_restored_at) THEN
+      RAISE EXCEPTION 'brp_loss_restoration_receipt_required' USING ERRCODE = '42501';
+    END IF;
+    IF p_restored_at > loss.restore_due_at THEN
+      RAISE EXCEPTION 'brp_loss_restoration_received_after_due' USING ERRCODE = '22023';
+    END IF;
     UPDATE public.ediel_brp_loss_notices SET status = 'restored', restored_at = p_restored_at,
-      restored_event_id = p_restored_event_id, updated_at = p_checked_at
+      restored_event_id = p_restored_event_id,
+      restored_effective_from = (p_restored_at AT TIME ZONE 'Europe/Stockholm')::date + 1,
+      updated_at = p_checked_at
       WHERE company_id = loss.company_id AND id = loss.id;
     UPDATE public.customer_operation_tasks t SET status = 'done', resolved_at = p_checked_at, updated_at = p_checked_at
       WHERE t.company_id = loss.company_id AND t.task_type = 'ediel_brp_loss_restore' AND t.status = 'open'
@@ -122976,7 +123070,8 @@ BEGIN
     VALUES (NULL, 'system', 'ediel_brp_loss_watch', loss.company_id, 'ediel_brp_loss_notice', loss.id::text,
       'ediel_brp_loss_restored', 'open', 'restored',
       jsonb_build_object('ruleId', loss.rule_id, 'editionHash', p_edition_hash, 'checkedAt', p_checked_at,
-        'dueAt', loss.restore_due_at, 'restoredEventId', p_restored_event_id));
+        'dueAt', loss.restore_due_at, 'restoredEventId', p_restored_event_id, 'receivedAt', p_restored_at,
+        'effectiveFrom', (p_restored_at AT TIME ZONE 'Europe/Stockholm')::date + 1));
     RETURN 'updated';
   END IF;
 
@@ -160927,11 +161022,13 @@ CREATE TABLE public.ediel_brp_loss_notices (
     status text DEFAULT 'open'::text NOT NULL,
     restored_at timestamp with time zone,
     restored_event_id uuid,
+    restored_effective_from date,
     registered_by uuid NOT NULL,
     registered_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ediel_brp_loss_notices_check CHECK ((restore_due_at > notified_at)),
-    CONSTRAINT ediel_brp_loss_notices_check1 CHECK (((status = 'restored'::text) = ((restored_at IS NOT NULL) AND (restored_event_id IS NOT NULL)))),
+    CONSTRAINT ediel_brp_loss_notices_check1 CHECK (((status = 'restored'::text) = ((restored_at IS NOT NULL) AND (restored_event_id IS NOT NULL) AND (restored_effective_from IS NOT NULL)))),
+    CONSTRAINT ediel_brp_loss_notices_check2 CHECK (((restored_effective_from IS NULL) OR (restored_effective_from = (((restored_at AT TIME ZONE 'Europe/Stockholm'::text))::date + 1)))),
     CONSTRAINT ediel_brp_loss_notices_edition_hash_check CHECK ((edition_hash ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ediel_brp_loss_notices_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
     CONSTRAINT ediel_brp_loss_notices_period_mode_check CHECK ((period_mode = ANY (ARRAY['logg'::text, 'aktiv'::text, 'manuell'::text]))),
@@ -164073,6 +164170,31 @@ CREATE TABLE public.energy_service_permission_events (
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL
 );
+
+--
+-- Name: energy_sharing_case_points; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.energy_sharing_case_points (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    case_id uuid NOT NULL,
+    metering_point_id text NOT NULL,
+    point_type text NOT NULL,
+    share numeric(7,6) NOT NULL,
+    valid_from date NOT NULL,
+    valid_to date,
+    handler_note text,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT energy_sharing_case_points_handler_note_check CHECK ((length(handler_note) <= 1000)),
+    CONSTRAINT energy_sharing_case_points_metering_point_id_check CHECK ((metering_point_id ~ '^[0-9]{18}$'::text)),
+    CONSTRAINT energy_sharing_case_points_point_type_check CHECK ((point_type = ANY (ARRAY['uttag'::text, 'inmatning'::text]))),
+    CONSTRAINT energy_sharing_case_points_share_check CHECK (((share > (0)::numeric) AND (share <= (1)::numeric))),
+    CONSTRAINT energy_sharing_case_points_validity CHECK (((valid_to IS NULL) OR (valid_to >= valid_from)))
+);
+
+ALTER TABLE ONLY public.energy_sharing_case_points FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: energy_sharing_cases; Type: TABLE; Schema: public; Owner: -
@@ -181607,6 +181729,27 @@ ALTER TABLE ONLY public.energy_service_permissions
     ADD CONSTRAINT energy_service_permissions_pkey PRIMARY KEY (id);
 
 --
+-- Name: energy_sharing_case_points energy_sharing_case_points_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_sharing_case_points
+    ADD CONSTRAINT energy_sharing_case_points_pkey PRIMARY KEY (id);
+
+--
+-- Name: energy_sharing_case_points energy_sharing_case_points_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_sharing_case_points
+    ADD CONSTRAINT energy_sharing_case_points_unique UNIQUE (case_id, metering_point_id, point_type, valid_from);
+
+--
+-- Name: energy_sharing_cases energy_sharing_cases_company_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_sharing_cases
+    ADD CONSTRAINT energy_sharing_cases_company_id_key UNIQUE (company_id, id);
+
+--
 -- Name: energy_sharing_cases energy_sharing_cases_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -187745,6 +187888,18 @@ CREATE INDEX energy_service_permissions_company_point_idx ON public.energy_servi
 --
 
 CREATE INDEX energy_service_permissions_company_status_idx ON public.energy_service_permissions USING btree (company_id, status, created_at DESC);
+
+--
+-- Name: energy_sharing_case_points_company_case_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX energy_sharing_case_points_company_case_idx ON public.energy_sharing_case_points USING btree (company_id, case_id);
+
+--
+-- Name: energy_sharing_case_points_point_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX energy_sharing_case_points_point_idx ON public.energy_sharing_case_points USING btree (company_id, metering_point_id);
 
 --
 -- Name: energy_sharing_cases_company_status_idx; Type: INDEX; Schema: public; Owner: -
@@ -218634,6 +218789,13 @@ ALTER TABLE ONLY public.energy_service_permissions
     ADD CONSTRAINT energy_service_permissions_customer_company_fk FOREIGN KEY (customer_id, company_id) REFERENCES public.customers(id, company_id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 --
+-- Name: energy_sharing_case_points energy_sharing_case_points_case_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_sharing_case_points
+    ADD CONSTRAINT energy_sharing_case_points_case_fkey FOREIGN KEY (company_id, case_id) REFERENCES public.energy_sharing_cases(company_id, id) ON DELETE CASCADE;
+
+--
 -- Name: energy_sharing_cases energy_sharing_cases_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -228219,6 +228381,24 @@ CREATE POLICY energy_service_permissions_tenant_select ON public.energy_service_
 --
 
 CREATE POLICY energy_service_permissions_tenant_update ON public.energy_service_permissions FOR UPDATE USING ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_read_company(company_id)))) WITH CHECK ((( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR ((company_id IS NOT NULL) AND public.gridex_can_write_company(company_id))));
+
+--
+-- Name: energy_sharing_case_points; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.energy_sharing_case_points ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: energy_sharing_case_points energy_sharing_case_points_company_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY energy_sharing_case_points_company_read ON public.energy_sharing_case_points FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
+
+--
+-- Name: energy_sharing_case_points energy_sharing_case_points_permission_fence; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY energy_sharing_case_points_permission_fence ON public.energy_sharing_case_points AS RESTRICTIVE FOR SELECT TO authenticated USING (public.gridex_actor_has_company_permission(( SELECT auth.uid() AS uid), company_id, 'ediel.energy_sharing.manage'::text));
 
 --
 -- Name: energy_sharing_cases; Type: ROW SECURITY; Schema: public; Owner: -
@@ -245279,6 +245459,12 @@ REVOKE ALL ON FUNCTION gridex_brp_changes.context_before_supply_physical_scope_v
 REVOKE ALL ON FUNCTION gridex_brp_changes.context_v1(c uuid, event uuid, actor uuid, notice boolean) FROM PUBLIC;
 
 --
+-- Name: FUNCTION loss_restoration_receipt_v1(p_company_id uuid, p_environment text, p_metering_point_id uuid, p_notified_at timestamp with time zone); Type: ACL; Schema: gridex_brp_changes; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_brp_changes.loss_restoration_receipt_v1(p_company_id uuid, p_environment text, p_metering_point_id uuid, p_notified_at timestamp with time zone) FROM PUBLIC;
+
+--
 -- Name: FUNCTION message_binding_v1(m public.ediel_messages, o gridex_brp_changes.origins); Type: ACL; Schema: gridex_brp_changes; Owner: -
 --
 
@@ -258583,6 +258769,14 @@ REVOKE ALL ON FUNCTION public.gridex_end_customer_supply_v1(p_company_id uuid, p
 GRANT ALL ON FUNCTION public.gridex_end_customer_supply_v1(p_company_id uuid, p_customer_id uuid, p_metering_point_id uuid, p_end_date date, p_end_reason text, p_source_message_id uuid, p_actor_user_id uuid) TO service_role;
 
 --
+-- Name: FUNCTION gridex_energy_sharing_add_point_v1(p_company_id uuid, p_case_id uuid, p_metering_point_id text, p_point_type text, p_share numeric, p_valid_from date, p_valid_to date, p_note text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_energy_sharing_add_point_v1(p_company_id uuid, p_case_id uuid, p_metering_point_id text, p_point_type text, p_share numeric, p_valid_from date, p_valid_to date, p_note text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_energy_sharing_add_point_v1(p_company_id uuid, p_case_id uuid, p_metering_point_id text, p_point_type text, p_share numeric, p_valid_from date, p_valid_to date, p_note text) TO service_role;
+GRANT ALL ON FUNCTION public.gridex_energy_sharing_add_point_v1(p_company_id uuid, p_case_id uuid, p_metering_point_id text, p_point_type text, p_share numeric, p_valid_from date, p_valid_to date, p_note text) TO authenticated;
+
+--
 -- Name: FUNCTION gridex_energy_sharing_register_v1(p_company_id uuid, p_customer_id uuid, p_metering_point_id text, p_notified_at timestamp with time zone, p_sharing_start_date date, p_note text); Type: ACL; Schema: public; Owner: -
 --
 
@@ -266762,6 +266956,13 @@ GRANT ALL ON TABLE public.energy_geodata_versions TO service_role;
 
 GRANT ALL ON TABLE public.energy_service_permission_events TO authenticated;
 GRANT ALL ON TABLE public.energy_service_permission_events TO service_role;
+
+--
+-- Name: TABLE energy_sharing_case_points; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.energy_sharing_case_points TO authenticated;
+GRANT SELECT ON TABLE public.energy_sharing_case_points TO service_role;
 
 --
 -- Name: TABLE energy_sharing_cases; Type: ACL; Schema: public; Owner: -

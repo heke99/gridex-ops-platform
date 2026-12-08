@@ -35873,6 +35873,7 @@ export type Database = {
           registered_by: string
           restore_due_at: string
           restored_at: string | null
+          restored_effective_from: string | null
           restored_event_id: string | null
           rule_id: string
           source_reference: string
@@ -35892,6 +35893,7 @@ export type Database = {
           registered_by: string
           restore_due_at: string
           restored_at?: string | null
+          restored_effective_from?: string | null
           restored_event_id?: string | null
           rule_id: string
           source_reference: string
@@ -35911,6 +35913,7 @@ export type Database = {
           registered_by?: string
           restore_due_at?: string
           restored_at?: string | null
+          restored_effective_from?: string | null
           restored_event_id?: string | null
           rule_id?: string
           source_reference?: string
@@ -54216,6 +54219,56 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "gridex_data_cleanup_customer_candidates_v"
             referencedColumns: ["customer_id", "company_id"]
+          },
+        ]
+      }
+      energy_sharing_case_points: {
+        Row: {
+          case_id: string
+          company_id: string
+          created_at: string
+          created_by: string
+          handler_note: string | null
+          id: string
+          metering_point_id: string
+          point_type: string
+          share: number
+          valid_from: string
+          valid_to: string | null
+        }
+        Insert: {
+          case_id: string
+          company_id: string
+          created_at?: string
+          created_by: string
+          handler_note?: string | null
+          id?: string
+          metering_point_id: string
+          point_type: string
+          share: number
+          valid_from: string
+          valid_to?: string | null
+        }
+        Update: {
+          case_id?: string
+          company_id?: string
+          created_at?: string
+          created_by?: string
+          handler_note?: string | null
+          id?: string
+          metering_point_id?: string
+          point_type?: string
+          share?: number
+          valid_from?: string
+          valid_to?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "energy_sharing_case_points_case_fkey"
+            columns: ["company_id", "case_id"]
+            isOneToOne: false
+            referencedRelation: "energy_sharing_cases"
+            referencedColumns: ["company_id", "id"]
           },
         ]
       }
@@ -107765,6 +107818,19 @@ export type Database = {
           p_source_message_id?: string
         }
         Returns: Json
+      }
+      gridex_energy_sharing_add_point_v1: {
+        Args: {
+          p_case_id: string
+          p_company_id: string
+          p_metering_point_id: string
+          p_note: string
+          p_point_type: string
+          p_share: number
+          p_valid_from: string
+          p_valid_to: string
+        }
+        Returns: string
       }
       gridex_energy_sharing_register_v1: {
         Args: {
