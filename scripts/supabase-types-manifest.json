@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-08T06:01:10.368033+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47998255597",
-  "sha256": "ff37c4d0628afa4c5b07932312afc23e84a70d726dbd643ced2a5dbaa39b8d8c",
-  "latest_migration": "20261208610100_ediel_rule_edition_publish.sql",
-  "latest_migration_schema_effect": "Step-2 train #1349 over 3f6bb1a8: ACK plaintext over TLS stage (20261208580000), EU 2026/855 current-supplier checks do not hold switch (20261208590000), Z04L registry deadline and Z14 internal reminder (20261208600000), Ediel rule editions (20261208610000) and published edition (20261208610100)",
+  "generated_at": "2026-12-08T09:42:18.974867+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48028280975",
+  "sha256": "33b3c576da1dbc6ee0e9cd446a1a61a7e2c68d25ea0ed2316e7c53b1feb9a518",
+  "latest_migration": "20261208729000_ediel_rule_edition_s3_kundinfo.sql",
+  "latest_migration_schema_effect": "Step-3 train #1354 over 63c05731: energy sharing manual cases and staff role profile (20261208700000-20261208700100), BRP loss restoration and Z09B notice exemptions (20261208710000-20261208710100), termination grid notice task (20261208720000), assigned supply information (20261208721000), transport agent agreement (20261208722000), S3 kundinfo rule edition (20261208729000)",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "0e3d14ee5f3c9461e203a789a25cb4f35d1e4d53",
+    "source_tree": "a9292a0be1ec49fd5cedceef2be7296a51c63d74",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 48028280975,
+    "workflow_job_id": 147346425323,
+    "attempt": 1,
+    "artifact_id": 16153183976,
+    "artifact_name": "staff-schema-capture-0e3d14ee5f3c9461e203a789a25cb4f35d1e4d53",
+    "artifact_archive_sha256": "0663ee673216e68b6f2f34e8acf99f6d940504260e23287417d34efb9ea7be2c",
+    "artifact_archive_bytes": 2368779,
+    "capture_receipt_sha256": "fc7f2d48ec12555d400fffb33ea2893c557ebae816d898960297e735e2d89044",
+    "raw_output_sha256": {
+      "database.types.ts": "33b3c576da1dbc6ee0e9cd446a1a61a7e2c68d25ea0ed2316e7c53b1feb9a518",
+      "schema.sql": "81fd49fe3f2b1ec15ae3d089320e2b0501c2ddd56e83d947bb66cb7d2397c3a1",
+      "schema.fingerprint.json": "359fe65ecf6be8c720c3bd87172b32843961203f07bd22349eea79a13a05f037"
+    },
+    "schema_fingerprint": "90d8ea79f3736a2939f33f6f8de99e5e2c0e7edda0e872eeb7915eae0d5a467c",
+    "actual_capture_completed_at": "2026-12-08T09:42:18.974867+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1842,
+      "sha256": "ae252702535707f166f0306d13562b3b40bb9898e672195f23a789021f46b86d"
+    }
+  },
+  "pre_20261208_s3train1354_63c05_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "63c05731c2f882ba3727e465032ccfdf429c9928",
     "source_tree": "ee98177cad2df41cd5522ac02cb09485e4e705ee",
