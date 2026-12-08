@@ -25,11 +25,12 @@ import {
   ENERGY_SHARING_PERMISSION,
   energySharingNextStatuses,
   energySharingNoteRequired,
+  validateEnergySharingPoint,
   validateEnergySharingRegistration,
 } from '@/lib/ediel/energySharing/manualCases'
 import { runEnergySharingRetentionForCompanies } from '@/lib/gdpr/energySharingRetention'
 import { assertEdielFutureCapabilityHeld, requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
-import { registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from '@/app/admin/ediel/energy-sharing/actions'
+import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from '@/app/admin/ediel/energy-sharing/actions'
 
 beforeEach(() => { io.permissions = []; io.rpcCalls.length = 0; io.redirects.length = 0 })
 
@@ -128,5 +129,37 @@ describe('adminåtgärder för valt bolag', () => {
     form.set('to_status', 'komplettering')
     await expect(transitionEnergySharingCaseAction(form)).rejects.toThrow('energy_sharing_note_required')
     expect(io.rpcCalls).toEqual([])
+  })
+})
+
+describe('ingående punkter (13 kap. 9 och 11 §§)', () => {
+  const point = { caseId: '00000000-0000-4000-8000-000000000001', meteringPointId: '735999000000000101', pointType: 'uttag', share: '0.6', validFrom: '2027-02-01', validTo: null, note: null }
+
+  it('validerar mätpunkts-id, typ, andel och giltighet', () => {
+    expect(validateEnergySharingPoint(point)).toBeNull()
+    expect(validateEnergySharingPoint({ ...point, meteringPointId: '123' })).toBe('energy_sharing_metering_point_invalid')
+    expect(validateEnergySharingPoint({ ...point, pointType: 'annan' })).toBe('energy_sharing_point_type_invalid')
+    expect(validateEnergySharingPoint({ ...point, share: '0' })).toBe('energy_sharing_share_invalid')
+    expect(validateEnergySharingPoint({ ...point, share: '1.5' })).toBe('energy_sharing_share_invalid')
+    expect(validateEnergySharingPoint({ ...point, share: 'abc' })).toBe('energy_sharing_share_invalid')
+    expect(validateEnergySharingPoint({ ...point, validFrom: '' })).toBe('energy_sharing_validity_invalid')
+    expect(validateEnergySharingPoint({ ...point, validTo: '2027-01-01' })).toBe('energy_sharing_validity_invalid')
+  })
+
+  it('lägger till punkten för valt bolag via databasfunktionen och nekar utan behörighet', async () => {
+    const form = new FormData()
+    form.set('case_id', point.caseId)
+    form.set('metering_point_id', point.meteringPointId)
+    form.set('point_type', 'inmatning')
+    form.set('share', '1')
+    form.set('valid_from', '2027-02-01')
+    io.permissions = ['customers.write']
+    await expect(addEnergySharingPointAction(form)).rejects.toThrow('Forbidden')
+    expect(io.rpcCalls).toEqual([])
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    await expect(addEnergySharingPointAction(form)).rejects.toThrow('redirect:/admin/ediel/energy-sharing?ok=1')
+    expect(io.rpcCalls).toEqual([{ fn: 'gridex_energy_sharing_add_point_v1', args: {
+      p_company_id: 'company-A', p_case_id: point.caseId, p_metering_point_id: point.meteringPointId, p_point_type: 'inmatning',
+      p_share: '1', p_valid_from: '2027-02-01', p_valid_to: null, p_note: null } }])
   })
 })

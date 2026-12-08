@@ -11,6 +11,7 @@ import {
   ENERGY_SHARING_PERMISSION,
   energySharingNoteRequired,
   isEnergySharingStatus,
+  validateEnergySharingPoint,
   validateEnergySharingRegistration,
 } from '@/lib/ediel/energySharing/manualCases'
 
@@ -83,6 +84,32 @@ export async function transitionEnergySharingCaseAction(formData: FormData) {
     p_case_id: caseId,
     p_to_status: toStatus,
     p_note: note,
+  } as never)
+  done(error ? rpcErrorCode(error.message) : null)
+}
+
+export async function addEnergySharingPointAction(formData: FormData) {
+  const { supabase, companyId } = await actor()
+  const input = {
+    caseId: text(formData, 'case_id') ?? '',
+    meteringPointId: text(formData, 'metering_point_id') ?? '',
+    pointType: text(formData, 'point_type') ?? '',
+    share: (text(formData, 'share') ?? '').replace(',', '.'),
+    validFrom: text(formData, 'valid_from') ?? '',
+    validTo: text(formData, 'valid_to'),
+    note: text(formData, 'note'),
+  }
+  const invalid = validateEnergySharingPoint(input)
+  if (invalid) done(invalid)
+  const { error } = await supabase.rpc('gridex_energy_sharing_add_point_v1' as never, {
+    p_company_id: companyId,
+    p_case_id: input.caseId,
+    p_metering_point_id: input.meteringPointId,
+    p_point_type: input.pointType,
+    p_share: input.share,
+    p_valid_from: input.validFrom,
+    p_valid_to: input.validTo,
+    p_note: input.note,
   } as never)
   done(error ? rpcErrorCode(error.message) : null)
 }

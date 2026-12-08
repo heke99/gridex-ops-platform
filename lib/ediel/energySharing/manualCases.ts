@@ -57,3 +57,39 @@ export function validateEnergySharingRegistration(input: EnergySharingRegistrati
   if ((input.note ?? '').length > 1000) return 'energy_sharing_note_too_long'
   return null
 }
+
+// Ingående punkter per ärende (elmarknadslagen 13 kap. 9 och 11 §§). Databasen
+// kontrollerar dessutom att punkten tillhör bolaget och att andelarna per typ
+// inte överstiger 1 under samma period (gridex_energy_sharing_add_point_v1).
+export const ENERGY_SHARING_POINT_TYPES = ['uttag', 'inmatning'] as const
+export type EnergySharingPointType = (typeof ENERGY_SHARING_POINT_TYPES)[number]
+
+export const ENERGY_SHARING_POINT_TYPE_LABELS: Record<EnergySharingPointType, string> = {
+  uttag: 'Uttagspunkt',
+  inmatning: 'Inmatningspunkt',
+}
+
+export type EnergySharingPointInput = {
+  caseId: string
+  meteringPointId: string
+  pointType: string
+  share: string
+  validFrom: string
+  validTo: string | null
+  note: string | null
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+const SHARE = /^(0(\.\d{1,6})?|1(\.0{1,6})?)$/
+
+/** Validerar en ingående punkt innan den skickas till databasen. Returnerar felkod eller null. */
+export function validateEnergySharingPoint(input: EnergySharingPointInput): string | null {
+  if (!UUID.test(input.caseId)) return 'energy_sharing_invalid_command'
+  if (!/^[0-9]{18}$/.test(input.meteringPointId)) return 'energy_sharing_metering_point_invalid'
+  if (!(ENERGY_SHARING_POINT_TYPES as readonly string[]).includes(input.pointType)) return 'energy_sharing_point_type_invalid'
+  if (!SHARE.test(input.share) || Number(input.share) <= 0) return 'energy_sharing_share_invalid'
+  if (!DATE.test(input.validFrom)) return 'energy_sharing_validity_invalid'
+  if (input.validTo !== null && (!DATE.test(input.validTo) || input.validTo < input.validFrom)) return 'energy_sharing_validity_invalid'
+  if ((input.note ?? '').length > 1000) return 'energy_sharing_note_too_long'
+  return null
+}

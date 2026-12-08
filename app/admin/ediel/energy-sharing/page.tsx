@@ -3,11 +3,13 @@ import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import {
   ENERGY_SHARING_PERMISSION,
+  ENERGY_SHARING_POINT_TYPE_LABELS,
+  ENERGY_SHARING_POINT_TYPES,
   ENERGY_SHARING_STATUS_LABELS,
   energySharingNextStatuses,
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
-import { registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from './actions'
+import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,6 +27,20 @@ type CaseRow = {
   retain_until: string | null
 }
 
+type PointRow = {
+  id: string
+  case_id: string
+  metering_point_id: string
+  point_type: string
+  share: string | number
+  valid_from: string
+  valid_to: string | null
+}
+
+const pointTypeLabel = (type: string) =>
+  (ENERGY_SHARING_POINT_TYPES as readonly string[]).includes(type) ? ENERGY_SHARING_POINT_TYPE_LABELS[type as keyof typeof ENERGY_SHARING_POINT_TYPE_LABELS] : type
+const closed = (status: string) => status === 'avvisad' || status === 'avslutad'
+
 export default async function EnergySharingPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   const guard = await requireAdminPageAccess({ allOf: [ENERGY_SHARING_PERMISSION] })
   const params = await searchParams
@@ -39,6 +55,18 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     .order('notified_at', { ascending: false })
     .limit(200)
   const rows = (data ?? []) as CaseRow[]
+  const caseIds = rows.map((row) => row.id)
+  const { data: pointData, error: pointError } = caseIds.length === 0
+    ? { data: [], error: null }
+    : await supabase
+      .from('energy_sharing_case_points' as never)
+      .select('id,case_id,metering_point_id,point_type,share,valid_from,valid_to')
+      .eq('company_id', guard.companyId)
+      .in('case_id', caseIds)
+      .order('point_type')
+      .order('metering_point_id')
+  const pointsByCase = new Map<string, PointRow[]>()
+  for (const point of (pointData ?? []) as PointRow[]) pointsByCase.set(point.case_id, [...(pointsByCase.get(point.case_id) ?? []), point])
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
@@ -67,6 +95,40 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
               <p className="font-medium">{row.metering_point_id} · {isEnergySharingStatus(row.status) ? ENERGY_SHARING_STATUS_LABELS[row.status] : row.status}</p>
               <p className="text-sm">Anmäld {row.notified_at}{row.sharing_start_date ? ` · delning från ${row.sharing_start_date}` : ''}{row.confirmed_at ? ` · bekräftad ${row.confirmed_at}` : ''}{row.retain_until ? ` · gallras efter ${row.retain_until}` : ''}{row.customer_id ? ` · kund ${row.customer_id}` : ''}</p>
               {row.handler_note ? <p className="text-sm">{row.handler_note}</p> : null}
+              {pointError ? (
+                <p role="alert" className="text-sm">Ingående punkter kunde inte läsas.</p>
+              ) : (pointsByCase.get(row.id) ?? []).length === 0 ? (
+                <p className="text-sm">Inga ingående uttags- eller inmatningspunkter registrerade.</p>
+              ) : (
+                <table className="w-full text-sm" aria-label={`Ingående punkter för ${row.metering_point_id}`}>
+                  <thead><tr className="text-left"><th>Mätpunkts-id</th><th>Typ</th><th>Andel</th><th>Giltig</th></tr></thead>
+                  <tbody>
+                    {(pointsByCase.get(row.id) ?? []).map((point) => (
+                      <tr key={point.id}>
+                        <td>{point.metering_point_id}</td>
+                        <td>{pointTypeLabel(point.point_type)}</td>
+                        <td>{(Number(point.share) * 100).toLocaleString('sv-SE', { maximumFractionDigits: 4 })} %</td>
+                        <td>{point.valid_from}{point.valid_to ? ` – ${point.valid_to}` : ' –'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {closed(row.status) ? null : (
+                <form action={addEnergySharingPointAction} className="flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="case_id" value={row.id} />
+                  <label className="text-sm">Mätpunkts-id (18 siffror)<input name="metering_point_id" required pattern="[0-9]{18}" className="block rounded border px-2 py-1" /></label>
+                  <label className="text-sm">Typ
+                    <select name="point_type" className="block rounded border px-2 py-1">
+                      {ENERGY_SHARING_POINT_TYPES.map((type) => <option key={type} value={type}>{ENERGY_SHARING_POINT_TYPE_LABELS[type]}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-sm">Andel (0–1)<input name="share" required inputMode="decimal" className="block w-24 rounded border px-2 py-1" /></label>
+                  <label className="text-sm">Giltig från<input name="valid_from" type="date" required className="block rounded border px-2 py-1" /></label>
+                  <label className="text-sm">Giltig till (valfritt)<input name="valid_to" type="date" className="block rounded border px-2 py-1" /></label>
+                  <button type="submit" className="rounded border px-3 py-1">Lägg till punkt</button>
+                </form>
+              )}
               {isEnergySharingStatus(row.status) && energySharingNextStatuses(row.status).length > 0 ? (
                 <form action={transitionEnergySharingCaseAction} className="flex flex-wrap items-end gap-2">
                   <input type="hidden" name="case_id" value={row.id} />
