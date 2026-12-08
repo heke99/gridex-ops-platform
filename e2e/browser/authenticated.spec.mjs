@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { assertAuthenticatedPage } from '../helpers/authenticated-page-contract.mjs'
-import { ignoredRequestEvidence, isAbortedRscPrefetch } from '../helpers/browser-failure-signals.mjs'
+import { ignoredRequestEvidence, isAbortedRscPrefetch, isLoginActionRequest, isLoginActionResponse } from '../helpers/browser-failure-signals.mjs'
 
 const baseUrl = String(process.env.GRIDEX_E2E_BROWSER_BASE_URL || '').trim()
 const email = String(process.env.GRIDEX_E2E_BROWSER_EMAIL || '').trim()
@@ -47,7 +47,22 @@ test('staging user logs in and traverses dashboard, operations and customers', a
   await page.goto('/login')
   await page.getByLabel('E-post').fill(email)
   await page.getByLabel('Lösenord').fill(password)
+  // The login server action streams the redirect target's RSC payload after
+  // its redirect header. Navigating on before that body is complete aborts the
+  // action fetch, so the traversal waits for the action response to finish.
+  const loginAction = page.waitForResponse((response) => isLoginActionResponse(response, baseUrl), { timeout: 30_000 })
+    .catch((error) => new Error(`login server action response missing: ${error instanceof Error ? error.message : String(error)}`))
+  // finished() resolves null on success and never settles on failure, so the
+  // failure wait is registered before the click and ends the race explicitly.
+  const loginFailure = page.waitForEvent('requestfailed', { predicate: (request) => isLoginActionRequest(request, baseUrl), timeout: 60_000 })
+    .then((request) => new Error(`login server action request failed: ${request.failure()?.errorText ?? 'unknown'}`))
+    .catch((error) => new Error(`login server action did not complete: ${error instanceof Error ? error.message : String(error)}`))
   await page.getByRole('button', { name: 'Logga in' }).click()
+  const loginResponse = await Promise.race([loginAction, loginFailure])
+  if (loginResponse instanceof Error) throw loginResponse
+  expect(loginResponse.status(), 'login server action status').toBe(200)
+  const loginBody = await Promise.race([loginResponse.finished(), loginFailure])
+  expect(loginBody, 'login server action response did not complete').toBeNull()
 
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 })
   await expectApplicationPage(page, '/dashboard')

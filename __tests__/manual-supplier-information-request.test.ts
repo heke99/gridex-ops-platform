@@ -428,6 +428,25 @@ describe('completed commercial review resolution', () => {
 })
 
 describe('purpose-aware supplier send guards', () => {
+  // JOBS-04 (audit 2026-12-02): grant dates are Stockholm civil dates, as in the POA
+  // lifecycle and the SQL status basis; the UTC date lagged up to two hours after midnight.
+  it('stops sending on a grant whose valid_to ended at Stockholm midnight', async () => {
+    db.tables.authorization_scopes[0].valid_to = '2026-10-18'
+    await queueManualSupplierInformationRequest(input)
+    const request = db.tables.grid_owner_information_requests[0]
+    vi.setSystemTime(new Date('2026-10-18T21:30:00Z')) // 23:30 on 18 October in Stockholm
+    expect(await readManualSupplierSendContext({ companyId: CO, request })).toBeTruthy()
+    vi.setSystemTime(new Date('2026-10-18T22:30:00Z')) // 00:30 on 19 October in Stockholm
+    expect(await readManualSupplierSendContext({ companyId: CO, request })).toBeNull()
+  })
+
+  it('accepts a grant from its Stockholm valid_from date', async () => {
+    vi.setSystemTime(new Date('2026-10-18T22:30:00Z')) // 00:30 on 19 October in Stockholm
+    db.tables.authorization_scopes[0].valid_from = '2026-10-19'
+    expect((await queueManualSupplierInformationRequest(input)).status).toBe('queued')
+    expect(await readManualSupplierSendContext({ companyId: CO, request: db.tables.grid_owner_information_requests[0] })).toBeTruthy()
+  })
+
   it('rejects immutable POA scope changed while verified contacts are read', async () => {
     await queueManualSupplierInformationRequest(input)
     let changed = false

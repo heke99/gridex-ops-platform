@@ -92,6 +92,26 @@ class FixturePage {
   url() { return this.current.finalUrl }
   on(name: string, callback: (value: unknown) => void) { this.listeners.set(name, callback) }
   async waitForURL(predicate: (url: URL) => boolean) { expect(predicate(new URL(this.url()))).toBe(true) }
+  async waitForResponse(predicate: (response: unknown) => boolean) {
+    // Synthetic login server-action response; the predicate must recognise it.
+    const response = {
+      url: () => `${baseUrl}/login`,
+      status: () => 200,
+      finished: async () => null,
+      request: () => ({ url: () => `${baseUrl}/login`, method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }),
+    }
+    expect(predicate(response), 'login action predicate').toBe(true)
+    return response
+  }
+  waitForEvent(name: string, options: { predicate: (request: unknown) => boolean }) {
+    // The synthetic login action never fails; this wait only loses the race,
+    // but its predicate must still recognise the login action request.
+    expect(name).toBe('requestfailed')
+    const actionRequest = { url: () => `${baseUrl}/login`, method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }
+    expect(options.predicate(actionRequest), 'login action failure predicate').toBe(true)
+    expect(options.predicate({ ...actionRequest, headers: () => ({}) }), 'non-action POST is not the login action').toBe(false)
+    return new Promise<never>(() => {})
+  }
   locator(selector: string) { return new FixtureLocator(this, selector) }
   getByRole(role: string, options: Options = {}) { return new FixtureLocator(this, `role:${role}`, options) }
   getByText(text: string, options: Options = {}) { return new FixtureLocator(this, 'text', { ...options, name: text }) }

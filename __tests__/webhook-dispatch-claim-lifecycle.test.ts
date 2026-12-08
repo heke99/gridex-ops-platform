@@ -3,6 +3,8 @@
 // return to the queue, Vault keys are read only for the claimed batch into a run-scoped map,
 // the tenant decision is not repeated three times per delivery, and a batch stops starting
 // transports that would overrun its worker budget.
+// JOBS-01 (audit 2026-12-02): a pre-transport failure for one job does not strand the
+// rest of the claimed batch in `processing` (later misread as delivery_uncertain).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
@@ -157,6 +159,49 @@ describe('webhook dispatch claim lifecycle', () => {
     m.subscriptions = [subscription('a', { timeout_ms: 30_000 }), subscription('b', { timeout_ms: 30_000 })]
     await expect(dispatchDueWebhookDeliveries(25, { budgetMs: 40_000 })).resolves.toMatchObject({ processed: 1, sent: 1, released: 1 })
     expect(m.transport).toHaveBeenCalledTimes(1)
+    expect(m.deliveries[1]).toMatchObject({ status: 'failed', attempts: 1, locked_at: null, locked_by: null })
+  })
+
+  it('returns the unstarted rest of the batch when a per-delivery tenant read fails (JOBS-01)', async () => {
+    m.decision
+      .mockResolvedValueOnce({ allowed: true, company_status: 'active' }) // claim
+      .mockRejectedValueOnce(Object.assign(new Error('synthetic tenant read outage'), { code: '08006' }))
+    await expect(dispatchDueWebhookDeliveries()).rejects.toMatchObject({ message: 'synthetic tenant read outage' })
+    expect(m.transport).not.toHaveBeenCalled()
+    expect(m.deliveries[0]).toMatchObject({ status: 'queued', attempts: 0, locked_at: null, locked_by: null })
+    expect(m.deliveries[1]).toMatchObject({ status: 'failed', attempts: 1, locked_at: null, locked_by: null })
+  })
+
+  it('returns only jobs that never reached transport after an earlier job was sent (JOBS-01)', async () => {
+    m.decision
+      .mockResolvedValueOnce({ allowed: true, company_status: 'active' }) // claim
+      .mockResolvedValueOnce({ allowed: true, company_status: 'active' }) // delivery a
+      .mockResolvedValueOnce({ allowed: true, company_status: 'active' }) // transport a
+      .mockRejectedValueOnce(new Error('synthetic tenant read outage')) // delivery b
+    await expect(dispatchDueWebhookDeliveries()).rejects.toMatchObject({ message: 'synthetic tenant read outage' })
+    expect(m.transport).toHaveBeenCalledTimes(1)
+    expect(m.deliveries[0]).toMatchObject({ status: 'sent', attempts: 1 })
+    expect(m.deliveries[1]).toMatchObject({ status: 'failed', attempts: 1, locked_at: null, locked_by: null })
+  })
+
+  it('never releases a job whose transport was accepted when recording the outcome fails (JOBS-01)', async () => {
+    m.deliveries = [delivery('a'), delivery('b')]
+    m.transport.mockImplementationOnce(async (input) => {
+      // The receiver accepted; an operator command then moves the row before the outcome is written.
+      m.deliveries[0].status = 'cancelled'
+      return { status: 200, ok: true, body: `accepted ${input.url}` }
+    })
+    await expect(dispatchDueWebhookDeliveries()).rejects.toMatchObject({ message: 'webhook_delivery_uncertain_status_not_persisted' })
+    expect(m.transport).toHaveBeenCalledTimes(1)
+    expect(m.deliveries[0]).toMatchObject({ status: 'cancelled', attempts: 0 })
+    expect(m.deliveries[1]).toMatchObject({ status: 'queued', attempts: 0, locked_at: null, locked_by: null })
+  })
+
+  it('returns the whole claimed batch when the claim-time tenant decision fails (JOBS-01)', async () => {
+    m.decision.mockRejectedValueOnce(new Error('synthetic tenant read outage'))
+    await expect(dispatchDueWebhookDeliveries()).rejects.toMatchObject({ message: 'synthetic tenant read outage' })
+    expect(m.transport).not.toHaveBeenCalled()
+    expect(m.deliveries[0]).toMatchObject({ status: 'queued', attempts: 0, locked_at: null, locked_by: null })
     expect(m.deliveries[1]).toMatchObject({ status: 'failed', attempts: 1, locked_at: null, locked_by: null })
   })
 })

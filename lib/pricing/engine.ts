@@ -560,16 +560,19 @@ export async function calculatePricingPreviewForUnderlay(input: {
     );
   }
 
+  // OPS-1811C-08: the tag only binds the SQL money receipt (consumption invoices).
+  // The amounts use one exact calculation for every run, credits included.
   const rounding = underlay.energyDirection === "consumption" && underlay.settlementType === "invoice"
     ? "invoice_decimal_v1" as const
     : undefined;
+  const exactMoney = "invoice_decimal_v1" as const;
   const fixedSource = contract?.fixed_price_ore_per_kwh;
   const fixedOre = numberValue(fixedSource);
   const config = await resolvePricingConfiguration({
     companyId: input.companyId,
     underlay,
     contract,
-    rounding,
+    rounding: exactMoney,
   });
   warnings.push(...config.warnings);
 
@@ -597,9 +600,9 @@ export async function calculatePricingPreviewForUnderlay(input: {
     billingMonth: priceMonth,
     pricePlanVersionId: underlay.pricePlanVersionId ?? null,
     fixedSekPerKwh: fixedOre !== null ? fixedOre / 100 : null,
-    rounding,
+    rounding: exactMoney,
   });
-  if (rounding && fixedOre !== null) {
+  if (fixedOre !== null) {
     sourceValues.exactFixedSekPerKwh = divideInvoiceDecimals(invoiceSourceDecimal(fixedSource, fixedOre), invoiceDecimal(100));
   }
 
@@ -636,7 +639,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
       spotWeightPercent: spotWeight,
       expectedQuantityKwh: underlay.quantityKwh,
       expectedUnderlay: underlayRow,
-      rounding,
+      rounding: exactMoney,
     });
     errors.push(...intervalPricing.errors);
     intervalEvidence = intervalPricing.evidence;
@@ -663,7 +666,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
         underlay,
         components: config.baseComponents,
         sourceValues,
-        rounding,
+        rounding: exactMoney,
       });
   warnings.push(...base.warnings);
   errors.push(...base.errors);
@@ -685,12 +688,12 @@ export async function calculatePricingPreviewForUnderlay(input: {
     baseAmountExVat: sumNet(base.lines),
     spotAmountExVat: zeroEnergy || spotLines.length ? sumNet(spotLines) : null,
     portfolioAmountExVat: zeroEnergy || portfolioLines.length ? sumNet(portfolioLines) : null,
-    exactBaseAmounts: rounding ? {
+    exactBaseAmounts: {
       total: sumExactNet(base.lines),
       spot: zeroEnergy || spotLines.length ? sumExactNet(spotLines) : undefined,
       portfolio: zeroEnergy || portfolioLines.length ? sumExactNet(portfolioLines) : undefined,
-    } : undefined,
-    rounding,
+    },
+    rounding: exactMoney,
     vatRate: config.vatRate,
     startSortOrder: 100,
   });
