@@ -59,6 +59,19 @@
       "kalla_citat": "EIFS 2025:1 s. 21: \"Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande av en elleverans i en uttagspunkt enligt 10 kap. 1 § meddela elleverantören om följande:\""
     },
     {
+      "id": "FT-05",
+      "befintligt_id": "FT-05",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 1100,
+      "giltig_fran": "",
+      "giltig_till": "2027-06-30",
+      "regel": "2027-01-01–2027-06-30: En elleverantör som förlorat balansansvaret får se till att det återställs inom tio vardagar, högst femton kalenderdagar, räknat från dagen efter att den tagit del av eller kunnat ta del av det första meddelandet (EML 11 kap. 22 §). Återställt balansansvar gäller från dagen efter att den systemansvariga tagit emot meddelandet (EML 11 kap. 25 §). Annars anvisar den systemansvariga (nätföretaget, enligt definitionen i elmarknadslagen) en elleverantör dagen efter fristens utgång, eller så snart som möjligt om återställande inte får ske eller fristen upphört (INF 16–17 §§); nytt balansansvar gäller från dagen för anvisningen (INF 20 §). Anvisad elleverantör informerar elanvändaren utan dröjsmål (INF 23 §); anvisat avtal får inte ha längre uppsägningstid än 14 dagar eller dynamiskt elpris (INF 24 §).",
+      "kalla_dokument": "SFS 2026:1281; SFS 2026:1282",
+      "kalla_sida": "SFS 2026:1281; SFS 2026:1282, EML 11 kap. 22, 25 §§; INF 16–17, 20, 23–24 §§",
+      "kalla_citat": "EML 11:22: ”… inom en tidsfrist om tio vardagar, dock högst femton kalenderdagar …” INF 16 §: ”ska den systemansvariga dagen efter fristens utgång anvisa” INF 24 §: ”Ett anvisat elavtal får inte ha 1. en längre uppsägningstid än 14 dagar, eller 2. dynamiskt elpris.”"
+    },
+    {
       "id": "P-05",
       "befintligt_id": "P-05",
       "sakerhet": "HÄRLEDD",
@@ -96,6 +109,19 @@
       "kalla_dokument": "Lag (1930:173); EIFS 2025:1",
       "kalla_sida": "Lag (1930:173) 2 §; EIFS 2025:1 s. 21 (11 kap. 6 §)",
       "kalla_citat": "Lag (1930:173) 2 §: ”Infaller den tid … på en söndag, annan allmän helgdag, lördag, midsommarafton, julafton eller nyårsafton, får åtgärden vidtas nästa vardag.” | EIFS 2025:1 11 kap. 6 §: ”Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan …”"
+    },
+    {
+      "id": "TF-26",
+      "befintligt_id": "TF-26",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 1038,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "När den används och beräkning av frist Tio vardagar med maximalt 15 kalenderdagar. Starta räkningen dagen efter den då elhandlaren tog del av eller kunde ta del av den första underrättelsen enligt 8 kap. 32 §. Pröva avbrottsgrunder enligt §34. Efter återställande börjar den nye BRP nästa dag och nätföretaget underrättas utan dröjsmål.",
+      "kalla_dokument": "Elmarknadshandboken 26B (NEMHB)",
+      "kalla_sida": "s. 98",
+      "kalla_citat": "inom en tidsfrist om tio vardagar, dock högst femton kalenderdagar, återställa balansansvaret"
     },
     {
       "id": "VD01-CAL",

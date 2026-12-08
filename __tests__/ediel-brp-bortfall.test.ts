@@ -1,0 +1,206 @@
+// ediel-rule: BRP-BORTFALL-FRIST
+// ediel-defect: G2-BRP-BORTFALL
+// ediel-defect: C2-Z09B
+// BRP-bortfall: fristen kommer från regelregistret (tio vardagar, dock högst
+// femton kalenderdagar, helgflytt enligt lag 1930:173), registreringen skapar
+// en uppgift och bevakningen stänger eller larmar. Månadsspärren för Z09B får
+// undantag för återställning och för Z09B efter mottagen Z04. Kör de riktiga
+// SQL-funktionerna i PGlite; bara Supabase-transporten är ersatt.
+import { readFileSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+const port = vi.hoisted(() => ({ db: null as PGlite | null }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args) } }))
+vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+import { brpLossRestoreDeadline, registerBrpLoss, watchBrpLossDeadlines } from '@/lib/ediel/brpLoss'
+import { evaluateRule, param, periodAt } from '@/lib/ediel/rules/registry'
+
+const MIGRATION = '20261208710000_ediel_brp_loss_restoration_and_z09b_notice_exemptions.sql'
+const db = () => { if (!port.db) throw Error('PGlite not initialized'); return port.db }
+const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
+const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const companyA = uid(1), companyB = uid(2), actor = uid(10), outsider = uid(11)
+const mpA = uid(21), mpB = uid(22)
+const sha = 'c'.repeat(64)
+
+async function rpc(name: string, args: Row) {
+  const keys = Object.keys(args)
+  if (!/^[a-z0-9_]+$/.test(name) || keys.some((key) => !/^p_[a-z0-9_]+$/.test(key))) throw Error(`Unexpected RPC ${name}`)
+  await db().exec('SAVEPOINT port_rpc;SET ROLE service_role')
+  try {
+    const call = `public.${name}(${keys.map((key, i) => `${key} => $${i + 1}`).join(',')})`
+    const values = keys.map((key) => args[key])
+    if (name === 'gridex_brp_loss_watch_candidates_v1') {
+      return { data: JSON.parse(JSON.stringify((await db().query<Row>(`SELECT * FROM ${call}`, values)).rows)) as Row[], error: null }
+    }
+    const result = await db().query<{ result: unknown }>(`SELECT ${call} result`, values)
+    return { data: result.rows[0].result, error: null }
+  } catch (error) {
+    await db().exec('ROLLBACK TO SAVEPOINT port_rpc')
+    return { data: null, error: { message: error instanceof Error ? error.message : String(error) } }
+  } finally { await db().exec('RESET ROLE;RELEASE SAVEPOINT port_rpc') }
+}
+
+const rows = async (sql: string, values: unknown[] = []) => (await db().query<Row>(sql, values)).rows
+
+beforeAll(async () => {
+  port.db = new PGlite()
+  await db().exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;SET check_function_bodies=off;
+    CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE TABLE public.companies(id uuid PRIMARY KEY);
+    CREATE TABLE public.metering_points(id uuid PRIMARY KEY,company_id uuid,customer_id uuid,site_id uuid,ediel_metering_point_id text);
+    CREATE TABLE public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean,accepted_at timestamptz);
+    CREATE TABLE public.customer_supply_periods(id uuid PRIMARY KEY,company_id uuid,metering_point_id uuid,start_date date,market_start_at timestamptz,source_message_id uuid);
+    CREATE TABLE public.ediel_messages(id uuid PRIMARY KEY,company_id uuid,environment text,direction text,message_family text,message_code text);
+    CREATE TABLE public.customer_operation_tasks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid NOT NULL,customer_id uuid,site_id uuid,
+      metering_point_id uuid,task_type text,status text,priority text,title text,description text,due_at timestamptz,resolved_at timestamptz,
+      metadata jsonb NOT NULL DEFAULT '{}',created_by uuid,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+    CREATE SCHEMA gridex_brp_changes;
+    CREATE TABLE gridex_brp_changes.events(id uuid PRIMARY KEY,company_id uuid,environment text,metering_point_id uuid,effective_at timestamptz);
+    CREATE TABLE gridex_brp_changes.origins(event_id uuid PRIMARY KEY,company_id uuid,message_id uuid,reserved_at timestamptz);
+    CREATE FUNCTION public.gridex_actor_has_company_permission(a uuid,c uuid,p text) RETURNS boolean LANGUAGE sql AS $$SELECT a='${actor}'::uuid$$;
+    CREATE FUNCTION public.gridex_is_current_session_allowed() RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
+    CREATE FUNCTION public.gridex_user_is_platform_admin() RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+    CREATE FUNCTION public.gridex_user_company_ids() RETURNS SETOF uuid LANGUAGE sql AS $$SELECT current_setting('test.company')::uuid$$;
+    INSERT INTO auth.users VALUES('${actor}'),('${outsider}');
+    INSERT INTO public.companies VALUES('${companyA}'),('${companyB}');
+    INSERT INTO public.metering_points VALUES('${mpA}','${companyA}',null,null,'735999999999999991'),('${mpB}','${companyB}',null,null,'735999999999999992');
+    INSERT INTO public.company_memberships VALUES('${companyA}','${actor}','active',true,now()),('${companyA}','${outsider}','active',true,now());
+    GRANT USAGE ON SCHEMA gridex_brp_changes TO service_role;`)
+  // Den gamla funktionen som ersätts (namn efter 20260930211156).
+  await db().exec(`CREATE FUNCTION gridex_brp_changes.context_before_supply_physical_scope_v1(c uuid,event uuid,actor uuid,notice boolean DEFAULT true) RETURNS jsonb LANGUAGE sql AS $$SELECT null::jsonb$$`)
+  await db().exec(migration(MIGRATION))
+  await db().exec('SET check_function_bodies=on')
+}, 30_000)
+beforeEach(async () => { await db().exec('BEGIN') })
+afterEach(async () => { await db().exec('ROLLBACK;RESET ROLE') })
+afterAll(async () => { await port.db?.close(); port.db = null })
+
+const registration = (over: Partial<Parameters<typeof registerBrpLoss>[0]> = {}) => ({
+  companyId: companyA, actorUserId: actor, environment: 'test' as const, meteringPointId: mpA,
+  notifiedAt: '2027-01-11T09:00:00+01:00', sourceReference: 'SYNTHETIC-NOTICE', sourceSha256: sha, ...over,
+})
+
+describe('BRP-BORTFALL-FRIST i regelregistret', () => {
+  it('uttrycker fristen som parametrar med helgflytt, inte som literaler i koden', () => {
+    expect(param('BRP-BORTFALL-FRIST', 'langd', '2027-01-11T09:00:00+01:00')).toBe(10)
+    expect(param('BRP-BORTFALL-FRIST', 'enhet', '2027-01-11T09:00:00+01:00')).toBe('arbetsdagar')
+    expect(param('BRP-BORTFALL-FRIST', 'takLangd', '2027-01-11T09:00:00+01:00')).toBe(15)
+    expect(periodAt('BRP-BORTFALL-FRIST', '2027-01-11T09:00:00+01:00').lage).toBe('aktiv')
+  })
+
+  it('tio vardagar från dagen efter underrättelsen när taket inte slår till', () => {
+    // Måndag 2027-01-11: tionde vardagen efter är måndag 2027-01-25, taket 2027-01-26.
+    expect(brpLossRestoreDeadline('2027-01-11T09:00:00+01:00').dueAt).toBe('2027-01-25T22:59:59.999Z')
+  })
+
+  it('taket på femton kalenderdagar slår till över trettondedagen och flyttas inte vid helg', () => {
+    // Fredag 2027-01-01: tio vardagar ger 2027-01-18; femton dagar ger lördag 2027-01-16.
+    expect(brpLossRestoreDeadline('2027-01-01T08:00:00+01:00').dueAt).toBe('2027-01-16T22:59:59.999Z')
+  })
+
+  it('tidsresa 2026-12-31/2027-01-01: ingen frist före lagens ikraftträdande, frist från 2027-01-01', async () => {
+    expect(() => brpLossRestoreDeadline('2026-12-31T23:59:00+01:00')).toThrow('ediel_rule_not_valid:BRP-BORTFALL-FRIST:2026-12-31')
+    expect(brpLossRestoreDeadline('2027-01-01T00:00:00+01:00').dueAt).toBe('2027-01-16T22:59:59.999Z')
+    await expect(registerBrpLoss(registration({ notifiedAt: '2026-12-31T12:00:00+01:00' }))).rejects.toThrow('ediel_rule_not_valid')
+    expect(await rows('SELECT * FROM public.ediel_brp_loss_notices')).toEqual([])
+  })
+
+  it('pass om återställt i tid, fail efter fristen, annars pending', () => {
+    const at = '2027-01-11T09:00:00+01:00'
+    expect(evaluateRule('BRP-BORTFALL-FRIST', { aterstalldAt: '2027-01-25T20:00:00+01:00', kontrolleradAt: null }, at).utfall.status).toBe('pass')
+    expect(evaluateRule('BRP-BORTFALL-FRIST', { aterstalldAt: '2027-01-26T00:00:00+01:00', kontrolleradAt: null }, at).utfall.status).toBe('fail')
+    expect(evaluateRule('BRP-BORTFALL-FRIST', { aterstalldAt: null, kontrolleradAt: '2027-01-20T00:00:00+01:00' }, at).utfall.status).toBe('pending')
+    expect(evaluateRule('BRP-BORTFALL-FRIST', { aterstalldAt: null, kontrolleradAt: '2027-01-26T00:00:00+01:00' }, at).utfall.status).toBe('fail')
+  })
+})
+
+describe('registrering och bevakning', () => {
+  it('registrerar bortfallet med regelns frist och skapar en uppgift med fristen, idempotent', async () => {
+    const first = await registerBrpLoss(registration())
+    expect(first.status).toBe('registered')
+    const again = await registerBrpLoss(registration())
+    expect(again).toMatchObject({ status: 'existing', lossId: first.lossId })
+    const [loss] = await rows('SELECT status,restore_due_at,rule_id,period_mode FROM public.ediel_brp_loss_notices')
+    expect(loss).toMatchObject({ status: 'open', rule_id: 'BRP-BORTFALL-FRIST', period_mode: 'aktiv' })
+    expect((loss.restore_due_at as Date).toISOString()).toBe('2027-01-25T22:59:59.999Z')
+    const tasks = await rows(`SELECT task_type,status,due_at,metering_point_id,metadata FROM public.customer_operation_tasks`)
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0]).toMatchObject({ task_type: 'ediel_brp_loss_restore', status: 'open', metering_point_id: mpA })
+    expect((tasks[0].due_at as Date).toISOString()).toBe('2027-01-25T22:59:59.999Z')
+    expect((tasks[0].metadata as Row).sourceId).toBe(first.lossId)
+  })
+
+  it('nekar aktör utan behörighet och anläggning i ett annat bolag', async () => {
+    await expect(registerBrpLoss(registration({ actorUserId: outsider }))).rejects.toThrow('brp_loss_actor_forbidden')
+    await expect(registerBrpLoss(registration({ meteringPointId: mpB }))).rejects.toThrow('brp_loss_metering_point_not_in_company')
+    await expect(registerBrpLoss(registration({ companyId: companyB, meteringPointId: mpB }))).rejects.toThrow('brp_loss_actor_forbidden')
+  })
+
+  it('RLS: bolaget läser bara sina egna bortfall', async () => {
+    await registerBrpLoss(registration())
+    await db().exec(`SET test.company='${companyA}';SET ROLE authenticated`)
+    expect(await rows('SELECT id FROM public.ediel_brp_loss_notices')).toHaveLength(1)
+    await db().exec(`RESET ROLE;SET test.company='${companyB}';SET ROLE authenticated`)
+    expect(await rows('SELECT id FROM public.ediel_brp_loss_notices')).toHaveLength(0)
+    await db().exec('RESET ROLE')
+  })
+
+  it('stänger uppgiften när en återställande Z09B skapats i tid', async () => {
+    const { lossId } = await registerBrpLoss(registration())
+    await db().exec(`INSERT INTO gridex_brp_changes.events VALUES('${uid(30)}','${companyA}','test','${mpA}','2027-01-20T00:00:00+01:00');
+      INSERT INTO gridex_brp_changes.origins VALUES('${uid(30)}','${companyA}','${uid(31)}','2027-01-19T10:00:00+01:00')`)
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-19T12:00:00+01:00' })).toEqual({ restored: 1, overdue: 0, failed: 0 })
+    expect((await rows('SELECT status,restored_event_id FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0]).toEqual({ status: 'restored', restored_event_id: uid(30) })
+    expect((await rows(`SELECT status FROM public.customer_operation_tasks WHERE task_type='ediel_brp_loss_restore'`))[0].status).toBe('done')
+  })
+
+  it('väntar inom fristen och larmar efter fristen utan återställning', async () => {
+    const { lossId } = await registerBrpLoss(registration())
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-25T23:00:00+01:00' })).toEqual({ restored: 0, overdue: 0, failed: 0 })
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-26T00:00:01+01:00' })).toEqual({ restored: 0, overdue: 1, failed: 0 })
+    expect((await rows('SELECT status FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0].status).toBe('overdue')
+    expect(await rows(`SELECT task_type FROM public.customer_operation_tasks ORDER BY task_type`)).toEqual([
+      { task_type: 'ediel_brp_loss_overdue' }, { task_type: 'ediel_brp_loss_restore' }])
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-27T00:00:00+01:00' })).toEqual({ restored: 0, overdue: 0, failed: 0 })
+  })
+})
+
+describe('C2-Z09B: undantag från månadsspärren', () => {
+  const exemption = async (over: { company?: string; mp?: string; period?: string | null; source?: string | null; effective: string; at?: string }) =>
+    (await rows(`SELECT gridex_brp_changes.notice_exemption_v1($1,'test',$2,$3,$4,$5,$6) r`,
+      [over.company ?? companyA, over.mp ?? mpA, over.period ?? null, over.source ?? null, over.effective, over.at ?? '2027-01-15T12:00:00+01:00']))[0].r
+
+  it('återställning efter registrerat bortfall är undantagen bara inom fristen och i samma bolag', async () => {
+    await registerBrpLoss(registration())
+    expect(await exemption({ effective: '2027-01-16T00:00:00+01:00' })).toBe('brp_loss_restoration')
+    expect(await exemption({ company: companyB, effective: '2027-01-16T00:00:00+01:00' })).toBeNull()
+    expect(await exemption({ effective: '2027-01-01T00:00:00+01:00' })).toBeNull()
+    expect(await exemption({ effective: '2027-01-27T00:00:00+01:00', at: '2027-01-25T23:59:00+01:00' })).toBe('brp_loss_restoration')
+    expect(await exemption({ effective: '2027-01-27T00:00:00+01:00', at: '2027-01-26T00:00:01+01:00' })).toBeNull()
+  })
+
+  it('Z09B efter mottagen Z04 med samma startdatum är undantagen; annan källa eller annat datum är det inte', async () => {
+    await db().exec(`INSERT INTO public.ediel_messages VALUES('${uid(40)}','${companyA}','test','inbound','PRODAT','Z04'),
+        ('${uid(41)}','${companyA}','test','outbound','PRODAT','Z03'),('${uid(42)}','${companyB}','test','inbound','PRODAT','Z04');
+      INSERT INTO public.customer_supply_periods VALUES('${uid(50)}','${companyA}','${mpA}','2027-02-15',null,'${uid(40)}')`)
+    expect(await exemption({ period: uid(50), source: uid(40), effective: '2027-02-15T00:00:00+01:00' })).toBe('late_z04_same_start')
+    expect(await exemption({ period: uid(50), source: uid(40), effective: '2027-03-01T00:00:00+01:00' })).toBeNull()
+    expect(await exemption({ period: uid(50), source: uid(41), effective: '2027-02-15T00:00:00+01:00' })).toBeNull()
+    expect(await exemption({ period: uid(50), source: uid(42), effective: '2027-02-15T00:00:00+01:00' })).toBeNull()
+  })
+
+  it('ersätter månadsspärren med samma kropp som 20260930200545, utökad bara med undantaget', () => {
+    const original = migration('20260930200545_ediel_brp_change_source_origination.sql')
+    const ersatt = migration(MIGRATION)
+    const kropp = (sql: string, start: string) => { const i = sql.indexOf(start); return sql.slice(i, sql.indexOf('END$$;', i) + 6) }
+    const gammal = kropp(original, 'CREATE FUNCTION gridex_brp_changes.context_v1(')
+    const ny = kropp(ersatt, 'CREATE OR REPLACE FUNCTION gridex_brp_changes.context_before_supply_physical_scope_v1(')
+    const undantag = "\n  AND gridex_brp_changes.notice_exemption_v1(c,e.environment,e.metering_point_id,e.supply_period_id,e.supply_source_message_id,e.effective_at,now()) IS NULL THEN"
+    expect(ny.replace(undantag, ' THEN').replace('CREATE OR REPLACE FUNCTION gridex_brp_changes.context_before_supply_physical_scope_v1(', 'CREATE FUNCTION gridex_brp_changes.context_v1(')).toBe(gammal)
+    expect(ersatt).not.toMatch(/ALTER FUNCTION|DROP FUNCTION/)
+  })
+})
