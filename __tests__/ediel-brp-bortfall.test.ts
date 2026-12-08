@@ -44,6 +44,19 @@ async function rpc(name: string, args: Row) {
   } finally { await db().exec('RESET ROLE;RELEASE SAVEPOINT port_rpc') }
 }
 
+
+// Samma prövning som scripts/sql/tenant-isolation-invariants.sql (F-6 och F-8/F-10).
+const F6_F8 = `
+  SELECT c.relname || ':' || cmd AS breach FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+  CROSS JOIN unnest(array['r','a','w','d']) AS cmd
+  WHERE c.relname = ANY($1) AND NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND NOT p.polpermissive
+    AND p.polcmd IN (cmd, '*') AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%company_id%')
+  UNION ALL
+  SELECT c.relname || ':' || i.relname FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class c ON c.oid = x.indrelid
+  WHERE c.relname = ANY($1) AND x.indisunique AND NOT x.indisprimary AND pg_get_indexdef(x.indexrelid) NOT LIKE '%company_id%'
+  ORDER BY 1`
+
 const rows = async (sql: string, values: unknown[] = []) => (await db().query<Row>(sql, values)).rows
 
 beforeAll(async () => {
@@ -126,6 +139,10 @@ describe('BRP-BORTFALL-FRIST i regelregistret', () => {
 })
 
 describe('registrering och bevakning', () => {
+  it('har restriktivt bolagsskydd för alla kommandon och bolagsscopade unika nycklar (F-6, F-8/F-10)', async () => {
+    expect(await rows(F6_F8, [['ediel_brp_loss_notices']])).toEqual([])
+  })
+
   it('klassar bortfallstabellen som tenant (F-6)', async () => {
     expect(await rows('SELECT table_name, kind FROM public.platform_table_classification')).toEqual([{ table_name: 'ediel_brp_loss_notices', kind: 'tenant' }])
   })

@@ -92,7 +92,7 @@ CREATE TABLE public.energy_sharing_case_points (
   CONSTRAINT energy_sharing_case_points_validity CHECK (valid_to IS NULL OR valid_to >= valid_from),
   CONSTRAINT energy_sharing_case_points_case_fkey FOREIGN KEY (company_id, case_id)
     REFERENCES public.energy_sharing_cases (company_id, id) ON DELETE CASCADE,
-  CONSTRAINT energy_sharing_case_points_unique UNIQUE (case_id, metering_point_id, point_type, valid_from)
+  CONSTRAINT energy_sharing_case_points_unique UNIQUE (company_id, case_id, metering_point_id, point_type, valid_from)
 );
 CREATE INDEX energy_sharing_case_points_company_case_idx ON public.energy_sharing_case_points (company_id, case_id);
 CREATE INDEX energy_sharing_case_points_point_idx ON public.energy_sharing_case_points (company_id, metering_point_id);
@@ -107,6 +107,16 @@ CREATE POLICY energy_sharing_case_points_company_read ON public.energy_sharing_c
 CREATE POLICY energy_sharing_case_points_permission_fence ON public.energy_sharing_case_points
   AS RESTRICTIVE FOR SELECT TO authenticated
   USING (public.gridex_actor_has_company_permission((SELECT auth.uid()), company_id, 'ediel.energy_sharing.manage'));
+CREATE POLICY energy_sharing_case_points_company_guard ON public.energy_sharing_case_points
+  AS RESTRICTIVE FOR ALL TO authenticated
+  USING (public.gridex_can_read_company(company_id))
+  WITH CHECK (public.gridex_can_read_company(company_id));
+-- Restriktivt bolagsskydd för alla kommandon (F-6). Klienter har bara SELECT;
+-- skrivningar sker endast i funktionerna nedan.
+CREATE POLICY energy_sharing_cases_company_guard ON public.energy_sharing_cases
+  AS RESTRICTIVE FOR ALL TO authenticated
+  USING (public.gridex_can_read_company(company_id))
+  WITH CHECK (public.gridex_can_read_company(company_id));
 
 CREATE FUNCTION public.gridex_energy_sharing_register_v1(
   p_company_id uuid, p_customer_id uuid, p_metering_point_id text,

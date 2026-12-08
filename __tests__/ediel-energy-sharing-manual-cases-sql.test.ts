@@ -63,6 +63,19 @@ INSERT INTO public.test_members VALUES ('${HANDLER_A}', '${A}'), ('${HANDLER_B}'
 INSERT INTO public.test_grants VALUES ('${HANDLER_A}', '${A}', 'ediel.energy_sharing.manage'), ('${HANDLER_B}', '${B}', 'ediel.energy_sharing.manage');
 `
 
+
+// Samma prövning som scripts/sql/tenant-isolation-invariants.sql (F-6 och F-8/F-10).
+const F6_F8 = `
+  SELECT c.relname || ':' || cmd AS breach FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+  CROSS JOIN unnest(array['r','a','w','d']) AS cmd
+  WHERE c.relname = ANY($1) AND NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND NOT p.polpermissive
+    AND p.polcmd IN (cmd, '*') AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') LIKE '%company_id%')
+  UNION ALL
+  SELECT c.relname || ':' || i.relname FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class c ON c.oid = x.indrelid
+  WHERE c.relname = ANY($1) AND x.indisunique AND NOT x.indisprimary AND pg_get_indexdef(x.indexrelid) NOT LIKE '%company_id%'
+  ORDER BY 1`
+
 let db: PGlite
 
 async function as<T>(uid: string, sql: string, params: unknown[] = []): Promise<T[]> {
@@ -99,6 +112,10 @@ describe('V2-ED-DDQ energidelningsregister i databasen', () => {
     await db.exec(profileMigration)
   }, 30_000)
   afterAll(async () => { await db.close() })
+
+  it('har restriktivt bolagsskydd för alla kommandon och bolagsscopade unika nycklar (F-6, F-8/F-10)', async () => {
+    expect((await db.query(F6_F8, [['energy_sharing_cases', 'energy_sharing_case_points']])).rows).toEqual([])
+  })
 
   it('klassar båda tabellerna som tenant (F-6)', async () => {
     const rows = (await db.query<{ table_name: string; kind: string }>(`SELECT table_name, kind FROM public.platform_table_classification ORDER BY 1`)).rows

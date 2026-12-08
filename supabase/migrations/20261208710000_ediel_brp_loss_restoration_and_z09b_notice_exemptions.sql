@@ -81,6 +81,17 @@ CREATE POLICY ediel_brp_loss_notices_company_select_v1 ON public.ediel_brp_loss_
       OR company_id IN (SELECT public.gridex_user_company_ids())
     )
   );
+-- Restriktivt bolagsskydd för alla kommandon (F-6). Klienter har bara SELECT.
+CREATE POLICY ediel_brp_loss_notices_company_guard_v1 ON public.ediel_brp_loss_notices
+  AS RESTRICTIVE FOR ALL TO authenticated
+  USING (
+    (SELECT public.gridex_is_current_session_allowed())
+    AND ((SELECT public.gridex_user_is_platform_admin()) OR company_id IN (SELECT public.gridex_user_company_ids()))
+  )
+  WITH CHECK (
+    (SELECT public.gridex_is_current_session_allowed())
+    AND ((SELECT public.gridex_user_is_platform_admin()) OR company_id IN (SELECT public.gridex_user_company_ids()))
+  );
 
 -- Tenant-klassning (F-6): bortfallen är per bolag (company_id NOT NULL).
 INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
