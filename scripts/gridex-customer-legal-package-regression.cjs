@@ -25,6 +25,7 @@ const legalModuleOwner = read('lib/website/publicContracts.part-1.ts')
 const websiteLegal = read('lib/website/customerApplicationLegal.ts')
 const publicLegal = read('lib/legal/publicLegalDocuments.ts')
 const publicLegalPage = read('app/legal/[slug]/[type]/[versionId]/page.tsx')
+const publicLegalDocumentCache = read('lib/legal/publicLegalDocumentCache.ts')
 const poaWorkflow = read('lib/operations/powerOfAttorneyWorkflow.ts')
 const authorizationChain = read('lib/legal/authorizationChain.ts')
 const tenantSync = read('lib/customer-portal/tenantSync.ts')
@@ -185,8 +186,11 @@ assert(
   'explicit public DTO serialization drops validated grouped document URLs',
 )
 assert(
-  publicLegalPage.includes('if (!Array.isArray(raw)) return []') &&
-    !publicLegalPage.includes('Product default: a single power of attorney'),
+  publicLegalDocumentCache.includes("if (version.type !== \"power_of_attorney\") return []") &&
+    publicLegalDocumentCache.includes('if (!Array.isArray(raw)) return []') &&
+    publicLegalPage.includes('version.poa_scopes') &&
+    !publicLegalPage.includes('Product default: a single power of attorney') &&
+    !publicLegalDocumentCache.includes('Product default: a single power of attorney'),
   'public POA view invents scopes that were not signed',
 )
 
