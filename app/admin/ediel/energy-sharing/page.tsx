@@ -50,7 +50,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
         <h2 className="text-lg font-medium sm:col-span-2">Registrera anmälan</h2>
         <label>Anläggnings-id (18 siffror)<input name="metering_point_id" required pattern="[0-9]{18}" className="block w-full rounded border px-2 py-1" /></label>
         <label>Kund-id (valfritt)<input name="customer_id" className="block w-full rounded border px-2 py-1" /></label>
-        <label>Anmälan mottagen<input name="notified_at" type="datetime-local" required className="block w-full rounded border px-2 py-1" /></label>
+        <label>Anmälan mottagen (svensk tid)<input name="notified_at" type="datetime-local" required className="block w-full rounded border px-2 py-1" /></label>
         <label>Delning från (valfritt)<input name="sharing_start_date" type="date" className="block w-full rounded border px-2 py-1" /></label>
         <label className="sm:col-span-2">Anteckning (inga personnummer)<textarea name="note" maxLength={1000} className="block w-full rounded border px-2 py-1" /></label>
         <button type="submit" className="rounded border px-3 py-1 sm:col-span-2">Registrera</button>

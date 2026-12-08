@@ -110,6 +110,17 @@ describe('adminåtgärder för valt bolag', () => {
     expect(io.rpcCalls).toEqual([{ fn: 'gridex_energy_sharing_register_v1', args: expect.objectContaining({ p_company_id: 'company-A', p_metering_point_id: '735999000000000001' }) }])
   })
 
+  it('tolkar formulärets tid som svensk tid och skickar UTC (vinter- och sommartid)', async () => {
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    for (const [local, utc] of [['2027-01-02T09:00', '2027-01-02T08:00:00.000Z'], ['2027-07-01T09:00', '2027-07-01T07:00:00.000Z']]) {
+      io.rpcCalls.length = 0
+      const form = registration()
+      form.set('notified_at', local)
+      await expect(registerEnergySharingCaseAction(form)).rejects.toThrow('redirect:/admin/ediel/energy-sharing?ok=1')
+      expect(io.rpcCalls[0].args).toMatchObject({ p_notified_at: utc })
+    }
+  })
+
   it('kräver anteckning vid komplettering innan databasen anropas', async () => {
     io.permissions = [ENERGY_SHARING_PERMISSION]
     const form = new FormData()
