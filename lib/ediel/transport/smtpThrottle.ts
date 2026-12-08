@@ -1,7 +1,6 @@
 // Steg 4: SMTP stryps per bolag × motpart × miljö med en token-bucket i
 // databasen (gridex_take_ediel_smtp_token_v1). Kvittenser (CONTRL, APERAK,
 // UTILTS_ERR) stryps aldrig, så 30-minutersfristen för kvittenser hålls.
-import { isEdielAckPlaintextTlsFamily } from '@/lib/ediel/partyRegistry'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const EDIEL_SMTP_THROTTLE = Object.freeze({
@@ -17,11 +16,24 @@ export type SmtpThrottleMessage = {
   company_id?: string | null
   environment?: string | null
   message_family?: string | null
+  message_code?: string | null
   receiver_ediel_id?: string | null
   receiver_email?: string | null
 }
 
 export type SmtpThrottleDecision = { allowed: true; reason: 'receipt_exempt' | 'token' } | { allowed: false; reason: typeof EDIEL_SMTP_THROTTLED }
+
+/**
+ * Prescribed responses are never throttled: CONTRL, APERAK, UTILTS_ERR and a
+ * UTILTS stored with message_code ERR. Mirrors isPrescribedEdielResponse on
+ * claude/ediel-s4-grindar (lib/ediel/prescribedResponse.ts); kept local so the
+ * two branches never write the same file.
+ */
+export function isThrottleExemptEdielResponse(message: Pick<SmtpThrottleMessage, 'message_family' | 'message_code'>): boolean {
+  const family = message.message_family?.trim().toUpperCase() ?? ''
+  return ['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(family) ||
+    (family === 'UTILTS' && message.message_code?.trim().toUpperCase() === 'ERR')
+}
 
 /** Counterparty key: the Ediel party when known, else the receiving address. */
 export function edielSmtpCounterparty(message: SmtpThrottleMessage): string | null {
@@ -32,7 +44,8 @@ export function edielSmtpCounterparty(message: SmtpThrottleMessage): string | nu
 }
 
 export async function takeEdielSmtpToken(message: SmtpThrottleMessage, now: Date = new Date()): Promise<SmtpThrottleDecision> {
-  if (isEdielAckPlaintextTlsFamily(message.message_family)) return { allowed: true, reason: 'receipt_exempt' }
+  // The exemption is decided before any scope check or database call.
+  if (isThrottleExemptEdielResponse(message)) return { allowed: true, reason: 'receipt_exempt' }
   const counterparty = edielSmtpCounterparty(message)
   if (!message.company_id || !counterparty || (message.environment !== 'test' && message.environment !== 'production')) {
     throw new Error('ediel_smtp_throttle_scope_missing')

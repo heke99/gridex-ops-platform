@@ -1,7 +1,7 @@
 import type { Database } from '@/supabase/database.types'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
-import { takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
+import { isThrottleExemptEdielResponse, takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
@@ -258,7 +258,9 @@ export async function sendOutboxItem(params: {
     // Steg 4: per-counterparty SMTP throttle. Receipts are exempt (30-minute
     // deadline); a throttled or unreadable bucket requeues the row untouched.
     let throttleReason: string | null = null
-    try {
+    // A prescribed response never reaches the bucket, so a missing receiver or
+    // an RPC failure can never requeue a receipt past its 30-minute deadline.
+    if (!isThrottleExemptEdielResponse(message)) try {
       const throttle = await takeEdielSmtpToken(message)
       if (!throttle.allowed) throttleReason = throttle.reason
     } catch (error) {

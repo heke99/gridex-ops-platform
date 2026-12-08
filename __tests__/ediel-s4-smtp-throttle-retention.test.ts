@@ -25,7 +25,7 @@ vi.mock('@/lib/supabase/service', () => ({
   },
 }))
 
-import { EDIEL_SMTP_THROTTLE, EDIEL_SMTP_THROTTLED, edielSmtpCounterparty, takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
+import { EDIEL_SMTP_THROTTLE, EDIEL_SMTP_THROTTLED, edielSmtpCounterparty, isThrottleExemptEdielResponse, takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
 import { raiseSmtpFromFallbackAlarm } from '@/lib/ediel/transport/smtpFromMailbox'
 import { EDIEL_OPERATIONAL_RETENTION_BOUNDS, edielRetentionDays, purgeEdielOperationalLogs } from '@/lib/ediel/retention/operationalLogRetention'
 
@@ -48,6 +48,14 @@ describe('Steg 4: SMTP throttle per counterparty', () => {
     for (let index = 0; index <= EDIEL_SMTP_THROTTLE.capacity; index += 1) await takeEdielSmtpToken(prodat)
     expect(await takeEdielSmtpToken({ ...prodat, message_family: family })).toEqual({ allowed: true, reason: 'receipt_exempt' })
     expect(db.calls.filter((call) => call.args.p_counterparty === 'ediel:12345')).toHaveLength(EDIEL_SMTP_THROTTLE.capacity + 1)
+  })
+
+  it('exempts a UTILTS stored with message_code ERR before any scope check or RPC', async () => {
+    db.error = { message: 'down' }
+    expect(await takeEdielSmtpToken({ message_family: 'UTILTS', message_code: 'ERR', company_id: null, receiver_ediel_id: null }))
+      .toEqual({ allowed: true, reason: 'receipt_exempt' })
+    expect(db.calls).toEqual([])
+    expect(isThrottleExemptEdielResponse({ message_family: 'UTILTS', message_code: 'E66' })).toBe(false)
   })
 
   it('fails closed on a missing scope or an unreadable bucket', async () => {
