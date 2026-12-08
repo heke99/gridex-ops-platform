@@ -269,6 +269,13 @@ BEGIN
 END
 $$;
 
+-- Tenant-klassning (F-6): båda tabellerna är per bolag (company_id NOT NULL).
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
+VALUES
+  ('energy_sharing_cases', 'tenant', 'Energidelningsärenden per bolag (V2-ED-DDQ); company_id NOT NULL, RLS per bolag och behörighet.', NULL, 'migration:20261208700000'),
+  ('energy_sharing_case_points', 'tenant', 'Ingående uttags- och inmatningspunkter per energidelningsärende; company_id NOT NULL, RLS per bolag och behörighet.', NULL, 'migration:20261208700000')
+ON CONFLICT (table_name) DO NOTHING;
+
 REVOKE ALL ON FUNCTION public.gridex_energy_sharing_register_v1(uuid, uuid, text, timestamptz, date, text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.gridex_energy_sharing_transition_v1(uuid, uuid, text, text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.gridex_purge_energy_sharing_cases_v1(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;

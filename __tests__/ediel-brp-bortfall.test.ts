@@ -51,6 +51,7 @@ beforeAll(async () => {
   await db().exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;SET check_function_bodies=off;
     CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid PRIMARY KEY);
     CREATE TABLE public.companies(id uuid PRIMARY KEY);
+    CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, kind text NOT NULL, rationale text NOT NULL, null_company_meaning text, classified_by text);
     CREATE TABLE public.metering_points(id uuid PRIMARY KEY,company_id uuid,customer_id uuid,site_id uuid,ediel_metering_point_id text);
     CREATE TABLE public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean,accepted_at timestamptz);
     CREATE TABLE public.customer_supply_periods(id uuid PRIMARY KEY,company_id uuid,metering_point_id uuid,start_date date,market_start_at timestamptz,source_message_id uuid);
@@ -125,6 +126,10 @@ describe('BRP-BORTFALL-FRIST i regelregistret', () => {
 })
 
 describe('registrering och bevakning', () => {
+  it('klassar bortfallstabellen som tenant (F-6)', async () => {
+    expect(await rows('SELECT table_name, kind FROM public.platform_table_classification')).toEqual([{ table_name: 'ediel_brp_loss_notices', kind: 'tenant' }])
+  })
+
   it('registrerar bortfallet med regelns frist och skapar en uppgift med fristen, idempotent', async () => {
     const first = await registerBrpLoss(registration())
     expect(first.status).toBe('registered')

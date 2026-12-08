@@ -30,6 +30,7 @@ CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid', true), '')::uuid $$;
 GRANT USAGE ON SCHEMA auth TO authenticated, service_role;
 CREATE TABLE public.companies (id uuid PRIMARY KEY);
+CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, kind text NOT NULL, rationale text NOT NULL, null_company_meaning text, classified_by text);
 CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL);
 CREATE TABLE public.metering_points (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, ediel_metering_point_id text);
 CREATE TABLE public.permissions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), key text UNIQUE, name text, category text, description text, is_active boolean);
@@ -98,6 +99,11 @@ describe('V2-ED-DDQ energidelningsregister i databasen', () => {
     await db.exec(profileMigration)
   }, 30_000)
   afterAll(async () => { await db.close() })
+
+  it('klassar båda tabellerna som tenant (F-6)', async () => {
+    const rows = (await db.query<{ table_name: string; kind: string }>(`SELECT table_name, kind FROM public.platform_table_classification ORDER BY 1`)).rows
+    expect(rows).toEqual([{ table_name: 'energy_sharing_case_points', kind: 'tenant' }, { table_name: 'energy_sharing_cases', kind: 'tenant' }])
+  })
 
   it('registrerar behörigheten och ger den till handläggarrollerna', async () => {
     const rows = (await db.query<{ role_key: string }>(`SELECT role_key FROM public.role_permissions WHERE permission_key = 'ediel.energy_sharing.manage' ORDER BY 1`)).rows

@@ -82,6 +82,11 @@ CREATE POLICY ediel_brp_loss_notices_company_select_v1 ON public.ediel_brp_loss_
     )
   );
 
+-- Tenant-klassning (F-6): bortfallen är per bolag (company_id NOT NULL).
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
+VALUES ('ediel_brp_loss_notices', 'tenant', 'Registrerade BRP-bortfall per bolag och anläggning; company_id NOT NULL, RLS per bolag.', NULL, 'migration:20261208710000')
+ON CONFLICT (table_name) DO NOTHING;
+
 -- Undantag från månadsspärren. Svar: 'brp_loss_restoration', 'late_z04_same_start' eller NULL.
 CREATE FUNCTION gridex_brp_changes.notice_exemption_v1(
   c uuid, p_environment text, p_metering_point_id uuid, p_supply_period_id uuid,
