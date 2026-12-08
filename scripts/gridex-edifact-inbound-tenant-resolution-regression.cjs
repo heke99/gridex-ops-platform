@@ -17,7 +17,6 @@ const path = require('path')
 
 const root = process.cwd()
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
-const exists = (file) => fs.existsSync(path.join(root, file))
 
 const assert = (condition, message) => {
   if (!condition) {
@@ -28,9 +27,6 @@ const assert = (condition, message) => {
 }
 
 const inboundProcessing = read('lib/ediel/flows/inboundProcessing.ts')
-const inboundOrchestrator = exists('lib/ediel/orchestrator/inboundOrchestrator.ts')
-  ? read('lib/ediel/orchestrator/inboundOrchestrator.ts')
-  : ''
 const edifactParser = read('lib/ediel/core/edifactParser.ts')
 
 const migrationDir = path.join(root, 'supabase/migrations')
@@ -40,8 +36,7 @@ const allMigrations = fs.readdirSync(migrationDir)
 
 // ---- 1. Inbound resolves company by Ediel ID/route (not mailbox alone) ----
 assert(
-  /ediel_id|receiver_ediel_id|sender_ediel_id/.test(inboundProcessing) ||
-  /ediel_id/.test(inboundOrchestrator),
+  /ediel_id|receiver_ediel_id|sender_ediel_id/.test(inboundProcessing),
   'lib/ediel/flows/inboundProcessing.ts: resolves tenant by Ediel ID'
 )
 
@@ -92,8 +87,7 @@ assert(
 
 // ---- 8. Inbound processing uses facility_id or metering_point for customer resolution ----
 assert(
-  /facility_id|metering_point_id|facility_identifier|meteringPoint/.test(inboundProcessing) ||
-  /facility_id|metering_point_id/.test(inboundOrchestrator),
+  /facility_id|metering_point_id|facility_identifier|meteringPoint/.test(inboundProcessing),
   'inbound processing: resolves customer/site via facility_id or metering_point reference'
 )
 

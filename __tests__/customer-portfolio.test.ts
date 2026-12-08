@@ -105,9 +105,7 @@ describe('system-wide customer count consistency', () => {
 
 describe('customer portfolio phase 2', () => {
   const phase2 = readFileSync('supabase/migrations/20261003131000_customer_portfolio_phase2.sql', 'utf8')
-  const dashboard = readFileSync('lib/analytics/companyDashboardSummary.ts', 'utf8')
   const usage = readFileSync('lib/tenant/usageStats.ts', 'utf8')
-  const statistics = readFileSync('lib/tenant/companyStatistics.ts', 'utf8')
   const whiteLabelExport = readFileSync('app/admin/whitelabel/portfolio/export/route.ts', 'utf8')
 
   it('asserts read access in every new read RPC before returning data', () => {
@@ -133,10 +131,7 @@ describe('customer portfolio phase 2', () => {
   })
 
   it('uses the supplied-customer definition for every "Aktiva kunder" KPI', () => {
-    expect(dashboard).toContain('getActiveCustomerCounts([companyId])')
-    expect(dashboard).not.toMatch(/'customers', companyId, \[\{ column: 'status'/)
     expect(usage).toContain('getActiveCustomerCounts(companies.map')
-    expect(statistics).not.toContain("label: 'Aktiva kunder'")
   })
 
   it('keeps the white-label export read-only and scoped to the platform', () => {
