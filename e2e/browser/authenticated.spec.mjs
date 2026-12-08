@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { assertAuthenticatedPage } from '../helpers/authenticated-page-contract.mjs'
-import { ignoredRequestEvidence, isAbortedRscPrefetch, isLoginActionRequest, isLoginActionResponse } from '../helpers/browser-failure-signals.mjs'
+import { ABORTED_ERROR_TEXT, ignoredRequestEvidence, isAbortedRscPrefetch, isLoginActionRequest, isLoginActionResponse } from '../helpers/browser-failure-signals.mjs'
 
 const baseUrl = String(process.env.GRIDEX_E2E_BROWSER_BASE_URL || '').trim()
 const email = String(process.env.GRIDEX_E2E_BROWSER_EMAIL || '').trim()
@@ -39,30 +39,39 @@ test('staging user logs in and traverses dashboard, operations and customers', a
   const ignoredRequests = []
   page.on('pageerror', () => browserFailures.push('pageerror'))
   page.on('console', (message) => { if (message.type() === 'error') browserFailures.push('console_error') })
+  // An aborted login server action is decided after login: it is accepted only
+  // when its response carried a redirect that the page then followed.
+  const abortedLoginActions = []
+  let loginActionsSettled = false
   page.on('requestfailed', (request) => {
     if (isAbortedRscPrefetch(request, baseUrl)) ignoredRequests.push(ignoredRequestEvidence(request))
+    else if (!loginActionsSettled && isLoginActionRequest(request, baseUrl) && request.failure()?.errorText === ABORTED_ERROR_TEXT) abortedLoginActions.push(ignoredRequestEvidence(request))
     else browserFailures.push('request_failed')
   })
 
   await page.goto('/login')
   await page.getByLabel('E-post').fill(email)
   await page.getByLabel('Lösenord').fill(password)
-  // The login server action streams the redirect target's RSC payload after
-  // its redirect header. Navigating on before that body is complete aborts the
-  // action fetch, so the traversal waits for the action response to finish.
+  // The login server action answers 200 with an x-action-redirect header and
+  // then streams the target's RSC payload; the App Router may navigate to the
+  // target and abort that remaining stream (net::ERR_ABORTED). The contract is
+  // therefore: status 200, a same-origin redirect header, and the page reaching
+  // that redirect target.
   const loginAction = page.waitForResponse((response) => isLoginActionResponse(response, baseUrl), { timeout: 30_000 })
     .catch((error) => new Error(`login server action response missing: ${error instanceof Error ? error.message : String(error)}`))
-  // finished() resolves null on success and never settles on failure, so the
-  // failure wait is registered before the click and ends the race explicitly.
-  const loginFailure = page.waitForEvent('requestfailed', { predicate: (request) => isLoginActionRequest(request, baseUrl), timeout: 60_000 })
-    .then((request) => new Error(`login server action request failed: ${request.failure()?.errorText ?? 'unknown'}`))
-    .catch((error) => new Error(`login server action did not complete: ${error instanceof Error ? error.message : String(error)}`))
   await page.getByRole('button', { name: 'Logga in' }).click()
-  const loginResponse = await Promise.race([loginAction, loginFailure])
+  const loginResponse = await loginAction
   if (loginResponse instanceof Error) throw loginResponse
   expect(loginResponse.status(), 'login server action status').toBe(200)
-  const loginBody = await Promise.race([loginResponse.finished(), loginFailure])
-  expect(loginBody, 'login server action response did not complete').toBeNull()
+  const loginRedirect = (await loginResponse.allHeaders())['x-action-redirect'] ?? ''
+  expect(loginRedirect, 'login server action redirect header').toMatch(/^\/(?!\/)[^;\s]*(;(push|replace))?$/)
+  const loginTarget = new URL(loginRedirect.split(';')[0], baseUrl)
+  expect(loginTarget.pathname.startsWith('/login'), 'login server action redirected back to /login').toBe(false)
+  await page.waitForURL((url) => url.pathname === loginTarget.pathname, { timeout: 30_000 })
+  expect(abortedLoginActions.length, 'at most one aborted login server action').toBeLessThanOrEqual(1)
+  ignoredRequests.push(...abortedLoginActions.map((evidence) => ({ ...evidence, accepted_because: 'redirect_followed' })))
+  // A login action abort reported after this point is an ordinary failure.
+  loginActionsSettled = true
 
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 })
   await expectApplicationPage(page, '/dashboard')

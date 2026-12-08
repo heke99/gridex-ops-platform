@@ -64,8 +64,8 @@ async function renderedDashboard(platformAdmin: boolean): Promise<Snapshot> {
 // Playwright Request surface used by the requestfailed classifier.
 type FailedRequest = { url: () => string; headers: () => Record<string, string>; failure: () => { errorText: string } | null; method: () => string; resourceType: () => string }
 const RSC_PREFETCH_HEADERS = { rsc: '1', 'next-router-prefetch': '1', 'next-router-state-tree': 'synthetic' }
-function failedRequest({ url = `${baseUrl}/admin/customers?_rsc=abc12`, headers = RSC_PREFETCH_HEADERS as Record<string, string>, errorText = 'net::ERR_ABORTED', resourceType = 'fetch' }): FailedRequest {
-  return { url: () => url, headers: () => headers, failure: () => ({ errorText }), method: () => 'GET', resourceType: () => resourceType }
+function failedRequest({ url = `${baseUrl}/admin/customers?_rsc=abc12`, headers = RSC_PREFETCH_HEADERS as Record<string, string>, errorText = 'net::ERR_ABORTED', resourceType = 'fetch', method = 'GET' }): FailedRequest {
+  return { url: () => url, headers: () => headers, failure: () => ({ errorText }), method: () => method, resourceType: () => resourceType }
 }
 
 // Finite DOM/navigation boundary, not a browser or app simulation. Locators
@@ -97,20 +97,11 @@ class FixturePage {
     const response = {
       url: () => `${baseUrl}/login`,
       status: () => 200,
-      finished: async () => null,
+      allHeaders: async () => ({ 'x-action-redirect': '/dashboard;push' }),
       request: () => ({ url: () => `${baseUrl}/login`, method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }),
     }
     expect(predicate(response), 'login action predicate').toBe(true)
     return response
-  }
-  waitForEvent(name: string, options: { predicate: (request: unknown) => boolean }) {
-    // The synthetic login action never fails; this wait only loses the race,
-    // but its predicate must still recognise the login action request.
-    expect(name).toBe('requestfailed')
-    const actionRequest = { url: () => `${baseUrl}/login`, method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }
-    expect(options.predicate(actionRequest), 'login action failure predicate').toBe(true)
-    expect(options.predicate({ ...actionRequest, headers: () => ({}) }), 'non-action POST is not the login action').toBe(false)
-    return new Promise<never>(() => {})
   }
   locator(selector: string) { return new FixtureLocator(this, selector) }
   getByRole(role: string, options: Options = {}) { return new FixtureLocator(this, `role:${role}`, options) }
@@ -311,6 +302,8 @@ describe('actual authenticated spec navigation boundary', () => {
     ['an aborted document request', { url: `${baseUrl}/admin/customers`, headers: {}, resourceType: 'document' }],
     ['an aborted RSC prefetch to another origin', { url: 'https://other.example.invalid/admin?_rsc=1' }],
     ['an aborted static asset', { url: `${baseUrl}/_next/static/chunks/app.js`, headers: {}, resourceType: 'script' }],
+    ['an aborted login server action after login has settled', { url: `${baseUrl}/login`, headers: { 'next-action': 'synthetic-action-id' }, method: 'POST' }],
+    ['a login server action failing with another error', { url: `${baseUrl}/login`, headers: { 'next-action': 'synthetic-action-id' }, method: 'POST', errorText: 'net::ERR_FAILED' }],
   ] as const)('still rejects %s', async (_name, override) => {
     const spec = loadSpec('e2e/browser/authenticated.spec.mjs')
     const page = new FixturePage()
