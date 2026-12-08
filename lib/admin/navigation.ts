@@ -201,6 +201,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'ediel.bilateral_prodat_sources', label: 'Bilaterala PRODAT-underlag', href: '/admin/ediel/bilateral-prodat-sources', description: 'Original och separat granskning av eget meddelandescope', requiredPermissions: ['communication.read'] },
       { key: 'ediel.customer_record_retention', label: 'Klassbunden gallring', href: '/retention/customer-records', description: 'Separata gallringsunderlag för kundens uppgiftsklasser', requiredPermissions: ['ediel.retention.submit'] },
       { key: 'ediel.agt', label: 'Aktörstester', href: '/admin/ediel/agt', description: 'AGT-status och testpaket', pageKey: 'platform.actor_testing', platformOnly: true },
+      { key: 'ediel.ombud', label: 'Ombud och avtal', href: '/admin/ediel/ombud', description: 'EDI-avtal, mandat per roll och Svk-godkännande', pageKey: 'platform.actor_testing', platformOnly: true },
     ],
   },
   {
