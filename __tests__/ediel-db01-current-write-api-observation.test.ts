@@ -73,7 +73,9 @@ const capturedS2TrainSchema = 'bdd7df35cede42353434a55603a9415b0993e4b27d230fc15
 // Step-3 train PR #1354 head 860716066 (20261208700000-20261208729000 over bdd7df35, 81fd49fe at 0e3d14ee5 before the
 // in-place corrections of 20261208700000/20261208710000); writer closure and CONTRL compared below.
 const capturedS3PreCorrectionSchema = '81fd49fe3f2b1ec15ae3d089320e2b0501c2ddd56e83d947bb66cb7d2397c3a1'
-const capturedS3TrainSchema = '0f7807d3bd174d87570732d7c5c5d1f4789c9ee6eadc0a154ba1813bb82b50fa'
+// 0f7807d3 (head 860716066) before the F-6 company guards and company-scoped key (head d9e7d1005).
+const capturedS3PreGuardSchema = '0f7807d3bd174d87570732d7c5c5d1f4789c9ee6eadc0a154ba1813bb82b50fa'
+const capturedS3TrainSchema = '7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -908,7 +910,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 75_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3TrainSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3TrainSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -1484,8 +1486,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // ownership mandate: the closure keeps bdd7df35's 258/51e34e3d profile byte for byte, and CONTRL stays unchanged.
     s3WriterProfile: false,
     s3Schema: capturedS3TrainSchema,
-    s3ChangedCount: 78,
-    s3ChangedListSha256: '9390abeb3b45bc02ece9eb91858012aac70d93302fe1674c99aab476009bc882',
+    s3ChangedCount: 81,
+    s3ChangedListSha256: '89f7ca2ffe25c59240f8c4cec0e567b7935f344fc9700d00ead79443bab59543',
     s3ModifiedExisting: [
       ['gridex_brp_changes', 'FUNCTION', 'context_before_supply_physical_scope_v1(uuid, uuid, uuid, boolean)'],
       ['public', 'FUNCTION', 'gridex_staff_role_profile_v1(text)'],

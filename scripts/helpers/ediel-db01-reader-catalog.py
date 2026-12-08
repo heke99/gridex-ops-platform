@@ -99,6 +99,10 @@ READER_SCOPE_BY_SCHEMA = {
     # the corrected 20261208700000/20261208710000; same reader scope.
     '0f7807d3bd174d87570732d7c5c5d1f4789c9ee6eadc0a154ba1813bb82b50fa':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 7c99ca55 (PR #1354 head d9e7d1005, run 48106437852) = 0f7807d3 plus the F-6 company
+    # guards and company-scoped key of 20261208700000/20261208710000; same reader scope.
+    '7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

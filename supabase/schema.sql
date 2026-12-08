@@ -181740,7 +181740,7 @@ ALTER TABLE ONLY public.energy_sharing_case_points
 --
 
 ALTER TABLE ONLY public.energy_sharing_case_points
-    ADD CONSTRAINT energy_sharing_case_points_unique UNIQUE (case_id, metering_point_id, point_type, valid_from);
+    ADD CONSTRAINT energy_sharing_case_points_unique UNIQUE (company_id, case_id, metering_point_id, point_type, valid_from);
 
 --
 -- Name: energy_sharing_cases energy_sharing_cases_company_id_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -226979,6 +226979,12 @@ ALTER TABLE public.ediel_assignment_permission_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ediel_brp_loss_notices ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ediel_brp_loss_notices ediel_brp_loss_notices_company_guard_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_brp_loss_notices_company_guard_v1 ON public.ediel_brp_loss_notices AS RESTRICTIVE TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids))))) WITH CHECK ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: ediel_brp_loss_notices ediel_brp_loss_notices_company_select_v1; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -228389,6 +228395,12 @@ CREATE POLICY energy_service_permissions_tenant_update ON public.energy_service_
 ALTER TABLE public.energy_sharing_case_points ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: energy_sharing_case_points energy_sharing_case_points_company_guard; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY energy_sharing_case_points_company_guard ON public.energy_sharing_case_points AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
+
+--
 -- Name: energy_sharing_case_points energy_sharing_case_points_company_read; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -228405,6 +228417,12 @@ CREATE POLICY energy_sharing_case_points_permission_fence ON public.energy_shari
 --
 
 ALTER TABLE public.energy_sharing_cases ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: energy_sharing_cases energy_sharing_cases_company_guard; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY energy_sharing_cases_company_guard ON public.energy_sharing_cases AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
 
 --
 -- Name: energy_sharing_cases energy_sharing_cases_company_read; Type: POLICY; Schema: public; Owner: -
