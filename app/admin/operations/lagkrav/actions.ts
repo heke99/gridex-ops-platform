@@ -8,6 +8,7 @@ import { redirect } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { completeGridTerminationNotice, GRID_TERMINATION_NOTICE_TASK_TYPE } from '@/lib/customer-contracts/terminationGridNotice'
+import { ASSIGNED_SUPPLY_INFO_TASK_TYPE, sendAssignedSupplyQuarterlyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { canWriteOperationTaskCompany } from '@/lib/operations/db'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
@@ -32,7 +33,7 @@ async function writableTask(taskId: string, taskType: string) {
   const scope = await resolveAdminTenantReadScope(context)
   if (!isUuid(taskId)) throw new Error('Uppgiften saknas.')
   const supabase = await createSupabaseServerClient()
-  let query = supabase.from('customer_operation_tasks').select('id,company_id,customer_id,task_type,status,metadata')
+  let query = supabase.from('customer_operation_tasks').select('id,company_id,customer_id,site_id,metering_point_id,task_type,status,metadata')
     .eq('id', taskId).eq('task_type', taskType)
   if (scope.companyId) query = query.eq('company_id', scope.companyId)
   const { data: task, error } = await query.maybeSingle()
@@ -40,7 +41,7 @@ async function writableTask(taskId: string, taskType: string) {
   if (!task?.company_id || !await canWriteOperationTaskCompany(supabase, task.company_id)) {
     throw new Error('Uppgiften kan inte ändras i det här bolaget.')
   }
-  return { context, task: task as { id: string; company_id: string; customer_id: string | null; status: string; metadata: Record<string, unknown> | null } }
+  return { context, task: task as { id: string; company_id: string; customer_id: string | null; site_id: string | null; metering_point_id: string | null; status: string; metadata: Record<string, unknown> | null } }
 }
 
 async function audit(input: { actorUserId: string; companyId: string; entityId: string; action: string; metadata: Record<string, unknown> }) {
@@ -69,6 +70,28 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
     message = result.onTime ? 'Anmälan är registrerad i tid.' : 'Anmälan är registrerad, men efter fristen.'
   } catch (error) {
     done('error', error instanceof Error ? error.message : 'Kvittot kunde inte sparas.')
+  }
+  revalidatePath(PAGE)
+  revalidatePath('/admin/operations/tasks')
+  done('ok', message)
+}
+
+export async function sendAssignedSupplyQuarterlyInformationAction(formData: FormData): Promise<void> {
+  let message: string
+  try {
+    const { context, task } = await writableTask(text(formData, 'task_id'), ASSIGNED_SUPPLY_INFO_TASK_TYPE)
+    if (!task.customer_id) throw new Error('Uppgiften saknar kund.')
+    const stillAssigned = text(formData, 'still_assigned') === 'yes'
+    const result = await sendAssignedSupplyQuarterlyInformation({
+      companyId: task.company_id, taskId: task.id, customerId: task.customer_id, siteId: task.site_id,
+      meteringPointId: task.metering_point_id, sentAt: new Date().toISOString(), stillAssigned, actorUserId: context.userId,
+    })
+    await audit({ actorUserId: context.userId, companyId: task.company_id, entityId: task.id,
+      action: 'assigned_supply_quarterly_information_sent',
+      metadata: { customerId: task.customer_id, nextTaskId: result.nextTaskId, onTime: result.onTime, stillAssigned } })
+    message = result.nextTaskId ? 'Informationen är köad och nästa kvartal är schemalagt.' : 'Informationen är köad. Ingen ny påminnelse schemalades.'
+  } catch (error) {
+    done('error', error instanceof Error ? error.message : 'Informationen kunde inte skickas.')
   }
   revalidatePath(PAGE)
   revalidatePath('/admin/operations/tasks')

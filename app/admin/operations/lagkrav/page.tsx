@@ -3,7 +3,8 @@ import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { GRID_TERMINATION_NOTICE_TASK_TYPE } from '@/lib/customer-contracts/terminationGridNotice'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDateTime } from '@/lib/ui/format'
-import { registerGridTerminationNoticeReceiptAction } from './actions'
+import { ASSIGNED_SUPPLY_INFO_TASK_TYPE } from '@/lib/customer-notifications/assignedSupplyInformation'
+import { registerGridTerminationNoticeReceiptAction, sendAssignedSupplyQuarterlyInformationAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,16 +31,17 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
   const { data, error } = await db.from('customer_operation_tasks')
     .select('id,customer_id,task_type,status,priority,title,due_at,metadata')
     .eq('company_id', access.companyId)
-    .in('task_type', [GRID_TERMINATION_NOTICE_TASK_TYPE])
+    .in('task_type', [GRID_TERMINATION_NOTICE_TASK_TYPE, ASSIGNED_SUPPLY_INFO_TASK_TYPE])
     .in('status', OPEN)
     .order('due_at', { ascending: true })
     .limit(200)
   const tasks = (data ?? []) as Task[]
   const terminations = tasks.filter((task) => task.task_type === GRID_TERMINATION_NOTICE_TASK_TYPE)
+  const assigned = tasks.filter((task) => task.task_type === ASSIGNED_SUPPLY_INFO_TASK_TYPE)
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-      <AdminHeader title="Lagkrav mot kund och nät" subtitle="Anmälan av uppsägning till nätföretaget samma dag (elmarknadslagen 12 kap. 12 §)." />
+      <AdminHeader title="Lagkrav mot kund och nät" subtitle="Anmälan av uppsägning till nätföretaget samma dag (elmarknadslagen 12 kap. 12 §) och kvartalsinformation till kunder med anvisat avtal." />
       {params.message && (
         <p role={params.status === 'error' ? 'alert' : 'status'} className={params.status === 'error' ? 'rounded bg-red-50 p-3 text-red-800' : 'rounded bg-emerald-50 p-3 text-emerald-800'}>
           {params.message}
@@ -67,6 +69,28 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                 <input required name="receipt_reference" maxLength={500} className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
               <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Registrera anmälan</button></div>
+            </form>
+          </article>
+        ))}
+      </section>
+
+      <section aria-labelledby="anvisad" className="space-y-3">
+        <h2 id="anvisad" className="text-lg font-semibold">Kvartalsinformation till kunder med anvisat avtal</h2>
+        <p className="text-sm text-slate-600">Den första informationen skickas automatiskt vid anvisningen. Här skickas informationen om utbud och jämförelse varje kvartal.</p>
+        {!assigned.length && <p className="text-sm text-slate-600">Ingen kvartalsinformation väntar.</p>}
+        {assigned.map((task) => (
+          <article key={task.id} className="rounded border border-slate-300 p-4">
+            <h3 className="font-medium">{task.title}</h3>
+            <p className="text-sm">Kund {task.customer_id ?? ''} · anvisad {formatAdminDateTime(String(task.metadata?.assignedAt ?? ''))} · senast {task.due_at ? formatAdminDateTime(task.due_at) : 'saknas'}</p>
+            <form action={sendAssignedSupplyQuarterlyInformationAction} className="mt-3 flex flex-wrap items-end gap-3">
+              <input type="hidden" name="task_id" value={task.id} />
+              <label className="text-sm">Har kunden fortfarande anvisat avtal?
+                <select name="still_assigned" defaultValue="yes" className="mt-1 block rounded border border-slate-400 p-2">
+                  <option value="yes">Ja, schemalägg nästa kvartal</option>
+                  <option value="no">Nej, avsluta påminnelserna</option>
+                </select>
+              </label>
+              <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Skicka kvartalsinformation</button>
             </form>
           </article>
         ))}
