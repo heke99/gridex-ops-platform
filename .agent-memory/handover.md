@@ -48,3 +48,4 @@ Masterplan-övertagande 2026-10-19/20 (huvudagent 2, serial merge, uppföljning 
 Aktuella ägare och nästa steg läses i senaste [#766](https://github.com/heke99/gridex-ops-platform/issues/766), [current state](current-state.md) och [current task](current-task.md). Gamla GEN114- och resetmandat är historik; kvalificerade gamla outputoriginal bevaras. Privat processterminering och retroaktiv PASS för tidigare misslyckade körningar påstås inte. Främmande refs och pågående writers ändras inte av denna överlämning.
 
 [Daterat original på main 51f5fa5e](https://github.com/heke99/gridex-ops-platform/blob/51f5fa5e80c42350d697bfed42520672749d4467/.agent-memory/handover.md). Originalet är historik och ger inga nya uppdrag, claims eller körmandat.
+- 2026-12-08: full E2E customer-legal-package was red on main since #1327 (false positive: POA scope guard moved to lib/legal/publicLegalDocumentCache.ts); regression now checks the new location. Prod behaviour unchanged.
