@@ -188,6 +188,23 @@ export async function updateSvkImportRun(runId: string | null, patch: Record<str
   if (error) console.warn('[svk-geometry-import] could not update import run', error.message)
 }
 
+// Backoff/retry bookkeeping must not be swallowed: a lost attempt counter would keep
+// the bounded retry from ever reaching needs_review. Log and fail the run instead.
+async function writeSvkImportRunOrThrow(runId: string, patch: Record<string, unknown>) {
+  const { error } = await supabaseService
+    .from('platform_data_import_runs')
+    .update(patch)
+    .eq('id', runId)
+  if (error) {
+    console.error('[svk-geometry-import] could not write import run', {
+      event: 'svk_import_run_write_failed',
+      runId,
+      code: (error as { code?: unknown }).code ?? null,
+    })
+    throw error
+  }
+}
+
 // JOBS-03: the automatic grid-owner reconciliation retry is bounded. The first
 // failure (inside the import) is attempt 1; each retry waits an exponential
 // backoff and the last allowed failure moves the run to needs_review, where only
@@ -257,7 +274,7 @@ export async function retrySvkGridOwnerReconciliation(
       automatic: options.automatic === true,
       code: failure.code,
     })
-    await updateSvkImportRun(runId, {
+    await writeSvkImportRunOrThrow(runId, {
       status: 'failed',
       completed_at: attemptedAt,
       error_log: [failure],
@@ -271,7 +288,7 @@ export async function retrySvkGridOwnerReconciliation(
     return { ok: false, runId, error: reconciliationError.message }
   }
 
-  await updateSvkImportRun(runId, {
+  await writeSvkImportRunOrThrow(runId, {
     status: 'completed',
     completed_at: attemptedAt,
     error_log: [],
@@ -386,7 +403,8 @@ export async function runSvkGeometryImport(input: {
       if (reconciliationError) {
         const reconciliationFailure = serializeSvkImportError(reconciliationError)
         const failedAt = new Date().toISOString()
-        await updateSvkImportRun(runId, {
+        if (!runId) throw new Error('SVK import run id missing; reconciliation backoff cannot be recorded')
+        await writeSvkImportRunOrThrow(runId, {
           status: 'failed',
           completed_at: failedAt,
           error_log: [reconciliationFailure],
