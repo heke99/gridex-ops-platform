@@ -1,4 +1,8 @@
+// ediel-rule: TR-09
 // Prospective TR-09 production-family native baseline; no approval tag.
+// Owner decision 2026-12-07 (T 24.A r7 §3.1 p. 20): receipts (CONTRL, APERAK,
+// UTILTS-ERR) are sent without S/MIME but always over TLS; PRODAT is encrypted
+// and UTILTS business messages keep S/MIME.
 // Actual production mailbox/syntax/CONTRL owners and receiver PKI are called.
 // Synthetic tenant, transport configuration and certificate-register inputs do
 // not attest external production certification. No ready/live/approved evidence
@@ -37,6 +41,7 @@ const rpc = supabaseService.rpc.bind(supabaseService) as unknown as
   (name: string, args: Record<string, unknown>) => PromiseLike<{data: unknown; error: unknown}>
 type Json = Record<string, unknown>
 const targetHold = 'transport_exception_actual_approved_plaintext_source_required'
+const ackTlsHold = 'ediel_ack_plaintext_verified_tls_route_required'
 let prepareRequests = 0
 let observedPrepareInput: Json | null = null
 function capturePrepareInput(input: Json) {
@@ -626,27 +631,103 @@ function reach(s: Fixture, label: string, error: unknown) {
     newMimeArchives: archives(s).filter(row => row.payload_kind === 'raw_mime' || row.payload_kind === 'smime_enveloped').length})
 }
 
-it('production-born CONTRL default plaintext has no approved source and cannot enter SMTP', async () => {
+it('production-born CONTRL plaintext over a TLS route is sent once without S/MIME and retries without SMTP (TR-09)', async () => {
   const s = await productionContrl(false), prior = before(s)
+  expect(sql(`SELECT to_jsonb(bool_and(tls_required)) FROM public.ediel_route_profiles WHERE id=${literal(s.profileId)}`)).toBe(true)
+  provider.send.mockImplementation(async (input: {raw?: Buffer}) => {
+    // Plaintext EDIFACT: no S/MIME envelope reaches the provider.
+    expect(Buffer.isBuffer(input.raw)).toBe(true)
+    expect(input.raw!.toString('latin1')).not.toMatch(/application\/(x-)?pkcs7-mime/i)
+    const binding = sql<Json>(`SELECT binding FROM gridex_ediel_transport.attempts WHERE message_id=${literal(s.ack.id)} AND entered_at IS NOT NULL`)
+    expect(binding).toMatchObject({mimeMode: 'ediel-singlepart-base64', technicalSyntaxAckEvidence: s.evidence,
+      originalHash: sha(s.ack.raw_payload!)})
+    return {accepted: [s.ack.receiver_email], rejected: [], messageId: `synthetic-production-${s.ack.id}`, response: '250 synthetic accepted'}
+  })
   const actual = await observedSend(s)
-  reach(s, 'default-plaintext', actual.error)
+  reach(s, 'plaintext-over-tls', actual.error)
+  preserved(s, prior, actual.error !== null)
+  expect(actual.error).toBeNull()
+  expect(prepareRequests).toBe(1)
+  expect(observedPrepareInput?.binding).toMatchObject({mimeMode: 'ediel-singlepart-base64'})
+  expect(actual.result).toMatchObject({accepted: [s.ack.receiver_email], rejected: [], messageId: `synthetic-production-${s.ack.id}`, delivery: 'new_acceptance'})
+  expect(provider.send).toHaveBeenCalledTimes(1)
+  // TLS stays mandatory for the SMTP hop.
+  expect(provider.options).toHaveBeenLastCalledWith(expect.objectContaining({requireTLS: true, tls: {rejectUnauthorized: true, minVersion: 'TLSv1.2'}}))
+  // No temporary transport exception, approval or administrator alarm is used.
+  expect(effects(s)).toEqual({...zeroEffects, attempts: 1, reservations: 1, entries: 1})
+  const sent = await getEdielMessageById(s.ack.id, {companyId: s.f.companyId})
+  expect(sent).toMatchObject({status: 'sent', was_smime_encrypted: false})
+  const retry = await sendEdielMessageViaSmtp(sent!, {actorUserId: s.f.actorUserId})
+  expect(retry).toEqual({...actual.result, delivery: 'repaired_projection'})
+  expect(provider.send).toHaveBeenCalledTimes(1)
+  preserved(s, prior, false)
+})
+
+it('production-born CONTRL plaintext is refused before any effect when the route does not require TLS (TR-09)', async () => {
+  const s = await productionContrl(false)
+  sql(`UPDATE public.ediel_route_profiles SET tls_required=false WHERE id=${literal(s.profileId)} AND company_id=${literal(s.f.companyId)};`)
+  const prior = before(s)
+  const actual = await observedSend(s)
+  reach(s, 'plaintext-without-tls', actual.error)
   preserved(s, prior, true)
   expect(actual.result).toBeNull()
-  expect(errorMessage(actual.error)).toBe(targetHold)
+  expect(prepareRequests).toBe(0)
+  expect(errorMessage(actual.error)).toBe(ackTlsHold)
+})
+
+it('replayed stage_v1 refuses production PRODAT plaintext on the same TLS route and admits only receipts over TLS (TR-09)', async () => {
+  const s = await productionContrl(false), prior = before(s)
+  // Each probe runs the actual replayed private stage inside a rolled-back
+  // transaction. The synthetic outbound row is inserted with triggers off and
+  // never committed; only the stage condition is observed.
+  const probe = (family: string, tls: boolean, mode = 'unencrypted', encryption = 'none') => {
+    const id = randomUUID(), input = {action: 'prepare', companyId: s.f.companyId, messageId: id, actorUserId: s.f.actorUserId,
+      attemptId: randomUUID(), environment: 'production', binding: {mimeMode: 'ediel-singlepart-base64'}}
+    return sql<string | null>(`BEGIN;
+      CREATE TEMP TABLE tr09_stage_probe(v jsonb) ON COMMIT DROP;
+      SET LOCAL session_replication_role = replica;
+      UPDATE public.ediel_route_profiles SET tls_required=${tls},transport_security_mode=${literal(mode)},encryption_mode=${literal(encryption)}
+        WHERE id=${literal(s.profileId)} AND company_id=${literal(s.f.companyId)};
+      INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_family,raw_payload,communication_route_id)
+        VALUES(${literal(id)},${literal(s.f.companyId)},'production','outbound',${literal(family)},'UNA:+.? ''',${literal(s.routeId)});
+      SET LOCAL session_replication_role = origin;
+      DO $probe$BEGIN
+        PERFORM gridex_transport_exception.stage_v1(${literal(input)}::jsonb,'{"proceed":true}'::jsonb);
+        INSERT INTO tr09_stage_probe VALUES('null'::jsonb);
+      EXCEPTION WHEN OTHERS THEN INSERT INTO tr09_stage_probe VALUES(to_jsonb(SQLERRM));
+      END$probe$;
+      SELECT v FROM tr09_stage_probe;
+      ROLLBACK;`)
+  }
+  expect(probe('PRODAT', true)).toBe(targetHold)
+  expect(probe('UTILTS', true)).toBe(targetHold)
+  for (const family of ['CONTRL', 'APERAK', 'UTILTS_ERR']) {
+    expect(probe(family, true)).toBeNull()
+    expect(probe(family, false)).toBe(targetHold)
+    expect(probe(family, true, 'required_encrypted', 'smime')).toBe(targetHold)
+    expect(probe(family, true, 'encrypted', 'smime')).toBe(targetHold)
+    expect(probe(family, true, 'needs_verification')).toBe(targetHold)
+  }
+  preserved(s, prior, true)
 })
 
 for (const mode of ['nodemailer-attachment', 'ediel-singlepart-base64', 'ediel-singlepart-lines', 'ediel-singlepart-compact']) {
-  it(`production-born CONTRL refuses plaintext override ${mode} with a genuine encrypted route`, async () => {
+  it(`production-born CONTRL refuses plaintext override ${mode} with a genuine required_encrypted route (TS layer)`, async () => {
+    // TR-09 admits receipt plaintext only over an agreed unencrypted TLS
+    // profile; a route that requires S/MIME keeps it (agreed profile applies).
     const s = await productionContrl(true), prior = before(s)
     const actual = await observedSend(s, mode)
     reach(s, mode, actual.error)
     preserved(s, prior, true)
     expect(actual.result).toBeNull()
-    expect(errorMessage(actual.error)).toBe(targetHold)
+    expect(prepareRequests).toBe(0)
+    expect(errorMessage(actual.error)).toBe(ackTlsHold)
   })
 }
 
-it('production-born CONTRL actual public prepare rejects an adversarial plaintext binding before private stage effects', async () => {
+// SQL layer: the replayed stage_v1 refuses a receipt plaintext binding when the
+// stored route profile requires S/MIME, even though it requires TLS.
+it('production-born CONTRL actual public prepare rejects an adversarial plaintext binding on a required_encrypted TLS route before private stage effects', async () => {
   const s = await productionContrl(true), prior = before(s)
   const preparation: {input: Json | null; prior: ReturnType<typeof before> | null} = {input: null, prior: null}
   vi.spyOn(supabaseService, 'rpc').mockImplementation(((name: string, args: Record<string, unknown>) => {

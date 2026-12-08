@@ -17,7 +17,11 @@ import {
   type ResolvedInboundEdielMessageRuleRow,
   type ResolvedVersionWindow,
 } from '@/lib/ediel/core/versionRegistry'
-import { resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
+import {
+  edielAckPlaintextOverTlsAllowed,
+  isEdielAckPlaintextTlsFamily,
+  resolveRouteTransportSecurityMode,
+} from '@/lib/ediel/partyRegistry'
 
 type ResolveMessageVersionInput = {
   family: string
@@ -171,7 +175,7 @@ export function evaluateProductionTransportSecurity(params: {
     | 'allow_unencrypted_production'
     | 'allow_unencrypted_production_expires_at'
     | 'allow_unencrypted_production_reason'
-  > & { message_family?: string | null }
+  > & { message_family?: string | null; tls_required?: boolean | null }
   messageFamily?: string | null
   now?: Date
 }): EdielProductionTransportSecurityResult {
@@ -199,7 +203,18 @@ export function evaluateProductionTransportSecurity(params: {
     }
   }
 
-  if (encryptionMode !== 'smime' && !overrideActive) {
+  // TR-09: a receipt may leave without S/MIME, but never without required TLS.
+  if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
+    if (!edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: runtime.tls_required,
+      transportSecurityMode: runtime.transport_security_mode, encryptionMode: runtime.encryption_mode })) {
+      issues.push({
+        key: 'production_ack_tls_required',
+        severity: 'error',
+        label: 'Kvittens utan S/MIME kräver en okrypterad TLS-route',
+        resolution: 'Kvittenser (CONTRL, APERAK, UTILTS-ERR) skickas okrypterade men alltid över TLS: routeprofilen ska ha tls_required=true och ett avtalat okrypterat transportläge.',
+      })
+    }
+  } else if (encryptionMode !== 'smime' && !overrideActive) {
     issues.push({
       key: family === 'PRODAT' ? 'production_prodat_smime_required' : 'production_smime_required',
       severity: 'error',
