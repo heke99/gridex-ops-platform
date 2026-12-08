@@ -20,7 +20,9 @@
 // Disposable local Supabase only. Each case runs in ONE psql transaction that
 // ends in ROLLBACK. Legacy rows are stored with session_replication_role=replica,
 // which is exactly the shape of a row written before 20260930171116 (no
-// coverage). The namespace owner (reserve and the public RPC) runs unmocked. A
+// coverage). The role is switched with SET LOCAL, not set_config(): the local
+// postgres role is not a superuser and may only set this parameter through the
+// SET statement that supautils intercepts. The namespace owner (reserve and the public RPC) runs unmocked. A
 // new outbound row is admitted in its BEFORE INSERT trigger order: reserve(NEW),
 // then the row is stored. "after" re-applies 20261208530000 (the only
 // transactional file) inside the transaction, which also shows that the
@@ -65,10 +67,10 @@ CREATE FUNCTION pg_temp.candidate(p_id uuid,p_company uuid,p_env text,p_family t
   'message_standard','edifact','message_family',p_family,'message_code',p_family,'status','sent','raw_payload',p_raw)) $f$;
 CREATE FUNCTION pg_temp.store(p_id uuid,p_company uuid,p_env text,p_family text,p_raw text) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
- PERFORM set_config('session_replication_role','replica',true);
+ SET LOCAL session_replication_role=replica;
  INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload)
   VALUES(p_id,p_company,p_env,'outbound','edifact',p_family,p_family,'sent',p_raw);
- PERFORM set_config('session_replication_role','origin',true);
+ SET LOCAL session_replication_role=origin;
 END $f$;
 CREATE FUNCTION pg_temp.admit(p_id uuid,p_company uuid,p_env text,p_family text,p_raw text) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -81,9 +83,9 @@ BEGIN
  SELECT * INTO STRICT r FROM public.ediel_messages WHERE id=p_id;
  r.raw_payload:=p_raw;
  PERFORM gridex_ediel_wire_namespace.reserve(r);
- PERFORM set_config('session_replication_role','replica',true);
+ SET LOCAL session_replication_role=replica;
  UPDATE public.ediel_messages SET raw_payload=p_raw WHERE id=p_id;
- PERFORM set_config('session_replication_role','origin',true);
+ SET LOCAL session_replication_role=origin;
 END $f$;
 CREATE FUNCTION pg_temp.turn_inbound(p_id uuid) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE r public.ediel_messages;
@@ -91,22 +93,22 @@ BEGIN
  SELECT * INTO STRICT r FROM public.ediel_messages WHERE id=p_id;
  r.direction:='inbound';
  PERFORM gridex_ediel_wire_namespace.reserve(r);
- PERFORM set_config('session_replication_role','replica',true);
+ SET LOCAL session_replication_role=replica;
  UPDATE public.ediel_messages SET direction='inbound' WHERE id=p_id;
- PERFORM set_config('session_replication_role','origin',true);
+ SET LOCAL session_replication_role=origin;
 END $f$;
 -- A write with the trigger switched off (no reserve()).
 CREATE FUNCTION pg_temp.bypass_rewrite(p_id uuid,p_raw text) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
- PERFORM set_config('session_replication_role','replica',true);
+ SET LOCAL session_replication_role=replica;
  UPDATE public.ediel_messages SET raw_payload=p_raw WHERE id=p_id;
- PERFORM set_config('session_replication_role','origin',true);
+ SET LOCAL session_replication_role=origin;
 END $f$;
 CREATE FUNCTION pg_temp.bypass_environment(p_id uuid,p_env text) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
- PERFORM set_config('session_replication_role','replica',true);
+ SET LOCAL session_replication_role=replica;
  UPDATE public.ediel_messages SET environment=p_env WHERE id=p_id;
- PERFORM set_config('session_replication_role','origin',true);
+ SET LOCAL session_replication_role=origin;
 END $f$;
 -- The documented follow-up after such writes; a no-op on a stack without the fix.
 CREATE FUNCTION pg_temp.rebuild() RETURNS void LANGUAGE plpgsql AS $f$
@@ -117,9 +119,9 @@ BEGIN
 END $f$;
 CREATE FUNCTION pg_temp.remove(p_id uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
- PERFORM set_config('session_replication_role','replica',true);
+ SET LOCAL session_replication_role=replica;
  DELETE FROM public.ediel_messages WHERE id=p_id;
- PERFORM set_config('session_replication_role','origin',true);
+ SET LOCAL session_replication_role=origin;
 END $f$;
 CREATE FUNCTION pg_temp.state(p_ids uuid[]) RETURNS jsonb LANGUAGE sql AS $f$
  SELECT jsonb_build_object(
