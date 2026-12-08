@@ -117,10 +117,24 @@ function recipientSerial(recipient: unknown): string | null {
   return typeof serial === 'string' && serial.trim() ? serial.trim().toUpperCase() : null
 }
 
-function recipientMatchesProfile(recipient: unknown, profile: InboundPrivateCertificateProfile): boolean {
+function issuerKey(attributes: unknown): string | null {
+  if (!Array.isArray(attributes) || attributes.length === 0) return null
+  const parts = attributes.map((attribute) => {
+    const record = attribute && typeof attribute === 'object' ? attribute as Record<string, unknown> : {}
+    return typeof record.type === 'string' && typeof record.value === 'string' ? `${record.type}=${record.value}` : null
+  })
+  return parts.every((part): part is string => part !== null) ? parts.join('\u0000') : null
+}
+
+/** CERT-SERIAL: the fallback match binds issuer and serial number together; a
+ * serial alone can collide between two issuers (A-CERT-SERIAL). */
+export function recipientMatchesProfile(recipient: unknown, profile: Pick<InboundPrivateCertificateProfile, 'certificate' | 'serialNumber'>): boolean {
   const serial = recipientSerial(recipient)
   if (!serial || !profile.serialNumber) return false
-  return serial.replace(/^0+/, '') === profile.serialNumber.replace(/^0+/, '')
+  const recipientIssuer = issuerKey((recipient as { issuer?: unknown } | null)?.issuer)
+  const profileIssuer = issuerKey((profile.certificate as { issuer?: { attributes?: unknown } } | null)?.issuer?.attributes)
+  if (!recipientIssuer || recipientIssuer !== profileIssuer) return false
+  return serial.replace(/^0+/, '') === profile.serialNumber.toUpperCase().replace(/^0+/, '')
 }
 
 function readPkcs7Envelope(asn1: forge.asn1.Asn1): forge.pkcs7.PkcsEnvelopedData {

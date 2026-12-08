@@ -42,6 +42,10 @@
       "schedule": "25 2 * * *"
     },
     {
+      "path": "/api/cron/ediel/crl-refresh",
+      "schedule": "17 * * * *"
+    },
+    {
       "path": "/api/internal/webhooks/dispatch",
       "schedule": "0-55/5 * * * *"
     },

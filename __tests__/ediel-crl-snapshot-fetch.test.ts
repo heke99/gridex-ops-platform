@@ -1,0 +1,112 @@
+// masterplan: TR-09, AT-TR-09
+// Fel-ID: A-CRL-HAMTNING. Synthetic CA/CRL only; the fetch port is injected, no network.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseCrl, verifyCrlSignature } from '@/lib/ediel/security/crl/derCrl'
+import { fetchVerifiedCrl, type CrlFetchPort } from '@/lib/ediel/security/crl/crlFetch'
+import { refreshCrlSources, crlTransportDecision, type CrlSnapshotStore } from '@/lib/ediel/security/crl/crlRefresh'
+
+let dir: string, caPem: string, otherCaPem: string, crlPem: string, crlDer: Buffer, foreignCrlPem: string
+const openssl = (args: string[]) => execFileSync('openssl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+function makeCa(name: string) {
+  const p = (f: string) => join(dir, `${name}-${f}`)
+  openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', p('ca.key'), '-out', p('ca.pem'), '-days', '30', '-subj', `/CN=Synthetic ${name} CA`, '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign'])
+  writeFileSync(p('index.txt'), ''); writeFileSync(p('crlnumber'), '1000')
+  writeFileSync(p('ca.cnf'), `[ca]\ndefault_ca=main\n[main]\ndatabase=${p('index.txt')}\ncertificate=${p('ca.pem')}\nprivate_key=${p('ca.key')}\ncrlnumber=${p('crlnumber')}\ndefault_crl_days=1\ndefault_md=sha256\n`)
+  openssl(['ca', '-config', p('ca.cnf'), '-gencrl', '-out', p('crl.pem')])
+  openssl(['crl', '-in', p('crl.pem'), '-outform', 'DER', '-out', p('crl.der')])
+  return { ca: readFileSync(p('ca.pem'), 'utf8'), crl: readFileSync(p('crl.pem'), 'utf8'), der: readFileSync(p('crl.der')) }
+}
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'ediel-crl-fetch-'))
+  const a = makeCa('a'), b = makeCa('b')
+  caPem = a.ca; crlPem = a.crl; crlDer = a.der; otherCaPem = b.ca; foreignCrlPem = b.crl
+})
+afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }) })
+
+const body = (bytes: Uint8Array, status = 200): CrlFetchPort => async () => new Response(new Uint8Array(bytes), { status })
+const url = 'https://crl.synthetic.example.invalid/ca.crl'
+const allow = ['crl.synthetic.example.invalid']
+
+describe('DER CRL parsing and CA signature', () => {
+  it('parses thisUpdate/nextUpdate and verifies the issuing CA signature in pure JS', () => {
+    const crl = parseCrl(crlDer)
+    expect(crl.nextUpdate!.getTime()).toBeGreaterThan(crl.thisUpdate.getTime())
+    expect(verifyCrlSignature(crl, [caPem])).toBe(true)
+    expect(verifyCrlSignature(crl, [otherCaPem])).toBe(false)
+  })
+  it('rejects a CRL whose signed bytes were altered', () => {
+    const crl = parseCrl(crlDer)
+    const tampered = Buffer.from(crlDer); tampered[crl.tbsOffset + 20] ^= 0x01
+    let ok = false
+    try { ok = verifyCrlSignature(parseCrl(tampered), [caPem]) } catch { ok = false }
+    expect(ok).toBe(false)
+  })
+  it('rejects garbage input', () => { expect(() => parseCrl(Buffer.from('not a crl'))).toThrow() })
+})
+
+describe('fetchVerifiedCrl', () => {
+  const base = { url, allowedHosts: allow, caPems: [] as string[], maxBytes: 1_048_576, timeoutMs: 1000, now: new Date() }
+  beforeAll(() => { base.caPems = [caPem] })
+  it('accepts DER and PEM bodies signed by the CA and returns a PEM snapshot', async () => {
+    for (const bytes of [crlDer, Buffer.from(crlPem)]) {
+      const r = await fetchVerifiedCrl({ ...base, fetch: body(bytes) })
+      expect(r.ok).toBe(true)
+      if (r.ok) { expect(r.snapshot.pem).toContain('BEGIN X509 CRL'); expect(r.snapshot.sha256).toMatch(/^[a-f0-9]{64}$/) }
+    }
+  })
+  it('refuses hosts outside the allowlist, non-https, credentials and ports without calling fetch', async () => {
+    let called = 0
+    const spy: CrlFetchPort = async () => { called++; return new Response(new Uint8Array(crlDer)) }
+    for (const u of ['https://evil.example.invalid/ca.crl', 'http://crl.synthetic.example.invalid/ca.crl', 'https://u:p@crl.synthetic.example.invalid/ca.crl', 'https://crl.synthetic.example.invalid:8443/ca.crl', 'not a url'])
+      expect(await fetchVerifiedCrl({ ...base, url: u, fetch: spy })).toMatchObject({ ok: false, code: 'crl_host_not_allowed' })
+    expect(called).toBe(0)
+  })
+  it('refuses redirects, non-200 and oversized bodies', async () => {
+    expect(await fetchVerifiedCrl({ ...base, fetch: async () => new Response(null, { status: 302, headers: { location: 'https://evil.example.invalid' } }) })).toMatchObject({ ok: false, code: 'crl_http_status' })
+    expect(await fetchVerifiedCrl({ ...base, fetch: body(crlDer, 500) })).toMatchObject({ ok: false, code: 'crl_http_status' })
+    expect(await fetchVerifiedCrl({ ...base, maxBytes: 64, fetch: body(crlDer) })).toMatchObject({ ok: false, code: 'crl_too_large' })
+  })
+  it('aborts after the time limit', async () => {
+    const hang: CrlFetchPort = (_u, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))))
+    expect(await fetchVerifiedCrl({ ...base, timeoutMs: 20, fetch: hang })).toMatchObject({ ok: false, code: 'crl_fetch_failed' })
+  })
+  it('refuses a CRL signed by another CA and a stale CRL', async () => {
+    expect(await fetchVerifiedCrl({ ...base, fetch: body(Buffer.from(foreignCrlPem)) })).toMatchObject({ ok: false, code: 'crl_signature_invalid' })
+    expect(await fetchVerifiedCrl({ ...base, now: new Date(Date.now() + 3 * 86400_000), fetch: body(crlDer) })).toMatchObject({ ok: false, code: 'crl_not_current' })
+  })
+})
+
+describe('refreshCrlSources and transport decision', () => {
+  function store() {
+    const saved: unknown[] = [], alarms: { code: string }[] = []
+    const s: CrlSnapshotStore = {
+      listSources: async () => [{ sourceId: '00000000-0000-4000-8000-000000000001', url, caPems: [caPem] }],
+      saveSnapshot: async (_id, snap) => { saved.push(snap) },
+      recordFailure: async (_id, code) => { alarms.push({ code }) },
+    }
+    return { s, saved, alarms }
+  }
+  it('stores a new snapshot without any human step', async () => {
+    const t = store()
+    const r = await refreshCrlSources({ store: t.s, allowedHosts: allow, fetch: body(crlDer), now: new Date() })
+    expect(r).toEqual({ refreshed: 1, failed: 0 }); expect(t.saved).toHaveLength(1); expect(t.alarms).toHaveLength(0)
+  })
+  it('keeps the previous snapshot and writes an alarm when fetching fails', async () => {
+    const t = store()
+    const r = await refreshCrlSources({ store: t.s, allowedHosts: allow, fetch: body(crlDer, 503), now: new Date() })
+    expect(r).toEqual({ refreshed: 0, failed: 1 }); expect(t.saved).toHaveLength(0); expect(t.alarms).toEqual([{ code: 'crl_http_status' }])
+  })
+  it('stops encrypted sending after the time limit but lets acknowledgements go over TLS (TR-09)', () => {
+    const now = new Date('2026-12-08T12:00:00Z')
+    const fresh = { nextUpdate: new Date('2026-12-09T00:00:00Z') }, expired = { nextUpdate: new Date('2026-12-08T11:00:00Z') }
+    expect(crlTransportDecision({ snapshot: fresh, now, family: 'PRODAT' })).toEqual({ action: 'encrypt' })
+    expect(crlTransportDecision({ snapshot: expired, now, family: 'PRODAT' })).toEqual({ action: 'hold', code: 'crl_stale_encrypted_send_stopped' })
+    expect(crlTransportDecision({ snapshot: null, now, family: 'PRODAT' })).toEqual({ action: 'hold', code: 'crl_missing_encrypted_send_stopped' })
+    for (const family of ['CONTRL', 'APERAK', 'UTILTS-ERR'])
+      expect(crlTransportDecision({ snapshot: expired, now, family })).toEqual({ action: 'tls_acknowledgement' })
+  })
+})
