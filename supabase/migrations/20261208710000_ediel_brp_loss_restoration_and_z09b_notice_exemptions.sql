@@ -9,8 +9,15 @@
 --    id, utgåvans hash och periodens läge och räknar ingen egen frist.
 --    Registreringen skapar en uppgift med fristen som due_at. Bevakningen
 --    (gridex_brp_loss_watch_candidates_v1 + gridex_record_brp_loss_outcome_v1)
---    stänger uppgiften när en återställande Z09B skapats, och skapar en
---    överskriden uppgift när fristen passerat utan återställning.
+--    stänger uppgiften först när nätägaren bevisligen tagit emot en
+--    återställande Z09B (elmarknadslagen 11 kap. 22-25 §§): en positiv
+--    CONTRL eller APERAK från mottagaren, korrelerad av kvittensauktoriteten
+--    (gridex_ack_authority.source_correlations) till exakt det utgående
+--    meddelandets innehåll, och ingen negativ kvittens. En bara reserverad
+--    eller skickad Z09B räknas inte. Mottagningstiden är när kvittensen togs
+--    emot; fristen prövas mot den och återställandet gäller från dagen efter
+--    mottagandet i svensk tid (restored_effective_from). Bevakningen skapar en
+--    överskriden uppgift när fristen passerat utan mottagen återställning.
 -- 2. Månadsspärren för Z09B i gridex_brp_changes (ursprungligen
 --    20260930200545, numera context_before_supply_physical_scope_v1 efter
 --    20260930211156) får två undantag, via gridex_brp_changes.notice_exemption_v1:
@@ -42,13 +49,18 @@ CREATE TABLE public.ediel_brp_loss_notices (
   edition_hash text NOT NULL CHECK (edition_hash ~ '^[0-9a-f]{64}$'),
   period_mode text NOT NULL CHECK (period_mode IN ('logg','aktiv','manuell')),
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','restored','overdue')),
+  -- Mottagningstiden för den återställande Z09B (kvittensens mottagning).
   restored_at timestamptz,
   restored_event_id uuid REFERENCES gridex_brp_changes.events(id),
+  -- Återställandet gäller från dagen efter mottagandet (svensk tid).
+  restored_effective_from date,
   registered_by uuid NOT NULL REFERENCES auth.users(id),
   registered_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (company_id, environment, metering_point_id, notified_at),
-  CHECK ((status = 'restored') = (restored_at IS NOT NULL AND restored_event_id IS NOT NULL))
+  CHECK ((status = 'restored') = (restored_at IS NOT NULL AND restored_event_id IS NOT NULL AND restored_effective_from IS NOT NULL)),
+  CHECK (restored_effective_from IS NULL
+    OR restored_effective_from = (restored_at AT TIME ZONE 'Europe/Stockholm')::date + 1)
 );
 CREATE INDEX ediel_brp_loss_notices_open_idx
   ON public.ediel_brp_loss_notices (company_id, environment, metering_point_id, restore_due_at)
@@ -165,8 +177,44 @@ BEGIN
   RETURN jsonb_build_object('status','registered','lossId',loss.id,'dueAt',loss.restore_due_at);
 END $$;
 
--- Öppna bortfall för bevakningen, med första återställande Z09B (origin med
--- meddelande för samma anläggning och en händelse efter underrättelsen).
+-- Första bevisligen mottagna återställande Z09B för ett bortfall: händelse för
+-- samma bolag, miljö och anläggning efter underrättelsen, med ett utgående Z09
+-- vars exakta innehåll (payload_hash) fått positiv CONTRL eller APERAK från
+-- mottagaren och ingen negativ kvittens. Mottagningstiden är när den tidigaste
+-- positiva kvittensen togs emot. Bara för funktionerna nedan (ingen EXECUTE).
+CREATE FUNCTION gridex_brp_changes.loss_restoration_receipt_v1(
+  p_company_id uuid, p_environment text, p_metering_point_id uuid, p_notified_at timestamptz
+) RETURNS TABLE (received_at timestamptz, event_id uuid)
+LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT rc.received_at, o.event_id
+  FROM gridex_brp_changes.origins o
+  JOIN gridex_brp_changes.events e ON e.id = o.event_id AND e.company_id = p_company_id
+  JOIN public.ediel_messages m ON m.id = o.message_id AND m.company_id = p_company_id
+    AND m.environment = p_environment AND m.direction = 'outbound'
+    AND m.message_family = 'PRODAT' AND m.message_code = 'Z09'
+  CROSS JOIN LATERAL (
+    SELECT min(a.message_received_at) AS received_at
+    FROM gridex_ack_authority.source_correlations c
+    JOIN public.ediel_messages a ON a.id = c.ack_message_id AND a.company_id = c.company_id
+      AND a.environment = c.environment AND a.direction = 'inbound'
+    WHERE c.source_message_id = o.message_id AND c.company_id = p_company_id
+      AND c.environment = p_environment AND c.source_payload_hash = o.payload_hash
+      AND c.ack_family IN ('CONTRL','APERAK') AND c.ack_outcome = 'positive'
+  ) rc
+  WHERE o.company_id = p_company_id AND o.message_id IS NOT NULL AND o.payload_hash IS NOT NULL
+    AND e.environment = p_environment AND e.metering_point_id = p_metering_point_id
+    AND e.effective_at > p_notified_at AND o.reserved_at >= p_notified_at
+    AND rc.received_at IS NOT NULL AND rc.received_at >= p_notified_at
+    AND NOT EXISTS (SELECT FROM gridex_ack_authority.source_correlations n
+      WHERE n.source_message_id = o.message_id AND n.company_id = p_company_id AND n.ack_outcome = 'negative')
+  ORDER BY rc.received_at, o.event_id
+  LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION gridex_brp_changes.loss_restoration_receipt_v1(uuid,text,uuid,timestamptz)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+-- Öppna bortfall för bevakningen, med första mottagna återställande Z09B.
+-- restored_at är mottagningstiden, inte reservationen.
 CREATE FUNCTION public.gridex_brp_loss_watch_candidates_v1(p_limit integer)
 RETURNS TABLE (id uuid, company_id uuid, notified_at timestamptz, restore_due_at timestamptz,
   restored_at timestamptz, restored_event_id uuid)
@@ -176,16 +224,10 @@ BEGIN
     RAISE EXCEPTION 'brp_loss_candidates_invalid_input' USING ERRCODE = '22023';
   END IF;
   RETURN QUERY
-  SELECT l.id, l.company_id, l.notified_at, l.restore_due_at, r.reserved_at, r.event_id
+  SELECT l.id, l.company_id, l.notified_at, l.restore_due_at, r.received_at, r.event_id
   FROM public.ediel_brp_loss_notices l
-  LEFT JOIN LATERAL (
-    SELECT o.reserved_at, o.event_id FROM gridex_brp_changes.origins o
-      JOIN gridex_brp_changes.events e ON e.id = o.event_id AND e.company_id = l.company_id
-    WHERE o.company_id = l.company_id AND o.message_id IS NOT NULL
-      AND e.environment = l.environment AND e.metering_point_id = l.metering_point_id
-      AND e.effective_at > l.notified_at AND o.reserved_at >= l.notified_at
-    ORDER BY o.reserved_at, o.event_id LIMIT 1
-  ) r ON true
+  LEFT JOIN LATERAL gridex_brp_changes.loss_restoration_receipt_v1(
+    l.company_id, l.environment, l.metering_point_id, l.notified_at) r ON true
   WHERE l.status = 'open'
   ORDER BY l.restore_due_at, l.id
   LIMIT p_limit;
@@ -217,8 +259,20 @@ BEGIN
          AND e.metering_point_id = loss.metering_point_id) THEN
       RAISE EXCEPTION 'brp_loss_restoration_event_mismatch' USING ERRCODE = '42501';
     END IF;
+    -- Återställt bara med bevisad mottagning: samma händelse och samma mottagningstid
+    -- som kvittensauktoriteten visar, och mottagen senast vid fristens slut.
+    IF NOT EXISTS (SELECT FROM gridex_brp_changes.loss_restoration_receipt_v1(
+         loss.company_id, loss.environment, loss.metering_point_id, loss.notified_at) x
+       WHERE x.event_id = p_restored_event_id AND x.received_at = p_restored_at) THEN
+      RAISE EXCEPTION 'brp_loss_restoration_receipt_required' USING ERRCODE = '42501';
+    END IF;
+    IF p_restored_at > loss.restore_due_at THEN
+      RAISE EXCEPTION 'brp_loss_restoration_received_after_due' USING ERRCODE = '22023';
+    END IF;
     UPDATE public.ediel_brp_loss_notices SET status = 'restored', restored_at = p_restored_at,
-      restored_event_id = p_restored_event_id, updated_at = p_checked_at
+      restored_event_id = p_restored_event_id,
+      restored_effective_from = (p_restored_at AT TIME ZONE 'Europe/Stockholm')::date + 1,
+      updated_at = p_checked_at
       WHERE company_id = loss.company_id AND id = loss.id;
     UPDATE public.customer_operation_tasks t SET status = 'done', resolved_at = p_checked_at, updated_at = p_checked_at
       WHERE t.company_id = loss.company_id AND t.task_type = 'ediel_brp_loss_restore' AND t.status = 'open'
@@ -228,7 +282,8 @@ BEGIN
     VALUES (NULL, 'system', 'ediel_brp_loss_watch', loss.company_id, 'ediel_brp_loss_notice', loss.id::text,
       'ediel_brp_loss_restored', 'open', 'restored',
       jsonb_build_object('ruleId', loss.rule_id, 'editionHash', p_edition_hash, 'checkedAt', p_checked_at,
-        'dueAt', loss.restore_due_at, 'restoredEventId', p_restored_event_id));
+        'dueAt', loss.restore_due_at, 'restoredEventId', p_restored_event_id, 'receivedAt', p_restored_at,
+        'effectiveFrom', (p_restored_at AT TIME ZONE 'Europe/Stockholm')::date + 1));
     RETURN 'updated';
   END IF;
 

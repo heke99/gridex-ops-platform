@@ -55,6 +55,9 @@ beforeAll(async () => {
     CREATE TABLE public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean,accepted_at timestamptz);
     CREATE TABLE public.customer_supply_periods(id uuid PRIMARY KEY,company_id uuid,metering_point_id uuid,start_date date,market_start_at timestamptz,source_message_id uuid);
     CREATE TABLE public.ediel_messages(id uuid PRIMARY KEY,company_id uuid,environment text,direction text,message_family text,message_code text,message_received_at timestamptz);
+    CREATE SCHEMA gridex_ack_authority;
+    CREATE TABLE gridex_ack_authority.source_correlations(ack_message_id uuid,source_message_id uuid,company_id uuid,environment text,
+      source_payload_hash text,ack_family text,ack_outcome text,correlated_at timestamptz DEFAULT clock_timestamp());
     CREATE TABLE public.customer_operation_tasks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),company_id uuid NOT NULL,customer_id uuid,site_id uuid,
       metering_point_id uuid,task_type text,status text,priority text,title text,description text,due_at timestamptz,resolved_at timestamptz,
       metadata jsonb NOT NULL DEFAULT '{}',created_by uuid,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
@@ -63,7 +66,7 @@ beforeAll(async () => {
       CHECK (actor_user_id IS NOT NULL OR nullif(system_actor,'') IS NOT NULL));
     CREATE SCHEMA gridex_brp_changes;
     CREATE TABLE gridex_brp_changes.events(id uuid PRIMARY KEY,company_id uuid,environment text,metering_point_id uuid,effective_at timestamptz);
-    CREATE TABLE gridex_brp_changes.origins(event_id uuid PRIMARY KEY,company_id uuid,message_id uuid,reserved_at timestamptz);
+    CREATE TABLE gridex_brp_changes.origins(event_id uuid PRIMARY KEY,company_id uuid,message_id uuid,payload_hash text,reserved_at timestamptz);
     CREATE FUNCTION public.gridex_actor_has_company_permission(a uuid,c uuid,p text) RETURNS boolean LANGUAGE sql AS $$SELECT a='${actor}'::uuid$$;
     CREATE FUNCTION public.gridex_is_current_session_allowed() RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
     CREATE FUNCTION public.gridex_user_is_platform_admin() RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
@@ -152,15 +155,73 @@ describe('registrering och bevakning', () => {
     await db().exec('RESET ROLE')
   })
 
-  it('stänger uppgiften när en återställande Z09B skapats i tid', async () => {
+  // Återställande Z09B för anläggningen: händelse, reservation och utgående meddelande.
+  const restoringZ09b = async (n: number, reservedAt: string) => {
+    await db().exec(`INSERT INTO gridex_brp_changes.events VALUES('${uid(n)}','${companyA}','test','${mpA}','2027-01-20T00:00:00+01:00');
+      INSERT INTO public.ediel_messages VALUES('${uid(n + 1)}','${companyA}','test','outbound','PRODAT','Z09',null);
+      INSERT INTO gridex_brp_changes.origins VALUES('${uid(n)}','${companyA}','${uid(n + 1)}','${'d'.repeat(64)}','${reservedAt}')`)
+    return { eventId: uid(n), messageId: uid(n + 1) }
+  }
+  // Kvittens från nätägaren (CONTRL/APERAK) korrelerad till exakt det utgående meddelandet.
+  const ack = async (n: number, source: string, family: 'CONTRL' | 'APERAK', outcome: 'positive' | 'negative', receivedAt: string) => {
+    await db().exec(`INSERT INTO public.ediel_messages VALUES('${uid(n)}','${companyA}','test','inbound','${family}','${family}','${receivedAt}');
+      INSERT INTO gridex_ack_authority.source_correlations(ack_message_id,source_message_id,company_id,environment,source_payload_hash,ack_family,ack_outcome)
+        VALUES('${uid(n)}','${source}','${companyA}','test','${'d'.repeat(64)}','${family}','${outcome}')`)
+  }
+
+  it('endast reserverad Z09B utan mottagningsbevis förblir öppen', async () => {
     const { lossId } = await registerBrpLoss(registration())
-    await db().exec(`INSERT INTO gridex_brp_changes.events VALUES('${uid(30)}','${companyA}','test','${mpA}','2027-01-20T00:00:00+01:00');
-      INSERT INTO gridex_brp_changes.origins VALUES('${uid(30)}','${companyA}','${uid(31)}','2027-01-19T10:00:00+01:00')`)
+    await restoringZ09b(30, '2027-01-19T10:00:00+01:00')
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-19T12:00:00+01:00' })).toEqual({ restored: 0, overdue: 0, failed: 0 })
+    expect((await rows('SELECT status FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0].status).toBe('open')
+    expect((await rows(`SELECT status FROM public.customer_operation_tasks WHERE task_type='ediel_brp_loss_restore'`))[0].status).toBe('open')
+  })
+
+  it('levererad men negativ kvittens räknas inte som mottagen och förblir öppen', async () => {
+    const { lossId } = await registerBrpLoss(registration())
+    const { messageId } = await restoringZ09b(30, '2027-01-19T10:00:00+01:00')
+    await ack(40, messageId, 'CONTRL', 'positive', '2027-01-19T10:05:00+01:00')
+    await ack(41, messageId, 'APERAK', 'negative', '2027-01-19T11:00:00+01:00')
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-19T12:00:00+01:00' })).toEqual({ restored: 0, overdue: 0, failed: 0 })
+    expect((await rows('SELECT status FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0].status).toBe('open')
+  })
+
+  it('mottagen i tid: återställd från dagen efter mottagandet (svensk tid) och uppgiften stängs', async () => {
+    const { lossId } = await registerBrpLoss(registration())
+    const { eventId, messageId } = await restoringZ09b(30, '2027-01-18T23:00:00+01:00')
+    // 00:30 svensk tid den 19:e är fortfarande den 18:e i UTC; återställt gäller från den 20:e.
+    await ack(40, messageId, 'CONTRL', 'positive', '2027-01-19T00:30:00+01:00')
     expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-19T12:00:00+01:00' })).toEqual({ restored: 1, overdue: 0, failed: 0 })
-    expect((await rows('SELECT status,restored_event_id FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0]).toEqual({ status: 'restored', restored_event_id: uid(30) })
+    const [loss] = await rows('SELECT status,restored_event_id,restored_at,restored_effective_from::text eff FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId])
+    expect(loss).toMatchObject({ status: 'restored', restored_event_id: eventId, eff: '2027-01-20' })
+    expect((loss.restored_at as Date).toISOString()).toBe('2027-01-18T23:30:00.000Z')
     expect(await rows('SELECT company_id,action,new_status,system_actor FROM public.audit_logs WHERE entity_id=$1', [lossId]))
       .toEqual([{ company_id: companyA, action: 'ediel_brp_loss_restored', new_status: 'restored', system_actor: 'ediel_brp_loss_watch' }])
     expect((await rows(`SELECT status FROM public.customer_operation_tasks WHERE task_type='ediel_brp_loss_restore'`))[0].status).toBe('done')
+  })
+
+  it('mottagen efter fristen: överskriden, inte återställd', async () => {
+    const { lossId } = await registerBrpLoss(registration())
+    const { messageId } = await restoringZ09b(30, '2027-01-25T20:00:00+01:00')
+    await ack(40, messageId, 'CONTRL', 'positive', '2027-01-26T08:00:00+01:00')
+    expect(await watchBrpLossDeadlines({ checkedAt: '2027-01-26T09:00:00+01:00' })).toEqual({ restored: 0, overdue: 1, failed: 0 })
+    expect((await rows('SELECT status,restored_effective_from FROM public.ediel_brp_loss_notices WHERE id=$1', [lossId]))[0])
+      .toEqual({ status: 'overdue', restored_effective_from: null })
+  })
+
+  it('databasen nekar återställning utan mottagningsbevis eller med annan tid än beviset', async () => {
+    const { lossId } = await registerBrpLoss(registration())
+    const { eventId, messageId } = await restoringZ09b(30, '2027-01-19T10:00:00+01:00')
+    const record = (restoredAt: string) => rows(`SELECT public.gridex_record_brp_loss_outcome_v1($1,$2,'restored','2027-01-19T12:00:00+01:00',$3,$4,$5) r`,
+      [companyA, lossId, restoredAt, eventId, 'e'.repeat(64)])
+    await db().exec('SAVEPOINT s')
+    await expect(record('2027-01-19T10:00:00+01:00')).rejects.toThrow('brp_loss_restoration_receipt_required')
+    await db().exec('ROLLBACK TO SAVEPOINT s')
+    await ack(40, messageId, 'CONTRL', 'positive', '2027-01-19T10:05:00+01:00')
+    await db().exec('SAVEPOINT s')
+    await expect(record('2027-01-19T10:00:00+01:00')).rejects.toThrow('brp_loss_restoration_receipt_required')
+    await db().exec('ROLLBACK TO SAVEPOINT s')
+    expect((await record('2027-01-19T10:05:00+01:00'))[0].r).toBe('updated')
   })
 
   it('väntar inom fristen och larmar efter fristen utan återställning', async () => {
