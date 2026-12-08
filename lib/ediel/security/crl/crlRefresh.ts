@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { isEdielAckPlaintextTlsFamily } from '@/lib/ediel/partyRegistry'
 import { fetchVerifiedCrl, type CrlFetchFailureCode, type CrlFetchPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
 
 export type CrlSource = { sourceId: string; url: string; caPems: string[] }
@@ -25,13 +26,18 @@ export async function refreshCrlSources(input: { store: CrlSnapshotStore; allowe
   return { refreshed, failed }
 }
 
-const ACKNOWLEDGEMENT_FAMILIES = new Set(['CONTRL', 'APERAK', 'UTILTS-ERR'])
 export type CrlTransportDecision = { action: 'encrypt' } | { action: 'tls_acknowledgement' } | { action: 'hold'; code: 'crl_stale_encrypted_send_stopped' | 'crl_missing_encrypted_send_stopped' }
 
 /** TR-09: acknowledgements always go over TLS. Encrypted PRODAT needs a current
  * snapshot; after nextUpdate (the time limit) encrypted sending stops. */
-export function crlTransportDecision(input: { snapshot: { nextUpdate: Date } | null; now: Date; family: string }): CrlTransportDecision {
-  if (ACKNOWLEDGEMENT_FAMILIES.has(input.family)) return { action: 'tls_acknowledgement' }
+/** Receipt families as the transport names them (CONTRL, APERAK, UTILTS_ERR),
+ * or UTILTS with message code ERR. */
+export function isCrlExemptAcknowledgement(family: string, messageCode?: string | null): boolean {
+  const f = family.trim().toUpperCase()
+  return isEdielAckPlaintextTlsFamily(f) || (f === 'UTILTS' && String(messageCode ?? '').trim().toUpperCase() === 'ERR')
+}
+export function crlTransportDecision(input: { snapshot: { nextUpdate: Date } | null; now: Date; family: string; messageCode?: string | null }): CrlTransportDecision {
+  if (isCrlExemptAcknowledgement(input.family, input.messageCode)) return { action: 'tls_acknowledgement' }
   if (!input.snapshot) return { action: 'hold', code: 'crl_missing_encrypted_send_stopped' }
   if (input.snapshot.nextUpdate.getTime() <= input.now.getTime()) return { action: 'hold', code: 'crl_stale_encrypted_send_stopped' }
   return { action: 'encrypt' }

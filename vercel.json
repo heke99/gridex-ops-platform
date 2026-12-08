@@ -43,7 +43,7 @@
     },
     {
       "path": "/api/cron/ediel/crl-refresh",
-      "schedule": "17 * * * *"
+      "schedule": "19 * * * *"
     },
     {
       "path": "/api/cron/ediel/recipient-certificate-refresh",
