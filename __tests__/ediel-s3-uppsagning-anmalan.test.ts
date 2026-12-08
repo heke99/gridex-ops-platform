@@ -1,0 +1,180 @@
+// ediel-rule: UPPSAGNING-ANMALAN-FRIST
+// ediel-defect: G2-UPPSAGNING-2027
+// Elmarknadslagen 12 kap. 12 § (FT-04, Svk37): en uppsägning ska anmälas till
+// nätföretaget samma dag. Kör den riktiga avtalshändelsen, regelregistret och
+// SQL-funktionerna i PGlite med syntetiska data; bara Supabase-transporten är ersatt.
+import { readFileSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Row = Record<string, unknown>
+const port = vi.hoisted(() => ({ db: null as unknown, eventCreatedAt: '' }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: (table: string) => query(table) } }))
+vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => { throw Error('tenantDb not expected') } }))
+
+import { addCustomerContractEvent } from '@/lib/customer-contracts/db'
+import {
+  completeGridTerminationNotice,
+  ensureGridTerminationNoticeTask,
+  evaluateGridTerminationNotice,
+  planGridTerminationNotice,
+  watchGridTerminationNotices,
+} from '@/lib/customer-contracts/terminationGridNotice'
+import { param } from '@/lib/ediel/rules/registry'
+
+const db = () => port.db as PGlite
+const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const companyA = uid(1), companyB = uid(2), customerA = uid(11), customerB = uid(12), contractA = uid(21), contractB = uid(22)
+
+async function rpc(name: string, args: Row) {
+  if (name === 'gridex_record_customer_contract_event_v1') {
+    return { data: { event: { id: uid(99), company_id: args.p_company_id, event_type: args.p_event_type, created_at: port.eventCreatedAt } }, error: null }
+  }
+  const keys = Object.keys(args)
+  if (!/^gridex_[a-z0-9_]+$/.test(name) || keys.some((key) => !/^p_[a-z_]+$/.test(key))) throw Error(`Unexpected RPC ${name}`)
+  await db().exec('BEGIN;SET LOCAL ROLE service_role')
+  try {
+    const result = await db().query<{ result: unknown }>(`SELECT public.${name}(${keys.map((key, i) => `${key} => $${i + 1}`).join(',')}) result`, keys.map((key) => args[key]))
+    await db().exec('COMMIT')
+    return { data: JSON.parse(JSON.stringify(result.rows[0].result ?? null)), error: null }
+  } catch (error) {
+    await db().exec('ROLLBACK')
+    return { data: null, error: { message: error instanceof Error ? error.message : String(error) } }
+  }
+}
+
+function query(table: string) {
+  if (table !== 'customer_operation_tasks') throw Error(`Unexpected table ${table}`)
+  const values: unknown[] = [], where: string[] = []
+  const p = (value: unknown) => { values.push(value); return `$${values.length}` }
+  let selection = '*', maximum = 1000
+  const q = {
+    select(columns: string) { selection = columns; return q },
+    eq(c: string, v: unknown) { where.push(`${c}=${p(v)}`); return q },
+    in(c: string, list: unknown[]) { where.push(`${c} IN (${list.map(p).join(',')})`); return q },
+    lt(c: string, v: unknown) { where.push(`${c}<${p(v)}`); return q },
+    order() { return q },
+    limit(n: number) { maximum = n; return q },
+    async then<T>(resolve: (value: { data: Row[]; error: null }) => T) {
+      const sql = `SELECT ${selection} FROM ${table} WHERE ${where.join(' AND ')} ORDER BY due_at LIMIT ${maximum}`
+      return resolve({ data: JSON.parse(JSON.stringify((await db().query<Row>(sql, values)).rows)) as Row[], error: null })
+    },
+  }
+  return q
+}
+
+const tasks = async () => (await db().query<Row>(`SELECT * FROM customer_operation_tasks ORDER BY created_at, id`)).rows
+
+beforeAll(async () => {
+  port.db = new PGlite()
+  await db().exec(`
+    CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
+    CREATE TABLE public.customer_contracts (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_id uuid NOT NULL);
+    CREATE TABLE public.customer_operation_tasks (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, site_id uuid, metering_point_id uuid,
+      task_type text NOT NULL, status text NOT NULL DEFAULT 'open', priority text NOT NULL DEFAULT 'normal', title text NOT NULL,
+      description text, assigned_to uuid, due_at timestamptz, resolved_at timestamptz, metadata jsonb NOT NULL DEFAULT '{}',
+      created_at timestamptz NOT NULL DEFAULT clock_timestamp(), updated_at timestamptz NOT NULL DEFAULT now(), created_by uuid, updated_by uuid);
+    GRANT USAGE ON SCHEMA public TO service_role;
+  `)
+  await db().exec(readFileSync('supabase/migrations/20261208720000_ediel_termination_grid_notice_task.sql', 'utf8'))
+  await db().query(`INSERT INTO customer_contracts VALUES ($1,$2,$3),($4,$5,$6)`, [contractA, companyA, customerA, contractB, companyB, customerB])
+}, 60_000)
+
+afterAll(async () => { await db().close() })
+beforeEach(async () => { await db().exec('DELETE FROM customer_operation_tasks') })
+
+describe('fristen kommer ur regelregistret', () => {
+  it('gäller från 2027-01-01 och är samma dag i Stockholm, utan helgflytt', () => {
+    expect(planGridTerminationNotice('2026-12-31T22:59:59.999Z')).toBeNull()
+    expect(param('UPPSAGNING-ANMALAN-FRIST', 'langd', '2027-01-01T00:00:00+01:00')).toBe(0)
+    expect(planGridTerminationNotice('2027-01-04T09:15:00+01:00')).toMatchObject({ dueAt: '2027-01-04T22:59:59.999Z', ruleId: 'UPPSAGNING-ANMALAN-FRIST', lage: 'manuell', periodFrom: '2027-01-01' })
+    // Lördag: lagen säger samma dag, så fristen flyttas inte till måndag.
+    expect(planGridTerminationNotice('2027-01-02T23:30:00+01:00')?.dueAt).toBe('2027-01-02T22:59:59.999Z')
+    // Sommartid.
+    expect(planGridTerminationNotice('2027-06-15T08:00:00+02:00')?.dueAt).toBe('2027-06-15T21:59:59.999Z')
+  })
+
+  it('bevakningen ger pass i tid, fail för sent eller saknad och pending före fristen', () => {
+    const registeredAt = '2027-01-04T09:15:00+01:00'
+    expect(evaluateGridTerminationNotice({ registeredAt, notifiedAt: '2027-01-04T16:00:00+01:00', checkedAt: '2027-01-05T08:00:00+01:00' }).utfall.status).toBe('pass')
+    expect(evaluateGridTerminationNotice({ registeredAt, notifiedAt: '2027-01-05T00:00:00+01:00', checkedAt: '2027-01-05T08:00:00+01:00' }).utfall.status).toBe('fail')
+    expect(evaluateGridTerminationNotice({ registeredAt, notifiedAt: null, checkedAt: '2027-01-05T00:00:00+01:00' }).utfall.status).toBe('fail')
+    expect(evaluateGridTerminationNotice({ registeredAt, notifiedAt: null, checkedAt: '2027-01-04T23:59:59+01:00' }).utfall.status).toBe('pending')
+  })
+})
+
+describe('uppgiften när uppsägningen registreras', () => {
+  it('avtalshändelsen skapar en uppgift med frist samma dag, en gång per avtal', async () => {
+    port.eventCreatedAt = '2027-01-04T09:15:00+01:00'
+    await addCustomerContractEvent({ companyId: companyA, customerContractId: contractA, customerId: customerA, eventType: 'terminated', happenedAt: '2027-01-04T08:00:00Z', actorUserId: uid(5) })
+    await addCustomerContractEvent({ companyId: companyA, customerContractId: contractA, customerId: customerA, eventType: 'terminated', happenedAt: '2027-01-04T08:00:00Z', actorUserId: uid(5) })
+    const rows = await tasks()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ company_id: companyA, customer_id: customerA, task_type: 'grid_termination_notice', status: 'open', priority: 'high' })
+    expect(new Date(rows[0].due_at as string).toISOString()).toBe('2027-01-04T22:59:59.999Z')
+    expect(rows[0].metadata).toMatchObject({ contractId: contractA, sourceEvent: 'terminated', ruleId: 'UPPSAGNING-ANMALAN-FRIST', lage: 'manuell' })
+  })
+
+  it('andra avtalshändelser och uppsägningar före 2027 skapar ingen uppgift', async () => {
+    port.eventCreatedAt = '2027-01-04T09:15:00+01:00'
+    await addCustomerContractEvent({ companyId: companyA, customerContractId: contractA, customerId: customerA, eventType: 'note', actorUserId: uid(5) })
+    port.eventCreatedAt = '2026-12-31T12:00:00+01:00'
+    await addCustomerContractEvent({ companyId: companyA, customerContractId: contractA, customerId: customerA, eventType: 'terminated', actorUserId: uid(5) })
+    expect(await tasks()).toHaveLength(0)
+  })
+
+  it('kräver bolag och avtal i samma bolag', async () => {
+    await expect(ensureGridTerminationNoticeTask({ companyId: companyA, contractId: contractB, sourceEvent: 'terminated', registeredAt: '2027-01-04T09:15:00+01:00' }))
+      .rejects.toThrow(/termination_notice_contract_not_in_company/)
+    await expect(ensureGridTerminationNoticeTask({ companyId: '', contractId: contractA, sourceEvent: 'terminated', registeredAt: '2027-01-04T09:15:00+01:00' }))
+      .rejects.toThrow(/company_required/)
+    expect(await tasks()).toHaveLength(0)
+  })
+})
+
+describe('kvitto och bevakning', () => {
+  async function created(registeredAt = '2027-01-04T09:15:00+01:00') {
+    await ensureGridTerminationNoticeTask({ companyId: companyA, contractId: contractA, sourceEvent: 'termination_notice_received', registeredAt })
+    return String((await tasks())[0].id)
+  }
+
+  it('sparar kanal, referens och tidpunkt och avgör om anmälan var i tid', async () => {
+    const taskId = await created()
+    const result = await completeGridTerminationNotice({ companyId: companyA, taskId, notifiedAt: '2027-01-04T15:00:00+01:00', channel: 'E-post till nätföretaget', receiptReference: 'Kvitto 4711', actorUserId: uid(5), recordedAt: '2027-01-04T15:05:00+01:00' })
+    expect(result).toEqual({ taskId, contractId: contractA, onTime: true })
+    const [row] = await tasks()
+    expect(row).toMatchObject({ status: 'completed' })
+    expect(row.metadata).toMatchObject({ channel: 'E-post till nätföretaget', receiptReference: 'Kvitto 4711', onTime: true, recordedBy: uid(5) })
+  })
+
+  it('en sen anmälan sparas men markeras som för sen; kvitto utan referens avvisas', async () => {
+    const taskId = await created()
+    await expect(completeGridTerminationNotice({ companyId: companyA, taskId, notifiedAt: '2027-01-05T10:00:00+01:00', channel: 'Portal', receiptReference: ' ', actorUserId: null, recordedAt: '2027-01-05T10:00:00+01:00' }))
+      .rejects.toThrow(/termination_notice_receipt_invalid/)
+    await expect(completeGridTerminationNotice({ companyId: companyB, taskId, notifiedAt: '2027-01-05T10:00:00+01:00', channel: 'Portal', receiptReference: 'R1', actorUserId: null, recordedAt: '2027-01-05T10:00:00+01:00' }))
+      .rejects.toThrow(/termination_notice_task_not_in_company/)
+    const late = await completeGridTerminationNotice({ companyId: companyA, taskId, notifiedAt: '2027-01-05T10:00:00+01:00', channel: 'Portal', receiptReference: 'R1', actorUserId: null, recordedAt: '2027-01-05T10:00:00+01:00' })
+    expect(late.onTime).toBe(false)
+    await expect(completeGridTerminationNotice({ companyId: companyA, taskId, notifiedAt: '2027-01-05T10:00:00+01:00', channel: 'Portal', receiptReference: 'R2', actorUserId: null, recordedAt: '2027-01-05T10:00:00+01:00' }))
+      .rejects.toThrow(/termination_notice_task_closed/)
+  })
+
+  it('bevakningen lyfter bara öppna uppgifter vars frist passerat', async () => {
+    const taskId = await created()
+    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-04T23:00:00+01:00' })).toEqual({ scanned: 0, overdue: 0, failed: 0 })
+    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-05T00:00:01+01:00' })).toEqual({ scanned: 1, overdue: 1, failed: 0 })
+    expect(await watchGridTerminationNotices({ checkedAt: '2027-01-05T01:00:00+01:00' })).toEqual({ scanned: 1, overdue: 0, failed: 0 })
+    const [row] = await tasks()
+    expect(row).toMatchObject({ id: taskId, priority: 'urgent' })
+    expect(row.metadata).toMatchObject({ overdue: true })
+  })
+
+  it('funktionerna kan inte anropas av authenticated eller anon', async () => {
+    for (const role of ['authenticated', 'anon']) {
+      await db().exec(`BEGIN;SET LOCAL ROLE ${role}`)
+      await expect(db().query(`SELECT public.gridex_mark_termination_grid_notice_overdue_v1($1,$2,now(),repeat('a',64))`, [companyA, uid(1)])).rejects.toThrow(/permission denied/)
+      await db().exec('ROLLBACK')
+    }
+  })
+})

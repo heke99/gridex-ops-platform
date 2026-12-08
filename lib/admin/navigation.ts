@@ -45,6 +45,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     items: [
       { key: 'dashboard', label: 'Översikt', href: '/admin', description: 'Status, arbetskö och nästa åtgärd', pageKey: 'dashboard' },
       { key: 'work_queue', label: 'Arbetskö', href: '/admin/work-queue', description: 'Kundärenden som kräver åtgärd', pageKey: 'operations.tasks' },
+      { key: 'lagkrav', label: 'Lagkrav mot kund och nät', href: '/admin/operations/lagkrav', description: 'Anmälan av uppsägning och information vid anvisning', pageKey: 'operations.tasks' },
       { key: 'events', label: 'Händelser', href: '/admin/events', description: 'Historik för kunder, anläggningar och avtal', pageKey: 'operations.tasks' },
       { key: 'customer_portfolio', label: 'Portföljöversikt', href: '/admin/analytics/portfolio', description: 'Kunder, fullmakter och förbrukningsprognos för ert bolag', pageKey: 'analytics.workspace' },
     ],
