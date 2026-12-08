@@ -17,11 +17,13 @@ import {utiltsNativeSourceFixture as originalUtiltsNativeSourceFixture} from '..
 import {observationHandoffMessage as originalObservationHandoffMessage} from '../__tests__/helpers/utiltsObservationHandoff'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 
-import {nativeCalendarShiftDays,shiftMarketDates,viaOriginalCalendar} from '../__tests__/helpers/nativeMarketCalendar'
+import {edielPartyIdPattern,nativeCalendarShiftDays,shiftMarketDates,viaOriginalCalendar} from '../__tests__/helpers/nativeMarketCalendar'
 // Fixtures were authored around a 2026-10-01 supply start. The suite runs in a calendar shifted by
 // whole days so the start stays ahead of the freshly replayed ledger epoch (see nativeMarketCalendar).
 const CALENDAR_SHIFT_DAYS=nativeCalendarShiftDays()
 const S=(value:string)=>shiftMarketDates(value,CALENDAR_SHIFT_DAYS)
+// Whole party ids only: a shifted date such as 202609110000 contains the digits 91100.
+const PORTAL_PARTY=edielPartyIdPattern('91100'),SENDER_PARTY=edielPartyIdPattern('21660')
 const closureFixture=viaOriginalCalendar(originalClosureFixture,CALENDAR_SHIFT_DAYS)
 const structuralOwnerSource=viaOriginalCalendar(originalStructuralOwnerSource,CALENDAR_SHIFT_DAYS)
 const priorE30PointWire=viaOriginalCalendar(originalPriorE30PointWire,CALENDAR_SHIFT_DAYS)
@@ -533,7 +535,7 @@ function priorNativeWire(f:Awaited<ReturnType<typeof seed>>,point:string,code:'E
  const periodStart=isE66?marketMidnight(priorE66PeriodStart):S('202610010000')
  const periodEnd=isE66?marketMidnight(priorE66PeriodEnd):S('202611010000')
  const wire=observationHandoffMessage(admissionDate,f.ids.company).raw_payload!
-  .replaceAll('735999260731000007',point).replaceAll('91100',f.receiver).replaceAll('21660',f.sender)
+  .replaceAll('735999260731000007',point).replace(PORTAL_PARTY,f.receiver).replace(SENDER_PARTY,f.sender)
   // Only E66 requires this fixture's full calendar month and later receipt.
   .replaceAll(S('202607010000'),periodStart).replaceAll(S('202608010000'),periodEnd)
   .replace('?+0200','?+0100').replaceAll('M-GRIDEX-2607-01','METER-1').replace('QTY+220:11000','QTY+220:10500')
@@ -645,8 +647,8 @@ it('real UTILTS qualification saves and consumes a witnessed C hold without pers
  const point=sql<string>(`SELECT to_jsonb(meter_point_id) FROM public.metering_points WHERE id=${literal(f.ids.point)}`)
  const utilts=observationHandoffMessage(S('2026-10-01'),f.ids.company)
  utilts.sender_ediel_id=f.receiver;utilts.receiver_ediel_id=f.sender
- utilts.raw_payload=utilts.raw_payload!.replaceAll('735999260731000007',point).replaceAll('91100',f.receiver)
-  .replaceAll('21660',f.sender).replaceAll(S('202607010000'),S('202610010000'))
+ utilts.raw_payload=utilts.raw_payload!.replaceAll('735999260731000007',point).replace(PORTAL_PARTY,f.receiver)
+  .replace(SENDER_PARTY,f.sender).replaceAll(S('202607010000'),S('202610010000'))
   .replaceAll(S('202608010000'),S('202610150000')).replace('?+0200','?+0100').replace('M-GRIDEX-2607-01','METER-1')
  const policy=resolveCanonicalEdielPolicy({family:'UTILTS',messageCode:'E66',direction:'inbound',referenceDate:S('2026-10-01'),
   applicationReference:utilts.application_reference,mode:'parse'})
@@ -704,7 +706,7 @@ it.each(['E30','S07'] as const)('native witnessed C holds a previously matched %
  utilts.message_code=code;utilts.application_reference=code==='E30'?'23-MDR-E30-T':'23-DDQ-S07-T'
  utilts.sender_ediel_id=f.receiver;utilts.receiver_ediel_id=f.sender
  utilts.raw_payload=code==='E30'
-  ?priorE30PointWire('E24','METER-1',point).replaceAll('91100',f.receiver).replaceAll('21660',f.sender)
+  ?priorE30PointWire('E24','METER-1',point).replace(PORTAL_PARTY,f.receiver).replace(SENDER_PARTY,f.sender)
   :priorNativeWire(f,point,code).replace('BGM+E66::260','BGM+S07:SVK:260').replaceAll('23-DDQ-E66-S','23-DDQ-S07-T')
  const policy=resolveCanonicalEdielPolicy({family:'UTILTS',messageCode:code,direction:'inbound',referenceDate:S('2026-10-01'),
   applicationReference:utilts.application_reference,mode:'parse'})
@@ -756,7 +758,7 @@ it.each([S('2026-09-30'),S('2026-10-01')])('native reviewed Z04 qualifies prior/
  const original=observationHandoffMessage(referenceDate,f.ids.company)
  original.sender_ediel_id=f.receiver;original.receiver_ediel_id=f.sender
  const point=sql<string>(`SELECT to_jsonb(meter_point_id) FROM public.metering_points WHERE id=${literal(f.ids.point)}`)
- original.raw_payload=original.raw_payload!.replaceAll('735999260731000007',point).replaceAll('91100',f.receiver).replaceAll('21660',f.sender)
+ original.raw_payload=original.raw_payload!.replaceAll('735999260731000007',point).replace(PORTAL_PARTY,f.receiver).replace(SENDER_PARTY,f.sender)
   .replaceAll(S('202607010000'),S('202610010000')).replaceAll(S('202608010000'),S('202610150000'))
   .replace('?+0200','?+0100').replaceAll('M-GRIDEX-2607-01','METER-1')
   .replace('QTY+220:11000','QTY+220:10500')
@@ -1265,7 +1267,7 @@ it('native witnessed Z10 transition selects prior E30 ending/current sides and h
   const message=observationHandoffMessage(S('2026-09-30'),f.ids.company)
   message.message_code='E30';message.application_reference='23-MDR-E30-T'
   message.sender_ediel_id=f.receiver;message.receiver_ediel_id=f.sender
-  message.raw_payload=priorE30PointWire(reason,meter,point).replaceAll('91100',f.receiver).replaceAll('21660',f.sender)
+  message.raw_payload=priorE30PointWire(reason,meter,point).replace(PORTAL_PARTY,f.receiver).replace(SENDER_PARTY,f.sender)
   const persisted=persistUtiltsSubject(f,message)
   const runtime=runUtiltsRuntimeForMessage(persisted,{canonicalPolicy:policy})
   expect(runtime.transactionDispositions,JSON.stringify(runtime.validation.issues)).toMatchObject([{disposition:'accepted'}])
@@ -1506,7 +1508,7 @@ it.each(['Z22'])('native %s scheduled closure retains immutable Z04 coverage aft
   const utilts=observationHandoffMessage(S('2026-10-16'),f.ids.company)
   utilts.sender_ediel_id=f.receiver;utilts.receiver_ediel_id=f.sender
   utilts.raw_payload=utilts.raw_payload!.replaceAll('735999260731000007',snapshot.versions[0].wire.object.objectId!)
-   .replaceAll('91100',f.receiver).replaceAll('21660',f.sender).replaceAll(S('202607010000'),S('202610010000'))
+   .replace(PORTAL_PARTY,f.receiver).replace(SENDER_PARTY,f.sender).replaceAll(S('202607010000'),S('202610010000'))
    .replaceAll(S('202608010000'),S('202610150000')).replace('?+0200','?+0100').replace('M-GRIDEX-2607-01','METER-1')
   const canonicalPolicy=resolveCanonicalEdielPolicy({family:'UTILTS',messageCode:'E66',direction:'inbound',referenceDate:utilts.message_received_at!,applicationReference:utilts.application_reference,mode:'parse'})
   const persisted=persistUtiltsSubject(f,utilts)
