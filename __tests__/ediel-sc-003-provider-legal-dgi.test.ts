@@ -34,7 +34,7 @@ const basis = (): ServicePermissionOriginBasis => ({ status: 'authorized', compa
   assignmentId: ids.assignment, assignmentVersion: 2, scopeBasisVersion: 1, permissionId: ids.permission,
   permissionStateVersion: 1, code: 'Z13', environment: 'test', providerActorId: ids.legal, dsoActorId: ids.dso,
   legalSenderId: '21660', legalReceiverId: '54321', customerId: ids.customer,
-  customer: { org_number: 'SYNTHETIC-CUSTOMER', company_name: 'Synthetic contracted customer', country: 'SE' },
+  customer: { org_number: '5560360793', company_name: 'Synthetic contracted customer', country: 'SE' },
   mode: 'V', agreementReference: 'SYNTHETIC-REVIEWED-AGREEMENT', requestedMethod: 'Z04', purposeCode: 'B72',
   frequency: 'D', reportingTerm: 'bounded', customerClassification: 'nonprivate', terminationReason: null,
   evidenceId: ids.evidence, evidenceSha256: 'a'.repeat(64), evidenceVersion: 'SYNTHETIC-SOURCE-ONLY', li: null,

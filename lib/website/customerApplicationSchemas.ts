@@ -7,6 +7,9 @@ import { WebsiteApplicationError, calculatedEarliestStartDate, clean, isObject, 
 import {
   canonicalSwedishOrganizationNumber,
   canonicalSwedishPersonalNumber,
+  normalizeSwedishIdentityNumber,
+  type NormalizedSwedishIdentity,
+  type SwedishIdentityKind,
 } from "@/lib/validation/customerFields";
 
 const OPTIONAL_TEXT = z.preprocess(
@@ -363,6 +366,76 @@ export function structuredPoaIsExternallySendable(
     poa.scope.includes("supplier_switch") &&
     poa.scope.every((scope) => WEBSITE_POWER_OF_ATTORNEY_SCOPES.has(scope)),
   );
+}
+
+export type WebsitePoaVerificationReason =
+  | "signature_not_verified"
+  | "signer_identity_invalid"
+  | "customer_identity_unverified"
+  | "signer_identity_mismatch"
+  | "signer_authority_unverified";
+
+export type WebsitePoaVerification = {
+  /** A website claim is never verified at capture; staff verify it later. */
+  status: "pending_verification";
+  reasons: WebsitePoaVerificationReason[];
+  signerIdentityKind: SwedishIdentityKind | null;
+  customerIdentityKind: SwedishIdentityKind | null;
+  signerMatchesCustomer: boolean;
+};
+
+/**
+ * Assess a structured website fullmakt. The tenant site's signer name,
+ * identity number and method are a claim: OPS holds no server-verified
+ * signature for it, so the fullmakt is stored as pending_verification and
+ * cannot unlock Z03 until staff verify it. The reasons tell the verification
+ * what to check: the signer must be the private customer, and a company's
+ * signer must be an authorised representative (manual review) unless the
+ * organisation number is the signer's own personnummer (sole trader).
+ */
+export function assessWebsitePoaVerification(input: {
+  signerIdentityNumber: string | null;
+  customer: { customer_type?: string | null; personal_number?: string | null; org_number?: string | null } | null | undefined;
+  today?: Date;
+}): WebsitePoaVerification {
+  const reasons: WebsitePoaVerificationReason[] = ["signature_not_verified"];
+  // A claim is only matched on a complete identity: a wrong check digit counts
+  // as invalid here (the reasons guide staff; the status is pending either way).
+  const verified = (identity: NormalizedSwedishIdentity | null) => (identity?.checksumValid ? identity : null);
+  const signer = verified(normalizeSwedishIdentityNumber(input.signerIdentityNumber, "person", input.today));
+  if (!signer) reasons.push("signer_identity_invalid");
+  const business = input.customer?.customer_type === "business";
+  const customer = verified(business
+    ? normalizeSwedishIdentityNumber(input.customer?.org_number, "organization", input.today)
+    : normalizeSwedishIdentityNumber(input.customer?.personal_number, "person", input.today));
+  // A sole trader's organisation number is the owner's personnummer as 10 digits.
+  const signerMatchesCustomer = Boolean(
+    signer && customer && customer.kind !== "organization_number" &&
+      (business ? signer.value.slice(2) : signer.value) === customer.value,
+  );
+  if (!customer) reasons.push("customer_identity_unverified");
+  else if (customer.kind === "organization_number") reasons.push("signer_authority_unverified");
+  else if (signer && !signerMatchesCustomer) reasons.push("signer_identity_mismatch");
+  return {
+    status: "pending_verification",
+    reasons,
+    signerIdentityKind: signer?.kind ?? null,
+    customerIdentityKind: customer?.kind ?? null,
+    signerMatchesCustomer,
+  };
+}
+
+/** Stored next to the POA so the manual verification sees why it is pending. */
+export function websitePoaVerificationMetadata(verification: WebsitePoaVerification, assessedAt: string) {
+  return {
+    rule: "website_poa_verification_v1",
+    status: verification.status,
+    reasons: verification.reasons,
+    signer_identity_kind: verification.signerIdentityKind,
+    customer_identity_kind: verification.customerIdentityKind,
+    signer_matches_customer: verification.signerMatchesCustomer,
+    assessed_at: assessedAt,
+  };
 }
 
 export function validateStructuredPoaForExternalSendability(

@@ -61,7 +61,7 @@ function site(overrides: Partial<CustomerSiteRow> = {}): CustomerSiteRow {
 
 async function render(sites = [site()], isPlatformAdmin = true) {
   return renderToStaticMarkup(await CustomerEdielOperationsCard({
-    customerId: ids.customer, sites, meteringPoints: [], gridOwners: [], switchRequests: [],
+    customerId: ids.customer, companyId: ids.company, sites, meteringPoints: [], gridOwners: [], switchRequests: [],
     dataRequests: [], communicationRoutes: [], routeProfiles: [], edielMessages: [],
     recommendationRoutes: [], isPlatformAdmin,
   }))
@@ -155,5 +155,24 @@ describe('customer Ediel preparation shortcut', () => {
     expect(html).not.toContain('Förbered AI-lista')
     expect(html).toContain('Öppna Ediel Live Center')
     expect(warn).toHaveBeenCalledExactlyOnceWith('Could not verify Ediel AI-list shortcut access')
+  })
+})
+
+// ediel-defect: C2-TJANSTEROLL-BOLAGSFILTER
+describe('customer Ediel mailbox poll', () => {
+  it('posts the customer company with the route-based poll, also without a selected company', async () => {
+    state.companyId = null
+    const dataRequest = { id: '10000000-0000-4000-8000-000000000007', customer_id: ids.customer, company_id: ids.company,
+      grid_owner_id: null, request_scope: 'meter_values', status: 'sent', created_at: '2026-12-01T00:00:00Z' }
+
+    const html = renderToStaticMarkup(await CustomerEdielOperationsCard({
+      customerId: ids.customer, companyId: ids.company, sites: [site()], meteringPoints: [], gridOwners: [],
+      switchRequests: [], dataRequests: [dataRequest] as never, communicationRoutes: [], routeProfiles: [],
+      edielMessages: [], recommendationRoutes: [], isPlatformAdmin: true,
+    }))
+    expect(html).toContain('name="actorUserId"')
+    const poll = html.slice(html.indexOf('name="actorUserId"'))
+    expect(poll).toContain(`<input type="hidden" name="companyId" value="${ids.company}"/>`)
+    expect(poll.indexOf('name="companyId"')).toBeLessThan(poll.indexOf('name="communicationRouteId"'))
   })
 })

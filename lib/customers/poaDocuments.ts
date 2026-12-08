@@ -185,7 +185,9 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
       return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, sha256) }
     }
   }
-  if (!['signed', 'active', 'accepted', 'completed', 'expired', 'revoked', 'replaced', 'superseded'].includes(String(poa.status))) {
+  // pending_verification holds the customer's captured acceptance; its PDF is
+  // the evidence the manual verification reviews. Status still gates any use.
+  if (!['signed', 'pending_verification', 'active', 'accepted', 'completed', 'expired', 'revoked', 'replaced', 'superseded'].includes(String(poa.status))) {
     throw new Error('Fullmakten har ännu inget registrerat godkännande att skapa PDF från.')
   }
   let proof = poaMailEvidence(poa)

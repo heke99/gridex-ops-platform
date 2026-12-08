@@ -67,6 +67,7 @@ function power(changes: Record<string, unknown> = {}) {
     customer_id: customer,
     site_id: siteA,
     scope: 'supplier_switch',
+    signed_scope_snapshot: [],
     status: 'signed',
     accepted_at: created,
     signed_at: created,

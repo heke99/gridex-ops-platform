@@ -12,6 +12,7 @@ import type {
  PowerOfAttorneyRow,
 } from '@/lib/operations/types'
 import SubmitButton from './SubmitButton'
+import { POA_VERIFICATION_OVERRIDE_MIN_LENGTH, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
 import {
  buildDocumentFlowSteps,
  buildDocumentTimelineItems,
@@ -67,6 +68,9 @@ export default function DocumentHistoryList({
  const linkedPowerOfAttorney = getPowerOfAttorneyForDocument(
  documentRow,
  powersOfAttorney
+ )
+ const verificationReview = reviewPoaVerification(
+ linkedPowerOfAttorney as unknown as Record<string, unknown> | null
  )
 
  const {
@@ -296,6 +300,27 @@ export default function DocumentHistoryList({
  <form action={verifyCustomerAuthorizationDocumentAndRequestDataAction}>
  <input type="hidden" name="customer_id" value={customerId} />
  <input type="hidden" name="document_id" value={documentRow.id} />
+ {verificationReview.pending ? (
+ <div className="mb-2 rounded-xl border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900" data-poa-verification="pending">
+ <p className="font-semibold">Fullmakten väntar på verifiering</p>
+ <ul className="list-disc pl-4">
+ {verificationReview.labels.map((label) => (
+ <li key={label}>{label}</li>
+ ))}
+ </ul>
+ {verificationReview.requiresOverride ? (
+ <label className="mt-2 grid gap-1">
+ <span>Motiverat beslut för att verifiera ändå (sparas i revisionsloggen)</span>
+ <textarea
+ name="verification_override_reason"
+ required
+ minLength={POA_VERIFICATION_OVERRIDE_MIN_LENGTH}
+ className="rounded border border-amber-300 p-1"
+ />
+ </label>
+ ) : null}
+ </div>
+ ) : null}
  <details className="mb-2 space-y-2 rounded-xl border border-slate-200 p-2 text-xs">
  <summary className="cursor-pointer font-semibold">Begär även mätvärden</summary>
  <label className="flex items-center gap-2">

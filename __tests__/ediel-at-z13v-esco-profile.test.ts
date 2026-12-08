@@ -31,7 +31,7 @@ function fixture() {
     scopeBasisVersion: 1, permissionId: uid(3), permissionStateVersion: 0, code: 'Z13',
     environment: 'test', providerActorId: uid(4), dsoActorId: uid(5), legalSenderId: '21660',
     legalReceiverId: '54321', customerId: uid(6),
-    customer: { org_number: 'SYNTHETIC-CUSTOMER', company_name: 'Synthetic Customer', country: 'SE', birth_date: '1990-01-01' },
+    customer: { org_number: '5560360793', company_name: 'Synthetic Customer', country: 'SE', birth_date: '1990-01-01' },
     mode: 'V', requestedMethod: 'Z04', agreementReference: 'SOURCE-AGREEMENT', purposeCode: 'B72',
     frequency: 'D', reportingTerm: 'bounded', customerClassification: 'nonprivate', terminationReason: null,
     evidenceId: uid(7), evidenceSha256: 'a'.repeat(64), evidenceVersion: 'DECLARED-FIXTURE', li: null,
@@ -76,7 +76,7 @@ describe('Z13V source-bound profile and its permission boundary', () => {
     expect(component('BGM', 1)).toEqual(['Z13'])
     expect(f.rawSegments).toContain('LIN+1')
     expect(f.rawSegments.slice(f.rawSegments.indexOf('CCI++Z13'), f.rawSegments.indexOf('CCI++Z13') + 2)).toEqual(['CCI++Z13', 'CAV+S17'])
-    expect(f.draft.rawPayload).toContain('NAD+UD+SYNTHETIC-CUSTOMER:SE1:260')
+    expect(f.draft.rawPayload).toContain('NAD+UD+5560360793:SE1:260')
     expect(f.draft.rawPayload).not.toContain('DTM+329')
     for (const internalId of [f.input.basis.companyId, f.input.basis.assignmentId, f.input.basis.permissionId]) expect(f.draft.rawPayload).not.toContain(internalId)
     expect(f.draft).toMatchObject({ requiresContrl: true, requiresAperak: true, processType: 'metering_access', status: 'draft' })
@@ -105,7 +105,7 @@ describe('Z13V source-bound profile and its permission boundary', () => {
     expect(io.rpc).not.toHaveBeenCalled(); expect(io.from).not.toHaveBeenCalled()
   })
   it.each(['LI', 'ANJ', 'customer', 'end', 'purpose'] as const)('holds mutated %s in the actual draft against independent source facts', async change => {
-    const f = await rendered(), segments = f.rawSegments.map(s => change === 'LI' && s === 'RFF+LI:OWN-Z13-LI' ? 'RFF+LI:OTHER' : change === 'ANJ' && s === 'RFF+ANJ:SOURCE-AGREEMENT' ? 'RFF+ANJ:OTHER' : change === 'customer' && s.startsWith('NAD+UD+') ? s.replace('SYNTHETIC-CUSTOMER', 'OTHER') : change === 'end' && s === 'DTM+91:202701010000:203' ? 'DTM+91:202801010000:203' : change === 'purpose' && s === 'CAV+B72' ? 'CAV+B73' : s)
+    const f = await rendered(), segments = f.rawSegments.map(s => change === 'LI' && s === 'RFF+LI:OWN-Z13-LI' ? 'RFF+LI:OTHER' : change === 'ANJ' && s === 'RFF+ANJ:SOURCE-AGREEMENT' ? 'RFF+ANJ:OTHER' : change === 'customer' && s.startsWith('NAD+UD+') ? s.replace('5560360793', 'OTHER') : change === 'end' && s === 'DTM+91:202701010000:203' ? 'DTM+91:202801010000:203' : change === 'purpose' && s === 'CAV+B72' ? 'CAV+B73' : s)
     expect(segments).not.toEqual(f.rawSegments)
     expect(validateProdatReportingPermission({ code: 'Z13', rawSegments: segments, una: f.wire.una, facts: f.facts }).some(i => i.blocking)).toBe(true)
     expect(f.input).toEqual(f.before)

@@ -20,6 +20,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from(table: string) {
     const result = () => {
       if (table === 'supplier_switch_requests') return { data: io.selected, error: null }
+      // The contract's metering point, compared with a fullmakt bound to a point.
+      if (table === 'customer_contracts') return { data: { id: 'contract-1', metering_point_id: null }, error: null }
       if (table === 'customer_contract_lifecycle_readiness_v') return { data: { customer_contract_id: 'contract-1',
         company_id: 'company-1', customer_id: 'customer-1', customer_site_id: 'site-1', accepted_document_count: 5, blockers: [], switch_ready: true }, error: null }
       throw new Error(`Undeclared readiness table: ${table}`)
@@ -59,7 +61,7 @@ beforeEach(() => {
   io.findCustomerSiteById.mockImplementation(async () => io.site)
   io.listMeteringPointsForSite.mockResolvedValue([{ id: 'point-1', company_id: 'company-1', customer_id: 'customer-1', site_id: 'site-1',
     meter_point_id: '735999000000000001', status: 'active', grid_owner_id: 'owner-1', price_area_code: 'SE3', grid_area_code: 'STH' }])
-  io.listPowersOfAttorneyByCustomerId.mockResolvedValue([{ id: 'poa-1', company_id: 'company-1', customer_id: 'customer-1', site_id: 'site-1', scope: 'supplier_switch',
+  io.listPowersOfAttorneyByCustomerId.mockResolvedValue([{ id: 'poa-1', company_id: 'company-1', customer_id: 'customer-1', site_id: 'site-1', scope: 'supplier_switch', signed_scope_snapshot: [], contract_id: 'contract-1',
     status: 'signed', signed_at: '2027-01-01T12:00:00Z', valid_from: '2027-01-01', valid_to: null, document_path: 'synthetic/poa.pdf' }])
   io.findOpenSupplierSwitchRequestForSite.mockResolvedValue(null)
   io.authorization.mockResolvedValue({ covered: true, missing: [], healed: false, schemaAvailable: true })

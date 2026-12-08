@@ -112,7 +112,7 @@ function wire(code: 'Z13' | 'Z14' | 'Z03' | 'Z04', id: string): EdielMessageRow 
   const base = permission ? permissionAckMessage(code, 'S17', code === 'Z14' ? 'A74' : null, null, undefined, permissionAckObject(code, 'S17', code === 'Z14' ? 'A74' : null, null, '1', 'SC012-DGI')) : code==='Z04'?ownerSource('Z12',{readingDeclarations:true,sourceCodes:{installationStatus:'Z12',settlementMethod:'Z32'}}):ownerSource('Z12')
   const body = tokenizeEdifact(base.raw_payload!).segments.filter(segment => !['UNA', 'UNB', 'UNH', 'UNT', 'UNZ'].includes(segment.tag)).map(segment => {
     let raw = segment.raw
-    if (!permission) raw = raw.replace('BGM+Z04', `BGM+${code}`).replace('RFF+LI:CASE-1', 'RFF+LI:SC012-DDQ').replace('NAD+UD+CUSTOMER-1', 'NAD+UD+001')
+    if (!permission) raw = raw.replace('BGM+Z04', `BGM+${code}`).replace('RFF+LI:CASE-1', 'RFF+LI:SC012-DDQ').replace('NAD+UD+CUSTOMER-1', 'NAD+UD+198112189876')
     if (outbound) raw = raw.replace('NAD+FR+12345', 'NAD+FR+54321').replace('NAD+DO+54321', 'NAD+DO+12345')
     return raw
   })
@@ -198,8 +198,8 @@ beforeAll(async () => {
   await insert('public.company_memberships', { company_id: company, user_id: actor, status: 'active', is_active: true, accepted_at: '2026-01-01T00:00:00Z' })
   await insert('public.sc012_actor_port', { actor_id: actor, company_id: company, permission: 'metering.write' })
   for (const table of ['tenant_ediel_profiles', 'tenant_actor_roles', 'tenant_actor_identifiers']) for (const row of port.tables[table]) await insert(`public.${table}`, row)
-  await insert('public.customers', { id: OWNER.customer, company_id: company, personal_number: '001' })
-  await insert('public.customers', { id: ownerId(230), company_id: foreignCompany, personal_number: '001' })
+  await insert('public.customers', { id: OWNER.customer, company_id: company, personal_number: '198112189876' })
+  await insert('public.customers', { id: ownerId(230), company_id: foreignCompany, personal_number: '198112189876' })
   await insert('public.customer_sites', { id: OWNER.site, company_id: company, customer_id: OWNER.customer, facility_id: OWNER.external, grid_owner_id: OWNER.grid })
   await insert('public.metering_points', { id: OWNER.point, company_id: company, customer_id: OWNER.customer, site_id: OWNER.site, customer_site_id: OWNER.site, meter_point_id: OWNER.external, ediel_metering_point_id: OWNER.external, grid_owner_id: OWNER.grid, grid_owner_ediel_id: '12345', grid_area_code: 'NET-1' })
   const contractId = ownerId(224)

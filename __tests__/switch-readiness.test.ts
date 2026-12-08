@@ -13,6 +13,11 @@ const dbMocks = vi.hoisted(() => ({
   findOpenSupplierSwitchRequestForSite: vi.fn(),
 }))
 
+// The customer row read for the identity check-digit warning (null: none stored).
+const customerRow = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }))
+// The contract row (the fullmakt's metering point is compared with its point).
+const contractRow = vi.hoisted(() => ({ current: { id: 'contract-1' } as Record<string, unknown> }))
+
 const collaboratorMocks = vi.hoisted(() => ({
   evaluateSupplierSwitchSchedule: vi.fn(),
   findActiveSwitchLifecycleBlock: vi.fn(),
@@ -26,7 +31,7 @@ vi.mock('@/lib/supabase/service', () => ({
     from(table: string) {
       const response =
         table === 'customer_contracts'
-          ? { data: { id: 'contract-1' }, error: null, count: 1 }
+          ? { data: contractRow.current, error: null, count: 1 }
           : table === 'customer_contract_lifecycle_readiness_v'
             ? {
                 data: {
@@ -48,7 +53,9 @@ vi.mock('@/lib/supabase/service', () => ({
                   request_type: 'switch', prodat_variant: 'L', prodat_reason: 'Z22',
                   requested_start_date: '2026-06-15',
                 }, error: null, count: 1 }
-              : { data: null, error: null, count: 1 }
+              : table === 'customers'
+                ? { data: customerRow.current, error: null, count: 1 }
+                : { data: null, error: null, count: 1 }
       const builder = {
         select: () => builder,
         eq: () => builder,
@@ -127,6 +134,8 @@ function signedPoa(overrides: Partial<PowerOfAttorneyRow> = {}): PowerOfAttorney
     customer_id: 'customer-1',
     site_id: 'site-1',
     scope: 'supplier_switch',
+    signed_scope_snapshot: [],
+    contract_id: 'contract-1',
     status: 'signed',
     signed_at: '2026-04-20T10:00:00Z',
     valid_from: '2026-04-20',
@@ -309,6 +318,8 @@ const BASE_INPUT = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  customerRow.current = null
+  contractRow.current = { id: 'contract-1' }
   primeHappyPath()
 })
 
@@ -470,5 +481,94 @@ describe('checkSupplierSwitchReadiness (unified gate)', () => {
     expect(result.ready).toBe(false)
     expect(result.blockers.map((blocker) => blocker.code)).toContain('supplier_switch_send_window_not_open')
     expect(result.readinessSnapshot.schedule).toMatchObject({ ok: false })
+  })
+})
+
+// ediel-defect: D6-Z03-FULLMAKT
+// The unified gate selects the governing fullmakt like the database send gate
+// (gridex_supplier_switch_power_of_attorney_v1): bound to the switch contract
+// and to the selected switch's metering point.
+describe('checkSupplierSwitchReadiness binds the fullmakt to the switch contract and metering point', () => {
+  const poaCodes = (result: Awaited<ReturnType<typeof checkSupplierSwitchReadiness>>) =>
+    result.blockers.map((blocker) => blocker.code).filter((code) => code.startsWith('power_of_attorney'))
+  const poa = (extra: Record<string, unknown>) => signedPoa(extra as unknown as Partial<PowerOfAttorneyRow>)
+
+  it("compares the fullmakt's metering point with the contract's point, like the SQL gate", async () => {
+    dbMocks.listMeteringPointsForSite.mockResolvedValue([meteringPoint(), meteringPoint({ id: 'mp-2' })])
+    contractRow.current = { id: 'contract-1', metering_point_id: 'mp-1' }
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-2' })])
+    // The contract is for mp-1: a fullmakt bound to mp-2 does not authorize it.
+    expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-1' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual([])
+    // A contract without a point: any point of the customer at this site, never another site's point.
+    contractRow.current = { id: 'contract-1', metering_point_id: null }
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-2' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual([])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ metering_point_id: 'mp-elsewhere' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness({ ...BASE_INPUT, switchRequestId: 'switch-1' }))).toEqual(['power_of_attorney_missing'])
+  })
+
+  it('reads the signed scope exactly like jsonb ?: Supplier_Switch does not cover a Z03', async () => {
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ signed_scope_snapshot: ['Supplier_Switch'] })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ signed_scope_snapshot: [' supplier_switch'] })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ signed_scope_snapshot: ['supplier_switch'] })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual([])
+  })
+
+  it('requires the fullmakt to be bound to the contract the switch is for', async () => {
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ contract_id: 'contract-2' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ contract_id: 'contract-1', customer_contract_id: 'contract-2' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual(['power_of_attorney_missing'])
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ contract_id: null, customer_contract_id: 'contract-1' })])
+    expect(poaCodes(await checkSupplierSwitchReadiness(BASE_INPUT))).toEqual([])
+  })
+
+  it('blocks a fullmakt awaiting verification even when every other gate passes', async () => {
+    dbMocks.listPowersOfAttorneyByCustomerId.mockResolvedValue([poa({ status: 'pending_verification', signed_at: null })])
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(result.ready).toBe(false)
+    expect(poaCodes(result)).toEqual(['power_of_attorney_not_signed'])
+  })
+})
+
+// ediel-defect: D4-ID-FORMAT
+// The normalisation is format only, so a stored identity with a wrong check
+// digit is still sent (until the identity backfill). Readiness warns without
+// blocking; 199001011234 is the identity of the locked native fixtures.
+describe('checkSupplierSwitchReadiness warns about an identity with a wrong check digit', () => {
+  const identityWarnings = (result: Awaited<ReturnType<typeof checkSupplierSwitchReadiness>>) =>
+    result.warnings.filter((warning) => warning.code === 'customer_identity_checksum_invalid')
+
+  it.each([
+    [{ personal_number: '199001011234' }],
+    [{ personal_number: '811218-9875' }],
+    [{ org_number: '556036-0794', personal_number: '811218-9876' }],
+  ])('warns but stays ready for %j', async (customer) => {
+    customerRow.current = customer
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(result.ready).toBe(true)
+    expect(result.blockers).toEqual([])
+    expect(identityWarnings(result)).toEqual([{
+      code: 'customer_identity_checksum_invalid',
+      message: expect.stringContaining('fel kontrollsiffra'),
+      source: 'legal',
+    }])
+    expect(result.readinessSnapshot.warnings).toEqual(result.warnings)
+  })
+
+  it.each([
+    [{ personal_number: '811218-9876' }],
+    [{ org_number: '556036-0793', personal_number: '811218-9875' }],
+    [{ personal_number: null, org_number: null }],
+    [null],
+  ])('does not warn for %j', async (customer) => {
+    customerRow.current = customer
+    const result = await checkSupplierSwitchReadiness(BASE_INPUT)
+    expect(result.ready).toBe(true)
+    expect(identityWarnings(result)).toEqual([])
   })
 })

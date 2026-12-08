@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-07T03:03:21.707923+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47738963698",
-  "sha256": "50b0f1a4f650072d2d46839695cb3229287fee65dfdcc7b222e2f74a798ab06a",
-  "latest_migration": "20261208300000_retention_purge_batch_limit.sql",
-  "latest_migration_schema_effect": "Batch #1319: invoice credit totals RPC (20261208000000), public offer VAT fraction + CHECK (20261208100000), retention purge batch limit + indexes (20261208300000)",
+  "generated_at": "2026-12-07T18:23:22.473161+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 47883179264",
+  "sha256": "c4caaa5d1f26edcf10568369a47c92ec22a264af38edbb9d71bc6db35ecddae9",
+  "latest_migration": "20261208570000_ediel_smime_payload_reattribution.sql",
+  "latest_migration_schema_effect": "Step-1 batch #1336 over 77ca6d7e: BRP settings company select policy (20261208510000), wire reference owner lookup (20261208520000), wire-namespace legacy ledger (20261208530000), outbound reference lookup indexes (20261208530100-20261208531100), supplier switch POA send gate (20261208550000), Swedish identity normalisation and web POA provisioning (20261208560000), S/MIME payload reattribution (20261208570000)",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "3f6bb1a84e52854923e3f4f1d9cb7a1b34c60b1c",
+    "source_tree": "6fa15da93a8c0d3d016ba13853c8dac056d5371b",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 47883179264,
+    "workflow_job_id": 146853131636,
+    "attempt": 1,
+    "artifact_id": 16090807278,
+    "artifact_name": "staff-schema-capture-3f6bb1a84e52854923e3f4f1d9cb7a1b34c60b1c",
+    "artifact_archive_sha256": "1518b91ae8b4c1d5f29feddfc2e0c6d4588e44afb3d317951e58db054a0c4d30",
+    "artifact_archive_bytes": 2350868,
+    "capture_receipt_sha256": "8e47f27789859e99acb2c746c64eea6c3cef4a5cc118aa6baa8e6901332b77ae",
+    "raw_output_sha256": {
+      "database.types.ts": "c4caaa5d1f26edcf10568369a47c92ec22a264af38edbb9d71bc6db35ecddae9",
+      "schema.sql": "025b4f3c0e0249ecec36f36ebbea88792f9046a32771b07f960d5414582f76f9",
+      "schema.fingerprint.json": "2fcc4eecf7a5ce5856380cfe62ef9de4c879c92290da033526d97a1d416e5140"
+    },
+    "schema_fingerprint": "d1cbd77794824101dcb2b788b9cb89f3f9683f8694e6a48090b71973c9c7d979",
+    "actual_capture_completed_at": "2026-12-07T18:23:22.473161+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1829,
+      "sha256": "f5142953116125b172209083165dc5005c75bc218f420a1b193525b16d99b6ee"
+    }
+  },
+  "pre_20261207_s1batch1336_77ca6_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "656eaea17f814ece2efda4c5da5acc6afe675908",
     "source_tree": "63a7bce0e61b93f8ddd93eb21e0379e06bf5e31c",

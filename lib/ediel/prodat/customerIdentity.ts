@@ -1,6 +1,7 @@
 import {copyProdatEndUserAddressObjects,type ProdatEndUserAddressObject} from '@/lib/ediel/prodat/prodatEndUserAddress'
 import type { CustomerLifeEventExportProjection } from '@/lib/ediel/production/customerLifeEventExport'
 import type { SourceQualifiedCustomerMasterdataProjection } from '@/lib/ediel/production/customerMasterdataSource'
+import { normalizeSwedishIdentityNumber } from '@/lib/validation/customerFields'
 export type SwedishProdatEndUserQualifier = 'SE1' | 'SE2'
 
 export type SwedishProdatCustomerIdentity = {
@@ -22,6 +23,38 @@ function field(customer: CustomerIdentitySource, key: string): string | null {
   return value || null
 }
 
+/** SE1 is a 10-digit organisationsnummer and SE2 a 12-digit personnummer with
+ * century (P 26.A r4 §2.6, Bil. 4 s. 126). A sole trader's organisation number
+ * is the owner's personnummer, sent as 10 digits under SE1. The database
+ * compares received and bound identities with the same normalisation
+ * (gridex_swedish_legal_identity_v1). An invalid format or date stops the build
+ * instead of reaching the grid owner as 42/227. A wrong check digit does not:
+ * stored identities are corrected by the identity backfill, and readiness
+ * warns until then (customerIdentityChecksumValid). */
+function legalIdentityValue(value: string, qualifier: SwedishProdatEndUserQualifier): string {
+  const normalized = normalizeSwedishIdentityNumber(value, qualifier === 'SE1' ? 'organization' : 'person')
+  if (!normalized) throw new Error('prodat_customer_identity_invalid')
+  return normalized.value
+}
+
+/** Check digit of the legal identity PRODAT sends for this customer (the same
+ * source field and qualifier as resolveSwedishProdatCustomerIdentity). null
+ * when there is no identity or its format is invalid; the build reports the
+ * latter. Only false means a sendable identity with a wrong check digit. */
+export function customerIdentityChecksumValid(customer: CustomerIdentitySource, today?: Date): boolean | null {
+  let organisationNumber: string | null
+  let personalNumber: string | null
+  try {
+    organisationNumber = field(customer, 'org_number')
+    personalNumber = field(customer, 'personal_number')
+  } catch {
+    return null
+  }
+  const stored = organisationNumber ?? personalNumber
+  if (!stored) return null
+  return normalizeSwedishIdentityNumber(stored, organisationNumber ? 'organization' : 'person', today)?.checksumValid ?? null
+}
+
 /**
  * Resolve the Swedish legal end-user identity used by PRODAT.
  *
@@ -36,12 +69,13 @@ export function resolveSwedishProdatCustomerIdentity(
   const organisationNumber = field(customer, 'org_number')
   const personalNumber = field(customer, 'personal_number')
 
-  const id = organisationNumber ?? personalNumber
   const qualifier: SwedishProdatEndUserQualifier | null = organisationNumber
     ? 'SE1'
     : personalNumber
       ? 'SE2'
       : null
+  const stored = organisationNumber ?? personalNumber
+  const id = stored && qualifier ? legalIdentityValue(stored, qualifier) : null
 
   const firstName = field(customer, 'first_name')
   const lastName = field(customer, 'last_name')
@@ -75,7 +109,7 @@ export function resolveSwedishProdatEndUserExport(input: {
   if (masterdata) {
     const nameLines = [...masterdata.endUserMasterdata.nameParts]
     return {
-      identity: { id: sanitize(masterdata.customerIdentity.id), qualifier: masterdata.customerIdentity.qualifier, name: nameLines.join(' ').trim() },
+      identity: { id: legalIdentityValue(sanitize(masterdata.customerIdentity.id), masterdata.customerIdentity.qualifier), qualifier: masterdata.customerIdentity.qualifier, name: nameLines.join(' ').trim() },
       nameLines,
       addressLines: [...masterdata.endUserMasterdata.streetParts],
       postalCode: masterdata.endUserMasterdata.postalCode || null,

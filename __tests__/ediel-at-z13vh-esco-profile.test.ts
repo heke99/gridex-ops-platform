@@ -32,7 +32,7 @@ function fixture() {
     scopeBasisVersion: 1, permissionId: uid(3), permissionStateVersion: 0, code: 'Z13',
     environment: 'test', providerActorId: uid(4), dsoActorId: uid(5), legalSenderId: '21660',
     legalReceiverId: '54321', customerId: uid(6),
-    customer: { org_number: 'SYNTHETIC-VH-CUSTOMER', company_name: 'Synthetic VH Customer', country: 'SE', birth_date: '1990-01-01' },
+    customer: { org_number: '5566778899', company_name: 'Synthetic VH Customer', country: 'SE', birth_date: '1990-01-01' },
     mode: 'VH', requestedMethod: 'Z04', agreementReference: 'VH-AGREEMENT', purposeCode: 'B72',
     frequency: 'D', reportingTerm: 'bounded', customerClassification: 'nonprivate', terminationReason: null,
     evidenceId: uid(7), evidenceSha256: 'a'.repeat(64), evidenceVersion: 'DECLARED-HISTORY', li: null,
@@ -88,7 +88,7 @@ describe('Z13VH bounded history profile with independent source and clock', () =
     expect(f.rawSegments).toEqual(expect.arrayContaining(['DTM+90:202606010000:203', 'DTM+91:202609010000:203']))
     const customers = f.wire.segments.filter(segment => segment.tag === 'NAD' && segmentComposite(segment, 1, f.wire.una)[0] === 'UD')
     expect(customers).toHaveLength(1)
-    expect(segmentComposite(customers[0], 2, f.wire.una)).toEqual(['SYNTHETIC-VH-CUSTOMER', 'SE1', '260'])
+    expect(segmentComposite(customers[0], 2, f.wire.una)).toEqual(['5566778899', 'SE1', '260'])
     const reason = f.rawSegments.indexOf('CCI++Z13')
     expect(reason).toBeGreaterThanOrEqual(0); expect(f.rawSegments[reason + 1]).toBe('CAV+S18')
     expect(f.draft.rawPayload).not.toContain('DTM+329')

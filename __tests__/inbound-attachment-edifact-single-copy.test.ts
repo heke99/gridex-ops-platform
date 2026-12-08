@@ -36,7 +36,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
         : { data: null, error: null }
     const query: Record<string, unknown> = {}
     let nullOnly = false
-    for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or']) query[method] = () => query
+    for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or', 'insert']) query[method] = () => query
     query.is = (column: string, value: unknown) => { if (column === 'company_id' && value === null) nullOnly = true; return query }
     query.update = (patch: { company_id?: string }) => {
       query.then = (resolve: (value: unknown) => unknown) => {
@@ -90,10 +90,12 @@ describe('inbound e-mail with an EDIFACT attachment', () => {
     expect(io.linkedCompanies).toEqual(['tenant-a'])
   })
 
-  it('stops instead of re-attributing mail that already belongs to another tenant', async () => {
+  it('holds mail that already belongs to another tenant for review instead of re-attributing it', async () => {
     io.mailCompany = 'tenant-b'
     mocks.tenant.mockResolvedValue({ status: 'resolved', companyId: 'tenant-a', reasons: [], evidence: [], shared: null })
-    await expect(processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor-1' })).rejects.toThrow('inbound_email_tenant_attribution_conflict')
+    // G2-D-TENANT-ACK-OMBUD: held before any parse row; the other company is cleared, never replaced.
+    await expect(processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor-1' })).resolves.toMatchObject({ status: 'manual_review', companyId: null })
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ companyId: null, status: 'manual_review', matchStatus: 'tenant_attribution_conflict' }))
     expect(io.mailCompany).toBe('tenant-b')
     expect(io.linkedCompanies).toEqual([])
   })

@@ -63,7 +63,10 @@ describe('website legal bundle public reference contract', () => {
     )
 
     expect(legalRuntime).toContain('structuredPoaIsExternallySendable')
-    expect(legalRuntime).toContain('power_of_attorney_scopes')
+    // A website fullmakt awaits verification: its relational power_of_attorney_scopes
+    // are materialized by gridex_materialize_poa_scopes when it becomes signed, and its
+    // authorization scope stays draft until then (website-poa-signer-verification.test.ts).
+    expect(legalRuntime).toContain('awaitingVerification')
     expect(legalRuntime).toContain('ensureWebsiteAuthorizationChainFromPowerOfAttorney')
     expect(authorizationChain).toContain('customer_authorization_documents')
     expect(authorizationChain).toContain('authorization_scopes')

@@ -83,6 +83,10 @@ READER_SCOPE_BY_SCHEMA = {
     # (20261208300000); same reader scope.
     '77ca6d7e85cd7153068476ce5095d80fa67100143922bd19551b78d84eaaddd2':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 025b4f3c (step-1 schema batch PR #1336 head 3f6bb1a84, run 47883179264) = 77ca6d7e plus
+    # the S1-A/B/C/E/G migrations 20261208510000-20261208570000; same reader scope.
+    '025b4f3c0e0249ecec36f36ebbea88792f9046a32771b07f960d5414582f76f9':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

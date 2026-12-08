@@ -1513,18 +1513,20 @@ export async function attachEdielMessageToTestRun(
 }
 
 
+/** Service-role read: the company filter is mandatory, never derived from the route. */
 export async function getEdielRouteProfileByCommunicationRouteId(
   communicationRouteId: string,
-  options?: { companyId?: string | null }
+  options: { companyId: string }
 ): Promise<EdielRouteProfileRow | null> {
-  let query = supabaseService
+  const companyId = typeof options?.companyId === 'string' ? options.companyId.trim() : ''
+  if (!companyId) throw new Error('ediel_route_profile_company_required')
+
+  const { data, error } = await supabaseService
     .from('ediel_route_profiles')
     .select('*')
     .eq('communication_route_id', communicationRouteId)
-
-  query = applyCompanyScope(query, options?.companyId)
-
-  const { data, error } = await query.maybeSingle()
+    .eq('company_id', companyId)
+    .maybeSingle()
 
   if (error) throw error
   return (data as EdielRouteProfileRow | null) ?? null

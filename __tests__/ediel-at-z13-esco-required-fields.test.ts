@@ -34,7 +34,7 @@ function fixture(mode: Mode) {
     scopeBasisVersion: 1, permissionId: uid(3), permissionStateVersion: 0, code: 'Z13',
     environment: 'test', providerActorId: uid(4), dsoActorId: uid(5), legalSenderId: '21660',
     legalReceiverId: '54321', customerId: uid(6),
-    customer: { org_number: 'SYNTHETIC-CUSTOMER', company_name: 'Synthetic Customer', country: 'SE', birth_date: '1990-01-01' },
+    customer: { org_number: '5560360793', company_name: 'Synthetic Customer', country: 'SE', birth_date: '1990-01-01' },
     mode, requestedMethod: 'Z04', agreementReference: 'SOURCE-AGREEMENT', purposeCode: 'B72',
     frequency: 'D', reportingTerm: 'bounded', customerClassification: 'nonprivate', terminationReason: null,
     evidenceId: uid(7), evidenceSha256: 'a'.repeat(64), evidenceVersion: 'DECLARED-FIXTURE', li: null,

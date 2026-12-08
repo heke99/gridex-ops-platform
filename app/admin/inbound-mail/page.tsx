@@ -14,6 +14,8 @@ import {
   runInboundMailEngineAction,
   saveSharedMailboxProfileAction,
 } from "@/app/admin/inbound-mail/actions";
+import SmimePayloadReattributionSection, { readSmimeReattributionDryRun } from "@/app/admin/inbound-mail/SmimePayloadReattributionSection";
+import { listPlatformCompanies } from "@/lib/tenant/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -169,8 +171,15 @@ function envName(reference: string | null | undefined): string {
   return reference.startsWith("env:") ? reference : `env:${reference}`;
 }
 
-export default async function InboundMailPage() {
+export default async function InboundMailPage(props: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+} = {}) {
   const admin = await requirePlatformAdminAccess();
+  const query = (await props.searchParams) ?? {};
+  const smimeReview = query.smime_reattribution === "review";
+  const [smimeDryRun, smimeCompanies] = smimeReview
+    ? await Promise.all([readSmimeReattributionDryRun(), listPlatformCompanies()])
+    : [null, []];
 
   const [
     mailboxesResult,
@@ -319,6 +328,10 @@ export default async function InboundMailPage() {
             </div>
           </div>
         </section>
+        <SmimePayloadReattributionSection
+          outcome={smimeDryRun}
+          companyNames={new Map(smimeCompanies.map((company) => [company.id, company.name]))}
+        />
 
         <section className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">

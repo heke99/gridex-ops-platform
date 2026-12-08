@@ -102455,6 +102455,19 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_lookup_wire_reference_owner_v1: {
+        Args: {
+          p_application_namespace: string
+          p_environment: string
+          p_reference_kind: string
+          p_sender_namespace: string
+          p_wire_reference: string
+        }
+        Returns: {
+          company_id: string
+          source_message_id: string
+        }[]
+      }
       ediel_metering_method_change_message_basis_v1: {
         Args: {
           p_actor_user_id: string
@@ -107160,6 +107173,10 @@ export type Database = {
         Args: { p_company_id: string; p_outbox_id: string }
         Returns: string
       }
+      gridex_ediel_smime_payload_reattribution_v1: {
+        Args: { p_apply: boolean; p_limit?: number }
+        Returns: Json
+      }
       gridex_ediel_transport_attempt_v1: {
         Args: { p_input: Json }
         Returns: Json
@@ -108623,6 +108640,10 @@ export type Database = {
         | { Args: { p_country_code: string; p_value: string }; Returns: string }
       gridex_normalize_public_offer_code: {
         Args: { p_value: string }
+        Returns: string
+      }
+      gridex_normalize_swedish_identity: {
+        Args: { p_kind: string; p_today: string; p_value: string }
         Returns: string
       }
       gridex_normalize_swedish_organization_number: {
@@ -111616,9 +111637,29 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_supplier_switch_power_of_attorney_v1: {
+        Args: { p_at?: string; p_company_id: string; p_contract_id: string }
+        Returns: string
+      }
       gridex_supported_price_areas_v1: {
         Args: { p_contract_product_version_id: string }
         Returns: string[]
+      }
+      gridex_swedish_legal_identity_unusable_v1: {
+        Args: {
+          p_org_number: string
+          p_personal_number: string
+          p_today: string
+        }
+        Returns: boolean
+      }
+      gridex_swedish_legal_identity_v1: {
+        Args: {
+          p_org_number: string
+          p_personal_number: string
+          p_today: string
+        }
+        Returns: string
       }
       gridex_sync_current_e66_request_v1: {
         Args: {
@@ -111987,6 +112028,10 @@ export type Database = {
         Returns: Json
       }
       gridex_verify_contract_schema_alignment: { Args: never; Returns: Json }
+      gridex_verify_power_of_attorney_v1: {
+        Args: { p_decision_reason?: string; p_power_of_attorney_id: string }
+        Returns: Json
+      }
       gridex_website_application_status: {
         Args: { p_source_table: string; p_status: string }
         Returns: string

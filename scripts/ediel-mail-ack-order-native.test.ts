@@ -129,10 +129,15 @@ describe('EDIEL02.05 receipt from the wrong party', () => {
   it('a CONTRL whose sender is not the addressed counterparty gets no business effect on the sent original or request', async () => {
     const {f, receive} = await sentChain()
     const before = state(f)
-    const after = await receive(receipt(f, 'CONTRL+', '99999'))
+    const foreign = receipt(f, 'CONTRL+', '99999')
+    const after = await receive(foreign)
     expect(after.orig).toEqual(before.orig)
     expect(after.switch).toBe(before.switch)
-    // the physical receipt is kept as an unvalidated, unmatched original (a handler review item), never applied
-    expect(after.inbound.map(m => m.st)).toEqual(['received'])
+    // G2-D-TENANT-ACK-OMBUD: a receipt that does not qualify against a sent original is bound to no tenant (never by
+    // UNB receiver or mailbox). The physical mail is kept for handler review, unattributed, and never applied.
+    expect(after.inbound).toEqual([])
+    const interchange = EdifactEnvelopeCodec.decode(foreign).interchangeReference
+    expect(sql(`SELECT jsonb_build_object('st',processing_status,'ms',match_status,'company',company_id) FROM public.inbound_email_messages WHERE interchange_reference=${literal(interchange)}`))
+      .toEqual({st: 'manual_review', ms: 'unassigned', company: null})
   })
 })
