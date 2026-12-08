@@ -98,6 +98,7 @@ class FixturePage {
       url: () => `${baseUrl}/login`,
       status: () => 200,
       finished: async () => null,
+      allHeaders: async () => ({ 'x-action-redirect': '/dashboard;push' }),
       request: () => ({ url: () => `${baseUrl}/login`, method: () => 'POST', headers: () => ({ 'next-action': 'synthetic-action-id' }) }),
     }
     expect(predicate(response), 'login action predicate').toBe(true)
