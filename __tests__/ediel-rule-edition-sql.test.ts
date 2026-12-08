@@ -37,7 +37,9 @@ const generator = require('../scripts/generate-ediel-rule-edition-sql.cjs') as {
   buildEdition: (root: string) => { editionHash: string; editionDataHash: string; regler: Record<string, unknown> }
   renderBlock: (edition: unknown) => string
 }
-const MIGRATIONS = ['20261208610000_ediel_rule_editions.sql', '20261208610100_ediel_rule_edition_publish.sql']
+const MIGRATIONS = ['20261208610000_ediel_rule_editions.sql', '20261208610100_ediel_rule_edition_publish.sql', '20261208710100_ediel_rule_edition_brp_bortfall.sql']
+// En utgåva per publiceringsmigrering; den senaste är gällande.
+const PUBLICERADE = MIGRATIONS.length - 1
 const migration = (name: string) => readFileSync(path.join(root, 'supabase/migrations', name), 'utf8')
 
 let db: PGlite
@@ -109,7 +111,7 @@ describe('utgåvan i migreringarna', () => {
 
   it('databasens gällande utgåva har registrets datahash och källhash', async () => {
     const result = await db.query<{ v: Record<string, unknown> }>('select public.gridex_ediel_rule_edition_status_v1($1) as v', [editionDataHash()])
-    expect(result.rows[0].v).toEqual({ currentDataHash: editionDataHash(), currentSourceHash: editionHash(), currentOrdinal: 1, codeOrdinal: 1 })
+    expect(result.rows[0].v).toEqual({ currentDataHash: editionDataHash(), currentSourceHash: editionHash(), currentOrdinal: PUBLICERADE, codeOrdinal: PUBLICERADE })
   })
 
   it('datahashen räknas bara på publicerad data, inte på kommentarer', () => {
@@ -247,7 +249,8 @@ describe('utgåvan är oföränderlig och skrivskyddad', () => {
   it('service_role kan läsa och anropa men inte skriva', async () => {
     await as('service_role', async () => {
       const rows = await db.query<{ edition_hash: string }>('select edition_hash from gridex_ediel_rules.editions')
-      expect(rows.rows.map((row) => row.edition_hash)).toEqual([editionHash()])
+      expect(rows.rows.map((row) => row.edition_hash)).toHaveLength(PUBLICERADE)
+      expect(rows.rows.map((row) => row.edition_hash).at(-1)).toBe(editionHash())
       const value = await db.query<{ v: number }>(`select (gridex_ediel_rules.param('ACK-FRIST-30MIN','langd',now()))::integer as v`)
       expect(value.rows[0].v).toBe(30)
     })

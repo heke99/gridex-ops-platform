@@ -7,7 +7,10 @@
 //     kontroll: '<faktafält med tidpunkten för kontrollen>',
 //     villkor: [{ falt, iParam } | { falt, lika }],  // annars not_applicable
 //   }
-//   params per period: { langd, enhet, ... }
+//   params per period: { langd, enhet, takLangd?, takEnhet?, ... }
+//   takLangd/takEnhet anger en yttre gräns i dagar (t.ex. "tio vardagar, dock
+//   högst femton kalenderdagar"). Fristen blir den tidigaste av de två, och
+//   taket flyttas inte vid helg (det tidigare slutet gäller).
 //
 // Ren: ingen klocka och ingen I/O. Fakta är kopierade och frysta av registret.
 
@@ -62,6 +65,27 @@ export function beraknaFrist(ankare: unknown, langd: number, enhet: FristEnhet, 
   throw new Error(`ediel_rule_invalid_deadline:okänd enhet ${String(enhet)}`)
 }
 
+const DAGENHETER: readonly string[] = Object.freeze(['kalenderdagar', 'arbetsdagar'])
+
+function kontrolleraTak(params: Period['params']): string | null {
+  const harLangd = params.takLangd !== undefined
+  if (harLangd !== (params.takEnhet !== undefined)) return 'takLangd och takEnhet anges tillsammans'
+  if (!harLangd) return null
+  if (typeof params.takEnhet !== 'string' || !DAGENHETER.includes(params.takEnhet)) return 'takEnhet ska vara kalenderdagar eller arbetsdagar'
+  if (!DAGENHETER.includes(String(params.enhet))) return 'tak kräver en frist i dagar'
+  return kontrolleraLangd(params.takLangd, params.takEnhet)
+}
+
+/** Fristen med eventuellt tak: den tidigaste av fristen och taket (taket utan helgflytt). */
+export function beraknaFristMedTak(ankare: unknown, params: Period['params'], helgflytt: Helgflytt): Instant {
+  const fel = kontrolleraTak(params)
+  if (fel) throw new Error(`ediel_rule_invalid_deadline:${fel}`)
+  const frist = beraknaFrist(ankare, params.langd as number, params.enhet as FristEnhet, helgflytt)
+  if (params.takLangd === undefined) return frist
+  const tak = beraknaFrist(ankare, params.takLangd as number, params.takEnhet as FristEnhet, 'ingen')
+  return tak.epochMs < frist.epochMs ? tak : frist
+}
+
 const satt = (value: unknown) => value !== null && value !== undefined
 
 /** pass om åtgärden gjordes i tid, fail om för sent eller saknas efter fristen, annars pending. */
@@ -92,6 +116,8 @@ export function validera(rule: Regel): string[] {
     const p = period.params
     const langdFel = kontrolleraLangd(p.langd, p.enhet)
     if (langdFel) fel.push(`period ${index + 1}: ${langdFel}`)
+    const takFel = kontrolleraTak(p)
+    if (takFel) fel.push(`period ${index + 1}: ${takFel}`)
     for (const v of Array.isArray(villkor) ? (villkor as readonly Villkor[]) : []) {
       if (v?.iParam !== undefined && !Array.isArray(p[v.iParam])) fel.push(`period ${index + 1}: param ${v.iParam} saknas`)
     }
@@ -109,6 +135,6 @@ export function utvardera(rule: Regel, fakta: Readonly<Record<string, unknown>>,
       return { status: 'not_applicable' }
     }
   }
-  const fristTill = beraknaFrist(at, params.langd as number, params.enhet as FristEnhet, rule.helgflytt ?? 'ingen')
+  const fristTill = beraknaFristMedTak(at, params, rule.helgflytt ?? 'ingen')
   return fristUtfall(fristTill, faktum(fakta, rule.utvardering.utford as string), faktum(fakta, rule.utvardering.kontroll as string))
 }

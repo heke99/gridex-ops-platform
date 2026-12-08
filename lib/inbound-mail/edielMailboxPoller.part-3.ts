@@ -4,6 +4,7 @@
 
 
 import { createInboundOverdueTasks } from "@/lib/inbound-mail/inboundOverdueMonitor"
+import { watchBrpLossDeadlines } from "@/lib/ediel/brpLoss"
 
 
 import type { InboundEngineRunResult } from './edielMailboxPoller.part-1'
@@ -103,6 +104,11 @@ export async function runInboundEdielMailEngine(
     ...(durableRuntime ? { completeE66Classification: durableRuntime.completeE66Classification } : {}),
   });
   const overdueTasks = await createInboundOverdueTasks();
+  // BRP-bortfall (BRP-BORTFALL-FRIST): stänger återställda bortfall och larmar
+  // efter fristen. Ett fel här stoppar inte pollningen; uppgifterna finns kvar.
+  await watchBrpLossDeadlines().catch((error: unknown) => {
+    console.warn("[brp-loss-watch] Bevakningen kunde inte köras", error instanceof Error ? error.message : error);
+  });
   const inboundEmailMessageIds = results.flatMap(
     (item) => item.inboundEmailMessageIds,
   );
