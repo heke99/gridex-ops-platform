@@ -13,6 +13,7 @@ import {
   type Rpc,
   type SendClosureNotice,
 } from '@/lib/gdpr/portalRetentionCron'
+import { runEnergySharingRetentionForCompanies } from '@/lib/gdpr/energySharingRetention'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -80,14 +81,14 @@ async function run(request: NextRequest) {
   }
   const runId = randomUUID()
   try {
-    const companies = await withAutomationLock({
+    const result = await withAutomationLock({
       lockKey: 'gdpr:portal-retention:daily',
       ttlSeconds: 3600,
       metadata: { source: 'portal_retention_cron', dry_run: config.dryRun },
       run: async () => {
         const companyIds = await listCompanyIds()
         log('started', { runId, dryRun: config.dryRun, companyCount: companyIds.length })
-        return runPortalRetentionForCompanies({
+        const portal = await runPortalRetentionForCompanies({
           companyIds,
           actorUserId: config.actorUserId,
           dryRun: config.dryRun,
@@ -95,12 +96,19 @@ async function run(request: NextRequest) {
           sendNotice,
           log: (event, fields) => log(event, { runId, ...fields }),
         })
+        // Energidelningsregistret (V2-ED-DDQ) gallras i samma körning och styrning.
+        const energySharing = await runEnergySharingRetentionForCompanies({
+          companyIds, actorUserId: config.actorUserId, dryRun: config.dryRun, rpc: serviceRpc,
+        })
+        log('energy_sharing_completed', { runId, dryRun: config.dryRun, failedCount: energySharing.filter(row => !row.ok).length })
+        return { portal, energySharing }
       },
     })
-    const failed = companies.filter(company => !company.ok).length
+    const { portal: companies, energySharing } = result
+    const failed = companies.filter(company => !company.ok).length + energySharing.filter(company => !company.ok).length
     log('finished', { runId, dryRun: config.dryRun, companyCount: companies.length, failedCount: failed })
     return NextResponse.json(
-      { ok: failed === 0, run_id: runId, dry_run: config.dryRun, failed_count: failed, companies },
+      { ok: failed === 0, run_id: runId, dry_run: config.dryRun, failed_count: failed, companies, energy_sharing: energySharing },
       { status: failed === 0 ? 200 : 207 },
     )
   } catch (error) {

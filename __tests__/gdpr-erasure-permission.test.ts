@@ -32,6 +32,8 @@ describe('GDPR-ERASE-01: behörigheten customers.erasure.execute', () => {
     await db.exec((await import('node:fs')).readFileSync(`supabase/migrations/${RESTRICTION_PERMISSION}`, 'utf8'))
     // Den senare faktureringsprofilen (20261203100000) bygger på den applicerade profilen och behåller GDPR-behörigheterna.
     await db.exec((await import('node:fs')).readFileSync('supabase/migrations/20261203100000_company_billing_settings_command.sql', 'utf8'))
+    // V2-ED-DDQ: energidelningsprofilen läggs till additivt.
+    await db.exec((await import('node:fs')).readFileSync('supabase/migrations/20261208700100_ediel_energy_sharing_staff_role_profile.sql', 'utf8'))
     const granted = await db.query<{ role_key: string }>(
       `select role_key from public.role_permissions where permission_key = 'customers.erasure.execute' order by role_key`)
     expect(granted.rows.map((row) => row.role_key)).toEqual([...HANDLERS].sort())

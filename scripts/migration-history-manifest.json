@@ -1109,6 +1109,8 @@
     "20261208600000_ediel_z04l_registry_deadline_and_z14_internal_reminder.sql": "e5523bb8c4f45070b119bdb5306cde69c2698dda2e1a3f01c4cbc94300652a47",
     "20261208610000_ediel_rule_editions.sql": "34f6d793c308cffb6688481320a805b1359dd9b5ae4a22332d682b9fc287a682",
     "20261208610100_ediel_rule_edition_publish.sql": "107164128c2bdfa4bf24c0c187c8b753c12dc6199c91c801abdfb7d7b17f1357",
+    "20261208700000_ediel_energy_sharing_manual_cases.sql": "4dd37bc42378f2d786a611d0c7b021c63681c6662a6a7f0fed56ca78efaad90d",
+    "20261208700100_ediel_energy_sharing_staff_role_profile.sql": "bff16b9f4c195e3e6452efd2e7900fa38685bcf5724d9a80027a55ccd0200ef0",
     "20261208710000_ediel_brp_loss_restoration_and_z09b_notice_exemptions.sql": "b2e4233fbe913a64b3c79cab82b8341a7484ba4e1eb2017cc31ed98ba8465a7e",
     "20261208710100_ediel_rule_edition_brp_bortfall.sql": "d78622e3c8cea6712165a62c63a76249e2ee6c6a99bd8b0c87c217016fe3b987",
     "Batch 1+2.sql": "98c3ce070c4ce180d6ef33dea4b1330d6cf9f469852b9974e6866f92e0c70cf9",
