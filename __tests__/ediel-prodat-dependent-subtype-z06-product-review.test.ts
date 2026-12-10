@@ -4,7 +4,7 @@ import { prodatProductMarket } from '@/lib/ediel/prodat/prodatProductMarket'
 import { validateProdatSubtypePayload } from '@/lib/ediel/rulebook/prodatSubtypePolicy'
 import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
 import { alphabets, characteristic, input, line, raw } from './fixtures/prodat-register'
 

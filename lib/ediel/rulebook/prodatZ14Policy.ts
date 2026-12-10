@@ -1,7 +1,7 @@
 import { prodatDateField, prodatDateSyntaxIssues } from '@/lib/ediel/prodat/prodatDateFields'
 import { segmentComposite, segmentElementCount, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prodatCharacteristicField } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import { prodatPartySyntaxIssues } from '@/lib/ediel/prodat/prodatPartyFields'
 import { prodatRegisterGroups, prodatRegisterMessageSegments } from '@/lib/ediel/prodat/prodatRegisterGroups'

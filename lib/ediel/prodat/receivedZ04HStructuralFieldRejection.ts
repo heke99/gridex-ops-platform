@@ -13,7 +13,7 @@ import {segmentComposite,segmentElementCount,segmentUntrimmedRaw,tokenizeEdifact
 import {bindReceivedRegisterValidation} from '@/lib/ediel/core/receivedRegisterValidationBinding'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {prodatRegisterFieldState} from '@/lib/ediel/prodat/prodatRegisterFields'
-import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import {DEFAULT_UNA,type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'

@@ -1,7 +1,7 @@
 import {prodatRegisterTokens} from './prodatRegisterFields'
 import {prodatOwnedFailure} from './prodatOwnedFailure'
 import type {ProdatFailureEvidence} from './prodatFailureEvidence'
-import {PRODAT_26A_FIELD_MATRIX} from './prodat26AFieldMatrix'
+import {PRODAT_26A_FIELD_MATRIX} from './prodatFaltPlacering'
 import {prodatRegisterGroups, prodatRegisterMessageSegments} from './prodatRegisterGroups'
 import {segmentComposite, type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
 import {parseUna, type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'

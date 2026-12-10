@@ -16,7 +16,7 @@ const DEAD_PROFILE_FILES = [
 // Projections may consume these registries, but must not recreate their rows.
 const MATRIX_AUTHORITY_ALLOWLIST = new Set([
   'lib/ediel/ack/canonicalAckEngine.ts',
-  'lib/ediel/prodat/prodat26AFieldMatrix.ts',
+  'lib/ediel/prodat/prodatFaltPlacering.ts',
   'lib/ediel/rulebook/codeRules.ts',
   'lib/ediel/rulebook/deadlinePolicy.ts',
   'lib/ediel/rulebook/fieldMatrix.ts',
@@ -26,7 +26,7 @@ const MATRIX_AUTHORITY_ALLOWLIST = new Set([
   'lib/ediel/rulebook/prodatSubtypeRegistry.ts',
   'lib/ediel/rulebook/utilts25A4.ts',
   'lib/ediel/rulebook/utiltsApplicationReference.ts',
-  'lib/ediel/rulebook/utiltsFieldMatrix.ts',
+  'lib/ediel/utilts/utiltsFaltPlacering.ts',
   'lib/ediel/rulebook/utiltsMarketSemantics.ts',
   'lib/ediel/rulebook/utiltsRulebook.ts',
 ])
@@ -72,7 +72,7 @@ const VALIDITY_PROJECTION_ALLOWLIST = new Set([
 // must consume resolveCanonicalEdielPolicy or an explicitly canonical facade.
 const NORMATIVE_AUTHORITY_IMPORTS = [
   '@/lib/ediel/ack/canonicalAckEngine',
-  '@/lib/ediel/prodat/prodat26AFieldMatrix',
+  '@/lib/ediel/prodat/prodatFaltPlacering',
   '@/lib/ediel/prodat/prodatDependentConditionEngine',
   '@/lib/ediel/rulebook/businessSemantics',
   '@/lib/ediel/rulebook/deadlinePolicy',
@@ -83,7 +83,7 @@ const NORMATIVE_AUTHORITY_IMPORTS = [
   '@/lib/ediel/rulebook/utilts25A4',
   '@/lib/ediel/rulebook/utilts25A5',
   '@/lib/ediel/rulebook/utiltsApplicationReference',
-  '@/lib/ediel/rulebook/utiltsFieldMatrix',
+  '@/lib/ediel/utilts/utiltsFaltPlacering',
   '@/lib/ediel/rulebook/utiltsMarketEngine',
   '@/lib/ediel/rulebook/utiltsMarketSemantics',
   '@/lib/ediel/rulebook/utiltsRulebook',

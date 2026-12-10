@@ -45,7 +45,7 @@ async function loadRuntime() {
   const entry = new SourceTextModule(`
     export { createProdatRegisterEvidence } from '@/lib/ediel/prodat/prodatRegisterEvidence';
     export { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer';
-    export { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix';
+    export { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering';
     export { fieldRulePresent } from '@/lib/ediel/rulebook/fieldMatrix';
     export { validateRulebookMessage, validateRulebookMessageWithRegistry } from '@/lib/ediel/rulebook/validator';
     export { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision';

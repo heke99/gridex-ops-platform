@@ -54,7 +54,7 @@ import type { ReceivedSourceValidationReceipt } from '@/lib/ediel/core/receivedS
 import type { ProdatProcessingDisposition } from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import { validateRulebookMessageWithRegistry } from '@/lib/ediel/rulebook/validator'
 import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
-import { PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prepareCustomerMasterdataSource, bindCustomerMasterdataValidationContext, loadCustomerMasterdataValidationContext } from '@/lib/ediel/production/customerMasterdataSource'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'

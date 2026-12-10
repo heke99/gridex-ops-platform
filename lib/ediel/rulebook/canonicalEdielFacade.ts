@@ -213,7 +213,7 @@ export function canonicalRegisteredEdielGuideScopes(){
  }))
 }
 
-import {PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
 export type CanonicalProdatBusinessProjectionField =
   | 'END_USER_GROUP' | 'INSTALLATION_GROUP' | '319' | '249' | '261' | '306' | '212'
   | '213' | '214' | '216' | '217' | '218' | '222' | '224' | '242' | '254' | '259' | '260' | '262' | '508'

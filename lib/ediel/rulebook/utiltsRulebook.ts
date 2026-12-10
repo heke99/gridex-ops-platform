@@ -4,7 +4,7 @@ import {
   resolveAuthoritativeEdielGuide,
   AUTHORITATIVE_EDIEL_GUIDES,
 } from '@/lib/ediel/rulebook/guideRegistry'
-import { getUtiltsFieldRequirement } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRequirement } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 
 export type UtiltsFunctionalResult = 'positive_aperak' | 'negative_aperak' | 'utilts_err' | 'negative_contrl'
 export type UtiltsPhase = 'planning' | 'metering' | 'settlement'
@@ -45,9 +45,9 @@ export type UtiltsCanonicalProfile = {
   location172Requirement: UtiltsLocation172Requirement
   identityRequirement: UtiltsIdentityRequirement
   requiresTransaction: boolean
-  /** Operational compatibility summary. Exact R/D/O/X remains in utiltsFieldMatrix. */
+  /** Operational compatibility summary. Exact R/D/O/X is read from the rule registry (lib/ediel/rulebook/faltkrav.ts). */
   requiresMeteringPoint: boolean
-  /** Operational compatibility summary. Exact conditional area rules remain in utiltsFieldMatrix. */
+  /** Operational compatibility summary. Exact conditional area rules are read from the rule registry (lib/ediel/rulebook/faltkrav.ts). */
   requiresGridArea: boolean
   /** Operational compatibility summary for a delivery-period-bearing transaction. */
   requiresPeriod: boolean

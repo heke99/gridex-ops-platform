@@ -40,7 +40,7 @@ const path = require('node:path')
 const zlib = require('node:zlib')
 const crypto = require('node:crypto')
 
-const GENERATOR_VERSION = 2
+const GENERATOR_VERSION = 3
 const ROOT = path.resolve(__dirname, '..')
 const RULES_DIR = 'lib/ediel/rules'
 const GENERATED_DIR = `${RULES_DIR}/generated`
@@ -561,7 +561,7 @@ function handskrivnaMatrisrader(root) {
 function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR } = {}) {
   const varningar = []
   const fel = []
-  const { file } = resolveExport(root, exportArg)
+  const { file, standard } = resolveExport(root, exportArg)
   const kallaData = readExport(root, file)
   if (!kallaData.last) varningar.push(`olåst: exporten ${rel(root, file)} är inte låst (last: ${String(kallaData.exp.last)}, status: ${kallaData.exp.status ?? 'saknas'})`)
 
@@ -626,6 +626,23 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
     })
     .sort(byId)
 
+  // Den gamla fältkatalogens luckor (ägarbeslut 2026-12-10: matrisen vinner, katalogen fyller luckor).
+  // Reglerna har säkerheten HÄRLEDD och listas för regelmatris v57. Bara mot standardexporten:
+  // luckorna är räknade mot den låsta v55, inte mot en annan export.
+  const { katalogregler } = require('./generate-ediel-faltkatalog-v57.cjs')
+  const katalog = (standard ? katalogregler(root) : []).map(({ perioder, ...regel }) =>
+    canonical({
+      ...regel,
+      namn: format.standardNamn(regel.scope.meddelanden[0], '', perioder[0].params.falt, regel.beskrivning),
+      vidFel: format.STANDARD_VIDFEL,
+      utvardering: { typ: 'matrisrad' },
+      perioder: perioder.map(({ dokument, ...p }) => ({ ...p, kalla: format.genereradKalla(p.matrisId[0], dokument, kallaInfo) })),
+    }),
+  )
+  for (const regel of katalog) if (regler.some((r) => r.id === regel.id)) fel.push(`katalogregeln ${regel.id} krockar med en matrisregel`)
+  regler.push(...katalog)
+  regler.sort(byId)
+
   // Strukturkontroll med registrets egen validateRule.
   for (const regel of regler) for (const text of format.validateRule(regel)) fel.push(`genererad regel: ${text}`)
   if (fel.length) return { fel, varningar }
@@ -673,6 +690,7 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
       filLista.push({ fil: namn, regler: rader.length, sha256: sha256(innehall) })
       indexFiler.push({
         fil: namn,
+        familj,
         kategori,
         steg: [...new Set(rader.map((r) => r.regel.steg))].sort(),
         ids: rader.map((r) => r.regel.id),
@@ -707,6 +725,7 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
     regler: {
       antal: regler.length,
       matrisrader: utkast.length,
+      katalogluckor: katalog.length,
       perKategori,
       perioderPerSakerhet: perSakerhet,
       idKalla: perIdKalla,

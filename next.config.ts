@@ -33,7 +33,9 @@ const nextConfig: NextConfig = {
     // och importeras aldrig. Bara routes som läser genererade regler (regelkatalogen i
     // admin) får filerna; en ny sådan route läggs till här. Utan filerna kastar registret
     // ediel_rule_generated_unavailable (fail closed).
-    '/admin/ediel/**': ['./lib/ediel/rules/generated/*.json'],
+    // Steg 6: fältkraven för PRODAT och UTILTS läses ur registret (lib/ediel/rulebook/faltkrav.ts)
+    // av validering och byggare som körs i alla Ediel-vägar, så alla routes får filerna.
+    '/**': ['./lib/ediel/rules/generated/*.json'],
   },
   // Keep the established Turbopack development server explicit when the
   // production-only webpack chunk hook below is present (Next 16).

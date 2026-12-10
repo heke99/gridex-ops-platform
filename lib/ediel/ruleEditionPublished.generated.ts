@@ -4,7 +4,7 @@
 
 /** Den senast publicerade regelutgåvan i supabase/migrations. */
 export const EDIEL_RULE_EDITION_PUBLISHED = {
-  dataHash: 'b22189e9dc3dff8e49cbe70a292411c9bfaf622ff580b7202627df73a45305aa',
-  sourceHash: 'd69bf5db95ea8b4eb174f24ed9838b9262e11d3543ee404671b367b5a744ea40',
-  migration: 'supabase/migrations/20261210610000_ediel_rule_edition_s6_regelregister.sql',
+  dataHash: '1caeb8253a7bb460c393f3b47fb863215ebce798fec239c265d9937089f73b4e',
+  sourceHash: '05f014ccd4d2c7efc9aecb8b73f9168ff835a1254a3130fe7c41b74f910ab0a0',
+  migration: 'supabase/migrations/20261212400000_ediel_rule_edition_s6_faltkatalog.sql',
 } as const

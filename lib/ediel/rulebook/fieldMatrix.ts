@@ -2,7 +2,7 @@ import {prodatSourceSubtypeRule, resolveProdatSourceSubtypeRequirement} from '@/
 import {isProdatFieldInInapplicableParent} from '@/lib/ediel/prodat/prodatParentApplicability'
 import {prodatEndUserWireSubtype} from '@/lib/ediel/rulebook/prodatEndUserPolicy'
 import {prodatProductMarket} from '@/lib/ediel/prodat/prodatProductMarket'
-import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prodatFreeTextField, prodatFreeTextPresent } from '@/lib/ediel/prodat/prodatFreeText'
 import {prodatComponentEvidence,type ProdatFailureEvidence} from '@/lib/ediel/prodat/prodatFailureEvidence'
 import {prodatFieldDiagnostic, prodatErrorOccurrence, type ProdatErrorOccurrence} from '@/lib/ediel/prodat/prodatFieldDiagnostic'

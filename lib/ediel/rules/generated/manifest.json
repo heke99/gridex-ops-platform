@@ -27,58 +27,58 @@
     },
     {
       "fil": "falt.prodat.03.json",
-      "regler": 1876,
-      "sha256": "abc7312b2fb4459a0691164b347f0b7129b83967e69195eb92dd1d124c01d179"
+      "regler": 1899,
+      "sha256": "96a9a87908708c26e65ee327c75830a3d2eefdb06d53f7dfbc072ee3cd751969"
     },
     {
       "fil": "falt.prodat.04.json",
-      "regler": 1795,
-      "sha256": "88843ed8a23d9ddbd11e7c85e03a079fc4fe1b3e89f7984c0598f931748bb107"
+      "regler": 1750,
+      "sha256": "148ccf8e77546d26d530333ee84e153c598cc6d417eaab12da893acedd2a45dc"
     },
     {
       "fil": "falt.prodat.05.json",
-      "regler": 1686,
-      "sha256": "be09af67441d3a9ef29b4ea7b268c615fdd88d7176846296beb88f7b8d8142f4"
+      "regler": 1761,
+      "sha256": "65fe5c09c0a42b438a072f7584860b2479b77a2253e92b09d567cd89a526e618"
     },
     {
       "fil": "falt.prodat.06.json",
-      "regler": 1224,
-      "sha256": "ae28c047cba9ce6edfaf45840da1618c9257a775e059293b087272d19be014c3"
+      "regler": 1198,
+      "sha256": "ebf241a042012f552c5bf62702ec68e5c455546ccb4e58c93c676780066e7fa4"
     },
     {
       "fil": "falt.prodat.07.json",
-      "regler": 1986,
-      "sha256": "9be2e30cc305853a07e469b14adb5ab359a34115ced58051f9fecb9300024014"
+      "regler": 1977,
+      "sha256": "bd20bc7af2f6352a0762bf1fa09874656f10ed542df2e34217800ed666365976"
     },
     {
       "fil": "falt.prodat.08.json",
-      "regler": 1609,
-      "sha256": "54da170667f262d56be187515915149b8d38002e8ae147e7a48415b358736051"
+      "regler": 1622,
+      "sha256": "b56da11b65ad742a43b1dd459898e6d2e0f957f05365a26074ce3668e9edf16e"
     },
     {
       "fil": "falt.prodat.09.json",
-      "regler": 1604,
-      "sha256": "f5a5bb13e3a2209fa7d2bcac27ec56eff7a381afe4dc0112a8080b9c722b0832"
+      "regler": 1605,
+      "sha256": "ff82cfd769f78157246626876f59195bb07679e9abc6052cf0f2a11665e040da"
     },
     {
       "fil": "falt.prodat.10.json",
-      "regler": 2155,
-      "sha256": "cdade72e781bbc6a1025ab9beb04b7c18b71efbd6e1e7eed9af0174f7012ce97"
+      "regler": 2100,
+      "sha256": "773502d21ffc614f75ab800b468477269ae0aacd7bff60dc3e655a4fea8f176a"
     },
     {
       "fil": "falt.prodat.11.json",
-      "regler": 1138,
-      "sha256": "e5fecf3c86a719401a1ac51657ac125fc6644b8d0632248f839a3aa7f06cf7b8"
+      "regler": 1295,
+      "sha256": "a477c24833f952b1be71fe1d4219627a2815a21aad223bdc5fc52b85e6310fe8"
     },
     {
       "fil": "falt.utilts.01.json",
-      "regler": 2318,
-      "sha256": "848b7b832e42e886797faa729ff63302c23d4e86b603e1b7e7ad52f5f22d1c9d"
+      "regler": 2024,
+      "sha256": "7e2630931e26f1207b562ea6325b48aab3a88fe5aaccfd5f040c51f38d23ffe0"
     },
     {
       "fil": "falt.utilts.02.json",
-      "regler": 302,
-      "sha256": "fbd0e101b8e49b2eee079f427a9129376fc76778fa4275b0c9221336b83ff8c7"
+      "regler": 980,
+      "sha256": "09520755e00289aecebc29f6367e86304db17a8cbf8fd9a339d21304fc3623f2"
     },
     {
       "fil": "falt.utilts-err.01.json",
@@ -228,13 +228,13 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "de89c15636992ee8cc4be2f978ff2b6ef83e5ad94739ea57dc0093fbf918f0e7"
+      "sha256": "55fba2ded4a96ee9886a8202dbb5e9a691c314ddcdc210dbfb36b6f4d7789af3"
     }
   ],
   "generator": {
     "fil": "scripts/generate-ediel-rules.cjs",
-    "sha256": "db5f9609d18c59362db5b8c44abf01a558a2519a18372b3c569d92729e9d41ef",
-    "version": 2
+    "sha256": "29193e2fc2d85a0172e29bd5836d466966e967780bf44d57177cd2d022f2c755",
+    "version": 3
   },
   "kalla": {
     "export": "EXPORT_v55.json",
@@ -252,16 +252,17 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35126,
+    "antal": 35644,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
       "ankare": 8423,
       "befintligt_id": 26703
     },
+    "katalogluckor": 518,
     "matrisrader": 39942,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22348,
+      "falt": 22866,
       "frist": 16,
       "kodlista": 1477,
       "kvittens": 1048,
@@ -271,7 +272,7 @@
     "perioderPerSakerhet": {
       "BESLUT": 70,
       "GRIDEX": 963,
-      "HÄRLEDD": 7549,
+      "HÄRLEDD": 8067,
       "KÄLLA": 31352,
       "LUCKA": 8
     },

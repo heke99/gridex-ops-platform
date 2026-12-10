@@ -10,7 +10,7 @@ import {
   PRODAT_26A_FIELD_MATRIX,
   PRODAT_26A_MESSAGE_CODES,
   type Prodat26AMessageCode,
-} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prodatSourceSubtypeRule, resolveProdatSourceSubtypeRequirement, type ProdatSubtypeRequirement } from '@/lib/ediel/prodat/prodatSubtypeRequirement'
 import { isProdatReadingField } from './prodatRegisterReadings'
 import { isProdatFieldInInapplicableParent } from '@/lib/ediel/prodat/prodatParentApplicability'

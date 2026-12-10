@@ -14,7 +14,7 @@ function load(file){
 }
 const guides=load(path.join(root,'lib/ediel/rulebook/guideRegistry.ts')).AUTHORITATIVE_EDIEL_GUIDES.filter(g=>g.family==='PRODAT')
 const profiles=load(path.join(root,'lib/ediel/rulebook/prodatRulebook.ts')).PRODAT_CANONICAL_PROFILES
-const fields=load(path.join(root,'lib/ediel/prodat/prodat26AFieldMatrix.ts'))
+const fields=load(path.join(root,'lib/ediel/prodat/prodatFaltPlacering.ts'))
 const labels=load(path.join(root,'lib/ediel/prodat/prodatAperakText.ts'))
 const packs=[...new Set(profiles.map(p=>`${p.guideVersion}:r${p.guideRevision}`))]
 if(packs.length!==1||guides.length!==1||fields.PRODAT_26A_FIELD_MATRIX.find(f=>f.fieldNumber==='202')?.documentElement!==1)throw Error('Common source projection requires explicit family/field authority')

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
-import { getUtiltsFieldRules } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRules } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { evaluateUtiltsFieldMatrix, selectUtiltsFieldRules } from '@/lib/ediel/utilts/fieldMatrixProjection'
 
 function policy(code: string) {

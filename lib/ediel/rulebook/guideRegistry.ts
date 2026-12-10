@@ -153,7 +153,7 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
     authority: 'Svenska kraftnät',
     certificationScope: 'production_current',
     // 77 fields x 13 message functions are materialized immutably in
-    // lib/ediel/prodat/prodat26AFieldMatrix.ts. DB rows are projections only.
+    // lib/ediel/prodat/prodatFaltPlacering.ts. DB rows are projections only.
     fieldMatrixStatus: 'certified',
   },
   {

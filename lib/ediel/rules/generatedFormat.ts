@@ -76,7 +76,14 @@ export type KompaktFil = {
 /** Den låsta exporten som perioderna refererar. */
 export type GenereradKalla = { readonly versionsId: string; readonly sha256: string }
 
-export type GenereradIndexFil = { readonly fil: string; readonly kategori: Kategori; readonly steg: readonly Steg[]; readonly ids: readonly string[] }
+export type GenereradIndexFil = {
+  readonly fil: string
+  /** Filens familjer (samma som filens huvud); registret hoppar över filer för andra familjer. */
+  readonly familj?: readonly Familj[]
+  readonly kategori: Kategori
+  readonly steg: readonly Steg[]
+  readonly ids: readonly string[]
+}
 
 export type GenereradIndex = {
   readonly schema: typeof INDEX_SCHEMA
@@ -121,12 +128,29 @@ function namnAv(meddelanden: readonly string[], varianter: readonly string[] | u
   return standardNamn(meddelanden[0] ?? '', varianter?.[0] ?? '', falt, beskrivning)
 }
 
+/** Prefix för regler ur den gamla fältkatalogens luckor (scripts/generate-ediel-faltkatalog-v57.cjs). */
+export const KATALOG_PREFIX = 'KAT-'
+/** Listan över katalogens luckor till regelmatris v57. */
+export const KATALOG_LUCKOR_FIL = 'quality/sources/ediel-faltkatalog-v57/FALTKATALOG_LUCKOR_v57.json'
+
 function underforstattAlias(id: string): string | null {
-  return id.startsWith(ANKARE) ? null : `befintligt:${id}`
+  return id.startsWith(ANKARE) || id.startsWith(KATALOG_PREFIX) ? null : `befintligt:${id}`
 }
 
-/** Källan för en genererad period: dokumentet och en referens till matrisraden i den låsta exporten. */
+/**
+ * Källan för en genererad period: dokumentet och en referens till matrisraden i den låsta exporten,
+ * eller för en katalogregel (KAT-) cellen i listan över katalogens luckor.
+ */
 export function genereradKalla(matrisId: string, dokument: string, kalla: GenereradKalla): Period['kalla'] {
+  if (matrisId.startsWith(KATALOG_PREFIX)) {
+    return {
+      dokument,
+      avsnitt: `Katalogcell ${matrisId} (luckor till regelmatris v57)`,
+      citat: `Kravet finns i cellen ${matrisId} i ${KATALOG_LUCKOR_FIL}; matrisen ${kalla.versionsId} saknar raden.`,
+      matrisId,
+      fil: KATALOG_LUCKOR_FIL,
+    }
+  }
   return {
     dokument,
     avsnitt: `Matrisrad ${matrisId} (${kalla.versionsId})`,

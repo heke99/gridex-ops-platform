@@ -6,7 +6,7 @@ import { segmentComposite, segmentOriginalRaw, segmentSourceSpan, tokenizeEdifac
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
 import { validateFieldMatrixPayload } from '@/lib/ediel/rulebook/fieldMatrix'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 // T24-A-6 §4.1: UNA selects structure; releasing a service character adds no
 // logical data length. Source literals below keep all C889 positions, including

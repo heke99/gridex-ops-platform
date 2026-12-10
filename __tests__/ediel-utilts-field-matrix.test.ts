@@ -308,7 +308,7 @@ describe('S01 source-qualified product conditions actual entrypoints', () => {
 describe('UTILTS 25-A-3 canonical field registry', () => {
   it('keeps the published base requirement in the first current-guide policy after an attempted change', async () => {
     vi.resetModules()
-    const { UTILTS_25_A_3_FIELD_RULES } = await import('@/lib/ediel/rulebook/utiltsFieldMatrix')
+    const { UTILTS_25_A_3_FIELD_RULES } = await import('@/lib/ediel/utilts/utiltsFaltPlacering')
     const { resolveCanonicalEdielPolicy } = await import('@/lib/ediel/rulebook/canonicalEdielPolicy')
     const row = UTILTS_25_A_3_FIELD_RULES.find((candidate) => candidate.ruleKey === '311_application_reference')!
     const changed = Reflect.set(row.requirements, 'E73', 'X')
@@ -329,7 +329,7 @@ describe('UTILTS 25-A-3 canonical field registry', () => {
 
   it('keeps the source field selected after an attempted published row replacement', async () => {
     vi.resetModules()
-    const { UTILTS_25_A_3_FIELD_RULES, getUtiltsFieldRequirement } = await import('@/lib/ediel/rulebook/utiltsFieldMatrix')
+    const { UTILTS_25_A_3_FIELD_RULES, getUtiltsFieldRequirement } = await import('@/lib/ediel/utilts/utiltsFaltPlacering')
     const original = UTILTS_25_A_3_FIELD_RULES[0]
     const changed = Reflect.set(UTILTS_25_A_3_FIELD_RULES, '0', { ...original, fieldNo: '999' })
     try {
@@ -343,7 +343,7 @@ describe('UTILTS 25-A-3 canonical field registry', () => {
 
   it('keeps the published source locator after an attempted row-metadata change', async () => {
     vi.resetModules()
-    const { UTILTS_25_A_3_FIELD_RULES, getUtiltsFieldRules } = await import('@/lib/ediel/rulebook/utiltsFieldMatrix')
+    const { UTILTS_25_A_3_FIELD_RULES, getUtiltsFieldRules } = await import('@/lib/ediel/utilts/utiltsFaltPlacering')
     const row = UTILTS_25_A_3_FIELD_RULES.find((candidate) => candidate.ruleKey === '311_application_reference')!
     const original = row.segmentPath
     const changed = Reflect.set(row, 'segmentPath', 'NAD+UD')
