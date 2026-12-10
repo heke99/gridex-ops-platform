@@ -1,6 +1,6 @@
 # Förarbete till regelmatris v56: granskare C:s fynd och ägarbesluten 2026-12-10
 
-Skrivet för hand 2026-12-10. Den låsta regelmatrisen v55 (`../regelmatris-v55/`, låst om efter ägarbesluten 2026-12-10; `regler_v55.jsonl.gz` sha256 `47eec4ab…672f`) är inte ändrad. Katalogen innehåller rättelser av de fynd från omgång 2 av slutgranskningen av v55 som `GRANSKNING_v55.md` för till nästa matrisomgång. Den innehåller också de delar av ägarbesluten 2026-12-10 (Ä1, Ä5, Ä12 i `AGARBESLUT_v55.md`) som var hänvisade dit. Rättelserna är skrivna så att v56-bygget kan anropa dem direkt.
+Skrivet för hand 2026-12-10. Den låsta regelmatrisen v55 (`../regelmatris-v55/`, låst om efter ägarbesluten 2026-12-10; `regler_v55.jsonl.gz` sha256 `271b3b39…7971`) är inte ändrad. Katalogen innehåller rättelser av de fynd från omgång 2 av slutgranskningen av v55 som `GRANSKNING_v55.md` för till nästa matrisomgång. Den innehåller också de delar av ägarbesluten 2026-12-10 (Ä1, Ä5, Ä12 i `AGARBESLUT_v55.md`) som var hänvisade dit. Rättelserna är skrivna så att v56-bygget kan anropa dem direkt.
 
 | Fil | Innehåll |
 |---|---|

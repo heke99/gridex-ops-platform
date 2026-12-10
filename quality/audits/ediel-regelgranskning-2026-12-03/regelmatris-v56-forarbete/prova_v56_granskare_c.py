@@ -29,7 +29,7 @@ sys.path.insert(0, HAR)
 import v55_gemensamt as g  # noqa: E402
 import v56_granskare_c as c  # noqa: E402
 
-LAST_V55 = ('regler_v55.jsonl.gz', '47eec4ab1a6672b775dbd613223534750e1209ae9f797e8bc810d8d22734672f')
+LAST_V55 = ('regler_v55.jsonl.gz', '271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971')
 UTFIL = os.path.join(HAR, 'ANDRINGAR_v56_granskare_c.tsv')
 BERORDA = (set(c.MOTTAG_RADER) | {c.SANDRAD, c.BYGG_MOTTAG, c.FT08, c.VE02} | set(c.REV4_RADER) | set(c.C5_FACIT) | set(c.C2_RADER)
            | set(c.B4_RADER))
