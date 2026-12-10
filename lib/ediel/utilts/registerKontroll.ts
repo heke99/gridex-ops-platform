@@ -181,6 +181,16 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     if (!leverans || !fran || !till) return null
     return { fran, till, leveransFran: leverans.fran, leveransTill: leverans.till }
   }
+  if (utdrag.namngivet === 'periodslutMot532') {
+    // G2-S05-532: transaktionens periodslut (DTM+324, 719) mot registrerings-/uppdateringstiden (DTM+368, 532).
+    const huvud = delar(omfang.segment, 'huvud')
+    const period = huvud.find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '324')
+    const uppdaterad = huvud.find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '368')
+    const offset = utcOffset(las.huvud, una)
+    const slut = period ? zonadTid(element(period, 1, 1, una) ?? '', element(period, 1, 2, una) ?? '', offset) : null
+    const grans = uppdaterad ? zonadTid(element(uppdaterad, 1, 1, una) ?? '', element(uppdaterad, 1, 2, una) ?? '', offset) : null
+    return slut && grans ? { par: [[slut, grans]] } : null
+  }
   if (utdrag.namngivet === 'anlaggningKand') {
     // F-E10: transaktionens anläggning (LOC+172) mot matchningen. Utan matchning prövas inget.
     const loc = omfang.segment.find((s) => s.tag === 'LOC' && element(s, 1, 0, una) === '172')

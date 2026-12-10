@@ -21,6 +21,7 @@
 //   tillatnaPar:  { par: [string, string][] }          // varje par ska finnas i params.par
 //   lika:         { par: [string, string][] }          // varje par ska ha två lika värden
 //   inomPeriod:   { fran, till, leveransFran, leveransTill? } // zonade tidpunkter; perioden ska ligga inom leveransen
+//   inteSenareAn: { par: [tid, grans][] }               // zonade tidpunkter; tid får inte ligga efter grans
 //
 // Utfall: pass, fail (detalj: orsak och varde) eller not_applicable (inget att pröva).
 // Ren: ingen klocka och ingen I/O. Fakta är kopierade och frysta av registret.
@@ -28,7 +29,7 @@
 import type { Period, Regel, Utfall } from '../defineRule'
 import { instant } from '../tid'
 
-const KONTROLLER: readonly string[] = Object.freeze(['kodlista', 'obligatorisk', 'ejFramtid', 'tillatnaPar', 'lika', 'inomPeriod'])
+const KONTROLLER: readonly string[] = Object.freeze(['kodlista', 'obligatorisk', 'ejFramtid', 'tillatnaPar', 'lika', 'inomPeriod', 'inteSenareAn'])
 const NIVAER: readonly string[] = Object.freeze(['huvud', 'transaktion'])
 
 const arStrangar = (value: unknown): value is readonly string[] =>
@@ -128,6 +129,13 @@ export function utvardera(rule: Regel, fakta: Readonly<Record<string, unknown>>,
       instant(fran).epochMs < instant(leveransFran).epochMs ||
       (leveransTill !== undefined && leveransTill !== null && instant(till).epochMs > instant(leveransTill).epochMs)
     return utanfor ? fail('utanfor_leverans', `${String(fran)}/${String(till)}`) : { status: 'pass' }
+  }
+  if (kontroll === 'inteSenareAn') {
+    const par = faktum(fakta, 'par')
+    if (!arPar(par)) throw new Error(`ediel_rule_invalid_facts:${rule.id}`)
+    if (par.length === 0) return { status: 'not_applicable' }
+    const fel = par.find(([tid, grans]) => instant(tid).epochMs > instant(grans).epochMs)
+    return fel === undefined ? { status: 'pass' } : fail('senare_an_grans', fel.join('>'))
   }
   throw new Error(`ediel_rule_unknown_check:${rule.id}:${String(kontroll)}`)
 }

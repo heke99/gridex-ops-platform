@@ -82,8 +82,8 @@
     },
     {
       "fil": "falt.utilts-err.01.json",
-      "regler": 66,
-      "sha256": "fc9a8240b0023a4b8a9e71deb96e3e469e110ab8f3551b271fc049c98c077f0e"
+      "regler": 64,
+      "sha256": "77b05812cb9ca5b592641bb6b870aefdcc03884356656d6ba29baef7ddd6beba"
     },
     {
       "fil": "frist.prodat.01.json",
@@ -192,8 +192,8 @@
     },
     {
       "fil": "process.utilts.01.json",
-      "regler": 1228,
-      "sha256": "26a441e0ef401998092a81895df7f1e4e069874c7e7fe5165a6f8c2e482bd004"
+      "regler": 1227,
+      "sha256": "a4a43d306c59c2a68b8ab829b34794b5b527bc4a634b49ca9a06659223e5f2c2"
     },
     {
       "fil": "process.utilts-err.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "bb4466d95e07b323a308a333c8f11c69bc133194e351b8ee0e93c1077f3f494d"
+      "sha256": "ecdf8ead626640fccf467c191707a9d577b846fbe64faa3c045b0a8d26c3f449"
     }
   ],
   "generator": {
@@ -252,27 +252,27 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35112,
+    "antal": 35109,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
-      "ankare": 8415,
-      "befintligt_id": 26697
+      "ankare": 8413,
+      "befintligt_id": 26696
     },
-    "matrisrader": 39928,
+    "matrisrader": 39925,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22335,
+      "falt": 22333,
       "frist": 16,
       "kodlista": 1477,
       "kvittens": 1048,
-      "process": 10180,
+      "process": 10179,
       "version": 56
     },
     "perioderPerSakerhet": {
       "BESLUT": 70,
       "GRIDEX": 963,
-      "HÄRLEDD": 7547,
-      "KÄLLA": 31340,
+      "HÄRLEDD": 7546,
+      "KÄLLA": 31338,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4252
@@ -1652,6 +1652,10 @@
       "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
     },
     {
+      "matrisId": "FK-U-F-067-1-13/ERR",
+      "regel": "UTILTS-MOTT-ERR-531-SAKNAS"
+    },
+    {
       "matrisId": "VD01-CAL",
       "regel": "Z04L-FRIST"
     },
@@ -1674,6 +1678,10 @@
     {
       "matrisId": "VP-07",
       "regel": "PRODAT-MOTT-313-KRAV"
+    },
+    {
+      "matrisId": "KRAV-7A97273",
+      "regel": "UTILTS-MOTT-532-PERIODSLUT"
     },
     {
       "matrisId": "TF-02",
@@ -1714,6 +1722,10 @@
     {
       "matrisId": "R-Z13V-X-001",
       "regel": "Z14-SVAR-FRIST"
+    },
+    {
+      "matrisId": "U-F-067-1-13/ERR",
+      "regel": "UTILTS-MOTT-ERR-531-SAKNAS"
     },
     {
       "matrisId": "P-S-046-05",
