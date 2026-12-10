@@ -8,6 +8,7 @@ import type { ProdatDependentConditionFacts } from '@/lib/ediel/prodat/prodatDep
 import type { EdielTgtCaseTestData } from '@/lib/ediel/testing/tgtTestData';
 import type { EdielTgtDraftBuildParams } from '@/lib/ediel/testing/tgtEdifact.part-1';
 import type { EdielTestRunRow, EdielMessageRow } from '@/lib/ediel/types';
+import { receivedZ06IssueCodes, receivedZ06Wire, TGT_Z06_DRAFT_REFUSAL } from './helpers/receivedZ06Wire';
 import { selectedInvoiceeFact, selectedAddressFact } from './fixtures/prodat-ud';
 const data = (): EdielTgtCaseTestData => ({ suite: 'PRODAT', roleCode: 'supplier', testCaseCode: '1.2.5', title: 'Synthetic', sourceNote: 'Synthetic', groups: ['A', 'B'].map(id => {
         const column = { name: 'Z03D', index: 0, sourceOrder: 0, testCase: '1.2.5' };
@@ -179,6 +180,16 @@ function noWireUdSource(reason: 'E64' | 'E32') {
     }
     return { c, f, columnName, caseCode };
 }
+// TGT 2.1.x is reception since the step 7 test register: the notes and the read of the selected
+// facts still work, and Gridex refuses to draft the Z06 that Edielportalen sends.
+function saveAndRefuseZ06Draft(c: ReturnType<typeof ctx>, f: ProdatDependentConditionFacts) {
+    c.run.notes = buildTgtRegisterFactNotes({ ...c, facts: f, actorId: 'ACTOR', sourceNote: 'Independent comparison-only UD selections A/B and original IV cells, qualified positional convention' });
+    const read = readTgtRegisterFacts(c)!;
+    const params = draft();
+    params.testCaseCode = c.run.test_case_code; params.importedTestData = c.testData; params.registerFacts = read;
+    expect(() => buildEdielTgtDraft(params)).toThrow(TGT_Z06_DRAFT_REFUSAL);
+    return { read };
+}
 function saveAndDraft(c: ReturnType<typeof ctx>, f: ProdatDependentConditionFacts) {
     c.run.notes = buildTgtRegisterFactNotes({ ...c, facts: f, actorId: 'ACTOR', sourceNote: 'Independent comparison-only UD selections A/B and original IV cells, qualified positional convention' });
     const read = readTgtRegisterFacts(c)!;
@@ -186,17 +197,15 @@ function saveAndDraft(c: ReturnType<typeof ctx>, f: ProdatDependentConditionFact
     params.testCaseCode = c.run.test_case_code; params.importedTestData = c.testData; params.registerFacts = read;
     return { read, built: buildEdielTgtDraft(params) };
 }
-// TODO(steg 7, provregistret): TGT 2.1.x är mottagning – Z06 kommer från Edielportalen och kan inte
-// längre genereras som Gridex-utkast. Fallet bygger ett sådant utkast och är avstängt tills det skrivs
-// om mot en väg där Gridex faktiskt bygger meddelandet. Avstängt i det samlade tåget (PR #1362), inte struket.
 for (const reason of ['E64', 'E32'] as const) {
-    it.skip(`${reason}: notes/read/draft retain independent UD comparison without emitting UD`, () => {
-        const { c, f } = noWireUdSource(reason), { read, built } = saveAndDraft(c, f);
+    it(`${reason}: notes/read retain the independent UD comparison; the Z06 draft is refused and the received Z06 carries IV without UD`, () => {
+        const { c, f } = noWireUdSource(reason), { read } = saveAndRefuseZ06Draft(c, f);
         expect(read.invoiceeObjects!.map(row => row.endUser)).toEqual(f.invoiceeObjects!.map(row => row.endUser));
-        const wire = tokenizeEdifact(built.rawPayload);
+        // Reception of the same content: an invoicee party without an end user party is no invoicee defect.
+        const raw = receivedZ06Wire(reason === 'E64' ? 'F' : 'G'), wire = tokenizeEdifact(raw);
         expect(wire.segments.some(s => s.tag === 'NAD' && segmentComposite(s, 1, wire.una)[0] === 'UD')).toBe(false);
-        expect(wire.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, wire.una)[0] === 'IV').map(s => segmentComposite(s, 2, wire.una)[0])).toEqual(['BILL-A', 'BILL-B']);
-        expect(built.validationIssues.filter(i => i.code.includes('INVOICEE'))).toEqual([]);
+        expect(wire.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, wire.una)[0] === 'IV').map(s => segmentComposite(s, 2, wire.una)[0])).toEqual(['BILL-A']);
+        expect(receivedZ06IssueCodes(raw).filter(code => code.includes('INVOICEE'))).toEqual([]);
     });
     for (const [fieldCode, value] of [['227', 'OTHER'], ['227.QUALIFIER', 'SE1'], ['227.AGENCY', '89'], ['229-2', 'OTHER'], ['231', '00000'], ['232', 'Other'], ['316', 'NO']] as const)
         it(`${reason}: supplied comparison-only ${fieldCode} must match`, () => {
@@ -204,12 +213,11 @@ for (const reason of ['E64', 'E32'] as const) {
             c.testData.groups[0].fields = [...c.testData.groups[0].fields, { fieldCode, fieldName: fieldCode, values: { [columnName]: value } }];
             expect(() => buildTgtRegisterFactNotes({ ...c, facts: f, actorId: 'ACTOR', sourceNote: 'Independent current selections' })).toThrow();
         });
-    it.skip(`${reason}: unknown independent UD representation remains unknown`, () => {
+    it(`${reason}: unknown independent UD representation remains unknown in the read facts; the Z06 draft is refused`, () => {
         const { c, f } = noWireUdSource(reason);
         f.invoiceeObjects![0].endUser.address.representation = null;
-        const { read, built } = saveAndDraft(c, f);
+        const { read } = saveAndRefuseZ06Draft(c, f);
         expect(read.invoiceeObjects![0].endUser.address.representation).toBeNull();
-        expect(built.validationIssues.some(i => i.code === 'PRODAT_DEPENDENT_CONDITION_UNDETERMINED' && i.description?.includes('INVOICEE_GROUP'))).toBe(true);
     });
 }
 for (const shape of ['absent', 'scalar-blank', 'positional-blank'] as const)
@@ -227,16 +235,14 @@ for (const shape of ['absent', 'scalar-blank', 'positional-blank'] as const)
     });
 
 for (const reason of ['E64', 'E32'] as const) {
-    it.skip(`${reason}: supplied partial UD matches while absent components retain independent values`, () => {
+    it(`${reason}: supplied partial UD matches while absent components retain independent values; the Z06 draft is refused`, () => {
         const { c, f, columnName } = noWireUdSource(reason);
         c.testData.groups[0].fields = [...c.testData.groups[0].fields,
             { fieldCode: '227', fieldName: '227', values: { [columnName]: '199001011234' } },
             { fieldCode: '229-1', fieldName: '229-1', values: { [columnName]: 'Street' } },
             { fieldCode: '231', fieldName: '231', values: { [columnName]: '12345' } }];
-        const { read, built } = saveAndDraft(c, f);
+        const { read } = saveAndRefuseZ06Draft(c, f);
         expect(read.invoiceeObjects![0].endUser.address.city).toBe('Town');
-        expect(built.rawPayload).not.toContain('NAD+UD');
-        expect(built.validationIssues.filter(i => i.code.includes('INVOICEE'))).toEqual([]);
     });
     it(`${reason}: independent comparison still requires explicit source provenance`, () => {
         const { c, f } = noWireUdSource(reason); f.invoiceeObjects![0].source.reference = '';
@@ -263,10 +269,7 @@ for (const change of ['incomplete', 'excess-position', 'scalar-conflict'])
         expect(() => buildTgtRegisterFactNotes({ ...c, facts: f, actorId: 'ACTOR', sourceNote: 'Independent selections' })).toThrow();
     });
 import { getEdielTgtAvailableTestDataBlocks } from '@/lib/ediel/testing/tgtTestData';
-// TODO(steg 7, provregistret): TGT 2.1.x är mottagning – Z06 kommer från Edielportalen och kan inte
-// längre genereras som Gridex-utkast. Fallet bygger ett sådant utkast och är avstängt tills det skrivs
-// om mot en väg där Gridex faktiskt bygger meddelandet. Avstängt i det samlade tåget (PR #1362), inte struket.
-it.skip('built-in Testkund1 Z06F uses its annotated own reason with independently referenced absent UD', () => {
+it('built-in Testkund1 Z06F keeps its independently referenced absent UD in the read facts; the Z06 draft is refused', () => {
     const block = getEdielTgtAvailableTestDataBlocks().find(b => b.kind === 'PRODAT' && b.entityLabel === 'Testkund 1')!;
     const c = ctx(); c.code = 'Z06'; c.run.test_case_code = '2.1.2';
     c.testData = { ...c.testData, testCaseCode: '2.1.2', groups: [{ block, columns: block.columns, fields: block.fields }] };
@@ -274,11 +277,13 @@ it.skip('built-in Testkund1 Z06F uses its annotated own reason with independentl
     selected.source.reference = 'Independent test UD selection, not another workbook column';
     selected.invoicee = { identity: { id: '10011', qualifier: '', agency: '89' }, nameLines: ['CONNY PAULSSON'], address: { ...selected.invoicee.address, lines: ['ÅGATAN 145', '', ''], postalCode: '11543' }, availability: 'available' };
     const f: ProdatDependentConditionFacts = { invoiceeObjects: [selected], registerObjects: [{ meteringPointId: '735999888000000017', identityAgency: '9', expectedRegisterCount: 1, meterReadingsSentInUtilts: false }] };
-    const { read, built } = saveAndDraft(c, f);
+    const { read } = saveAndRefuseZ06Draft(c, f);
     expect(read.invoiceeObjects![0].endUser.identity.id).toBe('SYNTHETIC-UD');
-    expect(built.rawPayload).not.toContain('NAD+UD');
-    expect(built.rawPayload).toContain('NAD+IV+10011::89');
-    expect(built.validationIssues.filter(i => i.code.includes('INVOICEE'))).toEqual([]);
+    // The received Z06F with that invoicee and no end user party raises no invoicee defect.
+    const raw = receivedZ06Wire('F', '10011');
+    expect(raw).not.toContain('NAD+UD');
+    expect(raw).toContain('NAD+IV+10011::89');
+    expect(receivedZ06IssueCodes(raw).filter(code => code.includes('INVOICEE'))).toEqual([]);
 });
 it('blank positional schema slots do not replace supplied scalar IV values', () => {
     const c = ctx(), f = facts();
