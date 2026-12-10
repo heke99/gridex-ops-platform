@@ -112,8 +112,8 @@
     },
     {
       "fil": "kodlista.prodat.01.json",
-      "regler": 787,
-      "sha256": "530659e8d2ecff325cb7d715f7a23c7f860a94b8a5d4e69ee93f297b95ce3298"
+      "regler": 785,
+      "sha256": "d060e66a222fadd981e0d1f332bf7ee7197dc272859af03ac5d32c10d6d3a60a"
     },
     {
       "fil": "kodlista.utilts.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "125af8724ad3d0bf297160300ab13a5ed654c633db8ff3758cb584c36b038f75"
+      "sha256": "4e5db4d62df809352bbc5f54f90b041d943938c635fa684d67c3b37055f9dcc2"
     }
   ],
   "generator": {
@@ -252,18 +252,18 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35123,
+    "antal": 35121,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
-      "ankare": 8423,
-      "befintligt_id": 26700
+      "ankare": 8420,
+      "befintligt_id": 26701
     },
-    "matrisrader": 39939,
+    "matrisrader": 39937,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
       "falt": 22348,
       "frist": 16,
-      "kodlista": 1477,
+      "kodlista": 1475,
       "kvittens": 1048,
       "process": 10178,
       "version": 56
@@ -272,7 +272,7 @@
       "BESLUT": 70,
       "GRIDEX": 963,
       "HÄRLEDD": 7547,
-      "KÄLLA": 31351,
+      "KÄLLA": 31349,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4252
@@ -1668,8 +1668,16 @@
       "regel": "BRP-BORTFALL-FRIST"
     },
     {
+      "matrisId": "V21-Z08-K05",
+      "regel": "Z08H-SANDFONSTER"
+    },
+    {
       "matrisId": "V22-C-09",
       "regel": "Z03C-SANDFONSTER-LK"
+    },
+    {
+      "matrisId": "V25-Z09FG-R03",
+      "regel": "Z09FG-SANDFONSTER"
     },
     {
       "matrisId": "R-Z09F-216-001",

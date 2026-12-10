@@ -60,6 +60,8 @@ import regel_Z03L_SANDFONSTER from './frist/Z03L-SANDFONSTER'
 import regel_Z03LK_SANDFONSTER from './frist/Z03LK-SANDFONSTER'
 import regel_Z04L_FRIST from './frist/Z04L-FRIST'
 import regel_Z06F_MATMETOD_FRIST from './frist/Z06F-MATMETOD-FRIST'
+import regel_Z08H_SANDFONSTER from './frist/Z08H-SANDFONSTER'
+import regel_Z09FG_SANDFONSTER from './frist/Z09FG-SANDFONSTER'
 import regel_Z10M_FRIST from './frist/Z10M-FRIST'
 import regel_Z13_UPPREPNING_FRIST from './frist/Z13-UPPREPNING-FRIST'
 import regel_Z13V_STARTFONSTER from './frist/Z13V-STARTFONSTER'
@@ -145,6 +147,8 @@ export const ALL_RULES = [
   regel_Z03LK_SANDFONSTER,
   regel_Z04L_FRIST,
   regel_Z06F_MATMETOD_FRIST,
+  regel_Z08H_SANDFONSTER,
+  regel_Z09FG_SANDFONSTER,
   regel_Z10M_FRIST,
   regel_Z13_UPPREPNING_FRIST,
   regel_Z13V_STARTFONSTER,
@@ -177,13 +181,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '247eecc2df070e238c07bfb98bc9c67f34ed0a6aa4a798e948f368764960b4c5'
+export const EDIEL_RULE_EDITION_HASH = 'b92c665eb9fbd5dd4cb4117a07d622ada2584cd490927eb6fe08b4d627873eb0'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
-export const EDIEL_RULE_GENERATED_DATA_HASH = '07a112503950d0dab0a3b9083cc198a6eb8e032845e42cee392c5310a82a4b24'
+export const EDIEL_RULE_GENERATED_DATA_HASH = '0a37854d2511cb2e4ca548486b85f9d8486829d4924bfbc2f3399e0e32ebdf25'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '80955382acac7373e399cf80c3d146b7a505731a002215c17f4d27a5922723a1'
+export const EDIEL_RULE_FULL_DATA_HASH = '197b87e763f88d819df3acaf0a2985399abc6b6aba20913df28d6c2249f0aadc'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '2da2e5203a08e0db9578fff0ec0785a132862acb8e21b0a022f3e30b9519ca38'
+export const EDIEL_RULE_EDITION_DATA_HASH = '6be25f6a51b9bebabc592188e9202ba78aee5351b25cbb8d1b29492fe72a16db'
