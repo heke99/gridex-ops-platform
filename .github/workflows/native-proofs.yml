@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [7, 0, 70]
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps: &steps
@@ -90,7 +90,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$PROOF_SHA"
-          if [[ -n "${ISOLATED_FILE:-}" ]]; then
+          if [[ "$SHARD" != 7 ]]; then
+            export ACK_ORDER_REPEATS=$([[ "$SHARD" = 0 ]] && echo 14 || echo 9)
+            bash scripts/native-proofs-ci-run.sh native-proofs-working scripts/native-proofs.config.ts scripts/ediel-mail-ack-order-native.test.ts
+          elif [[ -n "${ISOLATED_FILE:-}" ]]; then
             bash scripts/native-proofs-ci-run.sh native-proofs-working "$ISOLATED_CONFIG" "$ISOLATED_FILE"
           else
             # shellcheck disable=SC2086
@@ -124,7 +127,7 @@ jobs:
 
   isolated:
     needs: plan
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:

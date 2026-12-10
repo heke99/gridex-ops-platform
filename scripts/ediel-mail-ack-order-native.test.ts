@@ -4,7 +4,8 @@
 // the counterparty's CONTRL/APERAK are delivered to the polled mailbox over verified SMTPS, and the product's inbound engine
 // (pollEdielMailbox over verified IMAPS -> storage -> job processing -> ACK validation and status update) applies them.
 import {randomUUID} from 'node:crypto'
-import {describe, expect, it, vi} from 'vitest'
+import {describe, expect, it as baseIt, vi} from 'vitest'
+const it = (name: string, fn: () => Promise<void>) => baseIt(name, {repeats: Number(process.env.ACK_ORDER_REPEATS ?? 0)}, fn)
 vi.mock('server-only', () => ({}))
 import {processEdielOutbox} from '@/lib/ediel/outbox/processEdielOutbox'
 import {runInboundEdielMailEngine} from '@/lib/inbound-mail/edielMailboxPoller'
