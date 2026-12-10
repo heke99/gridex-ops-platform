@@ -2,9 +2,9 @@
   "beskrivning": "Utdrag ur den låsta regelmatrisen v55 (omgång 20) med de matrisrader som Ediel-regelregistret refererar och som inte finns i quality/sources/ediel-regelmatris-v54/regelregister-utdrag.json (rader som tillkom i steg 6, spår 6a: frister och versioner). Ordagrant ur den låsta exporten; kontrolleras mot hela exporten och mot registret av __tests__/ediel-rule-registry-matrix.test.ts. Filen hör till regelregistret, inte till matrisens bygge (bygg_v55.py).",
   "export": {
     "fil": "quality/sources/ediel-regelmatris-v55/regler_v55.jsonl.gz",
-    "versions_id": "regelmatris-v55-omg20-47eec4ab1a66",
-    "sha256": "47eec4ab1a6672b775dbd613223534750e1209ae9f797e8bc810d8d22734672f",
-    "antal": 49934
+    "versions_id": "regelmatris-v55-omg20-271b3b3921d6",
+    "sha256": "271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971",
+    "antal": 49912
   },
   "falt": [
     "id",

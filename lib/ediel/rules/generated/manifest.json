@@ -183,12 +183,12 @@
     {
       "fil": "process.prodat.04.json",
       "regler": 1795,
-      "sha256": "3c3c09fad74163c29b2ea8bc4be04155b673f33d85086068da64c7e9b1b9206b"
+      "sha256": "799d584756f342e5074008c4cffe514961727d3109b894d75858c7a296781d4a"
     },
     {
       "fil": "process.prodat.05.json",
-      "regler": 299,
-      "sha256": "3f568d49effdb0985c1281292a6957071ccc2675a74cdd1f878d43a92d46febd"
+      "regler": 300,
+      "sha256": "48811c45c12f3b52a7720bbfefcd8074b68eec6decccad3da485511a22c8e90e"
     },
     {
       "fil": "process.utilts.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "75d4686cec97901bbab50a21ec27a73b6d3d2dc342b23af291648ca9fa14bb4d"
+      "sha256": "6c6a68b92ea4244ee83ac1c4af1044cf3732363866356a5f7b4ca7c4e1c3698a"
     }
   ],
   "generator": {
@@ -238,13 +238,13 @@
   },
   "kalla": {
     "export": "EXPORT_v55.json",
-    "exportSha256": "0ae3aeddd1457bc419aa7a6f6d5f4dfdff71fba37e3dbe67f13a22f38edf6e1b",
+    "exportSha256": "5dc26ff9bdbda1453d35f4649e95ca5d41d660de06cc183c1b8ad2ce4e97137d",
     "fil": "regler_v55.jsonl.gz",
     "last": true,
-    "rader": 49934,
-    "sha256": "47eec4ab1a6672b775dbd613223534750e1209ae9f797e8bc810d8d22734672f",
+    "rader": 49912,
+    "sha256": "271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971",
     "status": "låst",
-    "versionsId": "regelmatris-v55-omg20-47eec4ab1a66"
+    "versionsId": "regelmatris-v55-omg20-271b3b3921d6"
   },
   "overrides": {
     "antal": 0,
@@ -252,26 +252,26 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35513,
+    "antal": 35514,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
       "ankare": 8515,
-      "befintligt_id": 26998
+      "befintligt_id": 26999
     },
-    "matrisrader": 40337,
+    "matrisrader": 40338,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
       "falt": 22696,
       "frist": 16,
       "kodlista": 1492,
       "kvittens": 1057,
-      "process": 10196,
+      "process": 10197,
       "version": 56
     },
     "perioderPerSakerhet": {
       "BESLUT": 73,
       "GRIDEX": 963,
-      "HÄRLEDD": 7578,
+      "HÄRLEDD": 7579,
       "KÄLLA": 31715,
       "LUCKA": 8
     },
@@ -435,7 +435,7 @@
     ],
     "utanfor": "aldrig (arkivfilen läses inte)",
     "utelamnadePerSakerhet": {
-      "INFO": 4406,
+      "INFO": 4383,
       "PROV": 5156
     }
   }
