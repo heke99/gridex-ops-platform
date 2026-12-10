@@ -84,7 +84,7 @@ AS $body$
     WHEN 'final_invoice_watch' THEN ARRAY['supplyEndedOn','invoiceReference']
     WHEN 'preliminary_billing_watch' THEN ARRAY['firstPreliminaryPeriodStart','reductionPercent']
     WHEN 'grid_agreement_evidence' THEN ARRAY['source']
-    WHEN 'social_services_notice' THEN ARRAY['municipalityCode','paymentDemandReference','protectedCustomer','chosenMeasure']
+    WHEN 'social_services_notice' THEN ARRAY['municipalityCode','paymentDemandReference','paymentDemandSentOn','protectedCustomer','chosenMeasure']
     WHEN 'estate_case' THEN ARRAY['estateKind','representativeRole','representativeVerified','contractDecision','documentReference']
   END
 $body$;

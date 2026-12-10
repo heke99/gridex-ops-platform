@@ -1,3 +1,4 @@
+import { estateGate } from '@/lib/customer-legal/gates'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   createSupplierSwitchRequest,
@@ -404,6 +405,16 @@ export async function ensureSupplierSwitchRequestForReadySite(
       readiness: null,
       requestedStartDate: null,
       blockers: [{ code: 'site_not_found_or_wrong_tenant', message: 'Anläggningen kunde inte hittas i rätt tenant.' }],
+    }
+  }
+
+  // G2-DODSBO-KONKURS: inget leverantörsbyte för en kund med öppet dödsbo eller
+  // konkursbo förrän en verifierad företrädare beslutat att avtalet tas över.
+  const estate = await estateGate(companyId, customerId)
+  if (!estate.mayCreateContractForSurvivor) {
+    return {
+      ok: false, created: false, reusedExisting: false, request: null, site, meteringPoint: null, readiness: null, requestedStartDate: null,
+      blockers: [{ code: 'customer_estate_open', message: `Kunden har ett öppet ${estate.recipient === 'konkursbo' ? 'konkursbo' : 'dödsbo'}; ${estate.nextAction === 'verifiera_behorig_foretradare' ? 'verifiera behörig företrädare' : 'begär besked om avtalet'} först.` }],
     }
   }
 
