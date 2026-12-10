@@ -188,6 +188,7 @@ describe('the documented x-request-id matches the real routes', () => {
     const valid = await supportAttachmentFile(customerRequest(path), params())
     expect(valid.status).toBe(200)
     expect(valid.headers.get('X-Request-ID')).toBe(CLIENT_ID)
+    expect(await loggedRequestIds()).toEqual([CLIENT_ID])
     for (const value of ['x'.repeat(129), '<script>', null]) {
       const response = await supportAttachmentFile(customerRequest(path, value), params())
       expect(response.status).toBe(200)
