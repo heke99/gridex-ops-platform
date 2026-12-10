@@ -13,7 +13,7 @@ const TIDSZONER = ['UTC', 'America/New_York', 'Europe/Stockholm', 'Asia/Kolkata'
 const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Incheckat facit: hashen över alla utdata (utgåvans hash ersatt med en
 // platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
-const FACIT = '5cb84fbed82cf236042779ac52b619141de5cb0ecf45bf0df91c572b7f6f4a55'
+const FACIT = 'e531be62f8813910d83217fc34976b20d20da59310db8a0d567a689b6dd5a71f'
 
 type Korning = {
   hash: string
@@ -45,13 +45,13 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.miljo.tz, 'TZ ska slå igenom i underprocessen').toBe(vantad)
       expect(korning.stubbar, `${korning.tz}: stubbarna ska vara aktiva`).toBe(true)
       expect(korning.nondeterministic, `${korning.tz} ${korning.sprak}: en klock- eller slumpkälla anropades`).toBe(false)
-      expect(korning.antal).toBe(588)
-      expect(korning.lyckade).toBe(404)
+      expect(korning.antal).toBe(3052)
+      expect(korning.lyckade).toBe(2402)
       // Förväntade fel: tom tidpunkt i fakta, zonlös tid, datum utan giltig period
       // (BRP-BORTFALL-FRIST och UPPSAGNING-ANMALAN-FRIST gäller först från
-      // 2027-01-01) och ett datum efter helgdagskalendern (BRP-BORTFALL-FRIST
-      // räknar vardagar).
-      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 156, ediel_calendar_out_of_range: 1 })
+      // 2027-01-01), PRODAT-fältreglerna (spår 6c) utanför sina perioder och ett
+      // datum efter helgdagskalendern (BRP-BORTFALL-FRIST räknar vardagar).
+      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 622, ediel_calendar_out_of_range: 1 })
     }
     expect(new Set(korningar.map((korning) => korning.miljo.locale)).size, 'språket ska slå igenom').toBe(2)
     expect(new Set(korningar.map((korning) => korning.hash))).toEqual(new Set([FACIT]))

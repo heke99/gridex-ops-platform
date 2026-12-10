@@ -144,7 +144,7 @@ it('typed109 uses the fixed p93 text without customer fallback',()=>{
 })
 import {validateProdatDeathStatus} from '@/lib/ediel/rulebook/prodatDeathStatusPolicy'
 import {deathRaw,deathBody} from './fixtures/prodat-death-status'
-import {validateProdatProductScope} from '@/lib/ediel/rulebook/prodatProductScope'
+import {validateProdatProductScope} from '@/lib/ediel/prodat/mottagning/produktomfang'
 it('death owner carries the one faulty qualifier without substituting valid Z41',()=>{
  const wire=deathRaw('Z06',deathBody('E34',[['CCI','','Z17'],['CAV',['Z41','BAD','']]]))
  const p=projectProdatDiagnostics(validateProdatDeathStatus({...input(wire,'Z06'),code:'Z06',direction:'inbound'}))
@@ -152,7 +152,10 @@ it('death owner carries the one faulty qualifier without substituting valid Z41'
 })
 it('product owner carries faulty qualifier and every conflicting candidate',()=>{
  const single=input(raw([line('1','A'),['CCI','','Z14'],['CAV',['','BAD','','L917']],['RFF',['LI','CASE']]],'Z06'),'Z06')
- const p=projectProdatDiagnostics(validateProdatProductScope(single,[rule('242','Z06')],'inbound'))
+ // ediel-defect: C2-X1131 — vid mottagning ger ett extra värde i oanvänd 1131 ingen negativ APERAK (T 24.A r7 §7.5);
+ // vid sändning är det fortfarande fel och felbeviset bär den felaktiga komponenten.
+ expect(projectProdatDiagnostics(validateProdatProductScope(single,[rule('242','Z06')],'inbound')).applicationErrors).toEqual([])
+ const p=projectProdatDiagnostics(validateProdatProductScope(single,[rule('242','Z06')],'outbound'))
  expect(p.applicationErrors[0]?.text).toBe('Felaktigt Produktkod BAD')
  const conflict=input(raw([line('1','A'),...characteristic('Z14','L917',3),...characteristic('Z14','L809',3),['RFF',['LI','CASE']]],'Z06'),'Z06')
  const q=projectProdatDiagnostics(validateProdatProductScope(conflict,[rule('242','Z06')],'inbound'))

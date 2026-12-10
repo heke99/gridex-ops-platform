@@ -543,7 +543,8 @@ describe('rulesForStage', () => {
     expect(ids(rulesForStage('bevakning', { ...h, riktning: 'skickar' }, at))).toEqual([])
     expect(ids(rulesForStage('bevakning', h, '2025-06-01T12:00:00+02:00'))).toEqual([])
     expect(ids(rulesForStage('kvittens', { ...h, familj: 'APERAK', riktning: 'skickar', roll: 'OMBUD' }, at))).toEqual([ACK])
-    expect(ids(rulesForStage('sandning', h, at))).toEqual([])
+    // Spår 6c: kodlistekontroller när Gridex bygger Z03, Z09 och Z13 (läge logg).
+    expect(ids(rulesForStage('sandning', h, at))).toEqual(['PRODAT-SAND-Z03-217-KOD', 'PRODAT-SAND-Z09-217-KOD', 'PRODAT-SAND-Z13-222-KOD', 'PRODAT-SAND-Z13-506-KOD'])
   })
 
   it('tar med genererade regler utan filter, i id-ordning', () => {
