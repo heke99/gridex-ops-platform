@@ -3,7 +3,7 @@ import {tokenizeEdifact,observeCompletedEdifactSegments,segmentComposite,type Ed
 import {parseUna,type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {CanonicalEdielPolicy} from './canonicalEdielPolicy'
 import type {EdielRulebookIssue} from './rulebook'
-import {PRODAT_APERAK_FIELD_NAMES,PRODAT_APERAK_APPLICATION_TEXTS,prodatAperakFieldWireLabel} from '@/lib/ediel/prodat/prodatAperakText'
+import {PRODAT_APERAK_FIELD_NAMES,PRODAT_APERAK_APPLICATION_TEXTS,prodatAperakFieldWireLabel,prodatAperakInvalidPrefix} from '@/lib/ediel/prodat/prodatAperakText'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {utiltsErrSourceCopyViolations} from '@/lib/ediel/utilts/errSourceCopy'
 import {UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS,validUtiltsLegalIdentity} from '@/lib/ediel/utilts/headerIdentityGuide'
@@ -216,7 +216,8 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
    if(!utilts&&code==='40'&&(!CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??'']||literal[0]!==CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.applicationTexts[ref[0]??'']))add('ACK_PRODAT_APPLICATION_TEXT_INVALID','A903/A905 ska ange det föreskrivna PRODAT-applikationsfelet.','FTX/A903/A905')
    const label=prodatAperakFieldWireLabel(ref[0]??'')
    if(!utilts&&code==='41'&&label&&literal[0]!==`${label}${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.missingSuffix}`&&!literal[0]?.startsWith(`${label}${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.missingCustomerPrefix}`))add('ACK_PRODAT_MISSING_TEXT_INVALID','ERC41 ska använda det svenska fältnamnet och föreskriven beskrivning.','FTX/A905')
-   if(!utilts&&code==='42'&&label&&(!literal[0]?.startsWith(`${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.invalidPrefix}${label} `)||literal[0].length<=`${CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.invalidPrefix}${label} `.length))add('ACK_PRODAT_INVALID_TEXT_INVALID','ERC42 ska använda det svenska fältnamnet och felaktigt mottaget innehåll.','FTX/A905')
+   const invalidPrefix=`${prodatAperakInvalidPrefix(ref[0]??'')??''} `
+   if(!utilts&&code==='42'&&label&&(!literal[0]?.startsWith(invalidPrefix)||literal[0].length<=invalidPrefix.length))add('ACK_PRODAT_INVALID_TEXT_INVALID','ERC42 ska använda det svenska fältnamnet och felaktigt mottaget innehåll.','FTX/A905')
    if(utilts&&code==='41'&&literal[0]!==CANONICAL_ACK_GUIDE_CONSTRAINTS.UTILTS.missingText)add('ACK_UTILTS_MISSING_TEXT_INVALID','ERC41 ska ange den föreskrivna beskrivningen.','FTX/A905')
    if(utilts&&code==='42'&&!new RegExp(CANONICAL_ACK_GUIDE_CONSTRAINTS.UTILTS.invalidTextPattern).test(literal[0]??''))add('ACK_UTILTS_INVALID_TEXT_INVALID','ERC42 ska beskriva det felaktiga mottagna innehållet.','FTX/A905')
   }
