@@ -14,11 +14,7 @@
       "schedule": "0-55/5 * * * *"
     },
     {
-      "path": "/api/internal/inbound-mail/cron?environment=test",
-      "schedule": "3-58/5 * * * *"
-    },
-    {
-      "path": "/api/cron/ediel/drift-alarms",
+      "path": "/api/cron/ediel/drift-alarms?environment=production",
       "schedule": "6-56/10 * * * *"
     },
     {
@@ -59,7 +55,7 @@
     },
     {
       "path": "/api/cron/ediel/recipient-certificate-refresh",
-      "schedule": "43 3 * * *"
+      "schedule": "49 3 * * *"
     },
     {
       "path": "/api/internal/webhooks/dispatch",

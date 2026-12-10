@@ -198,7 +198,7 @@ CREATE TABLE IF NOT EXISTS public.ediel_gate_admin_audit (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE RESTRICT,
   actor_user_id uuid NOT NULL,
-  action text NOT NULL CHECK (action IN ('message_capability.set', 'actor_identifier.set')),
+  action text NOT NULL CHECK (action IN ('message_capability.set', 'actor_identifier.set', 'smtp_throttle_limit.set')),
   reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 3 AND 1000),
   before_state jsonb NOT NULL,
   after_state jsonb NOT NULL,
@@ -211,9 +211,15 @@ REVOKE ALL ON public.ediel_gate_admin_audit FROM PUBLIC, anon, authenticated, se
 GRANT SELECT ON public.ediel_gate_admin_audit TO authenticated, service_role;
 DROP POLICY IF EXISTS ediel_gate_admin_audit_company_read ON public.ediel_gate_admin_audit;
 CREATE POLICY ediel_gate_admin_audit_company_read ON public.ediel_gate_admin_audit FOR SELECT TO authenticated
-  USING (public.gridex_actor_has_company_permission((SELECT auth.uid()), company_id, 'ediel.production.send'));
+  USING (public.gridex_can_read_company(company_id) AND public.gridex_actor_has_company_permission((SELECT auth.uid()), company_id, 'ediel.production.send'));
 DROP POLICY IF EXISTS ediel_gate_admin_audit_service_read ON public.ediel_gate_admin_audit;
 CREATE POLICY ediel_gate_admin_audit_service_read ON public.ediel_gate_admin_audit FOR SELECT TO service_role USING (true);
+-- Restriktivt bolagsskydd för alla kommandon (F-6). Klienter har bara SELECT;
+-- skrivningar sker endast i SECURITY DEFINER-funktionerna.
+DROP POLICY IF EXISTS ediel_gate_admin_audit_company_guard ON public.ediel_gate_admin_audit;
+CREATE POLICY ediel_gate_admin_audit_company_guard ON public.ediel_gate_admin_audit AS RESTRICTIVE FOR ALL TO authenticated
+  USING (public.gridex_can_read_company(company_id))
+  WITH CHECK (public.gridex_can_read_company(company_id));
 CREATE TRIGGER ediel_gate_admin_audit_no_mutation BEFORE UPDATE OR DELETE ON public.ediel_gate_admin_audit
   FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.reject_mutation();
 
@@ -315,9 +321,21 @@ REVOKE ALL ON public.ediel_company_gate_readiness FROM PUBLIC, anon, authenticat
 GRANT SELECT ON public.ediel_company_gate_readiness TO authenticated, service_role;
 DROP POLICY IF EXISTS ediel_company_gate_readiness_company_read ON public.ediel_company_gate_readiness;
 CREATE POLICY ediel_company_gate_readiness_company_read ON public.ediel_company_gate_readiness FOR SELECT TO authenticated
-  USING (public.gridex_actor_has_company_permission((SELECT auth.uid()), company_id, 'ediel.production.send'));
+  USING (public.gridex_can_read_company(company_id) AND public.gridex_actor_has_company_permission((SELECT auth.uid()), company_id, 'ediel.production.send'));
 DROP POLICY IF EXISTS ediel_company_gate_readiness_service_read ON public.ediel_company_gate_readiness;
 CREATE POLICY ediel_company_gate_readiness_service_read ON public.ediel_company_gate_readiness FOR SELECT TO service_role USING (true);
+-- Restriktivt bolagsskydd för alla kommandon (F-6). Klienter har bara SELECT.
+DROP POLICY IF EXISTS ediel_company_gate_readiness_company_guard ON public.ediel_company_gate_readiness;
+CREATE POLICY ediel_company_gate_readiness_company_guard ON public.ediel_company_gate_readiness AS RESTRICTIVE FOR ALL TO authenticated
+  USING (public.gridex_can_read_company(company_id))
+  WITH CHECK (public.gridex_can_read_company(company_id));
+
+-- Tenant-klassning (F-6): båda tabellerna är per bolag (company_id NOT NULL).
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
+VALUES
+  ('ediel_gate_admin_audit', 'tenant', 'Revisionslogg för adminåtgärder på bolagets Ediel-kapabiliteter och identitet; company_id NOT NULL, RLS per bolag och behörighet.', NULL, 'migration:20261208800000'),
+  ('ediel_company_gate_readiness', 'tenant', 'Bolagets Ediel-beredskap per miljö, skriven av hälsocronen; company_id NOT NULL, RLS per bolag och behörighet.', NULL, 'migration:20261208800000')
+ON CONFLICT (table_name) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION public.ediel_record_company_gate_readiness_v1(
   p_company_id uuid, p_environment text, p_capability_fingerprint text, p_automation_actor_id uuid

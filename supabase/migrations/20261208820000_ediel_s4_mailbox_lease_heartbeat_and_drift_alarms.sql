@@ -54,6 +54,23 @@ CREATE POLICY ediel_drift_alarms_company_read ON public.ediel_drift_alarms
   );
 CREATE POLICY ediel_drift_alarms_service_role_all ON public.ediel_drift_alarms
   FOR ALL TO service_role USING (true) WITH CHECK (true);
+-- Restriktivt bolagsskydd för alla kommandon (F-6). Klienter har bara SELECT.
+-- Plattformslarm (company_id null) når bara plattformsadmin.
+CREATE POLICY ediel_drift_alarms_company_guard ON public.ediel_drift_alarms
+  AS RESTRICTIVE FOR ALL TO authenticated
+  USING (
+    (company_id IS NOT NULL AND (SELECT public.gridex_can_read_company(company_id)))
+    OR (SELECT public.gridex_user_is_platform_admin())
+  )
+  WITH CHECK (
+    (company_id IS NOT NULL AND (SELECT public.gridex_can_read_company(company_id)))
+    OR (SELECT public.gridex_user_is_platform_admin())
+  );
+-- Klassning (F-6): bolagets larm har company_id; plattformslarm saknar bolag.
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
+VALUES ('ediel_drift_alarms', 'mixed', 'Driftlarm för Ediel: bolagets larm (company_id satt, RLS per bolag) och plattformslarm för cron, delad brevlåda och ännu ej bolagsbunden inkommande kö.',
+  'NULL = plattformslarm (cron_missed, poll_failed, queue_growing) utan ägande bolag; läses bara av plattformsadmin. Funktionen som höjer larm avvisar NULL för övriga larmslag.', 'migration:20261208820000')
+ON CONFLICT (table_name) DO NOTHING;
 
 -- Höjer eller förnyar ett öppet larm. Returnerar 'created' eller 'existing'.
 CREATE FUNCTION public.gridex_raise_ediel_drift_alarm_v1(

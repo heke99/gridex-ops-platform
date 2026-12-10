@@ -42,8 +42,10 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | `/api/cron/pricing/spot-prices` | `15 * * * *` | upsert by (area, date) | hourly at minute 15 |
 | `/api/cron/pricing/spot-settlement` | `35 3 * * *` | month and price-area transaction lock | per-area result in `settlements` and `failed_areas` |
 | `/api/cron/ediel/actor-readiness?mode=full` | `25 2 * * *` | full readiness sweep |  |
+| `/api/cron/ediel/actor-readiness?mode=gates` | `17 * * * *` | hourly gate readiness per company and environment; writes `ediel_company_gate_readiness` and the self-test for the current capability fingerprint |  |
+| `/api/cron/ediel/drift-alarms?environment=production` | `6-56/10 * * * *` | one open alarm per (company, environment, kind, key) in `ediel_drift_alarms`; also purges operational logs inside the bounds in `ediel_retention_bounds` | production only: the test mailbox is not scheduled in the production deployment |
 | `/api/cron/ediel/crl-refresh` | `19 * * * *` | hourly CRL snapshot refresh (allowlisted CDP hosts via `EDIEL_CRL_ALLOWED_HOSTS`); failure keeps the previous CRL and writes an alarm |  |
-| `/api/cron/ediel/recipient-certificate-refresh` | `43 3 * * *` | proactive lookup of receiver encryption certificates expiring within 30 days |  |
+| `/api/cron/ediel/recipient-certificate-refresh` | `49 3 * * *` | proactive lookup of receiver encryption certificates expiring within 30 days |  |
 | `/api/internal/webhooks/dispatch` | `0-55/5 * * * *` | `webhook_deliveries` status transitions, unique idempotency_key | max 8 attempts |
 | `/api/internal/customer-operations/cron` | `1-56/5 * * * *` | job claim locks; guarded status transitions | also resumes stuck intents |
 | `/api/internal/system/health` | `35 2 * * *` | read-only checks | returns a JSON health result |

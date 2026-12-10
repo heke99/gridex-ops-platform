@@ -34,9 +34,19 @@ REVOKE ALL ON public.ediel_outbound_requeues FROM PUBLIC, anon, authenticated, s
 GRANT SELECT ON public.ediel_outbound_requeues TO authenticated, service_role;
 DROP POLICY IF EXISTS ediel_outbound_requeues_company_read ON public.ediel_outbound_requeues;
 CREATE POLICY ediel_outbound_requeues_company_read ON public.ediel_outbound_requeues FOR SELECT TO authenticated
-  USING (public.gridex_actor_has_company_permission((SELECT auth.uid()), company_id, 'communication.read'));
+  USING (public.gridex_can_read_company(company_id) AND public.gridex_actor_has_company_permission((SELECT auth.uid()), company_id, 'communication.read'));
 DROP POLICY IF EXISTS ediel_outbound_requeues_service_read ON public.ediel_outbound_requeues;
 CREATE POLICY ediel_outbound_requeues_service_read ON public.ediel_outbound_requeues FOR SELECT TO service_role USING (true);
+-- Restriktivt bolagsskydd för alla kommandon (F-6). Klienter har bara SELECT;
+-- omköningen skrivs endast av SECURITY DEFINER-funktionen nedan.
+DROP POLICY IF EXISTS ediel_outbound_requeues_company_guard ON public.ediel_outbound_requeues;
+CREATE POLICY ediel_outbound_requeues_company_guard ON public.ediel_outbound_requeues AS RESTRICTIVE FOR ALL TO authenticated
+  USING (public.gridex_can_read_company(company_id))
+  WITH CHECK (public.gridex_can_read_company(company_id));
+-- Tenant-klassning (F-6): omköningar är per bolag (company_id NOT NULL).
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
+VALUES ('ediel_outbound_requeues', 'tenant', 'Oföränderlig logg över omköade utgående Ediel-meddelanden med nytt UNB/0020; company_id NOT NULL, RLS per bolag och behörighet.', NULL, 'migration:20261208801000')
+ON CONFLICT (table_name) DO NOTHING;
 CREATE TRIGGER ediel_outbound_requeues_no_mutation BEFORE UPDATE OR DELETE ON public.ediel_outbound_requeues
   FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.reject_mutation();
 

@@ -8,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { computeEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerprint'
+import { TENANT_INVARIANT_BREACHES_SQL } from './helpers/tenantIsolationInvariantSql'
 import { readEdifactInterchangeReference, reissueEdifactInterchangeReference, renewEdifactWireReferences } from '@/lib/ediel/outbox/interchangeReissue'
 
 const migration = (name: string) => readFileSync(`supabase/migrations/${name}`, 'utf8')
@@ -34,6 +35,8 @@ beforeAll(async () => {
    create function auth.uid() returns uuid language sql stable as 'select null::uuid';
    create function extensions.digest(bytea,text) returns bytea language sql immutable as 'select sha256($1)';
    create table public.companies(id uuid primary key);
+   create table public.platform_table_classification (table_name text primary key, kind text not null, rationale text not null, null_company_meaning text, classified_by text);
+   create function public.gridex_can_read_company(c uuid) returns boolean language sql stable as 'select true';
    create table public.user_profiles(id uuid primary key,user_status text);
    create table public.company_memberships(company_id uuid,user_id uuid,status text,is_active boolean);
    create table public.company_permissions_fixture(company_id uuid,user_id uuid,permission text);
@@ -329,6 +332,22 @@ describe('köa om med nya trådreferenser genom de verkliga insert-triggrarna', 
   it('en köad sändning kan inte köas om', async () => {
     const queued = (await db.query<{ id: string }>(`select id from ediel_outbox where status='queued' limit 1`)).rows[0].id
     await expect(requeue('x', 'NEWREF3', operator, queued)).rejects.toThrow(/status_not_requeueable/)
+  })
+})
+
+describe('tenantinvarianter för spår A:s tabeller (F-6, F-8/F-10, F-14)', () => {
+  const tables = ['ediel_company_gate_readiness', 'ediel_gate_admin_audit', 'ediel_outbound_requeues']
+  it('klassar tabellerna som tenant', async () => {
+    expect((await db.query('select table_name, kind from public.platform_table_classification order by 1')).rows)
+      .toEqual(tables.map(table_name => ({ table_name, kind: 'tenant' })))
+  })
+  it('har restriktivt bolagsskydd för alla kommandon, bolagsscopade unika nycklar och inga verkningslösa policyer', async () => {
+    expect((await db.query(TENANT_INVARIANT_BREACHES_SQL, [tables])).rows).toEqual([])
+  })
+  it('klienter har bara SELECT, anon ingenting', async () => {
+    const writable = await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
+      where c.relname = any($1) and (has_table_privilege('authenticated', c.oid, 'INSERT, UPDATE, DELETE') or has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE'))`, [tables])
+    expect(writable.rows).toEqual([])
   })
 })
 
