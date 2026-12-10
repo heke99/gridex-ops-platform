@@ -6,7 +6,6 @@
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { evaluateRule } from '@/lib/ediel/rules/registry'
 import { supabaseService } from '@/lib/supabase/service'
-import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import type { UtiltsRegelMatning } from '@/lib/ediel/utilts/registerKontroll'
 
 const REGEL = 'UTILTS-MOTT-203-UNIK'
@@ -18,9 +17,6 @@ type Meddelande = {
   readonly company_id?: string | null
   readonly environment?: string | null
   readonly raw_payload?: string | null
-  readonly message_code?: string | null
-  readonly message_received_at?: string | null
-  readonly created_at?: string | null
 }
 type Klient = Pick<typeof supabaseService, 'from'>
 
@@ -44,9 +40,6 @@ export function utiltsDokumentIdentitet(raw: string | null | undefined): { dokum
 export async function forhamtaUtiltsDokumentIdHistorik(message: Meddelande, klient: Klient = supabaseService): Promise<number | null> {
   const egen = utiltsDokumentIdentitet(message.raw_payload)
   if (!message.company_id || !message.environment || !egen) return null
-  // A source whose own header (sender/receiver NAD, BGM) is not guide-valid reads no history.
-  if (resolveUtiltsHeaderGuideIssues({ raw_payload: message.raw_payload ?? null, message_received_at: message.message_received_at ?? null,
-    created_at: message.created_at ?? null }, message.message_code ?? null).length) return null
   const redan = forhamtade.get(nyckel(message))
   if (redan !== undefined) return redan
   const svar = await klient.from('ediel_messages').select('id,raw_payload')
