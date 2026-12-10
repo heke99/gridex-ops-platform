@@ -1,0 +1,204 @@
+// ediel-defect: D-MATVARDE-PERIOD, G2-UTILTS-E10-E50 (karantändelen) (steg 9, E2E-fall 4 och 5)
+// E2E-fall 4: byte av samma mätpunkt från X till Y; värdena delas vid bytesdagen
+// och X kund ser bara värden fram till bytet.
+// E2E-fall 5: ny kund på samma mätpunkt hos X; båda kunderna finns och värdena
+// delas efter period.
+// Migreringarna 20261211000100 och 20261211000300 körs i PGlite mot ett minimalt
+// underlag. Syntetiska id och mätpunkts-id.
+import fs from 'node:fs'
+import path from 'node:path'
+import { PGlite } from '@electric-sql/pglite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+const root = path.resolve(import.meta.dirname, '..')
+const read = (file: string) => fs.readFileSync(path.join(root, 'supabase/migrations', file), 'utf8')
+const anomalyMigration = read('20261211000100_data_attribution_poa_company_point.sql')
+const periodMigration = read('20261211000300_metering_value_supply_period_attribution.sql')
+
+const id = (n: number) => `e2e40000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
+const X = id(1), Y = id(2)
+const CUSTOMER_X = id(11), CUSTOMER_Y = id(12), CUSTOMER_X_NEW = id(13)
+const SITE_X = id(21), SITE_Y = id(22), SITE_X_NEW = id(23)
+const POINT_X = id(31), POINT_Y = id(32)
+const USER_X = id(41)
+const EXTERNAL_POINT = '735999000000000042'
+
+const fixture = `
+CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid', true), '')::uuid $$;
+GRANT USAGE ON SCHEMA auth, public TO authenticated, service_role;
+CREATE TABLE public.test_members (user_id uuid, company_id uuid);
+CREATE FUNCTION public.gridex_can_read_company(p_company_id uuid) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+  SELECT EXISTS (SELECT FROM public.test_members m WHERE m.user_id = auth.uid() AND m.company_id = p_company_id) $$;
+CREATE FUNCTION public.gridex_can_write_company(p_company_id uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT p_company_id = '${X}'::uuid $$;
+GRANT EXECUTE ON FUNCTION public.gridex_can_read_company(uuid) TO authenticated;
+CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, kind text NOT NULL, rationale text NOT NULL, null_company_meaning text, classified_by text);
+CREATE TABLE public.companies (id uuid PRIMARY KEY);
+CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid);
+CREATE TABLE public.customer_sites (id uuid PRIMARY KEY, company_id uuid, customer_id uuid);
+CREATE TABLE public.metering_points (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid,
+  ediel_metering_point_id text, updated_at timestamptz);
+CREATE UNIQUE INDEX metering_points_company_id_id_uidx ON public.metering_points (company_id, id);
+CREATE TABLE public.powers_of_attorney (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid,
+  metering_point_id uuid, status text, revoked_at timestamptz);
+CREATE TABLE public.authorization_scopes (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, status text, revoked_at timestamptz, metadata jsonb, updated_at timestamptz);
+CREATE TABLE public.customer_supply_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid NOT NULL,
+  metering_point_id uuid NOT NULL, start_date date NOT NULL, end_date date, actual_start_date date, actual_end_date date,
+  market_start_at timestamptz, market_end_at timestamptz, status text NOT NULL DEFAULT 'active');
+CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid,
+  metering_point_id uuid NOT NULL, period_start timestamptz NOT NULL, period_end timestamptz NOT NULL, quantity_kwh numeric NOT NULL,
+  status text NOT NULL DEFAULT 'stored', billing_status text NOT NULL DEFAULT 'pending_match', billing_gate_status text NOT NULL DEFAULT 'pending_match',
+  billing_gate_reasons jsonb NOT NULL DEFAULT '[]', supply_period_id uuid, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, metering_point_id uuid,
+  permission_id uuid, period_start timestamptz, period_end timestamptz, value_kwh numeric, status text,
+  billing_status text NOT NULL DEFAULT 'pending_match', billing_gate_status text NOT NULL DEFAULT 'pending_match',
+  billing_gate_reasons jsonb NOT NULL DEFAULT '[]', supply_period_id uuid, updated_at timestamptz);
+INSERT INTO public.companies VALUES ('${X}'), ('${Y}');
+INSERT INTO public.customers VALUES ('${CUSTOMER_X}', '${X}'), ('${CUSTOMER_Y}', '${Y}'), ('${CUSTOMER_X_NEW}', '${X}');
+INSERT INTO public.customer_sites VALUES ('${SITE_X}', '${X}', '${CUSTOMER_X}'), ('${SITE_Y}', '${Y}', '${CUSTOMER_Y}'), ('${SITE_X_NEW}', '${X}', '${CUSTOMER_X_NEW}');
+-- Samma fysiska mätpunkt hos två bolag: en rad per bolag.
+INSERT INTO public.metering_points VALUES
+  ('${POINT_X}', '${X}', '${CUSTOMER_X}', '${SITE_X}', '${SITE_X}', '${EXTERNAL_POINT}', now()),
+  ('${POINT_Y}', '${Y}', '${CUSTOMER_Y}', '${SITE_Y}', '${SITE_Y}', '${EXTERNAL_POINT}', now());
+INSERT INTO public.test_members VALUES ('${USER_X}', '${X}');
+`
+
+let db: PGlite
+
+beforeEach(async () => {
+  db = new PGlite()
+  await db.exec(fixture)
+  await db.exec(anomalyMigration)
+  await db.exec(periodMigration)
+})
+afterEach(async () => { await db.close() })
+
+const setMode = (company: string, mode: 'logg' | 'aktiv') =>
+  db.query(`INSERT INTO public.metering_period_attribution_settings (company_id, mode) VALUES ($1, $2)
+    ON CONFLICT (company_id) DO UPDATE SET mode = excluded.mode`, [company, mode])
+
+/** Timvärden [from, to) som motorn lagrar dem: kunden är mätpunktens nuvarande ägare. */
+async function storeHours(company: string, point: string, customer: string, from: string, to: string) {
+  await db.query(`INSERT INTO public.normalized_metering_values (company_id, customer_id, metering_point_id, period_start, period_end, quantity_kwh)
+    SELECT $1, $3, $2, h, h + interval '1 hour', 1 FROM generate_series($4::timestamptz, $5::timestamptz - interval '1 hour', interval '1 hour') h`,
+  [company, point, customer, from, to])
+}
+
+const visibleFor = async (customer: string) => (await db.query<{ first: string; last: string; n: number }>(
+  `SELECT min(period_start) AS first, max(period_end) AS last, count(*)::int AS n FROM public.normalized_metering_values WHERE customer_id = $1`,
+  [customer])).rows[0]
+
+describe('E2E-fall 4: byte av samma mätpunkt från X till Y', () => {
+  beforeEach(async () => {
+    await setMode(X, 'aktiv')
+    await setMode(Y, 'aktiv')
+    // X levererar till och med 2027-02-14; Y från 2027-02-15 (bytesdagen).
+    await db.exec(`INSERT INTO public.customer_supply_periods (company_id, customer_id, metering_point_id, start_date, end_date, status) VALUES
+      ('${X}', '${CUSTOMER_X}', '${POINT_X}', '2027-01-01', '2027-02-14', 'ended'),
+      ('${Y}', '${CUSTOMER_Y}', '${POINT_Y}', '2027-02-15', NULL, 'active')`)
+  })
+
+  it('E66 delas vid bytesdagen och X kund ser bara värden fram till bytet', async () => {
+    // Samma E66 över bytet når båda bolagen (svensk tid: bytet sker 2027-02-14T23:00Z).
+    await storeHours(X, POINT_X, CUSTOMER_X, '2027-02-14T00:00:00+01:00', '2027-02-16T00:00:00+01:00')
+    await storeHours(Y, POINT_Y, CUSTOMER_Y, '2027-02-14T00:00:00+01:00', '2027-02-16T00:00:00+01:00')
+    expect(await visibleFor(CUSTOMER_X)).toEqual({ first: new Date('2027-02-13T23:00:00Z'), last: new Date('2027-02-14T23:00:00Z'), n: 24 })
+    expect(await visibleFor(CUSTOMER_Y)).toEqual({ first: new Date('2027-02-14T23:00:00Z'), last: new Date('2027-02-15T23:00:00Z'), n: 24 })
+    const quarantined = (await db.query<{ company_id: string; n: number; billing: string }>(
+      `SELECT company_id, count(*)::int AS n, min(billing_gate_status) AS billing FROM public.normalized_metering_values
+        WHERE status = 'quarantined' GROUP BY company_id ORDER BY company_id`)).rows
+    expect(quarantined).toEqual([{ company_id: X, n: 24, billing: 'blocked' }, { company_id: Y, n: 24, billing: 'blocked' }])
+    const anomalies = (await db.query<{ company_id: string; anomaly_kind: string }>(
+      `SELECT company_id, anomaly_kind FROM public.data_attribution_anomalies ORDER BY company_id`)).rows
+    expect(anomalies).toEqual([
+      { company_id: X, anomaly_kind: 'metering_value_period_missing' },
+      { company_id: Y, anomaly_kind: 'metering_value_period_missing' },
+    ])
+  })
+
+  it('en användare hos X ser bara X:s avvikelser (RLS)', async () => {
+    await storeHours(X, POINT_X, CUSTOMER_X, '2027-02-15T00:00:00+01:00', '2027-02-15T02:00:00+01:00')
+    await storeHours(Y, POINT_Y, CUSTOMER_Y, '2027-02-13T00:00:00+01:00', '2027-02-13T02:00:00+01:00')
+    await db.exec(`SET ROLE authenticated; SELECT set_config('test.uid', '${USER_X}', false);`)
+    const rows = (await db.query<{ company_id: string }>(`SELECT company_id FROM public.data_attribution_anomalies`)).rows
+    await db.exec('RESET ROLE')
+    expect(rows).toEqual([{ company_id: X }])
+  })
+})
+
+describe('E2E-fall 5: ny kund på samma mätpunkt hos X', () => {
+  beforeEach(async () => {
+    await setMode(X, 'aktiv')
+    await db.exec(`INSERT INTO public.customer_supply_periods (company_id, customer_id, metering_point_id, start_date, end_date, status)
+      VALUES ('${X}', '${CUSTOMER_X}', '${POINT_X}', '2027-01-01', NULL, 'active')`)
+  })
+
+  it('ett annat bolag kan inte flytta X:s mätpunkt', async () => {
+    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01')`,
+      [Y, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/metering_point_transfer_forbidden/)
+  })
+
+  it('mätpunkten flyttas inte medan den tidigare kundens leverans pågår', async () => {
+    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01')`,
+      [X, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/previous_supply_period_not_ended/)
+  })
+
+  it('båda kunderna finns och värdena delas efter period', async () => {
+    await db.exec(`UPDATE public.customer_supply_periods SET end_date = '2027-03-31', status = 'ended' WHERE customer_id = '${CUSTOMER_X}'`)
+    const transfer = (await db.query<{ r: { transferred: boolean; previousCustomerId: string } }>(
+      `SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01') AS r`,
+      [X, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rows[0].r
+    expect(transfer).toMatchObject({ transferred: true, previousCustomerId: CUSTOMER_X })
+    // Värden i april innan den nya kundens period är registrerad hålls i karantän.
+    await storeHours(X, POINT_X, CUSTOMER_X_NEW, '2027-03-31T22:00:00+02:00', '2027-04-01T02:00:00+02:00')
+    expect((await visibleFor(CUSTOMER_X_NEW)).n).toBe(0)
+    await db.exec(`INSERT INTO public.customer_supply_periods (company_id, customer_id, metering_point_id, start_date, status)
+      VALUES ('${X}', '${CUSTOMER_X_NEW}', '${POINT_X}', '2027-04-01', 'active')`)
+    // Perioden frisläpper aprilvärdena; marsvärdena hör till den tidigare kunden.
+    expect(await visibleFor(CUSTOMER_X)).toEqual({ first: new Date('2027-03-31T20:00:00Z'), last: new Date('2027-03-31T22:00:00Z'), n: 2 })
+    expect(await visibleFor(CUSTOMER_X_NEW)).toEqual({ first: new Date('2027-03-31T22:00:00Z'), last: new Date('2027-04-01T00:00:00Z'), n: 2 })
+    // En rättelse för mars efter flytten följer inte den nya ägaren.
+    await storeHours(X, POINT_X, CUSTOMER_X_NEW, '2027-03-15T00:00:00+01:00', '2027-03-15T01:00:00+01:00')
+    expect((await visibleFor(CUSTOMER_X)).n).toBe(3)
+    const owners = (await db.query<{ customer_id: string }>(`SELECT DISTINCT customer_id FROM public.normalized_metering_values ORDER BY 1`)).rows
+    expect(owners.map(row => row.customer_id)).toEqual([CUSTOMER_X, CUSTOMER_X_NEW].sort())
+    expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.normalized_metering_values WHERE status = 'quarantined'`)).rows[0].n).toBe(0)
+  })
+})
+
+describe('läget logg ändrar inget men listar avvikelsen', () => {
+  it('stämplar perioden när kunden stämmer och listar värden utanför period', async () => {
+    await db.exec(`INSERT INTO public.customer_supply_periods (id, company_id, customer_id, metering_point_id, start_date, end_date, status)
+      VALUES ('${id(91)}', '${X}', '${CUSTOMER_X}', '${POINT_X}', '2027-01-01', '2027-01-31', 'ended')`)
+    await storeHours(X, POINT_X, CUSTOMER_X, '2027-01-31T23:00:00+01:00', '2027-02-01T01:00:00+01:00')
+    const rows = (await db.query<{ customer_id: string; supply_period_id: string | null; status: string }>(
+      `SELECT customer_id, supply_period_id, status FROM public.normalized_metering_values ORDER BY period_start`)).rows
+    expect(rows).toEqual([
+      { customer_id: CUSTOMER_X, supply_period_id: id(91), status: 'stored' },
+      { customer_id: CUSTOMER_X, supply_period_id: null, status: 'stored' },
+    ])
+    const anomalies = (await db.query<{ anomaly_kind: string; mode: string }>(
+      `SELECT anomaly_kind, details->>'mode' AS mode FROM public.data_attribution_anomalies`)).rows
+    expect(anomalies).toEqual([{ anomaly_kind: 'metering_value_period_missing', mode: 'logg' }])
+  })
+
+  it('lämnar DGI-värden (tillstånd) orörda', async () => {
+    await setMode(X, 'aktiv')
+    await db.exec(`INSERT INTO public.metering_values (company_id, customer_id, metering_point_id, permission_id, period_start, period_end, value_kwh)
+      VALUES ('${X}', '${CUSTOMER_X}', '${POINT_X}', '${id(77)}', '2027-05-01T00:00:00+02:00', '2027-05-01T01:00:00+02:00', 1)`)
+    const row = (await db.query<{ customer_id: string; status: string | null }>(`SELECT customer_id, status FROM public.metering_values`)).rows[0]
+    expect(row).toEqual({ customer_id: CUSTOMER_X, status: null })
+  })
+})
+
+describe('inställningstabellen är per bolag (F-6, F-8)', () => {
+  it('har RLS och restriktivt bolagsskydd för alla kommandon', async () => {
+    const breaches = (await db.query(`
+      SELECT cmd FROM unnest(array['r','a','w','d']) AS cmd WHERE NOT EXISTS (
+        SELECT 1 FROM pg_policy p WHERE p.polrelid = 'public.metering_period_attribution_settings'::regclass AND NOT p.polpermissive
+          AND p.polcmd IN (cmd, '*') AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%company_id%')`)).rows
+    expect(breaches).toEqual([])
+  })
+})

@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS public.data_attribution_anomalies (
     'customer_identity_invalid',
     'customer_identity_duplicate',
     'metering_value_period_missing',
-    'metering_value_period_ambiguous'
+    'metering_value_period_ambiguous',
+    'metering_value_period_customer_mismatch'
   )),
   source_table text NOT NULL,
   source_row_id uuid NOT NULL,
