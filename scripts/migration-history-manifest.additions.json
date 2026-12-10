@@ -500,6 +500,7 @@
     "20261126102500_guard_customer_support_message_source.sql": "aa5b216c011acd36759944fc9264631543f77abce9d8c0531dee4bb7ad779bd0",
     "20261126131421_isolate_signed_addendum_snapshot_permission.sql": "246b20a2bdcc70b6f1f04dfda5f04be78021d2c3d0bed62eba85f0c90509690f",
     "20261210610000_ediel_rule_edition_s6_regelregister.sql": "38e761e843cd63de8347bfb00d255579c77aad345c769482917efe324db1d6a4",
-    "20261212200000_ediel_rule_edition_s10_kvittenser.sql": "d44fabb6376becec3b67cfaa44515218f339cd736efa5b3c7203c738cbb087b1"
+    "20261212200000_ediel_rule_edition_s10_kvittenser.sql": "d44fabb6376becec3b67cfaa44515218f339cd736efa5b3c7203c738cbb087b1",
+    "20261212200100_ediel_duplicate_103_object_groups.sql": "61b62c677834549297eb36243fe9149eb0be1add35178760c800b10873f8d366"
   }
 }
