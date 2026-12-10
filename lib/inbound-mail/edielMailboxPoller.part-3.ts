@@ -9,7 +9,7 @@ import { watchGridTerminationNotices } from "@/lib/customer-contracts/terminatio
 
 
 import type { InboundEngineRunResult } from './edielMailboxPoller.part-1'
-import { NO_ACTIVE_EDIEL_MAILBOX_ERROR, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
+import { NO_ACTIVE_EDIEL_MAILBOX_ERROR, edielMailboxLeaseMs, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
 import { ensureDiagnosticEdielMessagesForInboundEmails, listEdielMessageIdsForInboundEmails, listRecentParsedInboundEmailIds, logInboundPollRun, mapWithConcurrency, pollEdielMailbox, processQueuedInboundProcessingJobs } from './edielMailboxPoller.part-2'
 
 export async function runInboundEdielMailEngine(
@@ -65,13 +65,7 @@ export async function runInboundEdielMailEngine(
     );
   }
 
-  const eligibilityOptions = {
-    force,
-    includeLockedOlderThanMinutes: envInt(
-      "EDIEL_INBOUND_STALE_MAILBOX_LOCK_MINUTES",
-      30,
-    ),
-  };
+  const eligibilityOptions = { force, leaseMs: edielMailboxLeaseMs() };
   const { selected: mailboxes, due: dueMailboxes, skippedLocked, skippedNotDue } = selectDueEdielMailboxes(
     configuredMailboxes,
     eligibilityOptions,

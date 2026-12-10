@@ -13,6 +13,8 @@ const io = vi.hoisted(() => ({
   get: vi.fn(), from: vi.fn(), runtime: vi.fn(), rpc: vi.fn(), send: vi.fn(),
   readiness: vi.fn(), project: vi.fn(), provider: vi.fn(), realTransport: false,
 }))
+// Steg 4: the per-counterparty throttle is proven in ediel-s4-smtp-throttle-retention; here it admits.
+vi.mock('@/lib/ediel/transport/smtpThrottle', () => ({ isThrottleExemptEdielResponse: () => false, takeEdielSmtpToken: async () => ({ allowed: true, reason: 'token' }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: io.get }))
 vi.mock('@/lib/ediel/config', async importOriginal => ({
