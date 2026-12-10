@@ -43,3 +43,20 @@ export async function runDailyMeteringControl(input: { companyId: string; now?: 
   if (error) throw error
   return data as DailyMeteringControlResult
 }
+
+export type PermissionLifecycleSweepResult = { companyId: string; permissions: number; meteringValues: number; normalizedValues: number }
+
+/**
+ * Stänger tillstånd vid dygnsskiftet efter 327 och raderar mätvärden per
+ * tillstånd när tillståndets raderingstidsstämpel har passerats (matris v55 J1).
+ * Utan stämpel raderas ingenting.
+ */
+export async function runPermissionLifecycleSweep(input: { companyId: string; now?: Date }): Promise<PermissionLifecycleSweepResult> {
+  const now = input.now ?? new Date()
+  const { data, error } = await supabaseService.rpc('gridex_purge_permission_data_v1', {
+    p_company_id: input.companyId,
+    p_now: now.toISOString(),
+  })
+  if (error) throw error
+  return data as PermissionLifecycleSweepResult
+}

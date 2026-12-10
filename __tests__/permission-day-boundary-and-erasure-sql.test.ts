@@ -1,0 +1,112 @@
+// ediel-defect: G2-D-Z15-DYGNSSKIFTE, G2-RADERING-TILLSTAND (steg 9)
+// Matris v55 ES-07/BD-05: rapporteringen upphör vid nästa dygnsskifte efter
+// avslutat tillstånd (327 är inte exakt slut). J1: radering per tillstånd
+// styrs av raderingstidsstämpeln och sker inte utan den.
+// Migreringen 20261211000500 körs i PGlite; Z15-effektens UPDATE körs ordagrant
+// som i gridex_received_sources (20261001044351).
+import fs from 'node:fs'
+import path from 'node:path'
+import { PGlite } from '@electric-sql/pglite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+const root = path.resolve(import.meta.dirname, '..')
+const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261211000500_permission_day_boundary_and_erasure.sql'), 'utf8')
+
+const id = (n: number) => `d6150000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
+const A = id(1), B = id(2), PERMISSION = id(11), PERMISSION_B = id(12), SITE = id(21), SITE_B = id(22)
+const POINT = '735999000000000077'
+
+const fixture = `
+CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE TABLE public.metering_permissions (id uuid PRIMARY KEY, company_id uuid NOT NULL, status text NOT NULL, approved_end_at timestamptz, updated_at timestamptz);
+CREATE TABLE public.metering_permission_sites (id uuid PRIMARY KEY, company_id uuid NOT NULL, metering_permission_id uuid NOT NULL, facility_id text,
+  status text NOT NULL, end_date date, end_at timestamptz, permission_end_at timestamptz, updated_at timestamptz);
+CREATE TABLE public.metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, permission_id uuid, value_kwh numeric);
+CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, source_metering_value_id uuid);
+INSERT INTO public.metering_permissions VALUES ('${PERMISSION}', '${A}', 'active', NULL, now()), ('${PERMISSION_B}', '${B}', 'ended', NULL, now());
+INSERT INTO public.metering_permission_sites VALUES
+  ('${SITE}', '${A}', '${PERMISSION}', '${POINT}', 'active', NULL, NULL, NULL, now()),
+  ('${SITE_B}', '${B}', '${PERMISSION_B}', '${POINT}', 'ended', NULL, NULL, NULL, now());
+`
+
+// Z15-effektens uppdatering, ordagrant ur gridex_received_sources.
+const z15Effect = (endTime: string) => db.query(`UPDATE public.metering_permission_sites SET end_date=CASE WHEN end_at IS NULL OR $1::timestamptz<end_at THEN ($1::timestamptz AT TIME ZONE 'Europe/Stockholm')::date ELSE end_date END,end_at=least(end_at,$1::timestamptz),permission_end_at=$1::timestamptz,status=CASE WHEN $1::timestamptz>now() THEN status ELSE 'ended' END,updated_at=now()
+    WHERE company_id=$2 AND metering_permission_id=$3 AND facility_id=$4`, [endTime, A, PERMISSION, POINT])
+
+let db: PGlite
+beforeEach(async () => {
+  db = new PGlite()
+  await db.exec(fixture)
+  await db.exec(migration)
+})
+afterEach(async () => { await db.close() })
+
+const site = async () => (await db.query<{ status: string; end_at: Date; permission_end_at: Date }>(
+  `SELECT status, end_at, permission_end_at FROM public.metering_permission_sites WHERE id = $1`, [SITE])).rows[0]
+
+describe('G2-D-Z15-DYGNSSKIFTE: tillståndet upphör vid nästa dygnsskifte efter 327', () => {
+  it('flyttar slutet till nästa svenska midnatt och behåller 327', async () => {
+    // 327 = 2027-03-10 14:00 svensk tid; dygnsskiftet är 2027-03-11 00:00 (+01).
+    await z15Effect('2027-03-10T14:00:00+01:00')
+    expect(await site()).toEqual({ status: 'active', end_at: new Date('2027-03-10T23:00:00Z'), permission_end_at: new Date('2027-03-10T13:00:00Z') })
+  })
+
+  it('327 vid midnatt står kvar', async () => {
+    await z15Effect('2027-03-11T00:00:00+01:00')
+    expect((await site()).end_at).toEqual(new Date('2027-03-10T23:00:00Z'))
+  })
+
+  it('platsen och tillståndet förblir aktiva tills dygnsskiftet har passerats', async () => {
+    // 327 tidigare i dag: Z15-effekten vill sätta 'ended' direkt.
+    const today = (await db.query<{ at: string }>(`SELECT (date_trunc('day', now() AT TIME ZONE 'Europe/Stockholm') + interval '1 minute') AT TIME ZONE 'Europe/Stockholm' AS at`)).rows[0].at
+    await z15Effect(new Date(today).toISOString())
+    expect((await site()).status).toBe('active')
+    await db.query(`UPDATE public.metering_permissions SET status = 'ended' WHERE id = $1`, [PERMISSION])
+    expect((await db.query<{ status: string }>(`SELECT status FROM public.metering_permissions WHERE id = $1`, [PERMISSION])).rows[0].status).toBe('active')
+    // Efter dygnsskiftet stänger det dagliga svepet både platsen och tillståndet.
+    await db.query(`SELECT public.gridex_purge_permission_data_v1($1, now() + interval '2 days')`, [A])
+    expect((await site()).status).toBe('ended')
+    expect((await db.query<{ status: string }>(`SELECT status FROM public.metering_permissions WHERE id = $1`, [PERMISSION])).rows[0].status).toBe('ended')
+  })
+
+  it('ett 327 som redan passerat dygnsskiftet avslutar direkt', async () => {
+    await z15Effect('2026-01-10T14:00:00+01:00')
+    expect((await site()).status).toBe('ended')
+  })
+})
+
+describe('G2-RADERING-TILLSTAND: radering per tillstånd enligt raderingstidsstämpeln (J1)', () => {
+  beforeEach(async () => {
+    await db.exec(`UPDATE public.metering_permissions SET status = 'ended' WHERE id = '${PERMISSION}';
+      INSERT INTO public.metering_values (id, company_id, permission_id, value_kwh) VALUES
+        ('${id(31)}', '${A}', '${PERMISSION}', 1), ('${id(32)}', '${A}', NULL, 1), ('${id(33)}', '${B}', '${PERMISSION_B}', 1);
+      INSERT INTO public.normalized_metering_values (company_id, source_metering_value_id) VALUES ('${A}', '${id(31)}'), ('${A}', '${id(32)}');`)
+  })
+
+  it('raderar ingenting utan stämpel', async () => {
+    const result = (await db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1) AS r`, [A])).rows[0].r
+    expect(result).toMatchObject({ permissions: 0, meteringValues: 0 })
+    expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.metering_values`)).rows[0].n).toBe(3)
+  })
+
+  it('raderar inte före stämpeln', async () => {
+    await db.exec(`UPDATE public.metering_permissions SET data_erase_at = now() + interval '1 day' WHERE id = '${PERMISSION}'`)
+    const result = (await db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1) AS r`, [A])).rows[0].r
+    expect(result.permissions).toBe(0)
+  })
+
+  it('raderar tillståndets värden efter stämpeln, bara i bolaget och bara under tillståndet', async () => {
+    await db.exec(`UPDATE public.metering_permissions SET data_erase_at = now() - interval '1 minute' WHERE id IN ('${PERMISSION}', '${PERMISSION_B}')`)
+    const result = (await db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1) AS r`, [A])).rows[0].r
+    expect(result).toMatchObject({ permissions: 1, meteringValues: 1, normalizedValues: 1 })
+    const left = (await db.query<{ id: string }>(`SELECT id FROM public.metering_values ORDER BY id`)).rows.map(row => row.id)
+    expect(left).toEqual([id(32), id(33)])
+    expect((await db.query<{ erased: boolean }>(`SELECT data_erased_at IS NOT NULL AS erased FROM public.metering_permissions WHERE id = $1`, [PERMISSION])).rows[0].erased).toBe(true)
+    // Idempotent: en andra körning gör ingenting.
+    expect((await db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1) AS r`, [A])).rows[0].r.permissions).toBe(0)
+  })
+
+  it('kräver bolag', async () => {
+    await expect(db.query(`SELECT public.gridex_purge_permission_data_v1(NULL)`)).rejects.toThrow(/company_required/)
+  })
+})
