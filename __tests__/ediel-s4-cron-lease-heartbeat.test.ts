@@ -66,13 +66,13 @@ describe('Steg 4: Ediel cron tolerates deploys', () => {
     expect(heartbeat.beats()).toBe(3)
   })
 
-  // The production deployment never schedules a test-environment poller
-  // (auth-outage-cron-production-safety). The drift alarms therefore run for
-  // production only; an unscheduled test mailbox must not raise a standing alarm.
-  it('the production mailbox and the production drift alarms are scheduled crons; the test mailbox is not', () => {
+  // Steg 8: the test mailbox is scheduled behind the inbound environment gate
+  // (auth-outage-cron-production-safety). The drift alarms still run for
+  // production only.
+  it('both mailboxes and the production drift alarms are scheduled crons', () => {
     const vercel = JSON.parse(readFileSync(`${root}/vercel.json`, 'utf8')) as { crons: Array<{ path: string }> }
     const paths = vercel.crons.map((cron) => cron.path)
-    expect(paths).not.toContain('/api/internal/inbound-mail/cron?environment=test')
+    expect(paths).toContain('/api/internal/inbound-mail/cron?environment=test')
     expect(paths).toContain('/api/internal/inbound-mail/cron?environment=production')
     expect(paths).toContain('/api/cron/ediel/drift-alarms?environment=production')
     expect(paths.filter((path) => path.startsWith('/api/cron/ediel/drift-alarms'))).toHaveLength(1)

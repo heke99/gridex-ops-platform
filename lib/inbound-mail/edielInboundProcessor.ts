@@ -33,6 +33,11 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseAiBiTechnicalFile } from '@/lib/ediel/aiListFormat'
 import { registerInboundCanonicalMessage } from '@/lib/ediel/core/kernel'
+import { decideInboundEnvironmentGate, inboundEnvironmentGateReport, TEST_ENVIRONMENT_MATCH_STATUS } from '@/lib/ediel/inbound/environmentGate'
+import { applyInboundServiceCheckModes, checkInboundInterchangeService } from '@/lib/ediel/core/inboundServiceChecks'
+import { planOmbudContrl } from '@/lib/ediel/ack/ombudContrl'
+import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 
 type TestCenterTenantBinding = {
   companyId: string
@@ -182,12 +187,36 @@ async function readVerifiedSmimeAcknowledgement(row: Record<string, unknown>, ra
   return parsed
 }
 
+async function observeInterchangeService(input: {
+  inboundEmailMessageId: string
+  environment: EdielEnvironment
+  parsed: ParsedEdifactEnvelope
+}): Promise<Record<string, unknown>> {
+  const reuse = await findInterchangeReferenceReuse({ inboundEmailMessageId: input.inboundEmailMessageId,
+    environment: input.environment, senderEdielId: input.parsed.senderEdielId,
+    interchangeReference: input.parsed.interchangeReference }).catch(() => [])
+  const checks = applyInboundServiceCheckModes([...checkInboundInterchangeService(input.parsed.rawPayload), ...reuse])
+  const transportReference = `GXC${createHash('sha256').update(input.inboundEmailMessageId).digest('hex').slice(0, 11).toUpperCase()}`
+  const plan = input.parsed.messageFamily === 'CONTRL' ? null : planOmbudContrl({ rawPayload: input.parsed.rawPayload,
+    serviceChecks: checks, interchangeReference: transportReference, messageReference: '1' })
+  return {
+    version: 1,
+    findings: checks.findings.map(item => ({ defectId: item.defectId, code: item.code, mode: checks.rejecting.includes(item) ? 'aktiv' : 'logg' })),
+    ombudContrl: plan?.status === 'planned'
+      ? { status: 'planned', sent: false, outcome: plan.outcome, sender: plan.sender, receiver: plan.receiver,
+        rejectingDefectIds: plan.rejectingDefectIds, loggedDefectIds: plan.loggedDefectIds }
+      : plan ? { status: plan.status, reason: plan.reason, sent: false } : null,
+  }
+}
+
 export async function processInboundEmailMessage(input: {
   inboundEmailMessageId: string
   actorUserId?: string | null
   testCenterTenantBinding?: TestCenterTenantBinding | null
   expectedEnvironment?: EdielEnvironment
   lease?: InboundLeaseReceipt
+  /** Native proof harness only; see lib/ediel/inbound/environmentGate.ts. */
+  allowTestEnvironmentBusinessEffects?: boolean
 }): Promise<{ status: string; companyId: string | null; parseResultId: string | null; ackOriginal?: { edielMessageId: string; mailboxId: string; environment: string } }> {
   const { data, error } = await supabaseService
     .from('inbound_email_messages')
@@ -362,7 +391,9 @@ export async function processInboundEmailMessage(input: {
       senderName: technical.header.networkName, receiverName: technical.header.supplierName,
       senderEmail: text(row.from_address), receiverEmail: text(row.to_address),
       rawPayload: source.raw, fileName: text(source.filename), mimeType: 'text/csv',
-      parsedPayload: { importedVia: 'imap', inboundEmailMessageId: input.inboundEmailMessageId },
+      parsedPayload: { importedVia: 'imap', inboundEmailMessageId: input.inboundEmailMessageId,
+        ...inboundEnvironmentGateReport(decideInboundEnvironmentGate(row.environment, {
+          allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects })) },
       requiresContrl: false, requiresAperak: false, contrlStatus: 'not_required', aperakStatus: 'not_required', utiltsErrStatus: 'not_required',
     } })
     await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId,
@@ -441,6 +472,18 @@ export async function processInboundEmailMessage(input: {
     return { status: 'manual_review', companyId, parseResultId: null }
   }
 
+  // CONTRL på ombudsnivå: kuvert- och tjänstekontroller och den planerade
+  // tekniska kvittensen med vänd UNB, innan bolaget är känt. Nya avvisningar
+  // står i läget 'logg' och sparas på tolkningsraden; inget skickas här.
+  const interchangeService = await observeInterchangeService({
+    inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed })
+
+  // Miljöspärren: ett original i testmiljön lagras och kvitteras, men ger
+  // inga affärseffekter. Beslutet fattas här, en gång, och följer originalet.
+  const environmentGate = decideInboundEnvironmentGate(environment, {
+    allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects,
+  })
+
   const mailboxId =
     typeof row.ediel_mailbox_id === 'string'
       ? row.ediel_mailbox_id
@@ -494,6 +537,7 @@ export async function processInboundEmailMessage(input: {
     parsed,
     tenantResolution: tenant.shared,
     recoveredSmime: Boolean(recovery),
+    interchangeService,
   })
 
   if (tenant.status !== 'resolved' || !tenant.companyId) {
@@ -565,6 +609,7 @@ export async function processInboundEmailMessage(input: {
       actorUserId: recovery?.actorUserId ?? input.actorUserId ?? null,
       tenantResolution: tenant.shared,
       recovery,
+      inboundEnvironmentGate: environmentGate,
     })
 
     await updateInboundEmailProcessingStatus({
@@ -586,10 +631,26 @@ export async function processInboundEmailMessage(input: {
   }
 
   const safeMatch = outboundMatch.status === 'matched'
-  const matchStatus = safeMatch ? 'matched' : outboundMatch.status
+  const matchStatus = environmentGate ? TEST_ENVIRONMENT_MATCH_STATUS : safeMatch ? 'matched' : outboundMatch.status
 
   try {
-    if (safeMatch) {
+    if (environmentGate) {
+      // Lagras och kvitteras: originalet sparas med spärren. Ingen
+      // statusuppdatering, inget affärsflöde och ingen matchningsuppgift.
+      const edielMessageId = await createInboundEdielMessage({
+        actorUserId: input.actorUserId,
+        companyId: tenant.companyId,
+        environment,
+        inboundEmailMessageId: input.inboundEmailMessageId,
+        parseResultId,
+        parsed,
+        outboundMatch,
+        meteringPointMatch,
+        tenantResolution: tenant.shared,
+        inboundEnvironmentGate: environmentGate,
+      })
+      if (!edielMessageId) throw new Error('ediel_inbound_original_persistence_required')
+    } else if (safeMatch) {
       await applySafeInboundStatusUpdate({
         companyId: tenant.companyId,
         environment,
@@ -680,10 +741,10 @@ export async function processInboundEmailMessage(input: {
   await updateInboundEmailProcessingStatus({
     inboundEmailMessageId: input.inboundEmailMessageId,
     companyId: tenant.companyId,
-    status: safeMatch ? 'processed' : 'manual_review',
+    status: safeMatch || environmentGate ? 'processed' : 'manual_review',
     matchStatus,
-    matchPayload,
+    matchPayload: environmentGate ? { ...matchPayload, inboundEnvironmentGate: environmentGate } : matchPayload,
   })
 
-  return { status: safeMatch ? 'processed' : 'manual_review', companyId: tenant.companyId, parseResultId }
+  return { status: safeMatch || environmentGate ? 'processed' : 'manual_review', companyId: tenant.companyId, parseResultId }
 }

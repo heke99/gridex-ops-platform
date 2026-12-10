@@ -1,3 +1,4 @@
+import { inboundEnvironmentGateReport, TEST_ENVIRONMENT_MATCH_STATUS, type InboundEnvironmentGate } from '@/lib/ediel/inbound/environmentGate'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
 import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
@@ -133,6 +134,7 @@ async function persistInboundAck(input: {
   meteringPointMatch: InboundEntityMatch
   tenantResolution?: InboundTenantResolution | null
   recovery?: RetainedSmimeAck | null
+  inboundEnvironmentGate?: InboundEnvironmentGate | null
 }): Promise<InboundAckPersistence> {
   const classification = classifyAckForPersistence(input.parsed)
   const matched = input.outboundMatch.status === 'matched'
@@ -180,6 +182,7 @@ async function persistInboundAck(input: {
       status: invalid ? 'invalid_ack_manual_review' : 'canonical_ack_classified',
       canonicalAck: classification,
       tenantResolution,
+      ...inboundEnvironmentGateReport(input.inboundEnvironmentGate),
     },
     tenant_resolution_status: 'tenant_resolved',
     business_match_status: matched ? 'matched' : 'business_unresolved',
@@ -562,6 +565,8 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
   actorUserId?: string | null
   tenantResolution?: InboundTenantResolution | null
   recovery?: RetainedSmimeAck | null
+  /** S1 environment gate: the ACK is stored, never applied to an outbound flow. */
+  inboundEnvironmentGate?: InboundEnvironmentGate | null
 }): Promise<{ status: 'processed' | 'manual_review'; matchStatus: string; inboundEdielMessageId: string | null }> {
   const classification = classifyAckForPersistence(input.parsed)
   if (classification.outcome === 'not_ack') throw new Error('canonical_inbound_ack_handler_received_non_ack')
@@ -571,6 +576,12 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
   const persistence = countMismatch ? null : await persistInboundAck({ ...input, receivedAt })
   const inboundEdielMessageId = persistence?.id ?? null
   const safelyCorrelated = input.outboundMatch.status === 'matched' && Boolean(input.outboundMatch.entityId)
+
+  // Miljöspärren: en kvittens i testmiljön lagras men tillämpas aldrig på
+  // utgående begäran, leverantörsbyte eller nätägarbegäran.
+  if (input.inboundEnvironmentGate && persistence?.status !== 'identity_conflict') {
+    return { status: 'processed', matchStatus: TEST_ENVIRONMENT_MATCH_STATUS, inboundEdielMessageId }
+  }
 
   if (persistence?.status === 'identity_conflict') {
     await createInboundMailTask({
