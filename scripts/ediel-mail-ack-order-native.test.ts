@@ -57,7 +57,14 @@ async function sentChain() {
     await deliverRaw(edifactMail({messageId: `${randomUUID()}@example.invalid`, edifact: raw}))
     const engine = await runInboundEdielMailEngine({companyId: f.companyId, environment: 'test', mailboxId, force: true, allowMissingMailboxConfig: true, actorUserId: f.actorUserId})
     expect(engine).toMatchObject({storedEmails: 1, failedJobs: 0})
-    return state(f)
+    const now = state(f)
+    if (engine.debug.autoProcessErrors.length > 0 || now.orig.status === 'failed') console.error('[ack-order-diag]', JSON.stringify({
+      autoProcessErrors: engine.debug.autoProcessErrors, recovered: engine.debug.autoProcessedEdielMessages, state: now,
+      jobs: sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('st',status,'step',step,'attempts',attempts_count,'err',error_message) ORDER BY created_at),'[]') FROM public.inbound_processing_jobs WHERE company_id=${literal(f.companyId)} OR company_id IS NULL AND created_at > now() - interval '2 minutes'`),
+      correlations: sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('fam',ack_family,'o',ack_outcome,'scope',ack_scope)),'[]') FROM gridex_ack_authority.source_correlations WHERE source_message_id=${literal(f.originalZ03.id)}`),
+      scopes: sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('fam',ack_family,'o',outcome,'scope',ack_scope)),'[]') FROM gridex_ack_authority.scope_outcomes WHERE source_message_id=${literal(f.originalZ03.id)}`),
+    }))
+    return now
   }
   return {f, receive}
 }
