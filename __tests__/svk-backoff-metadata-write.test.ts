@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- finite stateful import-run port */
-// masterplan: JOBS-03
+// JOBS-03 (audit 2026-12-02; not a masterplan ID):
 // Follow-up to PR #1347: a failed write of the reconciliation backoff metadata
 // (attempt counter / last attempt time) must fail the run, not be swallowed.
 // Otherwise the counter never advances and the bounded retry never reaches needs_review.

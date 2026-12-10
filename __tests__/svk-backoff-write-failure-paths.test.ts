@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- finite stateful import-run port */
-// masterplan: JOBS-03
+// JOBS-03 (audit 2026-12-02; not a masterplan ID):
 // Review follow-up on PR #1355: when a reconciliation bookkeeping write fails, the run
 // must stay retryable (import path) and the retry must stay bounded (retry path).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
