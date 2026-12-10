@@ -88,8 +88,8 @@ Granskningen gjordes i två omgångar. Varje granskare var en egen session utan 
 | A-6 | bör rättas | 3 737 KÄLLA- och HÄRLEDD-rader citerar bara 26.A, saknar utgåva och slutdatum. | **Bedömt rad för rad utan ändring**, se nästa avsnitt och `BEDOMNING_26A_v55.tsv`. Raderna får inte slutdatum: de nämner inget av det som 27.A ändrar, och ett slutdatum skulle ta bort regler som fortsätter gälla. Att oförändringen vilar på textjämförelsen och inte på citat i varje rad står kvar som begränsning (K3). |
 | A-7 | bör rättas | Rader med dubbel utgåva delar ett och samma 27.A-citat; 13 `FK-AP-PRODAT-*` saknar 27.A-hänvisning. | **Delvis rättat** genom B-7 (Z04D- och Z10M-raderna citerar nu 27.A-fältkatalogens rad för sitt fält). Z06-kombinationerna för fält 217 och de 13 `FK-AP-PRODAT-*` står kvar med det allmänna citatet (K3). |
 | A-8 | bör rättas | 41 regelrader för S19-varianten saknade startdatum. | **Rättat (S5-01):** 44 rader (också tre INFO-rader i samma flik) gäller från 2027-04-01. Ny kontroll `s19_variant_fore_2027_04_01`. |
-| A-9 | bör rättas | `P27-PF-Z04A-260` flyttades till 2027-07-01 med grundkravet, så fliken saknade fält 260 i Z04A under april–juni. | **Rättat (S5-06):** ny rad `P27-PF-Z04A-260-TOM-2027-06-30` (BESLUT) med grundkravet utan rollprövning. Ny kontroll `z04a_260_tackt_fran_2027_04_01`. |
-| A-10 | bör rättas | `FK-P27-PF-Z04A-260`: "tas alltid emot" gick inte ihop med ERC 42 från 2027-04-01. | **Rättat (S5-07):** undantaget gäller bara rollbrist. `Z04AZ25-K-F260-CONTENT` är inte ändrad; den gäller ett fastställt fältfel, inte rollen. |
+| A-9 | bör rättas | `P27-PF-Z04A-260` flyttades till 2027-07-01 med grundkravet, så fliken saknade fält 260 i Z04A under april–juni. | **Rättat (S5-06):** ny rad `P27-PF-Z04A-260-TOM-2027-06-30` (BESLUT) med grundkravet, först utan rollprövning; efter ägarbeslut 2026-12-10 med områdesprövningen för anvisad leverantör. Ny kontroll `z04a_260_tackt_fran_2027_04_01`. |
+| A-10 | bör rättas | `FK-P27-PF-Z04A-260`: "tas alltid emot" gick inte ihop med ERC 42 från 2027-04-01. | **Rättat (S5-07):** undantaget gällde bara rollbrist; efter ägarbeslut 2026-12-10 bara sistahandsrollen. `Z04AZ25-K-F260-CONTENT` är inte ändrad; den gäller ett fastställt fältfel, inte rollen. |
 | A-11 | notering | Kolumnen Giltig från i `Z04A-BILATERAL-FRAN-2027-07-01`; 12 rader med 27.A-ID utan startdatum; `Svk5`; lagrummet i `Svk5-FRAN-2027-07-01`; 86 rader med 27.A-utgåva som bara citerar 26.A. | **Rättat (S5-08):** kolumnen och de 12 startdatumen (ny kontroll `utgava_27a_fore_2027_04_01`). `Svk5` är rätt som den står (raden gäller 2027-04-01–06-30). Lagrummet 11 kap. 22–28 §§ gäller förlorat balansansvar och är inte ändrat (K2). De 86 raderna står kvar (K3). |
 | A-12 | notering | 157 rader med E74 eller S07 utanför M6:s lista saknar `hantering`; M11 behandlar nätets rapportfrister olika. | **Inte rättat.** M6:s lista är fyndets avgränsning; märkningen utanför listan tas i steg 6. Rapportfristerna är rättade genom B-6. |
 | B-1 | bör rättas | Tre APERAK-rader krävde E2SE6A utan slutdatum. | **Rättat (B, N11):** två rader delade med mottagningsrad till 2027-04-14; `MSG-P-APERAK` anger båda profilerna. |
@@ -178,7 +178,20 @@ Granskare D prövade skillnaden mellan `8d92fe0f4` och `ef6ff50df`, skrivskyddat
 
 ### Ändringar efter granskningen: ägarbeslut 2026-12-10
 
-Granskarna godkände data i `ef6ff50df` (versions-id `regelmatris-v55-omg20-76d5b350e06e`). Därefter är tre rader ändrade efter ägarbeslut 2026-12-10 (fynd-id `BESLUT-2026-12-10`, se `AGARBESLUT_v55.md`): `P27-PF-Z04A-260-TOM-2027-06-30` och `FK-P27-PF-Z04A-260` (Ä12, områdesprövningen för anvisad leverantör gäller även april–juni 2027) och `V48-U02` (Ä13, från 2027-04-01, granskare D:s fynd D-9). **Dessa tre rader är inte prövade av någon oberoende granskare.** Alla kontroller är OK efter ändringen. Den låsta exportens versions-id står i `EXPORT_v55.json`.
+Granskarna godkände data i `ef6ff50df` (versions-id `regelmatris-v55-omg20-76d5b350e06e`). Därefter är tre rader ändrade efter ägarbeslut 2026-12-10 (fynd-id `BESLUT-2026-12-10`, se `AGARBESLUT_v55.md`): `P27-PF-Z04A-260-TOM-2027-06-30` och `FK-P27-PF-Z04A-260` (Ä12, områdesprövningen för anvisad leverantör gäller även april–juni 2027) och `V48-U02` (Ä13, från 2027-04-01, granskare D:s fynd D-9). Alla kontroller är OK efter ändringen. Den låsta exportens versions-id står i `EXPORT_v55.json`.
+
+**Granskare E** (ny oberoende, skrivskyddad session) prövade de tre raderna på `f3bfa0cad` mot ägarbeslutet och citaten. **Samlat utfall: GODKÄND MED ANMÄRKNINGAR.** Innehållet i alla tre rader följer beslutet och Bilaga 4 s. 125; ingen avvisning för sistahandsrollen före 2027-07-01; perioderna för fält 260 i Z04A ansluter utan lucka eller överlapp; exakt dessa tre rader skiljer mot `ef6ff50df`; `--kontrollera` identiskt med 31 kontroller OK.
+
+| Fynd | Allvar | Vad | Åtgärd |
+|---|---|---|---|
+| E-1 | bör rättas | Ändringen i `P27-PF-Z04A-260-TOM-2027-06-30` låg bara i den omskrivna S5-06-posten, så raden hittades inte under `BESLUT-2026-12-10`. | **Rättat:** raden har `BESLUT-2026-12-10` i `andringar_v55` och en egen post med före- och eftervärde för regeln. |
+| E-2 | bör rättas | S5-07-posten för `FK-P27-PF-Z04A-260` var omskriven och dess motiv sa emot texten. | **Rättat:** S5-07-posten är återställd, och ändringen efter beslutet har en egen post. |
+| E-3 | notering | `FK-P27-PF-Z04A-260`: `kalla_citat` saknar Bilaga 4-citatet, och byggregeln nämner sistahandsleverantör redan från 2027-04-01. | **Inte rättat.** Nästa matrisomgång. |
+| E-4 | notering | `V48-U02`: `sakerhet_grund` nämner inte beslutet. | **Inte rättat.** Datumet är spårbart via ändringsposten. |
+
+Rättelserna av E-1 och E-2 ändrar bara ändringsloggen och fältet `andringar_v55` i en rad; inget regelinnehåll är ändrat efter E:s granskning.
+
+Rader som enligt E säger emot beslutet för april–juni 2027 och ska skrivas om i nästa matrisomgång: `MSG-P-Z04A`, `Z04AZ25-R-A-BIL`, `Z04AZ25-K-F260-A-ROLE` (säger uttryckligen att rollbrist i 260 inte ger avvisning), `Z04A-BILATERAL`, `V32-AK-Z04A-OTHER-BILAT`, `Svk5` och provet `V32-WIRE-SYN-P26-Z04A` ("tas alltid emot"). B4-grunden "fält 260 från 2027-07-01" ska ses över i `P27-PF-Z04A-260`, `P27-PF-Z04A-260-LUCKA`, `V32-S-01-LUCKA` och `Z04A-P27-ACK`; ingen av dem gäller före 2027-07-01. `Z04A-BILAT-CLARIFICATION` (Ä4) och `Z04AZ25-K-F260-CONTENT` stäms av samtidigt.
 
 ## Sammanfattning
 

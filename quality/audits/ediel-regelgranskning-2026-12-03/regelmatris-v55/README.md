@@ -2,7 +2,7 @@
 
 Omgång 20 är steg 5 i rättningsplanen (`../rattningsplan-2026-12-07/RATTNINGSPLAN.md`). Den rättar matrisfynden M1–M11 (`../jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md`) och N01–N22 (`../granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md`) i byggmatris v54, och avgör kvittensens version under övergången 2027-04-01–04-14 (D35). Rättelserna efter granskningen av PR #1338 och efter slutgranskningen i steg 5 (`GRANSKNING_v55.md`, fynd-id S5-nn) är införda. Öppna punkter för ägaren står i `AGARBESLUT_v55.md`. Allt är dokumentarbete: ingen produktionskod och ingen sändning.
 
-Versions-id: `regelmatris-v55-omg20-4674665df188`. Status: **låst** (`last: true` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
+Versions-id: `regelmatris-v55-omg20-47eec4ab1a66`. Status: **låst** (`last: true` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
 
 ## Filer
 
@@ -11,7 +11,7 @@ Versions-id: `regelmatris-v55-omg20-4674665df188`. Status: **låst** (`last: tru
 | `regler_v55.jsonl.gz` | Matrisen, en post per rad (49934 rader). Samma fält som v54 plus `utgava`, `ansvar`, `gridex_del`, `hantering` och `andringar_v55`. |
 | `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (3969 rader, varav 491 flyttade i omgång 20). |
 | `regler_v55_meta.json` | Metadata och fältbeskrivning. |
-| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32527 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
+| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32529 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
 | `BEDOMNING_26A_v55.tsv` | Bedömning per rad av de 4453 rader som citerar 26.A utan 26.A-ID och slutdatum: klass, träffade termer och skäl. |
 | `GRANSKNING_v55.md` | Slutgranskningen i steg 5: de två oberoende granskarna, utfall per ID och vad som rättades. Skrivs för hand. |
 | `AGARBESLUT_v55.md` | Öppna punkter som kräver ägarbeslut, med rekommendation, och ägarbesluten 2026-12-08. Skrivs för hand. |
@@ -96,10 +96,10 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | S5-03 | 5 | M1: förbehållet att syntaxfelet avvisar hela utbytet står nu i alla fält som har ett annat fältavsteg med ERC. |
 | S5-04 | 18 | M2 utanför listan: fält 316 (R) i Z14 och Z15, kontroll frivillig, också i 27.A-raderna. |
 | S5-05 | 2 | UTILTS fält 226: inga kontroller görs av fältet; felkoderna 41/226 och 42/226 borttagna. |
-| S5-06 | 1 | Ny rad för fält 260 i Z04A 2027-04-01–06-30 (grundkravet utan rollprövning), så att fliken PRODAT 27A per undertyp täcker perioden. |
-| S5-07 | 1 | FK-P27-PF-Z04A-260: "tas alltid emot" preciserat till att gälla rollbrist; fältfel gäller från 2027-04-01. |
+| S5-06 | 1 | Ny rad för fält 260 i Z04A 2027-04-01–06-30, så att fliken PRODAT 27A per undertyp täcker perioden. Efter ägarbeslut 2026-12-10 prövas området för anvisad leverantör i perioden. |
+| S5-07 | 1 | FK-P27-PF-Z04A-260: "tas alltid emot" preciserat; fältfel gäller från 2027-04-01. Efter ägarbeslut 2026-12-10 gäller undantaget bara sistahandsrollen. |
 | S5-08 | 13 | 27.A-rader utan startdatum gäller från 2027-04-01; kolumnen Giltig från i Z04A-BILATERAL-FRAN-2027-07-01 rättad. |
-| BESLUT-2026-12-10 | 2 | Ägarbeslut 2026-12-10: områdesprövningen av fält 260 för anvisad leverantör i Z04A gäller även april–juni 2027 (Ä12); V48-U02 från 2027-04-01 (Ä13). |
+| BESLUT-2026-12-10 | 3 | Ägarbeslut 2026-12-10: områdesprövningen av fält 260 för anvisad leverantör i Z04A gäller även april–juni 2027 (Ä12, P27-PF-Z04A-260-TOM-2027-06-30 och FK-P27-PF-Z04A-260); V48-U02 från 2027-04-01 (Ä13). |
 | S5-09 | 1 | V02 (välj 26.A r4 och E2SE6A) gäller 2026-04-01–2027-03-31; V03 tar över från 2027-04-01. |
 | S5-10 | 9 | Nio rader om S19-varianterna (Z13S, Z14S, Z15S, Z18S) utanför fliken gäller från 2027-04-01. |
 | S5-11 | 33 | Meddelandebeskrivningarna MSG-P-* utan slutdatum anger båda utgåvorna i stället för "Gällande 26.A r4". |
