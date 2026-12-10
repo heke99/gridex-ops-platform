@@ -1,0 +1,24 @@
+{
+ "version": "regelmatris v57, omgång 22",
+ "skapad": "2026-12-10",
+ "bas": "regelmatris v56, omgång 21",
+ "antal": 49932,
+ "fil": "regler_v57.jsonl.gz",
+ "nya_falt": {
+  "andringar_v57": "Fynd-id (U-1, U-2, F316-R, F316-D) i omgång 22."
+ },
+ "sakerhet": {
+  "BESLUT": 75,
+  "GRIDEX": 962,
+  "HÄRLEDD": 7590,
+  "INFO": 4406,
+  "KÄLLA": 31721,
+  "LUCKA": 22,
+  "PROV": 5156
+ },
+ "utanfor": {
+  "antal": 3980,
+  "andrat": "nej"
+ },
+ "andringsposter": 522
+}
