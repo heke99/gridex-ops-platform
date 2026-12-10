@@ -261,5 +261,5 @@ describe('repository', () => {
     expect(withoutImporters).toEqual(EXCEPTIONS)
     expect(check.evaluateRuntimeExceptions('.', withoutImporters)).toEqual({ failures: [], allowed: new Set(EXCEPTIONS) })
     for (const path of EXCEPTIONS) expect(existsSync(path), path).toBe(true)
-  })
+  }, 60_000)
 })

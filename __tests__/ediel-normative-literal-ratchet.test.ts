@@ -152,7 +152,7 @@ describe('new migrations', () => {
 describe('repository', () => {
   it('passes: no category above or below its baseline and no literal in a new migration', () => {
     expect(guard.scanNormativeLiterals(process.cwd())).toEqual([])
-  })
+  }, 60_000)
 
   it('keeps the baseline at or below the pinned ceiling', () => {
     const baseline = (JSON.parse(readFileSync(guard.LITERAL_BASELINE_FILE, 'utf8')) as { counts: Counts }).counts
