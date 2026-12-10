@@ -1,9 +1,8 @@
 // ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST
 // Kontrollerar att varje matris-ID och varje citat i registret finns ordagrant i
-// regelmatris v54 eller i det angivna dokumentet. Utdraget i quality/sources
-// prövas alltid. Hela exporten och planen prövas när granskningskatalogen finns;
-// finns katalogen men en fil saknas eller avviker, failar testet.
-// TODO(#1339): ta bort skipIf när granskningskatalogen finns på main.
+// regelmatris v54 eller i det angivna dokumentet. Utdraget i quality/sources,
+// hela exporten och planen i granskningskatalogen prövas alltid; saknas
+// katalogen eller en fil, eller avviker en fil, failar testet.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -25,10 +24,7 @@ type Rad = Record<string, unknown> & { id: string; kalla_dokument: string; kalla
 const ROOT = path.resolve(__dirname, '..')
 const AUDIT = 'quality/audits/ediel-regelgranskning-2026-12-03'
 // Lokalt kan granskningskatalogen anges med EDIEL_AUDIT_DIR (t.ex. en annan arbetskopia).
-// Är variabeln satt krävs katalogen: testerna körs och failar om den saknas.
-const uttryckligAuditDir = process.env.EDIEL_AUDIT_DIR !== undefined
 const auditDir = process.env.EDIEL_AUDIT_DIR ?? path.join(ROOT, AUDIT)
-const hoppaOver = !uttryckligAuditDir && !existsSync(auditDir)
 const iAudit = (relative: string) =>
   relative.startsWith(`${AUDIT}/`) ? path.join(auditDir, relative.slice(AUDIT.length + 1)) : path.join(ROOT, relative)
 
@@ -68,11 +64,11 @@ describe('registret mot regelmatris v54', () => {
     }
   })
 
-  it.runIf(uttryckligAuditDir)('EDIEL_AUDIT_DIR pekar på en befintlig katalog', () => {
+  it('granskningskatalogen finns', () => {
     expect(existsSync(auditDir), auditDir).toBe(true)
   })
 
-  it.skipIf(hoppaOver)('källor med fil citeras ordagrant ur filen', () => {
+  it('källor med fil citeras ordagrant ur filen', () => {
     const medFil = kallor.filter(({ kalla }) => kalla.fil)
     expect(medFil.length).toBeGreaterThan(0)
     for (const { rule, kalla } of medFil) {
@@ -80,7 +76,7 @@ describe('registret mot regelmatris v54', () => {
     }
   })
 
-  it.skipIf(hoppaOver)('utdraget stämmer med hela exporten (regler_v54.jsonl.gz)', () => {
+  it('utdraget stämmer med hela exporten (regler_v54.jsonl.gz)', () => {
     const gz = readFileSync(iAudit(utdrag.export.fil))
     expect(createHash('sha256').update(gz).digest('hex')).toBe(utdrag.export.sha256)
     const alla = gunzipSync(gz)
