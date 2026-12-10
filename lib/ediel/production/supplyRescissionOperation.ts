@@ -1,6 +1,7 @@
 import {supabaseService} from '@/lib/supabase/service'
 import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import type {resolveCanonicalOutboundContext} from '@/lib/ediel/core/kernel'
+import {socialServicesGaps} from '@/lib/customer-legal/gates'
 
 export type SupplyRescissionBasis=Readonly<{status:'authorized';version:1;owner:'immutable-national-supply-rescission-mandate-v1';companyId:string;actorUserId:string;environment:'test'|'production';mandateId:string;periodId:string;rulePackId:string;customerId:string;siteId:string;pointId:string;contractId:string;contractHash:string;externalPoint:string;identityAgency:'9';gridArea:string;legalActorId:string;legalSenderId:string;legalReceiverId:string;balanceResponsibleId:string;sourceHash:string;sourceGrammarHash:string;effectiveAt:string;lineItemReference:string;documentReference:string;customerIdentity:Readonly<{id:string;qualifier:'SE1'|'SE2';agency:'260'}>}>
 export type SupplyRescissionHeld={status:'held';missing:string[]}
@@ -15,6 +16,9 @@ export async function readSupplyRescissionMandate(input:{companyId:string;actorU
  const b=data as Partial<SupplyRescissionBasis>,identity=b.customerIdentity,hash=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value),text=(value:unknown,max=35)=>typeof value==='string'&&value.length>0&&value.length<=max&&value===value.trim()&&!/[\x00-\x1f\x7f]/.test(value)
  const reference='H'+input.mandateId.replaceAll('-','')
  if(b.status!=='authorized'||b.version!==1||b.owner!=='immutable-national-supply-rescission-mandate-v1'||b.companyId!==input.companyId||b.actorUserId!==input.actorUserId||b.mandateId!==input.mandateId||!['companyId','actorUserId','mandateId','periodId','rulePackId','customerId','siteId','pointId','contractId','legalActorId'].every(key=>isEvidenceUuid(b[key as keyof SupplyRescissionBasis]))||!['test','production'].includes(b.environment??'')||!hash(b.contractHash)||!hash(b.sourceHash)||!hash(b.sourceGrammarHash)||!text(b.externalPoint)||b.identityAgency!=='9'||!text(b.gridArea)||!text(b.legalSenderId)||!text(b.legalReceiverId)||!text(b.balanceResponsibleId)||b.lineItemReference!==reference||b.documentReference!==reference||!b.effectiveAt||!/(?:Z|[+-]\d{2}:\d{2})$/.test(b.effectiveAt)||!Number.isFinite(Date.parse(b.effectiveAt))||Date.parse(b.effectiveAt)%60000!==0||!identity||!text(identity.id)||!['SE1','SE2'].includes(identity.qualifier)||identity.agency!=='260')throw Error('supply_rescission_operation_result_invalid')
+ // G2-HAVNING-SOCIALNAMND (SFS 2026:1281 16 kap. 3 §): för en konsument krävs att socialnämnden
+ // underrättats samtidigt med betalningsuppmaningen och att avbrott är vald åtgärd.
+ const socialGaps=await socialServicesGaps(input.companyId,b.customerId as string);if(socialGaps.length)return {status:'held',missing:socialGaps}
  const basis=Object.freeze({...b,customerIdentity:Object.freeze({...identity})}) as SupplyRescissionBasis;qualified.add(basis);return basis
 }
 

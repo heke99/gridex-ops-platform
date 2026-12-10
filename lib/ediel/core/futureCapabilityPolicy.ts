@@ -35,9 +35,20 @@ export function wireEdielCapability(input: { messageCode: string | null | undefi
   return typer.includes(token) || varianter.includes(token) || varianter.includes(`${code}${token}`) ? 'energy_sharing' : null
 }
 
-export function assertEdielFutureCapabilityHeld(capability: EdielRequestedCapability | null | undefined, admissionDate: string): void {
+/** Förmågespärren (steg 13): energidelning som DGI släpps först när bolagets
+ * DGI-roll är verifierad och ikraftträdandet har passerats. Utan verifierad
+ * roll gäller spärren som förut; datumet ensamt släpper aldrig. */
+export type EdielCapabilityActivation = { dgiRoleVerified: boolean }
+
+export function assertEdielFutureCapabilityHeld(
+  capability: EdielRequestedCapability | null | undefined,
+  admissionDate: string,
+  activation?: EdielCapabilityActivation | null,
+): void {
   if (capability !== 'energy_sharing') return
-  const reason = admissionDate < EDIEL_ENERGY_SHARING_CAPABILITY.effectiveFrom ? 'before_effective_date' : 'activation_evidence_missing'
+  const beforeEffective = admissionDate < EDIEL_ENERGY_SHARING_CAPABILITY.effectiveFrom
+  if (!beforeEffective && activation?.dgiRoleVerified === true) return
+  const reason = beforeEffective ? 'before_effective_date' : 'activation_evidence_missing'
   // No metadata flag or passage of time can substitute for those separate
   // legal/process/register owners. New national reason codes remain undefined.
   throw new EdielExecutionFailure({ kind: 'unsupported_capability', code: 'EDIEL_ENERGY_SHARING_HELD' }, `ediel_energy_sharing_activation_held:${reason}`)

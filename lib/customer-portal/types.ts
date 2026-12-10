@@ -203,6 +203,8 @@ export type CustomerPortalContractRow = {
   binding_months: number | null
   notice_months: number | null
   created_at: string
+  /** Ångerfristens sista tidpunkt, satt vid signering (G2-ANGERFUNKTION). */
+  withdrawal_deadline_at?: string | null
 }
 
 export type CustomerPortalCaseRow = {

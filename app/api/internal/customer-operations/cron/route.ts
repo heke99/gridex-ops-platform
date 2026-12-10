@@ -18,6 +18,7 @@ import { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
 import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessExpectationSweep'
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
 import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
+import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -159,6 +160,13 @@ async function run(request: NextRequest) {
   // 'signed' forever in the admin UI and audit trail.
   const poaExpiry = await step('poaExpiry', () => expireOverduePowersOfAttorney({ limit: 100 }))
 
+  // G2-AVTALSSLUT-INFO: information 90-60 dagar före ett tidsbestämt avtals slut
+  // (SFS 2026:1281 12 kap. 11 §). Idempotent per avtal; ingen egen cronrad.
+  const contractEndNotices = await step('contractEndNotices', () => runContractEndNotices({
+    today: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date()),
+    limit: Math.min(requestedLimit * 2, 100),
+  }))
+
   // Manual grid-owner requests waiting for an answer: reminder after 5 and
   // escalation after 10 Swedish business days (bounded batch, POA re-checked).
   const manualGridOwnerFollowUps = await step('manualGridOwnerFollowUps', () => runManualGridOwnerFollowUpWatchdog({
@@ -216,6 +224,7 @@ async function run(request: NextRequest) {
     facilityLookupDispatch,
     resumedIntents,
     poaExpiry,
+    contractEndNotices,
     manualGridOwnerFollowUps,
     supplierSwitchActivations,
     automationUserConfig: {

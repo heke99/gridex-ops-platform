@@ -1,3 +1,5 @@
+import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { DYNAMIC_PRICE_RISK_INFORMATION, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
 import type { Metadata } from 'next'
 import {
   frozenPriceSummary,
@@ -247,6 +249,19 @@ export default async function ContractSigningPage({
             <form action={signContractAction} className="mt-5">
               <input type="hidden" name="token" value={token} />
               <input type="hidden" name="power_of_attorney_terms_version" value={ONLINE_POA_TERMS_VERSION} />
+              {isDynamicPriceContract(receipt.contract_type) ? (
+                <fieldset className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+                  <legend className="px-1 font-semibold">Avtal med dynamiskt elpris – risker</legend>
+                  <input type="hidden" name="dynamic_price_risk_version" value={DYNAMIC_PRICE_RISK_VERSION} />
+                  <ul className="list-disc space-y-1 pl-5">
+                    {DYNAMIC_PRICE_RISK_INFORMATION.map((line) => <li key={line}>{line}</li>)}
+                  </ul>
+                  <label className="mt-3 flex items-start gap-3">
+                    <input type="checkbox" name="dynamic_price_consent" value="yes" required className="mt-1 size-4 shrink-0" />
+                    <span>Jag har tagit del av informationen om riskerna och samtycker särskilt till ett avtal med dynamiskt elpris.</span>
+                  </label>
+                </fieldset>
+              ) : null}
               {poaTerms?.siteAddress ? (
                 <p className="mb-4 text-sm leading-6">Anläggning: {poaTerms.siteAddress}. {poaTerms.facilityId ? `Anläggnings-ID: ${poaTerms.facilityId}.` : 'Anläggnings-ID hämtas från nätägaren med din fullmakt.'}</p>
               ) : null}

@@ -1,3 +1,4 @@
+import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { tenantDb } from '@/lib/supabase/tenantDb';
 import "server-only";
@@ -751,7 +752,20 @@ export async function finalizeOnlineContractSignature(input: {
   userAgent?: string | null;
   powerOfAttorneyAccepted?: boolean;
   powerOfAttorneyTermsVersion?: string | null;
+  dynamicPriceConsentAccepted?: boolean;
+  dynamicPriceRiskVersion?: string | null;
 }) {
+  // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
+  // samtycke; samtycket sparas före signaturen.
+  const pending = await loadOnlineSignatureReceipt(input.token);
+  if (pending && !pending.signed_at) {
+    await ensureDynamicPriceConsentForSigning({
+      companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id,
+      contractType: pending.contract_type, accepted: input.dynamicPriceConsentAccepted === true,
+      riskInformationVersion: input.dynamicPriceRiskVersion ?? null,
+      today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
+    });
+  }
   const { data, error } = await supabaseService.rpc(
     "gridex_finalize_customer_contract_signature_v2",
     {

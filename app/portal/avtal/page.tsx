@@ -13,6 +13,7 @@ import { listPortalContractNoticeDates } from "@/lib/customer-portal/contractNot
 import { formatSek } from "@/lib/customer-portal/format";
 import { PortalCursorError } from "@/lib/customer-portal/keysetPagination";
 import type { CustomerPortalSiteRow } from "@/lib/customer-portal/types";
+import { submitPortalWithdrawalAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -142,6 +143,18 @@ export default async function PortalContractsPage({
               </div>
               <ContractStatusBadge status={contract.status} />
             </div>
+
+            {contract.withdrawal_deadline_at ? (
+              <form action={submitPortalWithdrawalAction} className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+                <input type="hidden" name="contract_id" value={contract.id} />
+                <span className="text-slate-600">
+                  Ångerrätt till och med {contractCalendarDate(contract.withdrawal_deadline_at) ?? "—"}.
+                </span>
+                <button type="submit" className="rounded-full border border-slate-900 px-4 py-2 font-semibold text-slate-900">
+                  Ångra avtalet
+                </button>
+              </form>
+            ) : null}
 
             {deliveryEnds?.get(contract.id)?.map(delivery => (
               <dl key={delivery.period_id} className="mt-4 grid gap-3 text-sm text-slate-700 sm:grid-cols-2">

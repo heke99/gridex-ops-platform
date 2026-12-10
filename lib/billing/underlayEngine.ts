@@ -1,3 +1,4 @@
+import { trackPreliminaryBilling } from "@/lib/customer-legal/preliminaryBilling";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import { isPriceArea } from "@/lib/pricing/types";
@@ -1379,6 +1380,10 @@ async function generateBillingUnderlaysOnce(
           });
         }
         if (gapEstimate) {
+          // G2-PRELFAKT-8M: uppskattningen är preliminär förbrukning; bevaka 8-månadersgränsen.
+          const preliminary = customerId
+            ? await trackPreliminaryBilling({ companyId: input.companyId, customerId, meteringPointId, periodStart: entry.start })
+            : null;
           results.push({
             underlayId: null,
             status: "needs_review",
@@ -1388,6 +1393,7 @@ async function generateBillingUnderlaysOnce(
               ...warnings,
               ...coverage.warnings,
               "estimated_source_missing: Uppskattad förbrukning saknar kvalificerade mätvärden för perioden. Fakturaunderlaget väntar på mätvärden.",
+              ...(preliminary?.warning ? [preliminary.warning] : []),
             ])],
           });
           continue;

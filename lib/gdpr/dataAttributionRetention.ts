@@ -14,12 +14,16 @@ export type DataAttributionRetentionOutcome = {
   ok: boolean
   records?: Record<string, unknown>
   permissionData?: Record<string, unknown>
+  customerLegal?: Record<string, unknown>
   errorCode?: string
 }
 
 const RPCS = [
   ['records', 'gridex_purge_data_attribution_records_v1', 'data_attribution_retention'],
   ['permissionData', 'gridex_purge_permission_data_v1', 'permission_data_retention'],
+  // Steg 13 (ägarbeslut 2026-12-10): kund- och lagkrav enligt lagkrav, och
+  // onboardingens revisionsrader 7 år efter att bolaget arkiverats.
+  ['customerLegal', 'gridex_purge_customer_legal_records_v1', 'customer_legal_retention'],
 ] as const
 
 export async function runDataAttributionRetentionForCompanies(input: {
