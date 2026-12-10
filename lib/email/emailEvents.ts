@@ -39,6 +39,7 @@ export const CANONICAL_EMAIL_EVENT_LABELS: Record<string, string> = {
   'portal.access_closure_notice': 'Avisering om stängd kundportal',
   'supply.assigned_information': 'Information om anvisat elavtal',
   'supply.assigned_quarterly_information': 'Kvartalsinformation vid anvisat elavtal',
+  'contract.end_information': 'Information inför avtalets slut',
 }
 
 export type EmailEventRuleRepairReport = {
@@ -68,6 +69,8 @@ export const DEFAULT_EMAIL_EVENT_RULES = [
   { event_key: 'portal.access_closure_notice', template_key: 'portal.access_closure_notice' },
   { event_key: 'supply.assigned_information', template_key: 'supply.assigned_information' },
   { event_key: 'supply.assigned_quarterly_information', template_key: 'supply.assigned_quarterly_information' },
+  // G2-AVTALSSLUT-INFO (SFS 2026:1281 12 kap. 11 §): 90-60 dagar före ett tidsbestämt avtals slut.
+  { event_key: 'contract.end_information', template_key: 'contract.end_information' },
 ]
 
 const DEFAULT_TEMPLATE_BY_EVENT = new Map(DEFAULT_EMAIL_EVENT_RULES.map((rule) => [rule.event_key, rule.template_key]))

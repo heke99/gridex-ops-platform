@@ -1,4 +1,4 @@
-// ediel-defect: G2-SLUTFAKTURA, G2-DODSBO-KONKURS, G2-HAVNING-SOCIALNAMND, G2-PRELFAKT-8M, G2-ANGERFUNKTION, G2-VILLKORSANDRING
+// ediel-defect: G2-SLUTFAKTURA, G2-DODSBO-KONKURS, G2-HAVNING-SOCIALNAMND, G2-PRELFAKT-8M, G2-ANGERFUNKTION, G2-VILLKORSANDRING, G2-DYNPRIS-SAMTYCKE, G2-AVTALSSLUT-INFO, G2-NATAVTAL-ORDNING
 // Steg 13: kund- och lagkraven i de verkliga flödena. Databasflödena körs i
 // PGlite (riktiga migreringar); TS-flödena anropas med Supabase-transporten
 // ersatt av samma PGlite-databas.
@@ -61,12 +61,16 @@ async function rpc(name: string, args: Row) {
   }
 }
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
+const mail = vi.hoisted(() => ({ sent: [] as Row[] }))
+vi.mock('@/lib/email/emailEvents', () => ({ triggerEmailEvent: async (input: Row) => { mail.sent.push(input); return [] } }))
 
 import { readSupplyRescissionMandate } from '@/lib/ediel/production/supplyRescissionOperation'
 import { submitPortalWithdrawal } from '@/lib/customer-legal/portalWithdrawal'
 import { PRELIMINARY_BILLING_LIMIT_WARNING, trackPreliminaryBilling, closePreliminaryBillingWatch } from '@/lib/customer-legal/preliminaryBilling'
 import { registerTermsChangeNotice } from '@/lib/customer-legal/termsChange'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
+import { DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning } from '@/lib/customer-legal/dynamicPriceConsent'
+import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 
 const db = () => port.db as PGlite
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -79,17 +83,21 @@ beforeAll(async () => {
     CREATE FUNCTION public.gridex_can_read_company(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
     CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, kind text NOT NULL, rationale text NOT NULL, null_company_meaning text, classified_by text);
     CREATE TABLE public.companies (id uuid PRIMARY KEY, archived_at timestamptz);
-    CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private');
+    CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid NOT NULL, customer_type text DEFAULT 'private', email text, full_name text, company_name text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
     CREATE TABLE public.customer_operation_tasks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, site_id uuid,
-      metering_point_id uuid, task_type text NOT NULL, status text NOT NULL DEFAULT 'open', title text NOT NULL DEFAULT 't', due_at timestamptz,
+      metering_point_id uuid, task_type text NOT NULL, status text NOT NULL DEFAULT 'open', title text NOT NULL DEFAULT 't', description text, due_at timestamptz,
       metadata jsonb NOT NULL DEFAULT '{}');
     CREATE TABLE public.customer_contracts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid NOT NULL, status text,
-      withdrawal_deadline_at timestamptz, actual_start_at timestamptz);
+      withdrawal_deadline_at timestamptz, actual_start_at timestamptz, contract_type text NOT NULL DEFAULT 'variable_monthly', ends_at timestamptz);
+    CREATE TABLE public.customer_operation_jobs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, customer_site_id uuid,
+      metering_point_id uuid, job_type text NOT NULL, status text, payload jsonb NOT NULL DEFAULT '{}');
+    CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, metering_point_id uuid, quality_status text);
   `)
   await db().exec(readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212520000_customer_legal_flow_gates.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261212530000_customer_legal_signing_notices_grid.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -172,5 +180,58 @@ describe('villkorsändring', () => {
     await expect(registerTermsChangeNotice({ ...base, effectiveOn: '2027-02-01' })).rejects.toThrow('terms_change_notice_invalid:for_kort_framforhallning')
     await expect(registerTermsChangeNotice({ ...base, companyId: A })).rejects.toThrow('terms_change_contract_not_found')
     expect(await registerTermsChangeNotice(base)).toMatch(/^[0-9a-f-]{36}$/)
+  })
+})
+
+describe('dynamiskt pris: samtycke i signeringen', () => {
+  it('kräver samtycke före signering och spärrar signerat avtal utan samtycke', async () => {
+    const c = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type) VALUES ($1,$2,'pending_signature','variable_hourly') RETURNING id`, [B, custB])).rows[0].id
+    await expect(db().query(`UPDATE customer_contracts SET status = 'signed' WHERE id = $1`, [c])).rejects.toThrow('dynamic_price_consent_required')
+    const args = { companyId: B, customerId: custB, contractId: c, contractType: 'variable_hourly', riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, today: '2027-01-05' }
+    await expect(ensureDynamicPriceConsentForSigning({ ...args, accepted: false })).rejects.toThrow('dynamic_price_consent_required')
+    expect(await ensureDynamicPriceConsentForSigning({ ...args, accepted: true })).toBe('recorded')
+    expect(await ensureDynamicPriceConsentForSigning({ ...args, accepted: true })).toBe('existing')
+    await db().query(`UPDATE customer_contracts SET status = 'signed' WHERE id = $1`, [c])
+    // Månadsrörligt pris kräver inget samtycke.
+    expect(await ensureDynamicPriceConsentForSigning({ ...args, contractType: 'variable_monthly', accepted: false })).toBe('not_required')
+    await db().query(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type) VALUES ($1,$2,'signed','variable_monthly')`, [B, custB])
+  })
+})
+
+describe('information före avtalets slut (cronsteg)', () => {
+  it('skickar 90-60 dagar före slut en gång per avtal och registrerar utskicket', async () => {
+    await db().query(`UPDATE customers SET email = 'kund@example.test', full_name = 'Kund B' WHERE id = $1`, [custB])
+    const due = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type, ends_at) VALUES
+      ($1,$2,'active','fixed','2027-04-30T22:00:00Z') RETURNING id`, [B, custB])).rows[0].id
+    await db().query(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type, ends_at) VALUES ($1,$2,'active','fixed','2027-08-30T22:00:00Z')`, [B, custB])
+    mail.sent.length = 0
+    expect(await runContractEndNotices({ today: '2027-02-15', limit: 50 })).toEqual({ scanned: 1, sent: 1, withoutEmail: 0, failed: 0 })
+    expect(mail.sent[0]).toMatchObject({ companyId: B, eventKey: 'contract.end_information', to: 'kund@example.test', variables: { contract_end_date: '2027-05-01' } })
+    const row = (await db().query<Row>(`SELECT contract_id, due_by::text FROM customer_legal_records WHERE kind = 'contract_end_notice'`)).rows
+    expect(row).toEqual([{ contract_id: due, due_by: '2027-03-02' }])
+    expect(await runContractEndNotices({ today: '2027-02-16', limit: 50 })).toEqual({ scanned: 0, sent: 0, withoutEmail: 0, failed: 0 })
+  })
+})
+
+describe('nätavtal: nätägarens prövning räcker', () => {
+  it('en avvisning för saknat nätavtal skapar en kunduppgift, en gång', async () => {
+    const job = (payload: Row) => db().query(`INSERT INTO customer_operation_jobs (company_id, customer_id, job_type, payload) VALUES ($1,$2,'dispatch_lifecycle_notification',$3)`, [A, cust, JSON.stringify(payload)])
+    await job({ event_type: 'supplier_switch.rejected', payload: { reason: 'Felaktig mätpunkt' } })
+    await job({ event_type: 'supplier_switch.rejected', payload: { reason: 'Kunden saknar nätavtal' } })
+    await job({ event_type: 'supplier_switch.rejected', payload: { reason: 'Kunden saknar nätavtal' } })
+    const tasks = (await db().query<Row>(`SELECT task_type, status FROM customer_operation_tasks WHERE task_type = 'grid_agreement_missing'`)).rows
+    expect(tasks).toEqual([{ task_type: 'grid_agreement_missing', status: 'action_required' }])
+  })
+})
+
+describe('preliminär fakturering stängs av mätvärden', () => {
+  it('kvalificerade värden stänger bevakningen, preliminära gör det inte', async () => {
+    const p2 = id(48)
+    await trackPreliminaryBilling({ companyId: A, customerId: cust, meteringPointId: p2, periodStart: '2027-01-01T00:00:00Z' })
+    await db().query(`INSERT INTO normalized_metering_values (company_id, metering_point_id, quality_status) VALUES ($1,$2,'estimated')`, [A, p2])
+    const open = () => db().query<Row>(`SELECT 1 FROM customer_legal_records WHERE metering_point_id = $1 AND closed_at IS NULL`, [p2]).then((r) => r.rows.length)
+    expect(await open()).toBe(1)
+    await db().query(`INSERT INTO normalized_metering_values (company_id, metering_point_id, quality_status) VALUES ($1,$2,'measured')`, [A, p2])
+    expect(await open()).toBe(0)
   })
 })

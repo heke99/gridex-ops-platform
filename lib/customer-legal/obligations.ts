@@ -76,7 +76,7 @@ export function contractEndNoticeStatus(endsOn: string, today: string, sentOn: s
 // G2-DYNPRIS-SAMTYCKE. SFS 2026:1281 12 kap. 23-24 §§; ellagen 9 kap. 23 b §:
 // särskilt samtycke och information om risker före avtal med dynamiskt elpris.
 // ---------------------------------------------------------------------------
-const DYNAMIC = /^(spot|dynamic|hourly|quarter|timpris|kvartspris)/i
+const DYNAMIC = /(hourly|quarter|dynamic|timpris|kvartspris)/i
 
 export function isDynamicPriceContract(contractType: string | null | undefined, priceResolution?: string | null): boolean {
   return DYNAMIC.test(String(contractType ?? '')) || ['PT15M', 'PT1H', '15min', 'hour'].includes(String(priceResolution ?? ''))
@@ -182,6 +182,9 @@ export function termsChangeNoticeGaps(input: { noticeSentOn: string | null; effe
 // ---------------------------------------------------------------------------
 // G2-NATAVTAL-ORDNING. SFS 2026:1281 12 kap. 2-3 §§: leveransavtal bara med den
 // som har (eller samtidigt får) nätavtal för uttagspunkten.
+// Ägarbeslut 2026-12-10: kravet är uppfyllt genom nätägarens prövning av Z03;
+// ingen spärr före Z03. En avvisning för saknat nätavtal skapar kunduppgiften
+// grid_agreement_missing (20261212530000). gridAgreementGap används bara som stöd.
 // ---------------------------------------------------------------------------
 export type GridAgreementEvidence = { source: 'z01_response' | 'customer_declaration' | 'grid_owner_confirmation' | null; confirmedOn: string | null }
 

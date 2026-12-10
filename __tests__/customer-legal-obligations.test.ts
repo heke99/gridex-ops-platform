@@ -33,10 +33,11 @@ describe('G2-AVTALSSLUT-INFO', () => {
 describe('G2-DYNPRIS-SAMTYCKE', () => {
   it('kräver samtycke och riskinformation för dynamiskt pris', () => {
     expect(dynamicPriceConsentGap('spot_hourly', null)).toBe('dynamic_price_consent_missing')
-    expect(dynamicPriceConsentGap('variable', null, 'PT15M')).toBe('dynamic_price_consent_missing')
-    expect(dynamicPriceConsentGap('spot', { consentedAt: '2027-01-01', riskInformationVersion: null, withdrawnAt: null })).toBe('dynamic_price_risk_information_missing')
-    expect(dynamicPriceConsentGap('spot', { consentedAt: '2027-01-01', riskInformationVersion: 'v1', withdrawnAt: null })).toBeNull()
+    expect(dynamicPriceConsentGap('variable_monthly', null, 'PT15M')).toBe('dynamic_price_consent_missing')
+    expect(dynamicPriceConsentGap('variable_quarterly', { consentedAt: '2027-01-01', riskInformationVersion: null, withdrawnAt: null })).toBe('dynamic_price_risk_information_missing')
+    expect(dynamicPriceConsentGap('variable_quarterly', { consentedAt: '2027-01-01', riskInformationVersion: 'v1', withdrawnAt: null })).toBeNull()
     expect(dynamicPriceConsentGap('fixed', null)).toBeNull()
+    expect(dynamicPriceConsentGap('variable_monthly', null)).toBeNull()
   })
 })
 

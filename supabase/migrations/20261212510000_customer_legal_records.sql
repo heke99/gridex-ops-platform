@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS public.customer_legal_records (
   created_by uuid
 );
 CREATE UNIQUE INDEX IF NOT EXISTS customer_legal_records_identity_uidx
-  ON public.customer_legal_records (company_id, kind, customer_id, coalesce(contract_id, '00000000-0000-0000-0000-000000000000'::uuid), occurred_on);
+  ON public.customer_legal_records (company_id, kind, customer_id, coalesce(contract_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    coalesce(metering_point_id, '00000000-0000-0000-0000-000000000000'::uuid), occurred_on);
 CREATE INDEX IF NOT EXISTS customer_legal_records_company_open_idx
   ON public.customer_legal_records (company_id, kind, due_by) WHERE closed_at IS NULL;
 
