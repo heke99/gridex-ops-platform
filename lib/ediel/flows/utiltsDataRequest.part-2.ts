@@ -9,7 +9,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { applyCertifiedUtiltsAckPolicy, verifyUtiltsTestRunForAckOverride } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
-import {readCanonicalPeriodicReasonAuthority,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
 import { E66_INVALID_REGISTRATION_DATE_ISSUE, runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
@@ -127,10 +127,12 @@ export async function processInboundUtiltsMessage(params: {
   const issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:initialDecision,message})??undefined
   // G2-S02-AVTAL / G2-UTILTS-DOKID-UNIK: the logg-rule prefetches are made once, in the
   // initial canonical decision (runtimeDecision), before the one runtime evaluation.
-  const provisionalRuntime = runUtiltsRuntimeForMessage(message, {
-    canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority,
-    holdSg11FormatReview: process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1',
-  })
+  // Steg 8: the pre-matching runtime has exactly the initial decision's input, so
+  // its own sealed runtime is reused. Only the SG11 review option (which the
+  // initial pass does not apply) evaluates afresh.
+  const holdSg11FormatReview = process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1'
+  const provisionalRuntime = (!holdSg11FormatReview ? takeInitialUtiltsRuntime({ decision: initialDecision, message, policy: canonicalPolicy }) : null)
+    ?? runUtiltsRuntimeForMessage(message, { canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority, holdSg11FormatReview })
   const scopedFormatReview = provisionalRuntime.validation.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)
   if (scopedFormatReview) {
     await recordFinalCanonicalUtiltsDecision({ original: message, validated: message, initialDecision, runtime: provisionalRuntime })

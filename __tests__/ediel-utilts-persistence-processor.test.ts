@@ -873,3 +873,20 @@ it('steg 8 measurement: the S2 effect path counts its full UTILTS runtime evalua
   // Prestandabudget: UTILTS-runtime per meddelande = 1.
   expect(count).toBe(1)
 })
+
+// ediel-defect: steg 8 (UTILTS-runtime i data-request-vägen för E30/E66, mätt med räknare)
+it('steg 8 measurement: the E66 data-request path runs its UTILTS runtime within the budget', async () => {
+  const { utiltsRuntimeInvocationCount, resetUtiltsRuntimeInvocationCounts } = await import('@/lib/ediel/utiltsEngine')
+  const message = incoming(true, true); io.get.mockResolvedValue(declaredTestSource(message))
+  results = [{ transactionId: 'GRIDEX2607E66001', disposition: 'internal_review', responseType: 'none', persistenceStatus: 'not_applicable' }, accepted('GRIDEX2607E66002')]
+  resetUtiltsRuntimeInvocationCounts()
+  await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const count = utiltsRuntimeInvocationCount(message.id)
+  console.info(`[steg8-matning] utilts_data_request_runtime_invocations=${count}`)
+  // Before: 3 (initial decision, provisional pre-matching pass, final pass). The
+  // provisional pass now reuses the initial decision's own runtime (same input).
+  // The final pass runs on the business-matched message (metering point, grid
+  // owner, transaction matches), whose object checks genuinely differ, so the
+  // budget 1 needs matching before the initial decision (follow-up).
+  expect(count).toBe(2)
+})
