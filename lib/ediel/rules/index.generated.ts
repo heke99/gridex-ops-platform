@@ -118,6 +118,7 @@ import regel_PRODAT_MOTT_Z05H_FALTFEL from './process/PRODAT-MOTT-Z05H-FALTFEL'
 import regel_PRODAT_MOTT_Z15C_693_ORIGINAL from './process/PRODAT-MOTT-Z15C-693-ORIGINAL'
 import regel_UTILTS_MOTT_S02_AVTAL from './process/UTILTS-MOTT-S02-AVTAL'
 import regel_UTILTS_MOTT_S02_NEGATIV from './process/UTILTS-MOTT-S02-NEGATIV'
+import regel_Z13_KUNDINFO_MINASIDOR from './process/Z13-KUNDINFO-MINASIDOR'
 import regel_CONTRL_VERSION from './version/CONTRL-VERSION'
 import regel_PRODAT_VERSION_MOTTAG from './version/PRODAT-VERSION-MOTTAG'
 import regel_PRODAT_VERSION_SAND from './version/PRODAT-VERSION-SAND'
@@ -240,6 +241,7 @@ export const ALL_RULES = [
   regel_PRODAT_MOTT_Z15C_693_ORIGINAL,
   regel_UTILTS_MOTT_S02_AVTAL,
   regel_UTILTS_MOTT_S02_NEGATIV,
+  regel_Z13_KUNDINFO_MINASIDOR,
   regel_CONTRL_VERSION,
   regel_PRODAT_VERSION_MOTTAG,
   regel_PRODAT_VERSION_SAND,
@@ -251,13 +253,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '11118bfb6fba9ccf7b5912d23141e1efce96bff1129af0a8d3e9a8516c516d31'
+export const EDIEL_RULE_EDITION_HASH = '1a6c50ac7b03380f49f3db7aab7fdf85a733cd617523c44fa68c2ef82cb900c6'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '94d7bd6e9cd2c7ac1fa21b6733c157f1d5d2964e856a2fc006c307aaeeecd95b'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = 'ff8a4b8f03ea15b4421574d1c8aeca03101f9e8cee4bc0105b092e05ec72fb59'
+export const EDIEL_RULE_FULL_DATA_HASH = '4c1f64a4efc9528090332ba4991d2eda31173c193705caced48a3ed42ae4b8c4'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = 'c13c0dacdccb4826926968424122953c483d16f5b6e819d67202f84bcb98019f'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'fe7cf1b790f2438c96d5a5fa643a20657ee688eb60687bdb390859bc871eafcf'
