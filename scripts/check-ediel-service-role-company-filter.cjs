@@ -70,7 +70,7 @@
 const fs = require('fs')
 const path = require('path')
 
-const MAX_EXCEPTIONS_CEILING = 231
+const MAX_EXCEPTIONS_CEILING = 230
 const CEILING_PATTERN = /^const MAX_EXCEPTIONS_CEILING = \d+$/m
 // Queries listed with reason ATT_RATTA. Never rises; --prune lowers it.
 const MAX_ATT_RATTA_CEILING = 125
