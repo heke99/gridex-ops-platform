@@ -29,6 +29,7 @@ const INFRA_FILES = new Set([
   'utvarderare/frist.ts',
   'utvarderare/index.ts',
   'utvarderare/matrisrad.ts',
+  'utvarderare/utiltsfaltkontroll.ts',
   'utvarderare/version.ts',
   'generatedFormat.ts',
   'generatedFs.ts',

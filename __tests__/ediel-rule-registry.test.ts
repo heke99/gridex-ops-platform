@@ -544,12 +544,12 @@ describe('rulesForStage', () => {
     // Frister utan datumgräns (steg 6, spår 6a) gäller också före 2026.
     expect(ids(rulesForStage('bevakning', h, '2025-06-01T12:00:00+02:00'))).toEqual(['Z02-SVAR-FRIST', 'Z06F-MATMETOD-FRIST', 'Z10M-FRIST', 'Z14-SVAR-FRIST'])
     expect(ids(rulesForStage('kvittens', { ...h, familj: 'APERAK', riktning: 'skickar', roll: 'OMBUD' }, at))).toEqual([ACK])
+    // Spår 6a (version och sändfönster) och spår 6c (kodlistekontroller när Gridex bygger Z03, Z09 och Z13, läge logg).
     expect(ids(rulesForStage('sandning', h, at))).toEqual([
+      'PRODAT-SAND-Z03-217-KOD', 'PRODAT-SAND-Z09-217-KOD', 'PRODAT-SAND-Z13-222-KOD', 'PRODAT-SAND-Z13-506-KOD',
       'PRODAT-VERSION-SAND', 'Z03C-SANDFONSTER-L', 'Z03C-SANDFONSTER-LK', 'Z03L-SANDFONSTER', 'Z03LK-SANDFONSTER', 'Z13V-STARTFONSTER', 'Z13VH-PERIODFONSTER',
     ])
-    expect(ids(rulesForStage('sandning', { ...h, familj: 'PRODAT', variant: 'Z13VH', roll: 'DGI' }, at))).toEqual(['PRODAT-VERSION-SAND', 'Z13VH-PERIODFONSTER'])
-    // Spår 6c: kodlistekontroller när Gridex bygger Z03, Z09 och Z13 (läge logg).
-    expect(ids(rulesForStage('sandning', h, at))).toEqual(['PRODAT-SAND-Z03-217-KOD', 'PRODAT-SAND-Z09-217-KOD', 'PRODAT-SAND-Z13-222-KOD', 'PRODAT-SAND-Z13-506-KOD'])
+    expect(ids(rulesForStage('sandning', { ...h, familj: 'PRODAT', variant: 'Z13VH', roll: 'DGI' }, at))).toEqual(['PRODAT-SAND-Z13-222-KOD', 'PRODAT-SAND-Z13-506-KOD', 'PRODAT-VERSION-SAND', 'Z13VH-PERIODFONSTER'])
   })
 
   it('tar med genererade regler utan filter, i id-ordning', () => {

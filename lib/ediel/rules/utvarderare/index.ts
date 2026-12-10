@@ -8,6 +8,7 @@ import * as datumfonster from './datumfonster'
 import * as faltkontroll from './faltkontroll'
 import * as frist from './frist'
 import * as matrisrad from './matrisrad'
+import * as utiltsfaltkontroll from './utiltsfaltkontroll'
 import * as version from './version'
 
 export type Utvarderare = {
@@ -22,6 +23,7 @@ const UTVARDERARE: Readonly<Record<string, Utvarderare>> = Object.freeze({
   faltkontroll: Object.freeze({ validera: faltkontroll.validera, utvardera: faltkontroll.utvardera }),
   frist: Object.freeze({ validera: frist.validera, utvardera: frist.utvardera }),
   matrisrad: Object.freeze({ validera: matrisrad.validera, utvardera: matrisrad.utvardera }),
+  utiltsfaltkontroll: Object.freeze({ validera: utiltsfaltkontroll.validera, utvardera: utiltsfaltkontroll.utvardera }),
   version: Object.freeze({ validera: version.validera, utvardera: version.utvardera }),
 })
 

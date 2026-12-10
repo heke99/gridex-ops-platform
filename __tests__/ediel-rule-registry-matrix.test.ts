@@ -36,7 +36,8 @@ const utdrag = JSON.parse(
   readFileSync(path.join(ROOT, 'quality/sources/ediel-regelmatris-v54/regelregister-utdrag.json'), 'utf8'),
 ) as { export: { fil: string; sha256: string; antal: number }; falt: string[]; rader: Rad[] }
 const rader = new Map(utdrag.rader.map((rad) => [rad.id, rad]))
-// Regler skrivna mot den låsta regelmatrisen v55 (steg 6) citerar sina rader ur v55-exporten.
+// Den låsta regelmatrisen v55 (steg 6) gäller för varje rad som finns där; v54-utdraget
+// används bara för ett matris-ID som saknas i v55.
 const v55Fil = path.join(ROOT, 'quality/sources/ediel-regelmatris-v55/regler_v55.jsonl.gz')
 const v55 = new Map<string, Rad>(
   gunzipSync(readFileSync(v55Fil))
@@ -46,7 +47,7 @@ const v55 = new Map<string, Rad>(
     .map((rad) => JSON.parse(rad) as Rad)
     .map((rad) => [rad.id, rad]),
 )
-const rad = (id: string) => rader.get(id) ?? v55.get(id)
+const rad = (id: string) => v55.get(id) ?? rader.get(id)
 // Spår 6a:s utdrag ur samma låsta export; prövas ordagrant mot exporten nedan.
 const utdragV55 = JSON.parse(
   readFileSync(path.join(ROOT, 'quality/sources/ediel-regelregister/regelmatris-v55-utdrag.json'), 'utf8'),
@@ -64,7 +65,7 @@ const refererade = new Set([
   ...kallor.flatMap(({ kalla }) => (kalla.matrisId ? [kalla.matrisId] : [])),
 ])
 
-describe('registret mot regelmatris v54', () => {
+describe('registret mot regelmatris v55 och v54-utdraget', () => {
   it('varje matris-ID finns i utdraget, och utdraget har inga överblivna rader', () => {
     expect([...refererade].filter((id) => !rad(id))).toEqual([])
     expect(utdrag.rader.map((rad) => rad.id).filter((id) => !refererade.has(id))).toEqual([])
