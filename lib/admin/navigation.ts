@@ -95,6 +95,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'data_quality', label: 'Datakvalitet', href: '/admin/data-quality', description: 'Saknade uppgifter och kompletteringar', pageKey: 'operations.integrity' },
       { key: 'energy_sharing', label: 'Energidelning', href: '/admin/ediel/energy-sharing', description: 'Anmälan, granskning, komplettering och bekräftelse', requiredPermissions: ['ediel.energy_sharing.manage'] },
       { key: 'transport_exception_alarms', label: 'Larm vid överföring', href: '/admin/ediel/transport-exception-alarms', description: 'Reservförfarande vid saknat certifikat eller spärrlista', requiredPermissions: ['communication.write'] },
+      { key: 'certificate_trust', label: 'Förtroende och CRL', href: '/admin/ediel/certificate-trust', description: 'Förtroendeutgåvor med fyra ögon, CRL-larm och klartextlarm', requiredPermissions: ['communication.write'] },
     ],
   },
   {

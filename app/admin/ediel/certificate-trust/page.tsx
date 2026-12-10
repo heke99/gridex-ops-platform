@@ -1,0 +1,81 @@
+import { requireAdminPageAccess } from '@/lib/admin/guards'
+import { readTrustAdminOverview, type TrustAdminOverview } from '@/lib/ediel/security/trustAdmin'
+import { decideTrustEditionAction, proposeTrustEditionAction } from './actions'
+
+export const dynamic = 'force-dynamic'
+const title = 'Förtroendeutgåvor och CRL-larm'
+const field = 'w-full rounded border p-2 text-sm'
+
+export default async function CertificateTrustPage() {
+  const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
+  if (!guard.companyId) {
+    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
+  }
+  let data: TrustAdminOverview | null = null
+  try { data = await readTrustAdminOverview({ companyId: guard.companyId, actorUserId: guard.userId }) } catch { data = null }
+  if (!data) {
+    // Fail closed: an unreadable feed is never presented as "no alarms".
+    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p role="alert">Uppgifterna kunde inte läsas med aktuell bolagsbehörighet.</p></main>
+  }
+  return (
+    <main className="mx-auto max-w-4xl space-y-8 p-4 sm:p-6">
+      <h1 className="text-2xl font-semibold">{title}</h1>
+
+      <section className="space-y-2" aria-labelledby="proposals">
+        <h2 id="proposals" className="text-xl font-semibold">Förslag som väntar på godkännande</h2>
+        <p className="text-sm">En utgåva publiceras först när en annan behörig person än förslagsställaren godkänner den.</p>
+        {data.proposals.length === 0 ? <p>Inga öppna förslag.</p> : (
+          <ul className="divide-y rounded border">
+            {data.proposals.map(p => (
+              <li key={p.id} className="space-y-2 p-3">
+                <p className="font-medium">{p.receiverEdielId} · {p.environment} · version {p.registerVersion}</p>
+                <p className="text-sm">Giltig {p.validFrom} – {p.validTo} · föreslagen {p.proposedAt}{p.proposedBy === guard.userId ? ' av dig (du kan inte godkänna)' : ''}</p>
+                <form action={decideTrustEditionAction} className="flex gap-2">
+                  <input type="hidden" name="proposalId" value={p.id} />
+                  <button name="decision" value="approve" className="rounded border px-3 py-1" disabled={p.proposedBy === guard.userId}>Godkänn</button>
+                  <button name="decision" value="reject" className="rounded border px-3 py-1" disabled={p.proposedBy === guard.userId}>Avslå</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-2" aria-labelledby="crl-alarms">
+        <h2 id="crl-alarms" className="text-xl font-semibold">Larm: CRL kunde inte hämtas</h2>
+        <p className="text-sm">Föregående CRL används tills den går ut. Därefter stoppas krypterad sändning, men kvittenser går över TLS.</p>
+        {data.crlAlarms.length === 0 ? <p>Inga CRL-larm.</p> : (
+          <ul className="divide-y rounded border" aria-label="CRL-larm">
+            {data.crlAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.failedAt} · {a.code} · {a.url} · föregående CRL gäller till {a.previousNextUpdate ?? 'saknas'}</li>)}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-2" aria-labelledby="plaintext-alarms">
+        <h2 id="plaintext-alarms" className="text-xl font-semibold">Larm: PRODAT i klartext över TLS (mottagarcertifikat saknas)</h2>
+        {data.plaintextAlarms.length === 0 ? <p>Inga klartextlarm.</p> : (
+          <ul className="divide-y rounded border" aria-label="Klartextlarm">
+            {data.plaintextAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.createdAt} · {a.environment} · mottagare {a.receiverEdielId} · meddelande {a.messageId}</li>)}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-2" aria-labelledby="propose">
+        <h2 id="propose" className="text-xl font-semibold">Föreslå ny utgåva</h2>
+        <form action={proposeTrustEditionAction} className="grid gap-2">
+          <label>Miljö <select name="environment" className={field}><option value="test">test</option><option value="production">production</option></select></label>
+          {[['receiverEdielId', 'Motpartens Ediel-id'], ['registerVersion', 'Registerversion'], ['originalReference', 'Originalreferens'], ['legalAuthorityReference', 'Rättslig grund'],
+            ['processAuthorityReference', 'Processgrund'], ['ownerRegisterReference', 'Ägarregister'], ['validFrom', 'Giltig från (ISO 8601)'], ['validTo', 'Giltig till (ISO 8601)']]
+            .map(([name, label]) => <label key={name}>{label}<input name={name} required className={field} /></label>)}
+          <label>Mottagarens fingeravtryck (SHA-256, ett per rad)<textarea name="recipientFingerprints" required className={field} /></label>
+          <label>Rot-CA (PEM)<textarea name="anchors" required className={field} /></label>
+          <label>Mellanliggande CA (PEM)<textarea name="intermediates" className={field} /></label>
+          <label>Start-CRL (PEM)<textarea name="crls" required className={field} /></label>
+          <label>CRL-adresser (https, en per rad)<textarea name="crlDistributionPoints" required className={field} /></label>
+          <label>Originalregister<input type="file" name="originalRegister" required /></label>
+          <button className="rounded border px-3 py-1">Föreslå</button>
+        </form>
+      </section>
+    </main>
+  )
+}

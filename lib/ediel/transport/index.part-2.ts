@@ -32,6 +32,7 @@ import { resolveSourceQualifiedNegativeFixtureForMessage } from '@/lib/ediel/tes
 import { readProdatTransportRetryBasis } from '@/lib/ediel/recovery/transportRetry'
 import { readAcceptedEdielTransportProjection } from './acceptedProjection'
 import { repairAcceptedEdielMessageProjection, repairObservedEdielSmtpProjection } from './acceptedProjectionRepair'
+import {missingRecipientCertificatePlaintextApplies,recipientCertificatePresent,recordPlaintextNoCertificateAlarm} from '@/lib/ediel/security/recipientCertificatePlaintext'
 import {readTransportExceptionAuthorization,plaintextTransportException,withTransportExceptionCertificateScope,type TransportExceptionAuthorization} from './exception/source'
 // Extracted from index.ts; keep public imports on the facade module.
 
@@ -259,7 +260,7 @@ export async function sendEdielMessageViaSmtp(
     if(selected.status!=='authorized')throw new Error(selected.missing.join(' | '))
     transportException=selected
   }
-  const plaintextException=transportException?plaintextTransportException(transportException,message,actorUserId):false
+  let plaintextException=transportException?plaintextTransportException(transportException,message,actorUserId):false
   const formatIssue = wireFormatIdentityIssue({ rawPayload: message.raw_payload, messageStandard: message.message_standard, mimeType: message.mime_type })
   if (formatIssue) throw new Error(`${formatIssue.code}: ${formatIssue.description}`)
   if (isEdifactMessage(message)) {
@@ -352,6 +353,16 @@ export async function sendEdielMessageViaSmtp(
         ? 'none'
         : routeProfile?.encryption_mode) ??
     'none'
+  // G2-TLS-KLARTEXT (T A.3.2.1): no registered receiver certificate means PRODAT
+  // on an encrypted route goes in plaintext over mandatory verified TLS with an administrator alarm.
+  const certificateMissingPlaintext=missingRecipientCertificatePlaintextApplies({environment:message.environment,
+    messageFamily:message.message_family,hasTransportException:Boolean(transportException),hasControlledBinding:Boolean(controlledBinding),
+    certificatePresent:requestedEncryptionMode==='smime'&&message.environment==='production'&&message.message_family==='PRODAT'&&!transportException&&!controlledBinding
+      ?await recipientCertificatePresent({companyId:message.company_id,receiverEdielId:routeProfile?.receiver_ediel_id??message.receiver_ediel_id??null,
+        certificateEnvironment:routeCertificateEnvironment(routeProfile as Record<string, unknown> | null, message.environment) ?? message.environment,
+        routeCertificateId:routeProfile?.receiver_certificate_id??routeProfile?.certificate_id??null})
+      :true})
+  if(certificateMissingPlaintext)plaintextException=true
   const effectiveEncryptionMode = plaintextException?'none':applyMessageFamilyEncryptionPolicy({
     messageFamily: message.message_family,
     environment: message.environment,
@@ -382,6 +393,8 @@ export async function sendEdielMessageViaSmtp(
   if(plaintextException){
     if(!routeProfile||routeProfile.tls_required!==true||routeProfile.transport_security_mode==='needs_verification')
       throw new Error('transport_exception_current_verified_tls_route_required')
+    if(certificateMissingPlaintext)await recordPlaintextNoCertificateAlarm({companyId:message.company_id,environment:message.environment,
+      messageId:message.id,receiverEdielId:String(routeProfile.receiver_ediel_id??message.receiver_ediel_id)})
   }else await assertRouteTransportSecurity({
     message,
     routeProfile,

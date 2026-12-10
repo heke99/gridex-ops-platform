@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { supabaseService } from '@/lib/supabase/service'
 import {currentPreviousCrlException} from '@/lib/ediel/transport/exception/source'
 import {verifyPreviousSignedCrlCryptography} from '@/lib/ediel/transport/exception/previousCrl'
+import { checkSvkCertificatePolicy } from '@/lib/ediel/security/certificatePolicy'
 const execute = promisify(execFile)
 export type EdielCertificateTrustScope = { companyId: string; environment: 'test' | 'production'; receiverEdielId: string }
 export type EdielCertificateTrustAuthority = EdielCertificateTrustScope & {
@@ -44,6 +45,9 @@ export async function verifyEdielCertificateTrust(input: {
     certificates = [...authority.intermediates, ...authority.anchors].map(pem => new X509Certificate(pem))
     if (!certificateTimeValid(leaf, now)) return held('certificate_trust_certificate_time_or_ca_invalid')
   } catch { return held('certificate_trust_certificate_invalid') }
+  // A-CERT-POLICY: RSA 2048/4096 always; Svk policy OID for production recipients.
+  const policy = checkSvkCertificatePolicy(input.leafPem, { requirePolicyOid: scope.environment === 'production' })
+  if (!policy.ok) return held(policy.code)
   // An authorized CA alone does not bind its every subscriber to this legal
   // Ediel recipient. The immutable owner register must identify the leaf too.
   if (!Array.isArray(authority.recipientFingerprints) || authority.recipientFingerprints.length < 1 || authority.recipientFingerprints.length > 16
