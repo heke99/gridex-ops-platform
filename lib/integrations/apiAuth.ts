@@ -50,12 +50,24 @@ export type IntegrationScopeRequirement =
 export type IntegrationApiResponseContext = {
   rateLimit?: IntegrationApiRateLimit
   retryAfterSeconds?: number
+  /** Server-issued id already written to the request log; the JSON response must reuse it. */
+  requestId?: string
 }
 
 const integrationApiResponseContext = new AsyncLocalStorage<IntegrationApiResponseContext>()
 
 export function currentIntegrationApiResponseContext(): IntegrationApiResponseContext | null {
   return integrationApiResponseContext.getStore() ?? null
+}
+
+/**
+ * Binds the server-issued request id to the current request's response context so the JSON
+ * response returns the id that was logged. Must be called synchronously (before any await).
+ */
+export function bindIntegrationApiResponseRequestId(requestId: string) {
+  const store = integrationApiResponseContext.getStore()
+  if (store) store.requestId = requestId
+  else integrationApiResponseContext.enterWith({ requestId })
 }
 
 export type IntegrationApiAuthResult =
