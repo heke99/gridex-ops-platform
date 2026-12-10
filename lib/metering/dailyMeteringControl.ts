@@ -8,7 +8,7 @@ import { stockholmToday } from '@/lib/customers/poaReadiness'
 // kl. 09.00 dagen efter mätdygnet (ingen helgflytt); slutgiltiga senast den
 // tolfte dagen efter mätdygnet, med helgflytt enligt lag (1930:173) 2 §.
 
-export type DailyMeteringControlResult = {
+export type DailyMeteringControlResult = { skipped: true } | {
   companyId: string
   measurementDay: string
   created: number
@@ -18,6 +18,13 @@ export type DailyMeteringControlResult = {
   open: number
   quarantinedValues: number
   openAttributionAnomalies: number
+}
+
+// Koden kan driftsättas före migreringen 20261211000400/000500. En saknad
+// funktion hoppas över (rapporteras som skipped) så att det dagliga
+// datakvalitetsjobbet inte fallerar för alla bolag; andra fel kastas.
+function isMissingRpc(error: { code?: string } | null): boolean {
+  return error?.code === 'PGRST202' || error?.code === '42883'
 }
 
 function addDays(isoDate: string, days: number): string {
@@ -40,11 +47,12 @@ export async function runDailyMeteringControl(input: { companyId: string; now?: 
     p_final_due_date: finalDueDate,
     p_now: now.toISOString(),
   })
+  if (isMissingRpc(error)) return { skipped: true }
   if (error) throw error
   return data as DailyMeteringControlResult
 }
 
-export type PermissionLifecycleSweepResult = { companyId: string; permissions: number; meteringValues: number; normalizedValues: number }
+export type PermissionLifecycleSweepResult = { skipped: true } | { companyId: string; permissions: number; meteringValues: number; normalizedValues: number }
 
 /**
  * Stänger tillstånd vid dygnsskiftet efter 327 och raderar mätvärden per
@@ -57,6 +65,7 @@ export async function runPermissionLifecycleSweep(input: { companyId: string; no
     p_company_id: input.companyId,
     p_now: now.toISOString(),
   })
+  if (isMissingRpc(error)) return { skipped: true }
   if (error) throw error
   return data as PermissionLifecycleSweepResult
 }

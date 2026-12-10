@@ -6,8 +6,8 @@ import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {createHash} from 'node:crypto'
 const io=vi.hoisted(()=>({rpc:vi.fn()}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
-import {readPeriodicReasonAuthority,periodicReasonFacts} from '@/lib/ediel/utilts/periodicReasonAuthority'
-import {runUtiltsRuntimeForMessage,takeUtiltsRuntimeOwner} from '@/lib/ediel/utiltsEngine'
+import {readPeriodicReasonAuthority} from '@/lib/ediel/utilts/periodicReasonAuthority'
+import {runUtiltsRuntimeForMessage} from '@/lib/ediel/utiltsEngine'
 import {resolveCanonicalMessagePolicy} from '@/lib/ediel/core/messagePolicy'
 import {parseCanonicalMessageRow} from '@/lib/ediel/core/canonicalMessage'
 import {energyHandoffMessage} from './helpers/utiltsObservationHandoff'
