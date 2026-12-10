@@ -40,6 +40,8 @@ jobs:
       - run: node scripts/gridex-quote-idempotency-multitenant-regression.cjs
       - run: node scripts/gridex-partner-api-business-contract-regression.cjs
       - run: node scripts/gridex-papilite-centroid-regression.cjs
+      - run: npm run gridex:customer-card-tenant-ux-regression
+      - run: npm run gridex:customer-card-real-tenant-simplification-regression
       - run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" npx vitest run __tests__/papilite-postal-centroid-hardening.test.ts
       - run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" npx vitest run __tests__/usage-event-and-integration-idempotency.test.ts __tests__/logging-redaction.test.ts
       - run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" npx vitest run __tests__/runtime-contract-resilience.test.ts __tests__/platform-schema-readiness.test.ts __tests__/dependency-circuit.test.ts
