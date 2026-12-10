@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-10T11:18:19.900991+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48527793592",
-  "sha256": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
-  "latest_migration": "20261208840000_ediel_ack_causality_receipt_second_precision.sql",
-  "latest_migration_schema_effect": "ACK F2 #1361 over 7c99ca55: 20261208840000 compares ACK causality at the receipt's whole-second INTERNALDATE precision in read_ack_source_before_basis_v1 and apply_before_committed_replay_v1 (function bodies only; no table, policy, grant or type change).",
+  "generated_at": "2026-12-10T16:11:29.294129+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48588438387",
+  "sha256": "9e2b102076f2113e3d2d1950f61f709197bfcc26035c6be1ec011be61c0676bd",
+  "latest_migration": "20261211000800_data_attribution_retention.sql",
+  "latest_migration_schema_effect": "Combined train #1362 over 38c80a3c: step 4 (capability fingerprint gates, requeue journal with owner witness and wire references 20261208800000-20261208802000, certificate trust four eyes, CRL snapshots and plaintext alarm 20261208810000-20261208810100, mailbox lease heartbeat, drift alarms, SMTP throttle limits and retention bounds 20261208820000-20261208820100, PRODAT plaintext without recipient certificate in stage_v1 20261208830000), step 1 company-scoped SELECT policies (20261210100000), the step 6 rule edition (20261210610000) and step 9 data attribution (20261211000100-20261211000800).",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "ae5fa682e38357f8692774551998f08a241f431d",
+    "source_tree": "54c56e477882f791958abc194d2486e906f7cf61",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 48588438387,
+    "workflow_job_id": 149301323165,
+    "attempt": 1,
+    "artifact_id": 16425777517,
+    "artifact_name": "staff-schema-capture-ae5fa682e38357f8692774551998f08a241f431d",
+    "artifact_archive_sha256": "ed1baea144570cf5b0d43be78fa6d81914f57d040ce21f67f6338bf9d2ffaf82",
+    "artifact_archive_bytes": 2402323,
+    "capture_receipt_sha256": "f88058afc55cf89cdce96b5bc4ec603abe726fec93f49cf5e73eacd9c68d5662",
+    "raw_output_sha256": {
+      "database.types.ts": "9e2b102076f2113e3d2d1950f61f709197bfcc26035c6be1ec011be61c0676bd",
+      "schema.sql": "4e30d3815a1f7d137ac1701dc2120b69245d532ce5fd2f93ba6c61381a8d44fa",
+      "schema.fingerprint.json": "8c7da77ab39fcb494afdcfb8255443304531053119707f388477f7eecbc7510f"
+    },
+    "schema_fingerprint": "72b95c31b76b1076f0f3096c90deaa073f61cc0ec2ede1fa0ab2635e09e290ab",
+    "actual_capture_completed_at": "2026-12-10T16:11:29.294129+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1861,
+      "sha256": "923199fbcbbf660f4ce3c3ab1936e60283e60702db8d7d88247abd3c28f9384b"
+    }
+  },
+  "pre_20261210_train1362_66e87_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "316f03f6ff4044e9db02474d9dafe8f0790b633f",
     "source_tree": "ab38d7b98c52ebfe9caba3c35f334bdad9288e3b",

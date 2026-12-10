@@ -107,6 +107,11 @@ READER_SCOPE_BY_SCHEMA = {
     # second-precision bodies of 20261208840000; same reader scope.
     '38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 4e30d381 (combined train PR #1362 head ae5fa682e, run 48588438387). The reader scope is
+    # computed from this capture, not copied: 20261210100000 replaces the SELECT policy pair on public.ediel_messages
+    # and 20261208801000 adds ediel_messages.requeue_of_message_id.
+    '4e30d3815a1f7d137ac1701dc2120b69245d532ce5fd2f93ba6c61381a8d44fa':
+        '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

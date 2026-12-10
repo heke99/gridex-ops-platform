@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 
 const python = `
 import hashlib, importlib.util, json, pathlib, sys
+sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location('reader_catalog', 'scripts/helpers/ediel-db01-reader-catalog.py')
 module = importlib.util.module_from_spec(spec)
 sys.argv = ['reader-catalog']
