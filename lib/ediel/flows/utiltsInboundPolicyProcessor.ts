@@ -24,6 +24,7 @@ import {
 import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import { processInboundUtiltsMessage as processActualMeteringUtiltsMessage } from './utiltsDataRequest.part-2'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
+import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
 
 function resolveInboundPolicy(message: EdielMessageRow, retained?: CanonicalEdielPolicy | null) {
   if (message.message_family !== 'UTILTS') {
@@ -118,6 +119,9 @@ async function processExplicitNonBillingOutcome(params: {
   })
   const periodicReasonAuthority=readCanonicalPeriodicReasonAuthority({decision:params.canonicalDecision,message:params.message})??undefined
   const issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:params.canonicalDecision,message:params.message})??undefined
+  // G2-S02-AVTAL: förhämta den bilaterala överenskommelsen innan den synkrona kontrollen.
+  // Läge logg: ett läsfel stoppar inte mottagningen; utan svar prövas regeln inte.
+  await forhamtaUtiltsBilateraltAvtal(params.message).catch(() => null)
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: params.message, canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority,
     runtime: runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
