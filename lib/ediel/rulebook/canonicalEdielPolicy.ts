@@ -380,6 +380,7 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
         messageCode: code,
         requestedMessageCode: input.requestedMessageCode,
         applicationReference: providedApplicationReference || undefined,
+        mottagenVid: input.direction === 'inbound' ? `${referenceDate}T12:00:00Z` : null,
       })
     }
 

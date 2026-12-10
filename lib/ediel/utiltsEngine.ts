@@ -17,6 +17,7 @@ import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInvent
 import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuide'
 import { utiltsObservationOrderGuideIssues } from '@/lib/ediel/utilts/observationOrderGuide'
 import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
+import { utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
 import { hasQualifiedUtiltsOctoberIdentityRules, UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { resolveCanonicalEdielPolicy, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -41,6 +42,7 @@ import {
   normalizeUtiltsRuntimePayload,
   parseUtiltsRuntimeFacts,
   utiltsRuntimeSegments,
+  utiltsTransactionSupplyPeriods,
   resolveUtiltsTransactionDispositions,
   runUtiltsRuntimeForMessage as runLegacyUtiltsRuntimeForMessage,
   type UtiltsRuntimeFacts,
@@ -1134,7 +1136,9 @@ function runUtiltsRuntimeForMessageCore(
       referenceNumber:transaction.transactionId,lineItemReference:transaction.transactionId,
     }
   }))
-  const ordered = rebuildUtiltsRuntimeResult({message,result:guideEffective,issues:[...guideEffective.validation.issues,...packagingIssues,...utiltsQuantityUnitGuideIssues(message.raw_payload ?? ''),...utiltsDecimalGuideIssues(message.raw_payload ?? ''),...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps)]})
+  // Regelregistrets transaktionsregler i läge aktiv (huvudreglerna ligger i headerGuide).
+  const registerTransaktion = utiltsRegisterKontrollFor(message, guideEffective.facts.messageCode).aktivaTransaktion
+  const ordered = rebuildUtiltsRuntimeResult({message,result:guideEffective,issues:[...guideEffective.validation.issues,...registerTransaktion,...packagingIssues,...utiltsQuantityUnitGuideIssues(message.raw_payload ?? ''),...utiltsDecimalGuideIssues(message.raw_payload ?? ''),...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps)]})
   let guided = applyUtiltsS02PlanningGuide(message, applyUtiltsSuppliedMeteringPointGuide(message, applyUtiltsSuppliedRegulatingObjectGuide(message, applyUtiltsGridAreaGuide(message, applyUtiltsIdeGuide(message, applyUtiltsHeaderGuide(message, ordered, sourceGuideIssues))), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy)
   // Only S01's current catalogue/technical slice is activated here. Request503
   // and other message conditions retain their existing qualified owners.
@@ -1221,11 +1225,24 @@ function applyE66Sg11FormatReview(
   }
 }
 
+function utiltsRegisterKontrollFor(message: EdielMessageRow, messageCode: string | null) {
+  const mottagen = message.message_received_at ? utiltsRegelTidpunkt({ message_received_at: message.message_received_at }) : null
+  return utiltsRegisterKontroll({ rawPayload: message.raw_payload, messageCode, at: utiltsRegelTidpunkt(message),
+    mottagenAt: mottagen && !mottagen.startsWith('1970-') ? mottagen : null, leveranser: utiltsTransactionSupplyPeriods(message) })
+}
+
+/** Utfall ur regelregistrets regler i läge logg: mäts och sparas med regel-id och utgåva, styr inte kvittensen. */
+function withRegelMatning(message: EdielMessageRow, runtime: UtiltsRuntimeResult): UtiltsRuntimeResult {
+  if (!runtime.validation.syntaxOk) return runtime
+  const loggade = utiltsRegisterKontrollFor(message, runtime.facts.messageCode).loggade
+  return loggade.length ? { ...runtime, regelMatning: loggade } : runtime
+}
+
 export function runUtiltsRuntimeForMessage(message:EdielMessageRow,options?:UtiltsRuntimeReferenceOptions):UtiltsRuntimeResult {
   const evaluated = runUtiltsRuntimeForMessageCore(message, options)
-  const runtime = options?.canonicalPolicy && !options.guideOnly && options.holdSg11FormatReview
+  const runtime = withRegelMatning(message, options?.canonicalPolicy && !options.guideOnly && options.holdSg11FormatReview
     ? applyE66Sg11FormatReview(message, evaluated, options.canonicalPolicy)
-    : evaluated
+    : evaluated)
   // Final effect paths always provide their retained policy. Guide candidates
   // and diagnostic calls with no source-qualified retained policy cannot seal.
   if(options?.canonicalPolicy && !options.guideOnly) runtimeOwners.set(runtime,{...utiltsRuntimeOwnerFingerprint(message,runtime),policy:options.canonicalPolicy,issuerIdentityAuthority:options.issuerIdentityAuthority,periodicReasonAuthority:options.periodicReasonAuthority})

@@ -1,10 +1,11 @@
+// Kanoniska APERAK-fel för PRODAT. UTILTS-felkoder (ERC och fält) kommer ur
+// regelregistret: lib/ediel/rules/ och lib/ediel/utilts/registerKontroll.ts.
 export type CanonicalEdielErrorKey =
   | 'OK'
   | 'OBJECT_NOT_IDENTIFIED'
   | 'ACTOR_NOT_CONNECTED'
   | 'INCORRECT_PERMISSION_STATUS'
   | 'INCORRECT_PERMISSION_END_REASON'
-  | 'UTILTS_E31_INCORRECT_DATA'
   | 'MANDATORY_FIELD_MISSING'
   | 'INCORRECT_METERING_POINT_ID'
   | 'INCORRECT_GRID_AREA_ID'
@@ -24,8 +25,7 @@ export const CANONICAL_EDIEL_ERRORS: CanonicalEdielError[] = [
   { key: 'ACTOR_NOT_CONNECTED', ercCode: '40', fieldCode: '107', text: 'The actor is not connected to the object', family: 'APERAK', source: 'PRODAT/APERAK 16.B' },
   { key: 'INCORRECT_PERMISSION_STATUS', ercCode: '41', fieldCode: '322', text: 'INCORRECT DATA - permission status', family: 'APERAK', source: 'PRODAT permission lifecycle' },
   { key: 'INCORRECT_PERMISSION_END_REASON', ercCode: '41', fieldCode: '324', text: 'INCORRECT DATA - permission end reason', family: 'APERAK', source: 'PRODAT permission lifecycle' },
-  { key: 'UTILTS_E31_INCORRECT_DATA', ercCode: '41', fieldCode: '511a', text: 'INCORRECT DATA', family: 'APERAK', source: 'UTILTS E31 application validation' },
-  { key: 'MANDATORY_FIELD_MISSING', ercCode: '41', fieldCode: '512', text: 'MANDATORY FIELD MISSING', family: 'APERAK', source: 'UTILTS/PRODAT application validation' },
+  { key: 'MANDATORY_FIELD_MISSING', ercCode: '41', fieldCode: '512', text: 'MANDATORY FIELD MISSING', family: 'APERAK', source: 'PRODAT application validation' },
   { key: 'INCORRECT_METERING_POINT_ID', ercCode: '42', fieldCode: '209', text: 'INCORRECT DATA - metering point id', family: 'APERAK', source: 'PRODAT object validation' },
   { key: 'INCORRECT_GRID_AREA_ID', ercCode: '42', fieldCode: '260', text: 'INCORRECT DATA - grid area id', family: 'APERAK', source: 'PRODAT object validation' },
 ]

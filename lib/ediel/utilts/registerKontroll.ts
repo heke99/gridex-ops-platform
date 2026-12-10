@@ -1,0 +1,316 @@
+// Mottagningskontroll av UTILTS ur regelregistret (rättningsplanen steg 6, spår 6b).
+//
+// Kontrollerna är regler i lib/ediel/rules/ (utvärderaren `faltkontroll`). Den här
+// modulen äger bara läsningen av meddelandet: den hämtar reglerna för steget
+// validering med rulesForStage, läser fältet enligt regelns params.utdrag, låter
+// registret utvärdera regeln (evaluateRule) och gör om ett underkänt utfall till en
+// APERAK-diagnos. Kod (ERC), fält (A904) och läge kommer ur regeln:
+// - läge aktiv: diagnosen är ett anvisningsfel som styr kvittensen;
+// - läge logg: utfallet mäts och sparas med regel-id och utgåva men styr inget.
+// Inga egna kodlistor finns här.
+
+import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
+import type { Regel } from '@/lib/ediel/rules/defineRule'
+import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
+import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
+import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
+
+const UTVARDERARE = 'faltkontroll'
+/** Regler på familjenivå (t.ex. dokumentkoden) har meddelandet UTILTS i sitt scope. */
+const FAMILJENIVA = 'UTILTS'
+
+type Kval = { readonly element: number; readonly komponent: number; readonly varde: string }
+type Utdrag = {
+  readonly segment?: string
+  readonly element?: number | readonly number[]
+  readonly komponent?: number
+  readonly kval?: Kval
+  /** CAV som följer närmast efter CCI med C240/7037 = efterCci. */
+  readonly efterCci?: string
+  /** Bara transaktionens huvud (före första SEQ) eller bara observationerna. */
+  readonly del?: 'huvud' | 'observation'
+  /** DTM i SG11 som följer närmast efter QTY med denna kvalificerare. */
+  readonly efterQty?: string
+  readonly namngivet?: string
+}
+
+export type UtiltsRegelMatning = {
+  readonly ruleId: string
+  readonly editionHash: string
+  readonly falt: string
+  readonly erc: string | null
+  /** Regelns vidFel, t.ex. "ERC 42" eller "531 E50". */
+  readonly vidFel: string
+  readonly orsak: string
+  readonly varde: string
+  readonly transaktion: string | null
+}
+
+export type UtiltsRegisterKontroll = {
+  /** Anvisningsfel ur regler i läge aktiv. Huvudfel har ingen transaktionsreferens. */
+  readonly aktivaHuvud: readonly UtiltsValidationIssue[]
+  readonly aktivaTransaktion: readonly UtiltsValidationIssue[]
+  /** Utfall ur regler i läge logg: mäts, styr inte kvittensen. */
+  readonly loggade: readonly UtiltsRegelMatning[]
+}
+
+type Omfang = {
+  readonly segment: readonly EdifactTokenizedSegment[]
+  readonly transaktion: string | null
+}
+
+const TOM: UtiltsRegisterKontroll = Object.freeze({ aktivaHuvud: [], aktivaTransaktion: [], loggade: [] })
+
+function harKval(segment: EdifactTokenizedSegment, kval: Kval | undefined, una: EdifactServiceStringAdvice): boolean {
+  return !kval || (segmentComposite(segment, kval.element, una)[kval.komponent] ?? '').trim() === kval.varde
+}
+
+function element(segment: EdifactTokenizedSegment, index: number, komponent: number, una: EdifactServiceStringAdvice): string | null {
+  const varde = segmentComposite(segment, index, una)[komponent]
+  return varde === undefined ? null : varde.trim()
+}
+
+function delar(segment: readonly EdifactTokenizedSegment[], del: Utdrag['del']): readonly EdifactTokenizedSegment[] {
+  if (!del) return segment
+  const forsta = segment.findIndex((s) => s.tag === 'SEQ')
+  const grans = forsta < 0 ? segment.length : forsta
+  return del === 'huvud' ? segment.slice(0, grans) : segment.slice(grans)
+}
+
+/** Värden enligt ett generiskt utdrag. Ett element som saknas helt ger inget värde; ett tomt element ger ''. */
+function generiskaVarden(omfang: Omfang, utdrag: Utdrag, una: EdifactServiceStringAdvice): string[] {
+  const segment = delar(omfang.segment, utdrag.del)
+  const komponent = utdrag.komponent ?? 0
+  const index = utdrag.element === undefined ? [] : Array.isArray(utdrag.element) ? utdrag.element : [utdrag.element as number]
+  const varden: string[] = []
+  segment.forEach((s, plats) => {
+    if (s.tag !== utdrag.segment || !harKval(s, utdrag.kval, una)) return
+    if (utdrag.efterCci) {
+      const foregaende = segment[plats - 1]
+      if (!foregaende || foregaende.tag !== 'CCI' || element(foregaende, 3, 0, una) !== utdrag.efterCci) return
+    }
+    if (utdrag.efterQty) {
+      const qty = segment.slice(0, plats).reverse().find((x) => x.tag === 'QTY' || x.tag === 'SEQ')
+      if (!qty || qty.tag !== 'QTY' || element(qty, 1, 0, una) !== utdrag.efterQty) return
+    }
+    for (const i of index) {
+      const v = element(s, i, komponent, una)
+      if (v !== null && (index.length === 1 || v !== '')) varden.push(v)
+    }
+  })
+  return varden
+}
+
+function bpi(huvud: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice): string[] | null {
+  const unb = huvud.find((s) => s.tag === 'UNB')
+  const varde = unb ? element(unb, 7, 0, una) : null
+  const delar = varde ? varde.toUpperCase().split('-') : []
+  return delar.length === 4 ? delar : null
+}
+
+function underordnadeRoller(huvud: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice): string[] {
+  return huvud
+    .filter((s) => s.tag === 'NAD')
+    .map((s) => element(s, 1, 0, una) ?? '')
+    .filter((roll) => roll !== 'MS' && roll !== 'MR')
+}
+
+function upplosning(segment: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice): { varde: string; format: string } | null {
+  const dtm = delar(segment, 'huvud').find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '354')
+  return dtm ? { varde: element(dtm, 1, 1, una) ?? '', format: element(dtm, 1, 2, una) ?? '' } : null
+}
+
+/** EDIFACT-tid (format 203 eller slutet av 719) som zonad ISO-tid med deklarerad UTC-offset (DTM+735). */
+function zonadTid(varde: string, format: string, offset: string | null): string | null {
+  const tid = format === '719' ? varde.slice(12) : format === '203' ? varde : null
+  if (!tid || !/^\d{12}$/.test(tid) || !offset || !/^[+-](?:0\d|1[0-2])[0-5]\d$/.test(offset)) return null
+  // Ett ogiltigt kalenderdatum (t.ex. 30 februari) prövas av sin egen formatkontroll, inte här.
+  const [ar, manad, dag, timme, minut] = [tid.slice(0, 4), tid.slice(4, 6), tid.slice(6, 8), tid.slice(8, 10), tid.slice(10, 12)].map(Number)
+  const kontroll = new Date(Date.UTC(ar, manad - 1, dag, timme, minut))
+  if (kontroll.getUTCMonth() !== manad - 1 || kontroll.getUTCDate() !== dag || kontroll.getUTCHours() !== timme || kontroll.getUTCMinutes() !== minut) return null
+  return `${tid.slice(0, 4)}-${tid.slice(4, 6)}-${tid.slice(6, 8)}T${tid.slice(8, 10)}:${tid.slice(10, 12)}:00${offset.slice(0, 3)}:${offset.slice(3)}`
+}
+
+function utcOffset(huvud: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice): string | null {
+  const dtm = huvud.find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '735')
+  return dtm ? element(dtm, 1, 1, una) : null
+}
+
+type Las = {
+  readonly huvud: readonly EdifactTokenizedSegment[]
+  readonly una: EdifactServiceStringAdvice
+  readonly meddelande: string
+  readonly mottagen: string | null
+  readonly leveranser: ReadonlyMap<string, { fran: string; till: string | null }>
+}
+
+/** Fakta för regeln i ett omfång (huvud eller transaktion), eller null när inget finns att pröva. */
+function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<string, unknown> | null {
+  const kontroll = rule.utvardering.kontroll
+  const { una } = las
+  if (utdrag.namngivet === 'underordnadRoll') return { varden: underordnadeRoller(las.huvud, una) }
+  if (utdrag.namngivet === 'bpiRollMot509') {
+    const delarBpi = bpi(las.huvud, una)
+    const roller = underordnadeRoller(las.huvud, una).filter(Boolean)
+    return { par: delarBpi && roller.length === 1 ? [[delarBpi[1], roller[0]]] : [] }
+  }
+  if (utdrag.namngivet === 'bpiSuffixMotUpplosning') {
+    const suffix = bpi(las.huvud, una)?.[3] ?? ''
+    const u = upplosning(omfang.segment, una)
+    return { par: (suffix === 'S' || suffix === 'T') && u?.format ? [[suffix, u.format]] : [] }
+  }
+  if (utdrag.namngivet === 'upplosning') {
+    const u = upplosning(omfang.segment, una)
+    return { par: u && u.format ? [[u.format, u.varde]] : [] }
+  }
+  if (utdrag.namngivet === 'unhKatalog') {
+    const unh = las.huvud.find((s) => s.tag === 'UNH')
+    const s009 = unh ? segmentComposite(unh, 2, una) : []
+    const namn = ['0065', '0052', '0054', '0051']
+    return { par: unh ? namn.map((n, i) => [n, (s009[i] ?? '').trim()]) : [] }
+  }
+  if (utdrag.namngivet === 'leveransperiod') {
+    const leverans = omfang.transaktion ? las.leveranser.get(omfang.transaktion) : undefined
+    const dtm = delar(omfang.segment, 'huvud').find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '324')
+    const offset = utcOffset(las.huvud, una)
+    const varde = dtm ? element(dtm, 1, 1, una) ?? '' : ''
+    const fran = zonadTid(varde.slice(0, 12), '203', offset)
+    const till = zonadTid(varde, '719', offset)
+    if (!leverans || !fran || !till) return null
+    return { fran, till, leveransFran: leverans.fran, leveransTill: leverans.till }
+  }
+  if (utdrag.namngivet) throw new Error(`ediel_utilts_register_utdrag_okant:${rule.id}:${utdrag.namngivet}`)
+  if (kontroll === 'ejFramtid') {
+    const offset = utcOffset(las.huvud, una)
+    const komponent = utdrag.komponent ?? 1
+    const tider: string[] = []
+    for (const s of delar(omfang.segment, utdrag.del)) {
+      if (s.tag !== utdrag.segment || !harKval(s, utdrag.kval, una)) continue
+      if (utdrag.efterQty) {
+        const fore = delar(omfang.segment, utdrag.del)
+        const qty = fore.slice(0, fore.indexOf(s)).reverse().find((x) => x.tag === 'QTY' || x.tag === 'SEQ')
+        if (!qty || qty.tag !== 'QTY' || element(qty, 1, 0, una) !== utdrag.efterQty) continue
+      }
+      const tid = zonadTid(element(s, 1, komponent, una) ?? '', element(s, 1, komponent + 1, una) ?? '', offset)
+      if (tid) tider.push(tid)
+    }
+    return las.mottagen ? { tider, mottagen: las.mottagen } : { tider }
+  }
+  const varden = generiskaVarden(omfang, utdrag, una)
+  if (kontroll === 'kodlista') return { varden: varden.filter((v) => v !== ''), typ: las.meddelande }
+  return { varden }
+}
+
+function aperakText(erc: string | null, varde: string): string {
+  if (erc === '41') return 'MANDATORY FIELD MISSING'
+  return varde ? `INCORRECT DATA ${varde}`.slice(0, 70) : 'INCORRECT DATA'
+}
+
+function transaktioner(segment: readonly EdifactTokenizedSegment[]): Omfang[] {
+  const ide = segment.flatMap((s, i) => (s.tag === 'IDE' ? [i] : []))
+  return ide.map((start, ordning) => {
+    const slut = segment.findIndex((s, i) => i > start && (s.tag === 'IDE' || s.tag === 'UNT'))
+    const del = segment.slice(start, slut < 0 ? undefined : slut)
+    const id = segmentComposite(del[0], 2, undefined)[0] || null
+    return { segment: del, transaktion: resolveUtiltsTransactionId(id, ordning) }
+  })
+}
+
+/**
+ * Kör registrets UTILTS-regler för mottagning. `at` är referenstidpunkten
+ * (mottagningsdag) som väljer regelperiod; `mottagenAt` är tidpunkten då
+ * meddelandet togs emot (för datum som inte får ligga i framtiden).
+ */
+export function utiltsRegisterKontroll(input: {
+  rawPayload: string | null | undefined
+  messageCode: string | null | undefined
+  at: string
+  mottagenAt?: string | null
+  /** Leveransperiod per transaktionsreferens för matchade anläggningar (utiltsTransactionSupplyPeriods). */
+  leveranser?: ReadonlyMap<string, { fran: string; till: string | null }>
+}): UtiltsRegisterKontroll {
+  const meddelande = String(input.messageCode ?? '').trim().toUpperCase()
+  const raw = input.rawPayload ?? ''
+  if (!raw.trim()) return TOM
+  const wire = tokenizeEdifact(raw)
+  const forstaIde = wire.segments.findIndex((s) => s.tag === 'IDE')
+  const huvud = forstaIde < 0 ? wire.segments.filter((s) => s.tag !== 'UNT' && s.tag !== 'UNZ') : wire.segments.slice(0, forstaIde)
+  const regler = new Map<string, Regel>()
+  // Bara regler med en körbar utvärdering (faltkontroll) kan pröva ett fält. De är
+  // handskrivna: genererade regler har utvärderaren matrisrad (utfallet pending), och
+  // en override kan inte byta utvärderare. Matrisraderna som reglerna anger genereras
+  // inte längre (tacktaAvHandskrivnaRegler i generated/manifest.json). ursprung:
+  // 'handskriven' gör att mottagningen inte läser de genererade filerna.
+  for (const scope of [FAMILJENIVA, meddelande].filter(Boolean)) {
+    for (const rule of rulesForStage('validering', { familj: 'UTILTS', meddelande: scope, riktning: 'tar_emot', ursprung: 'handskriven' }, input.at)) {
+      if (rule.utvardering.typ === UTVARDERARE) regler.set(rule.id, rule)
+    }
+  }
+  if (!regler.size) return TOM
+  const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map() }
+  const omfangTransaktion = transaktioner(wire.segments)
+  const aktivaHuvud: UtiltsValidationIssue[] = []
+  const aktivaTransaktion: UtiltsValidationIssue[] = []
+  const loggade: UtiltsRegelMatning[] = []
+  for (const rule of [...regler.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const period = periodAt(rule.id, input.at)
+    const params = period.params as { falt: string; niva: 'huvud' | 'transaktion'; utdrag: Utdrag }
+    const omfang: readonly Omfang[] = params.niva === 'huvud' ? [{ segment: huvud, transaktion: null }] : omfangTransaktion
+    for (const o of omfang) {
+      const f = fakta(rule, params.utdrag, o, las)
+      if (!f) continue
+      const resultat = evaluateRule(rule.id, f, input.at)
+      if (resultat.utfall.status !== 'fail') continue
+      const erc = resultat.vidFel.typ === 'ERC' ? (resultat.vidFel.kod ?? null) : null
+      const varde = resultat.utfall.detalj?.varde ?? ''
+      const orsak = resultat.utfall.detalj?.orsak ?? 'fail'
+      if (resultat.period.lage !== 'aktiv' || erc === null) {
+        loggade.push({ ruleId: rule.id, editionHash: resultat.editionHash, falt: params.falt, erc,
+          vidFel: [resultat.vidFel.typ, resultat.vidFel.kod].filter(Boolean).join(' '), orsak, varde, transaktion: o.transaktion })
+        continue
+      }
+      const issue: UtiltsValidationIssue = {
+        severity: 'error',
+        kind: 'application',
+        code: `UTILTS_REGEL_${rule.id}`,
+        title: rule.namn,
+        description: `${rule.gor} (regel ${rule.id}, utgåva ${resultat.editionHash}).`,
+        aperakErcCode: erc,
+        aperakFieldCode: params.falt,
+        aperakText: aperakText(erc, varde),
+        ...(o.transaktion ? { referenceQualifier: 'ACW', referenceNumber: o.transaktion, lineItemReference: o.transaktion } : {}),
+      }
+      ;(o.transaktion ? aktivaTransaktion : aktivaHuvud).push(issue)
+    }
+  }
+  return { aktivaHuvud, aktivaTransaktion, loggade }
+}
+
+// Utan mottagningstid gäller bara regler utan startdatum (perioder med giltigFran null).
+const UTAN_MOTTAGNINGSTID = '1970-01-01T00:00:00Z'
+
+/** Tidpunkten som väljer regelperiod för ett mottaget meddelande: mottagningen, annars när raden skapades. */
+export function utiltsRegelTidpunkt(message: { message_received_at?: string | null; created_at?: string | null }): string {
+  for (const kandidat of [message.message_received_at, message.created_at]) {
+    // Bara tider med uttrycklig zon; en zonlös tid skulle tolkas i värdens tidszon.
+    if (typeof kandidat === 'string' && /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(kandidat.trim()) && Number.isFinite(Date.parse(kandidat))) {
+      return new Date(Date.parse(kandidat)).toISOString()
+    }
+  }
+  return UTAN_MOTTAGNINGSTID
+}
+
+/** Regelparametern `koder` (eller `koderPerTyp[typ]`) vid `at`; tom lista om regeln inte gäller då. */
+export function utiltsRegelKoder(ruleId: string, at: string, typ?: string): readonly string[] {
+  let params: Readonly<Record<string, unknown>>
+  try {
+    params = periodAt(ruleId, at).params
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('ediel_rule_not_valid:')) return []
+    throw error
+  }
+  if (Array.isArray(params.koder)) return params.koder as readonly string[]
+  const perTyp = params.koderPerTyp as Readonly<Record<string, readonly string[]>> | undefined
+  return typ && perTyp && Object.hasOwn(perTyp, typ) ? perTyp[typ] : []
+}

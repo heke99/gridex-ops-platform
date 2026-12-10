@@ -24,6 +24,7 @@ const INFRA_FILES = new Set([
   'index.generated.ts',
   'registry.ts',
   'tid.ts',
+  'utvarderare/faltkontroll.ts',
   'utvarderare/frist.ts',
   'utvarderare/index.ts',
   'utvarderare/matrisrad.ts',

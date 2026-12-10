@@ -72,13 +72,13 @@
     },
     {
       "fil": "falt.utilts.01.json",
-      "regler": 2268,
-      "sha256": "c1c2e9f438daed958f5a6f1c20bca0777ef679ec25b7af75768a0e4ce2d785a0"
+      "regler": 2318,
+      "sha256": "848b7b832e42e886797faa729ff63302c23d4e86b603e1b7e7ad52f5f22d1c9d"
     },
     {
       "fil": "falt.utilts.02.json",
-      "regler": 438,
-      "sha256": "5d593b7f72b39310233f61438049b1342a42605acb7d05855cc452c15b8b0a4f"
+      "regler": 302,
+      "sha256": "fbd0e101b8e49b2eee079f427a9129376fc76778fa4275b0c9221336b83ff8c7"
     },
     {
       "fil": "falt.utilts-err.01.json",
@@ -142,8 +142,8 @@
     },
     {
       "fil": "kvittens.utilts.01.json",
-      "regler": 382,
-      "sha256": "1c5607b00c555826a69683fb64c7be3544a422514beeab86e100d570adfa951c"
+      "regler": 378,
+      "sha256": "988a8057f7fc840deb351fd03dd11f882b3f18fcf45cd82e856f3c7cb5cf39ad"
     },
     {
       "fil": "kvittens.utilts-err.01.json",
@@ -152,8 +152,8 @@
     },
     {
       "fil": "process.allm.01.json",
-      "regler": 862,
-      "sha256": "8912ea9cec2e63f468a2a127cfb69aaee4c82038524c9d0cafd362fd8baeb91e"
+      "regler": 860,
+      "sha256": "45f7c0be4f6f580cd48c6d6d8db84cba36c15e4c3fe80e101b0ea5fe5d68de2b"
     },
     {
       "fil": "process.aperak.01.json",
@@ -183,22 +183,22 @@
     {
       "fil": "process.prodat.04.json",
       "regler": 1796,
-      "sha256": "8ea8c163a8cebcbb41102224ebe5a2d4de5dc21d3715f889c6a130f2a29320d6"
+      "sha256": "e1ebd4f2f28b480a6d8ea7c5896c1d6541c7d2835fb30b9da2a1b662b3aaf38c"
     },
     {
       "fil": "process.prodat.05.json",
-      "regler": 305,
-      "sha256": "b94cd929343009ea756d6c1e5f97521e196a85bf3972a7aaee5ec9e3ec0b3272"
+      "regler": 306,
+      "sha256": "9491e88eba8ca4ad6b56705cafc8ae3403f41c0dc56606c358942af89d5faaf6"
     },
     {
       "fil": "process.utilts.01.json",
-      "regler": 1237,
-      "sha256": "c7814f760dc4aca9e4d1e850d2438bd48218de8c78bbc6c01629e33ac1c2c8e1"
+      "regler": 1229,
+      "sha256": "d5850a8ed87cd1a28bf0003a8e0159f2ac28c07549b29c02dee2b9f1322d1215"
     },
     {
       "fil": "process.utilts-err.01.json",
-      "regler": 6,
-      "sha256": "d28ca618180e42196aada585acdd7984e4c1f60abc7a629c25797d24d0c7e8e8"
+      "regler": 5,
+      "sha256": "18e3b1d92d6e0fd28b47f56b204b452bc03d3466b48c34e953d6166802a5455f"
     },
     {
       "fil": "version.allm.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "810862c10d9a05d7742a2fa0a8ba53cafbb97d548869db6d1c9a5fe90b028845"
+      "sha256": "61236281a570e97e58db552164c621f748fa7cad59c18f2a24bc46efe7165565"
     }
   ],
   "generator": {
@@ -238,13 +238,13 @@
   },
   "kalla": {
     "export": "EXPORT_v55.json",
-    "exportSha256": "0ae3aeddd1457bc419aa7a6f6d5f4dfdff71fba37e3dbe67f13a22f38edf6e1b",
+    "exportSha256": "5dc26ff9bdbda1453d35f4649e95ca5d41d660de06cc183c1b8ad2ce4e97137d",
     "fil": "regler_v55.jsonl.gz",
     "last": true,
-    "rader": 49934,
-    "sha256": "47eec4ab1a6672b775dbd613223534750e1209ae9f797e8bc810d8d22734672f",
+    "rader": 49912,
+    "sha256": "271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971",
     "status": "låst",
-    "versionsId": "regelmatris-v55-omg20-47eec4ab1a66"
+    "versionsId": "regelmatris-v55-omg20-271b3b3921d6"
   },
   "overrides": {
     "antal": 0,
@@ -252,33 +252,369 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35535,
+    "antal": 35435,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
-      "ankare": 8522,
-      "befintligt_id": 27013
+      "ankare": 8433,
+      "befintligt_id": 27002
     },
-    "matrisrader": 40359,
+    "matrisrader": 40259,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22696,
+      "falt": 22610,
       "frist": 22,
       "kodlista": 1495,
-      "kvittens": 1057,
-      "process": 10205,
+      "kvittens": 1053,
+      "process": 10195,
       "version": 60
     },
     "perioderPerSakerhet": {
-      "BESLUT": 73,
+      "BESLUT": 70,
       "GRIDEX": 963,
-      "HÄRLEDD": 7593,
-      "KÄLLA": 31722,
+      "HÄRLEDD": 7582,
+      "KÄLLA": 31636,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4260
   },
   "schema": "gridex-ediel-rules-generated-v1",
   "tacktaAvHandskrivnaRegler": [
+    {
+      "matrisId": "FK-U-F-050-1-04/S02",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-04/S03",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-05/S02",
+      "regel": "UTILTS-MOTT-312-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-05/S03",
+      "regel": "UTILTS-MOTT-312-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-06/S02",
+      "regel": "UTILTS-MOTT-202-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-06/S03",
+      "regel": "UTILTS-MOTT-202-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-09/S02",
+      "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-09/S03",
+      "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-04/S02",
+      "regel": "UTILTS-MOTT-502-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-04/S03",
+      "regel": "UTILTS-MOTT-502-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-07/S02",
+      "regel": "UTILTS-MOTT-509-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-07/S03",
+      "regel": "UTILTS-MOTT-509-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-15/S02",
+      "regel": "UTILTS-MOTT-506-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-15/S03",
+      "regel": "UTILTS-MOTT-506-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-16/S03",
+      "regel": "UTILTS-MOTT-511-7143"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-18/S02",
+      "regel": "UTILTS-MOTT-532-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-18/S03",
+      "regel": "UTILTS-MOTT-532-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-051-1-19/S03",
+      "regel": "UTILTS-MOTT-508-PAR"
+    },
+    {
+      "matrisId": "FK-U-F-052-1-03/S02",
+      "regel": "UTILTS-MOTT-223-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-052-1-03/S03",
+      "regel": "UTILTS-MOTT-223-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-052-1-04/S02",
+      "regel": "UTILTS-MOTT-264-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-052-1-04/S03",
+      "regel": "UTILTS-MOTT-264-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-052-1-06/S03",
+      "regel": "UTILTS-MOTT-254-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-052-1-07/S03",
+      "regel": "UTILTS-MOTT-513-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-052-1-10/S02",
+      "regel": "UTILTS-MOTT-514-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-052-1-10/S03",
+      "regel": "UTILTS-MOTT-514-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-04/E31",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-04/E66",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-04/S05",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-04/S07",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-05/E31",
+      "regel": "UTILTS-MOTT-312-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-05/E66",
+      "regel": "UTILTS-MOTT-312-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-05/S05",
+      "regel": "UTILTS-MOTT-312-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-05/S07",
+      "regel": "UTILTS-MOTT-312-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-06/E31",
+      "regel": "UTILTS-MOTT-202-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-06/E66",
+      "regel": "UTILTS-MOTT-202-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-06/S05",
+      "regel": "UTILTS-MOTT-202-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-06/S07",
+      "regel": "UTILTS-MOTT-202-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-04/E31",
+      "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-04/E66",
+      "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-04/S05",
+      "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-04/S07",
+      "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-08/E31",
+      "regel": "UTILTS-MOTT-502-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-08/E66",
+      "regel": "UTILTS-MOTT-502-TYP"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-08/S05",
+      "regel": "UTILTS-MOTT-502-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-08/S07",
+      "regel": "UTILTS-MOTT-502-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-11/E31",
+      "regel": "UTILTS-MOTT-509-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-11/E66",
+      "regel": "UTILTS-MOTT-509-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-11/S05",
+      "regel": "UTILTS-MOTT-509-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-06/E31",
+      "regel": "UTILTS-MOTT-506-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-06/E66",
+      "regel": "UTILTS-MOTT-506-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-06/S05",
+      "regel": "UTILTS-MOTT-506-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-06/S07",
+      "regel": "UTILTS-MOTT-506-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-07/E31",
+      "regel": "UTILTS-MOTT-511-7143"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-07/S05",
+      "regel": "UTILTS-MOTT-511-7143"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-08/E31",
+      "regel": "UTILTS-MOTT-508-PAR"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-09/E66",
+      "regel": "UTILTS-MOTT-512-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-09/S07",
+      "regel": "UTILTS-MOTT-512-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-10/E31",
+      "regel": "UTILTS-MOTT-532-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-10/S05",
+      "regel": "UTILTS-MOTT-532-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-11/E31",
+      "regel": "UTILTS-MOTT-508-PAR"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-11/E66",
+      "regel": "UTILTS-MOTT-508-PAR"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-11/S05",
+      "regel": "UTILTS-MOTT-508-PAR"
+    },
+    {
+      "matrisId": "FK-U-F-056-1-11/S07",
+      "regel": "UTILTS-MOTT-508-PAR"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-03/E31",
+      "regel": "UTILTS-MOTT-223-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-03/E66",
+      "regel": "UTILTS-MOTT-223-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-03/S05",
+      "regel": "UTILTS-MOTT-223-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-03/S07",
+      "regel": "UTILTS-MOTT-223-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-04/E31",
+      "regel": "UTILTS-MOTT-264-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-04/E66",
+      "regel": "UTILTS-MOTT-264-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-04/S05",
+      "regel": "UTILTS-MOTT-264-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-04/S07",
+      "regel": "UTILTS-MOTT-264-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-06/E31",
+      "regel": "UTILTS-MOTT-254-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-06/S05",
+      "regel": "UTILTS-MOTT-254-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-08/E31",
+      "regel": "UTILTS-MOTT-513-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-08/E66",
+      "regel": "UTILTS-MOTT-513-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-08/S07",
+      "regel": "UTILTS-MOTT-513-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-10/E31",
+      "regel": "UTILTS-MOTT-514-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-10/E66",
+      "regel": "UTILTS-MOTT-514-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-10/S05",
+      "regel": "UTILTS-MOTT-514-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-057-1-10/S07",
+      "regel": "UTILTS-MOTT-514-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-059-2-06/E66",
+      "regel": "UTILTS-MOTT-530A-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-059-2-06/S07",
+      "regel": "UTILTS-MOTT-530A-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-060-1-06/E66",
+      "regel": "UTILTS-MOTT-530B-FRAMTID"
+    },
     {
       "matrisId": "VD01-CAL",
       "regel": "Z04L-FRIST"
@@ -328,8 +664,76 @@
       "regel": "ANVISAD-INFO-FRIST"
     },
     {
+      "matrisId": "V33-AF-311",
+      "regel": "UTILTS-MOTT-311-ROLL"
+    },
+    {
+      "matrisId": "V33-AK-HEAD-313-ABSENT",
+      "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "V33-AK-HEAD-313-WRONG",
+      "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "V34-AF-311",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "U35-K063",
+      "regel": "UTILTS-MOTT-506-KOD"
+    },
+    {
+      "matrisId": "U35-K075",
+      "regel": "UTILTS-MOTT-264-KOD"
+    },
+    {
+      "matrisId": "U35-K081",
+      "regel": "UTILTS-MOTT-511-7143"
+    },
+    {
+      "matrisId": "R-E30-311-006",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "UTILTS-E73-S02",
+      "regel": "UTILTS-MOTT-502-TYP"
+    },
+    {
+      "matrisId": "R-S02-311-004",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "E13",
+      "regel": "UTILTS-MOTT-E50-LEVERANS"
+    },
+    {
+      "matrisId": "E14",
+      "regel": "UTILTS-MOTT-E50-LEVERANS"
+    },
+    {
+      "matrisId": "E16",
+      "regel": "UTILTS-MOTT-311-BPI"
+    },
+    {
+      "matrisId": "Svk24",
+      "regel": "UTILTS-MOTT-311-ROLL"
+    },
+    {
+      "matrisId": "Svk30",
+      "regel": "UTILTS-MOTT-311-UPPLOSNING"
+    },
+    {
+      "matrisId": "Svk30-LUCKA",
+      "regel": "UTILTS-MOTT-311-UPPLOSNING"
+    },
+    {
       "matrisId": "Svk37",
       "regel": "UPPSAGNING-ANMALAN-FRIST"
+    },
+    {
+      "matrisId": "AVR-S01-PROCESS-ROUTING",
+      "regel": "UTILTS-MOTT-311-BPI"
     }
   ],
   "urval": {
@@ -347,7 +751,7 @@
     ],
     "utanfor": "aldrig (arkivfilen läses inte)",
     "utelamnadePerSakerhet": {
-      "INFO": 4406,
+      "INFO": 4383,
       "PROV": 5156
     }
   }
