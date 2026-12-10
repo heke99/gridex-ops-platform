@@ -24,6 +24,8 @@ import regel_PRODAT_MOTT_313_KRAV from './falt/PRODAT-MOTT-313-KRAV'
 import regel_PRODAT_MOTT_319_EN_REFERENS from './falt/PRODAT-MOTT-319-EN-REFERENS'
 import regel_PRODAT_MOTT_319_SKILD_FRAN_209 from './falt/PRODAT-MOTT-319-SKILD-FRAN-209'
 import regel_PRODAT_MOTT_321_Z14VH_KRAV from './falt/PRODAT-MOTT-321-Z14VH-KRAV'
+import regel_PRODAT_MOTT_506_FEL from './falt/PRODAT-MOTT-506-FEL'
+import regel_PRODAT_MOTT_506_SAKNAS from './falt/PRODAT-MOTT-506-SAKNAS'
 import regel_PRODAT_MOTT_513_KOD from './falt/PRODAT-MOTT-513-KOD'
 import regel_PRODAT_MOTT_FTX_HUVUD_MAX from './falt/PRODAT-MOTT-FTX-HUVUD-MAX'
 import regel_PRODAT_MOTT_FTX_SG8_MAX from './falt/PRODAT-MOTT-FTX-SG8-MAX'
@@ -52,6 +54,7 @@ import regel_UTILTS_MOTT_514_SAKNAS from './falt/UTILTS-MOTT-514-SAKNAS'
 import regel_UTILTS_MOTT_530A_FRAMTID from './falt/UTILTS-MOTT-530A-FRAMTID'
 import regel_UTILTS_MOTT_530B_FRAMTID from './falt/UTILTS-MOTT-530B-FRAMTID'
 import regel_UTILTS_MOTT_532_FRAMTID from './falt/UTILTS-MOTT-532-FRAMTID'
+import regel_UTILTS_MOTT_E10_OKAND from './falt/UTILTS-MOTT-E10-OKAND'
 import regel_UTILTS_MOTT_E50_LEVERANS from './falt/UTILTS-MOTT-E50-LEVERANS'
 import regel_UTILTS_MOTT_UNH_KATALOG from './falt/UTILTS-MOTT-UNH-KATALOG'
 import regel_ANVISAD_INFO_FRIST from './frist/ANVISAD-INFO-FRIST'
@@ -111,6 +114,8 @@ export const ALL_RULES = [
   regel_PRODAT_MOTT_319_EN_REFERENS,
   regel_PRODAT_MOTT_319_SKILD_FRAN_209,
   regel_PRODAT_MOTT_321_Z14VH_KRAV,
+  regel_PRODAT_MOTT_506_FEL,
+  regel_PRODAT_MOTT_506_SAKNAS,
   regel_PRODAT_MOTT_513_KOD,
   regel_PRODAT_MOTT_FTX_HUVUD_MAX,
   regel_PRODAT_MOTT_FTX_SG8_MAX,
@@ -139,6 +144,7 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_530A_FRAMTID,
   regel_UTILTS_MOTT_530B_FRAMTID,
   regel_UTILTS_MOTT_532_FRAMTID,
+  regel_UTILTS_MOTT_E10_OKAND,
   regel_UTILTS_MOTT_E50_LEVERANS,
   regel_UTILTS_MOTT_UNH_KATALOG,
   regel_ANVISAD_INFO_FRIST,
@@ -181,13 +187,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = 'd76eb523ed73bb9f16579fc781010261bbf0b2621f60660fbe990968c7a98d10'
+export const EDIEL_RULE_EDITION_HASH = '811d130f9e031e1311b1e38f08ed4c020db73269b762c9831768b38742e6d4fa'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
-export const EDIEL_RULE_GENERATED_DATA_HASH = '3a01002e2183432985376413684ed0aec917d13b911837d26bfba3a5a0ffee8f'
+export const EDIEL_RULE_GENERATED_DATA_HASH = 'b631b3a690152d254026613344efc58435ee22373b1c8154d959a34280606cb1'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = 'bcb7a3b5ae9e973f959b82d5944b6f91dabed86d1b06313fdde93dfdb66d1a44'
+export const EDIEL_RULE_FULL_DATA_HASH = '6a46305b15baccb7399c96ebff2caf896bd8f3dbe8cd2acb64991c4d43d64748'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = 'b9c2870dddb158f7f38aa5711f3d88895e865e43c2b35a683899b0d8af8b7079'
+export const EDIEL_RULE_EDITION_DATA_HASH = '63a18e6ec9765ecc0818c93baf83cf1aedf47557d60cd9642c26662469be3f0d'

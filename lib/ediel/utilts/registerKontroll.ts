@@ -143,6 +143,7 @@ type Las = {
   readonly meddelande: string
   readonly mottagen: string | null
   readonly leveranser: ReadonlyMap<string, { fran: string; till: string | null }>
+  readonly anlaggningar: ReadonlyMap<string, boolean>
 }
 
 /** Fakta för regeln i ett omfång (huvud eller transaktion), eller null när inget finns att pröva. */
@@ -179,6 +180,13 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     const till = zonadTid(varde, '719', offset)
     if (!leverans || !fran || !till) return null
     return { fran, till, leveransFran: leverans.fran, leveransTill: leverans.till }
+  }
+  if (utdrag.namngivet === 'anlaggningKand') {
+    // F-E10: transaktionens anläggning (LOC+172) mot matchningen. Utan matchning prövas inget.
+    const loc = omfang.segment.find((s) => s.tag === 'LOC' && element(s, 1, 0, una) === '172')
+    const id = loc ? element(loc, 2, 0, una) : null
+    if (!id || !las.anlaggningar.has(id)) return null
+    return { varden: [las.anlaggningar.get(id) ? 'KAND' : 'OKAND'], typ: las.meddelande }
   }
   if (utdrag.namngivet === 'svenskAvsandareOffset') {
     // Svensk avsändare: NAD+MS med Ediel-id (C082 SVK/260). Andra avsändare prövas inte.
@@ -236,6 +244,8 @@ export function utiltsRegisterKontroll(input: {
   mottagenAt?: string | null
   /** Leveransperiod per transaktionsreferens för matchade anläggningar (utiltsTransactionSupplyPeriods). */
   leveranser?: ReadonlyMap<string, { fran: string; till: string | null }>
+  /** Matchade anläggnings-id (LOC+172) och om de är kända för tenanten (utiltsMatchedMeteringPoints). */
+  anlaggningar?: ReadonlyMap<string, boolean>
 }): UtiltsRegisterKontroll {
   const meddelande = String(input.messageCode ?? '').trim().toUpperCase()
   const raw = input.rawPayload ?? ''
@@ -255,7 +265,7 @@ export function utiltsRegisterKontroll(input: {
     }
   }
   if (!regler.size) return TOM
-  const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map() }
+  const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map(), anlaggningar: input.anlaggningar ?? new Map() }
   const omfangTransaktion = transaktioner(wire.segments)
   const aktivaHuvud: UtiltsValidationIssue[] = []
   const aktivaTransaktion: UtiltsValidationIssue[] = []

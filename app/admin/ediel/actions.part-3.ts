@@ -1,5 +1,5 @@
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
-import {assertIncomingProdatEnergyProductReview} from '@/lib/ediel/prodat/prodatEnergyProduct'
+import {assertIncomingProdatEnergyProductReview,operatorEnergyProductAperakErrors} from '@/lib/ediel/prodat/prodatEnergyProduct'
 // Extracted from actions.ts; keep public imports on the facade module.
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 
@@ -253,6 +253,8 @@ export async function resolveBackendAperakDecision(params: {
   testCaseCode?: string | null;
   fallbackOutcome?: AckOutcome | null;
   fallbackApplicationErrors?: EdielAperakApplicationError[] | null;
+  /** Operatören har avgjort ett hållet energiproduktfel (506): kvittera ur regelns vidFel. */
+  operatorEnergyProductDecision?: boolean;
 }): Promise<BackendProdatAperakDecision> {
   const fallbackOutcome = params.fallbackOutcome ?? "positive";
 
@@ -403,6 +405,16 @@ export async function resolveBackendAperakDecision(params: {
   // Assess selected wire fields before prior lookup, TGT selection or events.
   const permissionFields = validateProdatPermissionMessage({ message: params.sourceMessage });
   try { assertIncomingProdatEnergyProductReview(params.sourceMessage.raw_payload); } catch(error) {
+    // E-A903-KODER: hållningen före TGT gäller, men operatörens beslut slutar alltid i en
+    // negativ APERAK byggd ur regelns vidFel (PRODAT-MOTT-506-SAKNAS / -FEL).
+    if (params.operatorEnergyProductDecision && error instanceof Error && error.message === 'PRODAT_ENERGY_PRODUCT_ACK_REVIEW_REQUIRED') {
+      const applicationErrors = operatorEnergyProductAperakErrors(params.sourceMessage.raw_payload);
+      if (applicationErrors.length) return {
+        outcome: "negative", applicationErrors,
+        backendRuleKeys: applicationErrors.map(e => e.ercCode === '41' ? 'PRODAT-MOTT-506-SAKNAS' : 'PRODAT-MOTT-506-FEL'),
+        backendIssueCount: applicationErrors.length, backendUnmappedRuleKeys: [], selectedTgtCaseCode: null,
+      };
+    }
     throw Object.assign(error instanceof Error ? error : new Error(String(error)), {selectedFieldAssessment:permissionFields.selectedFieldAssessment});
   }
 
@@ -578,6 +590,7 @@ export async function createAckDraftAction(formData: FormData) {
           testCaseCode,
           fallbackOutcome: outcome,
           fallbackApplicationErrors: applicationErrors,
+          operatorEnergyProductDecision: formData.get("operatorEnergyProductDecision") === "true",
         })
       : null;
 

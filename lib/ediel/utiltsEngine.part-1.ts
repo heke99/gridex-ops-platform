@@ -294,6 +294,16 @@ export function utiltsTransactionSupplyPeriods(message?: EdielMessageRow | null)
   return perioder
 }
 
+/** F-E10: anläggnings-id (LOC+172) som matchningen har prövat, med om anläggningen är känd för tenanten. */
+export function utiltsMatchedMeteringPoints(message?: EdielMessageRow | null): ReadonlyMap<string, boolean> {
+  const kanda = new Map<string, boolean>()
+  for (const match of transactionMatchesFromMessage(message)) {
+    if (!match.externalMeteringPointId) continue
+    kanda.set(match.externalMeteringPointId, Boolean(match.meteringPointId) || kanda.get(match.externalMeteringPointId) === true)
+  }
+  return kanda
+}
+
 function transactionMatchesFromMessage(message?: EdielMessageRow | null): UtiltsTransactionMatchSnapshot[] {
   const payload = message?.parsed_payload
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return []

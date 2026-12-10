@@ -1,0 +1,39 @@
+// E-A903-KODER (energiprodukt 506): hållningen före TGT behålls, men operatörens beslut
+// bygger APERAK ur regelns vidFel (operatorEnergyProductAperakErrors). Läge manuell:
+// utfallet mäts och styr ingen automatisk kvittens.
+import { defineRule } from '../defineRule'
+
+export default defineRule({
+  id: 'PRODAT-MOTT-506-SAKNAS',
+  namn: 'PRODAT 506: energiprodukten finns',
+  beskrivning: 'Mottaget Z14V/Z14VH utan Produkt id (Energiprodukt) ger ERC 41 med A904 506 (P 26.A r4 s. 21, 70, 124).',
+  gor: 'Prövar att CCI+Z14 har energiprodukt i CAV.',
+  kategori: 'falt',
+  steg: 'validering',
+  scope: {
+    familj: ['PRODAT'],
+    meddelanden: ['PRODAT Z14'],
+    varianter: ['Z14V', 'Z14VH'],
+    roller: ['DDQ', 'DGI', 'OMBUD'],
+    riktning: 'tar_emot',
+  },
+  utvardering: { typ: 'faltkontroll', kontroll: 'krav' },
+  perioder: [
+    {
+      giltigFran: '2026-04-01',
+      giltigTill: '2027-03-31',
+      params: { falt: '506', plats: 'CCI+Z14/CAV:4', saknas: 'fel' },
+      sakerhet: 'KÄLLA',
+      kalla: {
+        dokument: 'Uppgifter i PRODAT 26-A; P 26.A r4',
+        avsnitt: 'Uppgifter i PRODAT 26-A, Uppgifter i PRODAT!rad 77; P 26.A r4 s. 21; P 26.A r4 s. 70; P 26.A r4 s. 124; P 26.A r4 s. 121–126; P 26.A r4 s. 93–96',
+        citat: 'Product identification 506 Produkt id (Energiprodukt)',
+        matrisId: 'FK-PF-Z14V-506',
+      },
+      matrisId: ['FK-PF-Z14V-506', 'FK-PF-Z14VH-506'],
+      lage: 'manuell',
+    },
+  ],
+  vidFel: { typ: 'ERC', kod: '41', beskrivning: 'ERC 41 med A904 506: Produkt id (Energiprodukt) saknas' },
+  alias: ['err:E-A903-KODER'],
+})

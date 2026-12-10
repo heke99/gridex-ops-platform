@@ -43,6 +43,7 @@ import {
   parseUtiltsRuntimeFacts,
   utiltsRuntimeSegments,
   utiltsTransactionSupplyPeriods,
+  utiltsMatchedMeteringPoints,
   resolveUtiltsTransactionDispositions,
   runUtiltsRuntimeForMessage as runLegacyUtiltsRuntimeForMessage,
   type UtiltsRuntimeFacts,
@@ -1228,7 +1229,8 @@ function applyE66Sg11FormatReview(
 function utiltsRegisterKontrollFor(message: EdielMessageRow, messageCode: string | null) {
   const mottagen = message.message_received_at ? utiltsRegelTidpunkt({ message_received_at: message.message_received_at }) : null
   return utiltsRegisterKontroll({ rawPayload: message.raw_payload, messageCode, at: utiltsRegelTidpunkt(message),
-    mottagenAt: mottagen && !mottagen.startsWith('1970-') ? mottagen : null, leveranser: utiltsTransactionSupplyPeriods(message) })
+    mottagenAt: mottagen && !mottagen.startsWith('1970-') ? mottagen : null, leveranser: utiltsTransactionSupplyPeriods(message),
+    anlaggningar: utiltsMatchedMeteringPoints(message) })
 }
 
 /** Utfall ur regelregistrets regler i läge logg: mäts och sparas med regel-id och utgåva, styr inte kvittensen. */
