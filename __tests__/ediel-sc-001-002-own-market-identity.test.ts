@@ -2,6 +2,7 @@
 // Actual public callers, gateways, intent validation, source-result guards,
 // PRODAT engines and envelope codec. Named DB/auth/source/route/persistence
 // ports below are finite synthetic facts, not native issuer or market approval.
+import { emptyQuery } from './helpers/emptyQuery'
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {createHash} from 'node:crypto'
 import {prepareAndQueueEdielZ03} from '@/lib/ediel/flows/prodatSwitch'
@@ -52,7 +53,7 @@ beforeEach(()=>{
  io.getIntent.mockImplementation(async(id:string)=>intents.get(id)??null)
  io.finalize.mockImplementation(async({draft,routeContext}:{draft:CreateEdielMessageInput;routeContext:{environment:'test'|'production'}})=>{if(!draft.rawPayload)throw Error('finite_original_raw_required');drafts.push(draft);persisted={id:uid(43),company_id:draft.companyId,intent_id:draft.intentId,outbound_request_id:draft.outboundRequestId,source_operation_id:draft.sourceOperationId,direction:'outbound',message_family:draft.messageFamily,message_code:draft.messageCode,message_version:draft.messageVersion,status:'draft',environment:routeContext.environment,immutable_payload_hash:createHash('sha256').update(draft.rawPayload).digest('hex'),immutable_rendered_at:'2026-10-01T00:00:00Z',raw_payload:draft.rawPayload,parsed_payload:draft.parsedPayload,external_reference:draft.externalReference,customer_id:draft.customerId};return persisted})
  io.message.mockImplementation(async(id:string)=>persisted?.id===id?persisted:null)
- io.from.mockImplementation((table:string)=>{const filters:Record<string,unknown>={};const query={select:()=>query,eq:(key:string,value:unknown)=>{filters[key]=value;return query},not:()=>query,contains:()=>query,order:()=>query,limit:async()=>({data:[],error:null}),maybeSingle:async()=>({data:table==='company_memberships'?{company_id:filters.company_id,user_id:actor,status:'active',is_active:true,accepted_at:'2026-01-01'}:table==='user_profiles'?{id:actor,user_status:'active'}:null,error:null})};if(!['company_memberships','user_profiles','outbound_requests'].includes(table))throw Error(`undeclared_table:${table}`);return query})
+ io.from.mockImplementation((table:string)=>{if(table==='metering_permissions')return emptyQuery();const filters:Record<string,unknown>={};const query={select:()=>query,eq:(key:string,value:unknown)=>{filters[key]=value;return query},not:()=>query,contains:()=>query,order:()=>query,limit:async()=>({data:[],error:null}),maybeSingle:async()=>({data:table==='company_memberships'?{company_id:filters.company_id,user_id:actor,status:'active',is_active:true,accepted_at:'2026-01-01'}:table==='user_profiles'?{id:actor,user_status:'active'}:null,error:null})};if(!['company_memberships','user_profiles','outbound_requests'].includes(table))throw Error(`undeclared_table:${table}`);return query})
  io.rpc.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
   const result=(data:unknown)=>({data,error:null})
   if(name==='gridex_actor_has_company_permission')return result(allowed)

@@ -3,7 +3,7 @@ import {parseCanonicalMessageRow} from '@/lib/ediel/core/canonicalMessage'
 import {canonicalProdatSubtypeForMessage} from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import type {CanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import type {EdielMessageRow} from '@/lib/ediel/types'
-import {editionHash,getRule} from '@/lib/ediel/rules/registry'
+import {getRule} from '@/lib/ediel/rules/registry'
 
 /** Fristens längd ur regelregistret (Z06F-MATMETOD-FRIST). Regeln har en enda period utan
  * datumgränser, så bevakningens konstanta projektion beror inte på någon tidpunkt. */
@@ -18,8 +18,13 @@ function methodWatchConstraints() {
   return Object.freeze({version:1 as const,ruleId:'TM-METHOD40' as const,sourceCode:'Z09' as const,
     expectedFamily:'PRODAT' as const,expectedCode:'Z06' as const,offset,unit:'calendar_days' as const,
     anchor:'z09_validity_day' as const,timerKind:'source_validity_day_watch' as const,
-    automaticResendAllowed:false as const,deadlineSource:Object.freeze({ruleId:rule.id,editionHash:editionHash(),matrisId:Object.freeze([...period.matrisId])}),
-    constraint:Object.freeze({kind:'within_after' as const,anchor:'validity_date_from_Z09_F_or_G' as const,offset,
+    automaticResendAllowed:false as const,// Planen binder bara regel-id och fristens värde (offset), inte regelutgåvans hash eller
+    // matrisrader: en ny regelutgåva med samma frist gör inte projektionen inaktuell.
+    deadlineSource:Object.freeze({ruleId:rule.id}),
+    // TF-15 (steg 11): bevakningsdagen är den senare av mottagningsdag + langd och
+    // giltighetsdatum. Mottagningen är den tidigaste kända: faktisk SMTP-accept.
+    constraint:Object.freeze({kind:'later_of_receipt_plus_offset_and_validity' as const,anchor:'validity_date_from_Z09_F_or_G' as const,
+      receiptAnchor:'actual_accepted_smtp_observed_at' as const,offset,
       unit:'calendar_days' as const,condition:'metering_method_change' as const,hard:true as const,note:null})})
 }
 

@@ -7,11 +7,14 @@ import {generateEdielInterchangeReference} from '@/lib/ediel/core/referenceGener
 import {createEdielMessageIntent} from '@/lib/ediel/intent/intentEngine'
 import {readSupplyRescissionMandate,assertSupplyRescissionRoute} from '@/lib/ediel/production/supplyRescissionOperation'
 import {renderAndQueueSupplyRescission} from '@/lib/ediel/intent/supplyRescissionGateway'
+import {evaluateOwnSendWindow} from '@/lib/ediel/rulebook/ownSendWindow'
 
 /** A reviewed current legal rescission requests the end of this own supply.
  * Only its exact actually sent H original can authorize a later Z05/L end. */
 export async function prepareAndQueueSupplyRescissionZ08(input:{companyId:string;actorUserId:string;mandateId:string;preferredRouteId?:string|null}){
  const b=await readSupplyRescissionMandate(input);if(b.status==='held')return b
+ // C2-SANDFRIST: Z08H sänds senast hävningsdagen (Z08H-SANDFONSTER).
+ const window=evaluateOwnSendWindow('Z08H-SANDFONSTER',b.effectiveAt);if(!window.ok)return {status:'held' as const,missing:['z08h_rescission_day_passed']}
  const applicationReference='23-DDQ-PRODAT',route=await resolveCanonicalOutboundContext({companyId:b.companyId,environment:b.environment,requestType:'supplier_switch',receiverEdielId:b.legalReceiverId,preferredRouteId:input.preferredRouteId,applicationReference})
  assertSupplyRescissionRoute(b,route);const routeProfileId=route.routeRuntime?.route_profile_id;if(!routeProfileId)throw Error('supply_rescission_route_profile_required')
  const intent=await createEdielMessageIntent({companyId:b.companyId,environment:b.environment,market:'electricity',messageFamily:'PRODAT',messageCode:'Z08',businessProcess:'supplier_switch',direction:'outbound',senderEdielId:route.senderEdielId,senderSubaddress:route.senderSubAddress,receiverEdielId:route.receiverEdielId,receiverSubaddress:route.receiverMessageSubAddress??route.receiverSubAddress,applicationReference,routeProfileId,communicationRouteId:route.route.id,customerId:b.customerId,customerSiteId:b.siteId,meteringPointId:b.pointId,gridAreaCode:b.gridArea,operationId:b.mandateId,interchangeReference:generateEdielInterchangeReference(),messageReference:'1',transactionReference:b.lineItemReference,idempotencyKey:`national-rescission:${b.mandateId}`,payload:{transactionSubtype:'H',actorRole:'supplier',supplyRescissionMandateId:b.mandateId},actorUserId:input.actorUserId,routeProfile:{applicationReference,actorRole:'supplier'}})

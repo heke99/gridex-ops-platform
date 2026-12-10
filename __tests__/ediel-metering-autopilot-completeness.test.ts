@@ -118,7 +118,7 @@ beforeEach(() => {
 })
 
 function decide() {
-  return runMeteringMarketDataAutopilot({ companyId: company, billingMonth: month, actorUserId: 'synthetic-actor' })
+  return runMeteringMarketDataAutopilot({ companyId: company, billingMonth: month, actorUserId: 'synthetic-actor', now: new Date('2028-03-15T12:00:00+01:00') })
 }
 
 function expectWholeMonthRequest() {
@@ -166,6 +166,15 @@ describe('ordinary metering autopilot completeness through the PostgREST client'
     const outcome = await decide()
     expect(outcome.decisions).toMatchObject([{ meteringPointId: point, decision: 'RETRY', issueCodes: ['metering_values_missing'] }])
     expectWholeMonthRequest()
+  })
+
+  // masterplan: G2-E73-TIDPUNKT (steg 11): före den femte vardagen efter perioden köas ingen E73.
+  it('waits without a data request before five business days after the period', async () => {
+    const outcome = await runMeteringMarketDataAutopilot({ companyId: company, billingMonth: month, actorUserId: 'synthetic-actor', now: new Date('2028-03-03T12:00:00+01:00') })
+    expect(outcome.decisions).toMatchObject([{ meteringPointId: point, decision: 'WAIT', issueCodes: ['metering_values_missing'] }])
+    expect(outcome.requested).toBe(0)
+    expect(io.createRequest).not.toHaveBeenCalled()
+    expect(io.prepareRequest).not.toHaveBeenCalled()
   })
 
   it('keeps both same-time current rows across the page edge so genuine overlap still needs review', async () => {

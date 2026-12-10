@@ -10,7 +10,9 @@ const message=(date='202612312300',alphabet:readonly string[]=alphabets[0]):Edie
 describe('source-validity-day metering-method watch',()=>{
  it('uses the registry forty calendar days (Z06F-MATMETOD-FRIST) from own Z09 validity, never SMTP',()=>{
   expect(prepareEdielMeteringMethodExpectationPlan(message(),policy())).toMatchObject({ruleId:'TM-METHOD40',offset:40,unit:'calendar_days',anchor:'z09_validity_day',
-   validityDay:'2026-12-31',sourceSubtype:'F',expectedCode:'Z06',automaticResendAllowed:false,deadlineSource:{ruleId:'Z06F-MATMETOD-FRIST',matrisId:['R-Z09F-216-001','TF-15']}})
+   validityDay:'2026-12-31',sourceSubtype:'F',expectedCode:'Z06',automaticResendAllowed:false,deadlineSource:{ruleId:'Z06F-MATMETOD-FRIST'}})
+  // Frikopplad från regelutgåvan: bara regel-id och frist (steg 11).
+  expect(EDIEL_METERING_METHOD_EXPECTATION_CONSTRAINTS.deadlineSource).toEqual({ruleId:'Z06F-MATMETOD-FRIST'})
   expect(EDIEL_METERING_METHOD_EXPECTATION_CONSTRAINTS.constraint.anchor).toBe('validity_date_from_Z09_F_or_G')
  })
  it('preserves the same admitted policy projection with alternate UNA',()=>{

@@ -1,3 +1,4 @@
+import { orderSg14Pairs } from './sg14Order'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
 import {isGasApplicabilityField} from '@/lib/ediel/prodat/prodatGasApplicability'
 import {evaluateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
@@ -242,6 +243,7 @@ export function buildProfiledProdatSegments(input: {
   }
 
   segments.push(...dates.line)
+  const sg14Start = segments.length
   const negativePermissionResponse = policy.code === 'Z14' && policy.subtype === 'N'
   const carriesPermissionIdentity = policy.code === 'Z18' || policy.code === 'Z15'
     || (policy.code === 'Z14' && !negativePermissionResponse)
@@ -312,6 +314,7 @@ export function buildProfiledProdatSegments(input: {
       segments.push(`RFF+MG:${escapeEdifactValue(own.newMeter.number)}`,`RFF+Z02:${escapeEdifactValue(own.oldMeter.number)}`)
     }
   }
+  segments.splice(sg14Start, segments.length - sg14Start, ...orderSg14Pairs(segments.slice(sg14Start)))
   segments.push(`RFF+LI:${exactLineReference?escapeEdifactValue(lineItemReference):lineItemReference}`)
 
   if (gridAreaId) {

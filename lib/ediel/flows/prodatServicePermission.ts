@@ -8,10 +8,26 @@ import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applicationReferencePolicy'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGateway'
+import { Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
 
 export type PrepareServicePermissionParams = {
   providerCompanyId: string; assignmentId: string; actorUserId: string; expectedVersion: number;
   permissionId?: string; preferredRouteId?: string | null
+}
+
+/** V2-Z13-21D: tidigare ej godkända Z13 till samma kund och nätföretag spärrar i 21 dagar. */
+export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string; customerId: string; permissionId: string; receiverEdielId: string }, now = new Date()): Promise<string | null> {
+  const { data: previous, error } = await supabaseService.from('metering_permissions').select('id,outbound_z13_message_id')
+    .eq('company_id', input.companyId).eq('customer_id', input.customerId).neq('id', input.permissionId)
+    .in('status', [...Z13_UNAPPROVED_STATUSES]).not('outbound_z13_message_id', 'is', null)
+  if (error) throw error
+  const ids = (previous ?? []).map(row => row.outbound_z13_message_id as string)
+  if (!ids.length) return null
+  const { data: sent, error: sentError } = await supabaseService.from('ediel_messages').select('id,message_sent_at,receiver_ediel_id')
+    .eq('company_id', input.companyId).in('id', ids)
+  if (sentError) throw sentError
+  const times = (sent ?? []).filter(row => row.receiver_ediel_id === input.receiverEdielId && row.message_sent_at).map(row => String(row.message_sent_at))
+  return z13RepeatEarliestDate(times, now)
 }
 
 async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18') {
@@ -32,6 +48,11 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   const origin = { ...input, permissionId, code }
   const basis = await readServicePermissionOrigin(origin)
   if (basis.status === 'held') return basis
+  if (code === 'Z13') {
+    const repeatFrom = await unapprovedZ13RepeatEarliestDate({ companyId: basis.companyId, customerId: basis.customerId,
+      permissionId: basis.permissionId, receiverEdielId: basis.legalReceiverId })
+    if (repeatFrom) return { status: 'held' as const, missing: ['z13_repeat_within_21_days'], earliestRepeatDate: repeatFrom }
+  }
   const applicationReference = resolveApplicationReferenceForProcess('metering_permission')
   const route = await resolveCanonicalOutboundContext({ requestType: 'metering_access', companyId: input.providerCompanyId,
     environment: basis.environment, receiverEdielId: basis.legalReceiverId,

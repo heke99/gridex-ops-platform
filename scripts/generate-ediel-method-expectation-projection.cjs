@@ -5,7 +5,7 @@ const args=process.argv.slice(2),option=name=>args[args.indexOf(name)+1]
 const root=path.resolve(args.includes('--repo-root')?option('--repo-root'):path.join(__dirname,'..')),target=path.resolve(option('--migration'))
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex'),inputs={},cache=new Map()
 function load(file){
- if(!path.extname(file))file+='.ts'
+ if(!['.ts','.tsx','.json'].includes(path.extname(file)))file+='.ts'
  if(cache.has(file))return cache.get(file).exports
  if(!file.startsWith(root+path.sep))throw Error('Method watch projection input outside repository')
  const source=fs.readFileSync(file,'utf8');inputs[path.relative(root,file)]=hash(source);const module={exports:{}};cache.set(file,module)
