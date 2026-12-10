@@ -8,18 +8,20 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-type Chain = { table: string; operation: string; line: number; filtered: boolean; detail: string }
+type Chain = { table: string; operation: string; line: number; filtered: boolean; detail: string; marker?: string | null }
 type Located = Chain & { file: string }
-type Entry = { file: string; table: string; count: number; reason: string; note?: string }
+type Entry = { file: string; table: string; count?: number; kommenterade?: number; reason: string; note?: string }
 type Baseline = { maxExceptions?: number; reasons?: Record<string, string>; exceptions?: Entry[] }
 type Check = {
   MAX_EXCEPTIONS_CEILING: number
+  MAX_ATT_RATTA_CEILING: number
+  LEGITIMATE_REASONS: Set<string>
   KNOWN_REASONS: Set<string>
   ROOTS: string[]
   analyzeSource(source: string, fileName?: string): Chain[]
   scan(root?: string): Located[]
-  evaluateBaseline(chains: Located[], baseline: Baseline, ceiling?: number, relations?: Map<string, boolean>):
-    { failures: string[]; notices: string[]; actual: Map<string, number> }
+  evaluateBaseline(chains: Located[], baseline: Baseline, ceiling?: number, relations?: Map<string, boolean>, attRattaCeiling?: number | null):
+    { failures: string[]; notices: string[]; actual: Map<string, number>; commented: Map<string, number>; attRatta: number }
   relationsWithCompany(schemaSql: string): Map<string, boolean>
 }
 
@@ -197,6 +199,71 @@ describe('baseline ratchet', () => {
       .toContain('exception a.ts (t) needs a positive count')
   })
 
+  it('ATT_RATTA has its own ceiling: a new or reclassified ATT_RATTA query fails, a fixed one is a notice', () => {
+    const chains = [chain('a.ts', 't'), chain('b.ts', 't'), chain('b.ts', 't')]
+    const baseline = { maxExceptions: 3, exceptions: [entry('a.ts', 't', 1, 'PLATTFORMSJOBB_ALLA_BOLAG'), entry('b.ts', 't', 2)] }
+    expect(check.evaluateBaseline(chains, baseline, 3, new Map(), 2).failures).toEqual([])
+    // The total is unchanged, but a listed platform job was relabelled as a defect to make room.
+    const relabelled = { maxExceptions: 3, exceptions: [entry('a.ts', 't', 1), entry('b.ts', 't', 2)] }
+    expect(check.evaluateBaseline(chains, relabelled, 3, new Map(), 2).failures)
+      .toEqual(['3 queries are listed with reason ATT_RATTA, but MAX_ATT_RATTA_CEILING is 2; ATT_RATTA never grows'])
+    expect(check.evaluateBaseline(chains, baseline, 3, new Map(), 5).notices).toContain('2 queries with reason ATT_RATTA, down from 5')
+  })
+
+  it('reads the reason from a service-role-undantag comment directly above the statement of the call', () => {
+    const marked = one(`// service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: cronen läser alla bolag och larmar per bolag.
+      const r = await supabaseService.from('ediel_messages').select('id')`)
+    expect(marked).toMatchObject({ filtered: false, marker: 'PLATTFORMSJOBB_ALLA_BOLAG' })
+    // No comment, a comment without an explanation, and a comment on another statement are no reason.
+    expect(one("const r = await supabaseService.from('ediel_messages').select('id')").marker).toBeNull()
+    expect(one(`// service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: ok
+      const r = await supabaseService.from('ediel_messages').select('id')`).marker).toBeNull()
+    expect(one(`// service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: cronen läser alla bolag och larmar per bolag.
+      const other = 1
+      const r = await supabaseService.from('ediel_messages').select('id')`).marker).toBeNull()
+  })
+
+  it('accepts a new legitimate query only with the comment at the call and a baseline entry with reason, note and kommenterade', () => {
+    const J = 'PLATTFORMSJOBB_ALLA_BOLAG'
+    const marked = (file: string, marker: string | null = J): Located => ({ ...chain(file, 't'), marker })
+    const listed = (extra: Partial<Entry> = {}): Entry => ({ file: 'cron.ts', table: 't', kommenterade: 1, reason: J, note: 'Cronen läser alla bolag och larmar per bolag.', ...extra })
+    const run = (chains: Located[], exceptions: Entry[], max = 0) => check.evaluateBaseline(chains, { maxExceptions: max, exceptions }, max, new Map(), 0)
+    // Accepted, and outside both ceilings (maxExceptions 0, ATT_RATTA ceiling 0).
+    expect(run([marked('cron.ts')], [listed()])).toMatchObject({ failures: [], notices: [] })
+    // The comment alone is not enough: the pair must be listed.
+    expect(run([marked('cron.ts')], []).failures)
+      .toEqual(['commented service-role query is not listed in the baseline: cron.ts table t (1 select: PLATTFORMSJOBB_ALLA_BOLAG); add the pair with reason, note and kommenterade'])
+    // A new entry without a reason fails, with or without the comment.
+    expect(run([marked('cron.ts')], [listed({ reason: undefined as unknown as string })]).failures).toEqual([
+      'exception cron.ts (t) has unknown reason "undefined"',
+      'exception cron.ts (t): a commented query cannot have reason "undefined"',
+      'cron.ts table t: the comment at line 1 says PLATTFORMSJOBB_ALLA_BOLAG, the baseline says undefined',
+    ])
+    expect(run([chain('cron.ts', 't')], [{ file: 'cron.ts', table: 't', count: 1 } as Entry], 1).failures)
+      .toEqual(['exception cron.ts (t) has unknown reason "undefined"'])
+    // The entry alone is not enough: without the comment the query is an ordinary new unfiltered query.
+    expect(run([chain('cron.ts', 't')], [listed()]).failures).toEqual([
+      'service-role query without company filter: cron.ts table t (1 select: inget bolagsfilter)',
+      'exception cron.ts (t) lists 1 commented queries, but no call carries a service-role-undantag comment',
+    ])
+    // No note, a second commented query, a reason that differs from the comment, and ATT_RATTA as the reason.
+    expect(run([marked('cron.ts')], [listed({ note: undefined })]).failures).toEqual(['exception cron.ts (t): a commented query needs a note that says why'])
+    expect(run([marked('cron.ts'), marked('cron.ts')], [listed()]).failures)
+      .toEqual(['cron.ts table t: 2 commented queries without company filter, the baseline lists 1 (1 select: PLATTFORMSJOBB_ALLA_BOLAG; 1 select: PLATTFORMSJOBB_ALLA_BOLAG)'])
+    expect(run([marked('cron.ts')], [listed({ reason: 'BOLAGSUPPLOSNING_FORE_KANT_BOLAG' })]).failures)
+      .toEqual(['cron.ts table t: the comment at line 1 says PLATTFORMSJOBB_ALLA_BOLAG, the baseline says BOLAGSUPPLOSNING_FORE_KANT_BOLAG'])
+    expect(run([marked('cron.ts')], [listed({ reason: 'ATT_RATTA' })]).failures).toContain('exception cron.ts (t): a commented query cannot have reason "ATT_RATTA"')
+    // A comment that names ATT_RATTA or an unknown reason is no comment: the query counts as an ordinary one.
+    expect(run([marked('cron.ts', 'ATT_RATTA')], []).failures).toEqual(['service-role query without company filter: cron.ts table t (1 select: inget bolagsfilter)'])
+    expect(run([marked('cron.ts', 'TILLFALLIGT')], []).failures).toEqual(['service-role query without company filter: cron.ts table t (1 select: inget bolagsfilter)'])
+    // A second, uncommented query beside a listed commented one is still a new unfiltered query.
+    expect(run([marked('cron.ts'), chain('cron.ts', 't')], [listed()]).failures)
+      .toEqual(['service-role query without company filter: cron.ts table t (1 select: inget bolagsfilter)'])
+    // A commented query that got its company filter is a notice; a mixed pair keeps its old count.
+    expect(run([marked('cron.ts'), chain('cron.ts', 't')], [listed({ count: 1, kommenterade: 2 })], 1))
+      .toMatchObject({ failures: [], notices: ['cron.ts table t: 1 commented, down from 2'] })
+  })
+
   it('checks the two reasons that are claims about the schema and the code', () => {
     const relations = new Map([['platform_actors', false], ['ediel_messages', true]])
     const chains = [chain('a.ts', 'ediel_messages'), chain('b.ts', 'platform_actors'), chain('c.ts', 'ediel_messages', 'company_id IS NULL'),
@@ -299,15 +366,34 @@ describe('repository', () => {
   }, 60_000)
 
   it('locks the list: counts equal maxExceptions and the script ceiling, reasons are the documented ones', () => {
-    const total = baseline.exceptions.reduce((sum, entry) => sum + entry.count, 0)
+    const total = baseline.exceptions.reduce((sum, entry) => sum + (entry.count ?? 0), 0)
     expect(baseline.maxExceptions).toBe(total)
     expect(check.MAX_EXCEPTIONS_CEILING).toBe(total)
-    // The first baseline (2026-12-10) was 233, taken on main before the step 4 train. The train's
-    // platform crons (capability readiness, proactive certificate refresh, drift alarms, the mailbox
-    // lease heartbeat) were written before this check and read every company by design: 9 reviewed
-    // queries, each listed with its reason. The removed draft superseder took 1 away: 241.
-    // Lower this bound when --prune lowers the ceiling; it never rises.
-    expect(check.MAX_EXCEPTIONS_CEILING).toBeLessThanOrEqual(241)
+    // The first baseline (2026-12-10) was 233. Lower these bounds when --prune lowers the ceilings; they never rise.
+    expect(check.MAX_EXCEPTIONS_CEILING).toBeLessThanOrEqual(232)
+    // ATT_RATTA (defects waiting for a fix) has its own ceiling: no new ATT_RATTA query.
+    const attRatta = baseline.exceptions.filter((entry) => entry.reason === 'ATT_RATTA').reduce((sum, entry) => sum + (entry.count ?? 0), 0)
+    expect(check.MAX_ATT_RATTA_CEILING).toBe(attRatta)
+    expect(check.MAX_ATT_RATTA_CEILING).toBeLessThanOrEqual(126)
+    // Queries added after the first baseline: a legitimate reason, a note, and the reason in a comment at
+    // every such call (the check itself fails when the comment and the entry disagree).
+    const commented = baseline.exceptions.filter((entry) => entry.kommenterade !== undefined)
+    for (const entry of commented) {
+      expect(check.LEGITIMATE_REASONS.has(entry.reason), `${entry.file} ${entry.table}`).toBe(true)
+      expect(entry.note, `${entry.file} ${entry.table}`).toBeTruthy()
+      const source = readFileSync(entry.file, 'utf8')
+      expect(source.split(`// service-role-undantag ${entry.reason}: `).length - 1, `${entry.file} ${entry.table}`).toBeGreaterThanOrEqual(1)
+    }
+    // The step 4 platform crons: capability readiness, proactive certificate refresh, drift alarms, mailbox lease heartbeat.
+    expect(commented.map((entry) => `${entry.file}|${entry.table}|${entry.kommenterade}`)).toEqual([
+      'lib/ediel/capabilityGates.ts|tenant_ediel_profiles|1',
+      'lib/ediel/certificates/proactiveRecipientRefresh.ts|ediel_certificates|1',
+      'lib/ediel/ops/driftAlarms.ts|ediel_inbound_poll_runs|1',
+      'lib/ediel/ops/driftAlarms.ts|ediel_mailboxes|1',
+      'lib/ediel/ops/driftAlarms.ts|ediel_messages|3',
+      'lib/ediel/ops/driftAlarms.ts|inbound_processing_jobs|1',
+      'lib/inbound-mail/edielMailboxPoller.part-1.ts|ediel_mailboxes|1',
+    ])
     expect(Object.keys(baseline.reasons).sort()).toEqual([...check.KNOWN_REASONS].sort())
     expect(new Set(baseline.exceptions.map((entry) => `${entry.file}|${entry.table}`)).size).toBe(baseline.exceptions.length)
     for (const entry of baseline.exceptions) {

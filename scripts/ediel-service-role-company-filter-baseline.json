@@ -1,6 +1,6 @@
 {
-  "description": "supabaseService.from() chains in lib/ediel and lib/inbound-mail without a company filter, by file and table. Checked by scripts/check-ediel-service-role-company-filter.cjs. The list may only shrink: a new file/table pair, a higher count or a total above maxExceptions (which must equal MAX_EXCEPTIONS_CEILING in the script) fails. Fix a query, then run the check with --prune. ATT_RATTA marks a defect waiting for its fix, not an accepted exception. Never add an entry to make new code pass; bind the query to the company instead.",
-  "maxExceptions": 241,
+  "description": "supabaseService.from() chains in lib/ediel and lib/inbound-mail without a company filter, by file and table. Checked by scripts/check-ediel-service-role-company-filter.cjs. The list may only shrink: a new file/table pair, a higher count or a total above maxExceptions (which must equal MAX_EXCEPTIONS_CEILING in the script) fails. Fix a query, then run the check with --prune. ATT_RATTA marks a defect waiting for its fix, not an accepted exception, and has its own ceiling (MAX_ATT_RATTA_CEILING) that never rises. A new query with a legitimate reason is listed with `kommenterade` (not `count`), a note, and a `// service-role-undantag <REASON>: <why>` comment at the call; it does not count against the ceilings. Never add an entry to make new code pass; bind the query to the company instead.",
+  "maxExceptions": 232,
   "reasons": {
     "PLATTFORMSTABELL_UTAN_COMPANY_ID": "The relation has no company_id column in supabase/schema.sql (the company registry itself, platform actors and their certificates/routes, user profiles, market calendar, rule versions, poll runs). Checked against the schema.",
     "COMPANY_ID_NULL_UTTRYCKLIGT": "Every listed query carries .is('company_id', null): it reads only company-less rows (platform default profile, shared platform mailbox, technical storage) and no company's rows. Checked against the code.",
@@ -55,7 +55,7 @@
     {
       "file": "lib/ediel/capabilityGates.ts",
       "table": "tenant_ediel_profiles",
-      "count": 1,
+      "kommenterade": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Beredskapscronen (steg 4) listar alla bolag med aktiv Ediel-profil och prövar sedan varje bolag för sig."
     },
@@ -129,7 +129,7 @@
     {
       "file": "lib/ediel/certificates/proactiveRecipientRefresh.ts",
       "table": "ediel_certificates",
-      "count": 1,
+      "kommenterade": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Den dagliga certifikatförnyelsen (steg 4) listar alla bolags mottagarcertifikat och förnyar sedan per bolag och nätägare."
     },
@@ -391,27 +391,28 @@
     {
       "file": "lib/ediel/ops/driftAlarms.ts",
       "table": "ediel_inbound_poll_runs",
-      "count": 1,
-      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Driftlarmscronen (steg 4) läser senaste pollkörningen i miljön; tabellen har ingen bolagskolumn."
     },
     {
       "file": "lib/ediel/ops/driftAlarms.ts",
       "table": "ediel_mailboxes",
-      "count": 1,
+      "kommenterade": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Driftlarmscronen (steg 4) läser alla aktiva brevlådor i miljön; varje larm skrivs sedan på brevlådans bolag."
     },
     {
       "file": "lib/ediel/ops/driftAlarms.ts",
       "table": "ediel_messages",
-      "count": 3,
+      "kommenterade": 3,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Driftlarmscronen (steg 4) läser kö, väntande kvittenser och kvittensutfall för alla bolag i miljön; varje larm skrivs sedan per bolag."
     },
     {
       "file": "lib/ediel/ops/driftAlarms.ts",
       "table": "inbound_processing_jobs",
-      "count": 1,
+      "kommenterade": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Driftlarmscronen (steg 4) läser den inkommande kön för miljöns brevlådor; varje larm skrivs sedan per bolag."
     },
@@ -838,7 +839,8 @@
     {
       "file": "lib/inbound-mail/edielMailboxPoller.part-1.ts",
       "table": "ediel_mailboxes",
-      "count": 5,
+      "count": 4,
+      "kommenterade": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Brevlådepollaren läser och låser alla aktiva brevlådor (delad plattformsbrevlåda); leasens hjärtslag (steg 4) skrivs på brevlådans id och låsägare."
     },

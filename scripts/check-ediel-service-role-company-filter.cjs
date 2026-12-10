@@ -31,12 +31,33 @@
  *
  * Every chain without a filter must be listed in
  * scripts/ediel-service-role-company-filter-baseline.json by file + table with
- * a count and a reason. The list may only shrink: a new file/table pair, a
- * higher count, an unknown reason, or a total above MAX_EXCEPTIONS_CEILING
- * below fails. A lower count passes with a notice; --prune locks it in
- * (removes or lowers entries, lowers maxExceptions and the ceiling in this
- * file). --prune never adds an entry. Entries with reason ATT_RATTA are
- * defects waiting for a fix, not accepted exceptions. Two reasons are checked
+ * a count and a reason. There are two ceilings, and neither rises:
+ *
+ *   MAX_EXCEPTIONS_CEILING   the first baseline: every query listed by `count`.
+ *                            A new file/table pair, a higher count, an unknown
+ *                            reason or a total above the ceiling fails.
+ *   MAX_ATT_RATTA_CEILING    the part of it with reason ATT_RATTA (defects
+ *                            waiting for a fix, not accepted exceptions). No
+ *                            new ATT_RATTA query can be added.
+ *
+ * A new query that legitimately has no company filter (a platform job over
+ * every company, a table without company_id, tenant resolution before the
+ * company is known, an explicit company_id IS NULL read) is accepted only when
+ * both of these hold, and never under ATT_RATTA:
+ *
+ *   1. the call carries the reason in the code, in a comment directly above
+ *      the statement:
+ *        // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: <why, in words>
+ *   2. the baseline lists the file + table with that reason, a `note`, and the
+ *      number of such commented queries in `kommenterade`.
+ *
+ * A commented query without a baseline entry, a baseline entry without the
+ * comment, a comment whose reason differs from the entry, or an entry without
+ * a note fails. Commented queries do not count against the two ceilings.
+ *
+ * A lower count passes with a notice; --prune locks it in (removes or lowers
+ * entries, lowers maxExceptions and the ceilings in this file). --prune never
+ * adds an entry. Two reasons are checked
  * against the code and supabase/schema.sql: PLATTFORMSTABELL_UTAN_COMPANY_ID
  * (the relation must not expose company_id, and a relation without it can
  * carry no other reason) and COMPANY_ID_NULL_UTTRYCKLIGT (every listed query
@@ -49,8 +70,11 @@
 const fs = require('fs')
 const path = require('path')
 
-const MAX_EXCEPTIONS_CEILING = 241
+const MAX_EXCEPTIONS_CEILING = 232
 const CEILING_PATTERN = /^const MAX_EXCEPTIONS_CEILING = \d+$/m
+// Queries listed with reason ATT_RATTA. Never rises; --prune lowers it.
+const MAX_ATT_RATTA_CEILING = 126
+const ATT_RATTA_CEILING_PATTERN = /^const MAX_ATT_RATTA_CEILING = \d+$/m
 const ROOTS = ['lib/ediel', 'lib/inbound-mail']
 const SERVICE_CLIENT = 'supabaseService'
 const BASELINE = 'scripts/ediel-service-role-company-filter-baseline.json'
@@ -64,6 +88,10 @@ const KNOWN_REASONS = new Set([
   'PLATTFORMSJOBB_ALLA_BOLAG',
   'ATT_RATTA',
 ])
+// Reasons a new query may carry, with the reason in a comment at the call.
+const LEGITIMATE_REASONS = new Set([...KNOWN_REASONS].filter((reason) => reason !== 'ATT_RATTA'))
+// At least ten characters of explanation after the reason.
+const MARKER_PATTERN = /service-role-undantag ([A-Z_]+):[ \t]*\S[^\n]{9,}/
 
 let typescript = null
 function ts() {
@@ -426,6 +454,18 @@ function analyzeSource(source, fileName = 'file.ts') {
     return name
   }
 
+  /** The reason in a `service-role-undantag <REASON>: …` comment directly above the statement of the call. */
+  function markerOf(fromCall) {
+    let statement = fromCall
+    while (statement.parent && !t.isBlock(statement.parent) && !t.isSourceFile(statement.parent)
+      && !t.isCaseClause(statement.parent) && !t.isDefaultClause(statement.parent)) statement = statement.parent
+    for (const range of t.getLeadingCommentRanges(source, statement.getFullStart()) ?? []) {
+      const match = MARKER_PATTERN.exec(source.slice(range.pos, range.end))
+      if (match) return match[1]
+    }
+    return null
+  }
+
   function analyzeChain(fromCall) {
     const first = chainFrom(fromCall)
     // const scope = () => supabaseService.from('t'): every scope() call is its own query.
@@ -491,7 +531,7 @@ function analyzeSource(source, fileName = 'file.ts') {
 
     const operation = steps.map((step) => step.method).find((method) => OPERATIONS.has(method)) ?? 'unknown'
     const line = file.getLineAndCharacterOfPosition(fromCall.getStart(file)).line + 1
-    const result = { table: tableOf(fromCall), operation, line, filtered: false, detail: '' }
+    const result = { table: tableOf(fromCall), operation, line, filtered: false, detail: '', marker: markerOf(fromCall) }
 
     const filters = steps.map((step) => ({ kind: filterOfCall(step.method, step.args), conditional: step.conditional, node: step.node }))
       .filter((filter) => filter.kind)
@@ -548,21 +588,44 @@ function relationsWithCompany(schemaSql) {
 
 const key = (entry) => `${entry.file}|${entry.table}`
 
+/** A query with a legitimate reason in a comment at the call. An ATT_RATTA or unknown marker is no marker. */
+const isCommented = (chain) => !chain.filtered && LEGITIMATE_REASONS.has(chain.marker)
+
+/** Unfiltered queries per file|table: those listed by `count` (no comment at the call). */
 function countUnfiltered(chains) {
   const counts = new Map()
   for (const chain of chains) {
-    if (chain.filtered) continue
+    if (chain.filtered || isCommented(chain)) continue
     counts.set(key(chain), (counts.get(key(chain)) ?? 0) + 1)
   }
   return counts
 }
 
+/** Unfiltered queries per file|table that carry their reason in a comment at the call. */
+function countCommented(chains) {
+  const counts = new Map()
+  for (const chain of chains) {
+    if (!isCommented(chain)) continue
+    counts.set(key(chain), (counts.get(key(chain)) ?? 0) + 1)
+  }
+  return counts
+}
+
+const countOf = (entry) => entry.count ?? 0
+const commentedOf = (entry) => entry.kommenterade ?? 0
+
 /** Compare the unfiltered chains with the baseline. */
-function evaluateBaseline(chains, baseline, ceiling = MAX_EXCEPTIONS_CEILING, relations = new Map()) {
+function evaluateBaseline(chains, baseline, ceiling = MAX_EXCEPTIONS_CEILING, relations = new Map(), attRattaCeiling = null) {
   const failures = []
   const notices = []
   const exceptions = Array.isArray(baseline.exceptions) ? baseline.exceptions : []
   const total = exceptions.reduce((sum, entry) => sum + (Number.isSafeInteger(entry.count) ? entry.count : 0), 0)
+  const attRatta = exceptions.filter((entry) => entry.reason === 'ATT_RATTA')
+    .reduce((sum, entry) => sum + (Number.isSafeInteger(entry.count) ? entry.count : 0), 0)
+  if (attRattaCeiling !== null) {
+    if (attRatta > attRattaCeiling) failures.push(`${attRatta} queries are listed with reason ATT_RATTA, but MAX_ATT_RATTA_CEILING is ${attRattaCeiling}; ATT_RATTA never grows`)
+    else if (attRatta < attRattaCeiling) notices.push(`${attRatta} queries with reason ATT_RATTA, down from ${attRattaCeiling}`)
+  }
   if (!Number.isSafeInteger(baseline.maxExceptions) || baseline.maxExceptions < 0) {
     failures.push('maxExceptions must be a non-negative integer')
   } else {
@@ -574,7 +637,16 @@ function evaluateBaseline(chains, baseline, ceiling = MAX_EXCEPTIONS_CEILING, re
     if (listed.has(key(entry))) failures.push(`duplicate exception ${entry.file} (${entry.table})`)
     listed.set(key(entry), entry)
     if (!KNOWN_REASONS.has(entry.reason)) failures.push(`exception ${entry.file} (${entry.table}) has unknown reason "${entry.reason}"`)
-    if (!Number.isSafeInteger(entry.count) || entry.count < 1) failures.push(`exception ${entry.file} (${entry.table}) needs a positive count`)
+    const commentedListed = entry.kommenterade
+    const countValid = commentedListed === undefined
+      ? Number.isSafeInteger(entry.count) && entry.count >= 1
+      : (entry.count === undefined || (Number.isSafeInteger(entry.count) && entry.count >= 0))
+    if (!countValid) failures.push(`exception ${entry.file} (${entry.table}) needs a positive count`)
+    if (commentedListed !== undefined) {
+      if (!Number.isSafeInteger(commentedListed) || commentedListed < 1) failures.push(`exception ${entry.file} (${entry.table}): kommenterade must be a positive integer`)
+      if (!LEGITIMATE_REASONS.has(entry.reason)) failures.push(`exception ${entry.file} (${entry.table}): a commented query cannot have reason "${entry.reason}"`)
+      if (typeof entry.note !== 'string' || entry.note.trim().length < 10) failures.push(`exception ${entry.file} (${entry.table}): a commented query needs a note that says why`)
+    }
     // A reason is a claim about the code and the schema; the two that can be checked are checked.
     if (entry.reason === 'PLATTFORMSTABELL_UTAN_COMPANY_ID' && relations.get(entry.table) === true) {
       failures.push(`exception ${entry.file} (${entry.table}) says the table has no company_id, but supabase/schema.sql shows one`)
@@ -590,17 +662,38 @@ function evaluateBaseline(chains, baseline, ceiling = MAX_EXCEPTIONS_CEILING, re
   const actual = countUnfiltered(chains)
   for (const [pair, count] of [...actual].sort()) {
     const entry = listed.get(pair)
-    const lines = chains.filter((chain) => !chain.filtered && key(chain) === pair)
+    const lines = chains.filter((chain) => !chain.filtered && !isCommented(chain) && key(chain) === pair)
       .map((chain) => `${chain.line} ${chain.operation}: ${chain.detail}`).join('; ')
     const [file, table] = pair.split('|')
-    if (!entry) failures.push(`service-role query without company filter: ${file} table ${table} (${lines})`)
+    // An entry that lists only commented queries allows no query without the comment.
+    if (!entry || countOf(entry) === 0) failures.push(`service-role query without company filter: ${file} table ${table} (${lines})`)
     else if (count > entry.count) failures.push(`${file} table ${table}: ${count} queries without company filter, the baseline allows ${entry.count} (${lines})`)
     else if (count < entry.count) notices.push(`${file} table ${table}: ${count} unfiltered, down from ${entry.count}`)
   }
   for (const entry of exceptions) {
-    if (!actual.has(key(entry))) notices.push(`${entry.file} table ${entry.table}: 0 unfiltered, down from ${entry.count}`)
+    if (countOf(entry) > 0 && !actual.has(key(entry))) notices.push(`${entry.file} table ${entry.table}: 0 unfiltered, down from ${entry.count}`)
   }
-  return { failures, notices, actual }
+  // Queries with the reason in a comment at the call: listed one for one, with the same reason.
+  const commented = countCommented(chains)
+  for (const [pair, count] of [...commented].sort()) {
+    const entry = listed.get(pair)
+    const marked = chains.filter((chain) => isCommented(chain) && key(chain) === pair)
+    const lines = marked.map((chain) => `${chain.line} ${chain.operation}: ${chain.marker}`).join('; ')
+    const [file, table] = pair.split('|')
+    if (!entry || commentedOf(entry) === 0) failures.push(`commented service-role query is not listed in the baseline: ${file} table ${table} (${lines}); add the pair with reason, note and kommenterade`)
+    else {
+      if (count > commentedOf(entry)) failures.push(`${file} table ${table}: ${count} commented queries without company filter, the baseline lists ${commentedOf(entry)} (${lines})`)
+      else if (count < commentedOf(entry)) notices.push(`${file} table ${table}: ${count} commented, down from ${commentedOf(entry)}`)
+      const other = marked.find((chain) => chain.marker !== entry.reason)
+      if (other) failures.push(`${file} table ${table}: the comment at line ${other.line} says ${other.marker}, the baseline says ${entry.reason}`)
+    }
+  }
+  for (const entry of exceptions) {
+    if (commentedOf(entry) > 0 && !commented.has(key(entry))) {
+      failures.push(`exception ${entry.file} (${entry.table}) lists ${commentedOf(entry)} commented queries, but no call carries a service-role-undantag comment`)
+    }
+  }
+  return { failures, notices, actual, commented, attRatta }
 }
 
 function main() {
@@ -625,18 +718,30 @@ function main() {
   const ceiling = ceilingSource ? Number(ceilingSource.split('=')[1]) : MAX_EXCEPTIONS_CEILING
   const schemaPath = path.join(root, 'supabase', 'schema.sql')
   const relations = fs.existsSync(schemaPath) ? relationsWithCompany(fs.readFileSync(schemaPath, 'utf8')) : new Map()
-  const { failures, notices, actual } = evaluateBaseline(chains, baseline, ceiling, relations)
+  const attSource = fs.existsSync(scriptPath) ? ATT_RATTA_CEILING_PATTERN.exec(fs.readFileSync(scriptPath, 'utf8'))?.[0] : null
+  const attCeiling = attSource ? Number(attSource.split('=')[1]) : MAX_ATT_RATTA_CEILING
+  const { failures, notices, actual, commented, attRatta } = evaluateBaseline(chains, baseline, ceiling, relations, attCeiling)
 
   if (process.argv.includes('--prune')) {
     baseline.exceptions = (baseline.exceptions ?? [])
-      .filter((entry) => actual.has(key(entry)))
-      .map((entry) => ({ ...entry, count: Math.min(entry.count, actual.get(key(entry))) }))
-    const total = baseline.exceptions.reduce((sum, entry) => sum + entry.count, 0)
+      .filter((entry) => actual.has(key(entry)) || commented.has(key(entry)))
+      .map((entry) => {
+        const { count: _count, kommenterade: _kommenterade, ...rest } = entry
+        const count = Math.min(countOf(entry), actual.get(key(entry)) ?? 0)
+        const kommenterade = Math.min(commentedOf(entry), commented.get(key(entry)) ?? 0)
+        return { file: rest.file, table: rest.table, ...(count > 0 || kommenterade === 0 ? { count } : {}), ...(kommenterade > 0 ? { kommenterade } : {}),
+          ...Object.fromEntries(Object.entries(rest).filter(([name]) => name !== 'file' && name !== 'table')) }
+      })
+      .filter((entry) => countOf(entry) + commentedOf(entry) > 0)
+    const total = baseline.exceptions.reduce((sum, entry) => sum + countOf(entry), 0)
     baseline.maxExceptions = Math.min(baseline.maxExceptions, total)
     fs.writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`)
-    if (ceilingSource && baseline.maxExceptions < ceiling) {
-      const source = fs.readFileSync(scriptPath, 'utf8')
-      fs.writeFileSync(scriptPath, source.replace(CEILING_PATTERN, `const MAX_EXCEPTIONS_CEILING = ${baseline.maxExceptions}`))
+    const attAfter = baseline.exceptions.filter((entry) => entry.reason === 'ATT_RATTA').reduce((sum, entry) => sum + countOf(entry), 0)
+    if (ceilingSource && (baseline.maxExceptions < ceiling || attAfter < attCeiling)) {
+      let source = fs.readFileSync(scriptPath, 'utf8')
+      if (baseline.maxExceptions < ceiling) source = source.replace(CEILING_PATTERN, `const MAX_EXCEPTIONS_CEILING = ${baseline.maxExceptions}`)
+      if (attSource && attAfter < attCeiling) source = source.replace(ATT_RATTA_CEILING_PATTERN, `const MAX_ATT_RATTA_CEILING = ${attAfter}`)
+      fs.writeFileSync(scriptPath, source)
     }
     console.log(`Service-role company filter: baseline pruned to ${baseline.maxExceptions} unfiltered queries in ${baseline.exceptions.length} file/table pairs.`)
     return
@@ -648,15 +753,17 @@ function main() {
     console.error('')
     console.error('service_role bypasses RLS. Add .eq(\'company_id\', companyId) (or .match/.in, or company_id in the insert payload),')
     console.error('use tenantDb(companyId) from lib/supabase/tenantDb, or move the access into an RPC that takes the company.')
-    console.error(`The exception list in ${BASELINE} may only shrink.`)
+    console.error(`The exception list in ${BASELINE} may only shrink. A new query that legitimately covers every company needs`)
+    console.error('a "// service-role-undantag <REASON>: <why>" comment at the call and a baseline entry with reason, note and kommenterade.')
     process.exit(1)
   }
   for (const notice of notices) console.log(`Service-role company filter: ${notice}. Run with --prune to lock it in.`)
-  const toFix = (baseline.exceptions ?? []).filter((entry) => entry.reason === 'ATT_RATTA').reduce((sum, entry) => sum + entry.count, 0)
-  console.log(`Service-role company filter: ${chains.length} supabaseService.from() chains in ${ROOTS.join(' and ')}, ${unfiltered.length} listed without company filter (${toFix} marked ATT_RATTA), none new.`)
+  const commentedTotal = [...commented.values()].reduce((sum, count) => sum + count, 0)
+  console.log(`Service-role company filter: ${chains.length} supabaseService.from() chains in ${ROOTS.join(' and ')}, ${unfiltered.length} listed without company filter (${attRatta} marked ATT_RATTA, ${commentedTotal} with the reason in a comment at the call), none new.`)
 }
 
 module.exports = {
-  MAX_EXCEPTIONS_CEILING, KNOWN_REASONS, ROOTS, analyzeSource, scan, evaluateBaseline, countUnfiltered, relationsWithCompany,
+  MAX_EXCEPTIONS_CEILING, MAX_ATT_RATTA_CEILING, KNOWN_REASONS, LEGITIMATE_REASONS, ROOTS, analyzeSource, scan, evaluateBaseline, countUnfiltered,
+  countCommented, relationsWithCompany,
 }
 if (require.main === module) main()

@@ -105,6 +105,7 @@ export async function refreshEdielCompanyGateReadiness(companyIdInput: string, e
 export async function runEdielCapabilityHealth(environment: 'test' | 'production' = 'production') {
   const selfTest = await runEdielCapabilitySelfTest(environment)
   if (!selfTest.capabilityFingerprint) return { selfTest, companies: [] }
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: beredskapscronen listar alla bolag med aktiv Ediel-profil; varje bolag prövas sedan för sig.
   const { data, error } = await supabaseService
     .from('tenant_ediel_profiles')
     .select('company_id')

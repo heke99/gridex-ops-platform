@@ -1122,6 +1122,7 @@ export async function markMailboxPollFinished(input: {
 export async function heartbeatMailboxLease(claim: InboundLeaseReceipt): Promise<boolean> {
   const receipt = readInboundLeaseReceipt(claim);
   if (!receipt) return false;
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: leasens hjärtslag skrivs på brevlådans id och låsägare; den delade plattformsbrevlådan har inget bolag.
   const { data, error } = await supabaseService
     .from("ediel_mailboxes")
     .update({ lock_heartbeat_at: nowIso() })

@@ -163,12 +163,14 @@ export async function readEdielDriftSnapshot(environment: EdielDriftEnvironment,
   const readErrors: EdielDriftReadErrors = {}
   const snapshot: EdielDriftSnapshot = { lastPollRunAt: null, mailboxes: [], queueItems: [], pendingAcks: [], ackOutcomes: [] }
 
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: senaste pollkörningen i miljön; tabellen har ingen bolagskolumn.
   const run = await Promise.resolve(supabaseService.from('ediel_inbound_poll_runs').select('started_at')
     .eq('environment', environment).order('started_at', { ascending: false }).limit(1))
     .then((r): ReadResult<string | null> => r.error ? failed(r.error) : { ok: true, value: text((r.data ?? [])[0]?.started_at) }, failed)
   if (run.ok) snapshot.lastPollRunAt = run.value
   else readErrors.cron_missed = run.error
 
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: driftlarmscronen läser alla aktiva brevlådor i miljön; varje larm skrivs på brevlådans bolag.
   const mailboxes = await Promise.resolve(supabaseService.from('ediel_mailboxes').select('id,company_id,mailbox_name,last_error,last_successful_poll_at')
     .eq('environment', environment).eq('is_active', true))
     .then((r): ReadResult<Array<Record<string, unknown>>> => r.error ? failed(r.error) : { ok: true, value: (r.data ?? []) as Array<Record<string, unknown>> }, failed)
@@ -181,11 +183,13 @@ export async function readEdielDriftSnapshot(environment: EdielDriftEnvironment,
   }
 
   const mailboxIds = snapshot.mailboxes.map(mailbox => mailbox.id)
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: inkommande kö för miljöns brevlådor, alla bolag; larmet skrivs per bolag.
   const inbound = mailboxes.ok && mailboxIds.length
     ? await Promise.resolve(supabaseService.from('inbound_processing_jobs').select('company_id,created_at')
       .in('status', ['queued', 'retry', 'processing']).in('mailbox_id', mailboxIds).limit(5000))
       .then((r): ReadResult<Array<Record<string, unknown>>> => r.error ? failed(r.error) : { ok: true, value: (r.data ?? []) as Array<Record<string, unknown>> }, failed)
     : { ok: true as const, value: [] as Array<Record<string, unknown>> }
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: utgående kö för alla bolag i miljön; larmet skrivs per bolag.
   const outbox = await Promise.resolve(supabaseService.from('ediel_messages').select('company_id,created_at')
     .eq('environment', environment).eq('direction', 'outbound').in('status', ['queued', 'dispatching']).limit(5000))
     .then((r): ReadResult<Array<Record<string, unknown>>> => r.error ? failed(r.error) : { ok: true, value: (r.data ?? []) as Array<Record<string, unknown>> }, failed)
@@ -197,6 +201,7 @@ export async function readEdielDriftSnapshot(environment: EdielDriftEnvironment,
   } else readErrors.queue_growing = (!inbound.ok ? inbound.error : !outbox.ok ? outbox.error : undefined) ?? readErrors.queue_growing
 
   const ackCutoff = new Date(nowMs - thresholds.ackDeadlineMinutes * 60_000).toISOString()
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: väntande kvittenser för alla bolag i miljön; larmet skrivs per bolag.
   const pending = await Promise.resolve(supabaseService.from('ediel_messages').select('id,company_id,message_sent_at')
     .eq('environment', environment).eq('direction', 'outbound').eq('contrl_status', 'pending')
     .not('company_id', 'is', null).lt('message_sent_at', ackCutoff).limit(5000))
@@ -207,6 +212,7 @@ export async function readEdielDriftSnapshot(environment: EdielDriftEnvironment,
   } else readErrors.ack_deadline_overdue = pending.error
 
   const windowStart = new Date(nowMs - thresholds.negativeRatioWindowHours * 3_600_000).toISOString()
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: kvittensutfall för alla bolag i miljön; andelen räknas och larmas per bolag.
   const outcomes = await Promise.resolve(supabaseService.from('ediel_messages').select('company_id,ack_outcome')
     .eq('environment', environment).eq('direction', 'outbound').not('ack_outcome', 'is', null)
     .not('company_id', 'is', null).gte('acknowledged_at', windowStart).limit(20000))

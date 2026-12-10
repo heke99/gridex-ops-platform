@@ -47,6 +47,7 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
 export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
   return {
     async listRecipientCertificates() {
+      // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: den dagliga förnyelsen listar alla bolags mottagarcertifikat; varje rad förnyas sedan per bolag och nätägare.
       const { data, error } = await supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment')
         .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', ['active', 'renewal_available']).limit(5000)
       if (error) throw error
