@@ -257,7 +257,7 @@ await db.exec("SET gridex.synthetic_permissions='all';")
 // replacement below is a declared mechanical boundary, never activation.
 const represented=id(60),representedOperation=id(61),transportActor=id(62),representedMessage=id(63)
 await db.query("INSERT INTO public.ediel_message_intents SELECT (jsonb_populate_record(NULL::public.ediel_message_intents,to_jsonb(i)||jsonb_build_object('id',$2::uuid,'operation_id',$3::uuid,'sender_ediel_id','HOST','receiver_ediel_id','NETWORK-GATEWAY','payload',jsonb_set(i.payload,'{requestId}',to_jsonb($3::text))))).* FROM public.ediel_message_intents i WHERE i.id=$1",[intent,represented,representedOperation])
-await db.query("INSERT INTO public.tenant_counterparty_relations(company_id,environment,relation_type,is_enabled,valid_from,counterparty_actor_id) VALUES($1,'test','ediel_transport_agent',true,now()-interval '1 day',$2)",[company,transportActor])
+await db.query("INSERT INTO public.tenant_counterparty_relations(company_id,environment,relation_type,is_enabled,valid_from,counterparty_actor_id,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on) VALUES($1,'test','ediel_transport_agent',true,now()-interval '1 day',$2,'SYNTHETIC EDI agreement',DATE '2020-01-01',ARRAY['supplier'],DATE '2020-01-01')",[company,transportActor])
 await db.query("INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value) VALUES($1,'EdielId','HOST')",[transportActor])
 await db.query("UPDATE public.ediel_route_profiles SET sender_ediel_id='HOST' WHERE id=$1",[profileId])
 await db.exec("SET gridex.synthetic_ai_network_transport='NETWORK-GATEWAY';SET ROLE service_role;")

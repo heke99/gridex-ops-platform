@@ -87,6 +87,11 @@ export async function claimIntegrationWriteIdempotency(input: {
   idempotencyKey?: string | null
   payload: unknown
   required?: boolean
+  /**
+   * Only for operations whose re-execution is harmless (a new quote calculation). A
+   * `processing` row older than this is taken over by one identical retry.
+   */
+  resumeStaleProcessingAfterMs?: number
 }): Promise<IntegrationWriteIdempotencyClaim> {
   const idempotencyKey = normalizeIdempotencyKey(
     input.idempotencyKey,
@@ -177,6 +182,37 @@ export async function claimIntegrationWriteIdempotency(input: {
     })
   }
 
+  // AUD-API-2026-12-02 F4: an attempt that stopped without a stored receipt (for example
+  // 503 idempotency_completion_unavailable, which tells the client to retry) would otherwise
+  // answer in_progress forever. An opted-in operation takes the stale claim over exactly once.
+  const startedAt = Date.parse(String(existing.data.started_at ?? ''))
+  if (
+    status === 'processing' &&
+    input.resumeStaleProcessingAfterMs !== undefined &&
+    Number.isFinite(startedAt) &&
+    Date.now() - startedAt > input.resumeStaleProcessingAfterMs
+  ) {
+    const resumed = await supabaseService
+      .from('integration_api_write_idempotency')
+      .update({ started_at: now, updated_at: now })
+      .eq('id', existing.data.id)
+      .eq('company_id', input.companyId)
+      .eq('status', 'processing')
+      .eq('started_at', existing.data.started_at)
+      .select('id')
+      .maybeSingle()
+    if (resumed.error) {
+      throw new IntegrationWriteIdempotencyError({
+        message:
+          'Idempotensskyddet kunde inte verifieras. Ingen ny skrivoperation startades.',
+        code: 'idempotency_store_unavailable',
+        status: 503,
+        retryable: true,
+      })
+    }
+    if (resumed.data?.id) return { outcome: 'claimed', recordId: String(resumed.data.id) }
+  }
+
   throw new IntegrationWriteIdempotencyError({
     message: 'Ett identiskt anrop behandlas redan.',
     code: 'idempotency_in_progress',
@@ -255,6 +291,42 @@ export async function failIntegrationWriteIdempotency(input: {
     return true
   } catch (error) {
     console.error('[integration-write-idempotency] failure_state_unavailable', {
+      recordId: input.recordId,
+      companyId: input.companyId,
+      errorCode: databaseCode(error),
+    })
+    return false
+  }
+}
+
+/**
+ * Releases a `processing` claim so an identical retry with the same key runs again. Only for
+ * operations whose re-execution is harmless (a quote recalculation). Completed receipts are never
+ * touched. Returns false when the release could not be confirmed; callers then mark it failed.
+ */
+export async function releaseIntegrationWriteIdempotency(input: {
+  recordId: string | null
+  companyId: string
+}): Promise<boolean> {
+  if (!input.recordId) return true
+  try {
+    const { error } = await supabaseService
+      .from('integration_api_write_idempotency')
+      .delete()
+      .eq('id', input.recordId)
+      .eq('company_id', input.companyId)
+      .eq('status', 'processing')
+    if (error) {
+      console.error('[integration-write-idempotency] release_failed', {
+        recordId: input.recordId,
+        companyId: input.companyId,
+        errorCode: databaseCode(error),
+      })
+      return false
+    }
+    return true
+  } catch (error) {
+    console.error('[integration-write-idempotency] release_unavailable', {
       recordId: input.recordId,
       companyId: input.companyId,
       errorCode: databaseCode(error),

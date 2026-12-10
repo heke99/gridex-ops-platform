@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
 import { customerPortalJson } from '@/lib/customer-portal/externalApi'
 import { canonicalApiError } from '@/lib/api/apiError'
 import { logIntegrationApiRequest, requireIntegrationApiAccess } from '@/lib/integrations/apiAuth'
+import { isWellFormedApplicationNumber } from '@/lib/website/applicationNumber'
 import { loadWebsiteCustomerApplicationStatus, WebsiteCustomerApplicationStatusError } from '@/lib/website/customerApplicationStatus'
 
 export const runtime = 'nodejs'
@@ -23,6 +24,12 @@ async function getApplication(request: NextRequest, { params }: Props) {
   }
 
   const { applicationId: applicationNumber } = await params
+  // Numbers are PREFIX-NNNNNN; anything outside a bounded reference alphabet cannot exist and gets
+  // the documented 404 before any read (AUD-API-2026-12-02 O5).
+  if (!isWellFormedApplicationNumber(applicationNumber)) {
+    await logIntegrationApiRequest({ client: auth.client, request, statusCode: 404, startedAt, errorCode: 'application_not_found' })
+    return customerPortalJson(canonicalApiError({ code: 'application_not_found', message: 'Kundansökan hittades inte.', requestId }), { status: 404 })
+  }
   try {
     const preference = 'omit-webhook-diagnostics'
     const omitWebhook = request.headers.get('prefer')?.trim().toLowerCase() === preference

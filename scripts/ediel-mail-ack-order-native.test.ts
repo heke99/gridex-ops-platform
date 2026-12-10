@@ -14,7 +14,7 @@ import {PRODAT_APERAK_APPLICATION_TEXTS} from '@/lib/ediel/prodat/prodatAperakTe
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal} from './helpers/ediel-normal-switch-native-fixture'
 import {configureEdielSmtpEnv} from './helpers/natMailSendChain'
-import {SMTPS, deliverRaw, edifactMail, purgeMailbox, seedPollMailbox} from './helpers/natMailFixture'
+import {SMTPS, deliverRaw, edifactMail, imapClient, purgeMailbox, seedPollMailbox} from './helpers/natMailFixture'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 
 type Fixture = Awaited<ReturnType<typeof seedNormalSwitchNativeFixture>>
@@ -53,11 +53,25 @@ async function sentChain() {
   expect(run.results).toMatchObject([{status: 'sent', delivery: 'new_acceptance'}])
   expect(state(f).orig).toMatchObject({status: 'sent', contrl: 'pending', aperak: 'pending', ack: null})
   const {mailboxId} = seedPollMailbox(f.companyId)
-  const receive = async (raw: string) => {
-    await deliverRaw(edifactMail({messageId: `${randomUUID()}@example.invalid`, edifact: raw}))
+  // `at` places the receipt in the polled mailbox with that exact IMAP INTERNALDATE (whole seconds, RFC 3501) instead of SMTP arrival.
+  // `strict` requires the engine to have processed every stored message without an auto-process error.
+  const receive = async (raw: string, opts: {at?: Date; strict?: boolean} = {}) => {
+    const mail = edifactMail({messageId: `${randomUUID()}@example.invalid`, edifact: raw})
+    if (opts.at) {
+      const client = imapClient(); await client.connect()
+      try { await client.append('INBOX', mail, [], opts.at) } finally { await client.logout() }
+    } else await deliverRaw(mail)
     const engine = await runInboundEdielMailEngine({companyId: f.companyId, environment: 'test', mailboxId, force: true, allowMissingMailboxConfig: true, actorUserId: f.actorUserId})
     expect(engine).toMatchObject({storedEmails: 1, failedJobs: 0})
-    return state(f)
+    const now = state(f)
+    if (engine.debug.autoProcessErrors.length > 0) console.error('[ack-order-diag]', JSON.stringify({
+      autoProcessErrors: engine.debug.autoProcessErrors, recovered: engine.debug.autoProcessedEdielMessages, state: now,
+      jobs: sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('st',status,'step',step,'attempts',attempts_count,'err',error_message) ORDER BY created_at),'[]') FROM public.inbound_processing_jobs WHERE company_id=${literal(f.companyId)} OR mailbox_id=${literal(mailboxId)}`),
+      correlations: sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('fam',ack_family,'o',ack_outcome,'scope',ack_scope)),'[]') FROM gridex_ack_authority.source_correlations WHERE source_message_id=${literal(f.originalZ03.id)}`),
+      scopes: sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('fam',ack_family,'o',outcome,'scope',ack_scope)),'[]') FROM gridex_ack_authority.scope_outcomes WHERE source_message_id=${literal(f.originalZ03.id)}`),
+    }))
+    if (opts.strict) expect(engine.debug.autoProcessErrors).toEqual([])
+    return now
   }
   return {f, receive}
 }
@@ -105,23 +119,33 @@ describe('EDIEL02.04 / E21: later receipts are classified against the establishe
 
   it('a negative CONTRL after a positive APERAK opens an own handler task (F1)', async () => {
     const {f, receive} = await sentChain()
-    await receive(receipt(f, 'APERAK+'))
-    const end = await receive(receipt(f, 'CONTRL-'))
+    await receive(receipt(f, 'APERAK+'), {strict: true})
+    const end = await receive(receipt(f, 'CONTRL-'), {strict: true})
+    expect(end).toMatchObject({orig: {status: 'failed', contrl: 'failed', ack: 'negative'}, switch: 'failed'})
     expect(end.anyTasks).toBeGreaterThan(0)
     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)} AND task_type='ediel_negative_contrl' AND status='open'`)).toBe(1)
   })
 
-  // Negative CONTRL marks the technical receipt rejected and the request rejected (rules U-19, TR-05;
-  // same request outcome as a rejecting APERAK above). The sent original keeps status 'sent'.
-  it('a positive APERAK after a negative CONTRL opens a conflict task and does not flip the rejected original to a positive outcome (F2)', async () => {
+  // A negative CONTRL is a whole-source rejection by the ACK authority: the original and the request end failed (same terminal
+  // state as F1). A later positive APERAK is an outcome conflict and never flips the rejection. The receipt's IMAP INTERNALDATE has
+  // whole-second precision; whether it falls in the same second as the send or a later one must not change the outcome.
+  const sentMs = (f: Fixture) => Date.parse(sql<string>(`SELECT to_jsonb(message_sent_at) FROM public.ediel_messages WHERE id=${literal(f.originalZ03.id)}`))
+  const negativeContrlThenPositiveAperak = async (receivedAt: (sent: number) => Date | undefined) => {
     const {f, receive} = await sentChain()
-    expect(await receive(receipt(f, 'CONTRL-'))).toMatchObject({orig: {status: 'sent', contrl: 'rejected', ack: 'negative'}, switch: 'rejected'})
-    const end = await receive(receipt(f, 'APERAK+'))
-    expect(end.orig.ack).toBe('negative')
-    expect(end.orig.contrl).toBe('rejected')
-    expect(end.orig.status).toBe('sent')
-    expect(end.switch).toBe('rejected')
-    expect(end.conflictTasks).toBe(1)
+    const first = await receive(receipt(f, 'CONTRL-'), {at: receivedAt(sentMs(f)), strict: true})
+    expect(first).toMatchObject({orig: {status: 'failed', contrl: 'failed', ack: 'negative'}, switch: 'failed', conflictTasks: 0})
+    const end = await receive(receipt(f, 'APERAK+'), {strict: true})
+    expect(end).toMatchObject({orig: {status: 'failed', contrl: 'failed', ack: 'negative'}, switch: 'failed', conflictTasks: 1})
+    return end
+  }
+  it('a positive APERAK after a negative CONTRL opens a conflict task and does not flip the rejected original to a positive outcome (F2)', async () => {
+    await negativeContrlThenPositiveAperak(() => undefined)
+  })
+  it('F2 is the same when the negative CONTRL is received within the same INTERNALDATE second as the send', async () => {
+    await negativeContrlThenPositiveAperak(sent => new Date(Math.floor(sent / 1000) * 1000))
+  })
+  it('F2 is the same when the negative CONTRL is received in a later INTERNALDATE second than the send', async () => {
+    await negativeContrlThenPositiveAperak(sent => new Date(Math.floor(sent / 1000) * 1000 + 2000))
   })
 })
 

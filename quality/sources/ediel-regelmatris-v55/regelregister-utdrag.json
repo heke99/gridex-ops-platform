@@ -1,0 +1,209 @@
+{
+  "beskrivning": "Utdrag ur den låsta regelmatrisen v55 (omgång 20) med de rader som Ediel-regelregistret refererar i v54-utdraget. Regelregistrets jämförelse går fortfarande mot v54 och flyttas hit i steg 6. Kontrolleras mot hela exporten av __tests__/ediel-regelmatris-v55-export.test.ts.",
+  "export": {
+    "fil": "quality/sources/ediel-regelmatris-v55/regler_v55.jsonl.gz",
+    "sha256": "271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971",
+    "antal": 49912
+  },
+  "falt": [
+    "id",
+    "befintligt_id",
+    "sakerhet",
+    "flik",
+    "rad",
+    "giltig_fran",
+    "giltig_till",
+    "regel",
+    "kalla_dokument",
+    "kalla_sida",
+    "kalla_citat"
+  ],
+  "andrade_mot_v54": [
+    {
+      "id": "Svk37",
+      "falt": [
+        "giltig_fran"
+      ]
+    },
+    {
+      "id": "Z04L-Z04LK-CONFIRM-3D",
+      "falt": [
+        "regel",
+        "kalla_sida",
+        "kalla_citat"
+      ]
+    }
+  ],
+  "saknas_i_v55": [],
+  "rader": [
+    {
+      "id": "BD-03-LUCKA",
+      "befintligt_id": "BD-03",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 1167,
+      "giltig_fran": "2027-01-01",
+      "giltig_till": "",
+      "regel": "Från 2027-01-01 (svenska branschbeskedet, Energiföretagen 2026-09-04; ägarens svar F-018) skickas Z04L inom 24 timmar räknat från mottagen Z03L om leverantörsbytet godkänns, och APERAK skickas fortfarande inom 30 minuter (exemplet: Z03L mottagen tisdag 09.00 ger APERAK senast 09.30 och Z04L senast onsdag 09.00).",
+      "kalla_dokument": "Elmarknadsutveckling, nyhet ”Tekniskt leverantörsbyte på 24 h” (2026-09-04)",
+      "kalla_sida": "Elmarknadsutveckling, nyhet ”Tekniskt leverantörsbyte på 24 h” (2026-09-04), webbsida; EU 2026/855 art. 12",
+      "kalla_citat": "Det innebär att Z04L ska skickas inom 24 timmar från och med mottagen Z03L om leverantörsbytet godkänns. … Z03L tas emot tisdag kl 09.00. Aperak ska fortsatt skickas inom 30 minuter, dvs senast kl 09.30. När anmälan godkänns, skickas Z04L senast onsdag 09.00. | Nyheten: ”Från och med årsskiftet, 1 januari 2027, ska ett leverantörsbyte tekniskt bekräftas inom 24h.” | EU 2026/855 art. 12: ”Artikel 3 ska tillämpas från och med den 31 december 2026.”"
+    },
+    {
+      "id": "EIFS-D-01-04-002",
+      "befintligt_id": "EIFS-D-01-04-002",
+      "sakerhet": "KÄLLA",
+      "flik": "EIFS krav per paragraf",
+      "rad": 23,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "Mottagaren av Ediel-meddelanden ska kvittera mottagna meddelanden inom 30 minuter efter att rapporter och underrättelser har kommit mottagaren tillhanda.",
+      "kalla_dokument": "EIFS 2025:1; T 24.A r7; Elmarknadshandboken",
+      "kalla_sida": "EIFS 2025:1 s. 2; T 24.A r7 s. 11; Elmarknadshandboken s. 197; T 24.A r7 s. 12; Elmarknadshandboken s. 190",
+      "kalla_citat": "Mottagaren av Ediel-meddelanden ska kvittera mottagna meddelanden inom 30 minuter efter att rapporter och underrättelser har kommit mottagaren tillhanda."
+    },
+    {
+      "id": "EIFS-D-11-06-001",
+      "befintligt_id": "EIFS-D-11-06-001",
+      "sakerhet": "KÄLLA",
+      "flik": "EIFS krav per paragraf",
+      "rad": 215,
+      "giltig_fran": "",
+      "giltig_till": "2026-12-30",
+      "regel": "Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande av en elleverans i en uttagspunkt enligt 10 kap. 1 § meddela elleverantören om följande:",
+      "kalla_dokument": "EIFS 2025:1",
+      "kalla_sida": "EIFS 2025:1 s. 21",
+      "kalla_citat": "EIFS 2025:1 s. 21: \"Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande av en elleverans i en uttagspunkt enligt 10 kap. 1 § meddela elleverantören om följande:\""
+    },
+    {
+      "id": "FT-05",
+      "befintligt_id": "FT-05",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 1100,
+      "giltig_fran": "",
+      "giltig_till": "2027-06-30",
+      "regel": "2027-01-01–2027-06-30: En elleverantör som förlorat balansansvaret får se till att det återställs inom tio vardagar, högst femton kalenderdagar, räknat från dagen efter att den tagit del av eller kunnat ta del av det första meddelandet (EML 11 kap. 22 §). Återställt balansansvar gäller från dagen efter att den systemansvariga tagit emot meddelandet (EML 11 kap. 25 §). Annars anvisar den systemansvariga (nätföretaget, enligt definitionen i elmarknadslagen) en elleverantör dagen efter fristens utgång, eller så snart som möjligt om återställande inte får ske eller fristen upphört (INF 16–17 §§); nytt balansansvar gäller från dagen för anvisningen (INF 20 §). Anvisad elleverantör informerar elanvändaren utan dröjsmål (INF 23 §); anvisat avtal får inte ha längre uppsägningstid än 14 dagar eller dynamiskt elpris (INF 24 §).",
+      "kalla_dokument": "SFS 2026:1281; SFS 2026:1282",
+      "kalla_sida": "SFS 2026:1281; SFS 2026:1282, EML 11 kap. 22, 25 §§; INF 16–17, 20, 23–24 §§",
+      "kalla_citat": "EML 11:22: ”… inom en tidsfrist om tio vardagar, dock högst femton kalenderdagar …” INF 16 §: ”ska den systemansvariga dagen efter fristens utgång anvisa” INF 24 §: ”Ett anvisat elavtal får inte ha 1. en längre uppsägningstid än 14 dagar, eller 2. dynamiskt elpris.”"
+    },
+    {
+      "id": "FT-04",
+      "befintligt_id": "FT-04",
+      "sakerhet": "KÄLLA",
+      "flik": "Flöden och byggregler",
+      "rad": 1099,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "Händelse, referensdatum och exakt utfall Från 2027-01-01. En elhandlare som själv säger upp kundens uttagsleveransavtal ska samma dag anmäla uppsägningen till systemansvarig. Tidpunkten för avtalsuppsägningen styr anmälningsdagen. En separat bedömning styr när leveransskyldigheten faktiskt upphör och när den sista mätperioden slutar. Den äldre Z08H-tabellen använder hävning och hävningsdatum som trigger och kan inte ensam mappa den nya anmälningsplikten. Granskningsutfall och källa Ny operativ dagregel som saknas i den tidigare tidsmatrisen. Kräv publicerad svensk anmälnings-/kodmappning innan Ediel-sändning byggs för den nya grenen. Elmarknadslagen – https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/elmarknadslag-20261281_sfs-2026-1281/ 12 kap. 10–12 §§, elsystemförordningen – https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/elsystemforordning-20261522_sfs-2026-1522/ 12 kap. 24 §, H §10.2.1 s. 193 Daterad regel med källa (Svk37, se Beslut 2026-12-05); det som källan inte anger för 2027 står i lucklistan L27-01 och tas inte med nu. Tillfälligt val: Uppsägningsdag och bevakning registreras; inget meddelande sänds automatiskt. Daterad regel med källa (Ei5, se Beslut 2026-12-05); det som källan inte anger för 2027 står i lucklistan L27-01 och tas inte med nu. Tillfälligt val: Daterad händelse med spårning; ingen automatisk sändning.",
+      "kalla_dokument": "Elmarknadslag (2026:1281)",
+      "kalla_sida": "s. 12 kap. 12 §",
+      "kalla_citat": "som säger upp ett avtal om leverans av el i en uttagspunkt ska samma dag anmäla uppsägningen till den systemansvariga"
+    },
+    {
+      "id": "P-05",
+      "befintligt_id": "P-05",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 68,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "Till och med 2026-12-30 ska nätföretaget senast tredje dagen efter mottagen fullständig anmälan meddela elleverantören (EIFS 11 kap. 6 §); från 2026-12-31 gäller i stället 24-timmarskravet för steg 1.13–1.19 i EU 2026/855 (K-19). För elanvändare med enskild firma anges personnumret med formatkoden SE2 och tolv siffror, och SE2 får användas för samordningsnummer; har mottagaren bara tio siffror registrerade får meddelandet inte avvisas.",
+      "kalla_dokument": "EIFS 2025:1; Elmarknadshandboken 26B; EU 2026/855",
+      "kalla_sida": "EIFS 2025:1; Elmarknadshandboken 26B; EU 2026/855, EIFS s. 21; H s. 78",
+      "kalla_citat": "Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan … / Om mottagaren av ett meddelande enbart har tio siffror (organisationsnummer) registrerade hos sig får detta inte leda till att meddelanden avvisas."
+    },
+    {
+      "id": "P-05-LUCKA",
+      "befintligt_id": "P-05",
+      "sakerhet": "BESLUT",
+      "flik": "Flöden och byggregler",
+      "rad": 1179,
+      "giltig_fran": "2026-12-31",
+      "giltig_till": "",
+      "regel": "EU 2026/855 art. 3 tillämpas från 2026-12-31 kl. 00.00: det tekniska bytet (steg 1.13–1.19) ska kunna genomföras inom 24 timmar vilken arbetsdag som helst. Svenska branschen anger från 2027-01-01 (Energiföretagen 2026-09-04) att Z04L ska skickas inom 24 timmar från nätets mottagning av Z03L vid godkänt byte; Z05L sänds samtidigt som Z04L (H §4.1.8 s. 88). APERAK har sin egen frist på 30 minuter. Enligt ägarens svar (F-016) räknas de 24 timmarna som löpande tid från nätets verifierade mottagning av Z03L, utan uppehåll för helg, helgdag eller nyårsafton (ETG 2026-04-28: oavsett dag i veckan; 1182/71 art. 3.3–3.4). Z03L som nätet tog emot till och med 2026-12-30 omfattas inte av EU-regeln; för Z03L mottagen 2026-12-31 och för Z04LK finns ingen publicerad övergångsregel, och enligt ägarens svar (F-018) redovisas fallet som övergångsfall; att ändå tillämpa 24 timmar på Z03L mottagen 2026-12-31 och på Z04LK är Gridex tolkning enligt kontrollen av F-018 (ägarens 24-timmarsregel gäller det ordinarie Z04L-svaret). Z04A följer egna regler.",
+      "kalla_dokument": "Energiföretagen 2026-09-04; EU 2026/855; förordning 1182/71; Elmarknadshandboken 26B; ETG 2026-04-28",
+      "kalla_sida": "Energiföretagen 2026-09-04 ”Tekniskt leverantörsbyte på 24 h”; ETG 2026-04-28 s.3; EU 2026/855 art. 1.1, bilagan steg 1.13–1.19; förordning 1182/71 art. 3; H 26B §4.1.8 tryckt s.88; ENTSO-E/EU DSO Guidance s.10–11; T 24.A rev 7 s.11, §5.2.5 s.29",
+      "kalla_citat": "Energiföretagen: ”Det innebär att Z04L ska skickas inom 24 timmar från och med mottagen Z03L om leverantörsbytet godkänns.” ETG: ”Tolkningen bör vara att det är PRODAT Z04 som ska skickas inom 24 timmar, oavsett dag i veckan”. Guidance s.11: ”For future-dated switches, step 1.19 is still executed in the 24 hours beginning from step 1.13”. H s.88: ”Samtidigt som Z04L sänds till det framtida elhandelsföretaget ska Z05L sändas till det nuvarande”."
+    },
+    {
+      "id": "P-05-SVAR",
+      "befintligt_id": "P-05",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 1180,
+      "giltig_fran": "",
+      "giltig_till": "2026-12-30",
+      "regel": "Om sista dagen för EIFS-fristen ”tredje dagen” (11 kap. 6 §) infaller på en söndag, annan allmän helgdag, lördag, midsommarafton, julafton eller nyårsafton får åtgärden vidtas nästa vardag (lag 1930:173). Från 2026-12-31 gäller i stället 24-timmarskravet (BD-03-SVAR, K-19).",
+      "kalla_dokument": "Lag (1930:173); EIFS 2025:1",
+      "kalla_sida": "Lag (1930:173) 2 §; EIFS 2025:1 s. 21 (11 kap. 6 §)",
+      "kalla_citat": "Lag (1930:173) 2 §: ”Infaller den tid … på en söndag, annan allmän helgdag, lördag, midsommarafton, julafton eller nyårsafton, får åtgärden vidtas nästa vardag.” | EIFS 2025:1 11 kap. 6 §: ”Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan …”"
+    },
+    {
+      "id": "TF-26",
+      "befintligt_id": "TF-26",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 1038,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "När den används och beräkning av frist Tio vardagar med maximalt 15 kalenderdagar. Starta räkningen dagen efter den då elhandlaren tog del av eller kunde ta del av den första underrättelsen enligt 8 kap. 32 §. Pröva avbrottsgrunder enligt §34. Efter återställande börjar den nye BRP nästa dag och nätföretaget underrättas utan dröjsmål.",
+      "kalla_dokument": "Elmarknadshandboken 26B (NEMHB)",
+      "kalla_sida": "s. 98",
+      "kalla_citat": "inom en tidsfrist om tio vardagar, dock högst femton kalenderdagar, återställa balansansvaret"
+    },
+    {
+      "id": "Svk37",
+      "befintligt_id": "Svk37",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Beslut 2026-12-05",
+      "rad": 122,
+      "giltig_fran": "2027-01-01",
+      "giltig_till": "",
+      "regel": "Från 2027-01-01 ska en elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt samma dag anmäla uppsägningen till den systemansvariga (elmarknadslagen 12 kap. 12 §). Ei har bemyndigande att meddela föreskrifter om anmälan (elsystemförordningen 12 kap. 24 § p. 1) men har inte publicerat kanal eller format. Systemet registrerar uppsägningsdag, mottagare och bevakning till slutet av samma dag och kräver en manuell rutin med kvitto och tidsstämpel; inget Ediel-meddelande sänds automatiskt. Uppsägningen prövas först mot 12 kap. 25 §, och leveransplikten enligt 12 kap. 10 § fortsätter tills en upphörandegrund inträder. Kanal och format står i lucklistan (L27-01).",
+      "kalla_dokument": "SFS 2026:1281 12 kap. 12",
+      "kalla_sida": "SFS 2026:1281 12 kap. 12 §; SFS 2026:1522 12 kap. 24 § p. 1",
+      "kalla_citat": "SFS 2026:1281 12 kap. 12 §: ”En elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt ska samma dag anmäla uppsägningen till den systemansvariga.”"
+    },
+    {
+      "id": "VD01-CAL",
+      "befintligt_id": "VD01-CAL",
+      "sakerhet": "BESLUT",
+      "flik": "Svensk bytesmappning",
+      "rad": 13,
+      "giltig_fran": "2026-12-31",
+      "giltig_till": "",
+      "regel": "EU 2026/855 art. 3 tillämpas från 2026-12-31 kl. 00.00: det tekniska bytet (steg 1.13–1.19) ska kunna genomföras inom 24 timmar vilken arbetsdag som helst. Svenska branschen anger från 2027-01-01 (Energiföretagen 2026-09-04) att Z04L ska skickas inom 24 timmar från nätets mottagning av Z03L vid godkänt byte; Z05L sänds samtidigt som Z04L (H §4.1.8 s. 88). APERAK har sin egen frist på 30 minuter. Enligt ägarens svar (F-016) räknas de 24 timmarna som löpande tid från nätets verifierade mottagning av Z03L, utan uppehåll för helg, helgdag eller nyårsafton (ETG 2026-04-28: oavsett dag i veckan; 1182/71 art. 3.3–3.4). Z03L som nätet tog emot till och med 2026-12-30 omfattas inte av EU-regeln; för Z03L mottagen 2026-12-31 och för Z04LK finns ingen publicerad övergångsregel, och enligt ägarens svar (F-018) redovisas fallet som övergångsfall; att ändå tillämpa 24 timmar på Z03L mottagen 2026-12-31 och på Z04LK är Gridex tolkning enligt kontrollen av F-018 (ägarens 24-timmarsregel gäller det ordinarie Z04L-svaret). Z04A följer egna regler.",
+      "kalla_dokument": "Energiföretagen 2026-09-04; EU 2026/855; förordning 1182/71; Elmarknadshandboken 26B; ETG 2026-04-28",
+      "kalla_sida": "Energiföretagen 2026-09-04 ”Tekniskt leverantörsbyte på 24 h”; ETG 2026-04-28 s.3; EU 2026/855 art. 1.1, bilagan steg 1.13–1.19; förordning 1182/71 art. 3; H 26B §4.1.8 tryckt s.88; ENTSO-E/EU DSO Guidance s.10–11; T 24.A rev 7 s.11, §5.2.5 s.29",
+      "kalla_citat": "Energiföretagen: ”Det innebär att Z04L ska skickas inom 24 timmar från och med mottagen Z03L om leverantörsbytet godkänns.” ETG: ”Tolkningen bör vara att det är PRODAT Z04 som ska skickas inom 24 timmar, oavsett dag i veckan”. Guidance s.11: ”For future-dated switches, step 1.19 is still executed in the 24 hours beginning from step 1.13”. H s.88: ”Samtidigt som Z04L sänds till det framtida elhandelsföretaget ska Z05L sändas till det nuvarande”."
+    },
+    {
+      "id": "Z04A-SUPPLIER-INFO",
+      "befintligt_id": "Z04A-SUPPLIER-INFO",
+      "sakerhet": "KÄLLA",
+      "flik": "Svenska processer för Z04A",
+      "rad": 19,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "Informera utan dröjsmål om villkor och vilken dag leveransen avses börja. Ange att avtalet är anvisat. För nuvarande ellag 9:7 tillkommer information minst en gång per kvartal om eget utbud och oberoende sätt att jämföra andras villkor.",
+      "kalla_dokument": "Svensk Elmarknadshandbok 26B",
+      "kalla_sida": "Elmarknadshandboken s. 76; Elmarknadshandboken s. 75",
+      "kalla_citat": "minst en gång per kvartal särskilt lämna följande information till elanvändare med anvisat avtal"
+    },
+    {
+      "id": "Z04L-Z04LK-CONFIRM-3D",
+      "befintligt_id": "Z04L-Z04LK-CONFIRM-3D",
+      "sakerhet": "KÄLLA",
+      "flik": "Z04L LK marknadsflöden",
+      "rad": 14,
+      "giltig_fran": "",
+      "giltig_till": "2026-12-30",
+      "regel": "Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande av elleverans meddela elleverantören (Z04L/LK). Infaller sista dagen på en söndag, annan allmän helgdag, lördag, midsommarafton, julafton eller nyårsafton flyttas fristen till nästa vardag (lag (1930:173) 2 §). En Z03L mottagen 2026-12-28, -29 eller -30 har därför frist 2027-01-04.",
+      "kalla_dokument": "EIFS 2025:1; EU 2026/855",
+      "kalla_sida": "EIFS 2025:1; EU 2026/855, EIFS s. 21 (11 kap. 6 §); EU art. 1.1 och 12; lag (1930:173) 2 §",
+      "kalla_citat": "Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande av en elleverans … meddela elleverantören | Lag (1930:173) 2 §: \"Infaller den tid … på en söndag, annan allmän helgdag, lördag, midsommarafton, julafton eller nyårsafton, får åtgärden vidtas nästa vardag.\""
+    }
+  ]
+}

@@ -459,6 +459,13 @@ const PERMISSION_CATALOG: BehörighetCatalogItem[] = [
     risk: 'high',
   },
   {
+    key: 'ediel.energy_sharing.manage',
+    label: 'Hantera energidelning',
+    description: 'Ta emot, granska, komplettera, bekräfta och avsluta anmälningar om energidelning (manuell rutin, V2-ED-DDQ).',
+    area: 'Ediel',
+    risk: 'high',
+  },
+  {
     key: 'masterdata.write',
     label: 'Ändra masterdata',
     description: 'Kan ändra masterdata.',

@@ -181,6 +181,16 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2026-12-08 (step-3 train PR #1354):
+  //  - ediel/ombud page + actions: requirePlatformAdminAccess / requirePlatformAdminActionAccess
+  //    before any service read or audit insert; reads filter by the chosen company_id, writes go
+  //    through SQL that checks the relation belongs to that company (G2-D-OMBUD-AVTAL).
+  //  - operations/lagkrav/actions: requireAdminActionAccess(masterdata.write) + tenant read scope;
+  //    the task is read under the user's RLS and canWriteOperationTaskCompany must pass before the
+  //    service audit insert, which uses that task's company_id.
+  "app/admin/ediel/ombud/actions.ts",
+  "app/admin/ediel/ombud/page.tsx",
+  "app/admin/operations/lagkrav/actions.ts",
   // Reviewed 2026-12-01 (integration regression): each file guards first and
   // filters by the selected company; tenant users always carry a company
   // (resolveAdminSelectedCompanyReadScope throws otherwise), only platform

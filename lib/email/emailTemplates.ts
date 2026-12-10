@@ -96,6 +96,23 @@ export const DEFAULT_EMAIL_TEMPLATES = [
     body_text: 'Hej {{customer_name}}, vi har fått uppgifter om ditt nuvarande elavtal inför bytet till {{company_name}}. {{case_message}} Har du frågor når du oss på {{support_email}}.',
   },
   {
+    // G2-ANVISAD-INFO (Elmarknadshandboken 26B s. 75-76): kunden får veta att
+    // avtalet är anvisat, villkoren och startdagen, utan dröjsmål.
+    template_key: 'supply.assigned_information',
+    name: 'Information om anvisat elavtal',
+    subject: 'Du har fått ett anvisat elavtal hos {{company_name}}',
+    body_html: '<p>Hej {{customer_name}},</p><p>Du saknade ett eget elavtal och har därför fått ett <strong>anvisat elavtal</strong> hos {{company_name}}. Leveransen avses börja {{start_date}}.</p><p>Ett anvisat avtal har ofta ett högre pris än ett avtal du väljer själv. Du kan när som helst teckna ett annat avtal hos oss eller hos en annan elleverantör. Villkoren för det anvisade avtalet finns i kundportalen: {{portal_url}}</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Hej {{customer_name}}, du saknade ett eget elavtal och har därför fått ett anvisat elavtal hos {{company_name}}. Leveransen avses börja {{start_date}}. Ett anvisat avtal har ofta ett högre pris än ett avtal du väljer själv, och du kan när som helst teckna ett annat avtal. Villkoren finns i kundportalen: {{portal_url}}. Frågor: {{support_email}}.',
+  },
+  {
+    // G2-ANVISAD-INFO: minst en gång per kvartal om eget utbud och om oberoende jämförelse.
+    template_key: 'supply.assigned_quarterly_information',
+    name: 'Kvartalsinformation vid anvisat elavtal',
+    subject: 'Information om ditt anvisade elavtal hos {{company_name}}',
+    body_html: '<p>Hej {{customer_name}},</p><p>Du har fortfarande ett <strong>anvisat elavtal</strong> hos {{company_name}}. Vi erbjuder även andra elavtal, som du hittar i kundportalen: {{portal_url}}</p><p>Du kan jämföra elavtal från olika elleverantörer på Energimarknadsinspektionens jämförelsetjänst Elpriskollen.</p><p>Har du frågor når du oss på {{support_email}}.</p>',
+    body_text: 'Hej {{customer_name}}, du har fortfarande ett anvisat elavtal hos {{company_name}}. Vi erbjuder även andra elavtal, se kundportalen: {{portal_url}}. Du kan jämföra elavtal från olika elleverantörer på Energimarknadsinspektionens jämförelsetjänst Elpriskollen. Frågor: {{support_email}}.',
+  },
+  {
     template_key: 'contract.power_of_attorney_required',
     name: 'Begäran om fullmakt',
     subject: 'Fullmakt behövs för ditt avtal hos {{company_name}}',

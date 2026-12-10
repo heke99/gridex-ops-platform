@@ -91,6 +91,22 @@ READER_SCOPE_BY_SCHEMA = {
     # 20261208580000-20261208610100; same reader scope.
     'bdd7df35cede42353434a55603a9415b0993e4b27d230fc1567f62c231d7ca62':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 81fd49fe (step-3 train PR #1354 head 0e3d14ee5, run 48028280975) = bdd7df35 plus
+    # 20261208700000-20261208729000; same reader scope.
+    '81fd49fe3f2b1ec15ae3d089320e2b0501c2ddd56e83d947bb66cb7d2397c3a1':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 0f7807d3 (step-3 train PR #1354 head 860716066, run 48048305881 attempt 2) = 81fd49fe with
+    # the corrected 20261208700000/20261208710000; same reader scope.
+    '0f7807d3bd174d87570732d7c5c5d1f4789c9ee6eadc0a154ba1813bb82b50fa':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 7c99ca55 (PR #1354 head d9e7d1005, run 48106437852) = 0f7807d3 plus the F-6 company
+    # guards and company-scoped key of 20261208700000/20261208710000; same reader scope.
+    '7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 38c80a3c (PR #1361 head d841f8a58, run 48506298150) = 7c99ca55 plus the ACK causality
+    # second-precision bodies of 20261208840000; same reader scope.
+    '38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

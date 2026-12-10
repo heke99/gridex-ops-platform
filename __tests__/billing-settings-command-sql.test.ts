@@ -163,6 +163,8 @@ describe('billing.settings.manage permission', () => {
   })
 
   it('keeps the native staff role profile equal to the TS role model', async () => {
+    // V2-ED-DDQ: den senare energidelningsprofilen bygger på den applicerade profilen.
+    await db.exec(readFileSync('supabase/migrations/20261208700100_ediel_energy_sharing_staff_role_profile.sql', 'utf8'))
     for (const role of Object.keys(ROLE_PERMISSION_PROFILES)) {
       const { rows } = await db.query<{ p: string[] }>('SELECT public.gridex_staff_role_profile_v1($1) p', [role])
       expect(rows[0].p, role).toEqual(getRoleProfilePermissions(role).sort())

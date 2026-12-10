@@ -8,6 +8,7 @@ import { gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
 import { decideProdatLifecycle } from '@/lib/ediel/stateMachines/prodatLifecycle'
 import { applyInboundZ15PermissionState } from '@/lib/ediel/flows/prodatPermissionLifecycle'
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
+import { startAssignedSupplyInformation } from '@/lib/customer-notifications/assignedSupplyInformation'
 import { transitionCorrelatedCustomerApplicationWorkflow } from '@/lib/website/customerApplicationWorkflowBridge'
 import { deriveEdielReviewProcessDecision } from '@/lib/ediel/operations/processNextAction'
 
@@ -404,6 +405,20 @@ export async function applyInboundBusinessStateMachine(input: {
       },
     }).catch((error) => {
       console.warn('[inbound-business-state] lifecycle notification enqueue skipped', error)
+    })
+  }
+  // G2-ANVISAD-INFO: anvisningen är registrerad. Kunden får notisen direkt, och
+  // kvartalsinformationen schemaläggs. Idempotent per meddelande.
+  if (outcome === 'assigned_supply_started' && companyId && input.message.customer_id) {
+    await startAssignedSupplyInformation({
+      companyId,
+      customerId: input.message.customer_id,
+      siteId: input.message.site_id ?? null,
+      meteringPointId: input.message.metering_point_id ?? null,
+      sourceMessageId: input.message.id,
+      assignedAt: String(input.message.message_received_at ?? input.message.created_at ?? new Date().toISOString()),
+    }).catch((error) => {
+      console.warn('[inbound-business-state] information vid anvisning kunde inte köas', error)
     })
   }
   return result

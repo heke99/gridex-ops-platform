@@ -13,6 +13,7 @@ import type {
   ContractEnergyDirection,
 } from "./types";
 import { deriveContractEndsAt } from "./lifecycle";
+import { ensureGridTerminationNoticeTask, isGridTerminationNoticeEvent } from "./terminationGridNotice";
 
 export class ContractReadModelError extends Error {
   readonly code: string;
@@ -1430,6 +1431,16 @@ export async function addCustomerContractEvent(input: {
       : null;
   if (!result?.event?.id) {
     throw new Error("Kanoniskt avtalsevent saknas i RPC-svaret.");
+  }
+  // G2-UPPSAGNING-2027: en registrerad uppsägning ska anmälas till nätföretaget
+  // samma dag. Fristen kommer ur regelregistret; uppgiften är idempotent per avtal.
+  if (isGridTerminationNoticeEvent(input.eventType)) {
+    await ensureGridTerminationNoticeTask({
+      companyId: input.companyId,
+      contractId: input.customerContractId,
+      sourceEvent: input.eventType,
+      registeredAt: result.event.created_at || new Date().toISOString(),
+    });
   }
   return result.event;
 }
