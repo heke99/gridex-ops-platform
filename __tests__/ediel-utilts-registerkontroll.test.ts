@@ -29,7 +29,14 @@ import { editionHash, getRule, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { runUtiltsRuntimeForMessage, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
 import { utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
-import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
+import { energyHandoffMessage as handoff } from './helpers/utiltsObservationHandoff'
+// G2-206-OFFSET: den delade fixturen har +0200 från svensk avsändare; här används källans +0100
+// så att baslinjen inte har några mätta regelutfall.
+const energyHandoffMessage = (...args: Parameters<typeof handoff>) => {
+  const message = handoff(...args)
+  message.raw_payload = message.raw_payload!.replace('DTM+735:?+0200:406', 'DTM+735:?+0100:406')
+  return message
+}
 
 const AT = '2026-10-01T20:00:00Z'
 
@@ -140,7 +147,7 @@ describe('nya avvisningar ur registret körs i läge logg: mäts men styr inte k
     ['G2-UTILTS-508-UPPLOSNING (30:806)', 'UTILTS-MOTT-508-PAR', [['DTM+354:15:806', 'DTM+354:30:806']], '806:30'],
     ['F-311-BPI (roll mot 509)', 'UTILTS-MOTT-311-ROLL', [['23-DDQ-E66-T', '23-DGI-E66-T']], 'DGI:DDQ'],
     ['F-311-BPI (suffix mot upplösning)', 'UTILTS-MOTT-311-UPPLOSNING', [['23-DDQ-E66-T', '23-DDQ-E66-S']], 'S:806'],
-    ['G2-UTILTS-FRAMTID (512)', 'UTILTS-MOTT-512-FRAMTID', [['DTM+597:202607010020:203', 'DTM+597:202612010020:203']], '2026-12-01T00:20:00+02:00'],
+    ['G2-UTILTS-FRAMTID (512)', 'UTILTS-MOTT-512-FRAMTID', [['DTM+597:202607010020:203', 'DTM+597:202612010020:203']], '2026-12-01T00:20:00+01:00'],
   ]
   for (const [namn, ruleId, andringar, varde] of fall) {
     it(`${namn}: ${ruleId} mäts med regel-id och utgåva`, () => {

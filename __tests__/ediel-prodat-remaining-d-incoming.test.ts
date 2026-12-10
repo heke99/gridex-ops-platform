@@ -47,10 +47,12 @@ it('Z14N extra BAD ignored, U absence not missing, Z13 unchanged',()=>{
  const body=permissionAckObject().filter((t,i,all)=>!(t[0]==='CCI'&&t[2]==='Z24'||t[0]==='CAV'&&all[i-1]?.[2]==='Z24'))
  expect(decideProdatAperak({rawPayload:permissionAckMessage('Z14','S17','A74',null,alphabets[0],body).raw_payload,testKind:'production'}).applicationErrors.filter(e=>e.fieldCode==='323')).toEqual([])
 })
-it('text readiness holds before all persistence and retains independently known321',async()=>{
+// ediel-defect: G2-E6-A905-KAPNING — ett för långt citat kortas till an..70 och kvitteras i stället för att hållas.
+it('long quoted text is truncated and kvitteras together with independently known321',async()=>{
  const m=reporting('321');m.raw_payload=m.raw_payload!.replace('B72','X'.repeat(80))
- await expect(resolveAndStoreProdatAperakErrors({message:m})).rejects.toMatchObject({assessment:{disposition:{kind:'internal_review'},applicationErrors:expect.arrayContaining([expect.objectContaining({fieldCode:'321'})])}})
- expect(db.reads).toEqual([]);expect(db.writes).toEqual([])
+ const r=await resolveAndStoreProdatAperakErrors({message:m})
+ expect(r.errors).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'321'}),expect.objectContaining({fieldCode:'323'})]))
+ for(const e of r.errors)expect(Array.from(String(e.text??'')).length).toBeLessThanOrEqual(70)
 })
 it('multiple UNH requires explicit selected internal hold before registry I/O',async()=>{
  const m=reporting('323'),t=tokenizeEdifact(m.raw_payload!),second=t.segments.filter(t=>!['UNA','UNB','UNZ'].includes(t.tag)).map(t=>t.raw+"'").join('')

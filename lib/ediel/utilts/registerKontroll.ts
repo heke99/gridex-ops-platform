@@ -143,6 +143,7 @@ type Las = {
   readonly meddelande: string
   readonly mottagen: string | null
   readonly leveranser: ReadonlyMap<string, { fran: string; till: string | null }>
+  readonly anlaggningar: ReadonlyMap<string, boolean>
 }
 
 /** Fakta för regeln i ett omfång (huvud eller transaktion), eller null när inget finns att pröva. */
@@ -179,6 +180,30 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     const till = zonadTid(varde, '719', offset)
     if (!leverans || !fran || !till) return null
     return { fran, till, leveransFran: leverans.fran, leveransTill: leverans.till }
+  }
+  if (utdrag.namngivet === 'periodslutMot532') {
+    // G2-S05-532: transaktionens periodslut (DTM+324, 719) mot registrerings-/uppdateringstiden (DTM+368, 532).
+    const huvud = delar(omfang.segment, 'huvud')
+    const period = huvud.find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '324')
+    const uppdaterad = huvud.find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '368')
+    const offset = utcOffset(las.huvud, una)
+    const slut = period ? zonadTid(element(period, 1, 1, una) ?? '', element(period, 1, 2, una) ?? '', offset) : null
+    const grans = uppdaterad ? zonadTid(element(uppdaterad, 1, 1, una) ?? '', element(uppdaterad, 1, 2, una) ?? '', offset) : null
+    return slut && grans ? { par: [[slut, grans]] } : null
+  }
+  if (utdrag.namngivet === 'anlaggningKand') {
+    // F-E10: transaktionens anläggning (LOC+172) mot matchningen. Utan matchning prövas inget.
+    const loc = omfang.segment.find((s) => s.tag === 'LOC' && element(s, 1, 0, una) === '172')
+    const id = loc ? element(loc, 2, 0, una) : null
+    if (!id || !las.anlaggningar.has(id)) return null
+    return { varden: [las.anlaggningar.get(id) ? 'KAND' : 'OKAND'], typ: las.meddelande }
+  }
+  if (utdrag.namngivet === 'svenskAvsandareOffset') {
+    // Svensk avsändare: NAD+MS med Ediel-id (C082 SVK/260). Andra avsändare prövas inte.
+    const ms = las.huvud.find((s) => s.tag === 'NAD' && element(s, 1, 0, una) === 'MS')
+    const svensk = ms !== undefined && element(ms, 2, 1, una) === 'SVK' && element(ms, 2, 2, una) === '260'
+    const offset = utcOffset(las.huvud, una)
+    return { varden: svensk && offset ? [offset] : [], typ: las.meddelande }
   }
   if (utdrag.namngivet) throw new Error(`ediel_utilts_register_utdrag_okant:${rule.id}:${utdrag.namngivet}`)
   if (kontroll === 'ejFramtid') {
@@ -229,6 +254,8 @@ export function utiltsRegisterKontroll(input: {
   mottagenAt?: string | null
   /** Leveransperiod per transaktionsreferens för matchade anläggningar (utiltsTransactionSupplyPeriods). */
   leveranser?: ReadonlyMap<string, { fran: string; till: string | null }>
+  /** Matchade anläggnings-id (LOC+172) och om de är kända för tenanten (utiltsMatchedMeteringPoints). */
+  anlaggningar?: ReadonlyMap<string, boolean>
 }): UtiltsRegisterKontroll {
   const meddelande = String(input.messageCode ?? '').trim().toUpperCase()
   const raw = input.rawPayload ?? ''
@@ -248,7 +275,7 @@ export function utiltsRegisterKontroll(input: {
     }
   }
   if (!regler.size) return TOM
-  const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map() }
+  const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map(), anlaggningar: input.anlaggningar ?? new Map() }
   const omfangTransaktion = transaktioner(wire.segments)
   const aktivaHuvud: UtiltsValidationIssue[] = []
   const aktivaTransaktion: UtiltsValidationIssue[] = []

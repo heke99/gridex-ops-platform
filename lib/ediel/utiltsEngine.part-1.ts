@@ -294,6 +294,16 @@ export function utiltsTransactionSupplyPeriods(message?: EdielMessageRow | null)
   return perioder
 }
 
+/** F-E10: anläggnings-id (LOC+172) som matchningen har prövat, med om anläggningen är känd för tenanten. */
+export function utiltsMatchedMeteringPoints(message?: EdielMessageRow | null): ReadonlyMap<string, boolean> {
+  const kanda = new Map<string, boolean>()
+  for (const match of transactionMatchesFromMessage(message)) {
+    if (!match.externalMeteringPointId) continue
+    kanda.set(match.externalMeteringPointId, Boolean(match.meteringPointId) || kanda.get(match.externalMeteringPointId) === true)
+  }
+  return kanda
+}
+
 function transactionMatchesFromMessage(message?: EdielMessageRow | null): UtiltsTransactionMatchSnapshot[] {
   const payload = message?.parsed_payload
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return []
@@ -1422,9 +1432,11 @@ function functionalUtiltsErrDetailsFromIssues(issues: readonly UtiltsValidationI
       continue
     }
 
-    const key = `${code}|${referenceNumber ?? ''}|${lineItemReference ?? ''}`
-    if (seen.has(key)) continue
-    seen.add(key)
+    // Beslut E7 (G-E7-UTILTS-531-ORDNING): kontrollerna körs i fast ordning och
+    // varje avvisad transaktion får ett deterministiskt 531; övriga träffar
+    // finns kvar internt i issues.
+    if (seen.has(referenceKey)) continue
+    seen.add(referenceKey)
     details.push({
       code,
       referenceQualifier: sanitizeRuntimeToken(issue.referenceQualifier ?? 'TN', 12) ?? 'TN',

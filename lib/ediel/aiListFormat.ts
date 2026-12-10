@@ -27,8 +27,12 @@ export function parseAiBiTechnicalFile(raw:string,expectedType?:AiBiTechnicalLis
   const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/)
   if(lines.at(-1)==='')lines.pop()
   if(!lines.length||lines.some(line=>line.length===0))throw new Error('ai_list_record_empty')
-  const fields=lines[0].split(';').map(aiListCell)
-  if(fields.length!==10||!['AI','BI'].includes(fields[0])||(expectedType&&fields[0]!==expectedType))throw new Error('ai_list_header_invalid')
+  // AB-H10 / REV4-P-12 (E-AI-HUVUD-SEMIKOLON): huvudet har exakt tio innehållskolumner och får
+  // fyllas ut med enbart avslutande semikolon upp till detaljradens semikolonantal (21).
+  const padded=lines[0].split(';').map(aiListCell)
+  if(padded.length<10||padded.length>22||padded.slice(10).some(Boolean))throw new Error('ai_list_header_invalid')
+  const fields=padded.slice(0,10)
+  if(!['AI','BI'].includes(fields[0])||(expectedType&&fields[0]!==expectedType))throw new Error('ai_list_header_invalid')
   if(fields[9]!==AI_LIST_FORMAT_VERSION)throw new Error('ai_list_version_unsupported')
   if(!/^\d{5}$/.test(fields[1])||!/^\d{5}$/.test(fields[3])||!fields[2].trim()||!fields[4].trim())throw new Error('ai_list_header_parties_required')
   if(!/^\d{12}$/.test(fields[5]))throw new Error('ai_list_creation_date_invalid')

@@ -266,7 +266,9 @@ export function evaluateProdatFaltregler(input: MottagningsInput): {
   const hallna: RegelUtfall[] = []
   for (const rule of faltregler(input)) {
     // krav styr fältkatalogen (mottagningskrav), produkttabell prövas av produktomfang.ts.
-    if (rule.utvardering.kontroll === 'krav' || rule.utvardering.kontroll === 'produkttabell') continue
+    // Ett krav med saknas = fel (t.ex. 321 i Z14VH) prövas här per objekt; ett krav med
+    // saknas = inget_fel styr bara fältkatalogen.
+    if ((rule.utvardering.kontroll === 'krav' && evaluatePeriodParam(rule, input.at, 'saknas') !== 'fel') || rule.utvardering.kontroll === 'produkttabell') continue
     const p = plats(rule, input.at)
     if (!p) continue
     const omfang: Omfang[] = p.huvud || p.tag === 'UNB' ? [{ segment: huvud, grupp: null }] : objekt

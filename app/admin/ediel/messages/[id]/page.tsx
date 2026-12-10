@@ -25,6 +25,7 @@ import {
 } from '@/lib/ediel/config'
 import {
  cancelEdielMessageAction,
+ createAckDraftAction,
  createNegativeUtiltsResponseAction,
  deleteEdielMessageAction,
  processEdielOperationalMessageAction,
@@ -522,6 +523,23 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </form>
  </div>
  )
+ ) : null}
+
+ {message.direction === 'inbound' && String(message.message_family) === 'PRODAT' ? (
+ // E-A903-KODER: ett hållet energiproduktfel (506) avgörs av operatören och kvitteras
+ // med negativ APERAK ur regelns vidFel.
+ <form action={createAckDraftAction} className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+ <input type="hidden" name="sourceMessageId" value={message.id} />
+ <input type="hidden" name="ackType" value="APERAK" />
+ <input type="hidden" name="outcome" value="negative" />
+ <input type="hidden" name="operatorEnergyProductDecision" value="true" />
+ <button type="submit" className="text-sm font-semibold text-amber-900 hover:text-amber-950">
+ Avgör hållet energiproduktfel (506) och skapa negativ APERAK
+ </button>
+ <div className="mt-1 text-xs text-amber-800">
+ Används när flödet hållits med PRODAT_ENERGY_PRODUCT_ACK_REVIEW_REQUIRED. Felkod och fält hämtas ur regelregistret.
+ </div>
+ </form>
  ) : null}
 
  {message.direction === 'inbound' ? (
