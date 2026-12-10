@@ -1,8 +1,8 @@
 # Gridex Website Integration API
 
-Current documentation: **2026-12-07.1**. Default response contract: **2026-10-09.1**.
+Current documentation: **2026-12-10.1**. Default response contract: **2026-10-09.1**.
 
-For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-07.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
+For strict OpenAPI 3.1 tooling, use the current document or pin `2026-12-10.1`. Earlier immutable releases may describe the legacy API key with an unsupported `deprecated` field; from `2026-12-01.1` the documents use `x-deprecated` with the same authentication requirements. Earlier immutable releases are never rewritten.
 
 Documentation revisions describe the API and never require matching version headers on business requests. A newer documentation copy does not change the supported V1 response representation. Gridex can pin an older supported representation on the credential; see [API compatibility policy](api-compatibility-policy.md).
 
@@ -61,6 +61,8 @@ Invoicing never re-resolves the price area. Billing uses the locked `price_area`
 Use stable idempotency keys for logical write operations. Send a stable `Idempotency-Key` on every endpoint documented as idempotent, especially quote creation and customer-application submission. Reuse the same key only when retrying the same logical operation with the same intent.
 
 For network failures or retryable server responses, retry with bounded exponential backoff and preserve the original idempotency key. Do not automatically retry validation errors or other responses explicitly marked non-retryable.
+
+From documentation `2026-12-10.1`, `POST /api/v1/website/quote` documents its retry outcomes. `503 idempotency_store_unavailable` means no quote was calculated. `503 idempotency_completion_unavailable` means the quote was calculated and stored but its receipt could not be bound to the key (also when a business rejection could not be stored as the receipt); retry with the same key and payload. An identical retry within 60 seconds of the original attempt's start answers `409 idempotency_in_progress`; after that the quote is calculated again. `500 website_quote_failed` releases the key, so the identical request may be retried with the same key. Only if that release cannot be confirmed does a retry with the key answer `409 idempotency_previous_attempt_failed`; then use a new key.
 
 Record the Gridex `request_id` and your own correlation identifier for troubleshooting. Do not log API credentials, identity numbers or unnecessary personal data.
 
