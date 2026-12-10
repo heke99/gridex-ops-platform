@@ -2,6 +2,7 @@ import {z} from 'zod'
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from './authorization'
 import {coordinateEdielServicePermission} from './commands'
+import {createZ18TerminationTask} from './z18Trigger'
 import {prepareAndQueueServicePermissionZ13,prepareAndQueueServicePermissionZ18} from '@/lib/ediel/flows/prodatServicePermission'
 import {EDIEL_SERVICE_PURPOSE_MAX_LENGTH} from './limits'
 const uuid=z.string().uuid(),version=z.number().int().positive().safe(),date=z.string().datetime({offset:true})
@@ -31,7 +32,11 @@ export async function executeEdielServiceAdministration(input:{companyId:string;
  await assertEdielTenantActor({companyId:input.companyId,actorUserId:input.actorUserId,permission:'metering.write'})
  if(command.action==='request_access')return prepareAndQueueServicePermissionZ13({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId})
  if(command.action==='terminate_permission')return prepareAndQueueServicePermissionZ18({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId})
- if(command.action==='end_assignment')return coordinateEdielServicePermission({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId,command:'end_assignment'})
+ if(command.action==='end_assignment'){
+  const ended=await coordinateEdielServicePermission({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId,command:'end_assignment'})
+  if(ended.status==='market_termination_required')await createZ18TerminationTask({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,permissionId:ended.permissionId})
+  return ended
+ }
  const {data,error}=await supabaseService.rpc('ediel_service_administration_command_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_input:command})
  if(error)throw error
  if(!data||typeof data.status!=='string')throw new Error('ediel_service_administration_result_invalid')

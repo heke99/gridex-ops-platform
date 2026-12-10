@@ -17,7 +17,8 @@ BEGIN
     OR p_non_working ? pg_catalog.to_char(due AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD') LOOP
     steps := steps + 1;
     IF steps > 14 THEN RAISE EXCEPTION 'ediel_expectation_holiday_shift_unbounded' USING ERRCODE = '22023'; END IF;
-    due := ((due AT TIME ZONE 'Europe/Stockholm') + interval '1 day') AT TIME ZONE 'Europe/Stockholm';
+    -- Nästa kalenderdag, samma lokala klockslag (date + heltal).
+    due := (((due AT TIME ZONE 'Europe/Stockholm')::date + 1) + (due AT TIME ZONE 'Europe/Stockholm')::time) AT TIME ZONE 'Europe/Stockholm';
   END LOOP;
   RETURN due;
 END
