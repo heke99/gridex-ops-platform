@@ -28,8 +28,8 @@ function isAuthorized(request: NextRequest): boolean {
   })
 }
 
-function parseMode(value: string | null): 'full' | 'certificates' | 'apply' | 'route_profiles' {
-  if (value === 'certificates' || value === 'apply' || value === 'full' || value === 'route_profiles') return value
+function parseMode(value: string | null): 'full' | 'certificates' | 'apply' | 'route_profiles' | 'gates' {
+  if (value === 'certificates' || value === 'apply' || value === 'full' || value === 'route_profiles' || value === 'gates') return value
   return 'full'
 }
 
@@ -41,6 +41,13 @@ export async function POST(request: NextRequest) {
   const mode = parseMode(request.nextUrl.searchParams.get('mode'))
 
   try {
+    // Hälsocronen för grindarna (rättningsplanen steg 4): självtestet skriver
+    // beviset och varje bolags beredskap skrivs, med automationsaktören prövad
+    // per bolag.
+    if (mode === 'gates') {
+      const gates = await import('@/lib/ediel/capabilityGates')
+      return NextResponse.json({ ok: true, mode, result: { capability_gates: await gates.runEdielCapabilityHealth('production') } })
+    }
     const operations = await import('@/lib/ediel/operations/actorAutoReadiness')
     const certificateRecovery = mode === 'full' || mode === 'certificates'
       ? await import('@/lib/ediel/certificates/scheduledRefreshRecovery')

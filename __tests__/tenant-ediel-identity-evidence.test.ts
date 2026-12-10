@@ -54,7 +54,7 @@ describe('actual tenant identity temporal evidence', () => {
     await expect(resolveCanonicalTenantEdielIdentityWithEvidence(input)).rejects.toThrow('evidence_scope_invalid')
   })
   it('records explicit delegation and dated platform identity without asserting verification', async () => {
-    io.rows.tenant_counterparty_relations = [{...scope,id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true}]
+    io.rows.tenant_counterparty_relations = [{...scope,id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['electricity_supplier'],svk_approved_on:'2026-01-02'}]
     io.rows.platform_actor_identifiers = [{id:'transport-id',actor_id:'agent',identifier_type:'EdielId',identifier_value:'99999',is_verified:false,valid_from:'2026-09-22',valid_to:'2026-09-23'}]
     const result = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
     expect(result.identity.transportRelationId).toBe('relation')
@@ -65,7 +65,7 @@ describe('actual tenant identity temporal evidence', () => {
   it('rejects ambiguous delegation while retaining legitimate multiple roles', async () => {
     io.rows.tenant_actor_roles.push({...scope,id:'esco-role',actor_id:'actor',role_code:'energy_service_company'})
     expect((await resolveCanonicalTenantEdielIdentityWithEvidence(input)).identity.roleCodes).toHaveLength(2)
-    const relation = {...scope,id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true}
+    const relation = {...scope,id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['electricity_supplier'],svk_approved_on:'2026-01-02'}
     io.rows.tenant_counterparty_relations = [relation,{...relation,id:'other'}]
     await expect(resolveCanonicalTenantEdielIdentityWithEvidence(input)).rejects.toThrow('transport_agent_ambiguous')
   })
@@ -83,11 +83,11 @@ describe('actual tenant identity temporal evidence', () => {
     await expect(resolveCanonicalTenantEdielIdentityWithEvidence(input)).rejects.toThrow()
   })
   it('does not turn a malformed delegation interval into direct representation', async () => {
-    io.rows.tenant_counterparty_relations = [{...scope,id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,valid_from:'not-a-date'}]
+    io.rows.tenant_counterparty_relations = [{...scope,id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['electricity_supplier'],svk_approved_on:'2026-01-02',valid_from:'not-a-date'}]
     await expect(resolveCanonicalTenantEdielIdentityWithEvidence(input)).rejects.toThrow('evidence_validity_invalid')
   })
   it('rejects a platform identifier from another actor', async () => {
-    io.rows.tenant_counterparty_relations = [{...scope,id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true}]
+    io.rows.tenant_counterparty_relations = [{...scope,id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['electricity_supplier'],svk_approved_on:'2026-01-02'}]
     io.rows.platform_actor_identifiers = [{id:'transport-id',actor_id:'foreign',identifier_type:'EdielId',identifier_value:'99999',valid_from:null,valid_to:null}]
     await expect(resolveCanonicalTenantEdielIdentityWithEvidence(input)).rejects.toThrow('evidence_scope_invalid')
   })
@@ -98,7 +98,7 @@ describe('actual tenant identity temporal evidence', () => {
   })
   it('preserves plain return shape and legacy platform identifier behavior', async () => {
     for (const rows of Object.values(io.rows)) for (const row of rows) row.valid_from = '2020-01-01T00:00:00Z'
-    io.rows.tenant_counterparty_relations = [{...scope, valid_from:'2020-01-01T00:00:00Z',id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true}]
+    io.rows.tenant_counterparty_relations = [{...scope, valid_from:'2020-01-01T00:00:00Z',id:'relation',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['electricity_supplier'],svk_approved_on:'2026-01-02'}]
     io.rows.platform_actor_identifiers = [{identifier_value:'99999',valid_to:'2020-01-01'}]
     const identity = await resolveCanonicalTenantEdielIdentity({companyId: input.companyId,environment:input.environment})
     expect(identity.transportEdielId).toBe('99999')

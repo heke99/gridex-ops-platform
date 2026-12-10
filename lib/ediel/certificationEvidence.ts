@@ -150,6 +150,10 @@ export async function recordEdielCertificationEvidence(input: {
 }) {
   const companyId = text(input.companyId)
   if (!companyId) throw new Error('certification_evidence_company_required')
+  // Pilotbeviset har en skrivare (rättningsplanen steg 4):
+  // recordLimitedPilotEvidence i lib/ediel/capabilityGates.ts. Databasen
+  // avvisar dessutom alla andra skrivningar av LIMITED_PILOT.
+  if (input.evidenceType === 'LIMITED_PILOT') throw new Error('limited_pilot_single_writer')
 
   const externalReference = text(input.externalReference)
   const evidenceDocumentReference = text(input.evidenceDocumentReference)
@@ -161,9 +165,6 @@ export async function recordEdielCertificationEvidence(input: {
   const validUntilMs = timestamp(validUntil)
 
   if (input.status === 'passed') {
-    if (input.evidenceType === 'LIMITED_PILOT' && !(await isLimitedPilotRequired(companyId))) {
-      throw new Error('limited_pilot_requires_real_production_send')
-    }
     if (!approvedBy) throw new Error('certification_evidence_approver_required')
     if (!externalReference) throw new Error('certification_evidence_external_reference_required')
     if (!evidenceDocumentReference) throw new Error('certification_evidence_document_reference_required')
