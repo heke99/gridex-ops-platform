@@ -205,6 +205,14 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     const offset = utcOffset(las.huvud, una)
     return { varden: svensk && offset ? [offset] : [], typ: las.meddelande }
   }
+  if (utdrag.namngivet === 'errOriginalReferens') {
+    // F-ERR-MOTTAG 504: originalets BGM/C106/1004 i RFF vars kvalificerare (503) är
+    // originalets meddelandetyp, alltså varje RFF i transaktionen utom RFF+TN (529).
+    const varden = omfang.segment
+      .filter((s) => s.tag === 'RFF' && (element(s, 1, 0, una) ?? '') !== 'TN' && (element(s, 1, 0, una) ?? '') !== '')
+      .map((s) => element(s, 1, 1, una) ?? '')
+    return { varden }
+  }
   if (utdrag.namngivet) throw new Error(`ediel_utilts_register_utdrag_okant:${rule.id}:${utdrag.namngivet}`)
   if (kontroll === 'ejFramtid') {
     const offset = utcOffset(las.huvud, una)

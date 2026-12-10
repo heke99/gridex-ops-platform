@@ -38,6 +38,8 @@ type CustomerCaseInput = {
   withdrawalRequestedAt?: string | null
   deliveryStartAt?: string | null
   prodatSentAt?: string | null
+  /** Undertypen på det Z03 som återtas (G2-Z03C-SPARR): LK för inflyttning, annars L. */
+  switchSubtype?: 'L' | 'LK' | null
   nextAction?: string | null
   assignedTo?: string | null
   source?: string | null
@@ -337,6 +339,7 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
     withdrawalRequestedAt: input.withdrawalRequestedAt,
     deliveryStartAt: input.deliveryStartAt,
     prodatSentAt: input.prodatSentAt,
+    switchSubtype: input.switchSubtype,
   })
   const assessment = input.operationalImpact === 'none'
     ? {

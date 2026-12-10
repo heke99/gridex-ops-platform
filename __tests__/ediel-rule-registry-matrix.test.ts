@@ -43,7 +43,16 @@ const v55 = new Map<string, Rad>(
     .map((rad) => JSON.parse(rad) as Rad)
     .map((rad) => [rad.id, rad]),
 )
-const rad = (id: string) => v55.get(id) ?? rader.get(id)
+// Den låsta regelmatrisen v56 (omgång 21) gäller för rader som saknas i v55.
+const v56 = new Map<string, Rad>(
+  gunzipSync(readFileSync(path.join(ROOT, 'quality/sources/ediel-regelmatris-v56/regler_v56.jsonl.gz')))
+    .toString('utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((rad) => JSON.parse(rad) as Rad)
+    .map((rad) => [rad.id, rad]),
+)
+const rad = (id: string) => v55.get(id) ?? v56.get(id) ?? rader.get(id)
 // Spår 6a:s utdrag ur samma låsta export; prövas ordagrant mot exporten nedan.
 const utdragV55 = JSON.parse(
   readFileSync(path.join(ROOT, 'quality/sources/ediel-regelregister/regelmatris-v55-utdrag.json'), 'utf8'),
