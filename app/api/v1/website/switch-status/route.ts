@@ -5,6 +5,7 @@ import { customerPortalJson } from '@/lib/customer-portal/externalApi'
 import { logIntegrationApiRequest, requireIntegrationApiAccess } from '@/lib/integrations/apiAuth'
 import { loadExternalTenantContext } from '@/lib/integrations/tenantContext'
 import { loadWebsiteSwitchStatus, WebsiteSwitchStatusError } from '@/lib/website/switchStatus'
+import { isWellFormedApplicationNumber } from '@/lib/website/applicationNumber'
 import { publicOrganizationReference } from '@/lib/integrations/publicReferences'
 
 export const runtime = 'nodejs'
@@ -29,6 +30,13 @@ async function getSwitchStatus(request: NextRequest) {
   if (applicationNumbers.length !== 1 || !applicationNumber) {
     return customerPortalJson(
       { error: { code: 'application_number_required', message: 'application_number must be specified exactly once.', field: 'application_number', request_id: requestId } },
+      { status: 400 },
+    )
+  }
+  // Same bounded reference format as the application status path; documented 400, no read.
+  if (!isWellFormedApplicationNumber(applicationNumber)) {
+    return customerPortalJson(
+      { error: { code: 'application_number_invalid', message: 'application_number has an invalid format.', field: 'application_number', request_id: requestId } },
       { status: 400 },
     )
   }
