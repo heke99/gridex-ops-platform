@@ -298,3 +298,39 @@ export async function failIntegrationWriteIdempotency(input: {
     return false
   }
 }
+
+/**
+ * Releases a `processing` claim so an identical retry with the same key runs again. Only for
+ * operations whose re-execution is harmless (a quote recalculation). Completed receipts are never
+ * touched. Returns false when the release could not be confirmed; callers then mark it failed.
+ */
+export async function releaseIntegrationWriteIdempotency(input: {
+  recordId: string | null
+  companyId: string
+}): Promise<boolean> {
+  if (!input.recordId) return true
+  try {
+    const { error } = await supabaseService
+      .from('integration_api_write_idempotency')
+      .delete()
+      .eq('id', input.recordId)
+      .eq('company_id', input.companyId)
+      .eq('status', 'processing')
+    if (error) {
+      console.error('[integration-write-idempotency] release_failed', {
+        recordId: input.recordId,
+        companyId: input.companyId,
+        errorCode: databaseCode(error),
+      })
+      return false
+    }
+    return true
+  } catch (error) {
+    console.error('[integration-write-idempotency] release_unavailable', {
+      recordId: input.recordId,
+      companyId: input.companyId,
+      errorCode: databaseCode(error),
+    })
+    return false
+  }
+}

@@ -13,6 +13,7 @@ import {
   completeIntegrationWriteIdempotency,
   failIntegrationWriteIdempotency,
   IntegrationWriteIdempotencyError,
+  releaseIntegrationWriteIdempotency,
 } from '@/lib/integrations/writeIdempotency'
 import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate'
 import { calculateOfferQuote, OfferQuoteError } from '@/lib/pricing/offerQuote'
@@ -469,11 +470,15 @@ async function createQuote(request: NextRequest) {
       })
     }
 
-    await failIntegrationWriteIdempotency({
-      recordId: idempotencyRecordId,
-      companyId: auth.context.companyId,
-      errorCode: 'website_quote_failed',
-    })
+    // website_quote_failed is documented as retryable: release the key so the identical retry
+    // runs again (a quote is a recalculation). Only an unconfirmed release marks it failed (O2).
+    if (!await releaseIntegrationWriteIdempotency({ recordId: idempotencyRecordId, companyId: auth.context.companyId })) {
+      await failIntegrationWriteIdempotency({
+        recordId: idempotencyRecordId,
+        companyId: auth.context.companyId,
+        errorCode: 'website_quote_failed',
+      })
+    }
     console.error('[website-quote] failed', { requestId, error })
     await logIntegrationApiRequest({
       client: auth.client,
