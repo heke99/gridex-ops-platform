@@ -31,6 +31,28 @@ export default defineRule({
       matrisId: ['P-S-040-SG4'],
       lage: 'logg',
     },
+    {
+      giltigFran: '2027-04-01',
+      giltigTill: null,
+      params: { falt: 'SG4', plats: 'NAD@huvud', max: 2 },
+      sakerhet: 'HÄRLEDD',
+      kalla: {
+        dokument: 'PRODAT-APERAK-anvisning 26.A r4',
+        avsnitt: 's. 40; 97',
+        citat: 'DTM FTX SG. 4 SG. 8 … DTM SG. 1 SG. 2 SG. 3',
+        matrisId: 'P-S-040-SG4',
+      },
+      ovrigaKallor: [
+        {
+          dokument: 'P 27.A r1',
+          avsnitt: 'P 27.A r1 s. 17 (§2.2); P 27.A r1 s. 17; P 27.A r1 s. 46',
+          citat: '207 Sender Avsändare (Ediel-ID) R R R R R R R R R R R R R samt landskod. Senders organisation … …FIER M an..3 M FR Message from C082 PARTY ID DETAILS R R 3039 Party id identification M an..35 M Giltigt Ediel-id, fält 207 1131 Code list qualifier D an..3 R 160 Party identification 3055 Code list responsible R an..3 R SVK Svenska kraftnät agency, coded C058 NAME AND ADDRESS X 3124 Name and addres…',
+          matrisId: 'P27-PF-Z02L-207',
+        },
+      ],
+      matrisId: ['P-S-040-SG4', 'P27-PF-Z02L-207'],
+      lage: 'logg',
+    },
   ],
   vidFel: {
     typ: 'IGNORE',

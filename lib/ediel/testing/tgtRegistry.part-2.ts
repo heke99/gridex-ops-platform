@@ -32,9 +32,10 @@ export function additionalEdielTgtTestCases(): EdielTgtTestCaseDefinition[] {
       inboundCode: "Z14",
       inboundVariant: "Z14V",
       purpose:
-        "AGT DGI/Energitjänsteföretag: portalen/nätägaren skickar positiv Z14V till aktören. Gridex ska ta emot och svara med positiv CONTRL + positiv APERAK.",
+        "AGT DGI/Energitjänsteföretag: portalen/nätägaren skickar Z14V till aktören. Gridex ska ta emot och svara med positivt CONTRL och negativ APERAK (AGT PRODAT §3.3.3; R-PRODAT-X-184–185).",
       testDataHint:
         "E5 är portal → aktör. Starta testet i Edielportalen; Gridex ska vänta på inbound PRODAT Z14V och får inte skapa första PRODAT-filen.",
+      aperakOutcome: "negative",
     }),
     prodatAgtEscoInboundPositiveCase({
       testCaseCode: "E6",
@@ -42,9 +43,10 @@ export function additionalEdielTgtTestCases(): EdielTgtTestCaseDefinition[] {
       inboundCode: "Z14",
       inboundVariant: "Z14N",
       purpose:
-        "AGT DGI/Energitjänsteföretag: portalen/nätägaren skickar Z14N till aktören. Gridex ska ta emot, registrera nekandet och svara tekniskt korrekt.",
+        "AGT DGI/Energitjänsteföretag: portalen/nätägaren skickar Z14N till aktören. Gridex ska ta emot och svara med positivt CONTRL och negativ APERAK.",
       testDataHint:
-        "E6 är portal → aktör. Z14N är ett affärsmässigt nekande men ett korrekt meddelande ska fortfarande ge positiv CONTRL + positiv APERAK.",
+        "E6 är portal → aktör. Provet kräver positivt CONTRL och negativ APERAK från aktören (AGT PRODAT §3.3.4; R-PRODAT-X-188–189).",
+      aperakOutcome: "negative",
     }),
     prodatAgtEscoInboundPositiveCase({
       testCaseCode: "E7",

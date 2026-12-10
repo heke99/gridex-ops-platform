@@ -31,6 +31,20 @@ export default defineRule({
       matrisId: ['FK-PF-Z14V-513', 'FK-PF-Z14VH-513'],
       lage: 'logg',
     },
+    {
+      giltigFran: '2027-04-01',
+      giltigTill: null,
+      params: { falt: '513', plats: 'CCI+Z22/CAV:0', tillatna: ['E17', 'E18', 'E19'] },
+      sakerhet: 'KÄLLA',
+      kalla: {
+        dokument: 'P 27.A r1',
+        avsnitt: 'P 27.A r1 s. 22; P 27.A r1 s. 36; P 27.A r1 s. 74; P 27.A r1 s. 121–126; P 27.A r1 s. 93–96',
+        citat: 'Anges i Z13 513 - - - - - - - - - R D - - Point (Flow Direction) anläggning) och i Z14 (utom i Z14N).',
+        matrisId: 'FK-P27-PF-Z14V-513',
+      },
+      matrisId: ['FK-P27-PF-Z14V-513', 'FK-P27-PF-Z14VH-513'],
+      lage: 'logg',
+    },
   ],
   vidFel: {
     typ: 'ERC',

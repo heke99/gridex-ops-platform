@@ -12,6 +12,7 @@ import { buildEdifactEnvelope } from '@/lib/ediel/messages'
 import { contrlSourceEnvelope, renderContrl2Ediel2 } from '@/lib/ediel/contrlEngine'
 import { renderAperakEdiel, usesUtiltsAperakProfile } from '@/lib/ediel/aperakEngine'
 import { inferEdielFileName } from '@/lib/ediel/classify'
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { buildCanonicalAckReferences,buildEdielTransactionReference } from '@/lib/ediel/core/referenceRegistry'
 import { readPhysicalUtiltsDocumentIdentity } from '@/lib/ediel/core/physicalDocumentReference'
 import {
@@ -860,6 +861,11 @@ function buildAckDraft(params: {
     )
   }
 
+  // APERAK följer originalets familj; versionen är den som gäller när kvittensen sänds (registret:
+  // PRODAT-VERSION-SAND och UTILTS-VERSION). Ett E2SE6A-original 2027-04-01–04-14 får E2SE7A (Ä9, VD-02).
+  const aperakVersion = params.ackFamily === 'APERAK'
+    ? selectRulebookVersion({ family: 'APERAK', sourceMessageFamily: usesUtiltsAperakProfile(params.sourceMessage.message_family) ? 'UTILTS' : 'PRODAT' })
+    : null
   const envelope = buildEdifactEnvelope({
     acknowledgementRequest: ackStatuses.requiresContrl,
     testFlag: originalEnvelope.testIndicator==='1'?1:0,
@@ -871,9 +877,7 @@ function buildAckDraft(params: {
       params.ackFamily === 'CONTRL'
         ? 'CONTRL:2:2:UN:EDIEL2'
         : params.ackFamily === 'APERAK'
-          ? usesUtiltsAperakProfile(params.sourceMessage.message_family)
-            ? 'APERAK:D:04A:UN:E5SE5A'
-            : 'APERAK:D:96A:UN:E2SE6A'
+          ? aperakVersion!.messageTypeToken
           : 'UTILTS:D:02B:UN:E5SE5A',
     applicationReference,
     segments,
@@ -921,9 +925,7 @@ function buildAckDraft(params: {
       params.ackFamily === 'CONTRL'
         ? 'EDIEL2'
         : params.ackFamily === 'APERAK'
-          ? usesUtiltsAperakProfile(params.sourceMessage.message_family)
-            ? 'E5SE5A'
-            : 'E2SE6A'
+          ? aperakVersion!.selectedVersion
           : 'E5SE5A',
     processType,
     environment: params.sourceMessage.environment,

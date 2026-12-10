@@ -78,6 +78,7 @@ import regel_UTILTS_MOTT_506_3055 from './kodlista/UTILTS-MOTT-506-3055'
 import regel_UTILTS_MOTT_506_KOD from './kodlista/UTILTS-MOTT-506-KOD'
 import regel_UTILTS_MOTT_511_7143 from './kodlista/UTILTS-MOTT-511-7143'
 import regel_ACK_FRIST_30MIN from './kvittens/ACK-FRIST-30MIN'
+import regel_PRODAT_ENERGIDELNING_FORMAGA from './process/PRODAT-ENERGIDELNING-FORMAGA'
 import regel_CONTRL_VERSION from './version/CONTRL-VERSION'
 import regel_PRODAT_VERSION_MOTTAG from './version/PRODAT-VERSION-MOTTAG'
 import regel_PRODAT_VERSION_SAND from './version/PRODAT-VERSION-SAND'
@@ -160,6 +161,7 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_506_KOD,
   regel_UTILTS_MOTT_511_7143,
   regel_ACK_FRIST_30MIN,
+  regel_PRODAT_ENERGIDELNING_FORMAGA,
   regel_CONTRL_VERSION,
   regel_PRODAT_VERSION_MOTTAG,
   regel_PRODAT_VERSION_SAND,
@@ -171,13 +173,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = 'd69bf5db95ea8b4eb174f24ed9838b9262e11d3543ee404671b367b5a744ea40'
+export const EDIEL_RULE_EDITION_HASH = '2034d12ec70674d8d44798784d71290f2b1c5c935f26a50eaa2105b75e09c060'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
-export const EDIEL_RULE_GENERATED_DATA_HASH = '4d596f2c80a412ffdefa3030a08a31787c147ef11ad42c3e6c7640730ef75c14'
+export const EDIEL_RULE_GENERATED_DATA_HASH = 'e3fae24abeee7e27952c2fa895dd3d1377a68d9b2b21329d5be79f9cf2856789'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = 'e3d36736ad1c635c8a203d7b840e80dca650b553247640a514991f7f0207ed2a'
+export const EDIEL_RULE_FULL_DATA_HASH = 'f952a7cded511059f86bc4b769258438b35ab1ef6d286b647f49cca35bf31e94'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = 'b22189e9dc3dff8e49cbe70a292411c9bfaf622ff580b7202627df73a45305aa'
+export const EDIEL_RULE_EDITION_DATA_HASH = '24f1d6076a1bec85a7460ae6de0fca7a0d48fb133a4e44b2e58bc21bdfee79c0'

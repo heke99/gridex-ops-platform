@@ -499,6 +499,8 @@
     "20261126102352_exclude_terminal_technical_e66_imap_retries.sql": "f185fdc1f3d75b83a26939ceaa22ba568a4cf7d2b3232e2871ec6c9039641229",
     "20261126102500_guard_customer_support_message_source.sql": "aa5b216c011acd36759944fc9264631543f77abce9d8c0531dee4bb7ad779bd0",
     "20261126131421_isolate_signed_addendum_snapshot_permission.sql": "246b20a2bdcc70b6f1f04dfda5f04be78021d2c3d0bed62eba85f0c90509690f",
-    "20261210610000_ediel_rule_edition_s6_regelregister.sql": "38e761e843cd63de8347bfb00d255579c77aad345c769482917efe324db1d6a4"
+    "20261210610000_ediel_rule_edition_s6_regelregister.sql": "38e761e843cd63de8347bfb00d255579c77aad345c769482917efe324db1d6a4",
+    "20261212100000_ediel_rule_reserve_hold_alarm.sql": "9246364a9a951ea54d5c2c5914b5b3eef772b3964e0ba6295d494d67a675bf73",
+    "20261212100100_ediel_rule_edition_s7_27a.sql": "bb0be33bdeed3df0dc8ed2053c4d7bd9b3f3d64097b9dc0e7958254c425dc7f2"
   }
 }
