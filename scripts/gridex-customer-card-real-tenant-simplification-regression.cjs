@@ -6,14 +6,21 @@
 
 const fs = require('fs')
 const path = require('path')
+const { readSourceFamily } = require('./lib/read-source-family.cjs')
 
 const root = process.cwd()
 // TypeScript sources are formatter-dependent (single vs double quotes); the
 // static assertions below are structural, so quotes are normalized for
 // .ts/.tsx haystacks to keep the checks meaningful across formatter runs.
-const read = (file) => {
-  const source = fs.readFileSync(path.join(root, file), 'utf8')
-  return /\.(ts|tsx)$/.test(file) ? source.replace(/"/g, "'") : source
+const normalize = (file, source) => (/\.(ts|tsx)$/.test(file) ? source.replace(/"/g, "'") : source)
+const read = (file) => normalize(file, fs.readFileSync(path.join(root, file), 'utf8'))
+// The customer page is a stable facade re-exporting page.part-N.tsx modules
+// (large-source-file split, PR #169). Read the whole module family so the
+// assertions follow the implementation instead of the 3-line facade.
+const readFamily = (file) => {
+  const source = readSourceFamily(root, file)
+  if (!source) throw new Error(`missing source family: ${file}`)
+  return normalize(file, source)
 }
 const assert = (condition, message) => {
   if (!condition) {
@@ -24,7 +31,9 @@ const assert = (condition, message) => {
   }
 }
 
-const page = read('app/admin/customers/[id]/page.tsx')
+const page = readFamily('app/admin/customers/[id]/page.tsx')
+const pageFacade = read('app/admin/customers/[id]/page.tsx')
+assert(/export \{ CustomerAdminDetailPage as default \} from '\.\/page\.part-\d+'/.test(pageFacade), 'customer page facade renders the split page.part-N implementation')
 const legacyRedirect = read('components/admin/customers/CustomerCardLegacyTabRedirect.tsx')
 const tenantView = read('lib/customer-operations/customerCardTenantView.ts')
 

@@ -1,9 +1,18 @@
 #!/usr/bin/env node
 const fs = require('fs')
 const path = require('path')
+const { readSourceFamily } = require('./lib/read-source-family.cjs')
 
 const root = process.cwd()
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
+// page.tsx and profile-actions.ts are stable facades over *.part-N modules
+// (large-source-file split, PR #169); read the whole family so assertions
+// (positive and negative) follow the implementation, not the facade.
+const readFamily = (file) => {
+  const source = readSourceFamily(root, file)
+  if (!source) throw new Error(`missing source family: ${file}`)
+  return source
+}
 const assert = (condition, message) => {
   if (!condition) {
     console.error(`FAIL: ${message}`)
@@ -13,7 +22,8 @@ const assert = (condition, message) => {
   }
 }
 
-const page = read('app/admin/customers/[id]/page.tsx')
+const page = readFamily('app/admin/customers/[id]/page.tsx')
+assert(/export \{ CustomerAdminDetailPage as default \} from '\.\/page\.part-\d+'/.test(read('app/admin/customers/[id]/page.tsx')), 'customer page facade renders the split page.part-N implementation')
 const business = read('components/admin/customers/CustomerBusinessActionsCard.tsx')
 const registry = read('lib/customer-operations/customerActionRegistry.ts')
 const actions = read('lib/customer-operations/customerBusinessActions.ts')
@@ -22,7 +32,7 @@ const switchCard = read('components/admin/customers/CustomerSwitchOperationsCard
 const switchCreate = read('components/admin/customers/CustomerSwitchCreatePanel.tsx')
 const billing = read('components/admin/customers/CustomerBillingMeteringCard.tsx')
 const tenantView = read('lib/customer-operations/customerCardTenantView.ts')
-const profileActions = read('app/admin/customers/[id]/profile-actions.ts')
+const profileActions = readFamily('app/admin/customers/[id]/profile-actions.ts')
 
 for (const forbidden of [
   'Kundens arbetsyta',
@@ -69,8 +79,16 @@ assert(!switchCreate.includes('Skapa switchärende'), 'switch create panel does 
 assert(!switchCreate.includes('Manuell / specialfall'), 'tenant switch form no longer exposes manual special-case direction')
 assert(!switchCreate.includes('Markera som vår leverantör'), 'tenant switch form hides supplier maintenance controls')
 
-const tenantBillingBranch = billing.slice(billing.indexOf('if (!isPlatformAdmin)'), billing.indexOf('return (\n <section className="grid gap-6', billing.indexOf('if (!isPlatformAdmin)')))
-assert(tenantBillingBranch.includes('Fakturering'), 'billing card keeps simple tenant billing title')
+// PR #228 removed the separate `if (!isPlatformAdmin)` tenant render: tenants
+// and platform admins now share one simplified render (admin extras are inline
+// isPlatformAdmin guards). When no dedicated tenant branch exists, the whole
+// card is the tenant render, so the negative checks below apply to all of it.
+const tenantBranchStart = billing.indexOf('if (!isPlatformAdmin)')
+const tenantBillingBranch = tenantBranchStart >= 0
+  ? billing.slice(tenantBranchStart, billing.indexOf('return (\n <section className="grid gap-6', tenantBranchStart))
+  : billing
+assert(tenantBillingBranch.length > 0 && tenantBillingBranch.includes('<SectionCard'), 'tenant billing render is located (non-empty haystack)')
+assert(tenantBillingBranch.includes('title="Fakturering"'), 'billing card keeps simple tenant billing title')
 assert(!tenantBillingBranch.includes('CustomerTimelinePanel'), 'tenant billing branch hides timeline panel')
 assert(!tenantBillingBranch.includes('CustomerBillingUnderlaysPanel'), 'tenant billing branch hides underlay detail panel')
 assert(!tenantBillingBranch.includes('Begär mätvärden'), 'tenant billing branch has no manual metering button')
@@ -127,17 +145,41 @@ for (const [key, id] of [
 const noHistoryGraph = emptyDeleteGraph()
 assert(protectedDeleteMessageFor(noHistoryGraph) === null, 'hard delete policy allows empty protected-history graph')
 
-for (const token of [
-  'customerDocumentIds.length > 0',
-  'customerOperationEventIds.length > 0',
-  'customerBlockerIds.length > 0',
-  'communicationLogIds.length > 0',
-  'communicationLogEventIds.length > 0',
-  'selectRowsByColumnSafe("communication_logs"',
-  'selectRowsByColumnSafe("communication_log_events"',
+// PR #449 moved the protected-history delete graph from the app into the
+// transactional SECURITY DEFINER command gridex_delete_test_customer_v1. The
+// app must delegate to it and surface its protected-history error, and the
+// latest SQL definition must refuse the delete for each protected table.
+const deleteImplStart = profileActions.indexOf('async function deleteCustomerForRecreateImpl')
+const deleteImpl = deleteImplStart >= 0 ? profileActions.slice(deleteImplStart) : ''
+assert(deleteImpl.includes('.rpc("gridex_delete_test_customer_v1"'), 'delete action delegates the delete graph to gridex_delete_test_customer_v1')
+assert(deleteImpl.indexOf('requirePlatformAdminActionAccess') >= 0 && deleteImpl.indexOf('requirePlatformAdminActionAccess') < deleteImpl.indexOf('gridex_delete_test_customer_v1'), 'delete action requires platform admin before the RPC')
+assert(/customer_delete_protected_history[\s\S]{0,200}PROTECTED_DELETE_MESSAGE/.test(deleteImpl), 'delete action maps customer_delete_protected_history to the archive-instead message')
+assert(profileActions.includes('"Kunden kunde inte raderas. Kunden har historik och ska arkiveras i stället."'), 'protected delete message is the archive-instead message')
+
+const deleteFunctionDefinitions = fs.readdirSync(path.join(root, 'supabase', 'migrations'))
+  .filter((file) => file.endsWith('.sql'))
+  .sort()
+  .map((file) => read(path.join('supabase', 'migrations', file)))
+  .flatMap((sql) => sql.split(/(?=create or replace function public\.gridex_delete_test_customer_v1\()/i).slice(1))
+  .map((chunk) => chunk.slice(0, chunk.indexOf('$function$;') >= 0 ? chunk.indexOf('$function$;') : chunk.length))
+const deleteFunction = deleteFunctionDefinitions[deleteFunctionDefinitions.length - 1] ?? ''
+assert(deleteFunction.length > 0, 'latest gridex_delete_test_customer_v1 definition is found')
+const protectedCheck = (table) => new RegExp(`if exists \\(select 1 from public\\.${table}\\b[\\s\\S]*?v_protected := array_append\\(v_protected, '${table}'\\)`).test(deleteFunction)
+for (const [legacyToken, tables] of [
+  ['customerDocumentIds.length > 0', ['customer_documents']],
+  ['customerOperationEventIds.length > 0', ['customer_operation_events']],
+  ['customerBlockerIds.length > 0', ['customer_blockers']],
+  ['communicationLogIds.length > 0', ['communication_logs']],
+  ['selectRowsByColumnSafe("communication_logs"', ['communication_logs']],
+  // Events were only ever reached through the customer's communication_logs or
+  // the provider ids of manual_email_outbox rows of its grid-owner requests, so
+  // both parents must stay protected.
+  ['communicationLogEventIds.length > 0', ['communication_logs', 'grid_owner_information_requests']],
+  ['selectRowsByColumnSafe("communication_log_events"', ['communication_logs', 'grid_owner_information_requests']],
 ]) {
-  assert(profileActions.includes(token), `delete graph source covers ${token}`)
+  assert(tables.every(protectedCheck), `delete graph source covers ${legacyToken} (SQL protects ${tables.join(' + ')})`)
 }
+assert(/if cardinality\(v_protected\) > 0 then\s+raise exception using[\s\S]{0,80}message = 'customer_delete_protected_history'/.test(deleteFunction), 'delete graph raises customer_delete_protected_history when any protected history exists')
 
 const archiveSource = read('app/admin/customers/[id]/profile-actions.part-2.ts')
 const archiveFunctionStart = archiveSource.indexOf('async function archiveCustomerImpl')
