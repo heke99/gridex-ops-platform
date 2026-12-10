@@ -32,6 +32,7 @@ vi.mock('@/lib/supabase/service', () => ({
           filters.push(row => alternatives.some(test => test(row)))
           return builder
         },
+        in: (column: string, values: unknown[]) => { filters.push(row => values.includes(row[column])); return builder },
         order: (column: string) => { orderKey = column; return builder },
         limit: () => builder,
         maybeSingle: async () => {
@@ -39,13 +40,22 @@ vi.mock('@/lib/supabase/service', () => ({
           if (orderKey) rows = [...rows].sort((a, b) => String(b[orderKey!]).localeCompare(String(a[orderKey!])))
           return { data: rows[0] ?? null, error: null }
         },
+        // Awaiting the builder itself returns the filtered list.
+        then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
+          Promise.resolve({ data: (state.tables[table] ?? []).filter(row => filters.every(test => test(row))), error: null }).then(resolve, reject),
+        insert: (row: Row) => {
+          const inserted = { id: `${table}-${(state.tables[table] ?? []).length + 1}`, ...row }
+          state.tables[table] = [...(state.tables[table] ?? []), inserted]
+          const result = { select: () => ({ single: async () => ({ data: { id: inserted.id }, error: null }) }) }
+          return result
+        },
       }
       return builder
     },
   },
 }))
 
-import { notifyCustomerForLifecycleEvent } from '@/lib/customer-notifications/notificationOrchestrator'
+import { enqueueCustomerLifecycleNotification, notifyCustomerForLifecycleEvent } from '@/lib/customer-notifications/notificationOrchestrator'
 
 const company = 'company-1'
 const customer = 'customer-1'
@@ -60,8 +70,8 @@ beforeEach(() => {
       { id: '00000000-0000-4000-8000-00000000000b', company_id: company, facility_id: 'B' },
     ],
     metering_points: [
-      { id: 'mp-a', company_id: company, metering_point_id: 'MPA' },
-      { id: 'mp-b', company_id: company, metering_point_id: 'MPB' },
+      { id: 'mp-a', company_id: company, customer_id: customer, site_id: '00000000-0000-4000-8000-00000000000a', metering_point_id: 'MPA' },
+      { id: 'mp-b', company_id: company, customer_id: customer, customer_site_id: '00000000-0000-4000-8000-00000000000b', metering_point_id: 'MPB' },
     ],
     customer_contracts: [
       { id: 'contract-b', company_id: company, customer_id: customer, site_id: '00000000-0000-4000-8000-00000000000b', metering_point_id: 'mp-b',
@@ -99,6 +109,58 @@ describe('notifyCustomerForLifecycleEvent: anläggningens egna avtals- och start
     const variables = state.sent[0]?.variables as Record<string, string>
     expect(variables.contract_name).toBe('Avtal B')
     expect(variables.start_date).toBe('2027-01-01')
+  })
+
+  it('tar leveransstart från anläggningens egen mätpunkt när bara anläggningen är känd och inget avtal matchar', async () => {
+    // Inget avtal är kopplat till anläggning B; kundens senaste period gäller anläggning A.
+    state.tables.customer_contracts = state.tables.customer_contracts.filter(row => row.id !== 'contract-b')
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:msg-b3:supplier_switch_accepted', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: null,
+      contractId: null, payload: {},
+    })
+    const variables = state.sent[0]?.variables as Record<string, string>
+    expect(variables.facility_id).toBe('B')
+    expect(variables.start_date).toBe('2027-01-01')
+    expect((state.sent[0]?.metadata as Row).supply_period_id).toBe('period-b')
+    expect(variables.contract_name).not.toBe('Avtal A')
+  })
+
+  it('visar ingen annan anläggnings start när anläggningen saknar mätpunkt och avtal', async () => {
+    state.tables.customer_sites.push({ id: '00000000-0000-4000-8000-00000000000c', company_id: company, facility_id: 'C' })
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:msg-c3:supplier_switch_accepted', siteId: '00000000-0000-4000-8000-00000000000c', meteringPointId: null,
+      contractId: null, payload: {},
+    })
+    const variables = state.sent[0]?.variables as Record<string, string>
+    expect(variables.facility_id).toBe('C')
+    expect(variables.start_date).toBe('')
+    expect((state.sent[0]?.metadata as Row).supply_period_id).toBeNull()
+  })
+
+  it('en köad notis med uttryckligt avtal får avtalets egen leveransperiod när jobbet körs', async () => {
+    // Som supplierSwitchOrchestration: anläggning och avtal, ingen mätpunkt i jobbet.
+    await enqueueCustomerLifecycleNotification({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'switch:req-b:accepted', siteId: null, meteringPointId: null,
+      contractId: 'contract-b', payload: {},
+    })
+    const job = state.tables.customer_operation_jobs?.at(-1) as Row
+    expect(job.job_type).toBe('dispatch_lifecycle_notification')
+    const jobPayload = job.payload as Row
+    expect(jobPayload.contract_id).toBe('contract-b')
+    // Samma anrop som jobbhanteraren i automation.part-3.ts gör.
+    await notifyCustomerForLifecycleEvent({
+      companyId: job.company_id as string, customerId: job.customer_id as string,
+      eventType: jobPayload.event_type as string, sourceEventId: jobPayload.source_event_id as string,
+      siteId: job.customer_site_id as string | null, meteringPointId: job.metering_point_id as string | null,
+      contractId: jobPayload.contract_id as string, payload: jobPayload.payload as Row,
+    })
+    const variables = state.sent[0]?.variables as Record<string, string>
+    expect(variables.contract_name).toBe('Avtal B')
+    expect(variables.start_date).toBe('2027-01-01')
+    expect((state.sent[0]?.metadata as Row).supply_period_id).toBe('period-b')
   })
 
   it('behåller kundens senaste avtal när händelsen saknar anläggning', async () => {

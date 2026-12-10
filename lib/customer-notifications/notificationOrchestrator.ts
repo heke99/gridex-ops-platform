@@ -235,11 +235,28 @@ export async function notifyCustomerForLifecycleEvent(input: {
       : Promise.resolve({ data: null, error: null }),
     contractQuery(),
   ])
+  // The supply period follows the event's metering point, else the agreement's.
+  // Supply periods have no site column: with only a site known, use that site's
+  // metering points and never fall back to another site's newest period.
   const periodMeteringPointId = meteringPointId ?? clean(record(contractResult.data).metering_point_id)
+  let periodPointIds: string[] | null = periodMeteringPointId ? [periodMeteringPointId] : null
+  let sitePointResult: { error: { code?: string } | null } = { error: null }
+  if (!periodPointIds && siteId) {
+    if (UUID.test(siteId)) {
+      const sitePoints = await supabaseService.from('metering_points').select('id').eq('company_id', input.companyId)
+        .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
+      sitePointResult = sitePoints
+      periodPointIds = ((sitePoints.data ?? []) as JsonRecord[]).map(row => clean(row.id)).filter((id): id is string => Boolean(id))
+    } else {
+      periodPointIds = []
+    }
+  }
   const periodBase = supabaseService.from('customer_supply_periods').select('id,start_date,status').eq('company_id', input.companyId).eq('customer_id', input.customerId)
-  const periodResult = await (periodMeteringPointId ? periodBase.eq('metering_point_id', periodMeteringPointId) : periodBase)
-    .order('start_date', { ascending: false }).limit(1).maybeSingle()
-  for (const result of [companyResult, siteResult, pointResult, contractResult, periodResult]) {
+  const periodResult = periodPointIds?.length === 0
+    ? { data: null, error: null }
+    : await (periodPointIds ? periodBase.in('metering_point_id', periodPointIds) : periodBase)
+      .order('start_date', { ascending: false }).limit(1).maybeSingle()
+  for (const result of [companyResult, siteResult, pointResult, contractResult, sitePointResult, periodResult]) {
     if (result.error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(result.error.code ?? '')) throw result.error
   }
 
