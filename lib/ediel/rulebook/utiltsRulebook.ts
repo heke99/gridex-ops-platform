@@ -1,4 +1,3 @@
-import { getCanonicalEdielError, type CanonicalEdielErrorKey } from '@/lib/ediel/rulebook/mapEdielError'
 import { getUtiltsMarketProfile } from '@/lib/ediel/rulebook/utiltsMarketEngine'
 import {
   assertGuideFieldMatrixCertified,
@@ -323,6 +322,3 @@ export function decideUtiltsAckFamily(input: { syntaxOk: boolean; hasApplication
   return 'positive_aperak'
 }
 
-export function canonicalUtiltsError(key: CanonicalEdielErrorKey) {
-  return getCanonicalEdielError(key)
-}

@@ -636,7 +636,8 @@ it.each(['object-first', 'point-first'] as const)('keeps the L359 aggregate sibl
   expect(created[0][0].message).toContain('inte skickad')
   expect(io.meter).not.toHaveBeenCalled(); expect(io.bill).not.toHaveBeenCalled(); expect(io.complete).not.toHaveBeenCalled()
 })
-it.each(['object-first', 'point-first'] as const)('keeps a LOCALUNQUALIFIED S01 %s object held when its aggregate sibling has a guide error', async order => {
+// ediel-defect: F-OANVANT-X: syskonets medskickade X-fält 209 (LOC+172 i S01) godtas vid mottagning (T 24.A r7 §7.5 s. 37).
+it.each(['object-first', 'point-first'] as const)('keeps a LOCALUNQUALIFIED S01 %s object held and accepts its aggregate sibling with an unused field', async order => {
   const message = incoming(false, true, '2026-10-01')
   message.message_code = 'S01'; message.application_reference = '23-DDK-S01-S'
   message.customer_id = null; message.site_id = null; message.metering_point_id = null
@@ -653,15 +654,14 @@ it.each(['object-first', 'point-first'] as const)('keeps a LOCALUNQUALIFIED S01 
   const persisted = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')?.[1].p_transactions
   const expected = [
     { disposition: 'internal_review', responseType: 'none', meteringPointId: null, externalMeteringPointId: null, quantities: [] },
-    { disposition: 'guide_rejected', responseType: 'negative_aperak' },
+    { disposition: 'accepted', responseType: 'positive_aperak' },
   ]
   expect(persisted).toMatchObject(order === 'object-first' ? expected : expected.reverse())
   const acknowledgements = io.ack.mock.calls.filter(([call]) => call.ackFamily === 'APERAK' || call.ackFamily === 'UTILTS_ERR')
   expect(acknowledgements).toHaveLength(1)
-  const rejectedId = order === 'object-first' ? 'GRIDEX2607E66002' : 'GRIDEX2607E66001'
-  expect(acknowledgements[0][0]).toMatchObject({ ackFamily: 'APERAK', outcome: 'negative',
-    draft: { parsedPayload: { ackScope: 'transaction', relatedTransactionReference: rejectedId } } })
-  expect(JSON.stringify(acknowledgements[0][0].draft)).toContain('209')
+  const acceptedId = order === 'object-first' ? 'GRIDEX2607E66002' : 'GRIDEX2607E66001'
+  expect(acknowledgements[0][0]).toMatchObject({ ackFamily: 'APERAK', outcome: 'positive' })
+  expect(JSON.stringify(acknowledgements[0][0].draft)).toContain(acceptedId)
   expect(io.meter).not.toHaveBeenCalled(); expect(io.bill).not.toHaveBeenCalled(); expect(io.complete).not.toHaveBeenCalled()
 })
 it('holds an inbound E73 (outbound-only in the source catalog) for manual review: no rule basis can answer it', async () => {

@@ -9,6 +9,7 @@ import {utiltsRuntimeProjectionSegments} from '@/lib/ediel/utilts/runtimeProject
 import {utiltsApplicationErrorText,locateUtiltsSourceOccurrence} from '@/lib/ediel/utilts/aperakSourceText'
 import {segmentComposite,segmentUntrimmedRaw,splitComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {escapeEdifactData} from '@/lib/ediel/core/una'
+import type {UtiltsRegelMatning} from '@/lib/ediel/utilts/registerKontroll'
 
 export const UTILTS_RUNTIME_ENGINE_VERSION = '2026-06-production-utilts-runtime-v5-object-first-reason-codes'
 
@@ -144,6 +145,8 @@ export type UtiltsRuntimeResult = {
   validation: UtiltsRuntimeValidation
   transactionDispositions: UtiltsTransactionDisposition[]
   ackPlan: UtiltsRuntimeAckPlan
+  /** Utfall ur regelregistrets regler i läge logg (lib/ediel/utilts/registerKontroll.ts). Styr inte kvittensen. */
+  regelMatning?: readonly UtiltsRegelMatning[]
 }
 
 export type UtiltsTransactionDisposition = {
@@ -272,6 +275,23 @@ type UtiltsTransactionMatchSnapshot = {
   meteringPointId: string | null
   gridOwnerId: string | null
   matchStatus: string | null
+  /** Leveransperioden för den matchade anläggningen hos tenanten (zonade tidpunkter, slut exklusivt), om matchningen anger den. */
+  supplyFrom?: string | null
+  supplyTo?: string | null
+}
+
+/**
+ * Leveransperiod per transaktion ur matchningens ögonblicksbild (parsed_payload.utiltsTransactionMatches,
+ * fälten supplyFrom/supplyTo). Används av regeln UTILTS-MOTT-E50-LEVERANS (E50 när en känd anläggnings
+ * värden ligger utanför leveransen, beslut E14). Saknas perioden prövas inget.
+ */
+export function utiltsTransactionSupplyPeriods(message?: EdielMessageRow | null): ReadonlyMap<string, { fran: string; till: string | null }> {
+  const perioder = new Map<string, { fran: string; till: string | null }>()
+  for (const match of transactionMatchesFromMessage(message)) {
+    if (!match.transactionReference || !match.meteringPointId || !match.supplyFrom) continue
+    perioder.set(match.transactionReference, { fran: match.supplyFrom, till: match.supplyTo ?? null })
+  }
+  return perioder
 }
 
 function transactionMatchesFromMessage(message?: EdielMessageRow | null): UtiltsTransactionMatchSnapshot[] {
@@ -290,6 +310,8 @@ function transactionMatchesFromMessage(message?: EdielMessageRow | null): Utilts
       meteringPointId: normalizedOptionalId(row.meteringPointId),
       gridOwnerId: normalizedOptionalId(row.gridOwnerId),
       matchStatus: normalizedOptionalId(row.matchStatus),
+      supplyFrom: normalizedOptionalId(row.supplyFrom),
+      supplyTo: normalizedOptionalId(row.supplyTo),
     }]
   })
 }

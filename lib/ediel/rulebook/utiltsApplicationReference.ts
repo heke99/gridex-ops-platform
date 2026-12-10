@@ -1,3 +1,5 @@
+import { utiltsRegelKoder } from '@/lib/ediel/utilts/registerKontroll'
+
 export type UtiltsApplicationReferenceMessageCode =
   | 'S01' | 'S02' | 'S03' | 'S04' | 'S05' | 'S07'
   | 'E30' | 'E31' | 'E66'
@@ -138,13 +140,22 @@ export function resolveVerifiedUtiltsApplicationReference(input: {
   messageCode: string
   requestedMessageCode?: string | null
   applicationReference?: string | null
+  /**
+   * Mottagning: tidpunkten som väljer period i regelregistret. Vid mottagning godtas
+   * också regeln UTILTS-MOTT-311-BPI:s värden för typen (t.ex. 23-DDQ-S05-<processtyp>,
+   * U 25.A-5 s. 53). Unionen gör bara mottagningen mer tillåtande; avvisningar ur
+   * regeln mäts i registerkontrollen (lib/ediel/utilts/registerKontroll.ts).
+   */
+  mottagenVid?: string | null
 }): string {
   const target = getUtiltsApplicationReferenceTarget({
     messageCode: input.messageCode,
     requestedMessageCode: input.requestedMessageCode,
     applicationReference: input.applicationReference,
   })
-  const allowed = UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES[target]
+  const registret = input.mottagenVid && !isUtiltsRequestMessageCode(input.messageCode)
+    ? utiltsRegelKoder('UTILTS-MOTT-311-BPI', input.mottagenVid, target) : []
+  const allowed = [...new Set([...UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES[target], ...registret])]
   const candidate = upper(input.applicationReference)
 
   if (candidate) {
