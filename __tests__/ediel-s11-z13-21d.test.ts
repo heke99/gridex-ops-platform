@@ -1,4 +1,4 @@
-// masterplan: V2-Z13-21D (rättningsplanen steg 11)
+// Rättningsplanen: V2-Z13-21D (rättningsplanen steg 11)
 // En Z13 som elanvändaren inte godkänt får begäras på nytt först efter 21 dagar (TE-09).
 import { describe, expect, it, vi } from 'vitest'
 

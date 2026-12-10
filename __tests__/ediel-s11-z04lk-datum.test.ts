@@ -1,4 +1,4 @@
-// masterplan: G2-Z04LK-DATUM (rättningsplanen steg 11)
+// Rättningsplanen: G2-Z04LK-DATUM (rättningsplanen steg 11)
 // Z04LK (orsak Z23) godtas med ett styrkt inflyttningsdatum inom ±15 dagar från eget Z03LK.
 import { describe, expect, it } from 'vitest'
 import { patchedBodies } from './helpers/schemaFunctionPatch'

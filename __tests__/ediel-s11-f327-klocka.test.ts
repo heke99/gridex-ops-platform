@@ -1,4 +1,4 @@
-// masterplan: G2-F327-KLOCKA (rättningsplanen steg 11)
+// Rättningsplanen: G2-F327-KLOCKA (rättningsplanen steg 11)
 import { describe, expect, it } from 'vitest'
 import { permissionEndDayBoundary } from '@/lib/ediel/prodat/dayBoundary327'
 import { renderProdatDateField } from '@/lib/ediel/prodat/prodatDateFields'

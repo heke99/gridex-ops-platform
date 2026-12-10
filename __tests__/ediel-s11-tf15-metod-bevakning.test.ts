@@ -1,4 +1,4 @@
-// masterplan: TF-15, TM-METHOD40 (rättningsplanen steg 11)
+// Rättningsplanen: TF-15, TM-METHOD40 (rättningsplanen steg 11)
 // Bevakningsdagen för nätets Z06 efter egen Z09F/G är den senare av
 // mottagningsdag + 40 och giltighetsdatum (matrisrad TF-15).
 import { readFileSync } from 'node:fs'

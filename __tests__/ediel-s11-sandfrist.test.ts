@@ -1,4 +1,4 @@
-// masterplan: C2-SANDFRIST, G2-Z09B-MANADSSTART (rättningsplanen steg 11)
+// Rättningsplanen: C2-SANDFRIST, G2-Z09B-MANADSSTART (rättningsplanen steg 11)
 import { describe, expect, it } from 'vitest'
 import { evaluateOwnSendWindow } from '@/lib/ediel/rulebook/ownSendWindow'
 import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'

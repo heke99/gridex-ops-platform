@@ -1,4 +1,4 @@
-// masterplan: R-Z13V-X-001, G-Z13-TREVECKOR (rättningsplanen steg 11)
+// Rättningsplanen: R-Z13V-X-001, G-Z13-TREVECKOR (rättningsplanen steg 11)
 // Z14-fristen (tre veckor efter Z13) flyttas till nästa vardag enligt lag
 // (1930:173) 2 § även i databasens bevakning. Planen bär helgflytten och
 // helgdagarna; SQL-hjälparen flyttar förfallodagen.

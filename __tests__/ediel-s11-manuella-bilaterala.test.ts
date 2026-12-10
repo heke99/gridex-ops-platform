@@ -1,4 +1,4 @@
-// masterplan: F-E74, F-S07 (rättningsplanen steg 11)
+// Rättningsplanen: F-E74, F-S07 (rättningsplanen steg 11)
 import { describe, expect, it } from 'vitest'
 import { getRule } from '@/lib/ediel/rules/registry'
 

@@ -1,4 +1,4 @@
-// masterplan: G2-D-Z18-UTLOSARE (rättningsplanen steg 11)
+// Rättningsplanen: G2-D-Z18-UTLOSARE (rättningsplanen steg 11)
 // När uppdraget avslutas och tillståndet inte delas skapas en uppgift att sända Z18V.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 

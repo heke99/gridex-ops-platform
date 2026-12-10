@@ -168,7 +168,7 @@ describe('ordinary metering autopilot completeness through the PostgREST client'
     expectWholeMonthRequest()
   })
 
-  // masterplan: G2-E73-TIDPUNKT (steg 11): före den femte vardagen efter perioden köas ingen E73.
+  // Rättningsplanen: G2-E73-TIDPUNKT (steg 11): före den femte vardagen efter perioden köas ingen E73.
   it('waits without a data request before five business days after the period', async () => {
     const outcome = await runMeteringMarketDataAutopilot({ companyId: company, billingMonth: month, actorUserId: 'synthetic-actor', now: new Date('2028-03-03T12:00:00+01:00') })
     expect(outcome.decisions).toMatchObject([{ meteringPointId: point, decision: 'WAIT', issueCodes: ['metering_values_missing'] }])

@@ -1,4 +1,4 @@
-// masterplan: G2-E1-SG14-ORDNING (rättningsplanen steg 11)
+// Rättningsplanen: G2-E1-SG14-ORDNING (rättningsplanen steg 11)
 import { describe, expect, it } from 'vitest'
 import { orderSg14Pairs } from '@/lib/ediel/prodat/builders/sg14Order'
 

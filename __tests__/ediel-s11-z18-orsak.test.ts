@@ -1,4 +1,4 @@
-// masterplan: V2-Z18-E37 (rättningsplanen steg 11)
+// Rättningsplanen: V2-Z18-E37 (rättningsplanen steg 11)
 // 324 i Gridex egen Z18 är B77-B80. E37 är nätets orsak i Z15 (P 26.A r4 s. 36).
 import { describe, expect, it } from 'vitest'
 import { serviceEvidenceArchiveSchema } from '@/lib/ediel/services/evidenceReview'

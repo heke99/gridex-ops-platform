@@ -1,4 +1,4 @@
-// masterplan: G2-E73-TIDPUNKT (rättningsplanen steg 11)
+// Rättningsplanen: G2-E73-TIDPUNKT (rättningsplanen steg 11)
 // E73 för saknade värden köas tidigast fem vardagar efter leveransperioden; tidsresa
 // över helger och helgdagar (lag 1930:173).
 import { describe, expect, it } from 'vitest'

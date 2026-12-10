@@ -1,4 +1,4 @@
-// masterplan: F-E73-BYGG, G2-E73-260A, G2-E73-BGM-IDE (rättningsplanen steg 11)
+// Rättningsplanen: F-E73-BYGG, G2-E73-260A, G2-E73-BGM-IDE (rättningsplanen steg 11)
 // E73 har samma 223, 502, 509 och 513 som det förväntade svaret, LOC+239 med
 // treställigt nätområde, och IDE skiljer sig från BGM.
 import { describe, expect, it } from 'vitest'
