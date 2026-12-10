@@ -14,7 +14,7 @@ async function runtime() {
   const entry = new SourceTextModule(`
     export { resolveProdatDependentCondition } from '@/lib/ediel/prodat/prodatDependentConditionEngine';
     export { PRODAT_SOURCE_SUBTYPE_REQUIREMENTS } from '@/lib/ediel/prodat/prodatSubtypeRequirement';
-    export { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix';
+    export { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering';
     export { validateProdatSubtypePayload } from '@/lib/ediel/rulebook/prodatSubtypePolicy';
     export { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy';
     export { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator';

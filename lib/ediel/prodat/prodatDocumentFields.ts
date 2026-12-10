@@ -2,7 +2,7 @@ import {prodatComponentEvidence,type ProdatFailureEvidence} from './prodatFailur
 import { segmentComposite, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
-import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 // P26.A r3 p42: C002/1001; flat1004; flat1225; flat4343. UNH0062 is separate.
 export function prodatDocumentField(field: string) {

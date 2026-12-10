@@ -6,7 +6,7 @@ import {
   assertCanonicalProdat26AMatrixComplete,
   canonicalProdat26AFieldRules,
   prodatRegisterFieldScope,
-} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+} from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 describe('PRODAT 26.A immutable field matrix', () => {
   it('contains exactly 77 fields across all 13 message functions', () => {

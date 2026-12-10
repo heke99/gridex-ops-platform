@@ -6,7 +6,7 @@ import { buildProdatMessage } from '@/lib/ediel/prodat/buildProdat'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
 import { parseRulebookMessage } from '@/lib/ediel/rulebook/messageParser'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { fieldRulePresent, validateFieldMatrixPayload, type RulebookFieldRule } from '@/lib/ediel/rulebook/fieldMatrix'
 
 // Independently specified synthetic wire fixtures; no original TGT files or

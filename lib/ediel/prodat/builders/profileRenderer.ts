@@ -21,11 +21,11 @@ import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPol
 import type { RulebookFieldRule } from '@/lib/ediel/rulebook/fieldMatrix'
 import { isProdatReadingField } from '@/lib/ediel/prodat/prodatRegisterReadings'
 import { reconcileProdatRegisterInventoryStatus, validateProdatRegisterPolicy } from '@/lib/ediel/rulebook/prodatRegisterPolicy'
-import { prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { buildProdatDateSegments, resolveProdatDateInputs } from '@/lib/ediel/prodat/render/dateSegments'
 import { validateProdatDateFields } from '@/lib/ediel/prodat/prodatDateValidation'
 import { prodatPartySyntaxIssues } from '@/lib/ediel/prodat/prodatPartyFields'
-import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { renderProdatDocumentHeader } from '@/lib/ediel/prodat/prodatDocumentFields'
 // lib/ediel/prodat/builders/profileRenderer.ts

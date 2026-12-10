@@ -1,6 +1,6 @@
 import {segmentComposite, segmentElementCount} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
-import {PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES} from './prodat26AFieldMatrix'
+import {PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES} from './prodatFaltPlacering'
 import {resolveProdatSourceSubtypeRequirement} from './prodatSubtypeRequirement'
 import {PRODAT_SUBTYPE_RULES} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import {prodatEndUserWireSubtype} from '@/lib/ediel/rulebook/prodatEndUserPolicy'

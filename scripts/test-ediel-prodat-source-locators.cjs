@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..')
 async function runtime() {
   const modules = new Map()
   const entry = new SourceTextModule(`
-    export { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodat26AFieldMatrix';
+    export { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodatFaltPlacering';
     export { fieldRulePresent, validateFieldMatrixPayload } from '@/lib/ediel/rulebook/fieldMatrix';
     export { parseProdatMessage } from '@/lib/ediel/prodat/parser';
     export { buildProfiledProdatSegments } from '@/lib/ediel/prodat/builders/profileRenderer';

@@ -8,7 +8,7 @@
 // första gången en regel i filen behövs, och valideras och fryses då. Vid ID-krock
 // gäller den handskrivna regeln (krocken står i EDIEL_RULE_ID_COLLISIONS).
 
-import { validateRule, type Familj, type Kalla, type Period, type Regel, type Riktning, type Roll, type Steg, type Utfall, type VidFel } from './defineRule'
+import { validateRule, type Familj, type Kategori, type Kalla, type Period, type Regel, type Riktning, type Roll, type Steg, type Utfall, type VidFel } from './defineRule'
 import { expandera, INDEX_SCHEMA, KOMPAKT_SCHEMA, type GenereradIndex, type KompaktFil } from './generatedFormat'
 import { lasGenereradJson } from './generatedFs'
 import {
@@ -50,6 +50,8 @@ export type ScopeFilter = {
   riktning?: Exclude<Riktning, 'bada'>
   /** Bara handskrivna eller bara genererade regler. Utan filter: båda. */
   ursprung?: Ursprung
+  /** Bara regler i en kategori. De genererade filerna i andra kategorier läses då inte. */
+  kategori?: Kategori
 }
 
 const byId = (a: Regel, b: Regel) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -245,6 +247,7 @@ export function param<I extends RuleId, K extends keyof ParamsAv<I>>(id: I, key:
 function matchar(rule: Regel, scope: ScopeFilter): boolean {
   const s = rule.scope
   if (scope.ursprung && (REGLER.get(rule.id) === rule ? 'handskriven' : 'genererad') !== scope.ursprung) return false
+  if (scope.kategori && rule.kategori !== scope.kategori) return false
   if (scope.familj && !s.familj.includes(scope.familj)) return false
   if (scope.meddelande && !s.meddelanden.includes(scope.meddelande)) return false
   if (scope.variant && s.varianter && !s.varianter.includes(scope.variant)) return false
@@ -263,7 +266,7 @@ export function rulesForStage(steg: Steg, scope: ScopeFilter, at: Tidpunkt): rea
   const genererad =
     scope.ursprung === 'handskriven'
       ? []
-      : index().data.filer.flatMap((post, plats) => (post.steg.includes(steg) ? [...fil(plats).values()].filter((rule) => rule.steg === steg) : []))
+      : index().data.filer.flatMap((post, plats) => (post.steg.includes(steg) && (!scope.kategori || post.kategori === scope.kategori) && (!scope.familj || !post.familj || post.familj.includes(scope.familj)) ? [...fil(plats).values()].filter((rule) => rule.steg === steg) : []))
   return [...handskrivna, ...genererad]
     .filter((rule) => matchar(rule, scope) && periodFor(rule.perioder, datum) !== null)
     .sort(byId)

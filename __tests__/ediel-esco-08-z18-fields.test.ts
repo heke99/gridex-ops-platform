@@ -1,6 +1,6 @@
 // masterplan: ESCO-08, AT-ESCO-08
 import {describe,expect,it} from 'vitest'
-import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {applyPermissionEvent} from '@/lib/ediel/permissions/permissionEngine'
 
 const rule=(code:string,field:string)=>canonicalProdat26AFieldRules(code).find(r=>r.fieldNumber===field)

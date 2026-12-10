@@ -16,7 +16,7 @@ const DEAD_PROFILE_FILES = [
 // Projections may consume these registries, but must not recreate their rows.
 const MATRIX_AUTHORITY_ALLOWLIST = new Set([
   'lib/ediel/ack/canonicalAckEngine.ts',
-  'lib/ediel/prodat/prodat26AFieldMatrix.ts',
+  'lib/ediel/prodat/prodatFaltPlacering.ts',
   'lib/ediel/rulebook/codeRules.ts',
   'lib/ediel/rulebook/deadlinePolicy.ts',
   'lib/ediel/rulebook/fieldMatrix.ts',
@@ -26,7 +26,7 @@ const MATRIX_AUTHORITY_ALLOWLIST = new Set([
   'lib/ediel/rulebook/prodatSubtypeRegistry.ts',
   'lib/ediel/rulebook/utilts25A4.ts',
   'lib/ediel/rulebook/utiltsApplicationReference.ts',
-  'lib/ediel/rulebook/utiltsFieldMatrix.ts',
+  'lib/ediel/utilts/utiltsFaltPlacering.ts',
   'lib/ediel/rulebook/utiltsMarketSemantics.ts',
   'lib/ediel/rulebook/utiltsRulebook.ts',
 ])
@@ -72,7 +72,7 @@ const VALIDITY_PROJECTION_ALLOWLIST = new Set([
 // must consume resolveCanonicalEdielPolicy or an explicitly canonical facade.
 const NORMATIVE_AUTHORITY_IMPORTS = [
   '@/lib/ediel/ack/canonicalAckEngine',
-  '@/lib/ediel/prodat/prodat26AFieldMatrix',
+  '@/lib/ediel/prodat/prodatFaltPlacering',
   '@/lib/ediel/prodat/prodatDependentConditionEngine',
   '@/lib/ediel/rulebook/businessSemantics',
   '@/lib/ediel/rulebook/deadlinePolicy',
@@ -83,7 +83,7 @@ const NORMATIVE_AUTHORITY_IMPORTS = [
   '@/lib/ediel/rulebook/utilts25A4',
   '@/lib/ediel/rulebook/utilts25A5',
   '@/lib/ediel/rulebook/utiltsApplicationReference',
-  '@/lib/ediel/rulebook/utiltsFieldMatrix',
+  '@/lib/ediel/utilts/utiltsFaltPlacering',
   '@/lib/ediel/rulebook/utiltsMarketEngine',
   '@/lib/ediel/rulebook/utiltsMarketSemantics',
   '@/lib/ediel/rulebook/utiltsRulebook',
@@ -538,12 +538,18 @@ const LITERAL_BASELINE_FILE = 'scripts/ediel-normative-literal-baseline.json'
 const NEW_MIGRATION_FROM = '20261210000000'
 const MIGRATIONS_DIR = 'supabase/migrations'
 const RULE_REGISTRY_PREFIX = 'lib/ediel/rules/'
-const RULE_EDITION_BLOCK = require('./generate-ediel-rule-edition-sql.cjs').BLOCK
+const { BLOCK: RULE_EDITION_BLOCK, dataHashOfPublished } = require('./generate-ediel-rule-edition-sql.cjs')
+const RULE_EDITION_SCHEMA = 'gridex-ediel-rule-edition-v1'
+// A generated block counts only when it starts a line; a marker inside a string or after code does not.
+const ANCHORED_RULE_EDITION_BLOCK = new RegExp(`^${RULE_EDITION_BLOCK.source}`, 'gm')
+// Runtime code plus .json data under lib/ (outside the rule registry), so a catalog cannot hide in JSON.
 const LITERAL_SOURCE = /\.(?:ts|tsx|js|jsx|cjs|mjs)$/
+const LITERAL_JSON_SOURCE = /\.json$/
 // The generated files outside the rule registry. A new one is a reviewed change here.
 const GENERATED_FILES = new Set(['lib/ediel/ruleEditionPublished.generated.ts', 'lib/ediel/rules/index.generated.ts'])
 const DEADLINE_CONTEXT = /due|deadline|frist|overdue|f\u00f6rfall/i
-const INTERVAL_LITERAL = /\binterval\s+'\s*\d[^']*'|\bmake_interval\s*\(\s*\w+\s*=>\s*\d/gi
+// interval '1 day', interval $$1 day$$, interval $tag$1 day$tag$ and make_interval(days => 1).
+const INTERVAL_LITERAL = /\binterval\s+(?:'\s*\d[^']*'|\$([A-Za-z_]\w*)?\$\s*\d[\s\S]*?\$\1\$)|\bmake_interval\s*\(\s*\w+\s*=>\s*\d/gi
 
 // Each category counts occurrences in a text. deadlineInterval is line based:
 // an SQL interval literal on a line that names a due time or deadline.
@@ -560,10 +566,15 @@ function countLiterals(text) {
   return Object.fromEntries(LITERAL_CATEGORY_NAMES.map((name) => [name, LITERAL_CATEGORIES[name](text)]))
 }
 
-/** True for a block exactly as the generator writes it, with the marker hash inside the edition JSON. */
+/**
+ * True for a block exactly as the generator writes it: the edition schema, the marker hash
+ * inside the edition JSON and a data hash recomputed from the edition's own data.
+ */
 function isGeneratedRuleEditionBlock(block, literal) {
   try {
     const edition = JSON.parse(literal.replaceAll("''", "'"))
+    if (edition?.schema !== RULE_EDITION_SCHEMA || typeof edition.editionDataHash !== 'string') return false
+    if (dataHashOfPublished(edition) !== edition.editionDataHash) return false
     return block.startsWith(`-- BEGIN EDIEL RULE EDITION ${edition.editionDataHash}\n`)
   } catch {
     return false
@@ -572,7 +583,7 @@ function isGeneratedRuleEditionBlock(block, literal) {
 
 /** Migration text the guard reads: no generated rule-edition blocks, no whole-line comments. */
 function migrationStatements(sql) {
-  return sql.replace(new RegExp(RULE_EDITION_BLOCK.source, 'g'), (block, literal) => (isGeneratedRuleEditionBlock(block, literal) ? '' : block))
+  return sql.replace(ANCHORED_RULE_EDITION_BLOCK, (block, literal) => (isGeneratedRuleEditionBlock(block, literal) ? '' : block))
     .split('\n').filter((line) => !/^\s*--/.test(line)).join('\n')
 }
 
@@ -580,7 +591,8 @@ function migrationStatements(sql) {
 function countRuntimeLiterals(root = process.cwd()) {
   const totals = Object.fromEntries(LITERAL_CATEGORY_NAMES.map((name) => [name, 0]))
   const files = {}
-  for (const absolute of runtimeFiles(root, LITERAL_SOURCE)) {
+  const jsonUnderLib = runtimeFiles(root, LITERAL_JSON_SOURCE).filter((absolute) => normalize(path.relative(root, absolute)).startsWith('lib/'))
+  for (const absolute of [...runtimeFiles(root, LITERAL_SOURCE), ...jsonUnderLib]) {
     const relative = normalize(path.relative(root, absolute))
     if (relative.startsWith(RULE_REGISTRY_PREFIX) || GENERATED_FILES.has(relative)) continue
     const counts = countLiterals(fs.readFileSync(absolute, 'utf8'))

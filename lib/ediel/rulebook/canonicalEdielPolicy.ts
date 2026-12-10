@@ -6,7 +6,7 @@ import {isProdatDateEventField} from '@/lib/ediel/prodat/prodatDateEvents'
 import {copyGasSerialChangeSelection} from '@/lib/ediel/prodat/prodatGasApplicability'
 import {copyDeathSelection} from '@/lib/ediel/prodat/prodatDeathStatus'
 import { resolveCanonicalAckMatrixRule, type CanonicalAckMatrixRule } from '@/lib/ediel/ack/canonicalAckEngine'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {
   assertProdatDependentConditionsDetermined,
   evaluateProdatDependentConditions,
@@ -37,7 +37,7 @@ import {
   getSupplierUtiltsSupport,
 } from '@/lib/ediel/rulebook/utiltsMarketEngine'
 import { resolveVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/utiltsApplicationReference'
-import { getUtiltsFieldRules, type UtiltsFieldRule } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRules, type UtiltsFieldRule } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { resolveCanonicalUtiltsProfile, type UtiltsCanonicalProfile } from '@/lib/ediel/rulebook/utiltsRulebook'
 import {
   assertUtiltsMessageUseAllowed,

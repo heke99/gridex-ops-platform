@@ -4,7 +4,7 @@
 import {describe,expect,it} from 'vitest'
 import {resolveCanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
-import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {permissionAckMessage,permissionAckObject} from './fixtures/prodat-permission-ack'
 import {alphabets,characteristic,input,line,raw,type Parts} from './fixtures/prodat-register'
 

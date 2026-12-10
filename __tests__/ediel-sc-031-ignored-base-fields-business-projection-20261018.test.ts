@@ -7,7 +7,7 @@ import type { CanonicalOnboardingCommand } from '@/lib/customers/canonicalOnboar
 import { alphabets, characteristic, type Parts } from '@/__tests__/fixtures/prodat-register'
 import { head, own, source } from '@/__tests__/fixtures/prodat-identity'
 import { structuralOwnerSource } from '@/__tests__/helpers/structuralOwnerFixtures'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { resolveProdatSourceSubtypeRequirement } from '@/lib/ediel/prodat/prodatSubtypeRequirement'
 import { msg as permissionMessage, object as permissionObject } from '@/__tests__/fixtures/prodat-prior-flow'
 

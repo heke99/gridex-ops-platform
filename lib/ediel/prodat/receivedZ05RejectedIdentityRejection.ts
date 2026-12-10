@@ -14,7 +14,7 @@ import {evidenceHash, isEvidenceRecord, isEvidenceUuid} from '@/lib/ediel/utilts
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
 import {validateProdatRegisterPolicy} from '@/lib/ediel/rulebook/prodatRegisterPolicy'
-import {canonicalProdat26AFieldRules, prodatRegisterFieldScope} from './prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules, prodatRegisterFieldScope} from './prodatFaltPlacering'
 import {prodatRegisterGroups} from './prodatRegisterGroups'
 import {prodatRegisterFieldState} from './prodatRegisterFields'
 import {prodatCharacteristicValues} from './prodatCharacteristicFields'

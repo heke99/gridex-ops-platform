@@ -1,6 +1,6 @@
 import type { UtiltsCanonicalMessageCode, UtiltsCanonicalProfile } from '@/lib/ediel/rulebook/utiltsRulebook'
 import { canonicalUtiltsObservationRequirements, resolveCanonicalUtiltsProfile } from '@/lib/ediel/rulebook/utiltsRulebook'
-import {getUtiltsFieldRequirement} from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import {getUtiltsFieldRequirement} from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import {expectedObservationCountForResolution,normalizeEdifactResolution} from './resolution'
 import {physicalUtiltsReference,isValidUtiltsTransactionReference} from './physicalReference'
 import {escapeEdifactValue} from '@/lib/ediel/core/edifactSerializer'

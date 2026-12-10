@@ -2,7 +2,7 @@ import {prodatComponentEvidence,type ProdatFailureEvidence} from './prodatFailur
 import { canonicalProdatSubtypeAlias } from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import { segmentComposite, segmentElementCount, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
-import { PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { isProdatCalendarDate, isProdatCalendarMinute, prodatDate102, prodatDate203 } from '@/lib/ediel/prodat/render/dates'
 
 type Segment = string | Pick<EdifactTokenizedSegment, 'raw' | 'tag'>

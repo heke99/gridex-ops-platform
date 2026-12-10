@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { observeUtiltsFieldScopes, readUtiltsFieldOccurrences } from '@/lib/ediel/utilts/fieldMatrixOccurrences'
-import { getUtiltsFieldRules } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRules } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 
 function row(code: string, semanticKey: string) {
   const found = getUtiltsFieldRules(code).find(rule => rule.semanticKey === semanticKey)

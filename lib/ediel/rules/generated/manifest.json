@@ -27,58 +27,58 @@
     },
     {
       "fil": "falt.prodat.03.json",
-      "regler": 1832,
-      "sha256": "ab4c5a26bf3e12823cdc7aa3382243f94b316c31ac9f2b0afd6b38a20558fff6"
+      "regler": 1869,
+      "sha256": "c77dcc52c03bdfaa18f2f8ca04d72f151cad0f12f4ff6d59d79f747d694c190c"
     },
     {
       "fil": "falt.prodat.04.json",
-      "regler": 1885,
-      "sha256": "f68f68963dedad0bd96b12af79ebc37476988bff43ef106bdac5d5f7022ff828"
+      "regler": 1829,
+      "sha256": "5d8b806a061cdc573b9727c2d20c5cafa55d246b6decc39863e195366de435f1"
     },
     {
       "fil": "falt.prodat.05.json",
-      "regler": 1559,
-      "sha256": "c514cf8753a9786e9e2f3cdfe39f7c5663e8517c8c1fb4f2cd2d54c340c1fdb1"
+      "regler": 1643,
+      "sha256": "385090cf822860ae4d33196bd210498cd74e7d604ce17ee3a4c91c37cee3732b"
     },
     {
       "fil": "falt.prodat.06.json",
-      "regler": 1288,
-      "sha256": "5f38a589f8441001718ad384e0db716d0adff35b01bfdf780ff00339706e6024"
+      "regler": 1242,
+      "sha256": "2d451bfe7e605f480a98a951cce61b337c16b3285bc3b0a925670ace178c15f1"
     },
     {
       "fil": "falt.prodat.07.json",
-      "regler": 1985,
-      "sha256": "37aaa27d4621890d54c6e59a0ac2944b5ec32b0c6e6f189990a8f06b0235078b"
+      "regler": 1982,
+      "sha256": "122ab9da39ce93d0da604f8480b98938e65540149c07ef6cb280b2b54e90f3a2"
     },
     {
       "fil": "falt.prodat.08.json",
-      "regler": 1599,
-      "sha256": "a53de9b902ed022fe8b462ed40d5783b168e3a27fb27c50bc5321116b9db3d96"
+      "regler": 1609,
+      "sha256": "726a1b2ffb7b0a95deccacdcb1a4aa77f368ae3bdfeca7b715da3722b88f2b3a"
     },
     {
       "fil": "falt.prodat.09.json",
-      "regler": 1611,
-      "sha256": "0db6e62d586774a4fdf2f64fc3091e9995cdcbe410380a3b0576796a6d219e21"
+      "regler": 1604,
+      "sha256": "f5698eb3cfb2a74780554583f8b51deddcaf078d7270f87f68bda6be5abb3575"
     },
     {
       "fil": "falt.prodat.10.json",
-      "regler": 2270,
-      "sha256": "4d3c37590b7104e46030f46b0b79e3a907f433d51a6ae5a6e52f4536f8b4d674"
+      "regler": 2205,
+      "sha256": "a5414f6854b7cb3d82af868ab6ca627d95df21ddc27d844ad0a9dbefa7d0069f"
     },
     {
       "fil": "falt.prodat.11.json",
-      "regler": 852,
-      "sha256": "98f5156b20384567277f7aa943ee8c3dd9e43cf193206b4eb56a900d55300ee0"
+      "regler": 1032,
+      "sha256": "552798ae12ff354adb9004d370f647262167ba3f6326de2f0d0a76e0de57f19d"
     },
     {
       "fil": "falt.utilts.01.json",
-      "regler": 2318,
-      "sha256": "848b7b832e42e886797faa729ff63302c23d4e86b603e1b7e7ad52f5f22d1c9d"
+      "regler": 2024,
+      "sha256": "7e2630931e26f1207b562ea6325b48aab3a88fe5aaccfd5f040c51f38d23ffe0"
     },
     {
       "fil": "falt.utilts.02.json",
-      "regler": 302,
-      "sha256": "fbd0e101b8e49b2eee079f427a9129376fc76778fa4275b0c9221336b83ff8c7"
+      "regler": 980,
+      "sha256": "09520755e00289aecebc29f6367e86304db17a8cbf8fd9a339d21304fc3623f2"
     },
     {
       "fil": "falt.utilts-err.01.json",
@@ -182,13 +182,13 @@
     },
     {
       "fil": "process.prodat.04.json",
-      "regler": 1796,
-      "sha256": "66f2d91164cb514426ab5a6e445f788ddd77b4946d7d70489253a862884bef59"
+      "regler": 1799,
+      "sha256": "b8e1d1c38cf21b640cbd605398242179bede60a33f40c1426ebf869b7610c91a"
     },
     {
       "fil": "process.prodat.05.json",
-      "regler": 287,
-      "sha256": "479c3cc54208f04522ea9f17b5fe8f840550bfaed8adaf0b1f2b5b41606834e2"
+      "regler": 283,
+      "sha256": "28b689562d54d8da2cc4f31704b7bf4b9893328883eb3b8803993e1a05187b33"
     },
     {
       "fil": "process.utilts.01.json",
@@ -228,13 +228,13 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "114a251e0bba4055d5c053a6088b0392cc045f16128c4e6bf1c1ff60b0bcc2b1"
+      "sha256": "ae7dfc3f9d67b23f92bc460c4f1f22ba7416842bc1865275c5cce6363951f2d9"
     }
   ],
   "generator": {
     "fil": "scripts/generate-ediel-rules.cjs",
-    "sha256": "db5f9609d18c59362db5b8c44abf01a558a2519a18372b3c569d92729e9d41ef",
-    "version": 2
+    "sha256": "29193e2fc2d85a0172e29bd5836d466966e967780bf44d57177cd2d022f2c755",
+    "version": 3
   },
   "kalla": {
     "export": "EXPORT_v55.json",
@@ -252,26 +252,27 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 34916,
+    "antal": 35433,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
       "ankare": 8423,
-      "befintligt_id": 26493
+      "befintligt_id": 26492
     },
-    "matrisrader": 39731,
+    "katalogluckor": 518,
+    "matrisrader": 39730,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22146,
+      "falt": 22664,
       "frist": 16,
       "kodlista": 1477,
       "kvittens": 1048,
-      "process": 10174,
+      "process": 10173,
       "version": 55
     },
     "perioderPerSakerhet": {
-      "BESLUT": 70,
+      "BESLUT": 69,
       "GRIDEX": 963,
-      "HÄRLEDD": 7544,
+      "HÄRLEDD": 8062,
       "KÄLLA": 31146,
       "LUCKA": 8
     },
@@ -2774,6 +2775,10 @@
     {
       "matrisId": "V12",
       "regel": "PRODAT-ENERGIDELNING-FORMAGA"
+    },
+    {
+      "matrisId": "Z04A-BILAT-CLARIFICATION",
+      "regel": "SISTAHAND-Z04A-FONSTER"
     },
     {
       "matrisId": "V16-Z06F-TUPPEL-L917-Z02-Z31",

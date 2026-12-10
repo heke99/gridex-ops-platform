@@ -1,6 +1,6 @@
 import { segmentComposite, segmentElementCount, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
-import { PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules } from './prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules } from './prodatFaltPlacering'
 import { prodatRegisterGroups, prodatRegisterMessageSegments } from './prodatRegisterGroups'
 import { prodatRegisterTokens, type ProdatRegisterSegment } from './prodatRegisterFields'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'

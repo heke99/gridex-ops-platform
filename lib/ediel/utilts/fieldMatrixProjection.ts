@@ -1,4 +1,4 @@
-import { getUtiltsFieldRules, type UtiltsFieldRequirement, type UtiltsFieldRule } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRules, type UtiltsFieldRequirement, type UtiltsFieldRule } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { resolveEdielGuideAcceptance, UTILTS_25_A_3_SHARED_MATRIX_SOURCE } from '@/lib/ediel/rulebook/guideRegistry'
 export { UTILTS_25_A_3_SHARED_MATRIX_SOURCE } from '@/lib/ediel/rulebook/guideRegistry'
 import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'

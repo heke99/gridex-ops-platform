@@ -50,13 +50,16 @@ function scan(files: Record<string, string>, counts: Partial<Counts> | null = no
 }
 
 // The generator's own renderer, so the fixture is the real published format.
-const { renderBlock } = createRequire(import.meta.url)(path.resolve('scripts/generate-ediel-rule-edition-sql.cjs')) as {
+const { renderBlock, dataHashOfPublished } = createRequire(import.meta.url)(path.resolve('scripts/generate-ediel-rule-edition-sql.cjs')) as {
   renderBlock: (edition: Record<string, unknown>) => string
+  dataHashOfPublished: (edition: Record<string, unknown>) => string
 }
-const hash = 'a'.repeat(64)
-const edition = (regler: unknown, editionDataHash = hash) =>
-  renderBlock({ editionDataHash, editionHash: 'b'.repeat(64), regler, schema: 'gridex-ediel-rule-edition-v1' })
 const normative = [{ id: 'X', minuter: 30, bpi: '23-DDQ-PRODAT', unh: 'E2SE6A', text: "ercCode: '41'" }]
+// The data hash recomputed from the edition's own data, as the generator writes it.
+const hashOf = (regler: unknown, schema = 'gridex-ediel-rule-edition-v1') => dataHashOfPublished({ regler, schema })
+const hash = hashOf(normative)
+const edition = (regler: unknown, editionDataHash = hashOf(regler), schema = 'gridex-ediel-rule-edition-v1') =>
+  renderBlock({ editionDataHash, editionHash: 'b'.repeat(64), regler, schema })
 const migration = (stamp: string) => `supabase/migrations/${stamp}_fixture.sql`
 
 describe('literal categories', () => {
@@ -110,6 +113,13 @@ describe('runtime TypeScript ratchet', () => {
       'lib/tool.mjs': `export const a = '23-DDQ-PRODAT'`,
       'lib/ediel/other.generated.ts': `export const a = { ercCode: '41' }`,
     }, { associationCode: 1, bpi: 1, erc: 1, deadlineInterval: 0 })).toEqual([])
+  })
+
+  it('counts .json data under lib, but not the rule registry', () => {
+    expect(scan({
+      'lib/ediel/catalog.json': `{"unh": "E2SE6A", "bpi": "23-DDQ-PRODAT"}`,
+      'lib/ediel/rules/generated/x.json': `{"unh": "E2SE6A"}`,
+    }, { associationCode: 1, bpi: 1, erc: 0, deadlineInterval: 0 })).toEqual([])
   })
 
   it('leaves the rule registry, the pinned generated files, tests and the test centre out of the count', () => {
@@ -172,6 +182,23 @@ describe('new migrations', () => {
     expect(scan({ [file]: edition(normative).replace('\n-- END', `\n${literals}\n-- END`) }).length).toBe(4)
     // Nor is the exact form with a marker hash that is not the edition's own.
     expect(scan({ [file]: edition(normative).replace(`EDITION ${hash}`, `EDITION ${'c'.repeat(64)}`) }).length).toBeGreaterThan(0)
+  })
+
+  it('requires the edition schema and a data hash recomputed from the edition data', () => {
+    const file = migration('20261211000000')
+    // A marker and an inner hash that agree, but not with the data: not generated.
+    expect(scan({ [file]: edition(normative, 'a'.repeat(64)) }).length).toBeGreaterThan(0)
+    // The right data hash, but another schema: not generated.
+    expect(scan({ [file]: edition(normative, hash, 'gridex-ediel-rule-edition-v0') }).length).toBeGreaterThan(0)
+  })
+
+  it('only counts a block that starts a line as generated', () => {
+    const file = migration('20261211000000')
+    expect(scan({ [file]: `SELECT 1; ${edition(normative)}` }).length).toBeGreaterThan(0)
+  })
+
+  it('counts deadline intervals in dollar quotes', () => {
+    expect(guard.countLiterals(`ack_due_at := received_at + interval $$30 minutes$$;\nfrist := now() + interval $d$3 days$d$;`)).toEqual({ ...none, deadlineInterval: 2 })
   })
 
   it('still rejects a literal next to a generated block', () => {

@@ -38,7 +38,7 @@ async function runtime() {
     } })
   })
   const entry = new SourceTextModule(`
-    export { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodat26AFieldMatrix';
+    export { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodatFaltPlacering';
     export { fieldRulePresent, validateFieldMatrixPayload } from '@/lib/ediel/rulebook/fieldMatrix';
     export { parseProdatMessage } from '@/lib/ediel/prodat/parser';
     export { parseEdifactMessageFacts } from '@/lib/ediel/core/edifactSegments';

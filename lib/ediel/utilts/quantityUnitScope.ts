@@ -3,7 +3,7 @@ import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {CanonicalUtiltsObservation,CanonicalUtiltsQuantity,CanonicalUtiltsTransaction} from './canonicalObservationScope'
 import {canonicalUtiltsTransactions} from './canonicalObservationScope'
 import type {UtiltsValidationIssue} from '@/lib/ediel/utiltsEngine.part-1'
-import {getUtiltsFieldRequirement} from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import {getUtiltsFieldRequirement} from '@/lib/ediel/utilts/utiltsFaltPlacering'
 
 /** U p36 standard energy units; p85 excludes SG5/MEA in E30. Never infer
  * reading/power units, unsupported resolutions or a bilateral exception. */

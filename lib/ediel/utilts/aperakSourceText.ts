@@ -1,5 +1,5 @@
 import {segmentComposite,segmentUntrimmedRaw,tokenizeEdifact,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
-import {getUtiltsFieldRules,UTILTS_25_A_3_FIELD_RULES} from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import {getUtiltsFieldRules,UTILTS_25_A_3_FIELD_RULES} from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import {canonicalUtiltsTransactions} from './canonicalObservationScope'
 import type {UtiltsValidationIssue} from '@/lib/ediel/utiltsEngine.part-1'
 import {CANONICAL_ACK_GUIDE_CONSTRAINTS} from '@/lib/ediel/rulebook/ackGuidePolicy'

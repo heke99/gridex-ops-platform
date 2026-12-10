@@ -67,7 +67,7 @@ describe('27A-GLOBAL: fältdata för 27.A i registret', () => {
   it('27.A-perioderna citerar 27.A-rader ur den låsta exporten', () => {
     for (const id of registry.allRuleIds()) {
       const rule = registry.getRule(id)
-      if (!rule.scope.familj.includes('PRODAT') || rule.kategori !== 'falt') continue
+      if (!(rule.scope.familj as readonly string[]).includes('PRODAT') || rule.kategori !== 'falt') continue
       const period = rule.perioder.find((p) => p.giltigFran === '2027-04-01')
       if (!period) continue
       expect(period.matrisId.some((m) => m.startsWith('FK-P27-') || m.startsWith('P27-') || m === period.kalla.matrisId), id).toBe(true)

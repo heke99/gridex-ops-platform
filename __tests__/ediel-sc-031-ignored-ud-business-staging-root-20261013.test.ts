@@ -11,7 +11,7 @@ import { permissionObject } from './fixtures/prodat-energy-product'
 import { alphabets, characteristic, line, raw, type Parts } from './fixtures/prodat-register'
 import { head, source } from './fixtures/prodat-identity'
 import { structuralOwnerSource } from './helpers/structuralOwnerFixtures'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 // These tests call the full production parser, staging and approval consumers.
 // Only SDK persistence, protected source/actor RPC, event and canonical graph IO
