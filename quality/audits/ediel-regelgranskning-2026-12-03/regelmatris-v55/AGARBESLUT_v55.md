@@ -6,6 +6,23 @@ Regeln för alla punkter: källan vinner över ett ägarsvar där källan är en
 
 ## 1. Fattade beslut
 
+### 2026-12-10
+
+Ägaren följer alla rekommendationer Ä1–Ä13 i del 2. Punkterna står kvar nedan som underlag; så här är de införda:
+
+| Punkt | Beslut | Infört |
+|---|---|---|
+| Ä12 | **Följ källan:** områdesprövningen av fält 260 för anvisad leverantör i Z04A gäller även april–juni 2027. Beslut B4 (2026-12-07) ändras på den punkten; bara sistahandsleverantörens roll prövas först från 2027-07-01. | **I matrisen** (fynd-id `BESLUT-2026-12-10`): `P27-PF-Z04A-260-TOM-2027-06-30` har områdesprövningen för anvisad leverantör med ERC 42 och A904 260, och `FK-P27-PF-Z04A-260` säger samma sak i Kontroll vid mottagning, Felkod och TF2. De sex raderna i C-2 ("tas alltid emot") och B4-raderna från 2027-07-01 är inte omskrivna; det görs i nästa matrisomgång. |
+| Ä13 | `V48-U02` gäller från 2027-04-01. | **I matrisen** (`BESLUT-2026-12-10`). |
+| Ä11 | PR #1365 är stängd; grenen `claude/regelmatris-v56-omg21` tas bort. | Utanför matrisen. |
+| Ä4 | Slutdatum 2027-06-30 för `Z04A-BILAT-CLARIFICATION`. | **Inte infört.** Raden beskriver både anvisning till och med 2027-06-30 och sistahand från 2027-07-01; ett slutdatum skulle ta bort den senare delen. Raden delas i nästa matrisomgång, som Ä3. |
+| Ä1, Ä2 | Raderna lämnas utan startdatum. | Ingen ändring behövs; så står de redan. |
+| Ä3 | De två raderna delas per period. | Nästa matrisomgång (kräver lagtexten). |
+| Ä5 | "Ingen kontroll" är grundval för grå fält; undantag per fält skrivs som GRIDEX-rader. | Steg 6. Matrisen anger fortsatt båda tillåtna utfall. |
+| Ä6 | Luckan för energidelning stängs genom parning. | Steg 6. Luckraden `V55-LUCKA-27A-09` står kvar tills parningen är granskad. |
+| Ä7, Ä8 | Märkningen (N18, N19) och negativt CONTRL (N06) behålls. | Ingen ändring behövs. |
+| Ä9, Ä10 | Motpartsprov VD-02 körs före 2027-04-01; produktlistan prövas i steg 6–7. | Utanför matrisen. |
+
 ### 2026-12-08
 
 | Nr | Beslut | Förhållande till matrisen |

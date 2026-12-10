@@ -130,10 +130,11 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | S5-06 | 1 | 1 |
 | S5-07 | 1 | 1 |
 | S5-08 | 13 | 13 |
+| BESLUT-2026-12-10 | 2 | 3 |
 | S5-09 | 1 | 2 |
 | S5-10 | 9 | 9 |
 | S5-11 | 33 | 66 |
-| **Unika rader** | **13583** | **32524** |
+| **Unika rader** | **13584** | **32527** |
 
 ## Granskningen av PR #1338
 

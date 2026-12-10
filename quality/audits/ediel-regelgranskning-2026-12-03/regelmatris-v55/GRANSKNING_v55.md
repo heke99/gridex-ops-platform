@@ -174,9 +174,11 @@ Granskare D prövade skillnaden mellan `8d92fe0f4` och `ef6ff50df`, skrivskyddat
 
 | Fynd | Allvar | Vad | Åtgärd |
 |---|---|---|---|
-| D-9 | bör rättas, troligt | `V48-U02` (BESLUT, meddelande Z03, inga datum) säger "Gridex sänder Z13S vid energidelning med Z04", samma regel som `SENERGI-K-Z13S-Z03`, som nu gäller från 2027-04-01. | **Inte rättat.** Raden är ett ägarbeslut och datat är inte ändrat efter godkännandet; punkten står som Ä13 i `AGARBESLUT_v55.md`. |
+| D-9 | bör rättas, troligt | `V48-U02` (BESLUT, meddelande Z03, inga datum) säger "Gridex sänder Z13S vid energidelning med Z04", samma regel som `SENERGI-K-Z13S-Z03`, som nu gäller från 2027-04-01. | **Rättat efter ägarbeslut 2026-12-10 (Ä13).** |
 
-Den låsta exporten har samma data som `ef6ff50df` (samma versions-id). Efter efterkontrollen är bara de handskrivna dokumenten, statusen i README och `EXPORT_v55.json` ändrade.
+### Ändringar efter granskningen: ägarbeslut 2026-12-10
+
+Granskarna godkände data i `ef6ff50df` (versions-id `regelmatris-v55-omg20-76d5b350e06e`). Därefter är tre rader ändrade efter ägarbeslut 2026-12-10 (fynd-id `BESLUT-2026-12-10`, se `AGARBESLUT_v55.md`): `P27-PF-Z04A-260-TOM-2027-06-30` och `FK-P27-PF-Z04A-260` (Ä12, områdesprövningen för anvisad leverantör gäller även april–juni 2027) och `V48-U02` (Ä13, från 2027-04-01, granskare D:s fynd D-9). **Dessa tre rader är inte prövade av någon oberoende granskare.** Alla kontroller är OK efter ändringen. Den låsta exportens versions-id står i `EXPORT_v55.json`.
 
 ## Sammanfattning
 
@@ -193,7 +195,7 @@ C har inte prövat rättelserna S5-09–S5-11; de är prövade av D ensam. De ä
 
 Inget av detta är blockerande. Ägarfrågorna och källfrågorna står numrerade i `AGARBESLUT_v55.md`.
 
-- Fynd från omgång 2 som inte är rättade: C-1, C-2, C-3, C-4, `DGI-PROFILE` i C-5, D-5, D-6, D-7 och D-9. Ingen av dem ger fel utfall i facit när raden läses med sina datum (granskare C).
+- Fynd från omgång 2 som inte är rättade: C-1, C-2, C-3, C-4, `DGI-PROFILE` i C-5, D-5, D-6 och D-7. Ingen av dem ger fel utfall i facit när raden läses med sina datum (granskare C).
 - Källfrågor som inte går att avgöra utan källtexten: K1 (A-2), K2 (lagrummet i `Svk5-FRAN-2027-07-01`), K3 (citat som inte bär hela påståendet: A-6, A-7, A-11 och B-9).
 - Noteringar utan åtgärd: A-12 och B-10.
-- PR #1365 och grenen `claude/regelmatris-v56-omg21` finns kvar på GitHub. B:s rättelser ur #1365 ingår här; v56-grenen ersätts av rättelserna S5-01–S5-08. Ägaren avgör om de ska stängas.
+- PR #1365 är stängd och grenen `claude/regelmatris-v56-omg21` tas bort enligt ägarbeslut 2026-12-10. B:s rättelser ur #1365 ingår här; v56 ersätts av rättelserna S5-01–S5-11.

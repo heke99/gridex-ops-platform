@@ -21,6 +21,10 @@ K.update({
     'S5_U226': ('U 25.A-5 §3.6.12 s. 41 och Bilaga 1 s. 126 (citatet står i raden FK-U-F-068-1-03/ERR)',
                 'U 25.A-5 Bilaga 1, SG6/RFF/C506/1154: "226 Referens till PRODAT-ärendereferens Inga kontroller görs av fältet, se kapitel '
                 '3.6.12."'),
+    'AGARBESLUT_1210': ('Ägarbeslut 2026-12-10 (AGARBESLUT_v55.md, Ä12 och Ä13); P 26.A r4 och P 27.A r1 Bilaga 4 s. 125',
+                        'Ägarbeslut 2026-12-10: följ källan – områdesprövningen av fält 260 för anvisad leverantör i Z04A gäller även '
+                        'april–juni 2027 (beslut 2026-12-07 ändras på den punkten); startdatum 2027-04-01 för V48-U02. Bilaga 4 s. 125 i '
+                        'båda utgåvorna: "Z04A - giltigt omr.id där leverantören är anvisad leverantör".'),
     'S5_27A_START': ('P 27.A r1 s. 1', 'P 27.A r1: "giltig fr o m 1 april 2027".'),
 })
 
@@ -34,6 +38,7 @@ ATGARD_S5 = OrderedDict([
     ('S5-06', 'Ny rad för fält 260 i Z04A 2027-04-01–06-30 (grundkravet utan rollprövning), så att fliken PRODAT 27A per undertyp täcker perioden.'),
     ('S5-07', 'FK-P27-PF-Z04A-260: "tas alltid emot" preciserat till att gälla rollbrist; fältfel gäller från 2027-04-01.'),
     ('S5-08', '27.A-rader utan startdatum gäller från 2027-04-01; kolumnen Giltig från i Z04A-BILATERAL-FRAN-2027-07-01 rättad.'),
+    ('BESLUT-2026-12-10', 'Ägarbeslut 2026-12-10: områdesprövningen av fält 260 för anvisad leverantör i Z04A gäller även april–juni 2027 (Ä12); V48-U02 från 2027-04-01 (Ä13).'),
     ('S5-09', 'V02 (välj 26.A r4 och E2SE6A) gäller 2026-04-01–2027-03-31; V03 tar över från 2027-04-01.'),
     ('S5-10', 'Nio rader om S19-varianterna (Z13S, Z14S, Z15S, Z18S) utanför fliken gäller från 2027-04-01.'),
     ('S5-11', 'Meddelandebeskrivningarna MSG-P-* utan slutdatum anger båda utgåvorna i stället för "Gällande 26.A r4".'),
@@ -209,32 +214,36 @@ def kor(R):
     ny = json.loads(json.dumps(gammal, ensure_ascii=False), object_pairs_hook=OrderedDict)
     ny_id = 'P27-PF-Z04A-260-TOM-2027-06-30'
     kräv(ny_id not in per_id, 'S5-06: raden finns redan')
-    grund = ('Status R i Z04 (s.22), väg SG16/RFF+Z05/1154 "Nätområdesid, 3ställig nätområdeskod, fält 260" (s.79). Till och med '
-             '2027-06-30 prövas inte mottagarens roll i området (anvisad leverantör eller sistahandsleverantör), och Z04A avvisas inte '
-             'av det skälet; rollprövningen gäller från 2027-07-01 (P27-PF-Z04A-260).')
+    grund = ('Status R i Z04 (s.22), väg SG16/RFF+Z05/1154 "Nätområdesid, 3ställig nätområdeskod, fält 260" (s.79). '
+             '2027-04-01–2027-06-30 prövas, som i 26.A, att området är ett giltigt nätområde där mottagaren är anvisad leverantör '
+             '(Bilaga 4 s. 125; ägarbeslut 2026-12-10), och fel ger ERC 42 med A904 260. Sistahandsleverantörens roll prövas först från '
+             '2027-07-01 (P27-PF-Z04A-260), och Z04A avvisas inte av det skälet före dess.')
     ny.update([
         ('id', ny_id), ('befintligt_id', 'P27-PF-Z04A-260'), ('giltig_fran', '2027-04-01'), ('giltig_till', '2027-06-30'),
         ('regel', grund), ('forvantat_beteende', 'PRODAT fält 260: ' + grund),
         ('testfall', 'Indata: PRODAT fält 260 enligt PRODAT 27A per undertyp rad 806, mottaget 2027-04-01–2027-06-30; förväntat: ' + grund),
         ('sakerhet', 'BESLUT'),
-        ('sakerhet_grund', 'Ägarbeslut 2026-12-07: kontrollen av fält 260 för anvisad leverantör och sistahandsleverantör i Z04A gäller '
-                           'från 2027-07-01 (SFS 2026:1282 1 §). Grundkravet (status, väg, format) följer P 27.A r1 s. 22 och 79 från '
+        ('sakerhet_grund', 'Ägarbeslut 2026-12-10 (ändrar beslutet 2026-12-07 på denna punkt): områdesprövningen av fält 260 för anvisad '
+                           'leverantör i Z04A följer källan och gäller även april–juni 2027; bara sistahandsleverantörens roll prövas '
+                           'först från 2027-07-01 (SFS 2026:1282 1 §). Grundkravet (status, väg, format) följer P 27.A r1 s. 22 och 79 från '
                            '2027-04-01. Raden är perioddelen 2027-04-01–2027-06-30 av P27-PF-Z04A-260 (steg 5-granskningen, S5-06).'),
-        ('kalla_citat', 'Nätområdesid, 3ställig nätområdeskod, fält 260.'),
+        ('kalla_citat', 'Nätområdesid, 3ställig nätområdeskod, fält 260. | Z04A - giltigt omr.id där leverantören är anvisad leverantör / '
+                        'sistahandsleverantör.'),
         ('andringar_v55', ['S5-06']),
     ])
     ny['kolumner']['Regel-ID'] = ny_id
     ny['kolumner']['Profil och giltighet'] = 'PRODAT 27.A r1 – E2SE7A (svensk el), 2027-04-01–2027-06-30'
-    ny['kolumner']['När och hur i 27.A'] = 'Ange nätområdet för mätpunkten. Fältet är obligatoriskt i Z04A.'
+    ny['kolumner']['När och hur i 27.A'] = ('Ange det giltiga nätområde där mottagaren är anvisad leverantör. Fältet är obligatoriskt '
+                                            'i Z04A.')
     ny['kolumner']['Beslut vid mottagning'] = (
-        'Till och med 2027-06-30: fält 260 ska finnas och ha rätt format. Mottagarens roll i området prövas inte, och Z04A avvisas inte '
-        'av det skälet (ägarbeslut 2026-12-07; SFS 2026:1282 1 §). Saknat fält och okänt eller ogiltigt områdes-id följer '
-        'FK-P27-PF-Z04A-260.')
+        '2027-04-01–2027-06-30: fält 260 ska finnas, ha rätt format och vara ett giltigt nätområde där mottagaren är anvisad leverantör '
+        '(Bilaga 4 s. 125; ägarbeslut 2026-12-10). Saknat fält ger ERC 41 och fel område ERC 42 med A904 260 (FK-P27-PF-Z04A-260). '
+        'Sistahandsleverantörens roll prövas inte, och Z04A avvisas inte av det skälet före 2027-07-01 (SFS 2026:1282 1 §).')
     ny['kolumner']['Regelgrund'] = 'Perioddel 2027-04-01–2027-06-30 av P27-PF-Z04A-260 (S5-06)'
-    kalla, citat = K['AGARBESLUT_260']
+    kalla, citat = K['AGARBESLUT_1210']
     motiv = ('S5-06 (granskare A, A-9): N14 daterade P27-PF-Z04A-260 från 2027-07-01, men radens grundkrav för fält 260 gäller från '
-             '2027-04-01 och PF-Z04A-260 slutar 2027-03-31. Ny rad för perioden 2027-04-01–2027-06-30 med grundkravet och utan '
-             'rollprövning (giltig_fran 2027-04-01, giltig_till 2027-06-30). Skrivna för perioden: regel, forvantat_beteende, testfall, '
+             '2027-04-01 och PF-Z04A-260 slutar 2027-03-31. Ny rad för perioden 2027-04-01–2027-06-30 med grundkravet och, enligt '
+             'ägarbeslut 2026-12-10 (Ä12), områdesprövningen för anvisad leverantör men inte för sistahandsleverantör (giltig_fran 2027-04-01, giltig_till 2027-06-30). Skrivna för perioden: regel, forvantat_beteende, testfall, '
              'sakerhet_grund, kalla_citat, kolumner.Regel-ID, kolumner.Profil och giltighet, kolumner.När och hur i 27.A, '
              'kolumner.Beslut vid mottagning, kolumner.Regelgrund; övriga fält är oförändrade kopior.')
     logg.poster.append(OrderedDict([('rad_id', ny_id), ('fynd_id', 'S5-06'), ('falt', '(ny rad)'), ('fore', None), ('efter', grund),
@@ -245,12 +254,29 @@ def kor(R):
     # ---------------- S5-07: FK-P27-PF-Z04A-260, "tas alltid emot" (granskare A, A-10) ----------------
     p = per_id['FK-P27-PF-Z04A-260']
     n = logg.ersatt(p, r'Tillfälligt val: Z04A tas alltid emot till och med 2027-06-30;',
-                    'Tillfälligt val: till och med 2027-06-30 avvisas Z04A inte på grund av mottagarens roll i området (rollbrist), medan '
-                    'saknat fält 260 (ERC 41) och okänt eller ogiltigt områdes-id (ERC 42, A904 260) gäller redan från 2027-04-01;',
+                    'Tillfälligt val: till och med 2027-06-30 avvisas Z04A inte på grund av sistahandsleverantörens roll, medan saknat '
+                    'fält 260 (ERC 41) och okänt eller ogiltigt områdes-id, också ett område där mottagaren inte är anvisad leverantör '
+                    '(ERC 42, A904 260; Bilaga 4 s. 125, ägarbeslut 2026-12-10), gäller redan från 2027-04-01;',
                     'S5-07', 'S5-07 (granskare A, A-10): "tas alltid emot till och med 2027-06-30" gick inte ihop med radens felkod '
                     'ERC 42 från 2027-04-01. Undantaget gäller bara rollbrist; fältfel gäller från 2027-04-01, som Felkod och TF2 redan säger.',
                     'BIL4_260', falt=['kolumner.Kontroll vid mottagning'])
     kräv(n == 1, 'S5-07: mönstret saknas')
+    # Ägarbeslut 2026-12-10 (Ä12): områdesprövningen för anvisad leverantör gäller även april–juni 2027; bara sistahandsrollen väntar.
+    motiv = ('Ägarbeslut 2026-12-10 (Ä12): följ källan. Området för anvisad leverantör prövas utan uppehåll (Bilaga 4 s. 125 i 26.A och '
+             '27.A); bara sistahandsleverantörens roll prövas först från 2027-07-01. Beslutet 2026-12-07 ändras på den punkten.')
+    n = logg.ersatt(p, r'Rollbrist \(mottagaren har inte rollen i området\) prövas först från 2027-07-01\.',
+                    'Sistahandsleverantörens roll prövas först från 2027-07-01; området för anvisad leverantör prövas från 2027-04-01 '
+                    '(ägarbeslut 2026-12-10).', 'BESLUT-2026-12-10', motiv, 'AGARBESLUT_1210', falt=['kolumner.Felkod'])
+    n += logg.ersatt(p, r'\(inte rollbrist, som prövas först från 2027-07-01\)',
+                     '(också ett område där mottagaren inte är anvisad leverantör; sistahandsrollen prövas först från 2027-07-01)',
+                     'BESLUT-2026-12-10', motiv, 'AGARBESLUT_1210', falt=['testfall'])
+    kräv(n == 2 and 'ollbrist' not in radtext(p).replace('(rollbrist)', ''), 'Ä12: rollbrist står kvar i FK-P27-PF-Z04A-260')
+    # Ägarbeslut 2026-12-10 (Ä13): V48-U02 gäller S19-varianten Z13S.
+    p = per_id['V48-U02']
+    kräv(p['giltig_fran'] == '' and p['giltig_till'] == '' and 'Z13S' in p['regel'], 'Ä13: oväntad rad V48-U02')
+    logg.andra(p, 'giltig_fran', '2027-04-01', 'BESLUT-2026-12-10',
+               'Ägarbeslut 2026-12-10 (Ä13; granskare D, D-9): raden gäller Z13S vid energidelning, alltså S19-varianten, som finns först '
+               'i 27.A (från 2027-04-01). Samma regel i SENERGI-K-Z13S-Z03 har samma startdatum.', 'AGARBESLUT_1210')
 
     # ---------------- S5-08: 27.A-rader utan startdatum, och en periodkolumn (granskare A, A-11) ----------------
     s5_08 = [p['id'] for p in ut if p['utgava'] == '27.A r1' and p['giltig_fran'] == '']
