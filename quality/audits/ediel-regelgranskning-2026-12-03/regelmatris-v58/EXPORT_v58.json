@@ -1,0 +1,88 @@
+{
+ "versions_id": "regelmatris-v58-omg23-e87e94a9d18f",
+ "version": "regelmatris v58, omgång 23",
+ "skapad": "2026-12-10",
+ "last": false,
+ "status": "väntar på granskning",
+ "kalla": {
+  "bas": "regelmatris v57, omgång 22",
+  "fynd": [
+   "granskare B av v57: B-1–B-6"
+  ],
+  "indata": {
+   "v57": {
+    "fil": "regelmatris-v57/regler_v57.jsonl.gz",
+    "sha256": "99e4bb8908362ef72cd5ec4bf178091e2c80775c75efde803dbb668a3146a288"
+   },
+   "v57_utanfor": {
+    "fil": "regelmatris-v57/regler_v57_utanfor.jsonl.gz",
+    "sha256": "65eee5ec4a40dff836cf3bb8634eb6a56deb1a42ff680200a47c31472ac8b630"
+   }
+  },
+  "bygge": "python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v58/bygg_v58.py [--last]"
+ },
+ "filer": {
+  "regler_v58.jsonl.gz": {
+   "sha256": "e87e94a9d18f10fbd0db6ec933a4fce5061da2825b2803e18d63a74eb6efcd1d",
+   "byte": 11200583,
+   "rader": 49932
+  },
+  "regler_v58_utanfor.jsonl.gz": {
+   "sha256": "65eee5ec4a40dff836cf3bb8634eb6a56deb1a42ff680200a47c31472ac8b630",
+   "byte": 911962,
+   "rader": 3980
+  },
+  "regler_v58_meta.json": {
+   "sha256": "09df6e7e9908d58e581fb81682c01221d7b4e49f3458d34e17c083c322fd3f8c",
+   "byte": 447
+  },
+  "ANDRINGAR_v58.tsv": {
+   "sha256": "3f2cc7d1cf06ade2cbb9656f81108f83e048d44ca2bda7835f695e0a529f7140",
+   "byte": 998932,
+   "rader": 2754
+  },
+  "KONTROLL_v58.md": {
+   "sha256": "b389f9d8f5a627154735a1493b465de329ba2ade207de2ac9896a19fff6569dd",
+   "byte": 3830
+  },
+  "README.md": {
+   "sha256": "f55ccaf7c9744a7eb851ad531cc6ea07bab6481d891179ab49894ee6c706bc6f",
+   "byte": 3575
+  },
+  "bygg_v58.py": {
+   "sha256": "29efeeaa6493507220b797bb163b8cf453618d3bc83e68ca89cf62c20c89a1d4",
+   "byte": 26834
+  }
+ },
+ "kontroller": {
+  "unika_id": 0,
+  "radantal": 0,
+  "inga_omojliga_intervall": 0,
+  "inga_26A_utan_slutdatum": 0,
+  "b1_bara_26A_utan_slutdatum": 0,
+  "b3_avslutad_trots_27A": 0,
+  "b4_b5_tackning_eller_lucka": 0,
+  "luckantal_stammer": 0,
+  "b2_316_n05": 0,
+  "b6_s19_utan_start": 0,
+  "varje_andring_har_post": 0,
+  "varje_post_har_kalla": 0
+ },
+ "kontroller_ok": true,
+ "facit": {
+  "fil": "regler_v58.jsonl.gz",
+  "ta_med": [
+   "KÄLLA",
+   "HÄRLEDD",
+   "BESLUT",
+   "GRIDEX",
+   "LUCKA"
+  ],
+  "ta_inte_med": [
+   "INFO",
+   "PROV",
+   "UTANFÖR"
+  ],
+  "regel": "Som i v55: generatorn läser bara filerna ovan, kontrollerar sha256 och kräver last: true."
+ }
+}
