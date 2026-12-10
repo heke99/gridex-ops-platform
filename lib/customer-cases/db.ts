@@ -67,6 +67,7 @@ export function customerCaseTypeLabel(value: string | null | undefined) {
     missing_authorization: 'Saknad fullmakt',
     credit_risk: 'Kredit-/riskorsak',
     technical_blocker: 'Teknisk blockerare',
+    contract_validity_disputed: 'Tvist om avtalets giltighet',
     other: 'Annan orsak',
   }
 
