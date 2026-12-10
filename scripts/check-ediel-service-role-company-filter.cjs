@@ -49,7 +49,7 @@
 const fs = require('fs')
 const path = require('path')
 
-const MAX_EXCEPTIONS_CEILING = 233
+const MAX_EXCEPTIONS_CEILING = 241
 const CEILING_PATTERN = /^const MAX_EXCEPTIONS_CEILING = \d+$/m
 const ROOTS = ['lib/ediel', 'lib/inbound-mail']
 const SERVICE_CLIENT = 'supabaseService'
