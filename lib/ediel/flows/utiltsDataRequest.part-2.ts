@@ -15,6 +15,8 @@ import { E66_INVALID_REGISTRATION_DATE_ISSUE, runUtiltsRuntimeForMessage } from 
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import { readReceivedStructuralSources } from '@/lib/ediel/utilts/receivedStructuralSources'
 import { readAndRecordDurableReceivedSources } from '@/lib/ediel/utilts/receivedSourceLedger'
+import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
+import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage, updateEdielMessageStatus } from '@/lib/ediel/db'
 
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
@@ -33,8 +35,6 @@ import { createUtiltsRepliesAfterStore } from '@/lib/ediel/utilts/utiltsReplyAft
 
 import type { UtiltsProcessResult } from './utiltsDataRequest.part-1'
 import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
-import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
-import { forhamtaUtiltsDokumentIdHistorik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 export type DurableE66RequestBasis = {
   requestId: string
   normalizedMeteringPayload: Record<string, unknown>
@@ -125,10 +125,8 @@ export async function processInboundUtiltsMessage(params: {
   }
   const periodicReasonAuthority=readCanonicalPeriodicReasonAuthority({decision:initialDecision,message})??undefined
   const issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:initialDecision,message})??undefined
-  // G2-S02-AVTAL: förhämta den bilaterala överenskommelsen innan den synkrona kontrollen.
-  // Läge logg: ett läsfel stoppar inte mottagningen; utan svar prövas regeln inte.
-  await forhamtaUtiltsBilateraltAvtal(message).catch(() => null)
-  await forhamtaUtiltsDokumentIdHistorik(message).catch(() => null)
+  // G2-S02-AVTAL / G2-UTILTS-DOKID-UNIK: the logg-rule prefetches are made once, in the
+  // initial canonical decision (runtimeDecision), before the one runtime evaluation.
   const provisionalRuntime = runUtiltsRuntimeForMessage(message, {
     canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority,
     holdSg11FormatReview: process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1',
@@ -214,6 +212,13 @@ export async function processInboundUtiltsMessage(params: {
     runtime: runUtiltsRuntimeForMessage(runtimeSourceMessage, { canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
   const runtime = structuralQualification.runtime
+  // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
+  // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
+  if (runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch) {
+    const dokumentIdMatning = await matUtiltsDokumentIdUnik(message, utiltsRegelTidpunkt(message))
+    if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
+      message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
+  }
   let canonicalAssessmentId: string
   try {
     const { receipt } = await recordFinalCanonicalUtiltsDecision({original:message,validated:runtimeSourceMessage,initialDecision,runtime})

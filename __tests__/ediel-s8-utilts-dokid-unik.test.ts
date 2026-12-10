@@ -2,7 +2,7 @@
 // Dokument-id (BGM/C106/1004, fält 203) i mottagen UTILTS ska vara unikt över tid för avsändarens
 // UTILTS (U 25.A-5 s. 122, matris FK-U-F-050-1-07/S02). Regeln UTILTS-MOTT-203-UNIK mäts i läget logg.
 import { describe, expect, it } from 'vitest'
-import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
+import { forhamtaUtiltsDokumentIdHistorik, matUtiltsDokumentIdUnik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { periodAt } from '@/lib/ediel/rules/registry'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -39,10 +39,15 @@ describe('G2-UTILTS-DOKID-UNIK: återanvänt dokument-id från samma avsändare 
     expect(io.filters).toEqual(expect.arrayContaining([['table', 'ediel_messages'], ['company_id', COMPANY], ['environment', 'test'],
       ['direction', 'inbound'], ['message_family', 'UTILTS'], ['external_reference', 'DOC1'], ['neq:id', 'current']]))
     expect(utiltsDokumentIdUnikMatning(current, at)).toEqual([expect.objectContaining({ ruleId: 'UTILTS-MOTT-203-UNIK', falt: '203', vidFel: 'ERC 42', varde: 'DOC1' })])
-    // The measurement reaches the runtime's own logg record; the ACK plan is unchanged (läge logg).
+    // The processors' entry point reads once per message and returns the logg measurement.
+    const again = message('current-2', s02('DOC1'))
+    const io2 = klient([{ id: 'earlier', raw_payload: s02('DOC1', '91100', 'REF0').replace('QTY+135:100', 'QTY+135:200') }])
+    expect(await matUtiltsDokumentIdUnik(again, at, io2 as never)).toHaveLength(1)
+    expect(await matUtiltsDokumentIdUnik(again, at, io2 as never)).toHaveLength(1)
+    expect(io2.filters.filter(([c]) => c === 'table')).toHaveLength(1)
+    // The runtime itself is unchanged (läge logg): no ACK effect, no measurement inside the engine.
     const runtime = runUtiltsRuntimeForMessage(current)
-    expect(runtime.regelMatning?.filter(m => m.ruleId === 'UTILTS-MOTT-203-UNIK')).toHaveLength(1)
-    expect(runtime.ackPlan.utiltsHeaderRejection ?? null).toBeNull()
+    expect(runtime.regelMatning?.filter(m => m.ruleId === 'UTILTS-MOTT-203-UNIK') ?? []).toEqual([])
     expect(periodAt('UTILTS-MOTT-203-UNIK', at).lage).toBe('logg')
   })
 

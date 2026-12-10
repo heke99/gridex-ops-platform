@@ -55,7 +55,6 @@ import {readSourceQualifiedProdatBilateralCapability} from './prodatBilateralSou
 import { validateCanonicalPolicyFields,observeReceivedZ04RequiredStart,validateReceivedZ04RequiredStartStructure } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
-import { forhamtaUtiltsDokumentIdHistorik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import {
   resolveUtiltsInboundBusinessOutcome,
   type UtiltsInboundBusinessOutcome,
@@ -1155,7 +1154,6 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       // The effect path reuses this runtime (steg 8), so the asynchronous logg-rule
       // prefetches it reads synchronously are made before the one evaluation.
       await forhamtaUtiltsBilateraltAvtal(message).catch(() => null)
-      await forhamtaUtiltsDokumentIdHistorik(message).catch(() => null)
       initialUtiltsRuntime=runUtiltsRuntimeForMessage(message,{canonicalPolicy:policy,issuerIdentityAuthority,periodicReasonAuthority})
       const utilts=resolveUtiltsDecision({message,policy,runtime:initialUtiltsRuntime,issuerIdentityAuthority,periodicReasonAuthority,responsePlan,issues,sourceRules,decisionTrace})
       base=buildResult({canonical:base.canonical,policy,utiltsBusinessOutcome:utilts.businessOutcome,

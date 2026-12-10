@@ -1,4 +1,6 @@
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
+import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
+import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -24,8 +26,6 @@ import {
 import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import { processInboundUtiltsMessage as processActualMeteringUtiltsMessage } from './utiltsDataRequest.part-2'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
-import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
-import { forhamtaUtiltsDokumentIdHistorik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 
 function resolveInboundPolicy(message: EdielMessageRow, retained?: CanonicalEdielPolicy | null) {
   if (message.message_family !== 'UTILTS') {
@@ -120,10 +120,8 @@ async function processExplicitNonBillingOutcome(params: {
   })
   const periodicReasonAuthority=readCanonicalPeriodicReasonAuthority({decision:params.canonicalDecision,message:params.message})??undefined
   const issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:params.canonicalDecision,message:params.message})??undefined
-  // G2-S02-AVTAL: förhämta den bilaterala överenskommelsen innan den synkrona kontrollen.
-  // Läge logg: ett läsfel stoppar inte mottagningen; utan svar prövas regeln inte.
-  await forhamtaUtiltsBilateraltAvtal(params.message).catch(() => null)
-  await forhamtaUtiltsDokumentIdHistorik(params.message).catch(() => null)
+  // G2-S02-AVTAL / G2-UTILTS-DOKID-UNIK: the logg-rule prefetches are made once, in the
+  // initial canonical decision (runtimeDecision), before the one runtime evaluation.
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: params.message, canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority,
     // Steg 8: one UTILTS runtime per message. The initial decision's own sealed
@@ -132,6 +130,13 @@ async function processExplicitNonBillingOutcome(params: {
       ?? runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
   const runtime = structuralQualification.runtime
+  // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
+  // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
+  if (runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch) {
+    const dokumentIdMatning = await matUtiltsDokumentIdUnik(params.message, utiltsRegelTidpunkt(params.message))
+    if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
+      message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
+  }
   await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})
   // Test-centre fixtures apply only to a verified test run; production keeps the canonical plan.
   const ackPlan = structuralQualification.hasInternalReview || structuralQualification.hasNationalMismatch

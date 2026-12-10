@@ -1,11 +1,12 @@
 // G2-UTILTS-DOKID-UNIK: dokument-id (BGM/C106/1004, fält 203) i mottagen UTILTS ska vara unikt över tid
-// för avsändarens samtliga UTILTS (U 25.A-5 s. 50, 122). Runtime-motorns registerkontroll är synkron;
-// historiken förhämtas därför här, för meddelandets eget bolag och miljö, och regeln
-// UTILTS-MOTT-203-UNIK (läge logg) läser bara det förhämtade svaret. Utan förhämtning prövas regeln inte.
+// för avsändarens samtliga UTILTS (U 25.A-5 s. 50, 122). Historiken läses för meddelandets eget bolag
+// och miljö först efter att källan kvalificerats strukturellt (ingen läsning för ett okvalificerat
+// original), och regeln UTILTS-MOTT-203-UNIK (läge logg) mäts mot den. Mätningen ändrar ingen kvittens.
 
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { evaluateRule } from '@/lib/ediel/rules/registry'
 import { supabaseService } from '@/lib/supabase/service'
+import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import type { UtiltsRegelMatning } from '@/lib/ediel/utilts/registerKontroll'
 
 const REGEL = 'UTILTS-MOTT-203-UNIK'
@@ -17,6 +18,9 @@ type Meddelande = {
   readonly company_id?: string | null
   readonly environment?: string | null
   readonly raw_payload?: string | null
+  readonly message_code?: string | null
+  readonly message_received_at?: string | null
+  readonly created_at?: string | null
 }
 type Klient = Pick<typeof supabaseService, 'from'>
 
@@ -40,6 +44,11 @@ export function utiltsDokumentIdentitet(raw: string | null | undefined): { dokum
 export async function forhamtaUtiltsDokumentIdHistorik(message: Meddelande, klient: Klient = supabaseService): Promise<number | null> {
   const egen = utiltsDokumentIdentitet(message.raw_payload)
   if (!message.company_id || !message.environment || !egen) return null
+  // A source whose own header (sender/receiver NAD, BGM) is not guide-valid reads no history.
+  if (resolveUtiltsHeaderGuideIssues({ raw_payload: message.raw_payload ?? null, message_received_at: message.message_received_at ?? null,
+    created_at: message.created_at ?? null }, message.message_code ?? null).length) return null
+  const redan = forhamtade.get(nyckel(message))
+  if (redan !== undefined) return redan
   const svar = await klient.from('ediel_messages').select('id,raw_payload')
     .eq('company_id', message.company_id).eq('environment', message.environment)
     .eq('direction', 'inbound').eq('message_family', 'UTILTS')
@@ -65,4 +74,10 @@ export function utiltsDokumentIdUnikMatning(message: Meddelande, at: string): Ut
   return [{ ruleId: REGEL, editionHash: resultat.editionHash, falt: '203', erc: resultat.vidFel.kod ?? null,
     vidFel: [resultat.vidFel.typ, resultat.vidFel.kod].filter(Boolean).join(' '),
     orsak: 'dokument_id_ateranvant', varde: egen.dokumentId, transaktion: null }]
+}
+
+/** Läser historiken (en gång per meddelande) och ger mätningen. Ett läsfel stoppar inte mottagningen. */
+export async function matUtiltsDokumentIdUnik(message: Meddelande, at: string, klient: Klient = supabaseService): Promise<UtiltsRegelMatning[]> {
+  const tidigare = await forhamtaUtiltsDokumentIdHistorik(message, klient).catch(() => null)
+  return tidigare === null ? [] : utiltsDokumentIdUnikMatning(message, at)
 }

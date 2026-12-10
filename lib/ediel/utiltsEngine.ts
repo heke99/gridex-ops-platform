@@ -18,7 +18,6 @@ import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuid
 import { utiltsObservationOrderGuideIssues } from '@/lib/ediel/utilts/observationOrderGuide'
 import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import { utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
-import { utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { utiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtalCache'
 import { utiltsKvittensPerOriginal } from '@/lib/ediel/utilts/kvittensPerOriginal'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
@@ -1241,9 +1240,7 @@ function withRegelMatning(message: EdielMessageRow, runtime: UtiltsRuntimeResult
   if (!runtime.validation.syntaxOk) return runtime
   const loggade = [...utiltsRegisterKontrollFor(message, runtime.facts.messageCode).loggade,
     // G2-KVITTENS-PER-IDE: antalet kvittenser per slag för originalet (läge logg).
-    ...utiltsKvittensPerOriginal(runtime.transactionDispositions, utiltsRegelTidpunkt(message)),
-    // G2-UTILTS-DOKID-UNIK: återanvänt dokument-id från samma avsändare (läge logg, förhämtad historik).
-    ...utiltsDokumentIdUnikMatning(message, utiltsRegelTidpunkt(message))]
+    ...utiltsKvittensPerOriginal(runtime.transactionDispositions, utiltsRegelTidpunkt(message))]
   return loggade.length ? { ...runtime, regelMatning: loggade } : runtime
 }
 
