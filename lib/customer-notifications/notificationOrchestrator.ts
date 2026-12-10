@@ -1,7 +1,7 @@
 import { triggerEmailEvent } from '@/lib/email/emailEvents'
 import { supabaseService } from '@/lib/supabase/service'
 import { gridexOwnReviewBlockers, readOwnCustomerFacts, switchNoticeDecision } from '@/lib/customer-operations/manualSupplierReadiness'
-import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { stockholmWithdrawalDeadlineDate } from '@/lib/time/stockholm'
 
 /** The step 1.5 notice is withheld for good: the switch has ended or is not a normal switch. */
 export const SWITCH_NO_LONGER_ACTIVE = 'switch_no_longer_active'
@@ -29,12 +29,17 @@ function clean(value: unknown): string | null {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** A stored instant (withdrawal_deadline_at) is shown as its Swedish calendar day. */
-function swedishCalendarDay(value: string | null): string {
+/**
+ * The customer-facing last day of the withdrawal period. A stored instant
+ * (withdrawal_deadline_at = accepted_at + interval '14 days', in UTC) is mapped
+ * back to the Swedish signing day + 14; its own Swedish date can be a day off
+ * when the period crosses a daylight-saving change. A bare date is kept.
+ */
+function withdrawalDeadlineDay(value: string | null): string {
   if (!value) return ''
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
   try {
-    return stockholmDateForInstant(value)
+    return stockholmWithdrawalDeadlineDate({ storedDeadlineAt: value }) ?? ''
   } catch {
     return ''
   }
@@ -212,8 +217,9 @@ export async function notifyCustomerForLifecycleEvent(input: {
   // metering point or site, never the customer's newest agreement elsewhere.
   const contractQuery = () => {
     const base = supabaseService.from('customer_contracts').select(contractColumns).eq('company_id', input.companyId)
-    if (input.contractId) return base.eq('id', input.contractId).maybeSingle()
+    // An explicit agreement must belong to this company and this customer.
     const own = base.eq('customer_id', input.customerId)
+    if (input.contractId) return own.eq('id', input.contractId).maybeSingle()
     const scoped = meteringPointId
       ? own.eq('metering_point_id', meteringPointId)
       : siteId && UUID.test(siteId) ? own.or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`) : own
@@ -255,7 +261,7 @@ export async function notifyCustomerForLifecycleEvent(input: {
   })
   const startDate = clean(payload.start_date) ?? clean(payload.startDate) ?? clean(period.start_date) ?? clean(contract.starts_at) ?? ''
   const portalUrl = strictHttpsUrl(company.customer_portal_url) ?? strictHttpsUrl(branding.customer_portal_url) ?? ''
-  const cancellationDeadline = swedishCalendarDay(
+  const cancellationDeadline = withdrawalDeadlineDay(
     clean(payload.cancellation_deadline)
     ?? clean(payload.withdrawal_deadline_at)
     ?? clean(contract.withdrawal_deadline_at),
@@ -290,7 +296,8 @@ export async function notifyCustomerForLifecycleEvent(input: {
     metadata: {
       source_event_id: input.sourceEventId,
       source_event_type: input.eventType,
-      contract_id: clean(contract.id) ?? input.contractId ?? null,
+      // Only an agreement that resolved for this company and customer is recorded.
+      contract_id: clean(contract.id),
       supply_period_id: clean(period.id),
       email_variable_contract: eventKey,
       ...payload,

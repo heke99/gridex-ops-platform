@@ -47,8 +47,11 @@ function addDays(date: Date, days: number) {
 
 /**
  * Ångerfristen löper till och med slutet av den fjortonde svenska kalenderdagen
- * efter startdagen, samma regel som databasens signeringsfunktioner sparar i
- * customer_contracts.withdrawal_deadline_at.
+ * efter startdagen, samma kunddag som stockholmWithdrawalDeadlineDate visar.
+ * Databasens signeringsfunktioner sparar i stället
+ * customer_contracts.withdrawal_deadline_at = accepted_at + interval '14 days'
+ * (UTC). Den tidpunkten följer en annan regel och kan, när fristen korsar
+ * sommar-/vintertidsomställning, infalla på en annan svensk kalenderdag.
  */
 function stockholmWithdrawalDeadline(start: Date): Date {
   const [year, month, day] = addCalendarDays(stockholmDateForInstant(start), 15).split('-').map(Number)

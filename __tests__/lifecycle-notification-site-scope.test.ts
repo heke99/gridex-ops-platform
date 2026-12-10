@@ -120,4 +120,67 @@ describe('notifyCustomerForLifecycleEvent: anläggningens egna avtals- och start
     })
     expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe('2026-10-18')
   })
+
+  // Databasen sparar withdrawal_deadline_at = accepted_at + interval '14 days' (UTC).
+  // Mejlet ska visa svensk signeringsdag + 14, även när fristen korsar sommar-/vintertid.
+  it.each([
+    // Signerat 2026-03-28 23:30 svensk tid (CET); sommartid börjar 2026-03-29.
+    { stored: '2026-04-11T22:30:00+00:00', expected: '2026-04-11', label: 'mars 23:30 före sommartid' },
+    // Signerat 2026-03-28 00:30 svensk tid (CET).
+    { stored: '2026-04-10T23:30:00+00:00', expected: '2026-04-11', label: 'mars 00:30 före sommartid' },
+    // Signerat 2026-10-24 23:30 svensk tid (CEST); vintertid börjar 2026-10-25.
+    { stored: '2026-11-07T21:30:00+00:00', expected: '2026-11-07', label: 'oktober 23:30 före vintertid' },
+    // Signerat 2026-10-24 00:30 svensk tid (CEST).
+    { stored: '2026-11-06T22:30:00+00:00', expected: '2026-11-07', label: 'oktober 00:30 före vintertid' },
+  ])('anger signeringsdag + 14 över tidsomställning ($label)', async ({ stored, expected }) => {
+    state.tables.customer_contracts[0].withdrawal_deadline_at = stored
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.requested',
+      sourceEventId: `ediel:dst:${stored}`, siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b',
+      contractId: 'contract-b', payload: {},
+    })
+    expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe(expected)
+  })
+
+  it('räknar om en lagrad fristtidpunkt i händelsens payload på samma sätt', async () => {
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.requested',
+      sourceEventId: 'ediel:dst:payload', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b',
+      contractId: 'contract-b', payload: { withdrawal_deadline_at: '2026-04-11T22:30:00+00:00' },
+    })
+    expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe('2026-04-11')
+  })
+})
+
+describe('notifyCustomerForLifecycleEvent: uttryckligt avtals-id måste tillhöra samma kund och bolag', () => {
+  it('använder inte en annan kunds avtal i samma bolag', async () => {
+    state.tables.customer_contracts.push({ id: 'contract-other-customer', company_id: company, customer_id: 'customer-2',
+      metering_point_id: 'mp-x', contract_name: 'Annan kunds avtal', starts_at: '2027-05-01',
+      withdrawal_deadline_at: '2026-12-20T10:00:00Z', created_at: '2026-11-25T10:00:00Z' })
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.requested',
+      sourceEventId: 'ediel:foreign-customer', siteId: null, meteringPointId: null,
+      contractId: 'contract-other-customer', payload: {},
+    })
+    const variables = state.sent[0]?.variables as Record<string, string>
+    expect(variables.contract_name).not.toBe('Annan kunds avtal')
+    expect(variables.start_date).not.toBe('2027-05-01')
+    expect(variables.cancellation_deadline).not.toBe('2026-12-20')
+    expect((state.sent[0]?.metadata as Row).contract_id).not.toBe('contract-other-customer')
+  })
+
+  it('använder inte ett avtal från ett annat bolag', async () => {
+    state.tables.customer_contracts.push({ id: 'contract-other-company', company_id: 'company-2', customer_id: customer,
+      metering_point_id: 'mp-y', contract_name: 'Annat bolags avtal', starts_at: '2027-06-01',
+      withdrawal_deadline_at: '2026-12-21T10:00:00Z', created_at: '2026-11-26T10:00:00Z' })
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.requested',
+      sourceEventId: 'ediel:foreign-company', siteId: null, meteringPointId: null,
+      contractId: 'contract-other-company', payload: {},
+    })
+    const variables = state.sent[0]?.variables as Record<string, string>
+    expect(variables.contract_name).not.toBe('Annat bolags avtal')
+    expect(variables.start_date).not.toBe('2027-06-01')
+    expect((state.sent[0]?.metadata as Row).contract_id).not.toBe('contract-other-company')
+  })
 })
