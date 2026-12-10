@@ -32,15 +32,16 @@ describe('assessWithdrawal: ångerfristens sista dag följer svensk kalender', (
   })
 
   it('räknar sista dagen över övergång till sommartid', () => {
-    // 23:30 CET 20 mars -> sista dag 3 april (CEST), inte 4 april.
+    // 23:30 CET 20 mars -> dag 14 är långfredagen 3 april (CEST); påskhelgen
+    // flyttar fristen till tisdag 7 april (lag 1930:173).
     const result = assessWithdrawal({
       caseType: 'withdrawal',
       agreementChannel: 'web',
       agreementCreatedAt: '2026-03-20T22:30:00.000Z',
-      withdrawalRequestedAt: '2026-04-03T22:15:00.000Z', // 00:15 svensk tid 4 april
-      now: new Date('2026-04-03T22:15:00.000Z'),
+      withdrawalRequestedAt: '2026-04-07T22:15:00.000Z', // 00:15 svensk tid 8 april
+      now: new Date('2026-04-07T22:15:00.000Z'),
     })
-    expect(result.withdrawalDeadlineAt).toBe('2026-04-03T21:59:59.999Z')
+    expect(result.withdrawalDeadlineAt).toBe('2026-04-07T21:59:59.999Z')
     expect(result.withdrawalPossible).toBe(false)
   })
 
@@ -52,7 +53,8 @@ describe('assessWithdrawal: ångerfristens sista dag följer svensk kalender', (
       withdrawalRequestedAt: '2026-10-31T22:59:00.000Z', // 23:59 CET 31 okt
       now: new Date('2026-10-31T22:59:00.000Z'),
     })
-    expect(result.withdrawalDeadlineAt).toBe('2026-10-31T22:59:59.999Z')
+    // Dag 14 är lördag 31 oktober (allhelgonadagen) -> måndag 2 november.
+    expect(result.withdrawalDeadlineAt).toBe('2026-11-02T22:59:59.999Z')
     expect(result.withdrawalPossible).toBe(true)
   })
 
@@ -80,5 +82,26 @@ describe('assessWithdrawal: ångerfristens sista dag följer svensk kalender', (
     })
     expect(result.withdrawalDeadlineAt).toBe('2026-05-20T21:59:59.999Z')
     expect(result.withdrawalPossible).toBe(true)
+  })
+})
+
+describe('assessWithdrawal: sista dagen flyttas till nästa vardag (lag 1930:173)', () => {
+  it.each([
+    { created: '2026-10-24T10:00:00.000Z', deadline: '2026-11-09T22:59:59.999Z', label: 'lördag -> måndag' },
+    { created: '2026-06-05T08:00:00.000Z', deadline: '2026-06-22T21:59:59.999Z', label: 'midsommarafton -> måndag' },
+    { created: '2026-12-10T10:00:00.000Z', deadline: '2026-12-28T22:59:59.999Z', label: 'julafton -> måndag' },
+    { created: '2027-03-12T10:00:00.000Z', deadline: '2027-03-30T21:59:59.999Z', label: 'påsk 2027 -> tisdag' },
+  ])('$label', ({ created, deadline }) => {
+    const late = assessWithdrawal({
+      caseType: 'withdrawal', agreementChannel: 'web', agreementCreatedAt: created,
+      withdrawalRequestedAt: deadline, now: new Date(deadline),
+    })
+    expect(late.withdrawalDeadlineAt).toBe(deadline)
+    expect(late.withdrawalPossible).toBe(true)
+    const after = new Date(new Date(deadline).getTime() + 1).toISOString()
+    expect(assessWithdrawal({
+      caseType: 'withdrawal', agreementChannel: 'web', agreementCreatedAt: created,
+      withdrawalRequestedAt: after, now: new Date(after),
+    }).withdrawalPossible).toBe(false)
   })
 })

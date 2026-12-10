@@ -5,6 +5,7 @@ type Row = Record<string, unknown>
 const state = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   sent: [] as Array<Record<string, unknown>>,
+  errors: {} as Record<string, { code: string; message: string }>,
 }))
 
 vi.mock('@/lib/email/emailEvents', () => ({
@@ -36,13 +37,14 @@ vi.mock('@/lib/supabase/service', () => ({
         order: (column: string) => { orderKey = column; return builder },
         limit: () => builder,
         maybeSingle: async () => {
+          if (state.errors[table]) return { data: null, error: state.errors[table] }
           let rows = (state.tables[table] ?? []).filter(row => filters.every(test => test(row)))
           if (orderKey) rows = [...rows].sort((a, b) => String(b[orderKey!]).localeCompare(String(a[orderKey!])))
           return { data: rows[0] ?? null, error: null }
         },
         // Awaiting the builder itself returns the filtered list.
         then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
-          Promise.resolve({ data: (state.tables[table] ?? []).filter(row => filters.every(test => test(row))), error: null }).then(resolve, reject),
+          Promise.resolve(state.errors[table] ? { data: null, error: state.errors[table] } : { data: (state.tables[table] ?? []).filter(row => filters.every(test => test(row))), error: null }).then(resolve, reject),
         insert: (row: Row) => {
           const inserted = { id: `${table}-${(state.tables[table] ?? []).length + 1}`, ...row }
           state.tables[table] = [...(state.tables[table] ?? []), inserted]
@@ -62,12 +64,13 @@ const customer = 'customer-1'
 
 beforeEach(() => {
   state.sent = []
+  state.errors = {}
   state.tables = {
     customers: [{ id: customer, company_id: company, email: 'kund@example.test', full_name: 'Anna Andersson', customer_number: 'K1' }],
     companies: [{ id: company, name: 'Elbolaget' }],
     customer_sites: [
-      { id: '00000000-0000-4000-8000-00000000000a', company_id: company, facility_id: 'A' },
-      { id: '00000000-0000-4000-8000-00000000000b', company_id: company, facility_id: 'B' },
+      { id: '00000000-0000-4000-8000-00000000000a', company_id: company, customer_id: customer, facility_id: 'A' },
+      { id: '00000000-0000-4000-8000-00000000000b', company_id: company, customer_id: customer, facility_id: 'B' },
     ],
     metering_points: [
       { id: 'mp-a', company_id: company, customer_id: customer, site_id: '00000000-0000-4000-8000-00000000000a', metering_point_id: 'MPA' },
@@ -127,7 +130,7 @@ describe('notifyCustomerForLifecycleEvent: anläggningens egna avtals- och start
   })
 
   it('visar ingen annan anläggnings start när anläggningen saknar mätpunkt och avtal', async () => {
-    state.tables.customer_sites.push({ id: '00000000-0000-4000-8000-00000000000c', company_id: company, facility_id: 'C' })
+    state.tables.customer_sites.push({ id: '00000000-0000-4000-8000-00000000000c', company_id: company, customer_id: customer, facility_id: 'C' })
     await notifyCustomerForLifecycleEvent({
       companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
       sourceEventId: 'ediel:msg-c3:supplier_switch_accepted', siteId: '00000000-0000-4000-8000-00000000000c', meteringPointId: null,
@@ -174,26 +177,28 @@ describe('notifyCustomerForLifecycleEvent: anläggningens egna avtals- och start
   })
 
   it('anger ångerfristens sista dag i svensk kalender', async () => {
-    state.tables.customer_contracts[0].withdrawal_deadline_at = '2026-10-17T22:30:00+00:00' // 00:30 svensk tid 18 okt
+    // 00:30 svensk tid 18 okt, en söndag: helgflytt enligt lag (1930:173) till måndag 19 okt.
+    state.tables.customer_contracts[0].withdrawal_deadline_at = '2026-10-17T22:30:00+00:00'
     await notifyCustomerForLifecycleEvent({
       companyId: company, customerId: customer, eventType: 'supplier_switch.requested',
       sourceEventId: 'ediel:msg-d:requested', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b',
       contractId: 'contract-b', payload: {},
     })
-    expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe('2026-10-18')
+    expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe('2026-10-19')
   })
 
   // Databasen sparar withdrawal_deadline_at = accepted_at + interval '14 days' (UTC).
-  // Mejlet ska visa svensk signeringsdag + 14, även när fristen korsar sommar-/vintertid.
+  // Mejlet ska visa svensk signeringsdag + 14, även när fristen korsar sommar-/vintertid,
+  // och dag 14 på lördag flyttas till måndag (lag 1930:173).
   it.each([
     // Signerat 2026-03-28 23:30 svensk tid (CET); sommartid börjar 2026-03-29.
-    { stored: '2026-04-11T22:30:00+00:00', expected: '2026-04-11', label: 'mars 23:30 före sommartid' },
+    { stored: '2026-04-11T22:30:00+00:00', expected: '2026-04-13', label: 'mars 23:30 före sommartid' },
     // Signerat 2026-03-28 00:30 svensk tid (CET).
-    { stored: '2026-04-10T23:30:00+00:00', expected: '2026-04-11', label: 'mars 00:30 före sommartid' },
+    { stored: '2026-04-10T23:30:00+00:00', expected: '2026-04-13', label: 'mars 00:30 före sommartid' },
     // Signerat 2026-10-24 23:30 svensk tid (CEST); vintertid börjar 2026-10-25.
-    { stored: '2026-11-07T21:30:00+00:00', expected: '2026-11-07', label: 'oktober 23:30 före vintertid' },
+    { stored: '2026-11-07T21:30:00+00:00', expected: '2026-11-09', label: 'oktober 23:30 före vintertid' },
     // Signerat 2026-10-24 00:30 svensk tid (CEST).
-    { stored: '2026-11-06T22:30:00+00:00', expected: '2026-11-07', label: 'oktober 00:30 före vintertid' },
+    { stored: '2026-11-06T22:30:00+00:00', expected: '2026-11-09', label: 'oktober 00:30 före vintertid' },
   ])('anger signeringsdag + 14 över tidsomställning ($label)', async ({ stored, expected }) => {
     state.tables.customer_contracts[0].withdrawal_deadline_at = stored
     await notifyCustomerForLifecycleEvent({
@@ -210,7 +215,7 @@ describe('notifyCustomerForLifecycleEvent: anläggningens egna avtals- och start
       sourceEventId: 'ediel:dst:payload', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b',
       contractId: 'contract-b', payload: { withdrawal_deadline_at: '2026-04-11T22:30:00+00:00' },
     })
-    expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe('2026-04-11')
+    expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe('2026-04-13')
   })
 })
 
@@ -244,5 +249,142 @@ describe('notifyCustomerForLifecycleEvent: uttryckligt avtals-id måste tillhör
     expect(variables.contract_name).not.toBe('Annat bolags avtal')
     expect(variables.start_date).not.toBe('2027-06-01')
     expect((state.sent[0]?.metadata as Row).contract_id).not.toBe('contract-other-company')
+  })
+})
+
+const foreignSite = '00000000-0000-4000-8000-00000000000d'
+
+function addOtherCustomerInSameCompany() {
+  state.tables.customers.push({ id: 'customer-2', company_id: company, email: 'annan@example.test', full_name: 'Bo Berg' })
+  state.tables.customer_sites.push({ id: foreignSite, company_id: company, customer_id: 'customer-2', facility_id: 'D', street: 'Annans väg 1' })
+  state.tables.metering_points.push({ id: 'mp-d', company_id: company, customer_id: 'customer-2', site_id: foreignSite, metering_point_id: 'MPD' })
+  state.tables.customer_contracts.push({ id: 'contract-d', company_id: company, customer_id: 'customer-2', site_id: foreignSite,
+    metering_point_id: 'mp-d', contract_name: 'Annan kunds avtal', starts_at: '2027-07-01', created_at: '2026-11-30T10:00:00Z' })
+  state.tables.customer_supply_periods.push({ id: 'period-d', company_id: company, customer_id: 'customer-2', metering_point_id: 'mp-d', start_date: '2027-07-01' })
+}
+
+describe('notifyCustomerForLifecycleEvent: anläggning och mätpunkt måste tillhöra notisens kund', () => {
+  it('visar inte en annan kunds anläggning i samma bolag och faller inte tillbaka på annan data', async () => {
+    addOtherCustomerInSameCompany()
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:foreign-site', siteId: foreignSite, meteringPointId: null, contractId: null, payload: {},
+    })
+    const sent = state.sent[0] as Row
+    const variables = sent.variables as Record<string, string>
+    expect(variables.facility_id).toBe('')
+    expect(variables.contract_name).toBe('Elavtal')
+    expect(variables.start_date).toBe('')
+    expect(sent.siteId).toBeNull()
+    expect((sent.metadata as Row).contract_id).toBeNull()
+    expect((sent.metadata as Row).supply_period_id).toBeNull()
+  })
+
+  it('en mätpunkt från en annan kund i samma bolag ger varken mätpunkts-id, avtal eller period', async () => {
+    addOtherCustomerInSameCompany()
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:foreign-point', siteId: null, meteringPointId: 'mp-d', contractId: null, payload: {},
+    })
+    const sent = state.sent[0] as Row
+    const variables = sent.variables as Record<string, string>
+    expect(variables.metering_point_id).toBe('')
+    expect(variables.contract_name).toBe('Elavtal')
+    expect(variables.start_date).toBe('')
+    expect(sent.meteringPointId).toBeNull()
+    expect((sent.metadata as Row).contract_id).toBeNull()
+    expect((sent.metadata as Row).supply_period_id).toBeNull()
+  })
+
+  it('använder inte kundens senaste avtal från en annan anläggning när anläggnings-id inte är ett uuid', async () => {
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:legacy-site', siteId: 'legacy-site-ref', meteringPointId: null, contractId: null, payload: {},
+    })
+    const sent = state.sent[0] as Row
+    const variables = sent.variables as Record<string, string>
+    expect(variables.contract_name).toBe('Elavtal')
+    expect(variables.start_date).toBe('')
+    expect((sent.metadata as Row).contract_id).toBeNull()
+    expect((sent.metadata as Row).supply_period_id).toBeNull()
+  })
+
+  it('kastar vid ett oväntat fel i mätpunktsuppslaget i stället för att falla tillbaka', async () => {
+    state.errors.metering_points = { code: 'XX000', message: 'internal' }
+    await expect(notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:point-error', siteId: null, meteringPointId: 'mp-b', contractId: null, payload: {},
+    })).rejects.toMatchObject({ code: 'XX000' })
+    await expect(notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:site-point-error', siteId: '00000000-0000-4000-8000-00000000000c', meteringPointId: null, contractId: null, payload: {},
+    })).rejects.toMatchObject({ code: 'XX000' })
+    expect(state.sent).toHaveLength(0)
+  })
+
+  it('ett tolererat schemafel i mätpunktsuppslaget ger ingen leveransperiod', async () => {
+    state.tables.customer_contracts = state.tables.customer_contracts.filter(row => row.id !== 'contract-b')
+    state.errors.metering_points = { code: '42703', message: 'column does not exist' }
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:point-tolerated', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: null, contractId: null, payload: {},
+    })
+    const sent = state.sent[0] as Row
+    expect((sent.variables as Record<string, string>).start_date).toBe('')
+    expect((sent.metadata as Row).supply_period_id).toBeNull()
+  })
+})
+
+describe('notifyCustomerForLifecycleEvent: orkestrerarens avgränsade metadata vinner över payload', () => {
+  it('payload kan inte skriva över avtals-, period- eller händelsefält', async () => {
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.accepted',
+      sourceEventId: 'ediel:payload-spoof', siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b', contractId: null,
+      payload: { contract_id: 'contract-other-customer', supply_period_id: 'period-x', source_event_id: 'spoofed',
+        source_event_type: 'spoofed', email_variable_contract: 'spoofed', extra_note: 'behålls' },
+    })
+    const metadata = (state.sent[0] as Row).metadata as Row
+    expect(metadata.contract_id).toBe('contract-b')
+    expect(metadata.supply_period_id).toBe('period-b')
+    expect(metadata.source_event_id).toBe('ediel:payload-spoof')
+    expect(metadata.source_event_type).toBe('supplier_switch.accepted')
+    expect(metadata.email_variable_contract).toBe('switch.confirmed')
+    expect(metadata.extra_note).toBe('behålls')
+  })
+})
+
+describe('notifyCustomerForLifecycleEvent: ångerfristens slut-tidpunkt från ärendemotorn', () => {
+  // assessWithdrawal ger slutet av sista svenska dagen (23:59:59.999 svensk tid).
+  it.each([
+    { deadline: '2026-11-07T22:59:59.999Z', expected: '2026-11-07' },
+    { deadline: '2026-10-26T22:59:59.999Z', expected: '2026-10-26' },
+    { deadline: '2026-05-18T21:59:59.999Z', expected: '2026-05-18' },
+  ])('visar $expected för $deadline', async ({ deadline, expected }) => {
+    await notifyCustomerForLifecycleEvent({
+      companyId: company, customerId: customer, eventType: 'supplier_switch.requested',
+      sourceEventId: `ediel:eod:${deadline}`, siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b',
+      contractId: 'contract-b', payload: { cancellation_deadline: deadline },
+    })
+    expect((state.sent[0]?.variables as Record<string, string>).cancellation_deadline).toBe(expected)
+  })
+})
+
+describe('notifyCustomerForLifecycleEvent: samma sista dag som ärendemotorn', () => {
+  it('lagrad frist och motorns slut-tidpunkt ger samma helgflyttade dag', async () => {
+    const { assessWithdrawal } = await import('@/lib/customer-cases/engine')
+    const acceptedAt = '2026-10-24T10:00:00.000Z' // dag 14 är lördag 7 nov
+    const engineDeadline = assessWithdrawal({
+      caseType: 'withdrawal', agreementChannel: 'web', agreementCreatedAt: acceptedAt,
+      withdrawalRequestedAt: acceptedAt, now: new Date(acceptedAt),
+    }).withdrawalDeadlineAt
+    const storedDeadline = new Date(new Date(acceptedAt).getTime() + 14 * 86_400_000).toISOString()
+    for (const [index, deadline] of [engineDeadline, storedDeadline].entries()) {
+      await notifyCustomerForLifecycleEvent({
+        companyId: company, customerId: customer, eventType: 'supplier_switch.requested',
+        sourceEventId: `ediel:consistent:${index}`, siteId: '00000000-0000-4000-8000-00000000000b', meteringPointId: 'mp-b',
+        contractId: 'contract-b', payload: { withdrawal_deadline_at: deadline },
+      })
+    }
+    expect(state.sent.map(row => (row.variables as Record<string, string>).cancellation_deadline)).toEqual(['2026-11-09', '2026-11-09'])
   })
 })

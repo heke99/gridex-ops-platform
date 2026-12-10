@@ -192,7 +192,8 @@ describe('EU 2026/855 III.2 2.3: own validation failed', () => {
     const queued = jobs().filter(job => (job.payload as Row).event_type === 'supplier_switch.cancellation_failed')
     expect(queued).toHaveLength(1)
     const payload = (queued[0].payload as { payload: Row }).payload
-    expect(payload.case_message).toBe('Ångerfristen på 14 dagar gick ut 2026-11-15, och ångerrätten kan därför inte längre användas.')
+    // Dag 14 (2026-11-15) är en söndag; fristen flyttas till måndag enligt lag (1930:173).
+    expect(payload.case_message).toBe('Ångerfristen på 14 dagar gick ut 2026-11-16, och ångerrätten kan därför inte längre användas.')
     expect(String(payload.case_message)).not.toMatch(/manuell uppföljning|brytkostnad|fakturering/i)
     expect(queued[0].company_id).toBe(CO)
     // The withdrawal receipt with the internal next action is not sent instead.
