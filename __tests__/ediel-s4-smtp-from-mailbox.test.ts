@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase/service', () => ({
   },
 }))
 
-import { chooseEdielSmtpFrom, resolveEdielSmtpFrom } from '@/lib/ediel/transport/smtpFromMailbox'
+import { chooseEdielSmtpFrom, resolveEdielSmtpFrom, restrictSmtpFromToAuthenticatedSender } from '@/lib/ediel/transport/smtpFromMailbox'
 
 const message = { company_id: 'company-a', environment: 'test', sender_email: 'Ediel-A@Example.se' }
 
@@ -49,5 +49,17 @@ describe('A-SMTP-FROM: From is the mailbox address', () => {
     db.rows = [{ company_id: 'company-a', email_address: 'ediel-a@example.se' }]
     await expect(resolveEdielSmtpFrom(message, 'global@gridex.se')).resolves.toEqual({ from: 'ediel-a@example.se', source: 'message_mailbox' })
     expect(db.filters).toEqual(['table:ediel_mailboxes', 'environment=test', 'is_active=true', 'or:company_id.eq.company-a,company_id.is.null'])
+  })
+
+  it('uses a mailbox address only when the SMTP account authenticates as it; a relay refuses any other MAIL FROM', async () => {
+    const mailbox = { from: 'ediel-a@example.se', source: 'message_mailbox' as const }
+    expect(restrictSmtpFromToAuthenticatedSender(mailbox, 'global@gridex.se', ' Ediel-A@example.se ')).toEqual(mailbox)
+    expect(restrictSmtpFromToAuthenticatedSender(mailbox, 'global@gridex.se', 'global@gridex.se')).toEqual({ from: 'global@gridex.se', source: 'configured_default' })
+    expect(restrictSmtpFromToAuthenticatedSender({ from: 'shared@x.se', source: 'shared_mailbox' }, 'global@gridex.se', 'other@x.se')).toEqual({ from: 'global@gridex.se', source: 'configured_default' })
+    // Without a known authenticated sender the decision is unchanged.
+    expect(restrictSmtpFromToAuthenticatedSender(mailbox, 'global@gridex.se', null)).toEqual(mailbox)
+    db.rows = [{ company_id: 'company-a', email_address: 'ediel-a@example.se' }]
+    await expect(resolveEdielSmtpFrom(message, 'global@gridex.se', 'global@gridex.se')).resolves.toEqual({ from: 'global@gridex.se', source: 'configured_default' })
+    await expect(resolveEdielSmtpFrom(message, 'global@gridex.se', 'ediel-a@example.se')).resolves.toEqual({ from: 'ediel-a@example.se', source: 'message_mailbox' })
   })
 })

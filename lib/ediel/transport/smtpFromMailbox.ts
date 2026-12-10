@@ -38,7 +38,19 @@ export function chooseEdielSmtpFrom(message: SmtpFromMessage, mailboxes: readonl
   return { from: configuredFrom, source: 'configured_default' }
 }
 
-export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredFrom: string): Promise<SmtpFromDecision> {
+/**
+ * The SMTP account authenticates as one address, and an authenticated relay
+ * refuses a MAIL FROM it does not own (550, a permanent rejection). A mailbox
+ * address is therefore used as From only when it is the authenticated sender;
+ * otherwise the configured sender stays, and production raises smtp_from_fallback.
+ */
+export function restrictSmtpFromToAuthenticatedSender(decision: SmtpFromDecision, configuredFrom: string, authenticatedSender: string | null | undefined): SmtpFromDecision {
+  const authenticated = normalized(authenticatedSender)
+  if (decision.source === 'configured_default' || !authenticated || normalized(decision.from) === authenticated) return decision
+  return { from: configuredFrom, source: 'configured_default' }
+}
+
+export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredFrom: string, authenticatedSender?: string | null): Promise<SmtpFromDecision> {
   if (!message.company_id || (message.environment !== 'test' && message.environment !== 'production')) {
     return { from: configuredFrom, source: 'configured_default' }
   }
@@ -48,7 +60,7 @@ export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredF
     .eq('is_active', true)
     .or(`company_id.eq.${message.company_id},company_id.is.null`)
   if (error) throw error
-  return chooseEdielSmtpFrom(message, (data ?? []) as MailboxRow[], configuredFrom)
+  return restrictSmtpFromToAuthenticatedSender(chooseEdielSmtpFrom(message, (data ?? []) as MailboxRow[], configuredFrom), configuredFrom, authenticatedSender)
 }
 
 /**

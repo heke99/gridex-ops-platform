@@ -406,7 +406,8 @@ export async function sendEdielMessageViaSmtp(
 
   const edielMail = assertEdielSmtpReadiness()
   // A-SMTP-FROM: From is the Ediel mailbox address of this message lane.
-  const fromDecision = await resolveEdielSmtpFrom(message, edielMail.from)
+  // The mailbox address is used only when the SMTP account authenticates as it.
+  const fromDecision = await resolveEdielSmtpFrom(message, edielMail.from, edielMail.user)
     .catch(() => ({ from: edielMail.from, source: 'configured_default' as const }))
   const from = fromDecision.from
   await raiseSmtpFromFallbackAlarm(message, fromDecision).catch(() => false)
