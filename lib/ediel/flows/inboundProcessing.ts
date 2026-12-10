@@ -86,6 +86,7 @@ import { createOutboxItem } from "@/lib/ediel/outbox/createOutboxItem";
 import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusinessStateMachine";
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
 import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
+import { withActiveInboundServiceRejections } from "@/lib/ediel/core/inboundServiceChecks";
 
 function shouldProcessInboundMessage(message: EdielMessageRow): boolean {
   return (
@@ -1015,7 +1016,8 @@ export async function processInboundEdielMessage(params: {
 
   // An unknown physical directory is held before any technical receipt or
   // tenant/runtime attribution, including when no technical endpoint exists.
-  const selectedSyntax=validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null});
+  // Steg 8: active ombud-level service checks make the technical receipt negative (logg mode: unchanged).
+  const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload);
   if(selectedSyntax.grammarQualification==='unavailable') {
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:'Selected UNSM-directory saknar kvalificerad full källgrammatik; inbound hålls före kvittens och affärseffekter.',

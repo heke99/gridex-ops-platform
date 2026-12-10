@@ -1,4 +1,4 @@
-import { type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import { tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 
@@ -15,10 +15,13 @@ export type ParsedUnb = {
   testIndicator: string | null
 }
 
-export function parseUnb(segment: EdifactTokenizedSegment | null | undefined, una: EdifactServiceStringAdvice): ParsedUnb | null {
+export function parseUnb(segment: EdifactTokenizedSegment | null | undefined, una: EdifactServiceStringAdvice,
+  /** The interchange the segment was tokenized from: decoded from the shared memoized tokens instead of a rebuilt text. */
+  rawPayload?: string): ParsedUnb | null {
   if (!segment || segment.tag !== 'UNB') return null
-  const raw = `${una.raw}${segment.raw}${una.segmentTerminator}`
-  const parsed = EdifactEnvelopeCodec.decode(raw)
+  const parsed = rawPayload !== undefined && tokenizeEdifact(rawPayload).segments.find(item => item.tag === 'UNB') === segment
+    ? EdifactEnvelopeCodec.decode(rawPayload)
+    : EdifactEnvelopeCodec.decode(`${una.raw}${segment.raw}${una.segmentTerminator}`)
   return {
     syntaxIdentifier: segment.elements[1] ?? null,
     sender: parsed.sender,

@@ -34,6 +34,10 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseAiBiTechnicalFile } from '@/lib/ediel/aiListFormat'
 import { registerInboundCanonicalMessage } from '@/lib/ediel/core/kernel'
 import { decideInboundEnvironmentGate, inboundEnvironmentGateReport, TEST_ENVIRONMENT_MATCH_STATUS } from '@/lib/ediel/inbound/environmentGate'
+import { applyInboundServiceCheckModes, checkInboundInterchangeService } from '@/lib/ediel/core/inboundServiceChecks'
+import { planOmbudContrl } from '@/lib/ediel/ack/ombudContrl'
+import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 
 type TestCenterTenantBinding = {
   companyId: string
@@ -181,6 +185,28 @@ async function readVerifiedSmimeAcknowledgement(row: Record<string, unknown>, ra
   })
   if (parsed?.messageFamily !== 'CONTRL' && parsed?.messageFamily !== 'APERAK' && parsed?.messageFamily !== 'UTILTS_ERR') return null
   return parsed
+}
+
+async function observeInterchangeService(input: {
+  inboundEmailMessageId: string
+  environment: EdielEnvironment
+  parsed: ParsedEdifactEnvelope
+}): Promise<Record<string, unknown>> {
+  const reuse = await findInterchangeReferenceReuse({ inboundEmailMessageId: input.inboundEmailMessageId,
+    environment: input.environment, senderEdielId: input.parsed.senderEdielId,
+    interchangeReference: input.parsed.interchangeReference }).catch(() => [])
+  const checks = applyInboundServiceCheckModes([...checkInboundInterchangeService(input.parsed.rawPayload), ...reuse])
+  const transportReference = `GXC${createHash('sha256').update(input.inboundEmailMessageId).digest('hex').slice(0, 11).toUpperCase()}`
+  const plan = input.parsed.messageFamily === 'CONTRL' ? null : planOmbudContrl({ rawPayload: input.parsed.rawPayload,
+    serviceChecks: checks, interchangeReference: transportReference, messageReference: '1' })
+  return {
+    version: 1,
+    findings: checks.findings.map(item => ({ defectId: item.defectId, code: item.code, mode: checks.rejecting.includes(item) ? 'aktiv' : 'logg' })),
+    ombudContrl: plan?.status === 'planned'
+      ? { status: 'planned', sent: false, outcome: plan.outcome, sender: plan.sender, receiver: plan.receiver,
+        rejectingDefectIds: plan.rejectingDefectIds, loggedDefectIds: plan.loggedDefectIds }
+      : plan ? { status: plan.status, reason: plan.reason, sent: false } : null,
+  }
 }
 
 export async function processInboundEmailMessage(input: {
@@ -446,6 +472,12 @@ export async function processInboundEmailMessage(input: {
     return { status: 'manual_review', companyId, parseResultId: null }
   }
 
+  // CONTRL på ombudsnivå: kuvert- och tjänstekontroller och den planerade
+  // tekniska kvittensen med vänd UNB, innan bolaget är känt. Nya avvisningar
+  // står i läget 'logg' och sparas på tolkningsraden; inget skickas här.
+  const interchangeService = await observeInterchangeService({
+    inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed })
+
   // Miljöspärren: ett original i testmiljön lagras och kvitteras, men ger
   // inga affärseffekter. Beslutet fattas här, en gång, och följer originalet.
   const environmentGate = decideInboundEnvironmentGate(environment, {
@@ -505,6 +537,7 @@ export async function processInboundEmailMessage(input: {
     parsed,
     tenantResolution: tenant.shared,
     recoveredSmime: Boolean(recovery),
+    interchangeService,
   })
 
   if (tenant.status !== 'resolved' || !tenant.companyId) {

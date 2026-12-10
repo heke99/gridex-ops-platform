@@ -353,6 +353,8 @@ export async function createParseResult(input: {
   parsed: ParsedEdifactEnvelope
   tenantResolution?: InboundTenantResolution | null
   recoveredSmime?: boolean
+  /** Ombud-level envelope/service checks and the planned CONTRL (steg 8). */
+  interchangeService?: Record<string, unknown> | null
 }): Promise<string> {
   const { data, error } = await supabaseService
     .from('inbound_ediel_parse_results')
@@ -371,7 +373,8 @@ export async function createParseResult(input: {
       parse_status: 'parsed',
       parsed_payload: input.recoveredSmime ? { retainedSmimeRecovery: true }
         : mergeTenantResolutionIntoPayload(input.parsed as unknown as Record<string, unknown>, input.tenantResolution),
-      validation_report: mergeTenantResolutionIntoPayload({ status: 'parsed_by_batch_7a1_engine' }, input.tenantResolution),
+      validation_report: mergeTenantResolutionIntoPayload({ status: 'parsed_by_batch_7a1_engine',
+        ...(input.interchangeService ? { interchangeService: input.interchangeService } : {}) }, input.tenantResolution),
       raw_payload: input.recoveredSmime ? null : input.parsed.rawPayload,
     })
     .select('id')

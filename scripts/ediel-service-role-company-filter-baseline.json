@@ -1027,6 +1027,13 @@
       "count": 1,
       "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
       "note": "Plattformsadminens röktest av brevlådekonfigurationen."
+    },
+    {
+      "file": "lib/inbound-mail/interchangeReferenceReuse.ts",
+      "table": "inbound_email_messages",
+      "kommenterade": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "A-UNB-DUBBLETT (steg 8): UNB/0020 prövas på ombudsnivå innan bolaget är känt; bara id läses."
     }
   ]
 }

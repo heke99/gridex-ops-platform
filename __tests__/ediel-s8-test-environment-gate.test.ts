@@ -95,6 +95,10 @@ vi.mock('@/lib/inbound-mail/supplyEndBirthProfile', async (importOriginal) => ({
 vi.mock('@/lib/inbound-mail/cancellationBirthProfile', async (importOriginal) => ({ ...(await importOriginal<object>()), resolveCancellationBirthProfile: async () => null }))
 
 import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
+import { edifactTokenizerStats, resetEdifactTokenizerStats } from '@/lib/ediel/core/edifactTokenizer'
+import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
+import { renderContrl2Ediel2 } from '@/lib/ediel/contrlEngine'
+import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
 
 const PRODAT = "UNA:+.? 'UNB+UNOC:3+7350000000001:14+7365560000000:14+261210:1000+GXT0001++23-DDQ-PRODAT++++1'" +
   "UNH+1+PRODAT:D:96B:UN:E2SE6A'BGM+Z04+DOC1+9'DTM+137:202612101000:203'RFF+Z07:REQ1'LIN+1++735999000000000001:::9'UNT+6+1'UNZ+1+GXT0001'"
@@ -146,5 +150,28 @@ describe('a received CONTRL in the test environment', () => {
     const stored = io.writes.find(write => write.table === 'ediel_messages' && write.op === 'insert')?.row as Record<string, unknown>
     expect(stored).toMatchObject({ message_family: 'CONTRL', validation_report: expect.objectContaining({
       inboundEnvironmentGate: expect.objectContaining({ businessEffects: 'suppressed' }) }) })
+  })
+})
+
+// ParsedInterchange (steg 8, "Tolka en gång"): one tokenization of the received
+// interchange in the TS inbound chain. `requests` counts every tokenize call for
+// that exact text; before the memo each request was its own tokenization.
+describe('one tokenization per received interchange', () => {
+  it.each([['PRODAT Z04', PRODAT], ['UTILTS E31', UTILTS]])('%s through S1 and the S2 technical receipt', async (name, raw) => {
+    io.environment = 'production'; io.raw = raw; io.sourceType = 'supplier_switch_request'
+    resetEdifactTokenizerStats({ recordInputs: true })
+    await processInboundEmailMessage({ inboundEmailMessageId: 'mail-1', actorUserId: 'actor-1' })
+    const s1 = edifactTokenizerStats(raw)
+    // S2: selected syntax for the technical receipt, the runtime syntax and the CONTRL render.
+    const row = { raw_payload: raw, message_family: 'PRODAT', message_code: 'Z04', status: 'received', syntax_check_status: 'not_checked',
+      validation_report: {}, failure_reason: null }
+    withActiveInboundServiceRejections(validateEdifactSyntax(row), raw)
+    validateEdifactSyntax(row)
+    renderContrl2Ediel2({ source: { rawPayload: raw }, outcome: 'positive' })
+    const total = edifactTokenizerStats(raw)
+    console.info(`[s8-tokenization] ${name}: S1 requests=${s1.requests} tokenizations=${s1.tokenizations}; S1+S2 requests=${total.requests} tokenizations=${total.tokenizations}`)
+    expect(total.tokenizations).toBe(1)
+    expect(total.requests).toBeGreaterThan(10)
+    resetEdifactTokenizerStats()
   })
 })

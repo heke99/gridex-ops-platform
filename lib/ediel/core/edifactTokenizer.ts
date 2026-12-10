@@ -14,8 +14,10 @@ export type EdifactTokenizeResult = {
   segments: EdifactTokenizedSegment[]
 }
 
-// Private evidence only: no public token field, serialized metadata or string-key
-// cache. Legacy raw/elements keep their established trimmed representation.
+// Private evidence only: no public token field or serialized metadata. Legacy
+// raw/elements keep their established trimmed representation. The evidence
+// stays bound to the exact token; the memo below hands out those same frozen
+// tokens for the identical input text, so no copy can inherit it.
 const untrimmedSegments = new WeakMap<EdifactTokenizedSegment, string>()
 
 /** Read pre-trim segment text after existing CR/LF normalization. Only the exact
@@ -153,11 +155,91 @@ function tokenizeSegments(rawPayload:string|null|undefined,completedOnly:boolean
   }
 }
 
-export function tokenizeEdifact(rawPayload:string|null|undefined):EdifactTokenizeResult{return tokenizeSegments(rawPayload,false)}
+// Steg 8 (ParsedInterchange): one tokenization per physical interchange in the
+// inbound chain. The result for an identical input text is memoized and deeply
+// frozen, so every caller reads the same immutable tokens. Bounded by entries
+// and by retained input text (single-segment lookups cannot evict the
+// interchange being processed); a failed tokenization is never cached.
+const TOKENIZE_MEMO_ENTRIES = 512
+const TOKENIZE_MEMO_MAX_CHARACTERS = 16 * 1024 * 1024
+const tokenizeMemo = new Map<string, EdifactTokenizeResult>()
+let tokenizeMemoCharacters = 0
+const tokenizerStats = { requests: 0, tokenizations: 0 }
+// Per-input counters exist only while a measurement records them.
+let recordedInputs: Map<string, { requests: number; tokenizations: number }> | null = null
+function countInput(key: string, tokenized: boolean): void {
+  if (!recordedInputs) return
+  const entry = recordedInputs.get(key) ?? { requests: 0, tokenizations: 0 }
+  entry.requests += 1
+  if (tokenized) entry.tokenizations += 1
+  recordedInputs.set(key, entry)
+}
+
+function rememberTokenization(key: string, result: EdifactTokenizeResult): void {
+  if (key.length > TOKENIZE_MEMO_MAX_CHARACTERS / 4) return
+  tokenizeMemo.set(key, result)
+  tokenizeMemoCharacters += key.length
+  while (tokenizeMemo.size > TOKENIZE_MEMO_ENTRIES || tokenizeMemoCharacters > TOKENIZE_MEMO_MAX_CHARACTERS) {
+    const oldest = tokenizeMemo.keys().next().value as string
+    tokenizeMemo.delete(oldest)
+    tokenizeMemoCharacters -= oldest.length
+  }
+}
+
+function freezeResult(result: EdifactTokenizeResult): EdifactTokenizeResult {
+  for (const segment of result.segments) { Object.freeze(segment.elements); Object.freeze(segment) }
+  Object.freeze(result.segments)
+  Object.freeze(result.una)
+  return Object.freeze(result)
+}
+
+export function tokenizeEdifact(rawPayload:string|null|undefined):EdifactTokenizeResult{
+  tokenizerStats.requests += 1
+  const key = String(rawPayload ?? '')
+  const cached = tokenizeMemo.get(key)
+  countInput(key, !cached)
+  if (cached) {
+    tokenizeMemo.delete(key)
+    tokenizeMemo.set(key, cached)
+    return cached
+  }
+  tokenizerStats.tokenizations += 1
+  const result = freezeResult(tokenizeSegments(rawPayload,false))
+  rememberTokenization(key, result)
+  return result
+}
+
+/** Measurement only (tests and diagnostics): tokenize requests and actual
+ * tokenizations, in total or for one exact input while recording. */
+export function edifactTokenizerStats(input?: string): Readonly<{ requests: number; tokenizations: number }> {
+  if (input === undefined) return { ...tokenizerStats }
+  return { ...(recordedInputs?.get(input) ?? { requests: 0, tokenizations: 0 }) }
+}
+
+/** Measurement only: resets the counters, empties the memo and optionally records per input. */
+export function resetEdifactTokenizerStats(options: { recordInputs?: boolean } = {}): void {
+  tokenizerStats.requests = 0
+  tokenizerStats.tokenizations = 0
+  tokenizeMemo.clear()
+  tokenizeMemoCharacters = 0
+  recordedInputs = options.recordInputs ? new Map() : null
+}
 /** Technical-header observation only. Uses the same framing and decoding, but
  * returns exclusively complete terminated segments. An incomplete tail is not
  * business syntax, a national guide result or permission to apply any data. */
-export function observeCompletedEdifactSegments(rawPayload:string|null|undefined):EdifactTokenizeResult{return tokenizeSegments(rawPayload,true)}
+export function observeCompletedEdifactSegments(rawPayload:string|null|undefined):EdifactTokenizeResult{
+  // The memoized full tokenization serves when its last segment is terminated:
+  // it then has no incomplete tail and its segments are the completed ones.
+  const text = String(rawPayload ?? '')
+  let full: EdifactTokenizeResult | null = null
+  try { full = tokenizeEdifact(rawPayload) } catch { full = null }
+  const last = full?.segments.at(-1)
+  const span = last ? segmentSourceSpan(last) : null
+  if (full && (!last || (span && span.endOffset < text.length && text.slice(span.endOffset + 1).trim() === ''))) return full
+  tokenizerStats.tokenizations += 1
+  countInput(text, true)
+  return tokenizeSegments(rawPayload,true)
+}
 
 export function splitComposite(value: string | null | undefined, una: EdifactServiceStringAdvice = parseUna(null)): string[] {
   return splitReleased(String(value ?? ''), una.componentDataElementSeparator, una.releaseCharacter)
