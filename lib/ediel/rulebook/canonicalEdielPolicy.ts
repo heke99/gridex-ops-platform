@@ -1,4 +1,4 @@
-import { assertEdielFutureCapabilityHeld, wireEdielCapability, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { assertEdielFutureCapabilityHeld, wireEdielCapability, type EdielCapabilityActivation, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { EdielMessageTimeAnchors } from '@/lib/ediel/core/executionContext'
 import {INVOICEE_CODES,INVOICEE_FIELDS} from '@/lib/ediel/prodat/prodatInvoicee'
 import {END_USER_ADDRESS_CODES} from '@/lib/ediel/prodat/prodatEndUserAddress'
@@ -107,6 +107,8 @@ export type ResolveCanonicalEdielPolicyInput = {
   /** A complete accepted guide candidate; never a field-by-field override. */
   selectedGuideRevision?: string | null
   requestedCapability?: EdielRequestedCapability | null
+  /** Belägg för att bolagets DGI-roll är verifierad (steg 13). Utelämnat eller falskt: energidelning hålls. */
+  capabilityActivation?: EdielCapabilityActivation | null
   applicationReference?: string | null
   requestedMessageCode?: string | null
   businessContext?: ProdatBusinessContext | null
@@ -219,7 +221,9 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
   const mode = policyMode(input)
   // Energidelning hålls av förmågan också när den bara syns på tråden (S19, Z13S–Z18S ur registret).
   assertEdielFutureCapabilityHeld(input.requestedCapability ?? (family === 'PRODAT'
-    ? wireEdielCapability({ messageCode: code, subtypeOrReasonCode: input.subtypeOrReasonCode, referenceDate }) : null), referenceDate)
+    ? wireEdielCapability({ messageCode: code, subtypeOrReasonCode: input.subtypeOrReasonCode, referenceDate }) : null), referenceDate,
+  // Steg 13: släpps bara med bolagets verifierade DGI-roll som anroparen har belagt; utan den hålls förmågan.
+  input.capabilityActivation ?? null)
   if (!code) throw new Error(`canonical_ediel_message_code_required:${family}`)
 
   const acceptance = resolveEdielGuideAcceptance({

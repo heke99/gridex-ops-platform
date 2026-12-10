@@ -154,7 +154,7 @@ describe('ENV08 physical outbound payload and local UNB clocks', () => {
   it.each(['E66'] as const)('converts the %s registration instant to the declared fixed CET clock', async code => {
     const original = input()
     const draft = await buildUtiltsOutboundDraft({ ...original, code,
-      payload: { ...original.payload, quantity: code === 'E73' ? undefined : 5, registrationTime: '2026-07-02T00:30:00+02:00' } })
+      payload: { ...original.payload, quantity: 5, registrationTime: '2026-07-02T00:30:00+02:00' } })
     const wire = tokenizeEdifact(draft.rawPayload)
     expect(wire.segments.filter(segment => segment.tag === 'DTM').map(segment => segmentComposite(segment, 1, wire.una)))
       .toContainEqual(['597', '202607012330', '203'])
