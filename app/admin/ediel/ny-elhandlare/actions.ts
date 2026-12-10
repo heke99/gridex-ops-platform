@@ -6,6 +6,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { provisionCompanyInvitation } from '@/lib/auth/companyInvitationFlow'
 import { DEFAULT_SUPPLIER_CAPABILITIES, onboardEdielSupplier } from '@/lib/ediel/tenant/supplierOnboarding'
 import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
@@ -39,8 +40,8 @@ export async function onboardSupplierAction(formData: FormData): Promise<void> {
     if (environment !== 'test' && environment !== 'production') throw new Error('Välj miljö.')
     const validFrom = date(formData, 'valid_from')
     const roles = formData.getAll('roles').filter((value): value is string => typeof value === 'string' && value.length > 0)
-    const member = text(formData, 'member_user_id')
-    if (member && !isUuid(member)) throw new Error('Administratörens användar-id är ogiltigt.')
+    const memberEmail = text(formData, 'member_email')
+    if (memberEmail && !/^[^\s@]+@[^\s@]+$/.test(memberEmail)) throw new Error('Administratörens e-post är ogiltig.')
     const result = await onboardEdielSupplier({
       companyId, environment,
       validFrom: stockholmLocalToUtc({ year: Number(validFrom.slice(0, 4)), month: Number(validFrom.slice(5, 7)), day: Number(validFrom.slice(8, 10)) }).toISOString(),
@@ -57,10 +58,16 @@ export async function onboardSupplierAction(formData: FormData): Promise<void> {
       },
       brp: { edielId: text(formData, 'brp_ediel_id') ?? '', name: text(formData, 'brp_name') ?? '', email: text(formData, 'brp_email') },
       capabilities: [...DEFAULT_SUPPLIER_CAPABILITIES],
-      memberUserId: member,
       actorUserId: context.userId,
     })
-    message = `Elhandlaren ${result.edielId} är registrerad bakom ombudet (avstängd). Fortsätt med checklistan.`
+    // Medlemskap bara via inbjudan; det uppstår när inbjudan accepteras (ägarbeslut 2026-12-10).
+    if (memberEmail) {
+      await provisionCompanyInvitation({
+        companyId, email: memberEmail, membershipRole: 'company_admin', roleKey: 'company_admin',
+        actorUserId: context.userId, source: 'ediel_supplier_onboarding', sendEmail: true,
+      })
+    }
+    message = `Elhandlaren ${result.edielId} är registrerad bakom ombudet (avstängd).${memberEmail ? ' Inbjudan till bolagsadministratören är skapad.' : ''} Fortsätt med checklistan.`
   } catch (error) {
     redirect(`${PAGE}?${companyId ? `company=${companyId}&` : ''}status=error&message=${encodeURIComponent(error instanceof Error ? error.message : 'Onboardingen misslyckades.')}`)
   }

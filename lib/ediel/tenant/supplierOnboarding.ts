@@ -1,7 +1,8 @@
 // Steg 12 (rättningsplanen 2026-12-07): ny elhandlare bakom ombudet.
 // onboardEdielSupplier anropar den atomiska RPC:n som skriver profil,
 // identifierare, roller, ombudsrelation (avtal, mandat, Svk-kvitto), BRP,
-// meddelandeförmågor, bilaterala avtal och medlemskap i en transaktion. Allt
+// meddelandeförmågor och bilaterala avtal i en transaktion. Medlemskap skapas
+// bara via inbjudan (provisionCompanyInvitation) och uppstår vid accept. Allt
 // skapas avstängt; go-live sker per bolag via grindarna från steg 4.
 // onboardingChecklist är en ren funktion över bolagets läge och används av
 // adminsidan "Ny elhandlare bakom ombud".
@@ -37,7 +38,6 @@ export type SupplierOnboardingInput = {
   brp: { edielId: string; name: string; email?: string | null; validFrom?: string | null }
   capabilities: OnboardingCapability[]
   bilateralAgreements?: Array<{ counterpartyActorId: string; capabilityCode: string; terms?: Record<string, unknown>; sourceReference: string }>
-  memberUserId?: string | null
   actorUserId: string | null
 }
 
@@ -51,7 +51,6 @@ export type SupplierOnboardingResult = {
   brpSettingId: string
   capabilities: number
   bilateralAgreements: number
-  membership: 'created' | 'existing' | 'none'
 }
 
 /** Standardförmågor för en elhandlare bakom ombud (PRODAT, UTILTS och kvittenser). */
@@ -72,7 +71,7 @@ export async function onboardEdielSupplier(input: SupplierOnboardingInput): Prom
     p_payload: {
       environment: input.environment, validFrom: input.validFrom, actorId: input.actorId, roles: input.roles,
       transportAgent: input.transportAgent, brp: input.brp, capabilities: input.capabilities,
-      bilateralAgreements: input.bilateralAgreements ?? [], memberUserId: input.memberUserId ?? null,
+      bilateralAgreements: input.bilateralAgreements ?? [],
     },
     p_actor_user_id: input.actorUserId,
   })

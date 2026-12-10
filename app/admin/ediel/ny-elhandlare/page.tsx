@@ -144,7 +144,7 @@ export default async function NyElhandlarePage({ searchParams }: { searchParams:
             <label className="text-sm">BRP Ediel-id<input required name="brp_ediel_id" pattern="[0-9]{5}" className={input} /></label>
             <label className="text-sm">BRP namn<input required name="brp_name" className={input} /></label>
             <label className="text-sm">BRP e-post<input type="email" name="brp_email" className={input} /></label>
-            <label className="text-sm">Bolagsadministratör (användar-id, valfritt)<input name="member_user_id" className={input} /></label>
+            <label className="text-sm">Bolagsadministratör att bjuda in (e-post, valfritt)<input type="email" name="member_email" className={input} /></label>
             <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Registrera (avstängt)</button></div>
           </form>
         </section>

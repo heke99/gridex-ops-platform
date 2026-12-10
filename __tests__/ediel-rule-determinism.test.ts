@@ -13,7 +13,7 @@ const TIDSZONER = ['UTC', 'America/New_York', 'Europe/Stockholm', 'Asia/Kolkata'
 const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Incheckat facit: hashen över alla utdata (utgåvans hash ersatt med en
 // platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
-const FACIT = '82e131db2e7c9cc8397603bff5951d660af9400dfc99477b0eec3fc41fd42e22'
+const FACIT = '2f5e666acc4e5510236c0bdb3720795ac0950ec0b31ded8454e90f5dff901a7e'
 
 type Korning = {
   hash: string
@@ -45,16 +45,16 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.miljo.tz, 'TZ ska slå igenom i underprocessen').toBe(vantad)
       expect(korning.stubbar, `${korning.tz}: stubbarna ska vara aktiva`).toBe(true)
       expect(korning.nondeterministic, `${korning.tz} ${korning.sprak}: en klock- eller slumpkälla anropades`).toBe(false)
-      expect(korning.antal).toBe(6146)
-      expect(korning.lyckade).toBe(4793)
+      expect(korning.antal).toBe(6202)
+      expect(korning.lyckade).toBe(4810)
       // Hela steg 6-registret (spår A, 6a, 6b och 6c tillsammans). Förväntade fel: tom tidpunkt i
       // fakta, zonlös tid, datum utan giltig period (BRP-BORTFALL-FRIST och UPPSAGNING-ANMALAN-FRIST
-      // gäller först från 2027-01-01, PRODAT-VERSION-SAND och PRODAT-VERSION-MOTTAG från 2026-04-01,
+      // gäller först från 2027-01-01, SISTAHAND-Z04A-FONSTER från 2027-07-01, PRODAT-VERSION-SAND och PRODAT-VERSION-MOTTAG från 2026-04-01,
       // UTILTS-mottagningsreglerna från 2026-10-01 och PRODAT-fältreglerna inom sina perioder), datum
       // efter helgdagskalendern (BRP-BORTFALL-FRIST och Z10M-FRIST räknar vardagar, Z14-SVAR-FRIST och
       // Z06F-MATMETOD-FRIST flyttar sista dagen vid helg) och tomma fakta till UTILTS-mottagningens
       // kontroller (ediel_rule_invalid_facts).
-      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 1126, ediel_calendar_out_of_range: 5, ediel_rule_invalid_facts: 195 })
+      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 1165, ediel_calendar_out_of_range: 5, ediel_rule_invalid_facts: 195 })
     }
     expect(new Set(korningar.map((korning) => korning.miljo.locale)).size, 'språket ska slå igenom').toBe(2)
     expect(new Set(korningar.map((korning) => korning.hash))).toEqual(new Set([FACIT]))

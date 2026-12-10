@@ -1,0 +1,111 @@
+// ediel-defect: G2-ANGERFUNKTION, G2-AVTALSSLUT-INFO, G2-DYNPRIS-SAMTYCKE, G2-FAKTURAINFO, G2-PRELFAKT-8M, G2-SLUTFAKTURA, G2-VILLKORSANDRING, G2-NATAVTAL-ORDNING, G2-HAVNING-SOCIALNAMND, G2-DODSBO-KONKURS
+import { describe, expect, it } from 'vitest'
+import {
+  contractEndNoticeStatus, contractEndNoticeWindow, dynamicPriceConsentGap, earliestTermsChangeDate, estateRecipient,
+  finalInvoiceDueDate, finalInvoiceStatus, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment, reducedPreliminaryKwh,
+  rescissionMayProceed, socialServicesNoticeGaps, termsChangeNoticeGaps, withdrawalCompensationOre, withdrawalReceipt,
+} from '@/lib/customer-legal/obligations'
+
+describe('G2-ANGERFUNKTION', () => {
+  const base = { totalPriceOre: 365_000, periodStart: '2027-01-01', periodEnd: '2027-12-31', deliveryStart: '2027-01-01', withdrawalReceived: '2027-01-11', earlyStartRequested: true, informedOfCompensationDuty: true }
+  it('proportionell ersättning för levererade dagar', () => { expect(withdrawalCompensationOre(base)).toBe(10_000) })
+  it('ingen ersättning utan begäran om tidig start eller information', () => {
+    expect(withdrawalCompensationOre({ ...base, earlyStartRequested: false })).toBe(0)
+    expect(withdrawalCompensationOre({ ...base, informedOfCompensationDuty: false })).toBe(0)
+  })
+  it('kvitto med prövning mot fristens sista dag', () => {
+    expect(withdrawalReceipt({ contractId: 'k', receivedOn: '2027-01-14', lastWithdrawalDay: '2027-01-14', reference: 'R1' }).withinDeadline).toBe(true)
+    expect(withdrawalReceipt({ contractId: 'k', receivedOn: '2027-01-15', lastWithdrawalDay: '2027-01-14', reference: 'R1' }).text).toContain('prövas manuellt')
+  })
+})
+
+describe('G2-AVTALSSLUT-INFO', () => {
+  it('fönstret är 90 till 60 dagar före slut', () => { expect(contractEndNoticeWindow('2027-12-31')).toEqual({ from: '2027-10-02', by: '2027-11-01' }) })
+  it('status', () => {
+    expect(contractEndNoticeStatus('2027-12-31', '2027-09-01', null)).toBe('not_yet')
+    expect(contractEndNoticeStatus('2027-12-31', '2027-10-15', null)).toBe('due')
+    expect(contractEndNoticeStatus('2027-12-31', '2027-11-02', null)).toBe('overdue')
+    expect(contractEndNoticeStatus('2027-12-31', '2027-11-02', '2027-10-20')).toBe('sent')
+    expect(contractEndNoticeStatus('2027-12-31', '2027-11-02', '2027-09-20')).toBe('sent_outside_window')
+  })
+})
+
+describe('G2-DYNPRIS-SAMTYCKE', () => {
+  it('kräver samtycke och riskinformation för dynamiskt pris', () => {
+    expect(dynamicPriceConsentGap('spot_hourly', null)).toBe('dynamic_price_consent_missing')
+    expect(dynamicPriceConsentGap('variable', null, 'PT15M')).toBe('dynamic_price_consent_missing')
+    expect(dynamicPriceConsentGap('spot', { consentedAt: '2027-01-01', riskInformationVersion: null, withdrawnAt: null })).toBe('dynamic_price_risk_information_missing')
+    expect(dynamicPriceConsentGap('spot', { consentedAt: '2027-01-01', riskInformationVersion: 'v1', withdrawnAt: null })).toBeNull()
+    expect(dynamicPriceConsentGap('fixed', null)).toBeNull()
+  })
+})
+
+describe('G2-FAKTURAINFO', () => {
+  it('saknade delar listas och jämförelse räknas', () => {
+    const info = invoiceInformation({ dynamicPrice: true, intervalCosts: [], consumptionKwh: 110, sameMonthLastYearKwh: 100, energyMix: null, energyMixYear: null, invoiceYear: 2027,
+      history: [{ year: 2024, kwh: 1 }, { year: 2025, kwh: 1 }, { year: 2026, kwh: 1 }, { year: 2020, kwh: 1 }] })
+    expect(info.missing).toEqual(['kostnad_per_intervall', 'energimix'])
+    expect(info.sections.yearComparison).toEqual({ lastYearKwh: 100, changePercent: 10 })
+    expect(info.sections.historyYears).toEqual([2024, 2025, 2026])
+  })
+  it('komplett faktura', () => {
+    expect(invoiceInformation({ dynamicPrice: true, intervalCosts: [{ start: 'x', kwh: 1, costOre: 1 }], consumptionKwh: 1, sameMonthLastYearKwh: null,
+      energyMix: [{ source: 'vatten', percent: 60 }, { source: 'vind', percent: 40 }], energyMixYear: 2026, invoiceYear: 2027, history: [] }).missing).toEqual([])
+  })
+})
+
+describe('G2-PRELFAKT-8M', () => {
+  it('högst 8 månader, sedan 15 % lägre', () => {
+    expect(preliminaryBillingAdjustment('2027-01-01', '2027-08-01')).toEqual({ consecutiveMonths: 8, reductionPercent: 0, exceeded: false })
+    expect(preliminaryBillingAdjustment('2027-01-01', '2027-09-01')).toEqual({ consecutiveMonths: 9, reductionPercent: 15, exceeded: true })
+    expect(reducedPreliminaryKwh(1000, 15)).toBe(850)
+  })
+})
+
+describe('G2-SLUTFAKTURA', () => {
+  it('sex veckor efter leveransens slut', () => {
+    expect(finalInvoiceDueDate('2027-03-31')).toBe('2027-05-12')
+    expect(finalInvoiceStatus('2027-03-31', '2027-05-13', null)).toBe('overdue')
+    expect(finalInvoiceStatus('2027-03-31', '2027-05-13', '2027-05-12')).toBe('issued')
+    expect(finalInvoiceStatus('2027-03-31', '2027-05-01', null)).toBe('pending')
+  })
+})
+
+describe('G2-VILLKORSANDRING', () => {
+  it('två månader för konsument, två veckor annars, med skäl och uppsägningsrätt', () => {
+    expect(earliestTermsChangeDate('2027-01-15', true)).toBe('2027-03-15')
+    expect(earliestTermsChangeDate('2027-01-15', false)).toBe('2027-01-29')
+    expect(termsChangeNoticeGaps({ noticeSentOn: '2027-02-01', effectiveOn: '2027-03-15', consumer: true, reason: '', terminationRightStated: false }))
+      .toEqual(['for_kort_framforhallning', 'skal_saknas', 'uppsagningsratt_saknas'])
+    expect(termsChangeNoticeGaps({ noticeSentOn: '2027-01-01', effectiveOn: '2027-03-01', consumer: true, reason: 'Ökade kostnader', terminationRightStated: true })).toEqual([])
+  })
+})
+
+describe('G2-NATAVTAL-ORDNING', () => {
+  it('leveransavtal kräver bekräftat nätavtal', () => {
+    expect(gridAgreementGap(null)).toBe('grid_agreement_unconfirmed')
+    expect(gridAgreementGap({ source: 'z01_response', confirmedOn: '2027-01-01' })).toBeNull()
+  })
+})
+
+describe('G2-HAVNING-SOCIALNAMND', () => {
+  const notice = { municipalityCode: '0180', paymentDemandSentOn: '2027-02-01', notifiedOn: '2027-02-01', protectedCustomer: false, chosenMeasure: 'avbrott' as const }
+  it('konsument kräver samtidig underrättelse före avbrott', () => {
+    expect(socialServicesNoticeGaps({ consumer: true, notice: null })).toEqual(['socialnamnd_ej_underrattad'])
+    expect(socialServicesNoticeGaps({ consumer: true, notice: { ...notice, notifiedOn: '2027-02-03' } })).toEqual(['underrattelse_ej_samtidig'])
+    expect(rescissionMayProceed({ consumer: true, notice })).toBe(true)
+    expect(rescissionMayProceed({ consumer: true, notice: { ...notice, protectedCustomer: true } })).toBe(false)
+    expect(rescissionMayProceed({ consumer: true, notice: { ...notice, chosenMeasure: 'betalningsplan' } })).toBe(false)
+    expect(rescissionMayProceed({ consumer: false, notice: null })).toBe(true)
+  })
+})
+
+describe('G2-DODSBO-KONKURS', () => {
+  it('boet är mottagare; inget avtal för efterlevande utan besked', () => {
+    expect(estateRecipient(null)).toEqual({ recipient: 'kund', mayCreateContractForSurvivor: true, nextAction: null })
+    expect(estateRecipient({ kind: 'dodsbo', representativeRole: null, representativeVerified: false, contractDecision: null }))
+      .toEqual({ recipient: 'dodsbo', mayCreateContractForSurvivor: false, nextAction: 'verifiera_behorig_foretradare' })
+    expect(estateRecipient({ kind: 'konkursbo', representativeRole: 'konkursforvaltare', representativeVerified: true, contractDecision: null }).nextAction).toBe('begar_besked_om_avtalet')
+    expect(estateRecipient({ kind: 'dodsbo', representativeRole: 'dodsbodelagare', representativeVerified: true, contractDecision: 'overtas' }).mayCreateContractForSurvivor).toBe(true)
+  })
+})

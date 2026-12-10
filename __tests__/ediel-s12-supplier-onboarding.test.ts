@@ -43,7 +43,7 @@ const input = (companyId: string, actorId: string, over: Partial<SupplierOnboard
   brp: { edielId: '30001', name: 'Balans AB' },
   capabilities: [...DEFAULT_SUPPLIER_CAPABILITIES],
   bilateralAgreements: [{ counterpartyActorId: grid, capabilityCode: 'PRODAT_Z13', terms: { note: 'syntetiskt' }, sourceReference: 'Avtal 1' }],
-  memberUserId: companyId === X ? memberX : null, actorUserId: admin, ...over,
+  actorUserId: admin, ...over,
 })
 
 beforeAll(async () => {
@@ -99,13 +99,14 @@ describe('steg 12: atomisk onboarding av elhandlare bakom ombud', () => {
   it('skapar X och Y i alla tabeller, avstängt och per bolag', async () => {
     const x = await onboardEdielSupplier(input(X, actorX))
     const y = await onboardEdielSupplier(input(Y, actorY, { roles: ['electricity_supplier', 'energy_service_company'] }))
-    expect(x).toMatchObject({ companyId: X, edielId: '11001', roles: ['electricity_supplier'], capabilities: DEFAULT_SUPPLIER_CAPABILITIES.length, bilateralAgreements: 1, membership: 'created' })
-    expect(y).toMatchObject({ companyId: Y, edielId: '11002', roles: ['electricity_supplier', 'energy_service_company'], membership: 'none' })
+    expect(x).toMatchObject({ companyId: X, edielId: '11001', roles: ['electricity_supplier'], capabilities: DEFAULT_SUPPLIER_CAPABILITIES.length, bilateralAgreements: 1 })
+    expect(y).toMatchObject({ companyId: Y, edielId: '11002', roles: ['electricity_supplier', 'energy_service_company'] })
     for (const table of TABLES.filter((t) => t !== 'company_memberships')) {
       expect(await count(table, X), table).toBeGreaterThan(0)
       expect(await count(table, Y), table).toBeGreaterThan(0)
     }
-    expect(await count('company_memberships', X)).toBe(1)
+    // Medlemskap skapas bara via inbjudan (ägarbeslut 2026-12-10).
+    expect(await count('company_memberships', X)).toBe(0)
     expect(await count('company_memberships', Y)).toBe(0)
     const enabled = await db().query<{ n: number }>(`SELECT (SELECT count(*) FROM tenant_ediel_profiles WHERE is_enabled) + (SELECT count(*) FROM tenant_message_capabilities WHERE is_enabled)
       + (SELECT count(*) FROM tenant_counterparty_relations WHERE is_enabled) + (SELECT count(*) FROM tenant_bilateral_agreements WHERE is_enabled) AS n`)
@@ -146,7 +147,14 @@ describe('steg 12: atomisk onboarding av elhandlare bakom ombud', () => {
       ['ediel_onboarding_brp_invalid', { brp: { edielId: '12', name: 'x' } }],
       ['ediel_onboarding_capability_invalid', { capabilities: [{ messageFamily: 'PRODAT', messageCode: 'Z03', direction: 'sideways' as 'both' }] }],
     ])('%s', async (code, over) => {
-      await expect(onboardEdielSupplier(input(Z, actorZ, { ...over, memberUserId: memberX } as Partial<SupplierOnboardingInput>))).rejects.toThrow(code)
+      await expect(onboardEdielSupplier(input(Z, actorZ, over as Partial<SupplierOnboardingInput>))).rejects.toThrow(code)
+      await nothingWritten()
+    })
+
+    it('avvisar direkt medlemskap; det går via inbjudan', async () => {
+      const { data, error } = await rpc('gridex_admin_onboard_ediel_supplier_v1', { p_company_id: Z, p_payload: { ...input(Z, actorZ), companyId: undefined, memberUserId: memberX }, p_actor_user_id: admin })
+      expect(data).toBeNull()
+      expect(error?.message).toContain('ediel_onboarding_membership_via_invitation')
       await nothingWritten()
     })
 

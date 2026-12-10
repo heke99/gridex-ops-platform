@@ -1,7 +1,9 @@
 -- Rättningsplanen 2026-12-07, steg 12: ny elhandlare bakom ombudet.
 -- En atomisk RPC skriver i en transaktion bolagets Ediel-profil, identifierare,
 -- roller, ombudsrelation (med EDI-avtal, mandat och Svk-kvitto från steg 3),
--- BRP, meddelandeförmågor, bilaterala avtal och administratörens medlemskap.
+-- BRP, meddelandeförmågor och bilaterala avtal. Medlemskap skapas inte här
+-- (ägarbeslut 2026-12-10): adminsidan skapar en inbjudan via det befintliga
+-- inbjudningsflödet, och medlemskapet uppstår först när inbjudan accepteras.
 -- Allt skapas avstängt: profil, förmågor, bilaterala avtal och ombudsrelationen
 -- slås på bara via grindarna från steg 4 (AGT, provkörning, go-live per bolag).
 -- Ersätter engångsbackfillen i 20260827193000 (tenant-identiteten skrevs där en
@@ -29,13 +31,11 @@ DECLARE
   v_agent_actor uuid;
   v_brp jsonb := p_payload->'brp';
   v_item jsonb;
-  v_member uuid;
   v_profile uuid;
   v_relation uuid;
   v_brp_id uuid;
   v_caps integer := 0;
   v_bilateral integer := 0;
-  v_membership text := 'none';
 BEGIN
   IF p_company_id IS NULL THEN
     RAISE EXCEPTION 'ediel_onboarding_company_required' USING ERRCODE = '22023';
@@ -50,7 +50,6 @@ BEGIN
     v_valid_from := coalesce((p_payload->>'validFrom')::timestamptz, statement_timestamp());
     v_actor := (p_payload->>'actorId')::uuid;
     v_agent_actor := (v_agent->>'actorId')::uuid;
-    v_member := nullif(p_payload->>'memberUserId','')::uuid;
   EXCEPTION WHEN others THEN
     RAISE EXCEPTION 'ediel_onboarding_invalid_input' USING ERRCODE = '22023';
   END;
@@ -151,26 +150,19 @@ BEGIN
     v_bilateral := v_bilateral + 1;
   END LOOP;
 
-  IF v_member IS NOT NULL THEN
-    PERFORM 1 FROM public.company_memberships m WHERE m.company_id = p_company_id AND m.user_id = v_member;
-    IF NOT FOUND THEN
-      INSERT INTO public.company_memberships (company_id, user_id, role, status, is_active, invited_by, joined_at)
-        VALUES (p_company_id, v_member, 'admin', 'active', true, p_actor_user_id, statement_timestamp());
-      v_membership := 'created';
-    ELSE
-      v_membership := 'existing';
-    END IF;
+  IF p_payload ? 'memberUserId' THEN
+    RAISE EXCEPTION 'ediel_onboarding_membership_via_invitation' USING ERRCODE = '22023';
   END IF;
 
   INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, new_values, metadata)
     VALUES (p_company_id, p_actor_user_id, 'tenant_ediel_profile', v_profile::text, 'ediel_supplier_onboarded',
       jsonb_build_object('environment', v_env, 'edielId', v_ediel_id, 'roles', to_jsonb(v_roles), 'relationId', v_relation,
-                         'brpEdielId', v_brp->>'edielId', 'capabilities', v_caps, 'bilateralAgreements', v_bilateral, 'membership', v_membership),
+                         'brpEdielId', v_brp->>'edielId', 'capabilities', v_caps, 'bilateralAgreements', v_bilateral),
       jsonb_build_object('step', 'rattningsplan-2026-12-07-steg-12'));
 
   RETURN jsonb_build_object('companyId', p_company_id, 'environment', v_env, 'profileId', v_profile, 'edielId', v_ediel_id,
     'roles', to_jsonb(v_roles), 'transportAgentRelationId', v_relation, 'brpSettingId', v_brp_id,
-    'capabilities', v_caps, 'bilateralAgreements', v_bilateral, 'membership', v_membership);
+    'capabilities', v_caps, 'bilateralAgreements', v_bilateral);
 END;
 $body$;
 

@@ -113,7 +113,8 @@ describe('gdpr-jobbets steg för dataattribution', () => {
     const result = await runDataAttributionRetentionForCompanies({ companyIds: ['bad', 'good'], actorUserId: null, dryRun: true, rpc: rpc as never })
     expect(result).toEqual([
       { companyId: 'bad', ok: false, records: { mode: 'dry_run', fn: 'gridex_purge_data_attribution_records_v1' }, errorCode: 'permission_data_retention_invalid_command' },
-      { companyId: 'good', ok: true, records: { mode: 'dry_run', fn: 'gridex_purge_data_attribution_records_v1' }, permissionData: { mode: 'dry_run', fn: 'gridex_purge_permission_data_v1' } },
+      { companyId: 'good', ok: true, records: { mode: 'dry_run', fn: 'gridex_purge_data_attribution_records_v1' }, permissionData: { mode: 'dry_run', fn: 'gridex_purge_permission_data_v1' },
+        customerLegal: { mode: 'dry_run', fn: 'gridex_purge_customer_legal_records_v1' } },
     ])
     expect(rpc).toHaveBeenCalledWith('gridex_purge_data_attribution_records_v1', { p_company_id: 'good', p_actor_user_id: null, p_dry_run: true })
   })
