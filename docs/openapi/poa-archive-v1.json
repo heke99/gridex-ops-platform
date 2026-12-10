@@ -1202,7 +1202,7 @@
           "maxLength": 128,
           "pattern": "^[A-Za-z0-9._:-]{1,128}$"
         },
-        "description": "Optional client correlation value: 1-128 characters of A-Z, a-z, 0-9, \".\", \"_\", \":\" or \"-\" (surrounding whitespace is trimmed). Any other value, including a longer one, does not reject the request; it is ignored and a server-issued UUID is used as the request id instead."
+        "description": "Optional client correlation value: 1-128 characters of A-Z, a-z, 0-9, \".\", \"_\", \":\" or \"-\" (surrounding whitespace is trimmed). It never replaces the server request id and is never returned: request_id in the body, X-Request-ID (including on the PDF download) and the request log entry of a successful read use the same server-issued UUID. A valid value is only recorded for support correlation in the Gridex request log of a refused or failed request. Any other value, including a longer one, does not reject the request; it is ignored and treated as absent."
       }
     },
     "responses": {

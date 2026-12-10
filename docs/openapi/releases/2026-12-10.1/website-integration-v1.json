@@ -1951,7 +1951,7 @@
             "$ref": "#/components/responses/OrganizationPaused"
           },
           "500": {
-            "description": "Quote creation failed with website_quote_failed (retryable=true): the attempt stopped and its Idempotency-Key was released, so the identical request may be retried with the same Idempotency-Key. Only when that release cannot be confirmed is the key marked failed; a retry with it then answers 409 idempotency_previous_attempt_failed and needs a new Idempotency-Key.",
+            "description": "Quote creation failed with website_quote_failed (retryable=true): the attempt stopped and its Idempotency-Key was released, so the identical request may be retried with the same Idempotency-Key. If the release cannot be confirmed, the key is marked failed and a retry with it answers 409 idempotency_previous_attempt_failed; use a new Idempotency-Key. If marking it failed cannot be confirmed either, the key stays in progress: an identical retry answers 409 idempotency_in_progress until 60 seconds after the original attempt started, and after that the quote is calculated again.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -1987,7 +1987,7 @@
             }
           },
           "503": {
-            "description": "idempotency_store_unavailable: the organization-scoped idempotency store is unavailable; no new quote execution was started. idempotency_completion_unavailable: the quote was calculated and stored, but its receipt could not be bound to the Idempotency-Key (also when a business rejection could not be stored as the receipt). Both are retryable=true: retry with the same Idempotency-Key and payload. After idempotency_completion_unavailable, an identical retry within 60 seconds of the original attempt's start answers 409 idempotency_in_progress; after that the quote is calculated again.",
+            "description": "idempotency_store_unavailable (retryable=true): the organization-scoped idempotency store is unavailable; no new quote execution was started. idempotency_completion_unavailable (retryable=true): the attempt finished but its result could not be stored as the receipt of the Idempotency-Key. Either the quote was calculated and stored, or the request was refused as a business rejection and no quote was stored. Retry with the same Idempotency-Key and payload: an identical retry within 60 seconds of the original attempt's start answers 409 idempotency_in_progress; after that the request is processed again and a stored quote is calculated anew. api_contract_profile_unavailable (retryable=false): the response profile configured on the API credential is unavailable; the request was refused before any quote execution or Idempotency-Key claim and needs an operator correction, not a retry.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"

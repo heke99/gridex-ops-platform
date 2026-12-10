@@ -7570,7 +7570,7 @@
     },
     "/api/v1/openapi/2026-10-04.1/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-10-04.1",
         "description": "Immutable Staff OpenAPI release 2026-10-04.1.",
         "security": [],
         "responses": {
@@ -8000,7 +8000,7 @@
     },
     "/api/v1/openapi/2026-10-09.1/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-10-09.1",
         "description": "Immutable Staff OpenAPI release 2026-10-09.1.",
         "security": [],
         "responses": {
@@ -8084,7 +8084,7 @@
     },
     "/api/v1/openapi/2026-10-12.1/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-10-12.1",
         "description": "Immutable Staff OpenAPI release 2026-10-12.1.",
         "security": [],
         "responses": {
@@ -8168,7 +8168,7 @@
     },
     "/api/v1/openapi/2026-11-10.1/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-11-10.1",
         "description": "Immutable Staff OpenAPI release 2026-11-10.1.",
         "security": [],
         "responses": {
@@ -8252,7 +8252,7 @@
     },
     "/api/v1/openapi/2026-12-10.1/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-12-10.1",
         "description": "Immutable Staff OpenAPI release 2026-12-10.1.",
         "security": [],
         "responses": {
@@ -8336,7 +8336,7 @@
     },
     "/api/v1/openapi/2026-12-07.1/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-12-07.1",
         "description": "Immutable Staff OpenAPI release 2026-12-07.1.",
         "security": [],
         "responses": {
@@ -8420,7 +8420,7 @@
     },
     "/api/v1/openapi/2026-12-01.2/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-12-01.2",
         "description": "Immutable Staff OpenAPI release 2026-12-01.2.",
         "security": [],
         "responses": {
@@ -8504,7 +8504,7 @@
     },
     "/api/v1/openapi/2026-12-01.1/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-12-01.1",
         "description": "Immutable Staff OpenAPI release 2026-12-01.1.",
         "security": [],
         "responses": {
@@ -8588,7 +8588,7 @@
     },
     "/api/v1/openapi/2026-11-23.1/staff-v1.json": {
       "get": {
-        "summary": "Immutable Staff OpenAPI release 2026-10-04",
+        "summary": "Immutable Staff OpenAPI release 2026-11-23.1",
         "description": "Immutable Staff OpenAPI release 2026-11-23.1.",
         "security": [],
         "responses": {
