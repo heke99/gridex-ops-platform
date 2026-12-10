@@ -43,6 +43,7 @@ const MIGRATIONS = [
   '20261208710100_ediel_rule_edition_brp_bortfall.sql',
   '20261208729000_ediel_rule_edition_s3_kundinfo.sql',
   '20261210610000_ediel_rule_edition_s6_regelregister.sql',
+  '20261212200000_ediel_rule_edition_s10_kvittenser.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1

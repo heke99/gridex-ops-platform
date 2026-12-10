@@ -266,7 +266,8 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
   }
   if(utilts){
    const subordinate=(w:Wire,tokens:readonly EdifactTokenizedSegment[])=>tokens.filter(t=>t.tag==='NAD'&&!['MS','MR'].includes(value(w,t,1))&&!segmentComposite(t,2,w.una).some(Boolean)).map(t=>value(w,t,1)).sort()
-   if(!equal(subordinate(source,sourceHeader),subordinate(wire,header)))add('ACK_UTILTS_ORIGINAL_SUBORDINATE_ROLE_MISMATCH','Kvittensen ska behålla originalets faktiskt angivna underordnade roll.','NAD/A509')
+   // Beslut E38: ogiltig 509 i originalet återges inte (A509 utelämnas).
+   if(!equal(subordinate(source,sourceHeader).filter(role=>UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS.ancillaryRoles.includes(role)),subordinate(wire,header)))add('ACK_UTILTS_ORIGINAL_SUBORDINATE_ROLE_MISMATCH','Kvittensen ska behålla originalets faktiskt angivna underordnade roll.','NAD/A509')
   }
  }
  return issues

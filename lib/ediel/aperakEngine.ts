@@ -17,6 +17,7 @@ import {readPhysicalUtiltsDocumentIdentity} from '@/lib/ediel/core/physicalDocum
 import {buildEdielAckGroupReference} from '@/lib/ediel/core/referenceRegistry'
 import {CANONICAL_ACK_GUIDE_CONSTRAINTS} from '@/lib/ediel/rulebook/ackGuidePolicy'
 import type {OriginalAckLegalParty} from '@/lib/ediel/core/originalAckPartyIdentities'
+import {UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS} from '@/lib/ediel/utilts/headerIdentityGuide'
 import {isCopyableUtiltsReference,isValidUtiltsTransactionReference} from '@/lib/ediel/utilts/physicalReference'
 // lib/ediel/aperakEngine.ts
 
@@ -306,12 +307,16 @@ export function renderAperakEdiel(params: {
         // U A503/A504: copy each present actual BGM value. An absent field
         // remains absent; technical/cached/generated references grant nothing.
         ...(utiltsDocument!.messageCode || utiltsDocument!.reference
-          ? [`DOC+${escapeEdifactValue(utiltsDocument!.messageCode)}:SVK:260+${escapeEdifactValue(previousMessageReference)}`] : []),
+          ? [`DOC+${escapeEdifactValue(utiltsDocument!.messageCode)}:${utiltsDocumentListAgency(utiltsDocument!.messageCode)}:260+${escapeEdifactValue(previousMessageReference)}`] : []),
         originalAckLegalNadSegment('MS', utiltsReplySender(utiltsParties!.legalReceiver, params.source.legalReceiverEdielId)),
         originalAckLegalNadSegment('MR', utiltsParties!.legalSender),
         // U A509: the reply keeps the original's actually stated subordinate
         // role(s) (NAD without party id before the first IDE), e.g. DDQ or DGI.
-        ...utiltsSubordinateRoles(params.source.rawPayload).map(role => `NAD+${role}`),
+        // Beslut E38 (E-UTILTS-A509-ROLL): ett ogiltigt 509-värde återges aldrig i
+        // svarshuvudet; A509 utelämnas då.
+        ...utiltsSubordinateRoles(params.source.rawPayload)
+          .filter(role => UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS.ancillaryRoles.includes(role))
+          .map(role => `NAD+${role}`),
       ]
     : [
         `BGM+++${bgmFunction}`,
@@ -479,6 +484,12 @@ function utiltsReplySender(original: OriginalAckLegalParty, resolvedOwnLegalId: 
   return Object.freeze({ id, identityComponents: Object.freeze([id, u.svkQualifier, u.svkAgency]), country: original.country })
 }
 
+
+/** U-F-108-1-09/APERAK, UA-503 (E-UTILTS-DOC-SVK): C002/1131=SVK bara när 1001 är
+ * S01–S07; för E-koder och ERR lämnas 1131 tom, t.ex. DOC+E66::260. */
+export function utiltsDocumentListAgency(messageCode: string | null | undefined): string {
+  return /^S0[1-7]$/.test(messageCode ?? '') ? 'SVK' : ''
+}
 
 /** Subordinate party roles of a UTILTS original's header: NAD segments other
  * than MS/MR that name no party, in physical order (U A509). */

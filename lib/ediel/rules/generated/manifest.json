@@ -72,18 +72,18 @@
     },
     {
       "fil": "falt.utilts.01.json",
-      "regler": 2318,
-      "sha256": "848b7b832e42e886797faa729ff63302c23d4e86b603e1b7e7ad52f5f22d1c9d"
+      "regler": 2316,
+      "sha256": "05d855cb67cd04b5539c7e7498cc9715030ae04371882f3583fd7bb3d46a9a79"
     },
     {
       "fil": "falt.utilts.02.json",
-      "regler": 302,
-      "sha256": "fbd0e101b8e49b2eee079f427a9129376fc76778fa4275b0c9221336b83ff8c7"
+      "regler": 298,
+      "sha256": "3f921db285317cdd9375e60837ed74ad4d943c418bbeef93609bf753686e7839"
     },
     {
       "fil": "falt.utilts-err.01.json",
-      "regler": 67,
-      "sha256": "8119fa464f35589649aa919e5d68203698ed6f974fd23b4b1cf0420c6b58304b"
+      "regler": 66,
+      "sha256": "fc9a8240b0023a4b8a9e71deb96e3e469e110ab8f3551b271fc049c98c077f0e"
     },
     {
       "fil": "frist.prodat.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "de89c15636992ee8cc4be2f978ff2b6ef83e5ad94739ea57dc0093fbf918f0e7"
+      "sha256": "0cf1c8e745254cdfd8847f1e0f3664acb8a62509713fa247c4401f6b6f0374a3"
     }
   ],
   "generator": {
@@ -252,16 +252,16 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35126,
+    "antal": 35119,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
-      "ankare": 8423,
+      "ankare": 8416,
       "befintligt_id": 26703
     },
-    "matrisrader": 39942,
+    "matrisrader": 39935,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22348,
+      "falt": 22341,
       "frist": 16,
       "kodlista": 1477,
       "kvittens": 1048,
@@ -272,7 +272,7 @@
       "BESLUT": 70,
       "GRIDEX": 963,
       "HÄRLEDD": 7549,
-      "KÄLLA": 31352,
+      "KÄLLA": 31345,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4252
@@ -1300,6 +1300,14 @@
       "regel": "UTILTS-MOTT-313-KOD"
     },
     {
+      "matrisId": "FK-U-F-050-1-11/S02",
+      "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-11/S03",
+      "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
+    },
+    {
       "matrisId": "FK-U-F-051-1-04/S02",
       "regel": "UTILTS-MOTT-502-KOD"
     },
@@ -1434,6 +1442,22 @@
     {
       "matrisId": "FK-U-F-054-1-04/S07",
       "regel": "UTILTS-MOTT-313-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-06/E31",
+      "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-06/E66",
+      "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-06/S05",
+      "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
+    },
+    {
+      "matrisId": "FK-U-F-054-1-06/S07",
+      "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
     },
     {
       "matrisId": "FK-U-F-054-1-08/E31",
@@ -1602,6 +1626,10 @@
     {
       "matrisId": "FK-U-F-060-1-06/E66",
       "regel": "UTILTS-MOTT-530B-FRAMTID"
+    },
+    {
+      "matrisId": "FK-U-F-066-1-11/ERR",
+      "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
     },
     {
       "matrisId": "VD01-CAL",

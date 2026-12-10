@@ -180,6 +180,13 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     if (!leverans || !fran || !till) return null
     return { fran, till, leveransFran: leverans.fran, leveransTill: leverans.till }
   }
+  if (utdrag.namngivet === 'svenskAvsandareOffset') {
+    // Svensk avsändare: NAD+MS med Ediel-id (C082 SVK/260). Andra avsändare prövas inte.
+    const ms = las.huvud.find((s) => s.tag === 'NAD' && element(s, 1, 0, una) === 'MS')
+    const svensk = ms !== undefined && element(ms, 2, 1, una) === 'SVK' && element(ms, 2, 2, una) === '260'
+    const offset = utcOffset(las.huvud, una)
+    return { varden: svensk && offset ? [offset] : [], typ: las.meddelande }
+  }
   if (utdrag.namngivet) throw new Error(`ediel_utilts_register_utdrag_okant:${rule.id}:${utdrag.namngivet}`)
   if (kontroll === 'ejFramtid') {
     const offset = utcOffset(las.huvud, una)
