@@ -54,6 +54,7 @@ import { resolveCanonicalMessagePolicy,type EdielMessageTimeOptions } from '@/li
 import {readSourceQualifiedProdatBilateralCapability} from './prodatBilateralSourceCapability'
 import { validateCanonicalPolicyFields,observeReceivedZ04RequiredStart,validateReceivedZ04RequiredStartStructure } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
+import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
 import {
   resolveUtiltsInboundBusinessOutcome,
   type UtiltsInboundBusinessOutcome,
@@ -715,7 +716,7 @@ function prodatResponseSourceIdentity(source:{id:unknown;company_id?:unknown;env
  return evidenceHash(JSON.stringify({id:source.id,companyId:source.company_id,environment:source.environment,direction:source.direction,family:source.message_family,code:source.message_code,
   raw:source.raw_payload,receivedAt:source.message_received_at,executionContext:source.execution_context_snapshot}))
 }
-const initialUtiltsOwners=new WeakMap<CanonicalRuntimeDecision,{sourceIdentity:string;decisionHash:string;policy:CanonicalEdielPolicy;hasWitness:boolean;issuerIdentityAuthority?:UtiltsIssuerIdentityAuthority;periodicReasonAuthority?:PeriodicReasonAuthority}>()
+const initialUtiltsOwners=new WeakMap<CanonicalRuntimeDecision,{sourceIdentity:string;decisionHash:string;policy:CanonicalEdielPolicy;hasWitness:boolean;issuerIdentityAuthority?:UtiltsIssuerIdentityAuthority;periodicReasonAuthority?:PeriodicReasonAuthority;runtime?:UtiltsRuntimeResult}>()
 // Initial decisions blocked because the source catalog does not allow this
 // message in this direction: no rule basis can ever exist to answer it.
 const evidenceGateBlockedDecisions=new WeakSet<CanonicalRuntimeDecision>()
@@ -739,6 +740,20 @@ export function readCanonicalPeriodicReasonAuthority(input:{decision:CanonicalRu
   if(!owner||input.decision.policy!==owner.policy||immutableUtiltsSourceIdentity(input.message)!==owner.sourceIdentity
     ||evidenceHash(JSON.stringify(input.decision))!==owner.decisionHash)return null
   return owner.periodicReasonAuthority??null
+}
+
+/** Steg 8 (prestandabudget 1): the effect path takes the initial decision's
+ * own sealed UTILTS runtime once instead of running the engine again. Only the
+ * genuine, unchanged initial decision for the same original and the same policy
+ * object yields it; the runtime keeps its one-use engine seal, so
+ * qualifyReceivedUtiltsStructure and finalize still verify it. */
+export function takeInitialUtiltsRuntime(input:{decision:CanonicalRuntimeDecision;message:EdielMessageRow;policy:CanonicalEdielPolicy}):UtiltsRuntimeResult|null {
+  const owner=initialUtiltsOwners.get(input.decision)
+  if(!owner?.runtime||input.decision.policy!==owner.policy||input.policy!==owner.policy||immutableUtiltsSourceIdentity(input.message)!==owner.sourceIdentity
+    ||evidenceHash(JSON.stringify(input.decision))!==owner.decisionHash)return null
+  const runtime=owner.runtime
+  delete owner.runtime
+  return runtime
 }
 
 /** Whether this exact initial decision was blocked because the source catalog
@@ -1129,13 +1144,18 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   const selectedPolicy=base.policy
   let issuerIdentityAuthority:UtiltsIssuerIdentityAuthority|undefined
   let periodicReasonAuthority:PeriodicReasonAuthority|undefined
+  let initialUtiltsRuntime:UtiltsRuntimeResult|undefined
   try {
     if(selectedPolicy.family==='UTILTS'&&message.direction==='inbound'){
       const policy=selectedPolicy
       issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy})
       periodicReasonAuthority=await readPeriodicReasonAuthority({message,policy})
       const responsePlan=[...base.responsePlan],issues=[...base.issues],sourceRules=[...base.sourceRules],decisionTrace=[...base.decisionTrace]
-      const utilts=resolveUtiltsDecision({message,policy,issuerIdentityAuthority,periodicReasonAuthority,responsePlan,issues,sourceRules,decisionTrace})
+      // The effect path reuses this runtime (steg 8), so the asynchronous logg-rule
+      // prefetches it reads synchronously are made before the one evaluation.
+      await forhamtaUtiltsBilateraltAvtal(message).catch(() => null)
+      initialUtiltsRuntime=runUtiltsRuntimeForMessage(message,{canonicalPolicy:policy,issuerIdentityAuthority,periodicReasonAuthority})
+      const utilts=resolveUtiltsDecision({message,policy,runtime:initialUtiltsRuntime,issuerIdentityAuthority,periodicReasonAuthority,responsePlan,issues,sourceRules,decisionTrace})
       base=buildResult({canonical:base.canonical,policy,utiltsBusinessOutcome:utilts.businessOutcome,
         utiltsFunctionalValidation:utilts.utiltsFunctionalValidation,utiltsHeaderValidation:utilts.utiltsHeaderValidation,utiltsTransactionValidation:utilts.utiltsTransactionValidation,
         syntaxDecision:base.syntaxDecision,applicationDecision:utilts.applicationDecision,functionalDecision:utilts.functionalDecision,
@@ -1179,7 +1199,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       const facet=bindReceivedProdatSourceFunction(base.prodatSourceFunctionValidation,message.raw_payload)
       if(facet)initialProdatSourceFunctionOwners.set(resolved,{sourceIdentity:prodatResponseSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),facet})
     }
-    if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted')initialUtiltsOwners.set(resolved,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),policy:selectedPolicy,hasWitness:true,issuerIdentityAuthority,periodicReasonAuthority})
+    if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted')initialUtiltsOwners.set(resolved,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),policy:selectedPolicy,hasWitness:true,issuerIdentityAuthority,periodicReasonAuthority,runtime:initialUtiltsRuntime})
     return resolved
   } catch (error) {
     const description = error instanceof Error ? error.message : String(error)
@@ -1233,7 +1253,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     if(description.startsWith('canonical_source_direction_not_allowed:'))evidenceGateBlockedDecisions.add(held)
     if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted'&&base.utiltsTransactionValidation
       &&base.utiltsTransactionValidation.transactions.every(transaction=>transaction.disposition!=='accepted')) {
-      initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority})
+      initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority,runtime:initialUtiltsRuntime})
     }
     return held
   }

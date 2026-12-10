@@ -4,6 +4,7 @@ import {createUtiltsFinalValidationIo,qualifyUtiltsFixtureSource,currentUtiltsAc
 import { beforeEach,describe, expect, it, vi } from 'vitest'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import * as utiltsRuntime from '@/lib/ediel/utiltsEngine'
+import * as qualifyStructure from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import { resolveCanonicalRuntimeDecision, resolveCanonicalRuntimeDecisionWithRegistry } from '@/lib/ediel/core/runtimeDecision'
 import { validateRulebookMessageWithRegistry } from '@/lib/ediel/rulebook/validator'
 import { processInboundUtiltsMessageByCanonicalPolicy } from '@/lib/ediel/flows/utiltsInboundPolicyProcessor'
@@ -142,12 +143,15 @@ describe('UTILTS decision reuse across document and receipt dates', () => {
     mocks.rpc.mockImplementation(finalIo(source))
     const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source),policy=decision.policy!
     mocks.getMessage.mockResolvedValue(source)
-    const runtimeSpy = vi.spyOn(utiltsRuntime, 'runUtiltsRuntimeForMessage').mockImplementationOnce(() => { throw new Error('test-stop-before-non-billing-persistence') })
+    // Steg 8: the effect path reuses the initial decision's own runtime (budget 1).
+    const runtimeSpy = vi.spyOn(utiltsRuntime, 'runUtiltsRuntimeForMessage')
+    const qualifySpy = vi.spyOn(qualifyStructure, 'qualifyReceivedUtiltsStructure').mockImplementationOnce(() => { throw new Error('test-stop-before-non-billing-persistence') })
     try {
       await expect(processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id, canonicalPolicy: policy,canonicalDecision:decision })).rejects.toThrow('test-stop-before-non-billing-persistence')
-      expect(runtimeSpy.mock.lastCall?.[1]?.canonicalPolicy).toBe(policy)
+      expect(qualifySpy.mock.lastCall?.[0].canonicalPolicy).toBe(policy)
+      expect(runtimeSpy).not.toHaveBeenCalled()
     } finally {
-      runtimeSpy.mockRestore()
+      runtimeSpy.mockRestore(); qualifySpy.mockRestore()
     }
   })
 })

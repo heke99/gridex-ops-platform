@@ -3,7 +3,7 @@ import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus 
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
-import {readCanonicalPeriodicReasonAuthority,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { resolveUtiltsInboundBusinessOutcome } from '@/lib/ediel/utilts/inboundBusinessOutcome'
@@ -124,7 +124,10 @@ async function processExplicitNonBillingOutcome(params: {
   await forhamtaUtiltsBilateraltAvtal(params.message).catch(() => null)
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: params.message, canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority,
-    runtime: runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
+    // Steg 8: one UTILTS runtime per message. The initial decision's own sealed
+    // runtime is reused; a copied decision or changed original runs it afresh.
+    runtime: takeInitialUtiltsRuntime({ decision: params.canonicalDecision, message: params.message, policy })
+      ?? runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
   const runtime = structuralQualification.runtime
   await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})

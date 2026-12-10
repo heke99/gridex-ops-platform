@@ -868,7 +868,8 @@ it('steg 8 measurement: the S2 effect path counts its full UTILTS runtime evalua
   console.info(`[steg8-matning] utilts_runtime_invocations=${count}`)
   // Before steg 8: 3 (provisional + final in the effect path, plus the shadow
   // decideUtiltsResponse in the automation pipeline). The shadow is gone (its
-  // own count is 0, see simulation-track4-10); the provisional pass before
-  // business matching remains and is a measured follow-up.
-  expect(count).toBe(2)
+  // own count is 0, see simulation-track4-10). The effect path now takes the
+  // initial decision's own sealed runtime instead of running it again.
+  // Prestandabudget: UTILTS-runtime per meddelande = 1.
+  expect(count).toBe(1)
 })
