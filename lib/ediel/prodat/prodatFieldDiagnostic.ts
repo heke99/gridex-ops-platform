@@ -21,6 +21,8 @@ export type ProdatErrorOccurrence = {
 }
 /** A903 (applikationsfel under ERC 40) enligt P 26.A r4 §3.3 s. 93; koden kommer ur regelns vidFel (E-A903-KODER). */
 export const PRODAT_A903_KODER = Object.freeze(['100', '102', '103', '104', '105', '106', '107', '108', '109', '110'] as const) as readonly string[]
+/** ERC för applikationsfel (P 26.A r4 §3.3 s. 93); A903 anger orsaken. */
+const PRODAT_APPLIKATIONSFEL = '40' as const
 export type ProdatA903Kod = '100' | '102' | '103' | '104' | '105' | '106' | '107' | '108' | '109' | '110'
 export type ProdatDiagnostic =
   | {kind: 'field'; fieldNumber: string; errorKind: 'missing' | 'invalid'; failureEvidence?:ProdatFailureEvidence; sourceRule: string; segmentPath: string; group: string; component: Record<string, string | number>; occurrence: ProdatErrorOccurrence}
@@ -34,7 +36,7 @@ export function prodatApplicationDiagnostic(kod: string, input: DiagnosticInput,
   if (!PRODAT_A903_KODER.includes(kod)) return prodatLocalDiagnostic('internal', sourceRule, `A903 ${kod} finns inte i P 26.A §3.3`)
   const occurrence = prodatErrorOccurrence(input, scopedSegments, scope, lineIndex)
   if (!occurrence) return prodatLocalDiagnostic('internal', sourceRule, 'Source finding has no unambiguous own occurrence')
-  return {kind: 'application', ercCode: '40', applicationCode: kod as ProdatA903Kod, sourceRule, occurrence}
+  return {kind: 'application', ercCode: PRODAT_APPLIKATIONSFEL, applicationCode: kod as ProdatA903Kod, sourceRule, occurrence}
 }
 
 export function prodatLocalDiagnostic(kind: 'local_unknown' | 'local_evidence' | 'internal', sourceRule: string, reason: string): ProdatDiagnostic {

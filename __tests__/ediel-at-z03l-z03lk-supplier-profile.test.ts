@@ -54,7 +54,7 @@ function namespaces(base: number, label: string) {
 }
 type Namespace = ReturnType<typeof namespaces>
 const businessTables = [
-  'customers', 'customer_contacts', 'customer_sites', 'metering_points', 'customer_contracts',
+  'customers', 'customer_contacts', 'customer_protected_identities', 'customer_sites', 'metering_points', 'customer_contracts',
   'customer_contract_lifecycle_readiness_v', 'powers_of_attorney', 'customer_authorization_documents',
   'authorization_scopes', 'supplier_switch_requests', 'customer_supply_periods',
 ] as const
@@ -378,6 +378,7 @@ class FiniteQuery {
       metering_points: [shape([eq('id', n.point)]), shape([eq('id', n.point), eq('company_id', n.company)])],
       customers: [shape([eq('id', n.customer), eq('company_id', n.company)])],
       customer_contacts: [shape([eq('customer_id', n.customer), eq('company_id', n.company)], [descending('is_primary'), descending('created_at')], 20)],
+      customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer)], [], null, 'grid_owner_customer_id,birth_date,revoked_at')],
       customer_contracts: [shape([eq('customer_id', n.customer), eq('site_id', n.site), eq('company_id', n.company)], [descending('created_at')], 1)],
       company_memberships: [shape([eq('company_id', n.company), eq('user_id', n.actor), eq('status', 'active'), eq('is_active', true),
         { kind: 'notNull', column: 'accepted_at', value: null }], [], null, 'company_id,user_id,status,is_active,accepted_at')],

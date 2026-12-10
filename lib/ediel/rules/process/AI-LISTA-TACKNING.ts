@@ -12,6 +12,7 @@ export default defineRule({
   scope: {
     familj: ['PRODAT'],
     meddelanden: ['AI'],
+    varianter: ['AI'],
     roller: ['DDQ', 'OMBUD'],
     riktning: 'tar_emot',
   },
