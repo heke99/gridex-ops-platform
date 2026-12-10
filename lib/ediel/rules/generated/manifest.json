@@ -1,6 +1,14 @@
 {
   "faltkravBehallnaTrotsHandskrivenRegel": [
     {
+      "matrisId": "FK-U-F-050-1-07/S02",
+      "regel": "UTILTS-MOTT-203-UNIK"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-07/S03",
+      "regel": "UTILTS-MOTT-203-UNIK"
+    },
+    {
       "matrisId": "FK-U-F-050-1-11/S02",
       "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
     },
@@ -19,6 +27,18 @@
     {
       "matrisId": "FK-U-F-052-1-14/S03",
       "regel": "UTILTS-MOTT-507B-VILLKOR"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-07/E31",
+      "regel": "UTILTS-MOTT-203-UNIK"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-07/E66",
+      "regel": "UTILTS-MOTT-203-UNIK"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-07/S05",
+      "regel": "UTILTS-MOTT-203-UNIK"
     },
     {
       "matrisId": "FK-U-F-054-1-06/E31",
@@ -2187,6 +2207,14 @@
       "regel": "UTILTS-MOTT-202-KOD"
     },
     {
+      "matrisId": "FK-U-F-050-1-07/S02",
+      "regel": "UTILTS-MOTT-203-UNIK"
+    },
+    {
+      "matrisId": "FK-U-F-050-1-07/S03",
+      "regel": "UTILTS-MOTT-203-UNIK"
+    },
+    {
       "matrisId": "FK-U-F-050-1-09/S02",
       "regel": "UTILTS-MOTT-313-KOD"
     },
@@ -2333,6 +2361,18 @@
     {
       "matrisId": "FK-U-F-053-1-06/S07",
       "regel": "UTILTS-MOTT-202-KOD"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-07/E31",
+      "regel": "UTILTS-MOTT-203-UNIK"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-07/E66",
+      "regel": "UTILTS-MOTT-203-UNIK"
+    },
+    {
+      "matrisId": "FK-U-F-053-1-07/S05",
+      "regel": "UTILTS-MOTT-203-UNIK"
     },
     {
       "matrisId": "FK-U-F-054-1-04/E31",

@@ -15,7 +15,8 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
 // Steg 7: 27.A-perioder för PRODAT-reglerna och PRODAT-ENERGIDELNING-FORMAGA.
 // Tåget: steg 8 del 2, källrättningar efter slutgranskningen och steg 10–11 (rest).
-const FACIT = 'e6a1fbc6974f9b1868dd762923a1566ae523ab664747e8d0cd567b096f808c05'
+// Steg 8 rest: UTILTS-MOTT-203-UNIK (G2-UTILTS-DOKID-UNIK).
+const FACIT = 'e315a387ede2ced0c5d1f603e825cdbd78a0215df455671454675d5ade512d49'
 
 type Korning = {
   hash: string
@@ -47,8 +48,8 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.miljo.tz, 'TZ ska slå igenom i underprocessen').toBe(vantad)
       expect(korning.stubbar, `${korning.tz}: stubbarna ska vara aktiva`).toBe(true)
       expect(korning.nondeterministic, `${korning.tz} ${korning.sprak}: en klock- eller slumpkälla anropades`).toBe(false)
-      expect(korning.antal).toBe(9044)
-      expect(korning.lyckade).toBe(7269)  // steg 8 del 2 (CONTRL-FRIST-3MIN) och steg 10–11 (rest)
+      expect(korning.antal).toBe(9114)
+      expect(korning.lyckade).toBe(7339)  // steg 8 del 2 (CONTRL-FRIST-3MIN), steg 10–11 (rest) och steg 8 rest (UTILTS-MOTT-203-UNIK)
       // Hela steg 6-registret (spår A, 6a, 6b och 6c tillsammans). Förväntade fel: tom tidpunkt i
       // fakta, zonlös tid, datum utan giltig period (BRP-BORTFALL-FRIST och UPPSAGNING-ANMALAN-FRIST
       // gäller först från 2027-01-01, PRODAT-VERSION-SAND och PRODAT-VERSION-MOTTAG från 2026-04-01,

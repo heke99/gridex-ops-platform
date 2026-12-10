@@ -43,6 +43,7 @@ import regel_PRODAT_SAND_Z03_217_KOD from './falt/PRODAT-SAND-Z03-217-KOD'
 import regel_PRODAT_SAND_Z09_217_KOD from './falt/PRODAT-SAND-Z09-217-KOD'
 import regel_PRODAT_SAND_Z13_222_KOD from './falt/PRODAT-SAND-Z13-222-KOD'
 import regel_PRODAT_SAND_Z13_506_KOD from './falt/PRODAT-SAND-Z13-506-KOD'
+import regel_UTILTS_MOTT_203_UNIK from './falt/UTILTS-MOTT-203-UNIK'
 import regel_UTILTS_MOTT_254_SAKNAS from './falt/UTILTS-MOTT-254-SAKNAS'
 import regel_UTILTS_MOTT_311_ROLL from './falt/UTILTS-MOTT-311-ROLL'
 import regel_UTILTS_MOTT_311_UPPLOSNING from './falt/UTILTS-MOTT-311-UPPLOSNING'
@@ -167,6 +168,7 @@ export const ALL_RULES = [
   regel_PRODAT_SAND_Z09_217_KOD,
   regel_PRODAT_SAND_Z13_222_KOD,
   regel_PRODAT_SAND_Z13_506_KOD,
+  regel_UTILTS_MOTT_203_UNIK,
   regel_UTILTS_MOTT_254_SAKNAS,
   regel_UTILTS_MOTT_311_ROLL,
   regel_UTILTS_MOTT_311_UPPLOSNING,
@@ -255,13 +257,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '7f3f3aee51f1629fd9266c1c739a17a50b43faac2d2c88da8eea7e291388ea98'
+export const EDIEL_RULE_EDITION_HASH = '81ba0f7708804944462213ee9117ef93159d23439b323aafc36f2d178b2501c7'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '8cff862d2e6db293e494f2164f0e520dbda3fed67e9e2ae4a05179d6cd9493d1'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '3fa33b62625c928c7177a85d3d30e07eabaf31b75f0e5ebb638f554877dc22fa'
+export const EDIEL_RULE_FULL_DATA_HASH = 'c09391b96430932b94db8a79a614495e1a80c59e3152b74e16d83b2f6f04491f'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = 'e6a9608db80f7eed79d1bbc49e0855a823bd174ccaa07b40071f8bcff9eba60f'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'c20e350763354db0c568260dcd4152e60a971d3dbc6fc7b6e63c6010d4f98fb1'

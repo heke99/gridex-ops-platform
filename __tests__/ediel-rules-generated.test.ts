@@ -332,8 +332,8 @@ describe('registret läser de genererade reglerna', () => {
       else expect(ursprung.every((u) => u === 'handskriven'), matrisId).toBe(true)
     }
     expect([...behallna].every((id) => tackta.some((t) => t.matrisId === id))).toBe(true)
-    // UTILTS fält 206 (steg 10:s offsetregel) och fälten 262, 510 och 507b som steg 10:s loggregler anger.
-    expect([...behallna].sort()).toEqual(['FK-U-F-050-1-11/S02', 'FK-U-F-050-1-11/S03', 'FK-U-F-051-1-13/S03', 'FK-U-F-051-1-14/S03', 'FK-U-F-052-1-14/S03', 'FK-U-F-054-1-06/E31', 'FK-U-F-054-1-06/E66', 'FK-U-F-054-1-06/S05', 'FK-U-F-054-1-06/S07', 'FK-U-F-055-1-06/E31', 'FK-U-F-055-1-06/S05', 'FK-U-F-055-1-07/E31', 'FK-U-F-055-1-07/S05'])
+    // UTILTS fält 206 (steg 10:s offsetregel) och fälten 262, 510 och 507b som steg 10:s loggregler anger. Steg 8: fält 203 (UTILTS-MOTT-203-UNIK).
+    expect([...behallna].sort()).toEqual(['FK-U-F-050-1-07/S02', 'FK-U-F-050-1-07/S03', 'FK-U-F-050-1-11/S02', 'FK-U-F-050-1-11/S03', 'FK-U-F-051-1-13/S03', 'FK-U-F-051-1-14/S03', 'FK-U-F-052-1-14/S03', 'FK-U-F-053-1-07/E31', 'FK-U-F-053-1-07/E66', 'FK-U-F-053-1-07/S05', 'FK-U-F-054-1-06/E31', 'FK-U-F-054-1-06/E66', 'FK-U-F-054-1-06/S05', 'FK-U-F-054-1-06/S07', 'FK-U-F-055-1-06/E31', 'FK-U-F-055-1-06/S05', 'FK-U-F-055-1-07/E31', 'FK-U-F-055-1-07/S05'])
   })
 
   it('genererade regler importeras inte statiskt: indexet och registret läser inga JSON-filer', () => {

@@ -34,6 +34,7 @@ import { createUtiltsRepliesAfterStore } from '@/lib/ediel/utilts/utiltsReplyAft
 import type { UtiltsProcessResult } from './utiltsDataRequest.part-1'
 import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
 import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
+import { forhamtaUtiltsDokumentIdHistorik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 export type DurableE66RequestBasis = {
   requestId: string
   normalizedMeteringPayload: Record<string, unknown>
@@ -127,6 +128,7 @@ export async function processInboundUtiltsMessage(params: {
   // G2-S02-AVTAL: förhämta den bilaterala överenskommelsen innan den synkrona kontrollen.
   // Läge logg: ett läsfel stoppar inte mottagningen; utan svar prövas regeln inte.
   await forhamtaUtiltsBilateraltAvtal(message).catch(() => null)
+  await forhamtaUtiltsDokumentIdHistorik(message).catch(() => null)
   const provisionalRuntime = runUtiltsRuntimeForMessage(message, {
     canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority,
     holdSg11FormatReview: process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1',

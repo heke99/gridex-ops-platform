@@ -25,6 +25,7 @@ import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import { processInboundUtiltsMessage as processActualMeteringUtiltsMessage } from './utiltsDataRequest.part-2'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
 import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
+import { forhamtaUtiltsDokumentIdHistorik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 
 function resolveInboundPolicy(message: EdielMessageRow, retained?: CanonicalEdielPolicy | null) {
   if (message.message_family !== 'UTILTS') {
@@ -122,6 +123,7 @@ async function processExplicitNonBillingOutcome(params: {
   // G2-S02-AVTAL: förhämta den bilaterala överenskommelsen innan den synkrona kontrollen.
   // Läge logg: ett läsfel stoppar inte mottagningen; utan svar prövas regeln inte.
   await forhamtaUtiltsBilateraltAvtal(params.message).catch(() => null)
+  await forhamtaUtiltsDokumentIdHistorik(params.message).catch(() => null)
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: params.message, canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority,
     // Steg 8: one UTILTS runtime per message. The initial decision's own sealed
