@@ -3,6 +3,7 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
 import { onboardingChecklist, onboardingNextStep, type OnboardingState } from '@/lib/ediel/tenant/supplierOnboarding'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { isUuid } from '@/lib/validation/uuid'
 import { onboardSupplierAction } from './actions'
 
@@ -14,16 +15,19 @@ const ROLES = ['electricity_supplier', 'energy_service_company']
 type Env = 'test' | 'production'
 
 async function loadState(companyId: string, environment: Env): Promise<{ state: OnboardingState; readError: boolean }> {
+  const db = tenantDb(companyId)
+  // tenantDb applies company_id = companyId to every read below.
+  const scoped = (table: string, columns: string) =>
+    db.from(table).select(columns) as ReturnType<ReturnType<typeof supabaseService.from>['select']>
   const [profile, identifiers, roles, relation, brp, agt] = await Promise.all([
-    supabaseService.from('tenant_ediel_profiles').select('is_enabled').eq('company_id', companyId).eq('environment', environment).is('valid_to', null).maybeSingle(),
-    supabaseService.from('tenant_actor_identifiers').select('identifier_type,identifier_value').eq('company_id', companyId).eq('environment', environment).is('valid_to', null),
-    supabaseService.from('tenant_actor_roles').select('role_code').eq('company_id', companyId).eq('environment', environment).is('valid_to', null),
-    supabaseService.from('tenant_counterparty_relations')
-      .select('counterparty_actor_id,is_enabled,edi_agreement_reference,mandate_roles,svk_approved_on,svk_approval_reference')
-      .eq('company_id', companyId).eq('environment', environment).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).is('valid_to', null)
+    scoped('tenant_ediel_profiles', 'is_enabled').eq('environment', environment).is('valid_to', null).maybeSingle(),
+    scoped('tenant_actor_identifiers', 'identifier_type,identifier_value').eq('environment', environment).is('valid_to', null),
+    scoped('tenant_actor_roles', 'role_code').eq('environment', environment).is('valid_to', null),
+    scoped('tenant_counterparty_relations', 'counterparty_actor_id,is_enabled,edi_agreement_reference,mandate_roles,svk_approved_on,svk_approval_reference')
+      .eq('environment', environment).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).is('valid_to', null)
       .order('valid_from', { ascending: false }).limit(1).maybeSingle(),
-    supabaseService.from('ediel_brp_settings').select('brp_ediel_id').eq('company_id', companyId).eq('environment', environment).eq('is_active', true).limit(1).maybeSingle(),
-    supabaseService.from('ediel_agt_readiness').select('readiness_status,needs_retest').eq('company_id', companyId),
+    scoped('ediel_brp_settings', 'brp_ediel_id').eq('environment', environment).eq('is_active', true).limit(1).maybeSingle(),
+    scoped('ediel_agt_readiness', 'readiness_status,needs_retest'),
   ])
   const agentId = (relation.data as { counterparty_actor_id?: string } | null)?.counterparty_actor_id ?? null
   const [routes, certificates, peers] = agentId
