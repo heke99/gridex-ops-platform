@@ -232,6 +232,24 @@ export function splitReceivedInterchange(parsed: ParsedEdifactEnvelope): ParsedE
   return posts.length === interchange.messages.length ? posts : [parsed]
 }
 
+/** V2-BLANDADE: the post's own UNH..UNT text, byte for byte as split from the parent. */
+function splitPostUnhMessage(rawPayload: string): string {
+  const parsed = parseInterchange(rawPayload)
+  if (parsed.messages.length !== 1) throw new Error('ediel_split_post_single_unh_required')
+  const terminator = parsed.una.segmentTerminator
+  return parsed.messages[0].segments.map(segment => segment.raw).join(terminator) + terminator
+}
+
+async function createSplitInterchangeChild(input: { parentInboundEmailMessageId: string; companyId: string; post: ParsedEdifactEnvelope }): Promise<string> {
+  const { data, error } = await supabaseService.rpc('gridex_ediel_split_interchange_child_v1', {
+    p_parent_id: input.parentInboundEmailMessageId, p_company_id: input.companyId,
+    p_raw_payload: input.post.rawPayload, p_unh_message: splitPostUnhMessage(input.post.rawPayload),
+  })
+  if (error) throw new Error(`ediel_split_child_failed:${error.message}`)
+  if (typeof data !== 'string' || !data) throw new Error('ediel_split_child_receipt_invalid')
+  return data
+}
+
 /** V2-BLANDADE: one company for every UNH (or none resolved at all) keeps the
  * per-UNH path under that company; different companies, or a resolved company
  * next to an unresolved UNH, is a mixed interchange. */
@@ -509,8 +527,12 @@ export async function processInboundEmailMessage(input: {
   // CONTRL på ombudsnivå: kuvert- och tjänstekontroller och den planerade
   // tekniska kvittensen med vänd UNB, innan bolaget är känt. Nya avvisningar
   // står i läget 'logg' och sparas på tolkningsraden; inget skickas här.
-  const interchangeService = await observeInterchangeService({
-    inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed })
+  // V2-BLANDADE: a company-bound child of a split interchange has no interchange
+  // of its own; the ombud checks and the CONTRL plan stay with the parent row.
+  const splitParentId = text(row.split_parent_id)
+  const interchangeService = splitParentId
+    ? { version: 1, splitParentId, findings: [], ombudContrl: { status: 'held', reason: 'split_child_parent_owns_interchange', sent: false } }
+    : await observeInterchangeService({ inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed })
 
   // Steg 8: ett original per UNH. The ombud-level service checks and CONTRL
   // plan above belong to the whole interchange; everything below is per UNH.
@@ -802,26 +824,56 @@ export async function processInboundEmailMessage(input: {
   if (posts.length === 1) return processParsedOriginal(posts[0])
   // V2-BLANDADE: each UNH is resolved on its own bytes before anything is
   // written. The mail row is the physical interchange and binds one company
-  // (its originals must belong to the mail's company), so an interchange whose
-  // UNH belong to different companies, or to a company and an unresolved
-  // receiver, is never attributed to any of them: it is held unattributed with
-  // only per-UNH identities and hashes, and no company sees another's part.
+  // (its originals must belong to the mail's company). An interchange whose UNH
+  // belong to different companies, or to a company and an unresolved receiver,
+  // is split: the parent stays unattributed, every resolved UNH gets its own
+  // company-bound child row (gridex_ediel_split_interchange_child_v1) and is
+  // processed there, and an unresolved UNH stays on the parent without company.
   const postTenants: Awaited<ReturnType<typeof resolvePostTenant>>[] = []
   for (const post of posts) postTenants.push(await resolvePostTenant(post))
   const split = planInterchangeTenantSplit(postTenants.map(tenant => ({ status: tenant.status, companyId: tenant.companyId })))
   if (split.kind === 'mixed') {
+    const perUnh = posts.map((post, index) => ({ index, messageFamily: post.messageFamily, messageCode: post.messageCode,
+      transactionReference: post.transactionReference, tenantStatus: postTenants[index].status, companyId: postTenants[index].companyId,
+      rawSha256: createHash('sha256').update(post.rawPayload, 'utf8').digest('hex'), childInboundEmailMessageId: null as string | null }))
+    try {
+      for (const [index, post] of posts.entries()) {
+        const companyId = postTenants[index].status === 'resolved' ? postTenants[index].companyId : null
+        if (!companyId) continue
+        perUnh[index].childInboundEmailMessageId = await createSplitInterchangeChild({
+          parentInboundEmailMessageId: input.inboundEmailMessageId, companyId, post })
+      }
+    } catch (error) {
+      // Fail closed: without every company-bound child nothing is processed and no company sees the interchange.
+      await updateInboundEmailProcessingStatus({
+        inboundEmailMessageId: input.inboundEmailMessageId,
+        companyId: null,
+        status: 'manual_review',
+        matchStatus: 'interchange_split_mixed_tenants',
+        errorMessage: 'Interchanget innehåller meddelanden till olika bolag och kunde inte delas upp per UNH. Brevet tillskrivs inget bolag.',
+        matchPayload: { classification: 'interchange_split_mixed_tenants', authorizesBusinessEffect: false, companyIds: split.companyIds,
+          splitFailure: error instanceof Error ? error.message.slice(0, 200) : 'split_failed',
+          originalsPerUnh: perUnh.map(item => ({ ...item, childInboundEmailMessageId: null })) },
+      })
+      return { status: 'manual_review', companyId: null, parseResultId: null }
+    }
+    const statuses: string[] = []
+    for (const [index, post] of posts.entries()) {
+      const childId = perUnh[index].childInboundEmailMessageId
+      statuses.push(childId
+        ? (await processInboundEmailMessage({ ...input, inboundEmailMessageId: childId, lease: undefined })).status
+        : (await processParsedOriginal(post, postTenants[index])).status)
+    }
+    const allProcessed = statuses.every(status => status === 'processed')
     await updateInboundEmailProcessingStatus({
       inboundEmailMessageId: input.inboundEmailMessageId,
       companyId: null,
-      status: 'manual_review',
-      matchStatus: 'interchange_split_mixed_tenants',
-      errorMessage: 'Interchanget innehåller meddelanden till olika bolag. Brevet tillskrivs inget bolag; varje UNH behöver ett eget bolagsbundet original.',
-      matchPayload: { classification: 'interchange_split_mixed_tenants', authorizesBusinessEffect: false, companyIds: split.companyIds,
-        originalsPerUnh: posts.map((post, index) => ({ index, messageFamily: post.messageFamily, messageCode: post.messageCode,
-          transactionReference: post.transactionReference, tenantStatus: postTenants[index].status, companyId: postTenants[index].companyId,
-          rawSha256: createHash('sha256').update(post.rawPayload, 'utf8').digest('hex') })) },
+      status: allProcessed ? 'processed' : 'manual_review',
+      matchStatus: 'interchange_split_per_unh',
+      matchPayload: { classification: 'interchange_split_per_unh', authorizesBusinessEffect: false, companyIds: split.companyIds,
+        originalsPerUnh: perUnh.map((item, index) => ({ ...item, status: statuses[index] })) },
     })
-    return { status: 'manual_review', companyId: null, parseResultId: null }
+    return { status: allProcessed ? 'processed' : 'manual_review', companyId: null, parseResultId: null }
   }
   const outcomes: InboundProcessingOutcome[] = []
   for (const [index, post] of posts.entries()) outcomes.push(await processParsedOriginal(post, postTenants[index]))

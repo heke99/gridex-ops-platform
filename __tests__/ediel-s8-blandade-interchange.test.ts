@@ -4,32 +4,52 @@
 // när en annan UNH i den tillhör ett annat bolag. Varje bolag ser bara sin egen del.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ raw: '', mailCompany: null as string | null, attributed: [] as string[], inserts: [] as Array<{ table: string; row: Record<string, unknown> }> }))
+type Mail = { id: string; company_id: string | null; raw: string; split_parent_id: string | null }
+const io = vi.hoisted(() => ({ mails: new Map<string, Mail>(), attributed: [] as Array<[string, string]>, rpcError: null as string | null,
+  splits: [] as Array<Record<string, unknown>>, inserts: [] as Array<{ table: string; row: Record<string, unknown> }> }))
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), status: vi.fn(), parse: vi.fn(async () => 'parse1'), task: vi.fn(), link: vi.fn(async () => 'msg1'),
   unresolved: vi.fn(), safe: vi.fn() }))
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
-    const result = () => table === 'inbound_email_messages'
-      ? { data: { id: 'mail1', company_id: io.mailCompany, environment: 'test', mailbox_id: 'mb-shared', raw_email: null,
-        body_text: 'Ediel', raw_edifact_payload: io.raw, has_attachments: false,
+    let mailId = 'mail1'
+    const result = () => {
+      if (table === 'inbound_email_attachments') return { data: [], error: null }
+      if (table !== 'inbound_email_messages') return { data: null, error: null }
+      const mail = io.mails.get(mailId)!
+      return { data: { id: mail.id, company_id: mail.company_id, split_parent_id: mail.split_parent_id, environment: 'test', mailbox_id: 'mb-shared',
+        raw_email: null, body_text: 'Ediel', raw_edifact_payload: mail.raw, has_attachments: false,
         ediel_mailboxes: { id: 'mb-shared', company_id: null, environment: 'test', metadata: { scope: 'platform_shared' } } }, error: null }
-      : table === 'inbound_email_attachments' ? { data: [], error: null } : { data: null, error: null }
+    }
     const query: Record<string, unknown> = {}
     let inserting = false
-    for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or', 'is']) query[method] = () => query
+    for (const method of ['select', 'in', 'order', 'limit', 'not', 'or', 'is']) query[method] = () => query
+    query.eq = (column: string, value: unknown) => { if (column === 'id' && typeof value === 'string' && io.mails.has(value)) mailId = value; return query }
     // The tenant attribution (UPDATE … WHERE company_id IS NULL) is the only company write the mock keeps.
-    query.update = (row: Record<string, unknown>) => {
-      if (table === 'inbound_email_messages' && typeof row.company_id === 'string' && io.mailCompany === null) { io.mailCompany = row.company_id; io.attributed.push(row.company_id) }
-      return query
+    let pending: Record<string, unknown> | null = null
+    query.update = (row: Record<string, unknown>) => { pending = row; return query }
+    const applyUpdate = () => {
+      const mail = io.mails.get(mailId)
+      if (pending && table === 'inbound_email_messages' && mail && typeof pending.company_id === 'string' && mail.company_id === null) {
+        mail.company_id = pending.company_id; io.attributed.push([mail.id, pending.company_id])
+      }
+      pending = null
     }
     query.insert = (row: Record<string, unknown>) => { inserting = true; io.inserts.push({ table, row }); return query }
-    query.maybeSingle = async () => result()
-    query.single = async () => result()
-    query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(inserting ? { data: null, error: null } : result()).then(resolve)
+    query.maybeSingle = async () => { applyUpdate(); return result() }
+    query.single = async () => { applyUpdate(); return result() }
+    query.then = (resolve: (value: unknown) => unknown) => { applyUpdate(); return Promise.resolve(inserting ? { data: null, error: null } : result()).then(resolve) }
     return query
   },
-  rpc: async () => ({ data: null, error: null }),
+  // gridex_ediel_split_interchange_child_v1: one company-bound child per UNH (SQL behaviour in ediel-s8-blandade-split-child-sql).
+  rpc: async (name: string, args: Record<string, string>) => {
+    if (name !== 'gridex_ediel_split_interchange_child_v1') return { data: null, error: null }
+    io.splits.push(args)
+    if (io.rpcError) return { data: null, error: { message: io.rpcError } }
+    const id = `child-${args.p_company_id.slice(-2)}`
+    io.mails.set(id, { id, company_id: args.p_company_id, raw: args.p_raw_payload, split_parent_id: args.p_parent_id })
+    return { data: id, error: null }
+  },
 } }))
 vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({
   updateInboundEmailProcessingStatus: mocks.status, createParseResult: mocks.parse,
@@ -48,42 +68,62 @@ const prodat = (ref: string, code: string, doc: string, receiver: string) =>
   `UNH+${ref}+PRODAT:D:96B:UN:E2SE6A'BGM+${code}+${doc}+9'DTM+137:202612101000:203'NAD+FR+7350000000001::9'NAD+DO+${receiver}::9'UNT+6+${ref}'`
 const resolved = (companyId: string) => ({ status: 'resolved', companyId, reasons: [], candidates: [companyId], evidence: [], shared: null })
 
+const setRaw = (raw: string) => io.mails.set('mail1', { id: 'mail1', company_id: null, raw, split_parent_id: null })
+
 beforeEach(() => {
   vi.clearAllMocks()
   io.inserts = []
-  io.mailCompany = null
+  io.mails = new Map()
   io.attributed = []
+  io.splits = []
+  io.rpcError = null
   mocks.tenant.mockImplementation(async (input: { parsed: { rawPayload: string } }) =>
     resolved(input.parsed.rawPayload.includes('NAD+DO+7300000000002') ? B : A))
 })
 
 describe('V2-BLANDADE: UNH till olika bolag i samma interchange', () => {
-  it('brevraden tillskrivs inget bolag och inget bolag får en tolkningsrad med en annan UNH:s innehåll', async () => {
-    io.raw = `${UNA}${UNB}'${prodat('M1', 'Z04', 'DOC1', '7300000000001')}${prodat('M2', 'Z06', 'DOC2', '7300000000002')}UNZ+2+ICREF1'`
+  it('varje bolag får en egen bolagsbunden barnrad med bara sin UNH; föräldern förblir otillskriven', async () => {
+    setRaw(`${UNA}${UNB}'${prodat('M1', 'Z04', 'DOC1', '7300000000001')}${prodat('M2', 'Z06', 'DOC2', '7300000000002')}UNZ+2+ICREF1'`)
     const outcome = await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })
-    expect(outcome).toMatchObject({ status: 'manual_review', companyId: null })
-    // Each UNH was resolved on its own bytes; no UNH carries another's content.
-    expect(mocks.tenant).toHaveBeenCalledTimes(2)
-    for (const call of mocks.tenant.mock.calls) expect((call[0].parsed.rawPayload.match(/UNH\+/g) ?? [])).toHaveLength(1)
-    // No tenant row is written for the mixed interchange: no parse row, original, task or tenant attribution.
-    expect(mocks.parse).not.toHaveBeenCalled()
-    expect(mocks.link).not.toHaveBeenCalled()
-    expect(mocks.task).not.toHaveBeenCalled()
-    for (const call of mocks.status.mock.calls) expect(call[0].companyId ?? null).toBeNull()
-    const last = mocks.status.mock.lastCall?.[0]
-    expect(last).toMatchObject({ inboundEmailMessageId: 'mail1', companyId: null, status: 'manual_review', matchStatus: 'interchange_split_mixed_tenants' })
-    // The hold names each UNH with its own company and hash; it carries no message content.
+    expect(outcome).toMatchObject({ companyId: null })
+    // One child per UNH, created for the company that UNH's own bytes resolved to.
+    expect(io.splits.map(args => [args.p_parent_id, args.p_company_id])).toEqual([['mail1', A], ['mail1', B]])
+    expect(io.splits[0].p_unh_message).toMatch(/^UNH\+M1\+.*DOC1.*UNT\+6\+M1'$/)
+    expect(io.splits[0].p_unh_message).not.toContain('DOC2')
+    expect(io.splits[1].p_unh_message).not.toContain('DOC1')
+    // Each part is processed on its own child under its own company; no part carries the other's content.
+    const parsed = mocks.parse.mock.calls.map(call => (call as unknown as [{ inboundEmailMessageId: string; companyId: string; parsed: { rawPayload: string } }])[0])
+    expect(parsed.map(entry => [entry.inboundEmailMessageId, entry.companyId])).toEqual([['child-a1', A], ['child-b1', B]])
+    expect(parsed[0].parsed.rawPayload).not.toContain('DOC2')
+    expect(parsed[1].parsed.rawPayload).not.toContain('DOC1')
+    // The child owns no interchange: the CONTRL plan stays with the parent.
+    expect((mocks.parse.mock.calls[0] as unknown as [{ interchangeService: Record<string, unknown> }])[0].interchangeService)
+      .toMatchObject({ splitParentId: 'mail1', ombudContrl: { status: 'held', sent: false } })
+    // The parent is never attributed and its status rows carry no company and no message content.
+    expect(io.mails.get('mail1')!.company_id).toBeNull()
+    expect(io.attributed.filter(([mail]) => mail === 'mail1')).toEqual([])
+    for (const call of mocks.status.mock.calls.filter(call => call[0].inboundEmailMessageId === 'mail1')) expect(call[0].companyId ?? null).toBeNull()
+    const last = mocks.status.mock.calls.filter(call => call[0].inboundEmailMessageId === 'mail1').at(-1)![0]
+    expect(last).toMatchObject({ companyId: null, matchStatus: 'interchange_split_per_unh' })
     expect(last.matchPayload.originalsPerUnh).toEqual([
-      expect.objectContaining({ index: 0, transactionReference: 'M1', messageCode: 'Z04', companyId: A, rawSha256: expect.stringMatching(/^[0-9a-f]{64}$/) }),
-      expect.objectContaining({ index: 1, transactionReference: 'M2', messageCode: 'Z06', companyId: B, rawSha256: expect.stringMatching(/^[0-9a-f]{64}$/) }),
+      expect.objectContaining({ index: 0, transactionReference: 'M1', companyId: A, childInboundEmailMessageId: 'child-a1' }),
+      expect.objectContaining({ index: 1, transactionReference: 'M2', companyId: B, childInboundEmailMessageId: 'child-b1' }),
     ])
     expect(JSON.stringify(last.matchPayload)).not.toMatch(/DOC1|DOC2|UNH\+/)
-    expect(io.inserts.filter(entry => entry.row.company_id)).toEqual([])
+  })
+
+  it('utan alla barnrader behandlas inget och föräldern hålls otillskriven', async () => {
+    setRaw(`${UNA}${UNB}'${prodat('M1', 'Z04', 'DOC1', '7300000000001')}${prodat('M2', 'Z06', 'DOC2', '7300000000002')}UNZ+2+ICREF1'`)
+    io.rpcError = 'ediel_split_unh_not_in_parent'
+    expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
+    expect(mocks.parse).not.toHaveBeenCalled()
+    expect(mocks.link).not.toHaveBeenCalled()
+    expect(mocks.status.mock.lastCall?.[0]).toMatchObject({ inboundEmailMessageId: 'mail1', companyId: null, matchStatus: 'interchange_split_mixed_tenants' })
     expect(io.attributed).toEqual([])
   })
 
   it('blandade typer till samma bolag delas upp per UNH och behandlas var för sig under bolaget', async () => {
-    io.raw = `${UNA}${UNB}'${prodat('M1', 'Z04', 'DOC1', '7300000000001')}${prodat('M2', 'Z06', 'DOC2', '7300000000001')}UNZ+2+ICREF1'`
+    setRaw(`${UNA}${UNB}'${prodat('M1', 'Z04', 'DOC1', '7300000000001')}${prodat('M2', 'Z06', 'DOC2', '7300000000001')}UNZ+2+ICREF1'`)
     await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })
     expect(mocks.tenant).toHaveBeenCalledTimes(2)
     expect(mocks.parse).toHaveBeenCalledTimes(2)
@@ -91,6 +131,7 @@ describe('V2-BLANDADE: UNH till olika bolag i samma interchange', () => {
     expect(parsed.map(entry => [entry.companyId, entry.parsed.messageCode])).toEqual([[A, 'Z04'], [A, 'Z06']])
     expect(parsed[0].parsed.rawPayload).not.toContain('DOC2')
     expect(parsed[1].parsed.rawPayload).not.toContain('DOC1')
+    expect(io.splits).toEqual([])
   })
 })
 
