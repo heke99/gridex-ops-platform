@@ -86,6 +86,7 @@ import regel_Z10M_FRIST from './frist/Z10M-FRIST'
 import regel_Z13_UPPREPNING_FRIST from './frist/Z13-UPPREPNING-FRIST'
 import regel_Z13V_STARTFONSTER from './frist/Z13V-STARTFONSTER'
 import regel_Z13VH_PERIODFONSTER from './frist/Z13VH-PERIODFONSTER'
+import regel_Z14_326_TREVECKOR from './frist/Z14-326-TREVECKOR'
 import regel_Z14_SVAR_FRIST from './frist/Z14-SVAR-FRIST'
 import regel_UTILTS_MOTT_202_KOD from './kodlista/UTILTS-MOTT-202-KOD'
 import regel_UTILTS_MOTT_206_SVENSK_OFFSET from './kodlista/UTILTS-MOTT-206-SVENSK-OFFSET'
@@ -203,6 +204,7 @@ export const ALL_RULES = [
   regel_Z13_UPPREPNING_FRIST,
   regel_Z13V_STARTFONSTER,
   regel_Z13VH_PERIODFONSTER,
+  regel_Z14_326_TREVECKOR,
   regel_Z14_SVAR_FRIST,
   regel_UTILTS_MOTT_202_KOD,
   regel_UTILTS_MOTT_206_SVENSK_OFFSET,
@@ -241,13 +243,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '1f56ff2db5102f2af07f89a1647ff6073cabaaa2e192b13c2e8cc91b4e965178'
+export const EDIEL_RULE_EDITION_HASH = '17806361763037c7787a3be72ccde88156ee1f826b21db4658abd41d7a6382b5'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '94d7bd6e9cd2c7ac1fa21b6733c157f1d5d2964e856a2fc006c307aaeeecd95b'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '43a6078251141e6e54922853472ecb39fe3c7064ab36ed1009aa6eefe91a182a'
+export const EDIEL_RULE_FULL_DATA_HASH = '4611a4c5b36dfaea392341a8bfb38c3dd994feca0a726042fa136585e6eb3df6'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = 'ec4f7ede760beeb2569e9c7622a9814e199916210cffba765836ada58d114481'
+export const EDIEL_RULE_EDITION_DATA_HASH = '826abfe5bf9ce599a51a8811a25b9ee461f9deaf420fcb6a41c4d2bd7152df93'

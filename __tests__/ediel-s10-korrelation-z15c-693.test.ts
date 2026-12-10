@@ -1,4 +1,4 @@
-// ediel-defect: V2-KORRELATION, G2-D-Z15C-693
+// ediel-defect: V2-KORRELATION, G2-D-Z15C-693, G-Z13-TREVECKOR
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { assessPriorPermissionFlow } from '@/lib/ediel/prodat/prodatPriorPermissionFlow'
 import { priorPermissionRegelMatning } from '@/lib/ediel/prodat/priorPermissionRegelMatning'
@@ -46,5 +46,21 @@ describe('G2-D-Z15C-693: DTM+693 mot det annullerade Z15 (läge logg)', () => {
     const context = assessPriorPermissionFlow(annan, scopeRecords(), [ending])
     expect(context.kind).toBe('correlated')
     expect(priorPermissionRegelMatning(context, [ending], at)).toEqual([expect.objectContaining({ ruleId: 'PRODAT-MOTT-Z15C-693-ORIGINAL', vidFel: 'IGNORE', varde: '202609020000:202609010000' })])
+  })
+})
+
+describe('G-Z13-TREVECKOR: 326 i Z14 mot Z13:s sändtid plus tre veckor (läge logg)', () => {
+  it('godkännande inom tre veckor ger inget utfall', () => {
+    const z14 = msg('Z14', 'S17')
+    const context = assessPriorPermissionFlow(z14, scopeRecords(), [prior()])
+    expect(context.kind).toBe('correlated')
+    expect(priorPermissionRegelMatning(context, [prior()], at)).toEqual([])
+  })
+  it('godkännande efter tre veckor mäts utan avvisning', () => {
+    const z14 = msg('Z14', 'S17')
+    z14.raw_payload = z14.raw_payload!.replace('693:202609171200', '693:202610110000')
+    const context = assessPriorPermissionFlow(z14, scopeRecords(), [prior()])
+    expect(priorPermissionRegelMatning(context, [prior()], at)).toEqual([expect.objectContaining({ ruleId: 'Z14-326-TREVECKOR', falt: '326', vidFel: 'IGNORE' })])
+    expect(periodAt('Z14-326-TREVECKOR', at).lage).toBe('logg')
   })
 })
