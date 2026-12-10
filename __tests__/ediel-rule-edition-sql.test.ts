@@ -42,6 +42,7 @@ const MIGRATIONS = [
   '20261208610100_ediel_rule_edition_publish.sql',
   '20261208710100_ediel_rule_edition_brp_bortfall.sql',
   '20261208729000_ediel_rule_edition_s3_kundinfo.sql',
+  '20261210610000_ediel_rule_edition_s6_generated.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1
@@ -108,7 +109,8 @@ afterAll(async () => {
   await db?.close()
 })
 
-describe('utgåvan i migreringarna', () => {
+// Testerna laddar hela registret, också de cirka 35 000 genererade reglerna.
+describe('utgåvan i migreringarna', { timeout: 60_000 }, () => {
   it('den senast publicerade utgåvan är lika med registrets (--check)', () => {
     expect(generator.checkPublished(root)).toEqual([])
     expect(generator.buildEdition(root)).toMatchObject({ editionHash: editionHash(), editionDataHash: editionDataHash() })

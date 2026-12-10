@@ -27,12 +27,15 @@ const INFRA_FILES = new Set([
   'utvarderare/frist.ts',
   'utvarderare/index.ts',
   'utvarderare/matrisrad.ts',
+  'generatedFormat.ts',
+  'generatedFs.ts',
 ])
 const RESERVED_DIRS = new Set(['calendar', 'utvarderare', 'generated', 'overrides'])
 // Kataloger med JSON-data i rules/ (bara direkt i katalogen, inga underkataloger).
 const DATA_DIRS = new Set(['generated', 'overrides'])
 const GENERATED_DIR = `${RULES_DIR}/generated`
 const GENERATED_MANIFEST = `${GENERATED_DIR}/manifest.json`
+const GENERATED_INDEX = `${GENERATED_DIR}/index.json`
 const GENERATED_FILE = /^generated\/[a-z0-9][a-z0-9.-]*\.json$/
 const RULE_FILE = /^([a-z]+)\/([A-Z0-9][A-Z0-9-]*)\.ts$/
 const REGISTRY_MODULES = new Set(['registry.ts', 'index.generated.ts'])
@@ -97,7 +100,6 @@ function transpile(text) {
  * TS-laddare som bara får läsa filer under lib/ediel/rules och den importfria
  * lib/time/stockholm.ts. Med allowRegistry=false vägrar den registry.ts och
  * index.generated.ts, vilket stoppar cirkulära importer från regelfiler.
- * JSON läses bara ur lib/ediel/rules/generated/ (registrets genererade regler).
  * `sources` samlar texten för varje laddad fil (för utgåvans hash).
  */
 function createLoader(rootIn, { allowRegistry = false, transpiled = new Map() } = {}) {
@@ -107,16 +109,6 @@ function createLoader(rootIn, { allowRegistry = false, transpiled = new Map() } 
   const cache = new Map()
   const sources = new Map()
   function load(file) {
-    if (path.extname(file) === '.json') {
-      const relativeJson = normalize(path.relative(path.join(root, RULES_DIR), file))
-      if (!GENERATED_FILE.test(relativeJson)) throw new Error(`ediel_rule_json_outside_generated:${normalize(path.relative(root, file))}`)
-      if (cache.has(file)) return cache.get(file).exports
-      const text = fs.readFileSync(file, 'utf8')
-      sources.set(normalize(path.relative(root, file)), sha256(text.replace(/\r\n/g, '\n')))
-      const module = { exports: JSON.parse(text) }
-      cache.set(file, module)
-      return module.exports
-    }
     const absolute = path.extname(file) === '.ts' ? file : `${file}.ts`
     const relative = normalize(path.relative(root, absolute))
     if (!absolute.startsWith(rulesRoot) && !external.has(absolute)) {
@@ -146,29 +138,30 @@ function createLoader(rootIn, { allowRegistry = false, transpiled = new Map() } 
 }
 
 /**
- * Läser de genererade reglerna enligt generated/manifest.json. Varje fil i
- * generated/ ska stå i manifestet med rätt sha256.
- * Ger { files, rules: [{ file, rule }], manifestHash, violations }.
+ * Läser de genererade reglerna: generated/manifest.json (sha256 per fil),
+ * generated/index.json (filer, id och den låsta exporten) och de kompakta filerna,
+ * som expanderas med lib/ediel/rules/generatedFormat.ts (samma kod som registret).
+ * Ger { files, rules: [{ file, rule }], manifestHash, index, violations }.
  */
-function loadGenerated(root, dataFiles) {
+function loadGenerated(root, dataFiles, load) {
   const violations = []
   const generated = dataFiles.filter((file) => file.startsWith('generated/'))
+  const tom = { files: [], rules: [], manifestHash: null, index: null }
   const manifestPath = path.join(root, GENERATED_MANIFEST)
   if (!fs.existsSync(manifestPath)) {
     for (const file of generated) violations.push(`${RULES_DIR}/${file}: generated/ saknar manifest.json`)
-    return { files: [], rules: [], manifestHash: null, violations }
+    return { ...tom, violations }
   }
   const manifestText = fs.readFileSync(manifestPath, 'utf8')
   let manifest
   try {
     manifest = JSON.parse(manifestText)
   } catch (error) {
-    return { files: [], rules: [], manifestHash: null, violations: [`${GENERATED_MANIFEST}: kan inte tolkas (${error.message})`] }
+    return { ...tom, violations: [`${GENERATED_MANIFEST}: kan inte tolkas (${error.message})`] }
   }
   const listade = Array.isArray(manifest.filer) ? manifest.filer : []
-  const files = []
-  const rules = []
-  for (const { fil, sha256: forvantad, regler } of listade) {
+  const texter = new Map()
+  for (const { fil, sha256: forvantad } of listade) {
     const relative = `generated/${fil}`
     if (typeof fil !== 'string' || !GENERATED_FILE.test(relative) || fil === 'manifest.json') {
       violations.push(`${GENERATED_MANIFEST}: ogiltigt filnamn ${String(fil)}`)
@@ -181,6 +174,29 @@ function loadGenerated(root, dataFiles) {
     }
     const text = fs.readFileSync(absolute, 'utf8')
     if (sha256(text) !== forvantad) violations.push(`${RULES_DIR}/${relative}: sha256 stämmer inte med manifestet`)
+    texter.set(fil, text)
+  }
+  for (const file of generated) {
+    if (file !== 'generated/manifest.json' && !texter.has(file.slice('generated/'.length))) violations.push(`${RULES_DIR}/${file}: står inte i manifestet`)
+  }
+  if (!texter.has('index.json')) return { ...tom, violations: [...violations, `${GENERATED_INDEX}: saknas i manifestet`] }
+  const { expandera, INDEX_SCHEMA, KOMPAKT_SCHEMA } = load(path.join(root, RULES_DIR, 'generatedFormat.ts'))
+  let index
+  try {
+    index = JSON.parse(texter.get('index.json'))
+  } catch (error) {
+    return { ...tom, violations: [...violations, `${GENERATED_INDEX}: kan inte tolkas (${error.message})`] }
+  }
+  if (index.schema !== INDEX_SCHEMA || !Array.isArray(index.filer)) return { ...tom, violations: [...violations, `${GENERATED_INDEX}: okänt schema`] }
+  const files = []
+  const rules = []
+  for (const post of index.filer) {
+    const relative = `generated/${post.fil}`
+    const text = texter.get(post.fil)
+    if (text === undefined) {
+      violations.push(`${GENERATED_INDEX}: ${post.fil} står inte i manifestet`)
+      continue
+    }
     let data
     try {
       data = JSON.parse(text)
@@ -188,15 +204,24 @@ function loadGenerated(root, dataFiles) {
       violations.push(`${RULES_DIR}/${relative}: kan inte tolkas (${error.message})`)
       continue
     }
-    if (!Array.isArray(data) || data.length !== regler) violations.push(`${RULES_DIR}/${relative}: antalet regler stämmer inte med manifestet`)
+    if (data.schema !== KOMPAKT_SCHEMA || data.kategori !== post.kategori || !Array.isArray(data.regler)) {
+      violations.push(`${RULES_DIR}/${relative}: okänt schema eller fel kategori`)
+      continue
+    }
+    const ids = data.regler.map((regel) => regel.i)
+    if (JSON.stringify(ids) !== JSON.stringify(post.ids)) violations.push(`${RULES_DIR}/${relative}: id stämmer inte med index.json`)
     files.push(relative)
-    for (const rule of Array.isArray(data) ? data : []) rules.push({ file: `${RULES_DIR}/${relative}`, rule })
+    for (const kompakt of data.regler) {
+      const rule = expandera(kompakt, data, index.kalla)
+      GENERERADE_REGLER.add(rule)
+      rules.push({ file: `${RULES_DIR}/${relative}`, rule })
+    }
+    const steg = [...new Set(rules.filter((r) => r.file.endsWith(`/${post.fil}`)).map((r) => r.rule.steg))].sort()
+    if (JSON.stringify(steg) !== JSON.stringify([...post.steg].sort())) violations.push(`${RULES_DIR}/${relative}: steg stämmer inte med index.json`)
   }
-  const listadeNamn = new Set(files)
-  for (const file of generated) {
-    if (file !== 'generated/manifest.json' && !listadeNamn.has(file)) violations.push(`${RULES_DIR}/${file}: står inte i manifestet`)
-  }
-  return { files, rules, manifestHash: sha256(manifestText.replace(/\r\n/g, '\n')), violations }
+  const generatedHash = generatedDataHashOf(rules.map((r) => r.rule))
+  if (index.generatedDataHash !== generatedHash) violations.push(`${GENERATED_INDEX}: generatedDataHash ${index.generatedDataHash} ≠ ${generatedHash}`)
+  return { files, rules, manifestHash: sha256(manifestText.replace(/\r\n/g, '\n')), index, violations }
 }
 
 /**
@@ -232,7 +257,7 @@ function loadRules(root) {
     const text = fs.readFileSync(path.join(root, file), 'utf8')
     load.sources.set(file, sha256(text.replace(/\r\n/g, '\n')))
   }
-  const generated = loadGenerated(root, dataFiles)
+  const generated = loadGenerated(root, dataFiles, load)
   violations.push(...generated.violations)
   // Manifestet bär exportens och generatorns sha256; det ingår i källhashen.
   if (generated.manifestHash) load.sources.set(GENERATED_MANIFEST, generated.manifestHash)
@@ -251,7 +276,7 @@ function loadRules(root) {
   }
   collisions.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   const sources = [...load.sources.entries()].sort(([a], [b]) => (a < b ? -1 : 1))
-  return { entries, generatedFiles: generated.files, collisions, sources, violations }
+  return { entries, generatedFiles: generated.files, generatedRules: generated.rules.map((r) => r.rule), collisions, sources, violations }
 }
 
 function canonical(value) {
@@ -268,14 +293,44 @@ function canonical(value) {
   return value
 }
 
+// Regelobjekt som lästs ur generated/. Deras innehåll ingår i källhashen genom
+// generated/manifest.json (sha256 per fil), så de kanoniseras inte en gång till.
+const GENERERADE_REGLER = new WeakSet()
+
 /**
- * sha256 över alla regler och perioder i id-ordning (kanonisk JSON) och över
- * källtexten till varje fil som reglerna laddar: regelfilerna, defineRule,
- * utvärderarna, tid.ts, helgdagstabellen och lib/time/stockholm.ts, samt registry.ts.
+ * sha256 över alla handskrivna regler och perioder i id-ordning (kanonisk JSON) och
+ * över källtexten till varje fil som reglerna laddar: regelfilerna, defineRule,
+ * utvärderarna, tid.ts, helgdagstabellen och lib/time/stockholm.ts, registry.ts och
+ * generated/manifest.json (som bär sha256 för varje genererad fil).
  */
 function editionHashOf(rules, sources) {
-  const sorted = [...rules].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const sorted = rules.filter((rule) => !GENERERADE_REGLER.has(rule)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return sha256(JSON.stringify({ kallkod: sources, regler: canonical(sorted) }))
+}
+
+// Kanonisk utgåvedata per regelobjekt, räknad en gång (regler är frysta data).
+const REGELDATA = new WeakMap()
+
+function regelData(rule) {
+  const cachad = REGELDATA.get(rule)
+  if (cachad) return cachad
+  const data = canonical({
+    perioder: rule.perioder.map((period) => ({
+      giltigFran: period.giltigFran,
+      giltigTill: period.giltigTill,
+      lage: period.lage,
+      params: period.params,
+    })),
+    helgflytt: rule.helgflytt ?? null,
+    kategori: rule.kategori,
+    kraverBilateral: rule.kraverBilateral ?? false,
+    scope: rule.scope,
+    steg: rule.steg,
+    utvardering: rule.utvardering,
+    vidFel: rule.vidFel,
+  })
+  REGELDATA.set(rule, data)
+  return data
 }
 
 /**
@@ -286,36 +341,50 @@ function editionHashOf(rules, sources) {
  */
 function editionData(rules) {
   const regler = {}
-  for (const rule of [...rules].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-    regler[rule.id] = {
-      perioder: rule.perioder.map((period) => ({
-        giltigFran: period.giltigFran,
-        giltigTill: period.giltigTill,
-        lage: period.lage,
-        params: period.params,
-      })),
-      helgflytt: rule.helgflytt ?? null,
-      kategori: rule.kategori,
-      kraverBilateral: rule.kraverBilateral ?? false,
-      scope: rule.scope,
-      steg: rule.steg,
-      utvardering: rule.utvardering,
-      vidFel: rule.vidFel,
-    }
-  }
-  return canonical({ regler, schema: 'gridex-ediel-rule-edition-data-v1' })
+  for (const rule of [...rules].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) regler[rule.id] = regelData(rule)
+  return { regler, schema: 'gridex-ediel-rule-edition-data-v1' }
 }
 
-/** sha256 över editionData: ändras bara när det SQL läser ändras. */
+const SQL_EJ_LASBAR = 'matrisrad'
+
+/**
+ * SQL-delmängden: regler som SQL kan läsa med param(), det vill säga regler med en
+ * körbar utvärdering. Genererade regler (utvärderaren matrisrad) har inga parametrar
+ * som SQL läser och publiceras bara genom helhetens hash.
+ */
+function sqlSubset(rules) {
+  return rules.filter((rule) => rule.utvardering?.typ !== SQL_EJ_LASBAR)
+}
+
+/** Helhetens hash: utgåvedata för alla regler (handskrivna och genererade). */
+function fullDataHashOf(rules) {
+  return sha256(JSON.stringify({ regler: editionData(rules).regler, schema: 'gridex-ediel-rule-full-data-v1' }))
+}
+
+/** De genererade reglernas utgåvedata (som generated/index.json bär). */
+function generatedDataHashOf(rules) {
+  return sha256(JSON.stringify({ regler: editionData(rules).regler, schema: 'gridex-ediel-rule-generated-data-v1' }))
+}
+
+/** Datahash v2 ur SQL-delmängdens data och helhetens hash. */
+function editionDataHashV2(regler, fullDataHash) {
+  return sha256(JSON.stringify({ fullDataHash, regler: canonical(regler), schema: 'gridex-ediel-rule-edition-data-v2' }))
+}
+
+/**
+ * Utgåvans datahash (v2): SQL-delmängdens data plus helhetens hash. Ändras när det
+ * SQL läser ändras eller när någon regels data ändras, men inte av namn, texter,
+ * källor, säkerhet eller matris-ID.
+ */
 function editionDataHashOf(rules) {
-  return sha256(JSON.stringify(editionData(rules)))
+  return editionDataHashV2(editionData(sqlSubset(rules)).regler, fullDataHashOf(rules))
 }
 
 function identifier(id) {
   return `regel_${String(id).replace(/[^A-Za-z0-9]/g, '_')}`
 }
 
-function renderIndex(entries, sources, generatedFiles = [], collisions = []) {
+function renderIndex(entries, sources, generatedFiles = [], collisions = [], generatedRules = []) {
   const lines = [
     '// GENERERAD FIL. Ändra inte för hand.',
     '// Skapas av: node scripts/generate-ediel-rule-index.cjs',
@@ -330,21 +399,6 @@ function renderIndex(entries, sources, generatedFiles = [], collisions = []) {
   lines.push('', 'export const ALL_RULES = [')
   for (const { rule } of handskrivna) lines.push(`  ${identifier(rule.id)},`)
   lines.push('] as const', '')
-  lines.push(
-    '/**',
-    ' * Genererade regler (scripts/generate-ediel-rules.cjs) i manifestets filordning.',
-    ' * Registret läser dem lat, första gången en genererad regel behövs.',
-    ' */',
-    'export function loadGeneratedRuleData(): readonly (readonly unknown[])[] {',
-  )
-  if (generatedFiles.length === 0) {
-    lines.push('  return []')
-  } else {
-    lines.push('  /* eslint-disable @typescript-eslint/no-require-imports */', '  return [')
-    for (const file of generatedFiles) lines.push(`    require('./${file}'),`)
-    lines.push('  ]', '  /* eslint-enable @typescript-eslint/no-require-imports */')
-  }
-  lines.push('}', '')
   lines.push('/** ID som finns både handskrivet och genererat. Den handskrivna regeln gäller. */')
   lines.push('export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly handskriven: string; readonly genererad: string }[] = [')
   for (const { id, handskriven, genererad } of collisions) {
@@ -353,8 +407,13 @@ function renderIndex(entries, sources, generatedFiles = [], collisions = []) {
   lines.push(']', '')
   lines.push('/** sha256 över regler, perioder och källtexten som reglerna laddar. */')
   lines.push(`export const EDIEL_RULE_EDITION_HASH = '${editionHashOf(entries.map((entry) => entry.rule), sources)}'`, '')
-  lines.push('/** sha256 över det som publiceras till SQL (regeldata som påverkar beteendet, perioder och parametrar). */')
-  lines.push(`export const EDIEL_RULE_EDITION_DATA_HASH = '${editionDataHashOf(entries.map((entry) => entry.rule))}'`, '')
+  const rules = entries.map((entry) => entry.rule)
+  lines.push(`/** Genererade regeldata i generated/ (${generatedFiles.length} filer); registret kontrollerar generated/index.json mot den. */`)
+  lines.push(`export const EDIEL_RULE_GENERATED_DATA_HASH = '${generatedDataHashOf(generatedRules)}'`, '')
+  lines.push('/** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */')
+  lines.push(`export const EDIEL_RULE_FULL_DATA_HASH = '${fullDataHashOf(rules)}'`, '')
+  lines.push('/** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */')
+  lines.push(`export const EDIEL_RULE_EDITION_DATA_HASH = '${editionDataHashOf(rules)}'`, '')
   return lines.join('\n')
 }
 
@@ -367,7 +426,7 @@ function main(root, { check }) {
     for (const violation of sourceViolations) console.error(`- ${violation}`)
     return 1
   }
-  const { entries, sources, generatedFiles, collisions, violations } = loadRules(root)
+  const { entries, sources, generatedFiles, generatedRules, collisions, violations } = loadRules(root)
   if (violations.length) {
     console.error(`Regelträdet har ${violations.length} fel; indexet skrivs inte.`)
     for (const violation of violations) console.error(`- ${violation}`)
@@ -376,7 +435,7 @@ function main(root, { check }) {
   for (const { id, handskriven, genererad } of collisions) {
     console.warn(`ID-krock: ${id} finns i ${handskriven} och ${genererad}; den handskrivna regeln gäller.`)
   }
-  const expected = renderIndex(entries, sources, generatedFiles, collisions)
+  const expected = renderIndex(entries, sources, generatedFiles, collisions, generatedRules)
   const target = path.join(root, INDEX_FILE)
   if (check) {
     const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : ''
@@ -402,7 +461,11 @@ module.exports = {
   createLoader,
   editionData,
   editionDataHashOf,
+  editionDataHashV2,
   editionHashOf,
+  fullDataHashOf,
+  generatedDataHashOf,
+  sqlSubset,
   loadRules,
   main,
   renderIndex,

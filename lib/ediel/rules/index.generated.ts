@@ -16,101 +16,18 @@ export const ALL_RULES = [
   regel_ACK_FRIST_30MIN,
 ] as const
 
-/**
- * Genererade regler (scripts/generate-ediel-rules.cjs) i manifestets filordning.
- * Registret läser dem lat, första gången en genererad regel behövs.
- */
-export function loadGeneratedRuleData(): readonly (readonly unknown[])[] {
-  /* eslint-disable @typescript-eslint/no-require-imports */
-  return [
-    require('./generated/falt.allm.01.json'),
-    require('./generated/falt.aperak.01.json'),
-    require('./generated/falt.contrl.01.json'),
-    require('./generated/falt.prodat.01.json'),
-    require('./generated/falt.prodat.02.json'),
-    require('./generated/falt.prodat.03.json'),
-    require('./generated/falt.prodat.04.json'),
-    require('./generated/falt.prodat.05.json'),
-    require('./generated/falt.prodat.06.json'),
-    require('./generated/falt.prodat.07.json'),
-    require('./generated/falt.prodat.08.json'),
-    require('./generated/falt.prodat.09.json'),
-    require('./generated/falt.prodat.10.json'),
-    require('./generated/falt.prodat.11.json'),
-    require('./generated/falt.prodat.12.json'),
-    require('./generated/falt.prodat.13.json'),
-    require('./generated/falt.prodat.14.json'),
-    require('./generated/falt.prodat.15.json'),
-    require('./generated/falt.prodat.16.json'),
-    require('./generated/falt.prodat.17.json'),
-    require('./generated/falt.prodat.18.json'),
-    require('./generated/falt.prodat.19.json'),
-    require('./generated/falt.prodat.20.json'),
-    require('./generated/falt.prodat.21.json'),
-    require('./generated/falt.prodat.22.json'),
-    require('./generated/falt.prodat.23.json'),
-    require('./generated/falt.prodat.24.json'),
-    require('./generated/falt.prodat.25.json'),
-    require('./generated/falt.prodat.26.json'),
-    require('./generated/falt.prodat.27.json'),
-    require('./generated/falt.prodat.28.json'),
-    require('./generated/falt.prodat.29.json'),
-    require('./generated/falt.prodat.30.json'),
-    require('./generated/falt.prodat.31.json'),
-    require('./generated/falt.prodat.32.json'),
-    require('./generated/falt.utilts.01.json'),
-    require('./generated/falt.utilts.02.json'),
-    require('./generated/falt.utilts.03.json'),
-    require('./generated/falt.utilts.04.json'),
-    require('./generated/falt.utilts-err.01.json'),
-    require('./generated/frist.prodat.01.json'),
-    require('./generated/frist.utilts.01.json'),
-    require('./generated/kodlista.allm.01.json'),
-    require('./generated/kodlista.aperak.01.json'),
-    require('./generated/kodlista.contrl.01.json'),
-    require('./generated/kodlista.prodat.01.json'),
-    require('./generated/kodlista.prodat.02.json'),
-    require('./generated/kodlista.utilts.01.json'),
-    require('./generated/kvittens.allm.01.json'),
-    require('./generated/kvittens.aperak.01.json'),
-    require('./generated/kvittens.contrl.01.json'),
-    require('./generated/kvittens.prodat.01.json'),
-    require('./generated/kvittens.utilts.01.json'),
-    require('./generated/kvittens.utilts-err.01.json'),
-    require('./generated/process.allm.01.json'),
-    require('./generated/process.allm.02.json'),
-    require('./generated/process.aperak.01.json'),
-    require('./generated/process.contrl.01.json'),
-    require('./generated/process.prodat.01.json'),
-    require('./generated/process.prodat.02.json'),
-    require('./generated/process.prodat.03.json'),
-    require('./generated/process.prodat.04.json'),
-    require('./generated/process.prodat.05.json'),
-    require('./generated/process.prodat.06.json'),
-    require('./generated/process.prodat.07.json'),
-    require('./generated/process.prodat.08.json'),
-    require('./generated/process.prodat.09.json'),
-    require('./generated/process.prodat.10.json'),
-    require('./generated/process.prodat.11.json'),
-    require('./generated/process.prodat.12.json'),
-    require('./generated/process.utilts.01.json'),
-    require('./generated/process.utilts.02.json'),
-    require('./generated/process.utilts-err.01.json'),
-    require('./generated/version.allm.01.json'),
-    require('./generated/version.aperak.01.json'),
-    require('./generated/version.contrl.01.json'),
-    require('./generated/version.prodat.01.json'),
-    require('./generated/version.utilts.01.json'),
-  ]
-  /* eslint-enable @typescript-eslint/no-require-imports */
-}
-
 /** ID som finns både handskrivet och genererat. Den handskrivna regeln gäller. */
 export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly handskriven: string; readonly genererad: string }[] = [
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '17cd72dfaca8afcfca0a94f9796f4eb5fe8870d182485556c138872ba010c007'
+export const EDIEL_RULE_EDITION_HASH = '3c83deaf3da6ed2ffbd8e8894bb6346a22a43bcba707388756b756fa7666481c'
 
-/** sha256 över det som publiceras till SQL (regeldata som påverkar beteendet, perioder och parametrar). */
-export const EDIEL_RULE_EDITION_DATA_HASH = '408b9cb2f291650d2a2c95ee2ec75fd3cf2e0574adea99db1a30891bfbc489f9'
+/** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
+export const EDIEL_RULE_GENERATED_DATA_HASH = '9e1eb942856bf36130258e28fb327b7fdbc9db75c27da4d8c247bc1c10ff1e68'
+
+/** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
+export const EDIEL_RULE_FULL_DATA_HASH = '773843ec03fde2dc74ce616ca7aec0b1da27adbd55fa0add6cef008c0eda14ec'
+
+/** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
+export const EDIEL_RULE_EDITION_DATA_HASH = '45bac0611e09551a3557fc6c081386c0dd056921fb011b5a02ebcd9517bc0f54'

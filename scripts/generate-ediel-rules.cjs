@@ -11,6 +11,7 @@
 //     <export>  EXPORT_v55.json eller katalogen som innehåller den. Standard: den låsta
 //               exporten i quality/sources/ediel-regelmatris-v55/ om den finns, annars
 //               matrisen i quality/audits/.../regelmatris-v55/ (med varningen "olåst").
+//               Miljövariabeln EDIEL_RULES_EXPORT ersätter standardvalet (lokal verifiering).
 //     --check   Skriver inget. Fel om generated/ inte är exakt vad generatorn ger.
 //     --torr    Torrkörning: generera i minnet, skriv inget och skriv ut en sammanfattning.
 //
@@ -23,6 +24,11 @@
 // - ID: unikt befintligt_id, annars ett ankare ur flik och rad (MX-<FLIK>-R<rad>).
 //   Befintliga ID blir alias med namnrymden befintligt:; registret härleder matris:<id>
 //   ur perioderna. Overrides kan lägga till mp:, key: och err:.
+// - Matrisrader som en handskriven regel redan anger som matris-ID genereras inte
+//   (de listas i manifestet under tacktaAvHandskrivnaRegler).
+// - Utdata är kompakt (lib/ediel/rules/generatedFormat.ts): korta nycklar, inga
+//   standardvärden och inga citat; perioden refererar matrisraden i den låsta exporten.
+//   generated/index.json listar filer, steg och id för registrets lata läsning.
 // - Overrides i lib/ediel/rules/overrides/*.json måste ha granskare, källa och
 //   motivering; annars vägrar generatorn. Filer som börjar med _ (schemat) läses inte.
 // - Genererade regler går i läge logg (LUCKA och manuella rader i läge manuell)
@@ -34,7 +40,7 @@ const path = require('node:path')
 const zlib = require('node:zlib')
 const crypto = require('node:crypto')
 
-const GENERATOR_VERSION = 1
+const GENERATOR_VERSION = 2
 const ROOT = path.resolve(__dirname, '..')
 const RULES_DIR = 'lib/ediel/rules'
 const GENERATED_DIR = `${RULES_DIR}/generated`
@@ -70,8 +76,12 @@ function canonical(value) {
 // ---------------------------------------------------------------------------
 // Källan
 
-/** Väljer exporten: argument, annars den låsta, annars den olåsta (med varning). */
-function resolveExport(root, arg) {
+/**
+ * Väljer exporten: argument, annars miljövariabeln EDIEL_RULES_EXPORT (för lokal
+ * verifiering mot en export utanför repot), annars den låsta, annars den olåsta (med varning).
+ */
+function resolveExport(root, argIn) {
+  const arg = argIn || process.env.EDIEL_RULES_EXPORT || null
   if (arg) {
     const absolute = path.resolve(arg)
     const file = fs.existsSync(absolute) && fs.statSync(absolute).isDirectory() ? path.join(absolute, 'EXPORT_v55.json') : absolute
@@ -252,12 +262,12 @@ const KALLKATEGORI = {
   lucka: 'Lucka i källan (regelmatris v55, sakerhet_grund)',
 }
 
-function kallaFor(row) {
-  const avsnitt = tomText(row.kalla_sida) ? `${row.flik}, rad ${row.rad}` : row.kalla_sida
-  const dokument = tomText(row.kalla_dokument) ? (KALLKATEGORI[row.kallkategori] ?? 'Regelmatris v55') : row.kalla_dokument
-  if (!tomText(row.kalla_citat)) return { dokument, avsnitt, citat: row.kalla_citat, matrisId: row.id }
-  if (!tomText(row.sakerhet_grund)) return { dokument, avsnitt, citat: row.sakerhet_grund, matrisId: row.id, matrisFalt: 'sakerhet_grund' }
-  return { dokument, avsnitt, citat: row.regel, matrisId: row.id, matrisFalt: 'regel' }
+/**
+ * Källans dokument. Avsnitt och citat lagras inte: registret refererar matrisraden
+ * i den låsta exporten (generatedFormat.ts, genereradKalla).
+ */
+function dokumentFor(row) {
+  return tomText(row.kalla_dokument) ? (KALLKATEGORI[row.kallkategori] ?? 'Regelmatris v55') : text(row.kalla_dokument)
 }
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '')
@@ -281,18 +291,14 @@ function paramsFor(row) {
   return params
 }
 
-function kortText(value, max) {
-  const t = String(value).replace(/\s+/g, ' ').trim()
-  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`
-}
-
-function namnFor(row) {
-  const amne = [text(row.meddelande), text(row.variant) && text(row.variant) !== text(row.meddelande) ? text(row.variant) : '', text(row.falt) ? `fält ${text(row.falt)}` : '']
-    .filter(Boolean)
-    .join(' ')
+/** Namnet: Benämning för fältrader, annars standardnamnet ur generatedFormat.ts. */
+function namnFor(row, format) {
   const benamning = text(row.kolumner?.['Benämning'])
-  const rubrik = row.typ === 'fält' && benamning ? benamning : kortText(row.regel, 80)
-  return amne ? `${amne}: ${rubrik}` : rubrik
+  if (row.typ === 'fält' && benamning) {
+    const amne = format.standardNamn(text(row.meddelande), text(row.variant), text(row.falt), '').replace(/: $/, '')
+    return amne ? `${amne}: ${benamning}` : benamning
+  }
+  return format.standardNamn(text(row.meddelande), text(row.variant), text(row.falt), text(row.regel))
 }
 
 function datum(value, row, falt) {
@@ -302,7 +308,7 @@ function datum(value, row, falt) {
 }
 
 /** Ett utkast per matrisrad: regelns data utan id, plus perioden. */
-function utkastFor(row, override) {
+function utkastFor(row, override, format) {
   const a = override?.andring ?? {}
   const kategori = a.kategori ?? kategoriFor(row)
   const riktning = a.riktning ?? riktningFor(row)
@@ -316,7 +322,7 @@ function utkastFor(row, override) {
   }
   if (!tomText(row.variant)) scope.varianter = [text(row.variant)]
   const regel = {
-    namn: namnFor(row),
+    namn: namnFor(row, format),
     beskrivning: text(row.regel),
     gor: text(row.forvantat_beteende) || text(row.regel),
     kategori,
@@ -335,7 +341,7 @@ function utkastFor(row, override) {
     giltigTill: datum(row.giltig_till, row, 'giltig_till'),
     params: { ...paramsFor(row), ...(a.params ?? {}) },
     sakerhet: row.sakerhet,
-    kalla: kallaFor(row),
+    kalla: { dokument: dokumentFor(row) },
     matrisId: [row.id],
     lage,
   }
@@ -532,6 +538,25 @@ function aliasFor(regel) {
 // ---------------------------------------------------------------------------
 // Generering
 
+/** Lagringsformatet och validateRule ur registrets egen kod (samma som registret använder). */
+function loadFormat(root) {
+  const { createLoader } = require('./generate-ediel-rule-index.cjs')
+  const load = createLoader(root)
+  return { ...load(path.join(root, RULES_DIR, 'generatedFormat.ts')), validateRule: load(path.join(root, RULES_DIR, 'defineRule.ts')).validateRule }
+}
+
+/** matris-ID → handskriven regel, för alla perioder i de handskrivna reglerna. */
+function handskrivnaMatrisrader(root) {
+  const { createLoader, scanRuleTree } = require('./generate-ediel-rule-index.cjs')
+  const load = createLoader(root)
+  const karta = new Map()
+  for (const file of scanRuleTree(root).ruleFiles) {
+    const rule = load(path.join(root, file)).default
+    for (const period of rule?.perioder ?? []) for (const id of period.matrisId ?? []) karta.set(id, rule.id)
+  }
+  return karta
+}
+
 /** Genererar allt i minnet. Ger { filer: Map<namn, text>, manifest, varningar, fel }. */
 function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR } = {}) {
   const varningar = []
@@ -543,6 +568,10 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
   const { overrides, filer: overrideFiler, fel: overrideFel } = readOverrides(root, overridesDir)
   fel.push(...overrideFel)
 
+  const format = loadFormat(root)
+  // Matrisrader som en handskriven regel redan anger som matris-ID genereras inte.
+  const handskrivna = handskrivnaMatrisrader(root)
+  const tackta = []
   const taMed = new Set(kallaData.exp.facit.ta_med)
   const taInteMed = new Set(kallaData.exp.facit.ta_inte_med)
   const utelamnade = {}
@@ -561,13 +590,17 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
       utelamnade[row.sakerhet] = (utelamnade[row.sakerhet] ?? 0) + 1
       continue
     }
+    if (handskrivna.has(row.id)) {
+      tackta.push({ matrisId: row.id, regel: handskrivna.get(row.id) })
+      continue
+    }
     const override = overrides.get(row.id)
     if (override?.andring?.utelamna) {
       overrideUtelamnade.push({ matrisId: row.id, fil: override.fil })
       continue
     }
     try {
-      utkast.push(utkastFor(row, override))
+      utkast.push(utkastFor(row, override, format))
     } catch (error) {
       fel.push(error.message)
     }
@@ -582,53 +615,75 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
   for (const id of ejParade) varningar.push(`luckraden ${id} för energidelning saknar en 27.A-rad att paras med`)
   tilldelaId(grupper)
 
+  const kallaInfo = { versionsId: kallaData.kalla.versionsId ?? kallaData.kalla.sha256.slice(0, 12), sha256: kallaData.kalla.sha256 }
   const regler = grupper
     .map((grupp) => {
-      const perioder = grupp.delar.map((u) => u.period).sort((x, y) => cmp(x.giltigFran ?? '', y.giltigFran ?? ''))
+      const perioder = grupp.delar
+        .map((u) => ({ ...u.period, kalla: format.genereradKalla(u.period.matrisId[0], u.period.kalla.dokument, kallaInfo) }))
+        .sort((x, y) => cmp(x.giltigFran ?? '', y.giltigFran ?? ''))
       const alias = aliasFor(grupp)
       return canonical({ id: grupp.id, ...(grupp.regel ?? grupp.delar[0].regel), perioder, ...(alias.length ? { alias } : {}) })
     })
     .sort(byId)
 
   // Strukturkontroll med registrets egen validateRule.
-  const { createLoader } = require('./generate-ediel-rule-index.cjs')
-  const { validateRule } = createLoader(root)(path.join(root, RULES_DIR, 'defineRule.ts'))
-  for (const regel of regler) for (const text of validateRule(regel)) fel.push(`genererad regel: ${text}`)
+  for (const regel of regler) for (const text of format.validateRule(regel)) fel.push(`genererad regel: ${text}`)
   if (fel.length) return { fel, varningar }
 
-  // Filer: per kategori och familj, delade så att ingen fil blir större än ungefär 1 MB.
+  // Kompakta filer per kategori och familj, delade så att ingen fil blir större än ungefär 1 MB.
+  // Varje regel kontrolleras: expansionen av den kompakta formen ska vara regeln.
+  const FAMILJER = { PRODAT: 'prodat', UTILTS: 'utilts', UTILTS_ERR: 'utilts-err', APERAK: 'aperak', CONTRL: 'contrl' }
   const perFil = new Map()
   for (const regel of regler) {
-    const familj = regel.scope.familj.length === 1 ? regel.scope.familj[0].toLowerCase().replace('_', '-') : 'allm'
-    const bas = `${regel.kategori}.${familj}`
-    if (!perFil.has(bas)) perFil.set(bas, [])
-    perFil.get(bas).push(regel)
+    const familj = regel.scope.familj.length === 1 ? regel.scope.familj : ALLA_FAMILJER
+    const bas = `${regel.kategori}.${familj.length === 1 ? FAMILJER[familj[0]] : 'allm'}`
+    if (!perFil.has(bas)) perFil.set(bas, { kategori: regel.kategori, familj, regler: [] })
+    perFil.get(bas).regler.push(regel)
   }
   const filer = new Map()
   const filLista = []
+  const indexFiler = []
   for (const bas of [...perFil.keys()].sort()) {
+    const { kategori, familj, regler: filRegler } = perFil.get(bas)
     const delar = []
     let aktuell = []
     let storlek = 0
-    for (const regel of perFil.get(bas)) {
-      const rad = JSON.stringify(regel)
+    for (const regel of filRegler) {
+      const kompakt = canonical(format.kompaktera(regel, familj))
+      const ater = canonical(format.expandera(kompakt, { kategori, familj }, kallaInfo))
+      if (JSON.stringify(ater) !== JSON.stringify(canonical(regel))) {
+        fel.push(`genererad regel ${regel.id}: den kompakta formen expanderar inte till regeln`)
+      }
+      const rad = JSON.stringify(kompakt)
       const bytes = Buffer.byteLength(rad) + 2
       if (aktuell.length && storlek + bytes > MAX_FILE_BYTES) {
         delar.push(aktuell)
         aktuell = []
         storlek = 0
       }
-      aktuell.push(rad)
+      aktuell.push({ rad, regel })
       storlek += bytes
     }
     if (aktuell.length) delar.push(aktuell)
     delar.forEach((rader, index) => {
       const namn = `${bas}.${String(index + 1).padStart(2, '0')}.json`
-      const innehall = `[\n${rader.join(',\n')}\n]\n`
+      const huvud = JSON.stringify({ familj, kategori, schema: format.KOMPAKT_SCHEMA })
+      const innehall = `${huvud.slice(0, -1)},"regler":[\n${rader.map((r) => r.rad).join(',\n')}\n]}\n`
       filer.set(namn, innehall)
       filLista.push({ fil: namn, regler: rader.length, sha256: sha256(innehall) })
+      indexFiler.push({
+        fil: namn,
+        kategori,
+        steg: [...new Set(rader.map((r) => r.regel.steg))].sort(),
+        ids: rader.map((r) => r.regel.id),
+      })
     })
   }
+  if (fel.length) return { fel, varningar }
+  const { generatedDataHashOf } = require('./generate-ediel-rule-index.cjs')
+  const indexText = `{"filer":[\n${indexFiler.map((post) => JSON.stringify(post)).join(',\n')}\n],"generatedDataHash":${JSON.stringify(generatedDataHashOf(regler))},"kalla":${JSON.stringify(kallaInfo)},"schema":${JSON.stringify(format.INDEX_SCHEMA)}}\n`
+  filer.set('index.json', indexText)
+  filLista.push({ fil: 'index.json', regler: 0, sha256: sha256(indexText) })
 
   const perKategori = {}
   const perSakerhet = {}
@@ -660,6 +715,7 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
       ejSammanslagnaTvetydiga: tvetydiga,
     },
     overrides: { filer: overrideFiler, antal: overrides.size, utelamnade: overrideUtelamnade },
+    tacktaAvHandskrivnaRegler: tackta,
     filer: filLista,
   })
   filer.set(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`)

@@ -33,14 +33,17 @@ const generator = require('../scripts/generate-ediel-rules.cjs') as {
   UNLOCKED_EXPORT: string
 }
 const index = require('../scripts/generate-ediel-rule-index.cjs') as {
+  generatedDataHashOf: (rules: readonly unknown[]) => string
   loadRules: (root: string) => { entries: Array<{ rule: Regel; genererad?: boolean; file: string }>; collisions: Array<{ id: string; handskriven: string; genererad: string }>; violations: string[] }
 }
 const { checkSources } = require('../scripts/check-ediel-rule-registry.cjs') as { checkSources: (root?: string) => string[] }
 
 const registry = await import('@/lib/ediel/rules/registry')
+const format = await import('@/lib/ediel/rules/generatedFormat')
 const manifest = JSON.parse(readFileSync(path.join(ROOT, RULES, 'generated', 'manifest.json'), 'utf8')) as {
   kalla: { last: boolean; sha256: string; versionsId: string }
   regler: { antal: number; perKategori: Record<string, number> }
+  tacktaAvHandskrivnaRegler: Array<{ matrisId: string; regel: string }>
 }
 
 const tmp: string[] = []
@@ -53,9 +56,14 @@ function tempDir(): string {
   return dir
 }
 
+/** De genererade reglerna i ett resultat, expanderade ur den kompakta formen. */
 function regler(resultat: Resultat): Regel[] {
   expect(resultat.fel).toEqual([])
-  return [...resultat.filer!.entries()].filter(([namn]) => namn !== 'manifest.json').flatMap(([, text]) => JSON.parse(text) as Regel[])
+  const idx = JSON.parse(resultat.filer!.get('index.json')!) as { kalla: { versionsId: string; sha256: string }; filer: Array<{ fil: string }> }
+  return idx.filer.flatMap(({ fil }) => {
+    const kompakt = JSON.parse(resultat.filer!.get(fil)!) as Parameters<typeof format.expandera>[1] & { regler: Parameters<typeof format.expandera>[0][] }
+    return kompakt.regler.map((r) => format.expandera(r, kompakt, idx.kalla) as unknown as Regel)
+  })
 }
 
 function kor(args: string[]) {
@@ -152,8 +160,8 @@ describe('generatorn mot incheckat (scripts/generate-ediel-rules.cjs)', () => {
     const resultat = generator.generate({ root: ROOT })
     expect(resultat.fel).toEqual([])
     const filer = new Map(resultat.filer!)
-    const [namn, text] = [...filer.entries()].find(([n]) => n !== 'manifest.json')!
-    filer.set(namn, text.replace('"logg"', '"aktiv"'))
+    const [namn, text] = [...filer.entries()].find(([n]) => n !== 'manifest.json' && n !== 'index.json')!
+    filer.set(namn, text.replace('"s":"', '"s":"x'))
     expect(generator.diffGenerated(ROOT, filer)).toEqual([`${RULES}/generated/${namn}: inte aktuell`])
   })
 })
@@ -307,8 +315,24 @@ describe('registret läser de genererade reglerna', () => {
   it('alias med namnrymd: matris: och befintligt:', () => {
     expect(registry.resolveRuleAlias('matris:FK-P27-PF-Z01L-240')).toEqual(['FK-PF-Z01L-240'])
     expect(registry.resolveRuleAlias('befintligt:FK-P27-PF-Z01L-240')).toEqual(['FK-PF-Z01L-240'])
-    expect(registry.resolveRuleAlias('matris:EIFS-D-01-04-002')).toEqual(expect.arrayContaining(['ACK-FRIST-30MIN']))
+    expect(registry.resolveRuleAlias('matris:EIFS-D-01-04-002')).toEqual(['ACK-FRIST-30MIN'])
     expect(registry.resolveRuleAlias('FK-PF-Z01L-240')).toEqual([])
+  })
+
+  it('matrisrader som en handskriven regel anger genereras inte och står i manifestet', () => {
+    const tackta = manifest.tacktaAvHandskrivnaRegler
+    expect(tackta.map((t) => t.matrisId)).toEqual(expect.arrayContaining(['EIFS-D-01-04-002']))
+    expect(tackta.find((t) => t.matrisId === 'EIFS-D-01-04-002')?.regel).toBe('ACK-FRIST-30MIN')
+    for (const { matrisId } of tackta) expect(registry.resolveRuleAlias(`matris:${matrisId}`).every((id) => registry.ruleOrigin(id) === 'handskriven')).toBe(true)
+  })
+
+  it('genererade regler importeras inte statiskt: indexet och registret läser inga JSON-filer', () => {
+    const indexText = readFileSync(path.join(ROOT, RULES, 'index.generated.ts'), 'utf8')
+    expect(indexText).not.toMatch(/require\(|import [^\n]*\.json/)
+    const registerText = readFileSync(path.join(ROOT, RULES, 'registry.ts'), 'utf8')
+    expect(registerText).not.toMatch(/from '[^']*\.json'|require\(/)
+    const fsText = readFileSync(path.join(ROOT, RULES, 'generatedFs.ts'), 'utf8')
+    expect(fsText).toContain("process.getBuiltinModule('node:fs')")
   })
 
   it('handskrivna regler ligger kvar som handskrivna; okända id kastar', () => {
@@ -332,13 +356,23 @@ describe('ID-krock: den handskrivna regeln vinner och krocken rapporteras', () =
     mkdirSync(path.join(root, 'lib/time'), { recursive: true })
     cpSync(path.join(ROOT, 'lib/time/stockholm.ts'), path.join(root, 'lib/time/stockholm.ts'))
     const mall = registry.getRule('FK-PF-Z01L-240')
-    const krock = { ...mall, id: 'ACK-FRIST-30MIN' }
-    const egen = { ...mall, id: 'EGEN-GENERERAD' }
-    const text = `[\n${JSON.stringify(krock)},\n${JSON.stringify(egen)}\n]\n`
+    const kalla = { versionsId: 'test', sha256: 'a'.repeat(64) }
+    const fil = { kategori: 'falt' as const, familj: ['PRODAT' as const] }
+    const regler = ['ACK-FRIST-30MIN', 'EGEN-GENERERAD'].map((id) => format.kompaktera({ ...mall, id, alias: [`befintligt:${id}`] }, fil.familj))
+    const text = JSON.stringify({ ...fil, schema: format.KOMPAKT_SCHEMA, regler })
+    const expanderade = regler.map((r) => format.expandera(r, fil, kalla))
+    const indexText = JSON.stringify({
+      schema: format.INDEX_SCHEMA,
+      kalla,
+      generatedDataHash: index.generatedDataHashOf(expanderade),
+      filer: [{ fil: 'test.01.json', kategori: 'falt', steg: [mall.steg], ids: ['ACK-FRIST-30MIN', 'EGEN-GENERERAD'] }],
+    })
     writeFileSync(path.join(root, RULES, 'generated', 'test.01.json'), text)
+    writeFileSync(path.join(root, RULES, 'generated', 'index.json'), indexText)
+    const sha = (t: string) => createHash('sha256').update(t).digest('hex')
     writeFileSync(
       path.join(root, RULES, 'generated', 'manifest.json'),
-      JSON.stringify({ filer: [{ fil: 'test.01.json', regler: 2, sha256: createHash('sha256').update(text).digest('hex') }] }),
+      JSON.stringify({ filer: [{ fil: 'test.01.json', regler: 2, sha256: sha(text) }, { fil: 'index.json', regler: 0, sha256: sha(indexText) }] }),
     )
     const { entries, collisions, violations } = index.loadRules(root)
     expect(violations).toEqual([])
@@ -347,14 +381,16 @@ describe('ID-krock: den handskrivna regeln vinner och krocken rapporteras', () =
     expect(entries.filter((e) => e.genererad).map((e) => e.rule.id)).toEqual(['EGEN-GENERERAD'])
   })
 
-  it('registerkontrollen tillåter require() bara i index.generated.ts för ./generated/*.json', () => {
+  it('registerkontrollen förbjuder require() och filläsning utanför generatedFs.ts', () => {
     const root = tempDir()
     cpSync(path.join(ROOT, RULES), path.join(root, RULES), { recursive: true, filter: (src) => !src.includes(`${path.sep}generated${path.sep}`) })
     mkdirSync(path.join(root, 'lib/time'), { recursive: true })
     cpSync(path.join(ROOT, 'lib/time/stockholm.ts'), path.join(root, 'lib/time/stockholm.ts'))
     expect(checkSources(root)).toEqual([])
     const tid = path.join(root, RULES, 'tid.ts')
-    writeFileSync(tid, `${readFileSync(tid, 'utf8')}\nexport const x = require('./generated/a.json')\n`)
-    expect(checkSources(root).join('\n')).toContain('require() är bara tillåtet i index.generated.ts')
+    writeFileSync(tid, `${readFileSync(tid, 'utf8')}\nexport const x = require('./generated/a.json')\nexport const y = process.getBuiltinModule('node:fs')\n`)
+    const fel = checkSources(root).join('\n')
+    expect(fel).toContain('require() är inte tillåtet i rules/')
+    expect(fel).toContain('bara generatedFs.ts får läsa filsystemet')
   })
 })

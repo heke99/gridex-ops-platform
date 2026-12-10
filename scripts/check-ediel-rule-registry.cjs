@@ -12,9 +12,11 @@
 // - att regler är skapade med defineRule, med unikt id lika med filnamnet och
 //   en känd utvärderare;
 // - källa per period och perioder utan överlapp;
-// - att genererade regler (generated/*.json) står i manifestet med rätt sha256
-//   och klarar validateRule, och att overrides har granskare och källa;
-// - att require() bara används i index.generated.ts för ./generated/*.json;
+// - att genererade regler (generated/*.json) står i manifestet med rätt sha256,
+//   stämmer med generated/index.json och klarar validateRule, och att overrides har
+//   granskare och källa;
+// - att ingen fil i rules/ använder require(), och att bara generatedFs.ts läser
+//   filsystemet (process.getBuiltinModule);
 // - att indexet och utgåvans hash är aktuella.
 // Regelkod laddas bara när den statiska kontrollen är grön.
 
@@ -23,7 +25,6 @@ const path = require('node:path')
 const ts = require('typescript')
 const {
   ALLOWED_EXTERNAL,
-  GENERATED_FILE,
   INFRA_FILES,
   INDEX_FILE,
   RULES_DIR,
@@ -195,16 +196,10 @@ function checkSources(root = path.resolve(__dirname, '..')) {
         checkModule(node, node.moduleSpecifier, undefined, node.exportClause ?? null)
       } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         report(node, 'dynamisk import() är inte tillåten')
-      } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
-        const [arg] = node.arguments
-        const target = arg && ts.isStringLiteral(arg) ? arg.text : null
-        const ok =
-          relativeToRules === 'index.generated.ts' &&
-          node.arguments.length === 1 &&
-          target !== null &&
-          target.startsWith('./') &&
-          GENERATED_FILE.test(target.slice(2))
-        if (!ok) report(node, 'require() är bara tillåtet i index.generated.ts för ./generated/*.json')
+      } else if (ts.isIdentifier(node) && node.text === 'require' && !(node.parent && ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)) {
+        report(node, 'require() är inte tillåtet i rules/')
+      } else if (ts.isIdentifier(node) && node.text === 'getBuiltinModule' && relativeToRules !== 'generatedFs.ts') {
+        report(node, 'bara generatedFs.ts får läsa filsystemet (getBuiltinModule)')
       }
       ts.forEachChild(node, visit)
     }
@@ -225,7 +220,7 @@ function checkEdielRuleRegistry(root = path.resolve(__dirname, '..')) {
   } catch (error) {
     return [...violations, `regler kunde inte laddas: ${error.message}`]
   }
-  const { entries, sources, generatedFiles, collisions } = loaded
+  const { entries, sources, generatedFiles, generatedRules, collisions } = loaded
   violations.push(...loaded.violations)
   // Overrides prövas här också, så att en ogranskad override aldrig ligger i trädet.
   violations.push(...require('./generate-ediel-rules.cjs').readOverrides(root, `${RULES_DIR}/overrides`).fel)
@@ -240,7 +235,7 @@ function checkEdielRuleRegistry(root = path.resolve(__dirname, '..')) {
 
   const indexPath = path.join(root, INDEX_FILE)
   const current = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : ''
-  if (current !== renderIndex(entries, sources, generatedFiles, collisions)) {
+  if (current !== renderIndex(entries, sources, generatedFiles, collisions, generatedRules)) {
     violations.push(`${INDEX_FILE}: inte aktuell, kör node scripts/generate-ediel-rule-index.cjs`)
     return violations
   }

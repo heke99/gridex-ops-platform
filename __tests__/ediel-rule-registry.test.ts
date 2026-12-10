@@ -35,7 +35,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', () => {
+// Varje fixtur kör hela kontrollen, också de cirka 35 000 genererade reglerna.
+describe('registerkontrollen (scripts/check-ediel-rule-registry.cjs)', { timeout: 60_000 }, () => {
   it('är grön för registret på grenen', () => {
     expect(forhandskontroll).toEqual([])
     expect(checkSources(ROOT)).toEqual([])
@@ -394,7 +395,9 @@ describe('editionHash', () => {
     expect(editionHash()).toMatch(/^[0-9a-f]{64}$/)
     expect(editionHashOf(alla, sources)).toBe(editionHash())
     expect(editionHashOf([...alla].reverse(), sources)).toBe(editionHash())
-    expect(editionHashOf(ALL_RULES, sources)).not.toBe(editionHash())
+    // De genererade reglerna ingår genom generated/manifest.json (sha256 per fil) i källtexten.
+    const annatManifest = (sources as [string, string][]).map(([file, hash]) => [file, file.endsWith('generated/manifest.json') ? '1'.repeat(64) : hash])
+    expect(editionHashOf(alla, annatManifest)).not.toBe(editionHash())
     const changed = alla.map((rule) =>
       rule.id === ACK ? { ...rule, perioder: [{ ...(rule as (typeof ALL_RULES)[number]).perioder[0], params: { langd: 31, enhet: 'minuter' } }] } : rule,
     )

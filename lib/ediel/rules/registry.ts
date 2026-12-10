@@ -4,16 +4,20 @@
 //
 // Två slags regler: handskrivna (<kategori>/<ID>.ts, ALL_RULES) och genererade ur
 // regelmatrisen (generated/*.json, scripts/generate-ediel-rules.cjs). De genererade
-// läses lat, första gången de behövs, och valideras och fryses då. Vid ID-krock
+// importeras inte: de läses lat från filsystemet (generatedFs.ts), en fil i taget,
+// första gången en regel i filen behövs, och valideras och fryses då. Vid ID-krock
 // gäller den handskrivna regeln (krocken står i EDIEL_RULE_ID_COLLISIONS).
 
 import { validateRule, type Familj, type Kalla, type Period, type Regel, type Riktning, type Roll, type Steg, type Utfall, type VidFel } from './defineRule'
+import { expandera, INDEX_SCHEMA, KOMPAKT_SCHEMA, type GenereradIndex, type KompaktFil } from './generatedFormat'
+import { lasGenereradJson } from './generatedFs'
 import {
   ALL_RULES,
   EDIEL_RULE_EDITION_DATA_HASH,
   EDIEL_RULE_EDITION_HASH,
+  EDIEL_RULE_FULL_DATA_HASH,
+  EDIEL_RULE_GENERATED_DATA_HASH,
   EDIEL_RULE_ID_COLLISIONS,
-  loadGeneratedRuleData,
 } from './index.generated'
 import { instant, isInstant, stockholmDatum, type Instant, type IsoDatum } from './tid'
 import { utvarderare } from './utvarderare/index'
@@ -59,19 +63,73 @@ const PER_STEG: ReadonlyMap<Steg, readonly Regel[]> = new Map(
   ]),
 )
 
-type Genererade = {
-  readonly regler: ReadonlyMap<string, Regel>
-  readonly perSteg: ReadonlyMap<Steg, readonly Regel[]>
-  readonly sorterade: readonly Regel[]
-  readonly alias: ReadonlyMap<string, readonly string[]>
-}
-
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value)
     for (const child of Object.values(value)) deepFreeze(child)
   }
   return value
+}
+
+type Index = {
+  readonly data: GenereradIndex
+  /** id → filens plats i data.filer (utan id som krockar med en handskriven regel) */
+  readonly filFor: ReadonlyMap<string, number>
+  readonly sorterade: readonly string[]
+}
+
+let INDEX: Index | null = null
+const FILER = new Map<number, ReadonlyMap<string, Regel>>()
+let ALIAS: ReadonlyMap<string, readonly string[]> | null = null
+
+/** generated/index.json, läst en gång. Fail closed om den inte hör till koden (EDIEL_RULE_GENERATED_DATA_HASH). */
+function index(): Index {
+  if (INDEX) return INDEX
+  const data = lasGenereradJson('index.json') as GenereradIndex
+  if (data?.schema !== INDEX_SCHEMA || !Array.isArray(data.filer)) throw new Error('ediel_rule_generated_invalid:index.json')
+  if (data.generatedDataHash !== EDIEL_RULE_GENERATED_DATA_HASH) {
+    throw new Error(`ediel_rule_generated_mismatch:${String(data.generatedDataHash)}≠${EDIEL_RULE_GENERATED_DATA_HASH}`)
+  }
+  const filFor = new Map<string, number>()
+  data.filer.forEach((fil, plats) => {
+    for (const id of fil.ids) {
+      if (REGLER.has(id)) continue // handskriven regel gäller (EDIEL_RULE_ID_COLLISIONS)
+      if (filFor.has(id)) throw new Error(`ediel_rule_duplicate:${id}`)
+      filFor.set(id, plats)
+    }
+  })
+  INDEX = { data, filFor, sorterade: Object.freeze([...filFor.keys()].sort()) }
+  return INDEX
+}
+
+/** Läser, expanderar, validerar och fryser en genererad fil en gång. */
+function fil(plats: number): ReadonlyMap<string, Regel> {
+  const cachad = FILER.get(plats)
+  if (cachad) return cachad
+  const { data } = index()
+  const post = data.filer[plats]
+  const kompakt = lasGenereradJson(post.fil) as KompaktFil
+  if (kompakt?.schema !== KOMPAKT_SCHEMA || kompakt.kategori !== post.kategori || !Array.isArray(kompakt.regler)) {
+    throw new Error(`ediel_rule_generated_invalid:${post.fil}`)
+  }
+  if (kompakt.regler.length !== post.ids.length || kompakt.regler.some((r, i) => r.i !== post.ids[i])) {
+    throw new Error(`ediel_rule_generated_mismatch:${post.fil}`)
+  }
+  const regler = new Map<string, Regel>()
+  for (const kompaktRegel of kompakt.regler) {
+    if (REGLER.has(kompaktRegel.i)) continue
+    const rule = expandera(kompaktRegel, kompakt, data.kalla)
+    const fel = validateRule(rule)
+    if (fel.length) throw new Error(`ediel_rule_invalid:${fel.join('; ')}`)
+    regler.set(rule.id, deepFreeze(rule))
+  }
+  FILER.set(plats, regler)
+  return regler
+}
+
+function genereradRegel(id: string): Regel | undefined {
+  const plats = index().filFor.get(id)
+  return plats === undefined ? undefined : fil(plats).get(id)
 }
 
 /** Regelns alias: de deklarerade och matris:<id> för varje matrisrad i perioderna. */
@@ -84,31 +142,17 @@ function laggTillAlias(alias: Map<string, string[]>, rule: Regel): void {
   }
 }
 
-let GENERERADE: Genererade | null = null
-
-/** Läser, validerar och fryser de genererade reglerna en gång. Fail closed: en ogiltig regel kastar. */
-function genererade(): Genererade {
-  if (GENERERADE) return GENERERADE
-  const regler = new Map<string, Regel>()
-  for (const fil of loadGeneratedRuleData()) {
-    for (const data of fil) {
-      const rule = data as Regel
-      if (REGLER.has(rule.id)) continue // handskriven regel gäller (EDIEL_RULE_ID_COLLISIONS)
-      const fel = validateRule(rule)
-      if (fel.length) throw new Error(`ediel_rule_invalid:${fel.join('; ')}`)
-      if (regler.has(rule.id)) throw new Error(`ediel_rule_duplicate:${rule.id}`)
-      regler.set(rule.id, deepFreeze(rule))
-    }
-  }
-  const sorterade = Object.freeze([...regler.values()].sort(byId))
-  const perSteg = new Map<Steg, readonly Regel[]>(
-    [...new Set(sorterade.map((rule) => rule.steg))].map((steg) => [steg, Object.freeze(sorterade.filter((rule) => rule.steg === steg))]),
-  )
+/** Aliasen för alla regler. Läser alla genererade filer första gången. */
+function aliasKarta(): ReadonlyMap<string, readonly string[]> {
+  if (ALIAS) return ALIAS
   const alias = new Map<string, string[]>()
-  for (const rule of [...SORTERADE, ...sorterade]) laggTillAlias(alias, rule)
+  for (const rule of SORTERADE) laggTillAlias(alias, rule)
+  index().data.filer.forEach((_post, plats) => {
+    for (const rule of fil(plats).values()) laggTillAlias(alias, rule)
+  })
   for (const lista of alias.values()) Object.freeze(lista.sort())
-  GENERERADE = { regler, perSteg, sorterade, alias }
-  return GENERERADE
+  ALIAS = alias
+  return ALIAS
 }
 
 /** Utgåvans hash: sha256 över regler, perioder och regelkällkod. Sparas med varje beslut. */
@@ -117,13 +161,22 @@ export function editionHash(): string {
 }
 
 /**
- * Datahash: sha256 över det som publiceras till SQL (regel-id, kategori, steg, scope,
- * helgflytt, utvardering, vidFel, kraverBilateral,
- * perioder och parametrar), för handskrivna och genererade regler.
- * Beredskapen jämför den med databasens utgåva.
+ * Datahash för utgåvan (schema gridex-ediel-rule-edition-data-v2): sha256 över
+ * - SQL-delmängden: regler som SQL kan läsa med param(), det vill säga regler med
+ *   en körbar utvärdering (inte matrisrad); i dag de handskrivna. Per regel: id,
+ *   kategori, steg, scope, helgflytt, utvardering, vidFel, kraverBilateral,
+ *   perioder och parametrar;
+ * - helhetens hash (fullDataHash): samma data för alla regler, också de genererade.
+ * Bara delmängden och helhetens hash publiceras i databasen. Beredskapen jämför
+ * databasens datahash med denna.
  */
 export function editionDataHash(): string {
   return EDIEL_RULE_EDITION_DATA_HASH
+}
+
+/** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade (schema gridex-ediel-rule-full-data-v1). */
+export function editionFullDataHash(): string {
+  return EDIEL_RULE_FULL_DATA_HASH
 }
 
 /** De handskrivna reglernas id (typade). Genererade id: allGeneratedRuleIds(). */
@@ -133,13 +186,13 @@ export function allRuleIds(): readonly RuleId[] {
 
 /** De genererade reglernas id, sorterade (utan id som krockar med en handskriven regel). */
 export function allGeneratedRuleIds(): readonly string[] {
-  return genererade().sorterade.map((rule) => rule.id)
+  return index().sorterade
 }
 
 /** Var regeln kommer ifrån. Kastar för okänt id. */
 export function ruleOrigin(id: string): Ursprung {
   if (REGLER.has(id)) return 'handskriven'
-  if (genererade().regler.has(id)) return 'genererad'
+  if (index().filFor.has(id)) return 'genererad'
   throw new Error(`ediel_rule_unknown:${id}`)
 }
 
@@ -153,13 +206,13 @@ export function ruleIdCollisions(): typeof EDIEL_RULE_ID_COLLISIONS {
  * Ett alias kan peka på flera regler; tom lista betyder okänt alias.
  */
 export function resolveRuleAlias(alias: string): readonly string[] {
-  return genererade().alias.get(alias) ?? []
+  return aliasKarta().get(alias) ?? []
 }
 
 export function getRule<I extends RuleId>(id: I): RegelAv<I>
 export function getRule(id: string): Regel
 export function getRule(id: string): Regel {
-  const rule = REGLER.get(id) ?? genererade().regler.get(id)
+  const rule = REGLER.get(id) ?? genereradRegel(id)
   if (!rule) throw new Error(`ediel_rule_unknown:${id}`)
   return rule
 }
@@ -207,7 +260,10 @@ function matchar(rule: Regel, scope: ScopeFilter): boolean {
 export function rulesForStage(steg: Steg, scope: ScopeFilter, at: Tidpunkt): readonly Regel[] {
   const datum = stockholmDatum(at)
   const handskrivna = scope.ursprung === 'genererad' ? [] : (PER_STEG.get(steg) ?? [])
-  const genererad = scope.ursprung === 'handskriven' ? [] : (genererade().perSteg.get(steg) ?? [])
+  const genererad =
+    scope.ursprung === 'handskriven'
+      ? []
+      : index().data.filer.flatMap((post, plats) => (post.steg.includes(steg) ? [...fil(plats).values()].filter((rule) => rule.steg === steg) : []))
   return [...handskrivna, ...genererad]
     .filter((rule) => matchar(rule, scope) && periodFor(rule.perioder, datum) !== null)
     .sort(byId)
