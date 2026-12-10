@@ -193,7 +193,7 @@
     {
       "fil": "process.utilts.01.json",
       "regler": 1229,
-      "sha256": "d5850a8ed87cd1a28bf0003a8e0159f2ac28c07549b29c02dee2b9f1322d1215"
+      "sha256": "b090c746334ee56db9e1117659af04e3bb7bc69821cf7c8a83beaf777ccfc1e2"
     },
     {
       "fil": "process.utilts-err.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "de89c15636992ee8cc4be2f978ff2b6ef83e5ad94739ea57dc0093fbf918f0e7"
+      "sha256": "8b350c7d7b207024e5a7e2196c215e3e4f90117f22b091496330f75d6fd09ceb"
     }
   ],
   "generator": {
@@ -247,8 +247,14 @@
     "versionsId": "regelmatris-v55-omg20-271b3b3921d6"
   },
   "overrides": {
-    "antal": 0,
-    "filer": [],
+    "antal": 2,
+    "filer": [
+      {
+        "antal": 2,
+        "fil": "lib/ediel/rules/overrides/bilaterala-utilts-manuella.json",
+        "sha256": "7f4d62ba530fa887ee794799f25d1f9700d3b93f11ba3d1d29e651fe211ff62c"
+      }
+    ],
     "utelamnade": []
   },
   "regler": {

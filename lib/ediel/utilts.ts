@@ -19,6 +19,7 @@ import { parseCanonicalEdifactAst } from '@/lib/ediel/core/canonicalEdifactAst'
 import type { CanonicalUtiltsTransaction } from '@/lib/ediel/utilts/canonicalObservationScope'
 import {utiltsDefaultAlphabetSegment} from '@/lib/ediel/utilts/errSourceCopy'
 import { canonicalVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import { e73GridAreaCode, e73InstallationDirection, e73RequestCodes } from '@/lib/ediel/utilts/e73RequestCodes'
 import {
   segmentComposite,
   segmentUntrimmedRaw,
@@ -444,22 +445,47 @@ function renderUtiltsSegments(input: {
   const resolutionMinutes = inferUtiltsResolution(payload)
   const readingType = inferUtiltsReadingType(payload)
   const segments: string[] = []
+  // E73: field 503 (SG6/RFF/C506/1153) names the requested message type: the
+  // explicit payload value, else the message code of the field-311 reference
+  // (23-<role>-<code>-<S|T>). Either way the canonical matrix must accept the
+  // reference for exactly that type, so a generic E73 reference or an E66
+  // route reused for S02 is refused. 223, 502, 509 and 513 mirror the expected
+  // reply (F-E73-BYGG), and 260a is the three-character grid area (G2-E73-260A).
+  const e73 = input.code === 'E73' ? (() => {
+    const requested = (getPayloadString(payload, 'requestedMessageCode')
+      || input.applicationReference.split('-')[2]
+      || '').trim().toUpperCase()
+    canonicalVerifiedUtiltsApplicationReference({
+      messageCode: 'E73',
+      requestedMessageCode: requested,
+      applicationReference: input.applicationReference,
+    })
+    return {
+      requested,
+      codes: e73RequestCodes(requested, input.applicationReference.split('-')[1] ?? ''),
+      gridArea: e73GridAreaCode(gridAreaId),
+      direction: e73InstallationDirection(siteType),
+    }
+  })() : null
 
   segments.push(`BGM+${input.code}::260+${sanitize(input.bgmReference)}+9+AB`)
   segments.push(`DTM+137:${formatDateTime203(new Date().toISOString())}:203`)
   segments.push(`DTM+735:?+0100:406`)
-  segments.push(`MKS+23+E02::260`)
-  segments.push(`RFF+TN:${sanitize(input.transactionReference)}`)
+  segments.push(`MKS+23+${e73 ? e73.codes.phase : 'E02'}::260`)
+  if (!e73) segments.push(`RFF+TN:${sanitize(input.transactionReference)}`)
   segments.push(`NAD+MS+${legalSender}:SVK:260`)
   segments.push(`NAD+MR+${legalReceiver}:SVK:260`)
   if (periodicDgi) segments.push(`NAD+DGI`)
+  if (e73) segments.push(`NAD+${e73.codes.subordinateRole}`)
 
   if (meterPointId) {
     segments.push(`IDE+24+${sanitize(input.transactionReference)}`)
     segments.push(`LOC+172+${meterPointId}::9`)
   }
 
-  if (gridAreaId) {
+  if (e73) {
+    segments.push(`LOC+239+${e73.gridArea}:SVK:260`)
+  } else if (gridAreaId) {
     segments.push(`LOC+239+${gridAreaId}:SVK:260`)
   }
 
@@ -471,7 +497,7 @@ function renderUtiltsSegments(input: {
   }
 
   const registration203 = formatDateTime203(registrationTime)
-  if (registration203) {
+  if (registration203 && !e73) {
     segments.push(`DTM+597:${registration203}:203`)
   }
 
@@ -493,24 +519,13 @@ function renderUtiltsSegments(input: {
     }
   }
 
-  if (input.code === 'E73') {
-    segments.push(`STS+7++E73::260`)
+  if (e73) {
+    segments.push(`STS+7++${e73.codes.reasonComposite}`)
     segments.push(`FTX+AAO+++${transactionReason}`)
     if (siteType) segments.push(`FTX+ZZZ+++${siteType}`)
-    // Field 503 (SG6/RFF/C506/1153) names the requested message type: the
-    // explicit payload value, else the message code of the field-311 reference
-    // (23-<role>-<code>-<S|T>). Either way the canonical matrix must accept the
-    // reference for exactly that type, so a generic E73 reference or an E66
-    // route reused for S02 is refused.
-    const requested = (getPayloadString(payload, 'requestedMessageCode')
-      || input.applicationReference.split('-')[2]
-      || '').trim().toUpperCase()
-    canonicalVerifiedUtiltsApplicationReference({
-      messageCode: 'E73',
-      requestedMessageCode: requested,
-      applicationReference: input.applicationReference,
-    })
-    segments.push(`RFF+${requested}`)
+    segments.push(`RFF+${e73.requested}`)
+    segments.push(`CCI+++E12::260`)
+    segments.push(`CAV+${e73.direction}::260`)
   }
 
   return segments
@@ -547,10 +562,11 @@ export async function buildUtiltsOutboundDraft(
 
   const senderEdielId = requireOutboundEdielId(input.senderEdielId, 'sender')
   const receiverEdielId = requireOutboundEdielId(input.receiverEdielId, 'receiver')
-  // IMP-04: UTILTS uses no sub-address. An empty registered value stays empty;
-  // an exactly registered value is preserved, and none is ever invented.
-  const senderSubAddress = input.senderSubAddress ?? null
-  const receiverSubAddress = input.receiverSubAddress ?? null
+  // IMP-04 och A-UTILTS-SUBADRESS: subadress i UNB 0008/0014 används inte för
+  // UTILTS med tillhörande APERAK (T 24.A r7 s. 24). En registrerad subadress
+  // skrivs alltså inte, och ingen hittas på.
+  const senderSubAddress = null
+  const receiverSubAddress = null
 
   const applicationReference =
     input.applicationReference ??

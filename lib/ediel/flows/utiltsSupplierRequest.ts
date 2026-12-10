@@ -3,6 +3,7 @@ import {dataRequestLegalParties} from '@/lib/ediel/sources/dataRequestLegalParti
 import { supabaseService } from '@/lib/supabase/service'
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from '@/lib/masterdata/db'
 import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
+import { e73TransactionReference } from '@/lib/ediel/utilts/e73RequestCodes'
 import { buildEdielInterchangeReference } from '@/lib/ediel/references'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { prodatDate203 } from '@/lib/ediel/prodat/render/dates'
@@ -322,6 +323,8 @@ export async function prepareAndQueueUtiltsE73(params: {
     periodStart:period.start,periodEnd:period.end,...legalParties})
   const operationId = dataRequest.operation_id ?? dataRequest.id
   const requestReference = `E73${dataRequest.id.replaceAll('-', '').toUpperCase()}`
+  // G2-E73-BGM-IDE: IDE (505) skiljer sig från BGM (203).
+  const transactionReference = e73TransactionReference(requestReference)
   const routeProfileId = text(routeContext.routeRuntime?.route_profile_id)
   const facilityId = text(site?.facility_id)
   const meterIdentifier = text(meteringPoint?.meter_point_id)
@@ -338,7 +341,7 @@ export async function prepareAndQueueUtiltsE73(params: {
     applicationReference, routeProfileId, communicationRouteId: routeContext.route.id,
     customerId: dataRequest.customer_id, customerSiteId: dataRequest.site_id, operationId,
     facilityId, meteringPointId: meterIdentifier, interchangeReference: buildEdielInterchangeReference(),
-    messageReference: '1', transactionReference: requestReference, idempotencyKey: `utilts-e73:${dataRequest.id}`,
+    messageReference: '1', transactionReference, idempotencyKey: `utilts-e73:${dataRequest.id}`,
     payload: {
       grid_owner_data_request_id: dataRequest.id,
       authorization_document_id: dataRequest.authorization_document_id ?? null,
@@ -393,7 +396,7 @@ export async function prepareAndQueueUtiltsE73(params: {
     routeDefaultMessageVersion: routeContext.defaultMessageVersion,
     applicationReference,
     externalReference: requestReference,
-    transactionReference: requestReference,
+    transactionReference,
     interchangeReference: intent.interchangeReference,
     messageReference: intent.messageReference,
     createdAt,
@@ -402,7 +405,8 @@ export async function prepareAndQueueUtiltsE73(params: {
       legalReceiverEdielId: sourceStructure.legalNetwork,
       meterPointId: meteringPoint?.meter_point_id ?? null,
       meteringPointId: meteringPoint?.meter_point_id ?? null,
-      gridAreaId: gridOwner?.owner_code ?? gridOwner?.ediel_id ?? null,
+      // G2-E73-260A: anläggningens nätområde (260a), inte nätägarens kod eller Ediel-id.
+      gridAreaId: site?.grid_area_code ?? null,
       requestedMessageCode,
       bilateralCapabilityVerified: true,
       bilateralCapabilityId,

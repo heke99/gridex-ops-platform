@@ -150,7 +150,8 @@ describe('ENV08 physical outbound payload and local UNB clocks', () => {
       .toContainEqual(['324', expected, '719'])
   })
 
-  it.each(['E66', 'E73'] as const)('converts the %s registration instant to the declared fixed CET clock', async code => {
+  // E73 skriver ingen DTM+597 (F-E73-BYGG, steg 11); bara E66 har registreringstid.
+  it.each(['E66'] as const)('converts the %s registration instant to the declared fixed CET clock', async code => {
     const original = input()
     const draft = await buildUtiltsOutboundDraft({ ...original, code,
       payload: { ...original.payload, quantity: code === 'E73' ? undefined : 5, registrationTime: '2026-07-02T00:30:00+02:00' } })

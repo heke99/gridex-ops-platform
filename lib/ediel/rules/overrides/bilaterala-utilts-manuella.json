@@ -1,0 +1,26 @@
+{
+  "overrides": [
+    {
+      "matrisId": "MSG-U-S07",
+      "granskare": ["steg 11 (rättningsplanen 2026-12-07)"],
+      "kalla": {
+        "dokument": "Regelmatris v55 och rättningsplanen 2026-12-07",
+        "avsnitt": "MSG-U-S07 kolumnen regel; RATTNINGSPLAN.md steg 11 (E74 och S07 blir regler med lage: manuell); beslut AP-B6",
+        "citat": "Tidsserie per objekt, TIM eller SCH, efter bilateral överenskommelse."
+      },
+      "motivering": "F-S07: S07 används bara efter bilateral överenskommelse och avgörs manuellt i varje fall (beslut AP-B6, samma som MSG-U-E74). Matrisraden MSG-U-S07 saknar hanteringen 'manuell' som MSG-U-E74 har; felet i matrisen är rapporterat i steg 11.",
+      "andring": { "lage": "manuell", "kraverBilateral": true }
+    },
+    {
+      "matrisId": "MSG-U-E74",
+      "granskare": ["steg 11 (rättningsplanen 2026-12-07)"],
+      "kalla": {
+        "dokument": "Ediel-anvisning UTILTS & APERAK E5SE5A (U 25.A-5)",
+        "avsnitt": "U 25.A-5 s. 28 (matrisrad MSG-U-E74)",
+        "citat": "Förfrågan av saknade validerade mätdata för aggregerade tidsserier (E74), dvs begäran om E31 eller S03."
+      },
+      "motivering": "F-E74: E74 används bara efter bilateral överenskommelse och avgörs manuellt (beslut AP-B6). Läget manuell kommer redan ur matrisen; overriden markerar kravet på bilateral överenskommelse.",
+      "andring": { "lage": "manuell", "kraverBilateral": true }
+    }
+  ]
+}
