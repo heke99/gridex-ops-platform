@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-10T11:13:53.302056+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48526392173",
-  "sha256": "103491ccd5edfe71cbac4737fe91cb4ff3bb306289d088f7d9eeac28f2ad6d6f",
-  "latest_migration": "20261208820100_ediel_s4_smtp_throttle_retention_bounds.sql",
-  "latest_migration_schema_effect": "Step-4 train #1362 over 449b76dd: capability fingerprint gates, requeue journal and wire references (20261208800000-20261208802000), certificate trust four eyes, CRL snapshots and plaintext alarm (20261208810000-20261208810100), mailbox lease heartbeat and drift alarms (20261208820000), SMTP throttle limits, waits and outbox fence, retention bounds (20261208820100)",
+  "generated_at": "2026-12-10T11:18:19.900991+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48527793592",
+  "sha256": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
+  "latest_migration": "20261208840000_ediel_ack_causality_receipt_second_precision.sql",
+  "latest_migration_schema_effect": "ACK F2 #1361 over 7c99ca55: 20261208840000 compares ACK causality at the receipt's whole-second INTERNALDATE precision in read_ack_source_before_basis_v1 and apply_before_committed_replay_v1 (function bodies only; no table, policy, grant or type change).",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "248e04449a095da6ee4395ba06f69f6148ae32ee",
-    "source_tree": "2fb6f1f6d50f26a5c8642f60dd3bb997b97b7c66",
+    "source_head": "316f03f6ff4044e9db02474d9dafe8f0790b633f",
+    "source_tree": "ab38d7b98c52ebfe9caba3c35f334bdad9288e3b",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 48526392173,
-    "workflow_job_id": 149082127767,
+    "workflow_run_id": 48527793592,
+    "workflow_job_id": 149086998461,
     "attempt": 1,
-    "artifact_id": 16400101455,
-    "artifact_name": "staff-schema-capture-248e04449a095da6ee4395ba06f69f6148ae32ee",
-    "artifact_archive_sha256": "db80b849806478e018c5f9f87585a5159db24d136cdb4b9ab011754abf20a53e",
-    "artifact_archive_bytes": 2388362,
-    "capture_receipt_sha256": "f825203d820d083b5f4391f0928195ae8714c798816bf06be2d7e171eadbf765",
+    "artifact_id": 16400482029,
+    "artifact_name": "staff-schema-capture-316f03f6ff4044e9db02474d9dafe8f0790b633f",
+    "artifact_archive_sha256": "97618bb0450a0c07b54b8fe340de34972b7641b7c3cd6f29c57e480a44b11be9",
+    "artifact_archive_bytes": 2370426,
+    "capture_receipt_sha256": "7a8de1a316594575029a5dabee2457686fc98498778575df0d88a8b44a3cfac2",
     "raw_output_sha256": {
-      "database.types.ts": "103491ccd5edfe71cbac4737fe91cb4ff3bb306289d088f7d9eeac28f2ad6d6f",
-      "schema.sql": "8f26b72f6d7d31a1c3c6a38fee3d026e22a146ec5a9731d3a28b2bd0e36729be",
-      "schema.fingerprint.json": "75854eb7caa1939f6ebc0b278731d85cdb3619de2015a400ddb857fec5634fb8"
+      "database.types.ts": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
+      "schema.sql": "38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a",
+      "schema.fingerprint.json": "4bbe9e5b24ff2ff4a4b5ea873000ade2e34288232776f24e364e9c88aa5ebd25"
     },
-    "schema_fingerprint": "c9489c57fff4d37cc6181bdb42b105ea00f6b3b885915b1d54a06a3bd0c71f9f",
-    "actual_capture_completed_at": "2026-12-10T11:13:53.302056+00:00",
+    "schema_fingerprint": "6c1fa4df103c499ff90d40c86f1cd18f83cae374b8d9ebcce8f960ddd69ede53",
+    "actual_capture_completed_at": "2026-12-10T11:18:19.900991+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,30 +2300,30 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1849,
-      "sha256": "3586c3111b1bce74d08c816c19a4340c2d316a20f78ab35231cebc2f459e0b1d"
+      "count": 1843,
+      "sha256": "b50b97905e96c69fb09c93bc6a2ec0b82b40651288e346b80aa37c5bff1c8cd7"
     }
   },
-  "pre_20261210_s4train1362_fea07_active_generated_outputs_origin": {
+  "pre_20261210_ackf2_1361_d841f_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "fea078cb8b14ad156db43e62f09792b57b54c73f",
-    "source_tree": "2d9863a036343b982c963dc3aee280ed48a6ef62",
+    "source_head": "d841f8a58b305d07a96b7a6fdecada73f2609c99",
+    "source_tree": "eb0b48a042bab2cb5b01b7974e8d39d3436fb5ff",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 48506776484,
-    "workflow_job_id": 149014567574,
+    "workflow_run_id": 48506298150,
+    "workflow_job_id": 149012947625,
     "attempt": 1,
-    "artifact_id": 16384562635,
-    "artifact_name": "staff-schema-capture-fea078cb8b14ad156db43e62f09792b57b54c73f",
-    "artifact_archive_sha256": "091e31e8d02a435046718e5283fcd04a38ee2d666a6a78c1e9865cd6483ea389",
-    "artifact_archive_bytes": 2388362,
-    "capture_receipt_sha256": "4afaf2406d15715b8f2aef7d104b2f3ffb508a95db79c5ee0c0403d04650ca90",
+    "artifact_id": 16385286240,
+    "artifact_name": "staff-schema-capture-d841f8a58b305d07a96b7a6fdecada73f2609c99",
+    "artifact_archive_sha256": "762cb157322d28367783b1db82457b00350482433846189ce791333063190e35",
+    "artifact_archive_bytes": 2370431,
+    "capture_receipt_sha256": "6ce913e5301fe64feebf702c82825ad98d613b6c6f4d5346b408ceb255c289e7",
     "raw_output_sha256": {
-      "database.types.ts": "103491ccd5edfe71cbac4737fe91cb4ff3bb306289d088f7d9eeac28f2ad6d6f",
-      "schema.sql": "8f26b72f6d7d31a1c3c6a38fee3d026e22a146ec5a9731d3a28b2bd0e36729be",
-      "schema.fingerprint.json": "75854eb7caa1939f6ebc0b278731d85cdb3619de2015a400ddb857fec5634fb8"
+      "database.types.ts": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
+      "schema.sql": "38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a",
+      "schema.fingerprint.json": "4bbe9e5b24ff2ff4a4b5ea873000ade2e34288232776f24e364e9c88aa5ebd25"
     },
-    "schema_fingerprint": "c9489c57fff4d37cc6181bdb42b105ea00f6b3b885915b1d54a06a3bd0c71f9f",
-    "actual_capture_completed_at": "2026-12-10T08:46:58.098305+00:00",
+    "schema_fingerprint": "6c1fa4df103c499ff90d40c86f1cd18f83cae374b8d9ebcce8f960ddd69ede53",
+    "actual_capture_completed_at": "2026-12-10T08:42:41.969433+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2334,11 +2334,11 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1849,
-      "sha256": "a7804514e38580f8bad829ea14b0bf20e155c4e6baab8fd9e07af872aee5d591"
+      "count": 1843,
+      "sha256": "97602e18ae7179ca185e72139faf44d11843d44baf083800ecf4067a7f157be9"
     }
   },
-  "pre_20261210_s4train1362_d9e7d_active_generated_outputs_origin": {
+  "pre_20261210_ackf2_1361_d9e7d_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "d9e7d1005766133bf4a5eb5d6a49da79480f2974",
     "source_tree": "416bf241417044fe90c70349696eec85657562b0",

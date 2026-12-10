@@ -196,7 +196,7 @@ export async function runInboundEdielMailEngine(
             return { edielMessageId, status: "processed" as const };
           } catch (error) {
             if (error instanceof E66RequestDeferred) return { edielMessageId, status: "deferred" as const };
-            return { edielMessageId, status: "failed" as const, error: error instanceof Error ? error.message : "Okänt fel" };
+            return { edielMessageId, status: "failed" as const, error: describeAutoProcessError(error) };
           }
         },
       );
@@ -221,7 +221,7 @@ export async function runInboundEdielMailEngine(
       limit: envInt("CUSTOMER_OPERATION_JOB_PROCESS_LIMIT", 20),
     });
   } catch (error) {
-    autoProcessErrors.push(`customer-operations: ${error instanceof Error ? error.message : "Okänt fel"}`);
+    autoProcessErrors.push(`customer-operations: ${describeAutoProcessError(error)}`);
   }
 
   const fetchedMessages = results.reduce((sum, item) => sum + item.fetched, 0);
@@ -277,4 +277,11 @@ export async function runInboundEdielMailEngine(
 
   await logInboundPollRun(result, input.environment ?? null, markSeen).catch(() => null);
   return result;
+}
+
+// PostgREST/RPC errors are plain objects, not Error instances; keep their message for the operator.
+export function describeAutoProcessError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  const message = error && typeof error === "object" ? (error as { message?: unknown }).message : null;
+  return typeof message === "string" && message.trim() ? message : "Okänt fel";
 }
