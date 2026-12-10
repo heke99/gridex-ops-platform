@@ -109,7 +109,15 @@ function preferPrimaryContact(contacts: CustomerContactRow[]): CustomerContactRo
 async function getCustomerRow(customerId:string,companyId?:string):Promise<CustomerRow|null>{
  let q=supabaseService.from('customers').select('*').eq('id',customerId)
  if(companyId)q=q.eq('company_id',companyId)
- const {data,error}=await q.maybeSingle();if(error)throw error;return (data??null) as CustomerRow|null
+ const {data,error}=await q.maybeSingle();if(error)throw error
+ if(!data)return null
+ // G2-SKYDDAD-ID: skyddad folkbokföring läses ur sin egen källa (samma bolag och kund);
+ // PRODAT-identiteten väljs i resolveSwedishProdatCustomerIdentity.
+ const row=data as CustomerRow&{company_id:string}
+ const skydd=await supabaseService.from('customer_protected_identities').select('grid_owner_customer_id,birth_date')
+  .eq('company_id',row.company_id).eq('customer_id',row.id).is('revoked_at',null).maybeSingle()
+ if(skydd.error)throw skydd.error
+ return (skydd.data?{...row,protected_identity:skydd.data}:row) as CustomerRow
 }
 async function getCustomerContacts(customerId:string,companyId?:string):Promise<CustomerContactRow[]>{
  let q=supabaseService.from('customer_contacts').select('*').eq('customer_id',customerId)

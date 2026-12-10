@@ -506,6 +506,7 @@
     "20261212520000_customer_legal_flow_gates.sql": "862a0956838dc9eb47211f804b82bb0577de50a8aba25d18fabe21b7b43578ea",
     "20261212530000_customer_legal_signing_notices_grid.sql": "dfcddc6c716cd42fbf440e75e52f5133ab59e6f6365a0c4531275b3699f8b995",
     "20261212540000_grid_agreement_rejection_structured_code.sql": "3d18a4ec50f7e04fde7bd6f72b2e9454f8bfffd07433f3022b45ce63931df013",
-    "20261213100000_ediel_z03c_send_while_possible.sql": "7ebe7923a146fb091d4c73b27bfd237b88e60a453e00bf3f476678632a0e7890"
+    "20261213100000_ediel_z03c_send_while_possible.sql": "7ebe7923a146fb091d4c73b27bfd237b88e60a453e00bf3f476678632a0e7890",
+    "20261213100100_customer_protected_identities.sql": "ea1a7e98ef9e4d1559022cdd8aa1310ff0b398d8fc8a169a4def789ca683e334"
   }
 }
