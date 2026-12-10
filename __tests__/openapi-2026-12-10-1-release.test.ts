@@ -165,7 +165,7 @@ describe('documentation release 2026-12-10.1', () => {
 })
 
 describe('the documented x-request-id matches the real routes', () => {
-  it('Customer Portal JSON: body and X-Request-ID are server-issued; the valid client value only reaches the request log', async () => {
+  it('Customer Portal JSON: body and X-Request-ID are server-issued; the log uses the same id and keeps the valid client value only as correlation', async () => {
     const description = await requestIdDescription('customer-portal-v1')
     expect(description).toContain('request_id in every JSON body (including errors) and X-Request-ID on JSON responses are always issued by the server')
     expect(description).toContain('only recorded for support correlation in the Gridex request log, where it can differ from the returned request_id')
@@ -176,7 +176,9 @@ describe('the documented x-request-id matches the real routes', () => {
     expect(body.request_id).toMatch(UUID)
     expect(response.headers.get('X-Request-ID')).toBe(body.request_id)
     expect(body.request_id).not.toBe(CLIENT_ID)
-    expect(await loggedRequestIds()).toEqual([CLIENT_ID])
+    // The log row carries the returned server id; the client value is kept for correlation only.
+    expect(await loggedRequestIds()).toEqual([body.request_id])
+    expect(io.logged.map(row => (row.metadata as Json).client_request_id)).toEqual([CLIENT_ID])
   })
 
   it('Customer Portal support attachment download: X-Request-ID echoes only a valid client value', async () => {
@@ -186,6 +188,7 @@ describe('the documented x-request-id matches the real routes', () => {
     const valid = await supportAttachmentFile(customerRequest(path), params())
     expect(valid.status).toBe(200)
     expect(valid.headers.get('X-Request-ID')).toBe(CLIENT_ID)
+    expect(await loggedRequestIds()).toEqual([CLIENT_ID])
     for (const value of ['x'.repeat(129), '<script>', null]) {
       const response = await supportAttachmentFile(customerRequest(path, value), params())
       expect(response.status).toBe(200)

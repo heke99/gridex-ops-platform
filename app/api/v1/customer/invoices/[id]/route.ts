@@ -144,7 +144,9 @@ async function profiledGET(request: NextRequest, contextInput: { params: Promise
     const safeDocuments = matchingDocuments.map(document =>
       retired.has(document.id) ? { ...document, public_url: null } : document)
 
-    const response = customerPortalJson({
+    // Log first: it issues the server request id that customerPortalJson returns.
+    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { invoice_reference: id } })
+    return customerPortalJson({
       data: {
         invoice: publicPortalInvoice(context.client.company_id, invoice),
         lines: lines.map((line) => ({
@@ -166,8 +168,6 @@ async function profiledGET(request: NextRequest, contextInput: { params: Promise
         ),
       },
     })
-    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, metadata: { invoice_reference: id } })
-    return response
   } catch (error) {
     return handleCustomerPortalRouteError({ request, client: context.client, startedAt: context.startedAt, error })
   }

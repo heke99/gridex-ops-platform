@@ -230,6 +230,16 @@ describe('customer portal invoice detail API', () => {
     expect((await result.json()).data.invoice).toMatchObject({ amount_inc_vat: 950, credited_amount: null, remaining_amount: null })
   })
 
+  it('logs the same server request id that a successful response returns', async () => {
+    const result = await GET(new NextRequest(`https://portal.example.test/api/v1/customer/invoices/${invoiceReference}`,
+      { headers: { 'x-request-id': 'client.req-7' } }), { params: Promise.resolve({ id: invoiceReference }) })
+    expect(result.status).toBe(200)
+    const header = result.headers.get('X-Request-ID')
+    expect(header).toMatch(/^[0-9a-f-]{36}$/)
+    expect((await result.json()).request_id).toBe(header)
+    expect(io.requestLog).toMatchObject([{ status_code: 200, request_id: header, metadata: { client_request_id: 'client.req-7' } }])
+  })
+
   it('audits the same 404 and error code that the route returns', async () => {
     const result = await readInvoice('missing-invoice')
 

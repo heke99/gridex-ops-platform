@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { CUSTOMER_ASSERTION_HEADER, gateCustomerAssertion } from '@/lib/customer-portal/customerAssertion'
 import { NextRequest, NextResponse } from 'next/server'
 import {
+  bindIntegrationApiResponseRequestId,
   currentIntegrationApiResponseContext,
   logIntegrationApiRequest,
   requireIntegrationApiAccess,
@@ -14,6 +15,7 @@ import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/website
 import { canonicalApiError, normalizeApiBlockers } from '@/lib/api/apiError'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
+import { validClientRequestId } from '@/lib/api/requestId'
 
 export type LinkedPortalIdentity = {
   id: string | null
@@ -54,7 +56,7 @@ export function customerPortalJson<T>(body: T, init: ResponseInit = {}) {
       ? record.request_id
       : typeof errorRecord?.request_id === 'string'
         ? errorRecord.request_id
-        : randomUUID()
+        : currentIntegrationApiResponseContext()?.requestId ?? randomUUID()
   const correlationId =
     typeof record?.correlation_id === 'string'
       ? record.correlation_id
@@ -351,18 +353,23 @@ export async function logCustomerPortalSuccess(input: {
   metadata?: Record<string, unknown>
   /** The HTTP status actually returned; defaults to 200. */
   statusCode?: number
-  /** The request ID actually returned; defaults to the inbound header. */
+  /** The request ID actually returned; defaults to a server-issued id reused by customerPortalJson. */
   requestId?: string | null
 }) {
+  // Synchronous before the first await so the id reaches the caller's response context.
+  const requestId = input.requestId || randomUUID()
+  if (!input.requestId) bindIntegrationApiResponseRequestId(requestId)
+  const clientRequestId = validClientRequestId(input.request.headers)
   await logIntegrationApiRequest({
     client: input.client,
     request: input.request,
     statusCode: input.statusCode ?? 200,
-    ...(input.requestId ? { requestId: input.requestId } : {}),
+    requestId,
     startedAt: input.startedAt,
     metadata: {
       result_count: input.resultCount ?? null,
       ...(input.metadata ?? {}),
+      ...(clientRequestId !== null ? { client_request_id: clientRequestId } : {}),
     },
   })
 }
