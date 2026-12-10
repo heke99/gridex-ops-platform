@@ -222,8 +222,14 @@ function isEdifactMimeContent(contentType: string): boolean {
 }
 
 export function sanitizeMimeToken(value: string | null | undefined, fallback = 'edifact'): string {
-  const cleaned = sanitizeMimeHeader(value, fallback).replace(/[^A-Za-z0-9._-]/g, '_')
-  return cleaned.length > 0 ? cleaned : fallback
+  // Beslut E48 (G-E48-MIME-FILNAMN): egna filnamn använder bara A-Z, a-z, -, _
+  // och punkt, och punkt står inte först (T 24.A r7 Bil. A.1.3, rekommendation).
+  const cleaned = sanitizeMimeHeader(value, fallback)
+    .replace(/[^A-Za-z._-]+/g, '')
+    .replace(/_{2,}/g, '_')
+    .replace(/_+\./g, '.')
+    .replace(/^\.+/, '')
+  return /[A-Za-z]/.test(cleaned) ? cleaned : fallback
 }
 
 export function buildInnerEdifactMimeForSmime(params: {

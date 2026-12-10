@@ -183,17 +183,17 @@
     {
       "fil": "process.prodat.04.json",
       "regler": 1795,
-      "sha256": "001aee5ecbf83f80c1b7c5547412f4ca6e4c4c8dbee5325b73b0978f4296f86d"
+      "sha256": "e02630e81a7b7825a38c6d8c86fe3e4de96dbeb568b26b76013b2489b71a7672"
     },
     {
       "fil": "process.prodat.05.json",
-      "regler": 293,
-      "sha256": "39eae77168ee9b420ac1e1a71f2f2d4d2b0e6696484c01e563557bf62c745040"
+      "regler": 292,
+      "sha256": "7bc520110ca983cd0dddfe8133c29cd83b06512e043c0da11114fce0b4e9cb1e"
     },
     {
       "fil": "process.utilts.01.json",
-      "regler": 1229,
-      "sha256": "b090c746334ee56db9e1117659af04e3bb7bc69821cf7c8a83beaf777ccfc1e2"
+      "regler": 1227,
+      "sha256": "78c21132fa31b81748c753b3500d1bdd32b752f4e49273e25fedb261aa49cfd4"
     },
     {
       "fil": "process.utilts-err.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "8b350c7d7b207024e5a7e2196c215e3e4f90117f22b091496330f75d6fd09ceb"
+      "sha256": "125af8724ad3d0bf297160300ab13a5ed654c633db8ff3758cb584c36b038f75"
     }
   ],
   "generator": {
@@ -247,38 +247,32 @@
     "versionsId": "regelmatris-v55-omg20-271b3b3921d6"
   },
   "overrides": {
-    "antal": 2,
-    "filer": [
-      {
-        "antal": 2,
-        "fil": "lib/ediel/rules/overrides/bilaterala-utilts-manuella.json",
-        "sha256": "7f4d62ba530fa887ee794799f25d1f9700d3b93f11ba3d1d29e651fe211ff62c"
-      }
-    ],
+    "antal": 0,
+    "filer": [],
     "utelamnade": []
   },
   "regler": {
-    "antal": 35126,
+    "antal": 35123,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
       "ankare": 8423,
-      "befintligt_id": 26703
+      "befintligt_id": 26700
     },
-    "matrisrader": 39942,
+    "matrisrader": 39939,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
       "falt": 22348,
       "frist": 16,
       "kodlista": 1477,
       "kvittens": 1048,
-      "process": 10181,
+      "process": 10178,
       "version": 56
     },
     "perioderPerSakerhet": {
       "BESLUT": 70,
       "GRIDEX": 963,
-      "HÄRLEDD": 7549,
-      "KÄLLA": 31352,
+      "HÄRLEDD": 7547,
+      "KÄLLA": 31351,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4252
@@ -1610,6 +1604,14 @@
       "regel": "UTILTS-MOTT-530B-FRAMTID"
     },
     {
+      "matrisId": "MSG-U-S07",
+      "regel": "MSG-U-S07"
+    },
+    {
+      "matrisId": "MSG-U-E74",
+      "regel": "MSG-U-E74"
+    },
+    {
       "matrisId": "VD01-CAL",
       "regel": "Z04L-FRIST"
     },
@@ -1652,6 +1654,10 @@
     {
       "matrisId": "TF-26",
       "regel": "BRP-BORTFALL-FRIST"
+    },
+    {
+      "matrisId": "TE-09",
+      "regel": "Z13-UPPREPNING-FRIST"
     },
     {
       "matrisId": "FT-04",

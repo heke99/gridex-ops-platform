@@ -61,6 +61,7 @@ import regel_Z03LK_SANDFONSTER from './frist/Z03LK-SANDFONSTER'
 import regel_Z04L_FRIST from './frist/Z04L-FRIST'
 import regel_Z06F_MATMETOD_FRIST from './frist/Z06F-MATMETOD-FRIST'
 import regel_Z10M_FRIST from './frist/Z10M-FRIST'
+import regel_Z13_UPPREPNING_FRIST from './frist/Z13-UPPREPNING-FRIST'
 import regel_Z13V_STARTFONSTER from './frist/Z13V-STARTFONSTER'
 import regel_Z13VH_PERIODFONSTER from './frist/Z13VH-PERIODFONSTER'
 import regel_Z14_SVAR_FRIST from './frist/Z14-SVAR-FRIST'
@@ -78,6 +79,8 @@ import regel_UTILTS_MOTT_506_3055 from './kodlista/UTILTS-MOTT-506-3055'
 import regel_UTILTS_MOTT_506_KOD from './kodlista/UTILTS-MOTT-506-KOD'
 import regel_UTILTS_MOTT_511_7143 from './kodlista/UTILTS-MOTT-511-7143'
 import regel_ACK_FRIST_30MIN from './kvittens/ACK-FRIST-30MIN'
+import regel_MSG_U_E74 from './process/MSG-U-E74'
+import regel_MSG_U_S07 from './process/MSG-U-S07'
 import regel_CONTRL_VERSION from './version/CONTRL-VERSION'
 import regel_PRODAT_VERSION_MOTTAG from './version/PRODAT-VERSION-MOTTAG'
 import regel_PRODAT_VERSION_SAND from './version/PRODAT-VERSION-SAND'
@@ -143,6 +146,7 @@ export const ALL_RULES = [
   regel_Z04L_FRIST,
   regel_Z06F_MATMETOD_FRIST,
   regel_Z10M_FRIST,
+  regel_Z13_UPPREPNING_FRIST,
   regel_Z13V_STARTFONSTER,
   regel_Z13VH_PERIODFONSTER,
   regel_Z14_SVAR_FRIST,
@@ -160,6 +164,8 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_506_KOD,
   regel_UTILTS_MOTT_511_7143,
   regel_ACK_FRIST_30MIN,
+  regel_MSG_U_E74,
+  regel_MSG_U_S07,
   regel_CONTRL_VERSION,
   regel_PRODAT_VERSION_MOTTAG,
   regel_PRODAT_VERSION_SAND,
@@ -171,13 +177,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '810660affa66f38193cc15f7b12af9c6cdd3faa6796e222476b49169c2f02fef'
+export const EDIEL_RULE_EDITION_HASH = '247eecc2df070e238c07bfb98bc9c67f34ed0a6aa4a798e948f368764960b4c5'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
-export const EDIEL_RULE_GENERATED_DATA_HASH = 'e8e8d1cbf66b5de89b5d06878a78c95618d72793ee5a24d837efffc76db4a844'
+export const EDIEL_RULE_GENERATED_DATA_HASH = '07a112503950d0dab0a3b9083cc198a6eb8e032845e42cee392c5310a82a4b24'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '2fbf2199d3bb243bb27949cb00c352bfb63b9ee97663ee23362af4bd6a07962b'
+export const EDIEL_RULE_FULL_DATA_HASH = '80955382acac7373e399cf80c3d146b7a505731a002215c17f4d27a5922723a1'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '5df0ab82115683faaead63d8855fd08a7fcf7d0de421b750383a3ab421a6c395'
+export const EDIEL_RULE_EDITION_DATA_HASH = '2da2e5203a08e0db9578fff0ec0785a132862acb8e21b0a022f3e30b9519ca38'

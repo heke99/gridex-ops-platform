@@ -547,9 +547,9 @@ describe('rulesForStage', () => {
     // Spår 6a (version och sändfönster) och spår 6c (kodlistekontroller när Gridex bygger Z03, Z09 och Z13, läge logg).
     expect(ids(rulesForStage('sandning', h, at))).toEqual([
       'PRODAT-SAND-Z03-217-KOD', 'PRODAT-SAND-Z09-217-KOD', 'PRODAT-SAND-Z13-222-KOD', 'PRODAT-SAND-Z13-506-KOD',
-      'PRODAT-VERSION-SAND', 'Z03C-SANDFONSTER-L', 'Z03C-SANDFONSTER-LK', 'Z03L-SANDFONSTER', 'Z03LK-SANDFONSTER', 'Z13V-STARTFONSTER', 'Z13VH-PERIODFONSTER',
+      'PRODAT-VERSION-SAND', 'Z03C-SANDFONSTER-L', 'Z03C-SANDFONSTER-LK', 'Z03L-SANDFONSTER', 'Z03LK-SANDFONSTER', 'Z13-UPPREPNING-FRIST', 'Z13V-STARTFONSTER', 'Z13VH-PERIODFONSTER',
     ])
-    expect(ids(rulesForStage('sandning', { ...h, familj: 'PRODAT', variant: 'Z13VH', roll: 'DGI' }, at))).toEqual(['PRODAT-SAND-Z13-222-KOD', 'PRODAT-SAND-Z13-506-KOD', 'PRODAT-VERSION-SAND', 'Z13VH-PERIODFONSTER'])
+    expect(ids(rulesForStage('sandning', { ...h, familj: 'PRODAT', variant: 'Z13VH', roll: 'DGI' }, at))).toEqual(['PRODAT-SAND-Z13-222-KOD', 'PRODAT-SAND-Z13-506-KOD', 'PRODAT-VERSION-SAND', 'Z13-UPPREPNING-FRIST', 'Z13VH-PERIODFONSTER'])
   })
 
   it('tar med genererade regler utan filter, i id-ordning', () => {
