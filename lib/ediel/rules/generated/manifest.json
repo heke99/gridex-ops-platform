@@ -192,8 +192,8 @@
     },
     {
       "fil": "process.utilts.01.json",
-      "regler": 1227,
-      "sha256": "78c21132fa31b81748c753b3500d1bdd32b752f4e49273e25fedb261aa49cfd4"
+      "regler": 1226,
+      "sha256": "a41935796386f01a3c711e6b7d3ae54540dd83fb2385ca305663a86fb0d707c4"
     },
     {
       "fil": "process.utilts-err.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "4e5db4d62df809352bbc5f54f90b041d943938c635fa684d67c3b37055f9dcc2"
+      "sha256": "8dc6ca15cf164f903b4ac0bcbd62cca1af9d3ae84fa52d9b2ed04d6283808289"
     }
   ],
   "generator": {
@@ -252,27 +252,27 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35121,
+    "antal": 35120,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
       "ankare": 8420,
-      "befintligt_id": 26701
+      "befintligt_id": 26700
     },
-    "matrisrader": 39937,
+    "matrisrader": 39936,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
       "falt": 22348,
       "frist": 16,
       "kodlista": 1475,
       "kvittens": 1048,
-      "process": 10178,
+      "process": 10177,
       "version": 56
     },
     "perioderPerSakerhet": {
       "BESLUT": 70,
       "GRIDEX": 963,
       "HÄRLEDD": 7547,
-      "KÄLLA": 31349,
+      "KÄLLA": 31348,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4252
@@ -1814,6 +1814,10 @@
     {
       "matrisId": "UTILTS-E73-S02",
       "regel": "UTILTS-MOTT-502-TYP"
+    },
+    {
+      "matrisId": "UTILTS-E73-MONTH-NO-REPORT",
+      "regel": "E73-TIDIGAST-FRIST"
     },
     {
       "matrisId": "R-S02-311-004",
