@@ -165,7 +165,8 @@ describe('utgåvan i migreringarna', () => {
         expect(editionDataHashOf(andrade), `${id}: ${falt}`).not.toBe(editionDataHash())
       }
     }
-  })
+    // Hashen omfattar de genererade reglerna (lib/ediel/rules/generated), cirka 36 000 regler.
+  }, 60_000)
 })
 
 describe('TS och SQL ger samma parametrar runt periodgränser', () => {

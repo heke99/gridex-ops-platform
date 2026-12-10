@@ -13,7 +13,7 @@ const { checkEdielRuleRegistry, checkSources } = require('../scripts/check-ediel
 }
 const { editionHashOf, loadRules } = require('../scripts/generate-ediel-rule-index.cjs') as {
   editionHashOf: (rules: readonly unknown[], sources: unknown) => string
-  loadRules: (root: string) => { sources: unknown }
+  loadRules: (root: string) => { sources: unknown; entries: Array<{ rule: { id: string }; genererad?: boolean }> }
 }
 
 const ROOT = path.resolve(__dirname, '..')
@@ -385,14 +385,18 @@ describe('toInstant', () => {
 })
 
 describe('editionHash', () => {
-  const sources = loadRules(ROOT).sources
+  const { sources, entries } = loadRules(ROOT)
+  // Utgåvan omfattar handskrivna och genererade regler (lib/ediel/rules/generated).
+  const genererade = entries.filter((entry) => entry.genererad).map((entry) => entry.rule)
+  const alla = [...ALL_RULES, ...genererade]
 
   it('täcker regler, perioder och källkod och är deterministisk', () => {
     expect(editionHash()).toMatch(/^[0-9a-f]{64}$/)
-    expect(editionHashOf(ALL_RULES, sources)).toBe(editionHash())
-    expect(editionHashOf([...ALL_RULES].reverse(), sources)).toBe(editionHash())
-    const changed = ALL_RULES.map((rule) =>
-      rule.id === ACK ? { ...rule, perioder: [{ ...rule.perioder[0], params: { langd: 31, enhet: 'minuter' } }] } : rule,
+    expect(editionHashOf(alla, sources)).toBe(editionHash())
+    expect(editionHashOf([...alla].reverse(), sources)).toBe(editionHash())
+    expect(editionHashOf(ALL_RULES, sources)).not.toBe(editionHash())
+    const changed = alla.map((rule) =>
+      rule.id === ACK ? { ...rule, perioder: [{ ...(rule as (typeof ALL_RULES)[number]).perioder[0], params: { langd: 31, enhet: 'minuter' } }] } : rule,
     )
     expect(editionHashOf(changed, sources)).not.toBe(editionHash())
     const files = sources as [string, string][]
@@ -406,7 +410,7 @@ describe('editionHash', () => {
       ]),
     )
     const evaluateChanged = files.map(([file, hash]) => [file, file.endsWith(`${Z04L}.ts`) ? '0'.repeat(64) : hash])
-    expect(editionHashOf(ALL_RULES, evaluateChanged)).not.toBe(editionHash())
+    expect(editionHashOf(alla, evaluateChanged)).not.toBe(editionHash())
   })
 })
 
@@ -527,14 +531,27 @@ describe('evaluateRule', () => {
 describe('rulesForStage', () => {
   const at = '2026-12-31T12:00:00+01:00'
 
+  // De handskrivna reglerna (ursprung: handskriven); de genererade prövas i ediel-rules-generated.test.ts.
   it('väljer regler efter steg, scope och giltighet', () => {
     const ids = (rules: readonly { id: string }[]) => rules.map((rule) => rule.id)
-    expect(ids(rulesForStage('bevakning', { familj: 'PRODAT', variant: 'Z04L', roll: 'DDQ', riktning: 'tar_emot' }, at))).toEqual([Z04L])
-    expect(ids(rulesForStage('bevakning', { familj: 'PRODAT', roll: 'DGI' }, at))).toEqual([])
-    expect(ids(rulesForStage('bevakning', { riktning: 'skickar' }, at))).toEqual([])
-    expect(ids(rulesForStage('bevakning', {}, '2025-06-01T12:00:00+02:00'))).toEqual([])
-    expect(ids(rulesForStage('kvittens', { familj: 'APERAK', riktning: 'skickar', roll: 'OMBUD' }, at))).toEqual([ACK])
-    expect(ids(rulesForStage('sandning', {}, at))).toEqual([])
+    const h = { ursprung: 'handskriven' } as const
+    expect(ids(rulesForStage('bevakning', { ...h, familj: 'PRODAT', variant: 'Z04L', roll: 'DDQ', riktning: 'tar_emot' }, at))).toEqual([Z04L])
+    expect(ids(rulesForStage('bevakning', { ...h, familj: 'PRODAT', roll: 'DGI' }, at))).toEqual([])
+    expect(ids(rulesForStage('bevakning', { ...h, riktning: 'skickar' }, at))).toEqual([])
+    expect(ids(rulesForStage('bevakning', h, '2025-06-01T12:00:00+02:00'))).toEqual([])
+    expect(ids(rulesForStage('kvittens', { ...h, familj: 'APERAK', riktning: 'skickar', roll: 'OMBUD' }, at))).toEqual([ACK])
+    expect(ids(rulesForStage('sandning', h, at))).toEqual([])
+  })
+
+  it('tar med genererade regler utan filter, i id-ordning', () => {
+    const ids = (rules: readonly { id: string }[]) => rules.map((rule) => rule.id)
+    const alla = ids(rulesForStage('bevakning', { familj: 'PRODAT', variant: 'Z04L', roll: 'DDQ', riktning: 'tar_emot' }, at))
+    expect(alla).toContain(Z04L)
+    expect(alla.length).toBeGreaterThan(1)
+    expect(alla).toEqual([...alla].sort())
+    const genererade = ids(rulesForStage('bevakning', { ursprung: 'genererad', familj: 'PRODAT', variant: 'Z04L', roll: 'DDQ', riktning: 'tar_emot' }, at))
+    expect(genererade).not.toContain(Z04L)
+    expect([...genererade, Z04L].sort()).toEqual(alla)
   })
 })
 

@@ -12,7 +12,8 @@ import { utvarderare } from './utvarderare/index'
 export type { Instant, IsoDatum, Tidpunkt } from './tid'
 
 // Tillåtna värden finns både som typer och som frysta listor för validering vid körning.
-export const SAKERHETER = Object.freeze(['KÄLLA', 'HÄRLEDD', 'BESLUT', 'GRIDEX'] as const)
+// LUCKA: källan stöder inget val; en period med LUCKA måste ha läget manuell.
+export const SAKERHETER = Object.freeze(['KÄLLA', 'HÄRLEDD', 'BESLUT', 'GRIDEX', 'LUCKA'] as const)
 export type Sakerhet = (typeof SAKERHETER)[number]
 export type Roll = 'DDQ' | 'DGI' | 'OMBUD'
 export const RIKTNINGAR = Object.freeze(['skickar', 'tar_emot', 'bada'] as const)
@@ -40,7 +41,7 @@ export type Kalla = {
   /** Matrisradens `id` (kolumnen id i v54-exporten) som citatet är hämtat ur. */
   readonly matrisId?: string
   /** Matriskolumnen som citatet är hämtat ur; standard är kalla_citat. */
-  readonly matrisFalt?: 'kalla_citat' | 'regel'
+  readonly matrisFalt?: 'kalla_citat' | 'regel' | 'sakerhet_grund'
   /** Repo-relativ sökväg till dokumentet när källan inte är en matrisrad (t.ex. ägarbeslut i planen). */
   readonly fil?: string
 }
@@ -107,6 +108,11 @@ export type Regel = {
   /** Krävs för regler med frister i dagar. */
   readonly helgflytt?: Helgflytt
   readonly utvardering: Utvardering
+  /**
+   * Alias med namnrymd: mp: (masterplanens ID), key:, err:, matris: (matrisradens id)
+   * och befintligt: (matrisens befintligt_id). Ett alias kan peka på flera regler.
+   */
+  readonly alias?: readonly string[]
 }
 
 // Regler som skapats med defineRule. Generatorn och registerkontrollen frågar
@@ -115,6 +121,7 @@ const DEFINIERADE = new WeakSet<object>()
 
 const ID_MONSTER = /^[A-Z0-9][A-Z0-9-]*$/
 const DAGENHETER = new Set(['kalenderdagar', 'arbetsdagar'])
+const ALIAS_MONSTER = /^(mp|key|err|matris|befintligt):\S+$/
 
 export function isDefinedRule(value: unknown): value is Regel {
   return typeof value === 'object' && value !== null && DEFINIERADE.has(value)
@@ -148,6 +155,11 @@ export function validateRule(rule: Regel): string[] {
   if (!rule.scope?.familj?.length || !rule.scope.roller?.length || !rule.scope.meddelanden?.length) {
     fel.push(`${id}: scope saknar familj, meddelanden eller roller`)
   }
+  if (rule.alias !== undefined) {
+    if (!Array.isArray(rule.alias) || rule.alias.some((a) => typeof a !== 'string' || !ALIAS_MONSTER.test(a))) {
+      fel.push(`${id}: alias ska ha en namnrymd (mp:, key:, err:, matris: eller befintligt:)`)
+    } else if (new Set(rule.alias).size !== rule.alias.length) fel.push(`${id}: alias förekommer flera gånger`)
+  }
   const perioder = rule.perioder ?? []
   if (perioder.length === 0) fel.push(`${id}: perioder saknas`)
   const utv = rule.utvardering ? utvarderare(rule.utvardering.typ) : null
@@ -159,6 +171,7 @@ export function validateRule(rule: Regel): string[] {
     if (kallor.some(kallaSaknas)) fel.push(`${namn} saknar källa`)
     if (!iLista(SAKERHETER, period.sakerhet)) fel.push(`${namn} har okänd säkerhet ${String(period.sakerhet)}`)
     if (!iLista(LAGEN, period.lage)) fel.push(`${namn} har okänt läge ${String(period.lage)}`)
+    if (period.sakerhet === 'LUCKA' && period.lage !== 'manuell') fel.push(`${namn} har säkerheten LUCKA men inte läget manuell`)
     for (const avvikelse of period.avvikelser ?? []) {
       if (tom(avvikelse.vad) || tom(avvikelse.beslut) || tom(avvikelse.motivering)) fel.push(`${namn} har en ofullständig avvikelse`)
       if (!avvikelse.kallor?.length) fel.push(`${namn} har en avvikelse utan källor`)

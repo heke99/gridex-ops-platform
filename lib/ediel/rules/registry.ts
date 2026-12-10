@@ -1,9 +1,20 @@
 // Ediel-regelregistret: enda läsvägen till regler, perioder och parametrar.
 // Registret tar alltid emot en uttrycklig tidpunkt (`at`) och läser aldrig klockan.
 // Perioden väljs efter kalenderdatumet i Stockholm för `at`.
+//
+// Två slags regler: handskrivna (<kategori>/<ID>.ts, ALL_RULES) och genererade ur
+// regelmatrisen (generated/*.json, scripts/generate-ediel-rules.cjs). De genererade
+// läses lat, första gången de behövs, och valideras och fryses då. Vid ID-krock
+// gäller den handskrivna regeln (krocken står i EDIEL_RULE_ID_COLLISIONS).
 
-import type { Familj, Kalla, Period, Regel, Riktning, Roll, Steg, Utfall, VidFel } from './defineRule'
-import { ALL_RULES, EDIEL_RULE_EDITION_DATA_HASH, EDIEL_RULE_EDITION_HASH } from './index.generated'
+import { validateRule, type Familj, type Kalla, type Period, type Regel, type Riktning, type Roll, type Steg, type Utfall, type VidFel } from './defineRule'
+import {
+  ALL_RULES,
+  EDIEL_RULE_EDITION_DATA_HASH,
+  EDIEL_RULE_EDITION_HASH,
+  EDIEL_RULE_ID_COLLISIONS,
+  loadGeneratedRuleData,
+} from './index.generated'
 import { instant, isInstant, stockholmDatum, type Instant, type IsoDatum } from './tid'
 import { utvarderare } from './utvarderare/index'
 
@@ -25,12 +36,16 @@ export type RegelResultat = {
   readonly vidFel: VidFel
 }
 
+export type Ursprung = 'handskriven' | 'genererad'
+
 export type ScopeFilter = {
   familj?: Familj
   meddelande?: string
   variant?: string
   roll?: Roll
   riktning?: Exclude<Riktning, 'bada'>
+  /** Bara handskrivna eller bara genererade regler. Utan filter: båda. */
+  ursprung?: Ursprung
 }
 
 const byId = (a: Regel, b: Regel) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
@@ -44,6 +59,58 @@ const PER_STEG: ReadonlyMap<Steg, readonly Regel[]> = new Map(
   ]),
 )
 
+type Genererade = {
+  readonly regler: ReadonlyMap<string, Regel>
+  readonly perSteg: ReadonlyMap<Steg, readonly Regel[]>
+  readonly sorterade: readonly Regel[]
+  readonly alias: ReadonlyMap<string, readonly string[]>
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const child of Object.values(value)) deepFreeze(child)
+  }
+  return value
+}
+
+/** Regelns alias: de deklarerade och matris:<id> för varje matrisrad i perioderna. */
+function laggTillAlias(alias: Map<string, string[]>, rule: Regel): void {
+  const matris = rule.perioder.flatMap((period) => period.matrisId.map((id) => `matris:${id}`))
+  for (const namn of [...(rule.alias ?? []), ...matris]) {
+    const lista = alias.get(namn) ?? []
+    if (!lista.includes(rule.id)) lista.push(rule.id)
+    alias.set(namn, lista)
+  }
+}
+
+let GENERERADE: Genererade | null = null
+
+/** Läser, validerar och fryser de genererade reglerna en gång. Fail closed: en ogiltig regel kastar. */
+function genererade(): Genererade {
+  if (GENERERADE) return GENERERADE
+  const regler = new Map<string, Regel>()
+  for (const fil of loadGeneratedRuleData()) {
+    for (const data of fil) {
+      const rule = data as Regel
+      if (REGLER.has(rule.id)) continue // handskriven regel gäller (EDIEL_RULE_ID_COLLISIONS)
+      const fel = validateRule(rule)
+      if (fel.length) throw new Error(`ediel_rule_invalid:${fel.join('; ')}`)
+      if (regler.has(rule.id)) throw new Error(`ediel_rule_duplicate:${rule.id}`)
+      regler.set(rule.id, deepFreeze(rule))
+    }
+  }
+  const sorterade = Object.freeze([...regler.values()].sort(byId))
+  const perSteg = new Map<Steg, readonly Regel[]>(
+    [...new Set(sorterade.map((rule) => rule.steg))].map((steg) => [steg, Object.freeze(sorterade.filter((rule) => rule.steg === steg))]),
+  )
+  const alias = new Map<string, string[]>()
+  for (const rule of [...SORTERADE, ...sorterade]) laggTillAlias(alias, rule)
+  for (const lista of alias.values()) Object.freeze(lista.sort())
+  GENERERADE = { regler, perSteg, sorterade, alias }
+  return GENERERADE
+}
+
 /** Utgåvans hash: sha256 över regler, perioder och regelkällkod. Sparas med varje beslut. */
 export function editionHash(): string {
   return EDIEL_RULE_EDITION_HASH
@@ -52,20 +119,49 @@ export function editionHash(): string {
 /**
  * Datahash: sha256 över det som publiceras till SQL (regel-id, kategori, steg, scope,
  * helgflytt, utvardering, vidFel, kraverBilateral,
- * perioder och parametrar). Beredskapen jämför den med databasens utgåva.
+ * perioder och parametrar), för handskrivna och genererade regler.
+ * Beredskapen jämför den med databasens utgåva.
  */
 export function editionDataHash(): string {
   return EDIEL_RULE_EDITION_DATA_HASH
 }
 
+/** De handskrivna reglernas id (typade). Genererade id: allGeneratedRuleIds(). */
 export function allRuleIds(): readonly RuleId[] {
   return SORTERADE.map((rule) => rule.id as RuleId)
 }
 
-export function getRule<I extends RuleId>(id: I): RegelAv<I> {
-  const rule = REGLER.get(id)
+/** De genererade reglernas id, sorterade (utan id som krockar med en handskriven regel). */
+export function allGeneratedRuleIds(): readonly string[] {
+  return genererade().sorterade.map((rule) => rule.id)
+}
+
+/** Var regeln kommer ifrån. Kastar för okänt id. */
+export function ruleOrigin(id: string): Ursprung {
+  if (REGLER.has(id)) return 'handskriven'
+  if (genererade().regler.has(id)) return 'genererad'
+  throw new Error(`ediel_rule_unknown:${id}`)
+}
+
+/** Id som finns både handskrivet och genererat. Den handskrivna regeln gäller. */
+export function ruleIdCollisions(): typeof EDIEL_RULE_ID_COLLISIONS {
+  return EDIEL_RULE_ID_COLLISIONS
+}
+
+/**
+ * Regel-id för ett alias med namnrymd (mp:, key:, err:, matris:, befintligt:).
+ * Ett alias kan peka på flera regler; tom lista betyder okänt alias.
+ */
+export function resolveRuleAlias(alias: string): readonly string[] {
+  return genererade().alias.get(alias) ?? []
+}
+
+export function getRule<I extends RuleId>(id: I): RegelAv<I>
+export function getRule(id: string): Regel
+export function getRule(id: string): Regel {
+  const rule = REGLER.get(id) ?? genererade().regler.get(id)
   if (!rule) throw new Error(`ediel_rule_unknown:${id}`)
-  return rule as RegelAv<I>
+  return rule
 }
 
 function periodFor(perioder: readonly Period[], datum: IsoDatum): Period | null {
@@ -79,9 +175,9 @@ function periodFor(perioder: readonly Period[], datum: IsoDatum): Period | null 
 }
 
 /** Perioden som gäller vid `at`. Fail closed: fel om ingen period gäller. */
-export function periodAt(id: RuleId, at: Tidpunkt): Period {
+export function periodAt(id: string, at: Tidpunkt): Period {
   const datum = stockholmDatum(at)
-  const period = periodFor((getRule(id) as Regel).perioder, datum)
+  const period = periodFor(getRule(id).perioder, datum)
   if (!period) throw new Error(`ediel_rule_not_valid:${id}:${datum}`)
   return period
 }
@@ -95,6 +191,7 @@ export function param<I extends RuleId, K extends keyof ParamsAv<I>>(id: I, key:
 
 function matchar(rule: Regel, scope: ScopeFilter): boolean {
   const s = rule.scope
+  if (scope.ursprung && (REGLER.get(rule.id) === rule ? 'handskriven' : 'genererad') !== scope.ursprung) return false
   if (scope.familj && !s.familj.includes(scope.familj)) return false
   if (scope.meddelande && !s.meddelanden.includes(scope.meddelande)) return false
   if (scope.variant && s.varianter && !s.varianter.includes(scope.variant)) return false
@@ -103,10 +200,17 @@ function matchar(rule: Regel, scope: ScopeFilter): boolean {
   return true
 }
 
-/** Regler för ett steg och scope som har en giltig period vid `at`, sorterade efter id. */
+/**
+ * Regler (handskrivna och genererade) för ett steg och scope som har en giltig
+ * period vid `at`, sorterade efter id.
+ */
 export function rulesForStage(steg: Steg, scope: ScopeFilter, at: Tidpunkt): readonly Regel[] {
   const datum = stockholmDatum(at)
-  return (PER_STEG.get(steg) ?? []).filter((rule) => matchar(rule, scope) && periodFor(rule.perioder, datum) !== null)
+  const handskrivna = scope.ursprung === 'genererad' ? [] : (PER_STEG.get(steg) ?? [])
+  const genererad = scope.ursprung === 'handskriven' ? [] : (genererade().perSteg.get(steg) ?? [])
+  return [...handskrivna, ...genererad]
+    .filter((rule) => matchar(rule, scope) && periodFor(rule.perioder, datum) !== null)
+    .sort(byId)
 }
 
 /**
@@ -127,8 +231,8 @@ function kopieraFakta(value: unknown, id: string): unknown {
   throw new Error(`ediel_rule_invalid_facts:${id}`)
 }
 
-export function evaluateRule(id: RuleId, fakta: Fakta, at: Tidpunkt): RegelResultat {
-  const rule = getRule(id) as Regel
+export function evaluateRule(id: string, fakta: Fakta, at: Tidpunkt): RegelResultat {
+  const rule = getRule(id)
   if (fakta === null || typeof fakta !== 'object' || Array.isArray(fakta)) throw new Error(`ediel_rule_invalid_facts:${id}`)
   const kopia = kopieraFakta(fakta, id) as Fakta
   const tid = instant(at)
@@ -194,8 +298,8 @@ function helgflyttFor(rule: Regel, period: Period): string {
  * Svensk, läsbar förklaring av regeln vid `at`. Kastar för okänt id och för en
  * ogiltig tidpunkt. Ett datum utan giltig period ger en förklaring, inte ett fel.
  */
-export function explainRule(id: RuleId, at: Tidpunkt): string {
-  const rule = getRule(id) as Regel
+export function explainRule(id: string, at: Tidpunkt): string {
+  const rule = getRule(id)
   const datum = stockholmDatum(at)
   const period = periodFor(rule.perioder, datum)
   const s = rule.scope
@@ -227,6 +331,10 @@ export function explainRule(id: RuleId, at: Tidpunkt): string {
     `Alla perioder: ${rule.perioder.map((p) => `${intervall(p)} (${p.sakerhet}, ${parametrar(p.params)})`).join(' | ')}.`,
   )
   if (rule.kraverBilateral) rader.push('Kräver bilateral överenskommelse med motparten.')
+  if (!REGLER.has(rule.id)) {
+    rader.push('Ursprung: genererad ur regelmatrisen (lib/ediel/rules/generated, scripts/generate-ediel-rules.cjs).')
+  }
+  if (rule.alias?.length) rader.push(`Alias: ${rule.alias.join(', ')}.`)
   rader.push(`Utgåva: ${EDIEL_RULE_EDITION_HASH}.`)
   return rader.join('\n')
 }

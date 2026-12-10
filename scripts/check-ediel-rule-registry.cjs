@@ -12,6 +12,9 @@
 // - att regler är skapade med defineRule, med unikt id lika med filnamnet och
 //   en känd utvärderare;
 // - källa per period och perioder utan överlapp;
+// - att genererade regler (generated/*.json) står i manifestet med rätt sha256
+//   och klarar validateRule, och att overrides har granskare och källa;
+// - att require() bara används i index.generated.ts för ./generated/*.json;
 // - att indexet och utgåvans hash är aktuella.
 // Regelkod laddas bara när den statiska kontrollen är grön.
 
@@ -20,6 +23,7 @@ const path = require('node:path')
 const ts = require('typescript')
 const {
   ALLOWED_EXTERNAL,
+  GENERATED_FILE,
   INFRA_FILES,
   INDEX_FILE,
   RULES_DIR,
@@ -191,6 +195,16 @@ function checkSources(root = path.resolve(__dirname, '..')) {
         checkModule(node, node.moduleSpecifier, undefined, node.exportClause ?? null)
       } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
         report(node, 'dynamisk import() är inte tillåten')
+      } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'require') {
+        const [arg] = node.arguments
+        const target = arg && ts.isStringLiteral(arg) ? arg.text : null
+        const ok =
+          relativeToRules === 'index.generated.ts' &&
+          node.arguments.length === 1 &&
+          target !== null &&
+          target.startsWith('./') &&
+          GENERATED_FILE.test(target.slice(2))
+        if (!ok) report(node, 'require() är bara tillåtet i index.generated.ts för ./generated/*.json')
       }
       ts.forEachChild(node, visit)
     }
@@ -211,8 +225,10 @@ function checkEdielRuleRegistry(root = path.resolve(__dirname, '..')) {
   } catch (error) {
     return [...violations, `regler kunde inte laddas: ${error.message}`]
   }
-  const { entries, sources } = loaded
+  const { entries, sources, generatedFiles, collisions } = loaded
   violations.push(...loaded.violations)
+  // Overrides prövas här också, så att en ogranskad override aldrig ligger i trädet.
+  violations.push(...require('./generate-ediel-rules.cjs').readOverrides(root, `${RULES_DIR}/overrides`).fel)
 
   const { validateRule } = createLoader(root)(path.join(root, RULES_DIR, 'defineRule.ts'))
   const seen = new Map()
@@ -224,7 +240,7 @@ function checkEdielRuleRegistry(root = path.resolve(__dirname, '..')) {
 
   const indexPath = path.join(root, INDEX_FILE)
   const current = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : ''
-  if (current !== renderIndex(entries, sources)) {
+  if (current !== renderIndex(entries, sources, generatedFiles, collisions)) {
     violations.push(`${INDEX_FILE}: inte aktuell, kör node scripts/generate-ediel-rule-index.cjs`)
     return violations
   }
@@ -236,6 +252,9 @@ module.exports = { checkEdielRuleRegistry, checkSources }
 
 if (require.main === module) {
   const violations = checkEdielRuleRegistry()
+  for (const { id, handskriven, genererad } of loadRules(path.resolve(__dirname, '..')).collisions) {
+    console.warn(`ID-krock: ${id} finns i ${handskriven} och ${genererad}; den handskrivna regeln gäller.`)
+  }
   if (violations.length) {
     console.error(`Ediel-regelregistret: ${violations.length} fel`)
     for (const violation of violations) console.error(`- ${violation}`)

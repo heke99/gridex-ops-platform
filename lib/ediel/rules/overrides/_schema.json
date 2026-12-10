@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "gridex-ediel-rules-override-v1",
+  "title": "Granskade overrides för genererade Ediel-regler",
+  "description": "En fil lib/ediel/rules/overrides/<namn>.json rättar eller utelämnar genererade matrisrader (scripts/generate-ediel-rules.cjs). Filer som börjar med _ läses inte. Generatorn och registerkontrollen vägrar en override utan granskare, källa (dokument, avsnitt, citat) och motivering, och en override för en matrisrad som inte finns eller inte tas med. Avvikelser från exportens facit läggs här, aldrig i exporten.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["overrides"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "overrides": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["matrisId", "granskare", "kalla", "motivering", "andring"],
+        "properties": {
+          "matrisId": { "type": "string", "minLength": 1, "description": "Matrisradens id (kolumnen id i exporten)." },
+          "granskare": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+          "kalla": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dokument", "avsnitt", "citat"],
+            "properties": {
+              "dokument": { "type": "string", "minLength": 1 },
+              "avsnitt": { "type": "string", "minLength": 1 },
+              "citat": { "type": "string", "minLength": 1 }
+            }
+          },
+          "motivering": { "type": "string", "minLength": 1 },
+          "andring": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "utelamna": { "const": true },
+              "kategori": { "enum": ["kvittens", "frist", "falt", "version", "process", "kodlista"] },
+              "steg": { "enum": ["mottagning", "validering", "kvittens", "affarsbeslut", "sandning", "bevakning"] },
+              "riktning": { "enum": ["skickar", "tar_emot", "bada"] },
+              "roller": { "type": "array", "minItems": 1, "items": { "enum": ["DDQ", "DGI", "OMBUD"] } },
+              "familj": { "type": "array", "minItems": 1, "items": { "enum": ["PRODAT", "UTILTS", "UTILTS_ERR", "APERAK", "CONTRL"] } },
+              "lage": { "enum": ["logg", "aktiv", "manuell"] },
+              "vidFel": {
+                "type": "object",
+                "required": ["typ", "beskrivning"],
+                "properties": {
+                  "typ": { "enum": ["ERC", "A903", "A904", "A905", "A902", "531", "UCI", "IGNORE"] },
+                  "kod": { "type": "string" },
+                  "beskrivning": { "type": "string", "minLength": 1 }
+                }
+              },
+              "params": { "type": "object" },
+              "kraverBilateral": { "type": "boolean" },
+              "alias": { "type": "array", "items": { "type": "string", "pattern": "^(mp|key|err):\\S+$" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
