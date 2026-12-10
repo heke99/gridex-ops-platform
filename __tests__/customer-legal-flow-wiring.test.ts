@@ -12,7 +12,7 @@ const port = vi.hoisted(() => ({ db: null as unknown, rpcOverride: null as null 
 // Liten PostgREST-ersättare: from().select().eq().is().order().limit().maybeSingle()/update() mot PGlite.
 function from(table: string) {
   const filters: Array<[string, string, unknown]> = []
-  let mode: 'select' | 'update' = 'select'
+  let mode: 'select' | 'update' | 'insert' = 'select'
   let patch: Row = {}
   let columns = '*'
   let single = false
@@ -25,6 +25,12 @@ function from(table: string) {
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
       params.push(value); return `${col} = $${params.length}`
     }).join(' AND ')
+    if (mode === 'insert') {
+      const keys = Object.keys(patch)
+      await db.query(`INSERT INTO public.${table} (${keys.join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`,
+        keys.map((k) => (patch[k] && typeof patch[k] === 'object' ? JSON.stringify(patch[k]) : patch[k])))
+      return { data: null, error: null }
+    }
     if (mode === 'update') {
       const sets = Object.entries(patch).map(([key, value]) => { params.push(value); return `${key} = $${params.length}` }).join(', ')
       await db.query(`UPDATE public.${table} SET ${sets}${where ? ` WHERE ${where}` : ''}`, params)
@@ -37,6 +43,7 @@ function from(table: string) {
   const q: Record<string, unknown> = {
     select: (cols: string) => { columns = cols; return q },
     update: (value: Row) => { mode = 'update'; patch = value; return q },
+    insert: (value: Row) => { mode = 'insert'; patch = value; return q },
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
@@ -98,6 +105,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212510000_customer_legal_records.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212520000_customer_legal_flow_gates.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212530000_customer_legal_signing_notices_grid.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261212540000_grid_agreement_rejection_structured_code.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -210,17 +218,33 @@ describe('information före avtalets slut (cronsteg)', () => {
     const row = (await db().query<Row>(`SELECT contract_id, due_by::text FROM customer_legal_records WHERE kind = 'contract_end_notice'`)).rows
     expect(row).toEqual([{ contract_id: due, due_by: '2027-03-02' }])
     expect(await runContractEndNotices({ today: '2027-02-16', limit: 50 })).toEqual({ scanned: 0, sent: 0, withoutEmail: 0, failed: 0 })
+    // Utan e-post: en operatörsuppgift per avtal, en gång.
+    await db().query(`UPDATE customers SET email = NULL WHERE id = $1`, [custB])
+    await db().query(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type, ends_at) VALUES ($1,$2,'active','fixed','2027-05-10T22:00:00Z')`, [B, custB])
+    expect(await runContractEndNotices({ today: '2027-02-16', limit: 50 })).toEqual({ scanned: 1, sent: 0, withoutEmail: 1, failed: 0 })
+    expect(await runContractEndNotices({ today: '2027-02-17', limit: 50 })).toEqual({ scanned: 0, sent: 0, withoutEmail: 0, failed: 0 })
+    const manual = (await db().query<Row>(`SELECT company_id, status, metadata->>'contract_ends_on' AS ends FROM customer_operation_tasks WHERE task_type = 'contract_end_notice_manual'`)).rows
+    expect(manual).toEqual([{ company_id: B, status: 'action_required', ends: '2027-05-11' }])
   })
 })
 
 describe('nätavtal: nätägarens prövning räcker', () => {
   it('en avvisning för saknat nätavtal skapar en kunduppgift, en gång', async () => {
     const job = (payload: Row) => db().query(`INSERT INTO customer_operation_jobs (company_id, customer_id, job_type, payload) VALUES ($1,$2,'dispatch_lifecycle_notification',$3)`, [A, cust, JSON.stringify(payload)])
-    await job({ event_type: 'supplier_switch.rejected', payload: { reason: 'Felaktig mätpunkt' } })
-    await job({ event_type: 'supplier_switch.rejected', payload: { reason: 'Kunden saknar nätavtal' } })
-    await job({ event_type: 'supplier_switch.rejected', payload: { reason: 'Kunden saknar nätavtal' } })
-    const tasks = (await db().query<Row>(`SELECT task_type, status FROM customer_operation_tasks WHERE task_type = 'grid_agreement_missing'`)).rows
-    expect(tasks).toEqual([{ task_type: 'grid_agreement_missing', status: 'action_required' }])
+    const tasks = () => db().query<Row>(`SELECT customer_id, metadata->>'recognition' AS recognition FROM customer_operation_tasks WHERE task_type = 'grid_agreement_missing' ORDER BY customer_id`).then((r) => r.rows)
+    const fallbacks = () => db().query(`SELECT 1 FROM audit_logs WHERE action = 'grid_agreement_rejection.text_fallback'`).then((r) => r.rows.length)
+    await job({ event_type: 'supplier_switch.rejected', payload: { reason: 'Felaktig mätpunkt', reason_code: 'E10' } })
+    expect(await tasks()).toEqual([])
+    // Strukturerad kod E37 (Bilaga 4, fält 324) känns igen utan text.
+    await job({ event_type: 'supplier_switch.rejected', payload: { rejection: { reason_code: 'E37' } } })
+    await job({ event_type: 'supplier_switch.rejected', payload: { rejection: { reason_code: 'E37' } } })
+    expect(await tasks()).toEqual([{ customer_id: cust, recognition: 'structured_code_E37' }])
+    expect(await fallbacks()).toBe(0)
+    // Reserv: bara text, och reserven loggas.
+    await db().query(`INSERT INTO customer_operation_jobs (company_id, customer_id, job_type, payload) VALUES ($1,$2,'dispatch_lifecycle_notification',$3)`,
+      [B, custB, JSON.stringify({ event_type: 'supplier_switch.rejected', payload: { reason: 'Kunden saknar nätavtal' } })])
+    expect((await tasks()).map((t) => t.recognition)).toContain('text_fallback')
+    expect(await fallbacks()).toBe(1)
   })
 })
 

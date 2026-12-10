@@ -8,6 +8,7 @@ import { triggerEmailEvent } from '@/lib/email/emailEvents'
 import { supabaseService } from '@/lib/supabase/service'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
 import { contractEndNoticeWindow } from '@/lib/customer-legal/obligations'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 
 type DueRow = { company_id: string; customer_id: string; contract_id: string; ends_on: string; email: string | null; customer_name: string | null }
 
@@ -36,6 +37,18 @@ export async function runContractEndNotices(input: { today: string; limit: numbe
         // Ingen e-post: registreras för manuellt utskick per post.
         channel = 'manual_post_required'
         result.withoutEmail += 1
+      }
+      if (channel === 'manual_post_required') {
+        // Utan e-post: en operatörsuppgift per avtal så att brevet inte tappas. Uppgiften
+        // skapas före registreringen; misslyckas registreringen kan nästa körning ge en dubblett men aldrig ett tappat brev.
+        const { error: taskError } = await (tenantDb(row.company_id).from('customer_operation_tasks').insert({
+          customer_id: row.customer_id, task_type: 'contract_end_notice_manual', status: 'action_required',
+          title: 'Skicka information om avtalets slut per post',
+          description: `Kunden saknar e-post. Skicka informationen om att avtalet upphör ${endsOn} per post senast ${window.by} (SFS 2026:1281 12 kap. 11 §).`,
+          due_at: `${window.by}T22:00:00Z`,
+          metadata: { contract_id: row.contract_id, contract_ends_on: endsOn, legal_basis: 'SFS 2026:1281 12 kap. 11 §' },
+        }) as unknown as PromiseLike<{ error: unknown }>)
+        if (taskError) throw taskError
       }
       await recordCustomerLegalEvent({
         companyId: row.company_id, kind: 'contract_end_notice', customerId: row.customer_id, contractId: row.contract_id,
