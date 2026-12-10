@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex customer POA archive and verification",
-    "version": "2026-12-07.1",
+    "version": "2026-12-10.1",
     "description": "Independent additive evidence contract. Requires both existing read scopes, a linked portal account and a fresh verified customer assertion. Read operations preserve the common API envelope revision and never generate or archive a PDF. Verification reference and SHA-256 are not a cryptographic PDF signature or BankID claim. Shared envelope version markers follow the authenticated credential’s existing supported customer profile; the independent documentation revision does not force an upgrade of that profile."
   },
   "servers": [
@@ -10,7 +10,7 @@
       "url": "https://app.gridex.se"
     }
   ],
-  "x-gridex-release-version": "2026-12-07.1",
+  "x-gridex-release-version": "2026-12-10.1",
   "x-contract-schema-version": "2026-10-09.1",
   "x-independent-contract": true,
   "paths": {
@@ -410,6 +410,69 @@
           },
           "304": {
             "description": "The supplied ETag matches this exact serialized document; empty response body."
+          }
+        }
+      }
+    },
+    "/api/v1/openapi/2026-12-10.1/poa-archive-v1.json": {
+      "get": {
+        "operationId": "getApiV1Openapi202612101PoaArchiveV1Json",
+        "summary": "Pinned immutable POA archive OpenAPI document",
+        "security": [],
+        "x-required-scopes": [],
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Independent OpenAPI contract document.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "SHA-256 of actual serialized bytes."
+              },
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-10.1"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "An OpenAPI 3.1 document with paths and reusable components."
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The supplied ETag matches this exact serialized document; empty response body.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-10.1"
+                }
+              }
+            }
           }
         }
       }
@@ -1135,8 +1198,11 @@
         "required": false,
         "schema": {
           "type": "string",
-          "maxLength": 200
-        }
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "description": "Optional client correlation value: 1-128 characters of A-Z, a-z, 0-9, \".\", \"_\", \":\" or \"-\" (surrounding whitespace is trimmed). It never replaces the server request id and is never returned: request_id in the body, X-Request-ID (including on the PDF download) and the request log entry of a successful read use the same server-issued UUID. A valid value is only recorded for support correlation in the Gridex request log of a refused or failed request. Any other value, including a longer one, does not reject the request; it is ignored and treated as absent."
       }
     },
     "responses": {
