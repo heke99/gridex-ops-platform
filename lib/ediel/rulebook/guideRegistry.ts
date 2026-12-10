@@ -1,5 +1,6 @@
 import { UTILTS_25_A_5_SOURCE } from './utilts25A5'
-import { editionHash, getRule, param, periodAt } from '@/lib/ediel/rules/registry'
+import { editionHash, getRule, param, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
+import { STEG } from '@/lib/ediel/rules/defineRule'
 
 /** Swedish U3 original, independent of the registered English prose witness.
  * The retained planning/operation/request matrix cells match U5: 105 row
@@ -53,20 +54,45 @@ export type EdielGuideAcceptance = {
 }
 
 /**
+ * Fältmatrisen för en PRODAT-anvisning är certifierad när versionsregeln anger det
+ * (`faltmatris: 'certifierad'`) och registret bär fältdata över bytet: varje handskriven
+ * PRODAT-regel som gäller sista dagen före anvisningen har också en period från anvisningens
+ * första dag. Saknas en sådan period stoppas sändningen (assertGuideFieldMatrixCertified).
+ */
+function prodatFaltmatrisStatus(forsta: { params: { faltmatris?: unknown }; giltigFran: string }, foregaendeSlut: string | null): AuthoritativeEdielGuide['fieldMatrixStatus'] {
+  if (forsta.params.faltmatris !== 'certifierad') return 'pending'
+  if (!foregaendeSlut) return 'certified'
+  return prodatFaltdataSaknas(foregaendeSlut, forsta.giltigFran).length ? 'pending' : 'certified'
+}
+
+/** Handskrivna PRODAT-regler som gäller `fore` men saknar period vid `start` (registrets fältdata över ett anvisningsbyte). */
+export function prodatFaltdataSaknas(fore: string, start: string): readonly string[] {
+  const scope = { familj: 'PRODAT', ursprung: 'handskriven' } as const
+  return STEG.flatMap((steg) => {
+    const vid = new Set(rulesForStage(steg, scope, registerTid(start)).map((rule) => rule.id))
+    return rulesForStage(steg, scope, registerTid(fore)).filter((rule) => !vid.has(rule.id)).map((rule) => rule.id)
+  })
+}
+
+/**
  * Anvisning, version (UNH/S009/0057) och giltighet för PRODAT och PRODAT-APERAK läses ur
  * regelregistret (PRODAT-VERSION-SAND): perioderna med samma anvisning ger guidens
- * giltighet, och periodens första version är guidens associationskod.
+ * giltighet, och periodens första version är guidens associationskod. Fältmatrisens status
+ * följer också registret (prodatFaltmatrisStatus).
  */
-function prodatAnvisning(anvisning: '26-A' | '27-A'): Pick<AuthoritativeEdielGuide, 'guideRevision' | 'associationAssignedCode' | 'effectiveFrom' | 'effectiveTo'> {
-  const perioder = getRule('PRODAT-VERSION-SAND').perioder.filter((period) => period.params.anvisning === anvisning)
+function prodatAnvisning(anvisning: '26-A' | '27-A'): Pick<AuthoritativeEdielGuide, 'guideRevision' | 'associationAssignedCode' | 'effectiveFrom' | 'effectiveTo' | 'fieldMatrixStatus'> {
+  const alla = getRule('PRODAT-VERSION-SAND').perioder
+  const perioder = alla.filter((period) => period.params.anvisning === anvisning)
   const forsta = perioder.at(0)
   const sista = perioder.at(-1)
   if (!forsta?.giltigFran || !sista) throw new Error(`ediel_guide_version_rule_missing:PRODAT:${anvisning}`)
+  const foregaende = alla.at(alla.indexOf(forsta) - 1)
   return {
     guideRevision: anvisning,
     associationAssignedCode: forsta.params.versioner[0],
     effectiveFrom: forsta.giltigFran,
     effectiveTo: sista.giltigTill,
+    fieldMatrixStatus: prodatFaltmatrisStatus({ params: forsta.params, giltigFran: forsta.giltigFran }, alla.indexOf(forsta) > 0 ? foregaende?.giltigTill ?? null : null),
   }
 }
 
@@ -154,7 +180,7 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
     certificationScope: 'production_current',
     // 77 fields x 13 message functions are materialized immutably in
     // lib/ediel/prodat/prodat26AFieldMatrix.ts. DB rows are projections only.
-    fieldMatrixStatus: 'certified',
+    // fieldMatrixStatus följer registret (prodatAnvisning).
   },
   {
     family: 'APERAK',
@@ -165,7 +191,6 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
     certificationScope: 'production_current',
     // This is the PRODAT-origin APERAK profile. 16-B in the source document is
     // the GAS PRODAT profile, not an APERAK guide revision.
-    fieldMatrixStatus: 'certified',
   },
   {
     family: 'APERAK',
@@ -219,8 +244,9 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
     certificationScope: 'technical_rules',
     fieldMatrixStatus: 'not_applicable',
   },
-  // P 27.A r1 (E2SE7A) från 2027-04-01 (V03). Fältmatrisen för 27.A byggs i steg 7; till
-  // dess är guiden inte certifierad, och den som kräver en certifierad matris stoppas.
+  // P 27.A r1 (E2SE7A) från 2027-04-01 (V03). Fältmatrisen är certifierad via registret
+  // (steg 7): versionsregeln anger det och alla handskrivna PRODAT-regler har 27.A-perioder.
+  // Saknas en period blir guiden `pending`, och sändning med den stoppas.
   {
     family: 'PRODAT',
     ...prodatAnvisning('27-A'),
@@ -228,7 +254,6 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
     latestUpdated: '2026-11-04',
     authority: 'Svenska kraftnät',
     certificationScope: 'future_effective',
-    fieldMatrixStatus: 'pending',
   },
   {
     family: 'APERAK',
@@ -237,7 +262,6 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
     latestUpdated: '2026-11-04',
     authority: 'Svenska kraftnät',
     certificationScope: 'future_effective',
-    fieldMatrixStatus: 'pending',
   },
 ])
 
@@ -357,11 +381,9 @@ export function resolveEdielGuideAcceptance(input: {
 }): EdielGuideAcceptance {
   const date = normalizeDate(input.referenceDate)
   const association = String(input.associationAssignedCode ?? '').trim().toUpperCase()
-  const current = resolveAuthoritativeEdielGuide({
-    family: input.family,
-    referenceDate: date,
-    associationAssignedCode: association || null,
-  })
+  const current = prodatForegaendeVersion(input.family, association, date)
+    ? resolveAuthoritativeEdielGuide({ family: input.family, referenceDate: date, associationAssignedCode: input.family === 'APERAK' ? edielSendVersion('PRODAT', date) : null })
+    : resolveAuthoritativeEdielGuide({ family: input.family, referenceDate: date, associationAssignedCode: association || null })
 
   const versionFamily = input.family === 'APERAK'
     ? edielVersionFamilyForAssociation(current.associationAssignedCode ?? '', date)
@@ -385,6 +407,20 @@ export function resolveEdielGuideAcceptance(input: {
   }
 }
 
+/**
+ * En mottagen PRODAT- eller PRODAT-APERAK-version som inte är den gällande men som
+ * versionsregeln tar emot vid datumet (BD-01: E2SE6A 2027-04-01–04-14). Den gällande guiden är
+ * då dagens, och den föregående guiden ingår bland de godtagna (acceptedInbound).
+ */
+function prodatForegaendeVersion(family: EdielGuideFamily, association: string, date: string): boolean {
+  if (!association || (family !== 'PRODAT' && family !== 'APERAK')) return false
+  // Utan PRODAT-period vid datumet (före 26.A) gäller guideregistrets vanliga, felstängda uppslag.
+  if (!rulesForStage('validering', { familj: 'PRODAT', ursprung: 'handskriven' }, registerTid(date)).some((rule) => rule.id === 'PRODAT-VERSION-MOTTAG')) return false
+  if (edielVersionFamilyForAssociation(association, date) !== 'PRODAT') return false
+  if (association === edielSendVersion('PRODAT', date)) return false
+  return prodatInboundVersionRule(date).versioner.includes(association)
+}
+
 export function resolveAcceptedInboundEdielGuides(input: {
   family: EdielGuideFamily
   referenceDate: string
@@ -399,6 +435,13 @@ export function getCurrentUtiltsGuide(referenceDate: string): AuthoritativeEdiel
     referenceDate,
     associationAssignedCode: 'E5SE5A',
   })
+}
+
+/** PRODAT-associationskoderna (UNH/S009/0057) i registret, i giltighetsordning: E2SE6A, E2SE7A. */
+export function prodatAssociationCodes(): readonly string[] {
+  return [...new Set(AUTHORITATIVE_EDIEL_GUIDES.filter((guide) => guide.family === 'PRODAT')
+    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
+    .map((guide) => guide.associationAssignedCode).filter((code): code is string => Boolean(code)))]
 }
 
 export function assertGuideFieldMatrixCertified(guide: AuthoritativeEdielGuide): void {

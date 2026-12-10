@@ -31,6 +31,20 @@ export default defineRule({
       matrisId: ['FK-PF-Z10M-216', 'P26-R4-10-ELECTRIC-WRONG-TIME', 'V17-K-Z10M-216'],
       lage: 'logg',
     },
+    {
+      giltigFran: '2027-04-01',
+      giltigTill: null,
+      params: { falt: '216', plats: 'DTM+157', klockslag: '0000' },
+      sakerhet: 'KÄLLA',
+      kalla: {
+        dokument: 'P 26.A r4 (PRODAT-APERAK anvisning)',
+        avsnitt: 'P 26.A r4 (PRODAT-APERAK anvisning), 112 (bilaga 1); P 27.A r1 s. 18 (§2.2); P 27.A r1 s. 18; P 27.A r1 s. 51; P 27.A r1 s. 121–126; P 27.A r1 s. 93–96 (27.A-fältkatalogens rad FK-P27-PF-Z10M-216, jämförd med P 26.A r4 i omgång 20)',
+        citat: 'Tidpunkten för mätarbytet anges i fältet Giltighetsdatum. Där ska alltid stå kl 00:00 den aktuella dagen för meddelanden på elmarkanden och 06:00 den aktuella dagen för meddelanden inom naturgasmarknaden. | 216 Validity start date - - - - - R - D R - - - - from istället fält 210 eller 211. Giltigt datum, se Handboken. First meter reading Datum för första 212 - - - O - - - - - - - - - Avser det datum när avläsning startar. Date mätaravläsning Om avsändaren känner till elanvändarens födelsedatum och använder ett annat kund-id än födelsedatum/personnummer för Elanvändaren',
+        matrisId: 'P26-R4-10-ELECTRIC-WRONG-TIME',
+      },
+      matrisId: ['FK-P27-PF-Z10M-216', 'P26-R4-10-ELECTRIC-WRONG-TIME', 'V17-K-Z10M-216'],
+      lage: 'logg',
+    },
   ],
   vidFel: {
     typ: 'ERC',

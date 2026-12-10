@@ -41,6 +41,7 @@ import { parseRulebookWirePayload } from './messageFormatParser'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'
 import { resolveCanonicalEdielPolicy, isCanonicalProdatOwnWireDependentCondition, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
+import { raiseRuleReserveHoldAlarm } from '@/lib/ediel/ruleReserveHoldAlarm'
 import type { RegelUtfall } from '@/lib/ediel/prodat/mottagning/registerregler'
 import { usesUtiltsAperakProfile } from '@/lib/ediel/aperakEngine'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
@@ -608,6 +609,8 @@ export async function validateRulebookMessageWithRegistry(input: RulebookValidat
   if (!isActiveCanonicalFamily(familyValue)) return validateLegacyRulebookMessageWithRegistry(input)
 
   const result = canonicalValidation({ ...input, parsed })
+  // Reservplanen: en regel i läget logg med reserv håller meddelandet (blockerande, utan nationell diagnos) med larm.
+  await raiseRuleReserveHoldAlarm({ companyId: input.companyId, environment: input.environment, messageId: input.messageRow?.id ?? null, issues: result.issues }).catch(() => false)
   if(input.prodatCommonHeaderRejectionEvidence)return qualifyCommonHeaderNegativeAck(input,result)
   // Supplied evidence qualifies only fresh preparation. A persisted CONTRL send
   // always re-reads its private chain with the actual sender's current SEND phase.

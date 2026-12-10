@@ -1,4 +1,4 @@
-import { assertEdielFutureCapabilityHeld, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { assertEdielFutureCapabilityHeld, wireEdielCapability, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { EdielMessageTimeAnchors } from '@/lib/ediel/core/executionContext'
 import {INVOICEE_CODES,INVOICEE_FIELDS} from '@/lib/ediel/prodat/prodatInvoicee'
 import {END_USER_ADDRESS_CODES} from '@/lib/ediel/prodat/prodatEndUserAddress'
@@ -217,7 +217,9 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
   const code = family === 'UTILTS_ERR' ? 'ERR' : normalize(input.messageCode)
   const referenceDate = normalizeDate(input.referenceDate)
   const mode = policyMode(input)
-  assertEdielFutureCapabilityHeld(input.requestedCapability, referenceDate)
+  // Energidelning hålls av förmågan också när den bara syns på tråden (S19, Z13S–Z18S ur registret).
+  assertEdielFutureCapabilityHeld(input.requestedCapability ?? (family === 'PRODAT'
+    ? wireEdielCapability({ messageCode: code, subtypeOrReasonCode: input.subtypeOrReasonCode, referenceDate }) : null), referenceDate)
   if (!code) throw new Error(`canonical_ediel_message_code_required:${family}`)
 
   const acceptance = resolveEdielGuideAcceptance({

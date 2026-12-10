@@ -246,6 +246,8 @@ export function evaluateProdatFaltregler(input: MottagningsInput): {
   readonly issues: readonly EdielRulebookIssue[]
   /** Utfall som fallerade i läget logg eller manuell: mäts, avvisar inte. */
   readonly loggade: readonly RegelUtfall[]
+  /** Reservplanen: loggade utfall från perioder med `reserv: 'hall'`. Meddelandet hålls med larm. */
+  readonly hallna: readonly RegelUtfall[]
 } {
   const una = input.una ?? parseUna(null)
   const alla = prodatRegisterTokens(input.rawSegments, una)
@@ -261,6 +263,7 @@ export function evaluateProdatFaltregler(input: MottagningsInput): {
   const utfall: RegelUtfall[] = []
   const issues: EdielRulebookIssue[] = []
   const loggade: RegelUtfall[] = []
+  const hallna: RegelUtfall[] = []
   for (const rule of faltregler(input)) {
     // krav styr fältkatalogen (mottagningskrav), produkttabell prövas av produktomfang.ts.
     if (rule.utvardering.kontroll === 'krav' || rule.utvardering.kontroll === 'produkttabell') continue
@@ -276,8 +279,37 @@ export function evaluateProdatFaltregler(input: MottagningsInput): {
       if (resultat.utfall.status !== 'fail') continue
       const issue = regelIssue(rule, resultat, input, o, una)
       if (issue) issues.push(issue)
-      else loggade.push(post)
+      else {
+        loggade.push(post)
+        if (reservHall(rule, resultat, input.at)) hallna.push(post)
+      }
     }
   }
-  return { utfall, issues, loggade }
+  if (hallna.length) issues.push(reservIssue(hallna))
+  return { utfall, issues, loggade, hallna }
+}
+
+/**
+ * Reservplanen (steg 7): en regel som visar sig felaktig efter ett anvisningsbyte sätts i läget
+ * `logg` i en ny utgåva, med periodens parameter `reserv: 'hall'`. Regeln avvisar då inte längre
+ * (ingen negativ APERAK på en felaktig regel), men ett meddelande som regeln underkänner hålls för
+ * manuell granskning och larmet `rule_reserve_hold` går (ruleReserveHoldAlarm).
+ */
+function reservHall(rule: Regel, resultat: RegelResultat, at: string | Date): boolean {
+  return resultat.period.lage === 'logg' && evaluatePeriodParam(rule, at, 'reserv') === 'hall'
+}
+
+export const EDIEL_RULE_RESERVE_HOLD = 'EDIEL_RULE_RESERVE_HOLD'
+
+/** Blockerande utan nationell diagnos: meddelandet går till intern granskning, ingen APERAK skapas. */
+function reservIssue(hallna: readonly RegelUtfall[]): EdielRulebookIssue {
+  const regler = [...new Set(hallna.map((post) => post.ruleId))].sort()
+  return {
+    severity: 'error',
+    blocking: true,
+    code: EDIEL_RULE_RESERVE_HOLD,
+    title: 'Meddelandet hålls enligt reservplanen för en regel i läget logg',
+    description: `Regler i läget logg med reservplan underkände meddelandet: ${regler.join(', ')} (utgåva ${hallna[0].editionHash}). Meddelandet hålls för manuell granskning; ingen APERAK skapas av regeln.`,
+    fieldPath: regler.join(','),
+  }
 }

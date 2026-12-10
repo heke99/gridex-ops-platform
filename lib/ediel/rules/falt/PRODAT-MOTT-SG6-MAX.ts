@@ -31,6 +31,28 @@ export default defineRule({
       matrisId: ['P-S-040-SG6'],
       lage: 'logg',
     },
+    {
+      giltigFran: '2027-04-01',
+      giltigTill: null,
+      params: { falt: 'SG6', plats: 'RFF@huvud', max: 1 },
+      sakerhet: 'HÄRLEDD',
+      kalla: {
+        dokument: 'PRODAT-APERAK-anvisning 26.A r4',
+        avsnitt: 's. 40',
+        citat: 'Meddelandediagram: SG. 6 ... O 1',
+        matrisId: 'P-S-040-SG6',
+      },
+      ovrigaKallor: [
+        {
+          dokument: 'P 27.A r1',
+          avsnitt: 'P 27.A r1 s. 17 (§2.2); P 27.A r1 s. 121; P 27.A r1 s. 17; P 27.A r1 s. 47',
+          citat: '315 Avsändarens org.nr - - O - - - - - - - - - - no Avsändarens organisationsnummer Giltigt Ediel-id enligt Ediel-register i Edielportalen … Description C506 REFERENCE M M 1153 Reference qualifier M an..3 M XA Company/place registration number 1154 Reference number R an..35 R Avsändarens organisationsnummer, fält 315.',
+          matrisId: 'P27-PF-Z02L-315',
+        },
+      ],
+      matrisId: ['P-S-040-SG6', 'P27-PF-Z02L-315'],
+      lage: 'logg',
+    },
   ],
   vidFel: {
     typ: 'IGNORE',

@@ -65,8 +65,10 @@ describe('registret styr PRODAT-mottagningens fältregler', () => {
     const fel = r.utfall.find(u => u.ruleId === 'PRODAT-MOTT-217-KOD')!
     expect(fel).toMatchObject({ editionHash: editionHash(), utfall: { status: 'fail', detalj: { falt: '217', varde: 'ZZ' } }, period: { lage: 'logg', giltigTill: '2027-03-31' } })
     expect(fel.period.matrisId).toContain('FK-PF-Z04L-217')
-    // 26.A-raden gäller till och med 2027-03-31 (perioden i registret, ingen datumlogik i koden).
-    expect(regler(raw(z04({ extra: characteristic('Z04', 'ZZ') }), 'Z04'), 'Z04', 'L', '2027-04-01T12:00:00Z').utfall.some(u => u.ruleId === 'PRODAT-MOTT-217-KOD')).toBe(false)
+    // 26.A-raden gäller till och med 2027-03-31; från 2027-04-01 gäller 27.A-perioden (steg 7), båda ur registret.
+    const fel27 = regler(raw(z04({ extra: characteristic('Z04', 'ZZ') }), 'Z04'), 'Z04', 'L', '2027-04-01T12:00:00Z').utfall.find(u => u.ruleId === 'PRODAT-MOTT-217-KOD')!
+    expect(fel27).toMatchObject({ utfall: { status: 'fail' }, period: { giltigFran: '2027-04-01', giltigTill: null } })
+    expect(fel27.period.matrisId).toContain('FK-P27-PF-Z04L-217')
   })
   it('vidFel kommer ur regeln', () => {
     expect(getRule('PRODAT-MOTT-217-KOD').vidFel).toMatchObject({ typ: 'ERC', kod: '42' })

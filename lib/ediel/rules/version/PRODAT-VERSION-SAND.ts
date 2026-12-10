@@ -1,5 +1,7 @@
-// versionSelector.ts och guideRegistry.ts läser `versioner`, `anvisning` och `revision` med param()
-// och getRule. Perioden till och med 2027-03-31 ger samma val som tidigare (läge: aktiv). Från 2027-04-01
+// versionSelector.ts och guideRegistry.ts läser `versioner`, `anvisning`, `revision` och `faltmatris` med param()
+// och getRule. `faltmatris: 'certifierad'` gäller bara när varje handskriven PRODAT-regel som gäller dagen före
+// anvisningen också har en period från anvisningens första dag (guideRegistry.ts, steg 7).
+// Perioden till och med 2027-03-31 ger samma val som tidigare (läge: aktiv). Från 2027-04-01
 // gäller E2SE7A (V03); APERAK-versionen för ett E2SE6A-original 2027-04-01–04-14 är HÄRLEDD och ska
 // styrkas i motpartsprov VD-02 (ägarbeslut Ä9).
 import { defineRule } from '../defineRule'
@@ -28,6 +30,7 @@ export default defineRule({
         versioner: ['E2SE6A'],
         anvisning: '26-A',
         revision: 4,
+        faltmatris: 'certifierad',
       },
       sakerhet: 'KÄLLA',
       kalla: {
@@ -60,6 +63,7 @@ export default defineRule({
         versioner: ['E2SE7A'],
         anvisning: '27-A',
         revision: 1,
+        faltmatris: 'certifierad',
       },
       sakerhet: 'KÄLLA',
       kalla: {

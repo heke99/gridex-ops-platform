@@ -74,11 +74,12 @@ describe('versionsregler i registret', () => {
     expect(resolveEdielGuideAcceptance({ family: 'UTILTS', referenceDate: '2026-10-05' }).acceptedOutbound.map((guide) => guide.guideRevision)).toEqual(['25-A-5'])
   })
 
-  it('PRODAT 27.A har ingen certifierad fältmatris ännu (steg 7): bygget stoppas i stället för att sända 26.A-innehåll som E2SE7A', () => {
+  it('PRODAT 27.A: fältmatrisen certifieras via registret i steg 7 (fältdata för 27.A finns i perioderna)', () => {
     const guide = resolveAuthoritativeEdielGuide({ family: 'PRODAT', referenceDate: '2027-04-01' })
-    expect(guide).toMatchObject({ guideRevision: '27-A', associationAssignedCode: 'E2SE7A', effectiveFrom: '2027-04-01', effectiveTo: null })
-    expect(() => assertGuideFieldMatrixCertified(guide)).toThrow('ediel_guide_field_matrix_not_certified:PRODAT:27-A')
+    expect(guide).toMatchObject({ guideRevision: '27-A', associationAssignedCode: 'E2SE7A', effectiveFrom: '2027-04-01', effectiveTo: null, fieldMatrixStatus: 'certified' })
+    expect(() => assertGuideFieldMatrixCertified(guide)).not.toThrow()
     expect(() => assertGuideFieldMatrixCertified(resolveAuthoritativeEdielGuide({ family: 'PRODAT', referenceDate: '2027-03-31' }))).not.toThrow()
+    expect(() => assertGuideFieldMatrixCertified({ ...guide, fieldMatrixStatus: 'pending' })).toThrow('ediel_guide_field_matrix_not_certified:PRODAT:27-A')
   })
 
   it('motorerna har inga egna versionskonstanter eller datumjämförelser', () => {

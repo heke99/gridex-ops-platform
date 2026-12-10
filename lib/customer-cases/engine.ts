@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 import { createEdielMessage } from '@/lib/ediel/db'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { buildEdifactEnvelope } from '@/lib/ediel/messages'
@@ -231,7 +232,8 @@ function buildCancellationProdatPayload(params: {
     receiverSubAddress: params.sourceMessage.receiver_sub_address,
     applicationReference: params.sourceMessage.application_reference ?? '23-DDQ-PRODAT',
     testFlag: params.sourceMessage.test_flag === 0 ? 0 : 1,
-    messageTypeToken: `PRODAT:D:97A:UN:${params.sourceMessage.message_version === '25A' ? 'E2SE5A' : 'E2SE6A'}`,
+    // Versionen som gäller när meddelandet sänds (T 24.A r7 §1.4), vald av den kanoniska renderaren ur registret.
+    messageTypeToken: prodatMessageTypeToken(rendered.diagnostics.selectedVersion),
     segments: rendered.segments,
   })
 

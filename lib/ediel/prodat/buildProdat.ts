@@ -31,6 +31,8 @@ import { generateEdielInterchangeReference, generateEdielTransactionReference } 
 import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import { validateProdat } from '@/lib/ediel/prodat/validateProdat'
 import { isSupportedProdatBusinessCode, type SupportedProdatBusinessCode } from '@/lib/ediel/prodat/prodatFieldRules'
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
+import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 
 export type BuildProdatMessageInput = {
   companyId: string
@@ -68,6 +70,8 @@ export type BuildProdatMessageInput = {
   environment: 'test' | 'production' | string
   routeProfileId?: string | null
   applicationReference?: string | null
+  /** Sändningsdagen (Stockholm, ÅÅÅÅ-MM-DD). Registret väljer version efter den; utan värde gäller dagens datum. */
+  referenceDate?: string | null
 }
 
 /** Object fields never fall through from another object or a root default. */
@@ -198,7 +202,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     applicationReference,
     interchangeReference,
     messageReference: String(messageReference),
-    messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A',
+    messageTypeToken: prodatMessageTypeToken(selectRulebookVersion({ family: 'PRODAT', code: businessCode, referenceDate: input.referenceDate ?? null }).selectedVersion),
     businessSegments,
     testIndicator: input.environment === 'production' ? 0 : 1,
   })
