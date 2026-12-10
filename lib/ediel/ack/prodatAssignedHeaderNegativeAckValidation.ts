@@ -4,6 +4,7 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {stockholmBusinessDate} from '@/lib/ediel/core/executionContext'
 import {resolveCanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
+import {frozenEdielGuideMatchesRegistered} from '@/lib/ediel/rulebook/guideRegistry'
 import {validateCanonicalAckGuide} from '@/lib/ediel/rulebook/ackGuidePolicy'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import type {RulebookValidationInput,RulebookValidationResult} from '@/lib/ediel/rulebook/validator'
@@ -22,12 +23,11 @@ export function qualifyAssignedProdatHeaderNegativeAck(input:RulebookValidationI
   ||!input.rawPayload||!result.parsed||field.ercCode!=='41')return unavailable()
  const source=commonHeaderOriginalSource(evidence)
  if(!source?.raw_payload||source.company_id!==evidence.companyId)return unavailable()
+ const referenceDate=stockholmBusinessDate(new Date(evidence.sourceReceivedAt))
  const template=resolveCanonicalEdielPolicy({family:'APERAK',messageCode:'APERAK',direction:'outbound',
-  referenceDate:stockholmBusinessDate(new Date(evidence.sourceReceivedAt)),associationAssignedCode:evidence.guide.associationAssignedCode,
+  referenceDate,associationAssignedCode:evidence.guide.associationAssignedCode,
   applicationReference:commonHeaderReplyApplicationReference(evidence),mode:'parse'})
- const expectedGuide={...template.guide,family:'PRODAT'}
- if(JSON.stringify(Object.keys(expectedGuide).sort())!==JSON.stringify(Object.keys(evidence.guide).sort())
-  ||Object.entries(expectedGuide).some(([key,value])=>JSON.stringify(value)!==JSON.stringify(evidence.guide[key as keyof typeof evidence.guide])))return unavailable()
+ if(!frozenEdielGuideMatchesRegistered({...template.guide,family:'PRODAT'},evidence.guide,referenceDate))return unavailable()
  const policy=Object.freeze({...template,guide:evidence.guide}),wire=tokenizeEdifact(input.rawPayload)
  const all=(tag:string)=>wire.segments.filter(row=>row.tag===tag),errors=all('ERC'),texts=all('FTX'),bgms=all('BGM')
  const same=(a:readonly string[],b:readonly string[])=>JSON.stringify(a)===JSON.stringify(b)

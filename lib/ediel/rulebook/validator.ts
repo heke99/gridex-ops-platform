@@ -46,7 +46,7 @@ import type { RegelUtfall } from '@/lib/ediel/prodat/mottagning/registerregler'
 import { usesUtiltsAperakProfile } from '@/lib/ediel/aperakEngine'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
-import { edielSendVersion, edielVersionFamilyForAssociation, prodatInboundVersionRule } from '@/lib/ediel/rulebook/guideRegistry'
+import { edielSendVersion, edielVersionFamilyForAssociation, frozenEdielGuideMatchesRegistered, prodatInboundVersionRule } from '@/lib/ediel/rulebook/guideRegistry'
 import type { RegistryRulePackSnapshot } from '@/lib/ediel/rulebook/fieldRuleRegistry'
 import { fieldRulesForMessage, validateFieldMatrixPayload, type RulebookFieldRule } from '@/lib/ediel/rulebook/fieldMatrix'
 import type { EdielEnvironment } from '@/lib/ediel/types'
@@ -858,10 +858,10 @@ function qualifyCommonHeaderNegativeAck(input:RulebookValidationInput,result:Rul
   if(!evidence.field202)return unavailable()
   const source=commonHeaderOriginalSource(evidence)
   if(!source?.raw_payload)return unavailable()
-  const template=resolveCanonicalEdielPolicy({family:'APERAK',messageCode:'APERAK',direction:'outbound',referenceDate:stockholmBusinessDate(new Date(evidence.sourceReceivedAt)),associationAssignedCode:evidence.guide.associationAssignedCode,applicationReference:evidence.identities.applicationReference,mode:'parse'})
+  const referenceDate=stockholmBusinessDate(new Date(evidence.sourceReceivedAt))
+  const template=resolveCanonicalEdielPolicy({family:'APERAK',messageCode:'APERAK',direction:'outbound',referenceDate,associationAssignedCode:evidence.guide.associationAssignedCode,applicationReference:evidence.identities.applicationReference,mode:'parse'})
   const policy=Object.freeze({...template,guide:evidence.guide})
-  const expectedGuide={...template.guide,family:'PRODAT'}
-  if(JSON.stringify(Object.keys(expectedGuide).sort())!==JSON.stringify(Object.keys(evidence.guide).sort())||Object.entries(expectedGuide).some(([key,value])=>JSON.stringify(value)!==JSON.stringify(evidence.guide[key as keyof typeof evidence.guide])))return unavailable()
+  if(!frozenEdielGuideMatchesRegistered({...template.guide,family:'PRODAT'},evidence.guide,referenceDate))return unavailable()
   const wire=tokenizeEdifact(input.rawPayload),errors=wire.segments.filter(t=>t.tag==='ERC'),texts=wire.segments.filter(t=>t.tag==='FTX'),bgms=wire.segments.filter(t=>t.tag==='BGM')
   const exact=errors.length===1&&texts.length===1&&bgms.length===1&&segmentComposite(bgms[0],3,wire.una)[0]==='27'
     &&JSON.stringify(segmentComposite(errors[0],1,wire.una))===JSON.stringify([evidence.field202.ercCode,'','260'])

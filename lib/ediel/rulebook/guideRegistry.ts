@@ -284,6 +284,28 @@ function normalizeDate(value: string): string {
   return normalized
 }
 
+/**
+ * Jämför en guide som frystes i en publicerad databasutgåva (till exempel det nationella
+ * meddelandehuvudets källutgåva) med den registrerade guiden för referensdagen. Varje fält ska
+ * vara lika. Ett undantag: slutdatumet. En utgåva som frystes innan regelregistret gav guiden
+ * ett slutdatum bär effectiveTo null; den gäller fortfarande så länge referensdagen ligger inom
+ * den registrerade guidens giltighet. Ett fruset slutdatum som avviker, eller en referensdag
+ * efter det registrerade slutdatumet, är ingen matchning.
+ */
+export function frozenEdielGuideMatchesRegistered(
+  registered: Readonly<Record<string, unknown>>,
+  frozen: Readonly<Record<string, unknown>>,
+  referenceDate: string,
+): boolean {
+  if (JSON.stringify(Object.keys(registered).sort()) !== JSON.stringify(Object.keys(frozen).sort())) return false
+  return Object.entries(registered).every(([key, value]) => {
+    const other = Object.hasOwn(frozen, key) ? frozen[key] : undefined
+    if (JSON.stringify(value) === JSON.stringify(other)) return true
+    return key === 'effectiveTo' && other === null && typeof value === 'string'
+      && /^\d{4}-\d{2}-\d{2}$/.test(referenceDate) && referenceDate <= value
+  })
+}
+
 export function resolveAuthoritativeEdielGuide(input: {
   family: EdielGuideFamily
   referenceDate: string
