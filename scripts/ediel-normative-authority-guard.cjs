@@ -324,7 +324,7 @@ function scanTestingImports(root) {
   return violations
 }
 
-function runtimeFiles(root) {
+function runtimeFiles(root, extensions = /\.(?:ts|tsx|js|jsx)$/) {
   const roots = ['lib', 'app', 'components']
     .map((relative) => path.join(root, relative))
     .filter((absolute) => fs.existsSync(absolute))
@@ -337,7 +337,7 @@ function runtimeFiles(root) {
         walk(full)
         continue
       }
-      if (!/\.(?:ts|tsx|js|jsx)$/.test(entry.name)) continue
+      if (!extensions.test(entry.name)) continue
       if (/\.(?:test|spec)\./.test(entry.name)) continue
       files.push(full)
     }
@@ -521,20 +521,27 @@ function scanNormativeAuthority(root = process.cwd()) {
 // rule registry (lib/ediel/rules) and in the generated rule-edition blocks of
 // the migrations. Two checks keep them from spreading:
 //
-// 1. Runtime TypeScript (lib, app, components) is counted per category and
+// 1. Runtime code (lib, app, components; .ts, .tsx, .js, .jsx, .cjs, .mjs) is counted per category and
 //    compared with scripts/ediel-normative-literal-baseline.json. A count above
 //    the baseline fails. A count below it fails until the baseline is lowered
 //    (--lower-literal-baseline), so the baseline only ever decreases. The
 //    command never raises a count.
 // 2. Migrations stamped NEW_MIGRATION_FROM or later may not contain any such
-//    literal outside a generated rule-edition block. Older migrations are
-//    applied history and are not scanned.
+//    literal outside a generated rule-edition block. Only a block in the exact
+//    form scripts/generate-ediel-rule-edition-sql.cjs writes counts as
+//    generated: the marker with the 64-hex data hash, the one INSERT of the
+//    edition JSON and nothing else, with the same hash inside the JSON. A
+//    hand-written BEGIN/END pair around other SQL is scanned like any other
+//    statement. Older migrations are applied history and are not scanned.
 // ---------------------------------------------------------------------------
 const LITERAL_BASELINE_FILE = 'scripts/ediel-normative-literal-baseline.json'
 const NEW_MIGRATION_FROM = '20261210000000'
 const MIGRATIONS_DIR = 'supabase/migrations'
 const RULE_REGISTRY_PREFIX = 'lib/ediel/rules/'
-const RULE_EDITION_BLOCK = /^-- BEGIN EDIEL RULE EDITION\b[\s\S]*?^-- END EDIEL RULE EDITION\b.*$/gm
+const RULE_EDITION_BLOCK = require('./generate-ediel-rule-edition-sql.cjs').BLOCK
+const LITERAL_SOURCE = /\.(?:ts|tsx|js|jsx|cjs|mjs)$/
+// The generated files outside the rule registry. A new one is a reviewed change here.
+const GENERATED_FILES = new Set(['lib/ediel/ruleEditionPublished.generated.ts', 'lib/ediel/rules/index.generated.ts'])
 const DEADLINE_CONTEXT = /due|deadline|frist|overdue|f\u00f6rfall/i
 const INTERVAL_LITERAL = /\binterval\s+'\s*\d[^']*'|\bmake_interval\s*\(\s*\w+\s*=>\s*\d/gi
 
@@ -553,18 +560,29 @@ function countLiterals(text) {
   return Object.fromEntries(LITERAL_CATEGORY_NAMES.map((name) => [name, LITERAL_CATEGORIES[name](text)]))
 }
 
-/** Migration text the guard reads: no generated rule-edition blocks, no whole-line comments. */
-function migrationStatements(sql) {
-  return sql.replace(RULE_EDITION_BLOCK, '').split('\n').filter((line) => !/^\s*--/.test(line)).join('\n')
+/** True for a block exactly as the generator writes it, with the marker hash inside the edition JSON. */
+function isGeneratedRuleEditionBlock(block, literal) {
+  try {
+    const edition = JSON.parse(literal.replaceAll("''", "'"))
+    return block.startsWith(`-- BEGIN EDIEL RULE EDITION ${edition.editionDataHash}\n`)
+  } catch {
+    return false
+  }
 }
 
-/** Per-category totals and per-file counts for runtime TypeScript outside the rule registry. */
+/** Migration text the guard reads: no generated rule-edition blocks, no whole-line comments. */
+function migrationStatements(sql) {
+  return sql.replace(new RegExp(RULE_EDITION_BLOCK.source, 'g'), (block, literal) => (isGeneratedRuleEditionBlock(block, literal) ? '' : block))
+    .split('\n').filter((line) => !/^\s*--/.test(line)).join('\n')
+}
+
+/** Per-category totals and per-file counts for runtime code outside the rule registry. */
 function countRuntimeLiterals(root = process.cwd()) {
   const totals = Object.fromEntries(LITERAL_CATEGORY_NAMES.map((name) => [name, 0]))
   const files = {}
-  for (const absolute of runtimeFiles(root)) {
+  for (const absolute of runtimeFiles(root, LITERAL_SOURCE)) {
     const relative = normalize(path.relative(root, absolute))
-    if (relative.startsWith(RULE_REGISTRY_PREFIX) || /\.generated\.[jt]sx?$/.test(relative)) continue
+    if (relative.startsWith(RULE_REGISTRY_PREFIX) || GENERATED_FILES.has(relative)) continue
     const counts = countLiterals(fs.readFileSync(absolute, 'utf8'))
     for (const name of LITERAL_CATEGORY_NAMES) {
       if (!counts[name]) continue

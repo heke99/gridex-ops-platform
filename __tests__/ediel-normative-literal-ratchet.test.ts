@@ -49,7 +49,14 @@ function scan(files: Record<string, string>, counts: Partial<Counts> | null = no
   }
 }
 
-const edition = (body: string) => `-- BEGIN EDIEL RULE EDITION ${'a'.repeat(64)}\n${body}\n-- END EDIEL RULE EDITION`
+// The generator's own renderer, so the fixture is the real published format.
+const { renderBlock } = createRequire(import.meta.url)(path.resolve('scripts/generate-ediel-rule-edition-sql.cjs')) as {
+  renderBlock: (edition: Record<string, unknown>) => string
+}
+const hash = 'a'.repeat(64)
+const edition = (regler: unknown, editionDataHash = hash) =>
+  renderBlock({ editionDataHash, editionHash: 'b'.repeat(64), regler, schema: 'gridex-ediel-rule-edition-v1' })
+const normative = [{ id: 'X', minuter: 30, bpi: '23-DDQ-PRODAT', unh: 'E2SE6A', text: "ercCode: '41'" }]
 const migration = (stamp: string) => `supabase/migrations/${stamp}_fixture.sql`
 
 describe('literal categories', () => {
@@ -97,7 +104,15 @@ describe('runtime TypeScript ratchet', () => {
     }
   })
 
-  it('leaves the rule registry, generated files, tests and the test centre out of the count', () => {
+  it('counts .cjs and .mjs, and a generated file that is not one of the pinned two', () => {
+    expect(scan({
+      'lib/worker.cjs': `module.exports = 'E2SE6A'`,
+      'lib/tool.mjs': `export const a = '23-DDQ-PRODAT'`,
+      'lib/ediel/other.generated.ts': `export const a = { ercCode: '41' }`,
+    }, { associationCode: 1, bpi: 1, erc: 1, deadlineInterval: 0 })).toEqual([])
+  })
+
+  it('leaves the rule registry, the pinned generated files, tests and the test centre out of the count', () => {
     expect(scan({
       'lib/ediel/rules/kvittens/X.ts': `export const a = 'E2SE6A'`,
       'lib/ediel/ruleEditionPublished.generated.ts': `export const a = '23-DDQ-PRODAT'`,
@@ -137,13 +152,31 @@ describe('new migrations', () => {
 
   it('accepts literals inside a generated rule-edition block and in comment lines', () => {
     const file = migration('20261211000000')
-    const generated = edition(`INSERT INTO gridex_ediel_rules.editions(edition) SELECT '{"minuter":30,"bpi":"23-DDQ-PRODAT","unh":"E2SE6A","ercCode":"41"}'::jsonb;`)
-    expect(scan({ [file]: `-- E2SE6A and 23-DDQ-PRODAT are read through param()\n${generated}\nSELECT gridex_ediel_rules.param('ACK-FRIST-30MIN', 'minuter', now());` })).toEqual([])
+    expect(scan({ [file]: `-- E2SE6A and 23-DDQ-PRODAT are read through param()\n${edition(normative)}\nSELECT gridex_ediel_rules.param('ACK-FRIST-30MIN', 'minuter', now());` })).toEqual([])
+  })
+
+  it('accepts the latest published edition migration as generated', () => {
+    const published = readFileSync('supabase/migrations/20261208729000_ediel_rule_edition_s3_kundinfo.sql', 'utf8')
+    const file = migration('20261211000000')
+    expect(scan({ [file]: published })).toEqual([])
+  })
+
+  it('does not accept hand-written markers around other SQL', () => {
+    const file = migration('20261211000000')
+    const all = ['associationCode', 'bpi', 'deadlineInterval', 'erc'].map((category) =>
+      `${file}: 1 normative ${category} literal(s) outside a generated rule-edition block; read them from the rule edition (param())`)
+    const wrap = (begin: string) => `${begin}\n${literals}\n-- END EDIEL RULE EDITION`
+    expect(scan({ [file]: wrap(`-- BEGIN EDIEL RULE EDITION ${hash}`) })).toEqual(all)
+    expect(scan({ [file]: wrap('-- BEGIN EDIEL RULE EDITION') })).toEqual(all)
+    // The generated INSERT followed by more SQL inside the markers is not a generated block.
+    expect(scan({ [file]: edition(normative).replace('\n-- END', `\n${literals}\n-- END`) }).length).toBe(4)
+    // Nor is the exact form with a marker hash that is not the edition's own.
+    expect(scan({ [file]: edition(normative).replace(`EDITION ${hash}`, `EDITION ${'c'.repeat(64)}`) }).length).toBeGreaterThan(0)
   })
 
   it('still rejects a literal next to a generated block', () => {
     const file = migration('20261211000000')
-    expect(scan({ [file]: `${edition(`SELECT 'E2SE6A';`)}\nSELECT 'E2SE7A';\n${edition(`SELECT '23-DDQ-PRODAT';`)}` })).toEqual([
+    expect(scan({ [file]: `${edition(normative)}\nSELECT 'E2SE7A';\n${edition(normative)}` })).toEqual([
       `${file}: 1 normative associationCode literal(s) outside a generated rule-edition block; read them from the rule edition (param())`,
     ])
   })

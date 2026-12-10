@@ -132,7 +132,7 @@ function publish(root, target) {
   return edition
 }
 
-module.exports = { PLACEHOLDER, buildEdition, checkPublished, dataHashOfPublished, publish, publishedEditions, renderBlock }
+module.exports = { BLOCK, PLACEHOLDER, buildEdition, checkPublished, dataHashOfPublished, publish, publishedEditions, renderBlock }
 
 if (require.main === module) {
   const root = path.resolve(__dirname, '..')
