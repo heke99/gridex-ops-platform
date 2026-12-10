@@ -49,7 +49,10 @@ beforeEach(async () => {
       ('${A}', 'customer_identity_duplicate', 'customers', '${id(42)}', now() - interval '25 months', true),
       ('${A}', 'customer_identity_duplicate', 'customers', '${id(43)}', now() - interval '23 months', false),
       ('${A}', 'customer_identity_invalid', 'customers', '${id(44)}', NULL, false),
-      ('${B}', 'customer_identity_duplicate', 'customers', '${id(45)}', now() - interval '25 months', false);
+      ('${B}', 'customer_identity_duplicate', 'customers', '${id(45)}', now() - interval '25 months', false),
+      (NULL, 'poa_company_unresolved', 'powers_of_attorney', '${id(46)}', now() - interval '25 months', false),
+      (NULL, 'poa_company_unresolved', 'powers_of_attorney', '${id(47)}', now() - interval '25 months', true),
+      (NULL, 'poa_company_unresolved', 'powers_of_attorney', '${id(48)}', NULL, false);
     INSERT INTO public.metering_series_watch (company_id, metering_point_id, measurement_day, status, preliminary_due_at, final_due_date, received_at) VALUES
       ('${A}', '${POINT_A}', '2025-01-01', 'mottagen', now(), '2025-01-13', now() - interval '14 months'),
       ('${A}', '${POINT_A}', '2025-01-02', 'mottagen', now(), '2025-01-14', now() - interval '12 months'),
@@ -64,13 +67,14 @@ const purge = (company: string | null, dryRun: boolean, actor: string | null = A
 describe('gallring av avvikelser och bevakning', () => {
   it('dry-run räknar förfallna rader och raderar inget', async () => {
     expect(await purge(A, true, null)).toMatchObject({ mode: 'dry_run', dueAnomalies: 1, dueWatch: 1, legalHold: 1, deletedAnomalies: 0 })
-    expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.data_attribution_anomalies`)).rows[0].n).toBe(5)
+    expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.data_attribution_anomalies`)).rows[0].n).toBe(8)
   })
 
   it('raderar efter 24 respektive 13 månader, inte vid legal hold, öppna eller andra bolag, och loggar', async () => {
     expect(await purge(A, false)).toMatchObject({ mode: 'execute', deletedAnomalies: 1, deletedWatch: 1, legalHold: 1 })
     const anomalies = (await db.query<{ source_row_id: string }>(`SELECT source_row_id FROM public.data_attribution_anomalies ORDER BY 1`)).rows.map(r => r.source_row_id)
-    expect(anomalies).toEqual([id(42), id(43), id(44), id(45)])
+    // Bolagsgallringen rör aldrig rader utan bolag.
+    expect(anomalies).toEqual([id(42), id(43), id(44), id(45), id(46), id(47), id(48)])
     const watch = (await db.query<{ company_id: string; day: string }>(`SELECT company_id, measurement_day::text AS day FROM public.metering_series_watch ORDER BY 1, 2`)).rows
     expect(watch).toEqual([{ company_id: A, day: '2025-01-02' }, { company_id: A, day: '2025-01-03' }, { company_id: B, day: '2025-01-01' }])
     const audit = (await db.query<{ company_id: string; action: string; deleted: string; actor_user_id: string }>(
@@ -81,6 +85,18 @@ describe('gallring av avvikelser och bevakning', () => {
     ])
     // Idempotent.
     expect(await purge(A, false)).toMatchObject({ deletedAnomalies: 0, deletedWatch: 0 })
+  })
+
+  it('gallrar avvikelser utan bolag en gång per körning, med legal hold och revisionslogg', async () => {
+    const platform = (dryRun: boolean, actor: string | null = ACTOR) => db.query<{ r: Record<string, number | string> }>(
+      `SELECT public.gridex_purge_unattributed_anomalies_v1($1, $2) AS r`, [actor, dryRun]).then(r => r.rows[0].r)
+    expect(await platform(true, null)).toMatchObject({ mode: 'dry_run', due: 1, legalHold: 1, deleted: 0 })
+    expect(await platform(false)).toMatchObject({ mode: 'execute', deleted: 1, legalHold: 1 })
+    const left = (await db.query<{ source_row_id: string }>(`SELECT source_row_id FROM public.data_attribution_anomalies WHERE company_id IS NULL ORDER BY 1`)).rows.map(r => r.source_row_id)
+    expect(left).toEqual([id(47), id(48)])
+    expect((await db.query<{ company_id: string | null; action: string }>(`SELECT company_id, action FROM public.audit_logs`)).rows)
+      .toEqual([{ company_id: null, action: 'data_attribution.unattributed_anomalies_purged' }])
+    await expect(platform(false, null)).rejects.toThrow(/data_attribution_retention_invalid_command/)
   })
 
   it('kräver bolag och aktör vid skarp körning', async () => {

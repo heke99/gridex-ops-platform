@@ -100,6 +100,17 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     expect(statuses.slice(0, 2)).toEqual([{ day: '2027-02-01', status: 'mottagen' }, { day: '2027-02-02', status: 'forsenad' }])
   })
 
+  it('räknar unionen av intervallen: överlappande timme och kvart för halva dygnet täcker inte dygnet', async () => {
+    await db.query(`INSERT INTO public.normalized_metering_values (company_id, customer_id, metering_point_id, period_start, period_end)
+      SELECT $1::uuid, $2::uuid, $3::uuid, h, h + interval '1 hour' FROM generate_series('2027-02-20T00:00:00+01:00'::timestamptz, '2027-02-20T11:00:00+01:00', interval '1 hour') h
+      UNION ALL
+      SELECT $1::uuid, $2::uuid, $3::uuid, q, q + interval '15 minutes' FROM generate_series('2027-02-20T00:00:00+01:00'::timestamptz, '2027-02-20T11:45:00+01:00', interval '15 minutes') q`,
+      [A, CUSTOMER_A, POINT_A])
+    const covered = (await db.query<{ s: string }>(`SELECT public.gridex_metering_day_coverage_seconds_v1($1, $2, $3,
+      '2027-02-20T00:00:00+01:00', '2027-02-21T00:00:00+01:00')::text AS s`, [A, POINT_A, CUSTOMER_A])).rows[0].s
+    expect(Number(covered)).toBe(12 * 3600)
+  })
+
   it('rör aldrig ett annat bolags bevakning', async () => {
     const before = (await watch()).filter(row => row.company_id === B)
     expect(before).toEqual([])

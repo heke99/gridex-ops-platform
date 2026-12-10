@@ -121,6 +121,17 @@ describe('steg 9: fullmaktens bolag och mätpunkt', () => {
     expect((await anomalies()).length).toBe(1)
   })
 
+  it('en åtgärdad avvikelse som uppstår igen öppnas på nytt', async () => {
+    await db.exec(`INSERT INTO public.powers_of_attorney (id, company_id, customer_id) VALUES ('${id(311)}', NULL, NULL)`)
+    await db.exec(migration)
+    await db.exec(`UPDATE public.data_attribution_anomalies SET resolved_at = now(), resolution_note = 'åtgärdad'`)
+    // Raden har fortfarande inget bolag; en ny körning loggar den igen.
+    await db.exec(migration)
+    const rows = (await db.query<{ resolved: boolean; note: string | null; occurrences: string }>(
+      `SELECT resolved_at IS NOT NULL AS resolved, resolution_note AS note, details->>'occurrences' AS occurrences FROM public.data_attribution_anomalies`)).rows
+    expect(rows).toEqual([{ resolved: false, note: null, occurrences: '1' }])
+  })
+
   it('avvikelserapporten har RLS per bolag, restriktivt bolagsskydd och bolag i unika nycklar (F-6, F-8)', async () => {
     await db.exec(migration)
     expect((await db.query(F6_F8, [['data_attribution_anomalies']])).rows).toEqual([])

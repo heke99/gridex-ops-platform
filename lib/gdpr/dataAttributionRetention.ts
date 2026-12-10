@@ -52,3 +52,22 @@ export async function runDataAttributionRetentionForCompanies(input: {
   }
   return outcomes
 }
+
+export type UnattributedAnomalyRetentionOutcome = { ok: boolean; result?: Record<string, unknown>; errorCode?: string }
+
+/** Avvikelser utan bolag (bara plattformen ser dem) gallras en gång per körning. */
+export async function runUnattributedAnomalyRetention(input: {
+  actorUserId: string | null
+  dryRun: boolean
+  rpc: Rpc
+}): Promise<UnattributedAnomalyRetentionOutcome> {
+  if (!input.dryRun && !input.actorUserId) return { ok: false, errorCode: 'data_attribution_retention_actor_not_configured' }
+  const result = await input.rpc<Record<string, unknown>>('gridex_purge_unattributed_anomalies_v1', {
+    p_actor_user_id: input.actorUserId,
+    p_dry_run: input.dryRun,
+  }).catch((error: unknown) => ({ data: null, error: { message: String((error as Error)?.message ?? error) } as { message: string; code?: string } }))
+  if (result.error) {
+    return { ok: false, errorCode: /data_attribution_retention_[a-z_]+/.exec(result.error.message)?.[0] ?? 'data_attribution_retention_platform_failed' }
+  }
+  return { ok: true, result: result.data ?? {} }
+}

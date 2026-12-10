@@ -110,8 +110,6 @@ DECLARE
   v_match jsonb;
   v_mode text;
   v_status text;
-  v_kind text;
-  v_reason text;
 BEGIN
   IF NEW.company_id IS NULL OR NEW.metering_point_id IS NULL THEN
     RETURN NEW;
@@ -127,34 +125,19 @@ BEGIN
   v_status := v_match ->> 'status';
 
   IF v_status = 'matched' THEN
-    IF NEW.customer_id IS NOT DISTINCT FROM (v_match ->> 'customerId')::uuid THEN
-      NEW.supply_period_id := (v_match ->> 'supplyPeriodId')::uuid;
-      RETURN NEW;
-    END IF;
-    IF v_mode = 'aktiv' THEN
+    IF NEW.customer_id IS NOT DISTINCT FROM (v_match ->> 'customerId')::uuid OR v_mode = 'aktiv' THEN
       NEW.customer_id := (v_match ->> 'customerId')::uuid;
       NEW.supply_period_id := (v_match ->> 'supplyPeriodId')::uuid;
-      RETURN NEW;
     END IF;
-    v_kind := 'metering_value_period_customer_mismatch';
-    v_reason := 'stored_customer_differs_from_period_customer';
-  ELSE
-    v_kind := CASE WHEN v_status = 'ambiguous' THEN 'metering_value_period_ambiguous' ELSE 'metering_value_period_missing' END;
-    v_reason := CASE WHEN v_status = 'ambiguous' THEN 'several_supply_periods_cover_value' ELSE 'no_supply_period_covers_value' END;
-    IF v_mode = 'aktiv' THEN
-      NEW.customer_id := NULL;
-      NEW.supply_period_id := NULL;
-      NEW.status := 'quarantined';
-      NEW.billing_status := 'blocked';
-      NEW.billing_gate_status := 'blocked';
-      NEW.billing_gate_reasons := coalesce(NEW.billing_gate_reasons, '[]'::jsonb) || jsonb_build_array('supply_period_quarantine');
-    END IF;
+  ELSIF v_mode = 'aktiv' THEN
+    NEW.customer_id := NULL;
+    NEW.supply_period_id := NULL;
+    NEW.status := 'quarantined';
+    NEW.billing_status := 'blocked';
+    NEW.billing_gate_status := 'blocked';
+    NEW.billing_gate_reasons := coalesce(NEW.billing_gate_reasons, '[]'::jsonb) || jsonb_build_array('supply_period_quarantine');
   END IF;
-
-  PERFORM public.gridex_record_data_attribution_anomaly_v1(
-    NEW.company_id, v_kind, 'metering_points', NEW.metering_point_id,
-    jsonb_build_object('reason', v_reason, 'mode', v_mode, 'value_table', TG_TABLE_NAME,
-                       'last_period_start', NEW.period_start, 'last_period_end', NEW.period_end));
+  -- Avvikelserna listas en gång per sats och mätpunkt (statement-triggern nedan).
   RETURN NEW;
 END
 $$;
@@ -168,6 +151,60 @@ DROP TRIGGER IF EXISTS normalized_metering_values_period_attribution_tg ON publi
 CREATE TRIGGER normalized_metering_values_period_attribution_tg
   BEFORE INSERT ON public.normalized_metering_values
   FOR EACH ROW EXECUTE FUNCTION public.gridex_metering_value_period_attribution_v1();
+
+-- Avvikelser per sats: en upsert per bolag, mätpunkt och typ i stället för en
+-- per värde. Ett värde utan supply_period_id efter radtriggern saknar period,
+-- har flera perioder eller (i läget logg) en annan kund än perioden.
+CREATE OR REPLACE FUNCTION public.gridex_metering_value_period_anomalies_v1()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+DECLARE
+  v_row record;
+BEGIN
+  FOR v_row IN EXECUTE format($q$
+    SELECT y.company_id, y.metering_point_id, y.kind, y.mode, count(*) AS n,
+           max(y.period_start) AS last_start, max(y.period_end) AS last_end
+      FROM (
+        SELECT i.company_id, i.metering_point_id, i.period_start, i.period_end,
+               public.gridex_metering_period_attribution_mode_v1(i.company_id) AS mode,
+               CASE x.m ->> 'status'
+                 WHEN 'matched' THEN 'metering_value_period_customer_mismatch'
+                 WHEN 'ambiguous' THEN 'metering_value_period_ambiguous'
+                 ELSE 'metering_value_period_missing' END AS kind
+          FROM inserted_rows i
+          CROSS JOIN LATERAL (SELECT public.gridex_metering_supply_period_match_v1(
+                                i.company_id, i.metering_point_id, i.period_start, i.period_end) AS m) x
+         WHERE i.company_id IS NOT NULL AND i.metering_point_id IS NOT NULL AND i.supply_period_id IS NULL %s
+      ) y
+     GROUP BY y.company_id, y.metering_point_id, y.kind, y.mode$q$,
+    CASE WHEN TG_TABLE_NAME = 'metering_values' THEN 'AND i.permission_id IS NULL' ELSE '' END)
+  LOOP
+    PERFORM public.gridex_record_data_attribution_anomaly_v1(
+      v_row.company_id, v_row.kind, 'metering_points', v_row.metering_point_id,
+      jsonb_build_object('reason', CASE v_row.kind
+                           WHEN 'metering_value_period_customer_mismatch' THEN 'stored_customer_differs_from_period_customer'
+                           WHEN 'metering_value_period_ambiguous' THEN 'several_supply_periods_cover_value'
+                           ELSE 'no_supply_period_covers_value' END,
+                         'mode', v_row.mode, 'value_table', TG_TABLE_NAME,
+                         'last_period_start', v_row.last_start, 'last_period_end', v_row.last_end),
+      v_row.n);
+  END LOOP;
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION public.gridex_metering_value_period_anomalies_v1() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS metering_values_period_anomalies_tg ON public.metering_values;
+CREATE TRIGGER metering_values_period_anomalies_tg
+  AFTER INSERT ON public.metering_values REFERENCING NEW TABLE AS inserted_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_metering_value_period_anomalies_v1();
+DROP TRIGGER IF EXISTS normalized_metering_values_period_anomalies_tg ON public.normalized_metering_values;
+CREATE TRIGGER normalized_metering_values_period_anomalies_tg
+  AFTER INSERT ON public.normalized_metering_values REFERENCING NEW TABLE AS inserted_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION public.gridex_metering_value_period_anomalies_v1();
 
 -- Frisläpper karantänhållna värden för en mätpunkt när en täckande period
 -- finns. Bolaget krävs och avgränsar varje uppdatering.
@@ -255,9 +292,11 @@ CREATE TRIGGER customer_supply_periods_release_quarantine_tg
   ON public.customer_supply_periods
   FOR EACH ROW EXECUTE FUNCTION public.gridex_supply_period_release_quarantine_v1();
 
--- Ny kund på samma mätpunkt i samma bolag. Kräver att ingen leveransperiod för
--- en annan kund på mätpunkten pågår på eller efter bytesdagen och att den
--- tidigare ägarens leverans har slutat före bytesdagen.
+-- Ny kund på samma mätpunkt i samma bolag. Flyttar automatiskt bara när
+-- bolaget har läget 'aktiv', bytesdagen inte ligger i framtiden, ingen
+-- leveransperiod för en annan kund pågår på eller efter bytesdagen och den
+-- tidigare ägaren har en (inte avbruten) leverans som slutat före bytesdagen.
+-- Annars ligger den manuella uppgiften kvar hos anroparen.
 CREATE OR REPLACE FUNCTION public.gridex_transfer_metering_point_customer_v1(
   p_company_id uuid, p_metering_point_id uuid, p_new_customer_id uuid, p_new_customer_site_id uuid, p_effective_date date
 ) RETURNS jsonb
@@ -291,6 +330,16 @@ BEGIN
   IF v_point.customer_id IS NOT DISTINCT FROM p_new_customer_id THEN
     RETURN jsonb_build_object('transferred', false, 'reason', 'already_owner');
   END IF;
+  -- Automatisk flytt bara när värdena stämplas om efter period (läget 'aktiv').
+  -- I läget 'logg' skulle sena värden och rättelser för den tidigare kundens
+  -- period annars hamna på den nya kunden.
+  IF public.gridex_metering_period_attribution_mode_v1(p_company_id) IS DISTINCT FROM 'aktiv' THEN
+    RAISE EXCEPTION 'metering_point_transfer_requires_active_mode' USING ERRCODE = '23514';
+  END IF;
+  -- Bytesdagen får inte ligga i framtiden (svensk kalender).
+  IF p_effective_date > (statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date THEN
+    RAISE EXCEPTION 'metering_point_transfer_effective_date_in_future' USING ERRCODE = '23514';
+  END IF;
   IF EXISTS (
        SELECT 1 FROM public.customer_supply_periods sp
         WHERE sp.company_id = p_company_id AND sp.metering_point_id = p_metering_point_id
@@ -306,6 +355,7 @@ BEGIN
        SELECT 1 FROM public.customer_supply_periods sp
         WHERE sp.company_id = p_company_id AND sp.metering_point_id = p_metering_point_id
           AND sp.customer_id = v_point.customer_id
+          AND sp.status IN ('active', 'confirmed_by_grid_owner', 'ending', 'ended')
           AND coalesce(sp.actual_end_date, sp.end_date) < p_effective_date) THEN
     RAISE EXCEPTION 'previous_supply_period_not_ended' USING ERRCODE = '23514';
   END IF;

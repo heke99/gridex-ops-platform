@@ -46,7 +46,7 @@ export async function transferMeteringPointToNewCustomer(input: {
   } as never)
   if (error) {
     const message = String((error as { message?: string }).message ?? '')
-    const reason = /previous_supply_period_not_ended|customer_not_in_company|customer_site_not_owned_by_customer|metering_point_not_found/.exec(message)?.[0]
+    const reason = /previous_supply_period_not_ended|metering_point_transfer_requires_active_mode|metering_point_transfer_effective_date_in_future|customer_not_in_company|customer_site_not_owned_by_customer|metering_point_not_found/.exec(message)?.[0]
     if (reason) return { transferred: false, reason, meteringPointId: point.id }
     throw error
   }

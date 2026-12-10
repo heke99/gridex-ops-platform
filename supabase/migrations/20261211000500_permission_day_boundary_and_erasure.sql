@@ -177,7 +177,11 @@ REVOKE ALL ON FUNCTION public.gridex_close_permissions_at_day_boundary_v1(uuid, 
 GRANT EXECUTE ON FUNCTION public.gridex_close_permissions_at_day_boundary_v1(uuid, timestamptz) TO service_role;
 
 -- Radering per tillstånd. Dry-run räknar bara; skarp körning kräver aktör och
--- skriver en revisionsrad per tillstånd. Legal hold spärrar.
+-- skriver en revisionsrad per tillstånd. Legal hold spärrar. Värden som ingår i
+-- fakturaunderlag eller fakturarättelser raderas inte (blockedByBilling).
+-- E66-stegets effektrader (gridex_e66_metering_stage.effects, FK utan ON DELETE)
+-- raderas för samma värden inom bolaget, och revisionsraden behåller
+-- källmeddelandenas id och antalet.
 CREATE OR REPLACE FUNCTION public.gridex_purge_permission_data_v1(
   p_company_id uuid, p_actor_user_id uuid, p_dry_run boolean, p_now timestamptz DEFAULT statement_timestamp()
 ) RETURNS jsonb
@@ -193,6 +197,13 @@ DECLARE
   v_total_normalized integer := 0;
   v_due integer := 0;
   v_held integer;
+  v_value_ids uuid[];
+  v_normalized_ids uuid[];
+  v_effects integer;
+  v_effect_sources uuid[];
+  v_total_effects integer := 0;
+  v_blocked integer := 0;
+  v_erased integer := 0;
 BEGIN
   IF p_company_id IS NULL OR p_dry_run IS NULL OR (NOT p_dry_run AND p_actor_user_id IS NULL) THEN
     RAISE EXCEPTION 'permission_data_retention_invalid_command' USING ERRCODE = '22023';
@@ -210,27 +221,60 @@ BEGIN
      FOR UPDATE
   LOOP
     v_due := v_due + 1;
+    SELECT coalesce(array_agg(v.id ORDER BY v.id), '{}') INTO v_value_ids
+      FROM public.metering_values v WHERE v.company_id = p_company_id AND v.permission_id = v_permission.id;
+    -- De normaliserade värdena: via source_metering_value_id och via E66-stegets
+    -- effektrader för samma värden (jobbet avgränsar bolaget).
+    SELECT coalesce(array_agg(DISTINCT x.id ORDER BY x.id), '{}') INTO v_normalized_ids FROM (
+      SELECT n.id FROM public.normalized_metering_values n
+       WHERE n.company_id = p_company_id AND n.source_metering_value_id = ANY (v_value_ids)
+      UNION
+      SELECT e.normalized_id FROM gridex_e66_metering_stage.effects e
+        JOIN gridex_e66_metering_stage.jobs j ON j.source_id = e.source_id AND j.company_id = p_company_id
+       WHERE e.metering_id = ANY (v_value_ids)) x;
+    -- Värden som ingår i fakturaunderlag eller fakturarättelser raderas inte;
+    -- tillståndet hålls och rapporteras för manuell prövning.
+    IF EXISTS (SELECT 1 FROM public.billing_underlay_items b WHERE b.meter_value_id = ANY (v_value_ids))
+       OR EXISTS (SELECT 1 FROM gridex_billing_source.correction_journal c
+                   WHERE c.new_normalized_value_id = ANY (v_normalized_ids) OR c.previous_normalized_value_id = ANY (v_normalized_ids))
+       OR EXISTS (SELECT 1 FROM gridex_e66_intake.mixed_billing_correction_holds h
+                   WHERE h.new_normalized_value_id = ANY (v_normalized_ids) OR h.previous_normalized_value_id = ANY (v_normalized_ids)) THEN
+      v_blocked := v_blocked + 1;
+      CONTINUE;
+    END IF;
     CONTINUE WHEN p_dry_run;
-    DELETE FROM public.normalized_metering_values n
-     WHERE n.company_id = p_company_id
-       AND n.source_metering_value_id IN (
-         SELECT v.id FROM public.metering_values v WHERE v.company_id = p_company_id AND v.permission_id = v_permission.id);
+    -- E66-stegets effektrader pekar på värdena (FK utan ON DELETE). De bär bara
+    -- id och raderas med värdena; revisionsraden behåller källmeddelandenas id
+    -- och antalet, utan personuppgifter.
+    SELECT coalesce(array_agg(DISTINCT e.source_id ORDER BY e.source_id), '{}') INTO v_effect_sources
+      FROM gridex_e66_metering_stage.effects e
+      JOIN gridex_e66_metering_stage.jobs j ON j.source_id = e.source_id AND j.company_id = p_company_id
+     WHERE e.metering_id = ANY (v_value_ids) OR e.normalized_id = ANY (v_normalized_ids);
+    DELETE FROM gridex_e66_metering_stage.effects e
+     USING gridex_e66_metering_stage.jobs j
+     WHERE j.source_id = e.source_id AND j.company_id = p_company_id
+       AND (e.metering_id = ANY (v_value_ids) OR e.normalized_id = ANY (v_normalized_ids));
+    GET DIAGNOSTICS v_effects = ROW_COUNT;
+    DELETE FROM public.normalized_metering_values n WHERE n.company_id = p_company_id AND n.id = ANY (v_normalized_ids);
     GET DIAGNOSTICS v_normalized = ROW_COUNT;
-    DELETE FROM public.metering_values v WHERE v.company_id = p_company_id AND v.permission_id = v_permission.id;
+    DELETE FROM public.metering_values v WHERE v.company_id = p_company_id AND v.id = ANY (v_value_ids);
     GET DIAGNOSTICS v_values = ROW_COUNT;
     UPDATE public.metering_permissions SET data_erased_at = p_now, updated_at = p_now
      WHERE id = v_permission.id AND company_id = p_company_id;
     INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, new_values, metadata)
     VALUES (p_company_id, p_actor_user_id, 'metering_permission', v_permission.id::text, 'metering_permission.data_erased',
-            jsonb_build_object('metering_values', v_values, 'normalized_metering_values', v_normalized),
-            jsonb_build_object('finding', 'G2-RADERING-TILLSTAND', 'rule', 'J1', 'decision', 'agarbeslut-2026-12-10'));
+            jsonb_build_object('metering_values', v_values, 'normalized_metering_values', v_normalized, 'e66_stage_effects', v_effects),
+            jsonb_build_object('finding', 'G2-RADERING-TILLSTAND', 'rule', 'J1', 'decision', 'agarbeslut-2026-12-10',
+                               'e66_stage_source_message_ids', to_jsonb(v_effect_sources)));
+    v_erased := v_erased + 1;
     v_total_values := v_total_values + v_values;
     v_total_normalized := v_total_normalized + v_normalized;
+    v_total_effects := v_total_effects + v_effects;
   END LOOP;
   RETURN jsonb_build_object('companyId', p_company_id, 'mode', CASE WHEN p_dry_run THEN 'dry_run' ELSE 'execute' END,
-                            'due', v_due, 'legalHold', v_held,
-                            'permissions', CASE WHEN p_dry_run THEN 0 ELSE v_due END,
-                            'meteringValues', v_total_values, 'normalizedValues', v_total_normalized);
+                            'due', v_due - v_blocked, 'legalHold', v_held, 'blockedByBilling', v_blocked,
+                            'permissions', v_erased,
+                            'meteringValues', v_total_values, 'normalizedValues', v_total_normalized, 'stageEffects', v_total_effects);
 END
 $$;
 REVOKE ALL ON FUNCTION public.gridex_purge_permission_data_v1(uuid, uuid, boolean, timestamptz) FROM PUBLIC, anon, authenticated;

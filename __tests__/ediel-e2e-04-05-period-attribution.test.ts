@@ -115,11 +115,12 @@ describe('E2E-fall 4: byte av samma mätpunkt från X till Y', () => {
       `SELECT company_id, count(*)::int AS n, min(billing_gate_status) AS billing FROM public.normalized_metering_values
         WHERE status = 'quarantined' GROUP BY company_id ORDER BY company_id`)).rows
     expect(quarantined).toEqual([{ company_id: X, n: 24, billing: 'blocked' }, { company_id: Y, n: 24, billing: 'blocked' }])
-    const anomalies = (await db.query<{ company_id: string; anomaly_kind: string }>(
-      `SELECT company_id, anomaly_kind FROM public.data_attribution_anomalies ORDER BY company_id`)).rows
+    // En avvikelse per sats och mätpunkt, med antalet värden.
+    const anomalies = (await db.query<{ company_id: string; anomaly_kind: string; occurrences: string }>(
+      `SELECT company_id, anomaly_kind, details->>'occurrences' AS occurrences FROM public.data_attribution_anomalies ORDER BY company_id`)).rows
     expect(anomalies).toEqual([
-      { company_id: X, anomaly_kind: 'metering_value_period_missing' },
-      { company_id: Y, anomaly_kind: 'metering_value_period_missing' },
+      { company_id: X, anomaly_kind: 'metering_value_period_missing', occurrences: '24' },
+      { company_id: Y, anomaly_kind: 'metering_value_period_missing', occurrences: '24' },
     ])
   })
 
@@ -137,41 +138,65 @@ describe('E2E-fall 5: ny kund på samma mätpunkt hos X', () => {
   beforeEach(async () => {
     await setMode(X, 'aktiv')
     await db.exec(`INSERT INTO public.customer_supply_periods (company_id, customer_id, metering_point_id, start_date, end_date, status)
-      VALUES ('${X}', '${CUSTOMER_X}', '${POINT_X}', '2027-01-01', NULL, 'active')`)
+      VALUES ('${X}', '${CUSTOMER_X}', '${POINT_X}', '2026-01-01', NULL, 'active')`)
+  })
+
+  const transfer = (date: string, company = X) => db.query<{ r: { transferred: boolean; previousCustomerId: string } }>(
+    `SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, $5::date) AS r`,
+    [company, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW, date]).then(result => result.rows[0].r)
+  const tomorrow = async () => (await db.query<{ d: string }>(
+    `SELECT ((now() AT TIME ZONE 'Europe/Stockholm')::date + 1)::text AS d`)).rows[0].d
+  const owner = async () => (await db.query<{ customer_id: string }>(`SELECT customer_id FROM public.metering_points WHERE id = $1`, [POINT_X])).rows[0].customer_id
+
+  it('flyttar inte i läget logg, även när leveransen har slutat (uppgiften ligger kvar)', async () => {
+    await setMode(X, 'logg')
+    await db.exec(`UPDATE public.customer_supply_periods SET end_date = '2026-03-31', status = 'ended' WHERE customer_id = '${CUSTOMER_X}'`)
+    await expect(transfer('2026-04-01')).rejects.toThrow(/metering_point_transfer_requires_active_mode/)
+    expect(await owner()).toBe(CUSTOMER_X)
+  })
+
+  it('flyttar inte med en framtida bytesdag, även när leveransen slutar dagen före (status ending)', async () => {
+    const day = await tomorrow()
+    await db.exec(`UPDATE public.customer_supply_periods SET end_date = (('${day}'::date) - 1), status = 'ending' WHERE customer_id = '${CUSTOMER_X}'`)
+    await expect(transfer(day)).rejects.toThrow(/metering_point_transfer_effective_date_in_future/)
+    expect(await owner()).toBe(CUSTOMER_X)
+  })
+
+  it('en avbruten tidigare period räknas inte som avslutad leverans', async () => {
+    await db.exec(`UPDATE public.customer_supply_periods SET end_date = '2026-03-31', status = 'cancelled' WHERE customer_id = '${CUSTOMER_X}'`)
+    await expect(transfer('2026-04-01')).rejects.toThrow(/previous_supply_period_not_ended/)
   })
 
   it('ett annat bolag kan inte flytta X:s mätpunkt', async () => {
-    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01')`,
+    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2026-04-01')`,
       [Y, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/metering_point_transfer_forbidden/)
   })
 
   it('mätpunkten flyttas inte när den tidigare kunden saknar avslutad leverans (t.ex. i onboarding)', async () => {
     await db.exec(`DELETE FROM public.customer_supply_periods WHERE customer_id = '${CUSTOMER_X}'`)
-    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01')`,
+    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2026-04-01')`,
       [X, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/previous_supply_period_not_ended/)
   })
 
   it('mätpunkten flyttas inte medan den tidigare kundens leverans pågår', async () => {
-    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01')`,
+    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2026-04-01')`,
       [X, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/previous_supply_period_not_ended/)
   })
 
   it('båda kunderna finns och värdena delas efter period', async () => {
-    await db.exec(`UPDATE public.customer_supply_periods SET end_date = '2027-03-31', status = 'ended' WHERE customer_id = '${CUSTOMER_X}'`)
-    const transfer = (await db.query<{ r: { transferred: boolean; previousCustomerId: string } }>(
-      `SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01') AS r`,
-      [X, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rows[0].r
-    expect(transfer).toMatchObject({ transferred: true, previousCustomerId: CUSTOMER_X })
+    await db.exec(`UPDATE public.customer_supply_periods SET end_date = '2026-03-31', status = 'ended' WHERE customer_id = '${CUSTOMER_X}'`)
+    // Bytesdagen 2026-04-01 har passerats och bolaget har läget aktiv.
+    expect(await transfer('2026-04-01')).toMatchObject({ transferred: true, previousCustomerId: CUSTOMER_X })
     // Värden i april innan den nya kundens period är registrerad hålls i karantän.
-    await storeHours(X, POINT_X, CUSTOMER_X_NEW, '2027-03-31T22:00:00+02:00', '2027-04-01T02:00:00+02:00')
+    await storeHours(X, POINT_X, CUSTOMER_X_NEW, '2026-03-31T22:00:00+02:00', '2026-04-01T02:00:00+02:00')
     expect((await visibleFor(CUSTOMER_X_NEW)).n).toBe(0)
     await db.exec(`INSERT INTO public.customer_supply_periods (company_id, customer_id, metering_point_id, start_date, status)
-      VALUES ('${X}', '${CUSTOMER_X_NEW}', '${POINT_X}', '2027-04-01', 'active')`)
+      VALUES ('${X}', '${CUSTOMER_X_NEW}', '${POINT_X}', '2026-04-01', 'active')`)
     // Perioden frisläpper aprilvärdena; marsvärdena hör till den tidigare kunden.
-    expect(await visibleFor(CUSTOMER_X)).toEqual({ first: new Date('2027-03-31T20:00:00Z'), last: new Date('2027-03-31T22:00:00Z'), n: 2 })
-    expect(await visibleFor(CUSTOMER_X_NEW)).toEqual({ first: new Date('2027-03-31T22:00:00Z'), last: new Date('2027-04-01T00:00:00Z'), n: 2 })
+    expect(await visibleFor(CUSTOMER_X)).toEqual({ first: new Date('2026-03-31T20:00:00Z'), last: new Date('2026-03-31T22:00:00Z'), n: 2 })
+    expect(await visibleFor(CUSTOMER_X_NEW)).toEqual({ first: new Date('2026-03-31T22:00:00Z'), last: new Date('2026-04-01T00:00:00Z'), n: 2 })
     // En rättelse för mars efter flytten följer inte den nya ägaren.
-    await storeHours(X, POINT_X, CUSTOMER_X_NEW, '2027-03-15T00:00:00+01:00', '2027-03-15T01:00:00+01:00')
+    await storeHours(X, POINT_X, CUSTOMER_X_NEW, '2026-03-15T00:00:00+01:00', '2026-03-15T01:00:00+01:00')
     expect((await visibleFor(CUSTOMER_X)).n).toBe(3)
     const owners = (await db.query<{ customer_id: string }>(`SELECT DISTINCT customer_id FROM public.normalized_metering_values ORDER BY 1`)).rows
     expect(owners.map(row => row.customer_id)).toEqual([CUSTOMER_X, CUSTOMER_X_NEW].sort())

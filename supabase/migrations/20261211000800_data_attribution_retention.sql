@@ -66,3 +66,43 @@ END
 $$;
 REVOKE ALL ON FUNCTION public.gridex_purge_data_attribution_records_v1(uuid, uuid, boolean, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_purge_data_attribution_records_v1(uuid, uuid, boolean, timestamptz) TO service_role;
+
+-- Avvikelser utan härledbart bolag (company_id NULL) syns bara för
+-- plattformen och gallras därför en gång per körning, inte per bolag, med samma
+-- regel: 24 månader efter resolved_at, utom vid legal hold.
+CREATE OR REPLACE FUNCTION public.gridex_purge_unattributed_anomalies_v1(
+  p_actor_user_id uuid, p_dry_run boolean, p_now timestamptz DEFAULT statement_timestamp()
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+DECLARE
+  v_cutoff timestamptz := p_now - interval '24 months';
+  v_due integer;
+  v_held integer;
+BEGIN
+  IF p_dry_run IS NULL OR (NOT p_dry_run AND p_actor_user_id IS NULL) THEN
+    RAISE EXCEPTION 'data_attribution_retention_invalid_command' USING ERRCODE = '22023';
+  END IF;
+  SELECT count(*) INTO v_held FROM public.data_attribution_anomalies a
+   WHERE a.company_id IS NULL AND a.legal_hold AND a.resolved_at < v_cutoff;
+  IF p_dry_run THEN
+    SELECT count(*) INTO v_due FROM public.data_attribution_anomalies a
+     WHERE a.company_id IS NULL AND NOT a.legal_hold AND a.resolved_at < v_cutoff;
+    RETURN jsonb_build_object('mode', 'dry_run', 'due', v_due, 'legalHold', v_held, 'deleted', 0);
+  END IF;
+  DELETE FROM public.data_attribution_anomalies a
+   WHERE a.company_id IS NULL AND NOT a.legal_hold AND a.resolved_at < v_cutoff;
+  GET DIAGNOSTICS v_due = ROW_COUNT;
+  IF v_due > 0 THEN
+    INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, new_values, metadata)
+    VALUES (NULL, p_actor_user_id, 'data_attribution_anomalies', 'unattributed', 'data_attribution.unattributed_anomalies_purged',
+            jsonb_build_object('deleted', v_due),
+            jsonb_build_object('retention', '24_months_after_resolved_at', 'cutoff', v_cutoff, 'decision', 'agarbeslut-2026-12-10'));
+  END IF;
+  RETURN jsonb_build_object('mode', 'execute', 'due', v_due, 'legalHold', v_held, 'deleted', v_due);
+END
+$$;
+REVOKE ALL ON FUNCTION public.gridex_purge_unattributed_anomalies_v1(uuid, boolean, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_purge_unattributed_anomalies_v1(uuid, boolean, timestamptz) TO service_role;

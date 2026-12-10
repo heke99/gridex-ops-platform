@@ -88,21 +88,32 @@ ON CONFLICT (table_name) DO NOTHING;
 -- läget 'aktiv' skulle ha hamnat i karantän). Bara för SECURITY DEFINER-
 -- funktionerna och backfillen i steg 9; aldrig klientåtkomlig.
 CREATE OR REPLACE FUNCTION public.gridex_record_data_attribution_anomaly_v1(
-  p_company_id uuid, p_kind text, p_source_table text, p_source_row_id uuid, p_details jsonb
+  p_company_id uuid, p_kind text, p_source_table text, p_source_row_id uuid, p_details jsonb, p_occurrences bigint DEFAULT 1
 ) RETURNS void
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'pg_temp'
 AS $$
+  -- En åtgärdad avvikelse som uppstår igen öppnas på nytt (resolved_at nollställs
+  -- och räkningen börjar om), så ny loggning efter åtgärd aldrig tappas.
   INSERT INTO public.data_attribution_anomalies (company_id, anomaly_kind, source_table, source_row_id, details)
-  VALUES (p_company_id, p_kind, p_source_table, p_source_row_id, coalesce(p_details, '{}'::jsonb))
+  VALUES (p_company_id, p_kind, p_source_table, p_source_row_id,
+          coalesce(p_details, '{}'::jsonb) || jsonb_build_object('occurrences', greatest(coalesce(p_occurrences, 1), 1)))
   ON CONFLICT (company_id, anomaly_kind, source_table, source_row_id)
-  DO UPDATE SET details = EXCLUDED.details || jsonb_build_object('occurrences',
-        coalesce((public.data_attribution_anomalies.details ->> 'occurrences')::bigint, 1) + 1)
-   WHERE public.data_attribution_anomalies.resolved_at IS NULL;
+  DO UPDATE SET
+    details = CASE
+      WHEN public.data_attribution_anomalies.resolved_at IS NULL THEN
+        EXCLUDED.details || jsonb_build_object('occurrences',
+          coalesce((public.data_attribution_anomalies.details ->> 'occurrences')::bigint, 1) + (EXCLUDED.details ->> 'occurrences')::bigint)
+      ELSE EXCLUDED.details END,
+    detected_at = CASE WHEN public.data_attribution_anomalies.resolved_at IS NULL
+                       THEN public.data_attribution_anomalies.detected_at ELSE statement_timestamp() END,
+    resolved_at = NULL,
+    resolved_by = NULL,
+    resolution_note = NULL;
 $$;
-REVOKE ALL ON FUNCTION public.gridex_record_data_attribution_anomaly_v1(uuid, text, text, uuid, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gridex_record_data_attribution_anomaly_v1(uuid, text, text, uuid, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_record_data_attribution_anomaly_v1(uuid, text, text, uuid, jsonb, bigint) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_record_data_attribution_anomaly_v1(uuid, text, text, uuid, jsonb, bigint) TO service_role;
 
 -- Backfill av fullmaktens bolag. Bara entydigt härledbara rader ändras.
 WITH derivable AS (

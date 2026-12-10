@@ -58,6 +58,7 @@ function defaultRpc(fn: string) {
   if (fn === 'gridex_purge_energy_sharing_cases_v1') return { data: { mode: 'execute', due: 0, deleted: 0 }, error: null }
   if (fn === 'gridex_purge_data_attribution_records_v1') return { data: { mode: 'execute', deletedAnomalies: 0, deletedWatch: 0 }, error: null }
   if (fn === 'gridex_purge_permission_data_v1') return { data: { mode: 'execute', due: 0 }, error: null }
+  if (fn === 'gridex_purge_unattributed_anomalies_v1') return { data: { mode: 'execute', due: 0, deleted: 0 }, error: null }
   return { data: null, error: { message: 'unexpected' } }
 }
 
@@ -114,6 +115,9 @@ describe('portal retention cron route', () => {
     // Steg 9 (ägarbeslut 2026-12-10): avvikelser, bevakning och DGI-värden gallras i samma körning, per bolag.
     expect(body.data_attribution).toEqual([A, B].map(companyId => ({ companyId, ok: true,
       records: { mode: 'execute', deletedAnomalies: 0, deletedWatch: 0 }, permissionData: { mode: 'execute', due: 0 } })))
+    // Avvikelser utan bolag gallras en gång per körning.
+    expect(rpcMock.mock.calls.filter(c => c[0] === 'gridex_purge_unattributed_anomalies_v1')).toHaveLength(1)
+    expect(body.data_attribution_unattributed).toEqual({ ok: true, result: { mode: 'execute', due: 0, deleted: 0 } })
     // V2-ED-DDQ: energidelningsregistret gallras i samma körning, per bolag.
     expect(body.energy_sharing).toEqual([A, B].map(companyId => ({ companyId, ok: true, mode: 'execute', due: 0, deleted: 0 })))
     expect(sendMock).toHaveBeenCalledTimes(2)

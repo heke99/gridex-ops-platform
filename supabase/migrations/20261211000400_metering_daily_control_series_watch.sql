@@ -60,7 +60,9 @@ VALUES ('metering_series_watch', 'tenant',
   'migration:20261211000400')
 ON CONFLICT (table_name) DO NOTHING;
 
--- Andel av dygnet [p_from, p_to) som gällande, ej karantänhållna värden täcker.
+-- Hur många sekunder av [p_from, p_to) som gällande, ej karantänhållna värden
+-- täcker. Unionen av intervallen räknas, så överlappande serier (t.ex. timme
+-- och kvart för samma tid) inte räknas dubbelt.
 CREATE OR REPLACE FUNCTION public.gridex_metering_day_coverage_seconds_v1(
   p_company_id uuid, p_metering_point_id uuid, p_customer_id uuid, p_from timestamptz, p_to timestamptz
 ) RETURNS numeric
@@ -68,14 +70,16 @@ LANGUAGE sql
 STABLE
 SET search_path TO 'pg_catalog', 'pg_temp'
 AS $$
-  SELECT coalesce(sum(extract(epoch FROM least(v.period_end, p_to) - greatest(v.period_start, p_from))), 0)
-    FROM public.normalized_metering_values v
-   WHERE v.company_id = p_company_id
-     AND v.metering_point_id = p_metering_point_id
-     AND v.customer_id IS NOT DISTINCT FROM p_customer_id
-     AND v.status IS DISTINCT FROM 'quarantined'
-     AND v.revision_status = 'current'
-     AND v.period_start < p_to AND v.period_end > p_from
+  SELECT coalesce(sum(extract(epoch FROM upper(r) - lower(r))), 0)
+    FROM unnest((
+      SELECT range_agg(tstzrange(greatest(v.period_start, p_from), least(v.period_end, p_to), '[)'))
+        FROM public.normalized_metering_values v
+       WHERE v.company_id = p_company_id
+         AND v.metering_point_id = p_metering_point_id
+         AND v.customer_id IS NOT DISTINCT FROM p_customer_id
+         AND v.status IS DISTINCT FROM 'quarantined'
+         AND v.revision_status = 'current'
+         AND v.period_start < p_to AND v.period_end > p_from)) AS r
 $$;
 REVOKE ALL ON FUNCTION public.gridex_metering_day_coverage_seconds_v1(uuid, uuid, uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
 
