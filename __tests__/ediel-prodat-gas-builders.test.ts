@@ -5,7 +5,11 @@ import {buildProfiledProdatSegments} from '@/lib/ediel/prodat/builders/profileRe
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {gasApplicabilitySendIssue} from '@/lib/ediel/prodat/prodatGasAuthority'
 // Actual registered EL producers, synthetic settings. No readiness or external portal claim.
-for(const [testCaseCode,code,reason] of [['1.2.5','Z04','Z70'],['2.1.1','Z06','E64'],['2.1.2','Z06','E64'],['2.1.3','Z06','E32']])it(`active ${testCaseCode} ${code}/${reason} needs no GAS producer`,()=>{
+// TODO(steg 7, provregistret): TGT 2.1.x är mottagning – Z06 kommer från Edielportalen och kan inte
+// längre genereras som Gridex-utkast. Fallet bygger ett sådant utkast och är avstängt tills det skrivs
+// om mot en väg där Gridex faktiskt bygger meddelandet. Avstängt i det samlade tåget (PR #1362), inte struket.
+// Här gällde det fallen 2.1.1, 2.1.2 och 2.1.3 (Z06 med E64/E32); Z04/Z70 i 1.2.5 byggs fortfarande av Gridex.
+for(const [testCaseCode,code,reason] of [['1.2.5','Z04','Z70']])it(`active ${testCaseCode} ${code}/${reason} needs no GAS producer`,()=>{
  const step=getEdielTgtDraftOptionsForCase('PRODAT','supplier',testCaseCode).find(s=>s.canGenerate&&s.family==='PRODAT'&&s.code===code)!
  expect(step).toBeDefined()
  const columns=[{name:code+(reason==='Z70'?'D':reason==='E64'?'F':'G'),index:0,sourceOrder:0,testCase:testCaseCode}]

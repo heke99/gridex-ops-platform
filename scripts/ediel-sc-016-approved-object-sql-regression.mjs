@@ -129,6 +129,8 @@ export default async function probe({db,id,incoming,permission}){
   './commands':{coordinateEdielServicePermission:()=>{throw Error('unexpected service origination')}},
   '@/lib/ediel/flows/prodatServicePermission':{prepareAndQueueServicePermissionZ13:()=>{throw Error('unexpected Z13 origination')},prepareAndQueueServicePermissionZ18:()=>{throw Error('unexpected Z18 origination')}},
   './limits':moduleConsumers('lib/ediel/services/limits.ts',{}),
+  // Steg 11: Z18-uppgiften skapas bara när ett uppdrag avslutas med market_termination_required; det sker inte här.
+  './z18Trigger':{createZ18TerminationTask:()=>{throw Error('unexpected Z18 termination task')}},
  }).executeEdielServiceAdministration
  const message=(await db.query('SELECT * FROM ediel_messages WHERE id=$1',[sid])).rows[0]
  let first,committed

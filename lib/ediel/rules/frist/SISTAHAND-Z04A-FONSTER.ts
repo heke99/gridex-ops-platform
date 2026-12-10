@@ -40,9 +40,9 @@ export default defineRule({
       sakerhet: 'BESLUT',
       kalla: {
         dokument: 'P 27.A r1; Elmarknadshandboken 26B; EIFS 2025:1',
-        avsnitt: 'P 27.A s.15 och §2.6 s.66; H 26B §4.1.2 tryckt s.74; SFS 2026:1282 1 §',
-        citat:
-          'Från 2027-07-01 används Z04A bara när sistahandsleverantören tar över. / P 27.A s.15: ”Ett PRODAT Z04A gällande sistahandsleverantör bör avvisas om inte förutsättningarna att ta emot PRODAT Z04A är uppfyllda.” / H: ”Denna får skickas tidigast dagen efter inflyttsdagen.”',
+        avsnitt: 'P 27.A s.8, §2.1 s.15, §2.6 s.66, bilaga 4 s.125 (260); H 26B §4.1.2 tryckt s.74; EIFS 2025:1 11 kap. 12 §; SFS 2026:1281 11 kap. 22–28 §§; ETG 2026-10-27 s.3',
+        citat: 'Från 2027-07-01 används Z04A bara när sistahandsleverantören tar över.',
+        matrisFalt: 'regel',
         matrisId: 'Z04A-BILAT-CLARIFICATION',
       },
       matrisId: ['Z04A-BILAT-CLARIFICATION'],

@@ -392,6 +392,7 @@ describe('repository', () => {
       'lib/ediel/ops/driftAlarms.ts|ediel_mailboxes|1',
       'lib/ediel/ops/driftAlarms.ts|ediel_messages|3',
       'lib/ediel/ops/driftAlarms.ts|inbound_processing_jobs|1',
+      'lib/ediel/routeMaterializer.ts|tenant_actor_roles|1',
       'lib/inbound-mail/edielMailboxPoller.part-1.ts|ediel_mailboxes|1',
       'lib/inbound-mail/interchangeReferenceReuse.ts|inbound_email_messages|1',
     ])

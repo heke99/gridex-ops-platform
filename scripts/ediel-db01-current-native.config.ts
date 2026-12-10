@@ -102,8 +102,8 @@ const canonicalFacadePath = 'lib/ediel/rulebook/canonicalEdielFacade.ts'
 const canonicalFacadeRevision = 'ca892c14643181656e842bf4d8ffa8b6d829dec2'
 const expectedBaseFacade: GitInput = {mode: '100644', git_blob_oid: 'a170889bc7a9463e757302989cb596e30f527c6f',
   sha256: 'd395ebef617da8181879605aaf486cae889950316af7e1967d83525ece6a2d8f'}
-const expectedCurrentFacade: GitInput = {mode: '100644', git_blob_oid: '541351571064dc40e4df379dfcadb642e0b6d46b',
-  sha256: '8b635d22a53729d8321fe6f1677d41137dc300736e51a7d85f32c2f87390d053'}
+const expectedCurrentFacade: GitInput = {mode: '100644', git_blob_oid: '461af9106b1c7876f64b1ea56570c9ac973391b1',
+  sha256: '62f3ccac22885e6e03db3c1b806917b88a63d34b5385d3c6b9142794a37fc4e5'}
 const canonicalFacadeBasis = basis.canonical_facade_basis
 if (!canonicalFacadeBasis || Object.keys(canonicalFacadeBasis).length !== 6 || canonicalFacadeBasis.source_revision !== canonicalFacadeRevision ||
     canonicalFacadeBasis.path !== canonicalFacadePath || canonicalFacadeBasis.historical_alias !== 'BASE56' || canonicalFacadeBasis.current_alias !== 'ROOT' ||

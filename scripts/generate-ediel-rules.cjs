@@ -545,6 +545,28 @@ function loadFormat(root) {
   return { ...load(path.join(root, RULES_DIR, 'generatedFormat.ts')), validateRule: load(path.join(root, RULES_DIR, 'defineRule.ts')).validateRule }
 }
 
+/** Cellen (familj|meddelande|fält) för en fältrad i matrisen, annars null. */
+function faltcell(row) {
+  const meddelande = String(row.meddelande ?? '').trim()
+  const falt = String(row.falt ?? '').trim()
+  const [familj, kod] = meddelande.split(/\s+/)
+  if (row.typ !== 'fält' || !falt || !kod || (familj !== 'PRODAT' && familj !== 'UTILTS')) return null
+  return `${familj}|${kod.toUpperCase()}|${falt}`
+}
+
+/** Celler där den frysta fältkatalogen v57 har matrisen som källa (bara mot standardexporten). */
+function standardMatrisceller(root, standard) {
+  const celler = new Set()
+  if (!standard) return celler
+  const { FIL } = require('./generate-ediel-faltkatalog-v57.cjs')
+  const fil = path.join(root, FIL)
+  if (!fs.existsSync(fil)) return celler
+  for (const cell of JSON.parse(fs.readFileSync(fil, 'utf8')).celler ?? []) {
+    if (cell.kalla === 'matris' || cell.kalla === 'matris-logg') celler.add(`${cell.familj}|${String(cell.meddelande).toUpperCase()}|${cell.falt}`)
+  }
+  return celler
+}
+
 /** matris-ID → handskriven regel, för alla perioder i de handskrivna reglerna. */
 function handskrivnaMatrisrader(root) {
   const { createLoader, scanRuleTree } = require('./generate-ediel-rule-index.cjs')
@@ -572,6 +594,14 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
   // Matrisrader som en handskriven regel redan anger som matris-ID genereras inte.
   const handskrivna = handskrivnaMatrisrader(root)
   const tackta = []
+  // Fältkrav får inte försvinna (fältkatalogen v57, "inget fältkrav försvinner"): när en
+  // handskriven regel anger alla matrisrader för en cell (familj, meddelande, fält) som den
+  // frysta katalogen har med matrisen som källa, genereras radernas fältkrav ändå. Den
+  // handskrivna regeln prövar sitt (t.ex. ett kodvärde i läget logg); kravet på fältet står kvar.
+  const matrisceller = standardMatrisceller(root, standard)
+  const tacktaFaltrader = []
+  const genereradeFaltceller = new Set()
+  const behallnaFaltkrav = []
   const taMed = new Set(kallaData.exp.facit.ta_med)
   const taInteMed = new Set(kallaData.exp.facit.ta_inte_med)
   const utelamnade = {}
@@ -592,8 +622,12 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
     }
     if (handskrivna.has(row.id)) {
       tackta.push({ matrisId: row.id, regel: handskrivna.get(row.id) })
+      const cell = faltcell(row)
+      if (cell) tacktaFaltrader.push({ cell, row })
       continue
     }
+    const cell = faltcell(row)
+    if (cell) genereradeFaltceller.add(cell)
     const override = overrides.get(row.id)
     if (override?.andring?.utelamna) {
       overrideUtelamnade.push({ matrisId: row.id, fil: override.fil })
@@ -601,6 +635,15 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
     }
     try {
       utkast.push(utkastFor(row, override, format))
+    } catch (error) {
+      fel.push(error.message)
+    }
+  }
+  for (const { cell, row } of tacktaFaltrader) {
+    if (!matrisceller.has(cell) || genereradeFaltceller.has(cell)) continue
+    try {
+      utkast.push(utkastFor(row, overrides.get(row.id), format))
+      behallnaFaltkrav.push({ matrisId: row.id, regel: handskrivna.get(row.id) })
     } catch (error) {
       fel.push(error.message)
     }
@@ -735,6 +778,7 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
     },
     overrides: { filer: overrideFiler, antal: overrides.size, utelamnade: overrideUtelamnade },
     tacktaAvHandskrivnaRegler: tackta,
+    faltkravBehallnaTrotsHandskrivenRegel: behallnaFaltkrav,
     filer: filLista,
   })
   filer.set(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`)

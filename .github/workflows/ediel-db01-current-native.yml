@@ -431,8 +431,8 @@ jobs:
           canonical_facade_revision = 'ca892c14643181656e842bf4d8ffa8b6d829dec2'
           expected_base_facade = {'mode':'100644','git_blob_oid':'a170889bc7a9463e757302989cb596e30f527c6f',
             'sha256':'d395ebef617da8181879605aaf486cae889950316af7e1967d83525ece6a2d8f'}
-          expected_current_facade = {'mode':'100644','git_blob_oid':'541351571064dc40e4df379dfcadb642e0b6d46b',
-            'sha256':'8b635d22a53729d8321fe6f1677d41137dc300736e51a7d85f32c2f87390d053'}
+          expected_current_facade = {'mode':'100644','git_blob_oid':'461af9106b1c7876f64b1ea56570c9ac973391b1',
+            'sha256':'62f3ccac22885e6e03db3c1b806917b88a63d34b5385d3c6b9142794a37fc4e5'}
           subprocess.run(['git','merge-base','--is-ancestor',canonical_facade_revision,head],check=True)
           canonical_facade_basis = {'source_revision':canonical_facade_revision,'path':canonical_facade_path,
             'historical_alias':'BASE56','current_alias':'ROOT',
@@ -1971,8 +1971,8 @@ jobs:
             'path':'lib/ediel/rulebook/canonicalEdielFacade.ts','historical_alias':'BASE56','current_alias':'ROOT',
             'base':{'mode':'100644','git_blob_oid':'a170889bc7a9463e757302989cb596e30f527c6f',
               'sha256':'d395ebef617da8181879605aaf486cae889950316af7e1967d83525ece6a2d8f'},
-            'root':{'mode':'100644','git_blob_oid':'541351571064dc40e4df379dfcadb642e0b6d46b',
-              'sha256':'8b635d22a53729d8321fe6f1677d41137dc300736e51a7d85f32c2f87390d053'}}
+            'root':{'mode':'100644','git_blob_oid':'461af9106b1c7876f64b1ea56570c9ac973391b1',
+              'sha256':'62f3ccac22885e6e03db3c1b806917b88a63d34b5385d3c6b9142794a37fc4e5'}}
           if basis.get('canonical_facade_basis')!=expected_canonical_facade_basis:
               raise RuntimeError('JUnit qualification requires exact historical/current canonical facade basis')
           subprocess.run(['git','merge-base','--is-ancestor',expected_canonical_facade_basis['source_revision'],receipt['checkout_sha']],check=True)

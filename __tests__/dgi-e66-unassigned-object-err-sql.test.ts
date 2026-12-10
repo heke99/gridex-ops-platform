@@ -20,7 +20,11 @@ describe('G2-DGI-HOLD i databasen', () => {
     const start = replaced.indexOf('  IF reason IS NULL THEN\n')
     const end = replaced.indexOf('  END IF;\n  scope:=', start) + '  END IF;\n'.length
     expect(start).toBeGreaterThan(0)
-    expect(replaced.slice(0, start) + oldBranch + '\n' + replaced.slice(end)).toBe(main)
+    // Schemafångsten före migreringen har den gamla grenen; fångsten efter den har migreringens
+    // funktion ordagrant. Inget tredje läge godtas.
+    const foreMigreringen = replaced.slice(0, start) + oldBranch + '\n' + replaced.slice(end)
+    expect(foreMigreringen).not.toBe(replaced)
+    expect([foreMigreringen, replaced]).toContain(main)
     const branch = replaced.slice(start, end)
     expect(branch.indexOf('ediel_periodic_reason_object_not_assigned')).toBeLessThan(branch.indexOf('ediel_periodic_reason_object_period_not_assigned'))
     expect(branch).toContain("RAISE EXCEPTION 'ediel_periodic_reason_current_contract_source_fact_required'")

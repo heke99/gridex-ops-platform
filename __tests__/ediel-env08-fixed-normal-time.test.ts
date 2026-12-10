@@ -162,7 +162,8 @@ describe('ENV08 physical outbound payload and local UNB clocks', () => {
 
   it.each([
     ['2026-07-01T10:15:00Z', '202607011115', '260701', '1215'],
-    ['2026-01-01T10:15:00Z', '202601011115', '260101', '1115'],
+    // Vintertid inom P 26.A:s giltighet (från 2026-04-01): versionen tas ur regelregistret för dagen (steg 7).
+    ['2027-01-15T10:15:00Z', '202701151115', '270115', '1115'],
     ['2026-07-01T22:30:00Z', '202607012330', '260702', '0030'],
     ['2026-12-31T23:30:00Z', '202701010030', '270101', '0030'],
   ])('PRODAT also separates the payload and UNB creation clock for %s', (instant, documentMinute, localDate, localMinute) => {

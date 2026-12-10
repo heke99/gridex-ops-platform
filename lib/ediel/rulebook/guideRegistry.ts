@@ -67,10 +67,11 @@ function prodatFaltmatrisStatus(forsta: { params: { faltmatris?: unknown }; gilt
 
 /** Handskrivna PRODAT-regler som gäller `fore` men saknar period vid `start` (registrets fältdata över ett anvisningsbyte). */
 export function prodatFaltdataSaknas(fore: string, start: string): readonly string[] {
-  const scope = { familj: 'PRODAT', ursprung: 'handskriven' } as const
+  // Urvalet skrivs ut i varje anrop: spårningskontrollen (ediel-rule-route-tracing) kräver att varje
+  // rulesForStage utanför fältkraven synligt läser bara handskrivna regler.
   return STEG.flatMap((steg) => {
-    const vid = new Set(rulesForStage(steg, scope, registerTid(start)).map((rule) => rule.id))
-    return rulesForStage(steg, scope, registerTid(fore)).filter((rule) => !vid.has(rule.id)).map((rule) => rule.id)
+    const vid = new Set(rulesForStage(steg, { familj: 'PRODAT', ursprung: 'handskriven' }, registerTid(start)).map((rule) => rule.id))
+    return rulesForStage(steg, { familj: 'PRODAT', ursprung: 'handskriven' }, registerTid(fore)).filter((rule) => !vid.has(rule.id)).map((rule) => rule.id)
   })
 }
 

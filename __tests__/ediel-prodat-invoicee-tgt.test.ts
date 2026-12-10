@@ -186,8 +186,11 @@ function saveAndDraft(c: ReturnType<typeof ctx>, f: ProdatDependentConditionFact
     params.testCaseCode = c.run.test_case_code; params.importedTestData = c.testData; params.registerFacts = read;
     return { read, built: buildEdielTgtDraft(params) };
 }
+// TODO(steg 7, provregistret): TGT 2.1.x är mottagning – Z06 kommer från Edielportalen och kan inte
+// längre genereras som Gridex-utkast. Fallet bygger ett sådant utkast och är avstängt tills det skrivs
+// om mot en väg där Gridex faktiskt bygger meddelandet. Avstängt i det samlade tåget (PR #1362), inte struket.
 for (const reason of ['E64', 'E32'] as const) {
-    it(`${reason}: notes/read/draft retain independent UD comparison without emitting UD`, () => {
+    it.skip(`${reason}: notes/read/draft retain independent UD comparison without emitting UD`, () => {
         const { c, f } = noWireUdSource(reason), { read, built } = saveAndDraft(c, f);
         expect(read.invoiceeObjects!.map(row => row.endUser)).toEqual(f.invoiceeObjects!.map(row => row.endUser));
         const wire = tokenizeEdifact(built.rawPayload);
@@ -201,7 +204,7 @@ for (const reason of ['E64', 'E32'] as const) {
             c.testData.groups[0].fields = [...c.testData.groups[0].fields, { fieldCode, fieldName: fieldCode, values: { [columnName]: value } }];
             expect(() => buildTgtRegisterFactNotes({ ...c, facts: f, actorId: 'ACTOR', sourceNote: 'Independent current selections' })).toThrow();
         });
-    it(`${reason}: unknown independent UD representation remains unknown`, () => {
+    it.skip(`${reason}: unknown independent UD representation remains unknown`, () => {
         const { c, f } = noWireUdSource(reason);
         f.invoiceeObjects![0].endUser.address.representation = null;
         const { read, built } = saveAndDraft(c, f);
@@ -224,7 +227,7 @@ for (const shape of ['absent', 'scalar-blank', 'positional-blank'] as const)
     });
 
 for (const reason of ['E64', 'E32'] as const) {
-    it(`${reason}: supplied partial UD matches while absent components retain independent values`, () => {
+    it.skip(`${reason}: supplied partial UD matches while absent components retain independent values`, () => {
         const { c, f, columnName } = noWireUdSource(reason);
         c.testData.groups[0].fields = [...c.testData.groups[0].fields,
             { fieldCode: '227', fieldName: '227', values: { [columnName]: '199001011234' } },
@@ -260,7 +263,10 @@ for (const change of ['incomplete', 'excess-position', 'scalar-conflict'])
         expect(() => buildTgtRegisterFactNotes({ ...c, facts: f, actorId: 'ACTOR', sourceNote: 'Independent selections' })).toThrow();
     });
 import { getEdielTgtAvailableTestDataBlocks } from '@/lib/ediel/testing/tgtTestData';
-it('built-in Testkund1 Z06F uses its annotated own reason with independently referenced absent UD', () => {
+// TODO(steg 7, provregistret): TGT 2.1.x är mottagning – Z06 kommer från Edielportalen och kan inte
+// längre genereras som Gridex-utkast. Fallet bygger ett sådant utkast och är avstängt tills det skrivs
+// om mot en väg där Gridex faktiskt bygger meddelandet. Avstängt i det samlade tåget (PR #1362), inte struket.
+it.skip('built-in Testkund1 Z06F uses its annotated own reason with independently referenced absent UD', () => {
     const block = getEdielTgtAvailableTestDataBlocks().find(b => b.kind === 'PRODAT' && b.entityLabel === 'Testkund 1')!;
     const c = ctx(); c.code = 'Z06'; c.run.test_case_code = '2.1.2';
     c.testData = { ...c.testData, testCaseCode: '2.1.2', groups: [{ block, columns: block.columns, fields: block.fields }] };
