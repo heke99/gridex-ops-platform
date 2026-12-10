@@ -103,6 +103,7 @@ import regel_UTILTS_MOTT_506_KOD from './kodlista/UTILTS-MOTT-506-KOD'
 import regel_UTILTS_MOTT_511_7143 from './kodlista/UTILTS-MOTT-511-7143'
 import regel_UTILTS_MOTT_ERR_528_KOD from './kodlista/UTILTS-MOTT-ERR-528-KOD'
 import regel_ACK_FRIST_30MIN from './kvittens/ACK-FRIST-30MIN'
+import regel_UTILTS_KVITTENS_PER_ORIGINAL from './kvittens/UTILTS-KVITTENS-PER-ORIGINAL'
 import regel_MSG_U_E74 from './process/MSG-U-E74'
 import regel_MSG_U_S07 from './process/MSG-U-S07'
 import regel_PRODAT_ENERGIDELNING_FORMAGA from './process/PRODAT-ENERGIDELNING-FORMAGA'
@@ -215,6 +216,7 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_511_7143,
   regel_UTILTS_MOTT_ERR_528_KOD,
   regel_ACK_FRIST_30MIN,
+  regel_UTILTS_KVITTENS_PER_ORIGINAL,
   regel_MSG_U_E74,
   regel_MSG_U_S07,
   regel_PRODAT_ENERGIDELNING_FORMAGA,
@@ -231,13 +233,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = 'f89175073234a067b5dfce3ca7122b3325876f0457151e2fd873be773386bb51'
+export const EDIEL_RULE_EDITION_HASH = '8786f5c55c578ca1c0ccb8ba4cb2dcb989284b209c3abde4b208a99d3bb2ddcc'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '94d7bd6e9cd2c7ac1fa21b6733c157f1d5d2964e856a2fc006c307aaeeecd95b'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '489b2be1ea2d8910624e26413e902f0c7b04a257be74ccd6fe7b7d3de155733a'
+export const EDIEL_RULE_FULL_DATA_HASH = '46ec361e4f4d4d4a375e290fd3923d1beb1135dfdad245c83b05e2bf02215bf1'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '9fb45597ddf2e398117045cb9d1ce5886bc4d07f302e8d12068a6c60c3476d1a'
+export const EDIEL_RULE_EDITION_DATA_HASH = '9c1d9051ddf9a3ae6e8df6de9867675ac57f41abef893f65bfe11ee1220f52a2'
