@@ -1119,6 +1119,8 @@ export async function processQueuedInboundProcessingJobs(
     environment?: EdielEnvironment | null;
     actorUserId?: string | null;
     completeE66Classification?: CompleteE66Classification;
+    /** Native proof harness only; see lib/ediel/inbound/environmentGate.ts. */
+    allowTestEnvironmentBusinessEffects?: boolean;
   } = {},
 ): Promise<{
   processed: number;
@@ -1156,6 +1158,7 @@ export async function processQueuedInboundProcessingJobs(
         actorUserId: input.actorUserId ?? null,
         ...(job.review_resolved_at ? { lease: receipt } : {}),
         ...(input.environment ? { expectedEnvironment: input.environment } : {}),
+        allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects === true,
       });
       let status: ClassifiedJobStatus = outcome.status === "processed" ? "done" : "manual_review";
       let step = outcome.status;

@@ -33,6 +33,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseAiBiTechnicalFile } from '@/lib/ediel/aiListFormat'
 import { registerInboundCanonicalMessage } from '@/lib/ediel/core/kernel'
+import { decideInboundEnvironmentGate, inboundEnvironmentGateReport, TEST_ENVIRONMENT_MATCH_STATUS } from '@/lib/ediel/inbound/environmentGate'
 
 type TestCenterTenantBinding = {
   companyId: string
@@ -188,6 +189,8 @@ export async function processInboundEmailMessage(input: {
   testCenterTenantBinding?: TestCenterTenantBinding | null
   expectedEnvironment?: EdielEnvironment
   lease?: InboundLeaseReceipt
+  /** Native proof harness only; see lib/ediel/inbound/environmentGate.ts. */
+  allowTestEnvironmentBusinessEffects?: boolean
 }): Promise<{ status: string; companyId: string | null; parseResultId: string | null; ackOriginal?: { edielMessageId: string; mailboxId: string; environment: string } }> {
   const { data, error } = await supabaseService
     .from('inbound_email_messages')
@@ -362,7 +365,9 @@ export async function processInboundEmailMessage(input: {
       senderName: technical.header.networkName, receiverName: technical.header.supplierName,
       senderEmail: text(row.from_address), receiverEmail: text(row.to_address),
       rawPayload: source.raw, fileName: text(source.filename), mimeType: 'text/csv',
-      parsedPayload: { importedVia: 'imap', inboundEmailMessageId: input.inboundEmailMessageId },
+      parsedPayload: { importedVia: 'imap', inboundEmailMessageId: input.inboundEmailMessageId,
+        ...inboundEnvironmentGateReport(decideInboundEnvironmentGate(row.environment, {
+          allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects })) },
       requiresContrl: false, requiresAperak: false, contrlStatus: 'not_required', aperakStatus: 'not_required', utiltsErrStatus: 'not_required',
     } })
     await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId,
@@ -440,6 +445,12 @@ export async function processInboundEmailMessage(input: {
     })
     return { status: 'manual_review', companyId, parseResultId: null }
   }
+
+  // Miljöspärren: ett original i testmiljön lagras och kvitteras, men ger
+  // inga affärseffekter. Beslutet fattas här, en gång, och följer originalet.
+  const environmentGate = decideInboundEnvironmentGate(environment, {
+    allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects,
+  })
 
   const mailboxId =
     typeof row.ediel_mailbox_id === 'string'
@@ -565,6 +576,7 @@ export async function processInboundEmailMessage(input: {
       actorUserId: recovery?.actorUserId ?? input.actorUserId ?? null,
       tenantResolution: tenant.shared,
       recovery,
+      inboundEnvironmentGate: environmentGate,
     })
 
     await updateInboundEmailProcessingStatus({
@@ -586,10 +598,26 @@ export async function processInboundEmailMessage(input: {
   }
 
   const safeMatch = outboundMatch.status === 'matched'
-  const matchStatus = safeMatch ? 'matched' : outboundMatch.status
+  const matchStatus = environmentGate ? TEST_ENVIRONMENT_MATCH_STATUS : safeMatch ? 'matched' : outboundMatch.status
 
   try {
-    if (safeMatch) {
+    if (environmentGate) {
+      // Lagras och kvitteras: originalet sparas med spärren. Ingen
+      // statusuppdatering, inget affärsflöde och ingen matchningsuppgift.
+      const edielMessageId = await createInboundEdielMessage({
+        actorUserId: input.actorUserId,
+        companyId: tenant.companyId,
+        environment,
+        inboundEmailMessageId: input.inboundEmailMessageId,
+        parseResultId,
+        parsed,
+        outboundMatch,
+        meteringPointMatch,
+        tenantResolution: tenant.shared,
+        inboundEnvironmentGate: environmentGate,
+      })
+      if (!edielMessageId) throw new Error('ediel_inbound_original_persistence_required')
+    } else if (safeMatch) {
       await applySafeInboundStatusUpdate({
         companyId: tenant.companyId,
         environment,
@@ -680,10 +708,10 @@ export async function processInboundEmailMessage(input: {
   await updateInboundEmailProcessingStatus({
     inboundEmailMessageId: input.inboundEmailMessageId,
     companyId: tenant.companyId,
-    status: safeMatch ? 'processed' : 'manual_review',
+    status: safeMatch || environmentGate ? 'processed' : 'manual_review',
     matchStatus,
-    matchPayload,
+    matchPayload: environmentGate ? { ...matchPayload, inboundEnvironmentGate: environmentGate } : matchPayload,
   })
 
-  return { status: safeMatch ? 'processed' : 'manual_review', companyId: tenant.companyId, parseResultId }
+  return { status: safeMatch || environmentGate ? 'processed' : 'manual_review', companyId: tenant.companyId, parseResultId }
 }

@@ -69,7 +69,10 @@ function original(id: string, environment: string, requestId: string) {
   return {id, company_id: 'tenant', environment, direction: 'outbound', message_family: 'PRODAT', external_reference: 'COMMON', bgm_reference: 'COMMON',
     sender_ediel_id: '12345', receiver_ediel_id: '54321', outbound_request_id: requestId}
 }
-function run() { return processInboundEmailMessage({inboundEmailMessageId: 'mail', actorUserId: 'actor'}) }
+// These cases prove the environment-scoped original selection, so they open the
+// steg 8 environment gate explicitly. Without it a test original is only stored
+// (ediel-s8-test-environment-gate.test.ts).
+function run() { return processInboundEmailMessage({inboundEmailMessageId: 'mail', actorUserId: 'actor', allowTestEnvironmentBusinessEffects: true}) }
 function matchAttempt() { return io.writes.filter(write => write.table === 'inbound_ediel_match_attempts')[0]?.value }
 
 beforeEach(() => {

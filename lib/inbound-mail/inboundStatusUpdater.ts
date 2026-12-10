@@ -10,6 +10,7 @@ import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { receivedUtiltsHasCanonicalMeteringWriter } from '@/lib/ediel/utilts/inboundBusinessOutcome'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { inboundEnvironmentGateReport, type InboundEnvironmentGate } from '@/lib/ediel/inbound/environmentGate'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveAssignedSupplyBirthProfile } from '@/lib/inbound-mail/assignedSupplyBirthProfile'
@@ -390,6 +391,8 @@ export async function createInboundEdielMessage(input: {
   outboundMatch?: InboundEntityMatch | null
   meteringPointMatch?: InboundEntityMatch | null
   tenantResolution?: InboundTenantResolution | null
+  /** S1 environment gate: stored on the original, suppresses S2 business effects. */
+  inboundEnvironmentGate?: InboundEnvironmentGate | null
 }): Promise<string | null> {
   const actorUserId = input.actorUserId
   const parseResultId = actorUserId ? input.parseResultId : undefined
@@ -474,7 +477,8 @@ export async function createInboundEdielMessage(input: {
     external_reference: input.parsed.bgmReference,
     raw_payload: input.parsed.rawPayload,
     parsed_payload: mergeTenantResolutionIntoPayload(input.parsed as unknown as Record<string, unknown>, input.tenantResolution),
-    validation_report: mergeTenantResolutionIntoPayload({ status: 'parsed_by_batch_7a1_inbound_mail_engine' }, input.tenantResolution),
+    validation_report: mergeTenantResolutionIntoPayload({ status: 'parsed_by_batch_7a1_inbound_mail_engine',
+      ...inboundEnvironmentGateReport(input.inboundEnvironmentGate) }, input.tenantResolution),
     tenant_resolution_status: 'tenant_resolved',
     business_match_status:
       input.outboundMatch?.status === 'matched'

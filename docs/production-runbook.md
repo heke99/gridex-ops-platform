@@ -35,6 +35,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | Path | Cron (UTC) | Lock / idempotency | Notes |
 | --- | --- | --- | --- |
 | `/api/internal/inbound-mail/cron?environment=production` | `0-55/5 * * * *` | mailbox `locked_at` optimistic lock, stale 30 min; job claim RPC `claim_inbound_processing_jobs` (SKIP LOCKED) | batch 10 mailboxes / 25 msgs |
+| `/api/internal/inbound-mail/cron?environment=test` | `3-58/5 * * * *` | same lease and job claim as production | environment gate: a test original is only stored and acknowledged, never a business effect |
 | `/api/ediel/outbox/process` | `1-56/5 * * * *` | claim RPC / CAS `prepared→sending`; `lock_key` upsert; stale `sending` → `delivery_uncertain` (10 min) | batch 25 |
 | `/api/internal/email/outbox/process` | `2-57/5 * * * *` | `queued→processing` + `lock_token`; stale 15 min → `delivery_uncertain` | retry ≤5, auth mails 1 |
 | `/api/internal/manual-email/outbox/process` | `* * * * *` | `queued→sending` claim; stale 15 min → `delivery_uncertain` (hardening 2026-07-03) | retry ≤5, every minute |
@@ -43,7 +44,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | `/api/cron/pricing/spot-settlement` | `35 3 * * *` | month and price-area transaction lock | per-area result in `settlements` and `failed_areas` |
 | `/api/cron/ediel/actor-readiness?mode=full` | `25 2 * * *` | full readiness sweep |  |
 | `/api/cron/ediel/actor-readiness?mode=gates` | `17 * * * *` | hourly gate readiness per company and environment; writes `ediel_company_gate_readiness` and the self-test for the current capability fingerprint |  |
-| `/api/cron/ediel/drift-alarms?environment=production` | `6-56/10 * * * *` | one open alarm per (company, environment, kind, key) in `ediel_drift_alarms`; also purges operational logs inside the bounds in `ediel_retention_bounds` | production only: the test mailbox is not scheduled in the production deployment |
+| `/api/cron/ediel/drift-alarms?environment=production` | `6-56/10 * * * *` | one open alarm per (company, environment, kind, key) in `ediel_drift_alarms`; also purges operational logs inside the bounds in `ediel_retention_bounds` | production only: test originals have no business effects to alarm on |
 | `/api/cron/ediel/crl-refresh` | `19 * * * *` | hourly CRL snapshot refresh (allowlisted CDP hosts via `EDIEL_CRL_ALLOWED_HOSTS`); failure keeps the previous CRL and writes an alarm |  |
 | `/api/cron/ediel/recipient-certificate-refresh` | `49 3 * * *` | proactive lookup of receiver encryption certificates expiring within 30 days |  |
 | `/api/internal/webhooks/dispatch` | `0-55/5 * * * *` | `webhook_deliveries` status transitions, unique idempotency_key | max 8 attempts |

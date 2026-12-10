@@ -85,6 +85,7 @@ import { analyzeEdielProcessingPipeline } from "@/lib/ediel/orchestrator/edielPr
 import { createOutboxItem } from "@/lib/ediel/outbox/createOutboxItem";
 import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusinessStateMachine";
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
+import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
 
 function shouldProcessInboundMessage(message: EdielMessageRow): boolean {
   return (
@@ -520,6 +521,18 @@ async function recordBackendAutomationPipelineTrace(params: {
       },
     }).catch(() => null);
   }
+}
+
+async function recordTestEnvironmentGate(params: { actorUserId: string; message: EdielMessageRow; createdAckMessageIds: string[] }) {
+  await createEdielMessageEvent({
+    actorUserId: params.actorUserId,
+    edielMessageId: params.message.id,
+    eventType: "validated",
+    eventStatus: "info",
+    message: "Testmiljö: originalet är lagrat och kvitterat. Inga affärseffekter.",
+    payload: { inboundEnvironmentGate: TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, createdAckMessageIds: params.createdAckMessageIds,
+      authorizesBusinessEffects: false },
+  });
 }
 
 async function createAutomaticPositiveAcks(params: {
@@ -976,6 +989,10 @@ export async function processInboundEdielMessage(params: {
   }
 
   if (message.direction === 'inbound' && (message.message_standard === 'ai_list' || message.message_family === 'AI_LIST')) {
+    if (inboundBusinessEffectsSuppressed(message)) {
+      await recordTestEnvironmentGate({ actorUserId, message, createdAckMessageIds: [] });
+      return message;
+    }
     await processAiBiInboundReconciliation({ actorUserId, message });
     return message;
   }
@@ -1272,6 +1289,17 @@ export async function processInboundEdielMessage(params: {
       await canonicalRuntime.sourceOwnerSession?.finish();
       return runtimeMessage;
     }
+  }
+
+  // Miljöspärren (steg 8): ett original som S1 lagrade med testmiljöns spärr
+  // kvitteras men når aldrig kvittenstillämpning eller affärsflöden.
+  if (inboundBusinessEffectsSuppressed(message) || inboundBusinessEffectsSuppressed(runtimeMessage)) {
+    await canonicalRuntime.sourceOwnerSession?.finish();
+    const ackFamily = ["CONTRL", "APERAK", "UTILTS_ERR"].includes(runtimeMessage.message_family);
+    const createdAckMessageIds = ackFamily ? [] : await createAutomaticPositiveAcks({ actorUserId, sourceMessage: runtimeMessage });
+    if (runtimeMessage.message_family === "UTILTS_ERR") await acknowledgeCommittedReceivedErr(actorUserId, runtimeMessage);
+    await recordTestEnvironmentGate({ actorUserId, message: runtimeMessage, createdAckMessageIds });
+    return runtimeMessage;
   }
 
   if (

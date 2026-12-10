@@ -31,7 +31,9 @@ it('EDIEL02.02 keeps both physical originals and raises one visible reference-co
   const sent = await processEdielOutbox({actorUserId: f.actorUserId, companyId: f.companyId, environment: 'test', limit: 1})
   expect(sent.results).toMatchObject([{status: 'sent', delivery: 'new_acceptance'}])
   const {mailboxId} = seedPollMailbox(f.companyId)
-  const engine = () => runInboundEdielMailEngine({companyId: f.companyId, environment: 'test', mailboxId, force: true, allowMissingMailboxConfig: true, actorUserId: f.actorUserId})
+  const engine = () => runInboundEdielMailEngine({companyId: f.companyId, environment: 'test', mailboxId, force: true, allowMissingMailboxConfig: true, actorUserId: f.actorUserId,
+    // Proves the business chain with test-environment fixtures; the deployed test mailbox only stores and acknowledges (steg 8).
+    allowTestEnvironmentBusinessEffects: true})
   const state = () => sql<{orig: Record<string, unknown>; sw: string; inboundEdiel: Array<{id: string; sha: string}>}>(`SELECT jsonb_build_object(
     'orig',(SELECT jsonb_build_object('status',status,'contrl',contrl_status,'aperak',aperak_status,'ack',ack_outcome) FROM public.ediel_messages WHERE id=${literal(f.originalZ03.id)}),
     'sw',(SELECT status FROM public.supplier_switch_requests WHERE id=${literal(f.switchId)}),
