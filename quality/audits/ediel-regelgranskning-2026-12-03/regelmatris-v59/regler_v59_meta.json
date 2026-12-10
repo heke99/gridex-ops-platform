@@ -1,0 +1,25 @@
+{
+ "version": "regelmatris v59, omgång 24",
+ "skapad": "2026-12-10",
+ "bas": "regelmatris v58, omgång 23",
+ "antal": 49932,
+ "fil": "regler_v59.jsonl.gz",
+ "nya_falt": {
+  "tackning_27a": "För rader som gäller 26.A och slutar 2027-03-31 (omklassade i omgång 21–24): den 27.A-rad som tar över från 2027-04-01 enligt matrisens kopplingar (Återanvänd grundregel, tvillingrad eller samma variant och fält), eller luckraden när ingen finns. Annars tom.",
+  "andringar_v59": "Fynd-id (C-1–C-6) i omgång 24."
+ },
+ "sakerhet": {
+  "BESLUT": 75,
+  "GRIDEX": 962,
+  "HÄRLEDD": 7590,
+  "INFO": 4410,
+  "KÄLLA": 31721,
+  "LUCKA": 18,
+  "PROV": 5156
+ },
+ "utanfor": {
+  "antal": 3980,
+  "andrat": "nej"
+ },
+ "andringsposter": 3355
+}

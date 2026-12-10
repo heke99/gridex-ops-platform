@@ -1,0 +1,107 @@
+{
+ "versions_id": "regelmatris-v59-omg24-70ec31103e09",
+ "version": "regelmatris v59, omgång 24",
+ "skapad": "2026-12-10",
+ "last": false,
+ "status": "väntar på granskning",
+ "kalla": {
+  "bas": "regelmatris v58, omgång 23",
+  "fynd": [
+   "granskare B av v58: C-1–C-6"
+  ],
+  "indata": {
+   "v58": {
+    "fil": "regelmatris-v58/regler_v58.jsonl.gz",
+    "sha256": "e87e94a9d18f10fbd0db6ec933a4fce5061da2825b2803e18d63a74eb6efcd1d"
+   },
+   "v58_utanfor": {
+    "fil": "regelmatris-v58/regler_v58_utanfor.jsonl.gz",
+    "sha256": "65eee5ec4a40dff836cf3bb8634eb6a56deb1a42ff680200a47c31472ac8b630"
+   }
+  },
+  "bygge": "python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v59/bygg_v59.py [--last]"
+ },
+ "filer": {
+  "regler_v59.jsonl.gz": {
+   "sha256": "70ec31103e099d767e58bb17c665521a1ddc861b4021afd5de65c59f6944883c",
+   "byte": 11238802,
+   "rader": 49932
+  },
+  "regler_v59_utanfor.jsonl.gz": {
+   "sha256": "65eee5ec4a40dff836cf3bb8634eb6a56deb1a42ff680200a47c31472ac8b630",
+   "byte": 911962,
+   "rader": 3980
+  },
+  "regler_v59_meta.json": {
+   "sha256": "47de76c3172dd3ba46e06ad1e79c57edbba629201b1a93485aa6fae5d6cf1415",
+   "byte": 738
+  },
+  "ANDRINGAR_v59.tsv": {
+   "sha256": "c513b9d3badf711c506864033e9093745fd219a3334e04c9120dbbce6a42b8e9",
+   "byte": 1915242,
+   "rader": 3355
+  },
+  "KONTROLL_v59.md": {
+   "sha256": "a2f8b0aaf4e74546e390132db06eccbce41856b73d8beea3b244711e91202c19",
+   "byte": 3886
+  },
+  "README.md": {
+   "sha256": "e58b67b2e08594a7e8d9a1fc041230c292c21d42490f7ff1ffff611cb909a47d",
+   "byte": 4055
+  },
+  "bygg_v59.py": {
+   "sha256": "a28f38dd17743a6e3e44699c57b14e88b2095bf19f008952ee6cfa4912c96fb9",
+   "byte": 34214
+  },
+  "facit/C1_b3_missar.txt": {
+   "sha256": "a16e8a1128c565f8580ac6994cb715e4ecd127e1b0af4cdc12451b2cff0cc9ca",
+   "byte": 2520
+  },
+  "facit/C_lucka_med_P27_motsvarighet.txt": {
+   "sha256": "b378aa35b6927cd050779288361929208a5da6c5bb25a7d234f05436a93f8b3b",
+   "byte": 195
+  },
+  "facit/C_lucka_men_tackt.txt": {
+   "sha256": "b0c2fda08f26ed4fbc3609f9ddd989d2fc6a79fe4c29230ab7413797fa41f96d",
+   "byte": 611
+  },
+  "facit/C_s17_textbunden.txt": {
+   "sha256": "bff5950721efba2d7d3b1a58d566b6eea6ac4a341eb694bdc5d24ef24fb4e427",
+   "byte": 1429
+  }
+ },
+ "kontroller": {
+  "unika_id": 0,
+  "radantal": 0,
+  "inga_omojliga_intervall": 0,
+  "inga_26A_utan_slutdatum": 0,
+  "facit_C1": 0,
+  "facit_C2": 0,
+  "facit_C3": 0,
+  "facit_C4": 0,
+  "facit_C5": 0,
+  "facit_C6": 0,
+  "tackning_finns_och_galler": 0,
+  "luckantal_stammer": 0,
+  "luckor_tomma_stangda": 0,
+  "varje_andring_har_post": 0,
+  "varje_post_har_kalla": 0
+ },
+ "kontroller_ok": true,
+ "facit": {
+  "fil": "regler_v59.jsonl.gz",
+  "ta_med": [
+   "KÄLLA",
+   "HÄRLEDD",
+   "BESLUT",
+   "GRIDEX",
+   "LUCKA"
+  ],
+  "ta_inte_med": [
+   "INFO",
+   "PROV",
+   "UTANFÖR"
+  ],
+  "regel": "Som i v55: generatorn läser bara filerna ovan, kontrollerar sha256 och kräver last: true."
+ }
+}
