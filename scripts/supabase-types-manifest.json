@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-08T16:35:19.629106+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48106437852",
+  "generated_at": "2026-12-10T09:00:55.831231+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48509301025",
   "sha256": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
-  "latest_migration": "20261208729000_ediel_rule_edition_s3_kundinfo.sql",
-  "latest_migration_schema_effect": "Step-3 train #1354 over 63c05731: energy sharing manual cases and staff role profile (20261208700000-20261208700100), BRP loss restoration and Z09B notice exemptions (20261208710000-20261208710100), termination grid notice task (20261208720000), assigned supply information (20261208721000), transport agent agreement (20261208722000), S3 kundinfo rule edition (20261208729000); corrected in place before application: BRP loss restored only on proven receipt (20261208710000) and energy sharing case points (20261208700000)",
+  "latest_migration": "20261210100000_ediel_company_select_policies.sql",
+  "latest_migration_schema_effect": "Step-1 rest #1363 over 7c99ca55: company-scoped permissive SELECT policies replace the USING (true) read on 21 company tables with Ediel data, metering values, supplier switches and powers of attorney (20261210100000); restrictive guards, write policies and grants unchanged; generated types unchanged",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "023dc52b27a7b43c4a93e0e7ab9d99dab5fec401",
+    "source_tree": "4c121a35b1b21c97a72081d67969292189d70eb2",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 48509301025,
+    "workflow_job_id": 149023132272,
+    "attempt": 1,
+    "artifact_id": 16385314290,
+    "artifact_name": "staff-schema-capture-023dc52b27a7b43c4a93e0e7ab9d99dab5fec401",
+    "artifact_archive_sha256": "c3e270f19a01b3dba3ed78a602d63577ed046f8beecc2f2b8efc1441d3333bbe",
+    "artifact_archive_bytes": 2370621,
+    "capture_receipt_sha256": "0afba9a5cd480197e21c8e066be0db71d68ab60e0e1111c468ac8eff1363ff21",
+    "raw_output_sha256": {
+      "database.types.ts": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
+      "schema.sql": "3dc52c4cc63342421810a6a8533fac86f6cd847251e4d2ac08b09658d752aa15",
+      "schema.fingerprint.json": "ccd4d2d5f297d92aedf14f140ad6f258de1330a4e97a4654663c41ca91ab33b0"
+    },
+    "schema_fingerprint": "2afc17eec0f7780bcd1e2e0a58dd84b13a386aeabbb5f9b53c831af2663e3113",
+    "actual_capture_completed_at": "2026-12-10T09:00:55.831231+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1843,
+      "sha256": "334e219101fa39b034f644ed246108bc6cf5a57c454b49fbe0b5d2f23aae84c4"
+    }
+  },
+  "pre_20261210_s1rest1363_d9e7d_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "d9e7d1005766133bf4a5eb5d6a49da79480f2974",
     "source_tree": "416bf241417044fe90c70349696eec85657562b0",

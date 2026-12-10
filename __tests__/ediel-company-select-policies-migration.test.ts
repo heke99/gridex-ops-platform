@@ -11,10 +11,11 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 // Runs the real migration 20261210100000 in PGlite. Each table is a finite
 // port (id, company_id); the three guard helper functions read fixture
-// settings instead of the real session/membership graph. The permissive TRUE
-// policy and the four restrictive tenant_lifecycle guards of every table are
-// taken byte-for-byte from supabase/schema.sql, which still shows the state
-// before this migration (the capture is older).
+// settings instead of the real session/membership graph. The four restrictive
+// tenant_lifecycle guards of every table are taken byte-for-byte from
+// supabase/schema.sql. The permissive TRUE policy is the shape 20260826093000
+// created and supabase/schema.sql carried before this migration (capture
+// 7c99ca55); the capture after it must hold the new policy instead.
 const migrationName = '20261210100000_ediel_company_select_policies.sql'
 const migration = readFileSync(`supabase/migrations/${migrationName}`, 'utf8')
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -37,6 +38,9 @@ function schemaPolicy(table: string, name: string) {
   if (!statement) throw new Error(`supabase/schema.sql lacks ${name} on ${table}`)
   return statement
 }
+
+const openPolicy = (table: string) =>
+  `CREATE POLICY ${openName(table)} ON public.${table} FOR SELECT TO authenticated USING (true);`
 
 // The second F-6 query of the invariant gate: client-reachable tenant tables
 // without a restrictive company guard for a command.
@@ -75,7 +79,7 @@ async function bootstrap(target: PGlite, withGuards: boolean) {
   await target.exec(TABLES.map((table) => `
       create table public.${table} (id uuid primary key default gen_random_uuid(), company_id uuid);
       alter table public.${table} enable row level security;
-      ${schemaPolicy(table, openName(table))}
+      ${openPolicy(table)}
       ${withGuards ? GUARDS.map((guard) => schemaPolicy(table, guard)).join('\n') : ''}
       grant select, insert, update, delete on public.${table} to authenticated;
       insert into public.${table} (company_id) values ('${companyA}'), ('${companyB}'), (null);
@@ -221,6 +225,17 @@ describe('20261210100000 company-scoped SELECT policies on Ediel, metering, swit
     // The query is live: it reports a table whose guard is gone.
     await db.exec('drop policy tenant_lifecycle_select_guard on public.ediel_messages')
     expect(await f6Failures()).toEqual(['ediel_messages:r'])
+  })
+
+  it('leaves exactly the policy text that the schema capture after the migration holds', async () => {
+    await migrate()
+    const all = await policies()
+    for (const table of TABLES) {
+      expect(schema, table).not.toContain(openPolicy(table))
+      const captured = schemaPolicy(table, `${table}_company_select_v1`)
+      const qual = all.find((p) => p.table === table && p.name === `${table}_company_select_v1`)?.qual
+      expect(captured, table).toBe(`CREATE POLICY ${table}_company_select_v1 ON public.${table} FOR SELECT TO authenticated USING (${qual});`)
+    }
   })
 
   it('is idempotent on re-run', async () => {

@@ -226949,10 +226949,22 @@ ALTER TABLE public.ediel_ai_list_discrepancies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ediel_ai_list_imports ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ediel_ai_list_imports ediel_ai_list_imports_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_ai_list_imports_company_select_v1 ON public.ediel_ai_list_imports FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: ediel_ai_list_runs; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.ediel_ai_list_runs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_ai_list_runs ediel_ai_list_runs_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_ai_list_runs_company_select_v1 ON public.ediel_ai_list_runs FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_aperak_error_details; Type: ROW SECURITY; Schema: public; Owner: -
@@ -227019,6 +227031,12 @@ ALTER TABLE public.ediel_business_deadline_rules ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.ediel_business_errors ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_business_errors ediel_business_errors_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_business_errors_company_select_v1 ON public.ediel_business_errors FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_business_expectations; Type: ROW SECURITY; Schema: public; Owner: -
@@ -227231,6 +227249,12 @@ ALTER TABLE public.ediel_contact_segment_profile ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ediel_counterparties ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ediel_counterparties ediel_counterparties_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_counterparties_company_select_v1 ON public.ediel_counterparties FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: ediel_data_access_grants; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -227315,10 +227339,10 @@ ALTER TABLE public.ediel_error_code_mappings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ediel_error_rules ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: ediel_error_rules ediel_error_rules_authenticated_read; Type: POLICY; Schema: public; Owner: -
+-- Name: ediel_error_rules ediel_error_rules_company_select_v1; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY ediel_error_rules_authenticated_read ON public.ediel_error_rules FOR SELECT TO authenticated USING (true);
+CREATE POLICY ediel_error_rules_company_select_v1 ON public.ediel_error_rules FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_exchange_logs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -227489,6 +227513,12 @@ ALTER TABLE public.ediel_market_calendar_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ediel_masterdata_reconciliation_items ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ediel_masterdata_reconciliation_items ediel_masterdata_reconciliation_items_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_masterdata_reconciliation_items_company_select_v1 ON public.ediel_masterdata_reconciliation_items FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: ediel_match_candidates; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -227547,6 +227577,12 @@ CREATE POLICY ediel_message_correlations_tenant_update ON public.ediel_message_c
 --
 
 ALTER TABLE public.ediel_message_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_message_events ediel_message_events_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_message_events_company_select_v1 ON public.ediel_message_events FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_message_intents; Type: ROW SECURITY; Schema: public; Owner: -
@@ -227633,6 +227669,12 @@ ALTER TABLE public.ediel_message_semantics ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ediel_message_splits ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ediel_message_splits ediel_message_splits_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_message_splits_company_select_v1 ON public.ediel_message_splits FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: ediel_message_validation_issues; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -227643,6 +227685,12 @@ ALTER TABLE public.ediel_message_validation_issues ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.ediel_messages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_messages ediel_messages_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_messages_company_select_v1 ON public.ediel_messages FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_outbound_queue; Type: ROW SECURITY; Schema: public; Owner: -
@@ -227703,6 +227751,12 @@ ALTER TABLE public.ediel_parties ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.ediel_permission_cases ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_permission_cases ediel_permission_cases_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_permission_cases_company_select_v1 ON public.ediel_permission_cases FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_permission_events; Type: ROW SECURITY; Schema: public; Owner: -
@@ -227855,6 +227909,12 @@ CREATE POLICY ediel_retest_invalidations_service_role_all ON public.ediel_retest
 ALTER TABLE public.ediel_route_history ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ediel_route_history ediel_route_history_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_route_history_company_select_v1 ON public.ediel_route_history FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: ediel_route_profiles; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -227865,6 +227925,12 @@ ALTER TABLE public.ediel_route_profiles ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.ediel_routing_decisions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_routing_decisions ediel_routing_decisions_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_routing_decisions_company_select_v1 ON public.ediel_routing_decisions FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_rule_activation_log; Type: ROW SECURITY; Schema: public; Owner: -
@@ -228095,6 +228161,12 @@ CREATE POLICY ediel_sla_timers_tenant_update ON public.ediel_sla_timers FOR UPDA
 ALTER TABLE public.ediel_system_test_settings ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: ediel_system_test_settings ediel_system_test_settings_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_system_test_settings_company_select_v1 ON public.ediel_system_test_settings FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: ediel_tenant_relation_quarantine; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -228279,6 +228351,12 @@ CREATE POLICY ediel_timeseries_products_authenticated_read ON public.ediel_times
 --
 
 ALTER TABLE public.ediel_transport_profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_transport_profiles ediel_transport_profiles_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_transport_profiles_company_select_v1 ON public.ediel_transport_profiles FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: ediel_unlinked_test_messages; Type: ROW SECURITY; Schema: public; Owner: -
@@ -234700,84 +234778,6 @@ CREATE POLICY gridex_perf_authenticated_select_v1 ON public.customer_sites FOR S
 CREATE POLICY gridex_perf_authenticated_select_v1 ON public.customers FOR SELECT TO authenticated USING (true);
 
 --
--- Name: ediel_ai_list_imports gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_ai_list_imports FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_ai_list_runs gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_ai_list_runs FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_business_errors gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_business_errors FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_counterparties gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_counterparties FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_masterdata_reconciliation_items gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_masterdata_reconciliation_items FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_message_events gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_message_events FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_message_splits gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_message_splits FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_messages gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_messages FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_permission_cases gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_permission_cases FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_route_history gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_route_history FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_routing_decisions gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_routing_decisions FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_system_test_settings gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_system_test_settings FOR SELECT TO authenticated USING (true);
-
---
--- Name: ediel_transport_profiles gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.ediel_transport_profiles FOR SELECT TO authenticated USING (true);
-
---
 -- Name: email_event_rules gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -234832,30 +234832,6 @@ CREATE POLICY gridex_perf_authenticated_select_v1 ON public.integration_api_rate
 CREATE POLICY gridex_perf_authenticated_select_v1 ON public.integration_api_requests FOR SELECT TO authenticated USING (true);
 
 --
--- Name: metering_period_gaps gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.metering_period_gaps FOR SELECT TO authenticated USING (true);
-
---
--- Name: metering_points gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.metering_points FOR SELECT TO authenticated USING (true);
-
---
--- Name: metering_values gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.metering_values FOR SELECT TO authenticated USING (true);
-
---
--- Name: normalized_metering_values gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.normalized_metering_values FOR SELECT TO authenticated USING (true);
-
---
 -- Name: operations_automation_runs gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -234866,12 +234842,6 @@ CREATE POLICY gridex_perf_authenticated_select_v1 ON public.operations_automatio
 --
 
 CREATE POLICY gridex_perf_authenticated_select_v1 ON public.platform_data_quality_issues FOR SELECT TO authenticated USING (true);
-
---
--- Name: powers_of_attorney gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.powers_of_attorney FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: price_components gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
@@ -234908,18 +234878,6 @@ CREATE POLICY gridex_perf_authenticated_select_v1 ON public.pricing_runs FOR SEL
 --
 
 CREATE POLICY gridex_perf_authenticated_select_v1 ON public.production_route_wizard_runs FOR SELECT TO authenticated USING (true);
-
---
--- Name: supplier_switch_events gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.supplier_switch_events FOR SELECT TO authenticated USING (true);
-
---
--- Name: supplier_switch_requests gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY gridex_perf_authenticated_select_v1 ON public.supplier_switch_requests FOR SELECT TO authenticated USING (true);
 
 --
 -- Name: user_permission_overrides gridex_perf_authenticated_select_v1; Type: POLICY; Schema: public; Owner: -
@@ -235470,6 +235428,12 @@ ALTER TABLE public.meter_reading_values ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.metering_period_gaps ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: metering_period_gaps metering_period_gaps_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY metering_period_gaps_company_select_v1 ON public.metering_period_gaps FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: metering_permission_sites; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -235498,6 +235462,12 @@ ALTER TABLE public.metering_point_monthly_consumption ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.metering_points ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: metering_points metering_points_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY metering_points_company_select_v1 ON public.metering_points FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: metering_requirements; Type: ROW SECURITY; Schema: public; Owner: -
@@ -235566,10 +235536,22 @@ ALTER TABLE public.metering_value_sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.metering_values ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: metering_values metering_values_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY metering_values_company_select_v1 ON public.metering_values FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: normalized_metering_values; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.normalized_metering_values ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: normalized_metering_values normalized_metering_values_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY normalized_metering_values_company_select_v1 ON public.normalized_metering_values FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: operations_automation_runs; Type: ROW SECURITY; Schema: public; Owner: -
@@ -236232,6 +236214,12 @@ CREATE POLICY power_of_attorney_scopes_bl001_update ON public.power_of_attorney_
 ALTER TABLE public.powers_of_attorney ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: powers_of_attorney powers_of_attorney_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY powers_of_attorney_company_select_v1 ON public.powers_of_attorney FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: price_area_localities; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -236508,10 +236496,22 @@ ALTER TABLE public.spot_price_sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.supplier_switch_events ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: supplier_switch_events supplier_switch_events_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY supplier_switch_events_company_select_v1 ON public.supplier_switch_events FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
+
+--
 -- Name: supplier_switch_requests; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
 ALTER TABLE public.supplier_switch_requests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: supplier_switch_requests supplier_switch_requests_company_select_v1; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY supplier_switch_requests_company_select_v1 ON public.supplier_switch_requests FOR SELECT TO authenticated USING ((( SELECT public.gridex_is_current_session_allowed() AS gridex_is_current_session_allowed) AND (( SELECT public.gridex_user_is_platform_admin() AS gridex_user_is_platform_admin) OR (company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)))));
 
 --
 -- Name: tenant_actor_identifiers; Type: ROW SECURITY; Schema: public; Owner: -
