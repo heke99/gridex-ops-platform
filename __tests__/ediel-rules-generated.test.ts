@@ -323,7 +323,17 @@ describe('registret läser de genererade reglerna', () => {
     const tackta = manifest.tacktaAvHandskrivnaRegler
     expect(tackta.map((t) => t.matrisId)).toEqual(expect.arrayContaining(['EIFS-D-01-04-002']))
     expect(tackta.find((t) => t.matrisId === 'EIFS-D-01-04-002')?.regel).toBe('ACK-FRIST-30MIN')
-    for (const { matrisId } of tackta) expect(registry.resolveRuleAlias(`matris:${matrisId}`).every((id) => registry.ruleOrigin(id) === 'handskriven')).toBe(true)
+    // Undantaget: fältkrav som behålls fast en handskriven regel anger alla radens celler
+    // (fältkatalogen v57, "inget fältkrav försvinner"). De raderna finns både handskrivet och genererat.
+    const behallna = new Set(((manifest as { faltkravBehallnaTrotsHandskrivenRegel?: { matrisId: string }[] }).faltkravBehallnaTrotsHandskrivenRegel ?? []).map((t) => t.matrisId))
+    for (const { matrisId } of tackta) {
+      const ursprung = registry.resolveRuleAlias(`matris:${matrisId}`).map((id) => registry.ruleOrigin(id))
+      if (behallna.has(matrisId)) expect([...new Set(ursprung)].sort(), matrisId).toEqual(['genererad', 'handskriven'])
+      else expect(ursprung.every((u) => u === 'handskriven'), matrisId).toBe(true)
+    }
+    expect([...behallna].every((id) => tackta.some((t) => t.matrisId === id))).toBe(true)
+    // I dag bara UTILTS fält 206, som steg 10:s offsetregel (läge logg) annars hade tagit kravet från.
+    expect([...behallna].sort()).toEqual(['FK-U-F-050-1-11/S02', 'FK-U-F-050-1-11/S03', 'FK-U-F-054-1-06/E31', 'FK-U-F-054-1-06/E66', 'FK-U-F-054-1-06/S05', 'FK-U-F-054-1-06/S07'])
   })
 
   it('genererade regler importeras inte statiskt: indexet och registret läser inga JSON-filer', () => {

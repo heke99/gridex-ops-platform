@@ -31,7 +31,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * The customer-facing last day of the withdrawal period. A stored instant
- * (withdrawal_deadline_at = accepted_at + interval '14 days', in UTC) is mapped
+ * (withdrawal_deadline_at = accepted_at plus fourteen 24-hour days, in UTC) is mapped
  * back to the Swedish signing day + 14; its own Swedish date can be a day off
  * when the period crosses a daylight-saving change. A bare date is kept.
  */
