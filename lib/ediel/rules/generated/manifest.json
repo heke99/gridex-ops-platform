@@ -28,47 +28,47 @@
     {
       "fil": "falt.prodat.03.json",
       "regler": 1876,
-      "sha256": "abc7312b2fb4459a0691164b347f0b7129b83967e69195eb92dd1d124c01d179"
+      "sha256": "01bcc6670b95ece14022349cdcc959ceb73e3866e25e8cd8a91afaafc6a9c2d3"
     },
     {
       "fil": "falt.prodat.04.json",
       "regler": 1795,
-      "sha256": "88843ed8a23d9ddbd11e7c85e03a079fc4fe1b3e89f7984c0598f931748bb107"
+      "sha256": "8c5ca23229fd31ee85ce92b9c2f32b0e3bec73fd28eb51ff0511319228c444b7"
     },
     {
       "fil": "falt.prodat.05.json",
       "regler": 1686,
-      "sha256": "be09af67441d3a9ef29b4ea7b268c615fdd88d7176846296beb88f7b8d8142f4"
+      "sha256": "5b5adf62e941088367ef29a6e7ce36b46ac6b94d6155d5209e8ea2f26376bd58"
     },
     {
       "fil": "falt.prodat.06.json",
       "regler": 1224,
-      "sha256": "ae28c047cba9ce6edfaf45840da1618c9257a775e059293b087272d19be014c3"
+      "sha256": "71a0fce7955c22f7f0d7a882390f7253d5c66a16189e3776e295042bb51298b6"
     },
     {
       "fil": "falt.prodat.07.json",
       "regler": 1986,
-      "sha256": "9be2e30cc305853a07e469b14adb5ab359a34115ced58051f9fecb9300024014"
+      "sha256": "c9fd1c95e8f181c9bf5b1dd6d97fba15f3273878e1638198b9106b4f5167b67f"
     },
     {
       "fil": "falt.prodat.08.json",
       "regler": 1609,
-      "sha256": "54da170667f262d56be187515915149b8d38002e8ae147e7a48415b358736051"
+      "sha256": "2478b02a718cadf521c5c0202c8c5166d657c69755b61be8ceb99a5d099dc7a6"
     },
     {
       "fil": "falt.prodat.09.json",
       "regler": 1604,
-      "sha256": "f5a5bb13e3a2209fa7d2bcac27ec56eff7a381afe4dc0112a8080b9c722b0832"
+      "sha256": "83d9f4e4200dcc28d8dbedb550322ecbd0dea89d9120946ce68f701a6b465dbd"
     },
     {
       "fil": "falt.prodat.10.json",
-      "regler": 2155,
-      "sha256": "cdade72e781bbc6a1025ab9beb04b7c18b71efbd6e1e7eed9af0174f7012ce97"
+      "regler": 2156,
+      "sha256": "a91c90d9f7af1ef2bd6152b5303875f9552ac7c3dbd0d215d60e9735210595b0"
     },
     {
       "fil": "falt.prodat.11.json",
-      "regler": 1138,
-      "sha256": "e5fecf3c86a719401a1ac51657ac125fc6644b8d0632248f839a3aa7f06cf7b8"
+      "regler": 1136,
+      "sha256": "dce48ca2ab9ccf1fad90c5a84bb87e1913237555f8d9f6c370b86f49e833a2a8"
     },
     {
       "fil": "falt.utilts.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "0cf1c8e745254cdfd8847f1e0f3664acb8a62509713fa247c4401f6b6f0374a3"
+      "sha256": "9163ec4c750a47889d984b1b49eacc0833256b7bdd1b12f3debf91c4184fc9be"
     }
   ],
   "generator": {
@@ -252,16 +252,16 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35119,
+    "antal": 35118,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
       "ankare": 8416,
-      "befintligt_id": 26703
+      "befintligt_id": 26702
     },
-    "matrisrader": 39935,
+    "matrisrader": 39934,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22341,
+      "falt": 22340,
       "frist": 16,
       "kodlista": 1477,
       "kvittens": 1048,
@@ -272,7 +272,7 @@
       "BESLUT": 70,
       "GRIDEX": 963,
       "HÄRLEDD": 7549,
-      "KÄLLA": 31345,
+      "KÄLLA": 31344,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4252
@@ -966,6 +966,10 @@
     {
       "matrisId": "FK-PF-Z14VH-205",
       "regel": "PRODAT-MOTT-205-FRAMTID"
+    },
+    {
+      "matrisId": "FK-PF-Z14VH-321",
+      "regel": "PRODAT-MOTT-321-Z14VH-KRAV"
     },
     {
       "matrisId": "FK-PF-Z14VH-217",

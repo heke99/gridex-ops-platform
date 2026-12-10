@@ -20,6 +20,7 @@ import regel_PRODAT_MOTT_260_FORMAT from './falt/PRODAT-MOTT-260-FORMAT'
 import regel_PRODAT_MOTT_310_KOD from './falt/PRODAT-MOTT-310-KOD'
 import regel_PRODAT_MOTT_311_KOD from './falt/PRODAT-MOTT-311-KOD'
 import regel_PRODAT_MOTT_313_KRAV from './falt/PRODAT-MOTT-313-KRAV'
+import regel_PRODAT_MOTT_321_Z14VH_KRAV from './falt/PRODAT-MOTT-321-Z14VH-KRAV'
 import regel_PRODAT_MOTT_513_KOD from './falt/PRODAT-MOTT-513-KOD'
 import regel_PRODAT_MOTT_FTX_HUVUD_MAX from './falt/PRODAT-MOTT-FTX-HUVUD-MAX'
 import regel_PRODAT_MOTT_FTX_SG8_MAX from './falt/PRODAT-MOTT-FTX-SG8-MAX'
@@ -103,6 +104,7 @@ export const ALL_RULES = [
   regel_PRODAT_MOTT_310_KOD,
   regel_PRODAT_MOTT_311_KOD,
   regel_PRODAT_MOTT_313_KRAV,
+  regel_PRODAT_MOTT_321_Z14VH_KRAV,
   regel_PRODAT_MOTT_513_KOD,
   regel_PRODAT_MOTT_FTX_HUVUD_MAX,
   regel_PRODAT_MOTT_FTX_SG8_MAX,
@@ -173,13 +175,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '02e1f8aac506da1ac0deba3be53bd54b48934787b01d495e8556ab46ee210738'
+export const EDIEL_RULE_EDITION_HASH = 'be677546a1875a6d1991973dcfed4be9a7e59d1583345244ae68bbd556975a2c'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
-export const EDIEL_RULE_GENERATED_DATA_HASH = 'ef3f4fe312d1d55bfc7aa069f1a7195a4b15513e8c6932c1a19508217e981a14'
+export const EDIEL_RULE_GENERATED_DATA_HASH = '7c3c78a9c447af17b26be78b9c883d8b50c68e731aa953dda9738b766721a7f8'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = 'e78bb029956a7a30fa63b54c2af7917ddcca3968d076a53bb76a26c7969c4d9f'
+export const EDIEL_RULE_FULL_DATA_HASH = '2b83fdcea60ac89042b37679037e37c348a705ca3a46c0ec1a56cfa7ab303dda'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = 'b1e5c55ede7692cc18a90d4eb3546fd654f50177138fecab8d88d42402d1ff13'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'd054b7476b99bf40bc2dd8189bce9d996fb34c008d9a0462f1abc1b96373d537'
