@@ -43,6 +43,7 @@ const MIGRATIONS = [
   '20261208710100_ediel_rule_edition_brp_bortfall.sql',
   '20261208729000_ediel_rule_edition_s3_kundinfo.sql',
   '20261210610000_ediel_rule_edition_s6_regelregister.sql',
+  '20261212300200_ediel_rule_edition_s11_sandning.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1
@@ -181,7 +182,9 @@ describe('TS och SQL ger samma parametrar runt periodgränser', () => {
   }
   const tider = [...datum].sort().flatMap(runtMidnatt)
 
-  for (const id of allRuleIds()) {
+  // SQL-delmängden har bara regler som param() kan läsa; handskrivna regler med
+  // utvärderaren matrisrad (MSG-U-E74, MSG-U-S07) publiceras inte i databasen.
+  for (const id of allRuleIds().filter((ruleId) => getRule(ruleId).utvardering.typ !== 'matrisrad')) {
     it(`${id}: varje parameter vid ${tider.length} tidpunkter`, async () => {
       const keys = [...new Set(getRule(id).perioder.flatMap((period) => Object.keys(period.params)))].sort()
       let jamforda = 0
