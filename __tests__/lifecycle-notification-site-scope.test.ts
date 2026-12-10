@@ -355,8 +355,9 @@ describe('notifyCustomerForLifecycleEvent: orkestrerarens avgränsade metadata v
 
 describe('notifyCustomerForLifecycleEvent: ångerfristens slut-tidpunkt från ärendemotorn', () => {
   // assessWithdrawal ger slutet av sista svenska dagen (23:59:59.999 svensk tid).
+  // En sådan dag som är lördag (t.ex. från databasens signeringsfunktion) flyttas till måndag.
   it.each([
-    { deadline: '2026-11-07T22:59:59.999Z', expected: '2026-11-07' },
+    { deadline: '2026-11-07T22:59:59.999Z', expected: '2026-11-09' },
     { deadline: '2026-10-26T22:59:59.999Z', expected: '2026-10-26' },
     { deadline: '2026-05-18T21:59:59.999Z', expected: '2026-05-18' },
   ])('visar $expected för $deadline', async ({ deadline, expected }) => {

@@ -1,8 +1,7 @@
 import { triggerEmailEvent } from '@/lib/email/emailEvents'
 import { supabaseService } from '@/lib/supabase/service'
 import { gridexOwnReviewBlockers, readOwnCustomerFacts, switchNoticeDecision } from '@/lib/customer-operations/manualSupplierReadiness'
-import { stockholmDateForInstant } from '@/lib/time/stockholm'
-import { withdrawalLastDay } from '@/lib/time/withdrawalDeadline'
+import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 
 /** The step 1.5 notice is withheld for good: the switch has ended or is not a normal switch. */
 export const SWITCH_NO_LONGER_ACTIVE = 'switch_no_longer_active'
@@ -29,29 +28,6 @@ function clean(value: unknown): string | null {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-/**
- * The customer-facing last day of the withdrawal period. A bare date is kept.
- * An end-of-day instant (23:59:59.999 Swedish time, as assessWithdrawal
- * produces) already is the last day: its own Swedish date is used. Any other
- * instant is a stored withdrawal_deadline_at (= accepted_at + interval
- * '14 days', in UTC) and is mapped back to the Swedish signing day + 14,
- * moved to the next weekday (lag 1930:173); its own Swedish date can be a day
- * off across a daylight-saving change.
- */
-function withdrawalDeadlineDay(value: string | null): string {
-  if (!value) return ''
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
-  try {
-    const instant = new Date(value)
-    if (Number.isNaN(instant.getTime())) return ''
-    const day = stockholmDateForInstant(instant)
-    if (stockholmDateForInstant(new Date(instant.getTime() + 1)) !== day) return day
-    return withdrawalLastDay({ storedDeadlineAt: instant }) ?? ''
-  } catch {
-    return ''
-  }
-}
 
 function record(value: unknown): JsonRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {}
@@ -294,7 +270,7 @@ export async function notifyCustomerForLifecycleEvent(input: {
   })
   const startDate = clean(payload.start_date) ?? clean(payload.startDate) ?? clean(period.start_date) ?? clean(contract.starts_at) ?? ''
   const portalUrl = strictHttpsUrl(company.customer_portal_url) ?? strictHttpsUrl(branding.customer_portal_url) ?? ''
-  const cancellationDeadline = withdrawalDeadlineDay(
+  const cancellationDeadline = withdrawalLastDayForDisplay(
     clean(payload.cancellation_deadline)
     ?? clean(payload.withdrawal_deadline_at)
     ?? clean(contract.withdrawal_deadline_at),
