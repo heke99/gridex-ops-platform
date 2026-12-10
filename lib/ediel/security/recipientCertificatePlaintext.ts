@@ -13,16 +13,17 @@ export function missingRecipientCertificatePlaintextApplies(input: {
 }
 
 /** Any receiver certificate row (own tenant or platform-shared) for this Ediel id,
- * or a route-bound certificate, counts as present. */
+ * in any environment and of any validity, or a route-bound certificate, counts
+ * as present. The same predicate decides in the database
+ * (gridex_transport_exception.prodat_plaintext_without_certificate_v1, 20261208830000). */
 export async function recipientCertificatePresent(input: {
-  companyId: string; receiverEdielId: string | null; certificateEnvironment: string; routeCertificateId: string | null
+  companyId: string; receiverEdielId: string | null; routeCertificateId: string | null
 }): Promise<boolean> {
   if (input.routeCertificateId) return true
   if (!input.receiverEdielId) return true // unknown receiver: never downgrade
   const { data, error } = await supabaseService.from('ediel_certificates').select('id')
     .or(`company_id.eq.${input.companyId},and(company_id.is.null,scope.eq.platform_shared)`)
     .eq('usage', 'outbound_recipient').eq('owner_ediel_id', input.receiverEdielId)
-    .eq('environment', input.certificateEnvironment)
     .in('purpose', ['encryption', 'both']).not('status', 'in', '(archived,deleted)').limit(1)
   if (error) throw error
   return (data ?? []).length > 0

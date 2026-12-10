@@ -42,12 +42,14 @@ describe('G2-TLS-KLARTEXT', () => {
     expect(missingRecipientCertificatePlaintextApplies({ ...base, hasControlledBinding: true })).toBe(false)
   })
   it('presence: route-bound certificate or unknown receiver never downgrades; rows are tenant-filtered', async () => {
-    expect(await recipientCertificatePresent({ companyId: company, receiverEdielId: '12345', certificateEnvironment: 'production', routeCertificateId: 'x' })).toBe(true)
-    expect(await recipientCertificatePresent({ companyId: company, receiverEdielId: null, certificateEnvironment: 'production', routeCertificateId: null })).toBe(true)
-    expect(await recipientCertificatePresent({ companyId: company, receiverEdielId: '12345', certificateEnvironment: 'production', routeCertificateId: null })).toBe(false)
+    expect(await recipientCertificatePresent({ companyId: company, receiverEdielId: '12345', routeCertificateId: 'x' })).toBe(true)
+    expect(await recipientCertificatePresent({ companyId: company, receiverEdielId: null, routeCertificateId: null })).toBe(true)
+    expect(await recipientCertificatePresent({ companyId: company, receiverEdielId: '12345', routeCertificateId: null })).toBe(false)
     expect(io.calls).toContainEqual(['or', `company_id.eq.${company},and(company_id.is.null,scope.eq.platform_shared)`])
+    // A certificate in any environment counts, like the database predicate (20261208830000).
+    expect(io.calls.some(call => call[0] === 'eq' && call[1] === 'environment')).toBe(false)
     io.rows = [{ id: 'c' }]
-    expect(await recipientCertificatePresent({ companyId: company, receiverEdielId: '12345', certificateEnvironment: 'production', routeCertificateId: null })).toBe(true)
+    expect(await recipientCertificatePresent({ companyId: company, receiverEdielId: '12345', routeCertificateId: null })).toBe(true)
   })
   it('writes the alarm through the protected RPC and fails when it is not recorded', async () => {
     io.rpc.mockResolvedValueOnce({ data: 'alarm-id', error: null })

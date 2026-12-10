@@ -361,7 +361,6 @@ export async function sendEdielMessageViaSmtp(
     messageFamily:message.message_family,hasTransportException:Boolean(transportException),hasControlledBinding:Boolean(controlledBinding),
     certificatePresent:requestedEncryptionMode==='smime'&&message.environment==='production'&&message.message_family==='PRODAT'&&!transportException&&!controlledBinding
       ?await recipientCertificatePresent({companyId:message.company_id,receiverEdielId:routeProfile?.receiver_ediel_id??message.receiver_ediel_id??null,
-        certificateEnvironment:routeCertificateEnvironment(routeProfile as Record<string, unknown> | null, message.environment) ?? message.environment,
         routeCertificateId:routeProfile?.receiver_certificate_id??routeProfile?.certificate_id??null})
       :true})
   if(certificateMissingPlaintext)plaintextException=true
