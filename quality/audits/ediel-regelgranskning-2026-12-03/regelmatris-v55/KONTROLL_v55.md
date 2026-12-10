@@ -57,9 +57,9 @@ Samlat utfall: **alla kontroller OK**.
 |---|---|---|
 | BESLUT | beslut | 75 |
 | GRIDEX | gridex | 963 |
-| HÄRLEDD | extern | 7599 |
+| HÄRLEDD | extern | 7600 |
 | INFO | extern | 8 |
-| INFO | gridex | 4398 |
+| INFO | gridex | 4375 |
 | KÄLLA | extern | 31727 |
 | LUCKA | lucka | 8 |
 | PROV | extern | 39 |
@@ -73,13 +73,13 @@ Kategorin står i fältet `kallkategori` per rad. Regelrader (inte INFO eller PR
 |---|---|---|---|
 | BESLUT | 71 | 75 | +4 |
 | GRIDEX | 960 | 963 | +3 |
-| HÄRLEDD | 7673 | 7599 | -74 |
-| INFO | 4522 | 4406 | -116 |
+| HÄRLEDD | 7673 | 7600 | -73 |
+| INFO | 4522 | 4383 | -139 |
 | KÄLLA | 31934 | 31727 | -207 |
 | LUCKA | 7 | 8 | +1 |
 | PROV | 5128 | 5156 | +28 |
-| **Summa** | **50295** | **49934** | **-361** |
-| UTANFÖR (arkivet) | 3478 | 3969 | +491 |
+| **Summa** | **50295** | **49912** | **-383** |
+| UTANFÖR (arkivet) | 3478 | 3991 | +513 |
 
 ## Ändrade rader per fynd
 
@@ -90,20 +90,20 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | M1 | 70 | 420 |
 | M2 | 11 | 30 |
 | M3 | 1 | 5 |
-| M4 | 128 | 128 |
+| M4 | 130 | 130 |
 | M5 | 20 | 40 |
 | M6 | 579 | 579 |
 | M7 | 140 | 280 |
 | M8 | 38 | 83 |
 | M9 | 42 | 44 |
 | M10 | 0 | 0 |
-| M11 | 413 | 497 |
+| M11 | 436 | 520 |
 | N01 | 721 | 1420 |
 | N02 | 22 | 72 |
 | N03 | 18 | 36 |
 | N04 | 34 | 48 |
-| N05 | 75 | 75 |
-| N06 | 4 | 34 |
+| N05 | 75 | 77 |
+| N06 | 4 | 44 |
 | N07 | 15 | 48 |
 | N08 | 4 | 4 |
 | N09 | 8 | 8 |
@@ -116,8 +116,8 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | N16 | 39 | 39 |
 | N17 | 29 | 57 |
 | N18 | 79 | 158 |
-| N19 | 18 | 36 |
-| N20 | 7 | 8 |
+| N19 | 17 | 34 |
+| N20 | 4 | 6 |
 | N21 | 3 | 9 |
 | N22 | 3 | 3 |
 | D35 | 4 | 5 |
@@ -134,7 +134,8 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | S5-09 | 1 | 2 |
 | S5-10 | 9 | 9 |
 | S5-11 | 33 | 66 |
-| **Unika rader** | **13584** | **32529** |
+| GRANSKNING-B | 1 | 2 |
+| **Unika rader** | **13606** | **32564** |
 
 ## Granskningen av PR #1338
 
@@ -143,15 +144,15 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | 1 N07, delning per period i alla fält | 15 rader (7 delade par, 1 rad bara från 2027-07-01) |
 | 2 M1, alla fält | 70 rader |
 | 3 S17-fönstret 2027-01-01–2027-03-31 | 597 rader har radens eget fönster |
-| 4 Rollfynd prövade radvis | flyttade 491; behållna med märkning 133; behållna som Gridex roll 23 |
+| 4 Rollfynd prövade radvis | flyttade 513; behållna med märkning 134; behållna som Gridex roll 23 |
 | 5 E2SE6A och S17 utan 26.A-ID | 138 rader fick slutdatum |
 | N27-11 | 1 rad |
 | Täckning från 2027-04-01 | 1 luckrader, 564 26.A-rader märkta med lucka |
-| Hänvisningar till flyttade rader | 17 rader märkta |
+| Hänvisningar till flyttade rader | 16 rader märkta |
 | Z04L helgflytt | 3 rader |
 | Sistahand och S19 utanför listorna | 11 och 7 rader |
 | Omgranskning 1: N07, utfallskolumner och Svk5 | ERC/guideutgåva delade per period; Svk5 delad; A904 260 enhetligt i 1 rader utanför N07 |
-| Omgranskning 2: skydd mot flytt | flyttade 491; behållna 156 (nivå 23, skyddsterm eller familj 133) |
+| Omgranskning 2: skydd mot flytt | flyttade 513; behållna 157 (nivå 23, skyddsterm eller familj 134) |
 | Omgranskning 3: jämförelse mot P 27.A r1 | 1790 rader i oförändrade avsnitt har utgåvan 26.A r4 + 27.A r1 utan slutdatum; 1 luckrad kvar (energidelning) |
 | Slutgranskning: sistahand före 2027-07-01 | 6 rader daterade från 2027-07-01 (med familj); meningen i FK-P27-PF-Z04A-260 tidsbestämd |
 | Sista kontrollen: bredare sistahandskontroll | fristående "avvisa/avvisas/avvisar" och PROV ingår; Z04A-BILAT-CLARIFICATION, Z04A-F-223, V32-GRÄNS-15 tidsbestämda; FK-P27-PF-Z04A-260 TF2 och Felkod gäller okänt eller ogiltigt områdes-id från 2027-04-01 |

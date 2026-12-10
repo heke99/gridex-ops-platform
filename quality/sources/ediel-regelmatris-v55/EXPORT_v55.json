@@ -1,5 +1,5 @@
 {
- "versions_id": "regelmatris-v55-omg20-47eec4ab1a66",
+ "versions_id": "regelmatris-v55-omg20-271b3b3921d6",
  "version": "regelmatris v55, omgång 20",
  "skapad": "2026-12-10",
  "last": true,
@@ -34,23 +34,23 @@
  },
  "filer": {
   "regler_v55.jsonl.gz": {
-   "sha256": "47eec4ab1a6672b775dbd613223534750e1209ae9f797e8bc810d8d22734672f",
-   "byte": 11104749,
-   "rader": 49934
+   "sha256": "271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971",
+   "byte": 11104939,
+   "rader": 49912
   },
   "regler_v55_utanfor.jsonl.gz": {
-   "sha256": "a65fc13fd9cf7d45dad512e08f5f00b4199526c73dfb13a18e94fb93aa60fe10",
-   "byte": 908163,
-   "rader": 3969
+   "sha256": "66e711a0130ca81bee9369da0e3c47c1439e2601f6e460d0f112d8a0701228e5",
+   "byte": 908738,
+   "rader": 3991
   },
   "regler_v55_meta.json": {
-   "sha256": "cb062fe66ec842aaea3dd5092e0c5b6f0989080c6a30e2b5d66c49a49756bb3e",
+   "sha256": "ca65c738750ec1c8ad21e916e52a551007d6dd3719efca87379f0f34bdffa281",
    "byte": 2912
   },
   "ANDRINGAR_v55.tsv": {
-   "sha256": "0eba024c7badb21b8c97f7e4172eae0e92ebe6b8e41b2f8532096569a064f166",
-   "byte": 23378174,
-   "rader": 32529
+   "sha256": "166e4b1a48927943262f3db19560122c9ae1dc1dcd5908b8d30f494bf30ceddf",
+   "byte": 23391295,
+   "rader": 32564
   },
   "BEDOMNING_26A_v55.tsv": {
    "sha256": "eb034401b4b67d04603f2f033cc452c59f7773a4cdd5d07b03bf7c4305c88d0f",
@@ -58,32 +58,32 @@
    "rader": 4453
   },
   "KONTROLL_v55.md": {
-   "sha256": "7cbc43127f0a1b17572b2cabe593b9319cdd075e23bec1fc07b3b49a3100ead8",
-   "byte": 11448
+   "sha256": "baaffde0cf16b552e8a4605761e4ba54401fe17b2cfa51c87f3b1088f1cdd5a9",
+   "byte": 11473
   },
   "README.md": {
-   "sha256": "3396a5f3f5b208d68cd9f3de103e4d0a99c2a5c77a4fd0f4f530771fba057018",
-   "byte": 52469
+   "sha256": "dd128eea8e8b39b99b4d1f398bffaafe63084944c455d1b1610dbf2baabf5296",
+   "byte": 55460
   },
   "GRANSKNING_v55.md": {
-   "sha256": "0a43a44b16294a380b755976bccbcd12afa515af0f166bb045872c1a648fdf4a",
-   "byte": 23386
+   "sha256": "77d7c9002c73f58ca86226d982f6802d9f9b9121bb5aee74e7984073e287a066",
+   "byte": 23819
   },
   "AGARBESLUT_v55.md": {
    "sha256": "061523ba2a95482cd3c0901b2444ddfd5d504b72d4383c3f7919d350c5d8290b",
    "byte": 14532
   },
   "bygg_v55.py": {
-   "sha256": "eab4a59cfef9db91028f61a02d3e105062724f05ee0e29e61fe30283077388d6",
-   "byte": 50784
+   "sha256": "a01916b59777eaad1f6b9d193575726780e2841c984f3bdaa39bf5b4865a122d",
+   "byte": 50925
   },
   "v55_gemensamt.py": {
-   "sha256": "a8bee8d65070e984f9d4da955c08a9b0a6b3d3722df2700505ea459cf8a3c40d",
-   "byte": 19835
+   "sha256": "2c5077c7e63607ea9f871d93a30a6ca11c27ab3913bbb7cf99484eaec8dd07ac",
+   "byte": 20233
   },
   "v55_rattelser.py": {
-   "sha256": "1d6140f868945f2dc5a64e821902eaecba0efc293bde81c2fed38dfab89e47d4",
-   "byte": 97682
+   "sha256": "9facf1085ce8ce732d2b5d9bdf47535b8b7b61e9116b5c5785061e40e33bf72a",
+   "byte": 101173
   },
   "v55_granskning.py": {
    "sha256": "2d57c8d8f16fb92ea8a8a986eb3260b9204a6f67e935cddea4aa241a76500f4c",
