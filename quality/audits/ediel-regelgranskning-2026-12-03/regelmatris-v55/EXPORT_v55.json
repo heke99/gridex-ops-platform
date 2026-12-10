@@ -1,7 +1,7 @@
 {
- "versions_id": "regelmatris-v55-omg20-c1573cff2caa",
+ "versions_id": "regelmatris-v55-omg20-58cf53e9f8e9",
  "version": "regelmatris v55, omgång 20",
- "skapad": "2026-12-07",
+ "skapad": "2026-12-10",
  "last": false,
  "status": "väntar på granskning",
  "kalla": {
@@ -9,7 +9,8 @@
   "kallcommit": "a8d40108269f51f084ebc171194bb00995527540",
   "fynd": [
    "jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md (M1–M11)",
-   "granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md (N01–N22, D35)"
+   "granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md (N01–N22, D35)",
+   "regelmatris-v55/GRANSKNING_v55.md (S5-nn, slutgranskningen i steg 5)"
   ],
   "indata": {
    "v54": {
@@ -33,47 +34,64 @@
  },
  "filer": {
   "regler_v55.jsonl.gz": {
-   "sha256": "c1573cff2caa317edfe953dec3e7f4ccbaeaae3346aae975893228563be1de76",
-   "byte": 11089857,
-   "rader": 49917
+   "sha256": "58cf53e9f8e9e2e2b8a10f008cc8b1c6dcfd5974f6c4f1c031289e710a59368a",
+   "byte": 11104201,
+   "rader": 49934
   },
   "regler_v55_utanfor.jsonl.gz": {
-   "sha256": "65eee5ec4a40dff836cf3bb8634eb6a56deb1a42ff680200a47c31472ac8b630",
-   "byte": 911962,
-   "rader": 3980
+   "sha256": "a65fc13fd9cf7d45dad512e08f5f00b4199526c73dfb13a18e94fb93aa60fe10",
+   "byte": 908163,
+   "rader": 3969
   },
   "regler_v55_meta.json": {
-   "sha256": "003c40546273aa12f6f4b6f994cb8dea5556121c064d2413a45f60cb6954fbad",
+   "sha256": "0f7bafe36695d440657d5cf2814af690d733410029fce1383647277f850f9d62",
    "byte": 2912
   },
   "ANDRINGAR_v55.tsv": {
-   "sha256": "0b4bc3fde90f06408df5d63087dab46816ae06b5d5e6dee5d692c3d3115f1e81",
-   "byte": 23240691,
-   "rader": 32215
+   "sha256": "c7c4b47b06aa5e74b5c0155e0050c8edb6bc60870cd48fd366b153a855fed900",
+   "byte": 23265383,
+   "rader": 32447
+  },
+  "BEDOMNING_26A_v55.tsv": {
+   "sha256": "5a848cbc919e53ad16bd32f327a8f9d04d3afbdb5d9363f1422f00cc7f06fe86",
+   "byte": 1481141,
+   "rader": 4487
   },
   "KONTROLL_v55.md": {
-   "sha256": "6814259c1dc35b24aeb33b82e69642006c21846652a8347a271768130d923fdf",
-   "byte": 8340
+   "sha256": "4153474d653bccc45b642e350c59bfefb767c36a852400e2240db6bbdd8e4722",
+   "byte": 10858
   },
   "README.md": {
-   "sha256": "37e7f6c2816b6b195f7556df9ac6b451bbf2d55a0f1033b8f104227df26d896f",
-   "byte": 48569
+   "sha256": "3b580221c26e34adb5a6d6fa9e2da850798d232bd9fec68e0d0e142acee717b8",
+   "byte": 51820
+  },
+  "GRANSKNING_v55.md": {
+   "sha256": "9babbfbd133de729e3485c484d6a7ea2f22e86f7f701f9a310d6bbe7d5462ddd",
+   "byte": 14034
+  },
+  "AGARBESLUT_v55.md": {
+   "sha256": "ccaa9603af066456ee0b100e75cd185187c6cc5e341fa9db640f2b9aacef5445",
+   "byte": 11155
   },
   "bygg_v55.py": {
-   "sha256": "69224464ff02f3629de0a1e0f884c4ad5aa6604d521ed748e4fd5034d4906c5f",
-   "byte": 42075
+   "sha256": "eab4a59cfef9db91028f61a02d3e105062724f05ee0e29e61fe30283077388d6",
+   "byte": 50784
   },
   "v55_gemensamt.py": {
-   "sha256": "e5380f69f5ccab8d33c84fb7fed0e3a8112538bc2c6ed75b27e8d6e5e0c53483",
-   "byte": 18917
+   "sha256": "a8bee8d65070e984f9d4da955c08a9b0a6b3d3722df2700505ea459cf8a3c40d",
+   "byte": 19835
   },
   "v55_rattelser.py": {
-   "sha256": "9523286296eebdec11c3f9b3ddb3dc58505cd433b35318f7afe3fcd74c158a8b",
-   "byte": 86685
+   "sha256": "1d6140f868945f2dc5a64e821902eaecba0efc293bde81c2fed38dfab89e47d4",
+   "byte": 97682
+  },
+  "v55_granskning.py": {
+   "sha256": "66ee83709e14183285674e8259f56becad140e07a4aea064307bfbb0a5f139c8",
+   "byte": 20948
   },
   "v55_kontroller.py": {
-   "sha256": "25261287a39361f79fb387ef7e8cebc780e1a87f47411227e51014b54952e933",
-   "byte": 14854
+   "sha256": "6fce01d3f3f501aba21d3acacdd5038eca622eb804e8d6b658b430f039fb3940",
+   "byte": 18608
   }
  },
  "kontroller": {
@@ -97,7 +115,15 @@
   "p26_exempel_e2se6a_slutar": 0,
   "a904_260_enhetlig": 0,
   "flytt_skydd": 0,
-  "tackning_fran_2027_04_01": 0
+  "tackning_fran_2027_04_01": 0,
+  "s19_variant_fore_2027_04_01": 0,
+  "utgava_27a_fore_2027_04_01": 0,
+  "aktuell_profil_e2se6a_efter_overgang": 0,
+  "m1_forbehall_i_alla_falt": 0,
+  "utilts_226_utan_felkod": 0,
+  "z04a_260_tackt_fran_2027_04_01": 0,
+  "ingen_kontroll_undantag_kanda": 0,
+  "bedomning_26a_fullstandig": 0
  },
  "kontroller_ok": true,
  "facit": {
