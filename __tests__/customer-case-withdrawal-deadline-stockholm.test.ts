@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 
 import { assessWithdrawal } from '@/lib/customer-cases/engine'
+import { cancellationValidationFailedReason } from '@/lib/customer-cases/customerCancellationNotice'
 
 // Ångerfristen löper ut vid slutet av den fjortonde svenska kalenderdagen efter
 // avtalsdagen (samma regel som signeringsfunktionerna i databasen sparar).
@@ -103,5 +104,17 @@ describe('assessWithdrawal: sista dagen flyttas till nästa vardag (lag 1930:173
       caseType: 'withdrawal', agreementChannel: 'web', agreementCreatedAt: created,
       withdrawalRequestedAt: after, now: new Date(after),
     }).withdrawalPossible).toBe(false)
+  })
+})
+
+describe('cancellationValidationFailedReason: visar den helgflyttade sista dagen', () => {
+  it.each([
+    // Databasens verifierade webbfrist är slutet av rå dag 14 (lördag); ärendet sparar den oflyttad.
+    { stored: '2026-11-07T22:59:59.999999Z', shown: '2026-11-09' },
+    // Motorns värde är redan flyttat och oförändrat.
+    { stored: '2026-11-16T22:59:59.999Z', shown: '2026-11-16' },
+  ])('$stored -> $shown', ({ stored, shown }) => {
+    expect(cancellationValidationFailedReason({ withdrawal_possible: false, switch_can_be_stopped: true, withdrawal_deadline_at: stored }))
+      .toBe(`Ångerfristen på 14 dagar gick ut ${shown}, och ångerrätten kan därför inte längre användas.`)
   })
 })
