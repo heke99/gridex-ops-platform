@@ -56,7 +56,7 @@ const FAKTA = {
     { utlosandeVariant: 'Z03LK', z03lStatus: 'aktiv' },
     { utlosandeVariant: 'Z03L', z03lStatus: 'aktiv', z04lMottagenAt: '2027-01-04T12:00' },
   ],
-  // Utvärderaren faltkontroll (UTILTS-mottagning, spår 6b): en regel per kontrolltyp.
+  // Utvärderaren utiltsfaltkontroll (UTILTS-mottagning, spår 6b): en regel per kontrolltyp.
   'UTILTS-MOTT-313-KOD': [{ varden: [] }, { varden: ['AB'] }, { varden: ['XX'] }],
   'UTILTS-MOTT-311-BPI': [{ varden: ['23-DDQ-E31-T'], typ: 'E31' }, { varden: ['23-DDQ-S05-A06'], typ: 'S05' }],
   'UTILTS-MOTT-509-SAKNAS': [{ varden: [] }, { varden: ['DDQ'] }],

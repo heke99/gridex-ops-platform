@@ -583,7 +583,15 @@ it('does not borrow a qualified 314 finding from another physical object',()=>{
   .toThrow('aperak_prodat_sequence_response_unqualified')
 })
 
-it.each([['missing','', '41'],['invalid','ZZ','42'],['lowercase','ab','42']] as const)(
+// ediel-defect: V2-313 — utelämnad 313 är inget fel; meddelandet avvisas inte och APERAK sänds (T 24.A r7 §2.2; PRODAT-MOTT-313-KRAV).
+it('accepts an omitted header 313 and may answer it positively',()=>{
+ const wire=raw(mixedZ04Parts(),'Z04').replace('BGM+Z04+D+9+AB','BGM+Z04+D+9')
+ expect(prodatHeaderFieldRejection({field:'313',sourceWire:tokenizeEdifact(wire),errors:[]})).toMatchObject({defect:null,hasHeaderError:false})
+ const decision=resolveCanonicalRuntimeDecision({...state.source!,raw_payload:wire} as EdielMessageRow)
+ expect(decision.issues.filter(i=>i.prodatDiagnostic?.kind==='field'&&i.prodatDiagnostic.fieldNumber==='313')).toEqual([])
+})
+
+it.each([['invalid','ZZ','42'],['lowercase','ab','42']] as const)(
  'rejects %s required header 313 as a whole message with a routed, retry-stable ACK and no business effects',async(_defect,value,erc)=>{
  const parts=mixedZ04Parts()
  const second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
@@ -623,15 +631,15 @@ it('does not treat the optional missing Z01 request as a header rejection',()=>{
  expect(prodatHeaderFieldRejection({field:'313',sourceWire:tokenizeEdifact(na),errors:[]})).toMatchObject({defect:null})
 })
 
-it('holds a required 313 rejection without source-bound evidence or a qualified route',async()=>{
+it('holds a 313 rejection without source-bound evidence or a qualified route',async()=>{
  const parts=mixedZ04Parts()
  const second=parts.findIndex(part=>part[0]==='LIN'&&part[1]==='2')
  parts.splice(second+1,0,qty('20'))
- state.source={...state.source!,raw_payload:raw(parts,'Z04').replace('BGM+Z04+D+9+AB','BGM+Z04+D+9')} as EdielMessageRow
+ state.source={...state.source!,raw_payload:raw(parts,'Z04').replace('BGM+Z04+D+9+AB','BGM+Z04+D+9+ZZ')} as EdielMessageRow
  const plan=resolveCanonicalRuntimeDecision(state.source).responsePlan.find(item=>item.family==='APERAK')!
  expect(()=>buildAperakDraft({sourceMessage:state.source!,outcome:'positive'}))
   .toThrow('aperak_prodat_header_313_response_unqualified')
- expect(()=>buildAperakDraft({sourceMessage:state.source!,outcome:'negative',applicationErrors:[{ercCode:'41',fieldCode:'313',text:'invented'}]}))
+ expect(()=>buildAperakDraft({sourceMessage:state.source!,outcome:'negative',applicationErrors:[{ercCode:'42',fieldCode:'313',text:'invented'}]}))
   .toThrow('aperak_prodat_header_313_response_unqualified')
  const other={...state.source!,raw_payload:state.source!.raw_payload!.replace('UNH+M+','UNH+OTHER+').replace('+M\'UNZ','+OTHER\'UNZ')} as EdielMessageRow
  const foreign=resolveCanonicalRuntimeDecision(other).responsePlan.find(item=>item.family==='APERAK')!.applicationErrors!

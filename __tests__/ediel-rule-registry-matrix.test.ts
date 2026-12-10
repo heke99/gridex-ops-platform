@@ -32,18 +32,25 @@ const hoppaOver = !uttryckligAuditDir && !existsSync(auditDir)
 const iAudit = (relative: string) =>
   relative.startsWith(`${AUDIT}/`) ? path.join(auditDir, relative.slice(AUDIT.length + 1)) : path.join(ROOT, relative)
 
-// Den låsta exporten (EXPORT_v55.json anger fil, sha256 och antal rader).
-const SOURCES = 'quality/sources/ediel-regelmatris-v55'
-const exporten = JSON.parse(readFileSync(path.join(ROOT, SOURCES, 'EXPORT_v55.json'), 'utf8')) as {
-  filer: Record<string, { sha256: string }>
-}
-const gz = readFileSync(path.join(ROOT, SOURCES, 'regler_v55.jsonl.gz'))
-const allaRader = gunzipSync(gz)
-  .toString('utf8')
-  .split('\n')
-  .filter(Boolean)
-  .map((line) => JSON.parse(line) as Rad)
-const rader = new Map(allaRader.map((rad) => [rad.id, rad]))
+const utdrag = JSON.parse(
+  readFileSync(path.join(ROOT, 'quality/sources/ediel-regelmatris-v54/regelregister-utdrag.json'), 'utf8'),
+) as { export: { fil: string; sha256: string; antal: number }; falt: string[]; rader: Rad[] }
+const rader = new Map(utdrag.rader.map((rad) => [rad.id, rad]))
+// Regler skrivna mot den låsta regelmatrisen v55 (steg 6) citerar sina rader ur v55-exporten.
+const v55Fil = path.join(ROOT, 'quality/sources/ediel-regelmatris-v55/regler_v55.jsonl.gz')
+const v55 = new Map<string, Rad>(
+  gunzipSync(readFileSync(v55Fil))
+    .toString('utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((rad) => JSON.parse(rad) as Rad)
+    .map((rad) => [rad.id, rad]),
+)
+const rad = (id: string) => rader.get(id) ?? v55.get(id)
+// Spår 6a:s utdrag ur samma låsta export; prövas ordagrant mot exporten nedan.
+const utdragV55 = JSON.parse(
+  readFileSync(path.join(ROOT, 'quality/sources/ediel-regelregister/regelmatris-v55-utdrag.json'), 'utf8'),
+) as { export: { fil: string; versions_id: string; sha256: string; antal: number }; falt: string[]; rader: Rad[] }
 
 const regler = ALL_RULES as readonly Regel[]
 const perioder = regler.flatMap((rule) => rule.perioder.map((period) => ({ rule, period })))
@@ -57,25 +64,21 @@ const refererade = new Set([
   ...kallor.flatMap(({ kalla }) => (kalla.matrisId ? [kalla.matrisId] : [])),
 ])
 
-describe('registret mot regelmatris v55', () => {
-  it('läser den låsta exporten med unika id', () => {
-    expect(createHash('sha256').update(gz).digest('hex')).toBe(exporten.filer['regler_v55.jsonl.gz'].sha256)
-    expect(rader.size).toBe(allaRader.length) // kolumnen id är unik
-  })
-
-  it('varje matris-ID finns i den låsta exporten', () => {
-    expect([...refererade].filter((id) => !rader.has(id))).toEqual([])
+describe('registret mot regelmatris v54', () => {
+  it('varje matris-ID finns i utdraget, och utdraget har inga överblivna rader', () => {
+    expect([...refererade].filter((id) => !rad(id))).toEqual([])
+    expect(utdrag.rader.map((rad) => rad.id).filter((id) => !refererade.has(id))).toEqual([])
   })
 
   it('varje matriskälla har ordagrant dokument, avsnitt och citat ur sin rad', () => {
     for (const { rule, kalla } of kallor) {
       expect(kalla.matrisId || kalla.fil, `${rule.id}: källan saknar matrisId och fil`).toBeTruthy()
       if (!kalla.matrisId) continue
-      const rad = rader.get(kalla.matrisId)
-      expect(rad, `${rule.id}: ${kalla.matrisId} saknas`).toBeDefined()
-      expect(kalla.dokument).toBe(rad!.kalla_dokument)
-      expect(kalla.avsnitt).toBe(rad!.kalla_sida)
-      const text = String(rad![kalla.matrisFalt ?? 'kalla_citat'])
+      const matrisrad = rad(kalla.matrisId)
+      expect(matrisrad, `${rule.id}: ${kalla.matrisId} saknas`).toBeDefined()
+      expect(kalla.dokument).toBe(matrisrad!.kalla_dokument)
+      expect(kalla.avsnitt).toBe(matrisrad!.kalla_sida)
+      const text = String(matrisrad![kalla.matrisFalt ?? 'kalla_citat'])
       expect(text.includes(kalla.citat), `${rule.id}: citat ur ${kalla.matrisId}.${kalla.matrisFalt ?? 'kalla_citat'}`).toBe(true)
     }
   })

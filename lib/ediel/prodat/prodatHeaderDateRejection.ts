@@ -32,7 +32,8 @@ export function prodatHeaderFieldRejection(params:{
   const document=complete && (field==='202'||field==='204'||field==='313')?prodatDocumentState(field,rows,sourceWire.una):null
   const defect=date ? date.present ? date.malformed ? 'invalid' : null : 'missing'
     : document ? document.present ? document.malformed || (field==='202' ? !listedCode : !(field==='204'?['9','5']:['AB','NA']).includes(document.value??'')) ? 'invalid' : null
-      : field==='204'||messageCode==='Z01' ? null : 'missing' : null
+      // Utelämnad 313 är inget fel vid mottagning (T 24.A r7 §2.2; registerregeln PRODAT-MOTT-313-KRAV, båda perioderna).
+      : field==='204'||field==='313'||messageCode==='Z01' ? null : 'missing' : null
   const failureEvidence=date?.failureEvidence??document?.failureEvidence
   const message=start>=0?rows[start]:null
   const messageReference=message?segmentComposite(message,1,sourceWire.una)[0]||null:null

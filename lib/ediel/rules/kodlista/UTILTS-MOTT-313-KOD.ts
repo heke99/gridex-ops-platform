@@ -1,6 +1,6 @@
 // F-313: kvittensbegäran prövas ur registret. Läge aktiv: en otillåten kod gav redan 42/313 före ändringen.
 // Ett saknat fält 313 avvisas inte längre (rättat fel, ingen ny avvisning).
-// Regeln är data; utvärderaren faltkontroll (utvarderare/faltkontroll.ts) kör den och
+// Regeln är data; utvärderaren utiltsfaltkontroll (utvarderare/utiltsfaltkontroll.ts) kör den och
 // lib/ediel/utilts/registerKontroll.ts läser fältet enligt params.utdrag.
 import { defineRule } from '../defineRule'
 
@@ -18,7 +18,7 @@ export default defineRule({
     riktning: 'tar_emot',
   },
   utvardering: {
-    typ: 'faltkontroll',
+    typ: 'utiltsfaltkontroll',
     kontroll: 'kodlista',
   },
   perioder: [

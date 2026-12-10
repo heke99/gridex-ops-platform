@@ -69,7 +69,7 @@ const bas = runUtiltsRuntimeForMessage(energyHandoffMessage())
 describe('UTILTS-mottagning läser regelregistret', () => {
   it('kör registrets regler för steget validering, med vidFel och läge ur regeln', () => {
     const regler = rulesForStage('validering', { familj: 'UTILTS', meddelande: 'E66', riktning: 'tar_emot' }, AT)
-      .filter((r) => r.utvardering.typ === 'faltkontroll')
+      .filter((r) => r.utvardering.typ === 'utiltsfaltkontroll')
     expect(regler.map((r) => r.id)).toContain('UTILTS-MOTT-313-KOD')
     expect(regler.every((r) => (r.vidFel.typ === 'ERC' && ['41', '42'].includes(r.vidFel.kod ?? '')) || (r.vidFel.typ === '531' && r.vidFel.kod === 'E50'))).toBe(true)
     const raw = energyHandoffMessage().raw_payload!.replace('+9+AB', '+9+XX')

@@ -1,5 +1,5 @@
 // F-311-BPI (roll): 311 och 509 ska ange samma roll. Läge logg: ny avvisning som mäts först.
-// Regeln är data; utvärderaren faltkontroll (utvarderare/faltkontroll.ts) kör den och
+// Regeln är data; utvärderaren utiltsfaltkontroll (utvarderare/utiltsfaltkontroll.ts) kör den och
 // lib/ediel/utilts/registerKontroll.ts läser fältet enligt params.utdrag.
 import { defineRule } from '../defineRule'
 
@@ -17,7 +17,7 @@ export default defineRule({
     riktning: 'tar_emot',
   },
   utvardering: {
-    typ: 'faltkontroll',
+    typ: 'utiltsfaltkontroll',
     kontroll: 'lika',
   },
   perioder: [

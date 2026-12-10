@@ -1,6 +1,6 @@
 // F-511 (del): 7143 i varje del av PIA prövas ur registret för E31, S03 och S05. Läge logg.
 // Kombinationen per kortkod mot tidsserieproduktfilen återstår.
-// Regeln är data; utvärderaren faltkontroll (utvarderare/faltkontroll.ts) kör den och
+// Regeln är data; utvärderaren utiltsfaltkontroll (utvarderare/utiltsfaltkontroll.ts) kör den och
 // lib/ediel/utilts/registerKontroll.ts läser fältet enligt params.utdrag.
 import { defineRule } from '../defineRule'
 
@@ -18,7 +18,7 @@ export default defineRule({
     riktning: 'tar_emot',
   },
   utvardering: {
-    typ: 'faltkontroll',
+    typ: 'utiltsfaltkontroll',
     kontroll: 'kodlista',
   },
   perioder: [

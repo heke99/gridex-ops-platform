@@ -41,6 +41,7 @@ import { parseRulebookWirePayload } from './messageFormatParser'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'
 import { resolveCanonicalEdielPolicy, isCanonicalProdatOwnWireDependentCondition, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
+import type { RegelUtfall } from '@/lib/ediel/prodat/mottagning/registerregler'
 import { usesUtiltsAperakProfile } from '@/lib/ediel/aperakEngine'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
@@ -110,7 +111,7 @@ function sourceQualifiedProdatFacts(input:RulebookValidationInput,code:string,ra
   return context?{...facts,deathStatus:context.selection,businessContext:context.businessContext}:facts
 }
 
-export type RulebookValidationResult = Omit<LegacyRulebookValidationResult,'fieldRuleSource'> & { canonicalPolicy?: CanonicalEdielPolicy; fieldRuleSource:'static'|'registry'|'technical_source'|'common_header_source';technicalSyntaxAckEvidence?:TechnicalSyntaxAckEvidence;prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence }
+export type RulebookValidationResult = Omit<LegacyRulebookValidationResult,'fieldRuleSource'> & { canonicalPolicy?: CanonicalEdielPolicy; /** Registrets fältregler (PRODAT): utfall med regel-id och utgåva; läget logg mäts här. */ prodatRegelutfall?: readonly RegelUtfall[]; fieldRuleSource:'static'|'registry'|'technical_source'|'common_header_source';technicalSyntaxAckEvidence?:TechnicalSyntaxAckEvidence;prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence }
 
 type ActiveCanonicalFamily = 'PRODAT' | 'UTILTS' | 'UTILTS_ERR' | 'APERAK' | 'CONTRL'
 type BusinessRulePackFamily = 'PRODAT' | 'UTILTS'
@@ -451,7 +452,8 @@ function canonicalValidation(input: RulebookValidationInput, inheritedAckPolicy?
       }))
     }
 
-    let fieldIssues = validateCanonicalPolicyFields({sourceMessage:input.messageRow,receivedZ02EndUserAddressContext:input.receivedZ02EndUserAddressContext,reportingContext:input.reportingContext, policy, rawPayload:input.rawPayload,rawSegments: parsed.rawSegments, una: parseUna(input.rawPayload) })
+    const regelutfall: { utfall?: readonly RegelUtfall[] } = {}
+    let fieldIssues = validateCanonicalPolicyFields({onRegelutfall:(utfall)=>{regelutfall.utfall=utfall},sourceMessage:input.messageRow,receivedZ02EndUserAddressContext:input.receivedZ02EndUserAddressContext,reportingContext:input.reportingContext, policy, rawPayload:input.rawPayload,rawSegments: parsed.rawSegments, una: parseUna(input.rawPayload) })
     if(input.ackSourceQualification&&isSourceBoundAckFamily(policy.family as ActiveCanonicalFamily)){
       const qualification=sourceQualifiedOutboundAck({qualification:input.ackSourceQualification,companyId:input.companyId,environment:input.environment})
       if(!qualification)throw new Error('ack_source_qualification_required')
@@ -478,6 +480,7 @@ function canonicalValidation(input: RulebookValidationInput, inheritedAckPolicy?
       canonicalPolicy: policy,
       parsed,
       issues,
+      ...(regelutfall.utfall ? { prodatRegelutfall: regelutfall.utfall } : {}),
       fieldRuleSource: 'static',
       rulePackSnapshot: null,
     }

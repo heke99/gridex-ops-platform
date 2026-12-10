@@ -1,6 +1,6 @@
 // Mottagningskontroll av UTILTS ur regelregistret (rättningsplanen steg 6, spår 6b).
 //
-// Kontrollerna är regler i lib/ediel/rules/ (utvärderaren `faltkontroll`). Den här
+// Kontrollerna är regler i lib/ediel/rules/ (utvärderaren `utiltsfaltkontroll`). Den här
 // modulen äger bara läsningen av meddelandet: den hämtar reglerna för steget
 // validering med rulesForStage, läser fältet enligt regelns params.utdrag, låter
 // registret utvärdera regeln (evaluateRule) och gör om ett underkänt utfall till en
@@ -16,7 +16,7 @@ import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registr
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 
-const UTVARDERARE = 'faltkontroll'
+const UTVARDERARE = 'utiltsfaltkontroll'
 /** Regler på familjenivå (t.ex. dokumentkoden) har meddelandet UTILTS i sitt scope. */
 const FAMILJENIVA = 'UTILTS'
 
@@ -237,7 +237,7 @@ export function utiltsRegisterKontroll(input: {
   const forstaIde = wire.segments.findIndex((s) => s.tag === 'IDE')
   const huvud = forstaIde < 0 ? wire.segments.filter((s) => s.tag !== 'UNT' && s.tag !== 'UNZ') : wire.segments.slice(0, forstaIde)
   const regler = new Map<string, Regel>()
-  // Bara regler med en körbar utvärdering (faltkontroll) kan pröva ett fält. De är
+  // Bara regler med en körbar utvärdering (utiltsfaltkontroll) kan pröva ett fält. De är
   // handskrivna: genererade regler har utvärderaren matrisrad (utfallet pending), och
   // en override kan inte byta utvärderare. Matrisraderna som reglerna anger genereras
   // inte längre (tacktaAvHandskrivnaRegler i generated/manifest.json). ursprung:

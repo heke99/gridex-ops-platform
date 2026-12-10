@@ -1,7 +1,7 @@
 // F-311, G-E16-E31T-BPI och G2-S05-PROCESSTYP: giltiga BPI per mottagen typ ur registret. Läge logg: E31-T godtas i dag
 // och en okänd BPI kastar utilts_application_reference_not_allowed utan kvittens; avvisningen mäts först.
 // Processtyperna för S05 är listan i matrisraden AVR-S01-PROCESS-ROUTING (utan den preliminära Z12).
-// Regeln är data; utvärderaren faltkontroll (utvarderare/faltkontroll.ts) kör den och
+// Regeln är data; utvärderaren utiltsfaltkontroll (utvarderare/utiltsfaltkontroll.ts) kör den och
 // lib/ediel/utilts/registerKontroll.ts läser fältet enligt params.utdrag.
 import { defineRule } from '../defineRule'
 
@@ -19,7 +19,7 @@ export default defineRule({
     riktning: 'tar_emot',
   },
   utvardering: {
-    typ: 'faltkontroll',
+    typ: 'utiltsfaltkontroll',
     kontroll: 'kodlista',
   },
   perioder: [

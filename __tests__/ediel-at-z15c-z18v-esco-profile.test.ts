@@ -105,6 +105,11 @@ for (const code of ['Z15', 'Z18'] as const) for (const field of permissionRequir
   const message = code === 'Z15' ? msg('Z15', 'Z24') : prior('Z18')
   message.raw_payload = omitPermissionField(message.raw_payload!, field)
   const decision = resolveCanonicalRuntimeDecision(message)
+  // ediel-defect: V2-313 — utelämnad 313 i mottaget Z15 är inget fel (T 24.A r7 §2.2; PRODAT-MOTT-313-KRAV).
+  if (code === 'Z15' && field === '313') {
+    expect(decision.issues.filter(i => i.prodatDiagnostic?.kind === 'field' && i.prodatDiagnostic.fieldNumber === '313')).toEqual([])
+    return
+  }
   if (['207', '208', '227'].includes(field)) {
     // These empty NAD identifiers violate the underlying UNSM mandatory
     // C082/3039 component before national application assessment can execute.

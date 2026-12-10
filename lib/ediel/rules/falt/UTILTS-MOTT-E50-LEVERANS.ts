@@ -1,6 +1,6 @@
 // G2-UTILTS-E10-E50 (del: E50): mäts i läge logg när matchningen anger leveransperioden (supplyFrom/supplyTo i
 // parsed_payload.utiltsTransactionMatches). E10 och karantänen ägs av steg 9.
-// Regeln är data; utvärderaren faltkontroll (utvarderare/faltkontroll.ts) kör den och
+// Regeln är data; utvärderaren utiltsfaltkontroll (utvarderare/utiltsfaltkontroll.ts) kör den och
 // lib/ediel/utilts/registerKontroll.ts läser fältet enligt params.utdrag.
 import { defineRule } from '../defineRule'
 
@@ -18,7 +18,7 @@ export default defineRule({
     riktning: 'tar_emot',
   },
   utvardering: {
-    typ: 'faltkontroll',
+    typ: 'utiltsfaltkontroll',
     kontroll: 'inomPeriod',
   },
   perioder: [

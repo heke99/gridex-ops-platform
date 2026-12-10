@@ -1,6 +1,6 @@
 // G2-UTILTS-UNH-KATALOG: UNH/S009 prövas ur registret. Läge logg. Matrisen anger fältnummer "-" för elementen,
 // därför A904 UNH/S009 tills vidare.
-// Regeln är data; utvärderaren faltkontroll (utvarderare/faltkontroll.ts) kör den och
+// Regeln är data; utvärderaren utiltsfaltkontroll (utvarderare/utiltsfaltkontroll.ts) kör den och
 // lib/ediel/utilts/registerKontroll.ts läser fältet enligt params.utdrag.
 import { defineRule } from '../defineRule'
 
@@ -18,7 +18,7 @@ export default defineRule({
     riktning: 'tar_emot',
   },
   utvardering: {
-    typ: 'faltkontroll',
+    typ: 'utiltsfaltkontroll',
     kontroll: 'tillatnaPar',
   },
   perioder: [

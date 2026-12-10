@@ -1,6 +1,6 @@
 // F-202: dokumentkoden prövas ur registret. Läge logg: i dag kastas utilts_profile_not_found och ingen kvittens sänds;
 // den nya avvisningen mäts först.
-// Regeln är data; utvärderaren faltkontroll (utvarderare/faltkontroll.ts) kör den och
+// Regeln är data; utvärderaren utiltsfaltkontroll (utvarderare/utiltsfaltkontroll.ts) kör den och
 // lib/ediel/utilts/registerKontroll.ts läser fältet enligt params.utdrag.
 import { defineRule } from '../defineRule'
 
@@ -18,7 +18,7 @@ export default defineRule({
     riktning: 'tar_emot',
   },
   utvardering: {
-    typ: 'faltkontroll',
+    typ: 'utiltsfaltkontroll',
     kontroll: 'kodlista',
   },
   perioder: [
