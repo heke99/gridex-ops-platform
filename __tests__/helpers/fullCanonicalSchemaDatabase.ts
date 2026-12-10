@@ -2,6 +2,7 @@
 // constraint, foreign key, trigger and function. Only platform objects that
 // PGlite does not ship (Supabase auth/storage/vault, PostGIS geometry) are
 // replaced by minimal stubs, and dump-client meta commands are dropped.
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist'
@@ -79,8 +80,12 @@ const UNHOSTED_OBJECTS = [
   /^FK CONSTRAINT ops_migration_provenance_receipts ops_migration_provenance_receipts_applied_ledger_version_fkey$/,
 ]
 
-export function canonicalSchemaForPglite() {
-  return readFileSync('supabase/schema.sql', 'utf8')
+// captureRef reads an earlier GEN capture from git (the state before a forward migration under test).
+export function canonicalSchemaForPglite(captureRef?: string) {
+  const schema = captureRef
+    ? execFileSync('git', ['show', `${captureRef}:supabase/schema.sql`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    : readFileSync('supabase/schema.sql', 'utf8')
+  return schema
     .replace(/^\\(un)?restrict .*$/gm, '')
     .replace(/^SET transaction_timeout = 0;$/m, '')
     .replace(/^CREATE SCHEMA public;$/m, '')
@@ -88,11 +93,11 @@ export function canonicalSchemaForPglite() {
     .replace(/^CREATE INDEX platform_grid_area_geometries_geom_gix .*$/m, '')
 }
 
-export async function createFullCanonicalDatabase(): Promise<PGlite> {
+export async function createFullCanonicalDatabase(captureRef?: string): Promise<PGlite> {
   const db = new PGlite({ extensions: { btree_gist } })
   await db.exec(PLATFORM_STUBS_EXPORT)
   const failures: string[] = []
-  for (const section of canonicalSchemaForPglite().split(/\n(?=--\n-- Name: )/)) {
+  for (const section of canonicalSchemaForPglite(captureRef).split(/\n(?=--\n-- Name: )/)) {
     try { await db.exec(section) } catch (error) {
       const name = /^-- Name: (.*); Type: (.*); Schema:/m.exec(section)
       const label = name ? `${name[2]} ${name[1]}` : section.slice(0, 80)

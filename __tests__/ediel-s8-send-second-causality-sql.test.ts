@@ -31,7 +31,8 @@ describe('send-second causality migration on the complete schema', () => {
   let db: PGlite
   let before: Map<string, ProcRow>
   beforeAll(async () => {
-    db = await createFullCanonicalDatabase()
+    // The state before 20261212000100: the last GEN capture without it (d80a441ac, schema 4e30d381).
+    db = await createFullCanonicalDatabase('d80a441ac')
     before = await procs(db)
     await db.exec(MIGRATION)
   }, 240_000)
@@ -58,5 +59,11 @@ describe('send-second causality migration on the complete schema', () => {
 
   it('refuses to run on a changed body (the pinned prosrc no longer matches)', async () => {
     await expect(db.exec(MIGRATION)).rejects.toThrow(/ediel_send_second_causality_prerequisite_changed/)
+  })
+
+  it('the current GEN capture holds the migrated bodies', async () => {
+    const after = await procs(db)
+    const schema = readFileSync('supabase/schema.sql', 'utf8')
+    for (const signature of Object.keys(TARGETS)) expect(schema).toContain(after.get(signature)!.src)
   })
 })
