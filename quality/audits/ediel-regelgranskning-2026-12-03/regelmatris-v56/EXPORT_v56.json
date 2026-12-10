@@ -2,8 +2,8 @@
  "versions_id": "regelmatris-v56-omg21-8c72e1f31b3e",
  "version": "regelmatris v56, omgång 21",
  "skapad": "2026-12-10",
- "last": false,
- "status": "väntar på granskning",
+ "last": true,
+ "status": "låst",
  "kalla": {
   "bas": {
    "versions_id": "regelmatris-v55-omg20-271b3b3921d6",
@@ -38,32 +38,32 @@
    "rader": 177
   },
   "KONTROLL_v56.md": {
-   "sha256": "259a92a6e8d890ea77c7526994a45f99ee37107589c8cfeba97d40c80f82e85f",
-   "byte": 10614
+   "sha256": "e49f1ba1acd7b0ebf92d2db5d559d270a508e384102a334464a0823e4122b5d5",
+   "byte": 10916
   },
   "README.md": {
-   "sha256": "034a9c71be74d5db92ce1aa0812603320fe808030fb831371ff4d4b55dd1e586",
-   "byte": 4009
+   "sha256": "31df07d9f2d1733bc4cc46a527357ee6599dfde74411bff3b8aa937b049cfc05",
+   "byte": 4333
   },
   "GRANSKNING_v56.md": {
-   "sha256": "db5eec953273483ae1e3e3fc01abe68909a4b8df82fbc39a1e3752050c681a5a",
-   "byte": 8456
+   "sha256": "fe2bb406dc4ac91ce7ea3c080b1a025fc916eff97ad5021a6afcf33353146746",
+   "byte": 9199
   },
   "AGARBESLUT_v56.md": {
    "sha256": "2d8893f4a55c17335721563d3ba3718a915d524a16bc721ba57f4d846a92ca79",
    "byte": 1528
   },
   "bygg_v56.py": {
-   "sha256": "c1da831ccb83da977aae167422638c1ae328b2aeddb918d1508a90bb7660f207",
-   "byte": 20525
+   "sha256": "57ba516d58437b967a618cdfb30c48f119411e8fbe105b257dd7120255f5f360",
+   "byte": 20904
   },
   "v56_rattelser.py": {
    "sha256": "83748f502ff1f77ba048610f123eb5a1821b2f9431914bb856084b82d356d97e",
    "byte": 40430
   },
   "v56_kontroller.py": {
-   "sha256": "ed5f9cbe6fbad15a5f359b1e1f5f035dad10d9669080ea20aae3b2b2ef808eb9",
-   "byte": 26003
+   "sha256": "47c5009be328bed2eb3039287120602d2e2cf7ca79c2a21d2ef0330b847b5df0",
+   "byte": 26882
   }
  },
  "kontroller": {
@@ -104,7 +104,8 @@
   "blandade_perioder_juli_2027": 0,
   "z04a_bilat_clarification_delad": 0,
   "utilts_313_saknas_ej_fel": 0,
-  "utilts_citat_avser_faltet": 0
+  "utilts_citat_avser_faltet": 0,
+  "utilts_kodlista_513_309": 0
  },
  "kontroller_v56": [
   "z04a_alltid_emot_april_juni",
@@ -113,7 +114,8 @@
   "blandade_perioder_juli_2027",
   "z04a_bilat_clarification_delad",
   "utilts_313_saknas_ej_fel",
-  "utilts_citat_avser_faltet"
+  "utilts_citat_avser_faltet",
+  "utilts_kodlista_513_309"
  ],
  "kontroller_ok": true,
  "facit": {

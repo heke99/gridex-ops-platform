@@ -1,6 +1,6 @@
 # Rättelser och kvarstående punkter i regelmatris v56 (omgång 21)
 
-Skriven för hand 2026-12-10. Omgång 21 bygger på den låsta v55 (`regelmatris-v55-omg20-271b3b3921d6`). Varje ändring har en post i `ANDRINGAR_v56.tsv` med fynd-id, före- och eftervärde, motiv, källa och citat. Citaten är hämtade ordagrant ur matrisens egna rader (rad-id står i källfältet) eller ur `../bilagor/B7_Forfattningar.md`; källdokumenten själva finns inte i repot och är inte omlästa. Exporten är inte låst (`last: false`); granskningen av omgång 21 återstår.
+Skriven för hand 2026-12-10. Omgång 21 bygger på den låsta v55 (`regelmatris-v55-omg20-271b3b3921d6`). Varje ändring har en post i `ANDRINGAR_v56.tsv` med fynd-id, före- och eftervärde, motiv, källa och citat. Citaten är hämtade ordagrant ur matrisens egna rader (rad-id står i källfältet) eller ur `../bilagor/B7_Forfattningar.md`; källdokumenten själva finns inte i repot och är inte omlästa. Exporten är låst (`last: true`) efter godkänd oberoende granskning, se sist.
 
 ## Rättat
 
@@ -29,7 +29,7 @@ Skriven för hand 2026-12-10. Omgång 21 bygger på den låsta v55 (`regelmatris
 
 ## Nya kontroller
 
-`z04a_alltid_emot_april_juni`, `z04a_260_anvisad_april_juni`, `b4_grund_enligt_a12` (Ä12), `blandade_perioder_juli_2027`, `z04a_bilat_clarification_delad` (Ä4), `utilts_313_saknas_ej_fel` och `utilts_citat_avser_faltet` (6b). `n07_en_period_per_rad` godtar nu i perioden till och med 2027-06-30 områdesprövningen för anvisad leverantör (ERC 42 och kolumnen ERC = 42) när raden anger Ä12, och "först från 2027-07-01"; den ger fortfarande fel för sistahandsprövning, "bör avvisas" och andra datum från 2027-07-01. `blandade_perioder_juli_2027` har två kända undantag: `FK-P27-PF-Z04A-260` (anger båda rollerna med datum) och `E34-SUPPLIER-BANKRUPTCY-SEPARATE-SVAR` (Ä3, se nedan).
+`z04a_alltid_emot_april_juni`, `z04a_260_anvisad_april_juni`, `b4_grund_enligt_a12` (Ä12), `blandade_perioder_juli_2027`, `z04a_bilat_clarification_delad` (Ä4), `utilts_313_saknas_ej_fel`, `utilts_citat_avser_faltet` och, efter granskningen, `utilts_kodlista_513_309` (6B-04 och 6B-05: kodlistorna E17–E20 och E26–E28 står kvar). `n07_en_period_per_rad` godtar nu i perioden till och med 2027-06-30 områdesprövningen för anvisad leverantör (ERC 42 och kolumnen ERC = 42) när raden anger Ä12, och "först från 2027-07-01"; den ger fortfarande fel för sistahandsprövning, "bör avvisas" och andra datum från 2027-07-01. `blandade_perioder_juli_2027` har två kända undantag: `FK-P27-PF-Z04A-260` (anger båda rollerna med datum) och `E34-SUPPLIER-BANKRUPTCY-SEPARATE-SVAR` (Ä3, se nedan).
 
 ## Inte rättat
 
@@ -45,4 +45,6 @@ Skriven för hand 2026-12-10. Omgång 21 bygger på den låsta v55 (`regelmatris
 
 ## Granskning
 
-Ingen oberoende granskning är gjord av omgång 21. Exporten låses (`--last`) först när den är godkänd.
+En oberoende granskare (egen session, skrivskyddad, inte medförfattare) prövade v56 på commit `394759e7f` (versions-id `regelmatris-v56-omg21-8c72e1f31b3e`) mot den låsta v55 och ändringsposterna. **Utfall: GODKÄND, exporten kan låsas.** Inga odokumenterade ändringar (0 skillnader mot v55 utan post i `ANDRINGAR_v56.tsv`).
+
+Efter granskningen, på begäran: kontrollen `utilts_kodlista_513_309` är tillagd och README beskriver hur v55-modulerna importeras (ingen `PYTHONPATH`). Inget matrisinnehåll är ändrat efter granskningen. Exporten är byggd med `--last` och publicerad under `quality/sources/ediel-regelmatris-v56/` (`EXPORT_v56.json`, `regler_v56.jsonl.gz`, `regler_v56_meta.json`). Versions-id står i `EXPORT_v56.json`.

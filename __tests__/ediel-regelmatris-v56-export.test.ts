@@ -1,7 +1,7 @@
 // Regelmatris v56 (omgång 21): ägarbesluten Ä4 och Ä12 och avvikelserna från spår 6a/6b.
 // Prövar att exporten stämmer med filerna, att rättelserna i omgång 21 håller i datat,
 // och att ett ombygge med alla kontroller i v56_kontroller.py ger exakt de incheckade filerna.
-// Exporten är inte låst förrän granskningen av omgång 21 är godkänd (då ändras förväntan på last).
+// Exporten är låst efter godkänd oberoende granskning och publicerad under quality/sources/ediel-regelmatris-v56/.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -41,6 +41,7 @@ type Export = {
 const ROOT = path.resolve(__dirname, '..')
 const AUDIT = path.join(ROOT, 'quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v56')
 const SOURCES55 = path.join(ROOT, 'quality/sources/ediel-regelmatris-v55')
+const SOURCES56 = path.join(ROOT, 'quality/sources/ediel-regelmatris-v56')
 
 const sha256 = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
 const lasJsonl = <T>(file: string) =>
@@ -73,7 +74,16 @@ describe('regelmatris v56: export', () => {
     expect(Object.keys(exporten.kontroller).length).toBeGreaterThanOrEqual(38)
     expect(exporten.kontroller_v56.length).toBeGreaterThanOrEqual(7)
     expect(exporten.versions_id).toBe(`regelmatris-v56-omg21-${exporten.filer['regler_v56.jsonl.gz'].sha256.slice(0, 12)}`)
-    expect(exporten.status).toBe(exporten.last ? 'låst' : 'väntar på granskning')
+    expect(exporten.last).toBe(true)
+    expect(exporten.status).toBe('låst')
+    expect(exporten.kontroller_v56).toContain('utilts_kodlista_513_309')
+  })
+
+  it('kopian under quality/sources är identisk med granskningskatalogens', () => {
+    expect(readFileSync(path.join(SOURCES56, 'EXPORT_v56.json'))).toEqual(readFileSync(path.join(AUDIT, 'EXPORT_v56.json')))
+    for (const namn of ['regler_v56.jsonl.gz', 'regler_v56_meta.json']) {
+      expect(sha256(path.join(SOURCES56, namn)), namn).toBe(exporten.filer[namn].sha256)
+    }
   })
 
   it('filerna i granskningskatalogen har exportens sha256 och storlek', () => {

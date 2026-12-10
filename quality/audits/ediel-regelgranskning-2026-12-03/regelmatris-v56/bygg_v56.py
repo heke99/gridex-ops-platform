@@ -318,6 +318,9 @@ def skriv_alla(tmp, args, ut, utanfor, logg, kontroller, kontroller_v56, alla_ok
          '`--kontrollera` bygger till en temporär katalog och jämför med de incheckade filerna (prövas av '
          '`__tests__/ediel-regelmatris-v56-export.test.ts`). Exporten märks `last: true` bara med `--last`, efter godkänd granskning; '
          'då läggs den också under `quality/sources/ediel-regelmatris-v56/`.\n',
+         'Import av v55: `bygg_v56.py` lägger `../regelmatris-v55` och den egna katalogen först i `sys.path` och importerar '
+         '`v55_gemensamt`, `v55_rattelser` och `v55_granskning` därifrån. Ingen `PYTHONPATH` behövs, och `python3 -I` (som '
+         'ignorerar `PYTHONPATH`) fungerar. v55-skripten måste ha den låsta exportens sha256, annars stoppar bygget.\n',
          '## Ändrade rader per fynd\n', '| Fynd | Rader | Poster | Åtgärd |\n|---|---|---|---|']
     for f, ids in per_fynd_rader.items():
         r.append('| %s | %d | %d | %s |' % (f, len(ids), per_fynd_poster[f], v56_rattelser.FYND[f]))

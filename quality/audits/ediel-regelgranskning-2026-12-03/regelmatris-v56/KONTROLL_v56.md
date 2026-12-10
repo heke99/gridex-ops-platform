@@ -50,6 +50,7 @@ Kontrollerna i v55 körs oförändrade utom `n07_en_period_per_rad` (godtar omr�
 | `z04a_bilat_clarification_delad` (v56) | Z04A-BILAT-CLARIFICATION ska vara två rader som ansluter: till och med 2027-06-30 och från 2027-07-01 (Ä4) | 0 | OK |
 | `utilts_313_saknas_ej_fel` (v56) | fältkatalogens UTILTS-rad för fält 313 (BGM/4343) som säger att saknat fält ger negativt APERAK (T 24.A r7 §2.2 s. 18: en utelämnad begäran om APERAK är inget fel; 6B-01) | 0 | OK |
 | `utilts_citat_avser_faltet` (v56) | fältkatalogens UTILTS-rad för fält 502 vars citat gäller fält 202, eller rad vars hela citat är det avhuggna utdraget med UNH/S009-element utan fältnummer och raden gäller fält 312 (6B-02, 6B-03) | 0 | OK |
+| `utilts_kodlista_513_309` (v56) | fältkatalogens rad för fält 513 (FK-U-F-057-1-08/*) eller 309 (FK-U-F-059-2-08/*) som saknar kodlistan ur Bilaga 1 (E17–E20 s. 127, E26–E28 s. 128) i Tillåtna kodvärden och Kontroll vid mottagning, eller säger "Ingen kodkontroll" (6B-04, 6B-05) | 0 | OK |
 
 Samlat utfall: **alla kontroller OK**.
 

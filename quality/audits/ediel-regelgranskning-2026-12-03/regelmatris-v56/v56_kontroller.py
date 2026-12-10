@@ -377,6 +377,16 @@ def kor(R):
                                         and p['kalla_citat'].startswith('BGM/C002/1001 202'))
                 or (p['kalla_citat'] == v56_rattelser.CITAT_312_AVHUGGET and v56_rattelser.galler_312(p))])
 
+    KODLISTOR = {'FK-U-F-057-1-08/': 'E17, E18, E19, E20', 'FK-U-F-059-2-08/': 'E26, E27, E28'}
+    kodrader = [p for p in ut if any(p['id'].startswith(k) for k in KODLISTOR)]
+    kontroll56('utilts_kodlista_513_309', 'fältkatalogens rad för fält 513 (FK-U-F-057-1-08/*) eller 309 (FK-U-F-059-2-08/*) som '
+               'saknar kodlistan ur Bilaga 1 (E17–E20 s. 127, E26–E28 s. 128) i Tillåtna kodvärden och Kontroll vid mottagning, '
+               'eller säger "Ingen kodkontroll" (6B-04, 6B-05)',
+               [p['id'] for p in kodrader if any(
+                   KODLISTOR[k] not in str(p['kolumner'].get(kol, '')) for k in KODLISTOR if p['id'].startswith(k)
+                   for kol in ('Tillåtna kodvärden', 'Kontroll vid mottagning')) or 'Ingen kodkontroll' in radtext(p)]
+               + ([] if len(kodrader) == 6 else ['antal: %d' % len(kodrader)]))
+
     alla_ok = all(not t for _, t in kontroller.values())
     if not alla_ok:
         for namn, (_, traff) in kontroller.items():

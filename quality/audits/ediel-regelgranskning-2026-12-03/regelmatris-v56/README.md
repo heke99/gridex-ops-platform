@@ -2,7 +2,7 @@
 
 Omgång 21 bygger på den låsta v55 (`regelmatris-v55-omg20-271b3b3921d6`) och för in ägarbesluten 2026-12-10 Ä4 och Ä12 (`../regelmatris-v55/AGARBESLUT_v55.md`), avvikelserna från spår 6a och 6b och granskarnas icke rättade punkter ur `../regelmatris-v55/GRANSKNING_v55.md`. Källan vinner; det som inte gick att rätta ur repot står i `GRANSKNING_v56.md`. Allt är dokumentarbete: ingen produktionskod och ingen sändning.
 
-Versions-id: `regelmatris-v56-omg21-8c72e1f31b3e`. Status: **väntar på granskning** (`last: false` i `EXPORT_v56.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v56.md`).
+Versions-id: `regelmatris-v56-omg21-8c72e1f31b3e`. Status: **låst** (`last: true` i `EXPORT_v56.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v56.md`).
 
 ## Filer
 
@@ -19,6 +19,8 @@ Versions-id: `regelmatris-v56-omg21-8c72e1f31b3e`. Status: **väntar på granskn
 | `bygg_v56.py`, `v56_rattelser.py`, `v56_kontroller.py` | Bygget, rättelserna i omgång 21 och kontrollerna. |
 
 Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v56/bygg_v56.py`; `--kontrollera` bygger till en temporär katalog och jämför med de incheckade filerna (prövas av `__tests__/ediel-regelmatris-v56-export.test.ts`). Exporten märks `last: true` bara med `--last`, efter godkänd granskning; då läggs den också under `quality/sources/ediel-regelmatris-v56/`.
+
+Import av v55: `bygg_v56.py` lägger `../regelmatris-v55` och den egna katalogen först i `sys.path` och importerar `v55_gemensamt`, `v55_rattelser` och `v55_granskning` därifrån. Ingen `PYTHONPATH` behövs, och `python3 -I` (som ignorerar `PYTHONPATH`) fungerar. v55-skripten måste ha den låsta exportens sha256, annars stoppar bygget.
 
 ## Ändrade rader per fynd
 
