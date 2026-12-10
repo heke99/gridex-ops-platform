@@ -75,7 +75,9 @@ const capturedS2TrainSchema = 'bdd7df35cede42353434a55603a9415b0993e4b27d230fc15
 const capturedS3PreCorrectionSchema = '81fd49fe3f2b1ec15ae3d089320e2b0501c2ddd56e83d947bb66cb7d2397c3a1'
 // 0f7807d3 (head 860716066) before the F-6 company guards and company-scoped key (head d9e7d1005).
 const capturedS3PreGuardSchema = '0f7807d3bd174d87570732d7c5c5d1f4789c9ee6eadc0a154ba1813bb82b50fa'
-const capturedS3TrainSchema = '7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664'
+// 7c99ca55 (head d9e7d1005) before the ACK causality second-precision forward 20261208840000 (PR #1361).
+const capturedS3PreAckSchema = '7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664'
+const capturedS3TrainSchema = '38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -910,7 +912,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 75_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3TrainSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -1486,10 +1488,13 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // ownership mandate: the closure keeps bdd7df35's 258/51e34e3d profile byte for byte, and CONTRL stays unchanged.
     s3WriterProfile: false,
     s3Schema: capturedS3TrainSchema,
-    s3ChangedCount: 81,
-    s3ChangedListSha256: '89f7ca2ffe25c59240f8c4cec0e567b7935f344fc9700d00ead79443bab59543',
+    // +2: the ACK causality second-precision bodies of 20261208840000 (PR #1361); outside the writer closure and CONTRL.
+    s3ChangedCount: 83,
+    s3ChangedListSha256: '83308f051fa835977b9e4f67c659d32dd0e6d827715006cd61fdd201dae740c3',
     s3ModifiedExisting: [
+      ['gridex_ack_authority', 'FUNCTION', 'apply_before_committed_replay_v1(uuid, text, uuid, uuid, uuid)'],
       ['gridex_brp_changes', 'FUNCTION', 'context_before_supply_physical_scope_v1(uuid, uuid, uuid, boolean)'],
+      ['gridex_ediel_source_rules', 'FUNCTION', 'read_ack_source_before_basis_v1(uuid, text, uuid)'],
       ['public', 'FUNCTION', 'gridex_staff_role_profile_v1(text)'],
       ['public', 'TABLE', 'tenant_counterparty_relations'],
     ],

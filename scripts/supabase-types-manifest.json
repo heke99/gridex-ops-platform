@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-08T16:35:19.629106+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48106437852",
+  "generated_at": "2026-12-10T11:18:19.900991+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48527793592",
   "sha256": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
-  "latest_migration": "20261208729000_ediel_rule_edition_s3_kundinfo.sql",
-  "latest_migration_schema_effect": "Step-3 train #1354 over 63c05731: energy sharing manual cases and staff role profile (20261208700000-20261208700100), BRP loss restoration and Z09B notice exemptions (20261208710000-20261208710100), termination grid notice task (20261208720000), assigned supply information (20261208721000), transport agent agreement (20261208722000), S3 kundinfo rule edition (20261208729000); corrected in place before application: BRP loss restored only on proven receipt (20261208710000) and energy sharing case points (20261208700000)",
+  "latest_migration": "20261208840000_ediel_ack_causality_receipt_second_precision.sql",
+  "latest_migration_schema_effect": "ACK F2 #1361 over 7c99ca55: 20261208840000 compares ACK causality at the receipt's whole-second INTERNALDATE precision in read_ack_source_before_basis_v1 and apply_before_committed_replay_v1 (function bodies only; no table, policy, grant or type change).",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2271,6 +2271,74 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "316f03f6ff4044e9db02474d9dafe8f0790b633f",
+    "source_tree": "ab38d7b98c52ebfe9caba3c35f334bdad9288e3b",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 48527793592,
+    "workflow_job_id": 149086998461,
+    "attempt": 1,
+    "artifact_id": 16400482029,
+    "artifact_name": "staff-schema-capture-316f03f6ff4044e9db02474d9dafe8f0790b633f",
+    "artifact_archive_sha256": "97618bb0450a0c07b54b8fe340de34972b7641b7c3cd6f29c57e480a44b11be9",
+    "artifact_archive_bytes": 2370426,
+    "capture_receipt_sha256": "7a8de1a316594575029a5dabee2457686fc98498778575df0d88a8b44a3cfac2",
+    "raw_output_sha256": {
+      "database.types.ts": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
+      "schema.sql": "38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a",
+      "schema.fingerprint.json": "4bbe9e5b24ff2ff4a4b5ea873000ade2e34288232776f24e364e9c88aa5ebd25"
+    },
+    "schema_fingerprint": "6c1fa4df103c499ff90d40c86f1cd18f83cae374b8d9ebcce8f960ddd69ede53",
+    "actual_capture_completed_at": "2026-12-10T11:18:19.900991+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1843,
+      "sha256": "b50b97905e96c69fb09c93bc6a2ec0b82b40651288e346b80aa37c5bff1c8cd7"
+    }
+  },
+  "pre_20261210_ackf2_1361_d841f_active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "d841f8a58b305d07a96b7a6fdecada73f2609c99",
+    "source_tree": "eb0b48a042bab2cb5b01b7974e8d39d3436fb5ff",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 48506298150,
+    "workflow_job_id": 149012947625,
+    "attempt": 1,
+    "artifact_id": 16385286240,
+    "artifact_name": "staff-schema-capture-d841f8a58b305d07a96b7a6fdecada73f2609c99",
+    "artifact_archive_sha256": "762cb157322d28367783b1db82457b00350482433846189ce791333063190e35",
+    "artifact_archive_bytes": 2370431,
+    "capture_receipt_sha256": "6ce913e5301fe64feebf702c82825ad98d613b6c6f4d5346b408ceb255c289e7",
+    "raw_output_sha256": {
+      "database.types.ts": "62a42e04da9063a0301b5dd1cc995cca5bd824e9e6cebcdc68cd19e6ba1e95d3",
+      "schema.sql": "38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a",
+      "schema.fingerprint.json": "4bbe9e5b24ff2ff4a4b5ea873000ade2e34288232776f24e364e9c88aa5ebd25"
+    },
+    "schema_fingerprint": "6c1fa4df103c499ff90d40c86f1cd18f83cae374b8d9ebcce8f960ddd69ede53",
+    "actual_capture_completed_at": "2026-12-10T08:42:41.969433+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1843,
+      "sha256": "97602e18ae7179ca185e72139faf44d11843d44baf083800ecf4067a7f157be9"
+    }
+  },
+  "pre_20261210_ackf2_1361_d9e7d_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "d9e7d1005766133bf4a5eb5d6a49da79480f2974",
     "source_tree": "416bf241417044fe90c70349696eec85657562b0",
