@@ -1,0 +1,36 @@
+{
+ "version": "regelmatris v56, omgång 21",
+ "skapad": "2026-12-10",
+ "bas": "regelmatris v55, omgång 20",
+ "antal": 49932,
+ "fil": "regler_v56.jsonl.gz",
+ "format": "gzip, JSON Lines: en post per rad (samma som v55 plus andringar_v56)",
+ "nya_falt": {
+  "andringar_v56": "Fynd-id (A-1–A-10) som ändrat raden i omgång 21; detaljer i ANDRINGAR_v56.tsv."
+ },
+ "sakerhet": {
+  "BESLUT": 75,
+  "GRIDEX": 962,
+  "HÄRLEDD": 7590,
+  "INFO": 4406,
+  "KÄLLA": 31721,
+  "LUCKA": 22,
+  "PROV": 5156
+ },
+ "sakerhet_v55": {
+  "BESLUT": 74,
+  "GRIDEX": 962,
+  "HÄRLEDD": 7590,
+  "INFO": 4406,
+  "KÄLLA": 31721,
+  "LUCKA": 8,
+  "PROV": 5156
+ },
+ "utanfor": {
+  "antal": 3980,
+  "fil": "regler_v56_utanfor.jsonl.gz",
+  "andrat": "nej"
+ },
+ "giltighet": "Som i v55. Rader med bara 26.A som källa har nu slutdatum 2027-03-31; täckningen från 2027-04-01 står i 27.A-raderna eller i luckorna V56-LUCKA-27A-*.",
+ "andringsposter": 12733
+}

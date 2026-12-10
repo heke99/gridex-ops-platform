@@ -1,0 +1,94 @@
+{
+ "versions_id": "regelmatris-v56-omg21-df1bb6f05fd6",
+ "version": "regelmatris v56, omgång 21",
+ "skapad": "2026-12-10",
+ "last": false,
+ "status": "väntar på granskning",
+ "kalla": {
+  "bas": "regelmatris v55, omgång 20",
+  "fynd": [
+   "granskare A av v55 (omgång 20): A-1–A-10"
+  ],
+  "indata": {
+   "v55": {
+    "fil": "regelmatris-v55/regler_v55.jsonl.gz",
+    "sha256": "c1573cff2caa317edfe953dec3e7f4ccbaeaae3346aae975893228563be1de76"
+   },
+   "v55_utanfor": {
+    "fil": "regelmatris-v55/regler_v55_utanfor.jsonl.gz",
+    "sha256": "65eee5ec4a40dff836cf3bb8634eb6a56deb1a42ff680200a47c31472ac8b630"
+   }
+  },
+  "bygge": "python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v56/bygg_v56.py [--last]"
+ },
+ "filer": {
+  "regler_v56.jsonl.gz": {
+   "sha256": "df1bb6f05fd6be16d2fa1c0ff8700c3cdac530542f232655d9b6949ed43e5606",
+   "byte": 11150233,
+   "rader": 49932
+  },
+  "regler_v56_utanfor.jsonl.gz": {
+   "sha256": "65eee5ec4a40dff836cf3bb8634eb6a56deb1a42ff680200a47c31472ac8b630",
+   "byte": 911962,
+   "rader": 3980
+  },
+  "regler_v56_meta.json": {
+   "sha256": "1ea26de8ab34dff2be11fb35d9ee03024b9e70ab4f4487e377b13c902ddcfea0",
+   "byte": 932
+  },
+  "ANDRINGAR_v56.tsv": {
+   "sha256": "08b6fd1e5004c2ce3b4d7b1aa8d7e3c0c9fc53be737d42c2e88ce89c56354512",
+   "byte": 10268152,
+   "rader": 12733
+  },
+  "KONTROLL_v56.md": {
+   "sha256": "3a3a6fd59dfa12c96ca71066619a1825894749173c078d65dea2bba430a2407e",
+   "byte": 5898
+  },
+  "README.md": {
+   "sha256": "cba9fbf546ddf0bd055856c42ee15a66f87016e337978c115746072a5a5538e5",
+   "byte": 4271
+  },
+  "bygg_v56.py": {
+   "sha256": "aa8990e57d6442a506b80e123508eb7269aa6134217f5dd075652bf88ab4f9df",
+   "byte": 46040
+  }
+ },
+ "kontroller": {
+  "unika_id": 0,
+  "inga_omojliga_intervall": 0,
+  "giltig_ej_null": 0,
+  "inga_26A_utan_slutdatum": 0,
+  "a1_formatfel_utan_forbehall": 0,
+  "a2_felposition_efter_syntax": 0,
+  "a3_316_ingen_kontroll_z14_z15": 0,
+  "a4_ensamt_referensfel": 0,
+  "a5_e2se6a_aktuell_efter_overgang": 0,
+  "a6_bara_26A_utan_slutdatum": 0,
+  "a7_dubbel_utgava_utan_belagg": 0,
+  "a8_s19_utan_startdatum": 0,
+  "a9_z04a_260_tackning": 0,
+  "a10_rollbrist_skild_fran_faltfel": 0,
+  "luckor_har_rad": 0,
+  "varje_andring_har_post": 0,
+  "varje_post_har_kalla": 0,
+  "radantal": 0
+ },
+ "kontroller_ok": true,
+ "facit": {
+  "fil": "regler_v56.jsonl.gz",
+  "ta_med": [
+   "KÄLLA",
+   "HÄRLEDD",
+   "BESLUT",
+   "GRIDEX",
+   "LUCKA"
+  ],
+  "ta_inte_med": [
+   "INFO",
+   "PROV",
+   "UTANFÖR"
+  ],
+  "regel": "Som i v55: generatorn läser bara filerna ovan, kontrollerar sha256 och kräver last: true."
+ }
+}
