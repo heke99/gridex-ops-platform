@@ -5,6 +5,7 @@
 import type { Period, Regel, Utfall } from '../defineRule'
 import type { Instant } from '../tid'
 import * as frist from './frist'
+import * as matrisrad from './matrisrad'
 
 export type Utvarderare = {
   /** Kontrollerar regelns konfiguration och parametrar. Tom lista = giltig. */
@@ -15,6 +16,7 @@ export type Utvarderare = {
 
 const UTVARDERARE: Readonly<Record<string, Utvarderare>> = Object.freeze({
   frist: Object.freeze({ validera: frist.validera, utvardera: frist.utvardera }),
+  matrisrad: Object.freeze({ validera: matrisrad.validera, utvardera: matrisrad.utvardera }),
 })
 
 export function utvarderare(typ: unknown): Utvarderare | null {

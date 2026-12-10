@@ -1,0 +1,3 @@
+{"familj":["APERAK"],"kategori":"version","schema":"gridex-ediel-rules-compact-v1","regler":[
+{"b":"Använd fristående profil när anvisningen för originalfamiljen hänvisar dit. DELFOR och MSCONS har egna BGM-, serie- och textregler.","g":"APERAK – Per originalfamilj ⇒ Slå upp originalets familj och skilj från tillhörande PRODAT-/UTILTS-APERAK.","i":"V10","m":["APERAK"],"p":[{"a":{"falt":"X"},"d":"T 24.A r7","m":["V10"],"s":"HÄRLEDD"}],"s":"validering"}
+]}

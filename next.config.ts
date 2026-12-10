@@ -29,6 +29,11 @@ const nextConfig: NextConfig = {
       './node_modules/pdf-lib/**/*', './node_modules/@pdf-lib/**/*',
       './node_modules/pako/**/*', './node_modules/tslib/**/*', './node_modules/xlsx/**/*',
     ],
+    // Genererade Ediel-regler läses lat från filsystemet (lib/ediel/rules/generatedFs.ts)
+    // och importeras aldrig. Bara routes som läser genererade regler (regelkatalogen i
+    // admin) får filerna; en ny sådan route läggs till här. Utan filerna kastar registret
+    // ediel_rule_generated_unavailable (fail closed).
+    '/admin/ediel/**': ['./lib/ediel/rules/generated/*.json'],
   },
   // Keep the established Turbopack development server explicit when the
   // production-only webpack chunk hook below is present (Next 16).
