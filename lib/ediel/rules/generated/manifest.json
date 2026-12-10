@@ -23,52 +23,52 @@
     {
       "fil": "falt.prodat.02.json",
       "regler": 2018,
-      "sha256": "76bbcd6e4bf53d303787f6f8d60a998577edf78560c74c754915c0f007a31bef"
+      "sha256": "07c5491e6c8319584619ca1d3bc6aad2bb03ef68292ba219394a866565af41b0"
     },
     {
       "fil": "falt.prodat.03.json",
       "regler": 1876,
-      "sha256": "01bcc6670b95ece14022349cdcc959ceb73e3866e25e8cd8a91afaafc6a9c2d3"
+      "sha256": "2b755cd6213da13de301be53868caf28ed38951dc902ea4f75dea27748772048"
     },
     {
       "fil": "falt.prodat.04.json",
-      "regler": 1795,
-      "sha256": "8c5ca23229fd31ee85ce92b9c2f32b0e3bec73fd28eb51ff0511319228c444b7"
+      "regler": 1796,
+      "sha256": "820463a47188fb7ddb1d833fef5de08a0a844a03ca9c30ccee1fb997bf25b2d0"
     },
     {
       "fil": "falt.prodat.05.json",
-      "regler": 1686,
-      "sha256": "5b5adf62e941088367ef29a6e7ce36b46ac6b94d6155d5209e8ea2f26376bd58"
+      "regler": 1684,
+      "sha256": "48d24cc9c163a6c21d54af14347cc44f6239a97285757cd8f96c6e6754cf3ace"
     },
     {
       "fil": "falt.prodat.06.json",
       "regler": 1224,
-      "sha256": "71a0fce7955c22f7f0d7a882390f7253d5c66a16189e3776e295042bb51298b6"
+      "sha256": "18dc9c142125d047d207ce8920fe52513b8cc7e26b70a858084b3e9bcc69bf5b"
     },
     {
       "fil": "falt.prodat.07.json",
       "regler": 1986,
-      "sha256": "c9fd1c95e8f181c9bf5b1dd6d97fba15f3273878e1638198b9106b4f5167b67f"
+      "sha256": "b29ef2d6086e62c5c61398e706de970282c044de91a4c47565cc879ff2482352"
     },
     {
       "fil": "falt.prodat.08.json",
       "regler": 1609,
-      "sha256": "2478b02a718cadf521c5c0202c8c5166d657c69755b61be8ceb99a5d099dc7a6"
+      "sha256": "b1fbe8683263b379db85a2b5e75c99258d32948acaf4b5ce052fc952fce680f6"
     },
     {
       "fil": "falt.prodat.09.json",
       "regler": 1604,
-      "sha256": "83d9f4e4200dcc28d8dbedb550322ecbd0dea89d9120946ce68f701a6b465dbd"
+      "sha256": "a7916e41a302e88131998cb283778e3ad17b498d2e5a239aff06e88eacccbd5a"
     },
     {
       "fil": "falt.prodat.10.json",
-      "regler": 2156,
-      "sha256": "a91c90d9f7af1ef2bd6152b5303875f9552ac7c3dbd0d215d60e9735210595b0"
+      "regler": 2157,
+      "sha256": "15e881550b3c024b086fd4b51eb9db9059ca3f6f68f8eaf178cfc09992779806"
     },
     {
       "fil": "falt.prodat.11.json",
-      "regler": 1136,
-      "sha256": "dce48ca2ab9ccf1fad90c5a84bb87e1913237555f8d9f6c370b86f49e833a2a8"
+      "regler": 1134,
+      "sha256": "bceb6e3d32c94edad81fe38921be1fd97d19f2c5ae99546a69fd975cea287e44"
     },
     {
       "fil": "falt.utilts.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "9163ec4c750a47889d984b1b49eacc0833256b7bdd1b12f3debf91c4184fc9be"
+      "sha256": "3f5aba57fef4d9408102ed36fd60434aff0148917bb941830d76a050367ded52"
     }
   ],
   "generator": {
@@ -252,16 +252,16 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35118,
+    "antal": 35116,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
       "ankare": 8416,
-      "befintligt_id": 26702
+      "befintligt_id": 26700
     },
-    "matrisrader": 39934,
+    "matrisrader": 39932,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22340,
+      "falt": 22338,
       "frist": 16,
       "kodlista": 1477,
       "kvittens": 1048,
@@ -271,8 +271,8 @@
     "perioderPerSakerhet": {
       "BESLUT": 70,
       "GRIDEX": 963,
-      "HÄRLEDD": 7549,
-      "KÄLLA": 31344,
+      "HÄRLEDD": 7548,
+      "KÄLLA": 31343,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4252
@@ -600,6 +600,10 @@
       "regel": "PRODAT-MOTT-260-FORMAT"
     },
     {
+      "matrisId": "FK-PF-Z04D-319",
+      "regel": "PRODAT-MOTT-319-SKILD-FRAN-209"
+    },
+    {
       "matrisId": "FK-PF-Z04D-227",
       "regel": "PRODAT-MOTT-227-KUNDID"
     },
@@ -737,7 +741,11 @@
     },
     {
       "matrisId": "FK-PF-Z06E-227",
-      "regel": "PRODAT-MOTT-227-KUNDID"
+      "regel": "PRODAT-MOTT-227-Z06E-KRAV"
+    },
+    {
+      "matrisId": "FK-PF-Z06E-228",
+      "regel": "PRODAT-MOTT-227-Z06E-KRAV"
     },
     {
       "matrisId": "FK-PF-Z06E-233",
