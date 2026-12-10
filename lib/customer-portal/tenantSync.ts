@@ -19,6 +19,7 @@ import { ensureAuthorizationDocumentFromPowerOfAttorney } from '@/lib/legal/auth
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
+import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
 
 type JsonRecord = Record<string, unknown>
 
@@ -1466,12 +1467,27 @@ async function syncFacilityData(input: {
     const write = existing.data?.id
       ? await supabaseService.from('metering_points').update(mpPayload).eq('id', existing.data.id).eq('company_id', input.client.company_id)
       : await supabaseService.from('metering_points').insert(mpPayload).select('id').maybeSingle()
-    const ownerConflict = !existing.data?.id && (write.error as { code?: unknown } | null)?.code === '23505'
+    const duplicatePoint = !existing.data?.id && (write.error as { code?: unknown } | null)?.code === '23505'
+    // Steg 9: en ny kund på en mätpunkt som bolaget redan har flyttas till den nya
+    // kunden när den tidigare kundens leverans har slutat före inflyttningen.
+    const transfer = duplicatePoint
+      ? await transferMeteringPointToNewCustomer({
+        companyId: input.client.company_id, externalMeteringPointId: meteringPointId,
+        newCustomerId: input.identity.customer_id, newCustomerSiteId: siteId,
+        effectiveDate: clean(facility.move_in_date),
+      })
+      : null
+    if (transfer?.transferred) {
+      const moved = await supabaseService.from('metering_points').update(mpPayload)
+        .eq('id', transfer.meteringPointId).eq('company_id', input.client.company_id)
+      if (moved.error && !isMissingPortalSchemaError(moved.error)) throw moved.error
+    }
+    const ownerConflict = duplicatePoint && !transfer?.transferred
       && await openMeteringPointOwnerConflictTask({
         companyId: input.client.company_id, customerId: input.identity.customer_id, siteId, meteringPointId,
         apiClientId: input.client.id,
       })
-    if (write.error && !ownerConflict && !isMissingPortalSchemaError(write.error)) throw write.error
+    if (write.error && !ownerConflict && !transfer?.transferred && !isMissingPortalSchemaError(write.error)) throw write.error
     created = Boolean(!ownerConflict && !existing.data?.id && (write.data as { id?: string } | null)?.id)
   }
 

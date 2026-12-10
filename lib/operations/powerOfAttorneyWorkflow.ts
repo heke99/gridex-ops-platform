@@ -140,6 +140,8 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
       covers_metering_data?: boolean
       signed_scope_snapshot?: unknown
       metadata?: Record<string, unknown> | null
+      valid_from?: string | null
+      valid_to?: string | null
     } | undefined
     const requestedSignedScopes = Array.from(
       new Set(
@@ -198,8 +200,10 @@ export async function ensureAuthorizationScopeFromPowerOfAttorney(params: {
           covers_current_supplier_contract: immutableCoverage.coversCurrentSupplierContract,
           covers_metering_data: immutableCoverage.coversMeteringData,
           signed_scope_snapshot: immutableScopes,
-          valid_from: params.validFrom ?? null,
-          valid_to: params.validTo ?? null,
+          // Läkningen behåller den lagrade giltigheten när anroparen inte anger
+          // någon; den får aldrig göra en tidsbegränsad omfattning tillsvidare.
+          valid_from: params.validFrom ?? existing.valid_from ?? null,
+          valid_to: params.validTo ?? existing.valid_to ?? null,
           evidence_note: params.evidenceNote ?? 'Signerad fullmakt verifierad i kundkortet.',
           metadata,
           updated_by: params.actorUserId ?? null,
