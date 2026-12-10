@@ -138,5 +138,26 @@ try{
  assert.equal((await db.query(`select gridex_metering_method_changes.certification_basis_v1(m) result from ediel_messages m where id='${production}'`)).rows[0].result,null);checks++
  assert.equal(await sourceKind(request.mid),'agreement');checks++
  await rejects(`set role service_role;select gridex_metering_method_changes.certification_basis_v1(m) from ediel_messages m`,/permission denied/)
+ // Steg 11, TF-15: den gällande produktionsförkroppen (schema.sql, efter 20261001121001 och
+ // 20261123212700) får framåtmigreringen 20261212300300. Fixturen saknar ägarportarna för
+ // återställningsbryggan, så förkropparna skapas utan kontroll av tabeller och prövas på
+ // förfallodagen: den senare av mottagningsdag (SMTP-accept) + 40 och giltighetsdatum.
+ const schema=readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8')
+ const definition=prefix=>{const start=schema.indexOf(`CREATE FUNCTION ${prefix}`),body=schema.indexOf('AS $$',start);return 'CREATE OR REPLACE'+schema.slice(start+6,schema.indexOf('$$;',body+5)+3)}
+ await db.exec('set check_function_bodies=off')
+ for(const name of ['gridex_method_expectations.require_binding_v1(','gridex_method_expectations.mutate_before_requested_method_original_v1('])await db.exec(definition(name))
+ const tf15=readFileSync(new URL('../supabase/migrations/20261212300300_ediel_method_watch_later_of_receipt_and_validity.sql',import.meta.url),'utf8')
+ await db.exec(tf15);checks++
+ const newEdition=JSON.parse(tf15.match(/FROM \(SELECT '((?:[^']|'')*)'::jsonb value\) edition;/)[1].replaceAll("''","'"))
+ assert.equal(newEdition.projection.deadlineSource.editionHash,undefined);assert.deepEqual(newEdition.projection.deadlineSource,{ruleId:'Z06F-MATMETOD-FRIST'});checks++
+ const body=(await db.query("select prosrc from pg_proc where proname='mutate_before_requested_method_original_v1'")).rows[0].prosrc
+ assert.ok(body.includes(`source_version='${newEdition.sourceVersion}'`));checks++
+ const due=body.match(/due_day:=greatest\([^;]*;/)[0]
+ await db.exec(`create function pg_temp.tf15_due(accepted jsonb,cfg jsonb,day date) returns date language plpgsql as $$declare due_day date;begin ${due} return due_day;end$$`)
+ const dueFor=async(observedAt,validity)=>(await db.query(`select pg_temp.tf15_due(${json({observedAt})},${json(newEdition.projection)},'${validity}')::text d`)).rows[0].d
+ assert.equal(await dueFor('2026-12-10T09:00:00Z','2026-12-15'),'2027-01-19');checks++
+ assert.equal(await dueFor('2026-12-10T09:00:00Z','2027-03-01'),'2027-03-01');checks++
+ assert.equal(await dueFor('2026-12-10T23:30:00Z','2026-12-11'),'2027-01-20');checks++
+ await rejects(tf15,/tf15_prerequisite_changed|duplicate key/)
  console.log(`PASS ${checks} targeted TM40 PostgreSQL checks; synthetic immutable-owner boundaries, not native replay/authentic source proof`)
 }catch(error){console.error(error.message,error.where??'');process.exitCode=1}finally{await db.close()}
