@@ -230,6 +230,17 @@ export function splitReceivedInterchange(parsed: ParsedEdifactEnvelope): ParsedE
   return posts.length === interchange.messages.length ? posts : [parsed]
 }
 
+/** V2-BLANDADE: one company for every UNH (or none resolved at all) keeps the
+ * per-UNH path under that company; different companies, or a resolved company
+ * next to an unresolved UNH, is a mixed interchange. */
+export function planInterchangeTenantSplit(tenants: readonly { status: string; companyId: string | null }[]):
+  { kind: 'single'; companyId: string | null } | { kind: 'mixed'; companyIds: string[] } {
+  const companyIds = [...new Set(tenants.map(tenant => tenant.status === 'resolved' ? tenant.companyId : null).filter((id): id is string => Boolean(id)))]
+  const unresolved = tenants.some(tenant => tenant.status !== 'resolved' || !tenant.companyId)
+  if (companyIds.length > 1 || (companyIds.length === 1 && unresolved)) return { kind: 'mixed', companyIds }
+  return { kind: 'single', companyId: companyIds[0] ?? null }
+}
+
 export async function processInboundEmailMessage(input: {
   inboundEmailMessageId: string
   actorUserId?: string | null
@@ -501,13 +512,6 @@ export async function processInboundEmailMessage(input: {
 
   // Steg 8: ett original per UNH. The ombud-level service checks and CONTRL
   // plan above belong to the whole interchange; everything below is per UNH.
-  const processParsedOriginal = async (parsed: ParsedEdifactEnvelope): Promise<InboundProcessingOutcome> => {
-  // Miljöspärren: ett original i testmiljön lagras och kvitteras, men ger
-  // inga affärseffekter. Beslutet fattas här, en gång, och följer originalet.
-  const environmentGate = decideInboundEnvironmentGate(environment, {
-    allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects,
-  })
-
   const mailboxId =
     typeof row.ediel_mailbox_id === 'string'
       ? row.ediel_mailbox_id
@@ -516,7 +520,7 @@ export async function processInboundEmailMessage(input: {
         : mailbox?.id ?? null
   const mailboxAddress = mailbox?.mailbox ?? mailbox?.email_address ?? mailbox?.address ?? null
 
-  const tenant = await resolveTenantForInboundEdiel({
+  const resolvePostTenant = (parsed: ParsedEdifactEnvelope) => resolveTenantForInboundEdiel({
     existingCompanyId: trustedExistingCompanyId,
     // Only a company-owned mailbox is a (non-overriding) hint. The stored
     // row's company may come from the decrypting S/MIME certificate; a
@@ -527,6 +531,17 @@ export async function processInboundEmailMessage(input: {
     environment,
     parsed,
   })
+
+  const processParsedOriginal = async (parsed: ParsedEdifactEnvelope, resolvedTenant?: Awaited<ReturnType<typeof resolvePostTenant>>): Promise<InboundProcessingOutcome> => {
+  // Miljöspärren: ett original i testmiljön lagras och kvitteras, men ger
+  // inga affärseffekter. Beslutet fattas här, en gång, och följer originalet.
+  const environmentGate = decideInboundEnvironmentGate(environment, {
+    allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects,
+  })
+
+  // Steg 8: bolaget väljs en gång per UNH. A split interchange passes the
+  // tenant it already resolved for this UNH's own bytes.
+  const tenant = resolvedTenant ?? await resolvePostTenant(parsed)
 
   if (trustedExistingCompanyId && (tenant.status !== 'resolved' || tenant.companyId !== trustedExistingCompanyId)) {
     throw new Error('Test Center tenantbindning kunde inte verifieras efter parsning.')
@@ -775,8 +790,31 @@ export async function processInboundEmailMessage(input: {
 
   const posts = recovery || verifiedAcknowledgement || trustedExistingCompanyId ? [parsed] : splitReceivedInterchange(parsed)
   if (posts.length === 1) return processParsedOriginal(posts[0])
+  // V2-BLANDADE: each UNH is resolved on its own bytes before anything is
+  // written. The mail row is the physical interchange and binds one company
+  // (its originals must belong to the mail's company), so an interchange whose
+  // UNH belong to different companies, or to a company and an unresolved
+  // receiver, is never attributed to any of them: it is held unattributed with
+  // only per-UNH identities and hashes, and no company sees another's part.
+  const postTenants: Awaited<ReturnType<typeof resolvePostTenant>>[] = []
+  for (const post of posts) postTenants.push(await resolvePostTenant(post))
+  const split = planInterchangeTenantSplit(postTenants.map(tenant => ({ status: tenant.status, companyId: tenant.companyId })))
+  if (split.kind === 'mixed') {
+    await updateInboundEmailProcessingStatus({
+      inboundEmailMessageId: input.inboundEmailMessageId,
+      companyId: null,
+      status: 'manual_review',
+      matchStatus: 'interchange_split_mixed_tenants',
+      errorMessage: 'Interchanget innehåller meddelanden till olika bolag. Brevet tillskrivs inget bolag; varje UNH behöver ett eget bolagsbundet original.',
+      matchPayload: { classification: 'interchange_split_mixed_tenants', authorizesBusinessEffect: false, companyIds: split.companyIds,
+        originalsPerUnh: posts.map((post, index) => ({ index, messageFamily: post.messageFamily, messageCode: post.messageCode,
+          transactionReference: post.transactionReference, tenantStatus: postTenants[index].status, companyId: postTenants[index].companyId,
+          rawSha256: createHash('sha256').update(post.rawPayload, 'utf8').digest('hex') })) },
+    })
+    return { status: 'manual_review', companyId: null, parseResultId: null }
+  }
   const outcomes: InboundProcessingOutcome[] = []
-  for (const post of posts) outcomes.push(await processParsedOriginal(post))
+  for (const [index, post] of posts.entries()) outcomes.push(await processParsedOriginal(post, postTenants[index]))
   const companyId = outcomes.find(outcome => outcome.companyId)?.companyId ?? null
   const allProcessed = outcomes.every(outcome => outcome.status === 'processed')
   if (!allProcessed) {
