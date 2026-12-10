@@ -80,7 +80,9 @@ describe('ombud-level service checks of a received interchange', () => {
     const result = applyInboundServiceCheckModes(findings)
     expect(result.rejecting).toEqual([])
     expect(result.logged).toHaveLength(findings.length)
-    expect(Object.values(INBOUND_SERVICE_CHECK_MODES)).toEqual(Array(7).fill('logg'))
+    // Steg 8 del 2: A-UNB-DUBBLETT and F-SG5-999 are active; the other checks stay in logg.
+    expect(Object.entries(INBOUND_SERVICE_CHECK_MODES).filter(([, mode]) => mode === 'aktiv').map(([id]) => id).sort())
+      .toEqual(['A-UNB-DUBBLETT', 'F-SG5-999'])
   })
 })
 

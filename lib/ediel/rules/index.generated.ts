@@ -95,6 +95,7 @@ import regel_UTILTS_MOTT_506_KOD from './kodlista/UTILTS-MOTT-506-KOD'
 import regel_UTILTS_MOTT_511_7143 from './kodlista/UTILTS-MOTT-511-7143'
 import regel_UTILTS_MOTT_ERR_528_KOD from './kodlista/UTILTS-MOTT-ERR-528-KOD'
 import regel_ACK_FRIST_30MIN from './kvittens/ACK-FRIST-30MIN'
+import regel_CONTRL_FRIST_3MIN from './kvittens/CONTRL-FRIST-3MIN'
 import regel_MSG_U_E74 from './process/MSG-U-E74'
 import regel_MSG_U_S07 from './process/MSG-U-S07'
 import regel_PRODAT_ENERGIDELNING_FORMAGA from './process/PRODAT-ENERGIDELNING-FORMAGA'
@@ -197,6 +198,7 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_511_7143,
   regel_UTILTS_MOTT_ERR_528_KOD,
   regel_ACK_FRIST_30MIN,
+  regel_CONTRL_FRIST_3MIN,
   regel_MSG_U_E74,
   regel_MSG_U_S07,
   regel_PRODAT_ENERGIDELNING_FORMAGA,
@@ -211,13 +213,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '580f97191c64939ba9b04d7a79a93f14dfb343c0e0d13a8b82eb3c033b5ca506'
+export const EDIEL_RULE_EDITION_HASH = '53bbdcac34b48a7aba0b82ac4eef30533c40c48bca9c37ba0b43149e928e96b0'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '94d7bd6e9cd2c7ac1fa21b6733c157f1d5d2964e856a2fc006c307aaeeecd95b'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = 'c8a19c8a2fa788277e08e27974852e25c96e00180ed60ebc459b4092c0052c1e'
+export const EDIEL_RULE_FULL_DATA_HASH = '2c9de7129ceb540e94ec781b13bda3aa72fa4f8d07fc0ca1f3319e1f5e914f5a'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = 'fb33814c73d52b4598b61216a4ebf3a12481d40c664cae59f288cf01a36968ad'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'ab732456eacbb919cdf6917390722309dd35fa37636d98ebda264e4d21f8221a'

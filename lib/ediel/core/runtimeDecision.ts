@@ -35,6 +35,7 @@ import type {ProdatDiagnostic, ProdatProcessingDisposition} from '@/lib/ediel/pr
 
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { validateEdifactSyntax, type EdielSyntaxIssue } from '@/lib/ediel/core/syntaxValidator'
+import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
 import {
   buildCanonicalParsedPayload,
   parseCanonicalMessageRow,
@@ -457,9 +458,13 @@ export function resolveCanonicalRuntimeDecision(message:EdielMessageRow,facts:Ca
  * issuer owner. Explicit observed time and opaque source capabilities survive
  * that selection without caller-provided success facts. */
 function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts,options?:{receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext;deferUtiltsRuntime?:boolean;receivedReportingContext?:ReceivedZ14ReportingContext;receivedReportingActorUserId?:string;ownSourceReadingContext?:ProdatOwnSourceReadingContext|null;ownSourceReadingActorUserId?:string;ownZ10SourceReadingContext?:ProdatZ10OwnSourceReadingContext|null;ownZ10SourceReadingActorUserId?:string;receivedZ04HAddressContext?:ReceivedZ04HAddressContext|null;receivedZ04HAddressActorUserId?:string}):CanonicalRuntimeDecision {
-  const syntax = message.message_standard === 'edifact'
+  const validated = message.message_standard === 'edifact'
     ? validateEdifactSyntax({ ...message, status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null })
     : { ok: true, issues: [], declaredUntCount: null, actualMessageSegmentCount: null }
+  // Steg 8: an active ombud-level service rejection (e.g. F-SG5-999) is a syntax
+  // rejection here too, so the decision stops before any application or business owner.
+  const syntax = message.message_standard === 'edifact' && message.direction === 'inbound'
+    ? withActiveInboundServiceRejections(validated, message.raw_payload) : validated
   let canonical: CanonicalEdielMessage
   try {
     canonical = parseCanonicalMessageRow(message)

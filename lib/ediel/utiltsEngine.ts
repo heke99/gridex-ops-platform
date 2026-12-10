@@ -1240,7 +1240,19 @@ function withRegelMatning(message: EdielMessageRow, runtime: UtiltsRuntimeResult
   return loggade.length ? { ...runtime, regelMatning: loggade } : runtime
 }
 
+// Steg 8 (mätning): how many full UTILTS runtime evaluations a received message
+// gets. Guide-only candidate passes are not counted. Bounded, process-local.
+const utiltsRuntimeInvocations = new Map<string, number>()
+export function utiltsRuntimeInvocationCount(messageId: string): number { return utiltsRuntimeInvocations.get(messageId) ?? 0 }
+export function resetUtiltsRuntimeInvocationCounts(): void { utiltsRuntimeInvocations.clear() }
+function countUtiltsRuntimeInvocation(message: EdielMessageRow, options?: UtiltsRuntimeReferenceOptions): void {
+  if (options?.guideOnly || typeof message?.id !== 'string') return
+  if (utiltsRuntimeInvocations.size >= 10000 && !utiltsRuntimeInvocations.has(message.id)) utiltsRuntimeInvocations.clear()
+  utiltsRuntimeInvocations.set(message.id, (utiltsRuntimeInvocations.get(message.id) ?? 0) + 1)
+}
+
 export function runUtiltsRuntimeForMessage(message:EdielMessageRow,options?:UtiltsRuntimeReferenceOptions):UtiltsRuntimeResult {
+  countUtiltsRuntimeInvocation(message, options)
   const evaluated = runUtiltsRuntimeForMessageCore(message, options)
   const runtime = withRegelMatning(message, options?.canonicalPolicy && !options.guideOnly && options.holdSg11FormatReview
     ? applyE66Sg11FormatReview(message, evaluated, options.canonicalPolicy)

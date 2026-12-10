@@ -14,7 +14,7 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Incheckat facit: hashen över alla utdata (utgåvans hash ersatt med en
 // platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
 // Steg 7: 27.A-perioder för PRODAT-reglerna och PRODAT-ENERGIDELNING-FORMAGA.
-const FACIT = '51f3658f55a6a40aae386e5f9c0339b147a3efe10b0bcc7ad15e2c096a129bb0'
+const FACIT = 'd61260f5bc8fe48ae988f4c5e781e127b03faa957ad1c7a26ad885de4444eff8'
 
 type Korning = {
   hash: string
@@ -46,8 +46,8 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.miljo.tz, 'TZ ska slå igenom i underprocessen').toBe(vantad)
       expect(korning.stubbar, `${korning.tz}: stubbarna ska vara aktiva`).toBe(true)
       expect(korning.nondeterministic, `${korning.tz} ${korning.sprak}: en klock- eller slumpkälla anropades`).toBe(false)
-      expect(korning.antal).toBe(7476)
-      expect(korning.lyckade).toBe(5921)
+      expect(korning.antal).toBe(7532)
+      expect(korning.lyckade).toBe(5977)  // +56 / +56 för CONTRL-FRIST-3MIN (steg 8 del 2)
       // Hela steg 6-registret (spår A, 6a, 6b och 6c tillsammans). Förväntade fel: tom tidpunkt i
       // fakta, zonlös tid, datum utan giltig period (BRP-BORTFALL-FRIST och UPPSAGNING-ANMALAN-FRIST
       // gäller först från 2027-01-01, PRODAT-VERSION-SAND och PRODAT-VERSION-MOTTAG från 2026-04-01,

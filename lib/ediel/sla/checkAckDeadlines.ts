@@ -1,6 +1,7 @@
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { supabaseService } from '@/lib/supabase/service'
 import { inboundAckTimerCompletion } from '@/lib/ediel/sla/ackTimerCompletion'
+import { TECHNICAL_CONTRL_TIMER_TYPES } from '@/lib/ediel/sla/ackTimerTypes'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 function compareAckTime(left: string, right: string): number {
@@ -109,7 +110,7 @@ export async function checkAckDeadlines(params: {
     if (sourceError) { reportReadFailure(row, 'source', sourceError); continue }
     const source = sourceByKey.get(sourceKey)
     if (!source) continue
-    const technicalContrl = row.timer_type === 'contrl_due'
+    const technicalContrl = TECHNICAL_CONTRL_TIMER_TYPES.has(String(row.timer_type))
     // Only PRODAT application completion reads the sent ACK bytes.
     const physicalProdatAperak = source.message_family === 'PRODAT' && row.timer_type === 'aperak_due'
     const columns = 'id,company_id,environment,related_message_id,direction,status,message_sent_at,message_family,ack_outcome,validation_report'

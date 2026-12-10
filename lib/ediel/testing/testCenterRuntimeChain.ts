@@ -3,6 +3,7 @@ import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { processInboundUtiltsMessageByCanonicalPolicy } from '@/lib/ediel/flows/utiltsInboundPolicyProcessor'
 import { supabaseService } from '@/lib/supabase/service'
+import { decideTestMarkedBusinessEffects } from '@/lib/ediel/inbound/environmentGate'
 import {
   assertTestCenterRuntimeMessage,
   normalizeTestCenterBillingMonth,
@@ -236,6 +237,27 @@ async function verifyInvoiceGraph(input: {
   }
 }
 
+async function readTestMarkedScope(input: { companyId: string; customerId: string; siteId: string | null; meteringPointId: string | null }) {
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: bolagsregistret har ingen company_id; raden läses per id för operating_environment.
+  const company = await supabaseService.from('companies').select('id,operating_environment').eq('id', input.companyId).maybeSingle()
+  if (company.error) throw company.error
+  const customer = await supabaseService.from('customers').select('id,is_test_data')
+    .eq('company_id', input.companyId).eq('id', input.customerId).maybeSingle()
+  if (customer.error) throw customer.error
+  const marked = async (table: 'customer_sites' | 'metering_points', id: string | null) => {
+    if (!id) return null
+    const row = await supabaseService.from(table).select('id,is_test_data').eq('company_id', input.companyId).eq('id', id).maybeSingle()
+    if (row.error) throw row.error
+    return (row.data as { is_test_data?: boolean | null } | null)?.is_test_data === true
+  }
+  return {
+    companyOperatingEnvironment: (company.data as { operating_environment?: string | null } | null)?.operating_environment ?? null,
+    customerIsTestData: (customer.data as { is_test_data?: boolean | null } | null)?.is_test_data === true,
+    siteIsTestData: await marked('customer_sites', input.siteId),
+    meteringPointIsTestData: await marked('metering_points', input.meteringPointId),
+  }
+}
+
 /**
  * Runs the real canonical UTILTS -> normalized metering -> production billing
  * underlay -> locked pricing -> invoice preparation chain. Every stage is
@@ -254,6 +276,14 @@ export async function runTestCenterMeteringToInvoiceChain(
   const before = await getEdielMessageById(edielMessageId)
   if (!before) throw new Error('Test Center hittade inte valt Ediel-meddelande.')
   assertTestCenterRuntimeMessage({ message: before, companyId, customerId })
+
+  // Steg 8: the direct S2 call goes through the environment gate. Only a
+  // company, customer, facility and metering point marked as test may get
+  // business rows; anything else is stored and acknowledged only.
+  const gate = decideTestMarkedBusinessEffects(before, await readTestMarkedScope({ companyId, customerId,
+    siteId: typeof before.site_id === 'string' ? before.site_id : null,
+    meteringPointId: typeof before.metering_point_id === 'string' ? before.metering_point_id : null }))
+  if (gate) throw new Error('Test Center runtime stoppades av miljöspärren: bolag, kund, anläggning och mätpunkt måste vara märkta som test.')
 
   const processed = await processInboundUtiltsMessageByCanonicalPolicy({
     actorUserId,

@@ -188,6 +188,7 @@ function coordinator() {
   const context = vm.createContext({ Error, Set, Map, Object, Array, String, Boolean, Promise, Date, JSON, createHash,
     supabaseService: io, validateEdifactSyntax, tokenizeEdifact, segmentComposite, prodatRegisterGroups, readOutboundAckOriginals,
     assertEdielTenantActor, EdielExecutionFailure, inboundBusinessEffectsSuppressed, withActiveInboundServiceRejections, ensureActorUserId: (actor: string) => actor,
+    findInboundInterchangeReuseForMessage: async () => [],
     getEdielMessageById: async () => structuredClone(tables.ediel_messages.find(row => row.id === own.source)),
     applyInboundProdatZ02ToCustomerInfoRequest, applyInboundProdatZ14ToMeteringPermission: async () => ({ applied: false }),
     readEdielTechnicalSourceEndpoint: async () => null, hasReceivedProdatHeaderRejection: () => false,

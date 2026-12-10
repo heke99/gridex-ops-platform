@@ -44,6 +44,35 @@ export function decideInboundEnvironmentGate(
   })
 }
 
+/** Test markings of the rows a Test Center import would write business rows for. */
+export type TestMarkedScope = Readonly<{
+  /** companies.operating_environment */
+  companyOperatingEnvironment: string | null | undefined
+  customerIsTestData: boolean | null | undefined
+  /** customer_sites.is_test_data of the message's facility, when one is linked. */
+  siteIsTestData?: boolean | null
+  /** metering_points.is_test_data of the message's metering point, when one is linked. */
+  meteringPointIsTestData?: boolean | null
+}>
+
+/**
+ * The environment gate for a direct S2 call (Test Center import). The stored
+ * S1 gate suppresses business effects for every test original; a direct call
+ * may pass it only when the company and every linked customer, facility and
+ * metering point is marked as test. Anything unknown keeps the gate closed.
+ */
+export function decideTestMarkedBusinessEffects(
+  message: { environment?: string | null },
+  scope: TestMarkedScope,
+): InboundEnvironmentGate | null {
+  const markedTest = message.environment === 'test'
+    && scope.companyOperatingEnvironment === 'test'
+    && scope.customerIsTestData === true
+    && scope.siteIsTestData !== false
+    && scope.meteringPointIsTestData !== false
+  return markedTest ? null : decideInboundEnvironmentGate(message.environment)
+}
+
 /** Stored marker for the original's validation report. */
 export function inboundEnvironmentGateReport(gate: InboundEnvironmentGate | null | undefined): Record<string, unknown> {
   return gate ? { [INBOUND_ENVIRONMENT_GATE_KEY]: { ...gate } } : {}

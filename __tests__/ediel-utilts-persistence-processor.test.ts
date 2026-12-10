@@ -852,3 +852,23 @@ it('internal persistence failure holds even the certified forced-positive ACK pl
   expect(io.meter).not.toHaveBeenCalled(); expect(io.bill).not.toHaveBeenCalled()
   expect(io.findOutbound).not.toHaveBeenCalled(); expect(io.complete).not.toHaveBeenCalled()
 })
+
+// ediel-defect: steg 8 (UTILTS-runtime körs en gång i S2:s effektväg, mätt med räknare)
+it('steg 8 measurement: the S2 effect path counts its full UTILTS runtime evaluations per received message', async () => {
+  const { utiltsRuntimeInvocationCount, resetUtiltsRuntimeInvocationCounts } = await import('@/lib/ediel/utiltsEngine')
+  const message = incoming(false, true, '2026-10-01')
+  message.message_code = 'S01'; message.application_reference = '23-DDK-S01-S'
+  message.customer_id = null; message.site_id = null; message.metering_point_id = null
+  message.raw_payload = s01ObjectAndAggregate(message, 'object-first')
+  io.get.mockResolvedValue(declaredTestSource(message)); results = undefined
+  resetUtiltsRuntimeInvocationCounts()
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const count = utiltsRuntimeInvocationCount(message.id)
+  console.info(`[steg8-matning] utilts_runtime_invocations=${count}`)
+  // Before steg 8: 3 (provisional + final in the effect path, plus the shadow
+  // decideUtiltsResponse in the automation pipeline). The shadow is gone (its
+  // own count is 0, see simulation-track4-10); the provisional pass before
+  // business matching remains and is a measured follow-up.
+  expect(count).toBe(2)
+})

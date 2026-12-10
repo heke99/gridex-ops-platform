@@ -2,9 +2,11 @@
 // Legacy inbound updater: a late positive APERAK or CONTRL after Z04 keeps the
 // confirmed request and its Z04 payload, and completes the Z03 ACK columns.
 // Declared ports: in-memory Supabase tables, tenant actor, reception and duplicate lookups.
-// edielInboundProcessor routes every CONTRL/APERAK to the canonical updater; these
-// legacy branches are only reachable by direct callers. The physical intake
-// projection and direct consumer must agree with the canonical ACK outcome.
+// edielInboundProcessor routes every CONTRL/APERAK to the canonical updater.
+// Steg 8 (en kvittenstillämpare): the legacy CONTRL/APERAK branches of the
+// transport stage are removed; a direct call is refused before any write. The
+// late-ACK behaviour is proven on the one applier (ediel-sc-036-late-ack-after-z04).
+// The physical intake projection must agree with the canonical ACK outcome.
 import {beforeEach,expect,it,vi} from 'vitest'
 const db=vi.hoisted(()=>({rows:{} as Record<string,Record<string,unknown>[]>,tasks:[] as Record<string,unknown>[]}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
@@ -53,25 +55,20 @@ beforeEach(()=>{db.tasks=[];db.rows={
  ediel_messages:[{id:'z03-out',company_id:'company',environment:'test',direction:'outbound',outbound_request_id:'outbound-1',message_code:'Z03',status:'sent'}],
  ediel_message_events:[],inbound_mail_tasks:[]}})
 
-it.each(['APERAK','CONTRL'] as const)('legacy updater: a late positive %s after Z04 keeps the confirmed request and completes the Z03 ACK columns',async family=>{
- await run(family)
- expect(db.rows.outbound_requests[0]).toMatchObject({status:'confirmed',response_payload:{z04:'kept'}})
- expect(db.rows.supplier_switch_requests[0].status).toBe('accepted')
- const z03=db.rows.ediel_messages.find(r=>r.id==='z03-out')!
- expect(z03).toMatchObject({ack_outcome:'positive',failed_at:null})
- expect(family==='APERAK'?z03.aperak_status:z03.contrl_status).toBe('accepted')
-})
-it('legacy updater: before any business response the positive APERAK still records application acceptance',async()=>{
- db.rows.outbound_requests[0]={...db.rows.outbound_requests[0],status:'sent',response_payload:null}
- await run('APERAK')
- expect(db.rows.outbound_requests[0].status).toBe('application_accepted')
+it.each(['APERAK','CONTRL'] as const)('one ACK applier: the transport stage refuses a direct %s before any write',async family=>{
+ const before=JSON.stringify(db.rows)
+ await expect(run(family)).rejects.toThrow('ediel_inbound_ack_has_one_applier')
+ expect(JSON.stringify(db.rows)).toBe(before)
+ expect(db.tasks).toEqual([])
 })
 
 it.each([
  {name:'PRODAT ERC100',options:{erc:['100']},outcome:'positive'},
- {name:'PRODAT processed rejection',options:{erc:['9']},outcome:'negative'},
- {name:'PRODAT mixed object results',options:{erc:['100','9']},outcome:'negative'},
- {name:'PRODAT whole rejection',options:{erc:['9'],functionCode:'27'},outcome:'negative'},
+ {name:'PRODAT processed rejection',options:{erc:['42']},outcome:'negative'},
+ {name:'PRODAT mixed object results',options:{erc:['100','40']},outcome:'negative'},
+ {name:'PRODAT whole rejection',options:{erc:['41'],functionCode:'27'},outcome:'negative'},
+ // G2-D-ACK-ERC-KATALOG: a code outside 40/41/42/100 is invalid, never a rejection.
+ {name:'PRODAT ERC outside the catalogue',options:{erc:['9']},outcome:'invalid'},
  {name:'UTILTS312',options:{utiltsCode:'312'},outcome:'positive'},
  {name:'UTILTS313',options:{utiltsCode:'313'},outcome:'negative'},
  {name:'PRODAT missing ERC',options:{erc:[]},outcome:'invalid'},
@@ -94,17 +91,6 @@ it.each([
 ])('invalid physical ACK cannot reach legacy direct acceptance or any persistence/effects %#',async options=>{
  const parsed=aperak(options);expect(classifyCanonicalInboundAck(parsed).outcome).toBe('invalid')
  const before=JSON.stringify(db.rows)
- await expect(applySafeInboundStatusUpdate(input(parsed))).rejects.toThrow('ediel_inbound_aperak_invalid')
+ await expect(applySafeInboundStatusUpdate(input(parsed))).rejects.toThrow('ediel_inbound_ack_has_one_applier')
  expect(JSON.stringify(db.rows)).toBe(before)
-})
-
-it.each([['APERAK','application_rejected'],['CONTRL','syntax_rejected'],['APERAK','syntax_rejected']] as const)('legacy updater: a later positive %s never degrades %s and opens a conflict task',async(family,status)=>{
- Object.assign(db.rows.outbound_requests[0],{status,acknowledged_at:null,failed_at:'2026-10-03T12:00:00Z'})
- Object.assign(db.rows.ediel_messages[0],{ack_outcome:'negative',aperak_status:'rejected'})
- await run(family)
- expect(db.rows.outbound_requests[0]).toMatchObject({status,acknowledged_at:null,failed_at:'2026-10-03T12:00:00Z',response_payload:{z04:'kept'}})
- expect(db.rows.ediel_messages.find(r=>r.id==='z03-out')).toMatchObject({ack_outcome:'negative',aperak_status:'rejected'})
- expect(db.rows.supplier_switch_requests[0].status).toBe('accepted')
- expect(db.tasks).toEqual([expect.objectContaining({companyId:'company',taskType:'ediel_inbound_ack_conflict',priority:'urgent'})])
- expect(db.rows.inbound_email_messages[0]).toMatchObject({processing_status:'manual_review',match_status:'ack_outcome_conflict'})
 })

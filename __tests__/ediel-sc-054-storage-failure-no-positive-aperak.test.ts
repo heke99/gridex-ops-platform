@@ -178,9 +178,11 @@ describe('SC-054 storage failure blocks the positive APERAK',()=>{
    // Before due: the real sweep finds no completion and emits nothing for the APERAK timer.
    vi.setSystemTime(new Date(dueAt-11*60_000))
    const before=await checkAckDeadlines({actorUserId:UTILTS_FIXTURE_ACTOR,companyId:company})
-   expect(before).toEqual({warning:0,critical:0,expired:0,updated:0,readFailures:[],unboundTimers:null})
+   // Steg 8 (A-KVITTENSKLOCKOR): the 3-minute normal CONTRL clock and the sender
+   // clock have their own, earlier due times; only the APERAK timer is judged here.
+   expect(before).toMatchObject({readFailures:[],unboundTimers:null})
    expect(timer.status).toBe('open')
-   expect(sweepEvents()).toEqual([])
+   expect(sweepEvents().filter(row=>(row.payload as {timerType?:string}|null)?.timerType==='aperak_due')).toEqual([])
    // After due: the timer expires (overdue) and an error event records it.
    vi.setSystemTime(new Date(dueAt+1))
    const after=await checkAckDeadlines({actorUserId:UTILTS_FIXTURE_ACTOR,companyId:company})

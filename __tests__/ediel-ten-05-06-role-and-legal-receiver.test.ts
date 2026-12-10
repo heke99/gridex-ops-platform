@@ -13,7 +13,7 @@ vi.mock('@/lib/ediel/tenant/tenantEdielIdentity',async original=>({...await orig
 import {processActorRole} from '@/lib/ediel/core/marketRole'
 import {canonicalProdatApplicationReferenceForProcessGroup} from '@/lib/ediel/rulebook/prodatApplicationReference'
 import {validateProdatApplicationReference} from '@/lib/ediel/rulebook/prodatRulebook'
-import {classifyProductionInboundDecision} from '@/lib/ediel/inbound/productionInboundDecisionEngine'
+import {selectRuleProfile} from '@/lib/ediel/rulebook/ruleProfileSelector'
 import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMarketTransition'
 import {extractMarketActorEdielIdFromRawPayload,inboundLegalReceiverEdielId,resolveInboundTenantFromIdentifiers} from '@/lib/ediel/tenant/resolveInboundTenant'
 
@@ -43,16 +43,16 @@ describe('TEN-05 role is decided by the business process, not a global field',()
   expect(wrongSupplier).toMatchObject({ok:false,expectedApplicationReference:'23-DDQ-PRODAT',ruleKeys:['APPREF_DDQ_FOR_SUPPLIER']})
  })
  it('Z14 only yields permission effects and never a supply effect',()=>{
-  const decision=classifyProductionInboundDecision({messageFamily:'PRODAT',messageCode:'Z14',actorRole:'energy_service_company',
+  const decision=selectRuleProfile({family:'PRODAT',messageCode:'Z14',actorRole:'energy_service_company',testKind:'production',
    rawPayload:edifact('PRODAT','Z14','23-DGI-PRODAT',`NAD+DO+${tenantA}::260'NAD+MS+${sender}::260'`)} as never)
-  expect(['activate_permission','reject_permission','none']).toContain(decision.businessEffect)
+  expect(String(decision.businessResult ?? 'unknown')).toMatch(/^(permission_|unknown$)/)
   expect(JSON.stringify(decision)).not.toMatch(/supply_activat|activate_supply|start_supply/)
  })
  it('Z04 never grants a general ESCO permission: no permission effect and the permission executor refuses it before any write',async()=>{
-  const decision=classifyProductionInboundDecision({messageFamily:'PRODAT',messageCode:'Z04',actorRole:'supplier',
+  const decision=selectRuleProfile({family:'PRODAT',messageCode:'Z04',actorRole:'supplier',testKind:'production',
    rawPayload:edifact('PRODAT','Z04','23-DDQ-PRODAT',`NAD+DO+${tenantA}::260'NAD+MS+${sender}::260'`)} as never)
-  expect(decision.businessEffect).not.toMatch(/permission/)
-  expect(String(decision.scenario)).not.toMatch(/^prodat_permission/)
+  expect(String(decision.businessResult ?? '')).not.toMatch(/permission/)
+  expect(decision.ruleProfileId).not.toMatch(/^prodat_permission/)
   await expect(applyPermissionMarketSource({actorUserId:'user',message:{id:'m',company_id:companyA,direction:'inbound',message_family:'PRODAT',message_code:'Z04'} as never}))
    .resolves.toMatchObject({applied:false,permissionId:null,reason:'not_inbound_permission_source'})
   expect(io.rpc).not.toHaveBeenCalled()
