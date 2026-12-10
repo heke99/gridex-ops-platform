@@ -104,9 +104,14 @@ READER_SCOPE_BY_SCHEMA = {
     '7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
     # Genuine CI capture 3dc52c4c (PR #1363 head 023dc52b2, run 48509301025) = 7c99ca55 with the permissive
-    # SELECT policy of 21 company tables swapped by 20261210100000; same reader scope.
+    # SELECT policy of 21 company tables swapped by 20261210100000. One of them, public.ediel_messages, is in
+    # this scope, so the digest differs from 4613b959 by exactly that reviewed pair: POLICY
+    # gridex_perf_authenticated_select_v1 ... USING (true) is gone and POLICY ediel_messages_company_select_v1
+    # FOR SELECT TO authenticated with the predicate of tenant_lifecycle_select_guard is new. Tables, ACLs, row
+    # security, schemas, default ACLs and the reader functions are identical. Bound to this capture only;
+    # __tests__/ediel-db01-reader-scope-pin.test.ts recomputes it from supabase/schema.sql.
     '3dc52c4cc63342421810a6a8533fac86f6cd847251e4d2ac08b09658d752aa15':
-        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+        'a41c891c07be4dca1662a2486f835d6822b808a3c69598083b9179d2d22f88ca',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
