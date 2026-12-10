@@ -9,16 +9,19 @@ import edielRuleTracedRoutes from "./scripts/ediel-rule-traced-routes.json";
 const edielBuildIdentity = computeEdielBuildIdentity(process.cwd());
 
 // Genererade Ediel-regler läses lat från filsystemet (lib/ediel/rules/generatedFs.ts) och
-// importeras aldrig. Bara routes som når regelregistrets fältkrav (lib/ediel/rulebook/faltkrav.ts)
-// enligt importgrafen får filerna; listan skrivs och kontrolleras av
-// scripts/ediel-rule-route-tracing.cjs (--write / --check). Utan filerna kastar registret
-// ediel_rule_generated_unavailable (fail closed). Ingen route-glob för alla routes.
+// importeras aldrig. Regelkatalogen i admin får alla filer. Routes som når regelregistrets
+// fältkrav (lib/ediel/rulebook/faltkrav.ts) enligt importgrafen får bara det fältkraven läser:
+// falt.*.json och index.json. Listan skrivs och kontrolleras av scripts/ediel-rule-route-tracing.cjs.
+// Utan filerna kastar registret ediel_rule_generated_unavailable (fail closed).
+// Ingen route-glob för alla routes.
 const EDIEL_RULE_FILES = "./lib/ediel/rules/generated/*.json";
+const EDIEL_FALT_FILES = ["./lib/ediel/rules/generated/falt.*.json", "./lib/ediel/rules/generated/index.json"];
 const routeGlob = (route: string) => route.replace(/[[\]().*?+!{}]/g, (tecken) => `\\${tecken}`);
 const edielRuleTracing: Record<string, string[]> = {
   // Regelkatalogen i admin läser registret direkt.
   "/admin/ediel/**": [EDIEL_RULE_FILES],
-  ...Object.fromEntries(edielRuleTracedRoutes.routes.map((route) => [routeGlob(route), [EDIEL_RULE_FILES]])),
+  ...Object.fromEntries(edielRuleTracedRoutes.routes.filter((route) => !route.startsWith("/admin/ediel/") && route !== "/admin/ediel")
+    .map((route) => [routeGlob(route), EDIEL_FALT_FILES])),
 };
 const manualMailWorkerFiles = [
   "./lib/inbound-mail/manualMailDocumentParserWorker.cjs",

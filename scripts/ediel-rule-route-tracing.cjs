@@ -23,6 +23,8 @@ const path = require('node:path')
 const ROOT = path.resolve(__dirname, '..')
 const TARGET = 'lib/ediel/rulebook/faltkrav.ts'
 const GENERATED_GLOB = './lib/ediel/rules/generated/*.json'
+/** Det fältkraven läser: fältfilerna och indexet. */
+const FALT_GLOBS = ['./lib/ediel/rules/generated/falt.*.json', './lib/ediel/rules/generated/index.json']
 const ROUTE_FILE = /^(page|route|layout|default|template|not-found|error|loading)\.(ts|tsx|js|jsx)$/
 const EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.cjs', '.mjs']
 const IMPORT = /(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s+['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)/g
@@ -53,13 +55,15 @@ function importsOf(root, file, cache) {
 }
 
 /** Filer som når målet: omvänd sökning över hela grafen från app/, lib/ och components/. */
-function reaching(root, target) {
+function reaching(root, target, utan = null) {
   const cache = new Map()
   const memo = new Map()
   const goal = path.join(root, target)
+  const stopp = utan ? path.join(root, utan) : null
   const visit = (file, stack) => {
     if (memo.has(file)) return memo.get(file)
     if (file === goal) return true
+    if (file === stopp) return false
     if (stack.has(file)) return false
     stack.add(file)
     let hit = false
@@ -97,11 +101,16 @@ function routesReachingFaltkrav(root = ROOT) {
   return [...new Set(routeFiles(root).filter((f) => hits(f)).map((f) => routePath(root, f)))].sort()
 }
 
+// Utanför lib/ediel/rules och faltkrav.ts läser koden bara handskrivna regler
+// (rulesForStage med ursprung: 'handskriven'), som inte rör de genererade filerna.
+// faltkrav.ts läser bara kategorin falt: filerna falt.*.json och index.json.
+// __tests__/ediel-rule-route-tracing.test.ts håller den gränsen.
+
 const LIST = 'scripts/ediel-rule-traced-routes.json'
 
 function listText(root) {
   return `${JSON.stringify({
-    description: `Routes vars importgraf når ${TARGET}. next.config.ts spårar ${GENERATED_GLOB} till dem. Skrivs av: node scripts/ediel-rule-route-tracing.cjs --write`,
+    description: `Routes vars importgraf når ${TARGET}. next.config.ts spårar lib/ediel/rules/generated/falt.*.json och index.json till dem. Skrivs av: node scripts/ediel-rule-route-tracing.cjs --write`,
     routes: routesReachingFaltkrav(root),
   }, null, 2)}\n`
 }
@@ -113,7 +122,7 @@ function check(root = ROOT) {
   return fs.readFileSync(file, 'utf8') === listText(root) ? [] : [`${LIST} är inte aktuell; kör node scripts/ediel-rule-route-tracing.cjs --write`]
 }
 
-module.exports = { TARGET, GENERATED_GLOB, LIST, routesReachingFaltkrav, check }
+module.exports = { TARGET, GENERATED_GLOB, FALT_GLOBS, LIST, routesReachingFaltkrav, check }
 
 if (require.main === module) {
   if (process.argv.includes('--write')) {
