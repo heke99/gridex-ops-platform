@@ -5,7 +5,7 @@ The Gridex E2E suite is a release certificate for the complete OPS platform. It 
 ## Runner modes
 
 - `smoke`: fast release guard on pull requests. Includes whole-project surface inventory, migrations, tenancy, intake, EDIEL, metering, billing, portal/API, RBAC and typecheck.
-- `full` runs the smoke checks and adds database drift and readiness, contracts, legal and power of attorney, facility workflows, EDIEL ACK and message guards, automation, communications, OpenAPI compatibility and runtime parity, dependency audit and a production build.
+- `full` runs the smoke checks and adds static database runtime-readiness and local migration checksum integrity (native schema and applied-ledger parity are not checked here), contracts, legal and power of attorney, facility workflows, EDIEL ACK and message guards, automation, communications, OpenAPI compatibility and runtime parity, lint, unit and integration tests, dependency audit and a production build.
 - `runtime`: mutating fresh-tenant staging journey. Requires explicit staging opt-ins and uses lifecycle tombstones instead of hard deleting operational history.
 - `real`: read-only persistent real-test-customer graph check using protected GitHub staging secrets. It refuses production and refuses outbound traffic.
 - `all` on the local CLI combines the checks from `full`, `runtime` and `real`. The staging checks require their environment and fixture configuration.
@@ -25,7 +25,16 @@ The **Gridex full E2E** workflow chooses jobs by event and, for manual runs, by 
 | Push to `main` | — | `coverage`, `full` |
 | Schedule | — | `full`, `runtime-staging`, `real-customer-staging`, `nightly-release-certificate` |
 
-The `manual-all-evidence` job checks the three job outcomes and the current-attempt execution receipts against the producer and consumer repository and ID, event commit, checkout tree, attempt and file hashes. `MANUAL_GATES_PASSED` applies to those three jobs. The receipt lists separate jobs whose evidence must be collected on the release candidate. Its `full` runner includes the smoke checks. The standalone smoke job, V8 coverage and each release certificate have their own job results and artifacts under the conditions above.
+The `smoke` and `full` jobs both run the executable PROJECT_E2E P0 contract before the runner. V8 coverage runs only on pull requests and pushes to `main`. It runs Vitest V8 coverage, records the Ediel document integrity separately and enforces the coverage ratchet against `config/coverage-baseline.json`. Manual and scheduled runs have no coverage job.
+
+The `manual-all-evidence` job checks the three job outcomes and the current-attempt execution receipts against the producer and consumer repository and ID, event commit, checkout tree, attempt and file hashes. `MANUAL_GATES_PASSED` applies to those three jobs only. The receipt's `separateEvidenceRequired` list names `smoke`, `coverage`, `pr-certificate`, `nightly-release-certificate` and `staging-quality-certificate`, whose evidence must be collected separately on the release candidate. Its `full` runner includes the smoke checks. The standalone smoke job, V8 coverage and each release certificate have their own job results and artifacts under the conditions above. `staging-quality-certificate` belongs to the separate **Gridex browser and quality E2E** workflow, described below.
+
+### Release certificate conditions
+
+- `pr-certificate` runs after `smoke` and `coverage`, also when either failed. It first waits for the latest `ops-hardening.yml` run on the exact PR head and requires that run to succeed. If that wait fails, the certificate is not produced and `gridex-pr-native-gate-failure-<run-id>` records the reason. Otherwise the verdict is `GREEN` only when `smoke` and `coverage` both concluded `success`.
+- `nightly-release-certificate` runs on the schedule after `full`, `runtime-staging` and `real-customer-staging`, also when one failed. The verdict is `GREEN` only when all three concluded `success`. It reuses the latest PR or push coverage on the same commit and never starts its own coverage run.
+- Push to `main` runs `coverage` and `full` but produces no release certificate.
+- Both certificates embed `edielReleaseEvidence`. Its `fullCardVerification` is separate code evidence and does not change the certificate verdict. It never claims formal Ediel approval, live transport or formal TGT.
 
 | Job | Uploaded artifact |
 | --- | --- |
@@ -35,10 +44,17 @@ The `manual-all-evidence` job checks the three job outcomes and the current-atte
 | `full` | `gridex-e2e-full-<run-id>` |
 | `runtime-staging` | `gridex-e2e-runtime-<run-id>` |
 | `real-customer-staging` | `gridex-e2e-real-customer-<run-id>` |
+| `pr-certificate` (only when the native gate fails) | `gridex-pr-native-gate-failure-<run-id>` |
 | `nightly-release-certificate` | `gridex-nightly-release-certificate-<run-id>-<run-attempt>` |
 | `manual-all-evidence` | `gridex-manual-all-run-evidence-<run-id>-<run-attempt>` |
 
+`gridex-pr-release-certificate-<run-id>` is uploaded only when the certificate step succeeded or failed after writing its JSON file.
+
 For scheduled runs and manual `all`, the three producer artifact names shown above append `-<run-attempt>`. Both consumers request those exact names for the current attempt. GitHub’s **Re-run failed jobs** can leave a previously successful producer in an earlier attempt. Its receipt remains unqualified in the new attempt, even if the producer still shows a successful job conclusion. Use **Re-run all jobs** to obtain three current receipts.
+
+### Staging E2E
+
+The **Gridex browser and quality E2E** workflow runs `browser-staging`, `k6-staging-load` and `zap-staging-baseline` against the staging preview. It runs them on the nightly schedule `47 3 * * *`, on manual runs with mode `staging` or `all`, and on a same-repository pull request when the `staging-e2e-approved` label is added. It does not run them on a push to `main`. Its `staging-quality-certificate` job is `GREEN` only when all three jobs concluded `success` and reported the same serving commit, preview deployment, run and attempt as the checkout. It uploads `gridex-staging-quality-certificate-<run-id>`. [Workflow definition](../.github/workflows/browser-quality-e2e.yml)
 
 Collect the job conclusions and artifacts required for the release on the same candidate commit. For each runner artifact, match the checked-out commit and tree in `gridex-executed-evidence.json` and verify its report. Check the applicable release certificate alongside the runner evidence. Record each skipped job or missing artifact as an open evidence item.
 
@@ -95,4 +111,4 @@ The classification is evidence for triage; it never converts a failed gate into 
 
 ## Release rule
 
-Gridex is not considered production-certified because one request returned `200`. A release is green only when the relevant static/full gates pass, tenant/database boundaries remain correct, and staging runtime/real-customer certificates pass whenever their protected fixtures are configured for the release.
+Gridex is not considered production-certified because one request returned `200`. A release from `main` is green only when the relevant static/full gates pass, tenant/database boundaries remain correct, and staging E2E passes on the same candidate commit: `runtime-staging`, `real-customer-staging` and `staging-quality-certificate`. Staging E2E is a release gate alongside full E2E, not an optional extra. Both staging jobs in this workflow run in the protected `staging-e2e` environment. Missing staging configuration or fixture secrets fail the job.
