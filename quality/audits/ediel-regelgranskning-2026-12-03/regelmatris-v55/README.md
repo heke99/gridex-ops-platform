@@ -2,7 +2,7 @@
 
 Omgång 20 är steg 5 i rättningsplanen (`../rattningsplan-2026-12-07/RATTNINGSPLAN.md`). Den rättar matrisfynden M1–M11 (`../jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md`) och N01–N22 (`../granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md`) i byggmatris v54, och avgör kvittensens version under övergången 2027-04-01–04-14 (D35). Rättelserna efter granskningen av PR #1338 och efter slutgranskningen i steg 5 (`GRANSKNING_v55.md`, fynd-id S5-nn) är införda. Öppna punkter för ägaren står i `AGARBESLUT_v55.md`. Allt är dokumentarbete: ingen produktionskod och ingen sändning.
 
-Versions-id: `regelmatris-v55-omg20-58cf53e9f8e9`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
+Versions-id: `regelmatris-v55-omg20-76d5b350e06e`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
 
 ## Filer
 
@@ -11,8 +11,8 @@ Versions-id: `regelmatris-v55-omg20-58cf53e9f8e9`. Status: **väntar på granskn
 | `regler_v55.jsonl.gz` | Matrisen, en post per rad (49934 rader). Samma fält som v54 plus `utgava`, `ansvar`, `gridex_del`, `hantering` och `andringar_v55`. |
 | `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (3969 rader, varav 491 flyttade i omgång 20). |
 | `regler_v55_meta.json` | Metadata och fältbeskrivning. |
-| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32447 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
-| `BEDOMNING_26A_v55.tsv` | Bedömning per rad av de 4487 rader som citerar 26.A utan 26.A-ID och slutdatum: klass, träffade termer och skäl. |
+| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32524 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
+| `BEDOMNING_26A_v55.tsv` | Bedömning per rad av de 4453 rader som citerar 26.A utan 26.A-ID och slutdatum: klass, träffade termer och skäl. |
 | `GRANSKNING_v55.md` | Slutgranskningen i steg 5: de två oberoende granskarna, utfall per ID och vad som rättades. Skrivs för hand. |
 | `AGARBESLUT_v55.md` | Öppna punkter som kräver ägarbeslut, med rekommendation, och ägarbesluten 2026-12-08. Skrivs för hand. |
 | `KONTROLL_v55.md` | De automatiska kontrollerna och räknetalen. |
@@ -99,6 +99,9 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | S5-06 | 1 | Ny rad för fält 260 i Z04A 2027-04-01–06-30 (grundkravet utan rollprövning), så att fliken PRODAT 27A per undertyp täcker perioden. |
 | S5-07 | 1 | FK-P27-PF-Z04A-260: "tas alltid emot" preciserat till att gälla rollbrist; fältfel gäller från 2027-04-01. |
 | S5-08 | 13 | 27.A-rader utan startdatum gäller från 2027-04-01; kolumnen Giltig från i Z04A-BILATERAL-FRAN-2027-07-01 rättad. |
+| S5-09 | 1 | V02 (välj 26.A r4 och E2SE6A) gäller 2026-04-01–2027-03-31; V03 tar över från 2027-04-01. |
+| S5-10 | 9 | Nio rader om S19-varianterna (Z13S, Z14S, Z15S, Z18S) utanför fliken gäller från 2027-04-01. |
+| S5-11 | 33 | Meddelandebeskrivningarna MSG-P-* utan slutdatum anger båda utgåvorna i stället för "Gällande 26.A r4". |
 
 ## Rader som flyttas till UTANFÖR
 
@@ -796,7 +799,7 @@ Rekommendation per punkt står i `AGARBESLUT_v55.md`. Ingen av punkterna är rä
 
 ## Bedömt i steg 5 utan ändring
 
-- **4487 rader utan 26.A-ID som citerar 26.A och saknar slutdatum**, men vars regeltext inte kräver E2SE6A eller S17. Var och en har klass och skäl i `BEDOMNING_26A_v55.tsv` (från 2027-04-01: 274; oförändrad i 27.A: 4115; nämner ändrad del, läst: 98). Ingen ska ha slutdatum. Bedömningen bygger på textjämförelsen nedan och på radens egen text, inte på en ny läsning av P 27.A r1 rad för rad.
+- **4453 rader utan 26.A-ID som citerar 26.A och saknar slutdatum**, men vars regeltext inte kräver E2SE6A eller S17. Var och en har klass och skäl i `BEDOMNING_26A_v55.tsv` (från 2027-04-01: 274; oförändrad i 27.A: 4086; nämner ändrad del, läst: 93). Ingen ska ha slutdatum. Bedömningen bygger på textjämförelsen nedan och på radens egen text, inte på en ny läsning av P 27.A r1 rad för rad.
 - **25 rader med "ingen kontroll" och ERC 41/42 som negationsfiltret undantar** (fält 237 per undertyp: `PF-Z01L-237`, `PF-Z01LK-237`, `PF-Z02L-237`, `PF-Z02LK-237`, `PF-Z03L-237`, `PF-Z03LK-237`, `PF-Z03C-237`, `PF-Z04L-237`, `PF-Z04LK-237`, `PF-Z04C-237`, `PF-Z04A-237`, `PF-Z04D-237`, `PF-Z05L-237`, `PF-Z05LK-237`, `PF-Z05C-237`, `PF-Z06E-237`, `PF-Z06F-237`, `PF-Z06G-237`, `PF-Z08H-237`, `PF-Z08LK-237`, `PF-Z14V-237`, `PF-Z14VH-237`, `PF-Z03-Z25-237`, `PF-Z04-Z25-237`, `PF-Z05-Z25-237`). ERC 41 nämns där bara som förbud ("Frånvaro av 237 får inte ge ERC 41", "Acceptera saknad 237 utan ERC 41"), vilket är samma sak som ingen kontroll (Bilaga 4 s. 121). De är inte ändrade.
 
 ## Ägarbeslut 2026-12-07

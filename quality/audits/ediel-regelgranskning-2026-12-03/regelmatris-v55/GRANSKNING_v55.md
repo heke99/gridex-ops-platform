@@ -103,13 +103,13 @@ Granskningen gjordes i två omgångar. Varje granskare var en egen session utan 
 | B-9 | notering | `V33-AK-E73-OK`: citatet visar bara A503. | **Inte rättat.** Citatet kan inte kompletteras utan källan (K3). |
 | B-10 | notering | Småsaker: dubblerad mening i två N03-rader, öppen fråga Svk27 i två N05-rader, kvarlämnad metadata i två N06-prov, en GRIDEX-rad med nätmärkning, 23 INFO-provsteg kvar, intervallhänvisningar, `ST-10`. | **Inte rättat.** Ingen av dem ändrar ett utfall i facit; de tas i nästa matrisomgång. De 12 raderna med 27.A-ID utan startdatum är rättade (S5-08). |
 
-Nya kontroller i `v55_kontroller.py` efter granskningen: `s19_variant_fore_2027_04_01`, `utgava_27a_fore_2027_04_01`, `aktuell_profil_e2se6a_efter_overgang`, `m1_forbehall_i_alla_falt`, `utilts_226_utan_felkod`, `z04a_260_tackt_fran_2027_04_01`, `ingen_kontroll_undantag_kanda` och `bedomning_26a_fullstandig`.
+Nya kontroller i `v55_kontroller.py` efter granskningen: `s19_variant_fore_2027_04_01`, `utgava_27a_fore_2027_04_01`, `aktuell_profil_e2se6a_efter_overgang`, `m1_forbehall_i_alla_falt`, `utilts_226_utan_felkod`, `z04a_260_tackt_fran_2027_04_01`, `ingen_kontroll_undantag_kanda`, `bedomning_26a_fullstandig` och, efter omgång 2, `s19_meddelande_fore_2027_04_01` och `versionsval_26a_efter_overgang`.
 
 ## Egen bedömning i steg 5
 
 ### Rader som citerar 26.A men saknar 26.A-ID och slutdatum
 
-Bygget räknade 4 487 sådana rader före rättelserna (regelrader, alla nivåer; A-6 är samma fråga för KÄLLA och HÄRLEDD). Varje rad har nu klass och skäl i `BEDOMNING_26A_v55.tsv`, och kontrollen `bedomning_26a_fullstandig` ger fel om en rad saknar bedömning. Klasserna och antalen står i `KONTROLL_v55.md`.
+Bygget räknade 4 487 sådana rader före omgång 2 (4 486 efter att `V02` fick slutdatum) (regelrader, alla nivåer; A-6 är samma fråga för KÄLLA och HÄRLEDD). Varje rad har nu klass och skäl i `BEDOMNING_26A_v55.tsv`, och kontrollen `bedomning_26a_fullstandig` ger fel om en rad saknar bedömning. Klasserna och antalen står i `KONTROLL_v55.md`.
 
 - **Från 2027-04-01:** raden börjar gälla 2027-04-01 eller senare och hör till 27.A-perioden. Inget slutdatum.
 - **Oförändrad i 27.A:** raden nämner inget av det som skiljer P 27.A r1 från P 26.A r4 enligt textjämförelsen i README (S19, E2SE6A, Z26, anvisad leverantör eller sistahandsleverantör, energidelning). Inget slutdatum.
@@ -123,12 +123,52 @@ Kontrollen `ingen_kontroll_och_erc_41_42` undantar rader där ERC 41/42 föregå
 
 ## Omgång 2: utfall
 
-Omgång 2 pågår när detta skrivs. Utfallet förs in här innan exporten låses.
+Underlag: commit `8d92fe0f4`. Båda granskarna körde `bygg_v55.py --kontrollera` (ombygget identiskt, alla kontroller OK) och jämförde hela matrisen med main.
+
+### Granskare C: samlat utfall GODKÄND MED ANMÄRKNINGAR ("exporten kan låsas")
+
+C prövade varje fynd från omgång 1. Godkända utan anmärkning: A-1, A-2, A-4, A-5, A-6, A-7, A-8, A-9, A-11, A-12, B-2, B-3, B-5, B-6, B-7, B-8, B-9, B-10. Stickprovet ur `BEDOMNING_26A_v55.tsv` (60 rader, 20 per klass): klassen rätt i 60 av 60, slutsatsen tveksam i en rad (C-5).
+
+| Fynd | Allvar | Vad | Åtgärd |
+|---|---|---|---|
+| C-1 | bör rättas | Mottagningsraderna `AP-PRODAT-UNH0057-MOTTAG-2027-04-14` och `FK-AP-PRODAT-UNH0057-MOTTAG-2027-04-14` (B-1) har kvar sändtext ur ursprungsraden i fyra kolumner. | **Inte rättat.** Regeltexten och datumen är rätt; kolumnerna skrivs om i nästa matrisomgång. |
+| C-2 | bör rättas | Sex rader för april–juni 2027 säger att Z04A "tas alltid emot" utan att undanta fältfel (`MSG-P-Z04A`, `Z04AZ25-R-A-BIL`, `Z04AZ25-K-F260-A-ROLE`, `Z04A-BILATERAL`, `V32-AK-Z04A-OTHER-BILAT`, `Svk5`). | **Inte rättat.** Formuleringen hänger på ägarens svar om fält 260 i perioden (Ä12). |
+| C-3 | notering | Sex rader för fält 316 i S19-varianterna Z14S och Z15S säger "Ingen kontroll". | **Inte rättat i datat;** texten i Ä5 är rättad. Båda utfallen är tillåtna enligt källan. |
+| C-4 | bör rättas | `VE-02` är odaterad efter B-4 men säger själv att 10 kap. 4 § gäller från 2027-01-01. | **Inte rättat.** Raden behöver delas mot lagtexten (Ä1). |
+| C-5 | bör rättas | `V02` saknade datum trots att den väljer 26.A r4 och E2SE6A. `DGI-PROFILE` har ett avkortat facit i förväntat beteende. | **`V02` rättad (S5-09), samma som D-1.** `DGI-PROFILE` är inte rättad: regeltexten säger rätt sak ("Från 1 april 2027 används E2SE7A"), det avkortade testfallet skrivs om i nästa omgång. |
+| C-6 | notering | Den nya raden för fält 260 i Z04A stänger av områdesprövningen för anvisad leverantör under april–juni 2027. | **Till ägaren (Ä12).** |
+
+### Granskare D: samlat utfall EJ GODKÄND på `8d92fe0f4` (ett blockerande fynd, D-1)
+
+| Punkt | Utfall | Prövat |
+|---|---|---|
+| 1 Reproducerbarhet | GODKÄND | `--kontrollera`, 29 kontroller, 14 filer: identiskt, sha256 och radantal stämmer |
+| 2 Skillnaden mot main | GODKÄND | 53 903 rader × alla fält: 0 ologgade skillnader i kedjan v54 → v55; noteringar D-6 och D-7 |
+| 3 Följdfel | FYND | alla delade rader ansluter utan lucka eller överlapp; D-1, D-2, D-3, D-5 |
+| 4 Nya kontroller | FYND | de 25 raderna för fält 237 kräver inte ERC 41/42; D-8 |
+| 5 Dokumenten | FYND | 807, 241, 564/559, 20 N16-rader, B2 och radantalen stämmer; inga /tmp- eller /root-sökvägar; D-4 |
+| 6 Stickprov 100 ändrade rader | GODKÄND | varje ändring stämmer med postens motiv och citat |
+
+| Fynd | Allvar | Vad | Åtgärd |
+|---|---|---|---|
+| D-1 | **blockerande** | `V02` väljer 26.A r4 och E2SE6A utan datum och krockar med `V03` från 2027-04-01. | **Rättat (S5-09):** raden gäller 2026-04-01–2027-03-31. |
+| D-2 | bör rättas | Fyra rader om Z13S och Z14S utanför fliken saknade startdatum. | **Rättat (S5-10):** de fyra och fem till som den nya kontrollen hittade (`BD-05`, `KRAV-09923FF-SVAR`, `V29-S19-21`, `V48-U01`, `V48-U11-SVAR`) gäller från 2027-04-01. |
+| D-3 | bör rättas | 33 meddelandebeskrivningar `MSG-P-*` utan slutdatum sa "Gällande 26.A r4 för svensk el". | **Rättat (S5-11):** statusen anger båda utgåvorna. |
+| D-4 | notering | Felräkning i Ä1. | **Rättat** i `AGARBESLUT_v55.md`. |
+| D-5 | notering | `FK-AP-PRODAT-UNH0057` har utgåvan "26.A r4 + 27.A r1" men slutar 2027-03-31. | **Inte rättat.** Tas med C-1 i nästa omgång. |
+| D-6 | notering | B-3 ändrade fält i de tre D35-raderna utan egen fältpost; posten "(ny rad)" är uppdaterad. | **Inte rättat.** Raderna är nya i v55, och loggen har en post per ny rad. |
+| D-7 | notering | Två ändringsposter från main saknar inledande citattecken i efter-värdet. | **Inte rättat.** Fanns före steg 5 och ändrar inget i datat. |
+| D-8 | bör rättas | Tre nya kontroller kunde passera trots fel. | **Rättat:** nya kontroller `s19_meddelande_fore_2027_04_01` (varje regelrad vars meddelande är en S19-variant) och `versionsval_26a_efter_overgang`. `bedomning_26a_fullstandig` prövar fortfarande bara att varje rad har en klass; klassen är en bedömning och prövades av C i stickprov. |
+
+### Efterkontroll av D-1–D-3
+
+Efterkontrollen pågår när detta skrivs. Utfallet förs in här innan exporten låses.
 
 ## Kvar efter granskningen
 
 Inget av detta är blockerande. Ägarfrågorna och källfrågorna står numrerade i `AGARBESLUT_v55.md`.
 
+- Fynd från omgång 2 som inte är rättade: C-1, C-2, C-3, C-4, `DGI-PROFILE` i C-5, D-5, D-6 och D-7. Ingen av dem ger fel utfall i facit när raden läses med sina datum (granskare C).
 - Källfrågor som inte går att avgöra utan källtexten: K1 (A-2), K2 (lagrummet i `Svk5-FRAN-2027-07-01`), K3 (citat som inte bär hela påståendet: A-6, A-7, A-11 och B-9).
 - Noteringar utan åtgärd: A-12 och B-10.
 - PR #1365 och grenen `claude/regelmatris-v56-omg21` finns kvar på GitHub. B:s rättelser ur #1365 ingår här; v56-grenen ersätts av rättelserna S5-01–S5-08. Ägaren avgör om de ska stängas.

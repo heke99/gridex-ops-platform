@@ -34,6 +34,9 @@ ATGARD_S5 = OrderedDict([
     ('S5-06', 'Ny rad för fält 260 i Z04A 2027-04-01–06-30 (grundkravet utan rollprövning), så att fliken PRODAT 27A per undertyp täcker perioden.'),
     ('S5-07', 'FK-P27-PF-Z04A-260: "tas alltid emot" preciserat till att gälla rollbrist; fältfel gäller från 2027-04-01.'),
     ('S5-08', '27.A-rader utan startdatum gäller från 2027-04-01; kolumnen Giltig från i Z04A-BILATERAL-FRAN-2027-07-01 rättad.'),
+    ('S5-09', 'V02 (välj 26.A r4 och E2SE6A) gäller 2026-04-01–2027-03-31; V03 tar över från 2027-04-01.'),
+    ('S5-10', 'Nio rader om S19-varianterna (Z13S, Z14S, Z15S, Z18S) utanför fliken gäller från 2027-04-01.'),
+    ('S5-11', 'Meddelandebeskrivningarna MSG-P-* utan slutdatum anger båda utgåvorna i stället för "Gällande 26.A r4".'),
 ])
 
 # Det som skiljer P 27.A r1 från P 26.A r4 (README, "Jämförelse av P 26.A r4 och P 27.A r1").
@@ -65,6 +68,10 @@ PROFIL_312 = ('Svensk elprofil E2SE6A till och med 2027-03-31 och E2SE7A från 2
               '2027-04-14 (BD-01, VD-02).')
 S19_OVRIGA = ('ENERGI-Z14S', 'V48-B09', 'V48-B09-SVAR')
 S5_02_OVRIGA = ('P-K-122-1-03',)
+S19_UTANFOR_FLIKEN = ('FT-16', 'FT-16-GRIDEX', 'SENERGI-K-Z13S-Z03', 'ENERGI-QUARTER', 'BD-05', 'KRAV-09923FF-SVAR', 'V29-S19-21',
+                      'V48-U01', 'V48-U11-SVAR')
+GALLANDE_26A = 'Gällande 26.A r4 för svensk el'
+GALLANDE_BADA = 'Gällande 26.A r4 till och med 2027-03-31 och 27.A r1 från 2027-04-01 för svensk el'
 Z14_Z15_316 = (['%s%s-316' % (pre, v) for pre in ('PF-', 'P27-PF-') for v in ('Z14V', 'Z14VH', 'Z15V', 'Z15VH', 'Z15C')]
                + ['P27-E2SE7A-%s-316-SG8-%s' % (v, n) for v in ('Z14V', 'Z14VH') for n in ('1', 'N')]
                + ['P26-E2SE6A-%s-316-SG8-%s-ED' % (v, n) for v in ('Z14V', 'Z15V') for n in ('1', 'N')])
@@ -257,6 +264,38 @@ def kor(R):
          'S5-08: oväntad rad Z04A-BILATERAL-FRAN-2027-07-01')
     logg.andra(p, 'kolumner.Giltig från', '2027-07-01', 'S5-08',
                'S5-08 (granskare A, A-11): kolumnen Giltig från sa 2026-04-01 i den delade radens del från 2027-07-01 (N07).', 'SISTAHAND')
+
+    # ---------------- S5-09: V02 utan datum (granskare D, D-1, blockerande; granskare C, C-5) ----------------
+    p = per_id['V02']
+    kräv(p['giltig_fran'] == '' and p['giltig_till'] == '' and 'Välj 26.A r4' in p['regel'], 'S5-09: oväntad rad V02')
+    kräv(per_id['V03']['giltig_fran'] == '2027-04-01', 'S5-09: V03 börjar inte 2027-04-01')
+    motiv = ('S5-09 (granskare D, D-1; granskare C, C-5): raden säger "Välj 26.A r4" och anger PRODAT:D:97A:UN:E2SE6A och '
+             'APERAK:D:96A:UN:E2SE6A men saknade datum, så den gällde också efter profilbytet och krockade med V03 (E2SE7A från '
+             '2027-04-01). Raden gäller 26.A:s giltighetstid.')
+    logg.andra(p, 'giltig_fran', '2026-04-01', 'S5-09', motiv, 'P26_SLUT')
+    logg.andra(p, 'giltig_till', '2027-03-31', 'S5-09', motiv, 'P26_SLUT')
+
+    # ---------------- S5-10: S19-varianten utanför fliken (granskare D, D-2) ----------------
+    for i in S19_UTANFOR_FLIKEN:
+        p = per_id[i]
+        kräv(p['giltig_fran'] == '' and p['giltig_till'] == '' and re.search(r'Z1[3458]S', p['meddelande'] + ' ' + radtext(p)),
+             'S5-10: oväntad rad ' + i)
+        logg.andra(p, 'giltig_fran', '2027-04-01', 'S5-10',
+                   'S5-10 (N13, samma fel utanför listan; granskare D, D-2): raden gäller en S19-variant (Z13S, Z14S, Z15S eller Z18S) vid '
+                   'energidelning, men saknade startdatum. S19 finns först i 27.A (från 2027-04-01); januari–mars 2027 gäller S17.',
+                   'S5_S19_VARIANT')
+
+    # ---------------- S5-11: "Gällande 26.A r4" i meddelandebeskrivningar utan slutdatum (granskare D, D-3) ----------------
+    s5_11 = []
+    for p in ut:
+        if p['id'].startswith('MSG-P-') and not p['giltig_till'] and GALLANDE_26A in radtext(p):
+            n = logg.ersatt(p, re.escape(GALLANDE_26A), GALLANDE_BADA, 'S5-11',
+                            'S5-11 (granskare D, D-3): meddelandebeskrivningen saknar slutdatum och gäller också från 2027-04-01, men '
+                            'statusen sa "Gällande 26.A r4". Funktion, kod och riktning är oförändrade i 27.A r1 enligt jämförelsen i '
+                            'omgång 20; statusen anger nu båda utgåvorna.', 'P26_SLUT')
+            kräv(n > 0, 'S5-11: mönstret saknas i ' + p['id'])
+            s5_11.append(p['id'])
+    kräv(len(s5_11) == 33, 'S5-11: %d rader, väntat 33' % len(s5_11))
 
     # ---------------- Bedömning av 26.A-citerade rader utan 26.A-ID och slutdatum ----------------
     bedomning_26a = [(p['id'],) + bedom_26a(p) for p in ut if ar_diag_26a(p)]

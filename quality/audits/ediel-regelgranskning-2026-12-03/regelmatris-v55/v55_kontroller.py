@@ -254,6 +254,18 @@ def kor(R):
              'någon av ENERGI-Z14S, V48-B09 och V48-B09-SVAR, som saknar startdatum eller gäller före 2027-04-01',
              [p['id'] for p in ut if (p['flik'] == 'Marknadsfält energidelning' or p['id'] in v55_granskning.S19_OVRIGA)
               and not p['giltig_fran'] >= '2027-04-01'])
+    # Bredare än listan ovan (granskare D, D-8): varje regelrad vars meddelande är en S19-variant.
+    kontroll('s19_meddelande_fore_2027_04_01', 'regelrad (INFO och PROV undantagna) vars meddelande är Z13S, Z14S, Z15S eller Z18S och '
+             'som saknar startdatum eller gäller före 2027-04-01',
+             [p['id'] for p in ut if p['sakerhet'] not in ('INFO', 'PROV') and re.fullmatch(r'Z1[3458]S', p['meddelande'])
+              and not p['giltig_fran'] >= '2027-04-01'])
+    VERSIONSSTRANG = re.compile(r'(?:PRODAT:D:97A|APERAK:D:96A):UN:E2SE6A')
+    kontroll('versionsval_26a_efter_overgang', 'regelrad (INFO och PROV undantagna) som gäller efter 2027-04-14 och säger "Välj 26.A r4", '
+             '"Gällande 26.A r4 för svensk el", eller har en versionssträng med E2SE6A i förväntat beteende utan att fältet nämner '
+             'E2SE7A eller 2027 (granskare D, D-1, D-3 och D-8)',
+             [p['id'] for p in ut if p['sakerhet'] not in ('INFO', 'PROV') and not (p['giltig_till'] and p['giltig_till'] <= '2027-04-14')
+              and (re.search(r'Välj 26\.A r4|Gällande 26\.A r4 för svensk el', radtext(p))
+                   or (VERSIONSSTRANG.search(p['forvantat_beteende']) and not re.search(r'E2SE7A|2027', p['forvantat_beteende'])))])
     kontroll('utgava_27a_fore_2027_04_01', 'rad med utgava "27.A r1" som saknar startdatum eller gäller före 2027-04-01',
              [p['id'] for p in ut if p['utgava'] == '27.A r1' and not p['giltig_fran'] >= '2027-04-01'])
     kontroll('aktuell_profil_e2se6a_efter_overgang', 'regelrad (INFO och PROV undantagna) som gäller efter 2027-04-14 och anger E2SE6A '

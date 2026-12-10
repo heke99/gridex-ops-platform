@@ -39,6 +39,8 @@ Indata är incheckade i commit `a8d40108269f51f084ebc171194bb00995527540`. Skrip
 | `flytt_skydd` | rad flyttad i omgång 20 trots skyddad nivå (GRIDEX, BESLUT, LUCKA), skyddsterm (tillstånd, Z15, Z18, F327, DGI; inte i provfall som helt gäller nätägaren eller BRP) eller en behållen rad i samma familj (huvudrad och delrader, eller samma Prov-ID) | 0 | OK |
 | `tackning_fran_2027_04_01` | regelrad ur 26.A (slutdatum 2027-03-31) utan 27.A-motsvarighet och utan täckningslucka L-V55-27A-* | 0 | OK |
 | `s19_variant_fore_2027_04_01` | rad i fliken Marknadsfält energidelning (S19-varianten Z13S, Z14S, Z15S, Z18S), eller någon av ENERGI-Z14S, V48-B09 och V48-B09-SVAR, som saknar startdatum eller gäller före 2027-04-01 | 0 | OK |
+| `s19_meddelande_fore_2027_04_01` | regelrad (INFO och PROV undantagna) vars meddelande är Z13S, Z14S, Z15S eller Z18S och som saknar startdatum eller gäller före 2027-04-01 | 0 | OK |
+| `versionsval_26a_efter_overgang` | regelrad (INFO och PROV undantagna) som gäller efter 2027-04-14 och säger "Välj 26.A r4", "Gällande 26.A r4 för svensk el", eller har en versionssträng med E2SE6A i förväntat beteende utan att fältet nämner E2SE7A eller 2027 (granskare D, D-1, D-3 och D-8) | 0 | OK |
 | `utgava_27a_fore_2027_04_01` | rad med utgava "27.A r1" som saknar startdatum eller gäller före 2027-04-01 | 0 | OK |
 | `aktuell_profil_e2se6a_efter_overgang` | regelrad (INFO och PROV undantagna) som gäller efter 2027-04-14 och anger E2SE6A som aktuell profil ("Aktuell svensk elprofil E2SE6A", "E2SE6A i aktuell svensk elprofil", "Svensk elprofil E2SE6A" utan period) | 0 | OK |
 | `m1_forbehall_i_alla_falt` | fält med 242-formatfelet (negativt CONTRL) och ett annat fältavsteg med ERC, utan förbehållet att syntaxfelet avvisar hela utbytet | 0 | OK |
@@ -128,7 +130,10 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 | S5-06 | 1 | 1 |
 | S5-07 | 1 | 1 |
 | S5-08 | 13 | 13 |
-| **Unika rader** | **13540** | **32447** |
+| S5-09 | 1 | 2 |
+| S5-10 | 9 | 9 |
+| S5-11 | 33 | 66 |
+| **Unika rader** | **13583** | **32524** |
 
 ## Granskningen av PR #1338
 
@@ -159,6 +164,6 @@ En rad kan ändras av flera fynd. "Poster" är antalet ändringsposter (en per r
 - N01-mönstret i sändrader utanför N01:s lista, rättade med samma text: 264 rader.
 - Samma motsägelse ("Ingen kontroll" och ERC 41/42 i samma rad) utanför listorna, rättad som variant av N01–N04: 20 rader.
 - 26.A-rader utan 27.A-motsvarighet med samma ID-mönster: 609 (alla nivåer); regelraderna bland dem, 564, fördelade på 1 täckningsluckor.
-- Rader utan 26.A-ID som citerar 26.A och saknar slutdatum, men vars regeltext inte kräver E2SE6A eller S17: 4487. Var och en är bedömd i `BEDOMNING_26A_v55.tsv` (från 2027-04-01: 274; oförändrad i 27.A: 4115; nämner ändrad del, läst: 98); ingen ska ha slutdatum.
+- Rader utan 26.A-ID som citerar 26.A och saknar slutdatum, men vars regeltext inte kräver E2SE6A eller S17: 4453. Var och en är bedömd i `BEDOMNING_26A_v55.tsv` (från 2027-04-01: 274; oförändrad i 27.A: 4086; nämner ändrad del, läst: 93); ingen ska ha slutdatum.
 - Rader med "ingen kontroll" där ERC 41/42 bara nämns som förbud ("får inte ge ERC 41", "utan ERC 41"), och som negationsfiltret i `ingen_kontroll_och_erc_41_42` därför undantar: 25 (`PF-Z01L-237`, `PF-Z01LK-237`, `PF-Z02L-237`, `PF-Z02LK-237`, `PF-Z03L-237`, `PF-Z03LK-237`, `PF-Z03C-237`, `PF-Z04L-237`, `PF-Z04LK-237`, `PF-Z04C-237`, `PF-Z04A-237`, `PF-Z04D-237`, `PF-Z05L-237`, `PF-Z05LK-237`, `PF-Z05C-237`, `PF-Z06E-237`, `PF-Z06F-237`, `PF-Z06G-237`, `PF-Z08H-237`, `PF-Z08LK-237`, `PF-Z14V-237`, `PF-Z14VH-237`, `PF-Z03-Z25-237`, `PF-Z04-Z25-237`, `PF-Z05-Z25-237`). De kräver inte ERC 41/42 och är inte ändrade; kontrollen `ingen_kontroll_undantag_kanda` ger fel om ett annat slags undantag uppstår.
 
