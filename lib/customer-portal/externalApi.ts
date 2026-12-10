@@ -388,6 +388,7 @@ export function handleCustomerPortalRouteError(input: {
         message: input.error.message,
         requestId: randomUUID(),
         field: input.error.field,
+        retryable: input.error.retryable,
       }),
       { status: input.error.status },
     )

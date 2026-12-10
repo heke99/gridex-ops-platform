@@ -1,4 +1,5 @@
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
+import publicApiErrorRegistry from '@/lib/integrations/public-api-error-registry.json'
 
 export type ApiBlocker = {
   code: string
@@ -25,6 +26,32 @@ export type ApiErrorBody = {
   request_id: string
   correlation_id: string
   contract_schema_version: typeof WEBSITE_INTEGRATION_CONTRACT_VERSION
+}
+
+/**
+ * Codes whose documented recovery is the identical retry (AUD-API-2026-12-02 F2/O4): the
+ * cross-surface authentication/tenant codes the registry marks retryable, the unconfirmed
+ * idempotent write, and the transient read or availability refusals that tell the client to try
+ * again and leave no partial write behind. Route-specific registry codes (public contracts) keep
+ * their status-dependent flag in that route.
+ */
+const RETRYABLE_ERROR_CODES: ReadonlySet<string> = new Set([
+  ...Object.entries(publicApiErrorRegistry as Record<string, { retryable?: unknown; routes?: unknown }>)
+    .filter(([, definition]) => definition.retryable === true
+      && Array.isArray(definition.routes) && definition.routes.includes('tenant_authenticated'))
+    .map(([code]) => code),
+  'idempotency_completion_uncertain',
+  'invoice_read_incomplete',
+  'invoice_read_model_unavailable',
+  'site_metering_points_read_incomplete',
+  'consumption_unavailable',
+  'contact_change_unavailable',
+  'staff_tenant_auth_unavailable',
+  'offer_direction_unavailable',
+])
+
+export function isRetryableApiErrorCode(code: string): boolean {
+  return RETRYABLE_ERROR_CODES.has(code)
 }
 
 function text(value: unknown): string | null {
@@ -76,7 +103,8 @@ export function canonicalApiError(input: {
     error: {
       code: input.code,
       message: input.message,
-      retryable: input.retryable === true,
+      // The machine flag agrees with the documented recovery on every surface (API-26, F2, O4).
+      retryable: input.retryable === true || isRetryableApiErrorCode(input.code),
       field,
       blockers,
       ...(input.stage ? { stage: input.stage } : {}),

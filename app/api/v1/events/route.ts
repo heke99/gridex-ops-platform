@@ -29,6 +29,23 @@ function singleQueryValue(request: NextRequest, name: string): string | null {
   const value = values[0]?.trim() ?? ''
   return value || null
 }
+const BEFORE_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](\d{2}):(\d{2})))?$/
+/**
+ * `before` is sent unchanged to PostgreSQL, so only values that JavaScript and PostgreSQL read as
+ * the same instant are accepted: an RFC 3339 date-time with offset, or a calendar date (UTC
+ * midnight, as before). Values the JavaScript parser alone accepts ("1", "2026-02-30" → 2 March,
+ * local times without offset) are refused instead of failing or shifting in the database (F6).
+ */
+function isBeforeTimestamp(value: string): boolean {
+  const match = BEFORE_TIMESTAMP.exec(value)
+  if (!match) return false
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return false
+  if (match[4] !== undefined && (Number(match[4]) > 23 || Number(match[5]) > 59 || Number(match[6]) > 59)) return false
+  if (match[7] !== undefined && (Number(match[7]) > 23 || Number(match[8]) > 59)) return false
+  return Number.isFinite(new Date(value).getTime())
+}
 function parseLimit(value: string | null): number {
   if (!value) return 100
   if (!/^\d+$/.test(value)) throw new ApiInputError('limit must be an integer between 1 and 100.', 'invalid_limit', 400, 'limit')
@@ -43,7 +60,7 @@ function validateQuery(request: NextRequest) {
   const eventType = singleQueryValue(request, 'event_type')
   if (eventType && !/^customer\.[a-z0-9_]+$/.test(eventType)) throw new ApiInputError('event_type has an invalid format.', 'invalid_event_type', 422, 'event_type')
   const before = singleQueryValue(request, 'before')
-  if (before && !Number.isFinite(new Date(before).getTime())) throw new ApiInputError('before must be a valid ISO timestamp.', 'invalid_cursor', 400, 'before')
+  if (before && !isBeforeTimestamp(before)) throw new ApiInputError('before must be a valid ISO timestamp.', 'invalid_cursor', 400, 'before')
   const cursor = singleQueryValue(request, 'cursor')
   if (request.nextUrl.searchParams.has('cursor') && (!cursor || cursor.length > 2048 || request.nextUrl.searchParams.has('before'))) {
     throw new ApiInputError('cursor must be used without before and contain a valid continuation.', 'invalid_cursor', 400, 'cursor')
