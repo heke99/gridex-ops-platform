@@ -32,7 +32,9 @@ describe('inbound ACK timer anchors and replay', () => {
   })
   it('uses the shared ERR ACK requirement, including its own APERAK watch', async () => {
     await createAckTimersForMessage({ actorUserId: 'actor', message: message({ message_family: 'UTILTS_ERR', message_code: 'ERR' }) })
-    expect(io.upsert.mock.calls[0][0].map((row: { timer_type: string }) => row.timer_type)).toEqual(['contrl_due', 'aperak_due'])
+    // Steg 8 (A-KVITTENSKLOCKOR): plus the normal 3-minute CONTRL clock (observed ingress) and, when UNB carries a time, the sender clock.
+    expect(io.upsert.mock.calls[0][0].map((row: { timer_type: string }) => row.timer_type).filter((type: string) => type !== 'contrl_sender_due'))
+      .toEqual(['contrl_due', 'contrl_normal_due', 'aperak_due'])
   })
   it('does not require a receipt clock for ineligible outbound messages', async () => {
     expect(await createAckTimersForMessage({ actorUserId: 'actor', message: message({ direction: 'outbound', message_received_at: null, created_at: null }) })).toBeNull()

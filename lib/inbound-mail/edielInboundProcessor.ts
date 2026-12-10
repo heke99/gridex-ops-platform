@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { prepareDuplicate103Response } from '@/lib/ediel/inbound/duplicateResponses'
 import { InboundReceptionHeldError, readUnattributedTechnicalIntake } from '@/lib/ediel/inbound/receptions'
 import { unpackInboundSmimeIfNeeded } from '@/lib/ediel/transport/smime'
-import { parseInboundEmailContent } from '@/lib/inbound-mail/edielEmailParser'
+import { parseEdifactPayload, parseInboundEmailContent, type ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import { recoverRetainedSmimeAck } from './retainedSmimeRecovery'
 import type { InboundLeaseReceipt } from './edielMailboxPoller.part-1'
 import { isDeliveryStatusNotification } from './dsnClassifier'
@@ -37,7 +37,7 @@ import { decideInboundEnvironmentGate, inboundEnvironmentGateReport, TEST_ENVIRO
 import { applyInboundServiceCheckModes, checkInboundInterchangeService } from '@/lib/ediel/core/inboundServiceChecks'
 import { planOmbudContrl } from '@/lib/ediel/ack/ombudContrl'
 import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
-import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
+import { parseInterchange, splitInterchangePerMessage } from '@/lib/ediel/core/parsedInterchange'
 
 type TestCenterTenantBinding = {
   companyId: string
@@ -204,9 +204,30 @@ async function observeInterchangeService(input: {
     findings: checks.findings.map(item => ({ defectId: item.defectId, code: item.code, mode: checks.rejecting.includes(item) ? 'aktiv' : 'logg' })),
     ombudContrl: plan?.status === 'planned'
       ? { status: 'planned', sent: false, outcome: plan.outcome, sender: plan.sender, receiver: plan.receiver,
-        rejectingDefectIds: plan.rejectingDefectIds, loggedDefectIds: plan.loggedDefectIds }
+        rejectingDefectIds: plan.rejectingDefectIds, loggedDefectIds: plan.loggedDefectIds,
+        // Steg 8 del 2: the planned interchange-level CONTRL is stored with its
+        // bytes and hash. It is sent through the technical endpoint's CONTRL in S2,
+        // whose outcome follows the same active service checks.
+        rawPayload: plan.rawPayload, rawPayloadSha256: createHash('sha256').update(plan.rawPayload, 'utf8').digest('hex'),
+        dispatch: 'technical_endpoint_contrl' }
       : plan ? { status: plan.status, reason: plan.reason, sent: false } : null,
   }
+}
+
+export type InboundProcessingOutcome = { status: string; companyId: string | null; parseResultId: string | null; ackOriginal?: { edielMessageId: string; mailboxId: string; environment: string } }
+
+/**
+ * Steg 8: ett original per UNH. A received interchange with several UNH–UNT
+ * messages becomes one post per UNH (UNA + UNB + that message + UNZ 1). Each
+ * post is its own stored original; no field of one message is read from
+ * another. The mail row keeps the physical interchange as evidence.
+ */
+export function splitReceivedInterchange(parsed: ParsedEdifactEnvelope): ParsedEdifactEnvelope[] {
+  let interchange: ReturnType<typeof parseInterchange>
+  try { interchange = parseInterchange(parsed.rawPayload) } catch { return [parsed] }
+  if (interchange.messages.length < 2) return [parsed]
+  const posts = splitInterchangePerMessage(interchange).map(raw => parseEdifactPayload(raw))
+  return posts.length === interchange.messages.length ? posts : [parsed]
 }
 
 export async function processInboundEmailMessage(input: {
@@ -217,7 +238,7 @@ export async function processInboundEmailMessage(input: {
   lease?: InboundLeaseReceipt
   /** Native proof harness only; see lib/ediel/inbound/environmentGate.ts. */
   allowTestEnvironmentBusinessEffects?: boolean
-}): Promise<{ status: string; companyId: string | null; parseResultId: string | null; ackOriginal?: { edielMessageId: string; mailboxId: string; environment: string } }> {
+}): Promise<InboundProcessingOutcome> {
   const { data, error } = await supabaseService
     .from('inbound_email_messages')
     .select('*, ediel_mailboxes(*)')
@@ -478,6 +499,9 @@ export async function processInboundEmailMessage(input: {
   const interchangeService = await observeInterchangeService({
     inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed })
 
+  // Steg 8: ett original per UNH. The ombud-level service checks and CONTRL
+  // plan above belong to the whole interchange; everything below is per UNH.
+  const processParsedOriginal = async (parsed: ParsedEdifactEnvelope): Promise<InboundProcessingOutcome> => {
   // Miljöspärren: ett original i testmiljön lagras och kvitteras, men ger
   // inga affärseffekter. Beslutet fattas här, en gång, och följer originalet.
   const environmentGate = decideInboundEnvironmentGate(environment, {
@@ -747,4 +771,23 @@ export async function processInboundEmailMessage(input: {
   })
 
   return { status: safeMatch || environmentGate ? 'processed' : 'manual_review', companyId: tenant.companyId, parseResultId }
+  }
+
+  const posts = recovery || verifiedAcknowledgement || trustedExistingCompanyId ? [parsed] : splitReceivedInterchange(parsed)
+  if (posts.length === 1) return processParsedOriginal(posts[0])
+  const outcomes: InboundProcessingOutcome[] = []
+  for (const post of posts) outcomes.push(await processParsedOriginal(post))
+  const companyId = outcomes.find(outcome => outcome.companyId)?.companyId ?? null
+  const allProcessed = outcomes.every(outcome => outcome.status === 'processed')
+  if (!allProcessed) {
+    // The mail row stays in review while any of its originals is held.
+    await updateInboundEmailProcessingStatus({
+      inboundEmailMessageId: input.inboundEmailMessageId,
+      companyId,
+      status: 'manual_review',
+      matchStatus: 'multiple_messages_partial_review',
+      matchPayload: { originalsPerUnh: outcomes.map((outcome, index) => ({ index, status: outcome.status, parseResultId: outcome.parseResultId })) },
+    })
+  }
+  return { status: allProcessed ? 'processed' : 'manual_review', companyId, parseResultId: outcomes[0]?.parseResultId ?? null }
 }

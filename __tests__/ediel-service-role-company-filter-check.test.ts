@@ -395,6 +395,7 @@ describe('repository', () => {
       'lib/ediel/routeMaterializer.ts|tenant_actor_roles|1',
       'lib/inbound-mail/edielMailboxPoller.part-1.ts|ediel_mailboxes|1',
       'lib/inbound-mail/interchangeReferenceReuse.ts|inbound_email_messages|1',
+      'lib/ediel/testing/testCenterRuntimeChain.ts|companies|1',
     ])
     expect(Object.keys(baseline.reasons).sort()).toEqual([...check.KNOWN_REASONS].sort())
     expect(new Set(baseline.exceptions.map((entry) => `${entry.file}|${entry.table}`)).size).toBe(baseline.exceptions.length)

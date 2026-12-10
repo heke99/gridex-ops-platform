@@ -1034,6 +1034,13 @@
       "kommenterade": 1,
       "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
       "note": "A-UNB-DUBBLETT (steg 8): UNB/0020 prövas på ombudsnivå innan bolaget är känt; bara id läses."
+    },
+    {
+      "file": "lib/ediel/testing/testCenterRuntimeChain.ts",
+      "table": "companies",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Miljöspärren för Test Center (steg 8): bolagsregistret läses per id (companies saknar company_id) för operating_environment."
     }
   ]
 }

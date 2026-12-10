@@ -86,7 +86,8 @@ it('an S02 answer to an E73 writes no metering value and is held for an operator
   // The original is stored for the canonical UTILTS processor, and the request records the answer.
   expect(db.rows.ediel_messages).toEqual([expect.objectContaining({ message_family: 'UTILTS', message_code: 'S02', status: 'received' })])
   expect(db.rows.outbound_requests[0].status).toBe('business_response_received')
-  expect(db.rows.grid_owner_data_requests[0].status).toBe('received')
+  // Steg 8: S1 is transport only; the data request's business state is S2's (no S1 write).
+  expect(db.rows.grid_owner_data_requests[0].status).toBe('sent')
   expect(db.rows.customer_operation_tasks).toEqual([expect.objectContaining({
     company_id: COMPANY, customer_id: CUSTOMER, site_id: 'site-1', metering_point_id: 'point-1',
     task_type: 'ediel_utilts_meter_value_review', status: 'open',

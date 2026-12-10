@@ -12,6 +12,7 @@ import { param } from '@/lib/ediel/rules/registry'
 
 export type InboundServiceDefectId =
   | 'A-UNB-ELEMENT' | 'V2-UNOC' | 'A-NUM-NOLLOR' | 'A-BLANK-CRLF' | 'G2-UNA-SAKNAS' | 'A-UNB-DUBBLETT' | 'A-CONTRL-UNH'
+  | 'F-SG5-999'
 export type InboundServiceCheckMode = 'logg' | 'aktiv'
 
 export const INBOUND_SERVICE_CHECK_MODES: Readonly<Record<InboundServiceDefectId, InboundServiceCheckMode>> = Object.freeze({
@@ -20,11 +21,21 @@ export const INBOUND_SERVICE_CHECK_MODES: Readonly<Record<InboundServiceDefectId
   'A-NUM-NOLLOR': 'logg',
   'A-BLANK-CRLF': 'logg',
   'G2-UNA-SAKNAS': 'logg',
-  'A-UNB-DUBBLETT': 'logg',
+  // Steg 8 del 2: aktiv. A reused UNB/0020 from the same sender in the same
+  // environment is an interchange-level duplicate and gets a negative CONTRL
+  // (T 24.A r7 s. 13, 24), never APERAK 103 (which is BGM/1004, P 26.A r4 s. 95).
+  'A-UNB-DUBBLETT': 'aktiv',
   // Not an outgoing negative, but an active check would stop the application
   // of every CONTRL with another association code until counterparty traffic is reviewed.
   'A-CONTRL-UNH': 'logg',
+  // Steg 8 del 2: aktiv. SG5 (IDE) in a received UTILTS is limited to 999
+  // repetitions (U 25.A-5 §3.9 s. 77); more is a syntax error answered with a
+  // negative CONTRL, never a positive APERAK or a silent null projection.
+  'F-SG5-999': 'aktiv',
 })
+
+/** U 25.A-5 §3.9 s. 77: "Svensk tryckt max 999" (SG5). */
+export const UTILTS_SG5_MAX_REPETITIONS = 999
 
 export type InboundServiceFinding = Readonly<{
   defectId: InboundServiceDefectId
@@ -114,6 +125,15 @@ export function checkInboundInterchangeService(rawPayload: string | null | undef
       }
     }
   }
+  // F-SG5-999: at most 999 SG5 (IDE) per received UTILTS message (UCS/0085 35: too many repetitions).
+  for (const message of parsed.messages) {
+    if (message.family !== 'UTILTS') continue
+    const repetitions = message.segments.filter(segment => segment.tag === 'IDE').length
+    if (repetitions > UTILTS_SG5_MAX_REPETITIONS) {
+      findings.push(finding('F-SG5-999', 'utilts_sg5_repetitions_exceed_999',
+        `UTILTS har ${repetitions} SG5 (IDE); högst ${UTILTS_SG5_MAX_REPETITIONS} är tillåtna.`, '35'))
+    }
+  }
   // A-CONTRL-UNH: a received CONTRL has the UNH of CONTRL-VERSION (T 24.A r7 s. 12, 15).
   const contrlMessages = parsed.messages.filter(message => message.family === 'CONTRL')
   const accepted = contrlMessages.length ? contrlTypeTokens(options.at ?? new Date()) : []
@@ -144,8 +164,10 @@ export function withActiveInboundServiceRejections<T extends { ok: boolean; issu
   syntax: T,
   rawPayload: string | null | undefined,
   modes: Readonly<Record<InboundServiceDefectId, InboundServiceCheckMode>> = INBOUND_SERVICE_CHECK_MODES,
+  /** Findings that need stored state, e.g. A-UNB-DUBBLETT from the received-interchange register. */
+  storedStateFindings: readonly InboundServiceFinding[] = [],
 ): T {
-  const { rejecting } = applyInboundServiceCheckModes(checkInboundInterchangeService(rawPayload), modes)
+  const { rejecting } = applyInboundServiceCheckModes([...checkInboundInterchangeService(rawPayload), ...storedStateFindings], modes)
   if (!rejecting.length) return syntax
   return { ...syntax, ok: false, issues: [...syntax.issues, ...rejecting.map(item => ({ code: item.code, severity: 'error' as const,
     title: `Ombudets tjänstekontroll (${item.defectId})`, description: item.message }))] }

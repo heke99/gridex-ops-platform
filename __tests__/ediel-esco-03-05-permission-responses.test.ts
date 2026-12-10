@@ -5,7 +5,8 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc,from:()=>{thr
 import {applyPermissionEvent} from '@/lib/ediel/permissions/permissionEngine'
 import {handleZ14PermissionResponse} from '@/lib/ediel/permissions/z14HandleResponse'
 import {canTransitionPermissionState,type EnergyServicePermissionState} from '@/lib/ediel/permissions/permissionStateMachine'
-import {classifyProductionInboundDecision} from '@/lib/ediel/inbound/productionInboundDecisionEngine'
+import {selectRuleProfile} from '@/lib/ediel/rulebook/ruleProfileSelector'
+import {decideProdatAperak} from '@/lib/ediel/decisionEngine'
 import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMarketTransition'
 
 const company='00000000-0000-4000-8000-000000000001'
@@ -14,7 +15,8 @@ const z14=(reason:string,status:string)=>["UNB+UNOC:3+54321:14+12345:14+261001:1
  "DTM+137:202610011200:203","NAD+FR+54321:160:SVK","NAD+DO+12345:160:SVK","LIN+1++735123456789012345:::9","CCI++Z13",`CAV+${reason}`,"CCI++Z23",`CAV+${status}`,
  "RFF+LI:LI-A","RFF+Z05:TES","NAD+UD+PERSON-A:SE1:260","UNT+14+M","UNZ+1+I"].join("'")+"'"
 const aperak="UNB+UNOC:3+54321:14+12345:14+261001:1200+A++23-DGI-PRODAT'UNH+1+APERAK:D:96A:UN:E2SE6A'BGM+312+A+9'ERC+100::260'RFF+ACW:LI-A'UNT+5+1'UNZ+1+A'"
-const decide=(raw:string,family='PRODAT',code='Z14')=>classifyProductionInboundDecision({messageFamily:family,messageCode:code,actorRole:'energy_service_company',rawPayload:raw} as never)
+// Steg 8: the S1 shadow classifier is gone; S2's rule profile and APERAK decision are the owners.
+const profile=(raw:string,family='PRODAT',code='Z14')=>selectRuleProfile({family,messageCode:code,rawPayload:raw,actorRole:'energy_service_company',testKind:'production'} as never)
 const negativeAperak=(notes:readonly string[])=>notes.some(note=>/selected negative APERAK/i.test(note))
 const ACTIVE:EnergyServicePermissionState='active_after_z14v_or_z14vh'
 
@@ -36,9 +38,7 @@ describe('ESCO-03 an APERAK accepts processing of the request, not the customer 
   expect(applyPermissionEvent({currentState:'z14n_a13_withdrawn',event:'aperak_positive'})).toBe('z14n_a13_withdrawn')
  })
  it('an inbound APERAK is registered as an ACK with no permission effect, and the permission executor never runs for it',async()=>{
-  const decision=decide(aperak,'APERAK','312')
-  expect(decision.businessEffect).toBe('register_ack')
-  expect(decision.businessEffect).not.toBe('activate_permission')
+  expect(profile(aperak,'APERAK','312').businessResult).not.toBe('permission_approved')
   await expect(applyPermissionMarketSource({actorUserId:'user',message:{id:'ack',company_id:company,direction:'inbound',message_family:'APERAK',message_code:'312'} as never}))
    .resolves.toMatchObject({applied:false,permissionId:null,reason:'not_inbound_permission_source'})
   expect(io.rpc).not.toHaveBeenCalled()
@@ -57,11 +57,10 @@ describe('ESCO-05 A13/A76 denial is a business answer, not a protocol error',()=
  })
  it('a correct Z14 denial is classified as reject_permission and does not select a negative APERAK',()=>{
   for(const status of ['A13','A76']){
-   const decision=decide(z14('Z96',status))
-   expect(decision.scenario).toBe('prodat_permission_rejected')
-   expect(decision.businessEffect).toBe('reject_permission')
-   expect(negativeAperak(decision.notes)).toBe(false)
-   expect(decision.notes).toContain('Z14N är ett affärsbesked om nekad tillgång. Det är inte automatiskt negativ APERAK om payload/process är korrekt.')
+   expect(profile(z14('Z96',status)).businessResult).toBe('permission_rejected')
+   const decision=decideProdatAperak({rawPayload:z14('Z96',status),family:'PRODAT',messageCode:'Z14',actorRole:'energy_service_company',testKind:'production'})
+   expect(decision.outcome).not.toBe('negative')
+   expect(negativeAperak([decision.reason])).toBe(false)
   }
  })
 })

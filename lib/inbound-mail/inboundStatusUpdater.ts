@@ -1,9 +1,5 @@
 import {createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
-import {
-  OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES,
-  OUTBOUND_REJECTED_ACK_STATUSES,
-} from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
 import { admitUnattributedTechnicalSource, recordInboundReception, requireFirstReception } from '@/lib/ediel/inbound/receptions'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
@@ -31,7 +27,6 @@ import { normalizeEdifactMessageCode } from '@/lib/inbound-mail/edielEmailParser
 import type { InboundEntityMatch } from '@/lib/inbound-mail/inboundMatcher'
 import { uniqueMatchedRow } from '@/lib/inbound-mail/uniqueMatchedRow'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
-import { classifyProductionInboundDecision } from '@/lib/ediel/inbound/productionInboundDecisionEngine'
 import { tenantResolutionForStorage, type InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundTenant'
 import type { Database } from '@/supabase/database.types'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -140,6 +135,8 @@ async function findExistingInboundEdielMessageByCanonicalIdentity(input: {
     let query=supabaseService.from('ediel_messages').select('*').eq('company_id',input.companyId).eq('direction','inbound').eq('environment',input.environment).eq('inbound_email_message_id',input.inboundEmailMessageId)
     query=input.parsed.receiverEdielId?query.eq('receiver_ediel_id',input.parsed.receiverEdielId):query.is('receiver_ediel_id',null)
     query=input.parsed.applicationReference?query.eq('application_reference',input.parsed.applicationReference):query.is('application_reference',null)
+    // Steg 8: one original per UNH; a mail may hold several, told apart by UNH/0062.
+    query=input.parsed.transactionReference?query.eq('transaction_reference',input.parsed.transactionReference):query.is('transaction_reference',null)
     const {data,error}=await query.limit(2)
     if(error)throw error
     if((data??[]).length>1)throw new Error('ediel_inbound_duplicate_identity_ambiguous')
@@ -167,22 +164,6 @@ function isPositiveAperak(parsed: ParsedEdifactEnvelope): boolean {
 
 function isInvalidAperak(parsed: ParsedEdifactEnvelope): boolean {
   return parsed.messageFamily === 'APERAK' && classifyCanonicalInboundAck(parsed).outcome === 'invalid'
-}
-
-function productionDecisionForParsed(parsed: ParsedEdifactEnvelope) {
-  return classifyProductionInboundDecision({
-    messageFamily: parsed.messageFamily,
-    messageCode: parsed.messageCode,
-    rawPayload: parsed.rawPayload,
-  })
-}
-
-function isRejectedZ14(parsed: ParsedEdifactEnvelope): boolean {
-  const decision = productionDecisionForParsed(parsed)
-  if (decision.scenario === 'prodat_permission_rejected') return true
-  if (parsed.messageFamily !== 'PRODAT' || String(parsed.messageCode ?? '').toUpperCase() !== 'Z14') return false
-  const raw = parsed.rawPayload.toUpperCase()
-  return raw.includes('Z14N') || raw.includes('S18') || raw.includes('E18') || parsed.segments.some((segment) => segment.startsWith('STS+') && /\+(?:E18|S18|39|41)(?::|\+|$)/.test(segment))
 }
 
 function eventMessageForParsed(parsed: ParsedEdifactEnvelope): string {
@@ -292,21 +273,6 @@ function matchedContext(input: { outboundMatch: InboundEntityMatch; meteringPoin
     meteringPointId: typeof outbound.metering_point_id === 'string' ? outbound.metering_point_id : input.meteringPointMatch.status === 'matched' ? input.meteringPointMatch.entityId : null,
     gridOwnerId: typeof outbound.grid_owner_id === 'string' ? outbound.grid_owner_id : typeof metering.grid_owner_id === 'string' ? metering.grid_owner_id : null,
   }
-}
-
-function parseEdielDate(value: string | null | undefined): string | null {
-  if (!value) return null
-  const digits = value.replace(/\D/g, '')
-  if (digits.length < 8) return null
-  const year = digits.slice(0, 4)
-  const month = digits.slice(4, 6)
-  const day = digits.slice(6, 8)
-  const hour = digits.slice(8, 10) || '00'
-  const minute = digits.slice(10, 12) || '00'
-  const second = digits.slice(12, 14) || '00'
-  const iso = `${year}-${month}-${day}T${hour}:${minute}:${second}.000Z`
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
 async function updateInboundEmailStatusOnly(input: {
@@ -823,73 +789,6 @@ async function createAckProblemTask(input: {
   })
 }
 
-async function updateMeteringPermissionFromZ14(input: {
-  companyId: string
-  parsed: ParsedEdifactEnvelope
-  outbound: Record<string, unknown>
-  responsePayload: Record<string, unknown>
-  actorUserId?: string | null
-}) {
-  const sourceType = typeof input.outbound.source_type === 'string' ? input.outbound.source_type : null
-  const sourceId = typeof input.outbound.source_id === 'string' ? input.outbound.source_id : null
-  const status = isRejectedZ14(input.parsed) ? 'rejected_active' : 'z14_received'
-  const permissionReference = input.parsed.references.Z12?.[0] ?? input.parsed.references.Z13?.[0] ?? input.parsed.references.ACW?.[0] ?? input.parsed.bgmReference
-  const approvedStart = parseEdielDate(input.parsed.dates['157']?.[0]) ?? parseEdielDate(input.parsed.dates['194']?.[0])
-  const approvedEnd = parseEdielDate(input.parsed.dates['36']?.[0]) ?? parseEdielDate(input.parsed.dates['206']?.[0])
-
-  if (sourceType === 'metering_permission' && sourceId) {
-    const { error } = await supabaseService
-      .from('metering_permissions')
-      .update({
-        status,
-        permission_reference: permissionReference ?? undefined,
-        approved_start_date: approvedStart ? approvedStart.slice(0, 10) : undefined,
-        approved_end_date: approvedEnd ? approvedEnd.slice(0, 10) : undefined,
-        last_blocker: status === 'rejected_active' ? 'Z14 markerade begäran som nekad.' : null,
-        metadata: input.responsePayload,
-        updated_by: input.actorUserId ?? null,
-        updated_at: nowIso(),
-      })
-      .eq('company_id', input.companyId)
-      .eq('id', sourceId)
-    if (error) console.warn('[inbound-mail] Kunde inte uppdatera metering_permission från Z14', safeDbError(error))
-    return
-  }
-
-  if (sourceType === 'grid_owner_data_request' && sourceId) {
-    const { data, error } = await supabaseService
-      .from('metering_permissions')
-      .select('id')
-      .eq('company_id', input.companyId)
-      .contains('metadata', { z13: { gridOwnerDataRequestId: sourceId } })
-      .limit(5)
-
-    if (error) {
-      console.warn('[inbound-mail] Kunde inte leta metering_permission via grid_owner_data_request', safeDbError(error))
-      return
-    }
-
-    const rows = (data ?? []) as Array<{ id: string }>
-    if (rows.length !== 1) return
-
-    const { error: updateError } = await supabaseService
-      .from('metering_permissions')
-      .update({
-        status,
-        permission_reference: permissionReference ?? undefined,
-        approved_start_date: approvedStart ? approvedStart.slice(0, 10) : undefined,
-        approved_end_date: approvedEnd ? approvedEnd.slice(0, 10) : undefined,
-        last_blocker: status === 'rejected_active' ? 'Z14 markerade begäran som nekad.' : null,
-        metadata: input.responsePayload,
-        updated_by: input.actorUserId ?? null,
-        updated_at: nowIso(),
-      })
-      .eq('company_id', input.companyId)
-      .eq('id', rows[0].id)
-    if (updateError) console.warn('[inbound-mail] Kunde inte uppdatera metering_permission via grid_owner_data_request', safeDbError(updateError))
-  }
-}
-
 type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
 /** The canonical processor resolves a received message's policy on its admission date: the
@@ -950,116 +849,6 @@ async function holdUtiltsWithoutCanonicalMeteringWriter(input: {
   })
 }
 
-async function updateBusinessStatusFromInbound(input: {
-  companyId: string
-  parsed: ParsedEdifactEnvelope
-  outboundMatch: InboundEntityMatch
-  meteringPointMatch: InboundEntityMatch
-  inboundEdielMessageId?: string | null
-  responsePayload: Record<string, unknown>
-  actorUserId?: string | null
-}): Promise<void> {
-  const outbound = matchedOutboundRow(input.outboundMatch)
-  const sourceType = typeof outbound.source_type === 'string' ? outbound.source_type : null
-  const sourceId = typeof outbound.source_id === 'string' ? outbound.source_id : null
-  const decision = productionDecisionForParsed(input.parsed)
-  const responsePayload = {
-    ...input.responsePayload,
-    productionInboundDecision: decision,
-  }
-
-  if (!sourceId) {
-    await holdUtiltsWithoutCanonicalMeteringWriter({
-      companyId: input.companyId,
-      parsed: input.parsed,
-      outboundMatch: input.outboundMatch,
-      meteringPointMatch: input.meteringPointMatch,
-      inboundEdielMessageId: input.inboundEdielMessageId,
-      responsePayload,
-      actorUserId: input.actorUserId ?? null,
-    })
-    return
-  }
-
-  if (sourceType === 'supplier_switch_request') {
-    if (input.parsed.messageFamily === 'PRODAT' && input.parsed.messageCode === 'Z04') {
-      await supabaseService
-        .from('supplier_switch_requests')
-        .update({ status: 'confirmed', completed_at: nowIso(), metadata: responsePayload, updated_at: nowIso() })
-        .eq('id', sourceId)
-        .eq('company_id', input.companyId)
-    }
-
-    if (isNegativeAperak(input.parsed) || input.parsed.messageFamily === 'UTILTS_ERR' || isNegativeContrL(input.parsed)) {
-      await supabaseService
-        .from('supplier_switch_requests')
-        .update({ status: 'rejected', failed_at: nowIso(), failure_reason: eventMessageForParsed(input.parsed), metadata: responsePayload, updated_at: nowIso() })
-        .eq('id', sourceId)
-        .eq('company_id', input.companyId)
-    }
-  }
-
-  if (sourceType === 'grid_owner_data_request') {
-    if (input.parsed.messageFamily === 'PRODAT' && ['Z02', 'Z14'].includes(String(input.parsed.messageCode ?? '').toUpperCase())) {
-      await supabaseService
-        .from('grid_owner_data_requests')
-        .update({ status: 'received', response_payload: responsePayload, received_at: nowIso(), updated_at: nowIso() })
-        .eq('id', sourceId)
-        .eq('company_id', input.companyId)
-    }
-
-    if (input.parsed.messageFamily === 'UTILTS') {
-      await supabaseService
-        .from('grid_owner_data_requests')
-        .update({ status: 'received', response_payload: responsePayload, received_at: nowIso(), updated_at: nowIso() })
-        .eq('id', sourceId)
-        .eq('company_id', input.companyId)
-    }
-
-    if (isNegativeAperak(input.parsed) || input.parsed.messageFamily === 'UTILTS_ERR' || isNegativeContrL(input.parsed)) {
-      await supabaseService
-        .from('grid_owner_data_requests')
-        .update({ status: 'failed', failure_reason: eventMessageForParsed(input.parsed), response_payload: responsePayload, failed_at: nowIso(), updated_at: nowIso() })
-        .eq('id', sourceId)
-        .eq('company_id', input.companyId)
-    }
-  }
-
-  if (input.parsed.messageFamily === 'PRODAT' && String(input.parsed.messageCode ?? '').toUpperCase() === 'Z14') {
-    await updateMeteringPermissionFromZ14({
-      companyId: input.companyId,
-      parsed: input.parsed,
-      outbound,
-      responsePayload,
-      actorUserId: input.actorUserId ?? null,
-    })
-  }
-  if (decision.scenario === 'prodat_permission_terminated' && sourceType === 'metering_permission' && sourceId) {
-    const { error } = await supabaseService
-      .from('metering_permissions')
-      .update({
-        status: 'ended',
-        approved_end_date: nowIso().slice(0, 10),
-        metadata: input.responsePayload,
-        updated_by: input.actorUserId ?? null,
-        updated_at: nowIso(),
-      })
-      .eq('company_id', input.companyId)
-      .eq('id', sourceId)
-    if (error) console.warn('[inbound-mail] Kunde inte markera metering_permission som terminated från Z15V', safeDbError(error))
-  }
-
-  await holdUtiltsWithoutCanonicalMeteringWriter({
-    companyId: input.companyId,
-    parsed: input.parsed,
-    outboundMatch: input.outboundMatch,
-    meteringPointMatch: input.meteringPointMatch,
-    inboundEdielMessageId: input.inboundEdielMessageId,
-    responsePayload,
-    actorUserId: input.actorUserId ?? null,
-  })
-}
-
 export async function applySafeInboundStatusUpdate(input: {
   companyId: string
   environment?: string | null
@@ -1071,8 +860,10 @@ export async function applySafeInboundStatusUpdate(input: {
   actorUserId?: string | null
   tenantResolution?: InboundTenantResolution | null
 }): Promise<void> {
+  // Steg 8: one ACK applier. CONTRL and APERAK are applied only by the canonical
+  // ACK status updater (canonicalInboundAckStatusUpdater); this transport stage never applies them.
+  if (input.parsed.messageFamily === 'CONTRL' || input.parsed.messageFamily === 'APERAK') throw new Error('ediel_inbound_ack_has_one_applier')
   if (input.outboundMatch.status !== 'matched' || !input.outboundMatch.entityId) return
-  if (isInvalidAperak(input.parsed)) throw new Error(`ediel_inbound_aperak_invalid:${classifyCanonicalInboundAck(input.parsed).reason}`)
 
   const inboundEdielMessageId = await createInboundEdielMessage({
     companyId: input.companyId,
@@ -1100,109 +891,6 @@ export async function applySafeInboundStatusUpdate(input: {
     parseResultId: input.parseResultId ?? null,
   })
 
-  // A later positive ACK never degrades a rejected request; it is an outcome conflict.
-  const positiveAfterRejection = async (isNegative: boolean): Promise<boolean> => {
-    if (isNegative || input.outboundMatch.entityType !== 'outbound_request') return false
-    const current = await supabaseService.from('outbound_requests').select('status')
-      .eq('company_id', input.companyId).eq('id', input.outboundMatch.entityId).maybeSingle()
-    if (current.error) throw new Error('ediel_inbound_ack_request_state_required', { cause: current.error })
-    const status = (current.data as { status?: string } | null)?.status
-    if (!status || !OUTBOUND_REJECTED_ACK_STATUSES.includes(status)) return false
-    await createAckProblemTask({
-      companyId: input.companyId,
-      parsed: input.parsed,
-      outboundMatch: input.outboundMatch,
-      meteringPointMatch: input.meteringPointMatch,
-      responsePayload,
-      title: `Positiv ${input.parsed.messageFamily} efter avvisning kräver manuell granskning`,
-      description: 'Utgående meddelande är redan avvisat; en senare positiv kvittens ändrar inte utfallet.',
-      taskType: 'ediel_inbound_ack_conflict',
-      actorUserId: input.actorUserId ?? null,
-    })
-    await updateInboundEmailStatusOnly({ inboundEmailMessageId: input.inboundEmailMessageId, status: 'manual_review', matchStatus: 'ack_outcome_conflict' })
-    return true
-  }
-
-  if (input.parsed.messageFamily === 'CONTRL') {
-    const isNegative = isNegativeContrL(input.parsed)
-    if (await positiveAfterRejection(isNegative)) return
-    if (input.outboundMatch.entityType === 'outbound_request') {
-      const ackRequest = supabaseService
-        .from('outbound_requests')
-        .update({
-          status: isNegative ? 'syntax_rejected' : 'syntax_accepted',
-          response_payload: responsePayload,
-          failure_reason: isNegative ? 'Negativ CONTRL mottagen via inbound mail engine.' : null,
-          acknowledged_at: isNegative ? null : nowIso(),
-          failed_at: isNegative ? nowIso() : null,
-          updated_at: nowIso(),
-        })
-        .eq('id', input.outboundMatch.entityId)
-        .eq('company_id', input.companyId)
-      // A positive ACK after the business response (e.g. Z04 first) never rolls the request back.
-      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
-
-      await updateOutboundEdielAckState({ companyId: input.companyId, outboundRequestId: input.outboundMatch.entityId, parsed: input.parsed, inboundEdielMessageId, responsePayload })
-      await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
-    }
-
-    if (isNegative) {
-      await createAckProblemTask({
-        companyId: input.companyId,
-        parsed: input.parsed,
-        outboundMatch: input.outboundMatch,
-        meteringPointMatch: input.meteringPointMatch,
-        responsePayload,
-        title: 'Negativ CONTRL mottagen',
-        description: 'Syntaxkvittensen var negativ. Stoppa flödet och kontrollera raw EDIFACT innan omsändning.',
-        taskType: 'ediel_negative_contrl',
-        actorUserId: input.actorUserId ?? null,
-      })
-      await updateInboundEmailStatusOnly({ inboundEmailMessageId: input.inboundEmailMessageId, status: 'manual_review', matchStatus: 'negative_contrl' })
-    }
-    return
-  }
-
-  if (input.parsed.messageFamily === 'APERAK') {
-    const isNegative = isNegativeAperak(input.parsed)
-    if (await positiveAfterRejection(isNegative)) return
-    if (input.outboundMatch.entityType === 'outbound_request') {
-      const ackRequest = supabaseService
-        .from('outbound_requests')
-        .update({
-          status: isNegative ? 'application_rejected' : 'application_accepted',
-          response_payload: responsePayload,
-          failure_reason: isNegative ? 'Negativ APERAK mottagen via inbound mail engine.' : null,
-          acknowledged_at: isNegative ? null : nowIso(),
-          failed_at: isNegative ? nowIso() : null,
-          updated_at: nowIso(),
-        })
-        .eq('id', input.outboundMatch.entityId)
-        .eq('company_id', input.companyId)
-      // A positive ACK after the business response (e.g. Z04 first) never rolls the request back.
-      await (isNegative ? ackRequest : ackRequest.not('status', 'in', OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES))
-
-      await updateOutboundEdielAckState({ companyId: input.companyId, outboundRequestId: input.outboundMatch.entityId, parsed: input.parsed, inboundEdielMessageId, responsePayload })
-      await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
-    }
-
-    if (isNegative) {
-      await createAckProblemTask({
-        companyId: input.companyId,
-        parsed: input.parsed,
-        outboundMatch: input.outboundMatch,
-        meteringPointMatch: input.meteringPointMatch,
-        responsePayload,
-        title: 'Negativ APERAK mottagen',
-        description: 'Applikationskvittensen var negativ. Korrigera felorsak och skapa ny preflight innan eventuell omsändning.',
-        taskType: 'ediel_negative_aperak',
-        actorUserId: input.actorUserId ?? null,
-      })
-      await updateInboundEmailStatusOnly({ inboundEmailMessageId: input.inboundEmailMessageId, status: 'manual_review', matchStatus: 'negative_aperak' })
-    }
-    return
-  }
-
   if (input.parsed.messageFamily === 'UTILTS_ERR') {
     if (input.outboundMatch.entityType === 'outbound_request') {
       await supabaseService
@@ -1218,7 +906,6 @@ export async function applySafeInboundStatusUpdate(input: {
         .eq('company_id', input.companyId)
 
       await updateOutboundEdielAckState({ companyId: input.companyId, outboundRequestId: input.outboundMatch.entityId, parsed: input.parsed, inboundEdielMessageId, responsePayload })
-      await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
     }
     await createAckProblemTask({
       companyId: input.companyId,
@@ -1250,7 +937,7 @@ export async function applySafeInboundStatusUpdate(input: {
         .catch((error) => console.warn('[inbound-mail] Kunde inte stänga Z14-påminnelsen', safeDbError(error)))
     }
 
-    await updateBusinessStatusFromInbound({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
+    await holdUtiltsWithoutCanonicalMeteringWriter({ companyId: input.companyId, parsed: input.parsed, outboundMatch: input.outboundMatch, meteringPointMatch: input.meteringPointMatch, inboundEdielMessageId, responsePayload, actorUserId: input.actorUserId ?? null })
   }
 }
 

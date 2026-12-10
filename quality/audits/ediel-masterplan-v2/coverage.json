@@ -196,7 +196,6 @@
         "lib/ediel/core/marketRole.ts",
         "lib/ediel/rulebook/prodatApplicationReference.ts",
         "lib/ediel/rulebook/prodatRulebook.ts",
-        "lib/ediel/inbound/productionInboundDecisionEngine.ts",
         "lib/ediel/permissions/permissionMarketTransition.ts",
         "__tests__/ediel-ten-05-06-role-and-legal-receiver.test.ts"
       ]
@@ -826,7 +825,6 @@
       "evidence": [
         "lib/ediel/permissions/permissionEngine.ts",
         "lib/ediel/permissions/permissionStateMachine.ts",
-        "lib/ediel/inbound/productionInboundDecisionEngine.ts",
         "lib/ediel/permissions/permissionMarketTransition.ts",
         "__tests__/ediel-esco-03-05-permission-responses.test.ts"
       ]
@@ -850,7 +848,6 @@
       "evidence": [
         "lib/ediel/permissions/z14HandleResponse.ts",
         "lib/ediel/permissions/permissionStateMachine.ts",
-        "lib/ediel/inbound/productionInboundDecisionEngine.ts",
         "supabase/migrations/20261001044351_ediel_partial_permission_source_effects.sql",
         "scripts/ediel-esco-04-07-permission-sql-regression.mjs",
         "__tests__/ediel-esco-03-05-permission-responses.test.ts"
