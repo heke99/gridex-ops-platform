@@ -605,7 +605,7 @@ BEGIN
  SELECT * INTO captured FROM gridex_received_sources.sources WHERE source_message_id=ack.id AND company_id=p_company_id AND environment=p_environment FOR SHARE;
  IF captured.source_message_id IS NULL OR captured.raw_payload IS DISTINCT FROM ack.raw_payload OR captured.payload_hash IS DISTINCT FROM ack.immutable_payload_hash
   OR captured.payload_hash IS DISTINCT FROM encode(sha256(convert_to(ack.raw_payload,'UTF8')),'hex') OR captured.received_context IS NULL
-  OR captured.source_received_at IS NULL OR source.message_sent_at>captured.source_received_at THEN RAISE EXCEPTION 'ack_authentic_received_source_required' USING ERRCODE='23514'; END IF;
+  OR captured.source_received_at IS NULL OR pg_catalog.date_trunc('second',source.message_sent_at)>captured.source_received_at THEN RAISE EXCEPTION 'ack_authentic_received_source_required' USING ERRCODE='23514'; END IF;
  SELECT * INTO prior FROM gridex_ack_authority.source_correlations WHERE ack_message_id=ack.id;
  SELECT * INTO canonical FROM gridex_received_sources.validation_assessments v WHERE v.source_message_id=ack.id AND v.company_id=p_company_id AND v.environment=p_environment
   AND v.source_payload_hash=captured.payload_hash AND v.facts_text::jsonb->>'syntaxDecision'='accepted'
@@ -616,7 +616,7 @@ BEGIN
  IF a IS NULL OR s IS NULL OR a->>'environment' IS DISTINCT FROM p_environment OR s->>'environment' IS DISTINCT FROM p_environment
   OR NOT coalesce(gridex_ack_authority.source_match_v1(a,s),false) THEN RAISE EXCEPTION 'ack_physical_original_scope_mismatch' USING ERRCODE='23514'; END IF;
  SELECT array_agg(m.id ORDER BY m.id) INTO ids FROM public.ediel_messages m WHERE m.direction='outbound' AND m.message_sent_at IS NOT NULL AND m.immutable_rendered_at IS NOT NULL
-  AND m.message_sent_at <= captured.source_received_at
+  AND pg_catalog.date_trunc('second',m.message_sent_at) <= captured.source_received_at
   AND m.immutable_payload_hash=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') AND gridex_ack_authority.source_match_v1(a,gridex_ack_authority.wire_v1(m.raw_payload));
  IF cardinality(ids) IS DISTINCT FROM 1 OR ids[1] IS DISTINCT FROM source.id THEN RAISE EXCEPTION 'ack_physical_original_ambiguous' USING ERRCODE='23514'; END IF;
  IF a->>'family'='CONTRL' THEN
@@ -27145,11 +27145,11 @@ BEGIN
  IF a IS NULL OR a->>'environment' IS DISTINCT FROM p_environment THEN RETURN NULL; END IF;
  -- Include every actual historical sent wire; metadata indexes are hints only.
  SELECT array_agg(m.id ORDER BY m.id) INTO ids FROM public.ediel_messages m WHERE m.direction='outbound' AND m.message_sent_at IS NOT NULL AND m.immutable_rendered_at IS NOT NULL
-  AND m.message_sent_at <= captured.source_received_at
+  AND pg_catalog.date_trunc('second',m.message_sent_at) <= captured.source_received_at
   AND m.immutable_payload_hash=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') AND gridex_ack_authority.source_match_v1(a,gridex_ack_authority.wire_v1(m.raw_payload));
  IF cardinality(ids) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
  SELECT * INTO source FROM public.ediel_messages WHERE id=ids[1] AND company_id=p_company_id AND environment=p_environment;
- IF source.id IS NULL OR source.message_sent_at>captured.source_received_at THEN RETURN NULL; END IF;
+ IF source.id IS NULL OR pg_catalog.date_trunc('second',source.message_sent_at)>captured.source_received_at THEN RETURN NULL; END IF;
  RETURN jsonb_build_object('version',1,'sourceMessage',to_jsonb(source));
 END $$;
 
