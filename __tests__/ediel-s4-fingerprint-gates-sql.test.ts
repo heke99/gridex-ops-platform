@@ -86,6 +86,8 @@ beforeAll(async () => {
   const constant = (tag: string) => scope.slice(scope.indexOf(`$${tag}$`) + tag.length + 2, scope.indexOf(`$${tag}$`, scope.indexOf(`$${tag}$`) + 1))
   await db.exec(`${constant('post')};${constant('ack')};${constant('ddl')}`)
   await db.exec(migration('20261208801000_ediel_requeue_new_interchange.sql'))
+  // The legacy ledger (20261208530000) is outside this harness; its rebuild entry is a declared stub.
+  await db.exec(`create function gridex_ediel_wire_namespace.inspect_legacy_v1() returns integer language sql as 'select 0'`)
   await db.exec(migration('20261208802000_ediel_requeue_wire_references.sql'))
   await db.exec(`insert into companies values('${company}'),('${otherCompany}');insert into platform_runtime_readiness values(true,true);
    insert into ediel_messages values('${message}','${company}','production','outbound','PRODAT','Z01',repeat('a',64),'UNB+UNOC:3+54321:14+91101:14+260930:1200+I++23-DDQ-PRODAT''UNH+1+PRODAT:D:97A:UN:E2SE6A''BGM+Z01+DOC+9''CCI++Z13''CAV+Z22''','${uid(4)}','${uid(5)}','${uid(100)}','${uid(101)}',null,'queued','{}');

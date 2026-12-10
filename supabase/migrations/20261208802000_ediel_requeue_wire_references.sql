@@ -142,4 +142,10 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION public.ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text) TO service_role;
+
+-- This file uses EXECUTE and calls gridex_ediel_wire_namespace.keys(). It does
+-- not change a key-deciding definition, but dynamic SQL is not evaluated by
+-- scripts/check-wire-namespace-ledger-rebuild.cjs, so the legacy ledger is
+-- rebuilt here as that guard requires (S1-C, A-NAMNRYMD-TRIGGER).
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

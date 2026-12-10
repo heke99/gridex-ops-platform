@@ -87,7 +87,7 @@ async function actorRoles(companyId: string, environment: 'test' | 'production',
 async function transportAgentRelation(companyId: string, environment: 'test' | 'production', evaluation: IdentityEvaluation) {
   let query = supabaseService
     .from('tenant_counterparty_relations')
-    .select('id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on', evaluation.exactCounts ? {count:'exact'} : undefined)
+    .select('id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to', evaluation.exactCounts ? {count:'exact'} : undefined)
     .eq('company_id', companyId)
     .eq('environment', environment)
     .eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION_TYPE)
@@ -99,6 +99,26 @@ async function transportAgentRelation(companyId: string, environment: 'test' | '
   const rows = identityRows(data, evaluation, 'relations', {company_id:companyId,environment,relation_type:EDIEL_TRANSPORT_AGENT_RELATION_TYPE,is_enabled:true}, count).filter((row) => evaluation.active(row))
   if (rows.length > 1) throw new Error(`tenant_ediel_transport_agent_ambiguous:${companyId}:${environment}`)
   return rows[0] ?? null
+}
+
+/**
+ * The agreement of the one enabled transport agent relation, read only when
+ * such a relation exists. A company without an agent never selects the
+ * agreement columns; with an agent a failed or empty read stops the resolution.
+ */
+async function transportAgentAgreement(companyId: string, environment: 'test' | 'production', relationId: string) {
+  const {data, error} = await supabaseService
+    .from('tenant_counterparty_relations')
+    .select('id,company_id,environment,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on')
+    .eq('company_id', companyId)
+    .eq('environment', environment)
+    .eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION_TYPE)
+    .eq('is_enabled', true)
+    .eq('id', relationId)
+  if (error) throw error
+  const row = ((data ?? []) as Array<Record<string, unknown>>).find((candidate) => candidate.id === relationId && candidate.company_id === companyId)
+  if (!row) throw new Error(`tenant_ediel_transport_agent_agreement_unreadable:${companyId}:${environment}`)
+  return row
 }
 
 async function platformActorEdielId(actorId: string, evaluation: IdentityEvaluation): Promise<string> {
@@ -177,11 +197,14 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
   // Ombudsavtalet kontrolleras även i drift (rättningsplanen steg 4,
   // G2-D-OMBUD-AVTAL): ett aktivt ombud utan EDI-avtal, mandat per roll eller
   // Svk-godkännande löses aldrig som bolagets transportidentitet.
+  const relationId = clean(relation.id)
+  if (!relationId) throw new Error(`tenant_ediel_transport_agent_agreement_unreadable:${input.companyId}:${input.environment}`)
+  const agreement = await transportAgentAgreement(input.companyId, input.environment, relationId)
   const agreementGaps = transportAgentAgreementGaps({
-    edi_agreement_reference: clean(relation.edi_agreement_reference),
-    edi_agreement_signed_on: clean(relation.edi_agreement_signed_on),
-    mandate_roles: Array.isArray(relation.mandate_roles) ? relation.mandate_roles.filter((role): role is string => typeof role === 'string' && role.trim().length > 0) : [],
-    svk_approved_on: clean(relation.svk_approved_on),
+    edi_agreement_reference: clean(agreement.edi_agreement_reference),
+    edi_agreement_signed_on: clean(agreement.edi_agreement_signed_on),
+    mandate_roles: Array.isArray(agreement.mandate_roles) ? agreement.mandate_roles.filter((role): role is string => typeof role === 'string' && role.trim().length > 0) : [],
+    svk_approved_on: clean(agreement.svk_approved_on),
   })
   if (agreementGaps.length > 0) {
     throw new Error(`tenant_ediel_transport_agent_agreement_incomplete:${input.companyId}:${input.environment}:${agreementGaps.join(',')}`)
@@ -189,7 +212,7 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
 
   // Mandatet ska avse roller som bolaget har just nu (tenant_actor_roles).
   const heldRoles = new Set(roleCodes.map((role) => role.toUpperCase()))
-  const mandateRoles = (Array.isArray(relation.mandate_roles) ? relation.mandate_roles : []).map((role) => String(role).trim().toUpperCase())
+  const mandateRoles = (Array.isArray(agreement.mandate_roles) ? agreement.mandate_roles : []).map((role) => String(role).trim().toUpperCase())
   const unheld = mandateRoles.filter((role) => !heldRoles.has(role))
   if (unheld.length > 0) {
     throw new Error(`tenant_ediel_transport_agent_mandate_role_not_held:${input.companyId}:${input.environment}:${unheld.join(',')}`)
