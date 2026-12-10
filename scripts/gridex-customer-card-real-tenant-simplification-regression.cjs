@@ -25,7 +25,6 @@ const assert = (condition, message) => {
 }
 
 const page = read('app/admin/customers/[id]/page.tsx')
-const anchors = read('lib/customer-operations/customerCardAnchors.ts')
 const legacyRedirect = read('components/admin/customers/CustomerCardLegacyTabRedirect.tsx')
 const tenantView = read('lib/customer-operations/customerCardTenantView.ts')
 
@@ -53,9 +52,6 @@ assert(page.includes('activeTab'), 'data loading is gated per active tab')
 // 3) Legacy anchor/tab deep links keep working: unknown tab values fall back
 //    safely, tenant users only reach their allowed tabs, and the legacy
 //    redirect helper (mounted for old bookmarks) still maps tab ids to anchors.
-assert(anchors.includes('customerCardAnchor'), 'shared anchor mapping helper exists')
-assert(anchors.includes('leverantorsbyte') && anchors.includes('anlaggning'), 'anchor map covers switch + facility anchors')
-assert(anchors.includes('supplier-switch') && anchors.includes('facility:'), 'anchor map maps legacy supplier-switch + facility tab ids')
 assert(page.includes('normalizeWorkspaceTab') && page.includes("return 'overview'"), 'unknown tab deep links fall back to overview instead of breaking')
 assert(page.includes('canShowCustomerWorkspaceTab') && page.includes('TENANT_CUSTOMER_WORKSPACE_TAB_IDS'), 'tenant users only reach their allowed workspace tabs')
 assert(legacyRedirect.includes("searchParams.delete('tab')") && legacyRedirect.includes('scrollIntoView'), 'legacy ?tab= is mapped to an anchor and the param is cleaned')

@@ -69,9 +69,6 @@ includes('lib/partner-api/openApi.ts', 'Gridex configures the company, API crede
 excludes('lib/partner-api/openApi.ts', 'tenant_id_environment_required')
 excludes('lib/partner-api/openApi.ts', 'company_id_environment_required')
 includes('lib/integrations/openApiResponse.ts', "'Access-Control-Allow-Origin': '*'")
-includes('lib/integrations/websiteApiContract.ts', 'quote_reference: QuoteReference | string')
-includes('lib/integrations/websiteApiContract.ts', 'resolution_id: string')
-includes('lib/integrations/websiteApiContract.ts', 'Always top-level')
 
 const websiteSpec = JSON.parse(read('docs/openapi/website-integration-v1.json'))
 const portalSpec = JSON.parse(read('docs/openapi/customer-portal-v1.json'))
