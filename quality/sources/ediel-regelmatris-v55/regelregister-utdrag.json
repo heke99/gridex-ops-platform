@@ -2,8 +2,8 @@
   "beskrivning": "Utdrag ur den låsta regelmatrisen v55 (omgång 20) med de rader som Ediel-regelregistret refererar i v54-utdraget. Regelregistrets jämförelse går fortfarande mot v54 och flyttas hit i steg 6. Kontrolleras mot hela exporten av __tests__/ediel-regelmatris-v55-export.test.ts.",
   "export": {
     "fil": "quality/sources/ediel-regelmatris-v55/regler_v55.jsonl.gz",
-    "sha256": "47eec4ab1a6672b775dbd613223534750e1209ae9f797e8bc810d8d22734672f",
-    "antal": 49934
+    "sha256": "271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971",
+    "antal": 49912
   },
   "falt": [
     "id",
