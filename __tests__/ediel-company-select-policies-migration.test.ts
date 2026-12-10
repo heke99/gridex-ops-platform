@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Every test builds 21 tables with their policies in a fresh PGlite; allow for a loaded runner.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 // Runs the real migration 20261210100000 in PGlite. Each table is a finite
 // port (id, company_id); the three guard helper functions read fixture
@@ -69,8 +72,7 @@ async function bootstrap(target: PGlite, withGuards: boolean) {
     alter table public.platform_table_classification enable row level security;
     insert into public.platform_table_classification values ('platform_table_classification', 'platform');
   `)
-  for (const table of TABLES) {
-    await target.exec(`
+  await target.exec(TABLES.map((table) => `
       create table public.${table} (id uuid primary key default gen_random_uuid(), company_id uuid);
       alter table public.${table} enable row level security;
       ${schemaPolicy(table, openName(table))}
@@ -78,8 +80,7 @@ async function bootstrap(target: PGlite, withGuards: boolean) {
       grant select, insert, update, delete on public.${table} to authenticated;
       insert into public.${table} (company_id) values ('${companyA}'), ('${companyB}'), (null);
       insert into public.platform_table_classification values ('${table}', 'tenant');
-    `)
-  }
+    `).join('\n'))
 }
 
 async function migrate(target: PGlite = db) {

@@ -223,6 +223,7 @@ describe('baseline ratchet', () => {
   })
 })
 
+// The command-line tests start node children that load the TypeScript parser; they get a wider timeout for a loaded runner.
 describe('command line', () => {
   function fixture(files: Record<string, string>, baseline: Baseline, ceiling: number) {
     const dir = mkdtempSync(join(tmpdir(), 'service-role-company-filter-'))
@@ -264,7 +265,7 @@ describe('command line', () => {
     } finally {
       rmSync(f.dir, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
 
   it('--prune only lowers: it locks in a fixed query, lowers the JSON and the script ceiling, and never adds a new one', () => {
     const f = fixture({ 'lib/ediel/a.ts': open, 'lib/ediel/b.ts': open, 'lib/ediel/new.ts': open }, { maxExceptions: 2, exceptions: [
@@ -284,7 +285,7 @@ describe('command line', () => {
     } finally {
       rmSync(f.dir, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
 })
 
 describe('repository', () => {
@@ -295,7 +296,7 @@ describe('repository', () => {
     expect(result.stderr).toBe('')
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('none new')
-  })
+  }, 60_000)
 
   it('locks the list: counts equal maxExceptions and the script ceiling, reasons are the documented ones', () => {
     const total = baseline.exceptions.reduce((sum, entry) => sum + entry.count, 0)
