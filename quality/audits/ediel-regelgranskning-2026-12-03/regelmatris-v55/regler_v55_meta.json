@@ -1,9 +1,9 @@
 {
  "version": "regelmatris v55, omgång 20",
- "skapad": "2026-12-07",
+ "skapad": "2026-12-10",
  "bas": "regelmatris v54, omgång 19b",
  "kallcommit": "a8d40108269f51f084ebc171194bb00995527540",
- "antal": 49917,
+ "antal": 49934,
  "fil": "regler_v55.jsonl.gz",
  "format": "gzip, JSON Lines: en post per rad (samma som v54, plus fälten nedan)",
  "falt": [
@@ -47,11 +47,11 @@
   "andringar_v55": "Fynd-id (M, N, D) som ändrat raden i omgång 20; detaljer i ANDRINGAR_v55.tsv."
  },
  "sakerhet": {
-  "BESLUT": 74,
-  "GRIDEX": 962,
-  "HÄRLEDD": 7590,
+  "BESLUT": 75,
+  "GRIDEX": 963,
+  "HÄRLEDD": 7599,
   "INFO": 4406,
-  "KÄLLA": 31721,
+  "KÄLLA": 31727,
   "LUCKA": 8,
   "PROV": 5156
  },
@@ -65,10 +65,10 @@
   "PROV": 5128
  },
  "utanfor": {
-  "antal": 3980,
+  "antal": 3969,
   "fil": "regler_v55_utanfor.jsonl.gz",
-  "antal_omg20": 502
+  "antal_omg20": 491
  },
  "giltighet": "Tomt betyder att raden inte anger datum. PRODAT 26.A r4 gäller till och med 2027-03-31 och 27.A r1 från 2027-04-01. Mottagning av närmast föregående version till och med 2027-04-14 styrs av BD-01, N27-11 och V55-D35-KVITTENS-MOTTAG; rader som bara kräver E2SE6A och gäller både sändning och mottagning har giltig_till 2027-04-14 och anger sändningens slut i regeltexten.",
- "andringsposter": 32215
+ "andringsposter": 32529
 }
