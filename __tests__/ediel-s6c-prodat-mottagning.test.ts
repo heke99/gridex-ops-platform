@@ -109,6 +109,11 @@ describe('rättade avvisningar (läge aktiv)', () => {
     expect(b.errors).toContainEqual(expect.objectContaining({ erc: '42', falt: '254' }))
     expect(field242(b.errors)).toEqual([])
   })
+  it('V2-Z06-A904 efter 2027-04-01: 27.A-perioden ger fortfarande A904 217/254', () => {
+    const at = '2027-04-02T12:00:00Z'
+    expect(regler(raw(z06({ c217: 'ZZ' }), 'Z06'), 'Z06', 'F', at).utfall.find(u => u.ruleId === 'PRODAT-MOTT-Z06-217-KOD')).toMatchObject({ utfall: { status: 'fail' }, period: { giltigFran: '2027-04-01', lage: 'aktiv' } })
+    expect(regler(raw(z06({ c254: 'ZZ' }), 'Z06'), 'Z06', 'G', at).utfall.find(u => u.ruleId === 'PRODAT-MOTT-Z06-254-KOD')?.utfall.status).toBe('fail')
+  })
   it('C2-Z02-MOTTAG: Z06F med 217 = Z02 avvisas inte (L917/Z31 och L641Q/Z32)', () => {
     for (const [c242, c254] of [['L917', 'Z31'], ['L641Q', 'Z32']]) {
       const r = validate(raw(z06({ c217: 'Z02', cav242: ['CAV', ['', '', '', c242]], c254 }), 'Z06'))
@@ -196,9 +201,11 @@ describe('nya avvisningar mäts i läget logg och styr ingen kvittens', () => {
     expect(fallerade(regler(tidig, 'Z06', 'F'))).toContain('PRODAT-MOTT-L654Q-START')
     expect(fallerade(regler(raw(z06({ cav242: ['CAV', ['', '', '', 'L654Q']] }), 'Z06'), 'Z06', 'F'))).not.toContain('PRODAT-MOTT-L654Q-START')
   })
-  it('V2-311-312: fel applikationsreferens eller version loggas', () => {
+  // Versionen (312) ägs av spår 6a:s versionsregel; här prövas bara applikationsreferensen.
+  it('V2-311-312: fel applikationsreferens loggas', () => {
     const r = fallerade(regler(raw(z04(), 'Z04').replace('23-DDQ-PRODAT', '23-XXX-PRODAT').replace('E2SE6A', 'E2SE9A'), 'Z04', 'L'))
-    expect(r).toEqual(expect.arrayContaining(['PRODAT-MOTT-311-KOD', 'PRODAT-MOTT-312-KOD']))
+    expect(r).toContain('PRODAT-MOTT-311-KOD')
+    expect(r).not.toContain('PRODAT-MOTT-312-KOD')
     expect(fallerade(regler(raw(z04(), 'Z04'), 'Z04', 'L'))).not.toContain('PRODAT-MOTT-311-KOD')
   })
   it('V2-Z14-MOTT: 217, 222 och 513 i mottaget Z14V prövas mot kodlistan', () => {
