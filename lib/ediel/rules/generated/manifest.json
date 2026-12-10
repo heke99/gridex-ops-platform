@@ -241,28 +241,28 @@
     },
     {
       "fil": "process.prodat.01.json",
-      "regler": 1345,
-      "sha256": "1506dc0ccf88323857f9df6b3453848f7eaebc844ab8c04ad349fd05eda2519c"
+      "regler": 1346,
+      "sha256": "2620c50c6ad5ef01fcb1becb4942eb630ce5a3198fbaf9e1c160fd781ea181e7"
     },
     {
       "fil": "process.prodat.02.json",
-      "regler": 2546,
-      "sha256": "9baec5230062c9c45815bb4212e3dcd906f9c41886d16fe4fecce0e4b94d3d7f"
+      "regler": 2549,
+      "sha256": "b5120b68b7752852d9504fd16dc21ab3e4e3a037e8d0d3de159c484e445d88e7"
     },
     {
       "fil": "process.prodat.03.json",
       "regler": 1983,
-      "sha256": "4dca0bb381af025f65824ce0adcdfb6920d23ffbe82d118b1b9f88ca6be62c67"
+      "sha256": "57accefd8ab063c3f373bc6b1cff22ecdb09e890327b69a54c56a7b17d6e26dc"
     },
     {
       "fil": "process.prodat.04.json",
       "regler": 1796,
-      "sha256": "313141dc7fef89bc6c9e690f391a2f122bbcd4801922b56d43c958a0c6e0a395"
+      "sha256": "83edb636f2bf83a8a844dc819938cb270214368dc5cd9829ad492c421a836111"
     },
     {
       "fil": "process.prodat.05.json",
-      "regler": 276,
-      "sha256": "72a087edf3b6be8d2b5dd3a7eec9b52d00cad3e40625c9f2f1eca1e72dec753e"
+      "regler": 271,
+      "sha256": "0945f7e0f0cba3045f46160d6d8cd3b08d934a1cb617fde899912694c4a743ee"
     },
     {
       "fil": "process.utilts.01.json",
@@ -302,7 +302,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "f9cd67ca461ebc0f323ca70390e567720a7fd636966ec510c083c2600ecb9a0f"
+      "sha256": "db9b4741031dd9f14518f049abd9737b908cfe0eadf5a29a45e9a960ea115257"
     }
   ],
   "generator": {
@@ -326,27 +326,27 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35387,
+    "antal": 35386,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
-      "ankare": 8404,
-      "befintligt_id": 26465
+      "ankare": 8402,
+      "befintligt_id": 26466
     },
     "katalogluckor": 518,
-    "matrisrader": 39684,
+    "matrisrader": 39683,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
       "falt": 22644,
       "frist": 15,
       "kodlista": 1475,
       "kvittens": 1044,
-      "process": 10154,
+      "process": 10153,
       "version": 55
     },
     "perioderPerSakerhet": {
       "BESLUT": 67,
       "GRIDEX": 960,
-      "HÄRLEDD": 8049,
+      "HÄRLEDD": 8048,
       "KÄLLA": 31118,
       "LUCKA": 8
     },
@@ -2677,6 +2677,10 @@
     {
       "matrisId": "P-29",
       "regel": "PRODAT-MOTT-Z05H-FALTFEL"
+    },
+    {
+      "matrisId": "P-35",
+      "regel": "PRODAT-MOTT-208-FEL-MOTTAGARE"
     },
     {
       "matrisId": "KRAV-E9DCF1A",

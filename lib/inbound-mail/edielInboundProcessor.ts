@@ -13,6 +13,8 @@ import { parseDeliveryStatusReport } from './dsnDisposition'
 import { projectDsnTransportCandidates } from './dsnTransportCandidates'
 import {recordDsnSourceObservation,type DsnSourceField} from './dsnSourceObservations'
 import { resolveTenantForInboundEdiel } from '@/lib/inbound-mail/inboundTenantResolver'
+import { planFelMottagareAperak } from '@/lib/ediel/ack/ombudFelMottagare'
+import { buildEdielInterchangeReference } from '@/lib/ediel/core/referenceRegistry'
 import { matchMeteringPointForInbound, matchOutboundRequestForInbound } from '@/lib/inbound-mail/inboundMatcher'
 import { uniqueMatchedRow } from '@/lib/inbound-mail/uniqueMatchedRow'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
@@ -570,13 +572,21 @@ export async function processInboundEmailMessage(input: {
     return { status: 'manual_review', companyId: null, parseResultId: null }
   }
 
+  // E-FEL-MOTTAGARE-208: a UNH whose legal receiver no company behind the ombud
+  // has gets an ombud-level APERAK 42/208 with reversed UNB. It is stored with the
+  // technical parse row; the rule's mode (logg) decides that nothing is sent, and
+  // the original stays unattributed without business effect.
+  const felMottagare = tenant.status !== 'resolved' && tenant.shared?.legalReceiverUnknown === true
+    ? planFelMottagareAperak({ rawPayload: parsed.rawPayload, tenantStatus: tenant.status, legalReceiverUnknown: true,
+      receivedAt: text(row.received_at) ?? text(row.created_at), interchangeReference: buildEdielInterchangeReference() })
+    : null
   const parseResultId = await createParseResult({
     inboundEmailMessageId: input.inboundEmailMessageId,
     companyId: tenant.companyId,
     parsed,
     tenantResolution: tenant.shared,
     recoveredSmime: Boolean(recovery),
-    interchangeService,
+    interchangeService: felMottagare ? { ...(interchangeService ?? {}), felMottagareAperak: felMottagare } : interchangeService,
   })
 
   if (tenant.status !== 'resolved' || !tenant.companyId) {
