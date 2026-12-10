@@ -340,21 +340,17 @@ function storedIn(top) {
 /** True when `node` sits in a branch (if/?:/&&/||/??/switch/loop/try) that does not contain `anchor`. */
 function isConditional(node, anchor, boundary) {
   const t = ts()
-  const contains = (outer) => anchor.pos >= outer.pos && anchor.end <= outer.end
-  let current = node
-  while (current.parent && current !== boundary) {
+  const holdsAnchor = (outer) => anchor.pos >= outer.pos && anchor.end <= outer.end
+  for (let current = node; current.parent && current !== boundary; current = current.parent) {
     const parent = current.parent
-    if (!contains(parent) || !contains(current)) {
-      if ((t.isIfStatement(parent) && parent.expression !== current)
-        || (t.isConditionalExpression(parent) && parent.condition !== current)
-        || (t.isBinaryExpression(parent) && parent.right === current && [t.SyntaxKind.AmpersandAmpersandToken,
-          t.SyntaxKind.BarBarToken, t.SyntaxKind.QuestionQuestionToken].includes(parent.operatorToken.kind))
-        || t.isCaseClause(parent) || t.isDefaultClause(parent) || t.isCatchClause(parent)
-        || t.isIterationStatement(parent, false)) {
-        if (!contains(parent) || !contains(current)) return true
-      }
-    }
-    current = parent
+    // A branch that also holds the query's origin is where the whole query lives.
+    if (holdsAnchor(current)) continue
+    if ((t.isIfStatement(parent) && parent.expression !== current)
+      || (t.isConditionalExpression(parent) && parent.condition !== current)
+      || (t.isBinaryExpression(parent) && parent.right === current && [t.SyntaxKind.AmpersandAmpersandToken,
+        t.SyntaxKind.BarBarToken, t.SyntaxKind.QuestionQuestionToken].includes(parent.operatorToken.kind))
+      || t.isCaseClause(parent) || t.isDefaultClause(parent) || t.isCatchClause(parent)
+      || t.isIterationStatement(parent, false)) return true
   }
   return false
 }
