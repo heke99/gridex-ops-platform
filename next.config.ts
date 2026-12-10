@@ -1,11 +1,31 @@
 import type { NextConfig } from "next";
 import { securityHeaderRules } from "./lib/security/securityHeaders";
 import { computeEdielBuildIdentity } from "./lib/ediel/capabilityBuildIdentity";
+import edielRuleTracedRoutes from "./scripts/ediel-rule-traced-routes.json";
 
 // Förmågefingeravtrycket (Ediel-rättningsplanen steg 4): byggets migreringshuvud
 // och Ediel-bundlens hash bäddas in, så att grindbeviset binds till förmågan och
 // inte till release-SHA. Värdena är hashar, inga hemligheter.
 const edielBuildIdentity = computeEdielBuildIdentity(process.cwd());
+
+// Genererade Ediel-regler läses lat från filsystemet (lib/ediel/rules/generatedFs.ts) och
+// importeras aldrig. Bara routes som når regelregistrets fältkrav (lib/ediel/rulebook/faltkrav.ts)
+// enligt importgrafen får filerna; listan skrivs och kontrolleras av
+// scripts/ediel-rule-route-tracing.cjs (--write / --check). Utan filerna kastar registret
+// ediel_rule_generated_unavailable (fail closed). Ingen route-glob för alla routes.
+const EDIEL_RULE_FILES = "./lib/ediel/rules/generated/*.json";
+const routeGlob = (route: string) => route.replace(/[[\]().*?+!{}]/g, (tecken) => `\\${tecken}`);
+const edielRuleTracing: Record<string, string[]> = {
+  // Regelkatalogen i admin läser registret direkt.
+  "/admin/ediel/**": [EDIEL_RULE_FILES],
+  ...Object.fromEntries(edielRuleTracedRoutes.routes.map((route) => [routeGlob(route), [EDIEL_RULE_FILES]])),
+};
+const manualMailWorkerFiles = [
+  "./lib/inbound-mail/manualMailDocumentParserWorker.cjs",
+  "./node_modules/pdf-lib/**/*", "./node_modules/@pdf-lib/**/*",
+  "./node_modules/pako/**/*", "./node_modules/tslib/**/*", "./node_modules/xlsx/**/*",
+];
+const withRuleFiles = (route: string, files: string[]) => [...files, ...(edielRuleTracing[route] ?? [])];
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
@@ -19,23 +39,9 @@ const nextConfig: NextConfig = {
   // The resource-bounded document worker is loaded by its filesystem path.
   // Include its runtime dependencies in the two mail-ingestion functions.
   outputFileTracingIncludes: {
-    '/api/internal/manual-inbound/cron': [
-      './lib/inbound-mail/manualMailDocumentParserWorker.cjs',
-      './node_modules/pdf-lib/**/*', './node_modules/@pdf-lib/**/*',
-      './node_modules/pako/**/*', './node_modules/tslib/**/*', './node_modules/xlsx/**/*',
-    ],
-    '/api/webhooks/manual-inbound': [
-      './lib/inbound-mail/manualMailDocumentParserWorker.cjs',
-      './node_modules/pdf-lib/**/*', './node_modules/@pdf-lib/**/*',
-      './node_modules/pako/**/*', './node_modules/tslib/**/*', './node_modules/xlsx/**/*',
-    ],
-    // Genererade Ediel-regler läses lat från filsystemet (lib/ediel/rules/generatedFs.ts)
-    // och importeras aldrig. Bara routes som läser genererade regler (regelkatalogen i
-    // admin) får filerna; en ny sådan route läggs till här. Utan filerna kastar registret
-    // ediel_rule_generated_unavailable (fail closed).
-    // Steg 6: fältkraven för PRODAT och UTILTS läses ur registret (lib/ediel/rulebook/faltkrav.ts)
-    // av validering och byggare som körs i alla Ediel-vägar, så alla routes får filerna.
-    '/**': ['./lib/ediel/rules/generated/*.json'],
+    ...edielRuleTracing,
+    '/api/internal/manual-inbound/cron': withRuleFiles('/api/internal/manual-inbound/cron', manualMailWorkerFiles),
+    '/api/webhooks/manual-inbound': withRuleFiles('/api/webhooks/manual-inbound', manualMailWorkerFiles),
   },
   // Keep the established Turbopack development server explicit when the
   // production-only webpack chunk hook below is present (Next 16).
