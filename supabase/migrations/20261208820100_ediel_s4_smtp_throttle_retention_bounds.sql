@@ -232,6 +232,7 @@ CREATE TABLE public.ediel_retention_bounds (
   CONSTRAINT ediel_retention_bounds_order CHECK (ceiling_days >= floor_days)
 );
 ALTER TABLE public.ediel_retention_bounds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ediel_retention_bounds FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.ediel_retention_bounds FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.ediel_retention_bounds TO service_role;
 CREATE POLICY ediel_retention_bounds_service_role_read ON public.ediel_retention_bounds

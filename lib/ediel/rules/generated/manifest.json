@@ -113,8 +113,8 @@
     },
     {
       "fil": "frist.prodat.01.json",
-      "regler": 12,
-      "sha256": "437f0414e9cb380fe8c572765489c4b59d815e8566b3fe36aba6a5ddb1c04d42"
+      "regler": 11,
+      "sha256": "c007a6dfb66b31a012a8558c52079e1cab89ba3e7719c857ff3fc403a1194ed9"
     },
     {
       "fil": "frist.utilts.01.json",
@@ -208,13 +208,13 @@
     },
     {
       "fil": "process.prodat.04.json",
-      "regler": 1799,
-      "sha256": "a61fb92fc7436cf4cdeffdccee9ba0b370ccf8e96a2d2ef2814419765df4c685"
+      "regler": 1796,
+      "sha256": "181e581963c36712efd1d1cf05de830ef8e49791a54c6a820f0148c18451d7a6"
     },
     {
       "fil": "process.prodat.05.json",
-      "regler": 282,
-      "sha256": "c19d4feeb35d00c78a1fdebfff820f4a281dec28c797b76c25a1fe381ec5cb74"
+      "regler": 286,
+      "sha256": "0d5b4586c64b072c645c9d317c14f24ea6c18bac1652cd493c16c6c80020aacd"
     },
     {
       "fil": "process.utilts.01.json",
@@ -254,7 +254,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "440f3e0fb5e18b3533fd54447154437d38dcf9ab93d559800705e8df51f2521e"
+      "sha256": "22b36c76ae0f52fc172768db0f1483d362564120761c3805553a295e2b54c0ea"
     }
   ],
   "generator": {
@@ -289,17 +289,17 @@
     "parade26A27AEnergidelning": 564,
     "perKategori": {
       "falt": 22648,
-      "frist": 16,
+      "frist": 15,
       "kodlista": 1475,
       "kvittens": 1048,
-      "process": 10167,
+      "process": 10168,
       "version": 55
     },
     "perioderPerSakerhet": {
-      "BESLUT": 69,
+      "BESLUT": 70,
       "GRIDEX": 963,
       "HÄRLEDD": 8056,
-      "KÄLLA": 31128,
+      "KÄLLA": 31127,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4251
@@ -2847,6 +2847,10 @@
       "regel": "Z02-SVAR-FRIST"
     },
     {
+      "matrisId": "V28-FRIST-05",
+      "regel": "CONTRL-FRIST-3MIN"
+    },
+    {
       "matrisId": "V28-FRIST-06",
       "regel": "Z03L-SANDFONSTER"
     },
@@ -2917,10 +2921,6 @@
     {
       "matrisId": "V12",
       "regel": "PRODAT-ENERGIDELNING-FORMAGA"
-    },
-    {
-      "matrisId": "Z04A-BILAT-CLARIFICATION",
-      "regel": "SISTAHAND-Z04A-FONSTER"
     },
     {
       "matrisId": "V16-Z06F-TUPPEL-L917-Z02-Z31",

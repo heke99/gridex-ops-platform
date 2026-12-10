@@ -1,5 +1,5 @@
 // ediel-defect: steg 8 (ett original per UNH i S1)
-// masterplan: steg 8 del 2
+// Rättningsplanen steg 8 del 2
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: () => { throw new Error('no table access expected') } } }))

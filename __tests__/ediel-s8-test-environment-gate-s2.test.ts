@@ -1,4 +1,4 @@
-// masterplan: steg 8 (miljöspärr för testmeddelanden, S2)
+// Rättningsplanen steg 8 (miljöspärr för testmeddelanden, S2)
 // The gate stored by S1 only removes effects. S2 reads it fail-closed.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ get: vi.fn(), event: vi.fn(), reconcile: vi.fn(), from: vi.fn(), rpc: vi.fn() }))

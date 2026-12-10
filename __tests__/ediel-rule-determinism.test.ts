@@ -14,7 +14,8 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Incheckat facit: hashen över alla utdata (utgåvans hash ersatt med en
 // platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
 // Steg 7: 27.A-perioder för PRODAT-reglerna och PRODAT-ENERGIDELNING-FORMAGA.
-const FACIT = 'd61260f5bc8fe48ae988f4c5e781e127b03faa957ad1c7a26ad885de4444eff8'
+// Tåget: CONTRL-FRIST-3MIN (steg 8 del 2) och källrättningar efter slutgranskningen.
+const FACIT = '6b2d914623035915b9e69e778af9910d35e0471cd532d7d5517ffb082fec16c3'
 
 type Korning = {
   hash: string

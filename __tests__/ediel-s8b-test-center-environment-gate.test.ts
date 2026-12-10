@@ -1,5 +1,5 @@
 // ediel-defect: steg 8 (Test Center-importen går genom miljöspärren)
-// masterplan: steg 8 del 2
+// Rättningsplanen steg 8 del 2
 // The Test Center import calls the S2 UTILTS processor directly. That call goes
 // through the environment gate: only a company, customer, facility and metering
 // point marked as test may get business rows.

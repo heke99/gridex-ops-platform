@@ -1,4 +1,4 @@
-// masterplan: steg 8 (ParsedInterchange: tolka en gång, en post per UNH)
+// Rättningsplanen steg 8 (ParsedInterchange: tolka en gång, en post per UNH)
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseInterchange, splitInterchangePerMessage } from '@/lib/ediel/core/parsedInterchange'
 import { edifactTokenizerStats, observeCompletedEdifactSegments, resetEdifactTokenizerStats, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'

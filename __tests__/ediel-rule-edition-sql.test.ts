@@ -44,7 +44,6 @@ const MIGRATIONS = [
   '20261208729000_ediel_rule_edition_s3_kundinfo.sql',
   '20261210610000_ediel_rule_edition_s6_regelregister.sql',
   '20261212590000_ediel_rule_edition_s7_s13_faltkatalog.sql',
-  '20261213000200_ediel_rule_edition_s8b_contrl_frist.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1

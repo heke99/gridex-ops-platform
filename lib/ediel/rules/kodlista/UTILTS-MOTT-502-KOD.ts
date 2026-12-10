@@ -38,8 +38,8 @@ export default defineRule({
       kalla: {
         dokument: 'U 25.A-5',
         avsnitt: 'U 25.A-5 s. 51; U 25.A-5 s. 122',
-        citat: 'BGM/C002/1001 202 Dokumentnamn, kod E30, E31, E66, E72, E73, E74, S01, S02, S03, S04, S05, S06, S07, ERR BGM/C002/1131 202 SVK om 1001=S01–S07 BGM/C002/3055 202 260 BGM/C106/1004 203 Dokument id Ej blankt Felkod 42 används om dokument id ej är unikt över Kontrollera att dokument id är unikt över tid tid.',
-        matrisId: 'FK-U-F-051-1-04/S02',
+        citat: 'MKS/C332/3496 502 Skede E02, E03, E04',
+        matrisId: 'FK-U-F-051-1-03/S02',
       },
       matrisId: [
         'FK-U-F-051-1-04/S02',

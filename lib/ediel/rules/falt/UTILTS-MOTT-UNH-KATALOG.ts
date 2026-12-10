@@ -40,10 +40,10 @@ export default defineRule({
       },
       sakerhet: 'KÄLLA',
       kalla: {
-        dokument: 'U 25.A-5',
-        avsnitt: 'U 25.A-5 s. 53; U 25.A-5 s. 121',
-        citat: 'UNH/S009/0065 - UTILTS UNH/S009/0052 - D UNH/S009/0054 - 02B UNH/S009/0051 - UN UNH/S009/0057 312 Version E5SE5A Aktuell samt föregående version (under en UTILTS-APERAK Sida 121 av 135 Dokumentnamn:',
-        matrisId: 'FK-U-F-053-1-05/E31',
+        dokument: 'UTILTS-APERAK-anvisning 25.A-5',
+        avsnitt: 'U s. 122; s. 1',
+        citat: 'Aktuell samt föregående version (under en övergångstid på två veckor) är tillåtet.',
+        matrisId: 'U35-B01',
       },
       matrisId: [
         'FK-U-F-053-1-05/E31',

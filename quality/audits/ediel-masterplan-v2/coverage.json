@@ -15,12 +15,11 @@
         "lib/ediel/core/runtimeDecision.ts",
         "lib/ediel/transport/index.part-2.ts",
         "lib/ediel/ack/canonicalAckEngine.ts",
-        "lib/ediel/prodat/prodat26AFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "lib/ediel/prodat/prodatDependentConditionEngine.ts",
         "lib/ediel/rulebook/businessSemantics.ts",
         "lib/ediel/rulebook/deadlinePolicy.ts",
         "lib/ediel/rulebook/utilts25A4.ts",
-        "lib/ediel/rulebook/utiltsFieldMatrix.ts",
         "lib/ediel/rulebook/utiltsMarketSemantics.ts",
         "lib/ediel/rulebook/utiltsRulebook.ts",
         "lib/ediel/rulebook/mapEdielError.ts",
@@ -566,7 +565,7 @@
       "status": "VERIFIED",
       "evidence": [
         "quality/audits/ediel-masterplan-v2/masterplan-v2-approval-20261003.md",
-        "lib/ediel/prodat/prodat26AFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "lib/ediel/prodat/prodatFieldDiagnostic.ts",
         "lib/ediel/rulebook/canonicalPolicyFieldValidator.ts",
         "lib/ediel/rulebook/prodatRegisterPolicy.ts",
@@ -884,7 +883,7 @@
       "evidence": [
         "supabase/migrations/20260930184042_ediel_service_administration_commands_v1.sql",
         "lib/ediel/flows/prodatServicePermission.ts",
-        "lib/ediel/prodat/prodat26AFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "lib/ediel/permissions/permissionEngine.ts",
         "scripts/ediel-esco-08-09-shared-permission-sql-regression.mjs",
         "scripts/test-ediel-esco-08-09-shared-permission.cjs",
@@ -1727,7 +1726,7 @@
       "acceptance_id": "AT-U-19",
       "status": "VERIFIED",
       "evidence": [
-        "lib/ediel/rulebook/utiltsFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "__tests__/ediel-u-19-prodat-reference.test.ts",
         "lib/ediel/matching.ts"
       ]
@@ -2655,12 +2654,11 @@
         "lib/ediel/core/runtimeDecision.ts",
         "lib/ediel/transport/index.part-2.ts",
         "lib/ediel/ack/canonicalAckEngine.ts",
-        "lib/ediel/prodat/prodat26AFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "lib/ediel/prodat/prodatDependentConditionEngine.ts",
         "lib/ediel/rulebook/businessSemantics.ts",
         "lib/ediel/rulebook/deadlinePolicy.ts",
         "lib/ediel/rulebook/utilts25A4.ts",
-        "lib/ediel/rulebook/utiltsFieldMatrix.ts",
         "lib/ediel/rulebook/utiltsMarketSemantics.ts",
         "lib/ediel/rulebook/utiltsRulebook.ts",
         "lib/ediel/rulebook/mapEdielError.ts",
@@ -4085,7 +4083,7 @@
       "id": "AT-U-19",
       "status": "PASSED",
       "evidence": [
-        "lib/ediel/rulebook/utiltsFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "__tests__/ediel-u-19-prodat-reference.test.ts",
         "lib/ediel/matching.ts"
       ]

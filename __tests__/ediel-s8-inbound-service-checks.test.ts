@@ -1,5 +1,5 @@
 // ediel-defect: A-UNB-ELEMENT, V2-UNOC, A-NUM-NOLLOR, A-BLANK-CRLF, G2-UNA-SAKNAS, A-CONTRL-UNH, A-CONTRL-0026, A-UNB-DUBBLETT
-// masterplan: steg 8 (CONTRL på ombudsnivå med vänd UNB)
+// Rättningsplanen steg 8 (CONTRL på ombudsnivå med vänd UNB)
 // Behaviour of the ombud-level envelope/service checks, their modes and the
 // ombud CONTRL plan. New rejections that would send more negative CONTRL to a
 // counterparty start in 'logg': recorded, and the receipt stays as before.

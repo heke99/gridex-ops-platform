@@ -1,5 +1,5 @@
 // ediel-defect: steg 8 (importvakt: S1 är bara transport)
-// masterplan: steg 8 (S1 blir bara transport, S2 enda effektägare)
+// Rättningsplanen steg 8 (S1 blir bara transport, S2 enda effektägare)
 // The inbound mail stage (S1) stores, attributes and acknowledges originals.
 // It must not reach a business-effect module, directly or transitively through
 // its runtime imports (type-only imports carry no code and are ignored).

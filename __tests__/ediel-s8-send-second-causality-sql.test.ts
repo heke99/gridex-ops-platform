@@ -1,4 +1,4 @@
-// masterplan: steg 8 (uppföljning #1361: sekundprecision i kausalitetsjämförelser för Z02, Z14 och E66)
+// Rättningsplanen steg 8 (uppföljning #1361: sekundprecision i kausalitetsjämförelser för Z02, Z14 och E66)
 // Behaviour of supabase/migrations/20261212000100_ediel_send_second_causality_z02_z14_e66.sql on
 // the complete GEN export: only the causal comparison changes, the pinned bodies are required, and
 // ACL, owner, language, return type, security and configuration stay unchanged.

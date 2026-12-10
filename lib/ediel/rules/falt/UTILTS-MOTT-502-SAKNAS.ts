@@ -36,9 +36,9 @@ export default defineRule({
       sakerhet: 'HÄRLEDD',
       kalla: {
         dokument: 'U 25.A-5',
-        avsnitt: 'U 25.A-5 s. 54; U 25.A-5 s. 122',
-        citat: 'BGM/C002/1001 202 Dokumentnamn, kod E30, E31, E66, E72, E73, E74, S01, S02, S03, S04, S05, S06, S07, ERR BGM/C002/1131 202 SVK om 1001=S01–S07 BGM/C002/3055 202 260 BGM/C106/1004 203 Dokument id Ej blankt Felkod 42 används om dokument id ej är unikt över Kontrollera att dokument id är unikt över tid tid.',
-        matrisId: 'FK-U-F-054-1-08/E31',
+        avsnitt: 'U 25.A-5 s. 54',
+        citat: '502 Phase/Domain Skede R R R R R R Aktuellt skede, se kod i MKS MKS/C332/3496',
+        matrisId: 'U35-0386',
       },
       matrisId: [
         'FK-U-F-054-1-08/E31',

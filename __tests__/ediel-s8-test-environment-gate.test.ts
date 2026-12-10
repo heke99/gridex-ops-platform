@@ -1,4 +1,4 @@
-// masterplan: steg 8 (miljöspärr för testmeddelanden)
+// Rättningsplanen steg 8 (miljöspärr för testmeddelanden)
 // An inbound original whose row has environment 'test' is only stored and
 // acknowledged. The same safely matched PRODAT/UTILTS/CONTRL in production
 // writes the business rows; in test not one business table is written.

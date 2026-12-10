@@ -1,5 +1,5 @@
 // ediel-defect: G2-D-ACK-ERC-KATALOG, F-SG5-999, A-UNB-DUBBLETT
-// masterplan: steg 8 del 2 (inkommande kedja)
+// Rättningsplanen steg 8 del 2 (inkommande kedja)
 import { describe, expect, it } from 'vitest'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
 import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
