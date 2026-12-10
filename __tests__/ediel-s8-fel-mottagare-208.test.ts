@@ -98,3 +98,34 @@ describe('mottagningen sparar planen i teknisk förvaring utan affärseffekt', (
     expect(mocks.unresolved).toHaveBeenCalledOnce()
   })
 })
+
+describe('E-FEL-MOTTAGARE-208 för UTILTS: NAD+MR, BGM 313 på meddelandenivå', () => {
+  const e66 = (receiver = '21661') => ["UNA:+.? '", "UNB+UNOC:3+91100:ZZ+21660:ZZ+261210:1000+UREF1++23-DDQ-E66-S++1'", "UNH+1+UTILTS:D:02B:UN:E5SE5A'",
+    "BGM+E66::260+UDOC1+9+AB'", "DTM+137:202612101000:203'", "DTM+735:?+0100:406'", "MKS+23+E02::260'", "NAD+MS+91100:SVK:260'", `NAD+MR+${receiver}:SVK:260'`, "NAD+DDQ'",
+    "IDE+24+T1'", "LOC+172+735999260731000007::9'", "UNT+12+1'", "UNZ+1+UREF1'"].join('')
+
+  it('ombudet svarar med vänd UNB, NAD+MS/MR speglade och ett meddelandenivåfel 42/208 utan ACW', () => {
+    const plan = planFelMottagareAperak({ rawPayload: e66(), tenantStatus: 'unassigned', legalReceiverUnknown: true, receivedAt: AT, interchangeReference: 'GXREF2', createdAt: new Date(AT) })
+    expect(plan).toMatchObject({ status: 'planned', ruleId: 'UTILTS-MOTT-208-FEL-MOTTAGARE', mode: 'logg', sent: false, authorizesBusinessEffect: false,
+      legalReceiver: '21661', sender: { id: '21660', qualifier: 'ZZ' }, receiver: { id: '91100', qualifier: 'ZZ' } })
+    if (plan.status !== 'planned') throw new Error('planned')
+    const { parsed, seg } = wire(plan.rawPayload)
+    expect(segmentComposite(seg('UNB')[0], 2, parsed.una)[0]).toBe('21660')
+    expect(segmentComposite(seg('UNB')[0], 3, parsed.una)[0]).toBe('91100')
+    expect(segmentComposite(seg('UNH')[0], 2, parsed.una).slice(0, 4)).toEqual(['APERAK', 'D', '04A', 'UN'])
+    expect(segmentComposite(seg('BGM')[0], 1, parsed.una)[0]).toBe('313')
+    expect(seg('DOC').map(s => segmentComposite(s, 2, parsed.una)[0])).toEqual(['UDOC1'])
+    expect(seg('NAD').filter(s => segmentComposite(s, 2, parsed.una)[0]).map(s => [segmentComposite(s, 1, parsed.una)[0], segmentComposite(s, 2, parsed.una)[0]]))
+      .toEqual([['MS', '21661'], ['MR', '91100']])
+    expect(seg('ERC').map(s => segmentComposite(s, 1, parsed.una)[0])).toEqual(['42'])
+    expect(seg('FTX').map(s => [segmentComposite(s, 3, parsed.una)[0], segmentComposite(s, 4, parsed.una)[0]])).toEqual([['208', 'INCORRECT DATA 21661']])
+    expect(seg('RFF').map(s => segmentComposite(s, 1, parsed.una)[0])).toEqual(['DM'])
+    expect(periodAt('UTILTS-MOTT-208-FEL-MOTTAGARE', AT).lage).toBe('logg')
+  })
+
+  it('en UTILTS som ett bolag har, eller utan entydig NAD+MR, får inget svar', () => {
+    const status = (raw: string, unknown: boolean) => planFelMottagareAperak({ rawPayload: raw, tenantStatus: 'unassigned', legalReceiverUnknown: unknown, receivedAt: AT, interchangeReference: 'X' }).status
+    expect(status(e66(), false)).toBe('not_applicable')
+    expect(status(e66().replace("NAD+MR+21661:SVK:260'", ''), true)).toBe('held')
+  })
+})

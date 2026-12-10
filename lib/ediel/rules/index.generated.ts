@@ -119,6 +119,7 @@ import regel_PRODAT_MOTT_208_FEL_MOTTAGARE from './process/PRODAT-MOTT-208-FEL-M
 import regel_PRODAT_MOTT_KORRELATION_ORIGINAL from './process/PRODAT-MOTT-KORRELATION-ORIGINAL'
 import regel_PRODAT_MOTT_Z05H_FALTFEL from './process/PRODAT-MOTT-Z05H-FALTFEL'
 import regel_PRODAT_MOTT_Z15C_693_ORIGINAL from './process/PRODAT-MOTT-Z15C-693-ORIGINAL'
+import regel_UTILTS_MOTT_208_FEL_MOTTAGARE from './process/UTILTS-MOTT-208-FEL-MOTTAGARE'
 import regel_UTILTS_MOTT_S02_AVTAL from './process/UTILTS-MOTT-S02-AVTAL'
 import regel_UTILTS_MOTT_S02_NEGATIV from './process/UTILTS-MOTT-S02-NEGATIV'
 import regel_Z13_KUNDINFO_MINASIDOR from './process/Z13-KUNDINFO-MINASIDOR'
@@ -245,6 +246,7 @@ export const ALL_RULES = [
   regel_PRODAT_MOTT_KORRELATION_ORIGINAL,
   regel_PRODAT_MOTT_Z05H_FALTFEL,
   regel_PRODAT_MOTT_Z15C_693_ORIGINAL,
+  regel_UTILTS_MOTT_208_FEL_MOTTAGARE,
   regel_UTILTS_MOTT_S02_AVTAL,
   regel_UTILTS_MOTT_S02_NEGATIV,
   regel_Z13_KUNDINFO_MINASIDOR,
@@ -259,13 +261,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '35690e513c538ad81338f211568f7b483b37c2d8b37eead20fdebe3297930c7a'
+export const EDIEL_RULE_EDITION_HASH = '0f56b3cdc290f41b6b1b78964376a1e0a75b21196bf2d3c477b4bb3d06b2ccf7'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '46a396e12041c3f41f8a7cf412bc89ed1cf0571b3ef14b5f2f851a0355042f73'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '350e8b014fa02f2596e06ccb1c1a543aeb76050418fbf7ee82c8cb7bf4d77905'
+export const EDIEL_RULE_FULL_DATA_HASH = 'b75c6034772ee2c2a8a753af576b722cf10ad727dea6bb27be3d17cfb5e0c9a6'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '471f710904bcc9038237a69b7e2e5a0bbac92e705a9b2d5976e866ce7c7d1b3e'
+export const EDIEL_RULE_EDITION_DATA_HASH = '56f2a11cf35dc8fc625623e8e77b390d71ec8e8b7e07b5b69097113b89f6f5b7'
