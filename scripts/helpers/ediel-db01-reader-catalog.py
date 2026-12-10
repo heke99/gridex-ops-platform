@@ -103,6 +103,14 @@ READER_SCOPE_BY_SCHEMA = {
     # guards and company-scoped key of 20261208700000/20261208710000; same reader scope.
     '7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 8f26b72f (step-4 train PR #1362 head fea078cb8, run 48506776484) = 7c99ca55 plus
+    # 20261208800000-20261208820100. It differs in this scope by exactly one reviewed line: TABLE
+    # public.ediel_messages gains the nullable column requeue_of_message_id uuid
+    # (20261208802000_ediel_requeue_wire_references.sql). No policy, ACL, row security or transport
+    # function in the scope changes. Removing that column line from 8f26b72f reproduces 4613b959 exactly.
+    # Bound to that capture only.
+    '8f26b72f6d7d31a1c3c6a38fee3d026e22a146ec5a9731d3a28b2bd0e36729be':
+        '87c7adf9952d1c1fd0b9c9442a02619d3d993972a06a08499ca692da06080ba0',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
