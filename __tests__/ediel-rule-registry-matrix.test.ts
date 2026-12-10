@@ -1,8 +1,8 @@
 // ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST
 // Kontrollerar att varje matris-ID och varje citat i registret finns ordagrant i
-// regelmatris v54 eller i det angivna dokumentet. Utdraget i quality/sources
-// prövas alltid. Hela exporten och planen prövas när granskningskatalogen finns;
-// finns katalogen men en fil saknas eller avviker, failar testet.
+// den låsta regelmatrisen v55 (hela exporten i quality/sources, steg 6) eller i det
+// angivna dokumentet. Planen prövas när granskningskatalogen finns; finns katalogen
+// men en fil saknas eller avviker, failar testet.
 // TODO(#1339): ta bort skipIf när granskningskatalogen finns på main.
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -32,10 +32,18 @@ const hoppaOver = !uttryckligAuditDir && !existsSync(auditDir)
 const iAudit = (relative: string) =>
   relative.startsWith(`${AUDIT}/`) ? path.join(auditDir, relative.slice(AUDIT.length + 1)) : path.join(ROOT, relative)
 
-const utdrag = JSON.parse(
-  readFileSync(path.join(ROOT, 'quality/sources/ediel-regelmatris-v54/regelregister-utdrag.json'), 'utf8'),
-) as { export: { fil: string; sha256: string; antal: number }; falt: string[]; rader: Rad[] }
-const rader = new Map(utdrag.rader.map((rad) => [rad.id, rad]))
+// Den låsta exporten (EXPORT_v55.json anger fil, sha256 och antal rader).
+const SOURCES = 'quality/sources/ediel-regelmatris-v55'
+const exporten = JSON.parse(readFileSync(path.join(ROOT, SOURCES, 'EXPORT_v55.json'), 'utf8')) as {
+  filer: Record<string, { sha256: string }>
+}
+const gz = readFileSync(path.join(ROOT, SOURCES, 'regler_v55.jsonl.gz'))
+const allaRader = gunzipSync(gz)
+  .toString('utf8')
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line) as Rad)
+const rader = new Map(allaRader.map((rad) => [rad.id, rad]))
 
 const regler = ALL_RULES as readonly Regel[]
 const perioder = regler.flatMap((rule) => rule.perioder.map((period) => ({ rule, period })))
@@ -49,10 +57,14 @@ const refererade = new Set([
   ...kallor.flatMap(({ kalla }) => (kalla.matrisId ? [kalla.matrisId] : [])),
 ])
 
-describe('registret mot regelmatris v54', () => {
-  it('varje matris-ID finns i utdraget, och utdraget har inga överblivna rader', () => {
+describe('registret mot regelmatris v55', () => {
+  it('läser den låsta exporten med unika id', () => {
+    expect(createHash('sha256').update(gz).digest('hex')).toBe(exporten.filer['regler_v55.jsonl.gz'].sha256)
+    expect(rader.size).toBe(allaRader.length) // kolumnen id är unik
+  })
+
+  it('varje matris-ID finns i den låsta exporten', () => {
     expect([...refererade].filter((id) => !rader.has(id))).toEqual([])
-    expect(utdrag.rader.map((rad) => rad.id).filter((id) => !refererade.has(id))).toEqual([])
   })
 
   it('varje matriskälla har ordagrant dokument, avsnitt och citat ur sin rad', () => {
@@ -77,24 +89,6 @@ describe('registret mot regelmatris v54', () => {
     expect(medFil.length).toBeGreaterThan(0)
     for (const { rule, kalla } of medFil) {
       expect(readFileSync(iAudit(kalla.fil!), 'utf8').includes(kalla.citat), `${rule.id}: citat ur ${kalla.fil}`).toBe(true)
-    }
-  })
-
-  it.skipIf(hoppaOver)('utdraget stämmer med hela exporten (regler_v54.jsonl.gz)', () => {
-    const gz = readFileSync(iAudit(utdrag.export.fil))
-    expect(createHash('sha256').update(gz).digest('hex')).toBe(utdrag.export.sha256)
-    const alla = gunzipSync(gz)
-      .toString('utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as Rad)
-    expect(alla).toHaveLength(utdrag.export.antal)
-    const perId = new Map(alla.map((rad) => [rad.id, rad]))
-    expect(perId.size).toBe(alla.length) // kolumnen id är unik
-    for (const rad of utdrag.rader) {
-      const full = perId.get(rad.id)
-      expect(full, rad.id).toBeDefined()
-      expect(Object.fromEntries(utdrag.falt.map((falt) => [falt, full![falt]]))).toEqual(rad)
     }
   })
 })

@@ -99,16 +99,16 @@ describe('Swedish U5 S01 field209 actual entrypoints', () => {
       .replace('RFF+MG:', `RFF+${qualifier}:`)
     const probe = await actualPointGuideProbe(source)
     const { isUtiltsAperakSourceText } = await import('@/lib/ediel/utilts/aperakSourceText')
-    expect(probe.full.ackPlan.aperakApplicationErrors).toContainEqual(expect.objectContaining({
-      ercCode: '42', fieldCode: '224', text: 'INCORRECT DATA M-GRIDEX-2607-01',
-      referenceNumber: 'GRIDEX2607E66001',
-    }))
+    // ediel-defect: F-OANVANT-X: mätarnumret (fält 224, X i S01) godtas vid mottagning (T 24.A r7 §7.5 s. 37).
+    expect(probe.full.ackPlan.aperakApplicationErrors.some(error => error.fieldCode === '224')).toBe(false)
+    expect(probe.full.ackPlan.aperakApplicationErrors.length).toBeGreaterThan(0)
     for (const error of probe.full.ackPlan.aperakApplicationErrors) {
       expect(isUtiltsAperakSourceText(error.ercCode, error.text), JSON.stringify(error)).toBe(true)
     }
   })
 
-  it('executes the selected E66 forbidden latest-update field through public and runtime entrypoints', async () => {
+  // ediel-defect: F-OANVANT-X (ett medskickat X-fält godtas vid mottagning, T 24.A r7 §7.5 s. 37)
+  it('accepts a received E66 latest-update field that is not used in the type, through public and runtime entrypoints', async () => {
     const source = pointGuideSource('E66')
     const lines = source.raw_payload!.replace("DTM+597:202607010020:203'", "DTM+597:202607010020:203'\nDTM+368:202607010020:203'").split('\n')
     const unh = lines.findIndex(line => line.startsWith('UNH+')), unt = lines.findIndex(line => line.startsWith('UNT+'))
@@ -116,10 +116,10 @@ describe('Swedish U5 S01 field209 actual entrypoints', () => {
     source.raw_payload = lines.join('\n')
     const probe = await actualPointGuideProbe(source)
     expect(probe.full.validation.syntaxOk, probe.observed).toBe(true)
-    expect(probe.whole.issues, probe.observed).toContainEqual(expect.objectContaining({ code: 'UTILTS_FIELD_532_FORBIDDEN' }))
+    expect(probe.whole.issues.some(issue => issue.code === 'UTILTS_FIELD_532_FORBIDDEN'), probe.observed).toBe(false)
     for (const runtime of [probe.guideOnly, probe.full]) {
-      expect(runtime.validation.issues, probe.observed).toContainEqual(expect.objectContaining({ code: 'UTILTS_FIELD_532_FORBIDDEN', aperakFieldCode: '532', referenceNumber: 'GRIDEX2607E66001' }))
-      expect(runtime.transactionDispositions, probe.observed).toMatchObject([{ disposition: 'guide_rejected', responseType: 'negative_aperak' }])
+      expect(runtime.validation.issues.some(issue => issue.aperakFieldCode === '532'), probe.observed).toBe(false)
+      expect(runtime.transactionDispositions, probe.observed).toMatchObject([{ disposition: 'accepted', responseType: 'positive_aperak' }])
     }
   })
 
@@ -131,7 +131,8 @@ describe('Swedish U5 S01 field209 actual entrypoints', () => {
     }
   })
 
-  it('the public whole-guide entrypoint rejects the actual supplied forbidden field', async () => {
+  // ediel-defect: F-OANVANT-X
+  it('the public whole-guide entrypoint accepts the supplied field that is not used in S01', async () => {
     const probe = await actualPointGuideProbe(pointGuideSource('S01'))
     // These must pass before a missing209 diagnostic counts as meaningful RED:
     // a source/registry/import hold is not the behavior under test.
@@ -140,29 +141,24 @@ describe('Swedish U5 S01 field209 actual entrypoints', () => {
     expect(probe.whole.canonicalPolicy?.guide.primarySource?.sha256, probe.observed).toBe(U5_PRIMARY_ORIGINAL)
     const original = probe.whole.canonicalPolicy?.fieldRules.find(rule => 'fieldNo' in rule && rule.fieldNo === '209')
     expect(original && 'requirements' in original ? original.requirements.S01 : null, probe.observed).toBe('X')
-    expect(probe.whole.issues.some(issue => issue.code === U5_POINT_FORBIDDEN && issue.fieldPath?.includes('LOC+172')), probe.observed).toBe(true)
-    expect(probe.whole.blocking, probe.observed).toBe(true)
+    expect(probe.whole.issues.some(issue => issue.code === U5_POINT_FORBIDDEN), probe.observed).toBe(false)
+    // Det saknade fältet 511 avvisas fortfarande; bara det medskickade X-fältet godtas.
+    expect(probe.whole.issues.some(issue => issue.code === 'UTILTS_FIELD_511_MISSING'), probe.observed).toBe(true)
   })
 
-  it.each(['guideOnly', 'full'] as const)('the real %s engine rejects the same physical S01 field209', async entrypoint => {
+  // ediel-defect: F-OANVANT-X
+  it.each(['guideOnly', 'full'] as const)('the real %s engine accepts the same physical S01 field209', async entrypoint => {
     const probe = await actualPointGuideProbe(pointGuideSource('S01')), runtime = probe[entrypoint]
     expect(probe.policy.guide.guideRevision, probe.observed).toBe('25-A-5')
-    expect(runtime.validation.issues.filter(issue => issue.code === U5_POINT_FORBIDDEN), probe.observed)
-      .toMatchObject([{ kind: 'application', aperakFieldCode: '209', referenceNumber: 'GRIDEX2607E66001' }])
-    expect(runtime.transactionDispositions, probe.observed).toMatchObject([{ disposition: 'guide_rejected', responseType: 'negative_aperak' }])
-    expect(runtime.ackPlan.aperakOutcome, probe.observed).not.toBe('positive')
+    expect(runtime.validation.issues.filter(issue => issue.code === U5_POINT_FORBIDDEN || issue.aperakFieldCode === '209'), probe.observed).toEqual([])
   })
 
-  it.each([true, false])('attributes field209 only to its own physical IDE, point-first=%s', async pointFirst => {
+  // ediel-defect: F-OANVANT-X
+  it.each([true, false])('gives neither physical IDE a field209 finding, point-first=%s', async pointFirst => {
     const probe = await actualPointGuideProbe(mixedPointGuideSource(pointFirst))
     for (const runtime of [probe.guideOnly, probe.full]) {
-      const own = runtime.validation.issues.filter(issue => issue.code === U5_POINT_FORBIDDEN)
-      expect(own.map(issue => issue.referenceNumber), probe.observed).toEqual(['U5-POINT'])
-      expect(runtime.transactionDispositions.find(item => item.transactionId === 'U5-POINT'), probe.observed)
-        .toMatchObject({ disposition: 'guide_rejected', responseType: 'negative_aperak' })
-      expect(own.some(issue => issue.referenceNumber === 'U5-OTHER'), probe.observed).toBe(false)
+      expect(runtime.validation.issues.filter(issue => issue.code === U5_POINT_FORBIDDEN), probe.observed).toEqual([])
     }
-    // No claim that the other S01 IDE has qualified product/area/object authority.
   })
 
   it('preserves original diagnostic quantities but consumes none for the rejected IDE', async () => {
@@ -283,12 +279,13 @@ describe('S01 source-qualified product conditions actual entrypoints', () => {
       expect(runtime.validation.issues.some(issue => issue.severity === 'error'), probe.observed).toBe(false)
     }
   })
-  it('retains a true raw-X rejection even when that transaction also has an unknown product', async () => {
+  // ediel-defect: F-OANVANT-X (ett medskickat X-fält godtas vid mottagning, T 24.A r7 §7.5 s. 37)
+  it('accepts a received raw-X field and keeps the unknown-product HOLD', async () => {
     const source = wireChange(sourceForProduct(), lines => lines.map(line => line.startsWith('IDE+24+') ? `${line}\nLOC+172+735999260731000007::9'` : line.replace('Z02:OT', 'X50:OT')))
     const probe = await actualPointGuideProbe(source)
     for (const runtime of [probe.guideOnly, probe.full]) {
-      expect(runtime.transactionDispositions[0], probe.observed).toMatchObject({ disposition: 'guide_rejected', responseType: 'negative_aperak' })
-      expect(runtime.validation.issues, probe.observed).toContainEqual(expect.objectContaining({ code: 'UTILTS_FIELD_209_FORBIDDEN', aperakErcCode: '42', aperakFieldCode: '209' }))
+      expect(runtime.transactionDispositions[0], probe.observed).toMatchObject({ disposition: 'internal_review', responseType: 'none' })
+      expect(runtime.validation.issues.some(issue => issue.code === 'UTILTS_FIELD_209_FORBIDDEN'), probe.observed).toBe(false)
     }
   })
   it.each([true, false])('restores the physical unknown HOLD after a real eligible-sibling functional rejection rebuild, unknown-first=%s', async unknownFirst => {
