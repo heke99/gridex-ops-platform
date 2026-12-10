@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
 
 type LegalPayloadInput = { companyId: string; customerId: string; siteId?: string | null; contractId?: string | null }
 
@@ -39,32 +40,52 @@ async function safeList(query: ListQuery): Promise<Array<Record<string, unknown>
   return (data ?? []) as Array<Record<string, unknown>>
 }
 
+/**
+ * Nätägarens bevispaket: den nyaste signerade fullmakten för kunden som inte är
+ * återkallad, ligger inom sin giltighet (svensk kalender) och, när en
+ * anläggning anges, gäller exakt den anläggningen. Dokumentet måste höra till
+ * den valda fullmakten eller till samma anläggning; ett dokument ensamt räcker
+ * inte (steg 9, dataattribution).
+ */
 export async function prepareLegalPayloadForGridOwner(input: LegalPayloadInput): Promise<LegalPayload> {
-  let powerOfAttorneyQuery = supabaseService
-    .from('powers_of_attorney')
-    .select('*')
-    .eq('company_id', input.companyId)
-    .eq('customer_id', input.customerId)
-    .eq('status', 'signed')
-    .order('accepted_at', { ascending: false })
-    .order('created_at', { ascending: false })
-  if (input.siteId) {
-    powerOfAttorneyQuery = powerOfAttorneyQuery.or(`customer_site_id.eq.${input.siteId},site_id.eq.${input.siteId}`)
+  const now = new Date()
+  const candidates = await safeList(
+    supabaseService
+      .from('powers_of_attorney')
+      .select('*')
+      .eq('company_id', input.companyId)
+      .eq('customer_id', input.customerId)
+      .eq('status', 'signed')
+      .is('revoked_at', null)
+      .order('accepted_at', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(20),
+  )
+  const sameSite = (row: Record<string, unknown>) => {
+    if (!input.siteId) return true
+    const sites = [row.customer_site_id, row.site_id].filter((value) => typeof value === 'string' && value)
+    return sites.length > 0 && sites.every((value) => value === input.siteId)
   }
-  const powerOfAttorney = await safeMaybe(powerOfAttorneyQuery.limit(1))
+  const powerOfAttorney = candidates.find((row) =>
+    !row.revoked_at && sameSite(row) && powerOfAttorneyIsWithinValidity(row, now)) ?? null
 
-  let documentQuery = supabaseService
-    .from('customer_documents')
-    .select('*')
-    .eq('company_id', input.companyId)
-    .eq('customer_id', input.customerId)
-    .eq('document_type', 'power_of_attorney')
-    .in('status', ['available', 'uploaded', 'signed', 'active'])
-    .order('created_at', { ascending: false })
-  if (input.siteId) {
-    documentQuery = documentQuery.or(`customer_site_id.eq.${input.siteId},customer_site_id.is.null`)
+  let document: Record<string, unknown> | null = null
+  if (powerOfAttorney) {
+    const documents = await safeList(
+      supabaseService
+        .from('customer_documents')
+        .select('*')
+        .eq('company_id', input.companyId)
+        .eq('customer_id', input.customerId)
+        .eq('document_type', 'power_of_attorney')
+        .in('status', ['available', 'uploaded', 'signed', 'active'])
+        .order('created_at', { ascending: false })
+        .limit(50),
+    )
+    document = documents.find((row) => row.power_of_attorney_id === powerOfAttorney.id && (!input.siteId || !row.customer_site_id || row.customer_site_id === input.siteId))
+      ?? documents.find((row) => !row.power_of_attorney_id && Boolean(input.siteId) && row.customer_site_id === input.siteId)
+      ?? null
   }
-  const document = await safeMaybe(documentQuery.limit(1))
 
   const legalAcceptances = await safeList(
     supabaseService
@@ -86,7 +107,7 @@ export async function prepareLegalPayloadForGridOwner(input: LegalPayloadInput):
   const contract = await safeMaybe(contractQuery.limit(1))
 
   const missing: string[] = []
-  if (!powerOfAttorney && !document) missing.push('fullmakt')
+  if (!powerOfAttorney) missing.push('fullmakt')
   if (legalAcceptances.length === 0) missing.push('juridiska godkännanden')
 
   return { ok: missing.length === 0, missing, powerOfAttorney, document, legalAcceptances, contract }
