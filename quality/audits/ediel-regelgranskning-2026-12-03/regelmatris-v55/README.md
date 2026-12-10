@@ -2,16 +2,16 @@
 
 Omgång 20 är steg 5 i rättningsplanen (`../rattningsplan-2026-12-07/RATTNINGSPLAN.md`). Den rättar matrisfynden M1–M11 (`../jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md`) och N01–N22 (`../granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md`) i byggmatris v54, och avgör kvittensens version under övergången 2027-04-01–04-14 (D35). Rättelserna efter granskningen av PR #1338 är införda. Allt är dokumentarbete: ingen produktionskod och ingen sändning.
 
-Versions-id: `regelmatris-v55-omg20-c1573cff2caa`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
+Versions-id: `regelmatris-v55-omg20-7b8c5a93b0fc`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
 
 ## Filer
 
 | Fil | Innehåll |
 |---|---|
-| `regler_v55.jsonl.gz` | Matrisen, en post per rad (49917 rader). Samma fält som v54 plus `utgava`, `ansvar`, `gridex_del`, `hantering` och `andringar_v55`. |
-| `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (3980 rader, varav 502 flyttade i omgång 20). |
+| `regler_v55.jsonl.gz` | Matrisen, en post per rad (49933 rader). Samma fält som v54 plus `utgava`, `ansvar`, `gridex_del`, `hantering` och `andringar_v55`. |
+| `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (3969 rader, varav 491 flyttade i omgång 20). |
 | `regler_v55_meta.json` | Metadata och fältbeskrivning. |
-| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32215 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
+| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32243 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
 | `KONTROLL_v55.md` | De automatiska kontrollerna och räknetalen. |
 | `EXPORT_v55.json` | Export med versions-id, källa och sha256 per fil. Facit för generatorn i steg 6. |
 | `bygg_v55.py` | Bygget: läser indata, anropar modulerna och skriver utdata. Samma indata ger samma utdata och sha256. |
@@ -40,14 +40,14 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | Säkerhet | v54 | v55 | Skillnad |
 |---|---|---|---|
 | BESLUT | 71 | 74 | +3 |
-| GRIDEX | 960 | 962 | +2 |
-| HÄRLEDD | 7673 | 7590 | -83 |
+| GRIDEX | 960 | 963 | +3 |
+| HÄRLEDD | 7673 | 7599 | -74 |
 | INFO | 4522 | 4406 | -116 |
-| KÄLLA | 31934 | 31721 | -213 |
+| KÄLLA | 31934 | 31727 | -207 |
 | LUCKA | 7 | 8 | +1 |
 | PROV | 5128 | 5156 | +28 |
-| **Summa** | **50295** | **49917** | **-378** |
-| UTANFÖR (arkivet) | 3478 | 3980 | +502 |
+| **Summa** | **50295** | **49933** | **-362** |
+| UTANFÖR (arkivet) | 3478 | 3969 | +491 |
 
 ## Ändrade rader per fynd
 
@@ -63,7 +63,7 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | M8 | 38 | Nätets frist skild från Gridex bevakning; helgflytt i tredagarsfristerna. |
 | M9 | 42 | Prövade radvis med skydden; rader utan skydd flyttade till UTANFÖR. |
 | M10 | 0 | Ingen matrisändring (namnrymd `mp:` i registret, steg 6). |
-| M11 | 413 | Prövade radvis: rader utan Gridex del flyttade, övriga behållna. |
+| M11 | 413 | Prövade radvis: rader utan Gridex del flyttade, övriga behållna. Elva mätvärdesrader som Gridex tar emot behållna efter granskare B. |
 | N01 | 721 | Kontroll frivillig i fältkatalogen; båda utfallen tillåtna (inklusive samma mönster i sändrader). |
 | N02 | 22 | Som M2. |
 | N03 | 18 | Grå O-fält: saknat ger aldrig avvisning, felaktigt får ge 42. |
@@ -74,19 +74,19 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | N08 | 4 | Slutdatum borttaget. |
 | N09 | 8 | null blev tom sträng. |
 | N10 | 38 | 2026-04-01–2027-03-31. |
-| N11 | 30 | Slutdatum 2027-03-31 för E2SE6A (radens eget fönster för S17). |
-| N12 | 10933 | 26.A-rader och rader som kräver E2SE6A/S17 har slutdatum; oförändrade avsnitt gäller i båda utgåvorna; lucka för energidelning. |
+| N11 | 35 | Slutdatum 2027-03-31 för E2SE6A (radens eget fönster för S17); APERAK-versionens rader delade eller angivna för båda utgåvorna (granskare B). |
+| N12 | 10948 | 26.A-rader och rader som kräver E2SE6A/S17 har slutdatum; oförändrade avsnitt gäller i båda utgåvorna, med 27.A-fältkatalogens citat per fält; lucka för energidelning. Granskare B: E2SE6A i kolumner anges för båda utgåvorna; T-02, BYGG-P-02 och P-21 får en rad från 2027-04-01. |
 | N13 | 10 | S17 januari–mars, S19 från 2027-04-01. |
 | N14 | 17 | Sistahand från 2027-07-01; felkoden för fält 260 enhetlig (ERC 42, A904 260). |
 | N15 | 9 | Lagdatum satta. |
-| N16 | 45 | Lagdatum 2027-01-01 efter radvis kontroll (45 av 59). |
+| N16 | 39 | Lagdatum 2027-01-01 efter radvis kontroll (39 av 59). |
 | N17 | 29 | Prövade radvis: nätets mottagningsrelevanta skyldigheter behållna och märkta. |
-| N18 | 80 | Märkta som nätets sändinnehåll med Gridex del. |
+| N18 | 79 | Märkta som nätets sändinnehåll med Gridex del; EIFS-D-11-18-009 (anvisad elleverantör) undantagen (granskare B). |
 | N19 | 18 | Märkta som nätets krav med Gridex del. |
 | N20 | 7 | OM-01 och Z09B-ESETT-DAILY-14-HANDBOOK behållna; övriga flyttade. |
 | N21 | 3 | Regeltexten säger Z14N: – (utelämna). |
 | N22 | 3 | giltig_fran 2027-01-01 (via N16). |
-| D35 | 4 | Tre nya regler för kvittensens version; N27-11 gäller från 2027-04-01. |
+| D35 | 4 | Tre nya regler för kvittensens version; N27-11 gäller från 2027-04-01. APERAK-versionen för ett E2SE6A-original under övergången är obestyrkt tills motpartsprov VD-02 är kört (granskare B). |
 | BESLUT-2026-12-07 | 6 | Ägarbeslut 2026-12-07: fält 260 från 2027-07-01 (5 rader BESLUT) och S/MIME för UTILTS (ny BESLUT-rad). |
 
 ## Rader som flyttas till UTANFÖR
@@ -104,7 +104,7 @@ Rader där Gridex är aktör eller som har skyddad nivå behålls utan märkning
 |---|---|---|
 | M4 | Allmän APERAK 05.B för DELFOR/MSCONS ligger utanför rollerna DDQ och DGI; prövad: ingen skyddad nivå eller skyddsterm | 122 |
 | M9 | Energidelning: överlåtarens, organisatörens och nätets skyldigheter (Gridex är inte organisatör); prövad: ingen skyddad nivå eller skyddsterm | 40 |
-| M11 | ingen Gridex del: nätets, BRP:s eller annan rolls egen skyldighet eller beskrivning | 42 |
+| M11 | ingen Gridex del: nätets, BRP:s eller annan rolls egen skyldighet eller beskrivning | 31 |
 | M11 | provsteg för rollen nätägare (testaktör); hela provfallet AT-N1 flyttas | 4 |
 | M11 | provsteg för rollen nätägare (testaktör); hela provfallet AT-N2 flyttas | 4 |
 | M11 | provsteg för rollen nätägare (testaktör); hela provfallet AT-N3 flyttas | 4 |
@@ -199,9 +199,9 @@ Rader där Gridex är aktör eller som har skyddad nivå behålls utan märkning
 
 </details>
 
-<details><summary>M11: ingen Gridex del: nätets, BRP:s eller annan rolls egen skyldighet eller beskrivning (42)</summary>
+<details><summary>M11: ingen Gridex del: nätets, BRP:s eller annan rolls egen skyldighet eller beskrivning (31)</summary>
 
-`V33-GRÄNS-11`, `V33-GRÄNS-12`, `V44-VD08-F01`, `V44-VD08-F02`, `V44-VD08-F03`, `V44-VD08-F04`, `V44-VD08-F05`, `V44-M-F-QUALITY-21`, `V44-VD08-R01`, `V44-VD08-R02`, `V44-VD08-R03`, `V44-VD08-R07`, `V44-VD08-R08`, `V44-VD08-R10`, `V44-VD08-R14`, `V44-VD08-R16`, `V44-VD08-R18`, `V44-VD08-R19`, `V44-VD08-R21`, `V44-VD08-R22`, `V44-VD08-R25`, `V44-M-DUAL-AXES`, `V44-M-PROFILE-ARITHMETIC`, `V44-M-FINAL-FIRST-LAST`, `V44-KAL-R02`, `V44-KAL-R04`, `V45-VD08-F01`, `V45-VD08-F02`, `V45-VD08-R02`, `V45-VD08-R04`, `V45-VD08-R05`, `V45-VD08-R06-SVAR`, `V45-D-R-LINEAGE-QH`, `V45-D-R-ETG-SEARCH`, `V49-OBJ-F-G3`, `V49-OBJ-F-G5`, `V49-SE-R-SOURCE-SCOPE`, `V44-B02`, `V44-B04`, `V44-B05`, `V44-B06`, `V49-B02`
+`V44-VD08-F01`, `V44-VD08-F02`, `V44-VD08-F04`, `V44-VD08-R01`, `V44-VD08-R02`, `V44-VD08-R03`, `V44-VD08-R07`, `V44-VD08-R08`, `V44-VD08-R10`, `V44-VD08-R14`, `V44-VD08-R18`, `V44-VD08-R19`, `V44-VD08-R21`, `V44-VD08-R22`, `V44-VD08-R25`, `V44-M-DUAL-AXES`, `V44-M-PROFILE-ARITHMETIC`, `V44-M-FINAL-FIRST-LAST`, `V45-VD08-F02`, `V45-VD08-R02`, `V45-VD08-R04`, `V45-VD08-R05`, `V45-VD08-R06-SVAR`, `V45-D-R-LINEAGE-QH`, `V45-D-R-ETG-SEARCH`, `V49-SE-R-SOURCE-SCOPE`, `V44-B02`, `V44-B04`, `V44-B05`, `V44-B06`, `V49-B02`
 
 </details>
 
@@ -717,9 +717,9 @@ Behållna rader ur rollfynden:
 
 </details>
 
-<details><summary>M11, märkt (71)</summary>
+<details><summary>M11, märkt (82)</summary>
 
-`EIFS-D-11-05-001`, `EIFS-D-11-05-002`, `EIFS-D-11-05-003`, `EIFS-D-11-05-004`, `EIFS-D-07-01-002`, `EIFS-D-07-03-001`, `EIFS-D-07-04-001`, `EIFS-D-07-07-001`, `EIFS-D-07-07-004`, `EIFS-D-07-08-001`, `EIFS-D-07-09-001`, `EIFS-D-07-10-001`, `EIFS-D-07-12-001`, `EIFS-D-08-05-001`, `EIFS-D-09-01-001`, `EIFS-D-09-02-001`, `EIFS-D-09-03-001`, `EIFS-D-09-04-001`, `EIFS-D-09-05-001`, `EIFS-D-09-06-001`, `EIFS-D-09-07-001`, `EIFS-D-12-09-001`, `V44-VD08-F06`, `V44-VD08-F07`, `V44-VD08-F08`, `V44-VD08-F09`, `V44-VD08-R04`, `V44-VD08-R05`, `V44-VD08-R12`, `V44-VD08-R15`, `V44-VD08-R17`, `V44-VD08-R20`, `V44-VD08-R20-LUCKA`, `V44-VD08-R24`, `V45-VD08-R01`, `V45-VD08-R08`, `V45-PORTAL-R04-SVAR`, `V45-D-R-LINEAGE-TIM-SVAR`, `V45-D-R-LAW-NOW-NEXT`, `V49-PRO-III2-08`, `V49-PRO-III2-16`, `V49-PRO-III4-10`, `V49-OBJ-F-D`, `V49-OBJ-F-G1`, `V49-OBJ-F-H1`, `V49-OBJ-F-H2`, `V49-OBJ-F-H3`, `V49-OBJ-F-H5`, `V49-OBJ-F-H5-SVAR`, `V49-OBJ-F-I3`, `V49-OBJ-F-K3`, `V49-OBJ-F-L1`, `V49-OBJ-F-L2`, `V49-SE-R-SVK-TEST`, `V49-SE-R-ELIGIBLE`, `V49-SE-R-AGENT`, `V49-SE-R-AGENT-SVAR`, `V49-SE-R-AUTHORIZATION`, `V49-SE-R-PERMISSION-STATES`, `V49-SE-R-TARIFF-VERSION-SVAR`, `V49-SE-R-SHARING-BOUNDARY`, `V49-OBJ-R-PROC2`, `V44-B09`, `V44-B10`, `V44-B11`, `V44-I02`, `V44-I02-SVAR`, `V49-B09`, `V49-B09-SVAR`, `V49-U06`, `V49-U06-SVAR`
+`EIFS-D-11-05-001`, `EIFS-D-11-05-002`, `EIFS-D-11-05-003`, `EIFS-D-11-05-004`, `EIFS-D-07-01-002`, `EIFS-D-07-03-001`, `EIFS-D-07-04-001`, `EIFS-D-07-07-001`, `EIFS-D-07-07-004`, `EIFS-D-07-08-001`, `EIFS-D-07-09-001`, `EIFS-D-07-10-001`, `EIFS-D-07-12-001`, `EIFS-D-08-05-001`, `EIFS-D-09-01-001`, `EIFS-D-09-02-001`, `EIFS-D-09-03-001`, `EIFS-D-09-04-001`, `EIFS-D-09-05-001`, `EIFS-D-09-06-001`, `EIFS-D-09-07-001`, `EIFS-D-12-09-001`, `V33-GRÄNS-11`, `V33-GRÄNS-12`, `V44-VD08-F03`, `V44-VD08-F05`, `V44-VD08-F06`, `V44-VD08-F07`, `V44-VD08-F08`, `V44-VD08-F09`, `V44-M-F-QUALITY-21`, `V44-VD08-R04`, `V44-VD08-R05`, `V44-VD08-R12`, `V44-VD08-R15`, `V44-VD08-R16`, `V44-VD08-R17`, `V44-VD08-R20`, `V44-VD08-R20-LUCKA`, `V44-VD08-R24`, `V44-KAL-R02`, `V44-KAL-R04`, `V45-VD08-F01`, `V45-VD08-R01`, `V45-VD08-R08`, `V45-PORTAL-R04-SVAR`, `V45-D-R-LINEAGE-TIM-SVAR`, `V45-D-R-LAW-NOW-NEXT`, `V49-PRO-III2-08`, `V49-PRO-III2-16`, `V49-PRO-III4-10`, `V49-OBJ-F-D`, `V49-OBJ-F-G1`, `V49-OBJ-F-G3`, `V49-OBJ-F-G5`, `V49-OBJ-F-H1`, `V49-OBJ-F-H2`, `V49-OBJ-F-H3`, `V49-OBJ-F-H5`, `V49-OBJ-F-H5-SVAR`, `V49-OBJ-F-I3`, `V49-OBJ-F-K3`, `V49-OBJ-F-L1`, `V49-OBJ-F-L2`, `V49-SE-R-SVK-TEST`, `V49-SE-R-ELIGIBLE`, `V49-SE-R-AGENT`, `V49-SE-R-AGENT-SVAR`, `V49-SE-R-AUTHORIZATION`, `V49-SE-R-PERMISSION-STATES`, `V49-SE-R-TARIFF-VERSION-SVAR`, `V49-SE-R-SHARING-BOUNDARY`, `V49-OBJ-R-PROC2`, `V44-B09`, `V44-B10`, `V44-B11`, `V44-I02`, `V44-I02-SVAR`, `V49-B09`, `V49-B09-SVAR`, `V49-U06`, `V49-U06-SVAR`
 
 </details>
 
@@ -773,7 +773,7 @@ Avgjort ur källan (T 24.A r7 §1.4 s. 4: "alltid använda aktuell version av en
 
 ## Inte rättat, eller kräver ägarbeslut
 
-- **N16, 14 rader utan datum.** De bygger på regler som redan gäller (ellagen 1997:857, EIFS 2025:1, handboken) eller blandar perioder. De behöver radvis kontroll mot gällande rätt: `MSG-U-E66`, `KRAV-1705209`, `GS7-04`, `ES-04`, `E-07-07`, `TM-18`, `FT-03`, `FT-11`, `R-ALLM-X-026-SVAR`, `Z04L-ORDINARY-14D-THREE-WEEKS`, `E34-SUPPLIER-BANKRUPTCY-SEPARATE-SVAR`, `N27-17`, `V32-BESLUT-15`, `Z04A-BILAT-CLARIFICATION`.
+- **N16, 20 rader utan datum.** De bygger på regler som redan gäller (ellagen 1997:857, EIFS 2025:1, handboken) eller blandar perioder. De behöver radvis kontroll mot gällande rätt: `GS7-09`, `VE-02`, `R-PRODAT-X-002`, `VT-24`, `GT7-03-LUCKA`, `V49-SE-R-COST`, `MSG-U-E66`, `KRAV-1705209`, `GS7-04`, `ES-04`, `E-07-07`, `TM-18`, `FT-03`, `FT-11`, `R-ALLM-X-026-SVAR`, `Z04L-ORDINARY-14D-THREE-WEEKS`, `E34-SUPPLIER-BANKRUPTCY-SEPARATE-SVAR`, `N27-17`, `V32-BESLUT-15`, `Z04A-BILAT-CLARIFICATION`.
 - **Gridex val för grå fält (N01–N04, M2, M3).** Källan gör kontrollen frivillig. Matrisen anger nu båda utfallen som tillåtna. Vilket utfall Gridex väljer per fält är ett designval (GRIDEX) som ägaren eller steg 6 bestämmer; tills dess behåller koden sitt nuvarande utfall.
 - **Täckning från 2027-04-01.** Efter jämförelsen mot P 27.A r1 (se nedan) saknar 564 regelrader ur 26.A en 27.A-rad. De har luckan i kolumnen `lucka` och en LUCKA-rad utan tillfälligt val, eftersom källan inte stöder något: Fält vid energidelning (564).
 - **4487 rader utan 26.A-ID som citerar 26.A och saknar slutdatum**, men vars regeltext inte kräver E2SE6A eller S17. De är inte ändrade; många gäller oförändrat i 27.A och behöver bedömas radvis.
