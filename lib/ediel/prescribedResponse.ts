@@ -1,9 +1,9 @@
-import type { EdielMessageRow } from '@/lib/ediel/types'
-
-/** Föreskrivna kvittenser (CONTRL, APERAK, UTILTS-ERR) spärras aldrig av
- * beredskap eller pilotläge (rättningsplanen steg 4). Wire-, bolags- och
- * källvalidering körs ändå i sändvägen. */
-export function isPrescribedEdielResponse(message: Pick<EdielMessageRow, 'message_family' | 'message_code'>): boolean {
-  return ['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(message.message_family) ||
-    (message.message_family === 'UTILTS' && message.message_code === 'ERR')
+/** Den enda definitionen av föreskrivna kvittenser: CONTRL, APERAK, UTILTS_ERR
+ * och UTILTS lagrat med meddelandekod ERR. De spärras aldrig av beredskap,
+ * pilotläge, SMTP-strypning eller CRL-tidsgränsen (rättningsplanen steg 4).
+ * Wire-, bolags- och källvalidering körs ändå i sändvägen. */
+export function isPrescribedEdielResponse(message: { message_family?: string | null; message_code?: string | null }): boolean {
+  const family = message.message_family?.trim().toUpperCase() ?? ''
+  return ['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(family) ||
+    (family === 'UTILTS' && message.message_code?.trim().toUpperCase() === 'ERR')
 }

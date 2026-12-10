@@ -19,7 +19,7 @@ import { createUtiltsFinalValidationIo as registryFixture } from './helpers/util
 const io = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), bill: vi.fn(), complete: vi.fn(), provider: vi.fn(), tenant: vi.fn(), readiness: vi.fn(), route: vi.fn() }))
 // GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
 // Steg 4: the per-counterparty throttle is proven in ediel-s4-smtp-throttle-retention; here it admits.
-vi.mock('@/lib/ediel/transport/smtpThrottle', () => ({ isThrottleExemptEdielResponse: () => false, takeEdielSmtpToken: async () => ({ allowed: true, reason: 'token' }) }))
+vi.mock('@/lib/ediel/transport/smtpThrottle', () => ({ takeEdielSmtpToken: async () => ({ allowed: true, reason: 'token' }) }))
 vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
 }))

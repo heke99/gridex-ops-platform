@@ -1,5 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
-import { isEdielAckPlaintextTlsFamily } from '@/lib/ediel/partyRegistry'
+import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import { fetchVerifiedCrl, type CrlFetchFailureCode, type CrlFetchPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
 
 export type CrlSource = { sourceId: string; url: string; caPems: string[] }
@@ -26,21 +26,21 @@ export async function refreshCrlSources(input: { store: CrlSnapshotStore; allowe
   return { refreshed, failed }
 }
 
-export type CrlTransportDecision = { action: 'encrypt' } | { action: 'tls_acknowledgement' } | { action: 'hold'; code: 'crl_stale_encrypted_send_stopped' | 'crl_missing_encrypted_send_stopped' }
+export type CrlStopCode = 'crl_stale_encrypted_send_stopped' | 'crl_missing_encrypted_send_stopped'
+export type CrlTransportDecision = { action: 'encrypt' } | { action: 'tls_acknowledgement' } | { action: 'hold'; code: CrlStopCode }
 
-/** TR-09: acknowledgements always go over TLS. Encrypted PRODAT needs a current
- * snapshot; after nextUpdate (the time limit) encrypted sending stops. */
-/** Receipt families as the transport names them (CONTRL, APERAK, UTILTS_ERR),
- * or UTILTS with message code ERR. */
-export function isCrlExemptAcknowledgement(family: string, messageCode?: string | null): boolean {
-  const f = family.trim().toUpperCase()
-  return isEdielAckPlaintextTlsFamily(f) || (f === 'UTILTS' && String(messageCode ?? '').trim().toUpperCase() === 'ERR')
+/** The CRL time limit: no CRL, or one at or past nextUpdate, stops encryption. */
+export function crlSnapshotStopCode(snapshot: { nextUpdate: Date } | null, now: Date): CrlStopCode | null {
+  if (!snapshot) return 'crl_missing_encrypted_send_stopped'
+  return snapshot.nextUpdate.getTime() <= now.getTime() ? 'crl_stale_encrypted_send_stopped' : null
 }
+/** TR-09: prescribed responses (lib/ediel/prescribedResponse.ts) always go over
+ * TLS. An encrypted business message needs a current CRL; after nextUpdate
+ * (the time limit) encrypted sending stops. */
 export function crlTransportDecision(input: { snapshot: { nextUpdate: Date } | null; now: Date; family: string; messageCode?: string | null }): CrlTransportDecision {
-  if (isCrlExemptAcknowledgement(input.family, input.messageCode)) return { action: 'tls_acknowledgement' }
-  if (!input.snapshot) return { action: 'hold', code: 'crl_missing_encrypted_send_stopped' }
-  if (input.snapshot.nextUpdate.getTime() <= input.now.getTime()) return { action: 'hold', code: 'crl_stale_encrypted_send_stopped' }
-  return { action: 'encrypt' }
+  if (isPrescribedEdielResponse({ message_family: input.family, message_code: input.messageCode })) return { action: 'tls_acknowledgement' }
+  const code = crlSnapshotStopCode(input.snapshot, input.now)
+  return code ? { action: 'hold', code } : { action: 'encrypt' }
 }
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>

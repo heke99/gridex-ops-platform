@@ -14,7 +14,7 @@ const port = vi.hoisted(() => ({
 }))
 // GDPR art. 18 port (20261203020080): no customer in this fixture is restricted.
 // Steg 4: the per-counterparty throttle is proven in ediel-s4-smtp-throttle-retention; here it admits.
-vi.mock('@/lib/ediel/transport/smtpThrottle', () => ({ isThrottleExemptEdielResponse: () => false, takeEdielSmtpToken: async () => ({ allowed: true, reason: 'token' }) }))
+vi.mock('@/lib/ediel/transport/smtpThrottle', () => ({ takeEdielSmtpToken: async () => ({ allowed: true, reason: 'token' }) }))
 vi.mock('@/lib/gdpr/restriction', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/gdpr/restriction')>(), isOutboundItemProcessingRestricted: async () => false,
 }))

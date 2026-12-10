@@ -34,6 +34,7 @@ import { readProdatTransportRetryBasis } from '@/lib/ediel/recovery/transportRet
 import { readAcceptedEdielTransportProjection } from './acceptedProjection'
 import { repairAcceptedEdielMessageProjection, repairObservedEdielSmtpProjection } from './acceptedProjectionRepair'
 import {missingRecipientCertificatePlaintextApplies,recipientCertificatePresent,recordPlaintextNoCertificateAlarm} from '@/lib/ediel/security/recipientCertificatePlaintext'
+import {assertCrlAllowsEncryptedSend} from '@/lib/ediel/security/crl/crlSendGate'
 import {readTransportExceptionAuthorization,plaintextTransportException,withTransportExceptionCertificateScope,type TransportExceptionAuthorization} from './exception/source'
 // Extracted from index.ts; keep public imports on the facade module.
 
@@ -425,7 +426,13 @@ export async function sendEdielMessageViaSmtp(
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
   if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
-  const normalizedPayload = isEdifactMessage(message) || message.message_standard === 'ai_list'
+  // A-CRL-HAMTNING / TR-09: after the CRL time limit an encrypted business
+  // message is held with a reason and an alarm, before any transport effect.
+  // Prescribed responses are never stopped here. An approved transport
+  // exception (previous-CRL reserve) is decided by its own source.
+  if(mimeMode==='ediel-smime-enveloped'&&!transportException)
+    await assertCrlAllowsEncryptedSend({message,actorUserId,receiverEdielId:routeProfile?.receiver_ediel_id??message.receiver_ediel_id??null})
+  const normalizedPayload =isEdifactMessage(message) || message.message_standard === 'ai_list'
     ? message.raw_payload ?? ''
     : bodyText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n/g, '\r\n')
   const contentType = isEdifactMessage(message)
