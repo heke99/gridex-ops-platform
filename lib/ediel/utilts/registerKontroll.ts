@@ -15,6 +15,7 @@ import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
+import { findUtiltsTimeSeriesProducts, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 
 const UTVARDERARE = 'utiltsfaltkontroll'
 /** Regler på familjenivå (t.ex. dokumentkoden) har meddelandet UTILTS i sitt scope. */
@@ -33,6 +34,8 @@ type Utdrag = {
   /** DTM i SG11 som följer närmast efter QTY med denna kvalificerare. */
   readonly efterQty?: string
   readonly namngivet?: string
+  /** Fältnumret som ett namngivet utdrag avser (t.ex. 262 eller 510 för produktIdentitet). */
+  readonly faltNr?: string
 }
 
 export type UtiltsRegelMatning = {
@@ -246,6 +249,42 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     const varde = period ? element(period, 1, 1, una) ?? '' : ''
     const forvantat = u ? observationerIPeriod(varde, u.varde, u.format) : null
     return forvantat === null ? null : { par: [[String(antal), String(forvantat)]] }
+  }
+  if (utdrag.namngivet === 'pagaendeByte') {
+    // F-ERR-531 (del: E47): avtalsstarten (fält 210, DTM+324 start) ska motsvara ett eget
+    // pågående leverantörsbyte, dvs. den matchade leveransens startdag. Utan matchad leverans prövas inget.
+    const leverans = omfang.transaktion ? las.leveranser.get(omfang.transaktion) : undefined
+    const dtm = delar(omfang.segment, 'huvud').find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '324')
+    const start = zonadTid((dtm ? element(dtm, 1, 1, una) ?? '' : '').slice(0, 12), '203', utcOffset(las.huvud, una))
+    if (!leverans || !start) return null
+    const dag = (iso: string) => new Date(Date.parse(iso) + 3_600_000).toISOString().slice(0, 10)
+    return { varden: [dag(start) === dag(leverans.fran) ? 'BYTE' : 'INGET_BYTE'], typ: las.meddelande }
+  }
+  if (utdrag.namngivet === 'villkor507b') {
+    // F-VILLKOR (del: 507b): observationens antal mätpunkter (CAV efter CCI+++Z01 i SG12)
+    // anges bara om transaktionens default 507a finns och skiljer sig.
+    const antal = (segment: readonly EdifactTokenizedSegment[]) => segment.flatMap((s, i) =>
+      s.tag === 'CAV' && segment[i - 1]?.tag === 'CCI' && element(segment[i - 1], 3, 0, una) === 'Z01' ? [element(s, 1, 0, una) ?? ''] : [])
+    const a = antal(delar(omfang.segment, 'huvud'))[0] ?? null
+    const b = antal(delar(omfang.segment, 'observation'))
+    if (!b.length) return null
+    return { par: b.map((v) => [a === null ? 'UTAN_507A' : v === a ? 'LIKA_507A' : 'OK', 'OK']) }
+  }
+  if (utdrag.namngivet === 'produktIdentitet') {
+    // F-PRODKATALOG: identitetsfältet (262 i NAD+DDK, 510 i NAD+DDQ) ska finnas när
+    // tidsserieprodukten (PIA+1, fem C212) anger det och saknas annars (TSP20260928).
+    // Okänd eller ofullständig produkt prövas inte här.
+    const nad = utdrag.faltNr === '262' ? 'DDK' : utdrag.faltNr === '510' ? 'DDQ' : null
+    const pia = omfang.segment.find((s) => s.tag === 'PIA' && element(s, 1, 0, una) === '1')
+    if (!nad || !pia) return null
+    const tuple = [2, 3, 4, 5, 6].map((i) => element(pia, i, 0, una) ?? '')
+    if (tuple.some((v) => !v)) return null
+    const rader = findUtiltsTimeSeriesProducts(las.meddelande, tuple as unknown as UtiltsProductTuple)
+    if (!rader.length) return null
+    const kravs = rader.map((r) => r.identityFields.includes(utdrag.faltNr!))
+    if (kravs.some((k) => k !== kravs[0])) return null
+    const finns = omfang.segment.some((s) => s.tag === 'NAD' && element(s, 1, 0, una) === nad && (element(s, 2, 0, una) ?? '') !== '')
+    return { par: [[kravs[0] ? 'KRAVS' : 'EJ', finns ? 'KRAVS' : 'EJ']] }
   }
   if (utdrag.namngivet === 'errOriginalReferens') {
     // F-ERR-MOTTAG 504: originalets BGM/C106/1004 i RFF vars kvalificerare (503) är

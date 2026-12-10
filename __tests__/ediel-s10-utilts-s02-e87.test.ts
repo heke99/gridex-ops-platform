@@ -1,4 +1,4 @@
-// ediel-defect: F-E87, G2-S02-AVTAL, G2-S02-BILATERAL-DRIFTVAL
+// ediel-defect: F-E87, F-ERR-531, G2-S02-AVTAL, G2-S02-BILATERAL-DRIFTVAL
 import { describe, expect, it } from 'vitest'
 import { utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
@@ -27,6 +27,18 @@ describe('F-E87: antal observationer mot period och upplösning (läge logg)', (
     expect(mätt(s02(['100'], '202611010000202612010000'), 'UTILTS-MOTT-E87-ANTAL')).toEqual([])
     expect(mätt(s02(['100'], '202611010000202612010000'), 'UTILTS-MOTT-S02-TOLV-MANADER')).toHaveLength(1)
     expect(periodAt('UTILTS-MOTT-E87-ANTAL', at).lage).toBe('logg')
+  })
+})
+
+describe('F-ERR-531: E47 när avtalsstarten inte motsvarar ett pågående byte (läge logg)', () => {
+  const e47 = (fran: string) => utiltsRegisterKontroll({ rawPayload: s02(tolv), messageCode: 'S02', at, leveranser: new Map([['T1', { fran, till: null }]]) })
+    .loggade.filter((m) => m.ruleId === 'UTILTS-MOTT-E47-BYTE')
+  it('start samma dag som den egna leveransen ger inget utfall', () => {
+    expect(e47('2026-10-31T23:00:00Z')).toEqual([])
+  })
+  it('annan start mäts som 531 E47; utan matchad leverans prövas inget', () => {
+    expect(e47('2026-12-01T00:00:00+01:00')).toEqual([expect.objectContaining({ vidFel: '531 E47', varde: 'INGET_BYTE' })])
+    expect(mätt(s02(tolv), 'UTILTS-MOTT-E47-BYTE')).toEqual([])
   })
 })
 
