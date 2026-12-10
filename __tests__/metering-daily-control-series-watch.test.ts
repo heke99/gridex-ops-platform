@@ -36,6 +36,7 @@ CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_
   status text NOT NULL DEFAULT 'stored', revision_status text NOT NULL DEFAULT 'current', billing_status text NOT NULL DEFAULT 'pending_match',
   billing_gate_status text NOT NULL DEFAULT 'pending_match', billing_gate_reasons jsonb NOT NULL DEFAULT '[]', supply_period_id uuid,
   updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.meter_reading_series (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, metering_point_id uuid, period_start timestamptz, period_end timestamptz);
 CREATE TABLE public.metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, metering_point_id uuid,
   permission_id uuid, period_start timestamptz, period_end timestamptz, status text, billing_status text, billing_gate_status text,
   billing_gate_reasons jsonb, supply_period_id uuid, updated_at timestamptz);

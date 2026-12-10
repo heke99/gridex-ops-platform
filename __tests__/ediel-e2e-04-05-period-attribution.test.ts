@@ -34,6 +34,11 @@ CREATE FUNCTION public.gridex_can_read_company(p_company_id uuid) RETURNS boolea
   SELECT EXISTS (SELECT FROM public.test_members m WHERE m.user_id = auth.uid() AND m.company_id = p_company_id) $$;
 CREATE FUNCTION public.gridex_can_write_company(p_company_id uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT p_company_id = '${X}'::uuid $$;
 GRANT EXECUTE ON FUNCTION public.gridex_can_read_company(uuid) TO authenticated;
+CREATE FUNCTION public.gridex_user_is_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.admin', true) = 'on' $$;
+CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
+  entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
+CREATE TABLE public.meter_reading_series (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, metering_point_id uuid,
+  period_start timestamptz, period_end timestamptz, actor_context jsonb NOT NULL DEFAULT '{}');
 CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, kind text NOT NULL, rationale text NOT NULL, null_company_meaning text, classified_by text);
 CREATE TABLE public.companies (id uuid PRIMARY KEY);
 CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid);
@@ -140,6 +145,12 @@ describe('E2E-fall 5: ny kund på samma mätpunkt hos X', () => {
       [Y, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/metering_point_transfer_forbidden/)
   })
 
+  it('mätpunkten flyttas inte när den tidigare kunden saknar avslutad leverans (t.ex. i onboarding)', async () => {
+    await db.exec(`DELETE FROM public.customer_supply_periods WHERE customer_id = '${CUSTOMER_X}'`)
+    await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01')`,
+      [X, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/previous_supply_period_not_ended/)
+  })
+
   it('mätpunkten flyttas inte medan den tidigare kundens leverans pågår', async () => {
     await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2027-04-01')`,
       [X, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/previous_supply_period_not_ended/)
@@ -190,6 +201,55 @@ describe('läget logg ändrar inget men listar avvikelsen', () => {
       VALUES ('${X}', '${CUSTOMER_X}', '${POINT_X}', '${id(77)}', '2027-05-01T00:00:00+02:00', '2027-05-01T01:00:00+02:00', 1)`)
     const row = (await db.query<{ customer_id: string; status: string | null }>(`SELECT customer_id, status FROM public.metering_values`)).rows[0]
     expect(row).toEqual({ customer_id: CUSTOMER_X, status: null })
+  })
+})
+
+describe('serien följer perioden (ägarbeslut 2026-12-10, punkt 3)', () => {
+  it('serien får periodens kund, inte mätpunktens nuvarande ägare, och ingen kund över ett byte', async () => {
+    await db.exec(`INSERT INTO public.customer_supply_periods (id, company_id, customer_id, metering_point_id, start_date, end_date, status) VALUES
+      ('${id(81)}', '${X}', '${CUSTOMER_X}', '${POINT_X}', '2027-01-01', '2027-03-31', 'ended'),
+      ('${id(82)}', '${X}', '${CUSTOMER_X_NEW}', '${POINT_X}', '2027-04-01', NULL, 'active');
+      UPDATE public.metering_points SET customer_id = '${CUSTOMER_X_NEW}', site_id = '${SITE_X_NEW}', customer_site_id = '${SITE_X_NEW}' WHERE id = '${POINT_X}';
+      INSERT INTO public.meter_reading_series (id, company_id, metering_point_id, period_start, period_end, actor_context) VALUES
+        ('${id(83)}', '${X}', '${POINT_X}', '2027-03-01T00:00:00+01:00', '2027-04-01T00:00:00+02:00', '{"customerId":"${CUSTOMER_X_NEW}"}'),
+        ('${id(84)}', '${X}', '${POINT_X}', '2027-03-15T00:00:00+01:00', '2027-04-15T00:00:00+02:00', '{}');`)
+    const rows = (await db.query<{ id: string; attributed_customer_id: string | null; supply_period_id: string | null; actor: string | null }>(
+      `SELECT id, attributed_customer_id, supply_period_id, actor_context->>'customerId' AS actor FROM public.meter_reading_series ORDER BY id`)).rows
+    expect(rows).toEqual([
+      // Originalets actor_context skrivs inte om.
+      { id: id(83), attributed_customer_id: CUSTOMER_X, supply_period_id: id(81), actor: CUSTOMER_X_NEW },
+      { id: id(84), attributed_customer_id: null, supply_period_id: null, actor: null },
+    ])
+  })
+})
+
+describe('plattformsadmin slår på läget aktiv efter mätning (ägarbeslut 2026-12-10)', () => {
+  const asAdmin = async <T,>(admin: boolean, sql: string, params: unknown[] = []) => {
+    await db.exec(`SELECT set_config('test.admin', '${admin ? 'on' : 'off'}', false); SELECT set_config('test.uid', '${USER_X}', false);`)
+    return (await db.query<T>(sql, params)).rows
+  }
+
+  it('visar hur många värden som skulle hamnat i karantän i läget logg', async () => {
+    await storeHours(X, POINT_X, CUSTOMER_X, '2027-06-01T00:00:00+02:00', '2027-06-01T05:00:00+02:00')
+    const rows = await asAdmin<{ company_id: string; mode: string; would_quarantine: string; affected_points: string }>(true,
+      `SELECT company_id, mode, would_quarantine::text, affected_points::text FROM public.gridex_metering_period_attribution_overview_v1()`)
+    expect(rows.find(row => row.company_id === X)).toEqual({ company_id: X, mode: 'logg', would_quarantine: '5', affected_points: '1' })
+    expect(rows.find(row => row.company_id === Y)).toMatchObject({ would_quarantine: '0' })
+    // Inget värde har ändrats i läget logg.
+    expect((await visibleFor(CUSTOMER_X)).n).toBe(5)
+    await expect(asAdmin(false, `SELECT * FROM public.gridex_metering_period_attribution_overview_v1()`)).rejects.toThrow(/platform_admin_required/)
+  })
+
+  it('byter läge bara som plattformsadmin, med motivering och revisionslogg', async () => {
+    const set = (admin: boolean, note: string) => asAdmin(admin, `SELECT public.gridex_set_metering_period_attribution_mode_v1($1, 'aktiv', $2)`, [X, note])
+    await expect(set(false, 'Mätt i logg i två veckor')).rejects.toThrow(/platform_admin_required/)
+    await expect(set(true, 'kort')).rejects.toThrow(/metering_period_attribution_note_required/)
+    await set(true, 'Mätt i logg i två veckor')
+    expect((await db.query<{ mode: string; changed_by: string }>(`SELECT mode, changed_by FROM public.metering_period_attribution_settings WHERE company_id = $1`, [X])).rows)
+      .toEqual([{ mode: 'aktiv', changed_by: USER_X }])
+    const audit = (await db.query<{ company_id: string; action: string; old: string; new: string; actor_user_id: string }>(
+      `SELECT company_id, action, old_values->>'mode' AS old, new_values->>'mode' AS new, actor_user_id FROM public.audit_logs`)).rows
+    expect(audit).toEqual([{ company_id: X, action: 'metering_period_attribution.mode_changed', old: 'logg', new: 'aktiv', actor_user_id: USER_X }])
   })
 })
 

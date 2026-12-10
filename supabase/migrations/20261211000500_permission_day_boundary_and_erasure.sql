@@ -11,13 +11,16 @@
 --    platsen och tillståndet vara aktiva tills dygnsskiftet har passerat.
 --    Funktionen för Z15-effekten ändras inte.
 -- 2. Matris v55 J1: radering per tillstånd styrs av tillståndets
---    raderingstidsstämpel när den finns, och ingen automatisk radering sker
---    utöver den. metering_permissions.data_erase_at är stämpeln och
---    data_erased_at kvittot. gridex_purge_permission_data_v1 raderar, per bolag,
---    mätvärden som lagrats under ett avslutat tillstånd vars stämpel har
---    passerats. Utan stämpel raderas ingenting. Samma funktion stänger först
---    platser och tillstånd vars dygnsskifte har passerats; den körs i det
---    dagliga jobbet per bolag.
+--    raderingstidsstämpel. metering_permissions.data_erase_at är stämpeln och
+--    data_erased_at kvittot. Ägarbeslut 2026-12-10 (stänger VE-04-LUCKA): när
+--    inget annat avtalats sätts stämpeln till tillståndets upphörande + 30
+--    dagar, både när tillståndet avslutas och i en backfill för redan avslutade
+--    tillstånd utan stämpel. En avtalad stämpel skrivs aldrig över.
+--    gridex_close_permissions_at_day_boundary_v1 stänger platser och tillstånd
+--    vars dygnsskifte har passerats (dagligt jobb). gridex_purge_permission_data_v1
+--    raderar per bolag mätvärden under avslutade tillstånd vars stämpel har
+--    passerats, med dry-run, legal hold (data_legal_hold) och revisionslogg;
+--    den körs i det befintliga gdpr-gallringsjobbet.
 
 CREATE OR REPLACE FUNCTION public.gridex_stockholm_next_day_boundary_v1(p_at timestamptz)
 RETURNS timestamptz
@@ -87,15 +90,97 @@ CREATE TRIGGER metering_permissions_day_boundary_status_tg
   BEFORE UPDATE OF status ON public.metering_permissions
   FOR EACH ROW EXECUTE FUNCTION public.gridex_permission_day_boundary_status_v1();
 
--- Raderingstidsstämpel per tillstånd (J1).
+-- Raderingstidsstämpel per tillstånd (J1, ägarbeslut 2026-12-10).
 ALTER TABLE public.metering_permissions ADD COLUMN IF NOT EXISTS data_erase_at timestamptz;
 ALTER TABLE public.metering_permissions ADD COLUMN IF NOT EXISTS data_erased_at timestamptz;
+ALTER TABLE public.metering_permissions ADD COLUMN IF NOT EXISTS data_legal_hold boolean NOT NULL DEFAULT false;
 COMMENT ON COLUMN public.metering_permissions.data_erase_at IS
-  'Tillståndets raderingstidsstämpel (matris v55 J1, VE-04-SVAR). När den har passerats och tillståndet är avslutat raderas mätvärden som lagrats under tillståndet. NULL: ingen automatisk radering.';
+  'Tillståndets raderingstidsstämpel (matris v55 J1). Standard när inget annat avtalats: tillståndets upphörande + 30 dagar (ägarbeslut 2026-12-10, VE-04-LUCKA). En avtalad stämpel skrivs inte över.';
 COMMENT ON COLUMN public.metering_permissions.data_erased_at IS 'När mätvärdena under tillståndet raderades enligt data_erase_at.';
+COMMENT ON COLUMN public.metering_permissions.data_legal_hold IS 'Legal hold: mätvärdena under tillståndet raderas inte så länge den är satt.';
 
-CREATE OR REPLACE FUNCTION public.gridex_purge_permission_data_v1(p_company_id uuid, p_now timestamptz DEFAULT statement_timestamp())
+-- Tillståndets upphörande: approved_end_at, annars platsernas senaste slut, annars nu.
+CREATE OR REPLACE FUNCTION public.gridex_permission_ended_at_v1(p_company_id uuid, p_permission_id uuid, p_approved_end_at timestamptz)
+RETURNS timestamptz
+LANGUAGE sql
+STABLE
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+  SELECT coalesce(p_approved_end_at,
+                  (SELECT max(ps.end_at) FROM public.metering_permission_sites ps
+                    WHERE ps.company_id = p_company_id AND ps.metering_permission_id = p_permission_id),
+                  statement_timestamp())
+$$;
+REVOKE ALL ON FUNCTION public.gridex_permission_ended_at_v1(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.gridex_permission_default_erase_at_v1()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+BEGIN
+  IF NEW.data_erase_at IS NULL
+     AND NEW.status IN ('ended', 'cancelled', 'rejected_active', 'rejected_passive_timeout')
+     AND OLD.status IS DISTINCT FROM NEW.status THEN
+    NEW.data_erase_at := public.gridex_permission_ended_at_v1(NEW.company_id, NEW.id, NEW.approved_end_at) + interval '30 days';
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public.gridex_permission_default_erase_at_v1() FROM PUBLIC, anon, authenticated;
+
+-- Namnet sorterar efter day_boundary_status_tg, så en återställd status inte får stämpel.
+DROP TRIGGER IF EXISTS metering_permissions_erase_default_tg ON public.metering_permissions;
+CREATE TRIGGER metering_permissions_erase_default_tg
+  BEFORE UPDATE OF status ON public.metering_permissions
+  FOR EACH ROW EXECUTE FUNCTION public.gridex_permission_default_erase_at_v1();
+
+-- Backfill: redan avslutade tillstånd utan stämpel får standardstämpeln.
+UPDATE public.metering_permissions p
+   SET data_erase_at = public.gridex_permission_ended_at_v1(p.company_id, p.id, p.approved_end_at) + interval '30 days'
+ WHERE p.data_erase_at IS NULL AND p.data_erased_at IS NULL
+   AND p.status IN ('ended', 'cancelled', 'rejected_active', 'rejected_passive_timeout');
+
+-- Stänger platser och tillstånd som hölls öppna till dygnsskiftet. Dagligt jobb.
+CREATE OR REPLACE FUNCTION public.gridex_close_permissions_at_day_boundary_v1(p_company_id uuid, p_now timestamptz DEFAULT statement_timestamp())
 RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+DECLARE
+  v_sites integer;
+  v_permissions integer;
+BEGIN
+  IF p_company_id IS NULL THEN
+    RAISE EXCEPTION 'company_required' USING ERRCODE = '22004';
+  END IF;
+  UPDATE public.metering_permission_sites ps
+     SET status = 'ended', updated_at = p_now
+   WHERE ps.company_id = p_company_id AND ps.permission_end_at IS NOT NULL
+     AND ps.end_at <= p_now AND ps.status IS DISTINCT FROM 'ended';
+  GET DIAGNOSTICS v_sites = ROW_COUNT;
+  UPDATE public.metering_permissions p
+     SET status = 'ended', updated_at = p_now
+   WHERE p.company_id = p_company_id
+     AND p.status IN ('active', 'approved', 'partially_approved', 'z14_received')
+     AND EXISTS (SELECT 1 FROM public.metering_permission_sites ps
+                  WHERE ps.company_id = p_company_id AND ps.metering_permission_id = p.id AND ps.permission_end_at IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM public.metering_permission_sites ps
+                      WHERE ps.company_id = p_company_id AND ps.metering_permission_id = p.id AND ps.status IS DISTINCT FROM 'ended');
+  GET DIAGNOSTICS v_permissions = ROW_COUNT;
+  RETURN jsonb_build_object('companyId', p_company_id, 'closedSites', v_sites, 'closedPermissions', v_permissions);
+END
+$$;
+REVOKE ALL ON FUNCTION public.gridex_close_permissions_at_day_boundary_v1(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_close_permissions_at_day_boundary_v1(uuid, timestamptz) TO service_role;
+
+-- Radering per tillstånd. Dry-run räknar bara; skarp körning kräver aktör och
+-- skriver en revisionsrad per tillstånd. Legal hold spärrar.
+CREATE OR REPLACE FUNCTION public.gridex_purge_permission_data_v1(
+  p_company_id uuid, p_actor_user_id uuid, p_dry_run boolean, p_now timestamptz DEFAULT statement_timestamp()
+) RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'pg_temp'
@@ -106,33 +191,26 @@ DECLARE
   v_normalized integer;
   v_total_values integer := 0;
   v_total_normalized integer := 0;
-  v_permissions integer := 0;
+  v_due integer := 0;
+  v_held integer;
 BEGIN
-  IF p_company_id IS NULL THEN
-    RAISE EXCEPTION 'company_required' USING ERRCODE = '22004';
+  IF p_company_id IS NULL OR p_dry_run IS NULL OR (NOT p_dry_run AND p_actor_user_id IS NULL) THEN
+    RAISE EXCEPTION 'permission_data_retention_invalid_command' USING ERRCODE = '22023';
   END IF;
-  -- Platser och tillstånd som hölls öppna till dygnsskiftet stängs när det har passerats.
-  UPDATE public.metering_permission_sites ps
-     SET status = 'ended', updated_at = p_now
-   WHERE ps.company_id = p_company_id AND ps.permission_end_at IS NOT NULL
-     AND ps.end_at <= p_now AND ps.status IS DISTINCT FROM 'ended';
-  UPDATE public.metering_permissions p
-     SET status = 'ended', updated_at = p_now
-   WHERE p.company_id = p_company_id
-     AND p.status IN ('active', 'approved', 'partially_approved', 'z14_received')
-     AND EXISTS (SELECT 1 FROM public.metering_permission_sites ps
-                  WHERE ps.company_id = p_company_id AND ps.metering_permission_id = p.id AND ps.permission_end_at IS NOT NULL)
-     AND NOT EXISTS (SELECT 1 FROM public.metering_permission_sites ps
-                      WHERE ps.company_id = p_company_id AND ps.metering_permission_id = p.id AND ps.status IS DISTINCT FROM 'ended');
+  SELECT count(*) INTO v_held FROM public.metering_permissions p
+   WHERE p.company_id = p_company_id AND p.data_legal_hold
+     AND p.data_erase_at IS NOT NULL AND p.data_erase_at <= p_now AND p.data_erased_at IS NULL;
   FOR v_permission IN
     SELECT p.id FROM public.metering_permissions p
      WHERE p.company_id = p_company_id
        AND p.data_erase_at IS NOT NULL AND p.data_erase_at <= p_now
-       AND p.data_erased_at IS NULL
+       AND p.data_erased_at IS NULL AND NOT p.data_legal_hold
        AND p.status IN ('ended', 'cancelled', 'rejected_active', 'rejected_passive_timeout')
      ORDER BY p.id
      FOR UPDATE
   LOOP
+    v_due := v_due + 1;
+    CONTINUE WHEN p_dry_run;
     DELETE FROM public.normalized_metering_values n
      WHERE n.company_id = p_company_id
        AND n.source_metering_value_id IN (
@@ -142,13 +220,18 @@ BEGIN
     GET DIAGNOSTICS v_values = ROW_COUNT;
     UPDATE public.metering_permissions SET data_erased_at = p_now, updated_at = p_now
      WHERE id = v_permission.id AND company_id = p_company_id;
+    INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, new_values, metadata)
+    VALUES (p_company_id, p_actor_user_id, 'metering_permission', v_permission.id::text, 'metering_permission.data_erased',
+            jsonb_build_object('metering_values', v_values, 'normalized_metering_values', v_normalized),
+            jsonb_build_object('finding', 'G2-RADERING-TILLSTAND', 'rule', 'J1', 'decision', 'agarbeslut-2026-12-10'));
     v_total_values := v_total_values + v_values;
     v_total_normalized := v_total_normalized + v_normalized;
-    v_permissions := v_permissions + 1;
   END LOOP;
-  RETURN jsonb_build_object('companyId', p_company_id, 'permissions', v_permissions,
+  RETURN jsonb_build_object('companyId', p_company_id, 'mode', CASE WHEN p_dry_run THEN 'dry_run' ELSE 'execute' END,
+                            'due', v_due, 'legalHold', v_held,
+                            'permissions', CASE WHEN p_dry_run THEN 0 ELSE v_due END,
                             'meteringValues', v_total_values, 'normalizedValues', v_total_normalized);
 END
 $$;
-REVOKE ALL ON FUNCTION public.gridex_purge_permission_data_v1(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gridex_purge_permission_data_v1(uuid, timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_purge_permission_data_v1(uuid, uuid, boolean, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_purge_permission_data_v1(uuid, uuid, boolean, timestamptz) TO service_role;

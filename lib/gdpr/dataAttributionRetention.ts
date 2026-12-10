@@ -1,0 +1,54 @@
+// Gallring för steg 9 (dataattribution), ägarbeslut 2026-12-10. Körs i samma
+// dagliga jobb som portalgallringen (app/api/cron/gdpr/portal-retention) med samma
+// kill switch, dry-run och automationsaktör:
+// * avvikelserapporten: 24 månader efter resolved_at;
+// * bevakningen av saknade serier: mottagna rader 13 månader efter received_at;
+// * mätvärden under ett DGI-tillstånd: när tillståndets raderingstidsstämpel
+//   passerats (standard: upphörande + 30 dagar).
+// Legal hold spärrar i databasen. Ett fel i ett bolag stoppar inte övriga bolag.
+// Varje RPC får exakt ett p_company_id.
+import type { Rpc } from '@/lib/gdpr/portalRetentionCron'
+
+export type DataAttributionRetentionOutcome = {
+  companyId: string
+  ok: boolean
+  records?: Record<string, unknown>
+  permissionData?: Record<string, unknown>
+  errorCode?: string
+}
+
+const RPCS = [
+  ['records', 'gridex_purge_data_attribution_records_v1', 'data_attribution_retention'],
+  ['permissionData', 'gridex_purge_permission_data_v1', 'permission_data_retention'],
+] as const
+
+export async function runDataAttributionRetentionForCompanies(input: {
+  companyIds: string[]
+  actorUserId: string | null
+  dryRun: boolean
+  rpc: Rpc
+}): Promise<DataAttributionRetentionOutcome[]> {
+  const outcomes: DataAttributionRetentionOutcome[] = []
+  for (const companyId of input.companyIds) {
+    if (!input.dryRun && !input.actorUserId) {
+      outcomes.push({ companyId, ok: false, errorCode: 'data_attribution_retention_actor_not_configured' })
+      continue
+    }
+    const outcome: DataAttributionRetentionOutcome = { companyId, ok: true }
+    for (const [key, fn, prefix] of RPCS) {
+      const result = await input.rpc<Record<string, unknown>>(fn, {
+        p_company_id: companyId,
+        p_actor_user_id: input.actorUserId,
+        p_dry_run: input.dryRun,
+      }).catch((error: unknown) => ({ data: null, error: { message: String((error as Error)?.message ?? error) } as { message: string; code?: string } }))
+      if (result.error) {
+        outcome.ok = false
+        outcome.errorCode = new RegExp(`${prefix}_[a-z_]+`).exec(result.error.message)?.[0] ?? `${prefix}_company_failed`
+        break
+      }
+      outcome[key] = result.data ?? {}
+    }
+    outcomes.push(outcome)
+  }
+  return outcomes
+}

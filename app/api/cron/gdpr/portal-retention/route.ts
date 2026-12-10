@@ -14,6 +14,7 @@ import {
   type SendClosureNotice,
 } from '@/lib/gdpr/portalRetentionCron'
 import { runEnergySharingRetentionForCompanies } from '@/lib/gdpr/energySharingRetention'
+import { runDataAttributionRetentionForCompanies } from '@/lib/gdpr/dataAttributionRetention'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -101,14 +102,20 @@ async function run(request: NextRequest) {
           companyIds, actorUserId: config.actorUserId, dryRun: config.dryRun, rpc: serviceRpc,
         })
         log('energy_sharing_completed', { runId, dryRun: config.dryRun, failedCount: energySharing.filter(row => !row.ok).length })
-        return { portal, energySharing }
+        // Steg 9: avvikelser, bevakning och DGI-mätvärden per tillstånd (ägarbeslut 2026-12-10).
+        const dataAttribution = await runDataAttributionRetentionForCompanies({
+          companyIds, actorUserId: config.actorUserId, dryRun: config.dryRun, rpc: serviceRpc,
+        })
+        log('data_attribution_completed', { runId, dryRun: config.dryRun, failedCount: dataAttribution.filter(row => !row.ok).length })
+        return { portal, energySharing, dataAttribution }
       },
     })
-    const { portal: companies, energySharing } = result
+    const { portal: companies, energySharing, dataAttribution } = result
     const failed = companies.filter(company => !company.ok).length + energySharing.filter(company => !company.ok).length
+      + dataAttribution.filter(company => !company.ok).length
     log('finished', { runId, dryRun: config.dryRun, companyCount: companies.length, failedCount: failed })
     return NextResponse.json(
-      { ok: failed === 0, run_id: runId, dry_run: config.dryRun, failed_count: failed, companies, energy_sharing: energySharing },
+      { ok: failed === 0, run_id: runId, dry_run: config.dryRun, failed_count: failed, companies, energy_sharing: energySharing, data_attribution: dataAttribution },
       { status: failed === 0 ? 200 : 207 },
     )
   } catch (error) {

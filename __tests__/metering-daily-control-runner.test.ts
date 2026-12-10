@@ -1,15 +1,20 @@
-// ediel-defect: G2-ELHANDEL-KONTROLLER, G2-SAKNADE-SERIER, G2-RADERING-TILLSTAND (steg 9)
-// Det dagliga jobbet anropar kontrollen och svepet per bolag med mätdygnet,
-// slutdagen och bolaget; en ännu inte driftsatt funktion hoppas över.
+// ediel-defect: G2-ELHANDEL-KONTROLLER, G2-SAKNADE-SERIER, G2-D-Z15-DYGNSSKIFTE (steg 9)
+// Det dagliga jobbet anropar kontrollen och dygnsskiftessvepet per bolag. Saknas
+// databasfunktionen larmar jobbet och fallerar för bolaget (ägarbeslut 2026-12-10, punkt 8).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ rpc: vi.fn() }))
+const io = vi.hoisted(() => ({ rpc: vi.fn(), alert: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
+vi.mock('@/lib/analytics/alerts', () => ({ createDashboardAlert: io.alert }))
 
-import { runDailyMeteringControl, runPermissionLifecycleSweep } from '@/lib/metering/dailyMeteringControl'
+import { MeteringControlUnavailableError, runDailyMeteringControl, runPermissionDayBoundarySweep } from '@/lib/metering/dailyMeteringControl'
 
 describe('daglig mätvärdeskontroll i jobbet', () => {
-  beforeEach(() => io.rpc.mockReset())
+  beforeEach(() => {
+    io.rpc.mockReset()
+    io.alert.mockReset()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
 
   it('anropar kontrollen med bolag, mätdygn och slutdag', async () => {
     io.rpc.mockResolvedValue({ data: { companyId: 'c1' }, error: null })
@@ -19,11 +24,23 @@ describe('daglig mätvärdeskontroll i jobbet', () => {
     })
   })
 
-  it('hoppar över en saknad funktion men kastar andra fel', async () => {
+  it('larmar och fallerar när funktionen saknas, i stället för att hoppa över', async () => {
     io.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
-    expect(await runDailyMeteringControl({ companyId: 'c1' })).toEqual({ skipped: true })
-    expect(await runPermissionLifecycleSweep({ companyId: 'c1' })).toEqual({ skipped: true })
+    await expect(runDailyMeteringControl({ companyId: 'c1' })).rejects.toBeInstanceOf(MeteringControlUnavailableError)
+    await expect(runPermissionDayBoundarySweep({ companyId: 'c1' })).rejects.toMatchObject({ code: 'metering_daily_control_unavailable' })
+    expect(io.alert).toHaveBeenCalledTimes(2)
+    expect(io.alert).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', severity: 'critical', alertType: 'metering_daily_control_unavailable' }))
+  })
+
+  it('larmet fallerar fortfarande jobbet om larmet inte kan skrivas', async () => {
+    io.rpc.mockResolvedValue({ data: null, error: { code: '42883' } })
+    io.alert.mockRejectedValue(new Error('alert down'))
+    await expect(runDailyMeteringControl({ companyId: 'c1' })).rejects.toBeInstanceOf(MeteringControlUnavailableError)
+  })
+
+  it('kastar andra fel', async () => {
     io.rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'denied' } })
-    await expect(runPermissionLifecycleSweep({ companyId: 'c1' })).rejects.toMatchObject({ code: '42501' })
+    await expect(runPermissionDayBoundarySweep({ companyId: 'c1' })).rejects.toMatchObject({ code: '42501' })
+    expect(io.alert).not.toHaveBeenCalled()
   })
 })

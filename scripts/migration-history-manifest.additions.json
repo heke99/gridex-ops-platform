@@ -499,12 +499,13 @@
     "20261126102352_exclude_terminal_technical_e66_imap_retries.sql": "f185fdc1f3d75b83a26939ceaa22ba568a4cf7d2b3232e2871ec6c9039641229",
     "20261126102500_guard_customer_support_message_source.sql": "aa5b216c011acd36759944fc9264631543f77abce9d8c0531dee4bb7ad779bd0",
     "20261126131421_isolate_signed_addendum_snapshot_permission.sql": "246b20a2bdcc70b6f1f04dfda5f04be78021d2c3d0bed62eba85f0c90509690f",
-    "20261211000100_data_attribution_poa_company_point.sql": "86ce77dde164b2d2766e857e8602f76d5eb8d1343d20d864cfb9e24e7e4e594f",
+    "20261211000100_data_attribution_poa_company_point.sql": "61bde442a062d35e93b9740ce8ab78aa6c9af71f46868a52806953b136e1232e",
     "20261211000200_customer_legal_identity_key.sql": "926da33baecb8e0a38a0e42b4580ed795ac67c98d4cc2254c0a1917f3e221d25",
-    "20261211000300_metering_value_supply_period_attribution.sql": "d10a69f370d89fe4c51b31cd27c73e51abfee92267918ad18ecfd7859ffb35e8",
-    "20261211000400_metering_daily_control_series_watch.sql": "e45ab548e4cb7685293780feb21bcacaa8f10ca966459f243cdd827d1aa7527c",
-    "20261211000500_permission_day_boundary_and_erasure.sql": "9abca53c181aabcfa3811d09cb7ef68fb853c71d3795091831b1261207c2bdd5",
+    "20261211000300_metering_value_supply_period_attribution.sql": "58ad6bcbca2ab3ab13463aa891e76b576768ede923642162d5403f5b30a24bbd",
+    "20261211000400_metering_daily_control_series_watch.sql": "3b7ebbb0e202ad6f4712ed262f8c21630be5a9a56fd9561e5c088bb1b9baa131",
+    "20261211000500_permission_day_boundary_and_erasure.sql": "f29391d1696328fbc7c1411466c15f82090f28a35979637329d009cacc537c11",
     "20261211000600_dgi_e66_unassigned_object_err.sql": "3a2e895c01658170231fd59b4109c24814b033c8e4d849af6c25ebeb2783e163",
-    "20261211000700_supplier_switch_meter_start_live_index.sql": "db3f48c0e2873d697dd692124fee4f18f47c8d856c3b49dbb91fdae6b2a9f342"
+    "20261211000700_supplier_switch_meter_start_live_index.sql": "db3f48c0e2873d697dd692124fee4f18f47c8d856c3b49dbb91fdae6b2a9f342",
+    "20261211000800_data_attribution_retention.sql": "47125512d6c4adbbbce1cdcdfc00852632236cf5a708386251f249c7284952ad"
   }
 }

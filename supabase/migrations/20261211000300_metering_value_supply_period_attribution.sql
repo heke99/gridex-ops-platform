@@ -256,7 +256,8 @@ CREATE TRIGGER customer_supply_periods_release_quarantine_tg
   FOR EACH ROW EXECUTE FUNCTION public.gridex_supply_period_release_quarantine_v1();
 
 -- Ny kund på samma mätpunkt i samma bolag. Kräver att ingen leveransperiod för
--- en annan kund på mätpunkten pågår på eller efter bytesdagen.
+-- en annan kund på mätpunkten pågår på eller efter bytesdagen och att den
+-- tidigare ägarens leverans har slutat före bytesdagen.
 CREATE OR REPLACE FUNCTION public.gridex_transfer_metering_point_customer_v1(
   p_company_id uuid, p_metering_point_id uuid, p_new_customer_id uuid, p_new_customer_site_id uuid, p_effective_date date
 ) RETURNS jsonb
@@ -298,6 +299,16 @@ BEGIN
           AND coalesce(sp.actual_end_date, sp.end_date, 'infinity'::date) >= p_effective_date) THEN
     RAISE EXCEPTION 'previous_supply_period_not_ended' USING ERRCODE = '23514';
   END IF;
+  -- Den tidigare ägaren måste ha en leverans på punkten som slutat före
+  -- bytesdagen. Utan sådan (t.ex. en kund som fortfarande är i onboarding)
+  -- flyttas punkten inte automatiskt; en handläggare avgör.
+  IF v_point.customer_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM public.customer_supply_periods sp
+        WHERE sp.company_id = p_company_id AND sp.metering_point_id = p_metering_point_id
+          AND sp.customer_id = v_point.customer_id
+          AND coalesce(sp.actual_end_date, sp.end_date) < p_effective_date) THEN
+    RAISE EXCEPTION 'previous_supply_period_not_ended' USING ERRCODE = '23514';
+  END IF;
   UPDATE public.metering_points
      SET customer_id = p_new_customer_id,
          customer_site_id = coalesce(p_new_customer_site_id, customer_site_id),
@@ -310,3 +321,124 @@ END
 $$;
 REVOKE ALL ON FUNCTION public.gridex_transfer_metering_point_customer_v1(uuid, uuid, uuid, uuid, date) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.gridex_transfer_metering_point_customer_v1(uuid, uuid, uuid, uuid, date) TO authenticated, service_role;
+
+-- Serien följer perioden (ägarbeslut 2026-12-10, punkt 3). meter_reading_series
+-- bär ingen kundkolumn; kunden fanns bara i actor_context, som ingår i seriens
+-- oföränderliga original och inte skrivs om. Två nya kolumner sätts vid
+-- lagring ur den leveransperiod som täcker hela serien: supply_period_id och
+-- attributed_customer_id. Täcker ingen eller flera perioder serien (t.ex. ett
+-- byte mitt i serien) lämnas de NULL och varje värde bär sin egen period.
+ALTER TABLE public.meter_reading_series ADD COLUMN IF NOT EXISTS supply_period_id uuid;
+ALTER TABLE public.meter_reading_series ADD COLUMN IF NOT EXISTS attributed_customer_id uuid;
+COMMENT ON COLUMN public.meter_reading_series.attributed_customer_id IS
+  'Kunden i den leveransperiod som täcker hela serien (steg 9), inte mätpunktens nuvarande ägare. NULL när ingen eller flera perioder täcker serien.';
+
+CREATE OR REPLACE FUNCTION public.gridex_meter_reading_series_period_attribution_v1()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+DECLARE
+  v_match jsonb;
+BEGIN
+  IF NEW.company_id IS NULL OR NEW.metering_point_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+  v_match := public.gridex_metering_supply_period_match_v1(NEW.company_id, NEW.metering_point_id, NEW.period_start, NEW.period_end);
+  IF v_match ->> 'status' = 'matched' THEN
+    NEW.supply_period_id := (v_match ->> 'supplyPeriodId')::uuid;
+    NEW.attributed_customer_id := (v_match ->> 'customerId')::uuid;
+  ELSE
+    NEW.supply_period_id := NULL;
+    NEW.attributed_customer_id := NULL;
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public.gridex_meter_reading_series_period_attribution_v1() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS meter_reading_series_period_attribution_tg ON public.meter_reading_series;
+CREATE TRIGGER meter_reading_series_period_attribution_tg
+  BEFORE INSERT ON public.meter_reading_series
+  FOR EACH ROW EXECUTE FUNCTION public.gridex_meter_reading_series_period_attribution_v1();
+
+-- Plattformsadministrationen (ägarbeslut 2026-12-10, punkt 3): läget 'aktiv'
+-- slås på per bolag av plattformsadmin efter mätning i läget 'logg'.
+-- Översikten visar per bolag hur många värden som i läget 'aktiv' skulle ha
+-- hamnat i karantän (öppna avvikelser utan eller med tvetydig period) eller
+-- fått en annan kund (periodens kund avviker från den lagrade).
+CREATE OR REPLACE FUNCTION public.gridex_metering_period_attribution_overview_v1()
+RETURNS TABLE (company_id uuid, mode text, changed_at timestamptz, would_quarantine bigint,
+               would_restamp bigint, affected_points bigint, quarantined_values bigint)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+BEGIN
+  IF NOT public.gridex_user_is_platform_admin() THEN
+    RAISE EXCEPTION 'platform_admin_required' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT c.id,
+         coalesce(s.mode, 'logg'),
+         s.changed_at,
+         coalesce(sum(coalesce((a.details ->> 'occurrences')::bigint, 1))
+                    FILTER (WHERE a.anomaly_kind IN ('metering_value_period_missing', 'metering_value_period_ambiguous')), 0)::bigint,
+         coalesce(sum(coalesce((a.details ->> 'occurrences')::bigint, 1))
+                    FILTER (WHERE a.anomaly_kind = 'metering_value_period_customer_mismatch'), 0)::bigint,
+         count(DISTINCT a.source_row_id),
+         (SELECT count(*) FROM public.normalized_metering_values v WHERE v.company_id = c.id AND v.status = 'quarantined')
+    FROM public.companies c
+    LEFT JOIN public.metering_period_attribution_settings s ON s.company_id = c.id
+    LEFT JOIN public.data_attribution_anomalies a
+      ON a.company_id = c.id AND a.resolved_at IS NULL AND a.source_table = 'metering_points'
+     AND a.anomaly_kind IN ('metering_value_period_missing', 'metering_value_period_ambiguous', 'metering_value_period_customer_mismatch')
+     AND a.details ->> 'mode' = 'logg'
+   GROUP BY c.id, s.mode, s.changed_at
+   ORDER BY c.id;
+END
+$$;
+REVOKE ALL ON FUNCTION public.gridex_metering_period_attribution_overview_v1() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.gridex_metering_period_attribution_overview_v1() TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.gridex_set_metering_period_attribution_mode_v1(
+  p_company_id uuid, p_mode text, p_note text
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_previous text;
+BEGIN
+  IF NOT public.gridex_user_is_platform_admin() OR v_actor IS NULL THEN
+    RAISE EXCEPTION 'platform_admin_required' USING ERRCODE = '42501';
+  END IF;
+  IF p_company_id IS NULL OR p_mode NOT IN ('logg', 'aktiv') THEN
+    RAISE EXCEPTION 'metering_period_attribution_mode_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF nullif(btrim(coalesce(p_note, '')), '') IS NULL OR length(p_note) < 10 OR length(p_note) > 500 THEN
+    RAISE EXCEPTION 'metering_period_attribution_note_required' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.companies WHERE id = p_company_id) THEN
+    RAISE EXCEPTION 'company_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT s.mode INTO v_previous FROM public.metering_period_attribution_settings s WHERE s.company_id = p_company_id FOR UPDATE;
+  INSERT INTO public.metering_period_attribution_settings (company_id, mode, changed_by, changed_at, note)
+  VALUES (p_company_id, p_mode, v_actor, statement_timestamp(), btrim(p_note))
+  ON CONFLICT (company_id) DO UPDATE
+    SET mode = EXCLUDED.mode, changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at, note = EXCLUDED.note;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, old_values, new_values, metadata)
+  VALUES (p_company_id, v_actor, 'metering_period_attribution_settings', p_company_id::text,
+          'metering_period_attribution.mode_changed',
+          jsonb_build_object('mode', coalesce(v_previous, 'logg')),
+          jsonb_build_object('mode', p_mode),
+          jsonb_build_object('note', btrim(p_note), 'decision', 'agarbeslut-2026-12-10', 'step', 'steg-9'));
+  RETURN jsonb_build_object('companyId', p_company_id, 'previousMode', coalesce(v_previous, 'logg'), 'mode', p_mode);
+END
+$$;
+REVOKE ALL ON FUNCTION public.gridex_set_metering_period_attribution_mode_v1(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.gridex_set_metering_period_attribution_mode_v1(uuid, text, text) TO authenticated;

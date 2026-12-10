@@ -13,12 +13,15 @@ const root = path.resolve(import.meta.dirname, '..')
 const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261211000500_permission_day_boundary_and_erasure.sql'), 'utf8')
 
 const id = (n: number) => `d6150000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
+const ACTOR = id(99)
 const A = id(1), B = id(2), PERMISSION = id(11), PERMISSION_B = id(12), SITE = id(21), SITE_B = id(22)
 const POINT = '735999000000000077'
 
 const fixture = `
 CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE TABLE public.metering_permissions (id uuid PRIMARY KEY, company_id uuid NOT NULL, status text NOT NULL, approved_end_at timestamptz, updated_at timestamptz);
+CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
+  entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
 CREATE TABLE public.metering_permission_sites (id uuid PRIMARY KEY, company_id uuid NOT NULL, metering_permission_id uuid NOT NULL, facility_id text,
   status text NOT NULL, end_date date, end_at timestamptz, permission_end_at timestamptz, updated_at timestamptz);
 CREATE TABLE public.metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, permission_id uuid, value_kwh numeric);
@@ -64,7 +67,7 @@ describe('G2-D-Z15-DYGNSSKIFTE: tillståndet upphör vid nästa dygnsskifte efte
     await db.query(`UPDATE public.metering_permissions SET status = 'ended' WHERE id = $1`, [PERMISSION])
     expect((await db.query<{ status: string }>(`SELECT status FROM public.metering_permissions WHERE id = $1`, [PERMISSION])).rows[0].status).toBe('active')
     // Efter dygnsskiftet stänger det dagliga svepet både platsen och tillståndet.
-    await db.query(`SELECT public.gridex_purge_permission_data_v1($1, now() + interval '2 days')`, [A])
+    await db.query(`SELECT public.gridex_close_permissions_at_day_boundary_v1($1, now() + interval '2 days')`, [A])
     expect((await site()).status).toBe('ended')
     expect((await db.query<{ status: string }>(`SELECT status FROM public.metering_permissions WHERE id = $1`, [PERMISSION])).rows[0].status).toBe('ended')
   })
@@ -75,38 +78,70 @@ describe('G2-D-Z15-DYGNSSKIFTE: tillståndet upphör vid nästa dygnsskifte efte
   })
 })
 
-describe('G2-RADERING-TILLSTAND: radering per tillstånd enligt raderingstidsstämpeln (J1)', () => {
+describe('G2-RADERING-TILLSTAND: radering per tillstånd enligt raderingstidsstämpeln (J1, ägarbeslut 2026-12-10)', () => {
+  const purge = (company: string | null, dryRun = false, actor: string | null = ACTOR) =>
+    db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1, $2, $3) AS r`, [company, actor, dryRun]).then(r => r.rows[0].r)
+  const eraseAt = async (permission: string) => (await db.query<{ at: Date | null }>(
+    `SELECT data_erase_at AS at FROM public.metering_permissions WHERE id = $1`, [permission])).rows[0].at
+
   beforeEach(async () => {
-    await db.exec(`UPDATE public.metering_permissions SET status = 'ended' WHERE id = '${PERMISSION}';
+    await db.exec(`UPDATE public.metering_permissions SET approved_end_at = '2027-03-10T13:00:00Z' WHERE id = '${PERMISSION}';
       INSERT INTO public.metering_values (id, company_id, permission_id, value_kwh) VALUES
         ('${id(31)}', '${A}', '${PERMISSION}', 1), ('${id(32)}', '${A}', NULL, 1), ('${id(33)}', '${B}', '${PERMISSION_B}', 1);
       INSERT INTO public.normalized_metering_values (company_id, source_metering_value_id) VALUES ('${A}', '${id(31)}'), ('${A}', '${id(32)}');`)
   })
 
-  it('raderar ingenting utan stämpel', async () => {
-    const result = (await db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1) AS r`, [A])).rows[0].r
-    expect(result).toMatchObject({ permissions: 0, meteringValues: 0 })
-    expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.metering_values`)).rows[0].n).toBe(3)
+  it('sätter standardstämpeln till upphörandet + 30 dagar när tillståndet avslutas', async () => {
+    expect(await eraseAt(PERMISSION)).toBeNull()
+    await db.exec(`UPDATE public.metering_permissions SET status = 'ended' WHERE id = '${PERMISSION}'`)
+    expect(await eraseAt(PERMISSION)).toEqual(new Date('2027-04-09T13:00:00Z'))
+  })
+
+  it('skriver aldrig över en avtalad stämpel', async () => {
+    await db.exec(`UPDATE public.metering_permissions SET data_erase_at = '2027-12-31T23:00:00Z' WHERE id = '${PERMISSION}';
+      UPDATE public.metering_permissions SET status = 'ended' WHERE id = '${PERMISSION}'`)
+    expect(await eraseAt(PERMISSION)).toEqual(new Date('2027-12-31T23:00:00Z'))
+  })
+
+  it('backfillen ger redan avslutade tillstånd utan stämpel standardstämpeln', async () => {
+    // PERMISSION_B var 'ended' när migreringen kördes och saknar approved_end_at och platsslut.
+    expect(await eraseAt(PERMISSION_B)).not.toBeNull()
+    await db.exec(migration)
+    expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.metering_permissions WHERE data_erase_at IS NULL AND status = 'ended'`)).rows[0].n).toBe(0)
   })
 
   it('raderar inte före stämpeln', async () => {
-    await db.exec(`UPDATE public.metering_permissions SET data_erase_at = now() + interval '1 day' WHERE id = '${PERMISSION}'`)
-    const result = (await db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1) AS r`, [A])).rows[0].r
-    expect(result.permissions).toBe(0)
+    await db.exec(`UPDATE public.metering_permissions SET status = 'ended', data_erase_at = now() + interval '1 day' WHERE id = '${PERMISSION}'`)
+    expect((await purge(A)).due).toBe(0)
   })
 
-  it('raderar tillståndets värden efter stämpeln, bara i bolaget och bara under tillståndet', async () => {
-    await db.exec(`UPDATE public.metering_permissions SET data_erase_at = now() - interval '1 minute' WHERE id IN ('${PERMISSION}', '${PERMISSION_B}')`)
-    const result = (await db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1) AS r`, [A])).rows[0].r
-    expect(result).toMatchObject({ permissions: 1, meteringValues: 1, normalizedValues: 1 })
+  it('dry-run räknar men raderar inget', async () => {
+    await db.exec(`UPDATE public.metering_permissions SET status = 'ended', data_erase_at = now() - interval '1 minute' WHERE id = '${PERMISSION}'`)
+    expect(await purge(A, true, null)).toMatchObject({ mode: 'dry_run', due: 1, meteringValues: 0 })
+    expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.metering_values`)).rows[0].n).toBe(3)
+  })
+
+  it('legal hold spärrar raderingen', async () => {
+    await db.exec(`UPDATE public.metering_permissions SET status = 'ended', data_erase_at = now() - interval '1 minute', data_legal_hold = true WHERE id = '${PERMISSION}'`)
+    expect(await purge(A)).toMatchObject({ due: 0, legalHold: 1 })
+    expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM public.metering_values`)).rows[0].n).toBe(3)
+  })
+
+  it('raderar tillståndets värden efter stämpeln, bara i bolaget och med revisionslogg', async () => {
+    await db.exec(`UPDATE public.metering_permissions SET status = 'ended' WHERE id = '${PERMISSION}';
+      UPDATE public.metering_permissions SET data_erase_at = now() - interval '1 minute' WHERE id IN ('${PERMISSION}', '${PERMISSION_B}')`)
+    expect(await purge(A)).toMatchObject({ mode: 'execute', permissions: 1, meteringValues: 1, normalizedValues: 1 })
     const left = (await db.query<{ id: string }>(`SELECT id FROM public.metering_values ORDER BY id`)).rows.map(row => row.id)
     expect(left).toEqual([id(32), id(33)])
-    expect((await db.query<{ erased: boolean }>(`SELECT data_erased_at IS NOT NULL AS erased FROM public.metering_permissions WHERE id = $1`, [PERMISSION])).rows[0].erased).toBe(true)
+    const audit = (await db.query<{ company_id: string; entity_id: string; action: string; actor_user_id: string }>(
+      `SELECT company_id, entity_id, action, actor_user_id FROM public.audit_logs`)).rows
+    expect(audit).toEqual([{ company_id: A, entity_id: PERMISSION, action: 'metering_permission.data_erased', actor_user_id: ACTOR }])
     // Idempotent: en andra körning gör ingenting.
-    expect((await db.query<{ r: Record<string, number> }>(`SELECT public.gridex_purge_permission_data_v1($1) AS r`, [A])).rows[0].r.permissions).toBe(0)
+    expect((await purge(A)).due).toBe(0)
   })
 
-  it('kräver bolag', async () => {
-    await expect(db.query(`SELECT public.gridex_purge_permission_data_v1(NULL)`)).rejects.toThrow(/company_required/)
+  it('kräver bolag och, vid skarp körning, aktör', async () => {
+    await expect(purge(null)).rejects.toThrow(/permission_data_retention_invalid_command/)
+    await expect(purge(A, false, null)).rejects.toThrow(/permission_data_retention_invalid_command/)
   })
 })

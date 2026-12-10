@@ -42,13 +42,17 @@ CREATE TABLE IF NOT EXISTS public.data_attribution_anomalies (
   detected_at timestamptz NOT NULL DEFAULT now(),
   resolved_at timestamptz,
   resolved_by uuid,
-  resolution_note text CHECK (resolution_note IS NULL OR length(resolution_note) <= 1000)
+  resolution_note text CHECK (resolution_note IS NULL OR length(resolution_note) <= 1000),
+  -- Ägarbeslut 2026-12-10: gallras 24 månader efter resolved_at, utom vid legal hold.
+  legal_hold boolean NOT NULL DEFAULT false
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS data_attribution_anomalies_company_source_uidx
   ON public.data_attribution_anomalies (company_id, anomaly_kind, source_table, source_row_id) NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS data_attribution_anomalies_company_open_idx
   ON public.data_attribution_anomalies (company_id, anomaly_kind, detected_at DESC) WHERE resolved_at IS NULL;
+
+ALTER TABLE public.data_attribution_anomalies ADD COLUMN IF NOT EXISTS legal_hold boolean NOT NULL DEFAULT false;
 
 ALTER TABLE public.data_attribution_anomalies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.data_attribution_anomalies FORCE ROW LEVEL SECURITY;
@@ -70,7 +74,7 @@ CREATE POLICY data_attribution_anomalies_service ON public.data_attribution_anom
   AS PERMISSIVE FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 COMMENT ON TABLE public.data_attribution_anomalies IS
-  'Steg 9: rader som backfillen inte kan härleda (fullmakt utan bolag eller mätpunkt, ogiltig eller dubblerad identitet, mätvärde utan leveransperiod). Bara id och skälkod; ingen automatisk sammanslagning. Gallras 24 månader efter resolved_at.';
+  'Steg 9: rader som backfillen inte kan härleda (fullmakt utan bolag eller mätpunkt, ogiltig eller dubblerad identitet, mätvärde utan leveransperiod). Bara id och skälkod; ingen automatisk sammanslagning. Gallras 24 månader efter resolved_at utom vid legal hold (ägarbeslut 2026-12-10, gridex_purge_data_attribution_records_v1).';
 
 INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by)
 VALUES ('data_attribution_anomalies', 'mixed',
@@ -79,7 +83,9 @@ VALUES ('data_attribution_anomalies', 'mixed',
   'migration:20261211000100')
 ON CONFLICT (table_name) DO NOTHING;
 
--- Listar eller uppdaterar en avvikelse (idempotent). Bara för SECURITY DEFINER-
+-- Listar eller uppdaterar en avvikelse (idempotent). details.occurrences räknar
+-- hur många gånger samma öppna avvikelse har setts (t.ex. antal mätvärden som i
+-- läget 'aktiv' skulle ha hamnat i karantän). Bara för SECURITY DEFINER-
 -- funktionerna och backfillen i steg 9; aldrig klientåtkomlig.
 CREATE OR REPLACE FUNCTION public.gridex_record_data_attribution_anomaly_v1(
   p_company_id uuid, p_kind text, p_source_table text, p_source_row_id uuid, p_details jsonb
@@ -91,7 +97,8 @@ AS $$
   INSERT INTO public.data_attribution_anomalies (company_id, anomaly_kind, source_table, source_row_id, details)
   VALUES (p_company_id, p_kind, p_source_table, p_source_row_id, coalesce(p_details, '{}'::jsonb))
   ON CONFLICT (company_id, anomaly_kind, source_table, source_row_id)
-  DO UPDATE SET details = EXCLUDED.details
+  DO UPDATE SET details = EXCLUDED.details || jsonb_build_object('occurrences',
+        coalesce((public.data_attribution_anomalies.details ->> 'occurrences')::bigint, 1) + 1)
    WHERE public.data_attribution_anomalies.resolved_at IS NULL;
 $$;
 REVOKE ALL ON FUNCTION public.gridex_record_data_attribution_anomaly_v1(uuid, text, text, uuid, jsonb) FROM PUBLIC, anon, authenticated;

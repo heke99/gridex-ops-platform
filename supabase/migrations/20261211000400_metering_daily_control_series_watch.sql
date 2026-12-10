@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS public.metering_series_watch (
   last_checked_at timestamptz NOT NULL DEFAULT now(),
   request_due_since timestamptz,
   received_at timestamptz,
+  -- Ägarbeslut 2026-12-10: mottagna rader gallras 13 månader efter received_at, utom vid legal hold.
+  legal_hold boolean NOT NULL DEFAULT false,
   CONSTRAINT metering_series_watch_point_fkey FOREIGN KEY (company_id, metering_point_id)
     REFERENCES public.metering_points (company_id, id) ON DELETE CASCADE,
   CONSTRAINT metering_series_watch_unique UNIQUE (company_id, metering_point_id, measurement_day)
