@@ -21,8 +21,14 @@ function functionDdl(name: string): string {
   return schema.slice(start, end)
 }
 
+// db1-indexet som 20261211000700 ersätter, ordagrant ur schemafångsten före migreringen
+// (38c80a3c). Fångsten efter migreringen innehåller bara efterföljaren ..._live.
+const INDEX_BEFORE_MIGRATION: Readonly<Record<string, string>> = {
+  ux_switch_company_meter_start_contract: "CREATE UNIQUE INDEX ux_switch_company_meter_start_contract ON public.supplier_switch_requests USING btree (company_id, metering_point_id, requested_start_date, COALESCE((metadata ->> 'customer_contract_id'::text), ''::text)) WHERE ((metering_point_id IS NOT NULL) AND (requested_start_date IS NOT NULL));",
+}
+
 function indexDdl(name: string): string {
-  const line = schema.split('\n').find(row => row.startsWith(`CREATE UNIQUE INDEX ${name} `))
+  const line = schema.split('\n').find(row => row.startsWith(`CREATE UNIQUE INDEX ${name} `)) ?? INDEX_BEFORE_MIGRATION[name]
   if (!line) throw new Error(`${name} saknas i schema.sql`)
   return line
 }

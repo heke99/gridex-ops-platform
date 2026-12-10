@@ -118,17 +118,20 @@ describe('G-UTGANGEN-VERSION: utgången version vid mottagning', () => {
 })
 
 describe('G-26A-REVISION: gällande anvisning är P 26.A revision 4', () => {
-  it('guiden för PRODAT och PRODAT-APERAK är revision 4 (261104), med slutdatum ur registret', () => {
+  // Revisionen står i regelregistret (revision 4). Guidens dokumentnamn är källspårets identitet
+  // och binds av databasens projektioner (ediel_technical_expectation_source_trace_required); det
+  // byts först när projektionerna byggs om, så det är fortfarande 260630-namnet.
+  it('guiden för PRODAT och PRODAT-APERAK har revision 4 i registret, slutdatum ur registret och databasens källspårsnamn', () => {
     for (const family of ['PRODAT', 'APERAK'] as const) {
       expect(resolveAuthoritativeEdielGuide({ family, referenceDate: '2026-12-10', associationAssignedCode: family === 'APERAK' ? 'E2SE6A' : null })).toMatchObject({
         guideRevision: '26-A',
-        documentName: '261104_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
-        latestUpdated: '2026-11-04',
+        documentName: '260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
+        latestUpdated: '2026-06-30',
         effectiveFrom: '2026-04-01',
         effectiveTo: '2027-03-31',
       })
     }
-    expect(prodat('2026-12-10').sourceDocument).toBe('261104_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B')
+    expect(prodat('2026-12-10').sourceDocument).toBe('260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B')
     expect(param('PRODAT-VERSION-SAND', 'revision', '2026-12-10T12:00:00Z')).toBe(4)
     expect(param('PRODAT-VERSION-SAND', 'anvisning', '2026-12-10T12:00:00Z')).toBe('26-A')
   })

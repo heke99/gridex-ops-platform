@@ -147,9 +147,13 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
   {
     family: 'PRODAT',
     ...prodatAnvisning('26-A'),
-    // P 26.A revision 4 (2026-11-04) är gällande 26.A (V02); revision 3 (260630) är ersatt.
-    documentName: '261104_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
-    latestUpdated: '2026-11-04',
+    // P 26.A revision 4 (2026-11-04) är gällande 26.A (V02). Dokumentnamnet här är källspårets
+    // identitet: databasens projektioner (teknisk förväntan, kvittens- och svarsguide) binder
+    // sourceTrace till exakt detta namn och avvisar annars med
+    // ediel_technical_expectation_source_trace_required. Namnet byts först tillsammans med en
+    // migrering som bygger om projektionerna (fältmatrisen, steg 7).
+    documentName: '260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
+    latestUpdated: '2026-06-30',
     authority: 'Svenska kraftnät',
     certificationScope: 'production_current',
     // 77 fields x 13 message functions are materialized immutably in
@@ -159,8 +163,9 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
   {
     family: 'APERAK',
     ...prodatAnvisning('26-A'),
-    documentName: '261104_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
-    latestUpdated: '2026-11-04',
+    // Samma källspårsidentitet som PRODAT 26-A ovan.
+    documentName: '260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
+    latestUpdated: '2026-06-30',
     authority: 'Svenska kraftnät',
     certificationScope: 'production_current',
     // This is the PRODAT-origin APERAK profile. 16-B in the source document is
