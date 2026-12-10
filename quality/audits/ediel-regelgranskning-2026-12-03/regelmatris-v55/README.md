@@ -2,7 +2,7 @@
 
 Omgång 20 är steg 5 i rättningsplanen (`../rattningsplan-2026-12-07/RATTNINGSPLAN.md`). Den rättar matrisfynden M1–M11 (`../jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md`) och N01–N22 (`../granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md`) i byggmatris v54, och avgör kvittensens version under övergången 2027-04-01–04-14 (D35). Rättelserna efter granskningen av PR #1338 och efter slutgranskningen i steg 5 (`GRANSKNING_v55.md`, fynd-id S5-nn) är införda. Öppna punkter för ägaren står i `AGARBESLUT_v55.md`. Allt är dokumentarbete: ingen produktionskod och ingen sändning.
 
-Versions-id: `regelmatris-v55-omg20-76d5b350e06e`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
+Versions-id: `regelmatris-v55-omg20-76d5b350e06e`. Status: **låst** (`last: true` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
 
 ## Filer
 
@@ -22,7 +22,7 @@ Versions-id: `regelmatris-v55-omg20-76d5b350e06e`. Status: **väntar på granskn
 
 Den låsta exporten ligger också under `quality/sources/ediel-regelmatris-v55/` och prövas i CI av `__tests__/ediel-regelmatris-v55-export.test.ts`.
 
-Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py`. Indata (v54, ID-listorna och jämförelsen) finns i commit `a8d401082`; finns de inte i arbetskatalogen anges `--kalla <utcheckning>/quality/audits/ediel-regelgranskning-2026-12-03`, där `<utcheckning>` är en utcheckning av den commiten. Skriptet stoppar om indatas sha256 avviker. Utdata skrivs till en temporär katalog och flyttas in först när alla kontroller är OK; vid FEL skrivs ingenting. Exporten märks `last: true` bara med `--last`, när granskarna har godkänt (`GRANSKNING_v55.md`).
+Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py`. Indata (v54, ID-listorna och jämförelsen) finns i commit `a8d401082`; finns de inte i arbetskatalogen anges `--kalla <utcheckning>/quality/audits/ediel-regelgranskning-2026-12-03`, där `<utcheckning>` är en utcheckning av den commiten. Skriptet stoppar om indatas sha256 avviker. Utdata skrivs till en temporär katalog och flyttas in först när alla kontroller är OK; vid FEL skrivs ingenting. Exporten är låst efter godkänd granskning i steg 5 (`GRANSKNING_v55.md`).
 
 ## Exportens schema (`EXPORT_v55.json`)
 

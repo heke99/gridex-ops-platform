@@ -1,0 +1,152 @@
+{
+ "versions_id": "regelmatris-v55-omg20-76d5b350e06e",
+ "version": "regelmatris v55, omgång 20",
+ "skapad": "2026-12-10",
+ "last": true,
+ "status": "låst",
+ "kalla": {
+  "bas": "regelmatris v54, omgång 19b",
+  "kallcommit": "a8d40108269f51f084ebc171194bb00995527540",
+  "fynd": [
+   "jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md (M1–M11)",
+   "granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md (N01–N22, D35)",
+   "regelmatris-v55/GRANSKNING_v55.md (S5-nn, slutgranskningen i steg 5)"
+  ],
+  "indata": {
+   "v54": {
+    "fil": "regelmatris-v54/regler_v54.jsonl.gz",
+    "sha256": "5056e908fa4f549d7490986941d09c31bbc6746329ee37dc0cb96cf7105bb9aa"
+   },
+   "v54_utanfor": {
+    "fil": "regelmatris-v54/regler_v54_utanfor.jsonl.gz",
+    "sha256": "9b3e30f0552de30c4506e3683c4deaa5f442e42f19e1ea15d591c184f78afad6"
+   },
+   "n_listor": {
+    "fil": "granskning-main-f7d0e58/underlag/matris_id_listor.tsv",
+    "sha256": "05a04f4862d188daf6d5d0cdec72924bc4becb0bbb239ac489f1bbdba38e5821"
+   },
+   "jamforelse": {
+    "fil": "jamforelse-main-2137cb87/JAMFORELSE_v54_mot_main.jsonl.gz",
+    "sha256": "a9ea4a78dc0b02889178d07a66637635d0e114fd84ea31fccd2b15b83180dfcc"
+   }
+  },
+  "bygge": "python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/bygg_v55.py [--kalla <katalog>] [--last]"
+ },
+ "filer": {
+  "regler_v55.jsonl.gz": {
+   "sha256": "76d5b350e06eeb5223b0a71fb393916c9b1397afd9a803efb06fef4753976714",
+   "byte": 11104423,
+   "rader": 49934
+  },
+  "regler_v55_utanfor.jsonl.gz": {
+   "sha256": "a65fc13fd9cf7d45dad512e08f5f00b4199526c73dfb13a18e94fb93aa60fe10",
+   "byte": 908163,
+   "rader": 3969
+  },
+  "regler_v55_meta.json": {
+   "sha256": "a686193e9b1cd9c3f40a3f3c0c43d3ad1a3a0a6d262ecafadaebcac38c7da854",
+   "byte": 2912
+  },
+  "ANDRINGAR_v55.tsv": {
+   "sha256": "6c13d21b34d99ea61e538f317216da0a04df1f0949963308e1c3c0f345161d41",
+   "byte": 23369084,
+   "rader": 32524
+  },
+  "BEDOMNING_26A_v55.tsv": {
+   "sha256": "eb034401b4b67d04603f2f033cc452c59f7773a4cdd5d07b03bf7c4305c88d0f",
+   "byte": 1468493,
+   "rader": 4453
+  },
+  "KONTROLL_v55.md": {
+   "sha256": "2cc11a1deda3bf6147a16c147643ce2cf6137f0a03e6f12f532495ef74fbb1b5",
+   "byte": 11418
+  },
+  "README.md": {
+   "sha256": "26d75156d325126c37e61d5902b14b1e1157ba2199a36533f9c5233af48308f5",
+   "byte": 52129
+  },
+  "GRANSKNING_v55.md": {
+   "sha256": "8b47cc5515604d3e03500deb3141136a767b4bf4d0d0cc2a1b28a9065ef1d4bd",
+   "byte": 20887
+  },
+  "AGARBESLUT_v55.md": {
+   "sha256": "16961b65c1bf068964c512322925ca57e6b03e46a111885d941716d23f4e6765",
+   "byte": 12586
+  },
+  "bygg_v55.py": {
+   "sha256": "eab4a59cfef9db91028f61a02d3e105062724f05ee0e29e61fe30283077388d6",
+   "byte": 50784
+  },
+  "v55_gemensamt.py": {
+   "sha256": "a8bee8d65070e984f9d4da955c08a9b0a6b3d3722df2700505ea459cf8a3c40d",
+   "byte": 19835
+  },
+  "v55_rattelser.py": {
+   "sha256": "1d6140f868945f2dc5a64e821902eaecba0efc293bde81c2fed38dfab89e47d4",
+   "byte": 97682
+  },
+  "v55_granskning.py": {
+   "sha256": "16e9932f63b85543363f59d338a1ff7708e2247af23ed5164ed8471ac5aafc4e",
+   "byte": 24043
+  },
+  "v55_kontroller.py": {
+   "sha256": "175acae6b32757e1334b8a1c4b7b691420308976de025ef1beb4f82e875fc7a6",
+   "byte": 19887
+  }
+ },
+ "kontroller": {
+  "inga_omojliga_intervall": 0,
+  "inga_26A_utan_slutdatum": 0,
+  "e2se6a_och_s17_utan_slutdatum": 0,
+  "radens_eget_fonster": 0,
+  "ingen_kontroll_och_erc_41_42": 0,
+  "kolumn_och_regel_samstammiga": 0,
+  "unika_id": 0,
+  "varje_rad_har_kalla": 0,
+  "giltig_till_ej_null": 0,
+  "inga_utanfor_i_exporten": 0,
+  "varje_andring_har_post": 0,
+  "varje_post_har_kalla_och_fynd": 0,
+  "sistahand_fore_2027_07_01": 0,
+  "s19_fore_2027_04_01": 0,
+  "hanvisning_till_flyttad_rad": 0,
+  "n07_en_period_per_rad": 0,
+  "profil_e2se6a_efter_overgang": 0,
+  "p26_exempel_e2se6a_slutar": 0,
+  "a904_260_enhetlig": 0,
+  "flytt_skydd": 0,
+  "tackning_fran_2027_04_01": 0,
+  "s19_variant_fore_2027_04_01": 0,
+  "s19_meddelande_fore_2027_04_01": 0,
+  "versionsval_26a_efter_overgang": 0,
+  "utgava_27a_fore_2027_04_01": 0,
+  "aktuell_profil_e2se6a_efter_overgang": 0,
+  "m1_forbehall_i_alla_falt": 0,
+  "utilts_226_utan_felkod": 0,
+  "z04a_260_tackt_fran_2027_04_01": 0,
+  "ingen_kontroll_undantag_kanda": 0,
+  "bedomning_26a_fullstandig": 0
+ },
+ "kontroller_ok": true,
+ "facit": {
+  "fil": "regler_v55.jsonl.gz",
+  "ta_med": [
+   "KÄLLA",
+   "HÄRLEDD",
+   "BESLUT",
+   "GRIDEX",
+   "LUCKA"
+  ],
+  "ta_inte_med": [
+   "INFO",
+   "PROV",
+   "UTANFÖR"
+  ],
+  "ta_inte_med_skal": {
+   "INFO": "förklaring eller navigering, ingen byggregel",
+   "PROV": "testfall, inte regler",
+   "UTANFÖR": "finns bara i regler_v55_utanfor.jsonl.gz"
+  },
+  "regel": "Generatorn i steg 6 läser bara filerna ovan, kontrollerar sha256 före läsning och kräver last: true. Avvikelser från facit läggs i granskade overrides med ID och motivering, aldrig i exporten."
+ }
+}

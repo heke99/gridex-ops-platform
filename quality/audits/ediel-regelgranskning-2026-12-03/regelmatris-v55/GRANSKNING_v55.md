@@ -109,7 +109,7 @@ Nya kontroller i `v55_kontroller.py` efter granskningen: `s19_variant_fore_2027_
 
 ### Rader som citerar 26.A men saknar 26.A-ID och slutdatum
 
-Bygget räknade 4 487 sådana rader före omgång 2 (4 486 efter att `V02` fick slutdatum) (regelrader, alla nivåer; A-6 är samma fråga för KÄLLA och HÄRLEDD). Varje rad har nu klass och skäl i `BEDOMNING_26A_v55.tsv`, och kontrollen `bedomning_26a_fullstandig` ger fel om en rad saknar bedömning. Klasserna och antalen står i `KONTROLL_v55.md`.
+Bygget räknade 4 487 sådana rader före omgång 2 (4 453 efter den: `V02` fick slutdatum och 33 `MSG-P-*` nämner nu 27.A i regeltexten) (regelrader, alla nivåer; A-6 är samma fråga för KÄLLA och HÄRLEDD). Varje rad har nu klass och skäl i `BEDOMNING_26A_v55.tsv`, och kontrollen `bedomning_26a_fullstandig` ger fel om en rad saknar bedömning. Klasserna och antalen står i `KONTROLL_v55.md`.
 
 - **Från 2027-04-01:** raden börjar gälla 2027-04-01 eller senare och hör till 27.A-perioden. Inget slutdatum.
 - **Oförändrad i 27.A:** raden nämner inget av det som skiljer P 27.A r1 från P 26.A r4 enligt textjämförelsen i README (S19, E2SE6A, Z26, anvisad leverantör eller sistahandsleverantör, energidelning). Inget slutdatum.
@@ -162,13 +162,38 @@ C prövade varje fynd från omgång 1. Godkända utan anmärkning: A-1, A-2, A-4
 
 ### Efterkontroll av D-1–D-3
 
-Efterkontrollen pågår när detta skrivs. Utfallet förs in här innan exporten låses.
+Granskare D prövade skillnaden mellan `8d92fe0f4` och `ef6ff50df`, skrivskyddat. **Samlat utfall: GODKÄND MED ANMÄRKNINGAR ("exporten kan låsas").**
+
+| Punkt | Utfall | Prövat |
+|---|---|---|
+| D-1 | GODKÄND | `V02` gäller 2026-04-01–2027-03-31 och krockar inte längre med `V03` |
+| D-2 | GODKÄND | alla nio rader gäller från 2027-04-01; ingen rad med meddelande, variant eller undertyp Z13S, Z14S, Z15S eller Z18S gäller före det |
+| D-3 | GODKÄND | 33 `MSG-P-*` ändrade i regel och kolumnen Giltighet eller status; inga följdfel |
+| D-8 | GODKÄND med notering | båda nya kontrollerna prövar det de säger och hade fångat `V02` och `MSG-P-*`; de läser bara fältet meddelande respektive förväntat beteende |
+| Loggning och ombygge | GODKÄND | 43 rader skiljer med 77 nya poster, 0 ologgade skillnader; `--kontrollera` identiskt, alla 31 kontroller OK, versions-id `regelmatris-v55-omg20-76d5b350e06e` |
+
+| Fynd | Allvar | Vad | Åtgärd |
+|---|---|---|---|
+| D-9 | bör rättas, troligt | `V48-U02` (BESLUT, meddelande Z03, inga datum) säger "Gridex sänder Z13S vid energidelning med Z04", samma regel som `SENERGI-K-Z13S-Z03`, som nu gäller från 2027-04-01. | **Inte rättat.** Raden är ett ägarbeslut och datat är inte ändrat efter godkännandet; punkten står som Ä13 i `AGARBESLUT_v55.md`. |
+
+Den låsta exporten har samma data som `ef6ff50df` (samma versions-id). Efter efterkontrollen är bara de handskrivna dokumenten, statusen i README och `EXPORT_v55.json` ändrade.
+
+## Sammanfattning
+
+| Granskare | Underlag | Samlat utfall |
+|---|---|---|
+| A | main `449b76dde` | EJ GODKÄND (A-5); rättat i S5-02 och godkänt av C |
+| B | main `449b76dde` | GODKÄND MED ANMÄRKNINGAR |
+| C | `8d92fe0f4` | GODKÄND MED ANMÄRKNINGAR, exporten kan låsas |
+| D | `8d92fe0f4`, sedan `ef6ff50df` | EJ GODKÄND (D-1), efter rättelsen GODKÄND MED ANMÄRKNINGAR, exporten kan låsas |
+
+C har inte prövat rättelserna S5-09–S5-11; de är prövade av D ensam. De är tre datum- och textändringar i 43 rader.
 
 ## Kvar efter granskningen
 
 Inget av detta är blockerande. Ägarfrågorna och källfrågorna står numrerade i `AGARBESLUT_v55.md`.
 
-- Fynd från omgång 2 som inte är rättade: C-1, C-2, C-3, C-4, `DGI-PROFILE` i C-5, D-5, D-6 och D-7. Ingen av dem ger fel utfall i facit när raden läses med sina datum (granskare C).
+- Fynd från omgång 2 som inte är rättade: C-1, C-2, C-3, C-4, `DGI-PROFILE` i C-5, D-5, D-6, D-7 och D-9. Ingen av dem ger fel utfall i facit när raden läses med sina datum (granskare C).
 - Källfrågor som inte går att avgöra utan källtexten: K1 (A-2), K2 (lagrummet i `Svk5-FRAN-2027-07-01`), K3 (citat som inte bär hela påståendet: A-6, A-7, A-11 och B-9).
 - Noteringar utan åtgärd: A-12 och B-10.
 - PR #1365 och grenen `claude/regelmatris-v56-omg21` finns kvar på GitHub. B:s rättelser ur #1365 ingår här; v56-grenen ersätts av rättelserna S5-01–S5-08. Ägaren avgör om de ska stängas.

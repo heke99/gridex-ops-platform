@@ -2,8 +2,8 @@
  "versions_id": "regelmatris-v55-omg20-76d5b350e06e",
  "version": "regelmatris v55, omgång 20",
  "skapad": "2026-12-10",
- "last": false,
- "status": "väntar på granskning",
+ "last": true,
+ "status": "låst",
  "kalla": {
   "bas": "regelmatris v54, omgång 19b",
   "kallcommit": "a8d40108269f51f084ebc171194bb00995527540",
@@ -62,16 +62,16 @@
    "byte": 11418
   },
   "README.md": {
-   "sha256": "8163cd3db23d4e8caa9b4874e9ab96be5b13cae3cbb7f71e7800429d577ebe9a",
-   "byte": 52170
+   "sha256": "26d75156d325126c37e61d5902b14b1e1157ba2199a36533f9c5233af48308f5",
+   "byte": 52129
   },
   "GRANSKNING_v55.md": {
-   "sha256": "4318818dc2b5700de68edd421536d3c153a6f6d90e53fa70c9cf315dd28767dc",
-   "byte": 18881
+   "sha256": "8b47cc5515604d3e03500deb3141136a767b4bf4d0d0cc2a1b28a9065ef1d4bd",
+   "byte": 20887
   },
   "AGARBESLUT_v55.md": {
-   "sha256": "46626aa3cc4ec161d0a1934817ea3acad46622c68ce7d1533b674d8f744a24d6",
-   "byte": 12207
+   "sha256": "16961b65c1bf068964c512322925ca57e6b03e46a111885d941716d23f4e6765",
+   "byte": 12586
   },
   "bygg_v55.py": {
    "sha256": "eab4a59cfef9db91028f61a02d3e105062724f05ee0e29e61fe30283077388d6",
