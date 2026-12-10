@@ -1,4 +1,5 @@
 // Supporting fix (no masterplan ID): UTILTS_ERR own functional facet for received-structure E61/E62 refusals
+// ediel-defect: G-E7-UTILTS-531-ORDNING
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {observationHandoffMessage} from './helpers/utiltsObservationHandoff'
 import {ownerId} from './helpers/sourceOwnerFixtures'
@@ -43,17 +44,17 @@ it.each([[['E61']],[['E62']],[['E61','E62']]] as const)('structural %j refusal y
   expect(result.hasNationalMismatch).toBe(true)
   expect(result.runtime.transactionDispositions).toMatchObject([{transactionId:TX,disposition:'processability_rejected',responseType:'utilts_err'}])
   expect(result.runtime.ackPlan).toMatchObject({shouldSendUtiltsErr:true})
-  expect(result.runtime.ackPlan.utiltsErrCodes).toEqual([...codes])
+  expect(result.runtime.ackPlan.utiltsErrCodes).toEqual(codes.slice(0,1)) // beslut E7: ett 531 per transaktion; övriga träffar finns i facetten
   // The DB authority (require_utilts_err_source_v1) demands own errors with
   // referenceQualifier TN and the exact transaction reference.
   const facet=buildReceivedUtiltsFunctionalValidation({source:args.message,runtime:result.runtime})
-  expect(facet).toMatchObject({transactions:[{transactionId:TX,errors:codes.map(code=>expect.objectContaining({code,referenceQualifier:'TN',referenceNumber:TX}))}]})
+  expect(facet).toMatchObject({transactions:[{transactionId:TX,errors:codes.slice(0,1).map(code=>expect.objectContaining({code,referenceQualifier:'TN',referenceNumber:TX}))}]})
   // No business effect: the refused transaction is never handed over as accepted.
   const items=buildUtiltsTransactionPersistencePayload({messageCode:'E66',transactions:result.runtime.facts.transactions,dispositions:result.runtime.transactionDispositions,matches:[]})
   expect(items).toMatchObject([{disposition:'processability_rejected',responseType:'utilts_err'}])
   // The planned national reply is exactly the UTILTS_ERR for this IDE (ERC E61/E62,
   // RFF+TN), never a positive APERAK; createUtiltsRuntimeAcks renders it from these details.
-  expect(result.runtime.ackPlan.utiltsErrDetails).toEqual(codes.map(code=>expect.objectContaining({code,referenceQualifier:'TN',referenceNumber:TX,lineItemReference:TX})))
+  expect(result.runtime.ackPlan.utiltsErrDetails).toEqual(codes.slice(0,1).map(code=>expect.objectContaining({code,referenceQualifier:'TN',referenceNumber:TX,lineItemReference:TX})))
   expect(result.runtime.ackPlan.aperakOutcome).not.toBe('positive')
 })
 

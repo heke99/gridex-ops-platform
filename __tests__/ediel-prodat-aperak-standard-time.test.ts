@@ -29,7 +29,7 @@ describe('PRODAT APERAK DTM+137 uses fixed UTC+1 like DTM+178',()=>{
  ])('renders creation instant %s as %s',(instant,expected)=>{
   vi.useFakeTimers();vi.setSystemTime(new Date(instant))
   const draft=buildAperakDraft({sourceMessage:sourceMessage(instant),outcome:'positive'})
-  const dtm=dates(draft.rawPayload)
+  const dtm=dates(String(draft.rawPayload))
   expect(dtm).toContainEqual(['137',expected,'203'])
   // Arrival and creation are the same instant here and must be the same wire minute.
   expect(dtm).toContainEqual(['178',expected,'203'])
