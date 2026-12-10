@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { NextRequest, NextResponse } from 'next/server'
 import { ApiInputError, readJsonObject } from '@/lib/api/strictRequest'
@@ -104,8 +104,7 @@ function normalizeCustomerType(value: unknown): PartnerCustomerType {
 }
 
 function requestId(request: NextRequest): string {
-  const candidate = request.headers.get('x-request-id')?.trim()
-  return candidate && candidate.length <= 128 ? candidate : randomUUID()
+  return clientOrServerRequestId(request.headers)
 }
 
 function assertBusinessOnlyInput(value: unknown, path = '$') {

@@ -168,7 +168,7 @@ export function withApiContractRepresentation<Args extends unknown[]>(surface: A
     } catch (error) {
       if (!(error instanceof ApiInputError)) throw error
       const requestId = randomUUID()
-      const response = Response.json({ ...canonicalApiError({ code: error.code, message: error.message, requestId }),
+      const response = Response.json({ ...canonicalApiError({ code: error.code, message: error.message, requestId, retryable: error.retryable }),
         contract_schema_version: WEBSITE_INTEGRATION_CONTRACT_VERSION }, { status: error.status, headers: { 'Cache-Control': 'no-store', 'X-Request-ID': requestId } })
       return represent(response, request, context)
     }

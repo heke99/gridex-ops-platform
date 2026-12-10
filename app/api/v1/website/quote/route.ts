@@ -13,6 +13,7 @@ import {
   completeIntegrationWriteIdempotency,
   failIntegrationWriteIdempotency,
   IntegrationWriteIdempotencyError,
+  releaseIntegrationWriteIdempotency,
 } from '@/lib/integrations/writeIdempotency'
 import { calculateEarliestSwitchStartDate } from '@/lib/operations/switchStartDate'
 import { calculateOfferQuote, OfferQuoteError } from '@/lib/pricing/offerQuote'
@@ -31,6 +32,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const QUOTE_ROUTE = '/api/v1/website/quote'
+// Longer than one normal attempt, so a concurrent identical request still gets in_progress.
+const QUOTE_RESUME_STALE_PROCESSING_AFTER_MS = 60_000
 
 function text(body: Record<string, unknown>, ...keys: string[]): string | null {
   for (const key of keys) {
@@ -98,6 +101,28 @@ function errorBody(input: {
     field: input.field,
     details: input.details,
     retryable: input.retryable ?? retryableErrorCode(input.code),
+  })
+}
+
+/** The stored and returned body of a business rejection (also the key's replay receipt). */
+function rejectionBody(
+  error: PublicWebsiteQuoteProjectionError | OfferQuoteError | WebsiteQuoteValidationError,
+  requestId: string,
+) {
+  if (error instanceof PublicWebsiteQuoteProjectionError) {
+    return errorBody({
+      code: error.code,
+      message: 'Prisquote skapades men kunde inte projiceras till det publika API-kontraktet.',
+      requestId,
+      retryable: false,
+    })
+  }
+  return errorBody({
+    code: error.code,
+    message: error.message,
+    requestId,
+    field: error.field ?? null,
+    details: error.details,
   })
 }
 
@@ -251,6 +276,9 @@ async function createQuote(request: NextRequest) {
       idempotencyKey: request.headers.get('idempotency-key'),
       payload: earliestSwitchStart ? { ...quoteInput, start_policy: "earliest-switch-start" } : quoteInput,
       required: true,
+      // A quote is a recalculation without customer commitment: after a lost receipt
+      // (503 idempotency_completion_unavailable) the identical retry may run again.
+      resumeStaleProcessingAfterMs: QUOTE_RESUME_STALE_PROCESSING_AFTER_MS,
     })
 
     if (claim.outcome === 'replay') {
@@ -353,7 +381,29 @@ async function createQuote(request: NextRequest) {
         ...preferenceHeaders,
       },
     })
-  } catch (error) {
+  } catch (caught) {
+    let error: unknown = caught
+    let rejection: ReturnType<typeof rejectionBody> | null = null
+    if (
+      error instanceof PublicWebsiteQuoteProjectionError ||
+      error instanceof OfferQuoteError ||
+      error instanceof WebsiteQuoteValidationError
+    ) {
+      rejection = rejectionBody(error, requestId)
+      // A stored rejection is the key's receipt. When that write fails, answer the documented
+      // retryable idempotency error instead of letting it escape as a framework 500 (F5).
+      try {
+        await completeIntegrationWriteIdempotency({
+          recordId: idempotencyRecordId,
+          companyId: auth.context.companyId,
+          statusCode: error.status,
+          responseBody: rejection,
+        })
+      } catch (completionError) {
+        if (!(completionError instanceof IntegrationWriteIdempotencyError)) throw completionError
+        error = completionError
+      }
+    }
     if (error instanceof IntegrationWriteIdempotencyError) {
       await logIntegrationApiRequest({
         client: auth.client,
@@ -379,18 +429,7 @@ async function createQuote(request: NextRequest) {
     }
 
     if (error instanceof PublicWebsiteQuoteProjectionError) {
-      const responseBody = errorBody({
-        code: error.code,
-        message: 'Prisquote skapades men kunde inte projiceras till det publika API-kontraktet.',
-        requestId,
-        retryable: false,
-      })
-      await completeIntegrationWriteIdempotency({
-        recordId: idempotencyRecordId,
-        companyId: auth.context.companyId,
-        statusCode: error.status,
-        responseBody,
-      })
+      const responseBody = rejection ?? rejectionBody(error, requestId)
       await logIntegrationApiRequest({
         client: auth.client,
         request,
@@ -412,19 +451,7 @@ async function createQuote(request: NextRequest) {
       error instanceof OfferQuoteError ||
       error instanceof WebsiteQuoteValidationError
     ) {
-      const responseBody = errorBody({
-        code: error.code,
-        message: error.message,
-        requestId,
-        field: error.field ?? null,
-        details: error.details,
-      })
-      await completeIntegrationWriteIdempotency({
-        recordId: idempotencyRecordId,
-        companyId: auth.context.companyId,
-        statusCode: error.status,
-        responseBody,
-      })
+      const responseBody = rejection ?? rejectionBody(error, requestId)
       await logIntegrationApiRequest({
         client: auth.client,
         request,
@@ -443,11 +470,15 @@ async function createQuote(request: NextRequest) {
       })
     }
 
-    await failIntegrationWriteIdempotency({
-      recordId: idempotencyRecordId,
-      companyId: auth.context.companyId,
-      errorCode: 'website_quote_failed',
-    })
+    // website_quote_failed is documented as retryable: release the key so the identical retry
+    // runs again (a quote is a recalculation). Only an unconfirmed release marks it failed (O2).
+    if (!await releaseIntegrationWriteIdempotency({ recordId: idempotencyRecordId, companyId: auth.context.companyId })) {
+      await failIntegrationWriteIdempotency({
+        recordId: idempotencyRecordId,
+        companyId: auth.context.companyId,
+        errorCode: 'website_quote_failed',
+      })
+    }
     console.error('[website-quote] failed', { requestId, error })
     await logIntegrationApiRequest({
       client: auth.client,
