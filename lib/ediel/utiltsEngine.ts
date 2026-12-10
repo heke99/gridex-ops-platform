@@ -18,6 +18,8 @@ import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuid
 import { utiltsObservationOrderGuideIssues } from '@/lib/ediel/utilts/observationOrderGuide'
 import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import { utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
+import { utiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtalCache'
+import { utiltsKvittensPerOriginal } from '@/lib/ediel/utilts/kvittensPerOriginal'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
 import { hasQualifiedUtiltsOctoberIdentityRules, UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { resolveCanonicalEdielPolicy, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -1230,13 +1232,15 @@ function utiltsRegisterKontrollFor(message: EdielMessageRow, messageCode: string
   const mottagen = message.message_received_at ? utiltsRegelTidpunkt({ message_received_at: message.message_received_at }) : null
   return utiltsRegisterKontroll({ rawPayload: message.raw_payload, messageCode, at: utiltsRegelTidpunkt(message),
     mottagenAt: mottagen && !mottagen.startsWith('1970-') ? mottagen : null, leveranser: utiltsTransactionSupplyPeriods(message),
-    anlaggningar: utiltsMatchedMeteringPoints(message) })
+    anlaggningar: utiltsMatchedMeteringPoints(message), bilateraltAvtal: utiltsBilateraltAvtal(message) })
 }
 
 /** Utfall ur regelregistrets regler i läge logg: mäts och sparas med regel-id och utgåva, styr inte kvittensen. */
 function withRegelMatning(message: EdielMessageRow, runtime: UtiltsRuntimeResult): UtiltsRuntimeResult {
   if (!runtime.validation.syntaxOk) return runtime
-  const loggade = utiltsRegisterKontrollFor(message, runtime.facts.messageCode).loggade
+  const loggade = [...utiltsRegisterKontrollFor(message, runtime.facts.messageCode).loggade,
+    // G2-KVITTENS-PER-IDE: antalet kvittenser per slag för originalet (läge logg).
+    ...utiltsKvittensPerOriginal(runtime.transactionDispositions, utiltsRegelTidpunkt(message))]
   return loggade.length ? { ...runtime, regelMatning: loggade } : runtime
 }
 

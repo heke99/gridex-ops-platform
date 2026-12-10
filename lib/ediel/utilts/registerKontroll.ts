@@ -15,6 +15,7 @@ import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
+import { findUtiltsTimeSeriesProducts, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 
 const UTVARDERARE = 'utiltsfaltkontroll'
 /** Regler på familjenivå (t.ex. dokumentkoden) har meddelandet UTILTS i sitt scope. */
@@ -33,6 +34,8 @@ type Utdrag = {
   /** DTM i SG11 som följer närmast efter QTY med denna kvalificerare. */
   readonly efterQty?: string
   readonly namngivet?: string
+  /** Fältnumret som ett namngivet utdrag avser (t.ex. 262 eller 510 för produktIdentitet). */
+  readonly faltNr?: string
 }
 
 export type UtiltsRegelMatning = {
@@ -132,6 +135,22 @@ function zonadTid(varde: string, format: string, offset: string | null): string 
   return `${tid.slice(0, 4)}-${tid.slice(4, 6)}-${tid.slice(6, 8)}T${tid.slice(8, 10)}:${tid.slice(10, 12)}:00${offset.slice(0, 3)}:${offset.slice(3)}`
 }
 
+/** Förväntat antal observationer i en period (719) med upplösning n:enhet (801 år, 802 månader, 804 dagar, 806 minuter). */
+function observationerIPeriod(period: string, antalPerSteg: string, enhet: string): number | null {
+  if (!/^\d{24}$/.test(period) || !/^\d+$/.test(antalPerSteg) || Number(antalPerSteg) <= 0) return null
+  const tid = (t: string) => Date.UTC(Number(t.slice(0, 4)), Number(t.slice(4, 6)) - 1, Number(t.slice(6, 8)), Number(t.slice(8, 10)), Number(t.slice(10, 12)))
+  const [fran, till] = [period.slice(0, 12), period.slice(12)]
+  const n = Number(antalPerSteg)
+  let steg: number
+  if (enhet === '806' || enhet === '804') steg = (tid(till) - tid(fran)) / ((enhet === '806' ? 60_000 : 86_400_000) * n)
+  else if (enhet === '802' || enhet === '801') {
+    const manader = (Number(till.slice(0, 4)) - Number(fran.slice(0, 4))) * 12 + Number(till.slice(4, 6)) - Number(fran.slice(4, 6))
+    if (fran.slice(6) !== till.slice(6)) return null
+    steg = enhet === '802' ? manader / n : manader / (12 * n)
+  } else return null
+  return Number.isInteger(steg) && steg > 0 ? steg : null
+}
+
 function utcOffset(huvud: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice): string | null {
   const dtm = huvud.find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '735')
   return dtm ? element(dtm, 1, 1, una) : null
@@ -144,6 +163,7 @@ type Las = {
   readonly mottagen: string | null
   readonly leveranser: ReadonlyMap<string, { fran: string; till: string | null }>
   readonly anlaggningar: ReadonlyMap<string, boolean>
+  readonly bilateraltAvtal: boolean | null
 }
 
 /** Fakta för regeln i ett omfång (huvud eller transaktion), eller null när inget finns att pröva. */
@@ -205,6 +225,75 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     const offset = utcOffset(las.huvud, una)
     return { varden: svensk && offset ? [offset] : [], typ: las.meddelande }
   }
+  if (utdrag.namngivet === 'bilateraltAvtal') {
+    // G2-S02-AVTAL: rutten kräver en registrerad bilateral överenskommelse med avsändaren.
+    // Avräkningsmetoden står inte i S02 (alltid månadsvärden), så varje S02 mäts i läge logg.
+    // Svaret är förhämtat asynkront (bilateralaAvtal.ts); utan förhämtning prövas inget.
+    if (las.bilateraltAvtal === null) return null
+    return { varden: [las.bilateraltAvtal ? 'AVTAL' : 'SAKNAS'], typ: las.meddelande }
+  }
+  if (utdrag.namngivet === 'negativKvantitet') {
+    // G2-S02-BILATERAL-DRIFTVAL: negativa värden ska inte förekomma (QTY/C186/6060).
+    const varden = omfang.segment.filter((s) => s.tag === 'QTY').map((s) => element(s, 1, 1, una) ?? '')
+      .filter((v) => /^-?\d+(?:[.,]\d+)?$/.test(v)).map((v) => (v.startsWith('-') && Number(v.replace(',', '.')) < 0 ? 'NEGATIV' : 'EJ_NEGATIV'))
+    return { varden, typ: las.meddelande }
+  }
+  if (utdrag.namngivet === 'observationerMotPeriod' || utdrag.namngivet === 'antalObservationer') {
+    // F-E87: antalet observationer (QTY+135/136 efter första SEQ) mot leveransperioden
+    // (DTM+324, 719) och upplösningen (DTM+354). Utan läsbar period eller upplösning prövas inget.
+    const antal = delar(omfang.segment, 'observation').filter((s) => s.tag === 'QTY' && ['135', '136'].includes(element(s, 1, 0, una) ?? '')).length
+    if (utdrag.namngivet === 'antalObservationer') return antal ? { varden: [String(antal)], typ: las.meddelande } : null
+    const huvudDel = delar(omfang.segment, 'huvud')
+    const period = huvudDel.find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '324')
+    const u = upplosning(omfang.segment, una)
+    const varde = period ? element(period, 1, 1, una) ?? '' : ''
+    const forvantat = u ? observationerIPeriod(varde, u.varde, u.format) : null
+    return forvantat === null ? null : { par: [[String(antal), String(forvantat)]] }
+  }
+  if (utdrag.namngivet === 'pagaendeByte') {
+    // F-ERR-531 (del: E47): avtalsstarten (fält 210, DTM+324 start) ska motsvara ett eget
+    // pågående leverantörsbyte, dvs. den matchade leveransens startdag. Utan matchad leverans prövas inget.
+    const leverans = omfang.transaktion ? las.leveranser.get(omfang.transaktion) : undefined
+    const dtm = delar(omfang.segment, 'huvud').find((s) => s.tag === 'DTM' && element(s, 1, 0, una) === '324')
+    const start = zonadTid((dtm ? element(dtm, 1, 1, una) ?? '' : '').slice(0, 12), '203', utcOffset(las.huvud, una))
+    if (!leverans || !start) return null
+    const dag = (iso: string) => new Date(Date.parse(iso) + 3_600_000).toISOString().slice(0, 10)
+    return { varden: [dag(start) === dag(leverans.fran) ? 'BYTE' : 'INGET_BYTE'], typ: las.meddelande }
+  }
+  if (utdrag.namngivet === 'villkor507b') {
+    // F-VILLKOR (del: 507b): observationens antal mätpunkter (CAV efter CCI+++Z01 i SG12)
+    // anges bara om transaktionens default 507a finns och skiljer sig.
+    const antal = (segment: readonly EdifactTokenizedSegment[]) => segment.flatMap((s, i) =>
+      s.tag === 'CAV' && segment[i - 1]?.tag === 'CCI' && element(segment[i - 1], 3, 0, una) === 'Z01' ? [element(s, 1, 0, una) ?? ''] : [])
+    const a = antal(delar(omfang.segment, 'huvud'))[0] ?? null
+    const b = antal(delar(omfang.segment, 'observation'))
+    if (!b.length) return null
+    return { par: b.map((v) => [a === null ? 'UTAN_507A' : v === a ? 'LIKA_507A' : 'OK', 'OK']) }
+  }
+  if (utdrag.namngivet === 'produktIdentitet') {
+    // F-PRODKATALOG: identitetsfältet (262 i NAD+DDK, 510 i NAD+DDQ) ska finnas när
+    // tidsserieprodukten (PIA+1, fem C212) anger det och saknas annars (TSP20260928).
+    // Okänd eller ofullständig produkt prövas inte här.
+    const nad = utdrag.faltNr === '262' ? 'DDK' : utdrag.faltNr === '510' ? 'DDQ' : null
+    const pia = omfang.segment.find((s) => s.tag === 'PIA' && element(s, 1, 0, una) === '1')
+    if (!nad || !pia) return null
+    const tuple = [2, 3, 4, 5, 6].map((i) => element(pia, i, 0, una) ?? '')
+    if (tuple.some((v) => !v)) return null
+    const rader = findUtiltsTimeSeriesProducts(las.meddelande, tuple as unknown as UtiltsProductTuple)
+    if (!rader.length) return null
+    const kravs = rader.map((r) => r.identityFields.includes(utdrag.faltNr!))
+    if (kravs.some((k) => k !== kravs[0])) return null
+    const finns = omfang.segment.some((s) => s.tag === 'NAD' && element(s, 1, 0, una) === nad && (element(s, 2, 0, una) ?? '') !== '')
+    return { par: [[kravs[0] ? 'KRAVS' : 'EJ', finns ? 'KRAVS' : 'EJ']] }
+  }
+  if (utdrag.namngivet === 'errOriginalReferens') {
+    // F-ERR-MOTTAG 504: originalets BGM/C106/1004 i RFF vars kvalificerare (503) är
+    // originalets meddelandetyp, alltså varje RFF i transaktionen utom RFF+TN (529).
+    const varden = omfang.segment
+      .filter((s) => s.tag === 'RFF' && (element(s, 1, 0, una) ?? '') !== 'TN' && (element(s, 1, 0, una) ?? '') !== '')
+      .map((s) => element(s, 1, 1, una) ?? '')
+    return { varden }
+  }
   if (utdrag.namngivet) throw new Error(`ediel_utilts_register_utdrag_okant:${rule.id}:${utdrag.namngivet}`)
   if (kontroll === 'ejFramtid') {
     const offset = utcOffset(las.huvud, una)
@@ -256,6 +345,8 @@ export function utiltsRegisterKontroll(input: {
   leveranser?: ReadonlyMap<string, { fran: string; till: string | null }>
   /** Matchade anläggnings-id (LOC+172) och om de är kända för tenanten (utiltsMatchedMeteringPoints). */
   anlaggningar?: ReadonlyMap<string, boolean>
+  /** Förhämtad bilateral överenskommelse med avsändaren för meddelandetypen (bilateralaAvtal.ts); null = ej förhämtad. */
+  bilateraltAvtal?: boolean | null
 }): UtiltsRegisterKontroll {
   const meddelande = String(input.messageCode ?? '').trim().toUpperCase()
   const raw = input.rawPayload ?? ''
@@ -275,7 +366,7 @@ export function utiltsRegisterKontroll(input: {
     }
   }
   if (!regler.size) return TOM
-  const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map(), anlaggningar: input.anlaggningar ?? new Map() }
+  const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map(), anlaggningar: input.anlaggningar ?? new Map(), bilateraltAvtal: input.bilateraltAvtal ?? null }
   const omfangTransaktion = transaktioner(wire.segments)
   const aktivaHuvud: UtiltsValidationIssue[] = []
   const aktivaTransaktion: UtiltsValidationIssue[] = []

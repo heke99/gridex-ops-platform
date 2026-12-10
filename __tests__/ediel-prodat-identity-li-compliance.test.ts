@@ -18,6 +18,7 @@ describe('PRODAT Swedish end-user identity compliance', () => {
     })).toEqual({
       id: '5566778899',
       qualifier: 'SE1',
+      agency: '260',
       name: 'Grid AB',
     })
   })
@@ -29,6 +30,7 @@ describe('PRODAT Swedish end-user identity compliance', () => {
     })).toEqual({
       id: '198112189876',
       qualifier: 'SE2',
+      agency: '260',
       name: 'Anna Andersson',
     })
   })
@@ -40,6 +42,7 @@ describe('PRODAT Swedish end-user identity compliance', () => {
     })).toEqual({
       id: null,
       qualifier: null,
+      agency: '260',
       name: 'Kund Utan Legal ID',
     })
   })
@@ -57,7 +60,7 @@ describe('PRODAT Swedish end-user identity compliance', () => {
 
   it('keeps a missing verified name empty and blocks required identity construction', () => {
     const identity = resolveSwedishProdatCustomerIdentity({personal_number:'198112189876', customer_number:'INTERNAL'})
-    expect(identity).toEqual({id:'198112189876', qualifier:'SE2', name:''})
+    expect(identity).toEqual({id:'198112189876', qualifier:'SE2', agency:'260', name:''})
     const result = validateProdatProfile({code:'Z03',subtype:'L',version:'26A',context:{code:'Z03',
       customerId:identity.id,customerIdCodeListQualifier:identity.qualifier,customerName:identity.name,
       meterPointId:'735123456789012345',startDate:'20261001',reasonForTransaction:'Z22'} as never})

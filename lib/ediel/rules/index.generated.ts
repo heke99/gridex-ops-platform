@@ -38,6 +38,7 @@ import regel_PRODAT_MOTT_Z06_242_PRODUKTTABELL from './falt/PRODAT-MOTT-Z06-242-
 import regel_PRODAT_MOTT_Z06_254_KOD from './falt/PRODAT-MOTT-Z06-254-KOD'
 import regel_PRODAT_MOTT_Z10_216_KLOCKSLAG from './falt/PRODAT-MOTT-Z10-216-KLOCKSLAG'
 import regel_PRODAT_MOTT_Z10_224_225 from './falt/PRODAT-MOTT-Z10-224-225'
+import regel_PRODAT_SAND_226_ENTYDIG from './falt/PRODAT-SAND-226-ENTYDIG'
 import regel_PRODAT_SAND_Z03_217_KOD from './falt/PRODAT-SAND-Z03-217-KOD'
 import regel_PRODAT_SAND_Z09_217_KOD from './falt/PRODAT-SAND-Z09-217-KOD'
 import regel_PRODAT_SAND_Z13_222_KOD from './falt/PRODAT-SAND-Z13-222-KOD'
@@ -46,6 +47,7 @@ import regel_UTILTS_MOTT_254_SAKNAS from './falt/UTILTS-MOTT-254-SAKNAS'
 import regel_UTILTS_MOTT_311_ROLL from './falt/UTILTS-MOTT-311-ROLL'
 import regel_UTILTS_MOTT_311_UPPLOSNING from './falt/UTILTS-MOTT-311-UPPLOSNING'
 import regel_UTILTS_MOTT_502_SAKNAS from './falt/UTILTS-MOTT-502-SAKNAS'
+import regel_UTILTS_MOTT_507B_VILLKOR from './falt/UTILTS-MOTT-507B-VILLKOR'
 import regel_UTILTS_MOTT_508_PAR from './falt/UTILTS-MOTT-508-PAR'
 import regel_UTILTS_MOTT_509_SAKNAS from './falt/UTILTS-MOTT-509-SAKNAS'
 import regel_UTILTS_MOTT_512_FRAMTID from './falt/UTILTS-MOTT-512-FRAMTID'
@@ -56,13 +58,22 @@ import regel_UTILTS_MOTT_530B_FRAMTID from './falt/UTILTS-MOTT-530B-FRAMTID'
 import regel_UTILTS_MOTT_532_FRAMTID from './falt/UTILTS-MOTT-532-FRAMTID'
 import regel_UTILTS_MOTT_532_PERIODSLUT from './falt/UTILTS-MOTT-532-PERIODSLUT'
 import regel_UTILTS_MOTT_E10_OKAND from './falt/UTILTS-MOTT-E10-OKAND'
+import regel_UTILTS_MOTT_E47_BYTE from './falt/UTILTS-MOTT-E47-BYTE'
 import regel_UTILTS_MOTT_E50_LEVERANS from './falt/UTILTS-MOTT-E50-LEVERANS'
+import regel_UTILTS_MOTT_E87_ANTAL from './falt/UTILTS-MOTT-E87-ANTAL'
+import regel_UTILTS_MOTT_E98_AGGREGAT from './falt/UTILTS-MOTT-E98-AGGREGAT'
+import regel_UTILTS_MOTT_ERR_504_SAKNAS from './falt/UTILTS-MOTT-ERR-504-SAKNAS'
 import regel_UTILTS_MOTT_ERR_529_SAKNAS from './falt/UTILTS-MOTT-ERR-529-SAKNAS'
 import regel_UTILTS_MOTT_ERR_531_SAKNAS from './falt/UTILTS-MOTT-ERR-531-SAKNAS'
+import regel_UTILTS_MOTT_PRODUKT_262 from './falt/UTILTS-MOTT-PRODUKT-262'
+import regel_UTILTS_MOTT_PRODUKT_510 from './falt/UTILTS-MOTT-PRODUKT-510'
+import regel_UTILTS_MOTT_S02_TOLV_MANADER from './falt/UTILTS-MOTT-S02-TOLV-MANADER'
 import regel_UTILTS_MOTT_UNH_KATALOG from './falt/UTILTS-MOTT-UNH-KATALOG'
 import regel_ANVISAD_INFO_FRIST from './frist/ANVISAD-INFO-FRIST'
 import regel_BRP_BORTFALL_FRIST from './frist/BRP-BORTFALL-FRIST'
+import regel_E73_INTERN_SVARSFRIST from './frist/E73-INTERN-SVARSFRIST'
 import regel_E73_TIDIGAST_FRIST from './frist/E73-TIDIGAST-FRIST'
+import regel_KVITTENS_PATAL_FRIST from './frist/KVITTENS-PATAL-FRIST'
 import regel_SISTAHAND_Z04A_FONSTER from './frist/SISTAHAND-Z04A-FONSTER'
 import regel_UPPSAGNING_ANMALAN_FRIST from './frist/UPPSAGNING-ANMALAN-FRIST'
 import regel_Z02_SVAR_FRIST from './frist/Z02-SVAR-FRIST'
@@ -78,6 +89,7 @@ import regel_Z10M_FRIST from './frist/Z10M-FRIST'
 import regel_Z13_UPPREPNING_FRIST from './frist/Z13-UPPREPNING-FRIST'
 import regel_Z13V_STARTFONSTER from './frist/Z13V-STARTFONSTER'
 import regel_Z13VH_PERIODFONSTER from './frist/Z13VH-PERIODFONSTER'
+import regel_Z14_326_TREVECKOR from './frist/Z14-326-TREVECKOR'
 import regel_Z14_SVAR_FRIST from './frist/Z14-SVAR-FRIST'
 import regel_UTILTS_MOTT_202_KOD from './kodlista/UTILTS-MOTT-202-KOD'
 import regel_UTILTS_MOTT_206_SVENSK_OFFSET from './kodlista/UTILTS-MOTT-206-SVENSK-OFFSET'
@@ -96,9 +108,18 @@ import regel_UTILTS_MOTT_511_7143 from './kodlista/UTILTS-MOTT-511-7143'
 import regel_UTILTS_MOTT_ERR_528_KOD from './kodlista/UTILTS-MOTT-ERR-528-KOD'
 import regel_ACK_FRIST_30MIN from './kvittens/ACK-FRIST-30MIN'
 import regel_CONTRL_FRIST_3MIN from './kvittens/CONTRL-FRIST-3MIN'
+import regel_UTILTS_KVITTENS_PER_ORIGINAL from './kvittens/UTILTS-KVITTENS-PER-ORIGINAL'
+import regel_AI_LISTA_TACKNING from './process/AI-LISTA-TACKNING'
+import regel_E73_SVAR_DATA from './process/E73-SVAR-DATA'
 import regel_MSG_U_E74 from './process/MSG-U-E74'
 import regel_MSG_U_S07 from './process/MSG-U-S07'
 import regel_PRODAT_ENERGIDELNING_FORMAGA from './process/PRODAT-ENERGIDELNING-FORMAGA'
+import regel_PRODAT_MOTT_KORRELATION_ORIGINAL from './process/PRODAT-MOTT-KORRELATION-ORIGINAL'
+import regel_PRODAT_MOTT_Z05H_FALTFEL from './process/PRODAT-MOTT-Z05H-FALTFEL'
+import regel_PRODAT_MOTT_Z15C_693_ORIGINAL from './process/PRODAT-MOTT-Z15C-693-ORIGINAL'
+import regel_UTILTS_MOTT_S02_AVTAL from './process/UTILTS-MOTT-S02-AVTAL'
+import regel_UTILTS_MOTT_S02_NEGATIV from './process/UTILTS-MOTT-S02-NEGATIV'
+import regel_Z13_KUNDINFO_MINASIDOR from './process/Z13-KUNDINFO-MINASIDOR'
 import regel_CONTRL_VERSION from './version/CONTRL-VERSION'
 import regel_PRODAT_VERSION_MOTTAG from './version/PRODAT-VERSION-MOTTAG'
 import regel_PRODAT_VERSION_SAND from './version/PRODAT-VERSION-SAND'
@@ -141,6 +162,7 @@ export const ALL_RULES = [
   regel_PRODAT_MOTT_Z06_254_KOD,
   regel_PRODAT_MOTT_Z10_216_KLOCKSLAG,
   regel_PRODAT_MOTT_Z10_224_225,
+  regel_PRODAT_SAND_226_ENTYDIG,
   regel_PRODAT_SAND_Z03_217_KOD,
   regel_PRODAT_SAND_Z09_217_KOD,
   regel_PRODAT_SAND_Z13_222_KOD,
@@ -149,6 +171,7 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_311_ROLL,
   regel_UTILTS_MOTT_311_UPPLOSNING,
   regel_UTILTS_MOTT_502_SAKNAS,
+  regel_UTILTS_MOTT_507B_VILLKOR,
   regel_UTILTS_MOTT_508_PAR,
   regel_UTILTS_MOTT_509_SAKNAS,
   regel_UTILTS_MOTT_512_FRAMTID,
@@ -159,13 +182,22 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_532_FRAMTID,
   regel_UTILTS_MOTT_532_PERIODSLUT,
   regel_UTILTS_MOTT_E10_OKAND,
+  regel_UTILTS_MOTT_E47_BYTE,
   regel_UTILTS_MOTT_E50_LEVERANS,
+  regel_UTILTS_MOTT_E87_ANTAL,
+  regel_UTILTS_MOTT_E98_AGGREGAT,
+  regel_UTILTS_MOTT_ERR_504_SAKNAS,
   regel_UTILTS_MOTT_ERR_529_SAKNAS,
   regel_UTILTS_MOTT_ERR_531_SAKNAS,
+  regel_UTILTS_MOTT_PRODUKT_262,
+  regel_UTILTS_MOTT_PRODUKT_510,
+  regel_UTILTS_MOTT_S02_TOLV_MANADER,
   regel_UTILTS_MOTT_UNH_KATALOG,
   regel_ANVISAD_INFO_FRIST,
   regel_BRP_BORTFALL_FRIST,
+  regel_E73_INTERN_SVARSFRIST,
   regel_E73_TIDIGAST_FRIST,
+  regel_KVITTENS_PATAL_FRIST,
   regel_SISTAHAND_Z04A_FONSTER,
   regel_UPPSAGNING_ANMALAN_FRIST,
   regel_Z02_SVAR_FRIST,
@@ -181,6 +213,7 @@ export const ALL_RULES = [
   regel_Z13_UPPREPNING_FRIST,
   regel_Z13V_STARTFONSTER,
   regel_Z13VH_PERIODFONSTER,
+  regel_Z14_326_TREVECKOR,
   regel_Z14_SVAR_FRIST,
   regel_UTILTS_MOTT_202_KOD,
   regel_UTILTS_MOTT_206_SVENSK_OFFSET,
@@ -199,9 +232,18 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_ERR_528_KOD,
   regel_ACK_FRIST_30MIN,
   regel_CONTRL_FRIST_3MIN,
+  regel_UTILTS_KVITTENS_PER_ORIGINAL,
+  regel_AI_LISTA_TACKNING,
+  regel_E73_SVAR_DATA,
   regel_MSG_U_E74,
   regel_MSG_U_S07,
   regel_PRODAT_ENERGIDELNING_FORMAGA,
+  regel_PRODAT_MOTT_KORRELATION_ORIGINAL,
+  regel_PRODAT_MOTT_Z05H_FALTFEL,
+  regel_PRODAT_MOTT_Z15C_693_ORIGINAL,
+  regel_UTILTS_MOTT_S02_AVTAL,
+  regel_UTILTS_MOTT_S02_NEGATIV,
+  regel_Z13_KUNDINFO_MINASIDOR,
   regel_CONTRL_VERSION,
   regel_PRODAT_VERSION_MOTTAG,
   regel_PRODAT_VERSION_SAND,
@@ -213,13 +255,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '3400e43937df6ece8a00638e6aab0aa908d9c72f933f246b01c2de783993560f'
+export const EDIEL_RULE_EDITION_HASH = '7f3f3aee51f1629fd9266c1c739a17a50b43faac2d2c88da8eea7e291388ea98'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
-export const EDIEL_RULE_GENERATED_DATA_HASH = '9f75613fcc9cf6e64da13b06005c1dd707c4f190c7f8a77b9ccf4e91eb60ac57'
+export const EDIEL_RULE_GENERATED_DATA_HASH = '8cff862d2e6db293e494f2164f0e520dbda3fed67e9e2ae4a05179d6cd9493d1'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '40c2e34cd33798b31fb344af612fca6f3c32d18c963d2f9279e81df335de876b'
+export const EDIEL_RULE_FULL_DATA_HASH = '3fa33b62625c928c7177a85d3d30e07eabaf31b75f0e5ebb638f554877dc22fa'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '9ba6d4824c3f440f63ef724052120456e2ecc61c4505253439843f216724a8c9'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'e6a9608db80f7eed79d1bbc49e0855a823bd174ccaa07b40071f8bcff9eba60f'

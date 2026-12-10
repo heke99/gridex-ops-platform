@@ -23,6 +23,8 @@ export type WithdrawalAssessmentInput = {
   withdrawalRequestedAt?: string | null
   deliveryStartAt?: string | null
   prodatSentAt?: string | null
+  /** Undertypen på det Z03 som återtas: L (leverantörsbyte) eller LK (inflyttning). */
+  switchSubtype?: 'L' | 'LK' | null
   now?: Date
 }
 
@@ -40,11 +42,6 @@ export type WithdrawalAssessment = {
   breakFeeFlagged: boolean
 }
 
-function addDays(date: Date, days: number) {
-  const copy = new Date(date)
-  copy.setDate(copy.getDate() + days)
-  return copy
-}
 
 /**
  * Ångerfristen löper till och med slutet av den fjortonde svenska kalenderdagen
@@ -283,8 +280,19 @@ export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAs
   const distanceAgreement = Boolean(input.isDistanceAgreement) || isDistanceChannel(input.agreementChannel)
   const deadline = isWithdrawal && distanceAgreement && infoDate ? stockholmWithdrawalDeadline(infoDate) : null
   const withdrawalPossible = Boolean(isWithdrawal && distanceAgreement && deadline && requestedAt.getTime() <= deadline.getTime())
-  const switchStopDeadline = deliveryStart ? addDays(deliveryStart, -4) : null
-  const switchCanBeStopped = Boolean(!deliveryStart || (switchStopDeadline && now.getTime() <= switchStopDeadline.getTime()))
+  // G2-Z03C-SPARR: återtaget (Z03C) skickas omedelbart; fristen (startdagen minus 4 för
+  // Z03L, startdagen för Z03LK) gäller så långt som möjligt (TF-05, V22-C-09). Bytet kan
+  // stoppas så länge återtaget kan verka: Z03L före leveransstart, Z03LK till och med
+  // startdagen (Stockholm).
+  const switchStopLimit = deliveryStart
+    ? input.switchSubtype === 'LK'
+      ? (() => {
+          const [year, month, day] = addCalendarDays(stockholmDateForInstant(deliveryStart), 1).split('-').map(Number)
+          return new Date(stockholmLocalToUtc({ year, month, day }).getTime() - 1)
+        })()
+      : new Date(deliveryStart.getTime() - 1)
+    : null
+  const switchCanBeStopped = Boolean(!deliveryStart || (switchStopLimit && now.getTime() <= switchStopLimit.getTime()))
 
   if (!isWithdrawal) {
     return {

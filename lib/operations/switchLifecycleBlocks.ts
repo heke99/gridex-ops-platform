@@ -30,6 +30,9 @@ const BLOCKING_CASE_TYPES = new Set<CustomerCaseType>([
   'missing_authorization',
   'credit_risk',
   'technical_blocker',
+  // G2-TVIST: anmälan (Z03, Z09D) skickas inte medan avtalets giltighet är tvistig
+  // (EIFS 2025:1 s. 19; Elmarknadshandboken 26B s. 197). Eget spärrbegrepp.
+  'contract_validity_disputed',
 ])
 
 
@@ -425,7 +428,7 @@ export function switchLifecycleBlockFromCase(caseRow: CustomerCaseRow): SwitchLi
     siteId: caseRow.site_id,
     meteringPointId: caseRow.metering_point_id,
     decisionType,
-    title: caseRow.case_type === 'withdrawal' ? 'Ånger registrerad' : caseRow.case_type === 'onboarding_aborted' || caseRow.case_type === 'supplier_switch_aborted' ? 'Process avbruten' : 'Kund nekad/blockerad',
+    title: caseRow.case_type === 'withdrawal' ? 'Ånger registrerad' : caseRow.case_type === 'onboarding_aborted' || caseRow.case_type === 'supplier_switch_aborted' ? 'Process avbruten' : caseRow.case_type === 'contract_validity_disputed' ? 'Tvist om avtalets giltighet' : 'Kund nekad/blockerad',
     reason: caseRow.reason_category ?? caseRow.description ?? caseRow.title,
     createdAt: caseRow.created_at,
   }

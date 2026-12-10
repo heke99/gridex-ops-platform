@@ -711,6 +711,7 @@ export async function registerCustomerLifecycleDecisionAction(
     withdrawalRequestedAt: decisionType === "withdrawal" ? receivedAt : null,
     deliveryStartAt,
     prodatSentAt,
+    switchSubtype: stringField(switchContext, "request_type") === "move_in" ? "LK" : "L",
     nextAction:
       decisionType === "withdrawal"
         ? "Bekräfta ångern och kontrollera att byte, utskick och fakturering har stoppats."

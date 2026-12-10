@@ -9,6 +9,7 @@ import {observeReceivedZ04HRequiredFields,loadReceivedZ04HRequiredFieldRejection
 import {loadProdatOwnSourceReadingContext,type ProdatOwnSourceReadingContext} from './prodatOwnSourceRegisterReadingDeclarations'
 import {loadProdatZ10OwnSourceReadingContext,type ProdatZ10OwnSourceReadingContext} from './prodatZ10OwnSourceRegisterReadingDeclarations'
 import {observeReceivedZ04HRegister,validateReceivedZ04HRegisterStructure,loadReceivedZ04HRegisterRejection,readReceivedZ04HRegisterWitness,ownReceivedZ04HRegisterRejection} from '@/lib/ediel/prodat/receivedZ04HRegisterRejection'
+import {z05hFaltfelMatning} from '@/lib/ediel/prodat/z05hFaltfelMatning'
 import {loadReceivedZ14ReportingContext,receivedZ14ReportingContextForMessage,heldReceivedZ14ReportingContextForMessage,type ReceivedZ14ReportingContext} from '@/lib/ediel/prodat/receivedZ14ReportingContext'
 import {readPeriodicReasonAuthority,type PeriodicReasonAuthority} from '@/lib/ediel/utilts/periodicReasonAuthority'
 import {loadReceivedZ04RequiredStartRejection,readReceivedZ04RequiredStartWitness,ownReceivedZ04RequiredStartRejection} from '@/lib/ediel/prodat/receivedZ04RequiredStartRejection'
@@ -582,6 +583,11 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
         const required=projectProdatDiagnostics(observeReceivedZ04HRequiredFields({rawSegments:canonical.rawSegments,una:canonical.una}))
         issues.push(...required.observations.map(item=>issue({layer:'application',severity:item.severity,code:item.code,title:item.title,
           description:item.description,source:'PRODAT26A:§2.2:Z04:210/260/226',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText})))
+      }
+      // G2-Z05H-FALTFEL (läge logg): mät belagda 41/42-fältfel i en hållen bilateral Z05H.
+      if(message.direction==='inbound'&&canonical.family==='PRODAT'&&canonical.messageCode==='Z05'&&['H','Z25'].includes(canonical.subtype??'')&&message.message_received_at){
+        const z05h=z05hFaltfelMatning({rawSegments:canonical.rawSegments??[],una:canonical.una,at:message.message_received_at})
+        if(z05h)decisionTrace.push(`${z05h.ruleId} (läge logg, utgåva ${z05h.editionHash}): ${z05h.vidFel} enligt ${z05h.regler.join(', ')}.`)
       }
       const contextRule = description.startsWith('ediel_energy_sharing_activation_held:') ? 'GOV-07'
         : /^ediel_(?:admission_time|business_time|actual_send_time|replay_time)_/.test(description) ? 'GOV-06' : 'OPS-05'

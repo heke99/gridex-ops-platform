@@ -30,3 +30,16 @@ describe('mottagen UTILTS-ERR: 528 och 529 (läge logg)',()=>{
   expect(mättRegel(ok.replace("RFF+TN:ORIG1'\n",''),'UTILTS-MOTT-ERR-529-SAKNAS')).toEqual([expect.objectContaining({erc:'41',falt:'529'})])
  })
 })
+
+// ediel-defect: F-ERR-MOTTAG (fält 504)
+describe('mottagen UTILTS-ERR: 504 ur RFF med originalets meddelandetyp (läge logg)',()=>{
+ const ok=err("STS+E01::260+41+E10::260'")
+ it('RFF med originalets typ och referens ger inget utfall',()=>{
+  expect(mättRegel(ok.replace("RFF+TN:ORIG1'","RFF+TN:ORIG1'\nRFF+E66:DOC9'"),'UTILTS-MOTT-ERR-504-SAKNAS')).toEqual([])
+ })
+ it('saknad eller tom referens efter originalets typ mäts som 41/504; RFF+TN räknas inte',()=>{
+  expect(mättRegel(ok,'UTILTS-MOTT-ERR-504-SAKNAS')).toEqual([expect.objectContaining({erc:'41',falt:'504',transaktion:'ERRT1'})])
+  expect(mättRegel(ok.replace("RFF+TN:ORIG1'","RFF+TN:ORIG1'\nRFF+E66'"),'UTILTS-MOTT-ERR-504-SAKNAS')).toEqual([expect.objectContaining({erc:'41',falt:'504'})])
+  expect(periodAt('UTILTS-MOTT-ERR-504-SAKNAS',at).lage).toBe('logg')
+ })
+})

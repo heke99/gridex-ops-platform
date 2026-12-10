@@ -506,14 +506,14 @@ function renderProdatSegments(params: {
   const endUser=resolveSwedishProdatEndUserExport({customer:sourceContext.customer as unknown as Record<string,unknown>|null,customerLifeEvent:sourceContext.customerLifeEvent,customerMasterdata:sourceContext.customerMasterdata})
   const customer=endUser.identity
   const endUserParentRequirement=resolveProdatEndUserGroupRequirement(params.code,canonicalProdatSubtypeAlias(portalString(savedPortalData,'reasonForTransaction'),params.code))
-  if(endUserParentRequirement!=='forbidden'&&(!customer.id||!customer.qualifier||!customer.name))throw new Error('prodat_customer_legal_identity_required')
+  if(endUserParentRequirement!=='forbidden'&&(!customer.id||(!customer.qualifier&&customer.agency!=='89')||!customer.name))throw new Error('prodat_customer_legal_identity_required')
   const meterPointId=params.requestedMethodSource?.pointId??inferMeterPointIdentifier(sourceContext.meteringPoint!)
   if(!/^\d{18}$/.test(meterPointId))throw new Error('prodat_source_object_identity_required')
   const {addressLines,postalCode,city,country}=endUser
   const endUserAddressObjects=endUserParentRequirement==='forbidden'?[]:sourceContext.customerMasterdata?createCustomerMasterdataAddressFacts({projection:sourceContext.customerMasterdata,meteringPointId:meterPointId,identityAgency:params.requestedMethodSource?.identityAgency??'9'}):prodatAddressFactsFromExportContext({companyId,reference:`customer-export-context:${params.switchRequest.customer_id}/${params.switchRequest.site_id}/${params.switchRequest.metering_point_id}`,meterPointId,identityAgency:params.requestedMethodSource?.identityAgency??'9',customer,addressLines})
   // A saved protocol preview cannot replace the selected server-owned legal
   // customer, object, address or its dependent-condition source.
-  const portalData={...(savedPortalData??{}),customerId:customer.id,customerIdCodeListQualifier:customer.qualifier,customerIdAgency:'260',customerName:customer.name,customerNameLines:endUser.nameLines,
+  const portalData={...(savedPortalData??{}),customerId:customer.id,customerIdCodeListQualifier:customer.qualifier,customerIdAgency:customer.agency,customerName:customer.name,customerNameLines:endUser.nameLines,
     customerAddress:addressLines[0],customerAddressLines:addressLines,customerPostalCode:postalCode,customerCity:city,customerCountry:country,
     facilityId:meterPointId,facilityIdAgency:'9',siteAddress:sourceContext.site?.street??null,sitePostalCode:sourceContext.site?.postal_code??null,siteCity:sourceContext.site?.city??null,siteCountry:sourceContext.site?.country??null,
     dependentConditionFacts:{...(objectValue(savedPortalData?.dependentConditionFacts)??{}),endUserAddressObjects},

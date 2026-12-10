@@ -47,7 +47,7 @@ const businessTables = [
   'customer_supply_periods',
 ] as const
 const readTables = new Set<string>([
-  ...businessTables, 'companies', 'company_memberships', 'user_profiles', 'customer_contacts',
+  ...businessTables, 'companies', 'company_memberships', 'user_profiles', 'customer_contacts', 'customer_protected_identities',
   'grid_owners', 'grid_owner_contact_channels', 'platform_actor_routes', 'company_market_party_routes',
   'outbound_requests', 'grid_owner_data_requests', 'ediel_message_intents', 'ediel_messages',
 ])
