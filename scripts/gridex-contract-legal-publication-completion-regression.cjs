@@ -29,7 +29,6 @@ const finalizationMigration = read("supabase/migrations/20260716183000_contract_
 const tenantPlatformActions = read(
   "app/admin/companies/[id]/tenant-platform-actions.ts",
 );
-const publicOfferReadiness = read("lib/website/publicOfferReadiness.ts");
 const endToEndMigration = read(
   "supabase/migrations/20260716010000_contract_billing_end_to_end_completion.sql",
 );
@@ -159,7 +158,7 @@ const required = [
     "price book readiness verifies exact mapping",
     endToEndMigration.includes(
       "pb.price_plan_version_id<>cpv.price_plan_version_id",
-    ) && publicOfferReadiness.includes("contract_publication_readiness_v"),
+    ),
   ],
   [
     "price plan and version status both validated",

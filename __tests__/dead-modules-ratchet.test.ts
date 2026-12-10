@@ -8,8 +8,11 @@ import { describe, expect, it } from 'vitest'
 
 type Entry = { path: string; reason: string }
 type Baseline = { maxEntries?: number; reasons?: Record<string, string>; entries?: Entry[] }
+type Exceptions = Record<string, { loader: string; how: string }>
 type Check = {
   MAX_ENTRIES_CEILING: number
+  RUNTIME_PATH_EXCEPTIONS: Exceptions
+  evaluateRuntimeExceptions(root: string, orphans: string[], exceptions?: Exceptions): { failures: string[]; allowed: Set<string> }
   moduleSpecifiers(source: string): string[]
   resolveSpecifier(files: Set<string>, from: string, specifier: string): string | null
   findModulesWithoutImporters(root: string): string[]
@@ -19,25 +22,11 @@ type Check = {
 const script = resolve('scripts/check-dead-modules.cjs')
 const check = createRequire(import.meta.url)(script) as Check
 
-// The locked baseline. scripts/dead-modules-baseline.json must stay a subset of
-// it, so swapping one entry for another fails even when the count is unchanged.
-// Shrinking needs no change here; growing does.
-const BASELINE = new Set([
-  'lib/customer-operations/businessProcesses.ts',
-  'lib/customer-operations/customerCardAnchors.ts',
-  'lib/customer-portal/partnerInvoices.ts',
-  'lib/ediel/ack/ackCorrelation.ts',
-  'lib/ediel/ack/buildAperak.ts',
-  'lib/ediel/ack/buildContrl.ts',
-  'lib/ediel/flows/vhHistoryRequest.ts',
-  'lib/ediel/operations/ackSlaMonitor.ts',
-  'lib/ediel/transport/smtpSender.ts',
-  'lib/ediel/xml/esett/acknowledgement.ts',
-  'lib/ediel/xml/esett/renderer.ts',
-  'lib/inbound-mail/manualMailDocumentParserWorker.cjs',
-  'lib/integrations/websiteApiContract.ts',
-  'lib/website/publicOfferReadiness.ts',
-])
+// The pinned exceptions: modules production loads by file path at run time.
+// scripts/check-dead-modules.cjs must list exactly these, so a new exception
+// needs a reviewed change here as well.
+const EXCEPTIONS = ['lib/inbound-mail/manualMailDocumentParserWorker.cjs']
+const withoutExceptions = (files: string[]) => files.filter((file) => !EXCEPTIONS.includes(file))
 
 function fixture(files: Record<string, string>, baseline: Baseline, ceiling: number) {
   const dir = mkdtempSync(join(tmpdir(), 'dead-modules-ratchet-'))
@@ -48,6 +37,13 @@ function fixture(files: Record<string, string>, baseline: Baseline, ceiling: num
   // CI preloads this relative boundary for every node child; keep it resolvable from the temp cwd.
   mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true })
   copyFileSync(resolve('scripts/lib/unit-loopback-network-boundary.cjs'), join(dir, 'scripts', 'lib', 'unit-loopback-network-boundary.cjs'))
+  // The script's run-time path exceptions must hold in every tree it checks.
+  const loaders = Object.entries(check.RUNTIME_PATH_EXCEPTIONS).map(([file, { loader }]) => {
+    write(file, 'module.exports = 1')
+    write(loader, `export const path = '${file}'`)
+    return `import '@/${loader}'`
+  })
+  write('app/runtime-path-loaders.ts', loaders.join('\n'))
   for (const [relative, text] of Object.entries(files)) write(relative, text)
   // The ceiling is read from scripts/check-dead-modules.cjs under the cwd.
   write('scripts/check-dead-modules.cjs', readFileSync(script, 'utf8')
@@ -86,7 +82,7 @@ describe('importer detection', () => {
     }
     const f = fixture(files, { maxEntries: 0, entries: [] }, 0)
     try {
-      expect(check.findModulesWithoutImporters(f.dir)).toEqual(['lib/only-comment.ts', 'lib/only-read.ts', 'lib/self.ts'])
+      expect(withoutExceptions(check.findModulesWithoutImporters(f.dir))).toEqual(['lib/only-comment.ts', 'lib/only-read.ts', 'lib/self.ts'])
     } finally {
       rmSync(f.dir, { recursive: true, force: true })
     }
@@ -131,6 +127,53 @@ describe('baseline', () => {
   })
 })
 
+describe('run-time path exceptions', () => {
+  const worker = 'lib/worker.cjs'
+  const exceptions = { [worker]: { loader: 'lib/loader.ts', how: 'worker thread' } }
+  const tree = (files: Record<string, string>) => {
+    const f = fixture(files, { maxEntries: 0, entries: [] }, 0)
+    try {
+      return check.evaluateRuntimeExceptions(f.dir, check.findModulesWithoutImporters(f.dir), exceptions)
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true })
+    }
+  }
+  const loader = { 'lib/loader.ts': `new Worker(join(process.cwd(), '${worker}'))`, 'app/page.ts': "import '@/lib/loader'" }
+
+  it('allows a module its loader names by path', () => {
+    const result = tree({ [worker]: 'module.exports = 1', ...loader })
+    expect(result.failures).toEqual([])
+    expect([...result.allowed]).toEqual([worker])
+  })
+
+  it('fails when the loader no longer names the path or is gone', () => {
+    const expected = [`run-time path exception ${worker} is no longer loaded by lib/loader.ts; delete the module and the exception`]
+    expect(tree({ [worker]: 'module.exports = 1', 'lib/loader.ts': 'export {}', 'app/page.ts': "import '@/lib/loader'" }))
+      .toEqual({ failures: expected, allowed: new Set() })
+    expect(tree({ [worker]: 'module.exports = 1' })).toEqual({ failures: expected, allowed: new Set() })
+  })
+
+  it('fails when the module is gone, has an importer or lies outside lib/', () => {
+    expect(tree(loader).failures).toEqual([`run-time path exception ${worker} is gone; remove the exception`])
+    expect(tree({ [worker]: 'module.exports = 1', ...loader, 'app/other.ts': "require('../lib/worker.cjs')" }).failures)
+      .toEqual([`run-time path exception ${worker} has an importer; remove the exception`])
+    expect(check.evaluateRuntimeExceptions('.', [], { 'scripts/x.cjs': { loader: 'lib/loader.ts', how: '' } }).failures)
+      .toEqual(['run-time path exception scripts/x.cjs is not a module under lib/'])
+  })
+
+  it('the command fails when a listed exception is not loaded by its loader', () => {
+    const [listed, { loader: listedLoader }] = Object.entries(check.RUNTIME_PATH_EXCEPTIONS)[0]
+    const f = fixture({ [listedLoader]: 'export {}' }, { maxEntries: 0, entries: [] }, 0)
+    try {
+      const result = f.run()
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(`run-time path exception ${listed} is no longer loaded by ${listedLoader}`)
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+})
+
 describe('command line', () => {
   const files = {
     'lib/used.ts': 'export const used = 1',
@@ -158,7 +201,7 @@ describe('command line', () => {
       expect(git('add', '-A').status).toBe(0)
       expect(git('commit', '-q', '-m', 'fixture').status).toBe(0)
       writeFileSync(join(f.dir, 'lib', 'untracked.ts'), 'export const local = 1')
-      expect(check.findModulesWithoutImporters(f.dir)).toEqual(['lib/listed.ts'])
+      expect(withoutExceptions(check.findModulesWithoutImporters(f.dir))).toEqual(['lib/listed.ts'])
       const result = f.run()
       expect(result.stderr).toBe('')
       expect(result.status).toBe(0)
@@ -202,20 +245,21 @@ describe('command line', () => {
 })
 
 describe('repository', () => {
-  it('passes: every lib module without importers is a listed baseline entry', () => {
+  it('passes: the only lib modules without importers are documented run-time path exceptions', () => {
     const result = spawnSync(process.execPath, [script], { encoding: 'utf8' })
     expect(result.stderr).toBe('')
     expect(result.status).toBe(0)
   }, 60_000)
 
-  it('locks the baseline: a subset of the pinned set, with maxEntries equal to the entries and the ceiling', () => {
+  it('keeps the baseline empty and the exceptions pinned and real', () => {
     const baseline = JSON.parse(readFileSync('scripts/dead-modules-baseline.json', 'utf8')) as Baseline
-    const paths = (baseline.entries ?? []).map((entry) => entry.path)
-    expect(paths.filter((path) => !BASELINE.has(path))).toEqual([])
-    expect(new Set(paths).size).toBe(paths.length)
-    expect(baseline.maxEntries).toBe(paths.length)
-    expect(check.MAX_ENTRIES_CEILING).toBe(paths.length)
-    expect(check.MAX_ENTRIES_CEILING).toBeLessThanOrEqual(BASELINE.size)
-    for (const path of paths) expect(existsSync(path), path).toBe(true)
-  })
+    expect(baseline.entries).toEqual([])
+    expect(baseline.maxEntries).toBe(0)
+    expect(check.MAX_ENTRIES_CEILING).toBe(0)
+    expect(Object.keys(check.RUNTIME_PATH_EXCEPTIONS)).toEqual(EXCEPTIONS)
+    const withoutImporters = check.findModulesWithoutImporters('.')
+    expect(withoutImporters).toEqual(EXCEPTIONS)
+    expect(check.evaluateRuntimeExceptions('.', withoutImporters)).toEqual({ failures: [], allowed: new Set(EXCEPTIONS) })
+    for (const path of EXCEPTIONS) expect(existsSync(path), path).toBe(true)
+  }, 60_000)
 })
