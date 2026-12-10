@@ -502,6 +502,8 @@
     "20261210610000_ediel_rule_edition_s6_regelregister.sql": "38e761e843cd63de8347bfb00d255579c77aad345c769482917efe324db1d6a4",
     "20261212300000_ediel_z18_termination_reason_without_e37.sql": "04864e62f5738198d5a50d91eb1560655724ca0b22dc571ae3d209c1ac33526b",
     "20261212300100_ediel_z14_watch_holiday_shift.sql": "6e1262e88073ff1b3c9254a9e78448e4a6f80cffa0c92f79b986160d8fe034e9",
-    "20261212300200_ediel_rule_edition_s11_sandning.sql": "a3eca7b42c74ad8be1d674c565120a887a2d53b79673223eda502b5fcc797b2f"
+    "20261212300200_ediel_rule_edition_s11_sandning.sql": "a3eca7b42c74ad8be1d674c565120a887a2d53b79673223eda502b5fcc797b2f",
+    "20261212300300_ediel_method_watch_later_of_receipt_and_validity.sql": "78c0ad3e34a524fdc45533dfa4984ed4f96a9fd42d15854fb7944c9eded4f949",
+    "20261212300400_ediel_z04lk_move_in_date_within_15_days.sql": "4bd8941c606338d6aa34b44bb84bb2498ba964b48c6d59b89cb56d819219a03a"
   }
 }

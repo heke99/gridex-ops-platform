@@ -19,7 +19,10 @@ function methodWatchConstraints() {
     expectedFamily:'PRODAT' as const,expectedCode:'Z06' as const,offset,unit:'calendar_days' as const,
     anchor:'z09_validity_day' as const,timerKind:'source_validity_day_watch' as const,
     automaticResendAllowed:false as const,deadlineSource:Object.freeze({ruleId:rule.id,editionHash:editionHash(),matrisId:Object.freeze([...period.matrisId])}),
-    constraint:Object.freeze({kind:'within_after' as const,anchor:'validity_date_from_Z09_F_or_G' as const,offset,
+    // TF-15 (steg 11): bevakningsdagen är den senare av mottagningsdag + langd och
+    // giltighetsdatum. Mottagningen är den tidigaste kända: faktisk SMTP-accept.
+    constraint:Object.freeze({kind:'later_of_receipt_plus_offset_and_validity' as const,anchor:'validity_date_from_Z09_F_or_G' as const,
+      receiptAnchor:'actual_accepted_smtp_observed_at' as const,offset,
       unit:'calendar_days' as const,condition:'metering_method_change' as const,hard:true as const,note:null})})
 }
 
