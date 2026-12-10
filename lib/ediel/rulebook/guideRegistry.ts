@@ -1,4 +1,5 @@
 import { UTILTS_25_A_5_SOURCE } from './utilts25A5'
+import { editionHash, getRule, param, periodAt } from '@/lib/ediel/rules/registry'
 
 /** Swedish U3 original, independent of the registered English prose witness.
  * The retained planning/operation/request matrix cells match U5: 105 row
@@ -49,6 +50,24 @@ export type EdielGuideAcceptance = {
   acceptedInbound: readonly AuthoritativeEdielGuide[]
   acceptedOutbound: readonly [AuthoritativeEdielGuide]
   previousGuideGraceActive: boolean
+}
+
+/**
+ * Anvisning, version (UNH/S009/0057) och giltighet för PRODAT och PRODAT-APERAK läses ur
+ * regelregistret (PRODAT-VERSION-SAND): perioderna med samma anvisning ger guidens
+ * giltighet, och periodens första version är guidens associationskod.
+ */
+function prodatAnvisning(anvisning: '26-A' | '27-A'): Pick<AuthoritativeEdielGuide, 'guideRevision' | 'associationAssignedCode' | 'effectiveFrom' | 'effectiveTo'> {
+  const perioder = getRule('PRODAT-VERSION-SAND').perioder.filter((period) => period.params.anvisning === anvisning)
+  const forsta = perioder.at(0)
+  const sista = perioder.at(-1)
+  if (!forsta?.giltigFran || !sista) throw new Error(`ediel_guide_version_rule_missing:PRODAT:${anvisning}`)
+  return {
+    guideRevision: anvisning,
+    associationAssignedCode: forsta.params.versioner[0],
+    effectiveFrom: forsta.giltigFran,
+    effectiveTo: sista.giltigTill,
+  }
 }
 
 function freezeGuideRegistry(guides: readonly AuthoritativeEdielGuide[]): readonly AuthoritativeEdielGuide[] {
@@ -127,12 +146,10 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
   },
   {
     family: 'PRODAT',
-    guideRevision: '26-A',
-    associationAssignedCode: 'E2SE6A',
-    documentName: '260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
-    latestUpdated: '2026-06-30',
-    effectiveFrom: '2026-04-01',
-    effectiveTo: null,
+    ...prodatAnvisning('26-A'),
+    // P 26.A revision 4 (2026-11-04) är gällande 26.A (V02); revision 3 (260630) är ersatt.
+    documentName: '261104_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
+    latestUpdated: '2026-11-04',
     authority: 'Svenska kraftnät',
     certificationScope: 'production_current',
     // 77 fields x 13 message functions are materialized immutably in
@@ -141,12 +158,9 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
   },
   {
     family: 'APERAK',
-    guideRevision: '26-A',
-    associationAssignedCode: 'E2SE6A',
-    documentName: '260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
-    latestUpdated: '2026-06-30',
-    effectiveFrom: '2026-04-01',
-    effectiveTo: null,
+    ...prodatAnvisning('26-A'),
+    documentName: '261104_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B',
+    latestUpdated: '2026-11-04',
     authority: 'Svenska kraftnät',
     certificationScope: 'production_current',
     // This is the PRODAT-origin APERAK profile. 16-B in the source document is
@@ -205,6 +219,26 @@ export const AUTHORITATIVE_EDIEL_GUIDES: readonly AuthoritativeEdielGuide[] = fr
     certificationScope: 'technical_rules',
     fieldMatrixStatus: 'not_applicable',
   },
+  // P 27.A r1 (E2SE7A) från 2027-04-01 (V03). Fältmatrisen för 27.A byggs i steg 7; till
+  // dess är guiden inte certifierad, och den som kräver en certifierad matris stoppas.
+  {
+    family: 'PRODAT',
+    ...prodatAnvisning('27-A'),
+    documentName: '261104_Ediel_PRODAT_APERAK_Anvisning_version_27-A_16-B',
+    latestUpdated: '2026-11-04',
+    authority: 'Svenska kraftnät',
+    certificationScope: 'future_effective',
+    fieldMatrixStatus: 'pending',
+  },
+  {
+    family: 'APERAK',
+    ...prodatAnvisning('27-A'),
+    documentName: '261104_Ediel_PRODAT_APERAK_Anvisning_version_27-A_16-B',
+    latestUpdated: '2026-11-04',
+    authority: 'Svenska kraftnät',
+    certificationScope: 'future_effective',
+    fieldMatrixStatus: 'pending',
+  },
 ])
 
 function normalizeDate(value: string): string {
@@ -219,17 +253,6 @@ function normalizeDate(value: string): string {
     throw new Error('ediel_guide_reference_date_invalid')
   }
   return normalized
-}
-
-function utcDate(value: string): Date {
-  const normalized = normalizeDate(value)
-  return new Date(`${normalized}T00:00:00.000Z`)
-}
-
-function addUtcDays(value: string, days: number): string {
-  const date = utcDate(value)
-  date.setUTCDate(date.getUTCDate() + days)
-  return date.toISOString().slice(0, 10)
 }
 
 export function resolveAuthoritativeEdielGuide(input: {
@@ -266,14 +289,66 @@ export function resolveAuthoritativeEdielGuide(input: {
   return candidates[0]
 }
 
+/** Tidpunkt mitt på dagen (UTC) för registrets uppslag av ett kalenderdatum. */
+function registerTid(date: string): string {
+  return `${date}T12:00:00Z`
+}
+
+export type EdielInboundVersionRule = Readonly<{
+  ruleId: 'PRODAT-VERSION-MOTTAG'
+  editionHash: string
+  lage: 'logg' | 'aktiv' | 'manuell'
+  /** Versioner som tas emot vid datumet (i läge logg också föregående periods). */
+  versioner: readonly string[]
+  /** Versioner som regeln själv tillåter vid datumet. */
+  striktaVersioner: readonly string[]
+}>
+
 /**
- * General Technical Rules require receivers to support the immediately
- * preceding valid guide for the first two weeks after a new guide takes
- * effect. Outbound traffic must always use the current guide.
- *
- * The grace window is the new guide's effective date plus 13 calendar days,
- * i.e. 2026-10-01..2026-10-14 for Swedish UTILTS25-A-5. The immediately
- * preceding valid guide is U3; U4 has the same start and was superseded.
+ * Tillåtna versioner vid mottagning av PRODAT och PRODAT-APERAK (PRODAT-VERSION-MOTTAG).
+ * I läge logg styr regeln ännu inte avvisning: det som den föregående perioden tog emot
+ * tas fortfarande emot, och regelns striktare lista lämnas ut för loggning.
+ */
+export function prodatInboundVersionRule(referenceDate: string): EdielInboundVersionRule {
+  const date = normalizeDate(referenceDate)
+  const id = 'PRODAT-VERSION-MOTTAG' as const
+  const period = periodAt(id, registerTid(date))
+  const perioder = getRule(id).perioder as readonly (typeof period)[]
+  const strikta = [...(period.params.versioner as readonly string[])]
+  const foregaende = perioder.at(perioder.indexOf(period) - 1)
+  const versioner = period.lage === 'logg' && perioder.indexOf(period) > 0 && foregaende
+    ? [...new Set([...strikta, ...(foregaende.params.versioner as readonly string[])])]
+    : strikta
+  return Object.freeze({ ruleId: id, editionHash: editionHash(), lage: period.lage, versioner: Object.freeze(versioner), striktaVersioner: Object.freeze(strikta) })
+}
+
+/** UNH/S009/0057 som sänds för familjen vid datumet, ur regelregistret. */
+export function edielSendVersion(family: 'PRODAT' | 'UTILTS' | 'CONTRL', referenceDate: string): string {
+  const at = registerTid(normalizeDate(referenceDate))
+  const versioner: readonly string[] = family === 'PRODAT' ? param('PRODAT-VERSION-SAND', 'versioner', at)
+    : family === 'UTILTS' ? param('UTILTS-VERSION', 'versioner', at)
+      : param('CONTRL-VERSION', 'versioner', at)
+  const version = versioner.at(0)
+  if (!version) throw new Error(`ediel_send_version_missing:${family}:${referenceDate}`)
+  return version
+}
+
+/** Familjen vars versionsregler gäller en associationskod (PRODAT eller UTILTS), annars null. */
+export function edielVersionFamilyForAssociation(association: string, referenceDate: string): 'PRODAT' | 'UTILTS' | null {
+  const code = String(association ?? '').trim().toUpperCase()
+  if (!code) return null
+  const at = registerTid(normalizeDate(referenceDate))
+  const prodat = getRule('PRODAT-VERSION-SAND').perioder.some((period) => (period.params.versioner as readonly string[]).includes(code))
+  if (prodat) return 'PRODAT'
+  return (param('UTILTS-VERSION', 'versioner', at) as readonly string[]).includes(code) ? 'UTILTS' : null
+}
+
+/**
+ * Mottagning: under två veckor från och med att en ny anvisning börjar gälla hanteras
+ * också den närmast föregående giltiga anvisningen (BD-01). Vilka anvisningar som tas
+ * emot ett visst datum står i regelregistret: PRODAT-VERSION-MOTTAG för PRODAT och
+ * PRODAT-APERAK, UTILTS-VERSION för UTILTS och UTILTS-APERAK. Sändning använder alltid
+ * den gällande anvisningen.
  */
 export function resolveEdielGuideAcceptance(input: {
   family: EdielGuideFamily
@@ -288,29 +363,23 @@ export function resolveEdielGuideAcceptance(input: {
     associationAssignedCode: association || null,
   })
 
-  const previousCandidates = AUTHORITATIVE_EDIEL_GUIDES
-    .filter((guide) => {
-      if (guide.family !== current.family) return false
-      if (guide.effectiveFrom >= current.effectiveFrom) return false
-      if (guide.supersededFrom && guide.supersededFrom < current.effectiveFrom) return false
-      if (guide.supersededFrom === guide.effectiveFrom) return false
-      if (association && guide.associationAssignedCode?.toUpperCase() !== association) return false
-      return true
-    })
-    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))
-
-  const previous = previousCandidates[0] ?? null
-  const graceEnd = addUtcDays(current.effectiveFrom, 13)
-  const previousGuideGraceActive = Boolean(
-    previous
-    && date >= current.effectiveFrom
-    && date <= graceEnd
-    && (!previous.effectiveTo || previous.effectiveTo === addUtcDays(current.effectiveFrom, -1)),
-  )
+  const versionFamily = input.family === 'APERAK'
+    ? edielVersionFamilyForAssociation(current.associationAssignedCode ?? '', date)
+    : input.family === 'CONTRL' ? null : input.family
+  const sammaFamilj = (guide: AuthoritativeEdielGuide) => guide.family === current.family && guide !== current
+  const tidigare = versionFamily === 'PRODAT'
+    ? AUTHORITATIVE_EDIEL_GUIDES.filter((guide) => sammaFamilj(guide)
+      && prodatInboundVersionRule(date).versioner.includes(guide.associationAssignedCode ?? ''))
+    : versionFamily === 'UTILTS'
+      ? AUTHORITATIVE_EDIEL_GUIDES.filter((guide) => sammaFamilj(guide)
+        && (!association || guide.associationAssignedCode?.toUpperCase() === association)
+        && (param('UTILTS-VERSION', 'mottagAnvisningar', registerTid(date)) as readonly string[]).includes(guide.guideRevision))
+      : []
+  const previousGuideGraceActive = tidigare.length > 0
 
   return {
     current,
-    acceptedInbound: previousGuideGraceActive && previous ? [current, previous] : [current],
+    acceptedInbound: Object.freeze([current, ...tidigare]),
     acceptedOutbound: [current],
     previousGuideGraceActive,
   }

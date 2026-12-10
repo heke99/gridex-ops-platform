@@ -1,8 +1,12 @@
 import {
-  AUTHORITATIVE_EDIEL_GUIDES,
+  edielSendVersion,
+  prodatInboundVersionRule,
   resolveAuthoritativeEdielGuide,
+  resolveEdielGuideAcceptance,
   type EdielGuideFamily,
+  type EdielInboundVersionRule,
 } from '@/lib/ediel/rulebook/guideRegistry'
+import { evaluateRule, type RegelResultat } from '@/lib/ediel/rules/registry'
 
 export type RulebookVersionSelection = {
   selectedVersion: string
@@ -13,6 +17,8 @@ export type RulebookVersionSelection = {
   effectiveFrom: string
   effectiveTo: string | null
   sourceDocument: string
+  /** Mottagningsregeln för PRODAT och PRODAT-APERAK (läge och regelns egen lista); annars null. */
+  inboundVersionRule: EdielInboundVersionRule | null
 }
 
 function stockholmIsoDate(date: Date): string {
@@ -40,63 +46,51 @@ function canonicalGuideFamily(family: string): EdielGuideFamily | null {
   return null
 }
 
-function aperakAssociationForSource(sourceMessageFamily: string | null | undefined): string {
+/** APERAK följer originalets familj: PRODAT-APERAK och UTILTS-APERAK har var sin versionsregel. */
+function aperakVersionFamily(sourceMessageFamily: string | null | undefined): 'PRODAT' | 'UTILTS' {
   const sourceFamily = normalizeFamily(sourceMessageFamily)
-  if (sourceFamily === 'PRODAT') return 'E2SE6A'
-  if (sourceFamily === 'UTILTS' || sourceFamily === 'UTILTS_ERR') return 'E5SE5A'
+  if (sourceFamily === 'PRODAT') return 'PRODAT'
+  if (sourceFamily === 'UTILTS' || sourceFamily === 'UTILTS_ERR') return 'UTILTS'
   throw new Error(`ediel_aperak_source_family_required:${sourceFamily || 'missing'}`)
 }
 
-function runtimeVersionForGuide(family: string, guide: ReturnType<typeof resolveAuthoritativeEdielGuide>): string {
+/**
+ * Den version som sparas som meddelandets version: PRODAT sparar anvisningen (t.ex. 26A),
+ * UTILTS och APERAK associationskoden (UNH/S009/0057) och CONTRL regelregistrets version.
+ */
+function runtimeVersionForGuide(family: string, guide: ReturnType<typeof resolveAuthoritativeEdielGuide>, referenceDate: string): string {
   if (family === 'PRODAT') return normalizeGuideRevision(guide.guideRevision)
   if (family === 'UTILTS' || family === 'UTILTS_ERR' || family === 'APERAK') {
     if (!guide.associationAssignedCode) throw new Error(`ediel_runtime_version_association_missing:${family}:${guide.guideRevision}`)
     return guide.associationAssignedCode
   }
-  if (family === 'CONTRL') return 'EDIEL2'
+  if (family === 'CONTRL') return edielSendVersion('CONTRL', referenceDate)
   throw new Error(`ediel_runtime_version_family_unsupported:${family || 'missing'}`)
 }
 
-function messageTypeTokenFor(family: string, selectedVersion: string, sourceMessageFamily?: string | null): string {
-  if (family === 'PRODAT') return `PRODAT:D:97A:UN:${selectedVersion === '26A' ? 'E2SE6A' : selectedVersion}`
-  if (family === 'APERAK') {
-    const sourceFamily = normalizeFamily(sourceMessageFamily)
-    if (sourceFamily === 'PRODAT') return `APERAK:D:96A:UN:${selectedVersion}`
-    if (sourceFamily === 'UTILTS' || sourceFamily === 'UTILTS_ERR') return `APERAK:D:04A:UN:${selectedVersion}`
-    throw new Error(`ediel_aperak_source_family_required:${sourceFamily || 'missing'}`)
+function messageTypeTokenFor(family: string, guide: ReturnType<typeof resolveAuthoritativeEdielGuide>, selectedVersion: string, sourceMessageFamily?: string | null): string {
+  if (family === 'PRODAT') {
+    if (!guide.associationAssignedCode) throw new Error(`ediel_runtime_version_association_missing:${family}:${guide.guideRevision}`)
+    return `PRODAT:D:97A:UN:${guide.associationAssignedCode}`
   }
-  if (family === 'CONTRL') return 'CONTRL:2:2:UN:EDIEL2'
+  if (family === 'APERAK') {
+    return aperakVersionFamily(sourceMessageFamily) === 'PRODAT'
+      ? `APERAK:D:96A:UN:${selectedVersion}`
+      : `APERAK:D:04A:UN:${selectedVersion}`
+  }
+  if (family === 'CONTRL') return `CONTRL:2:2:UN:${selectedVersion}`
   if (family === 'UTILTS' || family === 'UTILTS_ERR') return `UTILTS:D:02B:UN:${selectedVersion}`
   return `${family}:${selectedVersion}`
-}
-
-function previousRuntimeVersion(params: {
-  family: string
-  guideFamily: EdielGuideFamily
-  current: ReturnType<typeof resolveAuthoritativeEdielGuide>
-  associationAssignedCode?: string | null
-}): string | null {
-  const previous = AUTHORITATIVE_EDIEL_GUIDES
-    .filter((guide) => {
-      if (guide.family !== params.guideFamily) return false
-      if (!guide.effectiveTo || guide.effectiveTo >= params.current.effectiveFrom) return false
-      if (params.associationAssignedCode && guide.associationAssignedCode !== params.associationAssignedCode) return false
-      return true
-    })
-    .sort((a, b) => String(b.effectiveTo).localeCompare(String(a.effectiveTo)))[0]
-  if (!previous) return null
-  const previousVersion = runtimeVersionForGuide(params.family, previous)
-  const currentVersion = runtimeVersionForGuide(params.family, params.current)
-  return previousVersion === currentVersion ? null : previousVersion
 }
 
 /**
  * Source-controlled, effective-dated Ediel version selection.
  *
- * Runtime selection must never read route defaults or mutable DB message-rule
- * rows. Missing or ambiguous guide coverage throws instead of guessing latest.
- * APERAK is never a standalone version family: it must be resolved from the
- * message family being acknowledged.
+ * Versions are read from the Ediel rule registry (category version): PRODAT-VERSION-SAND,
+ * PRODAT-VERSION-MOTTAG, UTILTS-VERSION and CONTRL-VERSION. Runtime selection never reads
+ * route defaults or mutable DB message-rule rows, and has no date comparisons of its own.
+ * Missing or ambiguous coverage throws instead of guessing latest. APERAK is never a
+ * standalone version family: it must be resolved from the message family being acknowledged.
  */
 export function selectRulebookVersion(input: {
   family: string | null | undefined
@@ -111,30 +105,33 @@ export function selectRulebookVersion(input: {
 
   const referenceDate = input.referenceDate?.trim() || stockholmIsoDate(input.asOf ?? new Date())
   const associationAssignedCode = family === 'APERAK'
-    ? aperakAssociationForSource(input.sourceMessageFamily)
+    ? edielSendVersion(aperakVersionFamily(input.sourceMessageFamily), referenceDate)
     : null
-  const guide = resolveAuthoritativeEdielGuide({
-    family: guideFamily,
-    referenceDate,
-    associationAssignedCode,
-  })
-  const selectedVersion = runtimeVersionForGuide(family, guide)
-  const previousVersion = previousRuntimeVersion({
-    family,
-    guideFamily,
-    current: guide,
-    associationAssignedCode,
-  })
-  const acceptedVersions = [...new Set([selectedVersion, previousVersion].filter((value): value is string => Boolean(value)))]
+  const acceptance = resolveEdielGuideAcceptance({ family: guideFamily, referenceDate, associationAssignedCode })
+  const guide = acceptance.current
+  const selectedVersion = runtimeVersionForGuide(family, guide, referenceDate)
+  const acceptedVersions = [...new Set(acceptance.acceptedInbound.map((accepted) => runtimeVersionForGuide(family, accepted, referenceDate)))]
+  const previousVersion = acceptedVersions.find((version) => version !== selectedVersion) ?? null
+  const prodatScoped = family === 'PRODAT' || (family === 'APERAK' && aperakVersionFamily(input.sourceMessageFamily) === 'PRODAT')
 
   return {
     selectedVersion,
     previousVersion,
     acceptedVersions,
-    messageTypeToken: messageTypeTokenFor(family, selectedVersion, input.sourceMessageFamily),
+    messageTypeToken: messageTypeTokenFor(family, guide, selectedVersion, input.sourceMessageFamily),
     guideRevision: guide.guideRevision,
     effectiveFrom: guide.effectiveFrom,
     effectiveTo: guide.effectiveTo,
     sourceDocument: guide.documentName,
+    inboundVersionRule: prodatScoped ? prodatInboundVersionRule(referenceDate) : null,
   }
+}
+
+/**
+ * Regelregistrets beslut om versionen (UNH/S009/0057, fält 312) i ett mottaget PRODAT
+ * eller PRODAT-APERAK vid mottagningsdagen (PRODAT-VERSION-MOTTAG). Utfallet fail bär
+ * regelns vidFel (ERC 42, A904 312); i läge logg loggas beslutet men styr inte behandlingen.
+ */
+export function prodatInboundVersionDecision(input: { version: string | null | undefined; referenceDate: string }): RegelResultat {
+  return evaluateRule('PRODAT-VERSION-MOTTAG', { version: String(input.version ?? '').trim().toUpperCase() }, `${input.referenceDate}T12:00:00Z`)
 }

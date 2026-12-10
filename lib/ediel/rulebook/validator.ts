@@ -44,6 +44,7 @@ import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPol
 import { usesUtiltsAperakProfile } from '@/lib/ediel/aperakEngine'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
+import { edielSendVersion, edielVersionFamilyForAssociation, prodatInboundVersionRule } from '@/lib/ediel/rulebook/guideRegistry'
 import type { RegistryRulePackSnapshot } from '@/lib/ediel/rulebook/fieldRuleRegistry'
 import {
   validateRulebookMessage as validateLegacyRulebookMessage,
@@ -277,14 +278,14 @@ function associationAssignedCodeForPolicy(input: {
     if (input.family !== 'APERAK') return null
 
     const sourceFamily = normalize(input.sourceMessageFamily)
-    if (sourceFamily === 'PRODAT') return 'E2SE6A'
-    if (usesUtiltsAperakProfile(sourceFamily)) return 'E5SE5A'
+    // Versionen ur regelregistret (PRODAT-VERSION-SAND, UTILTS-VERSION) vid referensdagen.
+    if (sourceFamily === 'PRODAT') return edielSendVersion('PRODAT', input.referenceDate)
+    if (usesUtiltsAperakProfile(sourceFamily)) return edielSendVersion('UTILTS', input.referenceDate)
 
     // Inbound APERAK and raw-payload preflight do not necessarily carry our
     // internal source metadata. The actual UNH association is still sufficient
     // to select the source-bound guide. Legacy 16B is deliberately not accepted.
-    if (provided === 'E2SE6A') return 'E2SE6A'
-    if (provided === 'E5SE5A') return 'E5SE5A'
+    if (provided && edielVersionFamilyForAssociation(provided, input.referenceDate)) return provided
     throw new Error(`canonical_aperak_source_profile_required:${sourceFamily || provided || 'missing'}`)
   }
 
@@ -318,8 +319,7 @@ function assertAckFamilyRuntimeVersion(input: {
 
   let sourceFamily = normalize(input.sourceMessageFamily)
   if (input.family === 'APERAK' && !sourceFamily) {
-    if (provided === 'E2SE6A') sourceFamily = 'PRODAT'
-    if (provided === 'E5SE5A') sourceFamily = 'UTILTS'
+    sourceFamily = edielVersionFamilyForAssociation(provided, input.referenceDate) ?? ''
   }
 
   const selection = selectRulebookVersion({
@@ -332,8 +332,8 @@ function assertAckFamilyRuntimeVersion(input: {
     normalizeIdentifier(selection.selectedVersion),
     normalizeIdentifier(input.policy.guide.guideRevision),
     normalizeIdentifier(input.policy.guide.associationAssignedCode),
-    ...(input.family === 'APERAK' && usesUtiltsAperakProfile(sourceFamily) ? ['E5SE5A'] : []),
-    ...(input.family === 'APERAK' && sourceFamily === 'PRODAT' ? ['E2SE6A'] : []),
+    ...(input.family === 'APERAK' && usesUtiltsAperakProfile(sourceFamily) ? [edielSendVersion('UTILTS', input.referenceDate)] : []),
+    ...(input.family === 'APERAK' && sourceFamily === 'PRODAT' ? prodatInboundVersionRule(input.referenceDate).versioner : []),
   ].filter(Boolean))
 
   if (!accepted.has(provided)) {

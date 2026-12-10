@@ -1,4 +1,5 @@
-import {addCanonicalCalendarDays} from '@/lib/ediel/rulebook/deadlinePolicy'
+import {addCalendarDays} from '@/lib/time/stockholm'
+import {param} from '@/lib/ediel/rules/registry'
 
 export type ObligationKind = 'supplier_method_notice' | 'physical_method_completion' | 'esco_reporting_start'
 export type ObligationAssessment = Readonly<{
@@ -28,8 +29,11 @@ function day(value:unknown):value is string {
 }
 
 function addDays(value:string,count:number):string|null {
-  try{const result=addCanonicalCalendarDays(value,count);return day(result)?result:null}catch{return null}
+  try{const result=addCalendarDays(value,count);return day(result)?result:null}catch{return null}
 }
+
+/** Nätets frist för besked om ändrad mätmetod, ur regelregistret (Z06F-MATMETOD-FRIST, TF-15). */
+const methodNoticeDays=(receiptDay:string):number=>param('Z06F-MATMETOD-FRIST','langd',`${receiptDay}T12:00:00Z`)
 
 function assessment(kind:ObligationKind,status:ObligationAssessment['status'],missing:string[]=[],dueDay:string|null=null,
   basis:ObligationAssessment['basis']=null):ObligationAssessment {
@@ -46,7 +50,7 @@ export function assessSupplierMethodNotice(input:{completeReceiptDay:string|null
   const missing=[...(input.changeRequired!==true?['method_change_applicability_required']:[]),
     ...(!day(input.completeReceiptDay)?['complete_request_receipt_day_required']:[])]
   if(missing.length)return assessment(kind,'held',missing)
-  const due=addDays(input.completeReceiptDay!,40)
+  const due=addDays(input.completeReceiptDay!,methodNoticeDays(input.completeReceiptDay!))
   return due?assessment(kind,'monitored_date',[],due,'source_outer_date'):assessment(kind,'held',['date_arithmetic_out_of_range'])
 }
 
@@ -59,7 +63,7 @@ export function assessPhysicalMethodCompletion(input:{completeReceiptDay:string|
     ...(!day(input.completeReceiptDay)?['complete_request_receipt_day_required']:[]),
     ...(input.statedStartDay!==null&&!day(input.statedStartDay)?['stated_start_day_invalid']:[])]
   if(missing.length)return assessment(kind,'held',missing)
-  const ordinary=addDays(input.completeReceiptDay!,40)
+  const ordinary=addDays(input.completeReceiptDay!,methodNoticeDays(input.completeReceiptDay!))
   if(!ordinary)return assessment(kind,'held',['date_arithmetic_out_of_range'])
   const due=input.statedStartDay&&input.statedStartDay>ordinary?input.statedStartDay:ordinary
   return assessment(kind,'monitored_date',[],due,'source_outer_date')

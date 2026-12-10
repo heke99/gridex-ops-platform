@@ -8,9 +8,9 @@ const policy=(subtype='F')=>resolveCanonicalEdielPolicy({family:'PRODAT',message
 const message=(date='202612312300',alphabet:readonly string[]=alphabets[0]):EdielMessageRow=>({...source(raw([...head(),line('1','735123456789012345',undefined,'9'),
  ['DTM',['157',date,'203']],...characteristic('Z13','E64'),...characteristic('Z04','Z04')],'Z09',alphabet),'Z09'),direction:'outbound',message_sent_at:'2026-10-15T09:00:00Z'})
 describe('source-validity-day metering-method watch',()=>{
- it('uses frozen HB197–199 forty calendar days from own Z09 validity, never SMTP',()=>{
+ it('uses the registry forty calendar days (Z06F-MATMETOD-FRIST) from own Z09 validity, never SMTP',()=>{
   expect(prepareEdielMeteringMethodExpectationPlan(message(),policy())).toMatchObject({ruleId:'TM-METHOD40',offset:40,unit:'calendar_days',anchor:'z09_validity_day',
-   validityDay:'2026-12-31',sourceSubtype:'F',expectedCode:'Z06',automaticResendAllowed:false,deadlineSource:{edition:'26A',section:'10.2.1',pages:'198'}})
+   validityDay:'2026-12-31',sourceSubtype:'F',expectedCode:'Z06',automaticResendAllowed:false,deadlineSource:{ruleId:'Z06F-MATMETOD-FRIST',matrisId:['R-Z09F-216-001','TF-15']}})
   expect(EDIEL_METERING_METHOD_EXPECTATION_CONSTRAINTS.constraint.anchor).toBe('validity_date_from_Z09_F_or_G')
  })
  it('preserves the same admitted policy projection with alternate UNA',()=>{
