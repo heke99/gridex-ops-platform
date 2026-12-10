@@ -17,3 +17,16 @@ describe('mottagen UTILTS-ERR utan 531 mäts som 41/531 (läge logg)',()=>{
   expect(periodAt('UTILTS-MOTT-ERR-531-SAKNAS',at).lage).toBe('logg')
  })
 })
+
+const mättRegel=(raw:string,id:string)=>utiltsRegisterKontroll({rawPayload:raw,messageCode:'ERR',at}).loggade.filter(m=>m.ruleId===id)
+describe('mottagen UTILTS-ERR: 528 och 529 (läge logg)',()=>{
+ it('528 annat än 41 mäts som 42/528',()=>{
+  expect(mättRegel(err("STS+E01::260+41+E10::260'"),'UTILTS-MOTT-ERR-528-KOD')).toEqual([])
+  expect(mättRegel(err("STS+E01::260+39+E10::260'"),'UTILTS-MOTT-ERR-528-KOD')).toEqual([expect.objectContaining({erc:'42',falt:'528',varde:'39'})])
+ })
+ it('saknad RFF+TN mäts som 41/529',()=>{
+  const ok=err("STS+E01::260+41+E10::260'")
+  expect(mättRegel(ok,'UTILTS-MOTT-ERR-529-SAKNAS')).toEqual([])
+  expect(mättRegel(ok.replace("RFF+TN:ORIG1'\n",''),'UTILTS-MOTT-ERR-529-SAKNAS')).toEqual([expect.objectContaining({erc:'41',falt:'529'})])
+ })
+})

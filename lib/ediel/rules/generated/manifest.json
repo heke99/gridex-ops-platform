@@ -82,8 +82,8 @@
     },
     {
       "fil": "falt.utilts-err.01.json",
-      "regler": 64,
-      "sha256": "77b05812cb9ca5b592641bb6b870aefdcc03884356656d6ba29baef7ddd6beba"
+      "regler": 62,
+      "sha256": "46ae63b2f36ca0af8e255bea44d94c1c668d8b3f4dea5c16586ce8c76acd0d2d"
     },
     {
       "fil": "frist.prodat.01.json",
@@ -228,7 +228,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "ecdf8ead626640fccf467c191707a9d577b846fbe64faa3c045b0a8d26c3f449"
+      "sha256": "c7cae108a03ce967415a31674163aa6cbd53c7b4051fc855862bc19ff50de921"
     }
   ],
   "generator": {
@@ -252,16 +252,16 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35109,
+    "antal": 35107,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
-      "ankare": 8413,
+      "ankare": 8411,
       "befintligt_id": 26696
     },
-    "matrisrader": 39925,
+    "matrisrader": 39923,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22333,
+      "falt": 22331,
       "frist": 16,
       "kodlista": 1477,
       "kvittens": 1048,
@@ -272,7 +272,7 @@
       "BESLUT": 70,
       "GRIDEX": 963,
       "HÄRLEDD": 7546,
-      "KÄLLA": 31338,
+      "KÄLLA": 31336,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4252
@@ -1652,8 +1652,16 @@
       "regel": "UTILTS-MOTT-206-SVENSK-OFFSET"
     },
     {
+      "matrisId": "FK-U-F-067-1-12/ERR",
+      "regel": "UTILTS-MOTT-ERR-528-KOD"
+    },
+    {
       "matrisId": "FK-U-F-067-1-13/ERR",
       "regel": "UTILTS-MOTT-ERR-531-SAKNAS"
+    },
+    {
+      "matrisId": "FK-U-F-068-1-04/ERR",
+      "regel": "UTILTS-MOTT-ERR-529-SAKNAS"
     },
     {
       "matrisId": "VD01-CAL",
