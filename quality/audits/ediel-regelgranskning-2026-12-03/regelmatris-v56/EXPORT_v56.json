@@ -1,0 +1,135 @@
+{
+ "versions_id": "regelmatris-v56-omg21-8c72e1f31b3e",
+ "version": "regelmatris v56, omgång 21",
+ "skapad": "2026-12-10",
+ "last": false,
+ "status": "väntar på granskning",
+ "kalla": {
+  "bas": {
+   "versions_id": "regelmatris-v55-omg20-271b3b3921d6",
+   "fil": "quality/sources/ediel-regelmatris-v55/regler_v55.jsonl.gz",
+   "sha256": "271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971"
+  },
+  "fynd": [
+   "regelmatris-v55/AGARBESLUT_v55.md (Ä4, Ä12, Ä13)",
+   "spår 6a och 6b (avvikelser, se GRANSKNING_v56.md)",
+   "regelmatris-v55/GRANSKNING_v55.md (C-1, C-4, C-5, D-5, D-9; C-2 = Ä12)"
+  ],
+  "bygge": "python3 -I quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v56/bygg_v56.py [--kontrollera] [--last]"
+ },
+ "filer": {
+  "regler_v56.jsonl.gz": {
+   "sha256": "8c72e1f31b3e1694d32456e73336e1b8bfcfcc70934c223bd99ce563f38d4f3f",
+   "byte": 11121328,
+   "rader": 49914
+  },
+  "regler_v56_utanfor.jsonl.gz": {
+   "sha256": "66e711a0130ca81bee9369da0e3c47c1439e2601f6e460d0f112d8a0701228e5",
+   "byte": 908738,
+   "rader": 3991
+  },
+  "regler_v56_meta.json": {
+   "sha256": "48904c6e2afbc7fc3159d9f8dfbb89b22071e7d735e16b996c55c1c2ad4773a7",
+   "byte": 1149
+  },
+  "ANDRINGAR_v56.tsv": {
+   "sha256": "5b52bd48646325e6c44b5604de8f5e7a214e5a30028444b855ac6aa5aa01910e",
+   "byte": 239069,
+   "rader": 177
+  },
+  "KONTROLL_v56.md": {
+   "sha256": "259a92a6e8d890ea77c7526994a45f99ee37107589c8cfeba97d40c80f82e85f",
+   "byte": 10614
+  },
+  "README.md": {
+   "sha256": "034a9c71be74d5db92ce1aa0812603320fe808030fb831371ff4d4b55dd1e586",
+   "byte": 4009
+  },
+  "GRANSKNING_v56.md": {
+   "sha256": "db5eec953273483ae1e3e3fc01abe68909a4b8df82fbc39a1e3752050c681a5a",
+   "byte": 8456
+  },
+  "AGARBESLUT_v56.md": {
+   "sha256": "2d8893f4a55c17335721563d3ba3718a915d524a16bc721ba57f4d846a92ca79",
+   "byte": 1528
+  },
+  "bygg_v56.py": {
+   "sha256": "c1da831ccb83da977aae167422638c1ae328b2aeddb918d1508a90bb7660f207",
+   "byte": 20525
+  },
+  "v56_rattelser.py": {
+   "sha256": "83748f502ff1f77ba048610f123eb5a1821b2f9431914bb856084b82d356d97e",
+   "byte": 40430
+  },
+  "v56_kontroller.py": {
+   "sha256": "ed5f9cbe6fbad15a5f359b1e1f5f035dad10d9669080ea20aae3b2b2ef808eb9",
+   "byte": 26003
+  }
+ },
+ "kontroller": {
+  "inga_omojliga_intervall": 0,
+  "inga_26A_utan_slutdatum": 0,
+  "e2se6a_och_s17_utan_slutdatum": 0,
+  "radens_eget_fonster": 0,
+  "ingen_kontroll_och_erc_41_42": 0,
+  "kolumn_och_regel_samstammiga": 0,
+  "unika_id": 0,
+  "varje_rad_har_kalla": 0,
+  "giltig_till_ej_null": 0,
+  "inga_utanfor_i_exporten": 0,
+  "varje_andring_har_post": 0,
+  "varje_post_har_kalla_och_fynd": 0,
+  "sistahand_fore_2027_07_01": 0,
+  "s19_fore_2027_04_01": 0,
+  "hanvisning_till_flyttad_rad": 0,
+  "n07_en_period_per_rad": 0,
+  "profil_e2se6a_efter_overgang": 0,
+  "p26_exempel_e2se6a_slutar": 0,
+  "a904_260_enhetlig": 0,
+  "flytt_skydd": 0,
+  "tackning_fran_2027_04_01": 0,
+  "s19_variant_fore_2027_04_01": 0,
+  "s19_meddelande_fore_2027_04_01": 0,
+  "versionsval_26a_efter_overgang": 0,
+  "utgava_27a_fore_2027_04_01": 0,
+  "aktuell_profil_e2se6a_efter_overgang": 0,
+  "m1_forbehall_i_alla_falt": 0,
+  "utilts_226_utan_felkod": 0,
+  "z04a_260_tackt_fran_2027_04_01": 0,
+  "ingen_kontroll_undantag_kanda": 0,
+  "bedomning_26a_fullstandig": 0,
+  "z04a_alltid_emot_april_juni": 0,
+  "z04a_260_anvisad_april_juni": 0,
+  "b4_grund_enligt_a12": 0,
+  "blandade_perioder_juli_2027": 0,
+  "z04a_bilat_clarification_delad": 0,
+  "utilts_313_saknas_ej_fel": 0,
+  "utilts_citat_avser_faltet": 0
+ },
+ "kontroller_v56": [
+  "z04a_alltid_emot_april_juni",
+  "z04a_260_anvisad_april_juni",
+  "b4_grund_enligt_a12",
+  "blandade_perioder_juli_2027",
+  "z04a_bilat_clarification_delad",
+  "utilts_313_saknas_ej_fel",
+  "utilts_citat_avser_faltet"
+ ],
+ "kontroller_ok": true,
+ "facit": {
+  "fil": "regler_v56.jsonl.gz",
+  "ta_med": [
+   "KÄLLA",
+   "HÄRLEDD",
+   "BESLUT",
+   "GRIDEX",
+   "LUCKA"
+  ],
+  "ta_inte_med": [
+   "INFO",
+   "PROV",
+   "UTANFÖR"
+  ],
+  "regel": "Som v55: generatorn läser bara filerna ovan, kontrollerar sha256 och kräver last: true."
+ }
+}
