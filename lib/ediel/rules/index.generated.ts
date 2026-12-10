@@ -173,13 +173,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '3d7b2e1cd46d63782f96def1864937441d56e0bef94bb7bb46b27d25563c6524'
+export const EDIEL_RULE_EDITION_HASH = '02e1f8aac506da1ac0deba3be53bd54b48934787b01d495e8556ab46ee210738'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = 'ef3f4fe312d1d55bfc7aa069f1a7195a4b15513e8c6932c1a19508217e981a14'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '062cdb23c869e9f39314cdeaa9b73c1b1cac156a73ed43882470d7b63361daf1'
+export const EDIEL_RULE_FULL_DATA_HASH = 'e78bb029956a7a30fa63b54c2af7917ddcca3968d076a53bb76a26c7969c4d9f'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '38a23c6b6571b0118ec9e0b97f9b3da08999c28ca6651a6946dee453332832a0'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'b1e5c55ede7692cc18a90d4eb3546fd654f50177138fecab8d88d42402d1ff13'

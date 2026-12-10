@@ -76,6 +76,6 @@ export default defineRule({
       lage: 'logg',
     },
   ],
-  vidFel: { typ: 'ERC', kod: '42', beskrivning: 'ERC 42 med A904 227: Felaktigt Kund-id <värde>' },
+  vidFel: { typ: 'ERC', kod: '42', beskrivning: 'ERC 42 med A904 227: Felaktigt kund-id <värde>' },
   alias: ['err:V2-227', 'err:C1-SE2'],
 })
