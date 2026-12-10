@@ -164,7 +164,7 @@ describe('one tokenization per received interchange', () => {
     const s1 = edifactTokenizerStats(raw)
     // S2: selected syntax for the technical receipt, the runtime syntax and the CONTRL render.
     const row = { raw_payload: raw, message_family: 'PRODAT', message_code: 'Z04', status: 'received', syntax_check_status: 'not_checked',
-      validation_report: {}, failure_reason: null }
+      validation_report: {}, failure_reason: null } as unknown as Parameters<typeof validateEdifactSyntax>[0]
     withActiveInboundServiceRejections(validateEdifactSyntax(row), raw)
     validateEdifactSyntax(row)
     renderContrl2Ediel2({ source: { rawPayload: raw }, outcome: 'positive' })
