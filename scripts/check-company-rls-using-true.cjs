@@ -29,7 +29,7 @@
 const fs = require('fs')
 const path = require('path')
 
-const MAX_EXCEPTIONS_CEILING = 72
+const MAX_EXCEPTIONS_CEILING = 51
 const CLIENT_ROLES = ['authenticated', 'anon', 'public']
 const READ_COMMANDS = new Set(['ALL', 'SELECT'])
 const KNOWN_REASONS = new Set(['restrictive_company_guard'])
