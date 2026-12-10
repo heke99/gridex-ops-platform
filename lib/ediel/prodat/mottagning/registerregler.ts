@@ -17,7 +17,7 @@
 
 import { segmentComposite, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
-import { prodatFieldDiagnostic } from '@/lib/ediel/prodat/prodatFieldDiagnostic'
+import { PRODAT_A903_KODER, prodatApplicationDiagnostic, prodatFieldDiagnostic } from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import { prodatRegisterTokens } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatRegisterGroups, type ProdatRegisterGroup } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { evaluateRule, periodAt, rulesForStage, type RegelResultat } from '@/lib/ediel/rules/registry'
@@ -215,9 +215,22 @@ function regelIssue(rule: Regel, resultat: RegelResultat, input: MottagningsInpu
   const falt = String(resultat.utfall.detalj?.falt ?? '')
   const varde = resultat.utfall.detalj?.varde ?? ''
   const vidFel = rule.vidFel
+  const grupp = omfang.grupp
+  // E-A903-KODER: huvudvägen ger ERC 40 med A903 ur regelns vidFel (100–110), inte bara 109.
+  if (vidFel.typ === 'A903' && resultat.period.lage === 'aktiv' && vidFel.kod && PRODAT_A903_KODER.includes(vidFel.kod)) {
+    return {
+      severity: 'error',
+      blocking: true,
+      code: 'EDIEL_RULE_APPLICATION_ERROR',
+      title: 'PRODAT-meddelandet kan inte behandlas enligt regelregistret',
+      description: `${rule.id} (utgåva ${resultat.editionHash}, matris ${resultat.period.matrisId.join(', ')}): A903 ${vidFel.kod}. ${vidFel.beskrivning}`,
+      fieldPath: String(evaluatePeriodParam(rule, input.at, 'plats') ?? ''),
+      prodatDiagnostic: prodatApplicationDiagnostic(vidFel.kod, { rawSegments: input.rawSegments, una, code: input.code },
+        grupp ? grupp.segments.map((s) => s.raw) : [], `EDIEL-RULE:${rule.id}`, grupp ? grupp.lineIndex : undefined, grupp ? 'object' : 'header'),
+    }
+  }
   const kod = vidFel.typ === 'ERC' ? (vidFel.kod ?? '42') : null
   if (resultat.period.lage !== 'aktiv' || (kod !== '41' && kod !== '42')) return null
-  const grupp = omfang.grupp
   return {
     severity: 'error',
     blocking: true,
