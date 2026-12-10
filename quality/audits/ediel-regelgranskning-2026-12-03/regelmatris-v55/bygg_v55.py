@@ -411,9 +411,10 @@ def skriv_alla(tmp, args, ut, utanfor, utanfor_nya, logg, indata, kontroller, al
         'N16': 'Lagdatum 2027-01-01 efter radvis kontroll (%d av %d).' % (len(N16_2027), len(N['N16'])),
         'N17': 'Prövade radvis: nätets mottagningsrelevanta skyldigheter behållna och märkta.',
         'N18': 'Märkta som nätets sändinnehåll med Gridex del; EIFS-D-11-18-009 (anvisad elleverantör) undantagen (granskare B).',
-        'N19': 'Märkta som nätets krav med Gridex del.', 'N20': 'OM-01 och Z09B-ESETT-DAILY-14-HANDBOOK behållna; övriga flyttade.',
+        'N19': 'Märkta som nätets krav med Gridex del.', 'N20': 'OM-01, Z09B-ESETT-DAILY-14-HANDBOOK och ST-10 behållna (ST-10 efter granskare B); övriga flyttade.',
         'N21': 'Regeltexten säger Z14N: – (utelämna).', 'N22': 'giltig_fran 2027-01-01 (via N16).',
         'D35': 'Tre nya regler för kvittensens version; N27-11 gäller från 2027-04-01. APERAK-versionen för ett E2SE6A-original under övergången är obestyrkt tills motpartsprov VD-02 är kört (granskare B).',
+        'GRANSKNING-B': 'Granskare B av v55 (B-9): V33-AK-E73-OK citerar BGM 312 och ERC 100 ur U 25.A-5.',
         'BESLUT-2026-12-07': 'Ägarbeslut 2026-12-07: fält 260 från 2027-07-01 (5 rader BESLUT) och S/MIME för UTILTS (ny BESLUT-rad).',
     }
     for f, ids in per_fynd_rader.items():

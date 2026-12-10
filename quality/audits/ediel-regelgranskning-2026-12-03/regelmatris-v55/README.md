@@ -2,16 +2,16 @@
 
 Omgång 20 är steg 5 i rättningsplanen (`../rattningsplan-2026-12-07/RATTNINGSPLAN.md`). Den rättar matrisfynden M1–M11 (`../jamforelse-main-2137cb87/MATRIS_ANMARKNINGAR.md`) och N01–N22 (`../granskning-main-f7d0e58/GRANSKNING_EGNA_DOKUMENT.md`) i byggmatris v54, och avgör kvittensens version under övergången 2027-04-01–04-14 (D35). Rättelserna efter granskningen av PR #1338 är införda. Allt är dokumentarbete: ingen produktionskod och ingen sändning.
 
-Versions-id: `regelmatris-v55-omg20-7b8c5a93b0fc`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
+Versions-id: `regelmatris-v55-omg20-9395bc868569`. Status: **väntar på granskning** (`last: false` i `EXPORT_v55.json`). Alla automatiska kontroller: **OK** (se `KONTROLL_v55.md`).
 
 ## Filer
 
 | Fil | Innehåll |
 |---|---|
-| `regler_v55.jsonl.gz` | Matrisen, en post per rad (49933 rader). Samma fält som v54 plus `utgava`, `ansvar`, `gridex_del`, `hantering` och `andringar_v55`. |
-| `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (3969 rader, varav 491 flyttade i omgång 20). |
+| `regler_v55.jsonl.gz` | Matrisen, en post per rad (49911 rader). Samma fält som v54 plus `utgava`, `ansvar`, `gridex_del`, `hantering` och `andringar_v55`. |
+| `regler_v55_utanfor.jsonl.gz` | Arkivet UTANFÖR (3991 rader, varav 513 flyttade i omgång 20). |
 | `regler_v55_meta.json` | Metadata och fältbeskrivning. |
-| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32243 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
+| `ANDRINGAR_v55.tsv` | En ändringspost per rad och fält: rad-id, fynd-id, fält, före, efter, motiv, källa och citat (32290 poster). `null` betyder att värdet saknades (null i v54 eller ny rad). Listor skrivs som JSON. |
 | `KONTROLL_v55.md` | De automatiska kontrollerna och räknetalen. |
 | `EXPORT_v55.json` | Export med versions-id, källa och sha256 per fil. Facit för generatorn i steg 6. |
 | `bygg_v55.py` | Bygget: läser indata, anropar modulerna och skriver utdata. Samma indata ger samma utdata och sha256. |
@@ -41,13 +41,13 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 |---|---|---|---|
 | BESLUT | 71 | 74 | +3 |
 | GRIDEX | 960 | 963 | +3 |
-| HÄRLEDD | 7673 | 7599 | -74 |
-| INFO | 4522 | 4406 | -116 |
+| HÄRLEDD | 7673 | 7600 | -73 |
+| INFO | 4522 | 4383 | -139 |
 | KÄLLA | 31934 | 31727 | -207 |
 | LUCKA | 7 | 8 | +1 |
 | PROV | 5128 | 5156 | +28 |
-| **Summa** | **50295** | **49933** | **-362** |
-| UTANFÖR (arkivet) | 3478 | 3969 | +491 |
+| **Summa** | **50295** | **49911** | **-384** |
+| UTANFÖR (arkivet) | 3478 | 3991 | +513 |
 
 ## Ändrade rader per fynd
 
@@ -56,14 +56,14 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | M1 | 70 | Formatfel i 7111 ger negativt CONTRL, inte APERAK 41/242, i alla fält. Övriga avsteg i raden står kvar. |
 | M2 | 11 | Fält 316: kontroll frivillig, 41/316 tillåtet. |
 | M3 | 1 | Kolumnerna Förväntat källutfall och ERC samma som regeln (41/225 tillåtet). |
-| M4 | 128 | Prövade radvis med skydden; rader utan skydd flyttade till UTANFÖR. |
+| M4 | 130 | Prövade radvis med skydden; rader utan skydd flyttade till UTANFÖR. |
 | M5 | 20 | Behållna och märkta: AI- och BI-listan läses och kontrolleras av Gridex. |
 | M6 | 579 | Märkta `hantering` = manuell (E74/S07). |
 | M7 | 140 | Märkta `ansvar` = nätet; mottagarregeln står kvar. |
 | M8 | 38 | Nätets frist skild från Gridex bevakning; helgflytt i tredagarsfristerna. |
 | M9 | 42 | Prövade radvis med skydden; rader utan skydd flyttade till UTANFÖR. |
 | M10 | 0 | Ingen matrisändring (namnrymd `mp:` i registret, steg 6). |
-| M11 | 413 | Prövade radvis: rader utan Gridex del flyttade, övriga behållna. Elva mätvärdesrader som Gridex tar emot behållna efter granskare B. |
+| M11 | 436 | Prövade radvis: rader utan Gridex del flyttade, övriga behållna. Elva mätvärdesrader som Gridex tar emot behållna efter granskare B. |
 | N01 | 721 | Kontroll frivillig i fältkatalogen; båda utfallen tillåtna (inklusive samma mönster i sändrader). |
 | N02 | 22 | Som M2. |
 | N03 | 18 | Grå O-fält: saknat ger aldrig avvisning, felaktigt får ge 42. |
@@ -75,19 +75,20 @@ Bygg om från repots rot: `python3 -I quality/audits/ediel-regelgranskning-2026-
 | N09 | 8 | null blev tom sträng. |
 | N10 | 38 | 2026-04-01–2027-03-31. |
 | N11 | 35 | Slutdatum 2027-03-31 för E2SE6A (radens eget fönster för S17); APERAK-versionens rader delade eller angivna för båda utgåvorna (granskare B). |
-| N12 | 10948 | 26.A-rader och rader som kräver E2SE6A/S17 har slutdatum; oförändrade avsnitt gäller i båda utgåvorna, med 27.A-fältkatalogens citat per fält; lucka för energidelning. Granskare B: E2SE6A i kolumner anges för båda utgåvorna; T-02, BYGG-P-02 och P-21 får en rad från 2027-04-01. |
+| N12 | 10960 | 26.A-rader och rader som kräver E2SE6A/S17 har slutdatum; oförändrade avsnitt gäller i båda utgåvorna, med 27.A-fältkatalogens citat per fält; lucka för energidelning. Granskare B: E2SE6A i kolumner anges för båda utgåvorna; T-02, BYGG-P-02 och P-21 får en rad från 2027-04-01. |
 | N13 | 10 | S17 januari–mars, S19 från 2027-04-01. |
 | N14 | 17 | Sistahand från 2027-07-01; felkoden för fält 260 enhetlig (ERC 42, A904 260). |
 | N15 | 9 | Lagdatum satta. |
 | N16 | 39 | Lagdatum 2027-01-01 efter radvis kontroll (39 av 59). |
 | N17 | 29 | Prövade radvis: nätets mottagningsrelevanta skyldigheter behållna och märkta. |
 | N18 | 79 | Märkta som nätets sändinnehåll med Gridex del; EIFS-D-11-18-009 (anvisad elleverantör) undantagen (granskare B). |
-| N19 | 18 | Märkta som nätets krav med Gridex del. |
-| N20 | 7 | OM-01 och Z09B-ESETT-DAILY-14-HANDBOOK behållna; övriga flyttade. |
+| N19 | 17 | Märkta som nätets krav med Gridex del. |
+| N20 | 4 | OM-01, Z09B-ESETT-DAILY-14-HANDBOOK och ST-10 behållna (ST-10 efter granskare B); övriga flyttade. |
 | N21 | 3 | Regeltexten säger Z14N: – (utelämna). |
 | N22 | 3 | giltig_fran 2027-01-01 (via N16). |
 | D35 | 4 | Tre nya regler för kvittensens version; N27-11 gäller från 2027-04-01. APERAK-versionen för ett E2SE6A-original under övergången är obestyrkt tills motpartsprov VD-02 är kört (granskare B). |
 | BESLUT-2026-12-07 | 6 | Ägarbeslut 2026-12-07: fält 260 från 2027-07-01 (5 rader BESLUT) och S/MIME för UTILTS (ny BESLUT-rad). |
+| GRANSKNING-B | 1 | Granskare B av v55 (B-9): V33-AK-E73-OK citerar BGM 312 och ERC 100 ur U 25.A-5. |
 
 ## Rader som flyttas till UTANFÖR
 
@@ -183,8 +184,18 @@ Rader där Gridex är aktör eller som har skyddad nivå behålls utan märkning
 | M11 | provsteg för rollen nätägare (testaktör); hela provfallet GT-U5.3.1 flyttas | 3 |
 | M11 | provsteg för rollen nätägare (testaktör); hela provfallet GT-U5.3.1b flyttas | 1 |
 | N17 | ingen Gridex del: nätets, BRP:s eller annan rolls egen skyldighet eller beskrivning | 1 |
-| N20 | eSetts och BRP:s registrering utan Gridex del | 2 |
+| N20 | eSetts och BRP:s registrering utan Gridex del | 1 |
 | N20 | Gasmarknaden ligger utanför första etappen | 1 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U1.5.1BA flyttas | 2 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U1.6.1BA flyttas | 2 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U1.6.2BA flyttas | 3 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.5.1BA flyttas | 2 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.5.2BA flyttas | 2 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.6.1BA flyttas | 2 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.6.2BA flyttas | 2 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.6.3BA flyttas | 3 |
+| M11 | provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.6.4BA flyttas | 3 |
+| M11 | provsteg för rollen nätägare (testaktör); hela provfallet GT-U5.4.1 flyttas | 2 |
 | M11 | AGT-fall där elnätsföretaget är aktör under test; alla steg gäller testaktören, som i AT-fallen N9–N12 (R-PRODAT-X-090–093) som redan ligger i UTANFÖR | 4 |
 
 <details><summary>M4: Allmän APERAK 05.B för DELFOR/MSCONS ligger utanför rollerna DDQ och DGI; prövad: ingen skyddad nivå eller skyddsterm (122)</summary>
@@ -673,15 +684,75 @@ Rader där Gridex är aktör eller som har skyddad nivå behålls utan märkning
 
 </details>
 
-<details><summary>N20: eSetts och BRP:s registrering utan Gridex del (2)</summary>
+<details><summary>N20: eSetts och BRP:s registrering utan Gridex del (1)</summary>
 
-`ST-10`, `Z09B-ESETT-RE-REGISTRATION`
+`Z09B-ESETT-RE-REGISTRATION`
 
 </details>
 
 <details><summary>N20: Gasmarknaden ligger utanför första etappen (1)</summary>
 
 `V32-BESLUT-13`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U1.5.1BA flyttas (2)</summary>
+
+`R-UTILTS-X-237`, `R-UTILTS-X-238`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U1.6.1BA flyttas (2)</summary>
+
+`R-UTILTS-X-240`, `R-UTILTS-X-241`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U1.6.2BA flyttas (3)</summary>
+
+`R-UTILTS-X-243`, `R-UTILTS-X-244`, `R-UTILTS-X-245`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.5.1BA flyttas (2)</summary>
+
+`R-UTILTS-X-301`, `R-UTILTS-X-302`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.5.2BA flyttas (2)</summary>
+
+`R-UTILTS-X-304`, `R-UTILTS-X-305`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.6.1BA flyttas (2)</summary>
+
+`R-UTILTS-X-307`, `R-UTILTS-X-308`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.6.2BA flyttas (2)</summary>
+
+`R-UTILTS-X-310`, `R-UTILTS-X-311`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.6.3BA flyttas (3)</summary>
+
+`R-UTILTS-X-313`, `R-UTILTS-X-314`, `R-UTILTS-X-315`
+
+</details>
+
+<details><summary>M11: provsteg för rollen balansansvarig part (testaktör); hela provfallet GT-U2.6.4BA flyttas (3)</summary>
+
+`R-UTILTS-X-317`, `R-UTILTS-516-001`, `R-UTILTS-X-318`
+
+</details>
+
+<details><summary>M11: provsteg för rollen nätägare (testaktör); hela provfallet GT-U5.4.1 flyttas (2)</summary>
+
+`R-UTILTS-X-385`, `R-UTILTS-X-386`
 
 </details>
 
@@ -741,9 +812,9 @@ Behållna rader ur rollfynden:
 
 </details>
 
-<details><summary>N20, märkt (1)</summary>
+<details><summary>N20, märkt (2)</summary>
 
-`Z09B-ESETT-DAILY-14-HANDBOOK`
+`ST-10`, `Z09B-ESETT-DAILY-14-HANDBOOK`
 
 </details>
 

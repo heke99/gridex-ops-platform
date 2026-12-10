@@ -41,6 +41,10 @@ K = {
     'MATNING_MOTTAG': ('EIFS 2025:1 7 kap. 5 § (s. 12)',
                        '"Om mätvärden saknas vid föreskriven rapporteringstidpunkt ska nätföretaget inom en vardag efter det att mätvärdet '
                        'är tillgängligt rapportera korrigerade mätvärden till mottagare enligt 3, 4 och 7 §§."'),
+    'UTILTS_POS_APERAK': ('U 25.A-5 §5 s. 109, 113 och 117',
+                          'U 25-A-5 §5 s. 113: "Kod 312 används för positivt APERAK, dvs endast när de refererade UTILTS-transaktionerna '
+                          'är ok i mottaget UTILTS."; s. 109: "Skickas om SG4/FTX+AAO/C107/4441 Acceptanskoden inte är 100 (="OK")."; '
+                          's. 117: "ERC+100::260\'"'),
     'D35_VD02': ('P 27.A r1 s. 99 och s. 122 (rad P27-AP-UNH0057); U 25.A-5 s. 108 (rad UA-312)',
                  'P27-AP-UNH0057: "Ange APERAK:D:96A:UN:E2SE7A i utgående 27.A-profil. Vid felaktigt original används den förväntade '
                  'profilens version. … Styrk svarsversion och originalkorrelation i separat motpartsprov enligt VD-02."; U 25.A-5 s. 108, '

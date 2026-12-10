@@ -103,8 +103,8 @@ def kor(S):
         motiv = 'N03: grått O-fält. Saknat O-fält ger aldrig avvisning, men felaktigt medskickat innehåll får ge 42 (kontroll frivillig).'
         ny = ('Saknat O-fält ger aldrig avvisning. Felaktigt medskickat innehåll får ge ERC 42 med A904 %s; '
               'positiv APERAK är också tillåten (kontroll frivillig).' % f)
-        if f == '249':
-            ny += ' Datumformatet bör kontrolleras (Bil. 4 s. 121).'
+        if f == '249' and 'Datumformatet bör ändå kontrolleras' not in json.dumps(p, ensure_ascii=False):
+            ny += ' Datumformatet bör kontrolleras (Bil. 4 s. 121).'  # granskare B (B-10): ingen dubblering
         n = logg.ersatt(p, r'Ingen kontroll: grå rad i bilaga 4 (s\.\d+)\.', r'Grå rad i bilaga 4 \1: kontroll frivillig.',
                         'N03', motiv, 'BIL4_DATUM' if f == '249' else 'BIL4')
         n += logg.ersatt(p, r'Saknat eller felaktigt fält ger ingen negativ APERAK\.', ny.replace('\\', '\\\\'),
@@ -203,6 +203,13 @@ def kor(S):
                         'får aldrig ge ERC 42 eller negativt APERAK, och transaktionen går vidare (T 24.A r7 §7.5 s. 37).',
                         'N05', motiv, 'T75', flaggor=re.S)
         kräv(n > 0, 'N05: inget mönster i ' + i)
+        if 'Svk27' in json.dumps(p['kolumner'], ensure_ascii=False):
+            # Granskare B (B-10): raden har öppen fråga Svk27 om att produktlistan kräver fältet för vissa E66-produkter.
+            logg.ersatt(p, r'och transaktionen går vidare \(T 24\.A r7 §7\.5 s\. 37\)\.',
+                        'och transaktionen går vidare (T 24.A r7 §7.5 s. 37). Gäller när fältet är – för den aktuella produkten; '
+                        'för U108Q, UT304Q och UT305Q, där produktlistan anger fältet, se den öppna frågan Svk27 (L-Svk27).',
+                        'N05', motiv + ' Granskare B (B-10): undantaget för produkterna i Svk27 anges.', 'T75',
+                        falt=['kolumner.Mottagarens kontroll'])
 
     # ---------------- N06: avslutande blank ger negativt CONTRL ----------------
     for i in N['N06']:
@@ -226,6 +233,13 @@ def kor(S):
             n += logg.ersatt(p, monster, ny, 'N06', motiv, 'BLANK')
         kräv(n > 0, 'N06: inget mönster i ' + i)
         logg.andra(p, 'kalla_sida', 'T 24.A r7 §2.1.1 s. 12', 'N06', motiv, 'BLANK')
+        # Granskare B (B-10): metadata som hörde till det gamla APERAK-utfallet följer med till ledande blank-provet, inte hit.
+        motiv_b = motiv + ' Granskare B (B-10): dokument, provkoppling och hänvisning till TGT 5.4.1 hörde till APERAK-utfallet.'
+        logg.andra(p, 'kalla_dokument', 'Generella tekniska regler T 24.A r7', 'N06', motiv_b, 'BLANK')
+        logg.andra(p, 'provar_regel', 'okopplad', 'N06', motiv_b, 'BLANK')
+        logg.ersatt(p, r' \| Se TGT 5\.4\.1', '', 'N06', motiv_b, 'BLANK', falt=['testfall'])
+        logg.andra(p, 'kolumner.Regel-ID', '', 'N06', motiv_b, 'BLANK')
+        logg.andra(p, 'kolumner.Officiell källa', '', 'N06', motiv_b, 'BLANK')
         logg.andra(p, 'kalla_citat', K['BLANK'][1], 'N06', motiv, 'BLANK')
         # Nytt prov: ledande blank (syntaktiskt giltigt i an..3, ogiltig kvalificerare)
         ny = original
@@ -805,6 +819,10 @@ def kor(S):
             if fynd == 'N18' and i in N18_EJ:
                 continue
             p = rader[i]
+            if p['sakerhet'] == 'GRIDEX':
+                # Granskare B (B-10): Gridex egna krav märks inte som nätets (samma princip som skyddad nivå i rollfynden).
+                ej_rattade.append((fynd, i, 'granskare B: nivån GRIDEX är Gridex eget krav och märks inte som nätets'))
+                continue
             logg.andra(p, 'ansvar', ansvar, fynd, motiv, kalla_nyckel)
             logg.andra(p, 'gridex_del', gridex_del, fynd, motiv, kalla_nyckel)
 
@@ -843,7 +861,7 @@ def kor(S):
     BEHALL_KRAV = {  # granskarnas uttryckliga krav (PR #1338)
         'M5': set(M_LISTOR['M5']),
         'M11': {'H-7.4.3-03', 'H-7.4.3-04', 'H-7.5.4-04', 'V44-VD08-R09', 'V49-SE-R-AGENT', 'V49-SE-R-SVK-TEST-SVAR'},
-        'N20': {'OM-01', 'Z09B-ESETT-DAILY-14-HANDBOOK'},
+        'N20': {'OM-01', 'Z09B-ESETT-DAILY-14-HANDBOOK', 'ST-10'},  # ST-10: granskare B (B-10), omgång 11 bedömde flytten som fel
     }
     flytt_skal = OrderedDict()   # id -> skäl (för README)
     behallna = OrderedDict()     # id -> (fynd, utfall, skäl)
@@ -934,11 +952,14 @@ def kor(S):
             prov_grupper.setdefault(v_, []).append(i)
     annan_roll_provfall = set()
     for v_, ids_ in prov_grupper.items():
-        if not any(i in beslut_roll for i in ids_):
+        # Granskare B (B-10): också provfall utanför fyndlistorna, när alla steg gäller rollen nätägare eller BRP.
+        if not any(i in beslut_roll for i in ids_) and not all(
+                rader[i]['flik'] == 'Ediel provsteg' and (rader[i]['kolumner'] or {}).get('Roll') in ('nätägare', 'balansansvarig part')
+                for i in ids_):
             continue
         if all(rader[i]['flik'] == 'Ediel provsteg' and (rader[i]['kolumner'] or {}).get('Roll') in ANNAN_ROLL
                and rader[i]['sakerhet'] not in SKYDDAD_NIVA for i in ids_):
-            fynd0 = next(beslut_roll[i][0] for i in ids_ if i in beslut_roll)
+            fynd0 = next((beslut_roll[i][0] for i in ids_ if i in beslut_roll), 'M11')
             for i in ids_:
                 beslut_roll[i] = (fynd0, 'FLYTTA', 'provsteg för rollen %s (testaktör); hela provfallet %s flyttas'
                                   % (rader[i]['kolumner'].get('Roll'), v_), 'AVGRANSNING')
@@ -1347,6 +1368,8 @@ def kor(S):
     SUFFIX = ('-GRIDEX', '-LUCKA', '-SVAR', '-SVAR2', '-EDIEL')
     id_rx = re.compile(r'(?<![\w-])(' + '|'.join(re.escape(i) for i in sorted(flyttade, key=len, reverse=True)) + r')(?![\w-])')
 
+    INTERVALL_RX = re.compile(r'(?<![\w-])([A-Z][A-Z0-9]*-)(\d+)\s*[–-]\s*(?:\1)?(\d+)(?![\w-])')
+
     def hanvisningar(p):
         ref = set()
         for s in SUFFIX:
@@ -1359,6 +1382,13 @@ def kor(S):
             for m in id_rx.finditer(t):
                 if m.group(1) != p['id']:
                     ref.add(m.group(1))
+            # Granskare B (B-10): intervall som "WD-10–WD-17" och "ST-10–11" omfattar alla id i intervallet.
+            for m in INTERVALL_RX.finditer(t):
+                pre, a, b = m.group(1), int(m.group(2)), int(m.group(3))
+                for n_ in range(a, b + 1):
+                    for kand in (pre + str(n_), pre + '%02d' % n_):
+                        if kand in flyttade and kand != p['id']:
+                            ref.add(kand)
         return sorted(ref)
 
     hanvisande = OrderedDict()
@@ -1378,6 +1408,18 @@ def kor(S):
         if p['sakerhet'] == 'PROV' and p['provar_regel'] in flyttade:
             logg.andra(p, 'provar_regel', 'okopplad', fynd,
                        'Provet pekade på %s, som flyttats till UTANFÖR. Provet blir okopplat.' % p['provar_regel'], 'HANVISNING')
+
+    # ---------------- Granskare B (B-9, B-10): citat och 27.A-startdatum ----------------
+    p = rader['V33-AK-E73-OK']
+    motiv = ('Granskare B (B-9): citatet styrkte bara A503; BGM 312 och ERC 100 i positivt UTILTS-APERAK läggs till ur U 25.A-5 '
+             's. 109, 113 och 117 (citat ur raderna U-APERAK-01, U35-0015 och U-DE-117-10).')
+    logg.andra(p, 'kalla_citat', p['kalla_citat'] + ' | ' + K['UTILTS_POS_APERAK'][1], 'GRANSKNING-B', motiv, 'UTILTS_POS_APERAK')
+    logg.andra(p, 'kalla_sida', p['kalla_sida'] + '; ' + K['UTILTS_POS_APERAK'][0], 'GRANSKNING-B', motiv, 'UTILTS_POS_APERAK')
+    p27_utan_start = [i for i, r_ in rader.items() if i not in flyttas and r_['utgava'] == '27.A r1' and not r_['giltig_fran']]
+    for i in p27_utan_start:
+        logg.andra(rader[i], 'giltig_fran', '2027-04-01', 'N12',
+                   'N12 (granskare B, B-10): raden är ur P 27.A r1 (kolumnen utgava) men saknade startdatum. P 27.A r1 gäller från 2027-04-01.',
+                   'E2SE6A_SLUT')
 
     # ---------------- Bygg utdata ----------------
     ut = []
