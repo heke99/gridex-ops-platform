@@ -44,7 +44,10 @@ describe('SQL-spärren för Z03C (G2-Z03C-SPARR)', () => {
     const { db, bodies } = await patchedBodies(MIGRATION, [FUNCTION], ['gridex_switch_cancellations'])
     const body = bodies[FUNCTION]
     expect(body).not.toContain('today>deadline')
-    const predicate = /CASE own->>'reason' WHEN 'Z22' THEN today>=start_day ELSE today>start_day END/.exec(body)
+    // PL/pgSQL läser IF-villkoret fram till första THEN: den bytta raden måste gå att kompilera.
+    const guardLine = body.split('\n').find((line) => line.includes('source_z03_cancellation_calendar_window'))!
+    await db.exec(`SET check_function_bodies = on; CREATE FUNCTION pg_temp.z03c_guard_compiles(own jsonb, today date, start_day date, deadline date) RETURNS jsonb LANGUAGE plpgsql AS $guard$ DECLARE s record; BEGIN ${guardLine} RETURN NULL; END $guard$; SET check_function_bodies = off;`)
+    const predicate = /\(today>start_day OR today=start_day AND own->>'reason' IS NOT DISTINCT FROM 'Z22'\)/.exec(body)
     expect(predicate).not.toBeNull()
     const held = async (reason: string, today: string, start: string) =>
       (await db.query<{ held: boolean }>(`SELECT ${predicate![0]} AS held FROM (SELECT $1::jsonb own, $2::date today, $3::date start_day) x`, [JSON.stringify({ reason }), today, start])).rows[0].held

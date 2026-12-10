@@ -13,7 +13,7 @@ DECLARE
   definition text;
   updated_body text;
   old_window CONSTANT text := 'deadline IS NULL OR today>deadline';
-  new_window CONSTANT text := 'deadline IS NULL OR CASE own->>''reason'' WHEN ''Z22'' THEN today>=start_day ELSE today>start_day END';
+  new_window CONSTANT text := 'deadline IS NULL OR (today>start_day OR today=start_day AND own->>''reason'' IS NOT DISTINCT FROM ''Z22'')';
 BEGIN
   IF function_id IS NULL THEN
     RAISE EXCEPTION 'ediel_z03c_window_prerequisite_missing' USING ERRCODE = '55000';
