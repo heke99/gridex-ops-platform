@@ -104,6 +104,7 @@ import regel_UTILTS_MOTT_511_7143 from './kodlista/UTILTS-MOTT-511-7143'
 import regel_UTILTS_MOTT_ERR_528_KOD from './kodlista/UTILTS-MOTT-ERR-528-KOD'
 import regel_ACK_FRIST_30MIN from './kvittens/ACK-FRIST-30MIN'
 import regel_UTILTS_KVITTENS_PER_ORIGINAL from './kvittens/UTILTS-KVITTENS-PER-ORIGINAL'
+import regel_AI_LISTA_TACKNING from './process/AI-LISTA-TACKNING'
 import regel_MSG_U_E74 from './process/MSG-U-E74'
 import regel_MSG_U_S07 from './process/MSG-U-S07'
 import regel_PRODAT_ENERGIDELNING_FORMAGA from './process/PRODAT-ENERGIDELNING-FORMAGA'
@@ -220,6 +221,7 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_ERR_528_KOD,
   regel_ACK_FRIST_30MIN,
   regel_UTILTS_KVITTENS_PER_ORIGINAL,
+  regel_AI_LISTA_TACKNING,
   regel_MSG_U_E74,
   regel_MSG_U_S07,
   regel_PRODAT_ENERGIDELNING_FORMAGA,
@@ -239,13 +241,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '7afc98c568739f2091f47c66c2a65c938b182bc22fe8ca9e536893f4c430aaa0'
+export const EDIEL_RULE_EDITION_HASH = '1f56ff2db5102f2af07f89a1647ff6073cabaaa2e192b13c2e8cc91b4e965178'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '94d7bd6e9cd2c7ac1fa21b6733c157f1d5d2964e856a2fc006c307aaeeecd95b'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = 'c8fea60615427be8eed67d78e36675029074104fab2f88cc3868d1238c8e3228'
+export const EDIEL_RULE_FULL_DATA_HASH = '43a6078251141e6e54922853472ecb39fe3c7064ab36ed1009aa6eefe91a182a'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '8667fdf54ef45e5b75541158d29d835db1b0b7d563cf19c69b06ff7db8adc4e4'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'ec4f7ede760beeb2569e9c7622a9814e199916210cffba765836ada58d114481'

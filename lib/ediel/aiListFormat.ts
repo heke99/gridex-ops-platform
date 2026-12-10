@@ -1,4 +1,5 @@
 import {canonicalAiListProfile} from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import {evaluateRule} from '@/lib/ediel/rules/registry'
 /** Shared positional technical list adapter; no EDIFACT envelope. */
 export const AI_LIST_SOURCE_PROFILE = canonicalAiListProfile()
 export const AI_LIST_FORMAT_VERSION = AI_LIST_SOURCE_PROFILE.technicalVersion
@@ -73,4 +74,16 @@ export function assertAiListOutboundMessage(message:{message_standard?:string|nu
  * matching charset; no permissive other charset/parameter interpretation. */
 export function isAiListCsvMediaType(value:string|null|undefined):boolean {
   return typeof value==='string'&&/^text\/csv(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/i.test(value)
+}
+
+/** G2-AI-TACKNING: luckor i den begärda perioden som inga mottagna månadsfiler täcker
+ * (AI 14.A.3 s. 6–7; datum som i huvudet, till-datum exklusivt). Regeln AI-LISTA-TACKNING
+ * (läge logg) mäter en ofullständig täckning innan den blir aktiv. */
+export function aiListTackning(begaran:{fromDate:string;toDate:string},filer:readonly {fromDate:string|null;toDate:string|null}[],at:string):{luckor:[string,string][];regel:ReturnType<typeof evaluateRule>}{
+ const delar=filer.filter((f):f is {fromDate:string;toDate:string}=>Boolean(f.fromDate&&f.toDate)&&f.fromDate!<f.toDate!).sort((a,b)=>a.fromDate<b.fromDate?-1:a.fromDate>b.fromDate?1:0)
+ const luckor:[string,string][]=[]
+ let tackt=begaran.fromDate
+ for(const f of delar){if(f.toDate<=tackt)continue;if(f.fromDate>tackt){luckor.push([tackt,f.fromDate<begaran.toDate?f.fromDate:begaran.toDate])}if(f.toDate>tackt)tackt=f.toDate;if(tackt>=begaran.toDate)break}
+ if(tackt<begaran.toDate)luckor.push([tackt,begaran.toDate])
+ return {luckor:luckor.filter(([a,b])=>a<b),regel:evaluateRule('AI-LISTA-TACKNING',{finns:luckor.every(([a,b])=>a>=b)},at)}
 }
