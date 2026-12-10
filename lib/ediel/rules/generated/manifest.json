@@ -72,57 +72,57 @@
     {
       "fil": "falt.prodat.01.json",
       "regler": 2068,
-      "sha256": "ab81e5ff63716ee73d172df0cd3bd13c017ee454fe4e7ce4fccd55034cf640c5"
+      "sha256": "5e5f63033e6ea3dcb7b179485eda6870186fc7afc5afc88e00833cd57a7fd198"
     },
     {
       "fil": "falt.prodat.02.json",
       "regler": 1990,
-      "sha256": "552e6f6073b3128b26f6bdcee31a61e6ea31a59e8b2f5efe2c99f27f0442214a"
+      "sha256": "0a2b8badf7864e85d5bcc6cbaef447429b864df417d61e018e512c0a1b2b7ffc"
     },
     {
       "fil": "falt.prodat.03.json",
-      "regler": 1867,
-      "sha256": "2ef3a8f7c5a2749cfc9426b49aae3fc5fc7e0316a973423a2fc0e432aabc3e37"
+      "regler": 1866,
+      "sha256": "74cf6361e03f4a9c913c5445ea57ad6042750d1683c58bfe89a53f30ae8f749f"
     },
     {
       "fil": "falt.prodat.04.json",
-      "regler": 1838,
-      "sha256": "772a12c47f4bb0940d0ab7ce06854f99d4a9d416a8f9dfdbb2cca5b0e050c2b0"
+      "regler": 1839,
+      "sha256": "80b00f7c80b0b9c4d1e667d57cb77083a444ff47162ce3ecfc0be4db43eeaa8f"
     },
     {
       "fil": "falt.prodat.05.json",
-      "regler": 1631,
-      "sha256": "334dfd476ae24bac57088c41d9dbee1fe8916876c3402a93c463d0b3168256f8"
+      "regler": 1630,
+      "sha256": "f534d2315896112d2e5c0d19ca144029babb1c8de0dff5c5a855c86163367524"
     },
     {
       "fil": "falt.prodat.06.json",
-      "regler": 1251,
-      "sha256": "783cb3a3135782486ec0e81f3544f11519a8a8c6f43000b2868a2705adeb462d"
+      "regler": 1252,
+      "sha256": "bdd1b7940d8882c78f7b05f32b0747c2befd392423c27bb85f05d22b521f713a"
     },
     {
       "fil": "falt.prodat.07.json",
       "regler": 1979,
-      "sha256": "03686b869052c5a55b3a4a5ae34cf13cb31e71569e1c94936c4de3db1436f727"
+      "sha256": "317d2f01de06d6d0859f816625d258a301e98a64718e487532b0322ce9f1b71a"
     },
     {
       "fil": "falt.prodat.08.json",
-      "regler": 1610,
-      "sha256": "d6e8660b291efa766c6d44aa8fa16bd5de8c773f51a70732b774319ca57b50a0"
+      "regler": 1609,
+      "sha256": "ea1d09f2cfe6fa17ec300d885b80028a0019e1d84a72b30da8d9a7b8a06f44fb"
     },
     {
       "fil": "falt.prodat.09.json",
       "regler": 1603,
-      "sha256": "c4eebd5b1ba9cb04bdc15ded81eaf2a86eb8c9e8d3bcd78219568f9c7ae21107"
+      "sha256": "1c8f441ff467b52fd550a33245647fa065caa6eff1ab0e6aafd51c3f365691f0"
     },
     {
       "fil": "falt.prodat.10.json",
-      "regler": 2217,
-      "sha256": "334f11f5a2564bff5e1a99399d2f4c9e0f13339bd9cae057d1b642f2b4064920"
+      "regler": 2219,
+      "sha256": "69c0ae464b2e7f71c6cdbee167a1ca077c97c3e375a4e51da4a49a14ba8a6ec0"
     },
     {
       "fil": "falt.prodat.11.json",
-      "regler": 1007,
-      "sha256": "28efe11733881f9807386fa441221c0bf544054964f345da33c1fde7e87623ad"
+      "regler": 1004,
+      "sha256": "6a8215cab087c464ab25768cbd4532a864b5579b766ec2a56e63c2980ea3a289"
     },
     {
       "fil": "falt.utilts.01.json",
@@ -282,7 +282,7 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "f9cd67ca461ebc0f323ca70390e567720a7fd636966ec510c083c2600ecb9a0f"
+      "sha256": "423be20bcec9791ece4000edfe9da4ba898ceb4d0b814bb53c9270c95706d175"
     }
   ],
   "generator": {
@@ -306,17 +306,17 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35387,
+    "antal": 35385,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
       "ankare": 8404,
-      "befintligt_id": 26465
+      "befintligt_id": 26463
     },
     "katalogluckor": 518,
-    "matrisrader": 39684,
+    "matrisrader": 39682,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
-      "falt": 22644,
+      "falt": 22642,
       "frist": 15,
       "kodlista": 1475,
       "kvittens": 1044,
@@ -327,7 +327,7 @@
       "BESLUT": 67,
       "GRIDEX": 960,
       "HÄRLEDD": 8049,
-      "KÄLLA": 31118,
+      "KÄLLA": 31116,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4251
@@ -1817,6 +1817,14 @@
     {
       "matrisId": "FK-P27-PF-Z06G-233",
       "regel": "PRODAT-MOTT-233-LIKA-209"
+    },
+    {
+      "matrisId": "FK-P27-PF-Z08H-226",
+      "regel": "PRODAT-SAND-226-ENTYDIG"
+    },
+    {
+      "matrisId": "FK-P27-PF-Z09B-226",
+      "regel": "PRODAT-SAND-226-ENTYDIG"
     },
     {
       "matrisId": "FK-P27-PF-Z09F-217",
