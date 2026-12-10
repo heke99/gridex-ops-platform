@@ -1,6 +1,6 @@
 """Förarbete till regelmatris v56: rättelser av granskare C:s fynd i omgång 2 av slutgranskningen av v55.
 
-Den låsta v55 (`../regelmatris-v55/`, versions-id regelmatris-v55-omg20-76d5b350e06e) ändras inte. Modulen ska anropas av
+Den låsta v55 (`../regelmatris-v55/`, låst om efter ägarbesluten 2026-12-10) ändras inte. Modulen ska anropas av
 nästa matrisbygge (v56) efter dess övriga rättelser och före kontrollerna, med samma radformat och samma ändringslogg
 (`v55_gemensamt.Logg`). `prova_v56_granskare_c.py` provar den mot den låsta v55 och skriver ändringsposterna.
 
