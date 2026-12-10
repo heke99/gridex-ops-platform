@@ -1119,7 +1119,7 @@
     "20261208729000_ediel_rule_edition_s3_kundinfo.sql": "811dea1c0f742f1f2b9d6dc5a7430bbce4dfb646370fc23201913962064127dc",
     "20261208800000_ediel_capability_fingerprint_gates.sql": "002ae4128679f2a87de1f356889c618134dca93db18903716a663f80132400f3",
     "20261208801000_ediel_requeue_new_interchange.sql": "2ab3b7372c0ce7f71690034e364e93982d72f948eed6317864380f300c6567de",
-    "20261208802000_ediel_requeue_wire_references.sql": "4d87d81299c0b91a72bbf582df35d8f5ca720d43746ae18835126a5950e8bfa8",
+    "20261208802000_ediel_requeue_wire_references.sql": "f2ca894aac02ee4f3cb8035b561fd8637f937bbc171a9c3a0713620cf06dfbee",
     "20261208810000_ediel_trust_four_eyes_and_crl_snapshots.sql": "dee2cf0f94f67b91ba698f57e9f90e78236b56c5b4763ba674a0e6b22d43cc8c",
     "20261208810100_ediel_plaintext_alarm_and_trust_admin_reads.sql": "d04034c30b1c96a38062af337e5ed850a29504d58d8c525f4893b210950212d3",
     "20261208820000_ediel_s4_mailbox_lease_heartbeat_and_drift_alarms.sql": "393c04f2cd41f27372630521c0e9474dfba158f580fa8aa37e7609e98c10f5c6",

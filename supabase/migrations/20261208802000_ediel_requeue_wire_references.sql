@@ -61,8 +61,17 @@ BEGIN
 END
 $do$;
 
+-- 4. Eget ägarvittne. Triggern ediel_consume_outbound_owner_witness kräver för
+--    varje nytt utgående PRODAT, UTILTS, APERAK och UTILTS_ERR ett eget,
+--    oförbrukat ägarvittne bundet till payloadens hash. Ersättaren är ett nytt
+--    utgående meddelande och får därför ett eget vittne, förberett av anroparen
+--    genom ediel_prepare_outbound_owner_witness_v1 (samma väg som en vanlig
+--    utgående sändning) för exakt den nya payloaden. Originalets förbrukade
+--    vittne följer aldrig med. Triggern prövar vittnet mot det nya meddelandet.
+DROP FUNCTION IF EXISTS public.ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text);
 CREATE OR REPLACE FUNCTION public.ediel_requeue_outbound_new_interchange_v1(
-  p_company_id uuid, p_outbox_id uuid, p_actor_user_id uuid, p_new_raw_payload text, p_new_interchange_reference text, p_reason text
+  p_company_id uuid, p_outbox_id uuid, p_actor_user_id uuid, p_new_raw_payload text, p_new_interchange_reference text, p_reason text,
+  p_owner_witness_id uuid
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE o public.ediel_outbox%rowtype; m public.ediel_messages%rowtype; rec jsonb; cols text; k text;
   old_keys jsonb; new_keys jsonb; value_map jsonb := '{}'; restored text; i integer;
@@ -121,6 +130,15 @@ BEGIN
     rec := jsonb_set(rec, ARRAY[k], to_jsonb(value_map->>(rec->>k)));
   END LOOP;
   rec := rec || jsonb_build_object('id', new_message_id, 'raw_payload', p_new_raw_payload, 'status', 'queued', 'requeue_of_message_id', m.id);
+  -- Ersättaren bär sitt eget ägarvittne, aldrig originalets.
+  IF m.message_family IN ('PRODAT', 'UTILTS', 'APERAK', 'UTILTS_ERR') THEN
+    IF p_owner_witness_id IS NULL THEN RAISE EXCEPTION 'ediel_requeue_owner_witness_required' USING ERRCODE = '22023'; END IF;
+    rec := jsonb_set(rec, '{execution_context_snapshot}',
+      (CASE WHEN jsonb_typeof(rec->'execution_context_snapshot') = 'object' THEN rec->'execution_context_snapshot' ELSE '{}'::jsonb END)
+        || jsonb_build_object('outboundOwnerWitnessId', p_owner_witness_id));
+  ELSIF p_owner_witness_id IS NOT NULL THEN
+    RAISE EXCEPTION 'ediel_requeue_owner_witness_not_applicable' USING ERRCODE = '22023';
+  END IF;
   SELECT string_agg(quote_ident(key), ',') INTO cols FROM jsonb_object_keys(rec) key;
   EXECUTE format('INSERT INTO public.ediel_messages(%s) SELECT %s FROM jsonb_populate_record(NULL::public.ediel_messages, $1)', cols, cols) USING rec;
 
@@ -140,8 +158,8 @@ BEGIN
     'interchangeReference', p_new_interchange_reference, 'renewedReferences', value_map);
 END
 $fn$;
-REVOKE ALL ON FUNCTION public.ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text) TO service_role;
+REVOKE ALL ON FUNCTION public.ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text, uuid) TO service_role;
 
 -- This file uses EXECUTE and calls gridex_ediel_wire_namespace.keys(). It does
 -- not change a key-deciding definition, but dynamic SQL is not evaluated by

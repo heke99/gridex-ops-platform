@@ -255,14 +255,19 @@ describe('köa om med nya trådreferenser genom de verkliga insert-triggrarna', 
   // ux_ediel_ack_related och ediel_ack_business_legacy_scope_excl är de verkliga
   // objekten ur sina migreringar. Inga RPC:er är mockade.
   const original = uid(800), outbox = uid(801), operator = uid(802), request = uid(803)
+  // Ägarvittnet förbereds av anroparen; i den verkliga databasen prövar och förbrukar triggern
+  // ediel_consume_outbound_owner_witness det (nativt test: scripts/ediel-outbound-requeue-native.test.ts).
+  const witness = uid(804)
   const raw = "UNB+UNOC:3+54321:14+91101:14+261208:1200+OLDREF++23-DDQ-PRODAT'UNH+OLDUNH+PRODAT:D:97A:UN:E2SE6A'BGM+Z01+DOC800+9'IDE+24+TX800'RFF+DM:OWN800'UNT+5+OLDUNH'UNZ+1+OLDREF'"
   let counter = 0
   const allocate = () => `R${String(++counter).padStart(6, '0')}N`
   const requeue = (newRaw: string, ref: string, actor = operator, box = outbox, c = company) => db.query<{ r: { messageId: string; outboxId: string; renewedReferences: Record<string, string> } }>(
-    'select public.ediel_requeue_outbound_new_interchange_v1($1,$2,$3,$4,$5,$6) r', [c, box, actor, newRaw, ref, 'Mottagaren svarade inte'])
+    'select public.ediel_requeue_outbound_new_interchange_v1($1,$2,$3,$4,$5,$6,$7) r', [c, box, actor, newRaw, ref, 'Mottagaren svarade inte', witness])
   beforeAll(async () => {
+    await db.exec(`alter table ediel_messages add column if not exists execution_context_snapshot jsonb not null default '{}'`)
     await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,interchange_reference,message_reference,transaction_reference,outbound_request_id,receiver_ediel_id,message_version,parsed_payload)
       values($1,$2,'production','outbound','PRODAT','Z01',$3,'failed','OLDREF','OLDUNH','TX800',$4,'91101','E2SE6A','{"k":1}')`, [original, company, raw, request])
+    await db.query(`update ediel_messages set execution_context_snapshot = '{"outboundOwnerWitnessId":"original-witness","executionContext":{"k":2}}' where id = $1`, [original])
     await db.query(`insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,last_error,attempts) values($1,$2,$3,'failed','orig-lock','smtp 550',3)`, [outbox, company, original])
     await db.query(`insert into user_profiles values($1,'active')`, [operator])
   })
@@ -283,6 +288,13 @@ describe('köa om med nya trådreferenser genom de verkliga insert-triggrarna', 
     await db.query(`insert into company_permissions_fixture values($1,$2,'communication.send')`, [company, operator])
   })
 
+  it('kräver ett eget ägarvittne för affärsmeddelanden och kvittenser som bär ett', async () => {
+    const renewed = renewEdifactWireReferences(raw, allocate).rawPayload
+    await expect(db.query('select public.ediel_requeue_outbound_new_interchange_v1($1,$2,$3,$4,$5,$6,$7)', [company, outbox, operator, renewed, readEdifactInterchangeReference(renewed), 'Utan vittne', null]))
+      .rejects.toThrow(/ediel_requeue_owner_witness_required/)
+    expect((await db.query('select count(*)::int n from ediel_outbound_requeues')).rows[0]).toEqual({ n: 0 })
+  })
+
   it('vägrar återanvända referenser och ändrat affärsinnehåll', async () => {
     await expect(requeue(raw, 'OLDREF')).rejects.toThrow(/wire_references_not_new/)
     const onlyUnb = reissueEdifactInterchangeReference(raw, 'ONLYUNB2')
@@ -298,6 +310,8 @@ describe('köa om med nya trådreferenser genom de verkliga insert-triggrarna', 
     const result = (await requeue(rawPayload, readEdifactInterchangeReference(rawPayload))).rows[0].r
     expect(await snapshot()).toEqual(before)
     expect(result.renewedReferences).toEqual(renewed)
+    // Ersättaren bär sitt eget ägarvittne; originalets följer inte med.
+    expect((await db.query<{ w: string; own: string | null }>(`select n.execution_context_snapshot->>'outboundOwnerWitnessId' w, o.execution_context_snapshot->>'outboundOwnerWitnessId' own from ediel_messages n, ediel_messages o where n.id=$1 and o.id=$2`, [result.messageId, original])).rows[0]).toEqual({ w: witness, own: 'original-witness' })
     const created = (await db.query<Record<string, unknown>>('select status,interchange_reference,message_reference,transaction_reference,related_message_id,requeue_of_message_id,outbound_request_id,raw_payload,parsed_payload from ediel_messages where id=$1', [result.messageId])).rows[0]
     expect(created).toMatchObject({ status: 'queued', interchange_reference: renewed.OLDREF, message_reference: renewed.OLDUNH, transaction_reference: renewed.TX800,
       related_message_id: null, requeue_of_message_id: original, outbound_request_id: request, parsed_payload: { k: 1 } })

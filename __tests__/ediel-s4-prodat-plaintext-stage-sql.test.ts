@@ -55,7 +55,7 @@ async function stage(setup: Setup = {}) {
     DELETE FROM gridex_certificate_trust.plaintext_no_certificate_alarms`)
   await db.query(`INSERT INTO public.ediel_messages VALUES ($1,$2,'outbound','edifact',$3,$4,'isolated stage original',$5,$6)`,
     [message, company, setup.family ?? 'PRODAT', setup.environment ?? 'production', route, setup.messageReceiver === undefined ? receiver : setup.messageReceiver])
-  const profiles = [setup.profile === null ? null : { tls_required: true, transport_security_mode: 'required_encrypted', encryption_mode: 'smime', receiver_ediel_id: receiver, ...setup.profile },
+  const profiles: Array<Record<string, unknown> | null> = [setup.profile === null ? null : { tls_required: true, transport_security_mode: 'required_encrypted', encryption_mode: 'smime', receiver_ediel_id: receiver, ...setup.profile },
     setup.extraProfile ? { tls_required: true, transport_security_mode: 'required_encrypted', encryption_mode: 'smime', receiver_ediel_id: receiver, ...setup.extraProfile } : null]
   for (const profile of profiles) if (profile) await db.query(
     `INSERT INTO public.ediel_route_profiles(company_id,communication_route_id,tls_required,transport_security_mode,encryption_mode,receiver_ediel_id,receiver_certificate_id,certificate_id)

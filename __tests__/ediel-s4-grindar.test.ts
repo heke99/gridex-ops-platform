@@ -231,9 +231,14 @@ describe('operatörsåtgärden köa om', () => {
     const { supabaseService } = await import('@/lib/supabase/service')
     const outboxId = '44444444-4444-4444-8444-444444444444', messageId = '55555555-5555-4555-8555-555555555555'
     const raw = "UNB+UNOC:3+54321:14+91101:14+261208:1200+OLDREF++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'UNT+2+1'UNZ+1+OLDREF'"
+    const evidence = { rulePackId: '66666666-6666-4666-8666-666666666666', messageProfileId: '77777777-7777-4777-8777-777777777777', profileKey: 'prodat-z03', version: '26.A:r3',
+      sourceHash: 'a'.repeat(64), snapshot: { profileKey: 'prodat-z03', profileVersionId: '77777777-7777-4777-8777-777777777777', version: '26.A:r3', checksum: 'a'.repeat(64) } }
+    const witnessId = '88888888-8888-4888-8888-888888888888'
     const rows: Record<string, Record<string, unknown>> = {
       ediel_outbox: { id: outboxId, company_id: company, ediel_message_id: messageId, status: 'failed' },
-      ediel_messages: { id: messageId, company_id: company, direction: 'outbound', status: 'failed', raw_payload: raw, interchange_reference: 'OLDREF' },
+      ediel_messages: { id: messageId, company_id: company, environment: 'production', direction: 'outbound', status: 'failed', raw_payload: raw, interchange_reference: 'OLDREF',
+        message_family: 'PRODAT', message_code: 'Z03', related_message_id: null, canonical_rule_pack_id: evidence.rulePackId, rule_profile_version_id: evidence.messageProfileId,
+        rule_profile_key: evidence.profileKey, rule_profile_version: evidence.version, rule_pack_checksum: evidence.sourceHash, rule_pack_snapshot: evidence.snapshot },
     }
     const single = (table: string): unknown => {
       const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: rows[table], error: null }) }
@@ -241,10 +246,29 @@ describe('operatörsåtgärden köa om', () => {
     }
     const from = vi.spyOn(supabaseService as unknown as { from: (t: string) => unknown }, 'from').mockImplementation(single)
     try {
-      io.rpc.mockResolvedValue({ data: { requeueId: 'q', messageId: 'new', outboxId: 'newbox', interchangeReference: 'NEWREF' }, error: null })
+      io.rpc.mockImplementation(async (name: string) => name === 'ediel_prepare_outbound_owner_witness_v1'
+        ? { data: { version: 1, witnessId, evidence }, error: null }
+        : { data: { requeueId: 'q', messageId: 'new', outboxId: 'newbox', interchangeReference: 'NEWREF' }, error: null })
       await requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, (() => { const refs = ['NEWREF', 'NEWUNH']; return () => refs.shift() ?? 'EXTRA' })())
       expect(io.rpc).toHaveBeenCalledWith('ediel_requeue_outbound_new_interchange_v1', expect.objectContaining({
-        p_company_id: company, p_outbox_id: outboxId, p_new_interchange_reference: 'NEWREF', p_new_raw_payload: raw.replaceAll('OLDREF', 'NEWREF').replace('UNH+1+', 'UNH+NEWUNH+').replace('UNT+2+1', 'UNT+2+NEWUNH') }))
+        p_company_id: company, p_outbox_id: outboxId, p_new_interchange_reference: 'NEWREF', p_new_raw_payload: raw.replaceAll('OLDREF', 'NEWREF').replace('UNH+1+', 'UNH+NEWUNH+').replace('UNT+2+1', 'UNT+2+NEWUNH'),
+        p_owner_witness_id: witnessId }))
+      // Ersättaren får ett eget ägarvittne för exakt den nya payloaden, förberett före databasanropet.
+      const newRaw = raw.replaceAll('OLDREF', 'NEWREF').replace('UNH+1+', 'UNH+NEWUNH+').replace('UNT+2+1', 'UNT+2+NEWUNH')
+      expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_prepare_outbound_owner_witness_v1', 'ediel_requeue_outbound_new_interchange_v1'])
+      expect(io.rpc.mock.calls[0][1]).toEqual({ p_input: { companyId: company, actorUserId: actorUser, environment: 'production', rawPayload: newRaw, rulePackEvidence: evidence, relatedMessageId: null } })
+      // Utan regelunderlag på originalet förbereds inget vittne och inget köas om.
+      io.rpc.mockClear()
+      rows.ediel_messages = { ...rows.ediel_messages, rule_pack_snapshot: null }
+      await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, (() => { const refs = ['NEWREF', 'NEWUNH']; return () => refs.shift() ?? 'EXTRA' })()))
+        .rejects.toThrow('ediel_requeue_rule_pack_basis_required')
+      expect(io.rpc).not.toHaveBeenCalled()
+      // Ett vittne som ägaren vägrar stoppar omköningen före databasens omköningsanrop.
+      rows.ediel_messages = { ...rows.ediel_messages, rule_pack_snapshot: evidence.snapshot }
+      io.rpc.mockImplementation(async () => ({ data: null, error: { message: 'ediel_outbound_owner_witness_required' } }))
+      await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, (() => { const refs = ['NEWREF', 'NEWUNH']; return () => refs.shift() ?? 'EXTRA' })()))
+        .rejects.toThrow('ediel_outbound_owner_witness_required')
+      expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_prepare_outbound_owner_witness_v1'])
       rows.ediel_outbox = { ...rows.ediel_outbox, status: 'sent' }
       await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, () => 'NEWREF'))
         .rejects.toThrow('ediel_requeue_status_not_requeueable')
