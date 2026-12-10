@@ -183,7 +183,7 @@ async function seed(n: number, acceptedDaysAgo: number, accepted = true) {
   const policy = resolveCanonicalEdielPolicy({ family: 'PRODAT', messageCode: 'Z13', subtypeOrReasonCode: 'V', direction: 'outbound', referenceDate: '2026-09-30', mode: 'catalog_evidence' })
   const plan = prepareEdielBusinessExpectationPlan(message, policy)!
   expect(plan).toMatchObject({ expectedCode: 'Z14', expectedSubtypes: ['V', 'N'], offset: 21, unit: 'calendar_days', timerRuleId: 'TM-ESCO21', remoteReceiptKnown: false,
-    deadlineSource: { document: 'Svensk Elmarknadshandbok', edition: '26A', section: '11.3', pages: '207' } })
+    deadlineSource: { ruleId: 'Z14-SVAR-FRIST', matrisId: ['R-Z13V-X-001'] } })
   const reference = parseCanonicalMessageRow(message).transactionReference
   expect(reference).toBe('CASE:A+B?C')
   expect(reference).not.toBe(message.transaction_reference)

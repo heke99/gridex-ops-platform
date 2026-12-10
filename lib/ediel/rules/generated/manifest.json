@@ -87,8 +87,8 @@
     },
     {
       "fil": "frist.prodat.01.json",
-      "regler": 18,
-      "sha256": "1153177adb77aba99e1291de43166edcbb0513a9b8e43e88d84439b5eee10162"
+      "regler": 12,
+      "sha256": "437f0414e9cb380fe8c572765489c4b59d815e8566b3fe36aba6a5ddb1c04d42"
     },
     {
       "fil": "frist.utilts.01.json",
@@ -112,8 +112,8 @@
     },
     {
       "fil": "kodlista.prodat.01.json",
-      "regler": 805,
-      "sha256": "532d0fecc2ff326dd7204c75b71abf7257b22d4c2485e4b0dca85873585f3f3e"
+      "regler": 802,
+      "sha256": "4ad79ccaea1cf509951dad673affb668541e05f1c4c38381f9d860ff20729f6f"
     },
     {
       "fil": "kodlista.utilts.01.json",
@@ -157,38 +157,38 @@
     },
     {
       "fil": "process.aperak.01.json",
-      "regler": 65,
-      "sha256": "8b513309bc143d6d71c474a5fab9d556562e5cfa0f83a829e975e84e8438a71a"
+      "regler": 63,
+      "sha256": "5706e9ce908aebef26ae046a2142d7ad99be3f30485e0e3bcae449787b43dbec"
     },
     {
       "fil": "process.contrl.01.json",
-      "regler": 64,
-      "sha256": "a4150e7744ec5bd64e46ef9aedef24db253eeb1dadaa5989ea99bf1a3b3a66e5"
+      "regler": 63,
+      "sha256": "b099e3843e9fdb57669c1b1f6f776c80cc3483b31e808e640db052da028c14d0"
     },
     {
       "fil": "process.prodat.01.json",
-      "regler": 1353,
-      "sha256": "f0ecd782ef4182c922ae7f9d38aa2726d25261684c8f844b2995883c92ef01c3"
+      "regler": 1352,
+      "sha256": "75621caa3581d8736c2560b6f4e14128744fb71db33c69ff92b88725a3787658"
     },
     {
       "fil": "process.prodat.02.json",
-      "regler": 2530,
-      "sha256": "e19ff5f650dc3d9b86427aa3749852c96ca3e4ebf3c916b4e00117243e001d61"
+      "regler": 2534,
+      "sha256": "210ca990609cc26a265e0dd640a0ad4ceacbf11e4913d4aa9d1dc40d0c603d8c"
     },
     {
       "fil": "process.prodat.03.json",
-      "regler": 1987,
-      "sha256": "1586f47f427bac4dbbce6ed25a19ccbe9af9fb87119f221d581f51a08caf4a0f"
+      "regler": 1985,
+      "sha256": "b5911f3c621cc20e9a6d5c2e100c095a3901f3913580c0ed2c4b21a4aae0ed27"
     },
     {
       "fil": "process.prodat.04.json",
-      "regler": 1796,
-      "sha256": "8ea8c163a8cebcbb41102224ebe5a2d4de5dc21d3715f889c6a130f2a29320d6"
+      "regler": 1795,
+      "sha256": "3c3c09fad74163c29b2ea8bc4be04155b673f33d85086068da64c7e9b1b9206b"
     },
     {
       "fil": "process.prodat.05.json",
-      "regler": 305,
-      "sha256": "b94cd929343009ea756d6c1e5f97521e196a85bf3972a7aaee5ec9e3ec0b3272"
+      "regler": 299,
+      "sha256": "3f568d49effdb0985c1281292a6957071ccc2675a74cdd1f878d43a92d46febd"
     },
     {
       "fil": "process.utilts.01.json",
@@ -217,18 +217,18 @@
     },
     {
       "fil": "version.prodat.01.json",
-      "regler": 21,
-      "sha256": "255e8b7dfe3f18d15717471a249c9686c300003207e2235d81dde2dd3df6667c"
+      "regler": 18,
+      "sha256": "782e3445066d2fb00ab74d08b00568e3d3a534f70d4c39031cffdabbd2a9574c"
     },
     {
       "fil": "version.utilts.01.json",
-      "regler": 26,
-      "sha256": "f0abd7bd6aae5cf4b32a99c1856991e65b17c4b8eca4fb13ed9e4bd7b5359665"
+      "regler": 25,
+      "sha256": "a5af4545b62b83a922afcd5685ff7b5cd169a116027a66ad85364622502b9d09"
     },
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "810862c10d9a05d7742a2fa0a8ba53cafbb97d548869db6d1c9a5fe90b028845"
+      "sha256": "75d4686cec97901bbab50a21ec27a73b6d3d2dc342b23af291648ca9fa14bb4d"
     }
   ],
   "generator": {
@@ -252,27 +252,27 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35535,
+    "antal": 35513,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
-      "ankare": 8522,
-      "befintligt_id": 27013
+      "ankare": 8515,
+      "befintligt_id": 26998
     },
-    "matrisrader": 40359,
+    "matrisrader": 40337,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
       "falt": 22696,
-      "frist": 22,
-      "kodlista": 1495,
+      "frist": 16,
+      "kodlista": 1492,
       "kvittens": 1057,
-      "process": 10205,
-      "version": 60
+      "process": 10196,
+      "version": 56
     },
     "perioderPerSakerhet": {
       "BESLUT": 73,
       "GRIDEX": 963,
-      "HÄRLEDD": 7593,
-      "KÄLLA": 31722,
+      "HÄRLEDD": 7578,
+      "KÄLLA": 31715,
       "LUCKA": 8
     },
     "sammanslagna26A27A": 4260
@@ -300,6 +300,22 @@
       "regel": "Z04L-FRIST"
     },
     {
+      "matrisId": "TF-02",
+      "regel": "Z02-SVAR-FRIST"
+    },
+    {
+      "matrisId": "TF-04",
+      "regel": "Z03LK-SANDFONSTER"
+    },
+    {
+      "matrisId": "TF-15",
+      "regel": "Z06F-MATMETOD-FRIST"
+    },
+    {
+      "matrisId": "TF-20",
+      "regel": "Z10M-FRIST"
+    },
+    {
       "matrisId": "TF-26",
       "regel": "BRP-BORTFALL-FRIST"
     },
@@ -312,12 +328,28 @@
       "regel": "BRP-BORTFALL-FRIST"
     },
     {
+      "matrisId": "V22-C-09",
+      "regel": "Z03C-SANDFONSTER-LK"
+    },
+    {
+      "matrisId": "R-Z09F-216-001",
+      "regel": "Z06F-MATMETOD-FRIST"
+    },
+    {
+      "matrisId": "R-Z13V-X-001",
+      "regel": "Z14-SVAR-FRIST"
+    },
+    {
       "matrisId": "EIFS-D-01-04-002",
       "regel": "ACK-FRIST-30MIN"
     },
     {
       "matrisId": "EIFS-D-11-06-001",
       "regel": "Z04L-FRIST"
+    },
+    {
+      "matrisId": "Z10M-OUTBOUND-10-WORKDAYS",
+      "regel": "Z10M-FRIST"
     },
     {
       "matrisId": "Z04L-Z04LK-CONFIRM-3D",
@@ -328,8 +360,64 @@
       "regel": "ANVISAD-INFO-FRIST"
     },
     {
+      "matrisId": "V28-FRIST-02",
+      "regel": "Z02-SVAR-FRIST"
+    },
+    {
+      "matrisId": "V28-FRIST-04",
+      "regel": "Z02-SVAR-FRIST"
+    },
+    {
+      "matrisId": "V28-FRIST-06",
+      "regel": "Z03L-SANDFONSTER"
+    },
+    {
+      "matrisId": "V28-FRIST-07",
+      "regel": "Z03LK-SANDFONSTER"
+    },
+    {
+      "matrisId": "Svk13",
+      "regel": "PRODAT-VERSION-MOTTAG"
+    },
+    {
       "matrisId": "Svk37",
       "regel": "UPPSAGNING-ANMALAN-FRIST"
+    },
+    {
+      "matrisId": "V02",
+      "regel": "PRODAT-VERSION-SAND"
+    },
+    {
+      "matrisId": "V03",
+      "regel": "PRODAT-VERSION-SAND"
+    },
+    {
+      "matrisId": "V04",
+      "regel": "PRODAT-VERSION-MOTTAG"
+    },
+    {
+      "matrisId": "V07",
+      "regel": "UTILTS-VERSION"
+    },
+    {
+      "matrisId": "V30-TID-KÄLLA-01",
+      "regel": "Z13V-STARTFONSTER"
+    },
+    {
+      "matrisId": "V30-TID-KÄLLA-02",
+      "regel": "Z13VH-PERIODFONSTER"
+    },
+    {
+      "matrisId": "V55-D35-KVITTENS-CONTRL",
+      "regel": "CONTRL-VERSION"
+    },
+    {
+      "matrisId": "V55-D35-KVITTENS-APERAK-SAND",
+      "regel": "PRODAT-VERSION-SAND"
+    },
+    {
+      "matrisId": "V55-D35-KVITTENS-MOTTAG",
+      "regel": "PRODAT-VERSION-MOTTAG"
     }
   ],
   "urval": {

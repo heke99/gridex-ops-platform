@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// SupplierSwitchScheduler regression: Z03 timing is canonical handbook policy,
+// SupplierSwitchScheduler regression: Z03 timing is the Ediel rule registry (frist/Z03*-SANDFONSTER),
 // while duplicate/negative-ACK checks remain operational DB state.
 const fs = require('fs')
 const path = require('path')
@@ -9,16 +9,18 @@ function assert(ok, msg) { if (!ok) { console.error(`\u2717 ${msg}`); process.ex
 
 const scheduler = read('lib/operations/supplierSwitchScheduler.ts')
 const start = read('lib/operations/businessActions/startSupplierSwitch.ts')
-const policy = read('lib/ediel/rulebook/deadlinePolicy.ts')
+const z03l = read('lib/ediel/rules/frist/Z03L-SANDFONSTER.ts')
+const adapter = read('lib/ediel/rulebook/deadlinePolicy.ts')
 
 assert(scheduler.includes('export function evaluateSupplierSwitchSendWindow'), 'scheduler exposes pure send-window evaluation')
 assert(scheduler.includes('export async function evaluateSupplierSwitchSchedule'), 'scheduler exposes full schedule evaluation')
 assert(scheduler.includes('canonicalSupplierSwitchSendPolicyProjection'), 'scheduler consumes canonical deadline facade')
 assert(!scheduler.includes(".from('market_process_policies')"), 'scheduler never reads DB market_process_policies as normative timing')
 assert(!scheduler.includes('send_window_open_lead_days'), 'legacy DB lead-time field cannot own Z03 timing')
-assert(policy.includes("code: 'Z03', subtype: 'L'") && policy.includes("offset: -14") === false, 'canonical policy declares Z03L through structured constraints rather than scheduler literals')
-assert(policy.includes("c('not_before', 'delivery_start', -14, 'calendar_months')"), 'canonical policy owns 14-month maximum advance')
-assert(policy.includes("c('not_after', 'delivery_start', -14, 'calendar_days')"), 'canonical policy owns 14-day latest-send deadline')
+assert(!adapter.includes('CANONICAL_EDIEL_DEADLINE_RULES'), 'the former deadline catalogue is removed; Z03 timing lives in the Ediel rule registry')
+assert(adapter.includes("param(ruleId, key, at)") && adapter.includes("'Z03L-SANDFONSTER'"), 'the facade adapter reads the Z03 send windows from the rule registry')
+assert(/fran:\s*\{\s*antal: 14,\s*enhet: 'kalenderdagar'/.test(z03l), 'registry rule owns the 14-day latest-send deadline')
+assert(/till:\s*\{\s*antal: 14,\s*enhet: 'manader'/.test(z03l), 'registry rule owns the 14-month maximum advance')
 assert(scheduler.includes('ACTIVE_SUPPLIER_SWITCH_STATUSES'), 'scheduler defines active switch statuses for duplicate guard')
 assert(scheduler.includes('sendNotBefore') && scheduler.includes('sendWindowOpensAt') && scheduler.includes('sendWindowClosesAt'), 'scheduler computes send-not-before and send window')
 assert(scheduler.includes('supplier_switch_send_window_${window.reason}'), 'scheduler blocks when canonical send window is not open')
