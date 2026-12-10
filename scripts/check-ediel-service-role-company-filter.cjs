@@ -70,10 +70,10 @@
 const fs = require('fs')
 const path = require('path')
 
-const MAX_EXCEPTIONS_CEILING = 232
+const MAX_EXCEPTIONS_CEILING = 231
 const CEILING_PATTERN = /^const MAX_EXCEPTIONS_CEILING = \d+$/m
 // Queries listed with reason ATT_RATTA. Never rises; --prune lowers it.
-const MAX_ATT_RATTA_CEILING = 126
+const MAX_ATT_RATTA_CEILING = 125
 const ATT_RATTA_CEILING_PATTERN = /^const MAX_ATT_RATTA_CEILING = \d+$/m
 const ROOTS = ['lib/ediel', 'lib/inbound-mail']
 const SERVICE_CLIENT = 'supabaseService'

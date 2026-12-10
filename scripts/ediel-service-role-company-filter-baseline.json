@@ -1,6 +1,6 @@
 {
   "description": "supabaseService.from() chains in lib/ediel and lib/inbound-mail without a company filter, by file and table. Checked by scripts/check-ediel-service-role-company-filter.cjs. The list may only shrink: a new file/table pair, a higher count or a total above maxExceptions (which must equal MAX_EXCEPTIONS_CEILING in the script) fails. Fix a query, then run the check with --prune. ATT_RATTA marks a defect waiting for its fix, not an accepted exception, and has its own ceiling (MAX_ATT_RATTA_CEILING) that never rises. A new query with a legitimate reason is listed with `kommenterade` (not `count`), a note, and a `// service-role-undantag <REASON>: <why>` comment at the call; it does not count against the ceilings. Never add an entry to make new code pass; bind the query to the company instead.",
-  "maxExceptions": 232,
+  "maxExceptions": 231,
   "reasons": {
     "PLATTFORMSTABELL_UTAN_COMPANY_ID": "The relation has no company_id column in supabase/schema.sql (the company registry itself, platform actors and their certificates/routes, user profiles, market calendar, rule versions, poll runs). Checked against the schema.",
     "COMPANY_ID_NULL_UTTRYCKLIGT": "Every listed query carries .is('company_id', null): it reads only company-less rows (platform default profile, shared platform mailbox, technical storage) and no company's rows. Checked against the code.",
@@ -305,13 +305,6 @@
     {
       "file": "lib/ediel/matching/processMatcher.ts",
       "table": "supplier_switch_requests",
-      "count": 1,
-      "reason": "ATT_RATTA",
-      "note": "bolagsfilter endast i villkorlig gren"
-    },
-    {
-      "file": "lib/ediel/operations/ackSlaMonitor.ts",
-      "table": "ediel_overdue_message_acks_v",
       "count": 1,
       "reason": "ATT_RATTA",
       "note": "bolagsfilter endast i villkorlig gren"
