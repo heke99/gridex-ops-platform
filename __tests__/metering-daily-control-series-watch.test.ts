@@ -1,0 +1,121 @@
+// ediel-defect: G2-ELHANDEL-KONTROLLER, G2-SAKNADE-SERIER (steg 9)
+// Matris v55 H-7.4.3-01: elhandlaren kontrollerar dagligen att mätvärdesserierna
+// finns, efterlyser saknade värden efter kl. 09.00 dagen efter mätdygnet och
+// bevakar den tolfte dagen (helgflytt). Migreringen 20261211000400 körs i PGlite.
+import fs from 'node:fs'
+import path from 'node:path'
+import { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { dailyMeteringControlDays } from '@/lib/metering/dailyMeteringControl'
+
+const root = path.resolve(import.meta.dirname, '..')
+const read = (file: string) => fs.readFileSync(path.join(root, 'supabase/migrations', file), 'utf8')
+
+const id = (n: number) => `c0a70000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
+const A = id(1), B = id(2), CUSTOMER_A = id(11), CUSTOMER_B = id(12), POINT_A = id(31), POINT_A2 = id(32), POINT_B = id(33)
+
+const fixture = `
+CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+CREATE FUNCTION public.gridex_can_read_company(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.gridex_can_write_company(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, kind text NOT NULL, rationale text NOT NULL, null_company_meaning text, classified_by text);
+CREATE TABLE public.companies (id uuid PRIMARY KEY);
+CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid);
+CREATE TABLE public.customer_sites (id uuid PRIMARY KEY, company_id uuid, customer_id uuid);
+CREATE TABLE public.metering_points (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid, updated_at timestamptz);
+CREATE UNIQUE INDEX metering_points_company_id_id_uidx ON public.metering_points (company_id, id);
+CREATE TABLE public.powers_of_attorney (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid, metering_point_id uuid, status text, revoked_at timestamptz);
+CREATE TABLE public.authorization_scopes (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, status text, revoked_at timestamptz, metadata jsonb, updated_at timestamptz);
+CREATE TABLE public.customer_supply_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid NOT NULL,
+  metering_point_id uuid NOT NULL, start_date date NOT NULL, end_date date, actual_start_date date, actual_end_date date,
+  market_start_at timestamptz, market_end_at timestamptz, status text NOT NULL DEFAULT 'active');
+CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid,
+  metering_point_id uuid NOT NULL, period_start timestamptz NOT NULL, period_end timestamptz NOT NULL, quantity_kwh numeric NOT NULL DEFAULT 1,
+  status text NOT NULL DEFAULT 'stored', revision_status text NOT NULL DEFAULT 'current', billing_status text NOT NULL DEFAULT 'pending_match',
+  billing_gate_status text NOT NULL DEFAULT 'pending_match', billing_gate_reasons jsonb NOT NULL DEFAULT '[]', supply_period_id uuid,
+  updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, customer_id uuid, metering_point_id uuid,
+  permission_id uuid, period_start timestamptz, period_end timestamptz, status text, billing_status text, billing_gate_status text,
+  billing_gate_reasons jsonb, supply_period_id uuid, updated_at timestamptz);
+INSERT INTO public.companies VALUES ('${A}'), ('${B}');
+INSERT INTO public.customers VALUES ('${CUSTOMER_A}', '${A}'), ('${CUSTOMER_B}', '${B}');
+INSERT INTO public.metering_points (id, company_id, customer_id) VALUES ('${POINT_A}', '${A}', '${CUSTOMER_A}'), ('${POINT_A2}', '${A}', '${CUSTOMER_A}'), ('${POINT_B}', '${B}', '${CUSTOMER_B}');
+INSERT INTO public.customer_supply_periods (company_id, customer_id, metering_point_id, start_date) VALUES
+  ('${A}', '${CUSTOMER_A}', '${POINT_A}', '2027-01-01'), ('${A}', '${CUSTOMER_A}', '${POINT_A2}', '2027-01-01'), ('${B}', '${CUSTOMER_B}', '${POINT_B}', '2027-01-01');
+`
+
+let db: PGlite
+const control = (company: string, day: string, now: string, finalDue: string | null = null) =>
+  db.query<{ r: Record<string, number> }>('SELECT public.gridex_metering_daily_control_v1($1, $2, $3, $4) AS r', [company, day, finalDue, now]).then(r => r.rows[0].r)
+const watch = () => db.query<{ company_id: string; metering_point_id: string; status: string; final_due_date: string }>(
+  `SELECT company_id, metering_point_id, status, final_due_date::text FROM public.metering_series_watch ORDER BY company_id, metering_point_id`).then(r => r.rows)
+const storeDay = (company: string, point: string, customer: string, day: string) => db.query(
+  `INSERT INTO public.normalized_metering_values (company_id, customer_id, metering_point_id, period_start, period_end)
+   SELECT $1, $3, $2, h, h + interval '1 hour' FROM generate_series(($4::date)::timestamp AT TIME ZONE 'Europe/Stockholm',
+     (($4::date + 1)::timestamp AT TIME ZONE 'Europe/Stockholm') - interval '1 hour', interval '1 hour') h`, [company, point, customer, day])
+
+describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
+  beforeAll(async () => {
+    db = new PGlite()
+    await db.exec(fixture)
+    for (const file of ['20261211000100_data_attribution_poa_company_point.sql', '20261211000300_metering_value_supply_period_attribution.sql',
+      '20261211000400_metering_daily_control_series_watch.sql']) await db.exec(read(file))
+  }, 30_000)
+  afterAll(async () => { await db.close() })
+
+  it('slutdagen är tolfte dagen efter mätdygnet med helgflytt; mätdygnet är gårdagen i svensk tid', () => {
+    // 00:30 svensk tid 2027-02-02: mätdygnet är 2027-02-01, tolfte dagen 2027-02-13 är en lördag -> måndag 2027-02-15.
+    expect(dailyMeteringControlDays(new Date('2027-02-01T23:30:00Z'))).toEqual({ measurementDay: '2027-02-01', finalDueDate: '2027-02-15' })
+    expect(dailyMeteringControlDays(new Date('2027-02-03T12:00:00Z'))).toEqual({ measurementDay: '2027-02-02', finalDueDate: '2027-02-15' })
+  })
+
+  it('bevakar bara dygn som saknar serie, per bolag', async () => {
+    await storeDay(A, POINT_A, CUSTOMER_A, '2027-02-01')
+    const result = await control(A, '2027-02-01', '2027-02-02T03:25:00+01:00', '2027-02-15')
+    expect(result).toMatchObject({ created: 1, requested: 0, open: 1 })
+    expect(await watch()).toEqual([{ company_id: A, metering_point_id: POINT_A2, status: 'saknas', final_due_date: '2027-02-15' }])
+  })
+
+  it('efterlyser efter kl. 09.00 dagen efter mätdygnet', async () => {
+    expect(await control(A, '2027-02-02', '2027-02-02T08:59:00+01:00', '2027-02-15')).toMatchObject({ requested: 0 })
+    expect(await control(A, '2027-02-02', '2027-02-02T09:00:00+01:00', '2027-02-15')).toMatchObject({ requested: 1 })
+    const rows = (await db.query<{ day: string; status: string }>(
+      `SELECT measurement_day::text AS day, status FROM public.metering_series_watch WHERE metering_point_id = $1 ORDER BY 1`, [POINT_A2])).rows
+    // Mätdygnet 2027-02-01 efterlyses; 2027-02-02 är ännu inte förfallet.
+    expect(rows).toEqual([{ day: '2027-02-01', status: 'efterlys' }, { day: '2027-02-02', status: 'saknas' }])
+  })
+
+  it('markerar mottagen när värdena kommer och försenad efter slutdagen', async () => {
+    await storeDay(A, POINT_A2, CUSTOMER_A, '2027-02-01')
+    expect(await control(A, '2027-02-02', '2027-02-03T03:25:00+01:00', '2027-02-15')).toMatchObject({ received: 1 })
+    // 2027-02-02 saknar serie för båda punkterna; efter slutdagen blir de försenade.
+    const late = await control(A, '2027-02-15', '2027-02-16T03:25:00+01:00', '2027-02-28')
+    expect(late.overdue).toBeGreaterThanOrEqual(2)
+    const statuses = (await db.query<{ day: string; status: string }>(
+      `SELECT measurement_day::text AS day, status FROM public.metering_series_watch WHERE company_id = $1 AND metering_point_id = $2 ORDER BY 1`,
+      [A, POINT_A2])).rows
+    expect(statuses.slice(0, 2)).toEqual([{ day: '2027-02-01', status: 'mottagen' }, { day: '2027-02-02', status: 'forsenad' }])
+  })
+
+  it('rör aldrig ett annat bolags bevakning', async () => {
+    const before = (await watch()).filter(row => row.company_id === B)
+    expect(before).toEqual([])
+    await control(B, '2027-02-01', '2027-02-02T10:00:00+01:00', '2027-02-15')
+    const rowsB = (await watch()).filter(row => row.company_id === B)
+    expect(rowsB).toEqual([{ company_id: B, metering_point_id: POINT_B, status: 'efterlys', final_due_date: '2027-02-15' }])
+  })
+
+  it('tabellen har RLS per bolag med restriktivt bolagsskydd och bolag i unika nyckeln (F-6, F-8)', async () => {
+    const rows = (await db.query(`
+      SELECT 'policy:' || cmd AS breach FROM unnest(array['r','a','w','d']) AS cmd WHERE NOT EXISTS (
+        SELECT 1 FROM pg_policy p WHERE p.polrelid = 'public.metering_series_watch'::regclass AND NOT p.polpermissive
+          AND p.polcmd IN (cmd, '*') AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') LIKE '%company_id%')
+      UNION ALL
+      SELECT 'index:' || i.relname FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid
+       WHERE x.indrelid = 'public.metering_series_watch'::regclass AND x.indisunique AND NOT x.indisprimary
+         AND pg_get_indexdef(x.indexrelid) NOT LIKE '%company_id%'`)).rows
+    expect(rows).toEqual([])
+  })
+})

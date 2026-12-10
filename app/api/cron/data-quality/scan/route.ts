@@ -3,6 +3,7 @@ import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analyt
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { scanCompanyDataQuality } from '@/lib/analytics/dataQuality'
 import { readAnalyticsMonth } from '@/lib/analytics/utils'
+import { runDailyMeteringControl } from '@/lib/metering/dailyMeteringControl'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -19,7 +20,11 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return analyticsCronFailure('data-quality/scan', error)
   }
-  const { results, failed } = await runAnalyticsCompanyBatch('data-quality/scan', companies, (companyId) => scanCompanyDataQuality(companyId, month))
+  // Den dagliga mätvärdeskontrollen (steg 9) körs i samma dagliga jobb per bolag.
+  const { results, failed } = await runAnalyticsCompanyBatch('data-quality/scan', companies, async (companyId) => ({
+    ...(await scanCompanyDataQuality(companyId, month)),
+    meteringControl: await runDailyMeteringControl({ companyId }),
+  }))
   return analyticsCronResponse({ month, results, failed })
 }
 
