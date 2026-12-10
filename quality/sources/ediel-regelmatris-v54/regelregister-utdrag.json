@@ -59,6 +59,32 @@
       "kalla_citat": "EIFS 2025:1 s. 21: \"Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande av en elleverans i en uttagspunkt enligt 10 kap. 1 § meddela elleverantören om följande:\""
     },
     {
+      "id": "FT-05",
+      "befintligt_id": "FT-05",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 1100,
+      "giltig_fran": "",
+      "giltig_till": "2027-06-30",
+      "regel": "2027-01-01–2027-06-30: En elleverantör som förlorat balansansvaret får se till att det återställs inom tio vardagar, högst femton kalenderdagar, räknat från dagen efter att den tagit del av eller kunnat ta del av det första meddelandet (EML 11 kap. 22 §). Återställt balansansvar gäller från dagen efter att den systemansvariga tagit emot meddelandet (EML 11 kap. 25 §). Annars anvisar den systemansvariga (nätföretaget, enligt definitionen i elmarknadslagen) en elleverantör dagen efter fristens utgång, eller så snart som möjligt om återställande inte får ske eller fristen upphört (INF 16–17 §§); nytt balansansvar gäller från dagen för anvisningen (INF 20 §). Anvisad elleverantör informerar elanvändaren utan dröjsmål (INF 23 §); anvisat avtal får inte ha längre uppsägningstid än 14 dagar eller dynamiskt elpris (INF 24 §).",
+      "kalla_dokument": "SFS 2026:1281; SFS 2026:1282",
+      "kalla_sida": "SFS 2026:1281; SFS 2026:1282, EML 11 kap. 22, 25 §§; INF 16–17, 20, 23–24 §§",
+      "kalla_citat": "EML 11:22: ”… inom en tidsfrist om tio vardagar, dock högst femton kalenderdagar …” INF 16 §: ”ska den systemansvariga dagen efter fristens utgång anvisa” INF 24 §: ”Ett anvisat elavtal får inte ha 1. en längre uppsägningstid än 14 dagar, eller 2. dynamiskt elpris.”"
+    },
+    {
+      "id": "FT-04",
+      "befintligt_id": "FT-04",
+      "sakerhet": "KÄLLA",
+      "flik": "Flöden och byggregler",
+      "rad": 1099,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "Händelse, referensdatum och exakt utfall Från 2027-01-01. En elhandlare som själv säger upp kundens uttagsleveransavtal ska samma dag anmäla uppsägningen till systemansvarig. Tidpunkten för avtalsuppsägningen styr anmälningsdagen. En separat bedömning styr när leveransskyldigheten faktiskt upphör och när den sista mätperioden slutar. Den äldre Z08H-tabellen använder hävning och hävningsdatum som trigger och kan inte ensam mappa den nya anmälningsplikten. Granskningsutfall och källa Ny operativ dagregel som saknas i den tidigare tidsmatrisen. Kräv publicerad svensk anmälnings-/kodmappning innan Ediel-sändning byggs för den nya grenen. Elmarknadslagen – https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/elmarknadslag-20261281_sfs-2026-1281/ 12 kap. 10–12 §§, elsystemförordningen – https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/elsystemforordning-20261522_sfs-2026-1522/ 12 kap. 24 §, H §10.2.1 s. 193 Daterad regel med källa (Svk37, se Beslut 2026-12-05); det som källan inte anger för 2027 står i lucklistan L27-01 och tas inte med nu. Tillfälligt val: Uppsägningsdag och bevakning registreras; inget meddelande sänds automatiskt. Daterad regel med källa (Ei5, se Beslut 2026-12-05); det som källan inte anger för 2027 står i lucklistan L27-01 och tas inte med nu. Tillfälligt val: Daterad händelse med spårning; ingen automatisk sändning.",
+      "kalla_dokument": "Elmarknadslag (2026:1281)",
+      "kalla_sida": "s. 12 kap. 12 §",
+      "kalla_citat": "som säger upp ett avtal om leverans av el i en uttagspunkt ska samma dag anmäla uppsägningen till den systemansvariga"
+    },
+    {
       "id": "P-05",
       "befintligt_id": "P-05",
       "sakerhet": "HÄRLEDD",
@@ -98,6 +124,32 @@
       "kalla_citat": "Lag (1930:173) 2 §: ”Infaller den tid … på en söndag, annan allmän helgdag, lördag, midsommarafton, julafton eller nyårsafton, får åtgärden vidtas nästa vardag.” | EIFS 2025:1 11 kap. 6 §: ”Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan …”"
     },
     {
+      "id": "TF-26",
+      "befintligt_id": "TF-26",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Flöden och byggregler",
+      "rad": 1038,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "När den används och beräkning av frist Tio vardagar med maximalt 15 kalenderdagar. Starta räkningen dagen efter den då elhandlaren tog del av eller kunde ta del av den första underrättelsen enligt 8 kap. 32 §. Pröva avbrottsgrunder enligt §34. Efter återställande börjar den nye BRP nästa dag och nätföretaget underrättas utan dröjsmål.",
+      "kalla_dokument": "Elmarknadshandboken 26B (NEMHB)",
+      "kalla_sida": "s. 98",
+      "kalla_citat": "inom en tidsfrist om tio vardagar, dock högst femton kalenderdagar, återställa balansansvaret"
+    },
+    {
+      "id": "Svk37",
+      "befintligt_id": "Svk37",
+      "sakerhet": "HÄRLEDD",
+      "flik": "Beslut 2026-12-05",
+      "rad": 122,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "Från 2027-01-01 ska en elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt samma dag anmäla uppsägningen till den systemansvariga (elmarknadslagen 12 kap. 12 §). Ei har bemyndigande att meddela föreskrifter om anmälan (elsystemförordningen 12 kap. 24 § p. 1) men har inte publicerat kanal eller format. Systemet registrerar uppsägningsdag, mottagare och bevakning till slutet av samma dag och kräver en manuell rutin med kvitto och tidsstämpel; inget Ediel-meddelande sänds automatiskt. Uppsägningen prövas först mot 12 kap. 25 §, och leveransplikten enligt 12 kap. 10 § fortsätter tills en upphörandegrund inträder. Kanal och format står i lucklistan (L27-01).",
+      "kalla_dokument": "SFS 2026:1281 12 kap. 12",
+      "kalla_sida": "SFS 2026:1281 12 kap. 12 §; SFS 2026:1522 12 kap. 24 § p. 1",
+      "kalla_citat": "SFS 2026:1281 12 kap. 12 §: ”En elleverantör som säger upp ett avtal om leverans av el i en uttagspunkt ska samma dag anmäla uppsägningen till den systemansvariga.”"
+    },
+    {
       "id": "VD01-CAL",
       "befintligt_id": "VD01-CAL",
       "sakerhet": "BESLUT",
@@ -109,6 +161,19 @@
       "kalla_dokument": "Energiföretagen 2026-09-04; EU 2026/855; förordning 1182/71; Elmarknadshandboken 26B; ETG 2026-04-28",
       "kalla_sida": "Energiföretagen 2026-09-04 ”Tekniskt leverantörsbyte på 24 h”; ETG 2026-04-28 s.3; EU 2026/855 art. 1.1, bilagan steg 1.13–1.19; förordning 1182/71 art. 3; H 26B §4.1.8 tryckt s.88; ENTSO-E/EU DSO Guidance s.10–11; T 24.A rev 7 s.11, §5.2.5 s.29",
       "kalla_citat": "Energiföretagen: ”Det innebär att Z04L ska skickas inom 24 timmar från och med mottagen Z03L om leverantörsbytet godkänns.” ETG: ”Tolkningen bör vara att det är PRODAT Z04 som ska skickas inom 24 timmar, oavsett dag i veckan”. Guidance s.11: ”For future-dated switches, step 1.19 is still executed in the 24 hours beginning from step 1.13”. H s.88: ”Samtidigt som Z04L sänds till det framtida elhandelsföretaget ska Z05L sändas till det nuvarande”."
+    },
+    {
+      "id": "Z04A-SUPPLIER-INFO",
+      "befintligt_id": "Z04A-SUPPLIER-INFO",
+      "sakerhet": "KÄLLA",
+      "flik": "Svenska processer för Z04A",
+      "rad": 19,
+      "giltig_fran": "",
+      "giltig_till": "",
+      "regel": "Informera utan dröjsmål om villkor och vilken dag leveransen avses börja. Ange att avtalet är anvisat. För nuvarande ellag 9:7 tillkommer information minst en gång per kvartal om eget utbud och oberoende sätt att jämföra andras villkor.",
+      "kalla_dokument": "Svensk Elmarknadshandbok 26B",
+      "kalla_sida": "Elmarknadshandboken s. 76; Elmarknadshandboken s. 75",
+      "kalla_citat": "minst en gång per kvartal särskilt lämna följande information till elanvändare med anvisat avtal"
     },
     {
       "id": "Z04L-Z04LK-CONFIRM-3D",

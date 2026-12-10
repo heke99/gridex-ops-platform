@@ -1,4 +1,4 @@
-// ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST
+// ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST, BRP-BORTFALL-FRIST, UPPSAGNING-ANMALAN-FRIST, ANVISAD-INFO-FRIST
 // Skyddsnät för regelregistrets renhet: samma tabell av fakta och tidpunkter
 // körs i underprocesser med olika tidszon och språk, med klock- och
 // slumpkällor stubbade så att de kastar redan innan registret laddas. Alla
@@ -13,7 +13,7 @@ const TIDSZONER = ['UTC', 'America/New_York', 'Europe/Stockholm', 'Asia/Kolkata'
 const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Incheckat facit: hashen över alla utdata (utgåvans hash ersatt med en
 // platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
-const FACIT = '8a6f9e3ea321201ba7465423b5b43aa3f0350a1566bd1a793834c95ce3600559'
+const FACIT = '5cb84fbed82cf236042779ac52b619141de5cb0ecf45bf0df91c572b7f6f4a55'
 
 type Korning = {
   hash: string
@@ -45,10 +45,13 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.miljo.tz, 'TZ ska slå igenom i underprocessen').toBe(vantad)
       expect(korning.stubbar, `${korning.tz}: stubbarna ska vara aktiva`).toBe(true)
       expect(korning.nondeterministic, `${korning.tz} ${korning.sprak}: en klock- eller slumpkälla anropades`).toBe(false)
-      expect(korning.antal).toBe(294)
-      expect(korning.lyckade).toBe(255)
-      // Förväntade fel: tom tidpunkt i fakta, zonlös tid och datum utan giltig period.
-      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 12 })
+      expect(korning.antal).toBe(588)
+      expect(korning.lyckade).toBe(404)
+      // Förväntade fel: tom tidpunkt i fakta, zonlös tid, datum utan giltig period
+      // (BRP-BORTFALL-FRIST och UPPSAGNING-ANMALAN-FRIST gäller först från
+      // 2027-01-01) och ett datum efter helgdagskalendern (BRP-BORTFALL-FRIST
+      // räknar vardagar).
+      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 156, ediel_calendar_out_of_range: 1 })
     }
     expect(new Set(korningar.map((korning) => korning.miljo.locale)).size, 'språket ska slå igenom').toBe(2)
     expect(new Set(korningar.map((korning) => korning.hash))).toEqual(new Set([FACIT]))

@@ -3,6 +3,7 @@
 // masterplan: P-11, AT-P-11
 // masterplan: P-14, AT-P-14, SC-039
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+const assignedInfo = vi.hoisted(() => vi.fn(async () => ({ notice: 'queued', schedule: 'created' })))
 import { applySupplyMarketSource, advanceSupplyMarketDeadlines } from '@/lib/ediel/flows/supplyMarketTransition'
 import { applyInboundBusinessStateMachine } from '@/lib/ediel/flows/inboundBusinessStateMachineLegacy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -11,6 +12,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from:
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.event }))
 vi.mock('@/lib/ediel/stateMachines/prodatLifecycle', () => ({ decideProdatLifecycle: io.lifecycle }))
 vi.mock('@/lib/customer-notifications/notificationOrchestrator', () => ({ enqueueCustomerLifecycleNotification: io.notification }))
+// G2-ANVISAD-INFO: informationen vid anvisning har en egen svit (ediel-s3-anvisad-information.test.ts).
+vi.mock('@/lib/customer-notifications/assignedSupplyInformation', () => ({ startAssignedSupplyInformation: assignedInfo }))
 vi.mock('@/lib/website/customerApplicationWorkflowBridge', () => ({ transitionCorrelatedCustomerApplicationWorkflow: io.workflow }))
 const source = (extra: Partial<EdielMessageRow> = {}) => ({ id: 'actual-source', company_id: 'tenant-a', direction: 'inbound', message_family: 'PRODAT', message_code: 'Z04', customer_id: 'customer', parsed_payload: {}, ...extra }) as EdielMessageRow
 beforeEach(() => { vi.clearAllMocks(); io.event.mockResolvedValue(undefined); io.workflow.mockResolvedValue(undefined); io.notification.mockResolvedValue(undefined); io.rpc.mockResolvedValue({ data: { applied: true, periods: [{ id: 'own-period', status: 'confirmed_by_grid_owner' }] }, error: null }); io.lifecycle.mockReturnValue({ outcome: 'assigned_supply_started', subtype: 'A', process: 'assigned_supply', state: 'assigned_supply_active' }) })

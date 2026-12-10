@@ -114,6 +114,8 @@ describe('K23: rollprofiler (medlemskap) för utflytt i OPS', () => {
     await db.exec(readFileSync('supabase/migrations/20261203020060_customer_restriction_permission_profile.sql', 'utf8'))
     // Faktureringsinställningar (ägarbeslut 2026-12-02): nästa framåtprofil lägger till billing.settings.manage för administratörerna.
     await db.exec(readFileSync('supabase/migrations/20261203100000_company_billing_settings_command.sql', 'utf8'))
+    // V2-ED-DDQ: energidelningsprofilen läggs till additivt för handläggare och administratörer.
+    await db.exec(readFileSync('supabase/migrations/20261208700100_ediel_energy_sharing_staff_role_profile.sql', 'utf8'))
     const handlers = ['operations_agent', 'operations_manager', 'company_admin', 'admin', 'super_admin']
     for (const role of [...handlers, 'customer_service_agent', 'customer_service_manager', 'white_label_platform_admin']) {
       const { rows } = await db.query<{ p: string[] }>('select public.gridex_staff_role_profile_v1($1) p', [role])

@@ -19,6 +19,8 @@ export type CustomerLifecycleNotificationEvent =
   | 'supplier_switch.current_supplier_information'
   | 'supply_period.activated'
   | 'supply_period.active'
+  | 'supply_period.assigned'
+  | 'supply_period.assigned_quarterly'
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -71,6 +73,9 @@ function templateForEvent(eventType: string): string | null {
   if (eventType === 'supplier_switch.cancellation_failed') return 'switch.cancellation_failed'
   if (eventType === 'supplier_switch.current_supplier_information') return 'switch.current_supplier_information'
   if (eventType === 'supply_period.activated' || eventType === 'supply_period.active') return 'customer.welcome_active'
+  // G2-ANVISAD-INFO: anvisad leverantör informerar direkt och därefter kvartalsvis.
+  if (eventType === 'supply_period.assigned') return 'supply.assigned_information'
+  if (eventType === 'supply_period.assigned_quarterly') return 'supply.assigned_quarterly_information'
   return null
 }
 

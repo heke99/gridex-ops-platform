@@ -182,6 +182,18 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ['customer_name', 'company_name', 'case_message', 'support_email'],
     ['first_name', 'customer_number', 'facility_id', 'metering_point_id', 'portal_url'],
   ),
+  // G2-ANVISAD-INFO (Elmarknadshandboken 26B s. 75-76): anvisat avtal, villkor
+  // och startdag direkt, därefter utbud och jämförelse minst en gång per kvartal.
+  'supply.assigned_information': contract(
+    'supply.assigned_information',
+    ['customer_name', 'company_name', 'support_email'],
+    ['first_name', 'customer_number', 'facility_id', 'metering_point_id', 'start_date', 'portal_url'],
+  ),
+  'supply.assigned_quarterly_information': contract(
+    'supply.assigned_quarterly_information',
+    ['customer_name', 'company_name', 'support_email'],
+    ['first_name', 'customer_number', 'facility_id', 'metering_point_id', 'portal_url'],
+  ),
   // Ägarbeslut 2026-12-05: avisering 14 dagar före stängning av upphörd portalåtkomst.
   'portal.access_closure_notice': contract(
     'portal.access_closure_notice',

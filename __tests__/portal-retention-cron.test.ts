@@ -55,6 +55,7 @@ function defaultRpc(fn: string) {
   if (fn === 'gridex_portal_access_closure_status_v1') return { data: [{ customer_id: C1, stage: 'notice_due', grace_anchor_at: '2026-01-01T00:00:00Z' }], error: null }
   if (fn === 'gridex_record_portal_access_closure_notice_v1') return { data: { notice_id: 'n', duplicate: false }, error: null }
   if (fn === 'gridex_close_ceased_portal_access_v1') return { data: { mode: 'execute', accounts_closed: 0, identities_disabled: 0 }, error: null }
+  if (fn === 'gridex_purge_energy_sharing_cases_v1') return { data: { mode: 'execute', due: 0, deleted: 0 }, error: null }
   return { data: null, error: { message: 'unexpected' } }
 }
 
@@ -105,8 +106,11 @@ describe('portal retention cron route', () => {
     for (const company of [A, B]) {
       const calls = rpcMock.mock.calls.filter(c => c[1].p_company_id === company).map(c => c[0])
       expect(calls).toEqual(['gridex_purge_portal_application_records_v1', 'gridex_portal_access_closure_status_v1',
-        'gridex_record_portal_access_closure_notice_v1', 'gridex_close_ceased_portal_access_v1'])
+        'gridex_record_portal_access_closure_notice_v1', 'gridex_close_ceased_portal_access_v1',
+        'gridex_purge_energy_sharing_cases_v1'])
     }
+    // V2-ED-DDQ: energidelningsregistret gallras i samma körning, per bolag.
+    expect(body.energy_sharing).toEqual([A, B].map(companyId => ({ companyId, ok: true, mode: 'execute', due: 0, deleted: 0 })))
     expect(sendMock).toHaveBeenCalledTimes(2)
     expect(sendMock.mock.calls[0][0]).toMatchObject({ companyId: A, customerId: C1, templateKey: 'portal.access_closure_notice',
       legalOrCritical: true, idempotencyKey: `portal-access-closure-notice:${C1}:2026-01-01T00:00:00Z`, to: 'kund@example.test' })
