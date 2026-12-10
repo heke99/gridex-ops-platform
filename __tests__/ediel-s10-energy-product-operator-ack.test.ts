@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs'
 import ts from 'typescript'
 import {beforeEach,describe,it,expect,vi} from 'vitest'
 import {validateProdatPermissionMessage} from '@/lib/ediel/testing/prodatPermissionEngine'
-import {assertIncomingProdatEnergyProductReview,operatorEnergyProductAperakErrors} from '@/lib/ediel/prodat/prodatEnergyProduct'
+import {assertIncomingProdatEnergyProductReview,operatorEnergyProductAperakDecision,operatorEnergyProductAperakErrors} from '@/lib/ediel/prodat/prodatEnergyProduct'
 import {getRule} from '@/lib/ediel/rules/registry'
 import {permissionMessage} from './fixtures/prodat-energy-product'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -19,7 +19,7 @@ const path='app/admin/ediel/actions.part-3.ts',file=ts.createSourceFile(path,rea
 const declaration=file.statements.find((s):s is ts.FunctionDeclaration=>ts.isFunctionDeclaration(s)&&s.name?.text==='resolveBackendAperakDecision')!
 const js=ts.transpileModule(declaration.getText(file).replace('export ',''),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText
 const effects:string[]=[]
-const deps={assertIncomingProdatEnergyProductReview,operatorEnergyProductAperakErrors,validateProdatPermissionMessage,assertPriorPermissionContext,resolveAndStoreProdatAperakErrors,
+const deps={assertIncomingProdatEnergyProductReview,operatorEnergyProductAperakDecision,validateProdatPermissionMessage,assertPriorPermissionContext,resolveAndStoreProdatAperakErrors,
  resolveTgtTestDataForAckAction:async()=>{effects.push('tgt');return {testData:null,selectedRow:null}},
  resolveProdatPermissionContextForAck:async(m:EdielMessageRow)=>{effects.push('context');return syntheticPriorContext(m,true)},
  createEdielMessageEvent:async()=>{effects.push('event')},

@@ -81,15 +81,20 @@ export function evaluateIncomingProdatEnergyProduct(input:EnergyInput){
  * kvittens. APERAK byggs ur regelns vidFel (PRODAT-MOTT-506-SAKNAS / -FEL): ERC och A904
  * ur regeln, A905 ur den projicerade diagnosen. Ett fel utan säker text kan inte kvitteras. */
 export function operatorEnergyProductAperakErrors(rawPayload:string|null|undefined):EdielAperakApplicationError[] {
+  return operatorEnergyProductAperakDecision(rawPayload).map(item=>item.error)
+}
+/** Som operatorEnergyProductAperakErrors, med regel-id per fel (för detaljkopplingen). */
+export function operatorEnergyProductAperakDecision(rawPayload:string|null|undefined):{error:EdielAperakApplicationError;ruleId:string}[] {
   const wire=tokenizeEdifact(rawPayload??'')
   const projected=projectProdatDiagnostics(evaluateIncomingProdatEnergyProduct({rawSegments:wire.segments.map(t=>t.raw),una:wire.una}).issues)
   if(!projected.hasNationalError)return []
   if(projected.disposition.kind==='internal_review'||!projected.applicationErrors.length)throw new Error('PRODAT_ENERGY_PRODUCT_ACK_TEXT_UNREADY')
+  const saknas=getRule('PRODAT-MOTT-506-SAKNAS')
   return projected.applicationErrors.map(error=>{
-    const rule=getRule(error.ercCode==='41'?'PRODAT-MOTT-506-SAKNAS':'PRODAT-MOTT-506-FEL')
+    const rule=error.ercCode===saknas.vidFel.kod?saknas:getRule('PRODAT-MOTT-506-FEL')
     const falt=String(rule.perioder.at(-1)?.params.falt??'')
     if(rule.vidFel.typ!=='ERC'||!rule.vidFel.kod||error.fieldCode!==falt)throw new Error('PRODAT_ENERGY_PRODUCT_ACK_RULE_MISMATCH')
-    return {...error,ercCode:rule.vidFel.kod,fieldCode:falt}
+    return {error:{...error,ercCode:rule.vidFel.kod,fieldCode:falt},ruleId:rule.id}
   })
 }
 export function assertIncomingProdatEnergyProductReview(rawPayload:string|null|undefined):void {

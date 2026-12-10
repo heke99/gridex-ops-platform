@@ -1,5 +1,5 @@
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
-import {assertIncomingProdatEnergyProductReview,operatorEnergyProductAperakErrors} from '@/lib/ediel/prodat/prodatEnergyProduct'
+import {assertIncomingProdatEnergyProductReview,operatorEnergyProductAperakDecision} from '@/lib/ediel/prodat/prodatEnergyProduct'
 // Extracted from actions.ts; keep public imports on the facade module.
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 
@@ -408,10 +408,11 @@ export async function resolveBackendAperakDecision(params: {
     // E-A903-KODER: hållningen före TGT gäller, men operatörens beslut slutar alltid i en
     // negativ APERAK byggd ur regelns vidFel (PRODAT-MOTT-506-SAKNAS / -FEL).
     if (params.operatorEnergyProductDecision && error instanceof Error && error.message === 'PRODAT_ENERGY_PRODUCT_ACK_REVIEW_REQUIRED') {
-      const applicationErrors = operatorEnergyProductAperakErrors(params.sourceMessage.raw_payload);
+      const decided = operatorEnergyProductAperakDecision(params.sourceMessage.raw_payload);
+      const applicationErrors = decided.map(item => item.error);
       if (applicationErrors.length) return {
         outcome: "negative", applicationErrors,
-        backendRuleKeys: applicationErrors.map(e => e.ercCode === '41' ? 'PRODAT-MOTT-506-SAKNAS' : 'PRODAT-MOTT-506-FEL'),
+        backendRuleKeys: decided.map(item => item.ruleId),
         backendIssueCount: applicationErrors.length, backendUnmappedRuleKeys: [], selectedTgtCaseCode: null,
       };
     }
