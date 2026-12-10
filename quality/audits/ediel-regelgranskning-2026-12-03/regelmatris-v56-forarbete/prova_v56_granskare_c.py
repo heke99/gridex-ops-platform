@@ -1,4 +1,4 @@
-"""Provar rättelserna i v56_granskare_c.py mot den låsta regelmatrisen v55, utan att ändra den.
+"""Provar rättelserna (granskare C:s fynd och ägarbesluten 2026-12-10) i v56_granskare_c.py mot den låsta regelmatrisen v55, utan att ändra den.
 
     python3 -I prova_v56_granskare_c.py               # prövar och skriver ANDRINGAR_v56_granskare_c.tsv
     python3 -I prova_v56_granskare_c.py --kontrollera # prövar och jämför med den incheckade filen; skriver ingenting
@@ -6,7 +6,7 @@
 Prövningen kräver att
 - indata är den låsta v55 (sha256 nedan),
 - varje kontroll i v56_granskare_c.kontroller() har träffar före och är tom efter rättelserna,
-- bara de rader som rättelserna avser ändras, och varje ändrat fält har en post i ändringsloggen,
+- bara de rader som rättelserna avser ändras eller tillkommer, och varje ändrat fält har exakt en post i ändringsloggen,
 - v55:s egna kontroller för E2SE6A och mottagning inte får nya träffar.
 """
 import sys
@@ -29,9 +29,11 @@ sys.path.insert(0, HAR)
 import v55_gemensamt as g  # noqa: E402
 import v56_granskare_c as c  # noqa: E402
 
-LAST_V55 = ('regler_v55.jsonl.gz', '76d5b350e06eeb5223b0a71fb393916c9b1397afd9a803efb06fef4753976714')
+LAST_V55 = ('regler_v55.jsonl.gz', '47eec4ab1a6672b775dbd613223534750e1209ae9f797e8bc810d8d22734672f')
 UTFIL = os.path.join(HAR, 'ANDRINGAR_v56_granskare_c.tsv')
-BERORDA = set(c.MOTTAG_RADER) | {c.SANDRAD, c.BYGG_MOTTAG, c.FT08} | set(c.C5_FACIT)
+BERORDA = (set(c.MOTTAG_RADER) | {c.SANDRAD, c.BYGG_MOTTAG, c.FT08, c.VE02} | set(c.REV4_RADER) | set(c.C5_FACIT) | set(c.C2_RADER)
+           | set(c.B4_RADER))
+NYA_RADER = set()
 
 
 def las_v55():
@@ -72,6 +74,7 @@ def main(argv):
     k_fore = c.kontroller(fore)
     logg = g.Logg()
     c.kor(efter, logg, g.kräv)
+    c.kor_agarbeslut(efter, logg, g.kräv)
     k_efter = c.kontroller(efter)
 
     fel = []
@@ -82,16 +85,38 @@ def main(argv):
         if k_efter[namn]:
             fel.append('%s har träffar efter rättelserna: %s' % (namn, ', '.join(k_efter[namn])))
 
-    loggade = {(p['rad_id'], p['falt']) for p in logg.poster}
+    loggade = [(p['rad_id'], p['falt']) for p in logg.poster if p['falt'] != '(ny rad)']
+    if len(loggade) != len(set(loggade)):
+        fel.append('mer än en post för samma fält')
+    loggade = set(loggade)
+    nya_poster = {p['rad_id'] for p in logg.poster if p['falt'] == '(ny rad)'}
+    per_id_fore = {p['id']: p for p in fore}
+    ids_efter = [p['id'] for p in efter]
+    g.kräv(len(ids_efter) == len(set(ids_efter)), 'dubbla id efter rättelserna')
+    if set(ids_efter) - set(per_id_fore) != NYA_RADER or nya_poster != NYA_RADER or set(per_id_fore) - set(ids_efter):
+        fel.append('nya eller borttagna rader stämmer inte: %s' % sorted(set(ids_efter) ^ set(per_id_fore)))
+    g.kräv([i for i in ids_efter if i not in NYA_RADER] == [p['id'] for p in fore], 'radordningen ändrades')
     andrade = set()
-    for a, b in zip(fore, efter):
-        g.kräv(a['id'] == b['id'], 'radordningen ändrades')
-        for f in falt_skillnader(a, b):
-            andrade.add((a['id'], f))
+    for b in efter:
+        if b['id'] in per_id_fore:
+            for f in falt_skillnader(per_id_fore[b['id']], b):
+                andrade.add((b['id'], f))
     if {i for i, _ in andrade} - BERORDA:
         fel.append('rader utanför rättelserna ändrades: %s' % sorted({i for i, _ in andrade} - BERORDA))
     if andrade != loggade:
         fel.append('ändrade fält utan post eller post utan ändring: %s' % sorted(andrade ^ loggade))
+
+    # v55:s kontroll n07_en_period_per_rad för perioden till och med 2027-06-30: texten får inte beskriva perioden från
+    # 2027-07-01. Mönstret "ERC 42 med A904 260" är undantaget här, eftersom Ä12 gör den prövningen giltig hela perioden.
+    import re as _re
+    def juli_text(rader):
+        return [p['id'] for p in rader if p['id'] in c.C2_RADER and p['giltig_till'] == '2027-06-30'
+                and _re.search(r'från 2027-07-01|bör avvisas|prövas mot fält 260', ' '.join(
+                    [p['regel'], p['forvantat_beteende'], p['testfall']] + [str(v) for v in p['kolumner'].values()]))]
+    juli, juli_fore = juli_text(efter), juli_text(fore)
+    print('kontroll %-34s före: %2d  efter: %d' % ('c2_period_a_utan_juli', len(juli_fore), len(juli)))
+    if set(juli) - set(juli_fore):
+        fel.append('C-2-rader beskriver perioden från 2027-07-01 efter rättelsen: %s' % sorted(set(juli) - set(juli_fore)))
 
     # v55:s egna kontroller för samma fel får inga nya träffar.
     def v55_e2se6a(rader):
@@ -103,7 +128,8 @@ def main(argv):
     if set(v55_e2se6a(efter)) - set(v55_e2se6a(fore)):
         fel.append('aktuell_profil_e2se6a_efter_overgang får nya träffar')
 
-    print('ändrade rader: %d, ändrade fält: %d, poster: %d' % (len({i for i, _ in andrade}), len(andrade), len(logg.poster)))
+    print('ändrade rader: %d, nya rader: %d, ändrade fält: %d, poster: %d' % (len({i for i, _ in andrade}), len(nya_poster), len(andrade),
+                                                                         len(logg.poster)))
     if fel:
         for f in fel:
             print('FEL:', f, file=sys.stderr)
