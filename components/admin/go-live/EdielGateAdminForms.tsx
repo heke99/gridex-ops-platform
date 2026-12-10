@@ -2,6 +2,7 @@ import {
   requeueEdielOutboundAction,
   setEdielActorIdentifierAction,
   setEdielMessageCapabilityAction,
+  setEdielSmtpThrottleLimitAction,
 } from '@/app/admin/platform/go-live/edielGateActions'
 
 const input = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium'
@@ -79,6 +80,20 @@ export function EdielGateAdminForms({ companyId }: { companyId: string }) {
           <label className={label}>Outbox-post (id)<input name="outbox_id" required className={input} /></label>
           <Reason />
           <button type="submit" className={button}>Köa om</button>
+        </form>
+
+        <form action={setEdielSmtpThrottleLimitAction} className="grid gap-3">
+          <h3 className="text-sm font-black">SMTP-strypning</h3>
+          <p className="text-xs text-slate-600">
+            Standard är 60 i följd och 30 per minut per motpart. Lämna motpart tom för bolagets standard. Lämna båda värdena tomma för att ta bort raden. Högst 600. Kvittenser stryps aldrig, och en strypt sändning väntar bara en kort stund i kön.
+          </p>
+          <input type="hidden" name="company_id" value={companyId} />
+          <Environment />
+          <label className={label}>Motpart, valfri<input name="counterparty" placeholder="ediel:12345" pattern="(ediel|email):.+" className={input} /></label>
+          <label className={label}>Antal i följd<input name="capacity" type="number" min={1} max={600} step={1} className={input} /></label>
+          <label className={label}>Antal per minut<input name="refill_per_minute" type="number" min={1} max={600} step={1} className={input} /></label>
+          <Reason />
+          <button type="submit" className={button}>Spara strypning</button>
         </form>
       </div>
     </section>

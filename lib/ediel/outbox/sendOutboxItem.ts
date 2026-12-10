@@ -1,7 +1,8 @@
 import type { Database } from '@/supabase/database.types'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
-import { isThrottleExemptEdielResponse, takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
+import { takeEdielSmtpToken } from '@/lib/ediel/transport/smtpThrottle'
+import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielOutboundReadinessBlocker } from '@/lib/ediel/outbox/readinessGuard'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
@@ -256,15 +257,21 @@ export async function sendOutboxItem(params: {
       return { status: 'blocked', messageId: null, error: sendLockReason }
     }
     // Steg 4: per-counterparty SMTP throttle. Receipts are exempt (30-minute
-    // deadline); a throttled or unreadable bucket requeues the row untouched.
+    // deadline). A throttled row is only delayed: it goes back to queued, the
+    // database holds it for a short wait (5–120 s) and the ordinary queue takes
+    // it up again. It is never dropped and never marked failed. An unreadable
+    // bucket requeues the row the same way, without a recorded wait.
     let throttleReason: string | null = null
     // A prescribed response never reaches the bucket, so a missing receiver or
     // an RPC failure can never requeue a receipt past its 30-minute deadline.
-    if (!isThrottleExemptEdielResponse(message)) try {
-      const throttle = await takeEdielSmtpToken(message)
+    if (!isPrescribedEdielResponse(message)) try {
+      const throttle = await takeEdielSmtpToken(message, { outboxId: params.outboxItemId })
       if (!throttle.allowed) throttleReason = throttle.reason
     } catch (error) {
-      throttleReason = error instanceof Error ? error.message : 'ediel_smtp_throttle_unavailable'
+      const reason = error instanceof Error ? error.message : 'ediel_smtp_throttle_unavailable'
+      // A message without a throttle scope (no receiver) cannot be sent at all;
+      // it continues to the route checks below, which block it with its real cause.
+      if (reason !== 'ediel_smtp_throttle_scope_missing') throttleReason = reason
     }
     if (throttleReason) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,

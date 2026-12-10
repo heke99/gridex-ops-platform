@@ -8,6 +8,7 @@ import { requireAdminActionAccess, requirePlatformAdminActionAccess } from '@/li
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { adminSetEdielActorIdentifier, adminSetEdielMessageCapability } from '@/lib/ediel/capabilityGates'
 import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
+import { adminSetEdielSmtpThrottleLimit } from '@/lib/ediel/transport/smtpThrottle'
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? '').trim()
@@ -68,6 +69,28 @@ export async function requeueEdielOutboundAction(formData: FormData) {
     label: `Ediel-sändning köad om med nytt UNB/0020 ${result.interchangeReference}`,
     entityType: 'ediel_outbox', entityId: result.outboxId, source: 'ediel_operator',
     metadata: { reason, original_outbox_id: outboxId, new_message_id: result.messageId, requeue_id: result.requeueId },
+  })
+  revalidatePath(`/admin/platform/go-live/${companyId}`)
+}
+
+/** SMTP-strypningens gränser per bolag, miljö och (valfritt) motpart. Tomma
+ * gränsvärden tar bort raden så att nästa nivå gäller. Databasen håller
+ * skyddstaket och loggar före- och efterläge i ediel_gate_admin_audit. */
+export async function setEdielSmtpThrottleLimitAction(formData: FormData) {
+  const admin = await requirePlatformAdminActionAccess()
+  const companyId = text(formData, 'company_id')
+  const counterparty = text(formData, 'counterparty') || null
+  const capacity = text(formData, 'capacity'), refill = text(formData, 'refill_per_minute')
+  if (Boolean(capacity) !== Boolean(refill)) throw new Error('Ange både antal i följd och antal per minut, eller lämna båda tomma.')
+  const limit = capacity ? { capacity: Number(capacity), refillPerMinute: Number(refill) } : null
+  const result = await adminSetEdielSmtpThrottleLimit({
+    companyId, actorUserId: admin.userId, environment: environment(formData), counterparty, limit, reason: text(formData, 'reason'),
+  })
+  await logAdminActionAndUsage({
+    companyId, actorUserId: admin.userId, action: limit ? 'ediel_smtp_throttle_limit.set' : 'ediel_smtp_throttle_limit.remove',
+    label: `SMTP-strypning ${counterparty ?? 'bolagets standard'}: ${result.effective.capacity} i följd, ${result.effective.refillPerMinute} per minut`,
+    entityType: 'ediel_smtp_throttle_limits', entityId: companyId, source: 'platform_go_live_superadmin',
+    metadata: { reason: text(formData, 'reason'), counterparty, effective: result.effective },
   })
   revalidatePath(`/admin/platform/go-live/${companyId}`)
 }
