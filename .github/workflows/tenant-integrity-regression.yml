@@ -23,6 +23,11 @@ on:
       - 'scripts/check-service-role-tenant-ratchet.cjs'
       - 'scripts/service-role-tenant-ratchet.json'
       - 'scripts/sql/tenant-isolation-invariants.sql'
+      - 'lib/ediel/**'
+      - 'lib/inbound-mail/**'
+      - 'scripts/check-ediel-service-role-company-filter.cjs'
+      - 'scripts/ediel-service-role-company-filter-baseline.json'
+      - 'supabase/schema.sql'
       - '.github/workflows/tenant-integrity-regression.yml'
   push:
     branches: [main]
@@ -47,6 +52,11 @@ on:
       - 'scripts/check-service-role-tenant-ratchet.cjs'
       - 'scripts/service-role-tenant-ratchet.json'
       - 'scripts/sql/tenant-isolation-invariants.sql'
+      - 'lib/ediel/**'
+      - 'lib/inbound-mail/**'
+      - 'scripts/check-ediel-service-role-company-filter.cjs'
+      - 'scripts/ediel-service-role-company-filter-baseline.json'
+      - 'supabase/schema.sql'
       - '.github/workflows/tenant-integrity-regression.yml'
 
 permissions:
@@ -75,3 +85,23 @@ jobs:
       # queries use tenantDb(companyId) from lib/supabase/tenantDb.
       - name: Service-role tenant ratchet
         run: node scripts/check-service-role-tenant-ratchet.cjs
+
+  # Rättningsplan steg 1: every supabaseService.from() chain in lib/ediel and
+  # lib/inbound-mail must carry a company filter (TypeScript AST check). The
+  # exceptions in scripts/ediel-service-role-company-filter-baseline.json are
+  # listed by file and table with a reason and may only shrink.
+  service-role-company-filter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The check needs only the TypeScript parser; no package scripts run.
+      - run: npm ci --ignore-scripts
+      - name: Service-role company filter in lib/ediel and lib/inbound-mail
+        run: node scripts/check-ediel-service-role-company-filter.cjs
