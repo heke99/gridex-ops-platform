@@ -345,11 +345,11 @@ function semanticDigest(decision:import('@/lib/ediel/core/runtimeDecision').Cano
 // delivered725/03fbb adds exactly the forbidden306 allowedValues metadata.
 // Exhaustive old/current preimage comparison found no other changed JSON path.
 function expectCurrentNullSemantics(){
- // Steg 6, spår 6a: guiden är P 26.A revision 4 (261104, G-26A-REVISION) med slutdatum 2027-03-31 ur
- // regelregistret (PRODAT-VERSION-SAND). Endast guidens dokument, uppdateringsdag och slutdatum ändrades
- // i båda digesterna (prövat genom att återställa de tre fälten: då ger testet de tidigare värdena).
- const expected=variant==='L'?'6549f3ceb560ba8d8bb6f32c567a27222304cab2e4188d69fe93a23ba8dc41ad':'d994f9203e727fdfe6ae53e335bfa799690b5e8f5e013f02a1eb5a380d0c1eb6'
- const currentExpected=variant==='L'?'726567990a007aa5de6a5df93924efc56c275b0cf495f4ed32bdf10f432ddf5a':'ead964ba6460172f3a178ccb36704cbb91ba8b330d7763b23d27906954bb34e7'
+ // Steg 6, spår 6a: guidens slutdatum 2027-03-31 kommer ur regelregistret (PRODAT-VERSION-SAND).
+ // Guidens dokumentnamn och uppdateringsdag är databasens källspårsidentitet (260630) och står kvar,
+ // se __tests__/ediel-guide-source-trace-projection.test.ts; digesterna är satta för det läget.
+ const expected=variant==='L'?'8d7e06cad51e87bf6305a33450edc9ae8603849b22d79d9d3c7ad4ec011a33db':'8bd5db38d40f169e6bec203c874deb5e48b575cce35574ae7f4c51695382242d'
+ const currentExpected=variant==='L'?'5baf216a34f3e79ab37842b0f5f8dc5e5fa74f73923590b5a01f355ef60b0b5f':'26248953a558830da463f539bbc034b7e312db4b1eaaafaac6dca36d3854f2d3'
  expect(semanticDigest(io.actualDecision!),'current full semantic decision/report changed beyond witness').toBe(currentExpected)
  const legacyProjection=structuredClone(io.actualDecision!)
  const rules=legacyProjection.policy!.fieldRules
