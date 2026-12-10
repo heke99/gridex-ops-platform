@@ -947,7 +947,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 75_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -1610,8 +1610,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       before_catalog_sha256: 'a5499dc0ddee37b261d3f5305fb3e0cab9797458d9606713c3ee72cf6186cc4e' } },
     // Train #1362 head 85614098f over 4e30d381: s8b (20261213000100), the duplicate-response SG3 fix and steps
     // 10-11 rest (20261213100000-20261213100300). Unlike s4, the writer closure changes: four writer definitions
-    // change and shift_due_to_business_day_v1 joins (259 functions, canonical 2ae0dd78). 0d15cf19 is therefore NOT
-    // admitted to the 258/51e34e3d profile; its writer profile awaits a native DB01 post-forward preimage receipt.
+    // change and shift_due_to_business_day_v1 joins: its own 259/2ae0dd78 profile. The post-forward writer
+    // preimage has no qualified native receipt yet, so before_catalog_sha256 stays unset (install refuses).
     s5ChangedCount: 77,
     s5ChangedKinds: [
       'ACL',
@@ -1747,16 +1747,10 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     ],
     s5WriterNamesRemoved: [],
     s5WriterProfile: false,
-    s5WriterProfileCheck: {
-      canonical: false,
-      count: false,
-      profile: {
-        baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-        before_catalog_sha256: '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a',
-        canonical_definitions_sha256: 'b9a3e3ddf44f4bbf596928b5bd280ae6b483490d5933117c96e9c1017281577f',
-        function_count: 253,
-      },
-    },
+    s5WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
+      canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
+      baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
+      before_catalog_sha256: null } },
     s5WriterUnchanged: false,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })

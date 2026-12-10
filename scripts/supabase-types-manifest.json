@@ -2276,8 +2276,12 @@
     "source_tree": "ce08af64386fcaa4cd659ddd97b1b9417b51e2c1",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
     "workflow_run_id": 48651222062,
+    "workflow_job_id": 149526861758,
     "attempt": 1,
+    "artifact_id": 16457707218,
     "artifact_name": "staff-schema-capture-85614098fce24698053ef773b274cc786970417d",
+    "artifact_archive_sha256": "51f52939054ff9cf9c4f1637715117d164699bd7a450406d621bedc683a0bfba",
+    "artifact_archive_bytes": 2410789,
     "capture_receipt_sha256": "ef41bbea294a8e030013784630090987fc6c6a072b1d867e1d16b08f3334965a",
     "raw_output_sha256": {
       "database.types.ts": "591b727a79d7a1f8aafd66792134ccbb4255e73c61f77d95589ce0eb0e8565ec",
@@ -2298,8 +2302,7 @@
       "algorithm": "gridex-supabase-replay-source-v2",
       "count": 1879,
       "sha256": "f97650e18c949ed6ebf2c129833603b9f841e94b3244d01c77f3595fda36be3e"
-    },
-    "artifact_transfer": "artifact files delivered by the orchestrator from run 48651222062; archive id/sha not observable from this session (no GitHub API)"
+    }
   },
   "pre_20261210_train1362_d80a4_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
