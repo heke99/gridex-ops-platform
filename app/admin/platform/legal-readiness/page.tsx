@@ -1,6 +1,6 @@
 import AdminHeader from '@/components/admin/AdminHeader'
 import Link from 'next/link'
-import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import {
   listFailedWebsiteApplications,
   listTenantLegalReadiness,
@@ -18,7 +18,7 @@ function StatusDot({ ok }: { ok: boolean }) {
 }
 
 export default async function PlatformLegalReadinessPage() {
-  const admin = await requirePlatformAdminAccess()
+  const admin = await requireAdminPageKeyAccess('platform.legal_readiness')
   const [tenants, failed] = await Promise.all([
     listTenantLegalReadiness(),
     listFailedWebsiteApplications(),
