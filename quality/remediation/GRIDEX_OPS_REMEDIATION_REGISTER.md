@@ -28,13 +28,13 @@ Status `IN_PROGRESS` (branch `claude/sec-pipeline-scanners`). New files only. No
 
 - `.github/dependabot.yml`: weekly npm and github-actions updates, with minor/patch groups and a limit of 5 open PRs per ecosystem.
 - `.github/workflows/codeql.yml`: CodeQL for javascript-typescript with `security-extended`. Runs on push to main, pull_request and weekly. Uses `contents: read` and `security-events: write`.
-- `.github/workflows/secret-scan.yml` and `.gitleaks.toml`: gitleaks 8.30.1 (sha256-verified binary) with `--redact` and SARIF upload. On PRs it gates only the commit range from base to head, and on pushes to main the range from before to the new SHA. On schedule and manual runs it scans the full history as a report only (`--exit-code 0`), with a SARIF upload and a redacted JSON artifact. The config extends the defaults and allowlists only two verified synthetic fixtures, each matched by exact path AND exact regex.
+- `.github/workflows/secret-scan.yml` and `.gitleaks.toml`: gitleaks 8.30.1 (sha256-verified binary) with `--redact` and SARIF upload. On PRs it gates only the commit range from base to head, and on pushes to main the range from before to the new SHA. On schedule and manual runs it scans the full history as a report only (`--exit-code 0`). That mode uploads only a redacted JSON artifact, with no SARIF until triage. `.gitleaks.toml` also has one allowlist, limited to the `generic-api-key` rule, for secret groups that are exactly `^[0-9a-f]{64}$` (sha256 digests). It applies only to 41 exact manifest, schema-dump and `quality/` evidence paths. A non-hex secret in those files still fires. The config extends the defaults and allowlists only two verified synthetic fixtures, each matched by exact path AND exact regex.
 - `.github/workflows/dependency-review.yml`: dependency-review gate on pull_request (`fail-on-severity: high`). It also produces a CycloneDX SBOM (`@cyclonedx/cyclonedx-npm@7.0.1`) and a full `npm audit --json --include=dev` report as a non-failing artifact.
 - Every action is pinned to a full commit SHA with a version comment.
 
 Remaining before `CODE_REMEDIATED`:
 
-- Full-history triage is pending: about 562 `generic-api-key` findings, none reviewed yet. The full-history scan stays report-only until they are triaged.
+- Full-history triage is pending. A tree scan gave 562 `generic-api-key` findings. After the sha256-evidence allowlist, 216 remain in 95 files, none reviewed yet: 32 are 64-hex values in migrations, tests and memory files, and the rest are 40-hex git SHAs, identifiers and test fixtures. The full-history scan stays report-only until they are triaged.
 
 - Triage the first scan results: CodeQL alerts, gitleaks history findings, and the npm audit artifact, which covers the 25 vulnerabilities `npm ci` reports. A local tree scan gives about 560 `generic-api-key` hits, mostly hash or manifest strings. Each one needs a verified-false-positive decision, never a broad allowlist.
 - Prove that each gate fails on purpose: a seeded CodeQL sink, a seeded fake secret, and a high-severity dependency in a throwaway PR.

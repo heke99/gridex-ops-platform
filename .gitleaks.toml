@@ -28,3 +28,58 @@ paths = [
   '''^\.agents/skills/code-security/AGENTS\.md$''',
 ]
 regexes = ['''^sk_test_20cbqx6v2hpftsbq203r36yqccazez$''']
+
+# Content-hash evidence: sha256 digests (exactly 64 lowercase hex) in migration
+# and type manifests, the schema dump and quality/ evidence receipts trip the
+# entropy-based generic-api-key rule. Scope: that one rule only, the captured
+# secret group must be exactly 64 lowercase hex, and only these exact files.
+# Any other secret shape in the same files still fires.
+[[allowlists]]
+description = "sha256 digests in manifest/schema/evidence files (generic-api-key only)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^[0-9a-f]{64}$''']
+paths = [
+  '''^\.patch\-backups/gridex\-ops\-platform\-api\-canonical\-patch\-2026\-07\-30\-20260730T085932Z/scripts/migration\-history\-manifest\.json$''',
+  '''^artifacts/canonical\-migration\-manifest\-after\-verification\.sql$''',
+  '''^quality/admin\-consistency\-2026\-10\-13/runtime\-release/application\-input\-closure\.json$''',
+  '''^quality/audits/2026\-10\-12\-ops\-api\-contracts/auth\-context\-isolated\-compile\-receipt\.json$''',
+  '''^quality/audits/2026\-10\-12\-ops\-api\-contracts/core\-completion\-20261014/permission\-catalog\-replay\-analysis\.md$''',
+  '''^quality/audits/2026\-10\-12\-ops\-api\-contracts/financial\-signing\-source\-verification\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/at\-z01l\-z01lk\-supplier/l\-finite\-boundary\.md$''',
+  '''^quality/audits/ediel\-masterplan\-v2/at\-z03l\-z03lk\-supplier/z03l\-finite\-boundary\.md$''',
+  '''^quality/audits/ediel\-masterplan\-v2/at\-z13vh\-z14vh\-esco/verification\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/combined\-source\-capture\-20261005/staff578\-e081\-vs\-d0\-cff\-main38\-source\-capture\-input\-receipt\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/coordinator\-current\-20261005/actual\-main\-deliveries\-1a1a2e45\-to\-8c18fe64\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/coordinator\-current\-20261005/final\-source614\-20261006/pr614\-actual\-original533535578\-automatic\-merged\-dispositions\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/evidence/sc\-070\-at\-z10m\-qualified\-native\-20261013\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/f3\-d\-subtype\-execution\-source\-20260918\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/f3\-date\-review\-qualification\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/f3\-permission\-prior\-flow\-runtime\-20260920\.evidence\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/gas\-identity\-runtime\-20260920/gate\-source\-manifest\-01\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/sc007\-sc066/verification\-receipt\.json$''',
+  '''^quality/audits/ediel\-masterplan\-v2/sc008\-sc017/verification\-receipt\.json$''',
+  '''^quality/staff\-api/ediel\-test\-prerequisites\-evidence\-20261005/historical\-d0\-failed\-qualification\.json$''',
+  '''^quality/staff\-api/independent\-onboarding\-evidence\-20261005/manifest\.json$''',
+  '''^quality/staff\-api/independent\-onboarding\-evidence\-20261005/staff\-independent\-onboarding\-initial\-independent\-review\.json$''',
+  '''^quality/staff\-api/main\-f88\-composition\-20261005/authentic\-union\-import\-manifest\.json$''',
+  '''^quality/staff\-api/main\-f88\-composition\-20261005/composition\-source\-witness\.json$''',
+  '''^quality/staff\-api/main\-f88\-composition\-20261005/f88\-union\-capture\-pilot\-source\-witness\.json$''',
+  '''^quality/staff\-api/main\-f88\-composition\-20261005/final\-tenant\-code\-qualification\-dc2\-20261005\.json$''',
+  '''^quality/staff\-api/native\-fixture\-evidence\-20261005/independent\-source\-review\.json$''',
+  '''^quality/staff\-api/native\-fixture\-evidence\-20261005/previous\-complete\-111dd\-qualification\.json$''',
+  '''^quality/staff\-api/storage\-target\-evidence\-20261005/support\-case\-permission\-verification\.json$''',
+  '''^quality/staff\-api/tenant\-classification\-evidence\-20261005/previous\-complete\-migration\-manifest\-0cf\.json$''',
+  '''^quality/staff\-api/tenant\-handoff\-final\-source\-20261005/manifest\.json$''',
+  '''^quality/staff\-api/tenant\-handoff\-final\-source\-20261005/support\-customer\-channel\-final\-independent\-review\-20261005\.json$''',
+  '''^quality/staff\-api/tenant\-handoff\-final\-source\-20261005/support\-public\-channel\-contract\-qualification\.json$''',
+  '''^quality/staff\-api/tenant\-split\-evidence\-20261005/manifest\.json$''',
+  '''^quality/staff\-api/tenant\-split\-evidence\-20261005/staff\-external\-identity\-resolver\-qualification\.json$''',
+  '''^quality/staff\-api/tenant\-split\-evidence\-20261005/tenant\-split\-main\-composition\-proof\.json$''',
+  '''^scripts/migration\-history\-manifest\.additions\.json$''',
+  '''^scripts/migration\-history\-manifest\.json$''',
+  '''^scripts/migration\-history\-manifest\.runtime\.additions\.json$''',
+  '''^scripts/supabase\-types\-manifest\.json$''',
+  '''^supabase/schema\.sql$''',
+]
