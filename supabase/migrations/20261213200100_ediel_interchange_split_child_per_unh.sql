@@ -17,8 +17,11 @@ ALTER TABLE public.inbound_email_messages
     OR (split_parent_id IS NOT NULL AND split_parent_id <> id AND company_id IS NOT NULL
         AND split_unh_sha256 ~ '^[0-9a-f]{64}$'));
 
+-- F-8/F-10: the unique business key is tenant-scoped. A UNH is bound to one company; the function
+-- below serialises on the parent row (FOR UPDATE) and raises ediel_split_child_conflict for the
+-- same parent+UNH under another company, so per-company uniqueness keeps one child per UNH.
 CREATE UNIQUE INDEX ux_inbound_email_split_child
-  ON public.inbound_email_messages USING btree (split_parent_id, split_unh_sha256)
+  ON public.inbound_email_messages USING btree (company_id, split_parent_id, split_unh_sha256)
   WHERE split_parent_id IS NOT NULL;
 
 COMMENT ON COLUMN public.inbound_email_messages.split_parent_id IS
