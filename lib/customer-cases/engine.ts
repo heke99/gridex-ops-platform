@@ -7,7 +7,8 @@ import { deriveEdielAckDefaults } from '@/lib/ediel/core/ackPolicy'
 import { renderProdat26A } from '@/lib/ediel/prodat/engine'
 import type { ProdatLegacyAdapterContext } from '@/lib/ediel/prodat/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
-import { addCalendarDays, stockholmDateForInstant, stockholmLocalToUtc } from '@/lib/time/stockholm'
+import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc, stockholmLocalToUtc } from '@/lib/time/stockholm'
+import { withdrawalLastDay } from '@/lib/time/withdrawalDeadline'
 import {
   createLifecycleDecisionFromCase,
   pauseOpenSupplierSwitchesForLifecycleBlock,
@@ -45,15 +46,18 @@ export type WithdrawalAssessment = {
 
 /**
  * Ångerfristen löper till och med slutet av den fjortonde svenska kalenderdagen
- * efter startdagen, samma kunddag som stockholmWithdrawalDeadlineDate visar.
- * Databasens signeringsfunktioner sparar i stället
- * customer_contracts.withdrawal_deadline_at = accepted_at plus fjorton dygn
+ * efter startdagen, flyttad till nästa vardag enligt lag (1930:173) – samma
+ * kunddag som withdrawalLastDay visar. Databasens signeringsfunktioner sparar
+ * i stället customer_contracts.withdrawal_deadline_at = accepted_at plus fjorton dygn
  * (UTC). Den tidpunkten följer en annan regel och kan, när fristen korsar
  * sommar-/vintertidsomställning, infalla på en annan svensk kalenderdag.
  */
 function stockholmWithdrawalDeadline(start: Date): Date {
-  const [year, month, day] = addCalendarDays(stockholmDateForInstant(start), 15).split('-').map(Number)
-  return new Date(stockholmLocalToUtc({ year, month, day }).getTime() - 1)
+  // Same last day as the notification shows, including the move to the next
+  // weekday under lag (1930:173); the period ends at the end of that day.
+  const lastDay = withdrawalLastDay({ acceptedAt: start })
+  if (!lastDay) throw new Error('withdrawal_deadline_start_invalid')
+  return stockholmDayEndUtc(lastDay)
 }
 
 function parseDate(value: string | null | undefined): Date | null {
