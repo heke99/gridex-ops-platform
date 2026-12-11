@@ -536,7 +536,9 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       // Train #1362 writer dependencies: duplicate SG3 per object, Z14 holiday shift, TF-15.
       '20261212200100', '20261212300100', '20261212300300',
       // Guard dependencies: Z03C (context_v1) and Z13 (evaluate_request_period_v1).
-      '20261213100000', '20261213100300', 'guard-donors', 'provider-status',
+      '20261213100000', '20261213100300',
+      // customer_protected_identities, read by lib/cis/db-shared.ts.
+      '20261213100100', '20261213104100', 'guard-donors', 'provider-status',
     ])
     expect(result.runs).toBe(1)
     expect(result.receipt.current_contrl_source_install?.status).toBe('PASS')

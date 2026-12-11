@@ -1570,7 +1570,13 @@ jobs:
            {'path': 'supabase/migrations/20261213100000_ediel_z03c_send_while_possible.sql',
             'sha256': 'fce3435a879b28590735c34b52f47f5da0269684163dadec3328cc86db6a433b'},
            {'path': 'supabase/migrations/20261213100300_ediel_z13_period_from_grid_confirmation.sql',
-            'sha256': '1328965fcf35fdb957493a828fbd71f81daa017fa5630abfd05c177751db5a99'}]
+            'sha256': '1328965fcf35fdb957493a828fbd71f81daa017fa5630abfd05c177751db5a99'},
+           # Runtime dependency of lib/cis/db-shared.ts (containment run on 6806367c6 failed without the table):
+           # customer_protected_identities and its inert guard removal; outside the writer closure.
+           {'path': 'supabase/migrations/20261213100100_customer_protected_identities.sql',
+            'sha256': 'ea1a7e98ef9e4d1559022cdd8aa1310ff0b398d8fc8a169a4def789ca683e334'},
+           {'path': 'supabase/migrations/20261213104100_customer_protected_identities_drop_inert_guard.sql',
+            'sha256': 'f90c850c7f2136d2bef7e8b77302f38a10d297e9d812ffcbad4c6190be0db5ec'}]
 
           def apply_qualified_dependencies(specs):
               for spec in specs:
