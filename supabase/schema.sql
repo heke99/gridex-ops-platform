@@ -198300,7 +198300,7 @@ CREATE UNIQUE INDEX ux_inbound_email_messages_mailbox_message ON public.inbound_
 -- Name: ux_inbound_email_split_child; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX ux_inbound_email_split_child ON public.inbound_email_messages USING btree (split_parent_id, split_unh_sha256) WHERE (split_parent_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_inbound_email_split_child ON public.inbound_email_messages USING btree (company_id, split_parent_id, split_unh_sha256) WHERE (split_parent_id IS NOT NULL);
 
 --
 -- Name: ux_metering_permissions_company_permission_id; Type: INDEX; Schema: public; Owner: -
