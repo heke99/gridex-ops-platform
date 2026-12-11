@@ -1778,7 +1778,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s5WriterUnchanged: false,
     // Train #1362 head 2824d7af9 over 0d15cf19: 20261213104100 drops only the customer_protected_identities company
     // guard policy, outside the writer closure (259/2ae0dd78 unchanged, CONTRL unchanged). The replay of this schema
-    // also installs customer_legal_records, so its writer preimage awaits its own producer receipt (unset).
+    // also installs customer_legal_records; its writer preimage 5e2330fe is the receipt of DB01 run 48717165765,
+    // job 149754431374 (PASS guard qualification).
     s6ChangedCount: 1,
     s6ChangedKinds: ['POLICY'],
     s6ChangedListSha256: '7644f0b1a080d7fac01b578cf9aef019c514394619ed0806833c4ea4277fff4e',
@@ -1792,7 +1793,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s6WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s6WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
