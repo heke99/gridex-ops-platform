@@ -14,7 +14,7 @@ async function runtime() {
   const entry = new SourceTextModule(`
     export { resolveProdatDependentCondition } from '@/lib/ediel/prodat/prodatDependentConditionEngine';
     export { PRODAT_SOURCE_SUBTYPE_REQUIREMENTS } from '@/lib/ediel/prodat/prodatSubtypeRequirement';
-    export { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix';
+    export { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering';
     export { validateProdatSubtypePayload } from '@/lib/ediel/rulebook/prodatSubtypePolicy';
     export { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy';
     export { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator';
@@ -25,10 +25,11 @@ async function runtime() {
     if(sourceBoundary)return sourceBoundary
     const sourceData = loadEdielSourceTestData(specifier, root, modules)
     if (sourceData) return sourceData
-    assert(specifier.startsWith('@/lib/ediel/') || specifier.startsWith('.'), `Unexpected dependency ${specifier}`)
+    // lib/time/stockholm.ts is a dependency-free calendar module the rule registry's date evaluators read.
+    assert(specifier.startsWith('@/lib/ediel/') || specifier === '@/lib/time/stockholm' || specifier.startsWith('.'), `Unexpected dependency ${specifier}`)
     const base = specifier.startsWith('@/') ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && file.startsWith(path.join(root, 'lib/ediel/')), 'Only actual Ediel modules')
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === path.join(root, 'lib/time/stockholm.ts')), 'Only actual Ediel modules')
     if (!modules.has(file)) modules.set(file, new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }), { identifier: file }))
     return modules.get(file)
   })

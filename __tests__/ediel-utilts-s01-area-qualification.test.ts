@@ -91,11 +91,13 @@ describe('source-qualified L359 area structural dispatch', () => {
     expect(result.runtime.transactionDispositions).toMatchObject([{ transactionId: 'AREA', disposition: 'accepted' }, { transactionId: 'UNKNOWN', disposition: 'internal_review' }])
   })
 
-  it('retains the genuine national negative for a supplied forbidden LOC172', async () => {
+  // ediel-defect: F-OANVANT-X: ett medskickat LOC+172 (fält 209, X i S01) godtas vid mottagning (T 24.A r7 §7.5 s. 37).
+  it('accepts a supplied LOC172 that is not used in S01 without a national negative', async () => {
+    const control = await qualify(source())
     const message = source(); message.raw_payload = recountEdifactUnt(message.raw_payload.replace("IDE+24+AREA'", "IDE+24+AREA'\nLOC+172+735999260731000007::9'"))
     const { result } = await qualify(message)
-    expect(result.runtime.transactionDispositions).toMatchObject([{ disposition: 'guide_rejected', responseType: 'negative_aperak' }])
-    expect(result.runtime.ackPlan.aperakApplicationErrors.some(e => e.fieldCode === '209')).toBe(true)
+    expect(result.runtime.ackPlan.aperakApplicationErrors.some(e => e.fieldCode === '209')).toBe(false)
+    expect(result.runtime.transactionDispositions.map(item => item.disposition)).toEqual(control.result.runtime.transactionDispositions.map(item => item.disposition))
   })
 
   it('never mints the protected qualified owner for a cloned runtime', async () => {

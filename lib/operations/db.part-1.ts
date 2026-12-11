@@ -323,6 +323,9 @@ export async function revokePowerOfAttorney(
     .from("powers_of_attorney")
     .update({
       status: "revoked",
+      // Återkallelsen bär sin tidpunkt; databasen återkallar också de
+      // omfattningar som materialiserats ur fullmakten (20261211000100).
+      revoked_at: existing.revoked_at ?? new Date().toISOString(),
       notes: params.reason
         ? appendNote(existing.notes, params.reason)
         : (existing.notes ?? null),

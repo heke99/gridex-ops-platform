@@ -5,8 +5,10 @@ import { createCustomerDataTask } from '@/lib/customers/dataTasks'
 import { evaluateMeteringCompletenessForMonth } from '@/lib/metering/validation'
 import { loadMeteringResolutionRequirements } from '@/lib/metering/contractMeteringResolution'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
+import { e73RequestAllowed } from '@/lib/metering/e73Timing'
 
-export type MeteringAutopilotDecision = 'AUTO' | 'RETRY' | 'REVIEW' | 'STOP'
+// WAIT: värden saknas men perioden är för nära; E73 köas tidigast fem vardagar efter perioden (G2-E73-TIDPUNKT).
+export type MeteringAutopilotDecision = 'AUTO' | 'RETRY' | 'REVIEW' | 'STOP' | 'WAIT'
 
 type MeteringPointRow = {
   id: string
@@ -60,6 +62,7 @@ export async function runMeteringMarketDataAutopilot(input: {
   companyId: string
   billingMonth: string
   actorUserId: string
+  now?: Date
 }): Promise<MeteringAutopilotResult> {
   const bounds = stockholmMonthBounds(input.billingMonth)
   const points = await listTenantMeteringPoints(input.companyId)
@@ -128,6 +131,11 @@ export async function runMeteringMarketDataAutopilot(input: {
         actorUserId: input.actorUserId,
       })
       decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
+      continue
+    }
+
+    if (missing && !e73RequestAllowed(bounds.end, input.now ?? new Date())) {
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'WAIT', issueCodes })
       continue
     }
 

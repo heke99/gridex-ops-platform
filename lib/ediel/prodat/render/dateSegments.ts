@@ -1,5 +1,5 @@
 import { canonicalProdatSubtypeAlias } from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
-import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { renderProdatDateField, prodatDateExcludedBySubtype } from '@/lib/ediel/prodat/prodatDateFields'
 import { prodatNowDate203 } from '@/lib/ediel/prodat/render/dates'
 

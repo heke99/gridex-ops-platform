@@ -80,13 +80,6 @@ function messageContextText(message: EdielMessageRow): string {
     .toUpperCase()
 }
 
-function isTgtS151CorrectedResend(message: EdielMessageRow): boolean {
-  if (message.message_family !== 'PRODAT') return false
-  if (String(message.message_code).toUpperCase() !== 'Z04') return false
-  return messageContextText(message).includes('1.5.1')
-}
-
-
 function isActualContrlMessage(message: EdielMessageRow): boolean {
   const storedFamily = String(message.message_family ?? '').toUpperCase()
   const storedCode = String(message.message_code ?? '').toUpperCase()
@@ -681,14 +674,14 @@ export function resolveRecommendedAckForInboundMessage(params: ResolveEdielAckDe
     }
 
     return decision({
-      kind: 'wait_for_counterparty',
-      title: 'Negativ CONTRL finns · vänta på omsändning',
-      description: 'Syntaxfelet är redan kvitterat. Vänta på korrigerad omsändning och fortsätt då med normal kvittenslogik.',
+      kind: 'manual_review',
+      title: 'Negativ CONTRL finns · stäm av med motparten',
+      description: 'Syntaxfelet är redan kvitterat. Stäm av med motparten att en korrigerad omsändning kommer; omsändningen kvitteras som ett nytt meddelande.',
       tone: 'yellow',
       action: null,
       canAutoSend: false,
-      requiresManualReview: false,
-      reasonItems: ['Ingen APERAK ska skickas på syntaxfel.'],
+      requiresManualReview: true,
+      reasonItems: ['Ingen APERAK ska skickas på syntaxfel.', 'Gridex-kravet är avstämning, inte passiv väntan (T 24.A r7 s. 12-16).'],
       syntaxIssues: syntax.issues,
       matchedRule: 'SYNTAX_ERROR_ALREADY_CONTRL_ACKED',
     })
@@ -725,7 +718,9 @@ export function resolveRecommendedAckForInboundMessage(params: ResolveEdielAckDe
       })
     }
 
-    if (!hasContrl && !isTgtS151CorrectedResend(message)) {
+    // G2-ACKRAD-TEST: en textmarkör (t.ex. 1.5.1) styr inte rådet; PRODAT
+    // syntaxkvitteras alltid med CONTRL före affärskvittens.
+    if (!hasContrl) {
       return decision({
         kind: 'send_positive_contrl',
         title: 'Skicka positiv CONTRL',

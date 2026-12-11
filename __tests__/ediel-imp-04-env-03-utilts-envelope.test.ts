@@ -29,9 +29,11 @@ describe('IMP-04: UTILTS does not use an invented sub-address', () => {
       for (const invented of ['UTILTS', 'PRODAT', 'SCH', 'GRIDEX']) expect(raw).not.toMatch(new RegExp(`UNB\\+[^']*:${invented}[+']`))
     }
   })
-  it('on_pass: an exactly registered value is preserved unchanged', async () => {
-    const raw = (await buildUtiltsOutboundDraft(input({ senderSubAddress: 'GRIDEX', receiverSubAddress: null }))).rawPayload!
-    expect(unbParties(raw).sender[2]).toBe('GRIDEX')
+  // Rättningsplanen: A-UTILTS-SUBADRESS (steg 11). T 24.A r7 s. 24: subadress i UNB
+  // 0008 och 0014 används inte för UTILTS, inte ens när en subadress är registrerad.
+  it('A-UTILTS-SUBADRESS: a registered sub-address is not written in UTILTS UNB', async () => {
+    const raw = (await buildUtiltsOutboundDraft(input({ senderSubAddress: 'GRIDEX', receiverSubAddress: 'NAT' }))).rawPayload!
+    expect(unbParties(raw).sender[2] ?? '').toBe('')
     expect(unbParties(raw).receiver[2] ?? '').toBe('')
   })
 })

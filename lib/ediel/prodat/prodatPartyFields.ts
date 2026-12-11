@@ -2,7 +2,7 @@ import {prodatComponentEvidence,type ProdatFailureEvidence} from './prodatFailur
 import { prodatDocumentValue } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { segmentComposite, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
-import { PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 export type ProdatPartyQualifier = 'FR' | 'DO' | 'UD' | 'IT' | 'IV' | 'Z02'
 type Segment = string | Pick<EdifactTokenizedSegment, 'raw' | 'tag'>

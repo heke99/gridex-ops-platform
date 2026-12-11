@@ -85,6 +85,16 @@ import { analyzeEdielProcessingPipeline } from "@/lib/ediel/orchestrator/edielPr
 import { createOutboxItem } from "@/lib/ediel/outbox/createOutboxItem";
 import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusinessStateMachine";
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
+import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
+import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
+import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
+
+async function findInboundInterchangeReuseForMessage(message: EdielMessageRow): Promise<InboundServiceFinding[]> {
+  if (message.direction !== "inbound" || message.message_standard !== "edifact" || message.message_family === "CONTRL") return [];
+  if (!message.inbound_email_message_id || (message.environment !== "test" && message.environment !== "production")) return [];
+  return findInterchangeReferenceReuse({ inboundEmailMessageId: message.inbound_email_message_id, environment: message.environment,
+    senderEdielId: message.sender_ediel_id, interchangeReference: message.interchange_reference }).catch(() => []);
+}
 
 function shouldProcessInboundMessage(message: EdielMessageRow): boolean {
   return (
@@ -504,7 +514,6 @@ async function recordBackendAutomationPipelineTrace(params: {
       actorUserId: params.actorUserId,
       message: params.message,
       createSlaTimers: true,
-      createDecisionTrace: true,
     });
   } catch (error) {
     await createEdielMessageEvent({
@@ -520,6 +529,18 @@ async function recordBackendAutomationPipelineTrace(params: {
       },
     }).catch(() => null);
   }
+}
+
+async function recordTestEnvironmentGate(params: { actorUserId: string; message: EdielMessageRow; createdAckMessageIds: string[] }) {
+  await createEdielMessageEvent({
+    actorUserId: params.actorUserId,
+    edielMessageId: params.message.id,
+    eventType: "validated",
+    eventStatus: "info",
+    message: "Testmiljö: originalet är lagrat och kvitterat. Inga affärseffekter.",
+    payload: { inboundEnvironmentGate: TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, createdAckMessageIds: params.createdAckMessageIds,
+      authorizesBusinessEffects: false },
+  });
 }
 
 async function createAutomaticPositiveAcks(params: {
@@ -976,6 +997,10 @@ export async function processInboundEdielMessage(params: {
   }
 
   if (message.direction === 'inbound' && (message.message_standard === 'ai_list' || message.message_family === 'AI_LIST')) {
+    if (inboundBusinessEffectsSuppressed(message)) {
+      await recordTestEnvironmentGate({ actorUserId, message, createdAckMessageIds: [] });
+      return message;
+    }
     await processAiBiInboundReconciliation({ actorUserId, message });
     return message;
   }
@@ -998,7 +1023,11 @@ export async function processInboundEdielMessage(params: {
 
   // An unknown physical directory is held before any technical receipt or
   // tenant/runtime attribution, including when no technical endpoint exists.
-  const selectedSyntax=validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null});
+  // Steg 8: active ombud-level service checks make the technical receipt negative (logg mode: unchanged).
+  // A-UNB-DUBBLETT (aktiv): a reused UNB/0020 from the same sender in the same
+  // environment is answered with a negative CONTRL and gets no business effect.
+  const interchangeReuse=await findInboundInterchangeReuseForMessage(message);
+  const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload,undefined,interchangeReuse);
   if(selectedSyntax.grammarQualification==='unavailable') {
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:'Selected UNSM-directory saknar kvalificerad full källgrammatik; inbound hålls före kvittens och affärseffekter.',
@@ -1063,6 +1092,13 @@ export async function processInboundEdielMessage(params: {
       await createAckBlockedEvent({actorUserId,sourceMessage:message,ackFamily:'CONTRL',
         reason:formatErrorMessage(error,'Teknisk kvittens kunde inte kvalificeras.')});
     }
+  }
+
+  if(interchangeReuse.length&&!selectedSyntax.ok){
+    await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
+      message:'UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Negativ CONTRL; inga affärseffekter.',
+      payload:{defectId:'A-UNB-DUBBLETT',reason:'interchange_reference_reused',authorizesBusinessEffects:false}});
+    return message;
   }
 
   // Only this invocation's protected existing CONTRL read selects replay. A
@@ -1272,6 +1308,17 @@ export async function processInboundEdielMessage(params: {
       await canonicalRuntime.sourceOwnerSession?.finish();
       return runtimeMessage;
     }
+  }
+
+  // Miljöspärren (steg 8): ett original som S1 lagrade med testmiljöns spärr
+  // kvitteras men når aldrig kvittenstillämpning eller affärsflöden.
+  if (inboundBusinessEffectsSuppressed(message) || inboundBusinessEffectsSuppressed(runtimeMessage)) {
+    await canonicalRuntime.sourceOwnerSession?.finish();
+    const ackFamily = ["CONTRL", "APERAK", "UTILTS_ERR"].includes(runtimeMessage.message_family);
+    const createdAckMessageIds = ackFamily ? [] : await createAutomaticPositiveAcks({ actorUserId, sourceMessage: runtimeMessage });
+    if (runtimeMessage.message_family === "UTILTS_ERR") await acknowledgeCommittedReceivedErr(actorUserId, runtimeMessage);
+    await recordTestEnvironmentGate({ actorUserId, message: runtimeMessage, createdAckMessageIds });
+    return runtimeMessage;
   }
 
   if (

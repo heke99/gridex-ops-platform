@@ -111,7 +111,7 @@ try {
     { mixedZ04Parts }, { canonicalProdat26AFieldRules }, { validateFieldMatrixPayload }, { projectProdatDiagnostics }, { validateEdifactSyntax }] = await Promise.all([
     modules.ssrLoadModule('/lib/ediel/aperakEngine.ts'), modules.ssrLoadModule('/lib/ediel/contrlEngine.ts'),
     modules.ssrLoadModule('/lib/ediel/core/edifactEnvelopeCodec.ts'), modules.ssrLoadModule('/__tests__/fixtures/prodat-register.ts'),
-    modules.ssrLoadModule('/__tests__/helpers/mixedZ04Fixture.ts'), modules.ssrLoadModule('/lib/ediel/prodat/prodat26AFieldMatrix.ts'),
+    modules.ssrLoadModule('/__tests__/helpers/mixedZ04Fixture.ts'), modules.ssrLoadModule('/lib/ediel/prodat/prodatFaltPlacering.ts'),
     modules.ssrLoadModule('/lib/ediel/rulebook/fieldMatrix.ts'), modules.ssrLoadModule('/lib/ediel/prodat/prodatDiagnosticProjection.ts'), modules.ssrLoadModule('/lib/ediel/core/syntaxValidator.ts'),
   ])
   const sourceRaw = fixture.raw(mixedZ04Parts(), 'Z04').replace('UNB+UNOC:3+S+R+260917:1200+I++23-DDQ-PRODAT', 'UNB+UNOC:3+12345:14+54321:14+260917:1200+P-SOURCE-I++23-DDQ-PRODAT++1++1').replace("UNZ+1+I'", "UNZ+1+P-SOURCE-I'")

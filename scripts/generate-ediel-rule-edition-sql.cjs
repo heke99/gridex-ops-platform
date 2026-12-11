@@ -5,11 +5,15 @@
 // Mönster: scripts/generate-ediel-common-header-source.cjs. En publicerad
 // migrering skrivs aldrig om; en ändrad utgåva kräver en ny migrering.
 //
-// Utgåvan identifieras av datahashen (editionDataHash): sha256 över det som
-// publiceras (regel-id, kategori, steg, scope, helgflytt, utvardering, vidFel,
-// kraverBilateral, perioder och parametrar). En ändrad
+// Vad som publiceras (datahash v2, schema gridex-ediel-rule-edition-data-v2):
+// - regler: SQL-delmängden, det vill säga regler som param() kan läsa (regler med en
+//   körbar utvärdering, inte matrisrad; i dag de handskrivna), med regel-id, kategori,
+//   steg, scope, helgflytt, utvardering, vidFel, kraverBilateral, perioder och parametrar;
+// - fullDataHash: helhetens hash, samma data för alla regler inklusive de genererade
+//   (generated/*.json), som alltså inte läggs i databasen.
+// editionDataHash = sha256 över { fullDataHash, regler, schema }. En ändrad
 // kommentar eller formatering ger ingen ny utgåva. Källhashen (editionHash)
-// följer med för spårbarhet.
+// följer med för spårbarhet. Äldre utgåvor (utan fullDataHash) har datahash v1.
 //
 // Användning:
 //   node scripts/generate-ediel-rule-edition-sql.cjs --migration supabase/migrations/<ny>.sql
@@ -22,7 +26,16 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
-const { INDEX_FILE, editionData, editionDataHashOf, editionHashOf, loadRules } = require('./generate-ediel-rule-index.cjs')
+const {
+  INDEX_FILE,
+  editionData,
+  editionDataHashOf,
+  editionDataHashV2,
+  editionHashOf,
+  fullDataHashOf,
+  loadRules,
+  sqlSubset,
+} = require('./generate-ediel-rule-index.cjs')
 
 const PLACEHOLDER = '-- EDIEL RULE EDITION PLACEHOLDER'
 const BEGIN = '-- BEGIN EDIEL RULE EDITION'
@@ -47,11 +60,12 @@ function buildEdition(root) {
   if (!index.includes(`EDIEL_RULE_EDITION_HASH = '${editionHash}'`) || !index.includes(`EDIEL_RULE_EDITION_DATA_HASH = '${editionDataHash}'`)) {
     throw new Error('ediel_rule_edition_index_stale: kör node scripts/generate-ediel-rule-index.cjs')
   }
-  return { editionDataHash, editionHash, regler: editionData(rules).regler, schema: SCHEMA }
+  return { editionDataHash, editionHash, fullDataHash: fullDataHashOf(rules), regler: editionData(sqlSubset(rules)).regler, schema: SCHEMA }
 }
 
-/** Datahashen räknad på nytt ur en publicerad utgåvas data. */
+/** Datahashen räknad på nytt ur en publicerad utgåvas data (v2 med fullDataHash, annars v1). */
 function dataHashOfPublished(edition) {
+  if (typeof edition.fullDataHash === 'string') return editionDataHashV2(edition.regler, edition.fullDataHash)
   return sha256(JSON.stringify({ regler: edition.regler, schema: 'gridex-ediel-rule-edition-data-v1' }))
 }
 
@@ -132,7 +146,7 @@ function publish(root, target) {
   return edition
 }
 
-module.exports = { PLACEHOLDER, buildEdition, checkPublished, dataHashOfPublished, publish, publishedEditions, renderBlock }
+module.exports = { BLOCK, PLACEHOLDER, buildEdition, checkPublished, dataHashOfPublished, publish, publishedEditions, renderBlock }
 
 if (require.main === module) {
   const root = path.resolve(__dirname, '..')

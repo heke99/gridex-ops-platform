@@ -1,5 +1,4 @@
 import { parseCanonicalMessageRow } from '@/lib/ediel/core/canonicalMessage'
-import { decideProdatAperak, decideUtiltsResponse, type EdielEngineDecision } from '@/lib/ediel/decisionEngine'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { resolveEdielBusinessMatch, type EdielBusinessMatchResult } from '@/lib/ediel/matching/index'
 import { createAckTimersForMessage, type EdielAckTimerPlan } from '@/lib/ediel/sla/createAckTimers'
@@ -21,10 +20,8 @@ export type EdielProcessingPipelineResult = {
   companyId: string | null
   canonical: ReturnType<typeof parseCanonicalMessageRow>
   businessMatch: EdielBusinessMatchResult | null
-  decision: EdielEngineDecision | null
   sla: EdielAckTimerPlan | null
   steps: EdielPipelineStep[]
-  canAutoSendBusinessAck: boolean
   manualReviewReason: string | null
 }
 
@@ -36,19 +33,6 @@ function contextKind(message: EdielMessageRow): 'production' | 'AGT' | 'TGT' | '
   if (text.includes('AGT')) return 'AGT'
   if (text.includes('TGT')) return 'TGT'
   if (message.environment === 'test' || message.test_flag === 1) return 'unknown'
-  return null
-}
-
-function expectedOutcome(message: EdielMessageRow): 'positive' | 'negative' | null {
-  const report = message.validation_report ?? {}
-  const value = (report.expectedOutcome ?? report.requestedOutcome ?? report.effectiveOutcome) as unknown
-  return value === 'positive' || value === 'negative' ? value : null
-}
-
-function expectedFamily(message: EdielMessageRow): 'CONTRL' | 'APERAK' | 'UTILTS_ERR' | null {
-  const report = message.validation_report ?? {}
-  const value = String(report.expectedFamily ?? report.expectedAckFamily ?? '').toUpperCase()
-  if (value === 'CONTRL' || value === 'APERAK' || value === 'UTILTS_ERR') return value
   return null
 }
 
@@ -148,75 +132,10 @@ async function failProcessingRun(params: {
   }
 }
 
-export async function recordDecisionTrace(params: {
-  actorUserId: string
-  message: EdielMessageRow
-  runId?: string | null
-  decision: EdielEngineDecision | null
-  businessMatch?: EdielBusinessMatchResult | null
-  steps?: EdielPipelineStep[]
-}) {
-  const decision = params.decision
-  const { error } = await supabaseService
-    .from('ediel_decision_traces')
-    .insert({
-      company_id: params.message.company_id ?? null,
-      source_message_id: params.message.id,
-      processing_run_id: params.runId ?? null,
-      decision: decision?.kind ?? 'no_decision',
-      ack_family: decision?.ackFamily ?? null,
-      outcome: decision?.outcome ?? null,
-      confidence: params.businessMatch?.confidence ?? null,
-      can_auto_send: decision?.kind === 'ack' && params.businessMatch?.confidence === 'high',
-      rule_profile: decision?.classification?.ruleProfileId ?? null,
-      rule_profile_version: decision?.classification?.ruleProfileVersion ?? null,
-      backend_rule_keys: decision?.ruleKeys ?? [],
-      reasons: decision?.reason ? [decision.reason] : [],
-      warnings: params.businessMatch?.warnings ?? [],
-      errors: [],
-      application_errors: decision?.applicationErrors ?? [],
-      ack_payload_intent: decision
-        ? {
-            ackFamily: decision.ackFamily,
-            outcome: decision.outcome,
-            messageText: decision.messageText,
-            applicationErrors: decision.applicationErrors,
-          }
-        : {},
-      business_match: params.businessMatch ?? null,
-      steps: params.steps ?? [],
-      created_by: params.actorUserId,
-    })
-
-  if (error) throw error
-}
-
-function decideForMessage(message: EdielMessageRow): EdielEngineDecision | null {
-  if (message.message_family === 'PRODAT') {
-    return decideProdatAperak({
-      message,
-      testKind: contextKind(message),
-      expectedOutcome: expectedOutcome(message),
-    })
-  }
-
-  if (message.message_family === 'UTILTS') {
-    return decideUtiltsResponse({
-      message,
-      testKind: contextKind(message),
-      expectedFamily: expectedFamily(message),
-      expectedOutcome: expectedOutcome(message),
-    })
-  }
-
-  return null
-}
-
 export async function analyzeEdielProcessingPipeline(params: {
   actorUserId: string
   message: EdielMessageRow
   createSlaTimers?: boolean
-  createDecisionTrace?: boolean
 }): Promise<EdielProcessingPipelineResult> {
   const steps: EdielPipelineStep[] = []
   const runId = await createProcessingRun({ actorUserId: params.actorUserId, message: params.message })
@@ -260,39 +179,12 @@ export async function analyzeEdielProcessingPipeline(params: {
       })
     }
 
-    currentStep = 'decision_engine'
-    const decision = decideForMessage(params.message)
-    if (decision) {
-      steps.push({
-        key: 'decision_engine',
-        status: decision.kind === 'manual_review' ? 'manual_review' : decision.kind === 'ack' ? 'completed' : 'skipped',
-        reason: decision.reason,
-        details: {
-          kind: decision.kind,
-          ackFamily: decision.ackFamily,
-          outcome: decision.outcome,
-          ruleKeys: decision.ruleKeys,
-        },
-      })
-    }
-
-    const canAutoSendBusinessAck = Boolean(decision?.kind === 'ack' && tenantResolved && businessMatch?.confidence === 'high')
+    // Steg 8: no shadow decision and no decision trace. The ACK decision has one
+    // owner, the S2 runtime (runtimeDecision); this pipeline only records the
+    // run, the SLA timers and the business match, and never re-runs a rule engine.
     const manualReviewReason =
       !tenantResolved ? 'unknown_tenant' :
-      businessMatch?.manualReviewReason ??
-      (decision?.kind === 'manual_review' ? 'backend_decision_manual_review' : null)
-
-    if (params.createDecisionTrace !== false) {
-      currentStep = 'decision_trace'
-      await recordDecisionTrace({
-        actorUserId: params.actorUserId,
-        message: params.message,
-        runId,
-        decision,
-        businessMatch,
-        steps,
-      })
-    }
+      businessMatch?.manualReviewReason ?? null
 
     const finalStatus = manualReviewReason ? 'manual_review' : 'completed'
     currentStep = 'complete_run'
@@ -302,12 +194,8 @@ export async function analyzeEdielProcessingPipeline(params: {
       actorUserId: params.actorUserId,
       payload: {
         sourceMessageId: params.message.id,
-        canAutoSendBusinessAck,
         manualReviewReason,
         steps,
-        decision: decision
-          ? { kind: decision.kind, ackFamily: decision.ackFamily, outcome: decision.outcome, ruleKeys: decision.ruleKeys, reason: decision.reason }
-          : null,
         businessMatch,
       },
     })
@@ -319,15 +207,11 @@ export async function analyzeEdielProcessingPipeline(params: {
       eventType: 'validated',
       eventStatus: manualReviewReason ? 'warning' : 'success',
       message: manualReviewReason
-        ? 'Backend automation pipeline prepared trace and requires manual review before business ACK autosend.'
-        : 'Backend automation pipeline prepared trace and marked message safe for backend-controlled ACK flow.',
+        ? 'Backend automation pipeline recorded the run and requires manual review of the business match.'
+        : 'Backend automation pipeline recorded the run, SLA timers and business match.',
       payload: {
         runId,
-        canAutoSendBusinessAck,
         manualReviewReason,
-        decision: decision
-          ? { kind: decision.kind, ackFamily: decision.ackFamily, outcome: decision.outcome, ruleKeys: decision.ruleKeys, reason: decision.reason }
-          : null,
         businessMatch,
         steps,
       },
@@ -339,10 +223,8 @@ export async function analyzeEdielProcessingPipeline(params: {
       companyId: params.message.company_id ?? null,
       canonical,
       businessMatch,
-      decision,
       sla,
       steps,
-      canAutoSendBusinessAck,
       manualReviewReason,
     }
   } catch (error) {

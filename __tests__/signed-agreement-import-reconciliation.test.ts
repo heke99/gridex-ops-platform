@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
   deny: false, create: vi.fn(),
-  save: vi.fn(), upload: vi.fn(), remove: vi.fn(),
+  save: vi.fn(), upload: vi.fn(), remove: vi.fn(), consent: vi.fn(),
   rows: {} as Record<string, { data: unknown; error: unknown }>,
   filters: [] as Array<[string, string, unknown]>,
 }))
@@ -15,6 +15,7 @@ vi.mock('@/lib/tenant/entityGuards', () => ({loadCustomerTenantContext: async ()
 vi.mock('@/lib/customer-contracts/autoSendSigningLink', () => ({autoSendSigningLinkAfterCreate: vi.fn()}))
 vi.mock('@/lib/customer-contracts/db', () => ({createCustomerContract: io.create,getContractOfferById: async () => ({id:'offer-a',is_active:true,status:'active'}),addCustomerContractEvent:vi.fn(),getCustomerContractById:vi.fn(),updateCustomerContract:vi.fn()}))
 vi.mock('@/lib/operations/db', () => ({ saveCustomerAuthorizationDocument: io.save }))
+vi.mock('@/lib/customer-legal/dynamicPriceConsent', () => ({ confirmStaffDynamicPriceConsentForImport: io.consent }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { storage: { from: () => ({ upload: io.upload, remove: io.remove }) } } }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
   auth: {getUser: async () => ({data:{user:{id:'staff-a'}}})},
@@ -30,12 +31,13 @@ import { importSignedAgreementForContract } from '@/lib/customer-contracts/impor
 
 const file = new File(['%PDF-1.4\nunit fixture\n%%EOF'], 'signed.pdf', { type: 'application/pdf' })
 const checksum = createHash('sha256').update(Buffer.from('%PDF-1.4\nunit fixture\n%%EOF')).digest('hex')
-const input = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', siteId: 'site-a', meteringPointId: 'point-a', file, declaredSignedDate: null }
+const input = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', siteId: 'site-a', meteringPointId: 'point-a', file, declaredSignedDate: null, dynamicPriceConsentConfirmed: true, actorUserId: 'staff-a' }
 const lost = new TypeError('connection lost after commit')
 
 beforeEach(() => {
   io.deny=false; io.create.mockReset();
-  io.save.mockReset(); io.upload.mockReset(); io.remove.mockReset()
+  io.save.mockReset(); io.upload.mockReset(); io.remove.mockReset(); io.consent.mockReset()
+  io.consent.mockResolvedValue('recorded')
   io.rows = {}; io.filters = []
   io.upload.mockResolvedValue({ error: null })
   io.remove.mockResolvedValue({ error: null })
@@ -56,6 +58,18 @@ function committed() {
 }
 
 describe('actual import function with finite storage/persistence/read ports', () => {
+  it('records the staff-confirmed dynamic-price consent in the contract company before upload and import', async () => {
+    io.save.mockResolvedValueOnce({ id: 'authorization-a' })
+    await expect(importSignedAgreementForContract(input)).resolves.toEqual({ documentId: 'authorization-a' })
+    expect(io.consent).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', confirmed: true, actorUserId: 'staff-a' }))
+    expect(io.consent.mock.invocationCallOrder[0]).toBeLessThan(io.upload.mock.invocationCallOrder[0])
+  })
+  it('an unconfirmed dynamic-price import is refused before any upload or import write', async () => {
+    io.consent.mockRejectedValueOnce(new Error('dynamic_price_consent_required'))
+    await expect(importSignedAgreementForContract({ ...input, dynamicPriceConsentConfirmed: false })).rejects.toThrow('dynamic_price_consent_required')
+    expect(io.consent).toHaveBeenCalledWith(expect.objectContaining({ confirmed: false }))
+    expect(io.upload).not.toHaveBeenCalled(); expect(io.save).not.toHaveBeenCalled()
+  })
   it('keeps the original PDF when the write outcome cannot be established', async () => {
     io.save.mockRejectedValueOnce(lost)
     await expect(importSignedAgreementForContract(input)).rejects.toBe(lost)

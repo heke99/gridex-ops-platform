@@ -15,8 +15,6 @@ function assertIncludes(path, needle, label) {
 function assertAll() {
   assertIncludes('lib/ediel/orchestrator/edielProcessingPipeline.ts', 'analyzeEdielProcessingPipeline', 'processing pipeline')
   assertIncludes('lib/ediel/orchestrator/edielProcessingPipeline.ts', 'recordDecisionTrace', 'decision trace')
-  assertIncludes('lib/ediel/orchestrator/autoAckOrchestrator.ts', 'ensureExpectedAckSent', 'ACK lifecycle guard')
-  assertIncludes('lib/ediel/outbox/supersedeWrongDrafts.ts', 'blocked_final_ack_exists', 'opposite final ACK guard')
   assertIncludes('lib/ediel/matching/index.ts', 'resolveEdielBusinessMatch', 'business matcher')
   assertIncludes('lib/ediel/sla/createAckTimers.ts', 'contrlDueAt', 'SLA timer plan')
   assertIncludes('lib/ediel/portal/parsePortalValidationReport.ts', 'portalValidationReportStorageRows', 'portal feedback parser')

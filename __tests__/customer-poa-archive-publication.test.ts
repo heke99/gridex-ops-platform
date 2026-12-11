@@ -12,7 +12,8 @@ import { GET as currentDocument } from '@/app/api/v1/openapi/poa-archive-v1.json
 import { GET as oldestPinnedDocument } from '@/app/api/v1/openapi/2026-10-19.1/poa-archive-v1.json/route'
 import { GET as olderPinnedDocument } from '@/app/api/v1/openapi/2026-12-01.1/poa-archive-v1.json/route'
 import { GET as previousPinnedDocument } from '@/app/api/v1/openapi/2026-12-01.2/poa-archive-v1.json/route'
-import { GET as pinnedDocument } from '@/app/api/v1/openapi/2026-12-07.1/poa-archive-v1.json/route'
+import { GET as recentPinnedDocument } from '@/app/api/v1/openapi/2026-12-07.1/poa-archive-v1.json/route'
+import { GET as pinnedDocument } from '@/app/api/v1/openapi/2026-12-10.1/poa-archive-v1.json/route'
 
 type Operation = {
   operationId: string
@@ -36,10 +37,12 @@ const documentPath = new URL('../docs/openapi/poa-archive-v1.json', import.meta.
 const oldestVersion = '2026-10-19.1'
 const olderVersion = '2026-12-01.1'
 const previousVersion = '2026-12-01.2'
-const publicationVersion = '2026-12-07.1'
+const recentVersion = '2026-12-07.1'
+const publicationVersion = '2026-12-10.1'
 const oldestPinnedPath = new URL(`../docs/openapi/releases/${oldestVersion}/poa-archive-v1.json`, import.meta.url)
 const olderPinnedPath = new URL(`../docs/openapi/releases/${olderVersion}/poa-archive-v1.json`, import.meta.url)
 const previousPinnedPath = new URL(`../docs/openapi/releases/${previousVersion}/poa-archive-v1.json`, import.meta.url)
+const recentPinnedPath = new URL(`../docs/openapi/releases/${recentVersion}/poa-archive-v1.json`, import.meta.url)
 const pinnedPath = new URL(`../docs/openapi/releases/${publicationVersion}/poa-archive-v1.json`, import.meta.url)
 const listPath = '/api/v1/customer/powers-of-attorney/evidence'
 const detailPath = `${listPath}/{verificationReference}`
@@ -47,6 +50,7 @@ const currentPath = '/api/v1/openapi/poa-archive-v1.json'
 const oldestImmutablePath = `/api/v1/openapi/${oldestVersion}/poa-archive-v1.json`
 const olderImmutablePath = `/api/v1/openapi/${olderVersion}/poa-archive-v1.json`
 const previousImmutablePath = `/api/v1/openapi/${previousVersion}/poa-archive-v1.json`
+const recentImmutablePath = `/api/v1/openapi/${recentVersion}/poa-archive-v1.json`
 const immutablePath = `/api/v1/openapi/${publicationVersion}/poa-archive-v1.json`
 function document(): Document { return JSON.parse(readFileSync(documentPath, 'utf8')) }
 function dereference(proposed: Document, value: unknown): Record<string, unknown> {
@@ -108,7 +112,7 @@ describe('independent customer POA archive publication', () => {
     expect(refs).toBeGreaterThan(20)
   })
 
-  it.each([listPath, detailPath, currentPath, oldestImmutablePath, olderImmutablePath, previousImmutablePath, immutablePath])('matches real registry metadata for GET %s', path => {
+  it.each([listPath, detailPath, currentPath, oldestImmutablePath, olderImmutablePath, previousImmutablePath, recentImmutablePath, immutablePath])('matches real registry metadata for GET %s', path => {
     const operation = document().paths[path].get
     const contract = publicRouteContract('GET', path.replace('{verificationReference}', 'poa_verification_synthetic-reference-12345678'))
     expect(contract).not.toBeNull()
@@ -130,6 +134,7 @@ describe('independent customer POA archive publication', () => {
   it.each([
     [currentPath, currentDocument, 'public, max-age=300', documentPath, publicationVersion],
     [immutablePath, pinnedDocument, 'public, max-age=31536000, immutable', pinnedPath, publicationVersion],
+    [recentImmutablePath, recentPinnedDocument, 'public, max-age=31536000, immutable', recentPinnedPath, recentVersion],
     [previousImmutablePath, previousPinnedDocument, 'public, max-age=31536000, immutable', previousPinnedPath, previousVersion],
     [olderImmutablePath, olderPinnedDocument, 'public, max-age=31536000, immutable', olderPinnedPath, olderVersion],
     [oldestImmutablePath, oldestPinnedDocument, 'public, max-age=31536000, immutable', oldestPinnedPath, oldestVersion],

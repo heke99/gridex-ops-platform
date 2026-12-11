@@ -19,7 +19,7 @@ import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
-import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { decideProdatLifecycle } from '@/lib/ediel/stateMachines/prodatLifecycle'
 import { applyInboundBusinessStateMachine } from '@/lib/ediel/flows/inboundBusinessStateMachine'
 import { applySupplyMarketSource } from '@/lib/ediel/flows/supplyMarketTransition'
@@ -116,7 +116,11 @@ describe('received Z04C canonical profile and R-field omissions', () => {
     expect(requiredFields.length).toBeGreaterThanOrEqual(30)
   })
 
-  it.each(requiredFields)('holds individually omitted required Z04C field %s with its own diagnostic', field => {
+  // ediel-defect: V2-313 — en utelämnad 313 är inget fel vid mottagning (T 24.A r7 §2.2; registerregeln PRODAT-MOTT-313-KRAV).
+  it('accepts an omitted 313 without a 313 diagnostic (V2-313)', () => {
+    expect(blocking(omissions['313']())).not.toContainEqual(expect.objectContaining({ prodatDiagnostic: expect.objectContaining({ fieldNumber: '313' }) }))
+  })
+  it.each(requiredFields.filter(field => field !== '313'))('holds individually omitted required Z04C field %s with its own diagnostic', field => {
     const mutated = omissions[field]()
     expect(mutated).not.toBe(complete)
     expect(blocking(mutated)).toContainEqual(expect.objectContaining({

@@ -5,7 +5,7 @@ import { vi } from 'vitest'
 import {
   PRODAT_26A_FIELD_MATRIX,
   PRODAT_26A_MESSAGE_CODES,
-} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {
   PRODAT_26A_DEPENDENT_CONDITION_REGISTRY,
   PRODAT_26A_DEPENDENT_EVIDENCE_PROJECTION,

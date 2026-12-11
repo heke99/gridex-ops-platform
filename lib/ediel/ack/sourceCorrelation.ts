@@ -48,7 +48,9 @@ function readWire(message: AckCorrelationMessage, allowTechnicalWithoutApplicati
   const wire = EdifactEnvelopeCodec.decode(message.raw_payload)
   if (wire.segments.filter(segment => segment.tag === 'UNB').length !== 1 || wire.segments.filter(segment => segment.tag === 'UNH').length !== 1
     || !wire.sender || !wire.receiver || (!wire.applicationReference && !(allowTechnicalWithoutApplication && component(wire, first(wire,'UNH'),2)==='CONTRL'))
-    || wire.environment !== message.environment) throw Error('ack_correlation_wire_context_invalid')
+    // A-TESTFLAGGA-KORR: Edielportalen sends no UNB/0035 test flag under
+    // AGT/TGT. The environment is the receiving mailbox row, never the flag.
+    || (message.environment !== 'test' && message.environment !== 'production')) throw Error('ack_correlation_wire_context_invalid')
   return wire
 }
 function classify(wire: Wire, scopedErrorCodes?: string[]): InboundAckSourceCorrelation['classification'] {
@@ -149,6 +151,7 @@ export function readPhysicalAckSourceCorrelation(message: AckCorrelationMessage,
     ? prodatObjectOutcomes(wire, acknowledgedReferences) : undefined
   let sourceObjectOutcomes:InboundAckSourceCorrelation['prodatObjectOutcomes']
   if(actualSource&&classification.family==='APERAK'&&classification.profile==='PRODAT_16_B'&&scope==='object'){
+    if(actualSource.environment!==message.environment)throw Error('ack_prodat_original_object_scope_mismatch')
     const source=readWire(actualSource)
     if(!qualifies(wire,source,{classification,scope,acknowledgedReferences,lookupReferences}))throw Error('ack_prodat_original_object_scope_mismatch')
     sourceObjectOutcomes=prodatSourceObjectOutcomes(wire,source)
@@ -162,7 +165,7 @@ export function readPhysicalAckSourceCorrelation(message: AckCorrelationMessage,
 function qualifies(ack: Wire, source: Wire, correlation: InboundAckSourceCorrelation): boolean {
   const ackUnb = first(ack, 'UNB'), sourceUnb = first(source, 'UNB')
   if (!exact(parts(ack, ackUnb, 2), parts(source, sourceUnb, 3)) || !exact(parts(ack, ackUnb, 3), parts(source, sourceUnb, 2))
-    || ack.environment !== source.environment || ack.applicationReference !== source.applicationReference) return false
+    || ack.applicationReference !== source.applicationReference) return false
   const sourceType = parts(source, first(source, 'UNH'), 2)[0]
   if (correlation.classification.family === 'CONTRL') {
     if (sourceType === 'CONTRL') return false
@@ -209,6 +212,8 @@ export function qualifyInboundAckSourceCandidates<T extends AckCorrelationMessag
   const matching = new Map<string,T>()
   for (const candidate of input.candidates) {
     if (candidate.direction !== 'outbound' || !candidate.company_id || !candidate.message_sent_at) continue
+    // The stored row environment (mailbox lane) binds the pair; the 0035 flag does not.
+    if (candidate.environment !== input.ackMessage.environment) continue
     try {if (qualifies(ack,readWire(candidate),correlation)) matching.set(candidate.id,candidate)} catch { /* Unaddressable physical source cannot authorize a match. */ }
   }
   const candidateIds = [...matching.keys()]

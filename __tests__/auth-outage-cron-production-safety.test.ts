@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { decideInboundEnvironmentGate } from '@/lib/ediel/inbound/environmentGate'
 import {
   AUTH_ACTION_LINK_EXPIRED_MESSAGE,
   AUTH_ACTION_LINK_MISSING_INFO_MESSAGE,
@@ -378,18 +379,60 @@ describe('middleware auth outage safety', () => {
 })
 
 describe('production cron scheduling', () => {
-  it('does not schedule test-environment mailbox pollers in the production deployment', () => {
+  // Steg 8: the test-environment mailbox is scheduled again because the inbound
+  // processor holds an environment gate. A test original is only stored and
+  // acknowledged; it never writes a business row. This guard requires that gate
+  // instead of forbidding the cron, and it requires that no scheduled path can
+  // open the gate.
+  it('schedules the test mailbox only behind the environment gate of the inbound processor', () => {
     const config = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8')) as {
       crons?: Array<{ path?: string; schedule?: string }>
     }
     const paths = (config.crons ?? []).map((cron) => cron.path ?? '')
 
-    expect(paths.some((cronPath) => /(?:^|[?&])environment=test(?:&|$)/i.test(cronPath))).toBe(
-      false,
-    )
-    expect(paths).not.toContain('/api/internal/inbound-mail/cron?environment=test')
-    expect(paths).not.toContain('/api/internal/manual-inbound/cron?environment=test')
     expect(paths).toContain('/api/internal/inbound-mail/cron?environment=production')
     expect(paths).toContain('/api/internal/manual-inbound/cron?environment=production')
+    expect(paths).toContain('/api/internal/inbound-mail/cron?environment=test')
+    // Only the Ediel mailbox has the gate; no other test-environment poller is scheduled.
+    expect(paths.filter((cronPath) => /(?:^|[?&])environment=test(?:&|$)/i.test(cronPath)))
+      .toEqual(['/api/internal/inbound-mail/cron?environment=test'])
+
+    // The gate is closed for test (and for an unknown environment) by default.
+    expect(decideInboundEnvironmentGate('test')).toMatchObject({ businessEffects: 'suppressed' })
+    expect(decideInboundEnvironmentGate(null)).toMatchObject({ businessEffects: 'suppressed' })
+    expect(decideInboundEnvironmentGate('production')).toBeNull()
+
+    // The processor applies it, and no route or library path opens it.
+    const processor = fs.readFileSync(path.join(process.cwd(), 'lib/inbound-mail/edielInboundProcessor.ts'), 'utf8')
+    expect(processor).toContain('decideInboundEnvironmentGate(environment')
+    const route = fs.readFileSync(path.join(process.cwd(), 'app/api/internal/inbound-mail/cron/route.ts'), 'utf8')
+    expect(route).not.toContain('allowTestEnvironmentBusinessEffects')
+    const openers = listSourceFiles(['app', 'lib']).filter((file) =>
+      /allowTestEnvironmentBusinessEffects\s*:\s*true/.test(fs.readFileSync(file, 'utf8')))
+    expect(openers).toEqual([])
+    // No route, page or server action names the flag at all: a variable or a spread there would
+    // open the gate without the literal above. Only tests and native suites may set it.
+    const appMentions = listSourceFiles(['app']).filter((file) =>
+      fs.readFileSync(file, 'utf8').includes('allowTestEnvironmentBusinessEffects'))
+    expect(appMentions).toEqual([])
+    // In lib the flag is only declared, passed through from the caller's input, or read by the gate.
+    const libSetters = listSourceFiles(['lib']).flatMap((file) => fs.readFileSync(file, 'utf8').split('\n')
+      .filter((line) => /allowTestEnvironmentBusinessEffects\s*:/.test(line)
+        && !/allowTestEnvironmentBusinessEffects\??\s*:\s*(?:boolean\b|input\.allowTestEnvironmentBusinessEffects\b)/.test(line))
+      .map((line) => `${path.relative(process.cwd(), file)}: ${line.trim()}`))
+    expect(libSetters).toEqual([])
   })
 })
+
+function listSourceFiles(roots: string[]): string[] {
+  const files: string[] = []
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (/\.(?:ts|tsx)$/.test(entry.name)) files.push(full)
+    }
+  }
+  for (const root of roots) walk(path.join(process.cwd(), root))
+  return files
+}

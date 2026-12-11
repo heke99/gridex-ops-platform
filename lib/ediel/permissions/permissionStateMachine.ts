@@ -1,3 +1,4 @@
+import { evaluateRule, type RegelResultat } from '@/lib/ediel/rules/registry'
 export type EnergyServicePermissionState =
   | 'draft'
   | 'z13_prepared'
@@ -68,4 +69,14 @@ export function transitionPermissionState(from: EnergyServicePermissionState, to
     throw new Error(`Otillåten permission state transition ${from} -> ${to}.`)
   }
   return to
+}
+
+/**
+ * G2-D-KUNDINFO-MINASIDOR: efter positiv APERAK på egen Z13 informerar den berättigade parten
+ * elanvändaren om att signera hos nätföretaget (Mina sidor; EMH 26B s. 202, KRAV-8248C6D).
+ * Informationen kan skötas utanför Ediel; regeln Z13-KUNDINFO-MINASIDOR har läget manuell.
+ */
+export function kundinfoEfterZ13(from: EnergyServicePermissionState, to: EnergyServicePermissionState, at: string): { atgard: 'informera_kund_signera_mina_sidor'; regel: RegelResultat } | null {
+  if (to !== 'aperak_positive' || !canTransitionPermissionState(from, to)) return null
+  return { atgard: 'informera_kund_signera_mina_sidor', regel: evaluateRule('Z13-KUNDINFO-MINASIDOR', { finns: false }, at) }
 }

@@ -27,8 +27,10 @@ describe('immutable original tokenizer evidence', () => {
   it('never lends original source provenance to copied or mutated tokens', () => {
     const segment = tokenizer.tokenizeEdifact("FTX+AAO+++ORIGINAL'").segments[0]
     expect(tokenizer.segmentOriginalRaw({ ...segment })).toBeNull()
-    segment.raw = 'FTX+AAO+++CHANGED'
-    expect(tokenizer.segmentSourceSpan(segment)).toBeNull()
-    expect(tokenizer.segmentOriginalRaw(segment)).toBeNull()
+    // Steg 8: memoized tokens are frozen; a changed token is always a copy.
+    expect(() => { segment.raw = 'FTX+AAO+++CHANGED' }).toThrow(TypeError)
+    const changed = { ...segment, raw: 'FTX+AAO+++CHANGED' }
+    expect(tokenizer.segmentSourceSpan(changed)).toBeNull()
+    expect(tokenizer.segmentOriginalRaw(changed)).toBeNull()
   })
 })

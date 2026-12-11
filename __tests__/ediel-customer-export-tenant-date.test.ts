@@ -26,7 +26,9 @@ it('reads the first agreement within its authenticated tenant without requiring 
   const result = await getCustomerExportContext(input)
   expect(result.companyId).toBe(company)
   expect(io.actor).toHaveBeenCalledWith({ companyId: company, actorUserId: actor, permissionAnyOf: ['communication.write', 'ediel_testing.write'] })
-  expect(io.queries).toHaveLength(6)
+  // G2-SKYDDAD-ID: the seventh read is the protected identity of the same customer via tenantDb.
+  expect(io.queries).toHaveLength(7)
+  expect(io.queries.find(q => q.table === 'customer_protected_identities')?.filters).toEqual([['company_id', company], ['customer_id', input.customerId]])
   for (const query of io.queries) expect(query.filters).toContainEqual(['company_id', company])
   expect(io.structure).not.toHaveBeenCalled()
   expect(io.life).toHaveBeenCalledWith({ companyId: company, customerId: input.customerId, actorUserId: actor, asOf: undefined })

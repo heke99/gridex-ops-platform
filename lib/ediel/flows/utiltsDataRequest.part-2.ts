@@ -3,13 +3,11 @@ import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTime
 import { supabaseService } from '@/lib/supabase/service'
 import { E66RequestDeferred, submitPolledE66Request, type PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
-import {requireDataRequestStructure} from '@/lib/ediel/sources/dataRequestStructure'
-import {dataRequestLegalParties} from '@/lib/ediel/sources/dataRequestLegalParties'
 // Extracted from utiltsDataRequest.ts; keep public imports on the facade module.
+// Utgående E73 byggs bara i utiltsSupplierRequest (steg 11: kopiorna av
+// prepareAndQueueUtiltsE73/E66 som låg här är borttagna).
 import { applyCertifiedUtiltsAckPolicy, verifyUtiltsTestRunForAckOverride } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66TechnicalRejection'
-import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from '@/lib/masterdata/db'
-import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {readCanonicalPeriodicReasonAuthority,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
@@ -19,12 +17,10 @@ import { readReceivedStructuralSources } from '@/lib/ediel/utilts/receivedStruct
 import { readAndRecordDurableReceivedSources } from '@/lib/ediel/utilts/receivedSourceLedger'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage, updateEdielMessageStatus } from '@/lib/ediel/db'
 
-import { resolveDecisionBackedOutboundContext } from '@/lib/ediel/flows/routeDecisionContext'
-import { ensureActorUserId, finalizeOutboundDraft, findOrCreateDataRequestOutbound, getGridOwnerDataRequestById, makeServerClient, queuePreparedEdielMessage, resolveOutboundRuntimeEnvironment } from '@/lib/ediel/flows/shared'
-import { syncGridOwnerDataRequestReceivedFromEdiel, updateGridOwnerDataRequestStatus } from '@/lib/cis/db'
+import { ensureActorUserId } from '@/lib/ediel/flows/shared'
+import { syncGridOwnerDataRequestReceivedFromEdiel } from '@/lib/cis/db'
 
-import type { EdielEnvironment, EdielMessageRow } from '@/lib/ediel/types'
-import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
+import type { EdielMessageRow } from '@/lib/ediel/types'
 import { findActiveMeteringPermissionForUtiltsMessage } from '@/lib/onboarding/inboundEdielLinking'
 
 
@@ -37,335 +33,7 @@ import { createUtiltsRepliesAfterStore } from '@/lib/ediel/utilts/utiltsReplyAft
 
 import type { UtiltsProcessResult } from './utiltsDataRequest.part-1'
 import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
-
-export async function prepareAndQueueUtiltsE73(params: {
-  actorUserId: string
-  gridOwnerDataRequestId: string
-  communicationRouteId?: string | null
-  environment?: EdielEnvironment | null
-}) {
-  const actorUserId = ensureActorUserId(params.actorUserId)
-  const supabase = await makeServerClient()
-  const dataRequest = await getGridOwnerDataRequestById(params.gridOwnerDataRequestId)
-
-  if (!dataRequest) throw new Error('Grid owner data request hittades inte')
-  const companyId = dataRequest.company_id
-  if (!companyId) {
-    throw new Error('UTILTS E73 stoppades: nätägarbegäran saknar company_id.')
-  }
-  await requireCompanyOperationalForWrites(companyId)
-
-  const site = dataRequest.site_id ? await getCustomerSiteById(supabase, dataRequest.site_id) : null
-  const meteringPoint = dataRequest.metering_point_id
-    ? await getMeteringPointById(supabase, dataRequest.metering_point_id)
-    : null
-  const gridOwner = dataRequest.grid_owner_id
-    ? await getGridOwnerById(supabase, dataRequest.grid_owner_id)
-    : null
-
-  const environment = await resolveOutboundRuntimeEnvironment({
-    companyId,
-    preferredRouteId: params.communicationRouteId ?? null,
-    explicitEnvironment: params.environment ?? null,
-  })
-
-  const routeContext = await resolveDecisionBackedOutboundContext({
-    requestType: 'meter_values',
-    gridOwner,
-    preferredRouteId: params.communicationRouteId ?? null,
-    companyId,
-    customerId: dataRequest.customer_id,
-    siteId: dataRequest.site_id,
-    meteringPointId: dataRequest.metering_point_id,
-    dataRequestId: dataRequest.id,
-    environment,
-    messageFamily: 'UTILTS',
-    messageCode: 'E73',
-    messageStandard: 'edifact',
-    actorUserId,
-    payload: {
-      requestScope: dataRequest.request_scope,
-      requestedPeriodStart: dataRequest.requested_period_start,
-      requestedPeriodEnd: dataRequest.requested_period_end,
-    },
-  })
-
-  const sourceStructure=await requireDataRequestStructure({companyId,actorUserId,environment,customerId:dataRequest.customer_id,siteId:dataRequest.site_id,meteringPointId:dataRequest.metering_point_id,
-    periodStart:dataRequest.requested_period_start,periodEnd:dataRequest.requested_period_end,...dataRequestLegalParties({companyId,environment,route:routeContext,networkEdielId:gridOwner?.ediel_id})})
-  const outbound = await findOrCreateDataRequestOutbound({
-    actorUserId,
-    requestType: 'meter_values',
-    communicationRouteId: routeContext.route.id,
-    dataRequest,
-    payload: {
-      edielCode: 'E73',
-      queuedFrom: 'prepare_utilts_e73',
-      requestScope: dataRequest.request_scope,
-      requestedPeriodStart: dataRequest.requested_period_start,
-      requestedPeriodEnd: dataRequest.requested_period_end,
-      communicationRouteId: routeContext.route.id,
-    },
-  })
-
-  const draft = await buildUtiltsOutboundDraft({
-    actorUserId,
-    code: 'E73',
-    environment,
-    communicationRouteId: routeContext.route.id,
-    customerId: dataRequest.customer_id,
-    siteId: dataRequest.site_id,
-    meteringPointId: dataRequest.metering_point_id,
-    gridOwnerId: dataRequest.grid_owner_id,
-    outboundRequestId: outbound.id,
-    gridOwnerDataRequestId: dataRequest.id,
-    senderEdielId: routeContext.senderEdielId,
-    senderName: routeContext.senderName,
-    receiverEdielId: routeContext.receiverEdielId,
-    receiverName: routeContext.receiverName,
-    senderSubAddress: routeContext.senderSubAddress,
-    receiverSubAddress: routeContext.receiverSubAddress,
-    mailbox: routeContext.mailbox,
-    receiverEmail: routeContext.receiverEmail,
-    routeDefaultMessageVersion: routeContext.defaultMessageVersion,
-    payload: {
-      legalSenderEdielId: sourceStructure.legalSupplier,
-      legalReceiverEdielId: sourceStructure.legalNetwork,
-      meterPointId: meteringPoint?.meter_point_id ?? null,
-      meteringPointId: meteringPoint?.meter_point_id ?? null,
-      gridAreaId: gridOwner?.owner_code ?? gridOwner?.ediel_id ?? null,
-      requestedPeriodStart: dataRequest.requested_period_start,
-      requestedPeriodEnd: dataRequest.requested_period_end,
-      periodStart: dataRequest.requested_period_start,
-      periodEnd: dataRequest.requested_period_end,
-      transactionReason: 'Begäran om saknade validerade mätvärden',
-      requestScope: dataRequest.request_scope,
-      siteType: site?.site_type ?? 'consumption',
-      readingFrequency: sourceStructure.fields.reportingFrequency,
-      resolution:sourceStructure.resolution,
-      measurementMethod:sourceStructure.fields.measurementMethod,
-      timeSeriesProduct:sourceStructure.fields.productCode,
-      structuralSource:{snapshotId:sourceStructure.snapshotId,readsetHash:sourceStructure.readsetHash,selection:sourceStructure.selection},
-    },
-  })
-
-  const message = await finalizeOutboundDraft({
-    actorUserId,
-    requestType: 'meter_values',
-    routeContext,
-    draft,
-    outboundRequestId: outbound.id,
-    duplicateCheck: {
-      sourceType: 'grid_owner_data_request',
-      sourceId: dataRequest.id,
-      receiverEdielId: routeContext.receiverEdielId,
-      messageFamily: draft.messageFamily,
-      messageCode: String(draft.messageCode),
-      messageVersion: draft.messageVersion ?? null,
-      periodStart: dataRequest.requested_period_start,
-      periodEnd: dataRequest.requested_period_end,
-    },
-  })
-
-  await linkEdielMessage({
-    actorUserId,
-    edielMessageId: message.id,
-    outboundRequestId: outbound.id,
-    gridOwnerDataRequestId: dataRequest.id,
-    customerId: dataRequest.customer_id,
-    siteId: dataRequest.site_id,
-    meteringPointId: dataRequest.metering_point_id,
-    gridOwnerId: dataRequest.grid_owner_id,
-    communicationRouteId: routeContext.route.id,
-  })
-
-  await queuePreparedEdielMessage({
-    actorUserId,
-    messageId: message.id,
-    outboundRequestId: outbound.id,
-    externalReference: message.external_reference ?? dataRequest.external_reference,
-    payload: {
-      edielCode: 'E73',
-      routeId: routeContext.route.id,
-      gridOwnerDataRequestId: dataRequest.id,
-    },
-  })
-
-  await updateGridOwnerDataRequestStatus({
-    actorUserId,
-    requestId: dataRequest.id,
-    status: 'sent',
-    externalReference: message.external_reference ?? dataRequest.external_reference,
-    responsePayload: {
-      ...(ensureJson(dataRequest.response_payload)),
-      edielMessageId: message.id,
-      outboundRequestId: outbound.id,
-      preparedVia: 'prepareAndQueueUtiltsE73',
-      requestedVia: 'UTILTS_E73',
-    },
-    notes: dataRequest.notes ?? null,
-  })
-
-  return message
-}
-
-export async function prepareAndQueueUtiltsE66(params: {
-  actorUserId: string
-  gridOwnerDataRequestId: string
-  communicationRouteId?: string | null
-  environment?: EdielEnvironment | null
-  quantity?: number | null
-  periodStart?: string | null
-  periodEnd?: string | null
-  registrationTime?: string | null
-}) {
-  const actorUserId = ensureActorUserId(params.actorUserId)
-  const supabase = await makeServerClient()
-  const dataRequest = await getGridOwnerDataRequestById(params.gridOwnerDataRequestId)
-
-  if (!dataRequest) throw new Error('Grid owner data request hittades inte')
-  const companyId = dataRequest.company_id
-  if (!companyId) {
-    throw new Error('UTILTS E66 stoppades: nätägarbegäran saknar company_id.')
-  }
-  await requireCompanyOperationalForWrites(companyId)
-
-  const site = dataRequest.site_id ? await getCustomerSiteById(supabase, dataRequest.site_id) : null
-  const meteringPoint = dataRequest.metering_point_id
-    ? await getMeteringPointById(supabase, dataRequest.metering_point_id)
-    : null
-  const gridOwner = dataRequest.grid_owner_id
-    ? await getGridOwnerById(supabase, dataRequest.grid_owner_id)
-    : null
-
-  const environment = await resolveOutboundRuntimeEnvironment({
-    companyId,
-    preferredRouteId: params.communicationRouteId ?? null,
-    explicitEnvironment: params.environment ?? null,
-  })
-
-  const routeContext = await resolveDecisionBackedOutboundContext({
-    requestType: 'meter_values',
-    gridOwner,
-    preferredRouteId: params.communicationRouteId ?? null,
-    companyId,
-    customerId: dataRequest.customer_id,
-    siteId: dataRequest.site_id,
-    meteringPointId: dataRequest.metering_point_id,
-    dataRequestId: dataRequest.id,
-    environment,
-    messageFamily: 'UTILTS',
-    messageCode: 'E66',
-    messageStandard: 'edifact',
-    actorUserId,
-    payload: {
-      requestScope: dataRequest.request_scope,
-      requestedPeriodStart: dataRequest.requested_period_start,
-      requestedPeriodEnd: dataRequest.requested_period_end,
-    },
-  })
-
-  const sourceStructure=await requireDataRequestStructure({companyId,actorUserId,environment,customerId:dataRequest.customer_id,siteId:dataRequest.site_id,meteringPointId:dataRequest.metering_point_id,
-    periodStart:params.periodStart??dataRequest.requested_period_start,periodEnd:params.periodEnd??dataRequest.requested_period_end,...dataRequestLegalParties({companyId,environment,route:routeContext,networkEdielId:gridOwner?.ediel_id})})
-  const outbound = await findOrCreateDataRequestOutbound({
-    actorUserId,
-    requestType: 'meter_values',
-    communicationRouteId: routeContext.route.id,
-    dataRequest,
-    payload: {
-      edielCode: 'E66',
-      queuedFrom: 'prepare_utilts_e66',
-      requestScope: dataRequest.request_scope,
-      requestedPeriodStart: dataRequest.requested_period_start,
-      requestedPeriodEnd: dataRequest.requested_period_end,
-      communicationRouteId: routeContext.route.id,
-    },
-  })
-
-  const draft = await buildUtiltsOutboundDraft({
-    actorUserId,
-    code: 'E66',
-    environment,
-    communicationRouteId: routeContext.route.id,
-    customerId: dataRequest.customer_id,
-    siteId: dataRequest.site_id,
-    meteringPointId: dataRequest.metering_point_id,
-    gridOwnerId: dataRequest.grid_owner_id,
-    outboundRequestId: outbound.id,
-    gridOwnerDataRequestId: dataRequest.id,
-    senderEdielId: routeContext.senderEdielId,
-    senderName: routeContext.senderName,
-    receiverEdielId: routeContext.receiverEdielId,
-    receiverName: routeContext.receiverName,
-    senderSubAddress: routeContext.senderSubAddress,
-    receiverSubAddress: routeContext.receiverSubAddress,
-    mailbox: routeContext.mailbox,
-    receiverEmail: routeContext.receiverEmail,
-    routeDefaultMessageVersion: routeContext.defaultMessageVersion,
-    payload: {
-      legalSenderEdielId: sourceStructure.legalSupplier,
-      legalReceiverEdielId: sourceStructure.legalNetwork,
-      meterPointId: meteringPoint?.meter_point_id ?? null,
-      meteringPointId: meteringPoint?.meter_point_id ?? null,
-      gridAreaId: gridOwner?.owner_code ?? gridOwner?.ediel_id ?? null,
-      periodStart: params.periodStart ?? dataRequest.requested_period_start,
-      periodEnd: params.periodEnd ?? dataRequest.requested_period_end,
-      registrationTime: params.registrationTime ?? new Date().toISOString(),
-      quantity: params.quantity ?? 0,
-      unit: 'KWH',
-      resolution:sourceStructure.resolution,
-      readingFrequency:sourceStructure.fields.reportingFrequency,
-      measurementMethod:sourceStructure.fields.measurementMethod,
-      timeSeriesProduct:sourceStructure.fields.productCode,
-      structuralSource:{snapshotId:sourceStructure.snapshotId,readsetHash:sourceStructure.readsetHash,selection:sourceStructure.selection},
-      siteType: site?.site_type ?? 'consumption',
-    },
-  })
-
-  const message = await finalizeOutboundDraft({
-    actorUserId,
-    requestType: 'meter_values',
-    routeContext,
-    draft,
-    outboundRequestId: outbound.id,
-    duplicateCheck: {
-      sourceType: 'grid_owner_data_request',
-      sourceId: dataRequest.id,
-      receiverEdielId: routeContext.receiverEdielId,
-      messageFamily: draft.messageFamily,
-      messageCode: String(draft.messageCode),
-      messageVersion: draft.messageVersion ?? null,
-      periodStart: params.periodStart ?? dataRequest.requested_period_start,
-      periodEnd: params.periodEnd ?? dataRequest.requested_period_end,
-    },
-  })
-
-  await linkEdielMessage({
-    actorUserId,
-    edielMessageId: message.id,
-    outboundRequestId: outbound.id,
-    gridOwnerDataRequestId: dataRequest.id,
-    customerId: dataRequest.customer_id,
-    siteId: dataRequest.site_id,
-    meteringPointId: dataRequest.metering_point_id,
-    gridOwnerId: dataRequest.grid_owner_id,
-    communicationRouteId: routeContext.route.id,
-  })
-
-  await queuePreparedEdielMessage({
-    actorUserId,
-    messageId: message.id,
-    outboundRequestId: outbound.id,
-    externalReference: message.external_reference ?? dataRequest.external_reference,
-    payload: {
-      edielCode: 'E66',
-      routeId: routeContext.route.id,
-      gridOwnerDataRequestId: dataRequest.id,
-    },
-  })
-
-  return message
-}
-
+import { forhamtaUtiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtal'
 export type DurableE66RequestBasis = {
   requestId: string
   normalizedMeteringPayload: Record<string, unknown>
@@ -456,6 +124,9 @@ export async function processInboundUtiltsMessage(params: {
   }
   const periodicReasonAuthority=readCanonicalPeriodicReasonAuthority({decision:initialDecision,message})??undefined
   const issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:initialDecision,message})??undefined
+  // G2-S02-AVTAL: förhämta den bilaterala överenskommelsen innan den synkrona kontrollen.
+  // Läge logg: ett läsfel stoppar inte mottagningen; utan svar prövas regeln inte.
+  await forhamtaUtiltsBilateraltAvtal(message).catch(() => null)
   const provisionalRuntime = runUtiltsRuntimeForMessage(message, {
     canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority,
     holdSg11FormatReview: process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1',

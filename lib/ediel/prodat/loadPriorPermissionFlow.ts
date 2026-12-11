@@ -1,6 +1,7 @@
 import type {SupabaseClient} from '@supabase/supabase-js'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {assessPriorPermissionFlow,priorPermissionWire,priorPermissionScope,type PriorScopeRecords,type PriorScopeRow} from './prodatPriorPermissionFlow'
+import {matPriorPermissionFlow} from './priorPermissionRegelMatning'
 
 const PAGE=50,MAX_PAGES=4
 const columns='id,company_id,environment,direction,message_family,message_code,status,application_reference,sender_ediel_id,receiver_ediel_id,raw_payload,created_at,message_sent_at,message_received_at'
@@ -45,5 +46,6 @@ export async function loadPriorPermissionFlow(message:EdielMessageRow,db:Supabas
    }
   }
  }catch{return assessPriorPermissionFlow(message,records,[],'history_unavailable')}
- return assessPriorPermissionFlow(message,records,candidates)
+ // V2-KORRELATION, G2-D-Z15C-693: utfallen mäts i läget logg mot de korrelerade originalen.
+ return matPriorPermissionFlow(assessPriorPermissionFlow(message,records,candidates),candidates,message.message_received_at)
 }

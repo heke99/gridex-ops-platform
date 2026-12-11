@@ -8,12 +8,16 @@ import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferen
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueMeteringMethodChange } from '@/lib/ediel/intent/meteringMethodChangeGateway'
 import { readMeteringMethodChangeSource, assertMeteringMethodChangeCanonicalRoute } from '@/lib/ediel/production/meteringMethodChangeSource'
+import { evaluateOwnSendWindow } from '@/lib/ediel/rulebook/ownSendWindow'
 
 /** Customer-agreed Z09F/G registers desired future method only. Earlier DSO
  * methods and caller contract claims are never new agreement evidence. */
 export async function prepareAndQueueMeteringMethodChangeZ09(input: { companyId: string; eventId: string; actorUserId: string; preferredRouteId?: string | null }) {
   const basis = await readMeteringMethodChangeSource(input)
   if (basis.status === 'held') return basis
+  // C2-SANDFRIST: Z09F/G utan retroaktiv tidpunkt (Z09FG-SANDFONSTER).
+  const window = evaluateOwnSendWindow('Z09FG-SANDFONSTER', basis.effectiveAt)
+  if (!window.ok) return { status: 'held' as const, missing: ['z09fg_retroactive_date_not_allowed'], earliestAllowedDate: window.earliest }
   const applicationReference = resolveApplicationReference({ messageFamily: 'PRODAT', businessCode: 'Z09', actorRole: 'supplier', market: 'electricity' })
   const route = await resolveCanonicalOutboundContext({ companyId: basis.companyId, environment: basis.environment, requestType: 'customer_masterdata',
     receiverEdielId: basis.legalReceiverId, preferredRouteId: input.preferredRouteId, applicationReference })

@@ -723,7 +723,7 @@ function portalContractQuery(
 ) {
   let query = supabaseService
     .from('customer_contracts')
-    .select('id,company_id,customer_id,site_id,contract_name,contract_type,status,starts_at,ends_at,signed_at,monthly_fee_sek,invoice_fee_sek,start_fee_sek,admin_fee_sek,break_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,binding_months,notice_months,created_at')
+    .select('id,company_id,customer_id,site_id,contract_name,contract_type,status,starts_at,ends_at,signed_at,monthly_fee_sek,invoice_fee_sek,start_fee_sek,admin_fee_sek,break_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,binding_months,notice_months,created_at,withdrawal_deadline_at')
     .eq('company_id', companyId)
     .in('customer_id', customerIds)
   if (site) query = query.eq('site_id', site.id).eq('customer_id', site.customer_id)

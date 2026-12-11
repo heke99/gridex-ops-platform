@@ -8,12 +8,15 @@ import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferen
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueBrpChange } from '@/lib/ediel/intent/brpChangeGateway'
 import { readBrpChangeSource, assertBrpChangeCanonicalRoute } from '@/lib/ediel/production/brpChangeSource'
+import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'
 
 /** Source-approved Z09B preserves each actual supply relation. Company BRP
  * defaults, AI data and caller role/contract claims are never origin evidence. */
 export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; eventId: string; actorUserId: string; preferredRouteId?: string | null }) {
   const basis = await readBrpChangeSource(input)
   if (basis.status === 'held') return basis
+  // G2-Z09B-MANADSSTART: fristående BRP-byte bara den första i månaden (R-ALLM-X-043).
+  if (!isStockholmMonthStart(basis.effectiveAt)) return { status: 'held' as const, missing: ['z09b_month_start_required'] }
   const applicationReference = resolveApplicationReference({ messageFamily: 'PRODAT', businessCode: 'Z09', actorRole: 'supplier', market: 'electricity' })
   const route = await resolveCanonicalOutboundContext({ companyId: basis.companyId, environment: basis.environment, requestType: 'customer_masterdata',
     receiverEdielId: basis.legalReceiverId, preferredRouteId: input.preferredRouteId, applicationReference })

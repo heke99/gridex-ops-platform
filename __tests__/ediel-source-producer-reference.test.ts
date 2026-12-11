@@ -3,7 +3,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ports = vi.hoisted(() => ({ readBrp: vi.fn(), readCancellation: vi.fn(), readService: vi.fn(), intent: vi.fn(), request: vi.fn(), brpGateway: vi.fn(), cancellationGateway: vi.fn(), serviceGateway: vi.fn(), route: vi.fn() }))
-const noRequest = { select: () => noRequest, eq: () => noRequest, contains: () => noRequest, order: () => noRequest, limit: () => noRequest, returns: async () => ({ data: [], error: null }), then: (resolve: (result: { data: never[]; error: null }) => unknown) => resolve({ data: [], error: null }) }
+const noRequest = { select: () => noRequest, eq: () => noRequest, neq: () => noRequest, in: () => noRequest, not: () => noRequest, contains: () => noRequest, order: () => noRequest, limit: () => noRequest, returns: async () => ({ data: [], error: null }), then: (resolve: (result: { data: never[]; error: null }) => unknown) => resolve({ data: [], error: null }) }
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: () => noRequest } }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: () => ({ from: () => noRequest }) }))
 vi.mock('@/lib/cis/db', () => ({ createOutboundRequest: ports.request }))
@@ -20,7 +20,7 @@ vi.mock('@/lib/ediel/services/commands', () => ({ coordinateEdielServicePermissi
 import { prepareAndQueueBrpChangeZ09 } from '@/lib/ediel/flows/prodatBrpChange'
 import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitchCancellation'
 import { prepareAndQueueServicePermissionZ13, prepareAndQueueServicePermissionZ18 } from '@/lib/ediel/flows/prodatServicePermission'
-const base = () => ({ status: 'authorized', companyId: id(1), environment: 'test', legalActorId: id(2), providerActorId: id(2), legalSenderId: '12345', legalReceiverId: '54321', customerId: id(3), siteId: id(4), meteringPointId: id(5), pointId: '735123456789012345', gridArea: 'TES', eventId: id(6), switchRequestId: id(7), originalMessageId: id(8), permissionId: id(9), permissionStateVersion: 1, evidenceId: id(10), li: 'ORIGINAL-LI', agreementReference: 'SOURCE-ANJ' })
+const base = () => ({ status: 'authorized', effectiveAt: '2099-01-01T00:00:00+01:00', companyId: id(1), environment: 'test', legalActorId: id(2), providerActorId: id(2), legalSenderId: '12345', legalReceiverId: '54321', customerId: id(3), siteId: id(4), meteringPointId: id(5), pointId: '735123456789012345', gridArea: 'TES', eventId: id(6), switchRequestId: id(7), originalMessageId: id(8), permissionId: id(9), permissionStateVersion: 1, evidenceId: id(10), li: 'ORIGINAL-LI', agreementReference: 'SOURCE-ANJ' })
 beforeEach(() => {
   vi.clearAllMocks()
   ports.intent.mockImplementation(async input => ({ ...input, id: id(90) }))

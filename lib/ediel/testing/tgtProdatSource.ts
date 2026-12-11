@@ -1,4 +1,4 @@
-import { PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prodatDateField } from '@/lib/ediel/prodat/prodatDateFields'
 import type { EdielTgtCaseTestData, EdielTgtCaseTestDataGroup, EdielTgtExcelColumn } from './tgtTestData'
 

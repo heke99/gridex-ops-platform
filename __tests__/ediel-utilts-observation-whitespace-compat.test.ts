@@ -74,17 +74,21 @@ for (const a of alphabets) describe(`observational whitespace compatibility ${a.
     const token = tokenizer.tokenizeEdifact(advice(a) + source + a[3]).segments[0]
     const read = retainedRaw()
     expect(read(token)).toBe(source)
-    token.raw = encode(['RFF', ['AES', 'CHANGED']], a)
-    expect(read(token)).toBe(token.raw)
+    // Steg 8: memoized tokens are frozen; a changed token is always a copy.
+    expect(() => { token.raw = encode(['RFF', ['AES', 'CHANGED']], a) }).toThrow(TypeError)
+    const changed = { ...token, raw: encode(['RFF', ['AES', 'CHANGED']], a) }
+    expect(read(changed)).toBe(changed.raw)
   })
 
   it('does not resurrect retained evidence after the original token raw changes', () => {
     const token = tokenizer.tokenizeEdifact(advice(a) + encode(['RFF', ['MG', 'ORIGINAL ']], a) + a[3]).segments[0]
     const read = retainedRaw()
     expect(read(token)).toBe(encode(['RFF', ['MG', 'ORIGINAL ']], a))
-    token.raw = encode(['RFF', ['MG', 'CURRENT']], a)
-    expect(read(token)).toBe(token.raw)
-    expect(read(token)).not.toContain('ORIGINAL')
+    // Steg 8: memoized tokens are frozen; a changed token is always a copy.
+    expect(() => { token.raw = encode(['RFF', ['MG', 'CURRENT']], a) }).toThrow(TypeError)
+    const changed = { ...token, raw: encode(['RFF', ['MG', 'CURRENT']], a) }
+    expect(read(changed)).toBe(changed.raw)
+    expect(read(changed)).not.toContain('ORIGINAL')
   })
 
   it('does not transfer private evidence to clones or hand-made tokens', () => {

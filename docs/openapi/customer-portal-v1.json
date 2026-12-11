@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Customer Portal API",
-    "version": "2026-12-07.1",
+    "version": "2026-12-10.1",
     "description": "Production API for customer portals. Access is organization-scoped by the server-side API credential and customer data is limited to the verified linked customer identity."
   },
   "servers": [
@@ -13507,6 +13507,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2026-12-10.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-10.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-10.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-10.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-10.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612101CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2026-12-07.1/customer-portal-v1.json": {
       "get": {
         "summary": "Immutable Customer Portal OpenAPI release 2026-12-07.1",
@@ -13867,8 +13951,11 @@
         "required": false,
         "schema": {
           "type": "string",
-          "maxLength": 200
-        }
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "description": "Optional client correlation value: 1-128 characters of A-Z, a-z, 0-9, \".\", \"_\", \":\" or \"-\" (surrounding whitespace is trimmed). It never replaces the server request id: request_id in every JSON body (including errors) and X-Request-ID on JSON responses are always issued by the server. A valid value is returned only in X-Request-ID of the binary support attachment download (GET /api/v1/customer/support/cases/{reference}/attachments/{attachmentReference}), where a server-issued UUID is used when it is absent or invalid. Otherwise it is only recorded for support correlation in the Gridex request log, where it can differ from the returned request_id. Any other value, including a longer one, does not reject the request; it is ignored and treated as absent."
       },
       "IdempotencyKey": {
         "name": "Idempotency-Key",
@@ -17143,19 +17230,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -17163,7 +17250,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "released_at": {
             "type": "string",
@@ -17251,7 +17338,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "url": {
             "type": "string",
@@ -17455,7 +17542,7 @@
       "description": "Verifiera API-nyckelns tenantkontext, fasta base URL och one-secret readiness."
     }
   ],
-  "x-gridex-release-version": "2026-12-07.1",
+  "x-gridex-release-version": "2026-12-10.1",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",

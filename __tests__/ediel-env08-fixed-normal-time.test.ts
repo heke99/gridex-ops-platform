@@ -150,10 +150,11 @@ describe('ENV08 physical outbound payload and local UNB clocks', () => {
       .toContainEqual(['324', expected, '719'])
   })
 
-  it.each(['E66', 'E73'] as const)('converts the %s registration instant to the declared fixed CET clock', async code => {
+  // E73 skriver ingen DTM+597 (F-E73-BYGG, steg 11); bara E66 har registreringstid.
+  it.each(['E66'] as const)('converts the %s registration instant to the declared fixed CET clock', async code => {
     const original = input()
     const draft = await buildUtiltsOutboundDraft({ ...original, code,
-      payload: { ...original.payload, quantity: code === 'E73' ? undefined : 5, registrationTime: '2026-07-02T00:30:00+02:00' } })
+      payload: { ...original.payload, quantity: 5, registrationTime: '2026-07-02T00:30:00+02:00' } })
     const wire = tokenizeEdifact(draft.rawPayload)
     expect(wire.segments.filter(segment => segment.tag === 'DTM').map(segment => segmentComposite(segment, 1, wire.una)))
       .toContainEqual(['597', '202607012330', '203'])
@@ -161,7 +162,8 @@ describe('ENV08 physical outbound payload and local UNB clocks', () => {
 
   it.each([
     ['2026-07-01T10:15:00Z', '202607011115', '260701', '1215'],
-    ['2026-01-01T10:15:00Z', '202601011115', '260101', '1115'],
+    // Vintertid inom P 26.A:s giltighet (från 2026-04-01): versionen tas ur regelregistret för dagen (steg 7).
+    ['2027-01-15T10:15:00Z', '202701151115', '270115', '1115'],
     ['2026-07-01T22:30:00Z', '202607012330', '260702', '0030'],
     ['2026-12-31T23:30:00Z', '202701010030', '270101', '0030'],
   ])('PRODAT also separates the payload and UNB creation clock for %s', (instant, documentMinute, localDate, localMinute) => {

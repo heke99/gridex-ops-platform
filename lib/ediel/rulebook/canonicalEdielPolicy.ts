@@ -1,4 +1,4 @@
-import { assertEdielFutureCapabilityHeld, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
+import { assertEdielFutureCapabilityHeld, wireEdielCapability, type EdielCapabilityActivation, type EdielRequestedCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { EdielMessageTimeAnchors } from '@/lib/ediel/core/executionContext'
 import {INVOICEE_CODES,INVOICEE_FIELDS} from '@/lib/ediel/prodat/prodatInvoicee'
 import {END_USER_ADDRESS_CODES} from '@/lib/ediel/prodat/prodatEndUserAddress'
@@ -6,7 +6,7 @@ import {isProdatDateEventField} from '@/lib/ediel/prodat/prodatDateEvents'
 import {copyGasSerialChangeSelection} from '@/lib/ediel/prodat/prodatGasApplicability'
 import {copyDeathSelection} from '@/lib/ediel/prodat/prodatDeathStatus'
 import { resolveCanonicalAckMatrixRule, type CanonicalAckMatrixRule } from '@/lib/ediel/ack/canonicalAckEngine'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {
   assertProdatDependentConditionsDetermined,
   evaluateProdatDependentConditions,
@@ -37,7 +37,7 @@ import {
   getSupplierUtiltsSupport,
 } from '@/lib/ediel/rulebook/utiltsMarketEngine'
 import { resolveVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/utiltsApplicationReference'
-import { getUtiltsFieldRules, type UtiltsFieldRule } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRules, type UtiltsFieldRule } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { resolveCanonicalUtiltsProfile, type UtiltsCanonicalProfile } from '@/lib/ediel/rulebook/utiltsRulebook'
 import {
   assertUtiltsMessageUseAllowed,
@@ -107,6 +107,8 @@ export type ResolveCanonicalEdielPolicyInput = {
   /** A complete accepted guide candidate; never a field-by-field override. */
   selectedGuideRevision?: string | null
   requestedCapability?: EdielRequestedCapability | null
+  /** Belägg för att bolagets DGI-roll är verifierad (steg 13). Utelämnat eller falskt: energidelning hålls. */
+  capabilityActivation?: EdielCapabilityActivation | null
   applicationReference?: string | null
   requestedMessageCode?: string | null
   businessContext?: ProdatBusinessContext | null
@@ -217,7 +219,11 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
   const code = family === 'UTILTS_ERR' ? 'ERR' : normalize(input.messageCode)
   const referenceDate = normalizeDate(input.referenceDate)
   const mode = policyMode(input)
-  assertEdielFutureCapabilityHeld(input.requestedCapability, referenceDate)
+  // Energidelning hålls av förmågan också när den bara syns på tråden (S19, Z13S–Z18S ur registret).
+  assertEdielFutureCapabilityHeld(input.requestedCapability ?? (family === 'PRODAT'
+    ? wireEdielCapability({ messageCode: code, subtypeOrReasonCode: input.subtypeOrReasonCode, referenceDate }) : null), referenceDate,
+  // Steg 13: släpps bara med bolagets verifierade DGI-roll som anroparen har belagt; utan den hålls förmågan.
+  input.capabilityActivation ?? null)
   if (!code) throw new Error(`canonical_ediel_message_code_required:${family}`)
 
   const acceptance = resolveEdielGuideAcceptance({
@@ -380,6 +386,7 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
         messageCode: code,
         requestedMessageCode: input.requestedMessageCode,
         applicationReference: providedApplicationReference || undefined,
+        mottagenVid: input.direction === 'inbound' ? `${referenceDate}T12:00:00Z` : null,
       })
     }
 

@@ -21,7 +21,7 @@ it('P94 wrong format retains actual fault value and field name',()=>{
 })
 it('P94 wrong qualifier retains actual fault value under owning227',()=>{
  const o=observe('normative',msg(object().map(p=>p[0]==='NAD'?['NAD','UD',['OWN-A','BAD','89'],'','Synthetic','Street','City','','12345','SE']:p)))
- expect(o.error).toBeNull();expect(o.wire?.texts[0].values[0]).toBe('Felaktigt Kund-id BAD') // P16B resolved
+ expect(o.error).toBeNull();expect(o.wire?.texts[0].values[0]).toBe('Felaktigt kund-id BAD') // P16B resolved
 })
 it('actual submitted delimiters round trip without text loss or extra ERC',()=>{
  const text="Felaktigt Nätområdesid BAD:+?'ERC+100::260'"

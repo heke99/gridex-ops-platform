@@ -52,26 +52,17 @@ assert(!/return 'ediel_ack'/.test(routeReadiness), 'routeReadiness never persist
 
 // 5. ACK implementation inverts sender/receiver.
 const ackImplFiles = ['lib/ediel/ack.ts']
-const ackStubFiles = ['lib/ediel/ack/buildContrl.ts', 'lib/ediel/ack/buildAperak.ts']
 let ackInversionFound = false
-for (const file of [...ackImplFiles, ...ackStubFiles]) {
+for (const file of ackImplFiles) {
   if (!exists(file)) continue
   const content = read(file)
   if (/sender.*receiver|receiver.*sender|invert|swap/i.test(content)) ackInversionFound = true
 }
 assert(ackInversionFound, 'ACK implementation contains sender/receiver inversion logic')
 
-// 6. ACK correlation retains source-message linkage when module exists.
-if (exists('lib/ediel/ack/ackCorrelation.ts')) {
-  const correlation = read('lib/ediel/ack/ackCorrelation.ts')
-  assert(/source.*message|original.*message|ediel_message_id|outbound_request_id/i.test(correlation), 'ACK correlation links response to source message')
-}
-
-// 7. No invalid legacy DB literal is reintroduced in ACK-related runtime.
+// 6. No invalid legacy DB literal is reintroduced in ACK-related runtime.
 for (const file of [
   'lib/ediel/ack.ts',
-  'lib/ediel/ack/buildAperak.ts',
-  'lib/ediel/ack/buildContrl.ts',
   'lib/ediel/core/ackPolicy.ts',
   'lib/ediel/ack/routeAckModeProjection.ts',
 ]) {

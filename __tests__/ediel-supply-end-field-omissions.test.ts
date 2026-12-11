@@ -4,7 +4,7 @@ vi.mock('server-only',()=>({}))
 import {seedNormalSwitchNativeFixture} from '../scripts/helpers/ediel-h05h08-normal-switch-native-fixture'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
-import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {omitSupplyEndField} from '../scripts/helpers/ediel-supply-end-field-omissions'
 import {guideOrderedFixtureRaw} from './helpers/prodatGuideOrderedFixture'
 import {line,characteristic,type Parts} from './fixtures/prodat-register'

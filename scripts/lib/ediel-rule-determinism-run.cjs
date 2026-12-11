@@ -56,6 +56,22 @@ const FAKTA = {
     { utlosandeVariant: 'Z03LK', z03lStatus: 'aktiv' },
     { utlosandeVariant: 'Z03L', z03lStatus: 'aktiv', z04lMottagenAt: '2027-01-04T12:00' },
   ],
+  // Utvärderaren utiltsfaltkontroll (UTILTS-mottagning, spår 6b): en regel per kontrolltyp.
+  'UTILTS-MOTT-313-KOD': [{ varden: [] }, { varden: ['AB'] }, { varden: ['XX'] }],
+  'UTILTS-MOTT-311-BPI': [{ varden: ['23-DDQ-E31-T'], typ: 'E31' }, { varden: ['23-DDQ-S05-A06'], typ: 'S05' }],
+  'UTILTS-MOTT-509-SAKNAS': [{ varden: [] }, { varden: ['DDQ'] }],
+  'UTILTS-MOTT-512-FRAMTID': [
+    { tider: ['2026-12-01T00:20:00+02:00'], mottagen: '2026-10-01T20:00:00Z' },
+    { tider: ['2026-07-01T00:20:00+02:00'], mottagen: '2026-10-01T20:00:00Z' },
+    { tider: ['2026-12-01T00:20:00+02:00'] },
+  ],
+  'UTILTS-MOTT-508-PAR': [{ par: [['806', '30']] }, { par: [['806', '15']] }],
+  'UTILTS-MOTT-311-ROLL': [{ par: [['DGI', 'DDQ']] }, { par: [['DDQ', 'DDQ']] }],
+  'UTILTS-MOTT-E50-LEVERANS': [
+    { fran: '2026-07-01T00:00:00+02:00', till: '2026-07-01T00:15:00+02:00', leveransFran: '2026-08-01T00:00:00+02:00', leveransTill: null },
+    { fran: '2026-07-01T00:00:00+02:00', till: '2026-07-01T00:15:00+02:00', leveransFran: '2026-06-01T00:00:00+02:00', leveransTill: null },
+    { fran: '2026-07-01T00:00:00+02:00', till: '2026-07-01T00:15:00+02:00' },
+  ],
 }
 
 const fail = (namn) =>

@@ -13,6 +13,7 @@ vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: (companyId: string) => ({
   from: (table: string) => io.from(table).eq('company_id', companyId),
 }) }))
 vi.mock('@/lib/cis/db', () => ({ createOutboundRequest: io.request }))
+vi.mock('@/lib/operations/switchLifecycleBlocks', () => ({ assertNoActiveSwitchLifecycleBlock: async () => undefined })) // G2-TVIST-spärren prövas i ediel-s11-tvist.test.ts
 vi.mock('@/lib/ediel/core/kernel', () => ({ resolveCanonicalOutboundContext: io.route, finalizeCanonicalOutboundDraft: io.finalize }))
 vi.mock('@/lib/ediel/flows/shared', () => ({ queuePreparedEdielMessage: io.queue }))
 vi.mock('@/lib/ediel/core/versionRegistry', () => ({ resolveCanonicalOutboundVersion: io.version }))

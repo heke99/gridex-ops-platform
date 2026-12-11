@@ -302,7 +302,9 @@ async function getSupportAttachmentFileHandler(request: NextRequest, contextInpu
     const scope = { companyId: context.client.company_id, customerId: context.identity.customer_id }
     const supportCase = await findCustomerSupportCase(scope, reference)
     const { row, bytes } = await downloadSupportAttachment({ ...scope, caseId: supportCase.id, reference: attachmentReference, audience: 'customer' })
-    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1 })
+    // Documented: this download echoes a valid client x-request-id (else a server UUID); log that same id.
+    const requestId = clientOrServerRequestId(request.headers)
+    await logCustomerPortalSuccess({ request, client: context.client, startedAt: context.startedAt, resultCount: 1, requestId })
     return new Response(new Uint8Array(bytes), {
       headers: {
         'Content-Type': row.detected_mime_type ?? 'application/octet-stream',
@@ -313,7 +315,7 @@ async function getSupportAttachmentFileHandler(request: NextRequest, contextInpu
         'Cache-Control': 'private, no-store',
         'X-Gridex-Sha256': row.sha256,
         'X-Gridex-Contract-Version': WEBSITE_INTEGRATION_CONTRACT_VERSION,
-        'X-Request-ID': clientOrServerRequestId(request.headers),
+        'X-Request-ID': requestId,
       },
     })
   } catch (error) {

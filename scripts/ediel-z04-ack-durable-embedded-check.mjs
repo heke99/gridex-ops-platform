@@ -158,7 +158,7 @@ if(process.argv.includes('--record-native-syntax-facet')){
   await db.exec(proof.replace(/\nROLLBACK;\nDROP TABLE pg_temp\.gridex_z04_ack_fixture;\s*$/,''));checks++
   const {rows}=await db.query('select * from public.ediel_messages order by direction,message_family');assert.equal(rows.length,3)
   const [{validateEdifactSyntax},{canonicalProdat26AFieldRules},{validateFieldMatrixPayload},{projectProdatDiagnostics},fixture]=await Promise.all([
-   modules.ssrLoadModule('/lib/ediel/core/syntaxValidator.ts'),modules.ssrLoadModule('/lib/ediel/prodat/prodat26AFieldMatrix.ts'),modules.ssrLoadModule('/lib/ediel/rulebook/fieldMatrix.ts'),modules.ssrLoadModule('/lib/ediel/prodat/prodatDiagnosticProjection.ts'),modules.ssrLoadModule('/__tests__/fixtures/prodat-register.ts')])
+   modules.ssrLoadModule('/lib/ediel/core/syntaxValidator.ts'),modules.ssrLoadModule('/lib/ediel/prodat/prodatFaltPlacering.ts'),modules.ssrLoadModule('/lib/ediel/rulebook/fieldMatrix.ts'),modules.ssrLoadModule('/lib/ediel/prodat/prodatDiagnosticProjection.ts'),modules.ssrLoadModule('/__tests__/fixtures/prodat-register.ts')])
   for(const message of rows){assert.equal(validateEdifactSyntax(message).ok,true,message.message_family);checks++}
   const errors=projectProdatDiagnostics(validateFieldMatrixPayload(fixture.input(source.raw_payload),canonicalProdat26AFieldRules('Z04').filter(rule=>rule.fieldNumber==='213'))).applicationErrors
   assert.deepEqual(errors.map(error=>[error.ercCode,error.fieldCode,error.referenceNumber]),[['41','213','735123456789012345']]);checks++

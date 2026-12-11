@@ -181,7 +181,6 @@ describe('track4/9 customer matcher with a non-UUID BGM reference', () => {
       actorUserId: 'actor-1',
       message: message({ external_reference: BGM_REFS[0] }),
       createSlaTimers: false,
-      createDecisionTrace: false,
     })
 
     expect(result.runId).toBe('run-1')
@@ -200,7 +199,6 @@ describe('track4/9 customer matcher with a non-UUID BGM reference', () => {
       actorUserId: 'actor-1',
       message: message({ external_reference: BGM_REFS[0] }),
       createSlaTimers: false,
-      createDecisionTrace: false,
     }).catch(() => null)
 
     expect(db.runs).toHaveLength(1)
@@ -215,7 +213,6 @@ describe('track4/9 customer matcher with a non-UUID BGM reference', () => {
       actorUserId: 'actor-1',
       message: message({ external_reference: BGM_REFS[0] }),
       createSlaTimers: false,
-      createDecisionTrace: false,
     })).rejects.toMatchObject({ code: '57014' })
 
     expect(db.runs[0]).toMatchObject({ status: 'failed' })

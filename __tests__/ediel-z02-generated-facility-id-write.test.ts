@@ -14,6 +14,9 @@ const MIGRATION = 'supabase/migrations/20261012190000_ediel_z02_generated_facili
 const FOLLOWUP = 'supabase/migrations/20261012231000_ediel_z02_original_grid_refusal.sql'
 const CORE = 'gridex_received_sources.gridex_apply_exact_z02_core_before_current_source_v1('
 const CORE_BEFORE = 'aefd46d0c8e38ae7a2451da307f430f9379bcccc20e7da48c1df1ad7b94ed27a'
+const SECOND_CAUSALITY = 'supabase/migrations/20261212000100_ediel_send_second_causality_z02_z14_e66.sql'
+const SECOND_CAUSALITY_BEFORE = 'a.entered_at<=a.observed_at AND a.observed_at<=v_source.source_received_at'
+const SECOND_CAUSALITY_AFTER = "a.entered_at<=a.observed_at AND pg_catalog.date_trunc('second',a.observed_at)<=v_source.source_received_at"
 const CORE_AFTER = 'b0f3c17dd3fc013bdad0c1ab5d8f67a71bdd2fbbd4cfc502a1b0c051e4d9de74'
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const ASSIGNMENT = /\n[ \t]*normalized_facility_id[ \t]*=[ \t]*coalesce\(v_facility_id,[ \t]*normalized_facility_id\),[ \t]*(?=\n)/
@@ -51,8 +54,13 @@ function body(sql: string, prefix: string, signature: string): string {
 // earlier generated-column invariant still compares every other byte.
 function beforeReviewedCoreForward(current: string, signature: string): string {
   if (signature !== CORE || !existsSync(path.join(root, FOLLOWUP))) return current
-  const source = current.match(/AS (\$[^$]*\$)([\s\S]*?)\1;/)?.[2]
+  let source = current.match(/AS (\$[^$]*\$)([\s\S]*?)\1;/)?.[2]
   expect(source, 'current core source').toBeDefined()
+  const capturedSource = source!
+  // 20261212000100 (reviewed second-precision causality) changes exactly one comparison in the core; reverse it.
+  if (existsSync(path.join(root, SECOND_CAUSALITY)) && source!.split(SECOND_CAUSALITY_AFTER).length === 2) {
+    source = source!.replace(SECOND_CAUSALITY_AFTER, SECOND_CAUSALITY_BEFORE)
+  }
   if (sha256(source!) !== CORE_AFTER) return current
   const followup = readFileSync(path.join(root, FOLLOWUP), 'utf8')
   const patchValue = (name: string) => {
@@ -67,7 +75,7 @@ function beforeReviewedCoreForward(current: string, signature: string): string {
     prior = prior.replace(patch, original)
   }
   expect(sha256(prior), 'all other core source bytes preserved').toBe(CORE_BEFORE)
-  return current.replace(source!, prior)
+  return current.replace(capturedSource, prior)
 }
 
 describe('Z02 generated customer_sites column writes (428C9)', () => {

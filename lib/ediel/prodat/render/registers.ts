@@ -1,7 +1,7 @@
 import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
-import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { normalizeProdatRegisters, type ProdatMeterRegister, type ProdatMeterRegisterInput } from '@/lib/ediel/prodat/prodatRegisterInput'
 import { prodatPositiveSequence, prodatRegisterLocalSegments, prodatRegisterTokens } from '@/lib/ediel/prodat/prodatRegisterFields'
 

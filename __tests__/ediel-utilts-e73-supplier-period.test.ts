@@ -48,7 +48,7 @@ vi.mock('@/lib/supabase/service', () => {
 })
 vi.mock('@/lib/ediel/core/versionRegistry', () => ({ resolveCanonicalOutboundVersion: async () => 'E5SE5A' }))
 vi.mock('@/lib/masterdata/db', () => ({
-  getCustomerSiteById: async () => ({ site_type:'consumption' }),
+  getCustomerSiteById: async () => ({ site_type:'consumption', grid_area_code:'TES' }),
   getMeteringPointById: async () => ({ meter_point_id:'735999260731000007' }),
   getGridOwnerById: async () => ({ owner_code:'TES', ediel_id:'44444' }),
 }))

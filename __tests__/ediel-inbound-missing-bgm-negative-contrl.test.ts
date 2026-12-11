@@ -144,7 +144,8 @@ it('unattributed technical admission failure never logs details/hint payload',as
  expect(logged).toContain('unattributed_refused');expect(logged).not.toContain('UNB+');expect(logged).not.toContain('NAD+')
 })
 it('outbound ACK-state read failure never logs details/hint payload',async()=>{
- const raw=["UNB+UNOC:3+70007:ZZ+16724:ZZ+261030:1508+CTRLREF0001++23-DDQ-E66-T","UNH+1+CONTRL:2:2:UN:EDIEL2","UCI+ORIGREF0001+16724:ZZ+70007:ZZ+7","UNT+3+1","UNZ+1+CTRLREF0001"].join("'")+"'"
+ // Steg 8: CONTRL/APERAK have one applier (the canonical ACK updater); the transport stage's remaining ACK-state write is UTILTS ERR.
+ const raw=["UNB+UNOC:3+70007:ZZ+16724:ZZ+261030:1508+CTRLREF0001++23-DDQ-E66-T","UNH+1+UTILTS:D:02B:UN:E5SE1C","BGM+ERR+ERRDOC1+9","UNT+3+1","UNZ+1+CTRLREF0001"].join("'")+"'"
  const errorSpy=vi.spyOn(console,'error').mockImplementation(()=>undefined)
  let reads=0
  Object.defineProperty(io.tables,'ediel_messages',{configurable:true,enumerable:true,get:()=>{
@@ -157,5 +158,5 @@ it('outbound ACK-state read failure never logs details/hint payload',async()=>{
   meteringPointMatch:{status:'unmatched',candidates:[]} as never}).catch(e=>{(globalThis as Record<string,unknown>).__e=String(e?.message??e)})
  expect((globalThis as Record<string,unknown>).__e).toBeUndefined()
  const logged=consoleText(errorSpy);errorSpy.mockRestore()
- expect(logged).toContain('ack_state_read_failed');expect(logged).not.toContain('UNB+');expect(logged).not.toContain('UCI+')
+ expect(logged).toContain('ack_state_read_failed');expect(logged).not.toContain('UNB+');expect(logged).not.toContain('BGM+')
 })

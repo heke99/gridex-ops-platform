@@ -51,9 +51,12 @@ it('missing own LI uses own customer and never the later object',()=>{
  const d=manual(message('Z15','S17','A75','B79',alphabets[0],[...first,...object('Z15','S17','A75','B79','2','DONOR')]))
  expect(d.applicationErrors).toMatchObject([{ercCode:'41',fieldCode:'322',lineItemReference:null,text:'Tillståndets status saknas, kundid=001'}])
 })
-it('internal text capacity retains ready F in error evidence without positive result',()=>{
+// ediel-defect: G2-E6-A905-KAPNING — citatet kortas till an..70 och kvitteras i stället för att hållas.
+it('long text is truncated and both F are kvitterade without positive result',()=>{
  const m=message('Z15','S17','X99','X'.repeat(80))
- try{manual(m);expect.fail('must hold')}catch(e){expect(e).toMatchObject({message:'PRODAT_PERMISSION_ACK_REVIEW_REQUIRED',assessment:{applicationErrors:[{fieldCode:'322',ercCode:'42'}],disposition:{kind:'internal_review'}}})}
+ const d=manual(m)
+ expect(d.applicationErrors).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'322',ercCode:'42'}),expect.objectContaining({fieldCode:'324',ercCode:'42'})]))
+ for(const e of d.applicationErrors)expect(Array.from(e.text).length).toBeLessThanOrEqual(70)
 })
 
 it('classifier uses own223 and accepts source-valid Z15C fields',async()=>{

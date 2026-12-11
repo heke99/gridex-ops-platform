@@ -7,6 +7,9 @@ import { resolveConfiguredEdielAutomationActorId } from '@/lib/ediel/automationA
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+// Steg 4: Ediel-cronerna har ett uttryckligt tak. Brevlådans lease (EDIEL_INBOUND_MAILBOX_LEASE_SECONDS,
+// högst maxDuration - 60 s) är kortare och förnyas med hjärtslag.
+export const maxDuration = 300
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null

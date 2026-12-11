@@ -62,9 +62,10 @@ it.each(['CONTRL','APERAK'] as const)('a physically unqualified %s or a false re
     const ambiguous=ack(family,{token:'APERAK:D:04A:UN:E5SE5A'})
     expect(read(ambiguous,intakeCode(ambiguous)).unresolvedSources).toBe(true)
   }
-  // Wrong environment.
+  // A-TESTFLAGGA-KORR (steg 4): the row and mailbox environment bind the receipt,
+  // not UNB/0035. A receipt without the test flag in a test row is no longer a hold.
   const production=ack(family,{environment:'production'})
-  expect(read(production,intakeCode(production)).unresolvedSources).toBe(true)
+  expect(read(production,intakeCode(production)).unresolvedSources).toBe(false)
 })
 it.each(['CONTRL','APERAK'] as const)('a PRODAT body relabelled as %s in UNH stays a global hold even when its BGM code matches the recorded code',family=>{
   // Physical family label plus normalized BGM code alone cannot bind an ACK body.

@@ -6,7 +6,7 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 export type PriorReviewReason='scope_unavailable'|'history_unavailable'|'search_incomplete'|'unmatched'|'ambiguous'|'wire_conflict'|'state_authority_unavailable'
 export type PriorScopeRow=Record<string,unknown>
 export type PriorScopeRecords={profiles:PriorScopeRow[];identifiers:PriorScopeRow[];roles:PriorScopeRow[];relations:PriorScopeRow[];actors:PriorScopeRow[]}
-type Occurrence={lineIndex:number;lineNumber:string|null;li:string|null;permission:string|null;object:string|null;grid:string|null;customer:string|null;end:string|null;mode:string|null;conflict:boolean}
+type Occurrence={lineIndex:number;lineNumber:string|null;li:string|null;permission:string|null;object:string|null;grid:string|null;customer:string|null;end:string|null;mode:string|null;created:string|null;conflict:boolean}
 export type PriorWire=ReturnType<typeof priorPermissionWire>
 export type PriorPermissionContext={kind:'not_applicable'|'correlated'|'internal_review';reason?:PriorReviewReason;source:{id:string;hash:string;companyId:string|null;environment:string|null};objects:{source:Occurrence;kind:'correlated_request'|'correlated_cancellation'|'internal_review';reason?:PriorReviewReason;candidate?:{id:string;hash:string;messageReference:string;lineIndex:number;lineNumber:string|null}}[];provenance:PriorScopeRecords|null}
 const issued=new WeakMap<object,{source:string;evidence:string}>()
@@ -29,7 +29,7 @@ export function priorPermissionWire(message:EdielMessageRow){
   if(modeRows.length>1||cav&&cav.tag!=='CAV')conflict=true
   const ud=s.filter(r=>r.tag==='NAD'&&parts(r,1)[0]==='UD');if(ud.length>1)conflict=true
   const lin=parts(s[0],3),customer=unique(ud,2)
-  return {lineIndex:g.lineIndex,lineNumber:g.lineNumber,li:value('RFF','LI'),permission:value('RFF','Z09'),object:lin[0]?JSON.stringify(lin):null,grid:value('RFF','Z05'),customer,end:(()=>{const end=value('DTM','164'),dtm=own.find(r=>r.tag==='DTM'&&parts(r,1)[0]==='164');return end&&dtm?JSON.stringify(parts(dtm,1).slice(1)):null})(),mode:cav?.tag==='CAV'?parts(cav,1)[0]??null:null,conflict}
+  return {lineIndex:g.lineIndex,lineNumber:g.lineNumber,li:value('RFF','LI'),permission:value('RFF','Z09'),object:lin[0]?JSON.stringify(lin):null,grid:value('RFF','Z05'),customer,end:(()=>{const end=value('DTM','164'),dtm=own.find(r=>r.tag==='DTM'&&parts(r,1)[0]==='164');return end&&dtm?JSON.stringify(parts(dtm,1).slice(1)):null})(),mode:cav?.tag==='CAV'?parts(cav,1)[0]??null:null,created:value('DTM','693'),conflict}
  })
  const dtm=header.filter(r=>r.tag==='DTM'&&parts(r,1)[0]==='137'),date=dtm.length===1?parts(dtm[0],1):[]
  // National 203 timestamps use fixed UTC+1. Keep dispatch/receipt separate.

@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { assertNewInterchangeReference } from '@/lib/ediel/outbox/interchangeReissue'
 import { createOutboundRequest } from '@/lib/cis/db'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { buildCanonicalParsedPayload, parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
@@ -111,6 +112,8 @@ async function recoverProdat(input: RecoveryRequest, queue: boolean) {
     if (canonical.family !== 'PRODAT' || !canonical.messageCode || !canonical.documentReference || !canonical.version
       || !canonical.interchangeReference || !canonical.sender || !canonical.receiver || !canonical.applicationReference
       || envelope.environment !== original.environment) throw new Error('prodat_recovery_physical_context_required')
+    // Omsändningen får ett nytt UNB/0020; återanvänt id ger negativt CONTRL.
+    assertNewInterchangeReference({ originalReference: original.interchange_reference, resendReference: canonical.interchangeReference })
     const type = requestType(canonical.messageCode)
     const route = await resolveCanonicalOutboundContext({ companyId: input.companyId, environment: original.environment, requestType: type,
       receiverEdielId: canonical.receiver, preferredRouteId: original.communication_route_id, applicationReference: canonical.applicationReference })

@@ -2,6 +2,7 @@ import {z} from 'zod'
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from './authorization'
 import {coordinateEdielServicePermission} from './commands'
+import {createZ18TerminationTask} from './z18Trigger'
 import {prepareAndQueueServicePermissionZ13,prepareAndQueueServicePermissionZ18} from '@/lib/ediel/flows/prodatServicePermission'
 import {EDIEL_SERVICE_PURPOSE_MAX_LENGTH} from './limits'
 const uuid=z.string().uuid(),version=z.number().int().positive().safe(),date=z.string().datetime({offset:true})
@@ -9,7 +10,7 @@ const calendarDate=z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/).refine(value
 const texts=z.array(z.string().trim().min(1).max(100)).nonempty().max(4096).refine(v=>new Set(v).size===v.length,'Duplicerade scopevärden.')
 const period={data_start:date,data_end:date.nullable(),valid_from:date,valid_to:date.nullable()}
 const assignment=z.object({beneficiary_company_id:uuid,provider_actor_id:uuid,actor_profile_id:uuid,customer_id:uuid,dso_actor_id:uuid,environment:z.enum(['test','production']),mode:z.enum(['V','VH']),purpose:z.string().trim().min(1).max(EDIEL_SERVICE_PURPOSE_MAX_LENGTH),object_ids:texts,product_ids:texts,field_sets:texts,...period}).strict()
-const evidence=z.object({kind:z.enum(['end_user_contract','dso_contract','service_contract','downstream_use','privacy_roles','transport_mandate']),source_reference:z.string().trim().min(1).max(2000),source_sha256:z.string().regex(/^[a-f0-9]{64}$/),source_version:z.string().trim().min(1).max(200),valid_from:date,valid_to:date.nullable(),transport_relation_id:uuid.nullable().optional(),transport_actor_id:uuid.nullable().optional(),permission_network_contract_start:calendarDate.nullable().optional(),permission_network_contract_end:calendarDate.nullable().optional(),permission_agreement_reference:z.string().trim().min(1).max(35).nullable().optional(),permission_requested_method:z.string().trim().min(1).max(12).nullable().optional(),permission_purpose_code:z.enum(['B71','B72','B73','B74','B75','B76']).nullable().optional(),permission_reporting_frequency:z.string().trim().min(1).max(35).nullable().optional(),permission_request_grid_area:z.string().trim().min(1).max(35).nullable().optional(),permission_reporting_term_kind:z.enum(['bounded','indefinite']).nullable().optional(),permission_customer_classification:z.enum(['private','nonprivate']).nullable().optional(),permission_termination_reason:z.enum(['B77','B78','B79','B80','E37']).nullable().optional(),permission_termination_at:date.nullable().optional()}).strict()
+const evidence=z.object({kind:z.enum(['end_user_contract','dso_contract','service_contract','downstream_use','privacy_roles','transport_mandate']),source_reference:z.string().trim().min(1).max(2000),source_sha256:z.string().regex(/^[a-f0-9]{64}$/),source_version:z.string().trim().min(1).max(200),valid_from:date,valid_to:date.nullable(),transport_relation_id:uuid.nullable().optional(),transport_actor_id:uuid.nullable().optional(),permission_network_contract_start:calendarDate.nullable().optional(),permission_network_contract_end:calendarDate.nullable().optional(),permission_agreement_reference:z.string().trim().min(1).max(35).nullable().optional(),permission_requested_method:z.string().trim().min(1).max(12).nullable().optional(),permission_purpose_code:z.enum(['B71','B72','B73','B74','B75','B76']).nullable().optional(),permission_reporting_frequency:z.string().trim().min(1).max(35).nullable().optional(),permission_request_grid_area:z.string().trim().min(1).max(35).nullable().optional(),permission_reporting_term_kind:z.enum(['bounded','indefinite']).nullable().optional(),permission_customer_classification:z.enum(['private','nonprivate']).nullable().optional(),permission_termination_reason:z.enum(['B77','B78','B79','B80']).nullable().optional(),permission_termination_at:date.nullable().optional()}).strict()
 const grant=z.object({permission_link_id:uuid,object_ids:texts,product_ids:texts,fields:z.array(z.enum(['reading_at','quantity','unit','quality','qualifier','registration_date','resolution','product_id'])).nonempty().max(8),...period}).strict()
 const owned={commandId:uuid,assignmentId:uuid,expectedVersion:version}
 const lifecycle={assignmentId:uuid,expectedVersion:version}
@@ -31,7 +32,11 @@ export async function executeEdielServiceAdministration(input:{companyId:string;
  await assertEdielTenantActor({companyId:input.companyId,actorUserId:input.actorUserId,permission:'metering.write'})
  if(command.action==='request_access')return prepareAndQueueServicePermissionZ13({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId})
  if(command.action==='terminate_permission')return prepareAndQueueServicePermissionZ18({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId})
- if(command.action==='end_assignment')return coordinateEdielServicePermission({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId,command:'end_assignment'})
+ if(command.action==='end_assignment'){
+  const ended=await coordinateEdielServicePermission({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId,command:'end_assignment'})
+  if(ended.status==='market_termination_required')await createZ18TerminationTask({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,permissionId:ended.permissionId})
+  return ended
+ }
  const {data,error}=await supabaseService.rpc('ediel_service_administration_command_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_input:command})
  if(error)throw error
  if(!data||typeof data.status!=='string')throw new Error('ediel_service_administration_result_invalid')

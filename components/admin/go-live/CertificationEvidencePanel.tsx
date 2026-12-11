@@ -123,6 +123,17 @@ export function CertificationEvidencePanel({
                     required
                   />
                 </label>
+                {evidenceType === 'LIMITED_PILOT' ? (
+                  <label className="grid gap-1 text-xs font-bold text-slate-700">
+                    Sänt produktionsmeddelande (id)
+                    <input
+                      name="pilot_message_id"
+                      placeholder="Id för ett sänt PRODAT- eller UTILTS-meddelande i bolaget"
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
+                      required
+                    />
+                  </label>
+                ) : null}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="grid gap-1 text-xs font-bold text-slate-700">
                     Testdatum

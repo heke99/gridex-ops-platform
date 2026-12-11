@@ -1,21 +1,31 @@
 import {segmentComposite, tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {parseCanonicalMessageRow} from '@/lib/ediel/core/canonicalMessage'
-import {canonicalDeadlineForMessage,canonicalProdatSubtypeForMessage} from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import {canonicalProdatSubtypeForMessage} from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import type {CanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import type {EdielMessageRow} from '@/lib/ediel/types'
+import {getRule} from '@/lib/ediel/rules/registry'
 
+/** Fristens längd ur regelregistret (Z06F-MATMETOD-FRIST). Regeln har en enda period utan
+ * datumgränser, så bevakningens konstanta projektion beror inte på någon tidpunkt. */
 function methodWatchConstraints() {
-  const deadline = canonicalDeadlineForMessage({family:'PRODAT',code:'Z06',subtype:'F'})
-  const constraint = deadline?.constraints.find(value => value.kind === 'within_after'
-    && value.condition === 'metering_method_change')
-  if (!deadline || !constraint || constraint.unit !== 'calendar_days'
-    || !Number.isSafeInteger(constraint.offset) || constraint.offset! <= 0) {
+  const rule = getRule('Z06F-MATMETOD-FRIST')
+  const [period] = rule.perioder
+  if (rule.perioder.length !== 1 || period.giltigFran !== null || period.giltigTill !== null
+    || period.params.enhet !== 'kalenderdagar' || !Number.isSafeInteger(period.params.langd) || period.params.langd <= 0) {
     throw new Error('ediel_metering_method_deadline_source_unavailable')
   }
+  const offset:number = period.params.langd
   return Object.freeze({version:1 as const,ruleId:'TM-METHOD40' as const,sourceCode:'Z09' as const,
-    expectedFamily:'PRODAT' as const,expectedCode:'Z06' as const,offset:constraint.offset!,unit:constraint.unit,
+    expectedFamily:'PRODAT' as const,expectedCode:'Z06' as const,offset,unit:'calendar_days' as const,
     anchor:'z09_validity_day' as const,timerKind:'source_validity_day_watch' as const,
-    automaticResendAllowed:false as const,deadlineSource:deadline.source,constraint})
+    automaticResendAllowed:false as const,// Planen binder bara regel-id och fristens värde (offset), inte regelutgåvans hash eller
+    // matrisrader: en ny regelutgåva med samma frist gör inte projektionen inaktuell.
+    deadlineSource:Object.freeze({ruleId:rule.id}),
+    // TF-15 (steg 11): bevakningsdagen är den senare av mottagningsdag + langd och
+    // giltighetsdatum. Mottagningen är den tidigaste kända: faktisk SMTP-accept.
+    constraint:Object.freeze({kind:'later_of_receipt_plus_offset_and_validity' as const,anchor:'validity_date_from_Z09_F_or_G' as const,
+      receiptAnchor:'actual_accepted_smtp_observed_at' as const,offset,
+      unit:'calendar_days' as const,condition:'metering_method_change' as const,hard:true as const,note:null})})
 }
 
 /** A projection of the sole canonical business deadline, also consumed by the

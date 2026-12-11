@@ -146,7 +146,9 @@ it.each(outcomes)('real %s N response records %s, sends correlated positive proc
  expect(market(f)).toEqual(stable);expect(ackRows(f,source)).toEqual(acks);expect(reporting(f)).toEqual(beforeReports);expect(original(p)).toEqual(beforeOriginal);expect(nativeEscoExternal.send).toHaveBeenCalledTimes(calls)
 },120000)
 
-it.each(required)('actual N source independently omitting required field %s never denies the request or grants access/reporting',async field=>{
+// ediel-defect: V2-313 — ett utelämnat 313 i ett MOTTAGET PRODAT är inget fel (PRODAT-MOTT-313-KRAV, steg 6c);
+// det hör därför inte till de utelämnanden som ska avvisas vid mottagning.
+it.each(required.filter(field=>field!=='313'))('actual N source independently omitting required field %s never denies the request or grants access/reporting',async field=>{
  const f=await seed(),p=await prepare(f);configureAckRoute(f)
  const control=await receive(f,denial(f,p,'A13')),decision=await resolveCanonicalRuntimeDecisionWithRegistry(control)
  expect([decision.syntaxDecision,decision.applicationDecision,decision.functionalDecision],JSON.stringify(decision.issues)).toEqual(['accepted','accepted','accepted'])

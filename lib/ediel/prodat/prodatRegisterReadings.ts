@@ -1,7 +1,7 @@
 import { segmentComposite, segmentElementCount, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { findProdatSubtypeRule } from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
-import { PRODAT_26A_FIELD_MATRIX } from './prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX } from './prodatFaltPlacering'
 import type { ProdatRegisterFieldState } from './prodatRegisterFields'
 
 export const isProdatReadingField = (field: string): boolean => ['214', '218', '259'].includes(field)

@@ -44,11 +44,13 @@ it('equal references retain distinct stable physical issue and detail upsert key
  for(const table of ['ediel_message_validation_issues','ediel_aperak_error_details']){const writes=state.writes.filter(w=>w.table===table).map(w=>w.body);expect(writes).toHaveLength(2);expect(new Set(writes.map(w=>w.rule_key)).size).toBe(2)}
  const prior=structuredClone(state.writes);state.writes=[];await resolveAndStoreProdatAperakErrors({message:m});expect(state.writes).toEqual(prior)
 })
-it('registry and manual text/internal guards precede all reads/writes/events',async()=>{
+// ediel-defect: G2-E6-A905-KAPNING — ett för långt citat kortas till an..70 och kvitteras i stället för att hållas.
+it('registry and manual consumers kvitterar a truncated text instead of holding',async()=>{
  const m=message('Z15','S17','X99','X'.repeat(80))
- expect(()=>deriveProdatAperakValidationIssues({message:m})).toThrow('PRODAT_PERMISSION_ACK_REVIEW_REQUIRED')
- await expect(resolveAndStoreProdatAperakErrors({message:m})).rejects.toMatchObject({assessment:{applicationErrors:[{fieldCode:'322'}]}})
- await expect(run(m)).rejects.toThrow('PRODAT_PERMISSION_ACK_REVIEW_REQUIRED');expect(state.writes).toEqual([]);expect(state.reads).toEqual([]);expect(state.events).toEqual([]);expect(state.contextCalls).toBe(0)
+ expect(deriveProdatAperakValidationIssues({message:m}).length).toBeGreaterThan(0)
+ const d=await resolveAndStoreProdatAperakErrors({message:m})
+ expect(d.errors).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'322'}),expect.objectContaining({fieldCode:'324'})]))
+ for(const e of d.errors)expect(Array.from(String(e.text??'')).length).toBeLessThanOrEqual(70)
 })
 it('unavailable history retains field diagnostics and has no event/write',async()=>{
  state.contextUnavailable=true

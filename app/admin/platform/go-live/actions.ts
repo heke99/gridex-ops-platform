@@ -10,6 +10,7 @@ import {
   recordEdielCertificationEvidence,
   type EdielCertificationEvidenceType,
 } from '@/lib/ediel/certificationEvidence'
+import { recordLimitedPilotEvidence } from '@/lib/ediel/capabilityGates'
 import {
   provisionTenantWebsiteIntegration,
   TenantWebsiteProvisioningError,
@@ -81,6 +82,30 @@ export async function saveCertificationEvidenceAction(formData: FormData) {
     }
   } else if (!reason) {
     finish(companyId, 'error', 'Orsak krävs när evidensen inte markeras godkänd.')
+  }
+
+  if (evidenceType === 'LIMITED_PILOT') {
+    // Pilotbeviset har en skrivare och bevisas av ett verkligt sänt
+    // produktionsmeddelande i bolaget (rättningsplanen steg 4).
+    if (status !== 'passed') finish(companyId, 'error', 'Pilotbeviset kan bara registreras som godkänt via pilotskrivaren.')
+    const messageId = text(formData, 'pilot_message_id')
+    if (!messageId) finish(companyId, 'error', 'Pilotbeviset kräver id för ett sänt produktionsmeddelande.')
+    const evidenceId = await recordLimitedPilotEvidence({
+      companyId, messageId, actorUserId: admin.userId, externalReference, evidenceDocumentReference,
+      validUntil: optionalIso(validUntilRaw),
+    })
+    await logAdminActionAndUsage({
+      companyId,
+      actorUserId: admin.userId,
+      action: 'certification_evidence.passed',
+      label: 'Production-evidens LIMITED_PILOT: passed',
+      entityType: 'ediel_certification_evidence',
+      entityId: String(evidenceId),
+      source: 'platform_go_live_superadmin',
+      metadata: { evidence_type: evidenceType, pilot_message_id: messageId, external_reference: externalReference },
+    })
+    revalidatePath(returnPath(companyId))
+    finish(companyId, 'prepared', 'LIMITED_PILOT sparades via pilotskrivaren.')
   }
 
   const row = await recordEdielCertificationEvidence({

@@ -1,5 +1,5 @@
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { validateFieldMatrixPayload } from '@/lib/ediel/rulebook/fieldMatrix'
 // Independent source oracle: original P26.A r3 pp15–16,47,114–116.
 // Do NOT derive expected line/register numbering or later-register omissions

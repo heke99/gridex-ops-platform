@@ -30,10 +30,11 @@ async function loadRuntime(fault) {
   await entry.link((specifier, parent) => {
     const boundary = sourceRuntimeBoundary(specifier, modules, parent)
     if (boundary) return boundary
-    assert(specifier.startsWith('@/lib/ediel/') || specifier.startsWith('.'), `Unexpected dependency: ${specifier}`)
+    // lib/time/stockholm.ts is a dependency-free calendar module the rule registry's date evaluators read.
+    assert(specifier.startsWith('@/lib/ediel/') || specifier === '@/lib/time/stockholm' || specifier.startsWith('.'), `Unexpected dependency: ${specifier}`)
     const base = specifier.startsWith('@/') ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && file.startsWith(path.join(root, 'lib/ediel/')), 'Only authentic local source modules')
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === path.join(root, 'lib/time/stockholm.ts')), 'Only authentic local source modules')
     if (!modules.has(file)) {
       let source = fs.readFileSync(file, 'utf8')
       if (file === codecFile && fault) {

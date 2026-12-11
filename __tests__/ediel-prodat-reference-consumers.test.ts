@@ -9,7 +9,7 @@ import { deriveProdatAperakValidationIssues } from '@/lib/ediel/testing/aperakEr
 import { preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
 import type { EdielMessageRow, CreateEdielMessageInput } from '@/lib/ediel/types'
 import type { EdielTgtCaseTestData } from '@/lib/ediel/testing/tgtTestData'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 const db = vi.hoisted(() => ({ from: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: db }))

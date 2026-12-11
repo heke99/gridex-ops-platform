@@ -4,7 +4,7 @@ import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdiel
 import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
 import { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision'
 import { validateFieldMatrixPayload, type ProdatIgnoredField } from '@/lib/ediel/rulebook/fieldMatrix'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { raw, line, characteristic, input, type Parts } from './fixtures/prodat-register'
 import { own, head, source } from './fixtures/prodat-identity'
 

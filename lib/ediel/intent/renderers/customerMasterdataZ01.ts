@@ -1,4 +1,5 @@
 import type {Z01WireReferences} from '@/lib/ediel/prodat/z01WireReferences'
+import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 import {requireZ01LegalSender,requireZ01LegalReceiver} from '@/lib/ediel/prodat/z01LegalParties'
 import {rememberCustomerMasterdataDraft} from '@/lib/ediel/prodat/customerMasterdataDraft'
 import {createCustomerMasterdataAddressFacts} from '@/lib/ediel/prodat/customerMasterdataAuthority'
@@ -130,7 +131,8 @@ export async function buildCustomerMasterdataZ01Draft(input: {
   const applicationReference = input.routeContext.applicationReference
     ?? buildDefaultApplicationReference({ actorSubAddress: senderSubAddress, process: 'PRODAT' })
   const legalReceiver=await requireZ01LegalReceiver(input.routeContext,companyId,applicationReference)
-  const messageVersionToken = input.messageVersion === '26A' ? 'E2SE6A' : input.messageVersion
+  // UNH-token ur registret (PRODAT-VERSION-SAND via guideregistret); okänd eller ocertifierad version stoppar.
+  const messageTypeToken = prodatMessageTypeToken(input.messageVersion)
 
   const rendered = renderProdat({
     code: 'Z01',
@@ -151,8 +153,8 @@ export async function buildCustomerMasterdataZ01Draft(input: {
     },
     version: {
       selectedVersion: input.messageVersion,
-      messageTypeToken: `PRODAT:D:97A:UN:${messageVersionToken}`,
-      acceptedVersions: ['26A', 'E2SE6A'],
+      messageTypeToken,
+      acceptedVersions: [input.messageVersion, messageTypeToken.split(':').at(-1)!],
     },
     context: {
       code: 'Z01',
@@ -210,7 +212,7 @@ export async function buildCustomerMasterdataZ01Draft(input: {
     receiverSubAddress,
     applicationReference,
     testFlag: input.routeContext.environment === 'production' ? 0 : 1,
-    messageTypeToken: `PRODAT:D:97A:UN:${messageVersionToken}`,
+    messageTypeToken,
     segments: rendered.segments,
     companyId,customerMasterdataProjection:context.customerMasterdata??undefined,
     parsedPayload:{prodatEngine:rendered.diagnostics},

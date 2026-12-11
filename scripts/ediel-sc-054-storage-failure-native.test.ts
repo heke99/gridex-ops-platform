@@ -217,7 +217,7 @@ it('SC-054 a correct UTILTS transaction whose persist transaction fails yields n
   expect(recovered.acks.filter(a => a.family === 'UTILTS_ERR')).toEqual([])
   expect(recovered.reservations).toMatchObject([{ transaction: reference, disposition: 'accepted', final: 'positive_aperak', persistence: 'persisted', series: recovered.series[0].id, ack: aperaks[0].id, company: own.ids.company }])
   const documentNumber = /BGM\+[^+']*\+([^+']+)/.exec(source.raw_payload!)![1]
-  expect(aperaks[0].wire).toContain(`DOC+E66:SVK:260+${documentNumber}'`)
+  expect(aperaks[0].wire).toContain(`DOC+E66::260+${documentNumber}'`)
   expect(aperaks[0].wire).toContain(`RFF+ACW:${reference}'`)
   expect(positiveAuthority(own.ids.company, source.id, reference)).toBe('granted')
   const saved = await database.getEdielMessageById(aperaks[0].id)

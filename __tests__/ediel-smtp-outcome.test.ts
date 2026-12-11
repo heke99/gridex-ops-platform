@@ -1,8 +1,12 @@
+// ediel-s4: SMTP-strypning per motpart vid utkorgens gräns
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), writes: [] as Array<Record<string, unknown>>, from: vi.fn(), get: vi.fn(), claimLost: false, lockedAt: null as string | null, filters: [] as Array<[string, unknown]> }))
+// Steg 4: the per-counterparty throttle is proven in ediel-s4-smtp-throttle-retention; here it admits.
+const throttle = vi.hoisted(() => ({ take: async (..._args: unknown[]): Promise<{ allowed: boolean; reason: string; retryAfterSeconds?: number }> => ({ allowed: true, reason: 'token' }) }))
+vi.mock('@/lib/ediel/transport/smtpThrottle', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/ediel/transport/smtpThrottle')>()), takeEdielSmtpToken: (...args: unknown[]) => throttle.take(...args) }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: mocks.get }))
 vi.mock('@/lib/ediel/transport/acceptedProjection', () => ({ readAcceptedEdielTransportProjection: vi.fn().mockResolvedValue(null) }))
 vi.mock('@/lib/ediel/transport', () => ({ sendEdielMessageViaSmtp: mocks.send }))
@@ -29,6 +33,56 @@ beforeEach(() => {
     })
   })
 const send = () => sendOutboxItem({ actorUserId: 'actor1', outboxItemId: 'outbox1', alreadyClaimed: true, workerId: 'worker1', sendAttemptId: 'attempt1' })
+
+describe('Steg 4: a throttled counterparty requeues before the provider', () => {
+  it('only delays the claimed row when the bucket is empty: back to queued with a wait for this outbox row, never failed or dropped', async () => {
+    const take = vi.fn(async (..._args: unknown[]) => ({ allowed: false, reason: 'ediel_smtp_throttled', retryAfterSeconds: 5 }))
+    throttle.take = take
+    try {
+      // Under pressure the same row may be throttled many times; every time it stays in the queue.
+      for (let round = 0; round < 25; round += 1) {
+        expect(await send()).toEqual({ status: 'blocked', messageId: null, error: 'ediel_smtp_throttled' })
+      }
+      expect(mocks.send).not.toHaveBeenCalled()
+      expect(mocks.writes).toHaveLength(25)
+      for (const write of mocks.writes) expect(write).toMatchObject({ status: 'queued', last_error: 'ediel_smtp_throttled', locked_at: null, locked_by: null })
+      expect(mocks.writes.some((write) => ['failed', 'blocked', 'superseded', 'delivery_uncertain'].includes(String(write.status)))).toBe(false)
+      // The database records the short wait for exactly this outbox row.
+      expect(take.mock.calls[0][1]).toEqual({ outboxId: 'outbox1' })
+    } finally { throttle.take = async () => ({ allowed: true, reason: 'token' }) }
+  })
+  it('a message without a throttle scope is not requeued for ever: it continues to the ordinary checks', async () => {
+    throttle.take = async () => { throw new Error('ediel_smtp_throttle_scope_missing') }
+    mocks.send.mockRejectedValue(new Error('Kan inte skicka Ediel-meddelande utan receiver_email.'))
+    try {
+      expect((await send()).status).toBe('failed')
+      expect(mocks.send).toHaveBeenCalledOnce()
+      expect(mocks.writes.some((write) => write.status === 'queued')).toBe(false)
+    } finally { throttle.take = async () => ({ allowed: true, reason: 'token' }) }
+  })
+  it.each([
+    ['CONTRL', null], ['APERAK', null], ['UTILTS_ERR', null], ['UTILTS', 'ERR'],
+  ])('never consults the bucket for a %s/%s receipt, even when the bucket RPC fails', async (family, code) => {
+    mocks.get.mockResolvedValue({ id: 'message1', company_id: 'company1', environment: 'test', direction: 'outbound', status: 'prepared', message_family: family, message_code: code, receiver_ediel_id: null })
+    const take = vi.fn(async () => { throw new Error('ediel_smtp_throttle_unavailable') })
+    throttle.take = take
+    mocks.send.mockRejectedValue(new Error('Certificate not usable'))
+    try {
+      expect((await send()).status).toBe('failed')
+      expect(take).not.toHaveBeenCalled()
+      expect(mocks.send).toHaveBeenCalledOnce()
+      expect(mocks.writes.some((write) => write.status === 'queued')).toBe(false)
+    } finally { throttle.take = async () => ({ allowed: true, reason: 'token' }) }
+  })
+  it('requeues an ordinary message when the bucket RPC fails', async () => {
+    throttle.take = async () => { throw new Error('ediel_smtp_throttle_unavailable') }
+    try {
+      expect(await send()).toEqual({ status: 'blocked', messageId: null, error: 'ediel_smtp_throttle_unavailable' })
+      expect(mocks.send).not.toHaveBeenCalled()
+      expect(mocks.writes.at(-1)).toMatchObject({ status: 'queued', last_error: 'ediel_smtp_throttle_unavailable' })
+    } finally { throttle.take = async () => ({ allowed: true, reason: 'token' }) }
+  })
+})
 
 describe('SMTP uncertainty at the outbox boundary', () => {
   it.each([

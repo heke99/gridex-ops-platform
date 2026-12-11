@@ -23,10 +23,11 @@ async function runtime() {
     if(sourceBoundary)return sourceBoundary
     const sourceData = loadEdielSourceTestData(specifier, root, modules)
     if (sourceData) return sourceData
-    assert(specifier.startsWith('@/lib/ediel/') || specifier.startsWith('.'))
+    // lib/time/stockholm.ts is a dependency-free calendar module the rule registry's date evaluators read.
+    assert(specifier.startsWith('@/lib/ediel/') || specifier === '@/lib/time/stockholm' || specifier.startsWith('.'), `Unexpected dependency: ${specifier}`)
     const base = specifier.startsWith('@/') ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     const file = ['.ts','/index.ts'].map(suffix=>base+suffix).find(fs.existsSync)
-    assert(file && file.startsWith(path.join(root,'lib/ediel/')))
+    assert(file && (file.startsWith(path.join(root,'lib/ediel/')) || file === path.join(root,'lib/time/stockholm.ts')))
     if(!modules.has(file)) modules.set(file,new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file,'utf8'),{mode:'transform',sourceUrl:file}),{identifier:file}))
     return modules.get(file)
   })

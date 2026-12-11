@@ -1,6 +1,6 @@
 import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
-import type { UtiltsFieldRule } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import type { UtiltsFieldRule } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { canonicalUtiltsTransactions } from './canonicalObservationScope'
 
 /** Observation only: these scopes grant no grammar, guide or business authority. */

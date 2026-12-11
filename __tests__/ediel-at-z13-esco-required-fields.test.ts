@@ -16,7 +16,7 @@ import { validateProdatReportingPermission } from '@/lib/ediel/rulebook/prodatRe
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { serializeUna } from '@/lib/ediel/core/una'
 import { createProdatRegisterEvidence } from '@/lib/ediel/prodat/prodatRegisterEvidence'
-import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { omitPermissionField, permissionRequiredFields, type PermissionField } from '../scripts/helpers/ediel-permission-field-omissions'
 import type { ServicePermissionOriginBasis } from '@/lib/ediel/services/permissionOrigin'
 import type { EdielMessageIntent } from '@/lib/ediel/intent/types'

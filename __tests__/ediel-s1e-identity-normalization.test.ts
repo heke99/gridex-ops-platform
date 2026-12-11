@@ -121,7 +121,7 @@ describe('PRODAT end-user identity sends normalised SE1/SE2 and stops on an inva
   it.each([['8112189876'], ['811218-9876'], ['19811218-9876'], ['198112189876']])(
     'sends SE2 as 12 digits for stored personal_number %s', (stored) => {
       const identity = resolveSwedishProdatCustomerIdentity({ personal_number: stored, full_name: 'Syntetisk Kund' })
-      expect(identity).toEqual({ id: '198112189876', qualifier: 'SE2', name: 'Syntetisk Kund' })
+      expect(identity).toEqual({ id: '198112189876', qualifier: 'SE2', agency: '260', name: 'Syntetisk Kund' })
       expect(prodatCustomerNadSegment({ customerId: identity.id, customerIdCodeListQualifier: identity.qualifier, customerName: identity.name, country: 'SE' }))
         .toContain('NAD+UD+198112189876:SE2:260')
     })
@@ -132,14 +132,14 @@ describe('PRODAT end-user identity sends normalised SE1/SE2 and stops on an inva
 
   it.each([['556036-0793'], ['165560360793'], ['5560360793']])('sends SE1 as 10 digits for stored org_number %s', (stored) => {
     const identity = resolveSwedishProdatCustomerIdentity({ org_number: stored, company_name: 'Syntetiskt AB' })
-    expect(identity).toEqual({ id: '5560360793', qualifier: 'SE1', name: 'Syntetiskt AB' })
+    expect(identity).toEqual({ id: '5560360793', qualifier: 'SE1', agency: '260', name: 'Syntetiskt AB' })
     expect(prodatCustomerNadSegment({ customerId: identity.id, customerIdCodeListQualifier: identity.qualifier, customerName: identity.name, country: 'SE' }))
       .toContain('NAD+UD+5560360793:SE1:260')
   })
 
   it.each([['19811218-9876'], ['8112189876']])('sends a sole trader organisation number %s as 10 digits under SE1', (stored) => {
     expect(resolveSwedishProdatCustomerIdentity({ org_number: stored, company_name: 'Syntetisk Firma' }))
-      .toEqual({ id: '8112189876', qualifier: 'SE1', name: 'Syntetisk Firma' })
+      .toEqual({ id: '8112189876', qualifier: 'SE1', agency: '260', name: 'Syntetisk Firma' })
   })
 
   // The locked native fixtures store 199001011234 (wrong check digit) and
@@ -152,7 +152,7 @@ describe('PRODAT end-user identity sends normalised SE1/SE2 and stops on an inva
     ['811218-9875', '198112189875', false],
   ] as const)('sends the valid format %s as %s (checksum valid: %s)', (stored, expected, checksumValid) => {
     const identity = resolveSwedishProdatCustomerIdentity({ personal_number: stored, full_name: 'Syntetisk Kund' })
-    expect(identity).toEqual({ id: expected, qualifier: 'SE2', name: 'Syntetisk Kund' })
+    expect(identity).toEqual({ id: expected, qualifier: 'SE2', agency: '260', name: 'Syntetisk Kund' })
     expect(prodatCustomerNadSegment({ customerId: identity.id, customerIdCodeListQualifier: identity.qualifier, customerName: identity.name, country: 'SE' }))
       .toContain(`NAD+UD+${expected}:SE2:260`)
     expect(customerIdentityChecksumValid({ personal_number: stored }, TODAY)).toBe(checksumValid)
@@ -181,7 +181,7 @@ describe('PRODAT end-user identity sends normalised SE1/SE2 and stops on an inva
   })
 
   it('still omits the legal identity when none is stored', () => {
-    expect(resolveSwedishProdatCustomerIdentity({ customer_number: 'K-1', full_name: 'Kund' })).toEqual({ id: null, qualifier: null, name: 'Kund' })
+    expect(resolveSwedishProdatCustomerIdentity({ customer_number: 'K-1', full_name: 'Kund' })).toEqual({ id: null, qualifier: null, agency: '260', name: 'Kund' })
   })
 
   describe('source-qualified masterdata branch (Z01/Z03 with customer masterdata)', () => {

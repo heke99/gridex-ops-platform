@@ -4,7 +4,8 @@ import staff from '@/docs/openapi/releases/2026-12-01.2/staff-v1.json'
 import customer from '@/docs/openapi/releases/2026-12-01.2/customer-portal-v1.json'
 import website from '@/docs/openapi/releases/2026-12-01.2/website-integration-v1.json'
 import staffCurrent from '@/docs/openapi/staff-v1.json'
-import staffLatest from '@/docs/openapi/releases/2026-12-07.1/staff-v1.json'
+import staffRecent from '@/docs/openapi/releases/2026-12-07.1/staff-v1.json'
+import staffLatest from '@/docs/openapi/releases/2026-12-10.1/staff-v1.json'
 
 type Response = { headers?: Record<string, unknown>; content?: Record<string, unknown> }
 type Spec = { paths: Record<string, Record<string, { responses?: Record<string, Response> }>>; components: Record<string, Record<string, unknown>> }
@@ -12,7 +13,7 @@ const FILE_HEADERS = ['X-Gridex-Sha256', 'Content-Disposition', 'X-Content-Type-
 const FILE_PATH = '/api/v1/staff/cases/{reference}/attachments/{attachmentReference}/file'
 
 describe('Staff file headers only on the file download (API-29)', () => {
-  it.each([['2026-12-01.2', staff], ['2026-12-07.1', staffLatest]] as const)('declares no file headers on JSON Staff responses (%s)', (_version, document) => {
+  it.each([['2026-12-01.2', staff], ['2026-12-07.1', staffRecent], ['2026-12-10.1', staffLatest]] as const)('declares no file headers on JSON Staff responses (%s)', (_version, document) => {
     const offenders: string[] = []
     for (const [path, item] of Object.entries((document as unknown as Spec).paths)) {
       if (!path.startsWith('/api/v1/staff/')) continue
@@ -26,14 +27,15 @@ describe('Staff file headers only on the file download (API-29)', () => {
     expect(offenders).toEqual([])
   })
 
-  it.each([['2026-12-01.2', staff], ['2026-12-07.1', staffLatest]] as const)('declares integrity, disposition, length and CSP on the successful file download (%s)', (_version, document) => {
+  it.each([['2026-12-01.2', staff], ['2026-12-07.1', staffRecent], ['2026-12-10.1', staffLatest]] as const)('declares integrity, disposition, length and CSP on the successful file download (%s)', (_version, document) => {
     const headers = (document as unknown as Spec).paths[FILE_PATH].get.responses!['200'].headers ?? {}
     for (const header of [...FILE_HEADERS, 'Content-Length', 'Content-Security-Policy']) expect(headers).toHaveProperty(header)
   })
 
-  // The current document advances with each documentation release (2026-12-07.1 changes
-  // only Staff version references); it stays identical to the latest immutable artifact.
-  it('keeps the current document identical to the latest (2026-12-07.1) artifact', () => {
+  // The current document advances with each documentation release (2026-12-07.1 and
+  // 2026-12-10.1 change only Staff version references); it stays identical to the latest
+  // immutable artifact.
+  it('keeps the current document identical to the latest (2026-12-10.1) artifact', () => {
     expect(staffCurrent).toEqual(staffLatest)
   })
 })

@@ -190,6 +190,10 @@ const reviewedServiceClientFiles = new Set([
   //    service audit insert, which uses that task's company_id.
   "app/admin/ediel/ombud/actions.ts",
   "app/admin/ediel/ombud/page.tsx",
+  // Reviewed 2026-12-10 (combined train PR #1362, step 12): ny-elhandlare page calls
+  // requirePlatformAdminAccess before any service read; the onboarding state is read for the one
+  // chosen company_id, and the agent's peers are listed by that agent's actor id (platform admin view).
+  "app/admin/ediel/ny-elhandlare/page.tsx",
   "app/admin/operations/lagkrav/actions.ts",
   // Reviewed 2026-12-01 (integration regression): each file guards first and
   // filters by the selected company; tenant users always carry a company

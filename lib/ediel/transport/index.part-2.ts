@@ -27,11 +27,14 @@ import {assertRulebookAllowsSend, assertRegistryRulebookAllowsSend} from '@/lib/
 import { prepareEdielBusinessExpectationPlan, prepareEdielTechnicalExpectationPlan } from '@/lib/ediel/businessExpectations'
 import {prepareEdielMeteringMethodExpectationPlan} from '@/lib/ediel/meteringMethodExpectationPolicy'
 import {assertEdielSendLock} from './sendLock'
+import {raiseSmtpFromFallbackAlarm,resolveEdielSmtpFrom} from './smtpFromMailbox'
 import { inspectCmsRecipientCertificateSet } from './cmsRecipientSet'
 import { resolveSourceQualifiedNegativeFixtureForMessage } from '@/lib/ediel/testing/negativeFixtureAuthority'
 import { readProdatTransportRetryBasis } from '@/lib/ediel/recovery/transportRetry'
 import { readAcceptedEdielTransportProjection } from './acceptedProjection'
 import { repairAcceptedEdielMessageProjection, repairObservedEdielSmtpProjection } from './acceptedProjectionRepair'
+import {missingRecipientCertificatePlaintextApplies,recipientCertificatePresent,recordPlaintextNoCertificateAlarm} from '@/lib/ediel/security/recipientCertificatePlaintext'
+import {assertCrlAllowsEncryptedSend} from '@/lib/ediel/security/crl/crlSendGate'
 import {readTransportExceptionAuthorization,plaintextTransportException,withTransportExceptionCertificateScope,type TransportExceptionAuthorization} from './exception/source'
 // Extracted from index.ts; keep public imports on the facade module.
 
@@ -259,7 +262,7 @@ export async function sendEdielMessageViaSmtp(
     if(selected.status!=='authorized')throw new Error(selected.missing.join(' | '))
     transportException=selected
   }
-  const plaintextException=transportException?plaintextTransportException(transportException,message,actorUserId):false
+  let plaintextException=transportException?plaintextTransportException(transportException,message,actorUserId):false
   const formatIssue = wireFormatIdentityIssue({ rawPayload: message.raw_payload, messageStandard: message.message_standard, mimeType: message.mime_type })
   if (formatIssue) throw new Error(`${formatIssue.code}: ${formatIssue.description}`)
   if (isEdifactMessage(message)) {
@@ -352,6 +355,15 @@ export async function sendEdielMessageViaSmtp(
         ? 'none'
         : routeProfile?.encryption_mode) ??
     'none'
+  // G2-TLS-KLARTEXT (T A.3.2.1): no registered receiver certificate means PRODAT
+  // on an encrypted route goes in plaintext over mandatory verified TLS with an administrator alarm.
+  const certificateMissingPlaintext=missingRecipientCertificatePlaintextApplies({environment:message.environment,
+    messageFamily:message.message_family,hasTransportException:Boolean(transportException),hasControlledBinding:Boolean(controlledBinding),
+    certificatePresent:requestedEncryptionMode==='smime'&&message.environment==='production'&&message.message_family==='PRODAT'&&!transportException&&!controlledBinding
+      ?await recipientCertificatePresent({companyId:message.company_id,receiverEdielId:routeProfile?.receiver_ediel_id??message.receiver_ediel_id??null,
+        routeCertificateId:routeProfile?.receiver_certificate_id??routeProfile?.certificate_id??null})
+      :true})
+  if(certificateMissingPlaintext)plaintextException=true
   const effectiveEncryptionMode = plaintextException?'none':applyMessageFamilyEncryptionPolicy({
     messageFamily: message.message_family,
     environment: message.environment,
@@ -382,6 +394,8 @@ export async function sendEdielMessageViaSmtp(
   if(plaintextException){
     if(!routeProfile||routeProfile.tls_required!==true||routeProfile.transport_security_mode==='needs_verification')
       throw new Error('transport_exception_current_verified_tls_route_required')
+    if(certificateMissingPlaintext)await recordPlaintextNoCertificateAlarm({companyId:message.company_id,environment:message.environment,
+      messageId:message.id,receiverEdielId:String(routeProfile.receiver_ediel_id??message.receiver_ediel_id)})
   }else await assertRouteTransportSecurity({
     message,
     routeProfile,
@@ -390,7 +404,12 @@ export async function sendEdielMessageViaSmtp(
   })
 
   const edielMail = assertEdielSmtpReadiness()
-  const from = edielMail.from
+  // A-SMTP-FROM: From is the Ediel mailbox address of this message lane.
+  // The mailbox address is used only when the SMTP account authenticates as it.
+  const fromDecision = await resolveEdielSmtpFrom(message, edielMail.from, edielMail.user)
+    .catch(() => ({ from: edielMail.from, source: 'configured_default' as const }))
+  const from = fromDecision.from
+  await raiseSmtpFromFallbackAlarm(message, fromDecision).catch(() => false)
   const replyTo = edielMail.replyTo
 
   const extension = inferAttachmentExtension(message)
@@ -407,7 +426,13 @@ export async function sendEdielMessageViaSmtp(
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
   if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
-  const normalizedPayload = isEdifactMessage(message) || message.message_standard === 'ai_list'
+  // A-CRL-HAMTNING / TR-09: after the CRL time limit an encrypted business
+  // message is held with a reason and an alarm, before any transport effect.
+  // Prescribed responses are never stopped here. An approved transport
+  // exception (previous-CRL reserve) is decided by its own source.
+  if(mimeMode==='ediel-smime-enveloped'&&!transportException)
+    await assertCrlAllowsEncryptedSend({message,actorUserId,receiverEdielId:routeProfile?.receiver_ediel_id??message.receiver_ediel_id??null})
+  const normalizedPayload =isEdifactMessage(message) || message.message_standard === 'ai_list'
     ? message.raw_payload ?? ''
     : bodyText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n/g, '\r\n')
   const contentType = isEdifactMessage(message)
@@ -477,6 +502,7 @@ export async function sendEdielMessageViaSmtp(
       routeEncryptionMode,
       smtpProvider: edielMail.provider,
       senderLane: 'ediel_strato',
+      smtpFromSource: fromDecision.source,
       canonicalRawEdifactBeforePackaging: true,
     },
   }).catch((error) => {
