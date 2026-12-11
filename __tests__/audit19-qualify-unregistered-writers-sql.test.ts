@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -25,6 +26,10 @@ const portalForward = readFileSync('supabase/migrations/20261207110100_audit19_q
 const p4Requal = readFileSync('supabase/migrations/20261207100300_audit19_requalify_p4_critical_row_change.sql', 'utf8')
 const supportDonor = readFileSync('supabase/migrations/20261020180847_audit19_customer_support_consumer_contract.sql', 'utf8')
 const helper = 'gridex_ediel_retention.audit19_source_contract_v1(text)'
+// PR #1385 (20261213200000/200150) later moves the withdrawal-case writer 9612c55e -> 5078399b. This suite
+// pins the 9612c55e body, so that one writer is read from the GEN capture before 20261213200150.
+const preWithdrawalCaptureRef = '9fc7e8fad0d10acb78f02aa4e794fd726a932861'
+const withdrawalWriter = 'public.gridex_register_contract_withdrawal_case_v1'
 // Actual main (after PR #1289, applied in staging and production): 41ae39d2 -> c7b52c76 -> a6cde9c6.
 const helperMainHash = '41ae39d2187e75bf75e2f9ba2308060f88ffb1e20bc22e4c543e0fb097f13029'
 const helperPre1289Hash = '92049c39e4edad346b9937b271fce9d7f64fbd582202286fedaefd6aff2475ca'
@@ -263,7 +268,11 @@ describe('audit19 registers the 33 repo-defined audit_logs writers that were nev
       'gridex_ediel_retention.audit19_guard_v1', writer]) await db.exec(definition(schema, name))
     await db.exec(mainHelper)
     await db.exec('set check_function_bodies=off')
-    for (const [signature] of [...registered, ...held]) await db.exec(definition(schema, nameOf(signature)))
+    const preWithdrawalSchema = execFileSync('git', ['show', `${preWithdrawalCaptureRef}:supabase/schema.sql`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    for (const [signature] of [...registered, ...held]) {
+      const name = nameOf(signature)
+      await db.exec(definition(name === withdrawalWriter ? preWithdrawalSchema : schema, name))
+    }
     // A capture after PR #1295 holds the 7df7038f erasure plan; this suite starts before 20261207200100.
     if (hash(await source(planSignature)).startsWith('7df7038f')) await db.exec(planBodyDdl(await source(planSignature), body(definition(planOriginal, 'public.gridex_customer_erasure_plan_v1'))))
     await db.exec('reset check_function_bodies')
