@@ -1561,7 +1561,14 @@ jobs:
            {'path': 'supabase/migrations/20261212300100_ediel_z14_watch_holiday_shift.sql',
             'sha256': '6e1262e88073ff1b3c9254a9e78448e4a6f80cffa0c92f79b986160d8fe034e9'},
            {'path': 'supabase/migrations/20261212300300_ediel_method_watch_later_of_receipt_and_validity.sql',
-            'sha256': '5311e3ac2f34e20976c91cad71f0ccb616ec29c4b12ee46fa40b8937cb929481'}]
+            'sha256': '5311e3ac2f34e20976c91cad71f0ccb616ec29c4b12ee46fa40b8937cb929481'},
+           # Guard dependencies of 0d15cf19 (same mandate): Z03C send while possible (context_v1) and Z13 period from grid
+           # confirmation (evaluate_request_period_v1, current_request_timing_v1); run 48683924054 (job 149641621980)
+           # failed guard qualification on exactly these two bodies without them.
+           {'path': 'supabase/migrations/20261213100000_ediel_z03c_send_while_possible.sql',
+            'sha256': 'fce3435a879b28590735c34b52f47f5da0269684163dadec3328cc86db6a433b'},
+           {'path': 'supabase/migrations/20261213100300_ediel_z13_period_from_grid_confirmation.sql',
+            'sha256': '1328965fcf35fdb957493a828fbd71f81daa017fa5630abfd05c177751db5a99'}]
 
           def apply_qualified_dependencies(specs):
               for spec in specs:
