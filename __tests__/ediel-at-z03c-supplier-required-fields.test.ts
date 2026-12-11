@@ -77,7 +77,7 @@ async function qualify(f:ReturnType<typeof fixture>,wire=originalWire(f)){
  if(basis.status!=='authorized')throw Error('fixture_held:'+JSON.stringify(basis));f.basis=basis
 }
 
-import {PRODAT_26A_FIELD_MATRIX,PRODAT_26A_MESSAGE_CODES} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {PRODAT_26A_FIELD_MATRIX,PRODAT_26A_MESSAGE_CODES} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {decideProdatLifecycle} from '@/lib/ediel/stateMachines/prodatLifecycle'
 beforeEach(()=>vi.clearAllMocks())
 type Built=Awaited<ReturnType<typeof buildSwitchCancellationDraft>>['draft']

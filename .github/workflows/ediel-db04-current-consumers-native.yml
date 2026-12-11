@@ -12,7 +12,6 @@ on:
       - 'scripts/gridex-aud-003-clean-replay.sh'
       - 'scripts/migration-history-manifest*.json'
       - 'lib/ediel/db.ts'
-      - 'lib/ediel/operations/ackSlaMonitor.ts'
       - 'lib/ediel/operations/controlTower.ts'
       - 'supabase/migrations/**'
       - 'supabase/schema.sql'

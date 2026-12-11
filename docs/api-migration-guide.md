@@ -42,6 +42,37 @@ Responses carry `X-Gridex-Contract-Version` and `contract_schema_version` with t
 
 Legal and price versions are a different thing: the exact legal document the customer accepted (for example `textVersionId`), its hash and the selected offer and quote must still match exactly.
 
+## Release 2026-12-10.1 (documentation only)
+
+This release corrects descriptions of behaviour that the API already has. The default wire representation stays `2026-10-09.1` and the minimum stays `2026-10-02.3`. No request, header or field becomes required, and earlier immutable documents keep their bytes.
+
+### Website
+
+- `POST /api/v1/website/quote` `503` distinguishes three codes. `idempotency_store_unavailable` (retryable) means no quote was calculated. `idempotency_completion_unavailable` (retryable) means the attempt finished but its result could not be stored as the receipt of the `Idempotency-Key`: either a quote was calculated and stored, or a business rejection was returned and no quote was stored. `api_contract_profile_unavailable` (not retryable) means the response profile configured on the credential is unavailable, and an operator must correct it.
+- After `idempotency_completion_unavailable`, retry with the same key and payload. An identical retry within 60 seconds of the original attempt's start answers `409 idempotency_in_progress`; after that the request is processed again.
+- `500 website_quote_failed` (retryable) releases the key, so the identical request may be retried with the same key. If the release cannot be confirmed, a retry answers `409 idempotency_previous_attempt_failed`; use a new key then. If marking the key failed cannot be confirmed either, a retry answers `409 idempotency_in_progress` until 60 seconds after the original start, and then the quote is calculated again.
+
+### Customer Portal and POA archive
+
+- The optional `x-request-id` header is documented as 1–128 characters of `A-Z a-z 0-9 . _ : -`; earlier documents said `maxLength: 200`. Other values are ignored, not rejected.
+- A valid value is at most a client correlation value. It never replaces the server request id in `request_id` or in `X-Request-ID` on JSON responses. Only the Customer Portal support attachment download echoes it in `X-Request-ID`. Otherwise it is only recorded in the Gridex request log for support correlation.
+
+### Staff
+
+- No operation or schema changes. The versioned OpenAPI routes in the Staff document now name their own revision in the summary instead of `2026-10-04`.
+
+## Release 2026-12-07.1 (documentation only)
+
+The default wire representation stays `2026-10-09.1` and the minimum stays `2026-10-02.3`.
+
+### Customer Portal
+
+- `CustomerInvoice` gains the optional fields `credited_amount` and `remaining_amount` (number or null, including VAT, in the unit of `amount_inc_vat`). They appear on `GET /api/v1/customer/invoices`, `GET /api/v1/customer/invoices/{id}` and the invoices of the portal bundle. The required fields are unchanged. See the [Customer Portal guide](gridex-customer-portal-api.md).
+
+### Website, Staff and POA archive
+
+- No operation or schema changes; only the documentation revision and the versioned OpenAPI routes advance.
+
 ## Release 2026-10-09.1 (documentation only)
 
 This release publishes the OpenAPI text for behaviour that already applies in production. Nothing has to change in an existing integration.

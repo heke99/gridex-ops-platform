@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildAckDraftForSource } from '@/lib/ediel/ack'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { evaluateProdatDependentConditions } from '@/lib/ediel/prodat/prodatDependentConditionEngine'
 import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
 import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
@@ -78,7 +78,7 @@ describe('masterplan UTILTS ERR acknowledgement profile', () => {
     })
     expect(result.issues).toEqual([])
     expect(result.ok).toBe(true)
-    expect(draft.rawPayload).toContain('DOC+ERR:SVK:260+ORIGINAL')
+    expect(draft.rawPayload).toContain('DOC+ERR::260+ORIGINAL')
     expect(draft.rawPayload).not.toContain('DOC+UTILTS_ERR')
     expect(draft.rawPayload).toContain(outcome === 'positive' ? 'BGM+312+' : 'BGM+313+')
   })
@@ -86,7 +86,7 @@ describe('masterplan UTILTS ERR acknowledgement profile', () => {
     const result = buildAckDraftForSource({ sourceMessage: source, ackFamily: 'APERAK', outcome: 'positive' })
     expect(result.rawPayload).toContain('APERAK:D:04A:UN:E5SE5A')
     expect(result.rawPayload).toContain('BGM+312+')
-    expect(result.rawPayload).toContain('DOC+ERR:SVK:260+ORIGINAL')
+    expect(result.rawPayload).toContain('DOC+ERR::260+ORIGINAL')
     expect(result.rawPayload).not.toContain('BGM+++34')
     expect(result.messageVersion).toBe('E5SE5A')
   })

@@ -569,13 +569,16 @@ describe('UTILTS runtime selected-guide effective-date cutoff', () => {
       expect.objectContaining({ referenceNumber: 'GRIDEX2607E66002', code: 'E19' }),
     ]))
   })
-  it('rejects invalid or missing acknowledgement request 313 before E19', () => {
+  // ediel-defect: F-313 (en utelämnad kvittensbegäran är inget fel, T 24.A r7 §2.2 s. 18)
+  it('rejects an invalid acknowledgement request 313 before E19 and accepts NA or an omitted request', () => {
     const control = observationHandoffMessage('2026-09-30', 'tenant-ack-request')
-    const noPositiveRequest = runUtiltsRuntimeForMessage({ ...control,
-      raw_payload: control.raw_payload!.replace('GRIDEX2607E66MSG001+9+AB', 'GRIDEX2607E66MSG001+9+NA'),
-    }, { referenceDate: '2026-09-30' })
-    expect(noPositiveRequest.validation.issues.some(issue => issue.aperakFieldCode === '313')).toBe(false)
-    for (const [request, ercCode] of [['XX', '42'], ['', '41']] as const) {
+    for (const request of ['NA', '']) {
+      const accepted = runUtiltsRuntimeForMessage({ ...control,
+        raw_payload: control.raw_payload!.replace('GRIDEX2607E66MSG001+9+AB', `GRIDEX2607E66MSG001+9+${request}`),
+      }, { referenceDate: '2026-09-30' })
+      expect(accepted.validation.issues.some(issue => issue.aperakFieldCode === '313')).toBe(false)
+    }
+    for (const [request, ercCode] of [['XX', '42']] as const) {
       const message = { ...control, sender_ediel_id: '91100', receiver_ediel_id: '21660',
         raw_payload: control.raw_payload!.replace('GRIDEX2607E66MSG001+9+AB', `GRIDEX2607E66MSG001+9+${request}`) }
       const result = runUtiltsRuntimeForMessage(message, { referenceDate: '2026-09-30' })
@@ -662,7 +665,8 @@ describe('UTILTS runtime selected-guide effective-date cutoff', () => {
       ? 'UNA*;.? ~'
       : segment.replaceAll('+', ';').replaceAll(':', '*').replaceAll("'", '~')).join('\n')
     const customInvalid = runUtiltsRuntimeForMessage({ ...control, raw_payload: custom.replace('MKS;23;E02', 'MKS;23;E99') }, { referenceDate: '2026-09-30' })
-    expect(customInvalid.validation.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'UTILTS_PHASE_INVALID', aperakFieldCode: '502' })]))
+    // Fält 502 prövas ur regelregistret (UTILTS-MOTT-502-KOD).
+    expect(customInvalid.validation.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'UTILTS_REGEL_UTILTS-MOTT-502-KOD', aperakFieldCode: '502' })]))
   })
   it('rejects an invalid E66 market header as guide error before a real E19 mismatch', () => {
     const control = observationHandoffMessage('2026-09-30', 'tenant-header')

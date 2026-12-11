@@ -1,0 +1,1046 @@
+{
+  "description": "supabaseService.from() chains in lib/ediel and lib/inbound-mail without a company filter, by file and table. Checked by scripts/check-ediel-service-role-company-filter.cjs. The list may only shrink: a new file/table pair, a higher count or a total above maxExceptions (which must equal MAX_EXCEPTIONS_CEILING in the script) fails. Fix a query, then run the check with --prune. ATT_RATTA marks a defect waiting for its fix, not an accepted exception, and has its own ceiling (MAX_ATT_RATTA_CEILING) that never rises. A new query with a legitimate reason is listed with `kommenterade` (not `count`), a note, and a `// service-role-undantag <REASON>: <why>` comment at the call; it does not count against the ceilings. Never add an entry to make new code pass; bind the query to the company instead.",
+  "maxExceptions": 230,
+  "reasons": {
+    "PLATTFORMSTABELL_UTAN_COMPANY_ID": "The relation has no company_id column in supabase/schema.sql (the company registry itself, platform actors and their certificates/routes, user profiles, market calendar, rule versions, poll runs). Checked against the schema.",
+    "COMPANY_ID_NULL_UTTRYCKLIGT": "Every listed query carries .is('company_id', null): it reads only company-less rows (platform default profile, shared platform mailbox, technical storage) and no company's rows. Checked against the code.",
+    "BOLAGSUPPLOSNING_FORE_KANT_BOLAG": "Intake and tenant resolution: the query runs before the company is known (raw mail by id in technical storage, lookup of the owning company by reference, Ediel id, sender or identifier across companies). Reviewed per file; see note.",
+    "PLATTFORMSJOBB_ALLA_BOLAG": "A platform job or platform admin view that covers every company by design (mailbox pollers and their leases, overdue sweep, go-live overview, route materialization). Reviewed per file; see note.",
+    "ATT_RATTA": "No accepted reason: a query on a relation with company_id that has no company filter, has it only in a conditional branch, or was not reviewed as a legitimate platform path. To be bound to the company (or reclassified with evidence) in a later step."
+  },
+  "exceptions": [
+    {
+      "file": "lib/ediel/actorTesting.ts",
+      "table": "(dynamisk: table)",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/ediel/actorTesting.ts",
+      "table": "companies",
+      "count": 3,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/actorTesting.ts",
+      "table": "white_label_platform_memberships",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/actorTestingEngine.ts",
+      "table": "companies",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/automationActor.ts",
+      "table": "company_memberships",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/automationActor.ts",
+      "table": "user_profiles",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/calendar/marketCalendar.ts",
+      "table": "ediel_market_calendar_entries",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/capabilityGates.ts",
+      "table": "tenant_ediel_profiles",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Beredskapscronen (steg 4) listar alla bolag med aktiv Ediel-profil och prövar sedan varje bolag för sig."
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "audit_logs",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "payload utan company_id"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "ediel_blocked_grid_owner_certificate_refresh_candidates_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "ediel_certificate_directory_cache",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "ediel_certificate_refresh_candidates_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "ediel_certificate_refresh_jobs",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "ediel_certificates",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "grid_owners",
+      "count": 3,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "platform_actor_certificates",
+      "count": 3,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "platform_actor_identifiers",
+      "count": 2,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "platform_actor_routes",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/certificates/actorCertificateRefresh.ts",
+      "table": "platform_actor_send_readiness_v",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/certificates/proactiveRecipientRefresh.ts",
+      "table": "ediel_certificates",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Den dagliga certifikatförnyelsen (steg 4) listar alla bolags mottagarcertifikat och förnyar sedan per bolag och nätägare."
+    },
+    {
+      "file": "lib/ediel/certificates/scheduledRefreshRecovery.ts",
+      "table": "ediel_blocked_grid_owner_certificate_refresh_candidates_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/certificates/scheduledRefreshRecovery.ts",
+      "table": "ediel_certificate_refresh_candidates_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/certificates/scheduledRefreshRecovery.ts",
+      "table": "ediel_certificate_refresh_jobs",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/companyActorConfiguration.ts",
+      "table": "ediel_mailboxes",
+      "count": 1,
+      "reason": "COMPANY_ID_NULL_UTTRYCKLIGT"
+    },
+    {
+      "file": "lib/ediel/config.ts",
+      "table": "ediel_active_actor_settings_v",
+      "count": 1,
+      "reason": "COMPANY_ID_NULL_UTTRYCKLIGT"
+    },
+    {
+      "file": "lib/ediel/config.ts",
+      "table": "ediel_actor_settings",
+      "count": 1,
+      "reason": "COMPANY_ID_NULL_UTTRYCKLIGT"
+    },
+    {
+      "file": "lib/ediel/config.ts",
+      "table": "ediel_route_runtime_v",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/core/tenantResolver.ts",
+      "table": "ediel_business_references",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Kvittensens bolag slås upp via referens och original innan bolaget är känt; stämplar sedan company_id på raden."
+    },
+    {
+      "file": "lib/ediel/core/tenantResolver.ts",
+      "table": "ediel_messages",
+      "count": 2,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Kvittensens bolag slås upp via referens och original innan bolaget är känt; stämplar sedan company_id på raden."
+    },
+    {
+      "file": "lib/ediel/core/tenantResolver.ts",
+      "table": "ediel_unresolved_items",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Kvittensens bolag slås upp via referens och original innan bolaget är känt; stämplar sedan company_id på raden."
+    },
+    {
+      "file": "lib/ediel/db.ts",
+      "table": "ediel_duplicate_ack_candidates_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/db.ts",
+      "table": "ediel_message_ack_state_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/db.ts",
+      "table": "ediel_message_events",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/db.ts",
+      "table": "ediel_messages",
+      "count": 6,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/db.ts",
+      "table": "ediel_overdue_message_acks_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/db.ts",
+      "table": "ediel_rule_ambiguities_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/db.ts",
+      "table": "ediel_test_runs",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/flows/inboundBusinessStateMachineLegacy.ts",
+      "table": "(dynamisk: table)",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/ediel/flows/prodatCustomerMasterdata.ts",
+      "table": "outbound_requests",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/flows/prodatCustomerMasterdata.ts",
+      "table": "platform_actor_routes",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/flows/shared.ts",
+      "table": "grid_owner_data_requests",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/inboundCases.ts",
+      "table": "ediel_inbound_cases",
+      "count": 4,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/intent/intentEngine.ts",
+      "table": "ediel_message_intents",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/intent/resumeStuckIntents.ts",
+      "table": "ediel_message_intents",
+      "count": 3,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/intent/resumeStuckIntents.ts",
+      "table": "ediel_messages",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/matching/processMatcher.ts",
+      "table": "customer_info_requests",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/matching/processMatcher.ts",
+      "table": "grid_owner_information_requests",
+      "count": 2,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/matching/processMatcher.ts",
+      "table": "supplier_switch_requests",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/operations/actorAutoReadiness.ts",
+      "table": "ediel_blocked_grid_owner_certificate_refresh_candidates_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/operations/actorAutoReadiness.ts",
+      "table": "ediel_certificates",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/operations/actorAutoReadiness.ts",
+      "table": "platform_actor_certificates",
+      "count": 3,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/operations/actorAutoReadiness.ts",
+      "table": "platform_actor_send_readiness_v",
+      "count": 2,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/operations/automationDashboard.ts",
+      "table": "(dynamisk: params.table)",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/ediel/operations/automationDashboard.ts",
+      "table": "ediel_outbox",
+      "count": 2,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/operations/automationDashboard.ts",
+      "table": "ediel_sla_timers",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/operations/businessExpectationSweep.ts",
+      "table": "company_memberships",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/operations/controlTower.ts",
+      "table": "(dynamisk: params.table)",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/ediel/operations/controlTower.ts",
+      "table": "(dynamisk: table)",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/ediel/operations/runtimeHealth.ts",
+      "table": "ediel_runtime_health_checks",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/ops/driftAlarms.ts",
+      "table": "ediel_inbound_poll_runs",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Driftlarmscronen (steg 4) läser senaste pollkörningen i miljön; tabellen har ingen bolagskolumn."
+    },
+    {
+      "file": "lib/ediel/ops/driftAlarms.ts",
+      "table": "ediel_mailboxes",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Driftlarmscronen (steg 4) läser alla aktiva brevlådor i miljön; varje larm skrivs sedan på brevlådans bolag."
+    },
+    {
+      "file": "lib/ediel/ops/driftAlarms.ts",
+      "table": "ediel_messages",
+      "kommenterade": 3,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Driftlarmscronen (steg 4) läser kö, väntande kvittenser och kvittensutfall för alla bolag i miljön; varje larm skrivs sedan per bolag."
+    },
+    {
+      "file": "lib/ediel/ops/driftAlarms.ts",
+      "table": "inbound_processing_jobs",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Driftlarmscronen (steg 4) läser den inkommande kön för miljöns brevlådor; varje larm skrivs sedan per bolag."
+    },
+    {
+      "file": "lib/ediel/orchestrator.ts",
+      "table": "ediel_outbox",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/orchestrator/edielProcessingPipeline.ts",
+      "table": "ediel_processing_runs",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/outbox/readDeliveryUncertain.ts",
+      "table": "ediel_outbox",
+      "count": 2,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/outbox/readinessGuard.ts",
+      "table": "actor_readiness_status",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/outbox/routeContract.ts",
+      "table": "ediel_certificates",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/outbox/sendOutboxItem.ts",
+      "table": "ediel_outbox",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/platformGoLive.ts",
+      "table": "companies",
+      "count": 2,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/platformGoLive.ts",
+      "table": "ediel_mailboxes",
+      "count": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Plattformsadminens go-live-översikt över alla bolag."
+    },
+    {
+      "file": "lib/ediel/platformGoLive.ts",
+      "table": "platform_go_live_readiness_v",
+      "count": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Plattformsadminens go-live-översikt över alla bolag."
+    },
+    {
+      "file": "lib/ediel/productionReadiness.part-1.ts",
+      "table": "(dynamisk: table)",
+      "count": 2,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/ediel/productionReadiness.part-1.ts",
+      "table": "companies",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/productionSendApproval.ts",
+      "table": "audit_logs",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "payload utan company_id"
+    },
+    {
+      "file": "lib/ediel/routeMaterializer.ts",
+      "table": "communication_routes",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/routeMaterializer.ts",
+      "table": "company_market_party_routes",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/routeMaterializer.ts",
+      "table": "tenant_actor_roles",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Steg 12: materialisering av en plattformsaktörs rutter till alla bolag med giltig roll i tenant_actor_roles (ersätter läsningen ur ediel_actor_settings)."
+    },
+    {
+      "file": "lib/ediel/routeMaterializer.ts",
+      "table": "ediel_route_profiles",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/routeMaterializer.ts",
+      "table": "grid_owners",
+      "count": 2,
+      "reason": "ATT_RATTA",
+      "note": "Varav 1 plattformssvep per plattformsaktör (rad 179); läsningen på id ska bolagsbindas."
+    },
+    {
+      "file": "lib/ediel/routeMaterializer.ts",
+      "table": "platform_actor_routes",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/routeProfileProductionReadiness.ts",
+      "table": "communication_routes",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/routeProfileProductionReadiness.ts",
+      "table": "ediel_route_profiles",
+      "count": 3,
+      "reason": "ATT_RATTA",
+      "note": "Varav 1 produktionssvep över alla profiler; läsning och uppdatering på id ska bolagsbindas."
+    },
+    {
+      "file": "lib/ediel/rulebook/testRunner.ts",
+      "table": "(dynamisk: table)",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/ediel/rulebook/testRunner.ts",
+      "table": "ediel_rule_versions",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/rulebook/testRunner.ts",
+      "table": "ediel_test_runs",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/safeApplyReview.ts",
+      "table": "ediel_message_events",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/security/expisoftCertificateDirectory.ts",
+      "table": "ediel_certificate_directory_cache",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/security/expisoftCertificateDirectory.ts",
+      "table": "ediel_certificates",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/security/outboundRecipientCertificate.ts",
+      "table": "ediel_certificates",
+      "count": 3,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/security/privateCertificateStore.ts",
+      "table": "ediel_certificates",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/sendContextConsistency.ts",
+      "table": "ediel_message_events",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "payload utan company_id"
+    },
+    {
+      "file": "lib/ediel/sendContextConsistency.ts",
+      "table": "ediel_route_profiles",
+      "count": 2,
+      "reason": "ATT_RATTA",
+      "note": "bolagsfilter endast i villkorlig gren"
+    },
+    {
+      "file": "lib/ediel/sendContextConsistency.ts",
+      "table": "ediel_test_run_messages",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/sendContextConsistency.ts",
+      "table": "ediel_test_runs",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/services/authorization.ts",
+      "table": "user_profiles",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/sla/checkAckDeadlines.ts",
+      "table": "ediel_sla_timers",
+      "count": 2,
+      "reason": "ATT_RATTA",
+      "note": "Bolagsfiltret är valfritt (svep över alla bolag när det saknas) plus räkning av obundna timers."
+    },
+    {
+      "file": "lib/ediel/systemTestSettings.ts",
+      "table": "ediel_counterparties",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/tenant/resolveInboundTenant.ts",
+      "table": "communication_routes",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande meddelandes bolag slås upp på Ediel-id, rutt och profil över alla bolag."
+    },
+    {
+      "file": "lib/ediel/tenant/resolveInboundTenant.ts",
+      "table": "ediel_actor_settings",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande meddelandes bolag slås upp på Ediel-id, rutt och profil över alla bolag."
+    },
+    {
+      "file": "lib/ediel/tenant/resolveInboundTenant.ts",
+      "table": "ediel_route_profiles",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande meddelandes bolag slås upp på Ediel-id, rutt och profil över alla bolag."
+    },
+    {
+      "file": "lib/ediel/tenant/resolveInboundTenant.ts",
+      "table": "tenant_actor_identifiers",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande meddelandes bolag slås upp på Ediel-id, rutt och profil över alla bolag."
+    },
+    {
+      "file": "lib/ediel/tenant/tenantEdielIdentity.ts",
+      "table": "platform_actor_identifiers",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/tenant/tenantEdielIdentity.ts",
+      "table": "tenant_actor_identifiers",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Vilka bolag som bär ett juridiskt Ediel-id."
+    },
+    {
+      "file": "lib/ediel/testing/aperakErrorRuleRegistry.ts",
+      "table": "(dynamisk: table)",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/ediel/testing/aperakErrorRuleRegistry.ts",
+      "table": "ediel_aperak_error_details",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/aperakErrorRuleRegistry.ts",
+      "table": "ediel_aperak_error_rules",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/aperakErrorRuleRegistry.ts",
+      "table": "ediel_message_events",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "payload utan company_id"
+    },
+    {
+      "file": "lib/ediel/testing/aperakErrorRuleRegistry.ts",
+      "table": "ediel_message_validation_issues",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "payload utan company_id"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "billing_provider_connections",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "canonical_internal_contract_offers_v",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "companies",
+      "count": 2,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "customer_invoices",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "customers",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "ediel_messages",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "invoice_export_items",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "metering_points",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestCenterWorkspace.ts",
+      "table": "pricing_preview_lines",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/invoiceTestEdifactMaterialization.ts",
+      "table": "metering_points",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/testCenterRuntimeReadModel.ts",
+      "table": "customers",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/testCenterRuntimeReadModel.ts",
+      "table": "ediel_messages",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/testRunTransportMetadata.ts",
+      "table": "ediel_certificates",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/testRunTransportMetadata.ts",
+      "table": "ediel_mailboxes",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/testRunTransportMetadata.ts",
+      "table": "ediel_test_runs",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/testing/tgtTestDataStore.ts",
+      "table": "ediel_tgt_test_data",
+      "count": 4,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/ediel/transport/smimeTransportArchive.ts",
+      "table": "ediel_message_payloads",
+      "count": 2,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/inbound-mail/edielImapScan.ts",
+      "table": "ediel_mailboxes",
+      "count": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Läser den brevlåda som pollaren redan har låst (id + lås)."
+    },
+    {
+      "file": "lib/inbound-mail/edielInboundProcessor.ts",
+      "table": "inbound_email_attachments",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Råposten läses på id ur teknisk förvaring innan bolaget är känt."
+    },
+    {
+      "file": "lib/inbound-mail/edielInboundProcessor.ts",
+      "table": "inbound_email_messages",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Råposten läses på id ur teknisk förvaring innan bolaget är känt."
+    },
+    {
+      "file": "lib/inbound-mail/edielMailboxPoller.part-1.ts",
+      "table": "ediel_mailboxes",
+      "count": 4,
+      "kommenterade": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Brevlådepollaren läser och låser alla aktiva brevlådor (delad plattformsbrevlåda); leasens hjärtslag (steg 4) skrivs på brevlådans id och låsägare."
+    },
+    {
+      "file": "lib/inbound-mail/edielMailboxPoller.part-1.ts",
+      "table": "inbound_email_messages",
+      "count": 2,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Dubblettkontroll av råpost per brevlåda före bolagsval."
+    },
+    {
+      "file": "lib/inbound-mail/edielMailboxPoller.part-2.ts",
+      "table": "ediel_inbound_poll_runs",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/inbound-mail/edielMailboxPoller.part-2.ts",
+      "table": "ediel_messages",
+      "count": 3,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Intagskö och diagnostik för råpost på id före bolagsval (delad brevlåda)."
+    },
+    {
+      "file": "lib/inbound-mail/edielMailboxPoller.part-2.ts",
+      "table": "inbound_ediel_parse_results",
+      "count": 2,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Intagskö och diagnostik för råpost på id före bolagsval (delad brevlåda)."
+    },
+    {
+      "file": "lib/inbound-mail/edielMailboxPoller.part-2.ts",
+      "table": "inbound_email_attachments",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Intagskö och diagnostik för råpost på id före bolagsval (delad brevlåda)."
+    },
+    {
+      "file": "lib/inbound-mail/edielMailboxPoller.part-2.ts",
+      "table": "inbound_email_messages",
+      "count": 3,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Intagskö och diagnostik för råpost på id före bolagsval (delad brevlåda)."
+    },
+    {
+      "file": "lib/inbound-mail/edielMailboxPoller.part-2.ts",
+      "table": "inbound_processing_jobs",
+      "count": 6,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Intagskö och diagnostik för råpost på id före bolagsval (delad brevlåda)."
+    },
+    {
+      "file": "lib/inbound-mail/inboundOverdueMonitor.ts",
+      "table": "outbound_requests",
+      "count": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Förfallosvep över alla bolag; raderna bär company_id och larmen skrivs per bolag."
+    },
+    {
+      "file": "lib/inbound-mail/inboundStatusUpdater.ts",
+      "table": "ediel_messages",
+      "count": 1,
+      "reason": "ATT_RATTA"
+    },
+    {
+      "file": "lib/inbound-mail/inboundStatusUpdater.ts",
+      "table": "inbound_email_messages",
+      "count": 3,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Råpostens status och bolag sätts på id när bolaget har lösts upp."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundCorrelation.ts",
+      "table": "communication_log_events",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via referens, avsändare och identifierare; bolaget är okänt före träffen."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundCorrelation.ts",
+      "table": "customer_sites",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via referens, avsändare och identifierare; bolaget är okänt före träffen."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundCorrelation.ts",
+      "table": "customers",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via referens, avsändare och identifierare; bolaget är okänt före träffen."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundCorrelation.ts",
+      "table": "grid_owner_contact_channels",
+      "count": 2,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via referens, avsändare och identifierare; bolaget är okänt före träffen."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundCorrelation.ts",
+      "table": "grid_owner_information_requests",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via referens, avsändare och identifierare; bolaget är okänt före träffen."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundCorrelation.ts",
+      "table": "manual_email_outbox",
+      "count": 3,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via referens, avsändare och identifierare; bolaget är okänt före träffen."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundCorrelation.ts",
+      "table": "metering_points",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via referens, avsändare och identifierare; bolaget är okänt före träffen."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundIngestion.ts",
+      "table": "manual_inbound_messages",
+      "count": 9,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Rå manuell post läses och uppdateras på id före och under bolagskopplingen."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundRouting.ts",
+      "table": "customers",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via avsändare och identifierare; kan bara ge karantän, aldrig ägare."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundRouting.ts",
+      "table": "grid_owner_contact_channels",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via avsändare och identifierare; kan bara ge karantän, aldrig ägare."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundRouting.ts",
+      "table": "grid_owners",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via avsändare och identifierare; kan bara ge karantän, aldrig ägare."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundRouting.ts",
+      "table": "metering_points",
+      "count": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "Inkommande manuell post kopplas till bolag via avsändare och identifierare; kan bara ge karantän, aldrig ägare."
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundRouting.ts",
+      "table": "platform_actor_contacts",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundRouting.ts",
+      "table": "platform_actor_roles",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/inbound-mail/manualInboundRouting.ts",
+      "table": "platform_market_actors",
+      "count": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID"
+    },
+    {
+      "file": "lib/inbound-mail/manualMailboxPoller.ts",
+      "table": "manual_communication_mailboxes",
+      "count": 5,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Pollaren läser och låser alla aktiva manuella brevlådor."
+    },
+    {
+      "file": "lib/inbound-mail/smokeTests.ts",
+      "table": "(dynamisk: table)",
+      "count": 1,
+      "reason": "ATT_RATTA",
+      "note": "Tabellnamnet är en parameter; frågan kan inte bolagsbindas eller granskas statiskt."
+    },
+    {
+      "file": "lib/inbound-mail/smokeTests.ts",
+      "table": "ediel_mailboxes",
+      "count": 1,
+      "reason": "PLATTFORMSJOBB_ALLA_BOLAG",
+      "note": "Plattformsadminens röktest av brevlådekonfigurationen."
+    },
+    {
+      "file": "lib/inbound-mail/interchangeReferenceReuse.ts",
+      "table": "inbound_email_messages",
+      "kommenterade": 1,
+      "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
+      "note": "A-UNB-DUBBLETT (steg 8): UNB/0020 prövas på ombudsnivå innan bolaget är känt; bara id läses."
+    },
+    {
+      "file": "lib/ediel/testing/testCenterRuntimeChain.ts",
+      "table": "companies",
+      "kommenterade": 1,
+      "reason": "PLATTFORMSTABELL_UTAN_COMPANY_ID",
+      "note": "Miljöspärren för Test Center (steg 8): bolagsregistret läses per id (companies saknar company_id) för operating_environment."
+    }
+  ]
+}

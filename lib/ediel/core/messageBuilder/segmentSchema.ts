@@ -1,6 +1,7 @@
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { prodatDocumentValue } from '@/lib/ediel/prodat/prodatDocumentFields'
+import { prodatAssociationCodes } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 // lib/ediel/core/messageBuilder/segmentSchema.ts
 
 export type EdielBuilderFamily = 'PRODAT' | 'UTILTS' | 'APERAK' | 'CONTRL' | 'UTILTS_ERR' | 'AI_LIST' | 'BI_LIST' | 'NBS_XML' | 'OTHER'
@@ -55,8 +56,9 @@ export const EDIEL_MESSAGE_PROFILES: EdielMessageProfile[] = [
     key: 'PRODAT_26A',
     family: 'PRODAT',
     codes: ['Z01', 'Z02', 'Z03', 'Z04', 'Z05', 'Z06', 'Z08', 'Z09', 'Z10', 'Z13', 'Z14', 'Z15', 'Z18'],
-    versionLabel: 'PRODAT 26.A / E2SE6A',
-    expectedUnhTokens: ['PRODAT:D:97A:UN:E2SE6A'],
+    versionLabel: `PRODAT ${prodatAssociationCodes().join(' / ')}`,
+    // Versionerna ur regelregistret (PRODAT-VERSION-SAND); vilken som gäller ett visst datum avgör versionsreglerna.
+    expectedUnhTokens: prodatAssociationCodes().map((code) => `PRODAT:D:97A:UN:${code}`),
     allowedBgmCodes: ['Z01', 'Z02', 'Z03', 'Z04', 'Z05', 'Z06', 'Z08', 'Z09', 'Z10', 'Z13', 'Z14', 'Z15', 'Z18'],
     requiredSegments: [
       { tag: 'UNB', min: 1, max: 1, description: 'Interchange header krävs.' },
@@ -96,8 +98,8 @@ export const EDIEL_MESSAGE_PROFILES: EdielMessageProfile[] = [
     key: 'APERAK_PRODAT_16B',
     family: 'APERAK',
     codes: ['APERAK'],
-    versionLabel: 'APERAK PRODAT 16.B / E2SE6A',
-    expectedUnhTokens: ['APERAK:D:96A:UN:E2SE6A'],
+    versionLabel: `APERAK PRODAT ${prodatAssociationCodes().join(' / ')}`,
+    expectedUnhTokens: prodatAssociationCodes().map((code) => `APERAK:D:96A:UN:${code}`),
     allowedBgmCodes: ['27', '34', '312', '313'],
     requiredSegments: [
       { tag: 'UNB', min: 1, max: 1, description: 'Interchange header krävs.' },

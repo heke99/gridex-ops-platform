@@ -12,6 +12,7 @@ import tempfile
 from collections import Counter, OrderedDict
 
 from v55_gemensamt import *  # noqa: F401,F403
+import v55_granskning
 
 
 def kor(R):
@@ -248,10 +249,64 @@ def kor(R):
              [p['id'] for p in ut if p['utgava'] == '26.A r4' and p['sakerhet'] not in ('INFO', 'PROV') and not motsvarighet(p['id'])
               and not any(str(x).startswith('L-V55-27A-') for x in p['lucka'])])
 
+    # Steg 5-granskningen: S19-varianten (fliken Marknadsfält energidelning) gäller inte före 2027-04-01.
+    kontroll('s19_variant_fore_2027_04_01', 'rad i fliken Marknadsfält energidelning (S19-varianten Z13S, Z14S, Z15S, Z18S), eller '
+             'någon av ENERGI-Z14S, V48-B09 och V48-B09-SVAR, som saknar startdatum eller gäller före 2027-04-01',
+             [p['id'] for p in ut if (p['flik'] == 'Marknadsfält energidelning' or p['id'] in v55_granskning.S19_OVRIGA)
+              and not p['giltig_fran'] >= '2027-04-01'])
+    # Bredare än listan ovan (granskare D, D-8): varje regelrad vars meddelande är en S19-variant.
+    kontroll('s19_meddelande_fore_2027_04_01', 'regelrad (INFO och PROV undantagna) vars meddelande är Z13S, Z14S, Z15S eller Z18S och '
+             'som saknar startdatum eller gäller före 2027-04-01',
+             [p['id'] for p in ut if p['sakerhet'] not in ('INFO', 'PROV') and re.fullmatch(r'Z1[3458]S', p['meddelande'])
+              and not p['giltig_fran'] >= '2027-04-01'])
+    VERSIONSSTRANG = re.compile(r'(?:PRODAT:D:97A|APERAK:D:96A):UN:E2SE6A')
+    kontroll('versionsval_26a_efter_overgang', 'regelrad (INFO och PROV undantagna) som gäller efter 2027-04-14 och säger "Välj 26.A r4", '
+             '"Gällande 26.A r4 för svensk el", eller har en versionssträng med E2SE6A i förväntat beteende utan att fältet nämner '
+             'E2SE7A eller 2027 (granskare D, D-1, D-3 och D-8)',
+             [p['id'] for p in ut if p['sakerhet'] not in ('INFO', 'PROV') and not (p['giltig_till'] and p['giltig_till'] <= '2027-04-14')
+              and (re.search(r'Välj 26\.A r4|Gällande 26\.A r4 för svensk el', radtext(p))
+                   or (VERSIONSSTRANG.search(p['forvantat_beteende']) and not re.search(r'E2SE7A|2027', p['forvantat_beteende'])))])
+    kontroll('utgava_27a_fore_2027_04_01', 'rad med utgava "27.A r1" som saknar startdatum eller gäller före 2027-04-01',
+             [p['id'] for p in ut if p['utgava'] == '27.A r1' and not p['giltig_fran'] >= '2027-04-01'])
+    kontroll('aktuell_profil_e2se6a_efter_overgang', 'regelrad (INFO och PROV undantagna) som gäller efter 2027-04-14 och anger E2SE6A '
+             'som aktuell profil ("Aktuell svensk elprofil E2SE6A", "E2SE6A i aktuell svensk elprofil", "Svensk elprofil E2SE6A" utan period)',
+             [p['id'] for p in ut if p['sakerhet'] not in ('INFO', 'PROV') and not (p['giltig_till'] and p['giltig_till'] <= '2027-04-14')
+              and re.search(r'Aktuell svensk elprofil E2SE6A|E2SE6A i aktuell svensk elprofil|[Ss]vensk elprofil E2SE6A(?! till| enligt 26\.A)', radtext(p))])
+    kontroll('m1_forbehall_i_alla_falt', 'fält med 242-formatfelet (negativt CONTRL) och ett annat fältavsteg med ERC, utan förbehållet '
+             'att syntaxfelet avvisar hela utbytet',
+             [p['id'] for p in ut if v55_granskning.m1_saknar_forbehall(p)])
+    kontroll('utilts_226_utan_felkod', 'UTILTS-rad för fält 226 som anger felkod för fältet (A904 226), trots att inga kontroller görs '
+             'av fältet (U 25.A-5 Bilaga 1, §3.6.12)',
+             [p['id'] for p in ut if p['falt'] == '226' and 'UTILTS' in p['meddelande'] and 'A904 226' in radtext(p)])
+    kontroll('z04a_260_tackt_fran_2027_04_01', 'fliken PRODAT 27A per undertyp saknar rad för fält 260 i Z04A någon dag från 2027-04-01 '
+             '(perioderna ska ansluta utan lucka eller överlapp)',
+             [] if [(p['giltig_fran'], p['giltig_till']) for p in ut if p['id'].startswith('P27-PF-Z04A-260')
+                    and not p['id'].endswith(('-SVAR', '-LUCKA', '-GRIDEX'))] == [('2027-07-01', ''), ('2027-04-01', '2027-06-30')]
+             else ['P27-PF-Z04A-260'])
+    # Rader som negationsfiltret i ingen_kontroll_och_erc_41_42 undantar: varje omnämnande av ERC 41/42 ska vara ett av de
+    # kända förbuden ("får inte ge ERC 41", "utan ERC 41"). Ett nytt slags undantag ger fel i stället för att passera tyst.
+    KANT_FORBUD = re.compile(r'(?:får inte ge|utan) ERC 41\b')
+    RX_41_42 = re.compile(r'ERC\s*(?:=\s*)?4[12]\b|\b4[12]/(?:\d{3}|<)')
+    undantag_41_42 = []
+    okanda_undantag = []
+    for p in ut:
+        t = radtext(p)
+        if not re.search(r'ingen kontroll', t, re.I) or not RX_41_42.search(t) or positiv_41_42(t):
+            continue
+        undantag_41_42.append(p['id'])
+        if any(not KANT_FORBUD.search(t[max(0, m.start() - 20):m.end()]) for m in RX_41_42.finditer(t)):
+            okanda_undantag.append(p['id'])
+    kontroll('ingen_kontroll_undantag_kanda', 'rad med "ingen kontroll" där ERC 41/42 nämns negerat på annat sätt än de kända förbuden '
+             '("får inte ge ERC 41", "utan ERC 41")', okanda_undantag)
+    bedomda = {i for i, _, _ in R.get('bedomning_26a')}
+
     # Diagnostik (inte krav): 26.A-citerade rader utan ID-utgåva och utan slutdatum
     diag_26a = [p['id'] for p in ut if p['utgava'] == '' and p['sakerhet'] not in ('INFO', 'PROV') and not p['giltig_till']
                 and re.search(r'26[.-]A|E2SE6A', p['kalla_dokument'] + ' ' + p['kalla_sida'])
                 and not re.search(r'27[.-]A|E2SE7A', p['kalla_dokument'] + ' ' + p['kalla_sida'] + ' ' + p['regel'])]
+
+    kontroll('bedomning_26a_fullstandig', 'rad utan 26.A-ID som citerar 26.A och saknar slutdatum men saknar bedömning i '
+             'BEDOMNING_26A_v55.tsv, eller bedömd rad som inte längre hör dit', sorted(set(diag_26a) ^ bedomda))
 
     alla_ok = all(not t for _, t in kontroller.values())
     if not alla_ok:

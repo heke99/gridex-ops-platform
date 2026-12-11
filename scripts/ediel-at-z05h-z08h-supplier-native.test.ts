@@ -18,11 +18,12 @@ vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>{
 vi.mock('nodemailer',()=>({default:{createTransport:()=>({sendMail:provider})}}))
 // No catalog, canonical, source, legal review, ACK or effect consumer is mocked.
 import {nativeSql as sql,literal,seedNormalSwitchNativeFixture,type NormalSwitchFixtureInput} from './helpers/ediel-h05h08-normal-switch-native-fixture'
-import {nationalRescissionNativeChain,nationalRescissionFixturePlan,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
+import {nationalRescissionNativeChain,nationalRescissionFixturePlan,declareNationalRescissionSocialServicesNotice,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
 import {createBilateralProdatGroundNativeFixture} from './helpers/ediel-bilateral-prodat-profile-native-fixture'
 import {seedOriginalMailboxNative} from './helpers/originalMailboxNative'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround,readBilateralProdatGroundArtifact,readBilateralProdatGroundScope,readBilateralProdatGroundBytes} from '@/lib/ediel/production/bilateralProdatProfileIntake'
 import {EDIEL_ACK_DEADLINE_MINUTES} from '@/lib/ediel/specRegistry'
+import {contrlNormalDeadlineMinutesAt,unbSenderInstant} from '@/lib/ediel/sla/createAckTimers'
 import {readSupplyRescissionScope,archiveSupplyRescission,reviewSupplyRescission,readSupplyRescissionBytes,readSupplyRescissionArtifact} from '@/lib/ediel/production/supplyRescissionIntake'
 import {prepareAndQueueSupplyRescissionZ08} from '@/lib/ediel/flows/prodatSupplyRescission'
 import {createInboundEdielMessage} from '@/lib/inbound-mail/inboundStatusUpdater'
@@ -447,12 +448,20 @@ it('public H05 reception commits the same supply/history and only its actual com
  const ackTimers=()=>sql<Array<{timer_type:string;due_at:string;payload:{receivedAt:string;anchorKind:string;anchorCertainty:string}}>>(`SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY timer_type),'[]') FROM public.ediel_sla_timers t WHERE t.company_id=${literal(f.companyId)} AND t.ediel_message_id=${literal(m.sourceId)}`)
  const timers=ackTimers(),receivedAt=Date.parse(m.source.message_received_at!)
  expect(Number.isFinite(receivedAt)).toBe(true)
- expect(timers.map(timer=>timer.timer_type).sort()).toEqual(['aperak_due','contrl_due'])
- for(const timer of timers){
+ // A-KVITTENSKLOCKOR (steg 8 del 2): beside contrl_due/aperak_due from ingress, the normal
+ // CONTRL clock (CONTRL-FRIST-3MIN from ingress) and the outer clock from the sender's UNB time.
+ expect(timers.map(timer=>timer.timer_type).sort()).toEqual(['aperak_due','contrl_due','contrl_normal_due','contrl_sender_due'])
+ for(const timer of timers.filter(t=>t.timer_type==='aperak_due'||t.timer_type==='contrl_due')){
   expect(timer.payload).toMatchObject({anchorKind:'local_ingress_at',anchorCertainty:'observed'})
   expect(Date.parse(timer.payload.receivedAt)).toBe(receivedAt)
   expect(Date.parse(timer.due_at)).toBe(receivedAt+f.ownEndAgreement.watches.incoming.minutes*60000)
  }
+ const normal=timers.find(t=>t.timer_type==='contrl_normal_due')!,outer=timers.find(t=>t.timer_type==='contrl_sender_due')!
+ expect(normal.payload).toMatchObject({anchorKind:'local_ingress_at',anchorCertainty:'observed'})
+ expect(Date.parse(normal.due_at)).toBe(receivedAt+contrlNormalDeadlineMinutesAt(m.source.message_received_at!)*60000)
+ const senderSentAt=unbSenderInstant(m.source.raw_payload);expect(senderSentAt).not.toBeNull()
+ expect(outer.payload).toMatchObject({anchorKind:'sender_unb_0017_0019',anchorCertainty:'declared'})
+ expect(Date.parse(outer.due_at)).toBe(Date.parse(senderSentAt!)+EDIEL_ACK_DEADLINE_MINUTES*60000)
  const receipt=sql<Row>(`SELECT to_jsonb(x) FROM gridex_bilateral_prodat.supply_effect_receipts x WHERE source_message_id=${literal(m.sourceId)}`)
  expect(receipt).toMatchObject({company_id:f.companyId,source_message_id:m.sourceId,environment:'test',payload_hash:hash(m.wire)})
  const grammarHash=sql<string>(`SELECT to_jsonb(a.scope->>'sourceGrammarHash') FROM gridex_bilateral_prodat.origins o JOIN gridex_bilateral_prodat.artifacts a ON a.id=o.artifact_id AND a.company_id=o.company_id WHERE o.ground_id=${literal(f.profileVersionId)} AND o.company_id=${literal(f.companyId)}`)
@@ -698,7 +707,17 @@ async function rejectPhysicalEnd(f:Awaited<ReturnType<typeof hEndGround>>,raw:st
  }
  expect(provider).toHaveBeenCalledTimes(calls)
 }
-for(const field of [...h05Required,'UD','IT'])it('public H05 refuses missing physical '+field+' without end, billing, history or positive business ACK',async()=>{
+// PRODAT-MOTT-313-KRAV (P 26.A r4 §2.6 s. 44, V2-313, aktiv): an omitted 313 in a received
+// PRODAT Z05 is no error, so 313 is asserted separately as accepted field-wise.
+it('public H05 without 313 (kvittensbegäran) has no field error on receipt',async()=>{
+ const f=await hEndGround(),valid=wire(f,'Z05',endBody(f,'Z25',f.li))
+ const control=await accepted(f,valid),raw=omitSupplyEndField(wire(f,'Z05',endBody(f,'Z25',f.li)),'313'),tokens=tokenizeEdifact(raw)
+ expect(raw).not.toBe(valid)
+ const typed=validateCanonicalPolicyFields({policy:control.decision.policy!,rawPayload:raw,rawSegments:tokens.segments.map(x=>x.raw),una:tokens.una})
+ expect(typed.filter(x=>x.blocking||x.severity==='error'),JSON.stringify(typed)).toEqual([])
+ expect(typed.some(x=>x.prodatDiagnostic?.kind==='field'&&x.prodatDiagnostic.fieldNumber==='313')).toBe(false)
+},120000)
+for(const field of [...h05Required.filter(required=>required!=='313'),'UD','IT'])it('public H05 refuses missing physical '+field+' without end, billing, history or positive business ACK',async()=>{
  const f=await hEndGround(),valid=wire(f,'Z05',endBody(f,'Z25',f.li))
  const control=await accepted(f,valid)
  expect(control.decision.functionalDecision).toBe('accepted')
@@ -727,7 +746,7 @@ async function nationalArtifact(input:Pick<NormalSwitchFixtureInput,'bindingMont
  const bytes=Buffer.from('SYNTHETIC LEGAL ORIGINAL: actual prerequisites completed; requested own contract rescission. NOT REAL LEGAL CLAIM.'),source={bytesBase64:bytes.toString('base64'),mimeType:'text/plain' as const,reference:'SYNTHETIC NATIONAL RESCISSION ORIGINAL',version:'1'},keyId=randomUUID(),representationId=randomUUID(),key=Buffer.from('SYNTHETIC national rescission issuer configured native fixture only'),dso=sql<string>(`SELECT to_jsonb(actor_id) FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=${literal(f.receiver)} AND is_verified`)
  sql(`INSERT INTO gridex_supply_rescission.issuer_keys VALUES(${literal(keyId)},${literal(f.companyId)},'test','SYNTHETIC','DECLARED MECHANISM BOUNDARY NOT REAL LEGAL CLAIM',${literal('a'.repeat(64))},decode(${literal(key.toString('hex'))},'hex'),'2000-01-01','2100-01-01');INSERT INTO gridex_supply_rescission.issuer_representations VALUES(${literal(representationId)},${literal(f.companyId)},'test',${literal(keyId)},${literal(f.actorUserId)},${literal(dso)},${literal(f.gridAreaCode)},'SYNTHETIC REPRESENTATION',${literal('b'.repeat(64))},'2000-01-01','2100-01-01');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.reviewer)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key='ediel.supply_rescission.review';`)
  const issued=nationalEndPlan.issuedAt,payload=Buffer.from(JSON.stringify({format:'ediel_national_supply_rescission_receipt_v1',purpose:'national_prodat_z08h_legal_rescission',issuerCode:'SYNTHETIC',receiptId:randomUUID(),companyId:f.companyId,environment:'test',scope:scope.scope,sourceHash:createHash('sha256').update(bytes).digest('hex'),sourceReference:source.reference,sourceVersion:'1',legalCaseReference:'SYNTHETIC CASE',legalDecisionReference:'SYNTHETIC DECISION',legalPrerequisitesReference:'SYNTHETIC PREREQUISITES',legalPrerequisitesCompletedAt:nationalEndPlan.completedAt,issuedAt:issued,expiresAt:'2099-01-01T00:00:00Z'})),submission={...selector,source,issuerReceipt:{keyId,representationId,payloadBase64:payload.toString('base64'),signatureHex:createHmac('sha256',key).update(payload).digest('hex')}},artifact=await archiveSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,...submission}),review={sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve' as const,reason:'Independent review of actual synthetic original and completed legal prerequisites; no real legal approval',sourceClauseLocator:'Original sentence 1',sourceClauseQuote:'actual prerequisites completed; requested own contract rescission.'}
- expect(artifact.status,JSON.stringify(artifact)).toBe('archived');sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review}
+ expect(artifact.status,JSON.stringify(artifact)).toBe('archived');declareNationalRescissionSocialServicesNotice(f);sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review}
 }
 
 async function nationalOperation(separatePrincipals=false,input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'>={}){

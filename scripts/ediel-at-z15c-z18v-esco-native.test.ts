@@ -164,7 +164,8 @@ it('every required common/own/UD Z15C omission reaches its actual syntax/guide/f
  reportOmissionPhase('initial_processor_return')
  const before=market(f,a.permissionId);expect(before.permission.status).toBe('ended')
  const processingFailures:string[]=[]
- for(const field of permissionRequiredFields){
+ // ediel-defect: V2-313 — ett utelämnat 313 i ett mottaget Z15 är inget fel (PRODAT-MOTT-313-KRAV, steg 6c).
+ for(const field of permissionRequiredFields.filter(field=>field!=='313')){
   reportOmissionPhase('field_enter',field)
   if(field==='202'){
    // A physical message without BGM code has no selectable guide. The actual

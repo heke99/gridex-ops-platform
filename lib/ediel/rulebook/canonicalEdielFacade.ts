@@ -1,6 +1,8 @@
 export {canonicalMessageCode,canonicalLogicalMessageCodeProjection} from '@/lib/ediel/core/messageIdentity'
 export {EDIFACT_MESSAGE_REFERENCE_CONSTRAINTS as canonicalEdifactMessageReferenceConstraints} from '@/lib/ediel/core/edifactReferenceConstraints'
 export { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/guideRegistry'
+/** PRODAT-versionerna (UNH/S009/0057) ur regelregistret, för segmentprofiler. */
+export { prodatAssociationCodes } from '@/lib/ediel/rulebook/guideRegistry'
 import {AUTHORITATIVE_EDIEL_GUIDES} from '@/lib/ediel/rulebook/guideRegistry'
 import {
   canonicalAckRequirements,
@@ -213,7 +215,7 @@ export function canonicalRegisteredEdielGuideScopes(){
  }))
 }
 
-import {PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
 export type CanonicalProdatBusinessProjectionField =
   | 'END_USER_GROUP' | 'INSTALLATION_GROUP' | '319' | '249' | '261' | '306' | '212'
   | '213' | '214' | '216' | '217' | '218' | '222' | '224' | '242' | '254' | '259' | '260' | '262' | '508'

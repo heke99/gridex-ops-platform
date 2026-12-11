@@ -26,6 +26,8 @@ export async function signContractAction(formData: FormData) {
       userAgent,
       powerOfAttorneyAccepted: formData.get('power_of_attorney_accepted') === 'yes',
       powerOfAttorneyTermsVersion: String(formData.get('power_of_attorney_terms_version') ?? ''),
+      dynamicPriceConsentAccepted: formData.get('dynamic_price_consent') === 'yes',
+      dynamicPriceRiskVersion: String(formData.get('dynamic_price_risk_version') ?? ''),
     })
   } catch (error) {
     unstable_rethrow(error)

@@ -1,3 +1,4 @@
+// ediel-s4: IMAP-arkivering sker bara efter durabel lagring och Seen
 // finding: OPS-1711-52
 // Sim finding 20261029-3f1a8ab1/claude-track3/001: pollEdielMailbox ran
 // messageFlagsAdd inside `for await (client.fetch(...))`. ImapFlow forbids IMAP
@@ -10,6 +11,7 @@ import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry } from '@/lib/inbound
 
 type Msg = { uid: number; seen: boolean; failStore?: boolean }
 const io = vi.hoisted(() => ({
+  archived: [] as number[],
   messages: [] as Msg[],
   metadata: {} as Record<string, unknown>,
   heldTechnical: new Set<number>(),
@@ -71,6 +73,10 @@ vi.mock('imapflow', async () => { const { EventEmitter } = await import('node:ev
     const m = io.messages.find(x => x.uid === uid); if (m) m.seen = true
     return true
   }
+  // Steg 4: archive after Seen. The fake records the move and keeps the message
+  // so the replay assertions below still see the same mailbox content.
+  async mailboxCreate() { this.guard('mailboxCreate'); return { created: true } }
+  async messageMove(uid: number) { this.guard('messageMove'); io.archived.push(uid); return { uidMap: new Map() } }
   async logout() { return undefined }
 } } })
 
@@ -136,7 +142,7 @@ beforeEach(() => {
   io.finishPoll.mockClear()
   io.messages = [1, 2, 3].map(uid => ({ uid, seen: false }))
   io.metadata={};io.heldReads=[];io.heldTechnical.clear();io.failHeldRead=false
-  io.fetchOpen = false; io.commandsDuringFetch = []; io.flagCalls = []; io.receipts.clear(); io.terminal.clear(); io.socketErrorOnFetch = false
+  io.fetchOpen = false; io.commandsDuringFetch = []; io.flagCalls = []; io.archived = []; io.receipts.clear(); io.terminal.clear(); io.socketErrorOnFetch = false
 })
 
 describe('pollEdielMailbox IMAP fetch backpressure', () => {
@@ -146,11 +152,13 @@ describe('pollEdielMailbox IMAP fetch backpressure', () => {
     expect(r.errors).toEqual([])
     expect(r).toMatchObject({ fetched: 3, unseenFetched: 3, stored: 3 })
     expect(io.flagCalls).toEqual([])
+    expect(io.archived).toEqual([])
     io.terminal=new Set([1,2,3])
     const replay=await pollEdielMailbox({ mailbox })
     expect(replay).toMatchObject({ fetched:3,stored:0,deduped:3,errors:[] })
     expect(io.commandsDuringFetch).toEqual([])
     expect(io.flagCalls).toEqual([1, 2, 3])
+    expect(io.archived).toEqual([1, 2, 3])
     expect(io.messages.every(m => m.seen)).toBe(true)
   })
 
@@ -174,6 +182,7 @@ describe('pollEdielMailbox IMAP fetch backpressure', () => {
       errorMessage: 'imap_storage_sqlstate_XX000',
     })
     expect(io.flagCalls).toEqual([1, 3])
+    expect(io.archived).toEqual([1, 3])
   })
 
   it('honours maxMessages and the seen-recent pass without commands inside FETCH', async () => {

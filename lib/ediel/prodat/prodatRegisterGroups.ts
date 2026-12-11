@@ -1,7 +1,7 @@
 import { segmentComposite, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
 import { prodatRegisterFieldState, prodatRegisterLocalSegments, prodatRegisterTokens, type ProdatRegisterSegment } from '@/lib/ediel/prodat/prodatRegisterFields'
-import { prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 export type ProdatRegisterProblem = { fieldNumber: string; lineIndex: number; segmentIndex: number; reason: string }
 export type ProdatRegisterGroup = {

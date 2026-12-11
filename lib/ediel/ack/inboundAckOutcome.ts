@@ -1,4 +1,5 @@
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
+import { CANONICAL_ACK_GUIDE_CONSTRAINTS } from '@/lib/ediel/rulebook/ackGuidePolicy'
 
 export type CanonicalInboundAckFamily = 'APERAK' | 'CONTRL'
 export type CanonicalInboundAckOutcome = 'positive' | 'negative' | 'invalid' | 'not_ack'
@@ -121,6 +122,15 @@ export function classifyCanonicalInboundAck(
         code: null,
         reason: 'prodat_aperak_erc_missing',
       }
+    }
+
+    // G2-D-ACK-ERC-KATALOG: only the guide's ERC catalogue (P 26.A Bilaga 4)
+    // carries a result. Any other code is an invalid APERAK, held for review,
+    // never a rejection of the own original.
+    const catalogue: readonly string[] = CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT.allowedErc
+    const outside = ercCodes.filter((code) => !catalogue.includes(code))
+    if (outside.length) {
+      return { family: 'APERAK', profile, outcome: 'invalid', code: ercCodes.join(','), reason: `prodat_aperak_erc_outside_catalogue:${outside.join(',')}` }
     }
 
     if (functionCode === '27') {

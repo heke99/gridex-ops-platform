@@ -43,6 +43,12 @@ for(const status of statuses)for(const field of required)it(`${status} N require
  expect([control.syntaxDecision,control.applicationDecision]).toEqual(['accepted','accepted'])
  source.raw_payload=omitPermissionField(source.raw_payload!,field)
  const decision=resolveCanonicalRuntimeDecision(source)
+ // ediel-defect: V2-313 — utelämnad 313 är inget fel (T 24.A r7 §2.2; registerregeln PRODAT-MOTT-313-KRAV).
+ if(field==='313'){
+  expect(decision.applicationDecision).toBe('accepted')
+  expect(decision.issues.filter(i=>i.prodatDiagnostic?.kind==='field'&&i.prodatDiagnostic.fieldNumber==='313')).toEqual([])
+  return
+ }
  if(['207','208'].includes(field)){
   expect(decision.syntaxDecision).toBe('rejected')
   expect(decision.applicationDecision).toBe('not_applicable')

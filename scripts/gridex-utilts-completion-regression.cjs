@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Batch 7 regression: UTILTS completion (support registry + reason engine + no hardcoded test env).
+// Batch 7 regression: UTILTS completion (support registry + no hardcoded test env).
 const fs = require('fs')
 const path = require('path')
 const root = process.cwd()
@@ -7,7 +7,6 @@ function read(file) { return fs.readFileSync(path.join(root, file), 'utf8') }
 function assert(ok, msg) { if (!ok) { console.error(`\u2717 ${msg}`); process.exitCode = 1 } else console.log(`\u2713 ${msg}`) }
 
 const registry = read('lib/ediel/utilts/utiltsMessageSupportRegistry.ts')
-const reason = read('lib/ediel/utilts/utiltsErrorReason.ts')
 const utilts = read('lib/ediel/utilts.ts')
 const flow = read('lib/ediel/flows/utiltsDataRequest.ts')
 const engine = read('lib/ediel/intent/intentEngine.ts')
@@ -21,11 +20,9 @@ assert(registry.includes('export function resolveUtiltsSupportStatus') && regist
 assert(registry.includes("'unsupported'") && registry.includes("? 'manual_review'"), 'unknown UTILTS codes resolve to manual_review/unsupported (no partial unknown)')
 assert(registry.includes('export function verifyUtiltsRegistryConsistency'), 'registry exposes consistency verifier')
 
-// Reason engine maps actual reason, identity before period/quantity
-assert(reason.includes('export function resolveUtiltsError'), 'reason engine exposes resolveUtiltsError')
-assert(reason.includes('unknown_facility_or_metering_point') && reason.includes('wrong_grid_area') && reason.includes('wrong_observation_count'), 'reason engine covers required reasons')
-assert(reason.indexOf('unknown_facility_or_metering_point') < reason.indexOf('wrong_period'), 'identity/object reasons evaluated before period/quantity reasons')
-assert(reason.includes('INCORRECT_METERING_POINT_ID') && reason.includes('INCORRECT_GRID_AREA_ID'), 'reason engine maps to canonical error keys')
+// UTILTS-felkoder kommer ur regelregistret (lib/ediel/utilts/registerKontroll.ts); den
+// tidigare egna orsaksmotorn (utiltsErrorReason.ts) är borttagen.
+assert(!fs.existsSync(path.join(root, 'lib/ediel/utilts/utiltsErrorReason.ts')), 'no separate UTILTS reason engine outside the rule registry')
 
 // No hardcoded test env/flag in the UTILTS production outbound path
 assert(!/environment: 'test'/.test(utilts), "buildUtiltsOutboundDraft no longer hardcodes environment: 'test'")

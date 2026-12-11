@@ -9,7 +9,8 @@ import { watchGridTerminationNotices } from "@/lib/customer-contracts/terminatio
 
 
 import type { InboundEngineRunResult } from './edielMailboxPoller.part-1'
-import { NO_ACTIVE_EDIEL_MAILBOX_ERROR, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
+import { decideInboundEnvironmentGate } from "@/lib/ediel/inbound/environmentGate"
+import { NO_ACTIVE_EDIEL_MAILBOX_ERROR, edielMailboxLeaseMs, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
 import { ensureDiagnosticEdielMessagesForInboundEmails, listEdielMessageIdsForInboundEmails, listRecentParsedInboundEmailIds, logInboundPollRun, mapWithConcurrency, pollEdielMailbox, processQueuedInboundProcessingJobs } from './edielMailboxPoller.part-2'
 
 export async function runInboundEdielMailEngine(
@@ -34,18 +35,25 @@ export async function runInboundEdielMailEngine(
     createDiagnosticMessagesForUnresolved?: boolean;
     resumeDurableE66?: boolean;
     resumeDurableE66RequestRetry?: boolean;
+    /** Native proof harness only; see lib/ediel/inbound/environmentGate.ts. */
+    allowTestEnvironmentBusinessEffects?: boolean;
   } = {},
 ): Promise<InboundEngineRunResult> {
   const environment = normalizeEnvironment(input.environment);
   if (input.environment != null && environment === null) {
     throw new Error("inbound_processing_environment_invalid");
   }
-  const durableScope = input.resumeDurableE66 && environment && input.actorUserId
+  if (input.resumeDurableE66 && !(environment && input.actorUserId)) throw new Error("inbound_e66_scope_required");
+  if (input.resumeDurableE66RequestRetry && !(environment && input.actorUserId)) throw new Error("e66_scheduled_request_scope_required");
+  // Miljöspärren: den beständiga E66-körningen och E66-omförsöken är
+  // affärseffekter och körs aldrig för testmiljöns brevlåda.
+  const businessRuntimeAllowed = decideInboundEnvironmentGate(environment, {
+    allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects,
+  }) === null;
+  const durableScope = input.resumeDurableE66 && businessRuntimeAllowed && environment && input.actorUserId
     ? { environment, actorUserId: input.actorUserId } : null;
-  if (input.resumeDurableE66 && !durableScope) throw new Error("inbound_e66_scope_required");
-  const requestRetryScope = input.resumeDurableE66RequestRetry && environment && input.actorUserId
+  const requestRetryScope = input.resumeDurableE66RequestRetry && businessRuntimeAllowed && environment && input.actorUserId
     ? { environment, actorUserId: input.actorUserId } : null;
-  if (input.resumeDurableE66RequestRetry && !requestRetryScope) throw new Error("e66_scheduled_request_scope_required");
   const durableRuntime = durableScope ? await import("@/lib/inbound-mail/runDurableE66") : null;
   const startedAt = nowIso();
   const workerId = input.workerId ?? `inbound-mail-engine-${startedAt}`;
@@ -65,13 +73,7 @@ export async function runInboundEdielMailEngine(
     );
   }
 
-  const eligibilityOptions = {
-    force,
-    includeLockedOlderThanMinutes: envInt(
-      "EDIEL_INBOUND_STALE_MAILBOX_LOCK_MINUTES",
-      30,
-    ),
-  };
+  const eligibilityOptions = { force, leaseMs: edielMailboxLeaseMs() };
   const { selected: mailboxes, due: dueMailboxes, skippedLocked, skippedNotDue } = selectDueEdielMailboxes(
     configuredMailboxes,
     eligibilityOptions,
@@ -103,6 +105,7 @@ export async function runInboundEdielMailEngine(
     limit: input.processLimit ?? envInt("EDIEL_INBOUND_PROCESS_LIMIT", 50),
     actorUserId: input.actorUserId ?? null,
     ...(durableRuntime ? { completeE66Classification: durableRuntime.completeE66Classification } : {}),
+    allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects === true,
   });
   const overdueTasks = await createInboundOverdueTasks();
   // BRP-bortfall (BRP-BORTFALL-FRIST): stänger återställda bortfall och larmar
@@ -202,7 +205,7 @@ export async function runInboundEdielMailEngine(
             return { edielMessageId, status: "processed" as const };
           } catch (error) {
             if (error instanceof E66RequestDeferred) return { edielMessageId, status: "deferred" as const };
-            return { edielMessageId, status: "failed" as const, error: error instanceof Error ? error.message : "Okänt fel" };
+            return { edielMessageId, status: "failed" as const, error: describeAutoProcessError(error) };
           }
         },
       );
@@ -227,7 +230,7 @@ export async function runInboundEdielMailEngine(
       limit: envInt("CUSTOMER_OPERATION_JOB_PROCESS_LIMIT", 20),
     });
   } catch (error) {
-    autoProcessErrors.push(`customer-operations: ${error instanceof Error ? error.message : "Okänt fel"}`);
+    autoProcessErrors.push(`customer-operations: ${describeAutoProcessError(error)}`);
   }
 
   const fetchedMessages = results.reduce((sum, item) => sum + item.fetched, 0);
@@ -283,4 +286,11 @@ export async function runInboundEdielMailEngine(
 
   await logInboundPollRun(result, input.environment ?? null, markSeen).catch(() => null);
   return result;
+}
+
+// PostgREST/RPC errors are plain objects, not Error instances; keep their message for the operator.
+export function describeAutoProcessError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  const message = error && typeof error === "object" ? (error as { message?: unknown }).message : null;
+  return typeof message === "string" && message.trim() ? message : "Okänt fel";
 }

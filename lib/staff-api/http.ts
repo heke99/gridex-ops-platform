@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { canonicalApiError } from '@/lib/api/apiError'
+import { validClientRequestId } from '@/lib/api/requestId'
 import { assertPublicResponsePayload } from '@/lib/api/publicPayloadSafety'
 import { ApiInputError, IdempotentWriteCompletionUncertainError } from '@/lib/api/strictRequest'
 import { currentIntegrationApiResponseContext, logIntegrationApiRequest } from '@/lib/integrations/apiAuth'
@@ -12,12 +13,11 @@ import { bindAuthenticatedApiResponseProfile, withApiContractRepresentation } fr
 
 /** One server-issued request id per Staff call, shared by body, header, error and request log. */
 const staffRequestId = new AsyncLocalStorage<string>()
-const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/
 function currentStaffRequestId(): string { return staffRequestId.getStore() ?? randomUUID() }
 /** Client-supplied x-request-id is kept as a separate, validated correlation value only. */
 function clientRequestId(request: NextRequest): Record<string, string> {
-  const value = request.headers.get('x-request-id')
-  return value !== null && CLIENT_REQUEST_ID.test(value) ? { client_request_id: value } : {}
+  const value = validClientRequestId(request.headers)
+  return value !== null ? { client_request_id: value } : {}
 }
 
 const STAFF_USER_FIELDS = new Set(['user_id', 'assignee_user_id', 'author_user_id'])
@@ -68,7 +68,7 @@ export function staffApiError(error: unknown): Response {
     code: known ? error.code : 'internal_error', message: known ? error.message : 'The request could not be completed.',
     requestId: currentStaffRequestId(), field: known ? error.field ?? undefined : undefined,
     // The write may be saved: the only safe recovery is a retry with the same key and body.
-    retryable: error instanceof IdempotentWriteCompletionUncertainError,
+    retryable: error instanceof IdempotentWriteCompletionUncertainError || (error instanceof ApiInputError && error.retryable),
   }), { status: known ? error.status : 500 })
 }
 

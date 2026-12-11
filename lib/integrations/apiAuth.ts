@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { after, type NextRequest } from 'next/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { hashIntegrationApiSecret } from '@/lib/integrations/apiClientSecrets'
@@ -49,12 +50,24 @@ export type IntegrationScopeRequirement =
 export type IntegrationApiResponseContext = {
   rateLimit?: IntegrationApiRateLimit
   retryAfterSeconds?: number
+  /** Server-issued id already written to the request log; the JSON response must reuse it. */
+  requestId?: string
 }
 
 const integrationApiResponseContext = new AsyncLocalStorage<IntegrationApiResponseContext>()
 
 export function currentIntegrationApiResponseContext(): IntegrationApiResponseContext | null {
   return integrationApiResponseContext.getStore() ?? null
+}
+
+/**
+ * Binds the server-issued request id to the current request's response context so the JSON
+ * response returns the id that was logged. Must be called synchronously (before any await).
+ */
+export function bindIntegrationApiResponseRequestId(requestId: string) {
+  const store = integrationApiResponseContext.getStore()
+  if (store) store.requestId = requestId
+  else integrationApiResponseContext.enterWith({ requestId })
 }
 
 export type IntegrationApiAuthResult =
@@ -481,7 +494,8 @@ async function resolveIntegrationApiAccess(
     companyId: client.company_id,
     clientId: client.id,
     scopes: [...expandIntegrationApiScopes(client.scopes ?? [])],
-    correlationId: request.headers.get('x-request-id'),
+    // Only a validated client value may become the echoed correlation id (AUD-API-2026-12-02).
+    correlationId: clientOrServerRequestId(request.headers),
   })
 
   return { ok: true, client, context, rateLimit }
@@ -543,7 +557,7 @@ export async function logIntegrationApiRequest(input: {
   const payload = {
     company_id: input.client?.company_id ?? null,
     api_client_id: input.client?.id ?? null,
-    request_id: input.requestId ?? input.request.headers.get('x-request-id'),
+    request_id: input.requestId ?? clientOrServerRequestId(input.request.headers),
     method: input.request.method,
     route: input.request.nextUrl.pathname,
     status_code: input.statusCode,

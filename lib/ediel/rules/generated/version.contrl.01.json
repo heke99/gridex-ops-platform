@@ -1,0 +1,3 @@
+{"familj":["CONTRL"],"kategori":"version","schema":"gridex-ediel-rules-compact-v1","regler":[
+{"b":"Svensk UNH/UCI/UNT-profil. Knyt resultat till UNB-part och kontrollreferens. 0083 1 betyder godkänt och 4 avvisat på den svenska UCI-nivån.","g":"CONTRL – Per utbyte ⇒ Mät mottagningstid oberoende av kö- eller DB-tid.","i":"V09","m":["CONTRL"],"p":[{"a":{"falt":"X"},"d":"T 24.A r7","m":["V09"],"s":"KÄLLA"}],"s":"validering"}
+]}

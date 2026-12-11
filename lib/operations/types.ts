@@ -48,6 +48,7 @@ export type PowerOfAttorneyRow = {
   signed_at: string | null;
   valid_from: string | null;
   valid_to: string | null;
+  revoked_at?: string | null;
   document_path: string | null;
   reference: string | null;
   notes: string | null;

@@ -70,6 +70,9 @@ export function resolveUtiltsFieldConditions(input:{policy:UtiltsFieldMatrixPoli
   const physical=observeUtiltsFieldScopes(input.rawPayload)
   const bySemantic=(key:string)=>rules.find(r=>r.semanticKey===key)
   function apply(row:SelectedUtiltsFieldRule,scope:UtiltsPhysicalScope,requirement:UtiltsConditionDecision['requirement'],basis:UtiltsConditionDecision['basis'],product?:Extract<UtiltsProductResolution,{kind:'qualified'}>,parentSegmentIndex?:number,expected?:string) {
+    // Ett fält som inte används i typen (X) godtas vid mottagning: extra information ger
+    // ingen negativ APERAK (T 24.A r7 §7.5 s. 37; fel-ID F-OANVANT-X). Vid sändning gäller X.
+    if(row.requirement==='X'&&input.policy.direction==='inbound')return
     // Published X cannot be relaxed by a catalogue or a dependent condition.
     if(row.requirement==='X') {requirement='forbidden';basis='published_matrix';product=undefined}
     const decision:UtiltsConditionDecision={...identity(scope),fieldNo:row.fieldNo,semanticKey:row.semanticKey,ruleKey:row.ruleKey,requirement,basis,sourceSha256:row.sourceSha256,...(product?{catalogueRows:product.rows.map(r=>r.row),catalogueSha256:UTILTS_TSP_SOURCE.sha256}:{}),...(parentSegmentIndex!==undefined?{parentSegmentIndex}:{})}

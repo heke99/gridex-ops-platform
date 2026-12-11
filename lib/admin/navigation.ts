@@ -95,6 +95,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'data_quality', label: 'Datakvalitet', href: '/admin/data-quality', description: 'Saknade uppgifter och kompletteringar', pageKey: 'operations.integrity' },
       { key: 'energy_sharing', label: 'Energidelning', href: '/admin/ediel/energy-sharing', description: 'Anmälan, granskning, komplettering och bekräftelse', requiredPermissions: ['ediel.energy_sharing.manage'] },
       { key: 'transport_exception_alarms', label: 'Larm vid överföring', href: '/admin/ediel/transport-exception-alarms', description: 'Reservförfarande vid saknat certifikat eller spärrlista', requiredPermissions: ['communication.write'] },
+      { key: 'certificate_trust', label: 'Förtroende och CRL', href: '/admin/ediel/certificate-trust', description: 'Förtroendeutgåvor med fyra ögon, CRL-larm och klartextlarm', requiredPermissions: ['communication.write'] },
     ],
   },
   {
@@ -163,6 +164,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'customer_applications', label: 'Nya webbansökningar', href: '/admin/website-applications', description: 'Kundansökningar från hemsida och API', pageKey: 'customers.list' },
       { key: 'customers.intake', label: 'Kundintag', href: '/admin/customers/intake', description: 'Skapa kund, anläggning och fullmakt', pageKey: 'customers.intake' },
       { key: 'contracts', label: 'Avtal', href: '/admin/contracts', description: 'Avtalskatalog och kampanjer', pageKey: 'contracts.catalog' },
+      { key: 'contracts.villkorsandring', label: 'Villkorsändring', href: '/admin/contracts/villkorsandring', description: 'Ändrade avtalsvillkor med underrättelse till kunderna', pageKey: 'contracts.catalog' },
       { key: 'portfolio', label: 'Portfölj', href: '/admin/pricing/portfolio-settlements', description: 'Månadspris per tenant, portfölj och elområde', pageKey: 'pricing.engine', platformOnly: true, requiredRoles: ['super_admin'] },
       { key: 'pricing', label: 'Prismotor', href: '/admin/pricing', description: 'Påslag, avgifter och komponentregler', pageKey: 'pricing.engine', platformOnly: true },
     ],
@@ -203,6 +205,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'ediel.customer_record_retention', label: 'Klassbunden gallring', href: '/retention/customer-records', description: 'Separata gallringsunderlag för kundens uppgiftsklasser', requiredPermissions: ['ediel.retention.submit'] },
       { key: 'ediel.agt', label: 'Aktörstester', href: '/admin/ediel/agt', description: 'AGT-status och testpaket', pageKey: 'platform.actor_testing', platformOnly: true },
       { key: 'ediel.ombud', label: 'Ombud och avtal', href: '/admin/ediel/ombud', description: 'EDI-avtal, mandat per roll och Svk-godkännande', pageKey: 'platform.actor_testing', platformOnly: true },
+      { key: 'ediel.ny_elhandlare', label: 'Ny elhandlare bakom ombud', href: '/admin/ediel/ny-elhandlare', description: 'Lägg upp en elhandlare som företräds av ombud', pageKey: 'platform.actor_testing', platformOnly: true },
     ],
   },
   {

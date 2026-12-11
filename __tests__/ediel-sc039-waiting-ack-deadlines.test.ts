@@ -156,10 +156,14 @@ const analyze = (message: EdielMessageRow) => analyzeEdielProcessingPipeline({ a
 function assertWaiting(result: Awaited<ReturnType<typeof analyze>>) {
   expect(result.businessMatch).toMatchObject({ confidence: 'low', candidates: [], processId: null })
   expect(result.manualReviewReason).toBe('business_match_low_confidence')
-  expect(result.canAutoSendBusinessAck).toBe(false)
+  expect(result).not.toHaveProperty('canAutoSendBusinessAck')
   expect([...io.runs.values()].at(-1)).toMatchObject({ status: 'manual_review' })
 }
-function assertDeadlineRows(rows: TimerRow[], message: EdielMessageRow, anchor: string, certainty: 'observed' | 'uncertain') {
+function assertDeadlineRows(all: TimerRow[], message: EdielMessageRow, anchor: string, certainty: 'observed' | 'uncertain') {
+  // Steg 8 (A-KVITTENSKLOCKOR): the 3-minute normal CONTRL clock exists only with an observed ingress;
+  // the sender clock follows the UNB time. Both are their own rows beside the modeled 30-minute deadlines.
+  expect(all.some(row => row.timer_type === 'contrl_normal_due')).toBe(certainty === 'observed')
+  const rows = all.filter(row => row.timer_type === 'contrl_due' || row.timer_type === 'aperak_due')
   expect(rows.map(row => row.timer_type)).toEqual(['contrl_due', 'aperak_due'])
   for (const row of rows) expect(row).toMatchObject({
     company_id: company, ediel_message_id: message.id, status: 'open',
@@ -176,15 +180,16 @@ describe('unresolved Z04C pipeline preserves modeled ACK deadlines during intern
     expect(validateEdifactSyntax(message)).toMatchObject({ ok: true, grammarQualification: 'qualified' })
     const result = await analyze(message)
     expect(result.canonical).toMatchObject({ family: 'PRODAT', messageCode: 'Z04', subtype: 'Z24' })
-    expect(result.decision?.applicationErrors).toEqual([])
+    // Steg 8: no shadow decision in the pipeline.
+    expect(result).not.toHaveProperty('decision')
     assertWaiting(result)
     assertDeadlineRows(storedTimers(), message, received, 'observed')
     expect(new Set(io.reads.map(read => read.table))).toEqual(lookupTables)
     for (const read of io.reads) assertDeadlineRows(read.timers, message, received, 'observed')
     expect(io.order.indexOf('timers_persisted')).toBeLessThan(io.order.findIndex(item => item.startsWith('lookup:')))
     expect(io.order.indexOf('timers_persisted')).toBeLessThan(io.order.indexOf('run_manual_review'))
-    expect(io.traces).toHaveLength(1)
-    expect(io.traces[0]).toMatchObject({ source_message_id: message.id, can_auto_send: false })
+    // Steg 8: no decision trace is written.
+    expect(io.traces).toHaveLength(0)
     expect(io.events.at(-1)).toMatchObject({ eventType: 'validated', eventStatus: 'warning' })
     expect(message).toEqual(original)
   })
@@ -233,7 +238,7 @@ describe('unresolved Z04C pipeline preserves modeled ACK deadlines during intern
 
   it('keeps required technical CONTRL for APERAK but creates no application ACK timer', async () => {
     await analyze(constructedMessage({ message_family: 'APERAK', message_code: 'APERAK', raw_payload: null }))
-    expect(storedTimers().map(row => row.timer_type)).toEqual(['contrl_due'])
+    expect(storedTimers().map(row => row.timer_type)).toEqual(['contrl_due', 'contrl_normal_due'])
   })
 
   it('creates no timers for an outbound message even with no usable receipt anchor', async () => {

@@ -1,4 +1,5 @@
 import { renderProdat } from '@/lib/ediel/prodat/engine'
+import { permissionEndDayBoundary } from '@/lib/ediel/prodat/dayBoundary327'
 import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 import { resolveSwedishProdatCustomerIdentity } from '@/lib/ediel/prodat/customerIdentity'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -68,7 +69,7 @@ export async function buildServicePermissionDraft(input: {
         installationDirection: b.code === 'Z13' ? 'E19' : null,
         permissionEndReason: b.code === 'Z18' ? b.terminationReason : null,
         permissionId: b.code === 'Z18' ? object.permissionId : null,
-        permissionEndDate: b.code === 'Z18' ? object.permissionEnd : null,
+        permissionEndDate: b.code === 'Z18' ? permissionEndDayBoundary(object.permissionEnd) : null,
         powerOfAttorneyReference: b.code === 'Z13' ? text(b.agreementReference) : null,
         dependentConditionFacts: reportingFacts ? {market:'electricity',reportingPermission:reportingFacts} : {market:'electricity'},
       } })

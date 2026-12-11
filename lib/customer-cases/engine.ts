@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 import { createEdielMessage } from '@/lib/ediel/db'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { buildEdifactEnvelope } from '@/lib/ediel/messages'
@@ -6,7 +7,7 @@ import { deriveEdielAckDefaults } from '@/lib/ediel/core/ackPolicy'
 import { renderProdat26A } from '@/lib/ediel/prodat/engine'
 import type { ProdatLegacyAdapterContext } from '@/lib/ediel/prodat/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
-import { stockholmDayEndUtc } from '@/lib/time/stockholm'
+import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc, stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { withdrawalLastDay } from '@/lib/time/withdrawalDeadline'
 import {
   createLifecycleDecisionFromCase,
@@ -23,6 +24,8 @@ export type WithdrawalAssessmentInput = {
   withdrawalRequestedAt?: string | null
   deliveryStartAt?: string | null
   prodatSentAt?: string | null
+  /** Undertypen på det Z03 som återtas: L (leverantörsbyte) eller LK (inflyttning). */
+  switchSubtype?: 'L' | 'LK' | null
   now?: Date
 }
 
@@ -40,17 +43,12 @@ export type WithdrawalAssessment = {
   breakFeeFlagged: boolean
 }
 
-function addDays(date: Date, days: number) {
-  const copy = new Date(date)
-  copy.setDate(copy.getDate() + days)
-  return copy
-}
 
 /**
  * Ångerfristen löper till och med slutet av den fjortonde svenska kalenderdagen
  * efter startdagen, flyttad till nästa vardag enligt lag (1930:173) – samma
  * kunddag som withdrawalLastDay visar. Databasens signeringsfunktioner sparar
- * i stället customer_contracts.withdrawal_deadline_at = accepted_at + interval '14 days'
+ * i stället customer_contracts.withdrawal_deadline_at = accepted_at plus fjorton dygn
  * (UTC). Den tidpunkten följer en annan regel och kan, när fristen korsar
  * sommar-/vintertidsomställning, infalla på en annan svensk kalenderdag.
  */
@@ -249,7 +247,8 @@ function buildCancellationProdatPayload(params: {
     receiverSubAddress: params.sourceMessage.receiver_sub_address,
     applicationReference: params.sourceMessage.application_reference ?? '23-DDQ-PRODAT',
     testFlag: params.sourceMessage.test_flag === 0 ? 0 : 1,
-    messageTypeToken: `PRODAT:D:97A:UN:${params.sourceMessage.message_version === '25A' ? 'E2SE5A' : 'E2SE6A'}`,
+    // Versionen som gäller när meddelandet sänds (T 24.A r7 §1.4), vald av den kanoniska renderaren ur registret.
+    messageTypeToken: prodatMessageTypeToken(rendered.diagnostics.selectedVersion),
     segments: rendered.segments,
   })
 
@@ -285,8 +284,19 @@ export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAs
   const distanceAgreement = Boolean(input.isDistanceAgreement) || isDistanceChannel(input.agreementChannel)
   const deadline = isWithdrawal && distanceAgreement && infoDate ? stockholmWithdrawalDeadline(infoDate) : null
   const withdrawalPossible = Boolean(isWithdrawal && distanceAgreement && deadline && requestedAt.getTime() <= deadline.getTime())
-  const switchStopDeadline = deliveryStart ? addDays(deliveryStart, -4) : null
-  const switchCanBeStopped = Boolean(!deliveryStart || (switchStopDeadline && now.getTime() <= switchStopDeadline.getTime()))
+  // G2-Z03C-SPARR: återtaget (Z03C) skickas omedelbart; fristen (startdagen minus 4 för
+  // Z03L, startdagen för Z03LK) gäller så långt som möjligt (TF-05, V22-C-09). Bytet kan
+  // stoppas så länge återtaget kan verka: Z03L före leveransstart, Z03LK till och med
+  // startdagen (Stockholm).
+  const switchStopLimit = deliveryStart
+    ? input.switchSubtype === 'LK'
+      ? (() => {
+          const [year, month, day] = addCalendarDays(stockholmDateForInstant(deliveryStart), 1).split('-').map(Number)
+          return new Date(stockholmLocalToUtc({ year, month, day }).getTime() - 1)
+        })()
+      : new Date(deliveryStart.getTime() - 1)
+    : null
+  const switchCanBeStopped = Boolean(!deliveryStart || (switchStopLimit && now.getTime() <= switchStopLimit.getTime()))
 
   if (!isWithdrawal) {
     return {

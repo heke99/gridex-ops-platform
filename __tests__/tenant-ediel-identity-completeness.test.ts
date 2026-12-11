@@ -27,7 +27,7 @@ function delegatedRegistryRecipient() {
  expect(actor.edielId).toBe('62110')
  expect(route).toMatchObject({partyId:'62110',interchangePartyId:'82150',isVerified:false,status:'needs_review'})
  io.rows.tenant_actor_identifiers[0].identifier_value=actor.edielId
- io.rows.tenant_counterparty_relations=[{company_id:input.companyId,environment:input.environment,id:'explicit-mandate',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,valid_from:'2026-01-01T00:00:00Z',valid_to:null}]
+ io.rows.tenant_counterparty_relations=[{company_id:input.companyId,environment:input.environment,id:'explicit-mandate',counterparty_actor_id:'agent',relation_type:'ediel_transport_agent',is_enabled:true,edi_agreement_reference:'EDI-2026-1',edi_agreement_signed_on:'2026-01-01',mandate_roles:['electricity_supplier'],svk_approved_on:'2026-01-02',valid_from:'2026-01-01T00:00:00Z',valid_to:null}]
  io.rows.platform_actor_identifiers=[{id:'transport-identifier',actor_id:'agent',identifier_type:'EdielId',identifier_value:route.interchangePartyId,valid_from:'2026-01-01',valid_to:null}]
  return {environment:input.environment,receiverEdielId:route.interchangePartyId,marketActorEdielId:route.partyId,messageFamily:route.messageFamily,messageCode:'Z04'}
 }

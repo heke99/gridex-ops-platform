@@ -146,6 +146,8 @@ it.each(['insert','update'])('actual platform save %s persists SMTP, actor and I
 })
 it('actual poll completion preserves its lease CAS and writes a real success timestamp', async () => {
   await repair()
+  // Steg 4: the lease heartbeat column is a later forward migration.
+  await port.db.exec('alter table public.ediel_mailboxes add column if not exists lock_heartbeat_at timestamptz')
   const claim = (await port.db.query<{id:string;locked_by:string;locked_at:string}>('select id,locked_by,locked_at::text from public.ediel_mailboxes')).rows[0]
   expect(await markMailboxPollFinished({claim,ok:true})).toBe(true)
   const row = (await port.db.query<{last_successful_poll_at:string;locked_by:null;locked_at:null}>('select last_successful_poll_at,locked_by,locked_at from public.ediel_mailboxes')).rows[0]

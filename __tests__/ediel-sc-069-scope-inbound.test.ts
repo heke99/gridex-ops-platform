@@ -122,16 +122,22 @@ import { assertCompanyCanSendProductionEdiel } from '@/lib/ediel/productionReadi
 import { getScopedEdielProductionReadiness, recordScopedEdielProductionEvidence } from '@/lib/ediel/scopedCapabilityReadiness'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { validateRulebookMessageWithRegistry } from '@/lib/ediel/rulebook/validator'
+import { computeEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerprint'
+import { EDIEL_RULE_EDITION_PUBLISHED } from '@/lib/ediel/ruleEditionPublished.generated'
 import { OWNER, ownerId, ownerSourceWithInstallationStatus as ownerSource, ownerRows, ownerRulePack } from './helpers/sourceOwnerFixtures'
 import {createProdatOwnSourceReadingSdk,resetProdatOwnSourceReadingSdk,installProdatOwnSourceReadingFixture,type ProdatOwnSourceReadingSdk} from './helpers/prodatOwnSourceReadingFixture'
 
 const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex')
-const company = OWNER.company, actor = ownerId(50), ruleHash = 'a'.repeat(64), release = 'f'.repeat(40)
+const company = OWNER.company, actor = ownerId(50), ruleHash = 'a'.repeat(64)
+// Steg 4: grindbeviset binds till förmågefingeravtrycket i stället för release-SHA.
+const capabilityBuild = { migrationHead: '20261208800000', bundleHash: 'b'.repeat(64) }
+const release = computeEdielCapabilityFingerprint({ editionHash: EDIEL_RULE_EDITION_PUBLISHED.dataHash, ...capabilityBuild })
 const names = {
   initial: 'supabase/migrations/20260930145202_ediel_scoped_capability_readiness.sql',
   currentRules: 'supabase/migrations/20260930154424_ediel_readiness_current_rule_dependencies.sql',
   source: 'supabase/migrations/20260930161907_ediel_readiness_current_source_scope.sql',
   route: 'supabase/migrations/20260930165148_ediel_monotonic_route_security_dependencies.sql',
+  fingerprint: 'supabase/migrations/20261208800000_ediel_capability_fingerprint_gates.sql',
   market: 'supabase/migrations/20261001040159_ediel_registry_market_source_isolation.sql',
 }
 const text = (path: string) => readFileSync(resolve(path), 'utf8')
@@ -190,8 +196,12 @@ async function fixtureDb() {
   for (const name of ['gridex_registry_import.dispatch_source_v1', 'gridex_registry_import.require_message_market_v1']) await db.exec(functionSql(names.market, name))
   await db.exec('ALTER FUNCTION gridex_ediel_readiness.capture(uuid,uuid,uuid,text,text,text,text,uuid,text,text) RENAME TO capture_before_registry_markets_v1')
   await db.exec(functionSql(names.market, 'gridex_ediel_readiness.capture'))
+  // De ersatta grindfunktionerna från steg 4 körs ur själva migreringen.
+  const gates = text(names.fingerprint)
+  await db.exec('alter table platform_release_receipts add column capability_fingerprint text, add column capability_components jsonb')
+  await db.exec(gates.slice(gates.indexOf('CREATE OR REPLACE FUNCTION gridex_ediel_readiness.capture_before_route_dependencies_v1('), gates.lastIndexOf('COMMIT;')))
   await db.exec(`insert into companies values('${company}'); insert into platform_runtime_readiness values(true,true);
-    insert into platform_release_receipts values('${ownerId(190)}','${release}','SYNTHETIC-SC069-CI','SYNTHETIC-SC069-DEPLOYMENT','production','verified','2000-01-01','2000-01-01','fixture-schema');
+    insert into platform_release_receipts values('${ownerId(190)}','${release}','SYNTHETIC-SC069-CI','SYNTHETIC-SC069-DEPLOYMENT','production','verified','2000-01-01','2000-01-01','fixture-schema','${release}','{}');
     insert into ediel_rule_packs values('${ownerId(140)}','PRODAT','electricity','active','${ruleHash}','26.A','3','2000-01-01',null);
     insert into ediel_message_profiles values('${ownerId(151)}','${ownerId(140)}','DDQ-Z01','L','{"reasonForTransaction":"Z22"}',true,'Z01','outbound'),('${ownerId(152)}','${ownerId(140)}','DGI-Z13','V','{"reasonForTransaction":"S17"}',true,'Z13','outbound');
     insert into tenant_ediel_profiles values('${ownerId(160)}','${company}','production','electricity',true,'2000-01-01',null);
@@ -210,7 +220,7 @@ async function fixtureDb() {
 async function publish(message: EdielMessageRow, base: number) {
   const current = await getScopedEdielProductionReadiness(message)
   const ids = ['TGT', 'AGT', 'SHADOW_PRODUCTION', 'LIVE_TENANT_INTEGRITY', 'RESTORE_REPLAY'].map((type, index) => ({ type, id: ownerId(base + index) }))
-  for (const evidence of ids) await port.db!.query('insert into ediel_certification_evidence values($1,$2,$3,$4,$5,$5,$6,$7,$7,$8,$9,$10)', [evidence.id, company, 'production', 'passed', 'SYNTHETIC SC069 PORT ONLY', actor, '2000-01-01', '2099-12-31', { edielScopedReadiness: { scope: current.scope, dependencyHash: current.dependencyHash, tests: [{ testId: 'SC069-SYNTHETIC-PORT', sourceRevision: 'fixture', evidenceReference: 'fixture', candidateSha: release, result: 'passed', payloadSha256: 'b'.repeat(64) }] } }, evidence.type])
+  for (const evidence of ids) await port.db!.query('insert into ediel_certification_evidence values($1,$2,$3,$4,$5,$5,$6,$7,$7,$8,$9,$10)', [evidence.id, company, 'production', 'passed', 'SYNTHETIC SC069 PORT ONLY', actor, '2000-01-01', '2099-12-31', { edielScopedReadiness: { scope: current.scope, dependencyHash: current.dependencyHash, tests: [{ testId: 'SC069-SYNTHETIC-PORT', sourceRevision: 'fixture', evidenceReference: 'fixture', capabilityFingerprint: release, result: 'passed', payloadSha256: 'b'.repeat(64) }] } }, evidence.type])
   const evidenceId = await recordScopedEdielProductionEvidence({ message, expectedDependencyHash: current.dependencyHash, certificationEvidenceIds: ids.map(row => row.id), expiresAt: '2099-01-01T00:00:00Z' })
   return { ...current, evidenceId, ids: ids.map(row => row.id) }
 }
@@ -228,7 +238,7 @@ async function changedDgi() {
 }
 
 beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-30T13:00:00Z')); vi.stubEnv('VERCEL_GIT_COMMIT_SHA', release)
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-09-30T13:00:00Z')); vi.stubEnv('EDIEL_CAPABILITY_MIGRATION_HEAD', capabilityBuild.migrationHead); vi.stubEnv('EDIEL_CAPABILITY_BUNDLE_HASH', capabilityBuild.bundleHash)
   port.calls = []; port.writes = []; port.retainAck = true
   for (const [key, value] of Object.entries({ EDIEL_SMTP_FROM: 'configured@example.invalid', EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465', EDIEL_SMTP_USER: 'synthetic', EDIEL_SMTP_PASS: 'synthetic-only' })) vi.stubEnv(key, value)
   const rows = ownerRows()

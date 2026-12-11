@@ -23,6 +23,7 @@ import { getEdielMessageById } from '@/lib/ediel/db'
 import { matchOutboundRequestForInbound } from '@/lib/inbound-mail/inboundMatcher'
 import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdater'
 import { resolveCanonicalRuntimeDecisionWithRegistry } from '@/lib/ediel/core/runtimeDecision'
+import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { recordReceivedSourceValidation } from '@/lib/ediel/core/receivedSourceValidationLedger'
 import { processInboundAckMessage } from '@/lib/ediel/flows/inboundAckProcessing'
 import { renderContrl2Ediel2 } from '@/lib/ediel/contrlEngine'
@@ -73,7 +74,16 @@ function masterdataRoute(f: Fixture) {
   return route
 }
 
-const defaultEffectiveAt = (f: Fixture) => new Date(Date.parse(`${f.requestedStartDate}T00:00:00+01:00`) + 40 * 86_400_000).toISOString()
+// G2-Z09B-MANADSSTART (R-ALLM-X-043; EMH 26B s. 97): a standalone BRP change
+// takes effect only at a Stockholm month start. The first month start on or
+// after supply start + days keeps the one-calendar-month notice.
+function brpMonthStartAfter(requestedStartDate: string, days: number): string {
+  const d = new Date(Date.parse(`${requestedStartDate}T00:00:00Z`) + days * 86_400_000)
+  let year = d.getUTCFullYear(), month = d.getUTCMonth() + 1
+  if (d.getUTCDate() !== 1) { month += 1; if (month > 12) { month = 1; year += 1 } }
+  return stockholmLocalToUtc({ year, month, day: 1 }).toISOString()
+}
+const defaultEffectiveAt = (f: Fixture) => brpMonthStartAfter(f.requestedStartDate, 40)
 
 /** SYNTHETIC dated BRP-change event on the fixture's qualified consumption
  * period, built only from the installed source basis and registry ground. The
@@ -463,8 +473,7 @@ it('AT-Z09B: successive distinct dated BRPs retain the older original and confir
   const siblingIdentity = distinctBrpRegistry(f), secondIdentity = distinctBrpRegistry(f)
   expect(new Set([f.brpEdielId, siblingIdentity.brpEdielId, secondIdentity.brpEdielId]).size).toBe(3)
   expect(new Set([initialBrpActors[0], siblingIdentity.brpActorId, secondIdentity.brpActorId]).size).toBe(3)
-  const start = Date.parse(`${f.requestedStartDate}T00:00:00+01:00`)
-  const [t1, tMid, t2] = [40, 50, 60].map(days => new Date(start + days * 86_400_000).toISOString())
+  const [t1, tMid, t2] = [40, 72, 103].map(days => brpMonthStartAfter(f.requestedStartDate, days))
   expect(Date.parse(t1)).toBeLessThan(Date.parse(tMid)); expect(Date.parse(tMid)).toBeLessThan(Date.parse(t2))
   // Serialize only the input timestamps with PostgreSQL's JSON convention;
   // expected identity, status, source/hash and period scope stay independent.

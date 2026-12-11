@@ -1,5 +1,5 @@
-// Behaviour tests for supabase/migrations/20261210400000_withdrawal_deadline_business_day.sql and
-// 20261210400100_audit19_requalify_withdrawal_case_writer.sql against the complete GEN export
+// Behaviour tests for supabase/migrations/20261213200000_withdrawal_deadline_business_day.sql and
+// 20261213200100_audit19_requalify_withdrawal_case_writer.sql against the complete GEN export
 // (supabase/schema.sql) in PGlite. The migration DO blocks run verbatim; the DB05 ownership
 // install/restore envelope of the requalification is compared verbatim with its predecessor
 // (20261207200200), not executed in PGlite's superuser session. Full non-superuser PG17 replay and
@@ -10,8 +10,8 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 
-const FORWARD = readFileSync('supabase/migrations/20261210400000_withdrawal_deadline_business_day.sql', 'utf8')
-const REQUAL = readFileSync('supabase/migrations/20261210400100_audit19_requalify_withdrawal_case_writer.sql', 'utf8')
+const FORWARD = readFileSync('supabase/migrations/20261213200000_withdrawal_deadline_business_day.sql', 'utf8')
+const REQUAL = readFileSync('supabase/migrations/20261213200100_audit19_requalify_withdrawal_case_writer.sql', 'utf8')
 const REQUAL_DONOR = readFileSync('supabase/migrations/20261207200200_audit19_requalify_erasure_plan_writer.sql', 'utf8')
 
 const WRITER = 'public.gridex_register_contract_withdrawal_case_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,timestamp with time zone,text,text,text,jsonb)'
@@ -70,7 +70,7 @@ beforeAll(async () => {
   await db.exec(`alter function ${HELPER} owner to gridex_ediel_retention_owner`)
 }, 600_000)
 
-describe('20261210400000: ångerfristens vardagsflytt i registreringen', () => {
+describe('20261213200000: ångerfristens vardagsflytt i registreringen', () => {
   let writerBefore: Record<string, unknown> | undefined
   let sourceBefore = ''
 

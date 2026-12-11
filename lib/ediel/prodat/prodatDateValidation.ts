@@ -1,4 +1,4 @@
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prodatDateField, prodatDateSyntaxIssues, prodatDateRuleScopes } from '@/lib/ediel/prodat/prodatDateFields'
 import { validateFieldMatrixPayload } from '@/lib/ediel/rulebook/fieldMatrix'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'

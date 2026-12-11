@@ -258,7 +258,9 @@ it.each([false,true])('first mailbox-born private Z14V/S17 commits permission an
  await committedReplies(p,source)
 })
 
-it.each(z14RequiredFields)('fresh pending private V omits required field %s before its FIRST processing: no permission, grant, supply or committed positive object ACK',async field=>{
+// ediel-defect: V2-313 — ett utelämnat 313 i ett MOTTAGET PRODAT är inget fel (PRODAT-MOTT-313-KRAV, steg 6c);
+// det hör därför inte till de utelämnanden som ska avvisas vid mottagning.
+it.each(z14RequiredFields.filter(field=>field!=='313'))('fresh pending private V omits required field %s before its FIRST processing: no permission, grant, supply or committed positive object ACK',async field=>{
  const p=await pendingZ14(),before=z14Market(p),raw=omitZ14Field(z14Wire(p),field)
  if(field==='202'){
   await expect(receiveZ14(p,raw)).rejects.toThrow(/canonical_inbound_rule_profile_resolution_failed:PRODAT:PRODAT_UNKNOWN:/)

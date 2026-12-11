@@ -11,6 +11,8 @@ export type CustomerCaseType =
   | 'missing_authorization'
   | 'credit_risk'
   | 'technical_blocker'
+  /** G2-TVIST: avtalets giltighet är tvistig; anmälan spärras tills tvisten är avgjord. */
+  | 'contract_validity_disputed'
   | 'other'
 
 export type CustomerCaseStatus =

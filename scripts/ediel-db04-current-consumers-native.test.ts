@@ -57,7 +57,7 @@ it('measures current queue/SLA and selective/opposing object/version/FK workload
   }
   // Log the measured result even when an assertion refuses it. Source hashes
   // identify authored inputs in addition to HEAD, which may predate local edits.
-  const inputPaths = ['supabase/schema.sql', 'lib/ediel/db.ts', 'lib/ediel/operations/ackSlaMonitor.ts',
+  const inputPaths = ['supabase/schema.sql', 'lib/ediel/db.ts',
     'lib/ediel/operations/controlTower.ts', 'scripts/helpers/ediel-db04-query-fixture.ts',
     '__tests__/ediel-db-04-query-consumers.test.ts', 'scripts/ediel-db04-current-consumers-native.test.ts']
   console.log(JSON.stringify({ kind: 'ediel_db04_current_consumers_native', head, observedAt: new Date().toISOString(),

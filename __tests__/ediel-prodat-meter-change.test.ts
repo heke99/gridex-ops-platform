@@ -3,7 +3,7 @@ import {copyProdatRegisterFacts,resolveProdatRegisterConditionFacts} from '@/lib
 import {resolveProdatDependentCondition} from '@/lib/ediel/prodat/prodatDependentConditionEngine'
 import {resolveCanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {validateCanonicalPolicyFields} from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
-import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {meterChange,changeBody,changeFields,changeRaw} from './fixtures/prodat-meter-change'
 import {alphabets,characteristic,line} from './fixtures/prodat-register'

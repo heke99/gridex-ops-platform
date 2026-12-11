@@ -38,6 +38,8 @@ type CustomerCaseInput = {
   withdrawalRequestedAt?: string | null
   deliveryStartAt?: string | null
   prodatSentAt?: string | null
+  /** Undertypen på det Z03 som återtas (G2-Z03C-SPARR): LK för inflyttning, annars L. */
+  switchSubtype?: 'L' | 'LK' | null
   nextAction?: string | null
   assignedTo?: string | null
   source?: string | null
@@ -65,6 +67,7 @@ export function customerCaseTypeLabel(value: string | null | undefined) {
     missing_authorization: 'Saknad fullmakt',
     credit_risk: 'Kredit-/riskorsak',
     technical_blocker: 'Teknisk blockerare',
+    contract_validity_disputed: 'Tvist om avtalets giltighet',
     other: 'Annan orsak',
   }
 
@@ -337,6 +340,7 @@ export async function createCustomerCase(input: CustomerCaseInput): Promise<Cust
     withdrawalRequestedAt: input.withdrawalRequestedAt,
     deliveryStartAt: input.deliveryStartAt,
     prodatSentAt: input.prodatSentAt,
+    switchSubtype: input.switchSubtype,
   })
   const assessment = input.operationalImpact === 'none'
     ? {

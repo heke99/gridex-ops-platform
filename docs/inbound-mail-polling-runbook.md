@@ -17,9 +17,12 @@ explicitly set to `production` by production jobs. The Ediel route rejects a mis
 
 ## Locking and batch limits (Ediel)
 
-- Mailbox lock: optimistic `UPDATE ... WHERE locked_at IS NULL OR locked_at < stale`
-  (`EDIEL_INBOUND_STALE_MAILBOX_LOCK_MINUTES`, default 30) — two concurrent cron
-  runs cannot poll the same mailbox.
+- Mailbox lock: optimistic `UPDATE ... WHERE` the lease is free or both `locked_at`
+  and `lock_heartbeat_at` are older than the lease (`EDIEL_INBOUND_MAILBOX_LEASE_SECONDS`,
+  default 120, capped below the cron `maxDuration`). A heartbeat renews the lease while
+  the poll runs, so two concurrent cron runs cannot poll the same mailbox and a killed
+  run frees it within one lease. Acknowledged (Seen) messages are moved to the archive
+  folder (`EDIEL_IMAP_ARCHIVE_FOLDER`, default `Ediel-arkiv`).
 - Due-check: `poll_interval_minutes` per mailbox (default 10; bootstrap 5).
 - Batch: `EDIEL_INBOUND_MAILBOX_POLL_LIMIT` (10 mailboxes/run),
   `EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX` (25), concurrency 3 mailboxes /

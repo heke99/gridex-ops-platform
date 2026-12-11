@@ -2,7 +2,7 @@ import {segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {parseUna,type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import {findProdatSubtypeRule} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
-import {PRODAT_26A_MESSAGE_CODES} from './prodat26AFieldMatrix'
+import {PRODAT_26A_MESSAGE_CODES} from './prodatFaltPlacering'
 import {prodatCharacteristicValues} from './prodatCharacteristicFields'
 import {prodatFieldDiagnostic,prodatLocalDiagnostic} from './prodatFieldDiagnostic'
 import {projectProdatDiagnostics} from './prodatDiagnosticProjection'
@@ -30,7 +30,8 @@ export function evaluateProdatTransactionReason(input:{rawSegments:readonly stri
    const reason=cci.length===1&&reasons.length===1&&(parent<0||scope.indexOf(cci[0])<parent)?reasons[0]:null
    const known=reason?findProdatSubtypeRule(reason,code):null
    if(known?.transactionReasonCode===reason&&known.allowedMessageCodes.some(c=>c===code))continue
-   const diagnostic=prodatFieldDiagnostic('223',cci.length===0?'missing':'invalid',
+   // Ett värde i en oanvänd CAV-position fyller inte 7111: fältet saknas (41/223, matris Z05C-K-F223-MISPLACED).
+   const diagnostic=prodatFieldDiagnostic('223',cci.length===0||(cci.length===1&&reasons.length===0)?'missing':'invalid',
     {...input,code,una},scope.map(t=>t.raw),sourceRule)
    if(diagnostic.kind!=='field'||Object.values(diagnostic.occurrence.ownReferences??{}).some(ref=>ref.kind==='unavailable')){
     issues.push(held('Invalid field223 has no unambiguous own object/reference scope'))

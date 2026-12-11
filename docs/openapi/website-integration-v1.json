@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Gridex Website Integration API",
-    "version": "2026-12-07.1",
+    "version": "2026-12-10.1",
     "description": "Production API for electricity retail websites and backend integrations. Gridex owns published offers, authoritative pricing and quotes, legal document versions, customer and contract lifecycle state, and downstream processing. Integrations provide verified customer input and use public references only."
   },
   "servers": [
@@ -1951,7 +1951,7 @@
             "$ref": "#/components/responses/OrganizationPaused"
           },
           "500": {
-            "description": "Quote creation failed",
+            "description": "Quote creation failed with website_quote_failed (retryable=true): the attempt stopped and its Idempotency-Key was released, so the identical request may be retried with the same Idempotency-Key. If the release cannot be confirmed, the key is marked failed and a retry with it answers 409 idempotency_previous_attempt_failed; use a new Idempotency-Key. If marking it failed cannot be confirmed either, the key stays in progress: an identical retry answers 409 idempotency_in_progress until 60 seconds after the original attempt started, and after that the quote is calculated again.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -1987,7 +1987,7 @@
             }
           },
           "503": {
-            "description": "organization-scoped idempotency store unavailable. No new quote execution was started.",
+            "description": "idempotency_store_unavailable (retryable=true): the organization-scoped idempotency store is unavailable; no new quote execution was started. idempotency_completion_unavailable (retryable=true): the attempt finished but its result could not be stored as the receipt of the Idempotency-Key. Either the quote was calculated and stored, or the request was refused as a business rejection and no quote was stored. Retry with the same Idempotency-Key and payload: an identical retry within 60 seconds of the original attempt's start answers 409 idempotency_in_progress; after that the request is processed again and a stored quote is calculated anew. api_contract_profile_unavailable (retryable=false): the response profile configured on the API credential is unavailable; the request was refused before any quote execution or Idempotency-Key claim and needs an operator correction, not a retry.",
             "headers": {
               "X-Gridex-Contract-Version": {
                 "$ref": "#/components/headers/GridexContractVersion"
@@ -9735,6 +9735,90 @@
         "x-public-id-policy": "none"
       }
     },
+    "/api/v1/openapi/2026-12-10.1/website-integration-v1.json": {
+      "get": {
+        "summary": "Immutable Website Integration OpenAPI release 2026-12-10.1",
+        "description": "Immutable Website Integration OpenAPI release 2026-12-10.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-10.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-10.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612101WebsiteIntegrationV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
     "/api/v1/openapi/2026-12-07.1/website-integration-v1.json": {
       "get": {
         "summary": "Immutable Website Integration OpenAPI release 2026-12-07.1",
@@ -10148,6 +10232,90 @@
         },
         "x-required-scopes": [],
         "operationId": "getApiV1Openapi202611101CustomerPortalV1Json",
+        "x-scope-mode": "all",
+        "x-rate-limit-class": "read",
+        "x-idempotency-required": false,
+        "x-cache-policy": "public-immutable",
+        "x-public-id-policy": "none"
+      }
+    },
+    "/api/v1/openapi/2026-12-10.1/customer-portal-v1.json": {
+      "get": {
+        "summary": "Immutable Customer Portal OpenAPI release 2026-12-10.1",
+        "description": "Immutable Customer Portal OpenAPI release 2026-12-10.1.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Versionerad OpenAPI JSON",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-10.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified. The supplied If-None-Match value matches the current ETag.",
+            "headers": {
+              "X-Gridex-Contract-Version": {
+                "description": "Contract version of this immutable OpenAPI document.",
+                "schema": {
+                  "type": "string",
+                  "const": "2026-12-10.1"
+                }
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              },
+              "Content-Type": {
+                "$ref": "#/components/headers/ContentType"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/ContentDisposition"
+              }
+            }
+          }
+        },
+        "x-required-scopes": [],
+        "operationId": "getApiV1Openapi202612101CustomerPortalV1Json",
         "x-scope-mode": "all",
         "x-rate-limit-class": "read",
         "x-idempotency-required": false,
@@ -15617,19 +15785,19 @@
         "properties": {
           "release_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "website_openapi_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "customer_portal_openapi_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "staff_openapi_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "runtime_contract_version": {
             "type": "string",
@@ -15637,7 +15805,7 @@
           },
           "guide_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "released_at": {
             "type": "string",
@@ -15725,7 +15893,7 @@
           },
           "contract_version": {
             "type": "string",
-            "const": "2026-12-07.1"
+            "const": "2026-12-10.1"
           },
           "url": {
             "type": "string",
@@ -17494,7 +17662,7 @@
     "website_openapi_url": "https://app.gridex.se/api/v1/openapi/website-integration-v1.json",
     "customer_portal_openapi_url": "https://app.gridex.se/api/v1/openapi/customer-portal-v1.json"
   },
-  "x-gridex-release-version": "2026-12-07.1",
+  "x-gridex-release-version": "2026-12-10.1",
   "x-error-codes": [
     "missing_api_token",
     "api_key_header_retired",

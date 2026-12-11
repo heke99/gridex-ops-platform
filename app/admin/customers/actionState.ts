@@ -49,6 +49,7 @@ export type IntakeField =
   | 'contractSigningMethod'
   | 'contractSignedDate'
   | 'signedAgreementFile'
+  | 'dynamicPriceConsent'
   | 'overrideReason'
   | 'contractTypeOverride'
   | 'fixedPriceOrePerKwh'

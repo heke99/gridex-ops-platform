@@ -24,9 +24,10 @@ import type { MeteringPointRow } from '@/lib/masterdata/types'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { makeCustomerOperationBlocker, routeIssueCodeToCustomerBlocker, type CustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { canonicalAtomicZ02JobResult } from '@/lib/customer-operations/z02AtomicEvidence'
+import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
 
 import type { JobOutcome, JobRow, JsonRecord } from './automation.part-1'
-import { addressFingerprint, automationActorId, blockerResult, clean, customerDataResolutionReason, enqueueSupplierSwitchAutomation, missingSchema, nowIso, originalCustomerDataSnapshot, priceArea, record, resolveCustomerSiteGridOwner, setOperationSnapshotRequestReference, textField } from './automation.part-1'
+import { addressFingerprint, automationActorId, blockerResult, clean, customerDataResolutionReason, duplicate, enqueueSupplierSwitchAutomation, missingSchema, nowIso, originalCustomerDataSnapshot, priceArea, record, resolveCustomerSiteGridOwner, setOperationSnapshotRequestReference, textField } from './automation.part-1'
 
 export async function requestForSite(input: {
   companyId: string;
@@ -381,6 +382,7 @@ export async function upsertMeteringPoint(input: {
   gridOwnerId: string | null
   priceAreaCode: string | null
   gridAreaCode: string | null
+  effectiveDate?: string | null
 }) {
   if (!input.meterPointId) return null
   const existingResult = await supabaseService
@@ -412,6 +414,19 @@ export async function upsertMeteringPoint(input: {
     ? supabaseService.from('metering_points').update(payload).eq('id', existingResult.data.id).eq('company_id', input.companyId).select('id').single()
     : supabaseService.from('metering_points').insert(payload).select('id').single()
   const { data, error } = await query
+  if (error && !existingResult.data?.id && duplicate(error)) {
+    // Steg 9: mätpunkten finns redan hos bolaget för en tidigare kund. Den flyttas
+    // till den nya kunden när den tidigare leveransen har slutat; annars kvarstår felet.
+    const transfer = await transferMeteringPointToNewCustomer({
+      companyId: input.companyId, externalMeteringPointId: input.meterPointId,
+      newCustomerId: input.customerId, newCustomerSiteId: input.siteId, effectiveDate: input.effectiveDate ?? null,
+    })
+    if (!transfer.transferred) throw error
+    const moved = await supabaseService.from('metering_points').update(payload)
+      .eq('id', transfer.meteringPointId).eq('company_id', input.companyId).select('id').single()
+    if (moved.error) throw moved.error
+    return clean(moved.data?.id)
+  }
   if (error) throw error
   return clean(data?.id)
 }
@@ -654,6 +669,8 @@ export async function applyInboundGridOwnerResponse(input: {
     gridOwnerId: verifiedGridOwnerId,
     priceAreaCode: resolution.result.priceArea,
     gridAreaCode: clean(line.gridAreaId) ?? resolution.result.gridAreaCode,
+    // Inflyttningsdagen är bytesdagen när en tidigare kund hade samma mätpunkt.
+    effectiveDate: clean((site as Record<string, unknown>).move_in_date),
   })
 
   const applied = {

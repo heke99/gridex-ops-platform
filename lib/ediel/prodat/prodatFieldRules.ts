@@ -2,7 +2,7 @@ import {
   PRODAT_26A_MESSAGE_CODES,
   canonicalProdat26AFieldRules,
   type Prodat26AMessageCode,
-} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+} from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 export const SUPPORTED_PRODAT_BUSINESS_CODES = PRODAT_26A_MESSAGE_CODES
 export type SupportedProdatBusinessCode = Prodat26AMessageCode

@@ -54,10 +54,10 @@ export async function prepareDuplicate103Response(input: Input): Promise<Result>
   const bgm = wire.segments.filter(s => s.tag === 'BGM')
   const document = segmentComposite(bgm[0], 2, wire.una)
   if (bgm.length !== 1 || document.length !== 1 || !document[0]) throw new Error('ediel_duplicate_original_document_required')
-  // Every physically known own reference remains in the wire. The actual
-  // complete directory guard truthfully holds dual Z07+LI; never drop one.
-  const references = [...new Set(wire.segments.flatMap(s => s.tag === 'LIN' ? (segmentComposite(s, 3, wire.una)[0] ? [`RFF+Z07:${escapeEdifactValue(segmentComposite(s, 3, wire.una)[0])}`] : []) :
-    s.tag === 'RFF' && segmentComposite(s, 1, wire.una)[0] === 'LI' && segmentComposite(s, 1, wire.una)[1] ? [`RFF+LI:${escapeEdifactValue(segmentComposite(s, 1, wire.una)[1])}`] : []))]
+  // Every physically known own reference remains in the wire. P 26.A r4 s. 97
+  // (E-DUBBLETT-SG4): SG4 högst två gånger per SG3, och A209/Z07 och A226/LI
+  // kommer ur samma egna objekt — ett eget ERC 40/103 per objekt.
+  const groups = duplicate103ErcGroups(duplicate103ObjectReferences(wire))
   const reference = buildEdielInterchangeReference()
   const built = buildEdifactEnvelope({ companyId: input.companyId, ackSourceQualification: source,
     senderEdielId: route.senderEdielId, senderQualifier: route.senderQualifier, senderSubAddress: route.senderSubAddress,
@@ -66,7 +66,7 @@ export async function prepareDuplicate103Response(input: Input): Promise<Result>
     interchangeReference: reference, messageReference: '1', messageTypeToken: 'APERAK:D:96A:UN:E2SE6A', segments: [
       `BGM+++27`, `DTM+137:${q.serverDate203}:203`, `DTM+178:${q.sourceReceivedDate203}:203`, `RFF+ACW:${escapeEdifactValue(document[0])}`,
       originalAckLegalNadSegment('FR', parties.legalReceiver), originalAckLegalNadSegment('DO', parties.legalSender),
-      'ERC+40::260', 'FTX+AAO++103::260+Dubblett av meddelandet', ...references,
+      ...groups,
     ] })
   const { data, error } = await supabaseService.rpc('ediel_commit_duplicate_103_response_v1', { ...args, p_smtp: { from: smtp.from, host: smtp.host, port: smtp.port }, p_draft: {
     rawPayload: built.raw, messageVersion: 'D:96A:UN:E2SE6A', transportType: 'smtp', mailbox: route.mailbox,
@@ -76,4 +76,36 @@ export async function prepareDuplicate103Response(input: Input): Promise<Result>
   } })
   if (error) throw error
   return result(data, input)
+}
+
+const DUPLICATE_103_ERC = ['ERC+40::260', 'FTX+AAO++103::260+Dubblett av meddelandet'] as const
+
+/** Egna referenser per fysiskt LIN-objekt (Z07 och LI ur samma objekt), utan dubbletter. */
+export function duplicate103ObjectReferences(wire: ReturnType<typeof tokenizeEdifact>): string[][] {
+  const objects: string[][] = []
+  for (const s of wire.segments) {
+    if (s.tag === 'LIN') {
+      const id = segmentComposite(s, 3, wire.una)[0]
+      objects.push(id ? [`RFF+Z07:${escapeEdifactValue(id)}`] : [])
+    } else if (s.tag === 'RFF' && segmentComposite(s, 1, wire.una)[0] === 'LI' && segmentComposite(s, 1, wire.una)[1]) {
+      const li = `RFF+LI:${escapeEdifactValue(segmentComposite(s, 1, wire.una)[1])}`
+      if (objects.length) objects[objects.length - 1].push(li)
+      else objects.push([li])
+    }
+  }
+  const seen = new Set<string>()
+  return objects.map(refs => [...new Set(refs)]).filter(refs => {
+    const key = refs.join('|')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/** Ett SG3 (ERC 40/103 + FTX) per eget objekt, vart och ett med högst två SG4 RFF. */
+export function duplicate103ErcGroups(objects: readonly (readonly string[])[]): string[] {
+  const groups = objects.filter(refs => refs.length > 0)
+  if (!groups.length) return [...DUPLICATE_103_ERC]
+  const chunks = groups.flatMap(refs => Array.from({ length: Math.ceil(refs.length / 2) }, (_, i) => refs.slice(i * 2, i * 2 + 2)))
+  return chunks.flatMap(refs => [...DUPLICATE_103_ERC, ...refs])
 }

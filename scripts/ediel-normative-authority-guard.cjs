@@ -16,7 +16,7 @@ const DEAD_PROFILE_FILES = [
 // Projections may consume these registries, but must not recreate their rows.
 const MATRIX_AUTHORITY_ALLOWLIST = new Set([
   'lib/ediel/ack/canonicalAckEngine.ts',
-  'lib/ediel/prodat/prodat26AFieldMatrix.ts',
+  'lib/ediel/prodat/prodatFaltPlacering.ts',
   'lib/ediel/rulebook/codeRules.ts',
   'lib/ediel/rulebook/deadlinePolicy.ts',
   'lib/ediel/rulebook/fieldMatrix.ts',
@@ -26,7 +26,7 @@ const MATRIX_AUTHORITY_ALLOWLIST = new Set([
   'lib/ediel/rulebook/prodatSubtypeRegistry.ts',
   'lib/ediel/rulebook/utilts25A4.ts',
   'lib/ediel/rulebook/utiltsApplicationReference.ts',
-  'lib/ediel/rulebook/utiltsFieldMatrix.ts',
+  'lib/ediel/utilts/utiltsFaltPlacering.ts',
   'lib/ediel/rulebook/utiltsMarketSemantics.ts',
   'lib/ediel/rulebook/utiltsRulebook.ts',
 ])
@@ -72,7 +72,7 @@ const VALIDITY_PROJECTION_ALLOWLIST = new Set([
 // must consume resolveCanonicalEdielPolicy or an explicitly canonical facade.
 const NORMATIVE_AUTHORITY_IMPORTS = [
   '@/lib/ediel/ack/canonicalAckEngine',
-  '@/lib/ediel/prodat/prodat26AFieldMatrix',
+  '@/lib/ediel/prodat/prodatFaltPlacering',
   '@/lib/ediel/prodat/prodatDependentConditionEngine',
   '@/lib/ediel/rulebook/businessSemantics',
   '@/lib/ediel/rulebook/deadlinePolicy',
@@ -83,7 +83,7 @@ const NORMATIVE_AUTHORITY_IMPORTS = [
   '@/lib/ediel/rulebook/utilts25A4',
   '@/lib/ediel/rulebook/utilts25A5',
   '@/lib/ediel/rulebook/utiltsApplicationReference',
-  '@/lib/ediel/rulebook/utiltsFieldMatrix',
+  '@/lib/ediel/utilts/utiltsFaltPlacering',
   '@/lib/ediel/rulebook/utiltsMarketEngine',
   '@/lib/ediel/rulebook/utiltsMarketSemantics',
   '@/lib/ediel/rulebook/utiltsRulebook',
@@ -324,7 +324,7 @@ function scanTestingImports(root) {
   return violations
 }
 
-function runtimeFiles(root) {
+function runtimeFiles(root, extensions = /\.(?:ts|tsx|js|jsx)$/) {
   const roots = ['lib', 'app', 'components']
     .map((relative) => path.join(root, relative))
     .filter((absolute) => fs.existsSync(absolute))
@@ -337,7 +337,7 @@ function runtimeFiles(root) {
         walk(full)
         continue
       }
-      if (!/\.(?:ts|tsx|js|jsx)$/.test(entry.name)) continue
+      if (!extensions.test(entry.name)) continue
       if (/\.(?:test|spec)\./.test(entry.name)) continue
       files.push(full)
     }
@@ -514,14 +514,179 @@ function scanNormativeAuthority(root = process.cwd()) {
   return [...new Set(violations)].sort()
 }
 
-module.exports = { scanNormativeAuthority }
+// ---------------------------------------------------------------------------
+// Normative literal ratchet (Ediel correction plan, step 2).
+//
+// Association codes, BPI codes, ERC codes and deadline intervals belong in the
+// rule registry (lib/ediel/rules) and in the generated rule-edition blocks of
+// the migrations. Two checks keep them from spreading:
+//
+// 1. Runtime code (lib, app, components; .ts, .tsx, .js, .jsx, .cjs, .mjs) is counted per category and
+//    compared with scripts/ediel-normative-literal-baseline.json. A count above
+//    the baseline fails. A count below it fails until the baseline is lowered
+//    (--lower-literal-baseline), so the baseline only ever decreases. The
+//    command never raises a count.
+// 2. Migrations stamped NEW_MIGRATION_FROM or later may not contain any such
+//    literal outside a generated rule-edition block. Only a block in the exact
+//    form scripts/generate-ediel-rule-edition-sql.cjs writes counts as
+//    generated: the marker with the 64-hex data hash, the one INSERT of the
+//    edition JSON and nothing else, with the same hash inside the JSON. A
+//    hand-written BEGIN/END pair around other SQL is scanned like any other
+//    statement. Older migrations are applied history and are not scanned.
+// ---------------------------------------------------------------------------
+const LITERAL_BASELINE_FILE = 'scripts/ediel-normative-literal-baseline.json'
+const NEW_MIGRATION_FROM = '20261210000000'
+const MIGRATIONS_DIR = 'supabase/migrations'
+const RULE_REGISTRY_PREFIX = 'lib/ediel/rules/'
+const { BLOCK: RULE_EDITION_BLOCK, dataHashOfPublished } = require('./generate-ediel-rule-edition-sql.cjs')
+const RULE_EDITION_SCHEMA = 'gridex-ediel-rule-edition-v1'
+// A generated block counts only when it starts a line; a marker inside a string or after code does not.
+const ANCHORED_RULE_EDITION_BLOCK = new RegExp(`^${RULE_EDITION_BLOCK.source}`, 'gm')
+// Runtime code plus .json data under lib/ (outside the rule registry), so a catalog cannot hide in JSON.
+const LITERAL_SOURCE = /\.(?:ts|tsx|js|jsx|cjs|mjs)$/
+const LITERAL_JSON_SOURCE = /\.json$/
+// The generated files outside the rule registry. A new one is a reviewed change here.
+const GENERATED_FILES = new Set(['lib/ediel/ruleEditionPublished.generated.ts', 'lib/ediel/rules/index.generated.ts'])
+const DEADLINE_CONTEXT = /due|deadline|frist|overdue|f\u00f6rfall/i
+// interval '1 day', interval $$1 day$$, interval $tag$1 day$tag$ and make_interval(days => 1).
+const INTERVAL_LITERAL = /\binterval\s+(?:'\s*\d[^']*'|\$([A-Za-z_]\w*)?\$\s*\d[\s\S]*?\$\1\$)|\bmake_interval\s*\(\s*\w+\s*=>\s*\d/gi
+
+// Each category counts occurrences in a text. deadlineInterval is line based:
+// an SQL interval literal on a line that names a due time or deadline.
+const LITERAL_CATEGORIES = Object.freeze({
+  associationCode: (text) => (text.match(/\b(?:E2SE6A|E2SE7A|E5SE5A)\b/g) ?? []).length,
+  bpi: (text) => (text.match(/\b\d{2}-[A-Z]{3}-(?:PRODAT|UTILTS)\b/g) ?? []).length,
+  erc: (text) => (text.match(/\berc(?:Code|_code)?\b['"]?\s*(?:===?|!==?|<>|=|:|,)\s*['"]\d{2,3}['"]|\bERC\+\d{2,3}\b/gi) ?? []).length,
+  deadlineInterval: (text) => text.split('\n')
+    .reduce((sum, line) => sum + (DEADLINE_CONTEXT.test(line) ? (line.match(INTERVAL_LITERAL) ?? []).length : 0), 0),
+})
+const LITERAL_CATEGORY_NAMES = Object.keys(LITERAL_CATEGORIES)
+
+function countLiterals(text) {
+  return Object.fromEntries(LITERAL_CATEGORY_NAMES.map((name) => [name, LITERAL_CATEGORIES[name](text)]))
+}
+
+/**
+ * True for a block exactly as the generator writes it: the edition schema, the marker hash
+ * inside the edition JSON and a data hash recomputed from the edition's own data.
+ */
+function isGeneratedRuleEditionBlock(block, literal) {
+  try {
+    const edition = JSON.parse(literal.replaceAll("''", "'"))
+    if (edition?.schema !== RULE_EDITION_SCHEMA || typeof edition.editionDataHash !== 'string') return false
+    if (dataHashOfPublished(edition) !== edition.editionDataHash) return false
+    return block.startsWith(`-- BEGIN EDIEL RULE EDITION ${edition.editionDataHash}\n`)
+  } catch {
+    return false
+  }
+}
+
+/** Migration text the guard reads: no generated rule-edition blocks, no whole-line comments. */
+function migrationStatements(sql) {
+  return sql.replace(ANCHORED_RULE_EDITION_BLOCK, (block, literal) => (isGeneratedRuleEditionBlock(block, literal) ? '' : block))
+    .split('\n').filter((line) => !/^\s*--/.test(line)).join('\n')
+}
+
+/** Per-category totals and per-file counts for runtime code outside the rule registry. */
+function countRuntimeLiterals(root = process.cwd()) {
+  const totals = Object.fromEntries(LITERAL_CATEGORY_NAMES.map((name) => [name, 0]))
+  const files = {}
+  const jsonUnderLib = runtimeFiles(root, LITERAL_JSON_SOURCE).filter((absolute) => normalize(path.relative(root, absolute)).startsWith('lib/'))
+  for (const absolute of [...runtimeFiles(root, LITERAL_SOURCE), ...jsonUnderLib]) {
+    const relative = normalize(path.relative(root, absolute))
+    if (relative.startsWith(RULE_REGISTRY_PREFIX) || GENERATED_FILES.has(relative)) continue
+    const counts = countLiterals(fs.readFileSync(absolute, 'utf8'))
+    for (const name of LITERAL_CATEGORY_NAMES) {
+      if (!counts[name]) continue
+      totals[name] += counts[name]
+      ;(files[name] ??= {})[relative] = counts[name]
+    }
+  }
+  return { totals, files }
+}
+
+/** Normative literals in migrations stamped NEW_MIGRATION_FROM or later. */
+function scanNewMigrationLiterals(root = process.cwd()) {
+  const violations = []
+  const dir = path.join(root, MIGRATIONS_DIR)
+  if (!fs.existsSync(dir)) return violations
+  for (const name of fs.readdirSync(dir).sort()) {
+    const stamp = /^(\d{14})_.*\.sql$/.exec(name)?.[1]
+    if (!stamp || stamp < NEW_MIGRATION_FROM) continue
+    const counts = countLiterals(migrationStatements(fs.readFileSync(path.join(dir, name), 'utf8')))
+    for (const category of LITERAL_CATEGORY_NAMES) {
+      if (counts[category]) {
+        violations.push(`${MIGRATIONS_DIR}/${name}: ${counts[category]} normative ${category} literal(s) outside a generated rule-edition block; read them from the rule edition (param())`)
+      }
+    }
+  }
+  return violations
+}
+
+function readLiteralBaseline(root) {
+  const file = path.join(root, LITERAL_BASELINE_FILE)
+  if (!fs.existsSync(file)) return null
+  return JSON.parse(fs.readFileSync(file, 'utf8'))
+}
+
+/** Ratchet and new-migration violations. */
+function scanNormativeLiterals(root = process.cwd()) {
+  const violations = scanNewMigrationLiterals(root)
+  const baseline = readLiteralBaseline(root)
+  if (!baseline) return [...violations, `${LITERAL_BASELINE_FILE}: baseline is missing`].sort()
+  const { totals, files } = countRuntimeLiterals(root)
+  const known = baseline.counts ?? {}
+  for (const name of Object.keys(known)) {
+    if (!LITERAL_CATEGORY_NAMES.includes(name)) violations.push(`${LITERAL_BASELINE_FILE}: unknown category ${name}`)
+  }
+  for (const name of LITERAL_CATEGORY_NAMES) {
+    const allowed = known[name]
+    if (!Number.isSafeInteger(allowed) || allowed < 0) {
+      violations.push(`${LITERAL_BASELINE_FILE}: ${name} must be a non-negative integer`)
+    } else if (totals[name] > allowed) {
+      const top = Object.entries(files[name] ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5)
+        .map(([file, count]) => `${file} (${count})`).join(', ')
+      violations.push(`normative ${name} literals grew to ${totals[name]}, above the baseline ${allowed}; read the value from the rule registry instead. Most occurrences: ${top}`)
+    } else if (totals[name] < allowed) {
+      violations.push(`normative ${name} literals fell to ${totals[name]}, below the baseline ${allowed}; lower it (--lower-literal-baseline)`)
+    }
+  }
+  return violations.sort()
+}
+
+/** Lower the baseline to the current counts. Never raises a count or adds a category. */
+function lowerLiteralBaseline(root = process.cwd()) {
+  const baseline = readLiteralBaseline(root)
+  if (!baseline) throw new Error(`${LITERAL_BASELINE_FILE}: baseline is missing`)
+  const { totals } = countRuntimeLiterals(root)
+  for (const name of LITERAL_CATEGORY_NAMES) {
+    if (Number.isSafeInteger(baseline.counts?.[name])) baseline.counts[name] = Math.min(baseline.counts[name], totals[name])
+  }
+  fs.writeFileSync(path.join(root, LITERAL_BASELINE_FILE), `${JSON.stringify(baseline, null, 2)}\n`)
+  return baseline.counts
+}
+
+module.exports = {
+  scanNormativeAuthority,
+  scanNormativeLiterals,
+  scanNewMigrationLiterals,
+  countRuntimeLiterals,
+  countLiterals,
+  lowerLiteralBaseline,
+  LITERAL_BASELINE_FILE,
+  NEW_MIGRATION_FROM,
+}
 
 if (require.main === module) {
-  const violations = scanNormativeAuthority(process.cwd())
+  if (process.argv.includes('--lower-literal-baseline')) {
+    console.log(`Ediel normative literal baseline: ${JSON.stringify(lowerLiteralBaseline(process.cwd()))}`)
+    return
+  }
+  const violations = [...scanNormativeAuthority(process.cwd()), ...scanNormativeLiterals(process.cwd())]
   if (violations.length) {
     console.error(`Ediel normative authority guard failed (${violations.length})`)
     for (const violation of violations) console.error(`- ${violation}`)
     process.exit(1)
   }
-  console.log('Ediel normative authority guard passed.')
+  console.log(`Ediel normative authority guard passed. Literals: ${JSON.stringify(countRuntimeLiterals(process.cwd()).totals)}`)
 }

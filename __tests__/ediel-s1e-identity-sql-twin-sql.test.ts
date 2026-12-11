@@ -248,11 +248,14 @@ describe('20261208560000 Swedish identity normalisation and website POA provisio
       const original = before.get(name)!
       const after = await functionState(name)
       if (captured) {
-        // The captured body is the migrated one: reapplying changes nothing, and it carries every substitution.
-        expect(after.src, name).toBe(original.src)
-        expect(after.src.match(RAW_IDENTITY), name).toBeNull()
-        expect(after.src, name).toContain('public.gridex_swedish_legal_identity_v1(')
-        for (const [, to] of DENY[name] ?? []) expect(after.src, name).toContain(to)
+        // The captured body holds this migration and possibly a later reviewed forward on the same function
+        // (20261212300400 rewrites normal_switch_confirm_v1). Reapplying restores this migration's body; both the
+        // captured and the reapplied body must carry every substitution.
+        for (const src of [original.src, after.src]) {
+          expect(src.match(RAW_IDENTITY), name).toBeNull()
+          expect(src, name).toContain('public.gridex_swedish_legal_identity_v1(')
+          for (const [, to] of DENY[name] ?? []) expect(src, name).toContain(to)
+        }
         expect({ secdef: after.secdef, config: after.config, acl: after.acl, owner: after.owner }, name).toEqual(original.security)
         continue
       }

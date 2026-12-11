@@ -1,8 +1,8 @@
 import {prodatSourceSubtypeRule, resolveProdatSourceSubtypeRequirement} from '@/lib/ediel/prodat/prodatSubtypeRequirement'
 import {isProdatFieldInInapplicableParent} from '@/lib/ediel/prodat/prodatParentApplicability'
 import {prodatEndUserWireSubtype} from '@/lib/ediel/rulebook/prodatEndUserPolicy'
-import {prodatProductMarket} from '@/lib/ediel/rulebook/prodatProductScope'
-import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {prodatProductMarket} from '@/lib/ediel/prodat/prodatProductMarket'
+import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { prodatFreeTextField, prodatFreeTextPresent } from '@/lib/ediel/prodat/prodatFreeText'
 import {prodatComponentEvidence,type ProdatFailureEvidence} from '@/lib/ediel/prodat/prodatFailureEvidence'
 import {prodatFieldDiagnostic, prodatErrorOccurrence, type ProdatErrorOccurrence} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
@@ -56,6 +56,10 @@ export type FieldMatrixEvaluationInput = {
   applicationReference?: string | null
   expectedApplicationReference?: string | null
   mode?: 'send' | 'parse' | 'test'
+  /** Bedömningstidpunkt för regelregistret (mottagningens tidpunkt). */
+  bedomningstid?: string | null
+  /** Oanvända fält vars medskickade värde registret säger ska ignoreras vid mottagning (T 24.A r7 §7.5). */
+  ignoreradeExtraFalt?: readonly string[]
 }
 
 /** Emit a projection of an existing field decision, never an independent rule. */
@@ -605,6 +609,11 @@ export function validateFieldMatrixPayload(
 
   if (family === 'PRODAT') {
     for (const problem of prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments, input.una), input.una, code).problems) {
+      // Ett medskickat C829 i ett meddelande där 258 inte används ignoreras vid mottagning (registerregel, T 24.A r7 §7.5).
+      if (input.direction === 'inbound' && problem.reason === 'single_register_must_omit_C829' && input.ignoreradeExtraFalt?.includes(problem.fieldNumber)) {
+        recordIgnoredProdatField(input, problem.fieldNumber, [], 'register', problem.lineIndex)
+        continue
+      }
       const rule = rules.find(rule => rule.fieldNumber === problem.fieldNumber)
       if (rule) issues.push(issue({scope:'prodat_register', severity:'error', code:'PRODAT_REGISTER_STRUCTURE_INVALID', title:'Ogiltig PRODAT-registerstruktur',
         prodatDiagnostic: prodatFieldDiagnostic(problem.fieldNumber, prodatRegisterFieldState(problem.fieldNumber, prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments,input.una),input.una,code).groups[problem.lineIndex]?.segments ?? [],input.una)?.present ? 'invalid' : 'missing', input, [], 'PRODAT26A:P47/114–116', problem.lineIndex),
@@ -672,8 +681,10 @@ export function validateFieldMatrixPayload(
 
       const registerState = family === 'PRODAT' ? prodatRegisterFieldState(rule.fieldNumber ?? rule.fieldKey, scopedSegments, input.una) : null
       if (registerState?.malformed) {
+        // Mottaget obligatoriskt 209 utan värde i C212/7140 saknas: 41/209, inte 42 (matris Z0102-K-F209-MISSING gäller Z01/Z02 L och LK, P 26.A r4 §3.6).
+        const saknas = input.direction === 'inbound' && code === 'Z02' && rule.fieldNumber === '209' && rule.requirement === 'required' && !registerState.value
         emit({severity:'error',code:rule.errorCodeIfInvalid ?? 'FIELD_MATRIX_FIELD_FORMAT_INVALID',title:`${rule.label} har ogiltig registerstruktur`,
-          description:'Kontrollera LIN/C829, QTY/C186 och registerlokala CCI/CAV enligt P26.A s.47,54–58,67,114–116.',fieldPath:rule.segmentPath})
+          description:'Kontrollera LIN/C829, QTY/C186 och registerlokala CCI/CAV enligt P26.A s.47,54–58,67,114–116.',fieldPath:rule.segmentPath},saknas?'missing':'invalid')
         continue
       }
       const dateState = date ? prodatDateState(date.fieldNumber, scopedSegments, input.una) : null

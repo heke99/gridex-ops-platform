@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
-import { getUtiltsFieldRules } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRules } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { UTILTS_TSP_SOURCE, UTILTS_TIME_SERIES_PRODUCTS } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 import { resolveUtiltsFieldConditions } from '@/lib/ediel/utilts/fieldMatrixConditions'
 

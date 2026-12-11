@@ -12,7 +12,7 @@ import { projectSentEdielSourceState, customerInfoPostSendStatus } from '@/lib/e
 import { prepareEdielBusinessExpectationPlan, prepareEdielTechnicalExpectationPlan } from '@/lib/ediel/businessExpectations'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 
-import { canonicalZ01BusinessResponseDeadlineMinutes } from '@/lib/ediel/rulebook/deadlinePolicy'
+import { param } from '@/lib/ediel/rules/registry'
 
 function read(relative: string): string {
   return fs.readFileSync(path.join(process.cwd(), relative), 'utf8')
@@ -20,8 +20,9 @@ function read(relative: string): string {
 beforeEach(() => vi.resetAllMocks())
 
 describe('PRODAT Z01 parallel response SLA watchdog', () => {
-  it('takes the 30-minute business deadline from the canonical handbook catalog', () => {
-    expect(canonicalZ01BusinessResponseDeadlineMinutes()).toBe(30)
+  it('takes the 30-minute business deadline from the Ediel rule registry (Z02-SVAR-FRIST)', () => {
+    expect(param('Z02-SVAR-FRIST', 'langd', '2026-09-30T12:00:00Z')).toBe(30)
+    expect(param('Z02-SVAR-FRIST', 'enhet', '2026-09-30T12:00:00Z')).toBe('minuter')
   })
 
   it('uses the actual atomic native facade and rejects a caller repair clock that differs from its immutable receipt', async () => {

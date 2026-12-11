@@ -42,7 +42,7 @@ import { isSourceBoundOptionalInstallationField, validateProdatOptionalInstallat
 import { isSourceBoundEndUserField, isProdatFieldInInapplicableParent } from '@/lib/ediel/prodat/prodatParentApplicability'
 import { prodatSourceSubtypeRule } from '@/lib/ediel/prodat/prodatSubtypeRequirement'
 import { validateProdatSubtypePolicy } from '@/lib/ediel/rulebook/prodatSubtypePolicy'
-import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { validateProdatRegisterPolicy } from '@/lib/ediel/rulebook/prodatRegisterPolicy'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -55,9 +55,16 @@ import {
   type ProdatIgnoredField,
 } from '@/lib/ediel/rulebook/fieldMatrix'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'
+import { evaluateProdatFaltregler, mottagningskrav, type RegelUtfall } from '@/lib/ediel/prodat/mottagning/registerregler'
 
 function asRulebookFieldRule(value: unknown): RulebookFieldRule {
   return value as RulebookFieldRule
+}
+
+/** Bedömningstidpunkten för registrets regler: mottagningens tidpunkt, annars policyns referensdag (mitt på dagen, svensk normaltid). */
+function registerTidpunkt(policy: CanonicalEdielPolicy): string | null {
+  if (policy.timeAnchors?.admissionAt) return policy.timeAnchors.admissionAt
+  return /^\d{4}-\d{2}-\d{2}$/.test(policy.referenceDate ?? '') ? `${policy.referenceDate}T12:00:00+01:00` : null
 }
 
 /** Physical R210 observation can precede an unavailable A business ground.
@@ -158,6 +165,8 @@ export function validateCanonicalPolicyFields(input: {
   sourceFunctionContext?:DeathStatusValidationContext
   onSourceFunctionObjects?:(evidence:ReceivedProdatSourceFunctionValidation)=>void
   onApplicationObjects?: (evidence: ProdatApplicationObjectValidation) => void
+  /** Registrets fältregler: varje utfall med regel-id, utgåva, period och läge (läget logg mäts här). */
+  onRegelutfall?: (utfall: readonly RegelUtfall[]) => void
   reportingContext?: ExpectedContext
   receivedReportingContext?:ReceivedZ14ReportingContext
   policy: CanonicalEdielPolicy
@@ -213,7 +222,13 @@ export function validateCanonicalPolicyFields(input: {
     }
   }
   let sourceFunctionConditions:ProdatDeathObjectCondition[]=[]
-  const rules = input.policy.fieldRules.map(asRulebookFieldRule).filter(rule => !(input.policy.family === 'PRODAT' && input.policy.direction === 'inbound' && (['322','324','506'].includes(rule.fieldNumber ?? '') || rule.fieldNumber === '242' && incomingProduct242IsFalse(input.policy.code)))).flatMap((rule): RulebookFieldRule[] => {
+  // Registret avgör vilka saknade fält som inte är fel vid mottagning (t.ex. 313, T 24.A r7 §2.2).
+  const tidpunkt = registerTidpunkt(input.policy)
+  const mottagning = input.policy.family === 'PRODAT' && input.policy.direction === 'inbound' && tidpunkt
+    ? mottagningskrav({ code: input.policy.code, subtype: input.policy.subtype, at: tidpunkt })
+    : null
+  const rules = input.policy.fieldRules.map(asRulebookFieldRule)
+    .map(rule => mottagning?.saknasUtanFel.has(rule.fieldNumber ?? '') && rule.requirement === 'required' ? { ...rule, requirement: 'optional' as const } : rule).filter(rule => !(input.policy.family === 'PRODAT' && input.policy.direction === 'inbound' && (['322','324','506'].includes(rule.fieldNumber ?? '') || rule.fieldNumber === '242' && incomingProduct242IsFalse(input.policy.code)))).flatMap((rule): RulebookFieldRule[] => {
     if (input.policy.code === 'Z14' && input.policy.direction === 'outbound' && isZ14DependentField(rule.fieldNumber ?? '')) return [rule]
     // The new UD parent is selected per wire object below, never from a root snapshot.
     if (['Z06', 'Z09'].includes(input.policy.code) && (rule.fieldNumber === '229' || isSourceBoundEndUserField(input.policy.code, rule.fieldNumber ?? ''))) return [rule]
@@ -245,6 +260,8 @@ export function validateCanonicalPolicyFields(input: {
     expectedApplicationReference: input.policy.applicationReference,
     // Do not let the legacy `send => dependent required` fallback execute.
     mode: 'parse',
+    bedomningstid: tidpunkt,
+    ignoreradeExtraFalt: mottagning ? [...mottagning.extraIgnoreras] : [],
   }
 
   const baseRules = input.policy.family === 'PRODAT' ? rules.filter(rule => {
@@ -409,6 +426,13 @@ export function validateCanonicalPolicyFields(input: {
   if(input.scope!=='dependent_only'&&input.policy.direction==='inbound'){
     const facet=projectProdatSourceFunctionObjects({register:registerEvidence,conditions:sourceFunctionConditions,context:input.sourceFunctionContext})
     if(facet)input.onSourceFunctionObjects?.(facet)
+  }
+  // Registrets fältregler (lib/ediel/prodat/mottagning/registerregler.ts): läge aktiv avvisar, läge logg mäter.
+  if(input.scope!=='dependent_only'&&tidpunkt&&(input.policy.direction==='inbound'||input.policy.direction==='outbound')){
+    const regelutfall=evaluateProdatFaltregler({code:input.policy.code,subtype:input.policy.subtype,rawSegments:input.rawSegments??[],una:input.una,at:tidpunkt,
+      riktning:input.policy.direction==='inbound'?'tar_emot':'skickar'})
+    issues.push(...regelutfall.issues)
+    input.onRegelutfall?.(regelutfall.utfall)
   }
   return issues
 }

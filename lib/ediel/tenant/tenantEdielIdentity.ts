@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { transportAgentAgreementGaps } from './transportAgentAgreement'
 import { createIdentityEvaluation, identityRows, type IdentityEvaluation, type TenantIdentityEvidence } from './tenantEdielIdentityEvidence'
 
 export const EDIEL_TRANSPORT_AGENT_RELATION_TYPE = 'ediel_transport_agent' as const
@@ -100,6 +101,26 @@ async function transportAgentRelation(companyId: string, environment: 'test' | '
   return rows[0] ?? null
 }
 
+/**
+ * The agreement of the one enabled transport agent relation, read only when
+ * such a relation exists. A company without an agent never selects the
+ * agreement columns; with an agent a failed or empty read stops the resolution.
+ */
+async function transportAgentAgreement(companyId: string, environment: 'test' | 'production', relationId: string) {
+  const {data, error} = await supabaseService
+    .from('tenant_counterparty_relations')
+    .select('id,company_id,environment,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on')
+    .eq('company_id', companyId)
+    .eq('environment', environment)
+    .eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION_TYPE)
+    .eq('is_enabled', true)
+    .eq('id', relationId)
+  if (error) throw error
+  const row = ((data ?? []) as Array<Record<string, unknown>>).find((candidate) => candidate.id === relationId && candidate.company_id === companyId)
+  if (!row) throw new Error(`tenant_ediel_transport_agent_agreement_unreadable:${companyId}:${environment}`)
+  return row
+}
+
 async function platformActorEdielId(actorId: string, evaluation: IdentityEvaluation): Promise<string> {
   let query = supabaseService
     .from('platform_actor_identifiers')
@@ -171,6 +192,30 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
       representedByTransportAgent: false,
       transportRelationId: null,
     }
+  }
+
+  // Ombudsavtalet kontrolleras även i drift (rättningsplanen steg 4,
+  // G2-D-OMBUD-AVTAL): ett aktivt ombud utan EDI-avtal, mandat per roll eller
+  // Svk-godkännande löses aldrig som bolagets transportidentitet.
+  const relationId = clean(relation.id)
+  if (!relationId) throw new Error(`tenant_ediel_transport_agent_agreement_unreadable:${input.companyId}:${input.environment}`)
+  const agreement = await transportAgentAgreement(input.companyId, input.environment, relationId)
+  const agreementGaps = transportAgentAgreementGaps({
+    edi_agreement_reference: clean(agreement.edi_agreement_reference),
+    edi_agreement_signed_on: clean(agreement.edi_agreement_signed_on),
+    mandate_roles: Array.isArray(agreement.mandate_roles) ? agreement.mandate_roles.filter((role): role is string => typeof role === 'string' && role.trim().length > 0) : [],
+    svk_approved_on: clean(agreement.svk_approved_on),
+  })
+  if (agreementGaps.length > 0) {
+    throw new Error(`tenant_ediel_transport_agent_agreement_incomplete:${input.companyId}:${input.environment}:${agreementGaps.join(',')}`)
+  }
+
+  // Mandatet ska avse roller som bolaget har just nu (tenant_actor_roles).
+  const heldRoles = new Set(roleCodes.map((role) => role.toUpperCase()))
+  const mandateRoles = (Array.isArray(agreement.mandate_roles) ? agreement.mandate_roles : []).map((role) => String(role).trim().toUpperCase())
+  const unheld = mandateRoles.filter((role) => !heldRoles.has(role))
+  if (unheld.length > 0) {
+    throw new Error(`tenant_ediel_transport_agent_mandate_role_not_held:${input.companyId}:${input.environment}:${unheld.join(',')}`)
   }
 
   const transportActorId = clean(relation.counterparty_actor_id)

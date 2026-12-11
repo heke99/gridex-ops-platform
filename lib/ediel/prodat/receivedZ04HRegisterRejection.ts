@@ -11,7 +11,7 @@ import {segmentComposite,segmentElementCount,segmentUntrimmedRaw,tokenizeEdifact
 import {bindReceivedRegisterValidation} from '@/lib/ediel/core/receivedRegisterValidationBinding'
 import {prodatRegisterGroups} from './prodatRegisterGroups'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
-import {canonicalProdat26AFieldRules,prodatRegisterFieldScope} from './prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules,prodatRegisterFieldScope} from './prodatFaltPlacering'
 import {validateProdatRegisterPolicy} from '@/lib/ediel/rulebook/prodatRegisterPolicy'
 import {projectProdatRegisterValidation} from './prodatRegisterValidationEvidence'
 import {DEFAULT_UNA,type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'

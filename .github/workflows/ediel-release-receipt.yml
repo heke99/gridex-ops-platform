@@ -1,0 +1,47 @@
+name: Ediel releasekvitto
+
+# Ediel-rättningsplanen steg 4: CI skriver releasekvittot efter deploy.
+# Den körande deployen räknar själv förmågefingeravtrycket; CI lämnar bara
+# release-SHA, körnings-id och deploy-id. Hemligheten finns bara i GitHub
+# (secrets.EDIEL_RELEASE_RECEIPT_SECRET) och i Vercel, aldrig i repot.
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ediel-release-receipt-${{ github.event.deployment.environment }}
+  cancel-in-progress: false
+
+jobs:
+  release-receipt:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Skriv releasekvittot
+        env:
+          RECEIPT_SECRET: ${{ secrets.EDIEL_RELEASE_RECEIPT_SECRET }}
+          RECEIPT_BASE_URL: ${{ vars.EDIEL_RELEASE_RECEIPT_BASE_URL }}
+          RELEASE_SHA: ${{ github.event.deployment.sha }}
+          CI_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          DEPLOYMENT_ID: ${{ github.event.deployment.id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RECEIPT_SECRET}" ] || [ -z "${RECEIPT_BASE_URL}" ]; then
+            echo "::error::EDIEL_RELEASE_RECEIPT_SECRET eller EDIEL_RELEASE_RECEIPT_BASE_URL saknas."
+            exit 1
+          fi
+          body=$(jq -n --arg sha "$RELEASE_SHA" --arg run "$CI_RUN_ID" --arg dep "$DEPLOYMENT_ID" \
+            '{releaseSha: $sha, ciRunId: $run, deploymentId: $dep, environment: "production"}')
+          status=$(curl --silent --show-error --output response.json --write-out '%{http_code}' \
+            --retry 5 --retry-delay 20 --retry-all-errors --max-time 60 \
+            -X POST "${RECEIPT_BASE_URL%/}/api/internal/ediel/release-receipt" \
+            -H "Authorization: Bearer ${RECEIPT_SECRET}" -H 'Content-Type: application/json' --data "$body")
+          jq '{ok, receiptId, capabilityFingerprint, error}' response.json || true
+          if [ "$status" != "200" ]; then
+            echo "::error::Releasekvittot skrevs inte (HTTP $status)."
+            exit 1
+          fi

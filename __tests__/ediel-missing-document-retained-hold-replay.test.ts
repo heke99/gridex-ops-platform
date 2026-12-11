@@ -15,7 +15,7 @@ import {readRetainedProdatDocumentHold} from '@/lib/ediel/ack/retainedProdatDocu
 import {prepareSourceAckDraft,isProtectedProdatDocumentReferenceHold} from '@/lib/ediel/ack/prepareSourceAckDraft'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
-import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
 import {projectProdatDiagnostics} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 import type {EdielMessageRow} from '@/lib/ediel/types'

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import forge from 'node-forge'
 import { supabaseService } from '@/lib/supabase/service'
 import { formatErrorMessage } from '@/lib/errors'
@@ -198,9 +199,29 @@ function envFallbackProfile(environment?: string | null): InboundPrivateCertific
   })
 }
 
+/** Decoded-key cache: decoding a P12 is costly, so a decoded profile is reused
+ * while its row id, secret reference and exact P12/password bytes are unchanged.
+ * The key binds the row (and so its tenant); a rotated secret is a new key. */
+const PRIVATE_KEY_CACHE_TTL_MS = 10 * 60_000
+const PRIVATE_KEY_CACHE_MAX = 64
+const privateKeyCache = new Map<string, { profile: InboundPrivateCertificateProfile; expiresAt: number }>()
+export function clearInboundPrivateKeyCache() { privateKeyCache.clear() }
+function cachedProfile(key: string, decode: () => InboundPrivateCertificateProfile): InboundPrivateCertificateProfile {
+  const now = Date.now(), hit = privateKeyCache.get(key)
+  if (hit && hit.expiresAt > now) return hit.profile
+  const profile = decode()
+  if (privateKeyCache.size >= PRIVATE_KEY_CACHE_MAX) privateKeyCache.delete(privateKeyCache.keys().next().value as string)
+  privateKeyCache.set(key, { profile, expiresAt: now + PRIVATE_KEY_CACHE_TTL_MS })
+  return profile
+}
+const normalizeSerial = (value: string) => value.trim().toUpperCase().replace(/^0+/, '')
+
 export async function loadInboundPrivateCertificates(input: {
   environment?: string | null
   companyId?: string | null
+  /** CMS recipientInfo serial numbers. Rows with a stored, non-matching serial
+   * are not decoded; issuer+serial is enforced again at decryption. */
+  recipientSerials?: readonly string[]
 } = {}): Promise<PrivateCertificateLoadResult> {
   const warnings: string[] = []
   const profiles: InboundPrivateCertificateProfile[] = []
@@ -224,6 +245,10 @@ export async function loadInboundPrivateCertificates(input: {
       continue
     }
 
+    const storedSerial = upper(row.serial_number)
+    if (input.recipientSerials?.length && storedSerial
+      && !input.recipientSerials.some((serial) => normalizeSerial(serial) === normalizeSerial(storedSerial))) continue
+
     const ref = rowP12SecretReference(row) ?? clean(row.secret_reference)
     const p12Base64 = resolveSecretReference(ref)
     const password =
@@ -241,13 +266,15 @@ export async function loadInboundPrivateCertificates(input: {
     }
 
     try {
-      profiles.push(profileFromP12({
+      const cacheKey = createHash('sha256').update(JSON.stringify([clean(row.id), clean(row.company_id), ref, upper(row.fingerprint_sha256)]))
+        .update(p12Bytes).update(password, 'utf8').digest('hex')
+      profiles.push(cachedProfile(cacheKey, () => profileFromP12({
         p12Bytes,
         password,
         row,
         source: 'database_secret_reference',
         sourceReference: ref,
-      }))
+      })))
     } catch (error) {
       warnings.push(formatErrorMessage(error, `Privat certifikat ${clean(row.id) ?? ''} kunde inte läsas.`))
     }

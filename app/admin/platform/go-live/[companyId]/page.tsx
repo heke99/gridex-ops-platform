@@ -27,6 +27,7 @@ import {
 } from "@/lib/ediel/certificationEvidence";
 import { TenantWebsiteGoLivePanel } from "@/components/admin/go-live/TenantWebsiteGoLivePanel";
 import { CertificationEvidencePanel } from "@/components/admin/go-live/CertificationEvidencePanel";
+import { EdielGateAdminForms } from "@/components/admin/go-live/EdielGateAdminForms";
 import { approveCompanyProductionAction } from "@/app/admin/platform/go-live/approval-actions";
 import { formatStatusLabel } from '@/lib/ui/format'
 
@@ -235,6 +236,8 @@ export default async function PlatformGoLiveCompanyPage({
         {!evidenceLoad.ok ? (
           <LoadFailure title="Production-evidens kunde inte laddas" companyId={companyId} />
         ) : null}
+
+        <EdielGateAdminForms companyId={companyId} />
 
         {readiness ? (
           <ProductionReadinessPanel

@@ -82,7 +82,7 @@ export function readPoaCandidateMigration(input:{repositoryPath?:string;replayOr
 export function installPoaContractTriggerProfile() {
  if(process.env.NEXT_PUBLIC_SUPABASE_URL!=='http://127.0.0.1:54321')throw Error('owned_local_only')
  readPoaCandidateMigration()
- if(profile.triggers.length!==26||profile.triggers.filter(t=>t.enabled==='A').length!==3||profile.functions.some(f=>!f.owner))throw Error('actual_profile_metadata_incomplete')
+ if(profile.triggers.length!==28||profile.triggers.filter(t=>t.enabled==='A').length!==3||profile.functions.some(f=>!f.owner))throw Error('actual_profile_metadata_incomplete')
  const baseline=snapshot()
  const candidateBefore=sql<string>(`SELECT to_jsonb(md5(prosrc)) FROM pg_proc WHERE oid='public.gridex_customer_contracts_auto_renew_guard()'::regprocedure`)
  const oldActual=profile.triggers.find(t=>t.function==='public.gridex_customer_contracts_auto_renew_guard()')!
@@ -132,6 +132,6 @@ export function installPoaContractTriggerProfile() {
  }
  return {restore:()=>{if(!restored)restore()},assertInstalled:()=>{
   if(restored)throw Error('poa_profile_already_restored')
-  if(sql<number>(`SELECT to_jsonb(count(*)) FROM pg_trigger WHERE tgrelid='public.customer_contracts'::regclass AND NOT tgisinternal AND tgenabled IN ('O','A')`)!==26)throw Error('actual_profile_changed')
+  if(sql<number>(`SELECT to_jsonb(count(*)) FROM pg_trigger WHERE tgrelid='public.customer_contracts'::regclass AND NOT tgisinternal AND tgenabled IN ('O','A')`)!==28)throw Error('actual_profile_changed')
  },candidateGuardMD5:candidateBefore}
 }

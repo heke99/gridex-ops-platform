@@ -10,7 +10,7 @@ import {END_USER_ADDRESS_CODES} from '@/lib/ediel/prodat/prodatEndUserAddress'
 import {resolveProdatEndUserGroupRequirement} from '@/lib/ediel/prodat/prodatParentApplicability'
 import {findProdatSubtypeRule} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import { renderProdatRegisterObject } from '@/lib/ediel/prodat/render/registers'
-import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { buildProdatDateSegments } from '@/lib/ediel/prodat/render/dateSegments'
 // Extracted from tgtEdifact.ts; keep public imports on the facade module.
 import type { EdielTestRoleCode, EdielTestSuite } from "@/lib/ediel/types"

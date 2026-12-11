@@ -448,7 +448,7 @@ it('SC-045 actual header rejection emits one message-scope U-APERAK without inve
   expect(application[0].wire).toContain('FTX+AAO++206::260'); expect(application[0].wire).not.toContain('RFF+ACW:')
   expect(application[0].wire).toContain('APERAK:D:04A:UN:E5SE5A')
   const sourceDocument = segmentComposite(tokenizeEdifact(missingTimezone.raw_payload!).segments.find(t => t.tag === 'BGM'), 2, tokenizeEdifact(missingTimezone.raw_payload!).una)[0]
-  expect(application[0].wire).toContain(`DOC+E66:SVK:260+${sourceDocument}'`)
+  expect(application[0].wire).toContain(`DOC+E66::260+${sourceDocument}'`)
   const currentReferences = [...application[0].wire.matchAll(/RFF\+DM:([^']+)'/g)].map(match => match[1])
   expect(currentReferences).toHaveLength(1); expect(currentReferences[0]).toBeTruthy()
   // Internal finalization is an implementation requirement for the same source

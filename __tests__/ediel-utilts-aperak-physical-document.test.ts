@@ -1,3 +1,4 @@
+// ediel-defect: E-UTILTS-DOC-SVK
 import {describe,expect,it} from 'vitest'
 import {renderAperakEdiel} from '@/lib/ediel/aperakEngine'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -35,16 +36,16 @@ function doc(result:ReturnType<typeof render>){
 describe('ACK-03 A503/A504 exact present physical original',()=>{
  it.each([false,true])('copies the decoded own BGM through release/UNA=%s, ignoring cached references and code',customUna=>{
   const result=render(source(document,customUna))
-  expect(doc(result)).toEqual([{code:['E66','SVK','260'],reference:[document]}])
+  expect(doc(result)).toEqual([{code:['E66','','260'],reference:[document]}])
   expect(result.diagnostics.previousMessageReference).toBe(document)
-  expect(result.segments).toContain('DOC+E66:SVK:260+'+escapeEdifactValue(document))
+  expect(result.segments).toContain('DOC+E66::260+'+escapeEdifactValue(document))
  })
  it.each([false,true])('preserves DOC in the actual ACK adapter/envelope and shared source guide with alternate UNA=%s',customUna=>{
   const message=source(document,customUna)
   message.message_code='CACHED-WRONG';message.external_reference='CACHED-ROW'
   message.parsed_payload={documentReference:'CACHED-DOC',messageReference:'CACHED-UNH'}
   const draft=buildAperakDraft({sourceMessage:message,outcome:'positive'}),wire=tokenizeEdifact(edielDraftWire(draft)),originalDoc=wire.segments.find(t=>t.tag==='DOC')!
-  expect(segmentComposite(originalDoc,1,wire.una)).toEqual(['E66','SVK','260'])
+  expect(segmentComposite(originalDoc,1,wire.una)).toEqual(['E66','','260'])
   expect(segmentComposite(originalDoc,2,wire.una)).toEqual([document])
   const policy=resolveCanonicalEdielPolicy({family:'APERAK',messageCode:'APERAK',direction:'outbound',referenceDate:'2026-10-01',associationAssignedCode:'E5SE5A',applicationReference:message.application_reference,mode:'send'})
   expect(validateCanonicalAckGuide({policy,rawSegments:wire.segments.map(t=>t.raw),una:wire.una,sourceRawPayload:message.raw_payload}).filter(issue=>issue.code==='ACK_UTILTS_ORIGINAL_DOCUMENT_MISMATCH')).toEqual([])
@@ -54,12 +55,12 @@ describe('ACK-03 A503/A504 exact present physical original',()=>{
   const reference='OWN?:+'.repeat(5)+'ABCDE',message=source(reference)
   message.raw_payload=message.raw_payload!.replace('BGM+E66::260','BGM+E66::999')
   const result=render(message,true)
-  expect(doc(result)).toEqual([{code:['E66','SVK','260'],reference:[reference]}])
+  expect(doc(result)).toEqual([{code:['E66','','260'],reference:[reference]}])
   expect(result.segments.some(t=>t.startsWith('RFF+ACW:'))).toBe(false)
  })
  it('keeps absent original 203 absent in the national negative instead of copying UNH/row/generated identity',()=>{
   const result=render(source(''),true)
-  expect(doc(result)).toEqual([{code:['E66','SVK','260'],reference:['']}])
+  expect(doc(result)).toEqual([{code:['E66','','260'],reference:['']}])
   expect(result.diagnostics.previousMessageReference).toBe('')
  })
  it('rejects ambiguous physical original BGM before any cached-reference fallback',()=>{

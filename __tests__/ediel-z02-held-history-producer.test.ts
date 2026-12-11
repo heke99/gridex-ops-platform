@@ -345,8 +345,11 @@ function semanticDigest(decision:import('@/lib/ediel/core/runtimeDecision').Cano
 // delivered725/03fbb adds exactly the forbidden306 allowedValues metadata.
 // Exhaustive old/current preimage comparison found no other changed JSON path.
 function expectCurrentNullSemantics(){
- const expected=variant==='L'?'3057dadc8842b80b1bbb07ea9b98e4ba38238bd0fbeea0b38300a9a18cb46799':'05c4a5662feab1f76bd108ab5ce7a0dc8047e282308d8e7a8cff2f4c5c1d5b07'
- const currentExpected=variant==='L'?'6368810b88db1e1b1f8a8f064df70bac028499ef962546fb49b3231d5035b2e4':'447890eda0dd0e095b9eb20a04ec0ca3151bf46aa3d10cbd87860b351af8f2d5'
+ // Steg 6, spår 6a: guidens slutdatum 2027-03-31 kommer ur regelregistret (PRODAT-VERSION-SAND).
+ // Guidens dokumentnamn och uppdateringsdag är databasens källspårsidentitet (260630) och står kvar,
+ // se __tests__/ediel-guide-source-trace-projection.test.ts; digesterna är satta för det läget.
+ const expected=variant==='L'?'8d7e06cad51e87bf6305a33450edc9ae8603849b22d79d9d3c7ad4ec011a33db':'8bd5db38d40f169e6bec203c874deb5e48b575cce35574ae7f4c51695382242d'
+ const currentExpected=variant==='L'?'5baf216a34f3e79ab37842b0f5f8dc5e5fa74f73923590b5a01f355ef60b0b5f':'26248953a558830da463f539bbc034b7e312db4b1eaaafaac6dca36d3854f2d3'
  expect(semanticDigest(io.actualDecision!),'current full semantic decision/report changed beyond witness').toBe(currentExpected)
  const legacyProjection=structuredClone(io.actualDecision!)
  const rules=legacyProjection.policy!.fieldRules

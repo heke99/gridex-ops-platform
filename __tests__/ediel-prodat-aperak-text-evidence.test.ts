@@ -5,7 +5,7 @@ import {it,expect} from 'vitest'
 import {raw,alphabets,line,characteristic,input,rule,type Parts} from './fixtures/prodat-register'
 import {head,own,source} from './fixtures/prodat-identity'
 import {permissionMessage,permissionWire,permissionObject} from './fixtures/prodat-energy-product'
-import {PRODAT_26A_FIELD_MATRIX} from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import {PRODAT_26A_FIELD_MATRIX} from '@/lib/ediel/prodat/prodatFaltPlacering'
 import {PRODAT_APERAK_FIELD_NAMES,composeProdatAperakText} from '@/lib/ediel/prodat/prodatAperakText'
 import {prodatFieldDiagnostic} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import {projectProdatDiagnostics,isQualifiedProdatApplicationError} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
@@ -38,7 +38,7 @@ for(const a of alphabets){
  it(`format and qualifier faults preserve exact component under ${a.join('')}`,()=>{
   for(const parts of [['OWN','BAD','89'],['OWN','','BAD']]){
    const p=projected(body().map(t=>t[0]==='NAD'?['NAD','UD',parts,'','Name','Street','City','','12345','SE']:t),['227'],'Z01',a)
-   expect(p.applicationErrors[0]?.text).toBe('Felaktigt Kund-id BAD')
+   expect(p.applicationErrors[0]?.text).toBe('Felaktigt kund-id BAD')
   }
   const p=projected(body().map(t=>t[0]==='DTM'?['DTM',['92','202610010000','BAD']]:t),['210'],'Z01',a)
   expect(p.applicationErrors[0]?.text).toBe('Felaktigt Avtal, startdatum BAD')
@@ -93,11 +93,11 @@ it('energy single qualifier failure uses bad qualifier; conflicts keep all submi
  const p=projectProdatDiagnostics(evaluateIncomingProdatEnergyProduct(input(wire,'Z14')).issues)
  for(const observation of p.observations)expect(observation.prodatDiagnostic).toMatchObject({failureEvidence:[{content:'::::OTHER'},{content:'::::BAD'}]})
 })
-for(const size of [69,70,71])it(`decoded ${size} typed characters; no truncation despite escape expansion`,()=>{
+// ediel-defect: G2-E6-A905-KAPNING — citatet kortas till an..70 i stället för intern granskning.
+for(const size of [69,70,71])it(`decoded ${size} typed characters; quote truncated to an..70 despite escape expansion`,()=>{
  const value=':'.repeat(size-'Felaktigt Produkt id (Energiprodukt) '.length),message=permissionMessage('Z14','S17',value),d=resolveCanonicalRuntimeDecision(message)
  const errors=d.responsePlan.flatMap(p=>p.applicationErrors??[])
- if(size<=70){expect(errors[0]?.text).toHaveLength(size);const params={sourceMessage:message,outcome:'negative' as const,applicationErrors:errors};expectOwnReferencePair([String(buildAperakDraft(params).rawPayload)]);const wire=renderProdatAperakDiagnosticRaw(params);expect(texts(wire)).toEqual([[errors[0].text]])}
- else {expect(errors).toEqual([]);expect(d).toMatchObject({applicationDecision:'rejected',functionalDecision:'manual_review',prodatProcessingDisposition:{kind:'internal_review'}})}
+ {expect(errors[0]?.text).toHaveLength(Math.min(size,70));const params={sourceMessage:message,outcome:'negative' as const,applicationErrors:errors};expectOwnReferencePair([String(buildAperakDraft(params).rawPayload)]);const wire=renderProdatAperakDiagnosticRaw(params);expect(texts(wire)).toEqual([[errors[0].text]])}
 })
 it('stale/incomplete ready data is ineligible after persistence',()=>{
  const original=projected(body('OWN',null),['226']).applicationErrors[0];expect(isQualifiedProdatApplicationError(original)).toBe(true)
@@ -106,9 +106,9 @@ it('stale/incomplete ready data is ineligible after persistence',()=>{
   expect(()=>buildAperakDraft({sourceMessage:source(raw([...head(),...body()],'Z01')),outcome:'negative',applicationErrors:[error]})).toThrow('PRODAT_APERAK_TEXT_REVIEW_REQUIRED')
  }
 })
-it('direct and manual shared506 expose unready before any positive fallback',()=>{
+it('direct and manual shared506 truncate the quote instead of internal review (G2-E6-A905-KAPNING)',()=>{
  const message=permissionMessage('Z14','S17','X'.repeat(36))
- expect(()=>decideProdatAperak({message})).toThrow('PRODAT_APERAK_TEXT_REVIEW_REQUIRED')
+ expect(()=>decideProdatAperak({message})).not.toThrow()
  expect(()=>assertIncomingProdatEnergyProductReview(message.raw_payload)).toThrow('PRODAT_ENERGY_PRODUCT_ACK_REVIEW_REQUIRED')
 })
 for(const a of alphabets)it(`actual ownLI ending in apostrophe survives read-only renderer while full draft is held ${a.join('')}`,()=>{
@@ -126,7 +126,7 @@ it('Z13 forbidden birth-date qualifier reports that exact qualifier, not valid c
  const parts=permissionObject('Z13','S17','8716867000030').map(t=>t[0]==='NAD'&&(t[1] as string)==='UD'?['NAD','UD',['197001010000','1','260'],'','Synthetic','Street','City','','12345','SE'] as Parts:t)
  const wire=permissionWire('Z13','S17','8716867000030',alphabets[0],parts)
  const p=projectProdatDiagnostics(validateFieldMatrixPayload(input(wire,'Z13'),[rule('227','Z13')]))
- expect(p.applicationErrors[0]?.text).toBe('Felaktigt Kund-id 1')
+ expect(p.applicationErrors[0]?.text).toBe('Felaktigt kund-id 1')
 })
 it('stale malformed own-reference and failure arrays reject cleanly instead of throwing',()=>{
  const original=projected(body('OWN',null),['226']).applicationErrors[0]
@@ -144,7 +144,7 @@ it('typed109 uses the fixed p93 text without customer fallback',()=>{
 })
 import {validateProdatDeathStatus} from '@/lib/ediel/rulebook/prodatDeathStatusPolicy'
 import {deathRaw,deathBody} from './fixtures/prodat-death-status'
-import {validateProdatProductScope} from '@/lib/ediel/rulebook/prodatProductScope'
+import {validateProdatProductScope} from '@/lib/ediel/prodat/mottagning/produktomfang'
 it('death owner carries the one faulty qualifier without substituting valid Z41',()=>{
  const wire=deathRaw('Z06',deathBody('E34',[['CCI','','Z17'],['CAV',['Z41','BAD','']]]))
  const p=projectProdatDiagnostics(validateProdatDeathStatus({...input(wire,'Z06'),code:'Z06',direction:'inbound'}))
@@ -152,7 +152,10 @@ it('death owner carries the one faulty qualifier without substituting valid Z41'
 })
 it('product owner carries faulty qualifier and every conflicting candidate',()=>{
  const single=input(raw([line('1','A'),['CCI','','Z14'],['CAV',['','BAD','','L917']],['RFF',['LI','CASE']]],'Z06'),'Z06')
- const p=projectProdatDiagnostics(validateProdatProductScope(single,[rule('242','Z06')],'inbound'))
+ // ediel-defect: C2-X1131 — vid mottagning ger ett extra värde i oanvänd 1131 ingen negativ APERAK (T 24.A r7 §7.5);
+ // vid sändning är det fortfarande fel och felbeviset bär den felaktiga komponenten.
+ expect(projectProdatDiagnostics(validateProdatProductScope(single,[rule('242','Z06')],'inbound')).applicationErrors).toEqual([])
+ const p=projectProdatDiagnostics(validateProdatProductScope(single,[rule('242','Z06')],'outbound'))
  expect(p.applicationErrors[0]?.text).toBe('Felaktigt Produktkod BAD')
  const conflict=input(raw([line('1','A'),...characteristic('Z14','L917',3),...characteristic('Z14','L809',3),['RFF',['LI','CASE']]],'Z06'),'Z06')
  const q=projectProdatDiagnostics(validateProdatProductScope(conflict,[rule('242','Z06')],'inbound'))

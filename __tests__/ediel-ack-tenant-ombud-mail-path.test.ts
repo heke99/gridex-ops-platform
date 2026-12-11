@@ -171,7 +171,9 @@ beforeEach(() => {
       ({ ...valid, id: `role-${company_id}`, company_id, actor_id, role_code: 'electricity_supplier' })),
     // X and Y are represented by the ombud; Gridex EL AB transports under its own legal id.
     tenant_counterparty_relations: [X, Y].map(company_id => ({ ...valid, id: `relation-${company_id}`, company_id,
-      counterparty_actor_id: 'platform-ombud', relation_type: 'ediel_transport_agent', is_enabled: true })),
+      counterparty_actor_id: 'platform-ombud', relation_type: 'ediel_transport_agent', is_enabled: true,
+      // Steg 4: an active agent resolves only with a complete agreement (G2-D-OMBUD-AVTAL).
+      edi_agreement_reference: 'SYNTHETIC-EDI', edi_agreement_signed_on: '2026-01-01', mandate_roles: ['electricity_supplier'], svk_approved_on: '2026-01-02' })),
     platform_actor_identifiers: [{ id: 'platform-ombud-id', actor_id: 'platform-ombud', identifier_type: 'EdielId', identifier_value: OMBUD,
       is_verified: true, valid_from: '2026-01-01', valid_to: null }],
     ediel_actor_settings: [],

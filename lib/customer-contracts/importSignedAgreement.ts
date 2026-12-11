@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod";
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db";
+import { confirmStaffDynamicPriceConsentForImport } from "@/lib/customer-legal/dynamicPriceConsent";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { supabaseService } from "@/lib/supabase/service";
 
@@ -39,7 +40,17 @@ export async function importSignedAgreementForContract(input: {
   file: File;
   /** Staff-declared signing date (YYYY-MM-DD); null = import time. */
   declaredSignedDate: string | null;
+  /** Staff confirmation that the signed agreement contains the dynamic-price consent. */
+  dynamicPriceConsentConfirmed: boolean;
+  actorUserId: string;
 }): Promise<{ documentId: string }> {
+  // G2-DYNPRIS-SAMTYCKE: recorded with the staff actor before the import insert
+  // fires the signing trigger; unconfirmed hourly/quarter contracts are refused.
+  await confirmStaffDynamicPriceConsentForImport({
+    companyId: input.companyId, customerId: input.customerId, contractId: input.contractId,
+    confirmed: input.dynamicPriceConsentConfirmed, actorUserId: input.actorUserId,
+    today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
+  });
   const buffer = Buffer.from(await input.file.arrayBuffer());
   const checksum = createHash("sha256").update(buffer).digest("hex");
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");

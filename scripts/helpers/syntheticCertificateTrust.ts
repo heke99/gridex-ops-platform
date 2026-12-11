@@ -4,6 +4,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {literal, sql} from './correctionContextNative'
+import {SVK_EDIEL_POLICY_OID} from '@/lib/ediel/security/certificatePolicy'
 
 /** SYNTHETIC test PKI only: a throwaway CA, one recipient leaf for the Ediel
  * receiver and a fresh empty CRL, published through the dedicated external
@@ -19,7 +20,9 @@ export function publishSyntheticRecipientTrust(input:{companyId:string;actorUser
    'certificate=$dir/ca.pem','private_key=$dir/ca.key','default_md=sha256','default_crl_days=7',
    '[ca_ext]','basicConstraints=critical,CA:true','keyUsage=critical,keyCertSign,cRLSign','subjectKeyIdentifier=hash',
    '[leaf_ext]','basicConstraints=critical,CA:false','keyUsage=critical,keyEncipherment,digitalSignature','extendedKeyUsage=emailProtection',
-   `subjectAltName=email:${input.recipientEmail}`,'subjectKeyIdentifier=hash','authorityKeyIdentifier=keyid,issuer',''].join('\n'))
+   `subjectAltName=email:${input.recipientEmail}`,'subjectKeyIdentifier=hash','authorityKeyIdentifier=keyid,issuer',
+   // A-CERT-POLICY: a production recipient certificate must carry the Svk Ediel policy OID.
+   `certificatePolicies=${SVK_EDIEL_POLICY_OID}`,''].join('\n'))
   openssl(['req','-x509','-newkey','rsa:2048','-nodes','-keyout','ca.key','-out','ca.pem','-days','30','-subj','/CN=SYNTHETIC Ediel test CA','-config','ca.cnf','-extensions','ca_ext'])
   openssl(['req','-newkey','rsa:2048','-nodes','-keyout','leaf.key','-out','leaf.csr','-subj',`/CN=${input.receiverEdielId}`])
   openssl(['x509','-req','-in','leaf.csr','-CA','ca.pem','-CAkey','ca.key','-set_serial','4660','-days','30','-out','leaf.pem','-extfile','ca.cnf','-extensions','leaf_ext'])

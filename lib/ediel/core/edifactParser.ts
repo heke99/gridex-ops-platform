@@ -39,7 +39,7 @@ export function parseEdifact(rawPayload: string | null | undefined): ParsedEdifa
   return {
     una: tokenized.una,
     segments: tokenized.segments,
-    unb: parseUnb(unbSegment, tokenized.una),
+    unb: parseUnb(unbSegment, tokenized.una, raw),
     unh,
     bgm,
     unt: parseUnt(untSegment),

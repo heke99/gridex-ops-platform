@@ -287,5 +287,5 @@ export async function evaluateSupplierSwitchSchedule(input: SupplierSwitchSchedu
   } catch (error) {
     blockers.push({ code: 'negative_ack_check_failed', message: error instanceof Error ? error.message : 'Kvittensläget kunde inte verifieras.' })
   }
-  return { ok: blockers.length === 0, window, blockers, policyVersion: policy?.version ?? null }
+  return { ok: blockers.length === 0, window, blockers, policyVersion: policy ? `${policy.rule.ruleId}@${policy.rule.editionHash}` : null }
 }

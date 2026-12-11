@@ -103,6 +103,23 @@ READER_SCOPE_BY_SCHEMA = {
     # guards and company-scoped key of 20261208700000/20261208710000; same reader scope.
     '7c99ca55420004d02be288bb727b581bdd6601d11a98908630819e52745d0664':
         '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 38c80a3c (PR #1361 head d841f8a58, run 48506298150) = 7c99ca55 plus the ACK causality
+    # second-precision bodies of 20261208840000; same reader scope.
+    '38c80a3c0c5d13abd4345569c29ea289746e2828ddda1ccd08e66481cfc6558a':
+        '4613b959f64c1e16769bdb3516ac9a179f63a245c15762d49e6c7eac65a53bb4',
+    # Genuine CI capture 4e30d381 (combined train PR #1362 head ae5fa682e, run 48588438387). The reader scope is
+    # computed from this capture, not copied: 20261210100000 replaces the SELECT policy pair on public.ediel_messages
+    # and 20261208801000 adds ediel_messages.requeue_of_message_id.
+    '4e30d3815a1f7d137ac1701dc2120b69245d532ce5fd2f93ba6c61381a8d44fa':
+        '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
+    # Genuine CI capture 0d15cf19 (train PR #1362 head 85614098f, run 48651222062) = 4e30d381 plus 20261213000100
+    # and 20261213100000-20261213100300; computed from this capture: same reader scope.
+    '0d15cf192c2a835176bec5930ef48f4257a8abf0f289f9d63a57a661c188452b':
+        '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
+    # Genuine CI capture 8bbba44e (train PR #1362 head 2824d7af9, run 48705760444) = 0d15cf19 minus the
+    # customer_protected_identities company guard policy (20261213104100); computed from this capture: same reader scope.
+    '8bbba44ecf40ae63120ba137a69528bd7b02e9531b38582eccad6c5cb9b769e3':
+        '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

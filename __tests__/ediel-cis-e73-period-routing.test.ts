@@ -88,7 +88,7 @@ vi.mock('@/lib/cis/db', () => ({
 vi.mock('@/lib/cis/db-routes', () => ({ findBestCommunicationRoute: io.legacyRoute }))
 vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: io.task }))
 vi.mock('@/lib/masterdata/db', () => ({
-  getCustomerSiteById: async () => ({ site_type: 'consumption' }),
+  getCustomerSiteById: async () => ({ site_type: 'consumption', grid_area_code: 'TES' }),
   getMeteringPointById: async () => ({ meter_point_id: '735999260731000007' }),
   getGridOwnerById: async () => ({ owner_code: 'TES', ediel_id: '44444' }),
 }))

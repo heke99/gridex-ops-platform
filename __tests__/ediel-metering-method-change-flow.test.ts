@@ -80,7 +80,7 @@ beforeEach(() => {
   io.source.mockImplementation(async (input: { companyId: string }) => ({
     status: 'authorized', companyId: input.companyId, environment: 'test', eventId,
     customerId: id(5), siteId: id(6), meteringPointId: id(7), pointId: '735123456789012345',
-    gridArea: 'TES', legalReceiverId: '54321',
+    gridArea: 'TES', legalReceiverId: '54321', effectiveAt: '2099-01-01T00:00:00+01:00',
   }))
   io.intent.mockImplementation(async (input) => ({ ...input, id: intentId }))
   io.request.mockResolvedValue({ id: id(9) })

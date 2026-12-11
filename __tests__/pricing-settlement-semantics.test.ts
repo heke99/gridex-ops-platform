@@ -7,15 +7,12 @@ const read = (path: string) => readFileSync(path, 'utf8')
 describe('public pricing and settlement semantics', () => {
   it('keeps the current API contract while making customer website quotes non-expiring', () => {
     const contract = read('lib/integrations/websiteIntegrationContract.ts')
-    const apiTypes = read('lib/integrations/websiteApiContract.ts')
     const projector = read('lib/pricing/publicWebsiteQuote.ts')
     const guide = read('docs/external-website-api-integration-guide.md')
     const developerLayout = read('app/developers/customer-portal-api/layout.tsx')
     const developerTemplate = read('app/developers/customer-portal-api/template.tsx')
 
     expect(contract).toContain(`WEBSITE_INTEGRATION_CONTRACT_VERSION = '${WEBSITE_INTEGRATION_CONTRACT_VERSION}'`)
-    expect(apiTypes).toContain('valid_until: string')
-    expect(apiTypes).toContain('valid_to: string | null')
     expect(projector).toContain('valid_until: validUntil')
     expect(projector).toContain('function publicMarketReference')
     expect(projector).not.toContain('spot_price_summary_id')

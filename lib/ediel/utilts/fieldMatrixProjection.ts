@@ -1,4 +1,4 @@
-import { getUtiltsFieldRules, type UtiltsFieldRequirement, type UtiltsFieldRule } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRules, type UtiltsFieldRequirement, type UtiltsFieldRule } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { resolveEdielGuideAcceptance, UTILTS_25_A_3_SHARED_MATRIX_SOURCE } from '@/lib/ediel/rulebook/guideRegistry'
 export { UTILTS_25_A_3_SHARED_MATRIX_SOURCE } from '@/lib/ediel/rulebook/guideRegistry'
 import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
@@ -155,6 +155,10 @@ export function evaluateUtiltsFieldMatrix(input: { policy: UtiltsFieldMatrixPoli
   const rows = sharedPhysicalRules(input.policy, source), physical = observeUtiltsFieldScopes(input.rawPayload)
   const scopes = physical.transactions.filter(scope => scope.messageCode === input.policy.code)
   for (const row of rows) {
+    // Ett fält som inte används i typen (X) får skickas med vid mottagning: extra
+    // information godtas och ger ingen negativ APERAK (T 24.A r7 §7.5 s. 37; fältkatalogens
+    // kolumn Felkod "Används inte i typen"). Vid sändning är X fortfarande förbjudet.
+    if (row.requirement === 'X' && input.policy.direction === 'inbound') continue
     const reason = unresolvedReason(row)
     if (reason) { unresolved.push({ ruleKey: row.ruleKey, fieldNo: row.fieldNo, reason }); continue }
     if (!scopes.length) { unresolved.push({ ruleKey: row.ruleKey, fieldNo: row.fieldNo, reason: 'physical_scope_unavailable' }); continue }

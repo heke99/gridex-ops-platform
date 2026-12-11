@@ -5,6 +5,7 @@ import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromComponents } from '@/lib/ediel/utilts/timezone'
 import {utiltsApplicationErrorText} from './aperakSourceText'
 import {UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS,validUtiltsEdielIdentity,validUtiltsGs1Identity} from './headerIdentityGuide'
+import {utiltsRegelKoder,utiltsRegelTidpunkt,utiltsRegisterKontroll} from './registerKontroll'
 
 /** Single source of physical message-header guide findings, also used to
  * qualify header-level ACK serialization. An IDE can never supply a header. */
@@ -13,6 +14,7 @@ export function resolveUtiltsHeaderGuideIssues(
   messageCode: string | null,
 ): UtiltsValidationIssue[] {
   const rules = fieldRulesForMessage('UTILTS', messageCode)
+  const at = utiltsRegelTidpunkt(message)
   const parsed = tokenizeEdifact(message.raw_payload)
   const start = parsed.segments.findIndex(segment => segment.tag === 'UNH')
   const end = parsed.segments.findIndex((segment, index) => index > start && (segment.tag === 'IDE' || segment.tag === 'UNT'))
@@ -86,32 +88,39 @@ export function resolveUtiltsHeaderGuideIssues(
     }
   }
   const market = wire.segments.find(segment => segment.tag === 'MKS')
-  const mksIssues = (['501', '502'] as const).flatMap(fieldNumber => {
+  // Fält 502 (skede) prövas ur regelregistret (UTILTS-MOTT-502-*); här bara byråkoden
+  // 3055 för ett skede som registret godtar (UG-122-21: 502 kvalificeras med 260).
+  const mksIssues = (['501'] as const).flatMap(fieldNumber => {
     const rule = rules.find(item => item.fieldNumber === fieldNumber)
     if (!rule?.allowedValues?.length) return []
-    const composite = market ? segmentComposite(market, fieldNumber === '501' ? 1 : 2, wire.una) : []
+    const composite = market ? segmentComposite(market, 1, wire.una) : []
     const value = composite[0]?.trim() ?? null
-    const allowed = Boolean(value && rule.allowedValues.includes(value))
-    // 25-A-3 annex C UG-122-21 qualifies phase 502 with agency 260.
-    const agency = fieldNumber === '502' ? composite[2]?.trim() : null
-    const invalidAgency = fieldNumber === '502' && allowed && agency !== '260'
-    if (allowed && !invalidAgency) return []
-    const missing = !value || (invalidAgency && !agency)
-    const path = invalidAgency ? 'MKS/C332/3055' : rule.segmentPath
+    if (value && rule.allowedValues.includes(value)) return []
     return [{
       severity: 'error' as const, kind: 'application' as const,
-      code: invalidAgency ? (missing ? 'UTILTS_PHASE_AGENCY_MISSING' : 'UTILTS_PHASE_AGENCY_INVALID')
-        : missing ? rule.errorCodeIfMissing ?? 'MKS_MISSING' : rule.errorCodeIfInvalid ?? 'UTILTS_PHASE_INVALID',
-      title: invalidAgency ? (missing ? 'Byråkod för skede saknas' : 'Ogiltig byråkod för skede')
-        : missing ? `${rule.label} saknas` : `Ogiltigt ${rule.label}`,
-      description: missing ? `${path} saknas.` : `${path} har otillåtet värde ${invalidAgency ? agency : value}.`,
-      aperakErcCode: missing ? '41' : '42',
+      code: !value ? rule.errorCodeIfMissing ?? 'MKS_MISSING' : rule.errorCodeIfInvalid ?? 'UTILTS_MARKET_INVALID',
+      title: !value ? `${rule.label} saknas` : `Ogiltigt ${rule.label}`,
+      description: !value ? `${rule.segmentPath} saknas.` : `${rule.segmentPath} har otillåtet värde ${value}.`,
+      aperakErcCode: !value ? '41' : '42',
       aperakFieldCode: fieldNumber,
-      aperakText: missing ? 'MANDATORY FIELD MISSING' : 'INCORRECT DATA',
-      ...(market ? {aperakInvalidOccurrence:{segmentIndex:market.index,elementIndex:fieldNumber==='501' ? 1 : 2,componentIndex:invalidAgency ? 2 : 0}} : {}),
+      aperakText: !value ? 'MANDATORY FIELD MISSING' : 'INCORRECT DATA',
+      ...(market ? {aperakInvalidOccurrence:{segmentIndex:market.index,elementIndex:1,componentIndex:0}} : {}),
     }]
   })
-  const ackRule = rules.find(item => item.fieldNumber === '313')
+  const phase = market ? segmentComposite(market, 2, wire.una) : []
+  const phaseValue = phase[0]?.trim() ?? ''
+  const phaseAgency = phase[2]?.trim() ?? ''
+  const phaseAgencyIssues = market && phaseValue && utiltsRegelKoder('UTILTS-MOTT-502-KOD', at).includes(phaseValue) && phaseAgency !== '260'
+    ? [{
+      severity: 'error' as const, kind: 'application' as const,
+      code: phaseAgency ? 'UTILTS_PHASE_AGENCY_INVALID' : 'UTILTS_PHASE_AGENCY_MISSING',
+      title: phaseAgency ? 'Ogiltig byråkod för skede' : 'Byråkod för skede saknas',
+      description: phaseAgency ? `MKS/C332/3055 har otillåtet värde ${phaseAgency}.` : 'MKS/C332/3055 saknas.',
+      aperakErcCode: phaseAgency ? '42' : '41',
+      aperakFieldCode: '502',
+      aperakText: phaseAgency ? 'INCORRECT DATA' : 'MANDATORY FIELD MISSING',
+      aperakInvalidOccurrence:{segmentIndex:market.index,elementIndex:2,componentIndex:2},
+    }] : []
   const bgm = wire.segments.find(segment => segment.tag === 'BGM')
   const documentCodeRule = rules.find(item => item.fieldNumber === '202')
   const documentParts = bgm ? segmentComposite(bgm, 1, wire.una) : []
@@ -165,18 +174,6 @@ export function resolveUtiltsHeaderGuideIssues(
       aperakText: functionCode ? 'INCORRECT DATA' : 'MANDATORY FIELD MISSING',
       ...(bgm ? {aperakInvalidOccurrence:{segmentIndex:bgm.index,elementIndex:3,componentIndex:0}} : {}),
     }] : []
-  const request = bgm ? segmentComposite(bgm, 4, wire.una)[0]?.trim() : null
-  const ackIssues = ackRule?.allowedValues?.length && (!request || !ackRule.allowedValues.includes(request))
-    ? [{
-      severity: 'error' as const, kind: 'application' as const,
-      code: request ? ackRule.errorCodeIfInvalid ?? 'UTILTS_ACK_REQUEST_INVALID' : ackRule.errorCodeIfMissing ?? 'UTILTS_ACK_REQUEST_MISSING',
-      title: request ? 'Ogiltig kvittensbegäran' : 'Kvittensbegäran saknas',
-      description: request ? `BGM/4343 har otillåtet värde ${request}.` : 'BGM/4343 saknas.',
-      aperakErcCode: request ? '42' : '41',
-      aperakFieldCode: '313',
-      aperakText: request ? 'INCORRECT DATA' : 'MANDATORY FIELD MISSING',
-      ...(bgm ? {aperakInvalidOccurrence:{segmentIndex:bgm.index,elementIndex:4,componentIndex:0}} : {}),
-    }] : []
   const timezoneRule = rules.find(item => item.fieldNumber === '206')
   const timezoneDeclarations = wire.segments.filter(segment => segment.tag === 'DTM').flatMap(segment => {
     const parts = segmentComposite(segment, 1, wire.una)
@@ -222,7 +219,10 @@ export function resolveUtiltsHeaderGuideIssues(
       aperakText: !dateValue ? 'MANDATORY FIELD MISSING' : 'INCORRECT DATA',
       ...(dateSegment ? {aperakInvalidOccurrence:{segmentIndex:dateSegment.index,elementIndex:1,componentIndex:dateFormat!=='203' ? 2 : 1}} : {}),
     }] : []
-  const issues = [...nadIssues, ...mksIssues, ...documentQualifierIssues, ...documentAgencyIssues, ...documentIssues, ...functionIssues, ...ackIssues, ...timezoneIssues, ...dateIssues]
+  // Fält 313 (kvittensbegäran) och 502 (skede) prövas ur regelregistret. Regler i läge
+  // aktiv på huvudnivå hör till samma fysiska huvudprövning som kvittensen läser om.
+  const register = utiltsRegisterKontroll({ rawPayload: message.raw_payload, messageCode, at }).aktivaHuvud
+  const issues = [...nadIssues, ...mksIssues, ...phaseAgencyIssues, ...documentQualifierIssues, ...documentAgencyIssues, ...documentIssues, ...functionIssues, ...timezoneIssues, ...dateIssues, ...register]
   // This same header authority feeds actual runtime and ACK qualification.
   // Re-read only the original observed occurrence, never reselect a guide.
   return issues.map(issue=>({...issue,aperakText:utiltsApplicationErrorText({raw:message.raw_payload ?? '',issue}) ?? issue.aperakText}))
