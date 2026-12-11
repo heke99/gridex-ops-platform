@@ -146,6 +146,8 @@ export type CreateCustomerGraphParams = {
   invoiceDeliveryMethod?: string | null;
   intakeCreateMode: IntakeCreateMode;
   signedAgreementFile: File | null;
+  /** Staff confirmation that the signed agreement contains the dynamic-price consent. */
+  dynamicPriceConsentConfirmed?: boolean;
   signedPowerOfAttorneyFile: File | null;
   gridInvoiceFile: File | null;
   postCreateAction: PostCreateAction;
@@ -1015,6 +1017,7 @@ export function buildCreateCustomerParams(
       getNullableString(formData, "intakeCreateMode"),
     ),
     signedAgreementFile: getFileValue(formData, "signedAgreementFile"),
+    dynamicPriceConsentConfirmed: formDataFlag(formData, "dynamicPriceConsent"),
     signedPowerOfAttorneyFile: getFileValue(
       formData,
       "signedPowerOfAttorneyFile",
