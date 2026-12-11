@@ -8,9 +8,9 @@
 //
 // Användning:
 //   node scripts/generate-ediel-rules.cjs [<export>] [--overrides <katalog>] [--check | --torr]
-//     <export>  EXPORT_v55.json eller katalogen som innehåller den. Standard: den låsta
-//               exporten i quality/sources/ediel-regelmatris-v55/ om den finns, annars
-//               matrisen i quality/audits/.../regelmatris-v55/ (med varningen "olåst").
+//     <export>  EXPORT_v57.json eller katalogen som innehåller den. Standard: den låsta
+//               exporten i quality/sources/ediel-regelmatris-v57/ om den finns, annars
+//               matrisen i quality/audits/.../regelmatris-v57/ (med varningen "olåst").
 //               Miljövariabeln EDIEL_RULES_EXPORT ersätter standardvalet (lokal verifiering).
 //     --check   Skriver inget. Fel om generated/ inte är exakt vad generatorn ger.
 //     --torr    Torrkörning: generera i minnet, skriv inget och skriv ut en sammanfattning.
@@ -46,8 +46,8 @@ const RULES_DIR = 'lib/ediel/rules'
 const GENERATED_DIR = `${RULES_DIR}/generated`
 const OVERRIDES_DIR = `${RULES_DIR}/overrides`
 const MANIFEST = 'manifest.json'
-const LOCKED_EXPORT = 'quality/sources/ediel-regelmatris-v55/EXPORT_v55.json'
-const UNLOCKED_EXPORT = 'quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v55/EXPORT_v55.json'
+const LOCKED_EXPORT = 'quality/sources/ediel-regelmatris-v57/EXPORT_v57.json'
+const UNLOCKED_EXPORT = 'quality/audits/ediel-regelgranskning-2026-12-03/regelmatris-v57/EXPORT_v57.json'
 const MAX_FILE_BYTES = 1_000_000
 const ID_MONSTER = /^[A-Z0-9][A-Z0-9-]*$/
 const DATUM = /^\d{4}-\d{2}-\d{2}$/
@@ -84,7 +84,7 @@ function resolveExport(root, argIn) {
   const arg = argIn || process.env.EDIEL_RULES_EXPORT || null
   if (arg) {
     const absolute = path.resolve(arg)
-    const file = fs.existsSync(absolute) && fs.statSync(absolute).isDirectory() ? path.join(absolute, 'EXPORT_v55.json') : absolute
+    const file = fs.existsSync(absolute) && fs.statSync(absolute).isDirectory() ? path.join(absolute, 'EXPORT_v57.json') : absolute
     return { file, standard: false }
   }
   const locked = path.join(root, LOCKED_EXPORT)
@@ -257,9 +257,9 @@ function rollerFor(roll) {
 }
 
 const KALLKATEGORI = {
-  gridex: 'Gridex egen grund (regelmatris v55, sakerhet_grund)',
-  beslut: 'Ägarbeslut (regelmatris v55, sakerhet_grund)',
-  lucka: 'Lucka i källan (regelmatris v55, sakerhet_grund)',
+  gridex: 'Gridex egen grund (regelmatris v57, sakerhet_grund)',
+  beslut: 'Ägarbeslut (regelmatris v57, sakerhet_grund)',
+  lucka: 'Lucka i källan (regelmatris v57, sakerhet_grund)',
 }
 
 /**
@@ -267,7 +267,7 @@ const KALLKATEGORI = {
  * i den låsta exporten (generatedFormat.ts, genereradKalla).
  */
 function dokumentFor(row) {
-  return tomText(row.kalla_dokument) ? (KALLKATEGORI[row.kallkategori] ?? 'Regelmatris v55') : text(row.kalla_dokument)
+  return tomText(row.kalla_dokument) ? (KALLKATEGORI[row.kallkategori] ?? 'Regelmatris v57') : text(row.kalla_dokument)
 }
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '')
@@ -670,10 +670,18 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
     .sort(byId)
 
   // Den gamla fältkatalogens luckor (ägarbeslut 2026-12-10: matrisen vinner, katalogen fyller luckor).
-  // Reglerna har säkerheten HÄRLEDD och listas för regelmatris v57. Bara mot standardexporten:
-  // luckorna är räknade mot den låsta v55, inte mot en annan export.
+  // Reglerna har säkerheten HÄRLEDD. Bara mot standardexporten: luckorna är räknade mot den
+  // låsta matrisen, inte mot en annan export. Regelmatris v57 har lagt in katalogens avvikande
+  // celler som egna rader med samma ID; där vinner matrisraden och katalogregeln genereras inte.
   const { katalogregler } = require('./generate-ediel-faltkatalog-v57.cjs')
-  const katalog = (standard ? katalogregler(root) : []).map(({ perioder, ...regel }) =>
+  const katalogIMatrisen = []
+  const katalog = (standard ? katalogregler(root) : [])
+    .filter((regel) => {
+      if (!radIds.has(regel.id)) return true
+      katalogIMatrisen.push(regel.id)
+      return false
+    })
+    .map(({ perioder, ...regel }) =>
     canonical({
       ...regel,
       namn: format.standardNamn(regel.scope.meddelanden[0], '', perioder[0].params.falt, regel.beskrivning),
@@ -769,6 +777,7 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
       antal: regler.length,
       matrisrader: utkast.length,
       katalogluckor: katalog.length,
+      katalogluckorIMatrisen: katalogIMatrisen.sort(),
       perKategori,
       perioderPerSakerhet: perSakerhet,
       idKalla: perIdKalla,
