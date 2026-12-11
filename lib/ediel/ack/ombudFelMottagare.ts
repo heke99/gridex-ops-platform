@@ -94,7 +94,7 @@ export function planFelMottagareAperak(input: {
     // Per anläggning: one SG3 per own object, each with at most two SG4 RFF (Z07 and LI of that object).
     const objects = duplicate103ObjectReferences(wire).filter(refs => refs.length > 0)
     const groups = objects.length
-      ? objects.flatMap(refs => Array.from({ length: Math.ceil(refs.length / 2) }, (_, i) => [...sg3, ...refs.slice(i * 2, i * 2 + 2)]).flat())
+      ? objects.flatMap(refs => ownReferenceChunks(refs).flatMap(chunk => [...sg3, ...chunk]))
       : sg3
     segments = [
       'BGM+++27',
@@ -144,4 +144,14 @@ export function planFelMottagareAperak(input: {
     legalReceiver, sender, receiver, originalInterchangeReference: parties.transport.interchangeReference,
     rawPayload, rawPayloadSha256: createHash('sha256').update(rawPayload, 'utf8').digest('hex'),
   })
+}
+
+/** M-01 (sändning): ett SG4-par är endast eget RFF+Z07 följt av RFF+LI.
+ * Fler referenser för samma objekt ger upprepade SG3 med en RFF var, så att
+ * LI+LI eller LI före Z07 aldrig sänds. */
+function ownReferenceChunks(refs: readonly string[]): string[][] {
+  const z07 = refs.filter(ref => ref.startsWith('RFF+Z07:'))
+  const rest = refs.filter(ref => !ref.startsWith('RFF+Z07:'))
+  if (z07.length === 1 && rest.length) return [[z07[0], rest[0]], ...rest.slice(1).map(ref => [ref])]
+  return refs.map(ref => [ref])
 }

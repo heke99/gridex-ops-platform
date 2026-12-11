@@ -36,15 +36,24 @@ function withProdatOwnReferencePair(nodes: Node[]): Node[] {
   return nodes.map(node => node.group === 4 ? { ...node, max: 2 }
     : node.children ? { ...node, children: withProdatOwnReferencePair(node.children) } : node)
 }
-function ownReferencePairIssues(segments: EdifactTokenizedSegment[], tokens: EdifactTokenizeResult, association: string): UnsmGrammarIssue[] {
+// motsägelse: M-01 — 26-A/27-A segmenttabell har RFF+Z07 före RFF+LI i SG4,
+// medan anvisningens positiva exempel har LI före Z07. Ägarbeslut 2026-12-11
+// (TILLFÄLLIGT VAL, frågan till Svk/Ediel står kvar): mottagning godtar båda
+// ordningarna, sändning/byggare kräver Z07→LI. Okänd riktning = sändning.
+function ownReferencePairIssues(segments: EdifactTokenizedSegment[], tokens: EdifactTokenizeResult, association: string, direction: UnsmGrammarDirection): UnsmGrammarIssue[] {
   const issues: UnsmGrammarIssue[] = []
   segments.forEach((segment, at) => {
     if (segment.tag !== 'ERC') return
     const end = segments.findIndex((next, i) => i > at && (next.tag === 'ERC' || next.tag === 'UNT'))
     const refs = segments.slice(at + 1, end < 0 ? segments.length : end).filter(next => next.tag === 'RFF')
-    if (refs.length === 2 && (segmentComposite(refs[0], 1, tokens.una)[0] !== 'Z07' || segmentComposite(refs[1], 1, tokens.una)[0] !== 'LI'))
+    if (refs.length !== 2) return
+    const order = refs.map(ref => segmentComposite(ref, 1, tokens.una)[0]).join('+')
+    const allowed = direction === 'inbound' ? order === 'Z07+LI' || order === 'LI+Z07' : order === 'Z07+LI'
+    if (!allowed)
       issues.push({ severity: 'error', code: 'UNSM_MESSAGE_STRUCTURE_INVALID', segmentIndex: refs[1].index,
-        description: `APERAK:D:96A:UN:${association}: två RFF i SG4 är endast tillåtna som eget RFF+Z07 följt av RFF+LI (P26A/16B s.105, P27A/16B SG4/RFF).` })
+        description: direction === 'inbound'
+          ? `APERAK:D:96A:UN:${association}: två RFF i SG4 är endast tillåtna som ett eget RFF+Z07 och ett RFF+LI (M-01: båda ordningarna godtas vid mottagning).`
+          : `APERAK:D:96A:UN:${association}: två RFF i SG4 är endast tillåtna som eget RFF+Z07 följt av RFF+LI (P26A/16B s.105, P27A/16B SG4/RFF).` })
   })
   return issues
 }
@@ -157,7 +166,11 @@ function fieldIssues(grammar: Grammar, segment: EdifactTokenizedSegment, tokens:
  * cannot select a grammar. Unknown national editions are held, not guessed from
  * a neighbouring release and not reported as invented negative syntax ACKs.
  * CONTRL's older 2:2 service grammar is explicitly outside these four sources. */
-export function validateUnsmGrammar(input: string | EdifactTokenizeResult): UnsmGrammarResult {
+/** Riktning styr endast M-01 (SG4-ordning). Utelämnad riktning behandlas
+ * fail-closed som sändning. */
+export type UnsmGrammarDirection = 'inbound' | 'outbound'
+export function validateUnsmGrammar(input: string | EdifactTokenizeResult, options: { direction?: UnsmGrammarDirection } = {}): UnsmGrammarResult {
+  const direction: UnsmGrammarDirection = options.direction === 'inbound' ? 'inbound' : 'outbound'
   const tokens = typeof input === 'string' ? tokenizeEdifact(input) : input
   const result: UnsmGrammarResult = { qualification: 'not_applicable', syntaxOk: true, issues: [], sources: [] }
   let message: EdifactTokenizedSegment[] | null = null
@@ -179,7 +192,7 @@ export function validateUnsmGrammar(input: string | EdifactTokenizeResult): Unsm
     result.sources.push({ messageIndex: unh.index, key, archiveSha256: grammar.archiveSha256, members: grammar.sources })
     const nationalOwnReferences = key === 'APERAK:D:96A:UN' && isProdatAperakAssociation(identifier[4])
     const matched = matchStructure(nationalOwnReferences ? withProdatOwnReferencePair(grammar.structure) : grammar.structure, segments)
-    if (nationalOwnReferences) result.issues.push(...ownReferencePairIssues(segments, tokens, identifier[4].toUpperCase()))
+    if (nationalOwnReferences) result.issues.push(...ownReferencePairIssues(segments, tokens, identifier[4].toUpperCase(), direction))
     if (!matched.ok) result.issues.push({ severity: 'error', code: 'UNSM_MESSAGE_STRUCTURE_INVALID',
       segmentIndex: segments[Math.min(matched.furthest, segments.length - 1)].index,
       description: `${key}: fysisk segmentordning, obligatoriska segment/grupper eller kardinalitet avviker från full directory.` })

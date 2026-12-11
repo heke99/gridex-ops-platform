@@ -225,7 +225,7 @@ function physicalSupplierReplyPoint(rawPayload: string): string | null | undefin
   const ownReason = (value: string) => value === 'Z22' || value === 'Z23'
   if (!groups.some(group => prodatCharacteristicValues('223', group.segments, una).some(ownReason))) return undefined
   const envelope = validateEdifactEnvelope(rawPayload)
-  const grammar = validateUnsmGrammar(rawPayload)
+  const grammar = validateUnsmGrammar(rawPayload, { direction: 'inbound' })
   if (!envelope.ok || grammar.qualification !== 'qualified' || !grammar.syntaxOk
     || ['UNB', 'UNH', 'BGM', 'UNT', 'UNZ'].some(tag => segments.filter(token => token.tag === tag).length !== 1)
     || problems.length || groups.length !== 1 || !groups[0].validRegisterChain) return null

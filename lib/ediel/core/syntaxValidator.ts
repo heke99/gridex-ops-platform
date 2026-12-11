@@ -6,7 +6,7 @@ import { parseEdifactMessageFacts } from '@/lib/ediel/core/edifactSegments'
 import { segmentSourceSpan } from '@/lib/ediel/core/edifactTokenizer'
 
 type EdielSyntaxInput = Pick<EdielMessageRow,
-  'raw_payload' | 'message_family' | 'message_code' | 'status' | 'syntax_check_status' | 'validation_report' | 'failure_reason'>
+  'raw_payload' | 'message_family' | 'message_code' | 'status' | 'syntax_check_status' | 'validation_report' | 'failure_reason'> & { direction?: EdielMessageRow['direction'] | null }
 
 export type EdielSyntaxIssue = {
   code:
@@ -85,7 +85,7 @@ export function validateEdifactSyntax<T extends EdielSyntaxInput>(message: T): E
     issues.push({ code: 'unterminated_unz_segment', severity: 'error', title: 'UNZ saknar segmentavslutare',
       description: 'Interchange måste avslutas med den fysiska segmentavslutaren efter UNZ.' })
   }
-  const grammar: UnsmGrammarResult = facts ? validateUnsmGrammar(message.raw_payload ?? '')
+  const grammar: UnsmGrammarResult = facts ? validateUnsmGrammar(message.raw_payload ?? '', { direction: message.direction === 'inbound' ? 'inbound' : 'outbound' })
     : { qualification: 'not_applicable', syntaxOk: false, issues: [], sources: [] }
   issues.push(...grammar.issues.map(item => ({ code: item.code, severity: item.severity,
     title: 'Full versionsbunden UNSM-grammatik', description: item.description })))
