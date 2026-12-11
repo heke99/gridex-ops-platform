@@ -1614,7 +1614,7 @@ jobs:
            # lib/inbound-mail/edielInboundProcessor.ts, which the national rescission fixture reaches; only
            # inbound_email_messages/attachments and companies. Outside the writer and guard closures.
            {'path': 'supabase/migrations/20261213200100_ediel_interchange_split_child_per_unh.sql',
-            'sha256': '526d862831b688d8981212dd825a80a5479fb884bd0d669a92bbdcfa0e99edb2'}]
+            'sha256': 'b2beec1e85ad980eaceff9717c2601a16c8c0376713b5a539b8676a28c8b56fb'}]
 
           def apply_qualified_dependencies(specs):
               for spec in specs:
