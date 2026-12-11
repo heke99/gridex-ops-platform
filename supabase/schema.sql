@@ -230226,12 +230226,6 @@ ALTER TABLE public.customer_processing_restrictions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.customer_protected_identities ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: customer_protected_identities customer_protected_identities_company_guard; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY customer_protected_identities_company_guard ON public.customer_protected_identities AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_read_company(company_id));
-
---
 -- Name: customer_protected_identities customer_protected_identities_service; Type: POLICY; Schema: public; Owner: -
 --
 
