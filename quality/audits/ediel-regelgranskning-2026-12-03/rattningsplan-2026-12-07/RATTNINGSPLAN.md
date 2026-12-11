@@ -359,6 +359,7 @@ Inom ett steg körs små PR:er parallellt i egna worktrees, med en skrivare per 
   - Ersatta definitioner tas bort.
   - Varje SECURITY DEFINER får ett native test med två bolag.
 - **Utrullning:** en regel som ger fler negativa kvittenser körs först i läget `logg` och blir `aktiv` efter jämförelse.
+- **Kriterium för omslag `logg` → `aktiv`:** regeln har mätts i minst 14 dagar i `ediel_rule_log_measurements` (adminsidan `/admin/ediel/rule-log`), och varje "skulle avvisa" i perioden är granskat som ett verkligt fel. Annars får regeln en rad i `MOTSAGELSER.md` och stannar i `logg`.
 
 **Fel-ID**
 - **PRODAT mottagning:** C2-217-254-KOD, V2-KODLISTA-MOTT, V2-313, V2-Z15-C829, C2-X1131, C2-Z02-MOTTAG, V2-Z06-A904, G2-REG2-242, G2-FELKOD-41-42, G2-233-209, V2-205, V2-227, C1-SE2, V2-260, G2-PRODAT-BILAGA4, G2-SG14-KARDINALITET, C2-GEMEN, C2-L654Q, G-26A-REVISION, V2-311-312, G-UTGANGEN-VERSION, V2-Z14-MOTT, V2-SEND-KODLISTA, G2-STRUKTUR-MAX, G2-Z06-210, G2-Z10M-214, C2-Z10M, E-Z10-224-225.

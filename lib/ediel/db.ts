@@ -1531,3 +1531,10 @@ export async function getEdielRouteProfileByCommunicationRouteId(
   if (error) throw error
   return (data as EdielRouteProfileRow | null) ?? null
 }
+
+/** Mätning av regler i läget logg (lib/ediel/rules/loggMatning.ts): idempotent insättning i bolaget. */
+export async function insertEdielRuleLogMeasurements(companyId: string, rows: readonly Record<string, unknown>[]): Promise<{ error: unknown }> {
+  const result = await (tenantDb(companyId).from('ediel_rule_log_measurements')
+    .upsert([...rows], { onConflict: 'company_id,ediel_message_id,rule_id,outcome,error_code', ignoreDuplicates: true }) as PromiseLike<{ error: unknown }>)
+  return { error: result?.error ?? null }
+}

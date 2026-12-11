@@ -16,6 +16,7 @@ import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceiv
 import { readReceivedStructuralSources } from '@/lib/ediel/utilts/receivedStructuralSources'
 import { readAndRecordDurableReceivedSources } from '@/lib/ediel/utilts/receivedSourceLedger'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
+import { recordRuntimeRuleLog } from '@/lib/ediel/rules/loggMatning'
 import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage, updateEdielMessageStatus } from '@/lib/ediel/db'
 
@@ -216,11 +217,12 @@ export async function processInboundUtiltsMessage(params: {
   const runtime = structuralQualification.runtime
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
   // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
-  if (runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch) {
-    const dokumentIdMatning = await matUtiltsDokumentIdUnik(message, utiltsRegelTidpunkt(message))
-    if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
+  const dokumentIdBedomd = runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch
+  const dokumentIdMatning = dokumentIdBedomd ? await matUtiltsDokumentIdUnik(message, utiltsRegelTidpunkt(message)) : []
+  if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
       message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
-  }
+  // Logg-utfallen sparas per bolag (ediel_rule_log_measurements). Sparandet kastar aldrig och styr inget.
+  await recordRuntimeRuleLog(message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: dokumentIdMatning })
   let canonicalAssessmentId: string
   try {
     const { receipt } = await recordFinalCanonicalUtiltsDecision({original:message,validated:runtimeSourceMessage,initialDecision,runtime})
