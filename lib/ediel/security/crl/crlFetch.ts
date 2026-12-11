@@ -6,7 +6,7 @@ export type CrlFetchPort = (url: string, init: { signal: AbortSignal; redirect: 
 /** Anonymous bind plus base-scope search on exactly `dn`; returns the raw values of `attribute`. */
 export type CrlLdapPort = (input: { host: string; port: number; dn: string; attribute: typeof CRL_LDAP_ATTRIBUTE; timeoutMs: number; signal: AbortSignal }) => Promise<Buffer[]>
 export type CrlSnapshot = { pem: string; sha256: string; thisUpdate: string; nextUpdate: string; fetchedAt: string; sourceUrl: string }
-export type CrlFetchFailureCode = 'crl_host_not_allowed' | 'crl_fetch_failed' | 'crl_http_status' | 'crl_too_large' | 'crl_parse_failed' | 'crl_signature_invalid' | 'crl_not_current'
+export type CrlFetchFailureCode = 'crl_host_not_allowed' | 'crl_ca_not_bound' | 'crl_fetch_failed' | 'crl_http_status' | 'crl_too_large' | 'crl_parse_failed' | 'crl_signature_invalid' | 'crl_not_current'
 export type CrlFetchResult = { ok: true; snapshot: CrlSnapshot } | { ok: false; code: CrlFetchFailureCode }
 
 export const CRL_DEFAULT_MAX_BYTES = 4 * 1024 * 1024
@@ -81,6 +81,9 @@ export async function fetchVerifiedCrl(input: {
   const now = input.now ?? new Date(), maxBytes = input.maxBytes ?? CRL_DEFAULT_MAX_BYTES, timeoutMs = input.timeoutMs ?? CRL_DEFAULT_TIMEOUT_MS
   const target = parseAllowedCrlUrl(input.url, input.allowedHosts)
   if (!target) return { ok: false, code: 'crl_host_not_allowed' }
+  // An LDAP CDP names its CA: only that certificate of the edition may have signed the CRL.
+  const caPems = target.kind === 'ldap' ? input.caPems.filter(pem => pemSubjectMatchesDn(pem, target.dn)) : input.caPems
+  if (caPems.length === 0) return { ok: false, code: 'crl_ca_not_bound' }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   let bytes: Buffer
@@ -112,7 +115,7 @@ export async function fetchVerifiedCrl(input: {
   finally { clearTimeout(timer) }
   let crl
   try { crl = parseCrl(bytes) } catch { return { ok: false, code: 'crl_parse_failed' } }
-  if (!verifyCrlSignature(crl, input.caPems)) return { ok: false, code: 'crl_signature_invalid' }
+  if (!verifyCrlSignature(crl, caPems)) return { ok: false, code: 'crl_signature_invalid' }
   if (!crl.nextUpdate || crl.thisUpdate.getTime() > now.getTime() + CLOCK_SKEW_MS || crl.nextUpdate.getTime() <= now.getTime()) return { ok: false, code: 'crl_not_current' }
   const pem = crlDerToPem(crl.der)
   return { ok: true, snapshot: { pem, sha256: createHash('sha256').update(pem, 'utf8').digest('hex'), thisUpdate: crl.thisUpdate.toISOString(),
