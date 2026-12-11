@@ -7,6 +7,7 @@ import { beforeAll, expect, it, vi } from 'vitest'
 // seeds a published, locked or reserved row.
 vi.mock('server-only', () => ({}))
 import { supabaseService } from '@/lib/supabase/service'
+import { recordNativeDynamicPriceConsent } from './helpers/dynamicPriceConsentNative'
 import { futureNativeSupplyDate, literal, nativeSql as sql, seedNormalSwitchNativeFixture, type NormalSwitchStageNativeFixture } from './helpers/ediel-normal-switch-native-fixture'
 
 type Fixture = NormalSwitchStageNativeFixture
@@ -200,9 +201,19 @@ function effectCounts(contractId: string) {
 
 it('signed-PDF import: a draft one-off contract is bound and finalized by the real import trigger', async () => {
   const contract = await draft()
+  await recordNativeDynamicPriceConsent({ companyId: f.companyId, customerId: f.customerId, contractId: contract.id, contractType: 'variable_hourly' })
   const { error } = await importSignedAgreement(contract.id)
   expect(error, JSON.stringify(error)).toBeNull()
   expectBoundOneOff(contract.id, 'signed')
+})
+
+it('signed-PDF import of an hourly draft without dynamic-price consent is refused, with no effect', async () => {
+  const contract = await draft()
+  const before = effectCounts(contract.id)
+  const { error } = await importSignedAgreement(contract.id)
+  expect(error).toMatchObject({ code: '23514', message: 'dynamic_price_consent_required' })
+  expect(effectCounts(contract.id)).toEqual(before)
+  expect(chain(contract.id)).toMatchObject({ status: 'draft', contract_offer_id: null })
 })
 
 it('signed-PDF import refuses an explicit price_areas list without the contract area, with no effect', async () => {

@@ -19,6 +19,7 @@ import { captureFreshEdielSourceRulePackEvidence } from '@/lib/ediel/core/source
 import { createReceivedSourceOwnerSession } from '@/lib/ediel/sources/receivedSourceOwnerSession'
 import { applyInboundBusinessStateMachine } from '@/lib/ediel/flows/inboundBusinessStateMachine'
 import { signInvoiceTestContractCanonically } from '@/lib/ediel/testing/invoiceTestContractLifecycle'
+import { recordNativeDynamicPriceConsent } from './dynamicPriceConsentNative'
 import { buildAgreementPdfAttachment, type AgreementPdfLegalVersion } from '@/lib/customer-contracts/agreementPdf'
 import { archiveSignedCustomerContractPdf } from '@/lib/customer-contracts/documents'
 import { readRegulatedSupplyGroundScope, archiveRegulatedSupplyGround, reviewRegulatedSupplyGround, type RegulatedSupplySelector, type RegulatedSupplySubmission } from '@/lib/ediel/production/regulatedSupplyGroundIntake'
@@ -171,6 +172,7 @@ async function createAdditionalSameCompanyConsumption(base: Awaited<ReturnType<t
  if(!created.ok||!created.site_id||!created.metering_point_id||!created.contract_id)throw Error('same_company_canonical_graph_required')
  const customerId=created.customer_id,siteId=created.site_id,pointId=created.metering_point_id,contractId=created.contract_id
  expect(customerId).not.toBe(base.customerId);expect(siteId).not.toBe(base.siteId);expect(pointId).not.toBe(base.pointId);expect(contractId).not.toBe(base.contractId);expect(external).not.toBe(base.external)
+ await recordNativeDynamicPriceConsent({companyId,customerId,contractId,contractType:'variable_hourly'})
  await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})
  const organizationNumber=sql<string>(`SELECT to_jsonb(organization_number) FROM public.companies WHERE id=${literal(companyId)}`)
  const signed=sql<Record<string,unknown>>(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(contractId)}`)
@@ -379,6 +381,7 @@ async function createProductionContract(f: Awaited<ReturnType<typeof createConsu
     price_book_id: bound.price_book_id, legal_bundle_version_id: bound.legal_bundle_version_id, offer_reference: bound.offer_reference,
     commercial_snapshot: bound.commercial_snapshot, legal_snapshot: bound.legal_snapshot })
   expect(contract.error).toBeNull()
+  await recordNativeDynamicPriceConsent({ companyId: f.companyId, customerId: f.customerId, contractId: productionContractId, contractType: 'variable_hourly' })
   await signInvoiceTestContractCanonically({ companyId: f.companyId, customerId: f.customerId, contractId: productionContractId, actorUserId: f.actorUserId })
   const signed = sql<Record<string, unknown>>(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(productionContractId)} AND company_id=${literal(f.companyId)}`)
   expect(signed).toMatchObject({ status: 'signed', energy_direction: 'production', metering_point_id: productionPointId,
