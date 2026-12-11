@@ -115,7 +115,7 @@ describe('refreshCrlSources and transport decision', () => {
 })
 
 const ldapUrl = 'ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?'
-const ldapAllow = ['sodir01.expisoft.se:389']
+const ldapAllow = ['sodir01.expisoft.se']
 const ldapStub = (values: () => Buffer[]) => {
   const calls: Parameters<CrlLdapPort>[0][] = []
   const port: CrlLdapPort = async q => { calls.push(q); return values() }
@@ -124,10 +124,10 @@ const ldapStub = (values: () => Buffer[]) => {
 const neverFetch: CrlFetchPort = async () => { throw new Error('https fetch must not be used for ldap') }
 
 describe('CDP URL validation (https and ldap)', () => {
-  it('accepts allowlisted https hosts and ldap host:port exactly', () => {
+  it('accepts allowlisted https hosts and the ldap host name exactly', () => {
     expect(crlUrlAllowed(url, allow)).toBe(true)
     expect(crlUrlAllowed(ldapUrl, ldapAllow)).toBe(true)
-    expect(crlUrlAllowed('ldap://SODIR01.expisoft.se:389/cn=EDIEL CA v2,o=Steria AB,c=SE?certificateRevocationList;binary?', [' Sodir01.Expisoft.se:389 '])).toBe(true)
+    expect(crlUrlAllowed('ldap://SODIR01.expisoft.se:389/cn=EDIEL CA v2,o=Steria AB,c=SE?certificateRevocationList;binary?', [' Sodir01.Expisoft.se '])).toBe(true)
   })
   it('refuses wrong attribute, userinfo, unlisted port, ldaps/other scheme, wrong host and host-only ldap entries', () => {
     for (const [u, hosts] of [
@@ -137,7 +137,10 @@ describe('CDP URL validation (https and ldap)', () => {
       ['ldap://anon@sodir01.expisoft.se:389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ldapAllow],
       ['ldap://sodir01.expisoft.se:3389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ldapAllow],
       ['ldap://sodir01.expisoft.se/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ldapAllow],
-      ['ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ['sodir01.expisoft.se']],
+      ['ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?', ['sodir01.expisoft.se:389']],
+      ['ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?', ['expisoft.se']],
+      ['ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?', ['sodir01.expisoft.se.evil.invalid']],
+      ['ldap://sodir01.expisoft.se:389/cn=Other CA,o=Other AB,c=SE?certificateRevocationList;binary?', ldapAllow],
       ['ldaps://sodir01.expisoft.se:636/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ['sodir01.expisoft.se:636']],
       ['ftp://sodir01.expisoft.se:389/ca.crl', ldapAllow],
       ['ldap://evil.example.invalid:389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ldapAllow],
@@ -160,7 +163,7 @@ describe('fetchVerifiedCrl over LDAP', () => {
   })
   it('never contacts LDAP for a refused URL', async () => {
     const s = ldapStub(() => [crlDer])
-    expect(await fetchVerifiedCrl({ ...base, allowedHosts: ['sodir01.expisoft.se'], ldap: s.port })).toMatchObject({ ok: false, code: 'crl_host_not_allowed' })
+    expect(await fetchVerifiedCrl({ ...base, allowedHosts: ['sodir01.expisoft.se:389'], ldap: s.port })).toMatchObject({ ok: false, code: 'crl_host_not_allowed' })
     expect(s.calls).toHaveLength(0)
   })
   it('applies the same size cap, time limit, signature and freshness checks as https', async () => {

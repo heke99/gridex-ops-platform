@@ -36,15 +36,16 @@ export type CrlTarget = { kind: 'https'; url: string } | { kind: 'ldap'; host: s
 
 const allowList = (hosts: readonly string[]) => hosts.map(host => host.trim().toLowerCase()).filter(Boolean)
 
-/** https on the default port with the host exactly on the list, or ldap with an explicit port where
- * `host:port` is exactly on the list. Anything else (ldaps, userinfo, other attribute) is refused. */
+/** https on the default port, or ldap on the fixed port 389 written in the approved CDP; in both cases
+ * the host name exactly on EDIEL_CRL_ALLOWED_HOSTS (e.g. `sodir01.expisoft.se`). The full LDAP URL lives
+ * in the four-eyes-approved source. Anything else (ldaps, userinfo, other DN/attribute/port) is refused. */
 export function parseAllowedCrlUrl(url: string, allowedHosts: readonly string[]): CrlTarget | null {
   if (url.length > 2048) return null
   const allowed = allowList(allowedHosts)
   const ldap = LDAP_CDP.exec(url)
   if (ldap) {
     const host = ldap[1].toLowerCase(), port = 389
-    return allowed.includes(`${host}:${port}`) ? { kind: 'ldap', host, port, dn: ldap[2] } : null
+    return allowed.includes(host) ? { kind: 'ldap', host, port, dn: ldap[2] } : null
   }
   let parsed: URL
   try { parsed = new URL(url) } catch { return null }
