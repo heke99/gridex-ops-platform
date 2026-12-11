@@ -3,10 +3,11 @@
 // are substituted. Real shared-permission effects are separately proved by
 // the source-qualified genuine #497 literal SC005/006 native case.
 import {beforeEach,describe,it,expect,vi} from 'vitest'
-const mocks=vi.hoisted(()=>({actor:vi.fn(),rpc:vi.fn(),z13:vi.fn(),z18:vi.fn(),coordinate:vi.fn()}))
+const mocks=vi.hoisted(()=>({actor:vi.fn(),rpc:vi.fn(),z13:vi.fn(),z18:vi.fn(),coordinate:vi.fn(),z18Task:vi.fn()}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:mocks.rpc}}))
 vi.mock('@/lib/ediel/services/authorization',()=>({assertEdielTenantActor:mocks.actor}))
 vi.mock('@/lib/ediel/services/commands',()=>({coordinateEdielServicePermission:mocks.coordinate}))
+vi.mock('@/lib/ediel/services/z18Trigger',()=>({createZ18TerminationTask:mocks.z18Task}))
 vi.mock('@/lib/ediel/flows/prodatServicePermission',()=>({prepareAndQueueServicePermissionZ13:mocks.z13,prepareAndQueueServicePermissionZ18:mocks.z18}))
 import {executeEdielServiceAdministration,edielServiceCommandSchema} from '@/lib/ediel/services/administration'
 import {EDIEL_SERVICE_PURPOSE_MAX_LENGTH} from '@/lib/ediel/services/limits'
@@ -52,6 +53,8 @@ describe('actual service administration boundary',()=>{
   expect(mocks.coordinate).toHaveBeenCalledExactlyOnceWith({...command,providerCompanyId:own.companyId,actorUserId:own.actorUserId,command:'end_assignment'})
   expect(mocks.actor.mock.invocationCallOrder[0]).toBeLessThan(mocks.coordinate.mock.invocationCallOrder[0])
   expect(mocks.rpc).not.toHaveBeenCalled();expect(mocks.z13).not.toHaveBeenCalled();expect(mocks.z18).not.toHaveBeenCalled()
+  // G2-D-Z18-UTLOSARE (steg 11): bara market_termination_required ger en Z18-uppgift.
+  expect(mocks.z18Task).toHaveBeenCalledTimes(status==='market_termination_required'?1:0)
  })
  it('denies a revoked actor before ending an assignment or originating a market termination',async()=>{
   mocks.actor.mockRejectedValue(new Error('membership revoked'))

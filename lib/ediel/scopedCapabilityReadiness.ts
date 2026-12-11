@@ -5,6 +5,8 @@ import { canonicalBusinessSemanticsProjection } from '@/lib/ediel/rulebook/canon
 import { resolveCanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { requireTenantOperationAllowed } from '@/lib/tenant/operationPolicy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { currentEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerprint'
+import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 
 const HELD = 'ediel_scoped_capability_evidence_required'
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
@@ -18,10 +20,15 @@ export type ScopedEdielReadiness = {
   expiresAt: string | null
 }
 
-function releaseSha(): string {
-  const value = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GIT_COMMIT_SHA
-  if (!value || !/^[0-9a-f]{40}$/.test(value)) throw new Error('ediel_release_sha_unavailable')
-  return value
+// Grindbeviset binds till förmågefingeravtrycket, inte till release-SHA
+// (rättningsplanen steg 4). RPC-parametern heter fortfarande p_release_sha
+// eftersom databasens signatur är oförändrad; den bär deployfingeravtrycket.
+function capabilityFingerprint(): string {
+  try {
+    return currentEdielCapabilityFingerprint()
+  } catch (error) {
+    throw new Error(HELD, { cause: error })
+  }
 }
 
 // Only role spelling is projected here. Message meaning/allowed roles comes
@@ -30,12 +37,7 @@ function semanticRole(role: string): string {
   return role === 'electricity_supplier' ? 'supplier' : role === 'energy_service_company' ? 'esco' : role
 }
 
-function prescribedResponse(message: EdielMessageRow): boolean {
-  // Wire/tenant/source validation and immutable ACK outcome gates still run.
-  // Expiring business readiness must not stop an incoming required response.
-  return ['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(message.message_family) ||
-    (message.message_family === 'UTILTS' && message.message_code === 'ERR')
-}
+export { isPrescribedEdielResponse }
 
 async function requestScope(message: EdielMessageRow) {
   if (!message.company_id || message.direction !== 'outbound' || !message.raw_payload) throw new Error(HELD)
@@ -46,7 +48,7 @@ async function requestScope(message: EdielMessageRow) {
     if (identity.legalEdielId !== ai.header.supplierEdielId || !identity.roleCodes.includes('electricity_supplier') || message.message_code !== 'AI') throw new Error(HELD)
     return { p_company_id: message.company_id, p_message_id: message.id, p_legal_actor_id: identity.legalActorId,
       p_actor_role: 'electricity_supplier', p_family: 'AI_LIST', p_code: 'AI', p_subtype: null,
-      p_assignment_id: null, p_release_sha: releaseSha(), p_rulepack_hash: AI_LIST_SOURCE_PROFILE.sourceSha256 }
+      p_assignment_id: null, p_release_sha: capabilityFingerprint(), p_rulepack_hash: AI_LIST_SOURCE_PROFILE.sourceSha256 }
   }
   if (!message.rule_pack_checksum || !/^[0-9a-f]{64}$/.test(message.rule_pack_checksum)) throw new Error(HELD)
   const parsed = parseRulebookMessage(message.raw_payload)
@@ -62,7 +64,7 @@ async function requestScope(message: EdielMessageRow) {
   if (semanticRole(roles[0]) === 'esco' && !assignment) throw new Error(HELD)
   return { p_company_id: message.company_id, p_message_id: message.id, p_legal_actor_id: identity.legalActorId,
     p_actor_role: roles[0], p_family: parsed.family, p_code: parsed.code, p_subtype: semantics.subtype,
-    p_assignment_id: assignment ?? null, p_release_sha: releaseSha(), p_rulepack_hash: message.rule_pack_checksum }
+    p_assignment_id: assignment ?? null, p_release_sha: capabilityFingerprint(), p_rulepack_hash: message.rule_pack_checksum }
 }
 
 /** Read-only operational projection. A company summary is never this authority. */
@@ -81,7 +83,7 @@ export async function getScopedEdielProductionReadiness(message: EdielMessageRow
 }
 
 export async function assertScopedEdielProductionCapability(message: EdielMessageRow): Promise<void> {
-  if (message.environment !== 'production' || prescribedResponse(message)) return
+  if (message.environment !== 'production' || isPrescribedEdielResponse(message)) return
   if (!message.company_id) throw new Error(HELD)
   await requireTenantOperationAllowed(message.company_id, 'ediel.production.send')
   const result = await getScopedEdielProductionReadiness(message)

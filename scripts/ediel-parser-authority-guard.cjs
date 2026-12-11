@@ -42,13 +42,6 @@ const REQUIRED_CONTRACTS = [
     ],
   },
   {
-    file: 'lib/ediel/inbound/productionInboundDecisionEngine.ts',
-    mustContain: ['canonicalMessageFacts', 'applicationReference: facts.applicationReference'],
-    forbidden: [
-      ['raw PRODAT application-reference sniffing', /rawPayload\?\.includes\(\s*["']23-DGI-PRODAT["']/],
-    ],
-  },
-  {
     file: 'lib/ediel/utilts.ts',
     mustContain: [
       'tokenizeEdifact(rawPayload)',

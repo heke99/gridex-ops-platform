@@ -11,7 +11,7 @@ import { parseTenantCustomerSyncPayload } from '@/lib/customer-portal/customerSy
 import { meteringPointOwnerConflictTaskId, syncTenantCustomerRecords, type TenantCustomerSyncPayload } from '@/lib/customer-portal/tenantSync'
 
 type Row = Record<string, unknown>
-const database = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, events: [] as Row[] }))
+const database = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, events: [] as Row[], transfers: [] as Row[], transferAllowed: false }))
 
 const normalizedPoint = (value: unknown) => String(value ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || null
 
@@ -74,7 +74,18 @@ function query(table: string) {
 }
 
 function unexpected() { throw new Error('Unexpected write outside facility sync') }
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query } }))
+// Steg 9: gridex_transfer_metering_point_customer_v1 flyttar punkten bara när den
+// tidigare kundens leverans har slutat före bytesdagen; annars blir det en uppgift.
+async function rpc(fn: string, args: Row) {
+  if (fn !== 'gridex_transfer_metering_point_customer_v1') throw new Error(`Unexpected rpc: ${fn}`)
+  database.transfers.push(args)
+  if (!database.transferAllowed) return { data: null, error: { code: '23514', message: 'previous_supply_period_not_ended' } }
+  const point = database.tables.metering_points.find(row => row.id === args.p_metering_point_id && row.company_id === args.p_company_id)!
+  const previous = point.customer_id
+  Object.assign(point, { customer_id: args.p_new_customer_id, site_id: args.p_new_customer_site_id, customer_site_id: args.p_new_customer_site_id })
+  return { data: { transferred: true, previousCustomerId: previous, customerId: args.p_new_customer_id }, error: null }
+}
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: query, rpc } }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async (event: Row) => { database.events.push(event) } }))
 vi.mock('@/lib/customer-sites/addressIntake', () => ({ createOrUpdateCustomerSiteFromAddress: unexpected }))
 vi.mock('@/lib/customer-operations/automation', () => ({ enqueueCustomerDataRequestAutomation: unexpected }))
@@ -101,6 +112,8 @@ const payload = (point = POINT) => parseTenantCustomerSyncPayload({
 
 beforeEach(() => {
   database.events = []
+  database.transfers = []
+  database.transferAllowed = false
   database.tables = {
     customer_contracts: [],
     website_customer_applications: [],
@@ -114,6 +127,17 @@ beforeEach(() => {
 })
 
 describe('tenant sync of a point another customer in the company already holds', () => {
+  it('moves the point to the new customer when the previous supply has ended (step 9)', async () => {
+    database.transferAllowed = true
+    const result = await syncTenantCustomerRecords({ client, identity, payload: payload() })
+    expect(result.summary.facility_data).toMatchObject({ processed: 1, metering_point_created: 0 })
+    expect(database.tables.metering_points).toHaveLength(1)
+    expect(database.tables.metering_points[0]).toMatchObject({ id: 'point-of-previous-customer', customer_id: CUSTOMER, site_id: SITE })
+    expect(database.transfers).toEqual([expect.objectContaining({ p_company_id: COMPANY, p_metering_point_id: 'point-of-previous-customer',
+      p_new_customer_id: CUSTOMER, p_new_customer_site_id: SITE })])
+    expect(database.tables.customer_operation_tasks).toEqual([])
+  })
+
   it('opens one operator task for a move or supplier change and completes the sync', async () => {
     const result = await syncTenantCustomerRecords({ client, identity, payload: payload() })
     expect(result.summary.facility_data).toMatchObject({ processed: 1, metering_point_created: 0 })

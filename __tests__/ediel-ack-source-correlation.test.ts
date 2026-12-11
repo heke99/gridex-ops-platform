@@ -1,6 +1,7 @@
 // masterplan: TEN-13, AT-TEN-13
 // masterplan: ACK-06, AT-ACK-06
 // masterplan: SC-013
+// ediel-s4: A-TESTFLAGGA-KORR
 import {describe, expect, it} from 'vitest'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {qualifyInboundAckSourceCandidates, readInboundAckSourceCorrelation, type AckCorrelationMessage} from '@/lib/ediel/ack/sourceCorrelation'
@@ -43,7 +44,19 @@ describe('ACK-06 / TEN-13 physical original qualification',()=>{
   })
   it('requires authentic sent provenance and physical environment',()=>{
     expect(qualifyInboundAckSourceCandidates({ackMessage:ack(),candidates:[{...source(),message_sent_at:null}]}).status).toBe('unresolved')
-    expect(qualifyInboundAckSourceCandidates({ackMessage:{...ack(),environment:'production'},candidates:[source()]}).status).toBe('invalid')
+    // A-TESTFLAGGA-KORR: the row/mailbox environment binds the pair, not UNB/0035.
+    expect(qualifyInboundAckSourceCandidates({ackMessage:{...ack(),environment:'production'},candidates:[source()]}).status).toBe('unresolved')
+    expect(qualifyInboundAckSourceCandidates({ackMessage:{...ack(),environment:'unknown'},candidates:[source()]}).status).toBe('invalid')
+  })
+  it('A-TESTFLAGGA-KORR: correlates a test-lane portal CONTRL that carries no 0035 test flag',()=>{
+    const original=source()
+    const contrl=EdifactEnvelopeCodec.encode({sender:'B',receiver:'A',senderSubAddress:'R',receiverSubAddress:'S',environment:'production',applicationReference:'23-DDQ-E66-T',
+      acknowledgementRequest:false,interchangeReference:'ACK-I',messages:[{messageReference:'1',messageTypeToken:'CONTRL:2:2:UN:EDIEL2',
+      businessSegments:['UCI+SOURCE-I+A:ZZ:S+B:ZZ:R+1']}]})
+    expect(contrl).not.toMatch(/\+1'UNH/)
+    const message:AckCorrelationMessage={id:'contrl',company_id:'tenant-a',environment:'test',direction:'inbound',message_family:'CONTRL',raw_payload:contrl}
+    expect(qualifyInboundAckSourceCandidates({ackMessage:message,candidates:[original]})).toMatchObject({status:'unique',sourceMessage:{id:'source'}})
+    expect(qualifyInboundAckSourceCandidates({ackMessage:message,candidates:[{...original,environment:'production'}]}).status).toBe('unresolved')
   })
   it('refuses invalid wire outcome instead of inventing positive from row metadata',()=>{
     const m=ack();m.raw_payload=m.raw_payload!.replace('BGM+312','BGM+999')

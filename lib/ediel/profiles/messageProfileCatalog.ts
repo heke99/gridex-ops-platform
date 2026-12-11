@@ -4,11 +4,11 @@
 // canonical dated rulebooks. Do not add independent message semantics here.
 
 import { canonicalAckRequirements } from '@/lib/ediel/ack/canonicalAckEngine'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { PRODAT_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/prodatRulebook'
 import { UTILTS_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/utiltsRulebook'
 import { getSupplierUtiltsSupport, getUtiltsMarketProfile } from '@/lib/ediel/rulebook/utiltsMarketEngine'
-import {getUtiltsFieldRequirement} from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import {getUtiltsFieldRequirement} from '@/lib/ediel/utilts/utiltsFaltPlacering'
 
 export type MessageFamily = 'PRODAT' | 'UTILTS' | 'CONTRL' | 'APERAK' | 'UTILTS-ERR'
 export type MessageDirection = 'outbound' | 'inbound'

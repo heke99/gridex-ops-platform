@@ -1,6 +1,6 @@
 import {prodatFieldDiagnostic,prodatLocalDiagnostic,type ProdatDiagnostic} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import { isProdatReadingField, prodatRegisterReadingMarket, prodatRegisterReadingState, prodatRegisterReadingSubtype } from '@/lib/ediel/prodat/prodatRegisterReadings'
-import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules, prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { validateFieldMatrixPayload, recordIgnoredProdatField, type ProdatIgnoredField } from '@/lib/ediel/rulebook/fieldMatrix'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { canonicalProdatSubtypeAlias } from '@/lib/ediel/rulebook/prodatSubtypeRegistry'

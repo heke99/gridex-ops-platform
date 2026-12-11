@@ -1,5 +1,8 @@
 // Beredskap: databasens gällande regelutgåva ska ha kodens datahash
-// (editionDataHash: regeldata som påverkar beteendet, perioder och parametrar).
+// (editionDataHash v2: SQL-delmängdens regeldata, det vill säga reglerna som param()
+// kan läsa, plus helhetens hash över alla regler inklusive de genererade; se
+// scripts/generate-ediel-rule-edition-sql.cjs). En ändrad genererad regel ändrar
+// därmed datahashen och kräver en ny, liten utgåva, utan att datan läggs i databasen.
 // Kommentarer och formatering i regelfilerna påverkar inte datahashen.
 // Utgåvan publiceras med en genererad migrering (scripts/generate-ediel-rule-edition-sql.cjs).
 import { editionDataHash, editionHash } from '@/lib/ediel/rules/registry'

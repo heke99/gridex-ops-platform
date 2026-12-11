@@ -188,7 +188,10 @@ function actualClocks(){
     'policy_day',(clock_timestamp()+interval '1 hour')::date,'timezone',current_setting('TimeZone'),
     'postmaster_started_at',pg_postmaster_start_time(),'context_body_sha256',encode(sha256(convert_to(p.prosrc,'UTF8')),'hex'))
     FROM pg_proc p WHERE p.oid='gridex_switch_cancellations.context_v1(uuid,uuid,uuid,boolean)'::regprocedure;COMMIT;`)
-  expect(pg.context_body_sha256).toBe('600e83702ed4695229aeaa133b258867d9736ac1939b8196e7d2e56ca145aa4e')
+  // Postimage of 20261213100000 (G2-Z03C-SPARR): its pinned preimage 600e8370… with only the
+  // window predicate replaced. Computed from that preimage and the migration's replacement
+  // text, and equal to the CI-measured prosrc digest and the GEN-captured schema.sql body.
+  expect(pg.context_body_sha256).toBe('6501dee832446d32dff1ebdef5d86200cf798e13d0cf0121c074f656ba93a208')
   const node={realtime_ms:Date.now(),monotonic_ms:performance.now()}
   for(const t of [os.realtime_ms,Number(pg.now_ms),Number(pg.statement_ms),Number(pg.clock_ms)])expect(Math.abs(node.realtime_ms-t)).toBeLessThan(5000)
   return {os,node,postgres_new_transaction:pg}
@@ -303,7 +306,7 @@ describe.sequential('AT-Z03C supplementary lawful boundary native',()=>{
     missingLI=await birth('missing-own-LI','L');mutation=await birth('bound-mutation','L')
     L_A=await birth('L_A','L');L_B=await birth('L_B','L');LK_A=await birth('LK_A','LK');decoy=await birth('unrelated-decoy','L')
     expect(Date.parse(plusDays(LK_A.start,1))).toBeLessThan(Date.parse(plusDays(L_A.start,-4)))
-    expect(Date.parse(plusDays(L_A.start,-4))).toBeLessThan(Date.parse(plusDays(L_B.start,-3)))
+    expect(Date.parse(plusDays(L_A.start,-4))).toBeLessThan(Date.parse(L_B.start))
     persist()
   })
   it('C03-MISSING-OWN-LI-OWNER-REFUSAL',async()=>{
@@ -370,5 +373,7 @@ describe.sequential('AT-Z03C supplementary lawful boundary native',()=>{
     cases.push({name:'C03-L4-ALLOW',status:'PASSED',policy_day:day(),deadline:source.deadline,original_id:f.original.id,message_id:message.id,
       physical_c03_hash:sha(message.raw_payload!),effects,queued_is_not_completed:true,no_domain_activation:true,decoy_unchanged:true});persist()
   })
-  it('C03-L3-HOLD',async()=>{await refuseCalendar('C03-L3-HOLD',L_B,plusDays(L_B.start,-3))})
+  // G2-Z03C-SPARR (20261213100000): a Z03L cancellation is sent while it can still take
+  // effect and is held only from the start day; the former start-4 hold no longer applies.
+  it('C03-L0-HOLD',async()=>{await refuseCalendar('C03-L0-HOLD',L_B,L_B.start)})
 })

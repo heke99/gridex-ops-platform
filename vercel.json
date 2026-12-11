@@ -6,12 +6,20 @@
       "codex/gridex-ops-qualification-21e392e7": false
     }
   },
-  "buildCommand": "npm run build && node scripts/verify-manual-mail-ai-deployment.cjs",
+  "buildCommand": "npm run build && node scripts/verify-manual-mail-ai-deployment.cjs && node scripts/check-openssl-runtime.cjs",
   "regions": ["arn1"],
   "crons": [
     {
       "path": "/api/internal/inbound-mail/cron?environment=production",
       "schedule": "0-55/5 * * * *"
+    },
+    {
+      "path": "/api/internal/inbound-mail/cron?environment=test",
+      "schedule": "3-58/5 * * * *"
+    },
+    {
+      "path": "/api/cron/ediel/drift-alarms?environment=production",
+      "schedule": "6-56/10 * * * *"
     },
     {
       "path": "/api/ediel/outbox/process",
@@ -40,6 +48,18 @@
     {
       "path": "/api/cron/ediel/actor-readiness?mode=full",
       "schedule": "25 2 * * *"
+    },
+    {
+      "path": "/api/cron/ediel/actor-readiness?mode=gates",
+      "schedule": "17 * * * *"
+    },
+    {
+      "path": "/api/cron/ediel/crl-refresh",
+      "schedule": "19 * * * *"
+    },
+    {
+      "path": "/api/cron/ediel/recipient-certificate-refresh",
+      "schedule": "49 3 * * *"
     },
     {
       "path": "/api/internal/webhooks/dispatch",

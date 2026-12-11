@@ -1,4 +1,5 @@
 // masterplan: SC-015
+import { emptyQuery } from './helpers/emptyQuery'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServicePermissionOriginBasis } from '@/lib/ediel/services/permissionOrigin'
 import type { EdielMessageIntent } from '@/lib/ediel/intent/types'
@@ -69,6 +70,7 @@ beforeEach(() => {
     throw Error('unexpected authority RPC: ' + name)
   })
   ports.from.mockImplementation((table: string) => {
+    if (table === 'metering_permissions') return emptyQuery()
     if (table !== 'outbound_requests') throw Error('unexpected table access: ' + table)
     const query = { select: vi.fn(), eq: vi.fn(), contains: vi.fn(), order: vi.fn(), limit: vi.fn() }
     for (const key of ['select', 'eq', 'contains', 'order'] as const) query[key].mockReturnValue(query)

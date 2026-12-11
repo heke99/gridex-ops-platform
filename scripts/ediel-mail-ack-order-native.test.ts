@@ -61,7 +61,9 @@ async function sentChain() {
       const client = imapClient(); await client.connect()
       try { await client.append('INBOX', mail, [], opts.at) } finally { await client.logout() }
     } else await deliverRaw(mail)
-    const engine = await runInboundEdielMailEngine({companyId: f.companyId, environment: 'test', mailboxId, force: true, allowMissingMailboxConfig: true, actorUserId: f.actorUserId})
+    const engine = await runInboundEdielMailEngine({companyId: f.companyId, environment: 'test', mailboxId, force: true, allowMissingMailboxConfig: true, actorUserId: f.actorUserId,
+    // Proves the business chain with test-environment fixtures; the deployed test mailbox only stores and acknowledges (steg 8).
+    allowTestEnvironmentBusinessEffects: true})
     expect(engine).toMatchObject({storedEmails: 1, failedJobs: 0})
     const now = state(f)
     if (engine.debug.autoProcessErrors.length > 0) console.error('[ack-order-diag]', JSON.stringify({

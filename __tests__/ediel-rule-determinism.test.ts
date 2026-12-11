@@ -1,4 +1,4 @@
-// ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST, BRP-BORTFALL-FRIST, UPPSAGNING-ANMALAN-FRIST, ANVISAD-INFO-FRIST
+// ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST, BRP-BORTFALL-FRIST, UPPSAGNING-ANMALAN-FRIST, ANVISAD-INFO-FRIST, Z02-SVAR-FRIST, Z14-SVAR-FRIST, Z06F-MATMETOD-FRIST, Z10M-FRIST, Z03L-SANDFONSTER, Z03LK-SANDFONSTER, Z03C-SANDFONSTER-L, Z03C-SANDFONSTER-LK, Z13V-STARTFONSTER, Z13VH-PERIODFONSTER, PRODAT-VERSION-SAND, PRODAT-VERSION-MOTTAG, UTILTS-VERSION, CONTRL-VERSION
 // Skyddsnät för regelregistrets renhet: samma tabell av fakta och tidpunkter
 // körs i underprocesser med olika tidszon och språk, med klock- och
 // slumpkällor stubbade så att de kastar redan innan registret laddas. Alla
@@ -13,7 +13,9 @@ const TIDSZONER = ['UTC', 'America/New_York', 'Europe/Stockholm', 'Asia/Kolkata'
 const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Incheckat facit: hashen över alla utdata (utgåvans hash ersatt med en
 // platshållare). Ändras den har regelbeteendet ändrats; uppdatera bara med avsikt.
-const FACIT = '5cb84fbed82cf236042779ac52b619141de5cb0ecf45bf0df91c572b7f6f4a55'
+// Steg 7: 27.A-perioder för PRODAT-reglerna och PRODAT-ENERGIDELNING-FORMAGA.
+// Tåget: steg 8 del 2, källrättningar efter slutgranskningen och steg 10–11 (rest).
+const FACIT = '552c28a8b533eb8a74c4d113e3864a2285d34ec805c4fe788fbbfbe552af8ced'
 
 type Korning = {
   hash: string
@@ -45,13 +47,17 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.miljo.tz, 'TZ ska slå igenom i underprocessen').toBe(vantad)
       expect(korning.stubbar, `${korning.tz}: stubbarna ska vara aktiva`).toBe(true)
       expect(korning.nondeterministic, `${korning.tz} ${korning.sprak}: en klock- eller slumpkälla anropades`).toBe(false)
-      expect(korning.antal).toBe(588)
-      expect(korning.lyckade).toBe(404)
-      // Förväntade fel: tom tidpunkt i fakta, zonlös tid, datum utan giltig period
-      // (BRP-BORTFALL-FRIST och UPPSAGNING-ANMALAN-FRIST gäller först från
-      // 2027-01-01) och ett datum efter helgdagskalendern (BRP-BORTFALL-FRIST
-      // räknar vardagar).
-      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 156, ediel_calendar_out_of_range: 1 })
+      expect(korning.antal).toBe(9044)
+      expect(korning.lyckade).toBe(7273)  // steg 8 del 2 (CONTRL-FRIST-3MIN), steg 10–11 (rest) och 27.A-perioden för PRODAT-SAND-226-ENTYDIG
+      // Hela steg 6-registret (spår A, 6a, 6b och 6c tillsammans). Förväntade fel: tom tidpunkt i
+      // fakta, zonlös tid, datum utan giltig period (BRP-BORTFALL-FRIST och UPPSAGNING-ANMALAN-FRIST
+      // gäller först från 2027-01-01, PRODAT-VERSION-SAND och PRODAT-VERSION-MOTTAG från 2026-04-01,
+      // UTILTS-mottagningsreglerna från 2026-10-01 och PRODAT-fältreglerna inom sina perioder, med 27.A-perioder från
+      // 2027-04-01 efter steg 7), datum
+      // efter helgdagskalendern (BRP-BORTFALL-FRIST och Z10M-FRIST räknar vardagar, Z14-SVAR-FRIST och
+      // Z06F-MATMETOD-FRIST flyttar sista dagen vid helg) och tomma fakta till UTILTS-mottagningens
+      // kontroller (ediel_rule_invalid_facts).
+      expect(korning.felPerKod).toEqual({ ediel_rule_invalid_instant: 14, zonlos: 13, ediel_rule_not_valid: 1364, ediel_calendar_out_of_range: 11, ediel_rule_invalid_facts: 369 })
     }
     expect(new Set(korningar.map((korning) => korning.miljo.locale)).size, 'språket ska slå igenom').toBe(2)
     expect(new Set(korningar.map((korning) => korning.hash))).toEqual(new Set([FACIT]))

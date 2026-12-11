@@ -33,6 +33,7 @@ export type EdielMailboxRow = {
   last_error: string | null;
   locked_at: string | null;
   locked_by: string | null;
+  lock_heartbeat_at?: string | null;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -626,24 +627,57 @@ export function normalizeImapMailboxFolder(value: unknown): string {
   return folder;
 }
 
+/**
+ * Steg 4 (drift som tål deploy): the mailbox lease is SHORTER than the cron
+ * route maxDuration (EDIEL_CRON_MAX_DURATION_SECONDS) and is kept alive by a
+ * heartbeat. A worker killed by a deploy or by maxDuration therefore frees the
+ * mailbox within one lease instead of blocking polling for 30 minutes.
+ */
+export const EDIEL_CRON_MAX_DURATION_SECONDS = 300;
+
+export function edielMailboxLeaseMs(): number {
+  const seconds = envInt("EDIEL_INBOUND_MAILBOX_LEASE_SECONDS", 120);
+  return Math.min(seconds, EDIEL_CRON_MAX_DURATION_SECONDS - 60) * 1000;
+}
+
+export function edielMailboxHeartbeatMs(leaseMs = edielMailboxLeaseMs()): number {
+  return Math.max(1000, Math.floor(leaseMs / 4));
+}
+
+function leaseStaleMs(options: { includeLockedOlderThanMinutes?: number; leaseMs?: number }): number {
+  if (options.leaseMs != null) return options.leaseMs;
+  if (options.includeLockedOlderThanMinutes != null) return options.includeLockedOlderThanMinutes * 60_000;
+  return edielMailboxLeaseMs();
+}
+
+/** A lease is live while its freshest claim/heartbeat instant is younger than the lease. */
+export function isMailboxLeaseLive(
+  mailbox: Pick<EdielMailboxRow, "locked_at"> & { lock_heartbeat_at?: string | null },
+  now: number,
+  options: { includeLockedOlderThanMinutes?: number; leaseMs?: number } = {},
+): boolean {
+  if (!mailbox.locked_at) return false;
+  const instants = [mailbox.locked_at, mailbox.lock_heartbeat_at ?? null]
+    .map((value) => (value ? new Date(value).getTime() : Number.NaN))
+    .filter((value) => !Number.isNaN(value));
+  if (!instants.length) return false;
+  return now - Math.max(...instants) < leaseStaleMs(options);
+}
+
 export function isEdielMailboxDueForPolling(
   mailbox: Pick<
     EdielMailboxRow,
     "locked_at" | "last_polled_at" | "poll_interval_minutes"
-  >,
+  > & { lock_heartbeat_at?: string | null },
   options: {
     nowMs?: number;
     includeLockedOlderThanMinutes?: number;
+    leaseMs?: number;
     force?: boolean;
   } = {},
 ): boolean {
   const now = options.nowMs ?? Date.now();
-  const staleLockMs = (options.includeLockedOlderThanMinutes ?? 30) * 60_000;
-
-  if (mailbox.locked_at) {
-    const lockedAt = new Date(mailbox.locked_at).getTime();
-    if (!Number.isNaN(lockedAt) && now - lockedAt < staleLockMs) return false;
-  }
+  if (isMailboxLeaseLive(mailbox, now, options)) return false;
 
   if (options.force) return true;
   if (!mailbox.last_polled_at) return true;
@@ -674,21 +708,12 @@ export function mailboxSkipReason(
   options: {
     nowMs?: number;
     includeLockedOlderThanMinutes?: number;
+    leaseMs?: number;
     force?: boolean;
   } = {},
 ): MailboxPollDebugItem["skipReason"] | null {
   const now = options.nowMs ?? Date.now();
-  const staleLockMs = (options.includeLockedOlderThanMinutes ?? 30) * 60_000;
-
-  if (mailbox.locked_at) {
-    const lockedAt = new Date(mailbox.locked_at).getTime();
-    if (
-      !options.force &&
-      !Number.isNaN(lockedAt) &&
-      now - lockedAt < staleLockMs
-    )
-      return "locked";
-  }
+  if (!options.force && isMailboxLeaseLive(mailbox, now, options)) return "locked";
 
   if (options.force || !mailbox.last_polled_at) return null;
   const last = new Date(mailbox.last_polled_at).getTime();
@@ -705,7 +730,7 @@ export function mailboxSkipReason(
  */
 export function selectDueEdielMailboxes<T extends EdielMailboxRow>(
   configured: readonly T[],
-  options: { nowMs?: number; includeLockedOlderThanMinutes?: number; force?: boolean },
+  options: { nowMs?: number; includeLockedOlderThanMinutes?: number; leaseMs?: number; force?: boolean },
   limit: number,
 ): { selected: T[]; due: T[]; skippedLocked: T[]; skippedNotDue: T[] } {
   const fixed = { ...options, nowMs: options.nowMs ?? Date.now() }
@@ -1017,22 +1042,22 @@ export async function markMailboxPollStarted(
 ): Promise<InboundLeaseReceipt | null> {
   const owner = makeWorkerId(workerId);
   const lockedAt = nowIso();
-  const staleCutoff = new Date(
-    Date.now() -
-      envInt("EDIEL_INBOUND_STALE_MAILBOX_LOCK_MINUTES", 30) * 60_000,
-  ).toISOString();
+  const staleCutoff = new Date(Date.now() - edielMailboxLeaseMs()).toISOString();
   let query = supabaseService
     .from("ediel_mailboxes")
     .update({
       ...(!preserveLastPoll ? { last_polled_at: lockedAt } : {}),
       locked_at: lockedAt,
       locked_by: owner,
+      lock_heartbeat_at: null,
       updated_at: nowIso(),
     })
     .eq("id", mailboxId);
 
   if (!forceLock) {
-    query = query.or(`locked_at.is.null,locked_at.lt.${staleCutoff}`);
+    query = query.or(
+      `locked_at.is.null,and(locked_at.lt.${staleCutoff},or(lock_heartbeat_at.is.null,lock_heartbeat_at.lt.${staleCutoff}))`,
+    );
   }
 
   const { data, error } = await query.select("id,locked_by,locked_at").maybeSingle();
@@ -1076,6 +1101,7 @@ export async function markMailboxPollFinished(input: {
   const payload = {
     locked_at: null,
     locked_by: null,
+    lock_heartbeat_at: null,
     updated_at: updatedAt,
     ...(input.ok && !input.preserveLastSuccess ? {last_successful_poll_at:updatedAt} : {}),
     ...(!input.preserveLastError ? {last_error:input.ok ? null : input.errorMessage ?? "Mailbox polling failed"} : {}),
@@ -1090,6 +1116,45 @@ export async function markMailboxPollFinished(input: {
     .maybeSingle();
   if (error) throw error;
   return Boolean(data?.id);
+}
+
+/** Renews only this exact claim; false means the lease was lost to another worker. */
+export async function heartbeatMailboxLease(claim: InboundLeaseReceipt): Promise<boolean> {
+  const receipt = readInboundLeaseReceipt(claim);
+  if (!receipt) return false;
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: leasens hjärtslag skrivs på brevlådans id och låsägare; den delade plattformsbrevlådan har inget bolag.
+  const { data, error } = await supabaseService
+    .from("ediel_mailboxes")
+    .update({ lock_heartbeat_at: nowIso() })
+    .eq("id", receipt.id)
+    .eq("locked_by", receipt.locked_by)
+    .eq("locked_at", receipt.locked_at)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  return Boolean(data?.id);
+}
+
+export type MailboxLeaseHeartbeat = { stop: () => void; lost: () => boolean; beats: () => number };
+
+export function startMailboxLeaseHeartbeat(
+  claim: InboundLeaseReceipt,
+  options: { intervalMs?: number; beat?: (claim: InboundLeaseReceipt) => Promise<boolean> } = {},
+): MailboxLeaseHeartbeat {
+  const beat = options.beat ?? heartbeatMailboxLease;
+  let lost = false;
+  let beats = 0;
+  let inFlight = false;
+  const timer = setInterval(() => {
+    if (inFlight || lost) return;
+    inFlight = true;
+    beat(claim)
+      .then((ok) => { beats += 1; if (!ok) lost = true; })
+      .catch(() => { beats += 1; })
+      .finally(() => { inFlight = false; });
+  }, options.intervalMs ?? edielMailboxHeartbeatMs());
+  (timer as { unref?: () => void }).unref?.();
+  return { stop: () => clearInterval(timer), lost: () => lost, beats: () => beats };
 }
 
 export async function findExistingInboundEmail(input: {

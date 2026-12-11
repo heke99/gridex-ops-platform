@@ -21,7 +21,8 @@ for(const field of ['322','324']){
   if(placement==='text')m.raw_payload=m.raw_payload!.replace(`CAV+${value}`,`CAV+${'X'.repeat(80)}`)
   expect(assess(m.raw_payload,other)).toEqual([])
   expect(assess(m.raw_payload,field).some(i=>i.blocking)).toBe(true)
-  expect(permissionAckFieldsFromPayload(m.raw_payload).disposition.kind).toBe('internal_review')
+  // G2-E6-A905-KAPNING: ett för långt citat kortas och kvitteras i stället för att hållas.
+  expect(permissionAckFieldsFromPayload(m.raw_payload).disposition.kind).toBe(placement==='text'?'continue':'internal_review')
  })
  it(`partial ${field} valid control`,()=>expect(assess(message('Z15').raw_payload,field)).toEqual([]))
  for(const scope of ['bgm','no-lin'] as const)it(`partial ${field} retains shared ${scope} ambiguity`,()=>{

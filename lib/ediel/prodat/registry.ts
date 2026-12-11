@@ -5,6 +5,7 @@
 import type { ProdatEngineAckExpectation, ProdatEngineCode } from '@/lib/ediel/prodat/types'
 import { canonicalAckRequirements } from '@/lib/ediel/ack/canonicalAckEngine'
 import { PRODAT_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/prodatRulebook'
+import { AUTHORITATIVE_EDIEL_GUIDES, assertGuideFieldMatrixCertified } from '@/lib/ediel/rulebook/guideRegistry'
 
 export const ACTIVE_PRODAT_ENGINE_CODES: readonly ProdatEngineCode[] = PRODAT_CANONICAL_PROFILES.map(
   (profile) => profile.messageCode as ProdatEngineCode,
@@ -15,17 +16,22 @@ export function isProdatEngineCode(value: string | null | undefined): value is P
   return ACTIVE_PRODAT_ENGINE_CODES.includes(normalized as ProdatEngineCode)
 }
 
+/**
+ * UNH-token för en PRODAT-version. Versionen (anvisning, t.ex. 26A/27A, eller associationskod,
+ * fält 312) slås upp i guideregistret, som läser regelregistret (PRODAT-VERSION-SAND).
+ * En anvisning vars fältmatris inte är certifierad i registret stoppar bygget.
+ */
 export function prodatMessageTypeToken(version: string | null | undefined): string {
   const canonical = PRODAT_CANONICAL_PROFILES[0]
   if (!canonical) throw new Error('canonical_prodat_profile_catalog_empty')
 
   const normalized = String(version ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
-  const canonicalGuideVersion = canonical.guideVersion.replace(/[^A-Z0-9]/gi, '').toUpperCase()
   if (!normalized) throw new Error('prodat_message_version_required')
-  if (normalized !== canonicalGuideVersion && normalized !== canonical.associationAssignedCode) {
-    throw new Error(`prodat_message_version_not_supported:${version}`)
-  }
-  return `PRODAT:D:${canonical.edifactDirectory.slice(1)}:UN:${canonical.associationAssignedCode}`
+  const guide = AUTHORITATIVE_EDIEL_GUIDES.find((candidate) => candidate.family === 'PRODAT'
+    && (candidate.guideRevision.replace(/[^A-Z0-9]/gi, '').toUpperCase() === normalized || candidate.associationAssignedCode === normalized))
+  if (!guide?.associationAssignedCode) throw new Error(`prodat_message_version_not_supported:${version}`)
+  assertGuideFieldMatrixCertified(guide)
+  return `PRODAT:D:${canonical.edifactDirectory.slice(1)}:UN:${guide.associationAssignedCode}`
 }
 
 export function deriveProdatAckExpectation(code?: ProdatEngineCode | string | null): ProdatEngineAckExpectation {

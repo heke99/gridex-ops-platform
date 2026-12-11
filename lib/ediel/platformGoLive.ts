@@ -38,6 +38,8 @@ export type GoLiveSetupSummary = {
   warnings: string[];
   nextActions: string[];
   routeSimulation: GoLiveRouteSimulation;
+  /** Reads that failed; their blockers say "could not read", never "missing". */
+  readErrors?: string[];
 };
 
 export type GoLiveRouteSimulation = {
@@ -124,14 +126,28 @@ function unique(values: Array<string | null | undefined>): string[] {
   );
 }
 
+/**
+ * Steg 4: a read failure is never shown as "missing configuration". Every
+ * failed read (other than a known schema-compatibility gap) is collected in
+ * the caller's sink and surfaced as a blocker, so the page shows "could not
+ * read" instead of a misleading empty state.
+ */
+export type GoLiveReadErrorSink = string[];
+
+export function goLiveReadErrorBlocker(label: string): string {
+  return `Kunde inte läsa ${label}; beredskapen är okänd tills läsningen lyckas.`;
+}
+
 async function safeRows<T extends DbRow>(
   label: string,
   loader: () => Promise<{ data: unknown[] | null; error: unknown }>,
+  sink?: GoLiveReadErrorSink,
 ): Promise<T[]> {
   const { data, error } = await loader();
   if (error) {
     if (isSchemaCompatibilityError(error)) return [];
     console.warn(`[go-live-readiness] ${label} kunde inte läsas`, error);
+    sink?.push(label);
     return [];
   }
   return (Array.isArray(data) ? data : []) as T[];
@@ -150,7 +166,7 @@ async function safeMaybeSingle<T extends DbRow>(
   return (data ?? null) as T | null;
 }
 
-async function listCompanies(companyId?: string | null): Promise<DbRow[]> {
+async function listCompanies(companyId?: string | null, sink?: GoLiveReadErrorSink): Promise<DbRow[]> {
   const detailed = await safeRows<DbRow>("companies", async () => {
     let query = supabaseService
       .from("companies")
@@ -160,7 +176,7 @@ async function listCompanies(companyId?: string | null): Promise<DbRow[]> {
       .order("name", { ascending: true });
     if (companyId) query = query.eq("id", companyId);
     return query;
-  });
+  }, sink);
 
   if (detailed.length > 0) return detailed;
 
@@ -175,7 +191,7 @@ async function listCompanies(companyId?: string | null): Promise<DbRow[]> {
       .order("name", { ascending: true });
     if (companyId) query = query.eq("id", companyId);
     return query;
-  });
+  }, sink);
 }
 
 async function getTenantWebsiteReadinessSafe(
@@ -449,8 +465,13 @@ function summaryFromReadinessViewRow(row: DbRow): GoLiveSetupSummary {
 export async function getCompanyGoLiveSetupSummary(
   companyId: string,
 ): Promise<GoLiveSetupSummary | null> {
-  const company = first(await listCompanies(companyId));
-  if (!company) return null;
+  const readErrors: GoLiveReadErrorSink = [];
+  const company = first(await listCompanies(companyId, readErrors));
+  if (!company) {
+    // An unreadable company is an error, not "company not found".
+    if (readErrors.length > 0) throw new Error(`go_live_read_failed:${unique(readErrors).join(",")}`);
+    return null;
+  }
 
   const [
     actors,
@@ -472,7 +493,7 @@ export async function getCompanyGoLiveSetupSummary(
         .eq("environment", "production")
         .order("updated_at", { ascending: false })
         .limit(10),
-    ),
+    readErrors),
     safeRows<DbRow>("ediel_brp_settings", async () =>
       supabaseService
         .from("ediel_brp_settings")
@@ -484,7 +505,7 @@ export async function getCompanyGoLiveSetupSummary(
         .order("is_default", { ascending: false })
         .order("updated_at", { ascending: false })
         .limit(10),
-    ),
+    readErrors),
     safeRows<DbRow>("ediel_route_profiles", async () =>
       supabaseService
         .from("ediel_route_profiles")
@@ -495,7 +516,7 @@ export async function getCompanyGoLiveSetupSummary(
         .eq("environment", "production")
         .order("updated_at", { ascending: false })
         .limit(50),
-    ),
+    readErrors),
     safeRows<DbRow>("ediel_mailboxes", async () =>
       supabaseService
         .from("ediel_mailboxes")
@@ -505,7 +526,7 @@ export async function getCompanyGoLiveSetupSummary(
         .eq("environment", "production")
         .eq("is_active", true)
         .limit(20),
-    ),
+    readErrors),
     safeRows<DbRow>("legal_text_versions", async () =>
       supabaseService
         .from("legal_text_versions")
@@ -513,7 +534,7 @@ export async function getCompanyGoLiveSetupSummary(
         .eq("company_id", companyId)
         .in("type", [...REQUIRED_LEGAL_TEXT_TYPES])
         .order("created_at", { ascending: false }),
-    ),
+    readErrors),
     getTenantWebsiteReadinessSafe(companyId),
     safeRows<DbRow>("company_email_settings", async () =>
       supabaseService
@@ -524,7 +545,7 @@ export async function getCompanyGoLiveSetupSummary(
         .eq("company_id", companyId)
         .order("is_active", { ascending: false })
         .limit(20),
-    ),
+    readErrors),
     evaluateCustomerApplicationAutomationReadiness(companyId).catch((error) => ({
       ready: false,
       blockers: [
@@ -593,6 +614,7 @@ export async function getCompanyGoLiveSetupSummary(
       blockers.push(`Publicerad juridisk text saknas: ${type}.`);
   }
 
+  for (const label of unique(readErrors)) blockers.unshift(goLiveReadErrorBlocker(label));
   blockers.push(...customerApplicationAutomation.blockers);
   warnings.push(...customerApplicationAutomation.warnings);
   blockers.push(...routeSimulation.blockers);
@@ -643,6 +665,7 @@ export async function getCompanyGoLiveSetupSummary(
     legal,
     blockers: cleanBlockers,
     warnings: cleanWarnings,
+    readErrors: unique(readErrors),
     nextActions:
       cleanBlockers.length > 0
         ? cleanBlockers.slice(0, 5)
@@ -658,6 +681,7 @@ export async function getCompanyGoLiveSetupSummary(
 export async function listPlatformGoLiveSetupSummaries(): Promise<
   GoLiveSetupSummary[]
 > {
+  const viewErrors: GoLiveReadErrorSink = [];
   const viewRows = await safeRows<DbRow>(
     "platform_go_live_readiness_v",
     async () =>
@@ -666,10 +690,15 @@ export async function listPlatformGoLiveSetupSummaries(): Promise<
         .select("*")
         .order("company_name", { ascending: true })
         .limit(300),
+    viewErrors,
   );
   if (viewRows.length > 0) return viewRows.map(summaryFromReadinessViewRow);
 
-  const companies = await listCompanies();
+  const companies = await listCompanies(null, viewErrors);
+  // An unreadable list is an error, not "no companies".
+  if (companies.length === 0 && viewErrors.length > 0) {
+    throw new Error(`go_live_read_failed:${unique(viewErrors).join(",")}`);
+  }
   const limited = companies.slice(0, 80);
   return (
     await Promise.all(

@@ -27,7 +27,7 @@ async function runtime(){
  ].map(([name,keys])=>[name,new SyntheticModule(keys,function(){for(const key of keys)this.setExport(key,()=>{throw new Error('Unexpected mutation')})})]))
  const crypto=new SyntheticModule(['randomUUID','createHash'],function(){this.setExport('randomUUID',require('node:crypto').randomUUID);this.setExport('createHash',require('node:crypto').createHash)})
  const entry=new SourceTextModule(`
- export { PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix';
+ export { PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering';
  export { fieldRulePresent, validateFieldMatrixPayload } from '@/lib/ediel/rulebook/fieldMatrix';
  export { parseCanonicalEdifactAst } from '@/lib/ediel/core/canonicalEdifactAst';
  export { parseEdifactMessageFacts } from '@/lib/ediel/core/edifactSegments';

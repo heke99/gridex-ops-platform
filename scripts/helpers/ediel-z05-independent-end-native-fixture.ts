@@ -12,6 +12,7 @@ import {onboardCustomerGraph} from '@/lib/customers/canonicalOnboarding'
 import {createTenantContext} from '@/lib/tenant/context'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {signInvoiceTestContractCanonically} from '@/lib/ediel/testing/invoiceTestContractLifecycle'
+import {recordNativeDynamicPriceConsent} from './dynamicPriceConsentNative'
 import {buildAgreementPdfAttachment} from '@/lib/customer-contracts/agreementPdf'
 import {archiveSignedCustomerContractPdf} from '@/lib/customer-contracts/documents'
 import {savePowerOfAttorney} from '@/lib/operations/db'
@@ -236,6 +237,7 @@ export async function prepareIndependentNationalEndTarget(base: NationalEndSibli
  const customerId=created.customer_id,siteId=created.site_id,pointId=created.metering_point_id,contractId=created.contract_id
  assertSiblingPreserved()
  expect(customerId).not.toBe(base.customerId);expect(siteId).not.toBe(base.siteId);expect(pointId).not.toBe(base.pointId);expect(contractId).not.toBe(base.contractId);expect(external).not.toBe(base.external)
+ await recordNativeDynamicPriceConsent({companyId,customerId,contractId,contractType:'variable_hourly'})
  await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})
  const organizationNumber=sql<string>(`SELECT to_jsonb(organization_number) FROM public.companies WHERE id=${literal(companyId)}`)
  const signed=sql<Record<string,unknown>>(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(contractId)}`)

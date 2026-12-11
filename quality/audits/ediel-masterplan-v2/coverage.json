@@ -15,12 +15,11 @@
         "lib/ediel/core/runtimeDecision.ts",
         "lib/ediel/transport/index.part-2.ts",
         "lib/ediel/ack/canonicalAckEngine.ts",
-        "lib/ediel/prodat/prodat26AFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "lib/ediel/prodat/prodatDependentConditionEngine.ts",
         "lib/ediel/rulebook/businessSemantics.ts",
         "lib/ediel/rulebook/deadlinePolicy.ts",
         "lib/ediel/rulebook/utilts25A4.ts",
-        "lib/ediel/rulebook/utiltsFieldMatrix.ts",
         "lib/ediel/rulebook/utiltsMarketSemantics.ts",
         "lib/ediel/rulebook/utiltsRulebook.ts",
         "lib/ediel/rulebook/mapEdielError.ts",
@@ -73,7 +72,6 @@
         "lib/ediel/core/messagePolicy.ts",
         "lib/ediel/rulebook/guideRegistry.ts",
         "lib/ediel/rulebook/canonicalEdielPolicy.ts",
-        "lib/ediel/transport/smtpSender.ts",
         "lib/ediel/transport/index.part-2.ts",
         "scripts/ediel-tr-05-recovery-native.test.ts",
         "scripts/ediel-correction-context-native.test.ts",
@@ -197,7 +195,6 @@
         "lib/ediel/core/marketRole.ts",
         "lib/ediel/rulebook/prodatApplicationReference.ts",
         "lib/ediel/rulebook/prodatRulebook.ts",
-        "lib/ediel/inbound/productionInboundDecisionEngine.ts",
         "lib/ediel/permissions/permissionMarketTransition.ts",
         "__tests__/ediel-ten-05-06-role-and-legal-receiver.test.ts"
       ]
@@ -568,7 +565,7 @@
       "status": "VERIFIED",
       "evidence": [
         "quality/audits/ediel-masterplan-v2/masterplan-v2-approval-20261003.md",
-        "lib/ediel/prodat/prodat26AFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "lib/ediel/prodat/prodatFieldDiagnostic.ts",
         "lib/ediel/rulebook/canonicalPolicyFieldValidator.ts",
         "lib/ediel/rulebook/prodatRegisterPolicy.ts",
@@ -827,7 +824,6 @@
       "evidence": [
         "lib/ediel/permissions/permissionEngine.ts",
         "lib/ediel/permissions/permissionStateMachine.ts",
-        "lib/ediel/inbound/productionInboundDecisionEngine.ts",
         "lib/ediel/permissions/permissionMarketTransition.ts",
         "__tests__/ediel-esco-03-05-permission-responses.test.ts"
       ]
@@ -851,7 +847,6 @@
       "evidence": [
         "lib/ediel/permissions/z14HandleResponse.ts",
         "lib/ediel/permissions/permissionStateMachine.ts",
-        "lib/ediel/inbound/productionInboundDecisionEngine.ts",
         "supabase/migrations/20261001044351_ediel_partial_permission_source_effects.sql",
         "scripts/ediel-esco-04-07-permission-sql-regression.mjs",
         "__tests__/ediel-esco-03-05-permission-responses.test.ts"
@@ -888,7 +883,7 @@
       "evidence": [
         "supabase/migrations/20260930184042_ediel_service_administration_commands_v1.sql",
         "lib/ediel/flows/prodatServicePermission.ts",
-        "lib/ediel/prodat/prodat26AFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "lib/ediel/permissions/permissionEngine.ts",
         "scripts/ediel-esco-08-09-shared-permission-sql-regression.mjs",
         "scripts/test-ediel-esco-08-09-shared-permission.cjs",
@@ -1042,7 +1037,7 @@
       "status": "VERIFIED",
       "evidence": [
         "__tests__/ediel-genuine-duplicate-103-response.test.ts",
-        "__tests__/ediel-duplicate-103-orchestrator.test.ts",
+        "__tests__/ediel-duplicate-103-live-dispatch.test.ts",
         "__tests__/ediel-inbound-duplicate-scope.test.ts",
         "__tests__/ediel-committed-inbound-ack.test.ts",
         "__tests__/ediel-utilts-decision-reuse.test.ts",
@@ -1525,7 +1520,6 @@
       "status": "VERIFIED",
       "evidence": [
         "lib/ediel/db.ts",
-        "lib/ediel/operations/ackSlaMonitor.ts",
         "lib/ediel/operations/controlTower.ts",
         "supabase/schema.sql",
         "scripts/ediel-transport-data-query-plan-native.test.ts",
@@ -1732,7 +1726,7 @@
       "acceptance_id": "AT-U-19",
       "status": "VERIFIED",
       "evidence": [
-        "lib/ediel/rulebook/utiltsFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "__tests__/ediel-u-19-prodat-reference.test.ts",
         "lib/ediel/matching.ts"
       ]
@@ -2036,8 +2030,6 @@
         "scripts/ediel-partial-permission-source-sql-regression.mjs",
         "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
         "supabase/migrations/20261012212000_ediel_vh_history_delivery_sc023.sql",
-        "lib/ediel/services/vhHistoryDelivery.ts",
-        "lib/ediel/flows/vhHistoryRequest.ts",
         "quality/audits/ediel-masterplan-v2/sc023-qualified-history/contract-proof.json",
         "quality/audits/ediel-masterplan-v2/gen-eab-current-proof/current-source-qualification.json"
       ]
@@ -2662,12 +2654,11 @@
         "lib/ediel/core/runtimeDecision.ts",
         "lib/ediel/transport/index.part-2.ts",
         "lib/ediel/ack/canonicalAckEngine.ts",
-        "lib/ediel/prodat/prodat26AFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "lib/ediel/prodat/prodatDependentConditionEngine.ts",
         "lib/ediel/rulebook/businessSemantics.ts",
         "lib/ediel/rulebook/deadlinePolicy.ts",
         "lib/ediel/rulebook/utilts25A4.ts",
-        "lib/ediel/rulebook/utiltsFieldMatrix.ts",
         "lib/ediel/rulebook/utiltsMarketSemantics.ts",
         "lib/ediel/rulebook/utiltsRulebook.ts",
         "lib/ediel/rulebook/mapEdielError.ts",
@@ -2717,7 +2708,6 @@
         "lib/ediel/core/messagePolicy.ts",
         "lib/ediel/rulebook/guideRegistry.ts",
         "lib/ediel/rulebook/canonicalEdielPolicy.ts",
-        "lib/ediel/transport/smtpSender.ts",
         "lib/ediel/transport/index.part-2.ts",
         "scripts/ediel-tr-05-recovery-native.test.ts",
         "scripts/ediel-correction-context-native.test.ts",
@@ -3486,7 +3476,7 @@
       "status": "PASSED",
       "evidence": [
         "__tests__/ediel-genuine-duplicate-103-response.test.ts",
-        "__tests__/ediel-duplicate-103-orchestrator.test.ts",
+        "__tests__/ediel-duplicate-103-live-dispatch.test.ts",
         "__tests__/ediel-inbound-duplicate-scope.test.ts",
         "__tests__/ediel-committed-inbound-ack.test.ts",
         "__tests__/ediel-utilts-decision-reuse.test.ts"
@@ -3905,7 +3895,6 @@
       "status": "PASSED",
       "evidence": [
         "lib/ediel/db.ts",
-        "lib/ediel/operations/ackSlaMonitor.ts",
         "lib/ediel/operations/controlTower.ts",
         "supabase/schema.sql",
         "scripts/ediel-transport-data-query-plan-native.test.ts",
@@ -4094,7 +4083,7 @@
       "id": "AT-U-19",
       "status": "PASSED",
       "evidence": [
-        "lib/ediel/rulebook/utiltsFieldMatrix.ts",
+        "lib/ediel/rulebook/faltkrav.ts",
         "__tests__/ediel-u-19-prodat-reference.test.ts",
         "lib/ediel/matching.ts"
       ]
@@ -4657,7 +4646,6 @@
         "__tests__/ediel-at-z15vh-esco-profile.test.ts",
         "scripts/test-ediel-sc-023-vh-history.cjs",
         "scripts/ediel-sc-023-vh-history-sql-regression.mjs",
-        "lib/ediel/services/vhHistoryDelivery.ts",
         "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
         "lib/ediel/flows/prodatServicePermission.ts",
         "quality/audits/ediel-masterplan-v2/evidence/esco-z14vh-z15v-z15vh-qualified-coord2-20261013.json"

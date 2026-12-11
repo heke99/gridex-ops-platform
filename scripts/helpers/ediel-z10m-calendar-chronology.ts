@@ -1,14 +1,14 @@
 import { addBusinessDays, isBusinessDay } from '@/lib/ediel/calendar/marketCalendar'
-import { canonicalDeadlineRuleForMessage } from '@/lib/ediel/rulebook/deadlinePolicy'
+import { getRule, param } from '@/lib/ediel/rules/registry'
 
 // AT-Z10M-SUPPLIER chronology helper: the send window is derived only from the
-// canonical Z10M deadline row and the real market-calendar day stepping.
-export function z10mSendDeadlineConstraint() {
-  const rule = canonicalDeadlineRuleForMessage({ family: 'PRODAT', code: 'Z10', subtype: 'M' })
-  const matches = rule?.constraints.filter(c => c.kind === 'within_after' && c.anchor === 'meter_replacement') ?? []
-  if (!rule || matches.length !== 1 || matches[0].unit !== 'business_days' || typeof matches[0].offset !== 'number')
+// Z10M-FRIST rule in the Ediel rule registry and the real market-calendar day stepping.
+export function z10mSendDeadlineConstraint(replacementDate: string) {
+  const at = `${replacementDate}T12:00:00Z`
+  const rule = getRule('Z10M-FRIST')
+  if (param('Z10M-FRIST', 'enhet', at) !== 'arbetsdagar' || param('Z10M-FRIST', 'ankare', at) !== 'MATARBYTESDAG')
     throw new Error('z10m_deadline_constraint_missing_or_ambiguous')
-  return { rule, offset: matches[0].offset }
+  return { rule, offset: param('Z10M-FRIST', 'langd', at) as number }
 }
 
 const day = (value: string) => new Date(`${value}T00:00:00Z`)
@@ -16,7 +16,7 @@ const iso = (value: Date) => value.toISOString().slice(0, 10)
 
 /** Latest permitted send date (inclusive) for a meter replacement on `replacementDate`. */
 export async function z10mLatestSendDate(replacementDate: string): Promise<string> {
-  return iso(await addBusinessDays(day(replacementDate), z10mSendDeadlineConstraint().offset))
+  return iso(await addBusinessDays(day(replacementDate), z10mSendDeadlineConstraint(replacementDate).offset))
 }
 
 /** Business-day ordinal of `sentDate` after the replacement (0 = same day or a non-business day before day 1). */

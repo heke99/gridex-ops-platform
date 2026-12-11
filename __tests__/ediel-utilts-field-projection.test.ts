@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
-import { getUtiltsFieldRules } from '@/lib/ediel/rulebook/utiltsFieldMatrix'
+import { getUtiltsFieldRules } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { evaluateUtiltsFieldMatrix, selectUtiltsFieldRules } from '@/lib/ediel/utilts/fieldMatrixProjection'
 
 function policy(code: string) {
@@ -101,10 +101,10 @@ describe('source-proven U3 shared physical R/X admission', () => {
     const rawPayload = wire(transaction('OWN', "LOC+172+735999260731000007::9'")).replace("PIA+1+123:Z10'", '')
     const result = evaluateUtiltsFieldMatrix({ policy: selected, rawPayload })
     expect(result.sourceQualified).toBe(true)
-    for (const [fieldNo, kind] of [['209', 'forbidden'], ['511', 'missing']]) {
-      expect(result.issues).toContainEqual(expect.objectContaining({ fieldNo, kind, sourceEdition: '25-A-3',
-        sourceSha256: 'a4ae498e5231df22e043ec24b93f97563095bb9880ee296683acf7a0f6973fff' }))
-    }
+    expect(result.issues).toContainEqual(expect.objectContaining({ fieldNo: '511', kind: 'missing', sourceEdition: '25-A-3',
+      sourceSha256: 'a4ae498e5231df22e043ec24b93f97563095bb9880ee296683acf7a0f6973fff' }))
+    // ediel-defect: F-OANVANT-X: ett medskickat X-fält (209 i S01) godtas vid mottagning (T 24.A r7 §7.5 s. 37).
+    expect(result.issues.some(issue => issue.fieldNo === '209')).toBe(false)
     expect(selectUtiltsFieldRules(selected)).toEqual([])
     const { resolveUtiltsFieldConditions } = await import('@/lib/ediel/utilts/fieldMatrixConditions')
     expect(resolveUtiltsFieldConditions({ policy: selected, rawPayload }).sourceQualified).toBe(false)
@@ -136,8 +136,10 @@ describe('source-proven U3 shared physical R/X admission', () => {
       : message.raw_payload.split('\n').filter(line => !line.startsWith('PIA+')).join('\n')
     const lines = message.raw_payload.split('\n'), unh = lines.findIndex(line => line.startsWith('UNH+')), unt = lines.findIndex(line => line.startsWith('UNT+'))
     lines[unt] = `UNT+${unt - unh + 1}+1'`; message.raw_payload = lines.join('\n')
-    expect(runUtiltsRuntimeForMessage(message, { canonicalPolicy: await prior('2026-10-01'), guideOnly: true }).validation.issues)
-      .toContainEqual(expect.objectContaining({ code: `UTILTS_FIELD_${field}_${field === '209' ? 'FORBIDDEN' : 'MISSING'}` }))
+    const issues = runUtiltsRuntimeForMessage(message, { canonicalPolicy: await prior('2026-10-01'), guideOnly: true }).validation.issues
+    // ediel-defect: F-OANVANT-X: det medskickade X-fältet 209 godtas; det saknade R-fältet 511 avvisas.
+    if (field === '209') expect(issues.some(issue => issue.code === 'UTILTS_FIELD_209_FORBIDDEN')).toBe(false)
+    else expect(issues).toContainEqual(expect.objectContaining({ code: 'UTILTS_FIELD_511_MISSING' }))
     expect(resolveCanonicalMessagePolicy(message)?.guide.guideRevision).toBe('25-A-5')
   })
 })

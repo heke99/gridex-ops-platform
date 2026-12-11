@@ -2,13 +2,17 @@ import { supabaseService } from '@/lib/supabase/service'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { getProductionSendApprovalBlocker } from '@/lib/ediel/productionSendApproval'
+import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
 }
 
+// LIMITED_PILOT och övriga beredskapslägen spärrar aldrig föreskrivna
+// kvittenser: UTILTS-ERR går ut även när bolaget inte är live.
 function isProtectedOutboundFamily(message: EdielMessageRow): boolean {
   return message.direction === 'outbound' && (message.message_family === 'PRODAT' || message.message_family === 'UTILTS')
+    && !isPrescribedEdielResponse(message)
 }
 
 export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow): Promise<string | null> {

@@ -2,6 +2,8 @@ import {createHash} from 'node:crypto'
 import {beforeEach,expect,it,vi} from 'vitest'
 const rpc=vi.hoisted(()=>vi.fn())
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
+// Socialnämndsspärren (steg 13) prövas i customer-legal-flow-wiring.test.ts.
+vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:async()=>[]}))
 import {readSupplyRescissionMandate,isQualifiedSupplyRescissionBasis} from '@/lib/ediel/production/supplyRescissionOperation'
 import {requiresNationalSupplyRescissionOwner,qualifyBilateralProdatOutboundDraft,bilateralProdatOutboundDraftQualified,createAtomicBilateralProdatOriginal,qualifyPersistedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import type {CreateEdielMessageInput} from '@/lib/ediel/types'

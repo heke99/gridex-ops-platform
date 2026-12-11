@@ -2,7 +2,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { EdielDirection, EdielEnvironment } from '@/lib/ediel/types'
 import { fieldRulesForMessage, type RulebookFieldRule } from '@/lib/ediel/rulebook/fieldMatrix'
 import type { EdielRulebookRequirement } from '@/lib/ediel/rulebook/rulebook'
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 export type RegistryFieldRuleScope = {
   family: string

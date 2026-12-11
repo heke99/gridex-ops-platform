@@ -421,7 +421,9 @@ function originalAndPredicateFacts(f: SupplyObservationFixture, source: EdielMes
     && received.agency === '9' && received.receiver === sent.sender && received.transportReceiver === sent.transportSender
     && received.sender === received.transportSender && received.receiver === received.transportReceiver)
   const startDate = new Date(f.requestedStartDate + 'T12:00:00Z')
-  startDate.setUTCDate(startDate.getUTCDate() + 1)
+  // G2-Z04LK-DATUM (20261212300400): a Z04LK may confirm a move-in date within 15 days,
+  // so the LK start-date contrast is exactly 16 days later; Z03L stays at +1 day.
+  startDate.setUTCDate(startDate.getUTCDate() + (f.variant === 'LK' ? 16 : 1))
   const nextStart = startDate.toISOString().slice(0, 10).replaceAll('-', '') + '0000'
   const predicates = {
     li: received.li === sent.li,

@@ -29,6 +29,8 @@ import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './ac
 import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
+import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
+import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 
 export async function uploadCustomerIntakeDocuments(params: {
   companyId: string;
@@ -42,6 +44,8 @@ export async function uploadCustomerIntakeDocuments(params: {
   signedScopes: string[];
   signedAgreementFile: File | null;
   signedAgreementDeclaredDate?: string | null;
+  /** Staff confirmation that the signed agreement contains the dynamic-price consent. */
+  dynamicPriceConsentConfirmed?: boolean;
   signedPowerOfAttorneyFile: File | null;
   gridInvoiceFile: File | null;
   authorizationValidFrom: string | null;
@@ -175,6 +179,15 @@ export async function uploadCustomerIntakeDocuments(params: {
   }
 
   if (params.signedAgreementFile) {
+    // G2-DYNPRIS-SAMTYCKE: the staff-confirmed consent is recorded before the
+    // import insert fires the signing trigger; unconfirmed dynamic contracts fail.
+    if (params.contractId) {
+      await confirmStaffDynamicPriceConsentForImport({
+        companyId: params.companyId, customerId: params.customerId, contractId: params.contractId,
+        confirmed: params.dynamicPriceConsentConfirmed === true, actorUserId: params.actorUserId,
+        today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
+      });
+    }
     const uploaded = await uploadFile(
       params.signedAgreementFile,
       "complete_agreement",
@@ -788,6 +801,11 @@ export async function createCustomerGraph(
     : params.contractStatus === "draft" ? "draft" : "pending_signature";
   const contractStatus = requestedStatus;
   const contractType = params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly";
+  // G2-DYNPRIS-SAMTYCKE: an uploaded signed hourly/quarter agreement needs the
+  // staff confirmation before anything is created.
+  if (hasSignedAgreement && hasContract && isDynamicPriceContract(contractType) && params.dynamicPriceConsentConfirmed !== true) {
+    throw createValidationErrorFromFieldErrors({ dynamicPriceConsent: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE });
+  }
   const signedScopes = params.signedPowerOfAttorneyFile
     ? signedAuthorizationScopes({
         gridOwnerData: params.postCreateRequestTarget !== "current_supplier",
@@ -1071,6 +1089,7 @@ export async function createCustomerGraph(
     signedScopes,
     signedAgreementFile: params.signedAgreementFile,
     signedAgreementDeclaredDate: resolvedChoice?.signedDate ?? null,
+    dynamicPriceConsentConfirmed: params.dynamicPriceConsentConfirmed === true,
     signedPowerOfAttorneyFile: params.signedPowerOfAttorneyFile,
     gridInvoiceFile: params.gridInvoiceFile,
     authorizationValidFrom: params.authorizationValidFrom,

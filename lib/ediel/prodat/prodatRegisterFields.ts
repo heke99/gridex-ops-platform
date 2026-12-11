@@ -1,7 +1,7 @@
 import {prodatComponentEvidence,type ProdatFailureEvidence} from './prodatFailureEvidence'
 import { segmentComposite, segmentElementCount, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
-import { PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodatFaltPlacering'
 
 export type ProdatRegisterSegment = string | EdifactTokenizedSegment
 export type ProdatRegisterFieldState = { present: boolean; value: string | null; malformed: boolean; failureEvidence?: ProdatFailureEvidence }

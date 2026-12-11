@@ -28,7 +28,11 @@ async function loadRuntime() {
   const effects = []
   const deny = name => () => { effects.push(name); throw new Error(`Unexpected external operation: ${name}`) }
   const context = createContext({ Date: FixedDate, console, Buffer, URL, TextEncoder, TextDecoder, structuredClone,
-    process: { env: { NODE_ENV: 'test' } }, fetch: deny('fetch') })
+    // The rule register reads its generated data files lazily (lib/ediel/rules/generatedFs.ts):
+    // read-only file access to the working directory, nothing else of the host process.
+    process: { env: { NODE_ENV: 'test' }, cwd: () => process.cwd(),
+      getBuiltinModule: name => name === 'node:fs' ? { readFileSync: require('node:fs').readFileSync } : undefined },
+    fetch: deny('fetch') })
   const synthetic = (exports) => new SyntheticModule(Object.keys(exports), function () {
     for (const [name, value] of Object.entries(exports)) this.setExport(name, value)
   }, { context })
@@ -45,7 +49,7 @@ async function loadRuntime() {
   const entry = new SourceTextModule(`
     export { createProdatRegisterEvidence } from '@/lib/ediel/prodat/prodatRegisterEvidence';
     export { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer';
-    export { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix';
+    export { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering';
     export { fieldRulePresent } from '@/lib/ediel/rulebook/fieldMatrix';
     export { validateRulebookMessage, validateRulebookMessageWithRegistry } from '@/lib/ediel/rulebook/validator';
     export { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision';

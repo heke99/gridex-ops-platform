@@ -1,4 +1,5 @@
 import {canonicalAiListProfile} from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import {evaluateRule} from '@/lib/ediel/rules/registry'
 /** Shared positional technical list adapter; no EDIFACT envelope. */
 export const AI_LIST_SOURCE_PROFILE = canonicalAiListProfile()
 export const AI_LIST_FORMAT_VERSION = AI_LIST_SOURCE_PROFILE.technicalVersion
@@ -27,8 +28,12 @@ export function parseAiBiTechnicalFile(raw:string,expectedType?:AiBiTechnicalLis
   const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/)
   if(lines.at(-1)==='')lines.pop()
   if(!lines.length||lines.some(line=>line.length===0))throw new Error('ai_list_record_empty')
-  const fields=lines[0].split(';').map(aiListCell)
-  if(fields.length!==10||!['AI','BI'].includes(fields[0])||(expectedType&&fields[0]!==expectedType))throw new Error('ai_list_header_invalid')
+  // AB-H10 / REV4-P-12 (E-AI-HUVUD-SEMIKOLON): huvudet har exakt tio innehållskolumner och får
+  // fyllas ut med enbart avslutande semikolon upp till detaljradens semikolonantal (21).
+  const padded=lines[0].split(';').map(aiListCell)
+  if(padded.length<10||padded.length>22||padded.slice(10).some(Boolean))throw new Error('ai_list_header_invalid')
+  const fields=padded.slice(0,10)
+  if(!['AI','BI'].includes(fields[0])||(expectedType&&fields[0]!==expectedType))throw new Error('ai_list_header_invalid')
   if(fields[9]!==AI_LIST_FORMAT_VERSION)throw new Error('ai_list_version_unsupported')
   if(!/^\d{5}$/.test(fields[1])||!/^\d{5}$/.test(fields[3])||!fields[2].trim()||!fields[4].trim())throw new Error('ai_list_header_parties_required')
   if(!/^\d{12}$/.test(fields[5]))throw new Error('ai_list_creation_date_invalid')
@@ -69,4 +74,16 @@ export function assertAiListOutboundMessage(message:{message_standard?:string|nu
  * matching charset; no permissive other charset/parameter interpretation. */
 export function isAiListCsvMediaType(value:string|null|undefined):boolean {
   return typeof value==='string'&&/^text\/csv(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/i.test(value)
+}
+
+/** G2-AI-TACKNING: luckor i den begärda perioden som inga mottagna månadsfiler täcker
+ * (AI 14.A.3 s. 6–7; datum som i huvudet, till-datum exklusivt). Regeln AI-LISTA-TACKNING
+ * (läge logg) mäter en ofullständig täckning innan den blir aktiv. */
+export function aiListTackning(begaran:{fromDate:string;toDate:string},filer:readonly {fromDate:string|null;toDate:string|null}[],at:string):{luckor:[string,string][];regel:ReturnType<typeof evaluateRule>}{
+ const delar=filer.filter((f):f is {fromDate:string;toDate:string}=>Boolean(f.fromDate&&f.toDate)&&f.fromDate!<f.toDate!).sort((a,b)=>a.fromDate<b.fromDate?-1:a.fromDate>b.fromDate?1:0)
+ const luckor:[string,string][]=[]
+ let tackt=begaran.fromDate
+ for(const f of delar){if(f.toDate<=tackt)continue;if(f.fromDate>tackt){luckor.push([tackt,f.fromDate<begaran.toDate?f.fromDate:begaran.toDate])}if(f.toDate>tackt)tackt=f.toDate;if(tackt>=begaran.toDate)break}
+ if(tackt<begaran.toDate)luckor.push([tackt,begaran.toDate])
+ return {luckor:luckor.filter(([a,b])=>a<b),regel:evaluateRule('AI-LISTA-TACKNING',{finns:luckor.every(([a,b])=>a>=b)},at)}
 }

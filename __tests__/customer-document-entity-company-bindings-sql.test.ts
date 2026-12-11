@@ -99,6 +99,10 @@ describe('customer document site, meter and POA company bindings', () => {
       await db.exec(source(new RegExp(`CREATE TABLE public\\.${name} \\([\\s\\S]*?\\n\\);`)))
       await db.exec(source(new RegExp(`ALTER TABLE ONLY public\\.${name}\\n    ADD CONSTRAINT ${name}_pkey [^;]+;`)))
     }
+    // The ownerless POA fixture is the committed legacy state this forward met. 20261211000100
+    // (step 9) fills powers_of_attorney.company_id and then requires it, so later captures
+    // carry NOT NULL; like the later composite FKs it must not constrain the legacy fixture.
+    await db.exec('alter table public.powers_of_attorney alter column company_id drop not null')
     await db.exec(source(/ALTER TABLE ONLY public\.customer_sites\n    ADD CONSTRAINT customer_sites_company_customer_id_uidx [^;]+;/))
     for (const name of ['customer_sites', 'metering_points']) await db.exec(source(new RegExp(`CREATE UNIQUE INDEX ${name}_company_id_id_uidx [^;]+;`)))
     // Parent FKs remain scoped separately from the exact original document set.

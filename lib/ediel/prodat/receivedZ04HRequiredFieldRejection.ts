@@ -14,7 +14,7 @@ import {bindReceivedRegisterValidation} from '@/lib/ediel/core/receivedRegisterV
 import {prodatRegisterGroups} from './prodatRegisterGroups'
 import {prodatRegisterFieldState} from './prodatRegisterFields'
 import {prodatRegisterReadingSubtype} from './prodatRegisterReadings'
-import {canonicalProdat26AFieldRules} from './prodat26AFieldMatrix'
+import {canonicalProdat26AFieldRules} from './prodatFaltPlacering'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import {DEFAULT_UNA,type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'

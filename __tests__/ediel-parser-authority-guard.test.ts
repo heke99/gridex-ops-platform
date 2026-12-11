@@ -14,7 +14,6 @@ const consumers = [
   'lib/ediel/rulebook/ruleProfileSelector.ts',
   'lib/ediel/classify.ts',
   'lib/inbound-mail/edielEmailParser.ts',
-  'lib/ediel/inbound/productionInboundDecisionEngine.ts',
   'lib/ediel/utilts.ts',
 ]
 

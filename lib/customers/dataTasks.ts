@@ -48,7 +48,8 @@ export type CustomerDataTaskType =
   | "invoice_review_required"
   | "contact_customer"
   | "contact_grid_owner"
-  | "request_customer_completion";
+  | "request_customer_completion"
+  | "send_z18_market_termination";
 
 export async function createCustomerDataTask(input: {
   companyId: string;

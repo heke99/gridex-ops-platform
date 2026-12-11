@@ -6,8 +6,28 @@ export type SwedishProdatEndUserQualifier = 'SE1' | 'SE2'
 
 export type SwedishProdatCustomerIdentity = {
   id: string | null
-  qualifier: SwedishProdatEndUserQualifier | null
+  /** SE1/SE2 (lagligt id) eller 1 (födelsedatum); null för nätets kund-id (3055=89). */
+  qualifier: SwedishProdatEndUserQualifier | '1' | null
+  /** 3055: 260 (Ediel) eller 89 (nätets kund-id, utan 1131). */
+  agency: '260' | '89'
   name: string
+}
+
+/**
+ * G2-SKYDDAD-ID: kund med skyddad folkbokföring. De en gång anmälda personuppgifterna
+ * används inte; nätets registrerade kund-id (3055=89) i första hand, annars
+ * födelsedatum (1131=1). Källa: public.customer_protected_identities (EMH 26B s. 33;
+ * EIFS 2025:1; matrisrader GA7-02, GA7-02-SVAR, VP-10).
+ */
+function protectedIdentity(customer: CustomerIdentitySource): { id: string; qualifier: '1' | null; agency: '260' | '89' } | null {
+  const source = customer?.protected_identity
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null
+  const row = source as Record<string, unknown>
+  const gridId = sanitize(row.grid_owner_customer_id)
+  if (gridId) return { id: gridId, qualifier: null, agency: '89' }
+  const birth = sanitize(row.birth_date)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(birth) && !Number.isNaN(Date.parse(`${birth}T00:00:00Z`))) return { id: birth.replaceAll('-', ''), qualifier: '1', agency: '260' }
+  throw new Error('prodat_protected_identity_source_required')
 }
 
 type CustomerIdentitySource = Record<string, unknown> | null | undefined
@@ -75,7 +95,8 @@ export function resolveSwedishProdatCustomerIdentity(
       ? 'SE2'
       : null
   const stored = organisationNumber ?? personalNumber
-  const id = stored && qualifier ? legalIdentityValue(stored, qualifier) : null
+  const skyddad = protectedIdentity(customer)
+  const id = skyddad ? skyddad.id : stored && qualifier ? legalIdentityValue(stored, qualifier) : null
 
   const firstName = field(customer, 'first_name')
   const lastName = field(customer, 'last_name')
@@ -86,7 +107,7 @@ export function resolveSwedishProdatCustomerIdentity(
     (composedName || null) ??
     ''
 
-  return { id, qualifier, name }
+  return skyddad ? { id, qualifier: skyddad.qualifier, agency: skyddad.agency, name } : { id, qualifier, agency: '260', name }
 }
 
 /** Preserve the end user's literal source components. Installation and billing
@@ -109,7 +130,7 @@ export function resolveSwedishProdatEndUserExport(input: {
   if (masterdata) {
     const nameLines = [...masterdata.endUserMasterdata.nameParts]
     return {
-      identity: { id: legalIdentityValue(sanitize(masterdata.customerIdentity.id), masterdata.customerIdentity.qualifier), qualifier: masterdata.customerIdentity.qualifier, name: nameLines.join(' ').trim() },
+      identity: { id: legalIdentityValue(sanitize(masterdata.customerIdentity.id), masterdata.customerIdentity.qualifier), qualifier: masterdata.customerIdentity.qualifier, agency: '260', name: nameLines.join(' ').trim() },
       nameLines,
       addressLines: [...masterdata.endUserMasterdata.streetParts],
       postalCode: masterdata.endUserMasterdata.postalCode || null,
@@ -138,9 +159,9 @@ export function resolveSwedishProdatEndUserExport(input: {
 /** A selected server export context is protocol input, not a market mandate.
  * Preserve its own customer/object/address and tenant through render/persist. */
 export function prodatAddressFactsFromExportContext(input:{companyId:string;reference:string;meterPointId:string;identityAgency:'9'|'89';customer:SwedishProdatCustomerIdentity;addressLines:readonly string[]}):ProdatEndUserAddressObject[] {
-  if(!input.customer.id||!input.customer.qualifier||!input.customer.name)throw new Error('prodat_verified_customer_identity_required')
+  if(!input.customer.id||(!input.customer.qualifier&&input.customer.agency!=='89')||!input.customer.name)throw new Error('prodat_verified_customer_identity_required')
   return copyProdatEndUserAddressObjects([{meteringPointId:input.meterPointId,identityAgency:input.identityAgency,
-    endUser:{id:input.customer.id,qualifier:input.customer.qualifier,agency:'260'},
+    endUser:{id:input.customer.id,qualifier:input.customer.qualifier??'',agency:input.customer.agency},
     availability:input.addressLines.some(Boolean)?'available':'unavailable',addressLines:[...input.addressLines],
     source:{kind:'caller_selection',companyId:input.companyId,reference:input.reference}}])
 }

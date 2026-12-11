@@ -6,7 +6,6 @@ import { handleZ15PermissionTermination } from '@/lib/ediel/permissions/z15Handl
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { processInboundAckMessage } from '@/lib/ediel/flows/inboundAckProcessing'
-import { classifyProductionInboundDecision } from '@/lib/ediel/inbound/productionInboundDecisionEngine'
 
 const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), governance: vi.fn(), events: vi.fn(), link: vi.fn(),
   status: vi.fn(), outboundRead: vi.fn(), outboundUpdate: vi.fn(), gridUpdate: vi.fn(), switchUpdate: vi.fn(),
@@ -102,8 +101,6 @@ describe('all permission consumers dispatch the actual source, never caller snap
       },
       sentAtBackfill: { sourceMessageId: originalId, ackMessageId: ackId },
     })
-    expect(classifyProductionInboundDecision({ messageFamily: 'APERAK', rawPayload: positiveAck.raw_payload }))
-      .toMatchObject({ scenario: 'ack_message', businessEffect: 'register_ack' })
     expect(await applyPermissionMarketSource({ actorUserId: actor, message: positiveAck, expectedPermissionId: permission.id }))
       .toMatchObject({ applied: false, reason: 'not_inbound_permission_source' })
     expect(io.rpc).toHaveBeenCalledTimes(3)

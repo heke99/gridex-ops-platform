@@ -17,7 +17,6 @@ import {selectRuleProfile,compareEngineDecisionWithExpected} from '@/lib/ediel/r
 import {buildAckDraftForSource} from '@/lib/ediel/ack'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {decideProdatAperak} from '@/lib/ediel/decisionEngine'
-import {prodatIssuesToAperakErrors,decideProdatAperakOutcome} from '@/lib/ediel/prodat/prodatAperak'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 const state=vi.hoisted(()=>({writes:[] as {table:string;body:Record<string,unknown>}[],reads:[] as string[],events:[] as Record<string,unknown>[],drafts:[] as string[],effects:[] as string[],unavailable:false}))
 vi.mock('@/lib/supabase/service',async()=>{const {registryDatabase}=await import('./fixtures/prodat-ack-registry-db');return {supabaseService:{from:(table:string)=>{state.reads.push(table);return registryDatabase(state.writes,[{id:'hostile',message_family:'PRODAT',message_code:'*',direction:'both',rule_key:'report_end_invalid',application_error:'41',free_text_code:'999',free_text:'HOSTILE',is_active:true,priority:0,environment:'all'}])(table)}}}})
@@ -91,13 +90,12 @@ for(const condition of [false,true])for(const kind of ['missing','valid','invali
  expect(new Set(a.applicationErrors.map(e=>e.fieldCode))).toEqual(new Set(!condition||kind==='valid'?[]:['254','242']))
  if(condition&&kind==='missing')expect(a.applicationErrors.every(e=>e.ercCode==='41')).toBe(true)
 })
-it('mixed321 F and323 I remains before manual context/events and direct wrapper cannot fabricate105',async()=>{
+// ediel-defect: G2-E6-A905-KAPNING — 321 och det kortade 323 kvitteras tillsammans.
+it('mixed321 F and truncated323 are kvitterade together',async()=>{
  const m=reporting('321','202602300000');m.raw_payload=m.raw_payload!.replace('B72','X'.repeat(80))
- await expect(backend({sourceMessage:m,actorUserId:'actor',roleCode:'supplier'})).rejects.toMatchObject({assessment:{applicationErrors:[expect.objectContaining({fieldCode:'321'})],disposition:{kind:'internal_review'}}})
- expect(state.reads).toEqual([]);expect(state.events).toEqual([]);expect(state.effects).toEqual([])
- expect(decideProdatAperak({rawPayload:m.raw_payload})).toMatchObject({kind:'manual_review',applicationErrors:expect.arrayContaining([expect.objectContaining({fieldCode:'321'})])})
- expect(()=>decideProdatAperakOutcome(m.raw_payload!)).toThrow('PRODAT_SELECTED_ACK_REVIEW_REQUIRED')
- expect(()=>prodatIssuesToAperakErrors(m.raw_payload!)).toThrow('PRODAT_SELECTED_ACK_REVIEW_REQUIRED')
+ const d=await backend({sourceMessage:m,actorUserId:'actor',roleCode:'supplier'})
+ expect(d).toMatchObject({outcome:'negative'})
+ expect(decideProdatAperak({rawPayload:m.raw_payload}).applicationErrors).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'321'}),expect.objectContaining({fieldCode:'323'})]))
 })
 it('unavailable prior context retains known323 and prevents persistence or event',async()=>{
  state.unavailable=true;await expect(backend({sourceMessage:reporting(),actorUserId:'actor',roleCode:'supplier'})).rejects.toMatchObject({message:'PRODAT_PERMISSION_PRIOR_REVIEW_REQUIRED',selectedFieldAssessment:{applicationErrors:[expect.objectContaining({fieldCode:'323'})]}})
@@ -107,12 +105,12 @@ function action(entry:string,m:EdielMessageRow){return extract('app/admin/ediel/
  isPostgresUniqueViolation,requireEdielWriteActionAccess:async()=>({userId:'actor',isPlatformAdmin:true}),requireEdielSendActionAccess:async()=>({userId:'actor',isPlatformAdmin:true}),formString:(v:unknown)=>v?String(v):null,collectAperakApplicationErrors:()=>[],parseEdielTestSuite:()=> 'PRODAT',parseEdielTestRoleCode:()=> 'energy_service_company',requireScopedEdielMessageForAction:async()=>m,resolveBackendAperakDecision:backend,validateProdatPermissionMessage,
  listAckMessagesForSource:async()=>{state.effects.push('ack-read');return []},listBusinessAckMessagesForSource:async()=>{state.effects.push('ack-read');return []},resolveTgtTestDataForAckAction:async()=>{state.effects.push('tgt-read');return {testData:null}},resolveRecommendedAckForInboundMessage:()=>({action:{ackFamily:'APERAK',outcome:'positive'},title:'synthetic'}),shouldUseTransactionScopedPositiveAperak:()=>false,assertNoExistingAckForSource:async()=>{},createAckDraftForMessage:async(p:Record<string,unknown>)=>{const draft=buildAckDraftForSource({...p,sourceMessage:m} as Parameters<typeof buildAckDraftForSource>[0]);state.drafts.push(draft.rawPayload!);return {id:'ack',raw_payload:draft.rawPayload}},attachAperakErrorDetailsToMessage:async()=>{},validateAckPreflight:()=>({ok:true,summary:'synthetic',issues:[]}),createEdielMessageEvent:async(e:Record<string,unknown>)=>state.events.push(e),revalidateEdiel:()=>{},revalidateRelatedMessage:async()=>{},sendEdielMessage:()=>{throw Error('UNEXPECTED_SEND')},
 })}
-for(const entry of ['createAckDraftAction','createAndSendAckAction','createAndSendRecommendedAckAction'])for(const ready of [true,false])it(`actual ${entry} bounded readiness=${ready} still requires full final grammar`,async()=>{
- const m=reporting('323',ready?'BAD':'X'.repeat(80)),f=new FormData();f.set('sourceMessageId',m.id);f.set('ackType','APERAK');f.set('outcome','positive')
- if(ready){await action(entry,m)(f);expectOwnReferencePair(state.drafts.map(String));expect(state.writes.some(w=>w.body.free_text_code==='323')).toBe(true)}
- else {await expect(action(entry,m)(f)).rejects.toThrow('PRODAT_SELECTED_ACK_REVIEW_REQUIRED');expect(state.drafts).toEqual([]);expect(state.events).toEqual([]);expect(state.writes).toEqual([]);expect(state.effects).toEqual([])}
+// G2-E6-A905-KAPNING: ett långt felvärde kortas och ger samma fullständiga draft som ett kort.
+for(const entry of ['createAckDraftAction','createAndSendAckAction','createAndSendRecommendedAckAction'])for(const value of ['BAD','X'.repeat(80)])it(`actual ${entry} quoted ${value.length} chars still requires full final grammar`,async()=>{
+ const m=reporting('323',value),f=new FormData();f.set('sourceMessageId',m.id);f.set('ackType','APERAK');f.set('outcome','positive')
+ await action(entry,m)(f);expectOwnReferencePair(state.drafts.map(String));expect(state.writes.some(w=>w.body.free_text_code==='323')).toBe(true)
 })
-for(const ready of [true,false])it(`actual system-test manual draft readiness=${ready}`,async()=>{
+for(const ready of [true,false])it(`actual system-test manual draft quoted long=${!ready}`,async()=>{
  const m=reporting('323',ready?'BAD':'X'.repeat(80))
  const run=extract('app/admin/ediel/system-tests/actions.part-2.ts',['createAndSendSystemTestAckAction'],{
  requirePlatformAdminActionAccess:async()=>({userId:'actor'}),formString:(v:unknown)=>v?String(v):null,formNumber:()=>null,normalizeAckFamily:()=> 'APERAK',normalizeAckOutcome:()=> 'positive',getEdielMessageById:async()=>m,
@@ -120,17 +118,17 @@ for(const ready of [true,false])it(`actual system-test manual draft readiness=${
  listAckMessagesForSource:async()=>[],listBusinessAckMessagesForSource:async()=>[],createAckDraftForMessage:async(p:Record<string,unknown>)=>{const d=buildAckDraftForSource({...p,sourceMessage:m} as Parameters<typeof buildAckDraftForSource>[0]);state.drafts.push(d.rawPayload!);return {id:'ack',status:'draft',raw_payload:d.rawPayload}},auditSystemTestMaintenance:async()=>{},updateEdielMessageStatus:async()=>({id:'ack',status:'draft'}),revalidateSystemTests:()=>{},redirectToSystemTestAckResult:()=>{},createEdielMessageEvent:async(e:Record<string,unknown>)=>state.events.push(e),
  })
  const f=new FormData();f.set('sourceMessageId',m.id);f.set('ackFamily','APERAK');f.set('outcome','positive');f.set('sendNow','false')
- if(ready){await run(f);expectOwnReferencePair(state.drafts.map(String));expect(state.writes.some(w=>w.body.free_text_code==='323')).toBe(true)}
- else{await expect(run(f)).rejects.toThrow('PRODAT_SELECTED_ACK_REVIEW_REQUIRED');expect(state.writes).toEqual([]);expect(state.events).toEqual([]);expect(state.drafts).toEqual([]);expect(state.effects).toEqual([])}
+ await run(f);expectOwnReferencePair(state.drafts.map(String));expect(state.writes.some(w=>w.body.free_text_code==='323')).toBe(true)
 })
 it('ambiguous own LI carries known323 plus internal disposition before all reads',async()=>{
  const m=reporting();m.raw_payload=m.raw_payload!.replace("RFF+LI:CASE?:A?+B??C'","RFF+LI:CASE?:A?+B??C'RFF+LI:OTHER'")
  expect(selectedProdatAckFromPayload(m.raw_payload)).toMatchObject({disposition:{kind:'internal_review'},applicationErrors:[expect.objectContaining({fieldCode:'323'})]})
  await expect(resolveAndStoreProdatAperakErrors({message:m})).rejects.toThrow('PRODAT_SELECTED_ACK_REVIEW_REQUIRED');expect(state.reads).toEqual([])
 })
-it('ready323 survives independent permission322 text hold and506 manual hold',async()=>{
+it('ready323 is kvitterad with truncated322 and survives the506 manual hold',async()=>{
  const m=reporting();m.raw_payload=m.raw_payload!.replace('CAV+A74','CAV+'+'X'.repeat(80))
- await expect(backend({sourceMessage:m,actorUserId:'actor',roleCode:'supplier'})).rejects.toMatchObject({selectedFieldAssessment:{applicationErrors:[expect.objectContaining({fieldCode:'323'})]}})
+ expect(await backend({sourceMessage:m,actorUserId:'actor',roleCode:'supplier'})).toMatchObject({outcome:'negative'})
+ state.writes=[];state.events=[]
  const n=reporting();n.raw_payload=n.raw_payload!.replace('8716867000030','BAD')
  await expect(backend({sourceMessage:n,actorUserId:'actor',roleCode:'supplier'})).rejects.toMatchObject({message:'PRODAT_ENERGY_PRODUCT_ACK_REVIEW_REQUIRED',selectedFieldAssessment:{applicationErrors:[expect.objectContaining({fieldCode:'323'})]}})
  expect(state.writes).toEqual([]);expect(state.events).toEqual([])
@@ -147,9 +145,9 @@ it('unknown local323 blank scalar is absent, not a missing/private inference',()
 it('manual reporting negative retains backend rule keys and issue count for draft detail linking',async()=>{
  const d=await backend({sourceMessage:reporting(),actorUserId:'actor',roleCode:'supplier'});expect(d.backendIssueCount).toBeGreaterThan(0);expect(d.backendRuleKeys).toContainEqual(expect.stringContaining('selected_323'))
 })
-it('unready323 retains independently ready322 through both guarded consumers',async()=>{
+it('truncated323 and ready322 are kvitterade through both consumers',async()=>{
  const m=reporting('323','X'.repeat(80));m.raw_payload=m.raw_payload!.replace('CAV+A74','CAV+BAD')
- await expect(backend({sourceMessage:m,actorUserId:'actor',roleCode:'supplier'})).rejects.toMatchObject({permissionFieldAssessment:{applicationErrors:[expect.objectContaining({fieldCode:'322'})]}})
- await expect(resolveAndStoreProdatAperakErrors({message:m})).rejects.toMatchObject({permissionFieldAssessment:{applicationErrors:[expect.objectContaining({fieldCode:'322'})]}})
- expect(state.writes).toEqual([]);expect(state.reads).toEqual([])
+ expect(await backend({sourceMessage:m,actorUserId:'actor',roleCode:'supplier'})).toMatchObject({outcome:'negative'})
+ const d=await resolveAndStoreProdatAperakErrors({message:m})
+ expect(d.errors).toEqual(expect.arrayContaining([expect.objectContaining({fieldCode:'322'}),expect.objectContaining({fieldCode:'323'})]))
 })

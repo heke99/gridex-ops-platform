@@ -33,7 +33,7 @@ export function selectedDb04Schema(schema: string): string {
     exact(new RegExp(`CREATE TABLE public\\.${name} \\([\\s\\S]+?\\n\\);`, 'g')))
   const views = ['ediel_message_ack_state_v', 'ediel_overdue_message_acks_v'].map(name =>
     exact(new RegExp(`CREATE VIEW public\\.${name} [\\s\\S]+?;`, 'g')))
-  const indexes = ['ux_ediel_inbound_interchange', 'ediel_messages_company_direction_ref_idx', 'ediel_messages_company_family_status_idx',
+  const indexes = ['ux_ediel_inbound_interchange_message', 'ediel_messages_company_direction_ref_idx', 'ediel_messages_company_family_status_idx',
     'ediel_messages_company_id_id_uidx', 'meter_reading_series_company_period_idx', 'meter_reading_series_current_object_period_idx',
     'meter_reading_series_source_message_idx', 'meter_reading_series_supersedes_idx'].map(name =>
     exact(new RegExp(`CREATE (?:UNIQUE )?INDEX ${name} [^;]+;`, 'g')))

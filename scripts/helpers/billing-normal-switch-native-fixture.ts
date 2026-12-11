@@ -12,6 +12,8 @@ import {createHmac,createHash,randomUUID} from 'node:crypto'
 import {expect} from 'vitest'
 import {supabaseService} from '@/lib/supabase/service'
 import {signInvoiceTestContractCanonically} from '@/lib/ediel/testing/invoiceTestContractLifecycle'
+import {isDynamicPriceContract} from '@/lib/customer-legal/obligations'
+import {recordNativeDynamicPriceConsent} from './dynamicPriceConsentNative'
 import {archiveSignedCustomerContractPdf} from '@/lib/customer-contracts/documents'
 import {buildAgreementPdfAttachment} from '@/lib/customer-contracts/agreementPdf'
 import {savePowerOfAttorney} from '@/lib/operations/db'
@@ -260,6 +262,8 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
     jsonb_build_object('contract_price_snapshot_id',(r->>'id')::uuid,'pricing_snapshot_id',(r->>'id')::uuid,'price_snapshot',${literal(payload.snapshot_json)}::jsonb)) IS NOT NULL) FROM row`)
  }
  {
+  // G2-DYNPRIS-SAMTYCKE: an hourly/quarter contract is signed only with stored consent.
+  if(isDynamicPriceContract(contractType))await recordNativeDynamicPriceConsent({companyId,customerId,contractId,contractType})
   const signed=await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})
   expect(signed).toMatchObject({status:'signed',signature_snapshot_sha256:expect.stringMatching(/^[a-f0-9]{64}$/)})
   const signedFacts=sql<{old:string;next:string;signedAt:string|null}[]>(`SELECT jsonb_agg(jsonb_build_object(

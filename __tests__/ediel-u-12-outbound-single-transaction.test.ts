@@ -7,7 +7,7 @@ import {utiltsPackagingGuideViolations} from '@/lib/ediel/utilts/packagingGuide'
 
 const draft=(payload:Record<string,unknown>)=>buildUtiltsOutboundDraft({code:'E73',environment:'test',senderEdielId:'11111',receiverEdielId:'22222',
  applicationReference:'23-DDQ-S02-S',transactionReference:'OWN-TX-1',externalReference:'DOC1',
- payload:{meteringPointId:'735999260731000007',legalSenderEdielId:'11111',legalReceiverEdielId:'22222',requestedPeriodStart:'2026-07-01T00:00:00Z',requestedPeriodEnd:'2026-08-01T00:00:00Z',...payload}} as never)
+ payload:{meteringPointId:'735999260731000007',gridAreaId:'TES',legalSenderEdielId:'11111',legalReceiverEdielId:'22222',requestedPeriodStart:'2026-07-01T00:00:00Z',requestedPeriodEnd:'2026-08-01T00:00:00Z',...payload}} as never)
 
 describe('U-12 an outgoing UTILTS is one compatible group: one message, one transaction, one reason',()=>{
  it('the builder renders exactly one UNH and one IDE with one own STS+7 reason and its own reference',async()=>{

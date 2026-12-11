@@ -23,7 +23,7 @@ import type { ProdatDependentConditionFacts } from '@/lib/ediel/prodat/prodatDep
 import { buildProdatDateSegments, resolveProdatDateInputs } from '@/lib/ediel/prodat/render/dateSegments'
 import { isProdatFieldInInapplicableParent } from '@/lib/ediel/prodat/prodatParentApplicability'
 import { prodatPartySegment, prodatInvoiceeNadSegment, prodatCustomerNadSegment, prodatInstallationNadSegment } from '@/lib/ediel/prodat/render/segments'
-import { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { renderProdatDocumentHeader } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { serializeEdifact, escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { canonicalAckRequirementsForFamilyCode } from '@/lib/ediel/rulebook/canonicalEdielFacade'
@@ -31,6 +31,8 @@ import { generateEdielInterchangeReference, generateEdielTransactionReference } 
 import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import { validateProdat } from '@/lib/ediel/prodat/validateProdat'
 import { isSupportedProdatBusinessCode, type SupportedProdatBusinessCode } from '@/lib/ediel/prodat/prodatFieldRules'
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
+import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 
 export type BuildProdatMessageInput = {
   companyId: string
@@ -68,6 +70,8 @@ export type BuildProdatMessageInput = {
   environment: 'test' | 'production' | string
   routeProfileId?: string | null
   applicationReference?: string | null
+  /** Sändningsdagen (Stockholm, ÅÅÅÅ-MM-DD). Registret väljer version efter den; utan värde gäller dagens datum. */
+  referenceDate?: string | null
 }
 
 /** Object fields never fall through from another object or a root default. */
@@ -198,7 +202,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     applicationReference,
     interchangeReference,
     messageReference: String(messageReference),
-    messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A',
+    messageTypeToken: prodatMessageTypeToken(selectRulebookVersion({ family: 'PRODAT', code: businessCode, referenceDate: input.referenceDate ?? null }).selectedVersion),
     businessSegments,
     testIndicator: input.environment === 'production' ? 0 : 1,
   })

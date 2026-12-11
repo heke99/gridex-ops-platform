@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest'
 import {buildAiListCsv} from '@/lib/ediel/aiList'
 import {parseRulebookWirePayload} from '@/lib/ediel/rulebook/messageFormatParser'
-import {validateRulebookMessage as validateLegacy} from '@/lib/ediel/rulebook/validatorLegacy'
+import {validateLegacyRulebookMessage as validateLegacy} from '@/lib/ediel/rulebook/validator'
 import {raw} from './fixtures/prodat-register'
 import {z10} from './fixtures/prodat-identity'
 

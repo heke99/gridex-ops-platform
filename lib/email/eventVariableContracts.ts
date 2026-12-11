@@ -27,6 +27,7 @@ export const EMAIL_TEMPLATE_VARIABLES = [
   'case_message',
   'case_subject',
   'access_closure_date',
+  'contract_end_date',
 ] as const
 
 export type EmailTemplateVariable = (typeof EMAIL_TEMPLATE_VARIABLES)[number]
@@ -194,6 +195,12 @@ export const EMAIL_EVENT_VARIABLE_CONTRACTS = {
     ['customer_name', 'company_name', 'support_email'],
     ['first_name', 'customer_number', 'facility_id', 'metering_point_id', 'portal_url'],
   ),
+  // G2-AVTALSSLUT-INFO: tidpunkten för avtalets slut och vad som händer då.
+  'contract.end_information': contract(
+    'contract.end_information',
+    ['customer_name', 'company_name', 'contract_end_date', 'support_email'],
+    ['first_name', 'customer_number', 'portal_url'],
+  ),
   // Ägarbeslut 2026-12-05: avisering 14 dagar före stängning av upphörd portalåtkomst.
   'portal.access_closure_notice': contract(
     'portal.access_closure_notice',
@@ -253,6 +260,7 @@ export const EMAIL_TEMPLATE_SAMPLE_VARIABLES: Record<EmailTemplateVariable, stri
   case_message: 'Vi behöver verifiera en uppgift innan leverantörsbytet kan fortsätta.',
   case_subject: 'Komplettering krävs',
   access_closure_date: '2026-12-19',
+  contract_end_date: '2027-05-01',
 }
 
 export function sampleEmailVariablesForEvent(eventOrTemplateKey: string) {

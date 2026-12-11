@@ -962,7 +962,10 @@ async function currentMalformedObjectBirthRefusal(f: Fixture, original: Original
 // Field229 is dependent; UD and IT are independently mandatory parents.
 const required: readonly Z02OmittableField[] = ['311', '312', '202', '203', '313', '205', '206', '207', '208',
   '314', '209', '217', '223', '260', '226', '227', '228', '231', '232', '316', '233', '234']
-const invalidCompound = new Set(['209', '227', '233'])
+// An omitted LIN C829 identity (209) is an absent mandatory value: the registry-backed
+// PRODAT receipt (dd4e3376a, steg 6c; PRODAT26A:§2.2:Z02:209) reports errorKind 'missing'
+// for field 209, i.e. ERC 41, not 42. UD/IT compound omissions stay 'invalid'.
+const invalidCompound = new Set(['227', '233'])
 function physicalOmission(complete: string, omitted: string, field: Z02OmittableField) {
   const a = tokenizeEdifact(complete), b = tokenizeEdifact(omitted)
   const decode = (wire: typeof a) => wire.segments.filter(s => s.tag !== 'UNT').map(s =>
@@ -1178,7 +1181,22 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
     expect(frozen(received.id)).toEqual(receivedBytes); expect(frozen(original.originalZ01.id)).toEqual(originalBytes)
   })
 
-  it.each([...required, '229', 'END_USER_GROUP', 'INSTALLATION_GROUP'] as const)(
+  // PRODAT-MOTT-313-KRAV (P 26.A r4 §2.6 s. 44, V2-313, active for received Z02):
+  // an omitted 313 is no error on receipt, so it is asserted separately below.
+  it('actual physical omission 313 is no field error on receipt (PRODAT-MOTT-313-KRAV)', async () => {
+    const { f, original } = await sent(variant), references = { ...refs(), documentReference: `Z02-${randomUUID().slice(0, 8)}`, documentMinute: prodatNowDate203(), createdAt: new Date() }
+    const complete = reply(f, original, {}, [], references), rawPayload = reply(f, original, {}, ['313'], references)
+    physicalOmission(complete, rawPayload, '313')
+    const baseline = await validateIncoming(f, complete)
+    expect(baseline.ok, JSON.stringify(baseline.issues)).toBe(true)
+    const tokens = tokenizeEdifact(rawPayload)
+    const issues = validateCanonicalPolicyFields({ policy: baseline.canonicalPolicy!, rawPayload,
+      rawSegments: tokens.segments.map(s => s.raw), una: tokens.una })
+    expect(issues.filter(i => i.blocking || i.severity === 'error'), JSON.stringify(issues)).toEqual([])
+    expect(issues.some(i => i.prodatDiagnostic?.kind === 'field' && i.prodatDiagnostic.fieldNumber === '313')).toBe(false)
+  })
+
+  it.each([...required.filter(field => field !== '313'), '229', 'END_USER_GROUP', 'INSTALLATION_GROUP'] as const)(
     'actual physical omission %s cannot replace verified customer/site/point, permission or supply facts', async field => {
       const { f, original } = await sent(variant), references = { ...refs(), documentReference: `Z02-${randomUUID().slice(0, 8)}`, documentMinute: prodatNowDate203(), createdAt: new Date() }
       const complete = reply(f, original, {}, [], references), negative = reply(f, original, {}, [field], references)

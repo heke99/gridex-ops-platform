@@ -6,7 +6,7 @@ import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { prodatRegisterGroups, prodatRegisterMessageSegments } from '@/lib/ediel/prodat/prodatRegisterGroups';
 import { prodatRegisterTokens } from '@/lib/ediel/prodat/prodatRegisterFields';
 import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields';
-import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix';
+import { canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering';
 import { validateFieldMatrixPayload } from './fieldMatrix';
 import type { ProdatDependentConditionFacts, ProdatDependentConditionStatus } from '@/lib/ediel/prodat/prodatDependentConditionEngine';
 import type { EdielRulebookIssue } from './rulebook';

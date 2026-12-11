@@ -146,12 +146,10 @@ function serializeUnb(input: EdifactEnvelopeEncodeInput): string {
   // ISO 9735 / Ediel: production omits 0035. Test uses 1.
   elements[UNB.TEST_INDICATOR] = input.environment === 'test' ? '1' : ''
 
-  while (elements.length > UNB.INTERCHANGE_REFERENCE + 1 && elements.at(-1) === '') {
-    // Keep all positions through application reference. For production, trailing
-    // empty service elements are intentionally omitted rather than encoded as 0.
-    if (elements.length - 1 <= UNB.APPLICATION_REFERENCE) break
-    elements.pop()
-  }
+  // Trailing empty service elements are omitted, never encoded as empty
+  // positions: an interchange without 0026 (CONTRL on an original without it)
+  // ends at 0020 instead of 0020++ (A-CONTRL-0026, T 24.A r7 §4.2.1 s. 25).
+  while (elements.length > UNB.INTERCHANGE_REFERENCE + 1 && elements.at(-1) === '') elements.pop()
 
   return elements.join('+')
 }

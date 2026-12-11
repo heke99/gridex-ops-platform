@@ -16,7 +16,8 @@ vi.mock('@/lib/supabase/service', async () => {
 
 const mailboxId = '00000000-0000-4000-8000-000000000021'
 const now = '2026-11-19T18:00:00.000Z'
-const cutoff = '2026-11-19T17:30:00.000Z'
+// Steg 4: the lease is EDIEL_INBOUND_MAILBOX_LEASE_SECONDS (default 120 s) and a heartbeat keeps it alive.
+const cutoff = '2026-11-19T17:58:00.000Z'
 const databaseError = { code: '42501', message: 'permission denied', details: null, hint: null }
 
 function patchReceipt(init?: RequestInit) {
@@ -38,7 +39,7 @@ beforeEach(() => {
   fetch.mockReset()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(now))
-  vi.stubEnv('EDIEL_INBOUND_STALE_MAILBOX_LOCK_MINUTES', '30')
+  vi.stubEnv('EDIEL_INBOUND_MAILBOX_LEASE_SECONDS', '120')
 })
 
 afterEach(() => {
@@ -67,13 +68,14 @@ describe('conditional mailbox poll claim representation', () => {
     expect(new Headers(patchInit?.headers).get('prefer')).toBe('return=representation')
     expect(Object.fromEntries(params(patch))).toEqual({
       id: `eq.${mailboxId}`,
-      or: `(locked_at.is.null,locked_at.lt.${cutoff})`,
+      or: `(locked_at.is.null,and(locked_at.lt.${cutoff},or(lock_heartbeat_at.is.null,lock_heartbeat_at.lt.${cutoff})))`,
       select: 'id,locked_by,locked_at',
     })
     expect(JSON.parse(String(patchInit?.body))).toEqual({
       last_polled_at: now,
       locked_at: now,
       locked_by: receipt?.locked_by,
+      lock_heartbeat_at: null,
       updated_at: now,
     })
     expect(readInit?.method).toBe('GET')

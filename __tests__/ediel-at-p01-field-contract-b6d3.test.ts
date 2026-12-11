@@ -1,7 +1,7 @@
 // masterplan: AT-P-01
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodat26AFieldMatrix'
+import { PRODAT_26A_FIELD_MATRIX, canonicalProdat26AFieldRules } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { PRODAT_26A_DEPENDENT_CONDITION_REGISTRY, resolveProdatDependentCondition } from '@/lib/ediel/prodat/prodatDependentConditionEngine'
 import { projectProdatDiagnostics } from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'

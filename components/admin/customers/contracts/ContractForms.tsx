@@ -1,5 +1,6 @@
 // components/admin/customers/contracts/ContractForms.tsx
 import Link from "next/link";
+import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
 import type { OutboundRequestRow } from "@/lib/cis/types";
 import type {
   ContractOfferRow,
@@ -724,7 +725,7 @@ function ManualCoreFields({
           <input name="contract_name" className={inputClassName()} />
         </Field>
 
-        <SigningMethodFieldset />
+        <SigningMethodFieldset typeFieldNames={["contract_type"]} />
 
         <Field label="Anläggning">
           <select name="site_id" defaultValue={siteOptions.length === 1 ? siteOptions[0].id : ""} className={inputClassName()}>
@@ -1102,7 +1103,7 @@ export function CreateFromOfferForm({
 
         <SectionCard title="Grunduppgifter">
           <div className="grid gap-4 md:grid-cols-2">
-            <SigningMethodFieldset />
+            <SigningMethodFieldset contractType={offer.contract_type} />
 
             <Field label="Anläggning">
               <select
@@ -1225,7 +1226,7 @@ export function CreateManualContractForm({
 
 // Required staff choice of how a new contract is signed. The server validates
 // the choice, the PDF and the date (resolveContractSigningChoice).
-function SigningMethodFieldset() {
+function SigningMethodFieldset({ contractType, typeFieldNames }: { contractType?: string | null; typeFieldNames?: string[] }) {
   const today = todayInStockholm();
   return (
     <fieldset className="space-y-2 text-sm md:col-span-2">
@@ -1250,6 +1251,7 @@ function SigningMethodFieldset() {
           <span className="text-slate-700">Signeringsdatum</span>
           <input type="date" name="signed_date" defaultValue={today} max={today} className={inputClassName()} />
         </label>
+        <DynamicPriceConsentField name="dynamic_price_consent" contractType={contractType} typeFieldNames={typeFieldNames} />
         <p className="text-xs text-slate-600 md:col-span-2">
           Fil och datum krävs endast när kunden redan har signerat. &quot;Skicka avtal för signering&quot; skickar signeringslänken automatiskt till kundens e-post.
         </p>

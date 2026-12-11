@@ -63,7 +63,7 @@ export default defineRule({
           kallor: [
             {
               dokument: 'EIFS 2025:1; EU 2026/855',
-              avsnitt: 'EIFS 2025:1; EU 2026/855, EIFS s. 21 (11 kap. 6 §); EU art. 1.1 och 12',
+              avsnitt: 'EIFS 2025:1; EU 2026/855, EIFS s. 21 (11 kap. 6 §); EU art. 1.1 och 12; lag (1930:173) 2 §',
               citat:
                 'Nätföretaget ska senast tredje dagen efter mottagande av fullständig anmälan om påbörjande eller övertagande av en elleverans … meddela elleverantören',
               matrisId: 'Z04L-Z04LK-CONFIRM-3D',

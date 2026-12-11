@@ -31,6 +31,11 @@ export const PRODAT_APERAK_FIELD_NAMES: Readonly<Record<string,string>> = Object
 export function prodatAperakFieldWireLabel(fieldNumber: string): string | undefined {
   return PRODAT_APERAK_FIELD_NAMES[fieldNumber]?.replaceAll('\u2013', '-')
 }
+/** TGT 6.0.6 (E-A905-KUNDID): 42/227 lyder "Felaktigt kund-id <värde>". */
+export function prodatAperakInvalidPrefix(fieldNumber: string): string | undefined {
+  const label = prodatAperakFieldWireLabel(fieldNumber)
+  return label ? `Felaktigt ${fieldNumber === '227' ? 'kund-id' : label}` : undefined
+}
 /** P26.A r3 §3.3 p93, authenticated original-page transcription retained in
  * quality/audits/ediel-masterplan-v2/permission-ack-source-20260920/.
  * These are A903 under ERC40; A903=100 is distinct from positive ERC100. */
@@ -70,7 +75,12 @@ export function composeProdatAperakText(diagnostic: ProdatDiagnostic): ProdatApe
     } else {
       const evidence = diagnostic.failureEvidence
       if (!Array.isArray(evidence) || !evidence.length || evidence.some(e => !e || typeof e.content !== 'string' || !e.content.length || !e.raw || !e.locator)) return {kind:'unready',reason:'failure_evidence_unavailable'}
-      text = `Felaktigt ${label} ${evidence.map(e=>e.content).join(' / ')}`
+      const prefix = prodatAperakInvalidPrefix(diagnostic.fieldNumber) ?? `Felaktigt ${label}`
+      // Beslut E6 / P 26.A r4 §3.5 s. 106 (G2-E6-A905-KAPNING): citatet kortas så att
+      // texten ryms i an..70; det utelämnas bara när inget säkert citat ryms.
+      const quote = Array.from(evidence.map(e=>e.content).join(' / '))
+      const room = 70 - Array.from(prefix).length - 1
+      text = room > 0 ? `${prefix} ${quote.slice(0, room).join('')}` : prefix
     }
   } else return {kind:'unready',reason:'failure_evidence_unavailable'}
   return Array.from(text).length > 70 ? {kind:'unready',reason:'capacity'} : {kind:'ready',text,fallback}

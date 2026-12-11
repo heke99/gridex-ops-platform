@@ -12,6 +12,7 @@ import { originalAckPartyIdentities } from '@/lib/ediel/core/originalAckPartyIde
 import { segmentComposite, segmentElementCount, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { EDIEL_ACK_DEADLINE_MINUTES } from '@/lib/ediel/specRegistry'
+import { contrlNormalDeadlineMinutesAt, unbSenderInstant } from '@/lib/ediel/sla/createAckTimers'
 import { nativeSql as sql, literal } from './ediel-normal-switch-native-fixture'
 
 type Row = Record<string, unknown>
@@ -555,10 +556,23 @@ function qualifyTechnical(i: Input, before: ReturnType<typeof technical>, after:
 function timers(i: Input, before: Row[], after: Row[]) {
   for (const t of added(before, after)) expect(t).toMatchObject({ company_id: i.companyId, ediel_message_id: i.source.id })
   const selected = after.filter(t => t.ediel_message_id === i.source.id)
-  expect(selected.map(t => t.timer_type).sort()).toEqual(['aperak_due', 'contrl_due'])
+  // A-KVITTENSKLOCKOR (steg 8 del 2): the normal CONTRL clock from ingress and the
+  // outer clock from the sender's UNB time open beside contrl_due/aperak_due.
+  expect(selected.map(t => t.timer_type).sort()).toEqual(['aperak_due', 'contrl_due', 'contrl_normal_due', 'contrl_sender_due'])
   expect(EDIEL_ACK_DEADLINE_MINUTES).toBe(30)
   const anchor = instant(i.source.message_received_at), due = anchor + 30 * 60000
-  for (const t of selected) {
+  const normal = selected.find(t => t.timer_type === 'contrl_normal_due')!
+  const normalDue = anchor + contrlNormalDeadlineMinutesAt(text(i.source.message_received_at)) * 60000
+  expect(normal).toMatchObject({ company_id: i.companyId, status: 'open', created_by: i.actorUserId, updated_by: i.actorUserId,
+    payload: { receivedAt: i.source.message_received_at, anchorKind: 'local_ingress_at', anchorCertainty: 'observed', ruleId: 'CONTRL-FRIST-3MIN' } })
+  expect(instant(normal.due_at)).toBe(normalDue); expect(instant(normal.warning_at)).toBe(normalDue - 60000); expect(instant(normal.critical_at)).toBe(normalDue)
+  const senderSentAt = unbSenderInstant(i.source.raw_payload), outer = selected.find(t => t.timer_type === 'contrl_sender_due')!
+  expect(senderSentAt).not.toBeNull()
+  const outerDue = instant(senderSentAt) + 30 * 60000
+  expect(outer).toMatchObject({ company_id: i.companyId, status: 'open', created_by: i.actorUserId, updated_by: i.actorUserId,
+    payload: { senderSentAt, anchorKind: 'sender_unb_0017_0019', anchorCertainty: 'declared' } })
+  expect(instant(outer.due_at)).toBe(outerDue); expect(instant(outer.warning_at)).toBe(outerDue - 10 * 60000); expect(instant(outer.critical_at)).toBe(outerDue - 5 * 60000)
+  for (const t of selected.filter(t => t.timer_type === 'aperak_due' || t.timer_type === 'contrl_due')) {
     expect(t).toMatchObject({ company_id: i.companyId, status: 'open', created_by: i.actorUserId, updated_by: i.actorUserId,
       payload: { receivedAt: i.source.message_received_at, anchorKind: 'local_ingress_at', anchorCertainty: 'observed' } })
     expect(instant(t.due_at)).toBe(due); expect(instant(t.warning_at)).toBe(due - 10 * 60000)

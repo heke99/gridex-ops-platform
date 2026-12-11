@@ -40,7 +40,11 @@ describe('Ediel E2E regression guards', () => {
     const pilotMigration = readFileSync('supabase/migrations/20260815003554_conditional_limited_pilot_evidence_gate.sql', 'utf8')
     const panel = readFileSync('components/admin/go-live/CertificationEvidencePanel.tsx', 'utf8')
     const goLivePage = readFileSync('app/admin/platform/go-live/[companyId]/page.tsx', 'utf8')
-    expect(evidence).toContain('limited_pilot_requires_real_production_send')
+    // Steg 4: pilotbeviset har en skrivare. Kravet på en verklig produktionssändning
+    // prövas i databasen av ediel_record_limited_pilot_evidence_v1 (beteendetest i
+    // ediel-s4-fingerprint-gates-sql); den allmänna skrivaren avvisar LIMITED_PILOT.
+    expect(evidence).toContain('limited_pilot_single_writer')
+    expect(readFileSync('supabase/migrations/20261208800000_ediel_capability_fingerprint_gates.sql', 'utf8')).toContain('ediel_limited_pilot_requires_real_production_send')
     expect(evidence).toContain("type !== 'LIMITED_PILOT'")
     expect(pilotMigration).toContain("m.status = 'sent'")
     expect(pilotMigration).toContain("select 'LIMITED_PILOT'")

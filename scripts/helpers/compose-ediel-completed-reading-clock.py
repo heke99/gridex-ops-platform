@@ -12,7 +12,7 @@ import re
 import shlex
 import textwrap
 
-BASE_CONTROL_SHA256 = 'f94260d28863713f652c756efc55019016b0b250eeeacd064910cc297c5e1616'
+BASE_CONTROL_SHA256 = '5e9f52fe46212dbc4601f94331decd570075a2f8f81b76aa4c51d910253ec133'
 CASES = {
     'fg': ('scripts/ediel-at-z06fg-supplier-acceptance-native.config.ts',
            'scripts/ediel-at-z06f-supplier-acceptance-native.test.ts',

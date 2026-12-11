@@ -1,4 +1,4 @@
-import {PRODAT_26A_FIELD_MATRIX} from './prodat26AFieldMatrix'
+import {PRODAT_26A_FIELD_MATRIX} from './prodatFaltPlacering'
 import {prodatPartyState} from './prodatPartyFields'
 import {prodatDateState} from './prodatDateFields'
 import {prodatDocumentState} from './prodatDocumentFields'

@@ -11,13 +11,17 @@
  * from git ls-files, so untracked local files do not count; without git the
  * directories are walked instead.
  *
- * Modules without importers today are listed in scripts/dead-modules-baseline.json
- * with a known reason. The list may only shrink: maxEntries in the JSON must
- * equal the number of entries and MAX_ENTRIES_CEILING below, so the count cannot
- * be raised through the JSON alone, and the vitest test pins the set. A listed
- * module that has gained an importer or no longer exists fails until removed;
- * --prune removes such entries and lowers both the JSON and the ceiling here.
- * It never adds an entry.
+ * The baseline in scripts/dead-modules-baseline.json is empty and stays empty:
+ * maxEntries in the JSON must equal the number of entries and
+ * MAX_ENTRIES_CEILING below (0), so a module without importers cannot be
+ * parked there. --prune only removes entries and never adds one.
+ *
+ * The only modules allowed to lack an importer are the ones in
+ * RUNTIME_PATH_EXCEPTIONS: files that production code loads by file path at run
+ * time, which no import can express. Each exception names its loader, and the
+ * check fails when the loader stops naming the path, when the module is gone or
+ * when it gains an ordinary importer. Adding an exception is a reviewed change
+ * to this script and to the pinned set in the vitest test.
  *
  * Run through vitest: __tests__/dead-modules-ratchet.test.ts.
  */
@@ -26,9 +30,20 @@ const path = require('path')
 const { spawnSync } = require('child_process')
 const ts = require('typescript')
 
-const MAX_ENTRIES_CEILING = 13
+const MAX_ENTRIES_CEILING = 0
 const CEILING_PATTERN = /^const MAX_ENTRIES_CEILING = \d+$/m
-const KNOWN_REASONS = new Set(['locked_evidence', 'source_text_reference', 'runtime_path_reference'])
+const KNOWN_REASONS = new Set(['locked_evidence', 'source_text_reference'])
+
+/**
+ * Legitimate modules without importers: loaded by file path at run time.
+ * loader is the production file that names the path; how says what loads it.
+ */
+const RUNTIME_PATH_EXCEPTIONS = Object.freeze({
+  'lib/inbound-mail/manualMailDocumentParserWorker.cjs': Object.freeze({
+    loader: 'lib/inbound-mail/manualMailDocumentParser.ts',
+    how: 'worker_threads: new Worker(join(process.cwd(), <path>)); next.config.ts traces the file into the server bundle',
+  }),
+})
 const CODE = /\.(?:ts|tsx|js|jsx|cjs|mjs|mts|cts)$/
 const SKIP_DIRS = new Set(['node_modules', 'coverage', 'out', 'build', 'e2e-artifacts', 'test-results', 'playwright-report'])
 const RESOLVE_SUFFIXES = ['', '.ts', '.tsx', '.js', '.jsx', '.cjs', '.mjs', '.mts', '.cts', '.json',
@@ -101,6 +116,30 @@ function findModulesWithoutImporters(root) {
   return files.filter((file) => isLibModule(file) && !imported.has(file)).sort()
 }
 
+/**
+ * Check the run-time path exceptions against the tree. Returns the failures and
+ * the modules that are explained by a valid exception.
+ */
+function evaluateRuntimeExceptions(root, orphans, exceptions = RUNTIME_PATH_EXCEPTIONS) {
+  const failures = []
+  const allowed = new Set()
+  const orphanSet = new Set(orphans)
+  for (const [file, { loader }] of Object.entries(exceptions)) {
+    if (!isLibModule(file)) {
+      failures.push(`run-time path exception ${file} is not a module under lib/`)
+    } else if (!fs.existsSync(path.join(root, file))) {
+      failures.push(`run-time path exception ${file} is gone; remove the exception`)
+    } else if (!orphanSet.has(file)) {
+      failures.push(`run-time path exception ${file} has an importer; remove the exception`)
+    } else if (!fs.existsSync(path.join(root, loader)) || !fs.readFileSync(path.join(root, loader), 'utf8').includes(file)) {
+      failures.push(`run-time path exception ${file} is no longer loaded by ${loader}; delete the module and the exception`)
+    } else {
+      allowed.add(file)
+    }
+  }
+  return { failures, allowed }
+}
+
 /** Compare the modules without importers with the baseline. */
 function evaluateBaseline(orphans, baseline, ceiling = MAX_ENTRIES_CEILING) {
   const failures = []
@@ -138,8 +177,11 @@ function main() {
   const ceilingSource = fs.existsSync(scriptPath) ? CEILING_PATTERN.exec(fs.readFileSync(scriptPath, 'utf8'))?.[0] : null
   const ceiling = ceilingSource ? Number(ceilingSource.split('=')[1]) : MAX_ENTRIES_CEILING
   const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
-  const orphans = findModulesWithoutImporters(root)
-  const { failures, stale } = evaluateBaseline(orphans, baseline, ceiling)
+  const withoutImporters = findModulesWithoutImporters(root)
+  const exceptions = evaluateRuntimeExceptions(root, withoutImporters)
+  const orphans = withoutImporters.filter((file) => !exceptions.allowed.has(file))
+  const { failures: baselineFailures, stale } = evaluateBaseline(orphans, baseline, ceiling)
+  const failures = [...exceptions.failures, ...baselineFailures]
 
   if (process.argv.includes('--prune')) {
     const remove = new Set(stale.map((entry) => entry.path))
@@ -158,11 +200,11 @@ function main() {
     console.error(`Dead-module ratchet failed (${failures.length} issue(s)):`)
     for (const failure of failures) console.error(`- ${failure}`)
     console.error('')
-    console.error('Every module under lib/ needs an importer. The baseline in scripts/dead-modules-baseline.json may only shrink.')
+    console.error('Every module under lib/ needs an importer. The baseline in scripts/dead-modules-baseline.json stays empty.')
     process.exit(1)
   }
-  console.log(`Dead-module ratchet: ${orphans.length} listed module(s) under lib/ without importers, none new.`)
+  console.log(`Dead-module ratchet: ${orphans.length} module(s) under lib/ without importers; ${exceptions.allowed.size} loaded by path at run time (documented exception).`)
 }
 
-module.exports = { MAX_ENTRIES_CEILING, moduleSpecifiers, resolveSpecifier, findModulesWithoutImporters, evaluateBaseline }
+module.exports = { MAX_ENTRIES_CEILING, RUNTIME_PATH_EXCEPTIONS, moduleSpecifiers, resolveSpecifier, findModulesWithoutImporters, evaluateRuntimeExceptions, evaluateBaseline }
 if (require.main === module) main()

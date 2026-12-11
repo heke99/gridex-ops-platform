@@ -35,9 +35,9 @@ beforeEach(() => {
   ])
 })
 
-it('reads the canonical PRODAT Z10 M inbound ten-business-day row', () => {
-  const { rule, offset } = z10mSendDeadlineConstraint()
-  expect(rule).toMatchObject({ family: 'PRODAT', code: 'Z10', subtype: 'M', direction: 'inbound' })
+it('reads the PRODAT Z10M ten-business-day rule from the Ediel rule registry', () => {
+  const { rule, offset } = z10mSendDeadlineConstraint('2026-12-21')
+  expect(rule).toMatchObject({ id: 'Z10M-FRIST', kategori: 'frist', scope: { varianter: ['Z10M'], riktning: 'tar_emot' } })
   expect(offset).toBe(10)
 })
 

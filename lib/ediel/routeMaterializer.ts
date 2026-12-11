@@ -134,21 +134,34 @@ function materializedFamily(sourceFamily: string): string {
   return upper(sourceFamily) === "AI" ? "AI_LIST" : upper(sourceFamily);
 }
 
-function roleMatches(row: ActorSettingRow, messageFamily: string): boolean {
-  const role = lower(row.role ?? row.actor_role);
-  const roles = Array.isArray(row.market_roles)
-    ? row.market_roles.map(lower)
-    : [];
-  if (upper(messageFamily) === "PRODAT") {
-    return (
-      !role ||
-      role === "supplier" ||
-      role === "electricity_supplier" ||
-      roles.includes("supplier") ||
-      roles.includes("electricity_supplier")
-    );
+/** Roll per bolag ur tenant_actor_roles (steg 12). PRODAT kräver elhandlarroll. */
+export type TenantActorRoleRow = {
+  company_id: string | null;
+  role_code: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+};
+
+const SUPPLIER_ROLE_CODES = new Set(["supplier", "electricity_supplier", "ddq"]);
+
+export function tenantRoleMatches(row: TenantActorRoleRow, messageFamily: string): boolean {
+  if (upper(messageFamily) !== "PRODAT") return true;
+  return SUPPLIER_ROLE_CODES.has(lower(row.role_code));
+}
+
+export function companyIdsFromTenantRoles(
+  rows: readonly TenantActorRoleRow[],
+  messageFamily: string,
+  at: Date = new Date(),
+): string[] {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (!row.company_id) continue;
+    if (row.valid_from && new Date(row.valid_from) > at) continue;
+    if (row.valid_to && new Date(row.valid_to) <= at) continue;
+    if (tenantRoleMatches(row, messageFamily)) ids.add(row.company_id);
   }
-  return true;
+  return [...ids].sort();
 }
 
 function routeAllowsBlankSubaddress(route: PlatformActorRouteRow): boolean {
@@ -185,26 +198,29 @@ async function getMappedGridOwners(
   return (data ?? []) as GridOwnerMaterializationRow[];
 }
 
+export async function candidateCompanyIdsForTest(params: {
+  gridOwnerCompanyId?: string | null;
+  environment: string;
+  messageFamily: string;
+}): Promise<string[]> {
+  return candidateCompanyIds(params);
+}
+
 async function candidateCompanyIds(params: {
   gridOwnerCompanyId?: string | null;
   environment: string;
   messageFamily: string;
 }): Promise<string[]> {
   if (params.gridOwnerCompanyId) return [params.gridOwnerCompanyId];
+  // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: en plattformsaktörs rutt materialiseras till varje bolag med giltig roll; varje rad skrivs sedan per bolag.
   const { data, error } = await supabaseService
-    .from("ediel_actor_settings")
-    .select("company_id,role,actor_role,market_roles")
+    .from("tenant_actor_roles")
+    .select("company_id,role_code,valid_from,valid_to")
     .eq("environment", params.environment)
-    .eq("is_active", true)
     .not("company_id", "is", null)
-    .limit(500);
+    .limit(2000);
   if (error) throw error;
-  const ids = new Set<string>();
-  for (const row of (data ?? []) as ActorSettingRow[]) {
-    if (row.company_id && roleMatches(row, params.messageFamily))
-      ids.add(row.company_id);
-  }
-  return [...ids];
+  return companyIdsFromTenantRoles((data ?? []) as TenantActorRoleRow[], params.messageFamily);
 }
 
 async function upsertCommunicationRoute(params: {

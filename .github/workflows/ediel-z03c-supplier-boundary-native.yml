@@ -515,7 +515,7 @@ jobs:
                       import xml.etree.ElementTree as ET
                       document=ET.parse(working/'native-junit.xml')
                       tests=document.findall('.//testcase')
-                      expected={'C03-MISSING-OWN-LI-OWNER-REFUSAL','C03-BOUND-MUTATION-REFUSAL','C03-LK-DAY1-HOLD','C03-L4-ALLOW','C03-L3-HOLD'}
+                      expected={'C03-MISSING-OWN-LI-OWNER-REFUSAL','C03-BOUND-MUTATION-REFUSAL','C03-LK-DAY1-HOLD','C03-L4-ALLOW','C03-L0-HOLD'}
                       actual={t.attrib.get('name','').split(' > ')[-1] for t in tests}
                       if len(tests)!=5 or actual!=expected or any(t.find('failure') is not None or t.find('error') is not None or t.find('skipped') is not None for t in tests):raise RuntimeError('z03c_all_five_actual_cases_required')
                       product=json.loads((working/'product-boundary-receipt.json').read_text())

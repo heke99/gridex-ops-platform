@@ -3,6 +3,7 @@ import { readPhysicalAckSourceCorrelation, type AckCorrelationMessage } from '@/
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { TECHNICAL_CONTRL_TIMER_TYPES } from '@/lib/ediel/sla/ackTimerTypes'
 
 type Row = Record<string, unknown>
 function record(value: unknown): Row { return value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {} }
@@ -23,7 +24,7 @@ export function inboundAckTimerCompletion(input: {
     && row.environment === input.source.environment && row.related_message_id === input.source.id)
   const sentRows = rows.filter(sent)
   const technical = sentRows.filter(row => row.message_family === 'CONTRL')
-  if (input.timerType === 'contrl_due') return technical.length ? 'resolved' : null
+  if (TECHNICAL_CONTRL_TIMER_TYPES.has(input.timerType)) return technical.length ? 'resolved' : null
   if (input.timerType !== 'aperak_due') return null
   if (technical.some(row => row.ack_outcome === 'negative')) return 'cancelled'
   const application = sentRows.filter(row => ['APERAK', 'UTILTS_ERR'].includes(String(row.message_family)))

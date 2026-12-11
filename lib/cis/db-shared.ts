@@ -1,5 +1,6 @@
 import type {QualifiedCustomerStructure} from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import type {
   CommunicationRouteRow,
   GridOwnerDataRequestRow,
@@ -109,7 +110,17 @@ function preferPrimaryContact(contacts: CustomerContactRow[]): CustomerContactRo
 async function getCustomerRow(customerId:string,companyId?:string):Promise<CustomerRow|null>{
  let q=supabaseService.from('customers').select('*').eq('id',customerId)
  if(companyId)q=q.eq('company_id',companyId)
- const {data,error}=await q.maybeSingle();if(error)throw error;return (data??null) as CustomerRow|null
+ const {data,error}=await q.maybeSingle();if(error)throw error
+ if(!data)return null
+ // G2-SKYDDAD-ID: skyddad folkbokföring läses ur sin egen källa (samma bolag och kund);
+ // PRODAT-identiteten väljs i resolveSwedishProdatCustomerIdentity.
+ const row=data as CustomerRow&{company_id:string}
+ const skydd=await (tenantDb(row.company_id).from('customer_protected_identities').select('grid_owner_customer_id,birth_date,revoked_at') as unknown as {eq:(k:string,v:string)=>PromiseLike<{data:unknown;error:unknown}>})
+  .eq('customer_id',row.id)
+ if(skydd.error)throw skydd.error
+ const gallande=((skydd.data??[]) as {grid_owner_customer_id:string|null;birth_date:string|null;revoked_at:string|null}[]).filter(r=>r.revoked_at===null)
+ if(gallande.length>1)throw new Error('customer_protected_identity_ambiguous')
+ return (gallande.length?{...row,protected_identity:gallande[0]}:row) as CustomerRow
 }
 async function getCustomerContacts(customerId:string,companyId?:string):Promise<CustomerContactRow[]>{
  let q=supabaseService.from('customer_contacts').select('*').eq('customer_id',customerId)
