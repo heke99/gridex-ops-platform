@@ -80,9 +80,20 @@ assert(
 )
 
 // ---- 7. Inbound doesn't resolve customer by email only ----
+// Bounded to a single query chain: a customers lookup filtered on an email
+// column. The former dotall pattern spanned the whole file and matched
+// unrelated identifiers such as inbound_email_message_id.
+const customerEmailLookup =
+  /from\(\s*['"`]customers['"`]\s*\)[^;]{0,400}?\.(?:eq|ilike|like|match)\(\s*['"`][a-z_]*email['"`]/i
 assert(
-  !/eq.*email.*customer|from.*customers.*email/s.test(inboundProcessing),
+  !customerEmailLookup.test(inboundProcessing),
   'lib/ediel/flows/inboundProcessing.ts: does not resolve customer by email alone'
+)
+assert(
+  customerEmailLookup.test("supabase.from('customers').select('id').eq('email', sender)") &&
+    customerEmailLookup.test('db.from("customers").select("id").ilike("contact_email", x)') &&
+    !customerEmailLookup.test("const id = message.inbound_email_message_id; await from('customer_sites')"),
+  'customer-by-email guard detects a customers email lookup and ignores unrelated email identifiers'
 )
 
 // ---- 8. Inbound processing uses facility_id or metering_point for customer resolution ----
