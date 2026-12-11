@@ -22,7 +22,7 @@ const utiltsSource = () => EdifactEnvelopeCodec.encode({ sender: 'TRANSPORT_S', 
 const utiltsRow = () => ({ id: sourceId, company_id: company, direction: 'inbound', message_standard: 'edifact', message_family: 'UTILTS', message_code: 'E66',
   raw_payload: utiltsSource(), environment: 'test', test_flag: 1 }) as unknown as EdielMessageRow
 const prodatRow = () => ({ ...source(prodatRaw([...head(), line('1', '735123456789012345', undefined, '9'), ['RFF', ['LI', 'OWN-A']]], 'Z06'), 'Z06'), company_id: company }) as unknown as EdielMessageRow
-const unh = (draft: { rawPayload: string }) => EdifactEnvelopeCodec.decode(draft.rawPayload).segments.find(s => s.tag === 'UNH')!.raw
+const unh = (draft: { rawPayload?: string | null }) => EdifactEnvelopeCodec.decode(draft.rawPayload ?? '').segments.find(s => s.tag === 'UNH')!.raw
 
 afterEach(() => { vi.useRealTimers() })
 
