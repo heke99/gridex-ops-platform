@@ -235,8 +235,12 @@ it('ESCO02 native last timing receipt failure rolls back permission/link/request
  expect(external.send).not.toHaveBeenCalled()
 })
 it.each(['V','VH'] as const)('genuine archived/reviewed %s scope, sent Z13, native Z14, published grant, accepted storage and atomic ACK; missing approval has zero effects',async mode=>{
- const f=await seed(mode),unqualified=await f.utilts('accepted','NATIVE-ESCO-UNQUALIFIED-'+mode,'internal_review'),initial=f.effects()
- expect(unqualified.runtime.ackPlan).toMatchObject({shouldSendAperak:false,shouldSendUtiltsErr:false});expect(f.effects()).toEqual(initial)
+ // G2-DGI-HOLD (20261211000600; AGT UTILTS UE1/UE2, matris v55 E14): a periodic DGI E66 for
+ // an object whose assignment is not yet active (approval missing) does not cover the
+ // period/validity, so it is refused with UTILTS-ERR (E50) instead of an internal hold.
+ // Computing the runtime still persists nothing.
+ const f=await seed(mode),unqualified=await f.utilts('accepted','NATIVE-ESCO-UNQUALIFIED-'+mode,'processability_rejected'),initial=f.effects()
+ expect(unqualified.runtime.ackPlan).toMatchObject({shouldSendAperak:false,shouldSendUtiltsErr:true});expect(f.effects()).toEqual(initial)
  // A genuine current communication contract is required separately from data
  // permission. No absent agreement is turned into a national error or E87.
  const evidence=await archiveReviewEvidence(f)
