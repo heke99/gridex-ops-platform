@@ -115042,6 +115042,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_withdrawal_business_day_end_v1: {
+        Args: { p_deadline: string }
+        Returns: string
+      }
       gridex_witness_correction_concern_v1: {
         Args: {
           p_capture_id: string

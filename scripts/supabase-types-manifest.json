@@ -1,8 +1,8 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-11T11:10:56.004360+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48769013683",
-  "sha256": "6ff5d728c68b0bbe8fc56a22468f527fda3e0ee2650be36be91b9dc4990ba58f",
+  "generated_at": "2026-12-11T12:11:35.850027+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 48777192123",
+  "sha256": "2c78468916ee0034c74313f0e45da79dfd8f6593f6217e360794d8a026b58041",
   "latest_migration": "20261213310000_ediel_crl_sources_ldap_cdp.sql",
   "latest_migration_schema_effect": "Train #1362 over 4e30d381: s8b one inbound original per UNH (20261213000100), duplicate response SG3 per object, rule edition, Z03C send while possible (20261213100000), customer_protected_identities (20261213100100), Z09D end after switch start (20261213100200) and Z13 period from grid confirmation (20261213100300).",
   "composition_capture_pending": false,
@@ -2271,6 +2271,40 @@
     "scope": "Exact authentic staff/P08 current-main origin, preserved historically while new composition capture is pending."
   },
   "active_generated_outputs_origin": {
+    "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
+    "source_head": "6bbc150142d9b39edde3be8fbed0429b84743ec2",
+    "source_tree": "986de6212e1d04be78d3f042735e2982b08cb36c",
+    "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
+    "workflow_run_id": 48777192123,
+    "workflow_job_id": 149955999154,
+    "attempt": 1,
+    "artifact_id": 16521290337,
+    "artifact_name": "staff-schema-capture-6bbc150142d9b39edde3be8fbed0429b84743ec2",
+    "artifact_archive_sha256": "14de43aa4003d520c10875dae2ddfcff42eb233f75e522ddc1783994e2332632",
+    "artifact_archive_bytes": 2414475,
+    "capture_receipt_sha256": "7d10024d2c5c2d68ab0459c923b3254495b89484a43b71be2ebf593339fbee56",
+    "raw_output_sha256": {
+      "database.types.ts": "2c78468916ee0034c74313f0e45da79dfd8f6593f6217e360794d8a026b58041",
+      "schema.sql": "ec8a1562fe5882c22bccbefc74edfb2f4c6283dba04ef73adfb16de4241b78e0",
+      "schema.fingerprint.json": "3acc9ed1dcbf37ebd2801339e2f3df95316dfdad4181d61a0767a290472b383f"
+    },
+    "schema_fingerprint": "674641f264c8ad824363569280dc7d30496d3ec4a31bdeeeb987a7420af47fc4",
+    "actual_capture_completed_at": "2026-12-11T12:11:35.850027+00:00",
+    "workflow_job_conclusion": "success",
+    "epoch_attestation_enabled": false,
+    "native_tests": "NOT_RUN",
+    "browser_tests": "NOT_RUN",
+    "type_schema_comparison": "NOT_RUN",
+    "upgrade_parity": "NOT_RUN",
+    "required_gate": "OPS hardening clean/upgrade replay and parity remain mandatory",
+    "whole_approval": false,
+    "migration_source": {
+      "algorithm": "gridex-supabase-replay-source-v2",
+      "count": 1886,
+      "sha256": "a7627059d3d02ea28b5954176965848cc87d4a67617fbb31b55d718988fe7977"
+    }
+  },
+  "pre_20261211_s8s10rest1383_5d3dc_active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
     "source_head": "5d3dc23acee299bfe8a440b3e39b84a452aef058",
     "source_tree": "547f22088d11c469e72f78e9b6270c348563a619",
