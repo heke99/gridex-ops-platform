@@ -56,6 +56,8 @@ export type UtiltsRegisterKontroll = {
   readonly aktivaTransaktion: readonly UtiltsValidationIssue[]
   /** Utfall ur regler i läge logg: mäts, styr inte kvittensen. */
   readonly loggade: readonly UtiltsRegelMatning[]
+  /** Regler i läge logg som prövades mot meddelandet (med eller utan underkänt utfall). */
+  readonly bedomdaLogg?: readonly string[]
 }
 
 type Omfang = {
@@ -371,6 +373,7 @@ export function utiltsRegisterKontroll(input: {
   const aktivaHuvud: UtiltsValidationIssue[] = []
   const aktivaTransaktion: UtiltsValidationIssue[] = []
   const loggade: UtiltsRegelMatning[] = []
+  const bedomdaLogg = new Set<string>()
   for (const rule of [...regler.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const period = periodAt(rule.id, input.at)
     const params = period.params as { falt: string; niva: 'huvud' | 'transaktion'; utdrag: Utdrag }
@@ -379,6 +382,7 @@ export function utiltsRegisterKontroll(input: {
       const f = fakta(rule, params.utdrag, o, las)
       if (!f) continue
       const resultat = evaluateRule(rule.id, f, input.at)
+      if (resultat.period.lage !== 'aktiv') bedomdaLogg.add(rule.id)
       if (resultat.utfall.status !== 'fail') continue
       const erc = resultat.vidFel.typ === 'ERC' ? (resultat.vidFel.kod ?? null) : null
       const varde = resultat.utfall.detalj?.varde ?? ''
@@ -402,7 +406,7 @@ export function utiltsRegisterKontroll(input: {
       ;(o.transaktion ? aktivaTransaktion : aktivaHuvud).push(issue)
     }
   }
-  return { aktivaHuvud, aktivaTransaktion, loggade }
+  return { aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
 }
 
 // Utan mottagningstid gäller bara regler utan startdatum (perioder med giltigFran null).

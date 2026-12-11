@@ -1,5 +1,6 @@
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
+import { recordRuntimeRuleLog } from '@/lib/ediel/rules/loggMatning'
 import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
@@ -132,11 +133,12 @@ async function processExplicitNonBillingOutcome(params: {
   const runtime = structuralQualification.runtime
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
   // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
-  if (runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch) {
-    const dokumentIdMatning = await matUtiltsDokumentIdUnik(params.message, utiltsRegelTidpunkt(params.message))
-    if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
+  const dokumentIdBedomd = runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch
+  const dokumentIdMatning = dokumentIdBedomd ? await matUtiltsDokumentIdUnik(params.message, utiltsRegelTidpunkt(params.message)) : []
+  if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
       message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
-  }
+  // Logg-utfallen sparas per bolag (ediel_rule_log_measurements). Sparandet kastar aldrig och styr inget.
+  await recordRuntimeRuleLog(params.message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: dokumentIdMatning })
   await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})
   // Test-centre fixtures apply only to a verified test run; production keeps the canonical plan.
   const ackPlan = structuralQualification.hasInternalReview || structuralQualification.hasNationalMismatch
