@@ -31,9 +31,9 @@ Based on `main` after GRIDEX-OPS-BL-002 (`bb877506`) plus the PHASE-45 health pa
 | O-002 | PENDING | Live quote create → validate E2E after deploy |
 | O-003 | PENDING | Private/business legal-bundle → POA → supplier-switch E2E (PHASE-44) |
 | O-004 | OPEN | Prefer one health merge onto main; close overlapping siblings `#75`–`#81` / `#83` |
-| O-005 | OPEN | BL-002 variant: `platform_actor_contacts` still has broad authenticated SELECT (`auth.uid() is not null`) — dedicated RLS remediation, not this app fix PR |
-| O-006 | OPEN | BL-002 variant: `platform_address_lookup_cache` / `platform_energy_lookup_cache` broad authenticated SELECT — dedicated RLS remediation |
-| O-007 | OPEN | Admin `/admin/network-owners` import history can look empty if app platform-admin gate and `gridex_user_is_platform_admin()` (email confirmed) diverge — align guard or service-role read after gate |
+| O-005 | FIXED_FORWARD | BL-002 variant (`platform_actor_contacts` broad authenticated SELECT) closed by `20260809123000_gridex_ops_bl_006_contacts_and_lookup_cache_read_isolation.sql`. Live check 2026-12-11: prod `platform_actor_contacts` has only `platform_admin_read` (authenticated, `gridex_user_is_platform_admin()`) and `service_role_read`. |
+| O-006 | FIXED_FORWARD | BL-002 variant (`platform_address_lookup_cache` / `platform_energy_lookup_cache` broad authenticated SELECT) closed by the same migration `20260809123000_gridex_ops_bl_006_contacts_and_lookup_cache_read_isolation.sql` (2026-12-11 status update). |
+| O-007 | FIXED_FORWARD | Fixed in code by commit `7bdebeab9` (`app/admin/network-owners/page.tsx:112`, `requirePlatformAdminAccess()` aligned with `gridex_user_is_platform_admin()`). Browser verification of import history still pending (2026-12-11). |
 | O-008 | FIXED_FORWARD | Base conflict-count visibility landed via `#95` (`20260809131500`). PUBLIC grant residual closed post-`#108` by `20260811114500_post_108_health_security_residuals.sql` (supersedes unmerged `#106` / stale `20260810230000`). Authenticated SELECT on `actor_readiness_status` retained for `gridex_verified_grid_owners_v`; dashboard readiness views are service-role only. |
 
 ## Unverified / out of scope this pass

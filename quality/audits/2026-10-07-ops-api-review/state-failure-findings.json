@@ -11,36 +11,116 @@
       "id": "F18",
       "priority": "P1",
       "summary": "Committed POA upload deleted after separate completion failure",
-      "status": "OPEN",
-      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation"
+      "status": "FIXED",
+      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation",
+      "remediation_evidence": {
+        "commits": [
+          "0c6a9f3e4",
+          "e0b8294ea"
+        ],
+        "code": [
+          "lib/api/strictRequest.ts:327,422-442",
+          "lib/partner-api/simple.ts:449-468",
+          "lib/partner-api/core.ts withStoredPoaPdf (legacy handler, same isDefinitiveDatabaseRejection guard)"
+        ],
+        "tests": [
+          "__tests__/partner-poa-commit-ownership.test.ts",
+          "__tests__/portal-idempotency-ack-loss.test.ts"
+        ],
+        "status_source": "REMEDIATION-STATUS.md"
+      }
     },
     {
       "id": "F19",
       "priority": "P2",
       "summary": "Lost completion acknowledgement downgrades completed to failed",
-      "status": "OPEN",
-      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation"
+      "status": "FIXED",
+      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation",
+      "remediation_evidence": {
+        "commits": [
+          "0c6a9f3e4",
+          "e0b8294ea"
+        ],
+        "code": [
+          "lib/api/strictRequest.ts:327,422-442",
+          "lib/partner-api/simple.ts:449-468",
+          "lib/partner-api/core.ts withStoredPoaPdf (legacy handler, same isDefinitiveDatabaseRejection guard)"
+        ],
+        "tests": [
+          "__tests__/partner-poa-commit-ownership.test.ts",
+          "__tests__/portal-idempotency-ack-loss.test.ts"
+        ],
+        "status_source": "REMEDIATION-STATUS.md"
+      }
     },
     {
       "id": "F20",
       "priority": "P2",
       "summary": "care_of changes disappear in samehash accepted facility update",
-      "status": "OPEN",
-      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation"
+      "status": "FIXED",
+      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation",
+      "remediation_evidence": {
+        "commits": [
+          "665ee5a51"
+        ],
+        "code": [
+          "lib/customer-sites/addressIntake.ts:223-251",
+          "app/api/v1/customer/profile-update/route.ts:279-289"
+        ],
+        "migrations": [
+          "supabase/migrations/20261009140000_customer_site_address_source_authority.sql"
+        ],
+        "tests": [
+          "__tests__/customer-profile-address-transaction.test.ts"
+        ],
+        "status_source": "REMEDIATION-STATUS.md"
+      }
     },
     {
       "id": "F21",
       "priority": "P2",
       "summary": "Samehash refresh downgrades address provenance and defeats later source-rank conflict",
-      "status": "OPEN",
-      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation"
+      "status": "FIXED",
+      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation",
+      "remediation_evidence": {
+        "commits": [
+          "665ee5a51"
+        ],
+        "code": [
+          "lib/customer-sites/addressIntake.ts:223-251",
+          "app/api/v1/customer/profile-update/route.ts:279-289"
+        ],
+        "migrations": [
+          "supabase/migrations/20261009140000_customer_site_address_source_authority.sql"
+        ],
+        "tests": [
+          "__tests__/customer-profile-address-transaction.test.ts"
+        ],
+        "status_source": "REMEDIATION-STATUS.md"
+      }
     },
     {
       "id": "F22",
       "priority": "P2",
       "summary": "Profile mutation precedes missing facility404",
-      "status": "OPEN",
-      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation"
+      "status": "FIXED",
+      "verification": "Actual route/helper with synthetic state/fault ports and source/native review; no hosted mutation",
+      "remediation_evidence": {
+        "commits": [
+          "665ee5a51"
+        ],
+        "code": [
+          "lib/customer-sites/addressIntake.ts:223-251",
+          "app/api/v1/customer/profile-update/route.ts:279-289"
+        ],
+        "migrations": [
+          "supabase/migrations/20261009140000_customer_site_address_source_authority.sql"
+        ],
+        "tests": [
+          "__tests__/customer-profile-address-transaction.test.ts"
+        ],
+        "status_source": "REMEDIATION-STATUS.md"
+      }
     }
   ],
   "production_changes": false
