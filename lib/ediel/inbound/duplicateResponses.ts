@@ -6,6 +6,7 @@ import { readSourceBoundOutboundAckRulePackEvidence } from '@/lib/ediel/core/ack
 import { originalAckLegalNadSegment, originalAckPartyIdentities } from '@/lib/ediel/core/originalAckPartyIdentities'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
+import { ownReferenceChunks } from '@/lib/ediel/core/aperakOwnReferenceChunks'
 import { buildEdifactEnvelope } from '@/lib/ediel/messages'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
@@ -106,6 +107,6 @@ export function duplicate103ObjectReferences(wire: ReturnType<typeof tokenizeEdi
 export function duplicate103ErcGroups(objects: readonly (readonly string[])[]): string[] {
   const groups = objects.filter(refs => refs.length > 0)
   if (!groups.length) return [...DUPLICATE_103_ERC]
-  const chunks = groups.flatMap(refs => Array.from({ length: Math.ceil(refs.length / 2) }, (_, i) => refs.slice(i * 2, i * 2 + 2)))
+  const chunks = groups.flatMap(refs => ownReferenceChunks(refs))
   return chunks.flatMap(refs => [...DUPLICATE_103_ERC, ...refs])
 }
