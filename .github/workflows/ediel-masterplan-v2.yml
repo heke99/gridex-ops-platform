@@ -37,7 +37,11 @@ concurrency:
 jobs:
   targeted-regressions:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Run 48705760125 was cancelled at exactly 20 min with every step green: test
+    # coverage --check takes ~13 min and the isolated VM linkers that now load the
+    # rule registry (guide governance x3 timezones ~3.4 min, rule-pack identity)
+    # run instead of failing at link. Not memory; the job ceiling only.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
