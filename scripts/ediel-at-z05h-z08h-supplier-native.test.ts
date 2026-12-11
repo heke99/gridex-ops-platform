@@ -23,6 +23,7 @@ import {createBilateralProdatGroundNativeFixture} from './helpers/ediel-bilatera
 import {seedOriginalMailboxNative} from './helpers/originalMailboxNative'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround,readBilateralProdatGroundArtifact,readBilateralProdatGroundScope,readBilateralProdatGroundBytes} from '@/lib/ediel/production/bilateralProdatProfileIntake'
 import {EDIEL_ACK_DEADLINE_MINUTES} from '@/lib/ediel/specRegistry'
+import {contrlNormalDeadlineMinutesAt,unbSenderInstant} from '@/lib/ediel/sla/createAckTimers'
 import {readSupplyRescissionScope,archiveSupplyRescission,reviewSupplyRescission,readSupplyRescissionBytes,readSupplyRescissionArtifact} from '@/lib/ediel/production/supplyRescissionIntake'
 import {prepareAndQueueSupplyRescissionZ08} from '@/lib/ediel/flows/prodatSupplyRescission'
 import {createInboundEdielMessage} from '@/lib/inbound-mail/inboundStatusUpdater'
@@ -447,12 +448,20 @@ it('public H05 reception commits the same supply/history and only its actual com
  const ackTimers=()=>sql<Array<{timer_type:string;due_at:string;payload:{receivedAt:string;anchorKind:string;anchorCertainty:string}}>>(`SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY timer_type),'[]') FROM public.ediel_sla_timers t WHERE t.company_id=${literal(f.companyId)} AND t.ediel_message_id=${literal(m.sourceId)}`)
  const timers=ackTimers(),receivedAt=Date.parse(m.source.message_received_at!)
  expect(Number.isFinite(receivedAt)).toBe(true)
- expect(timers.map(timer=>timer.timer_type).sort()).toEqual(['aperak_due','contrl_due'])
- for(const timer of timers){
+ // A-KVITTENSKLOCKOR (steg 8 del 2): beside contrl_due/aperak_due from ingress, the normal
+ // CONTRL clock (CONTRL-FRIST-3MIN from ingress) and the outer clock from the sender's UNB time.
+ expect(timers.map(timer=>timer.timer_type).sort()).toEqual(['aperak_due','contrl_due','contrl_normal_due','contrl_sender_due'])
+ for(const timer of timers.filter(t=>t.timer_type==='aperak_due'||t.timer_type==='contrl_due')){
   expect(timer.payload).toMatchObject({anchorKind:'local_ingress_at',anchorCertainty:'observed'})
   expect(Date.parse(timer.payload.receivedAt)).toBe(receivedAt)
   expect(Date.parse(timer.due_at)).toBe(receivedAt+f.ownEndAgreement.watches.incoming.minutes*60000)
  }
+ const normal=timers.find(t=>t.timer_type==='contrl_normal_due')!,outer=timers.find(t=>t.timer_type==='contrl_sender_due')!
+ expect(normal.payload).toMatchObject({anchorKind:'local_ingress_at',anchorCertainty:'observed'})
+ expect(Date.parse(normal.due_at)).toBe(receivedAt+contrlNormalDeadlineMinutesAt(m.source.message_received_at!)*60000)
+ const senderSentAt=unbSenderInstant(m.source.raw_payload);expect(senderSentAt).not.toBeNull()
+ expect(outer.payload).toMatchObject({anchorKind:'sender_unb_0017_0019',anchorCertainty:'declared'})
+ expect(Date.parse(outer.due_at)).toBe(Date.parse(senderSentAt!)+EDIEL_ACK_DEADLINE_MINUTES*60000)
  const receipt=sql<Row>(`SELECT to_jsonb(x) FROM gridex_bilateral_prodat.supply_effect_receipts x WHERE source_message_id=${literal(m.sourceId)}`)
  expect(receipt).toMatchObject({company_id:f.companyId,source_message_id:m.sourceId,environment:'test',payload_hash:hash(m.wire)})
  const grammarHash=sql<string>(`SELECT to_jsonb(a.scope->>'sourceGrammarHash') FROM gridex_bilateral_prodat.origins o JOIN gridex_bilateral_prodat.artifacts a ON a.id=o.artifact_id AND a.company_id=o.company_id WHERE o.ground_id=${literal(f.profileVersionId)} AND o.company_id=${literal(f.companyId)}`)
@@ -698,7 +707,17 @@ async function rejectPhysicalEnd(f:Awaited<ReturnType<typeof hEndGround>>,raw:st
  }
  expect(provider).toHaveBeenCalledTimes(calls)
 }
-for(const field of [...h05Required,'UD','IT'])it('public H05 refuses missing physical '+field+' without end, billing, history or positive business ACK',async()=>{
+// PRODAT-MOTT-313-KRAV (P 26.A r4 §2.6 s. 44, V2-313, aktiv): an omitted 313 in a received
+// PRODAT Z05 is no error, so 313 is asserted separately as accepted field-wise.
+it('public H05 without 313 (kvittensbegäran) has no field error on receipt',async()=>{
+ const f=await hEndGround(),valid=wire(f,'Z05',endBody(f,'Z25',f.li))
+ const control=await accepted(f,valid),raw=omitSupplyEndField(wire(f,'Z05',endBody(f,'Z25',f.li)),'313'),tokens=tokenizeEdifact(raw)
+ expect(raw).not.toBe(valid)
+ const typed=validateCanonicalPolicyFields({policy:control.decision.policy!,rawPayload:raw,rawSegments:tokens.segments.map(x=>x.raw),una:tokens.una})
+ expect(typed.filter(x=>x.blocking||x.severity==='error'),JSON.stringify(typed)).toEqual([])
+ expect(typed.some(x=>x.prodatDiagnostic?.kind==='field'&&x.prodatDiagnostic.fieldNumber==='313')).toBe(false)
+},120000)
+for(const field of [...h05Required.filter(required=>required!=='313'),'UD','IT'])it('public H05 refuses missing physical '+field+' without end, billing, history or positive business ACK',async()=>{
  const f=await hEndGround(),valid=wire(f,'Z05',endBody(f,'Z25',f.li))
  const control=await accepted(f,valid)
  expect(control.decision.functionalDecision).toBe('accepted')

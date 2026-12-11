@@ -378,9 +378,7 @@ it('native unqualified S01 X50 object cannot reserve a point series or positive 
   expect(effects.ack).not.toHaveBeenCalled(); expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled()
   setUtiltsReceiverRole(sql, lit, f.ids.company, f.ids.actor, 'E66')
   expect((await persistUtiltsTransactionResults(await f.prepare()))[0]).toMatchObject({ disposition: 'accepted', persistenceStatus: 'persisted' }) })
-// F-OANVANT-X (T 24.A r7 §7.5 s. 37; U 25.A-5 §3.9; 000a82aeb): an unused (X) field such as
-// LOC+172/209 in an S01 is accepted on receipt and never yields a negative APERAK. The
-// E66-derived S01 is still negative for its own missing mandatory S01 fields 511/532.
+// F-OANVANT-X (T 24.A r7 §7.5 s. 37): unused LOC+172/209 in an S01 is accepted; the E66-derived S01 is negative only for missing 511/532.
 it.each(['9', '89'])('native S01 LOC+172 agency %s: unused 209 is accepted, the missing 511/532 give its own negative ACK, never aggregate authority, including retry', async agency => {
   const f = await seed()
   // Preserve the former E66-derived point fixture as an explicit negative case.
@@ -397,10 +395,8 @@ it.each(['9', '89'])('native S01 LOC+172 agency %s: unused 209 is accepted, the 
   const negative = effects.ack.mock.calls.filter(([call]) => call.ackFamily === 'APERAK')
   expect(negative).toHaveLength(1)
   expect(negative[0][0]).toMatchObject({ outcome: 'negative', draft: { parsedPayload: { relatedTransactionReference: 'S01EMPTY001' } } })
-  const negativeDraft = JSON.stringify(negative[0][0].draft)
-  expect(negativeDraft).toContain('FTX+AAO++511::260')
-  expect(negativeDraft).toContain('FTX+AAO++532::260')
-  expect(negativeDraft).not.toContain('FTX+AAO++209::260')
+  const negativeDraft = JSON.stringify(negative[0][0].draft); expect(negativeDraft).not.toContain('FTX+AAO++209::260')
+  expect([negativeDraft.includes('FTX+AAO++511::260'), negativeDraft.includes('FTX+AAO++532::260')]).toEqual([true, true])
   expect(sql(`SELECT count(*) FROM public.meter_reading_series WHERE source_ediel_message_id=${lit(unsupported.id)}`)).toBe(0)
   expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled(); expect(effects.complete).not.toHaveBeenCalled()
   const before = snapshot(unsupported.id)
@@ -1387,12 +1383,9 @@ function mixedS01L359Wire(envelope: string, order: 'object-first' | 'point-first
   lines.splice(start, end - start, ...lines.slice(start, end).map(line => line.replace('Z02:OT:', 'X50:OT:')))
   lines.splice(start + 1, 0, "LOC+175+735999260731000007::9'")
   if (negative) {
-    // A source-backed guide rejection: the mandatory unit (264, MEA+AAZ) is missing.
-    // An extra LOC+172 would be an unused field and is accepted (F-OANVANT-X).
+    // Source-backed guide rejection: mandatory unit 264 (MEA+AAZ) missing; an extra LOC+172 is accepted (F-OANVANT-X).
     const sibling = lines.findIndex(line => line === `IDE+24+${aggregateId}'`)
-    const unit = lines.findIndex((line, index) => index > sibling && line.startsWith('MEA+AAZ'))
-    expect(unit).toBeGreaterThan(sibling)
-    lines.splice(unit, 1)
+    const unit = lines.findIndex((line, index) => index > sibling && line.startsWith('MEA+AAZ')); expect(unit).toBeGreaterThan(sibling); lines.splice(unit, 1)
   }
   return utiltsRecountUnt(lines.join('\n'))
 }

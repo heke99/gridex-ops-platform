@@ -1,16 +1,13 @@
+// Since steg 6 the guide registry binds APERAK through the rule registry and ack.ts takes
+// the wire profile from selectRulebookVersion, so the former source-string checks for
+// 16-B, 26-A/E2SE6A, 25-A-3/E5SE5A and the two APERAK wire profiles are asserted as
+// behaviour in __tests__/ediel-aperak-source-family-binding.test.ts (run in the same step).
 const fs = require('node:fs')
 const assert = require('node:assert/strict')
-const ack = fs.readFileSync('lib/ediel/ack.ts', 'utf8')
 const kernel = fs.readFileSync('lib/ediel/core/kernel.ts', 'utf8')
-const guide = fs.readFileSync('lib/ediel/rulebook/guideRegistry.ts', 'utf8')
 const selector = fs.readFileSync('lib/ediel/rulebook/versionSelector.ts', 'utf8')
 const validator = fs.readFileSync('lib/ediel/rulebook/validator.ts', 'utf8')
 
-assert(!/family: 'APERAK',[\s\S]{0,120}guideRevision: '16-B'/.test(guide), '16-B is GAS PRODAT scope, not a generic APERAK guide revision')
-assert(/family: 'APERAK',[\s\S]{0,120}guideRevision: '26-A',[\s\S]{0,120}associationAssignedCode: 'E2SE6A'/.test(guide), 'PRODAT-origin APERAK must bind to the 26-A / E2SE6A source profile')
-assert(/family: 'APERAK',[\s\S]{0,120}guideRevision: '25-A-3',[\s\S]{0,120}associationAssignedCode: 'E5SE5A'/.test(guide), 'UTILTS-origin APERAK must bind to the 25-A-3 / E5SE5A source profile before October 2026')
-assert(ack.includes("? 'APERAK:D:04A:UN:E5SE5A'"), 'UTILTS-origin APERAK must use its U-family wire profile')
-assert(ack.includes(": 'APERAK:D:96A:UN:E2SE6A'"), 'PRODAT-origin APERAK must use its P-family wire profile')
 assert(selector.includes('ediel_aperak_source_family_required'), 'generic APERAK version selection must fail closed without source family')
 assert(selector.includes("sourceFamily === 'PRODAT'"), 'APERAK selector must distinguish PRODAT source')
 assert(selector.includes("sourceFamily === 'UTILTS' || sourceFamily === 'UTILTS_ERR'"), 'APERAK selector must distinguish UTILTS source')

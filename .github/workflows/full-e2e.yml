@@ -66,7 +66,11 @@ jobs:
   coverage:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Run 48717165746 was cancelled at 45 min with 2121 of 2125 test files reported
+    # (coverage step 05:11-05:54); the summed file time is ~5250 s, led by
+    # ediel-db01-native-source-basis (380 s) and other replay-heavy SQL suites.
+    # Growth of the suite, not a hang; the job ceiling only is raised.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:

@@ -20,7 +20,7 @@ async function resolver(row, error = null) {
   })
   function load(file) {
     if (modules.has(file)) return modules.get(file)
-    assert(file.startsWith(path.join(root, 'lib/ediel') + path.sep), 'Only real local Ediel modules are loaded')
+    assert(file.startsWith(path.join(root, 'lib/ediel') + path.sep) || file === path.join(root, 'lib/time/stockholm.ts'), 'Only real local Ediel modules are loaded')
     const module = new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), {
       mode: 'transform', sourceUrl: file,
     }), { identifier: file })
@@ -43,7 +43,8 @@ async function resolver(row, error = null) {
       const manifest = JSON.parse(fs.readFileSync(path.join(root, 'docs/ediel/masterplan-v2/registers/source_manifest.json'), 'utf8'))
       return new SyntheticModule(['default'], function () { this.setExport('default', manifest) })
     }
-    assert(specifier.startsWith('@/lib/ediel/') || specifier.startsWith('.'), `Unexpected dependency: ${specifier}`)
+    // lib/time/stockholm.ts is a dependency-free calendar module the rule registry's date evaluators read.
+    assert(specifier.startsWith('@/lib/ediel/') || specifier === '@/lib/time/stockholm' || specifier.startsWith('.'), `Unexpected dependency: ${specifier}`)
     const filename = specifier.startsWith('@/')
       ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     for (const suffix of ['.ts', '/index.ts']) {
