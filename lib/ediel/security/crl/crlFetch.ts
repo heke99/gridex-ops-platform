@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, X509Certificate } from 'node:crypto'
 import { Client } from 'ldapts'
 import { crlDerToPem, parseCrl, verifyCrlSignature } from '@/lib/ediel/security/crl/derCrl'
 
@@ -14,10 +14,24 @@ export const CRL_DEFAULT_TIMEOUT_MS = 10_000
 const CLOCK_SKEW_MS = 5 * 60_000
 
 export const CRL_LDAP_ATTRIBUTE = 'certificateRevocationList;binary'
-// Same shape as the crl_sources.url CHECK (20261213310000): explicit port, no userinfo, raw DN
-// without '?', '%', '@' or control characters, exactly the binary CRL attribute and nothing after it.
-// eslint-disable-next-line no-control-regex
-const LDAP_CDP = /^ldap:\/\/([A-Za-z0-9.-]+):([0-9]{1,5})\/([^?%@\u0000-\u001f\u007f]+)\?certificateRevocationList;binary\?$/
+/** The only LDAP CDPs accepted: the approved Ediel CAs (Svenska kraftnät, Ediel-anvisning bilaga A.3.4). */
+// Same shape as gridex_certificate_trust.crl_url_valid_v1 (20261213310000): fixed port 389 written out,
+// no userinfo, one of the approved DNs, exactly the binary CRL attribute and nothing after it.
+const LDAP_CDP = /^ldap:\/\/([A-Za-z0-9.-]+):389\/(cn=EDIEL CA v2,o=Steria AB,c=SE|cn=EDIEL CA v3,o=Expisoft AB,c=SE)\?certificateRevocationList;binary\?$/
+const HTTPS_CDP = /^https:\/\/[^/@:]+(\/\S*)?$/
+/** Shape check shared by the trust admin form and the fetcher (host allowlist is separate). */
+export function crlDistributionPointValid(url: string): boolean {
+  return url.length <= 2048 && (LDAP_CDP.test(url) || HTTPS_CDP.test(url))
+}
+/** DN of an accepted LDAP CDP, otherwise null. */
+export function ldapCdpDn(url: string): string | null {
+  return LDAP_CDP.exec(url)?.[2] ?? null
+}
+const rdns = (parts: string[]) => parts.map(part => { const i = part.indexOf('='); return `${part.slice(0, i).trim().toLowerCase()}=${part.slice(i + 1).trim()}` }).sort().join('\n')
+/** True when the certificate's subject is exactly the (escape-free) DN, RDN order ignored. */
+export function pemSubjectMatchesDn(pem: string, dn: string): boolean {
+  try { return rdns(new X509Certificate(pem).subject.split('\n')) === rdns(dn.split(',')) } catch { return false }
+}
 export type CrlTarget = { kind: 'https'; url: string } | { kind: 'ldap'; host: string; port: number; dn: string }
 
 const allowList = (hosts: readonly string[]) => hosts.map(host => host.trim().toLowerCase()).filter(Boolean)
@@ -29,9 +43,8 @@ export function parseAllowedCrlUrl(url: string, allowedHosts: readonly string[])
   const allowed = allowList(allowedHosts)
   const ldap = LDAP_CDP.exec(url)
   if (ldap) {
-    const host = ldap[1].toLowerCase(), port = Number(ldap[2])
-    if (port < 1 || port > 65535 || String(port) !== ldap[2]) return null
-    return allowed.includes(`${host}:${port}`) ? { kind: 'ldap', host, port, dn: ldap[3] } : null
+    const host = ldap[1].toLowerCase(), port = 389
+    return allowed.includes(`${host}:${port}`) ? { kind: 'ldap', host, port, dn: ldap[2] } : null
   }
   let parsed: URL
   try { parsed = new URL(url) } catch { return null }

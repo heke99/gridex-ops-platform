@@ -4,6 +4,7 @@
 import 'server-only'
 import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
+import { crlDistributionPointValid, ldapCdpDn, pemSubjectMatchesDn } from '@/lib/ediel/security/crl/crlFetch'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
 const rpc = (): Rpc => supabaseService.rpc.bind(supabaseService) as unknown as Rpc
@@ -25,8 +26,11 @@ export const trustProposalInput = z.object({
   anchors: pemList('CERTIFICATE').min(1),
   intermediates: pemList('CERTIFICATE'),
   crls: pemList('X509 CRL').min(1),
-  crlDistributionPoints: z.array(z.string().url().regex(/^https:\/\/[^/@:]+(\/\S*)?$/)).min(1).max(16),
+  crlDistributionPoints: z.array(z.string().refine(crlDistributionPointValid, 'CDP måste vara https eller LDAP för EDIEL CA v2/v3')).min(1).max(16),
 }).refine(v => Date.parse(v.validTo) > Date.parse(v.validFrom), 'validTo måste vara efter validFrom')
+  // An LDAP CDP is only accepted when the edition carries that very Ediel CA certificate.
+  .refine(v => v.crlDistributionPoints.every(url => { const dn = ldapCdpDn(url); return dn === null || [...v.anchors, ...v.intermediates].some(pem => pemSubjectMatchesDn(pem, dn)) }),
+    'LDAP-CDP kräver att motsvarande EDIEL CA-certifikat finns i utgåvan')
 export type TrustProposalInput = z.infer<typeof trustProposalInput>
 
 export async function proposeTrustEdition(input: { companyId: string; actorUserId: string; proposal: TrustProposalInput; originalRegister: Uint8Array }): Promise<string> {
