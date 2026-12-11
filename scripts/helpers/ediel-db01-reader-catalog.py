@@ -120,6 +120,10 @@ READER_SCOPE_BY_SCHEMA = {
     # customer_protected_identities company guard policy (20261213104100); computed from this capture: same reader scope.
     '8bbba44ecf40ae63120ba137a69528bd7b02e9531b38582eccad6c5cb9b769e3':
         '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
+    # Genuine CI capture 1292d63f (PR #1383 head 5d3dc23ac, run 48769013683) = 8bbba44e plus 20261213104000,
+    # 200100, 290000 and 310000; computed from this capture: same reader scope.
+    '1292d63f06d4fdeb63f855a87facf773510aa5ba94c216eb2c2a2b7919838a7f':
+        '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

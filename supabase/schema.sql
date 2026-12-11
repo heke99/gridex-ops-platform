@@ -9805,6 +9805,27 @@ BEGIN
 END $$;
 
 --
+-- Name: crl_issuer_v1(text); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.crl_issuer_v1(p_pem text) RETURNS bytea
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE b bytea; h integer[]; pos integer:=0;
+BEGIN
+ b:=decode(regexp_replace(p_pem,'-----[A-Z0-9 ]+-----|\s','','g'),'base64');
+ h:=gridex_certificate_trust.der_header_v1(b,pos); IF h[1]<>48 THEN RETURN NULL; END IF; pos:=pos+h[2];   -- CertificateList
+ h:=gridex_certificate_trust.der_header_v1(b,pos); IF h[1]<>48 THEN RETURN NULL; END IF; pos:=pos+h[2];   -- tbsCertList
+ h:=gridex_certificate_trust.der_header_v1(b,pos);
+ IF h[1]=2 THEN pos:=pos+h[2]+h[3]; h:=gridex_certificate_trust.der_header_v1(b,pos); END IF;            -- version
+ IF h[1]<>48 THEN RETURN NULL; END IF; pos:=pos+h[2]+h[3];                                               -- signature
+ h:=gridex_certificate_trust.der_header_v1(b,pos); IF h[1]<>48 OR pos+h[2]+h[3]>length(b) THEN RETURN NULL; END IF;
+ RETURN substring(b from pos+1 for h[2]+h[3]);                                                            -- issuer
+EXCEPTION WHEN others THEN RETURN NULL;
+END $$;
+
+--
 -- Name: crl_snapshot_record_v1(uuid, text, text, timestamp with time zone, timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -9837,6 +9858,36 @@ CREATE FUNCTION gridex_certificate_trust.crl_sources_v1() RETURNS jsonb
  FROM gridex_certificate_trust.crl_sources s JOIN gridex_certificate_trust.authority_versions v ON v.id=s.authority_version_id
  WHERE v.valid_to>now()
 $$;
+
+--
+-- Name: crl_url_valid_v1(text); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.crl_url_valid_v1(p_url text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+ SELECT p_url IS NOT NULL AND length(p_url)<=2048 AND (
+  p_url ~ '^https://[^/@:]+(/[^\s]*)?$'
+  OR p_url ~ '^ldap://[A-Za-z0-9.-]+:389/(cn=EDIEL CA v2,o=Steria AB,c=SE|cn=EDIEL CA v3,o=Expisoft AB,c=SE)\?certificateRevocationList;binary\?$')
+$_$;
+
+--
+-- Name: der_header_v1(bytea, integer); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.der_header_v1(b bytea, pos integer) RETURNS integer[]
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE l integer; n integer;
+BEGIN
+ l:=get_byte(b,pos+1);
+ IF l<128 THEN RETURN ARRAY[get_byte(b,pos),2,l]; END IF;
+ n:=l-128; IF n<1 OR n>3 THEN RETURN NULL; END IF;
+ l:=0; FOR i IN 1..n LOOP l:=l*256+get_byte(b,pos+1+i); END LOOP;
+ RETURN ARRAY[get_byte(b,pos),2+n,l];
+END $$;
 
 --
 -- Name: immutable_v1(); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
@@ -9873,7 +9924,7 @@ END $$;
 CREATE FUNCTION gridex_certificate_trust.propose_v2(p_actor uuid, p_scope jsonb, p_original_register bytea, p_materials jsonb) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
-    AS $_$
+    AS $$
 DECLARE company uuid; result uuid;
 BEGIN
  company:=(p_scope->>'companyId')::uuid;
@@ -9883,13 +9934,13 @@ BEGIN
   OR jsonb_typeof(p_materials->'anchors') IS DISTINCT FROM 'array' OR jsonb_typeof(p_materials->'intermediates') IS DISTINCT FROM 'array'
   OR jsonb_typeof(p_materials->'crls') IS DISTINCT FROM 'array' OR jsonb_typeof(p_materials->'recipientFingerprints') IS DISTINCT FROM 'array'
   OR jsonb_typeof(p_materials->'crlDistributionPoints') IS DISTINCT FROM 'array' OR jsonb_array_length(p_materials->'crlDistributionPoints') NOT BETWEEN 1 AND 16
-  OR EXISTS(SELECT FROM jsonb_array_elements(p_materials->'crlDistributionPoints') u WHERE jsonb_typeof(u)<>'string' OR u#>>'{}' !~ '^https://[^/@:]+(/[^\s]*)?$' OR length(u#>>'{}')>2048)
+  OR EXISTS(SELECT FROM jsonb_array_elements(p_materials->'crlDistributionPoints') u WHERE jsonb_typeof(u)<>'string' OR NOT gridex_certificate_trust.crl_url_valid_v1(u#>>'{}') OR length(u#>>'{}')>2048)
   OR octet_length(p_materials::text)>50331648
  THEN RAISE EXCEPTION 'ediel_certificate_trust_public_originals_invalid'; END IF;
  INSERT INTO gridex_certificate_trust.publication_proposals(company_id,environment,receiver_ediel_id,register_version,scope,original_register,materials,proposed_by)
  VALUES(company,p_scope->>'environment',p_scope->>'receiverEdielId',p_scope->>'registerVersion',p_scope,p_original_register,p_materials,p_actor) RETURNING id INTO result;
  RETURN result;
-END $_$;
+END $$;
 
 --
 -- Name: publish_v1(jsonb, bytea, jsonb, text); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
@@ -9939,7 +9990,7 @@ CREATE FUNCTION gridex_certificate_trust.read_v1(p_company_id uuid, p_environmen
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-DECLARE a gridex_certificate_trust.authority_versions%rowtype; count_versions integer; snapshot_crls jsonb;
+DECLARE a gridex_certificate_trust.authority_versions%rowtype; count_versions integer; merged_crls jsonb;
 BEGIN
  IF p_company_id IS NULL OR p_environment IS NULL OR p_environment NOT IN ('test','production') OR nullif(btrim(p_receiver_ediel_id),'') IS NULL THEN RAISE EXCEPTION 'ediel_certificate_trust_scope_required'; END IF;
  SELECT count(*) INTO count_versions FROM gridex_certificate_trust.authority_versions WHERE company_id=p_company_id AND environment=p_environment
@@ -9947,14 +9998,22 @@ BEGIN
  IF count_versions=0 THEN RETURN NULL; END IF;
  IF count_versions<>1 THEN RAISE EXCEPTION 'ediel_certificate_trust_authority_versions_overlap'; END IF;
  SELECT * INTO STRICT a FROM gridex_certificate_trust.authority_versions WHERE company_id=p_company_id AND environment=p_environment AND receiver_ediel_id=p_receiver_ediel_id AND valid_from<=now() AND valid_to>now();
- SELECT jsonb_agg(latest.crl_pem ORDER BY latest.source_id) INTO snapshot_crls FROM (
-  SELECT DISTINCT ON (x.source_id) x.source_id,x.crl_pem FROM gridex_certificate_trust.crl_snapshots x
-  JOIN gridex_certificate_trust.crl_sources s ON s.id=x.source_id WHERE s.authority_version_id=a.id ORDER BY x.source_id,x.this_update DESC) latest;
+ -- Per CA (CRL-utfärdare): senaste verifierade ögonblicksbild, annars utgåvans verifierade start-CRL.
+ WITH latest AS (
+  SELECT DISTINCT ON (q.issuer) q.issuer,q.crl_pem FROM (
+   SELECT gridex_certificate_trust.crl_issuer_v1(x.crl_pem) issuer,x.crl_pem,x.this_update,x.recorded_at FROM gridex_certificate_trust.crl_snapshots x
+   JOIN gridex_certificate_trust.crl_sources s ON s.id=x.source_id WHERE s.authority_version_id=a.id AND x.company_id=a.company_id) q
+  WHERE q.issuer IS NOT NULL ORDER BY q.issuer,q.this_update DESC,q.recorded_at DESC),
+ start AS (SELECT e.c#>>'{}' pem,e.ord,gridex_certificate_trust.crl_issuer_v1(e.c#>>'{}') issuer FROM jsonb_array_elements(a.crls) WITH ORDINALITY e(c,ord))
+ SELECT jsonb_agg(m.pem ORDER BY m.k1,m.k2) INTO merged_crls FROM (
+  SELECT coalesce(l.crl_pem,st.pem) pem,0 k1,st.ord::text k2 FROM start st LEFT JOIN latest l ON l.issuer=st.issuer
+  UNION ALL
+  SELECT l.crl_pem,1,encode(l.issuer,'hex') FROM latest l WHERE NOT EXISTS(SELECT FROM start st WHERE st.issuer=l.issuer)) m;
  RETURN jsonb_build_object('registrationId',a.id,'companyId',a.company_id,'environment',a.environment,'receiverEdielId',a.receiver_ediel_id,
   'registerVersion',a.register_version,'originalReference',a.original_reference,'originalSha256',a.original_sha256,
   'authorizationReference',a.legal_authority_reference||'|'||a.process_authority_reference||'|'||a.owner_register_reference,
   'validFrom',a.valid_from,'validTo',a.valid_to,'recipientFingerprints',a.recipient_fingerprints,'anchors',a.anchors,'intermediates',a.intermediates,
-  'crls',coalesce(snapshot_crls,a.crls));
+  'crls',coalesce(merged_crls,a.crls));
 END $$;
 
 --
@@ -28438,8 +28497,11 @@ CREATE TABLE public.inbound_email_messages (
     imap_uid_validity bigint,
     imap_uid bigint,
     received_at_source text,
+    split_parent_id uuid,
+    split_unh_sha256 text,
     CONSTRAINT inbound_email_imap_transport_identity_shape CHECK ((((imap_account_scope IS NULL) AND (imap_folder IS NULL) AND (imap_uid_validity IS NULL) AND (imap_uid IS NULL)) OR ((mailbox_id IS NOT NULL) AND (imap_account_scope IS NOT NULL) AND (imap_account_scope ~ '^[a-f0-9]{64}$'::text) AND (NULLIF(btrim(imap_folder), ''::text) IS NOT NULL) AND (octet_length(imap_folder) <= 1024) AND (imap_uid_validity IS NOT NULL) AND ((imap_uid_validity >= 1) AND (imap_uid_validity <= '4294967295'::bigint)) AND (imap_uid IS NOT NULL) AND ((imap_uid >= 1) AND (imap_uid <= '4294967295'::bigint))))),
-    CONSTRAINT inbound_email_mailbox_bytes_sha256_format CHECK ((raw_mailbox_bytes_sha256 ~ '^[0-9a-f]{64}$'::text))
+    CONSTRAINT inbound_email_mailbox_bytes_sha256_format CHECK ((raw_mailbox_bytes_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT inbound_email_split_child_shape CHECK ((((split_parent_id IS NULL) AND (split_unh_sha256 IS NULL)) OR ((split_parent_id IS NOT NULL) AND (split_parent_id <> id) AND (company_id IS NOT NULL) AND (split_unh_sha256 ~ '^[0-9a-f]{64}$'::text))))
 );
 
 --
@@ -28447,6 +28509,18 @@ CREATE TABLE public.inbound_email_messages (
 --
 
 COMMENT ON COLUMN public.inbound_email_messages.raw_mailbox_bytes_sha256 IS 'SHA-256 of physical IMAP source bytes recorded on initial capture. NULL when physical source bytes were not captured.';
+
+--
+-- Name: COLUMN inbound_email_messages.split_parent_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.inbound_email_messages.split_parent_id IS 'V2-BLANDADE: otillskriven fysisk interchange-rad som den här bolagsbundna UNH-delen kommer från.';
+
+--
+-- Name: COLUMN inbound_email_messages.split_unh_sha256; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.inbound_email_messages.split_unh_sha256 IS 'V2-BLANDADE: sha256 över delens egen UNH..UNT-text, som finns ordagrant i föräldern.';
 
 --
 -- Name: is_proven_legacy_imap_recovery_v1(public.inbound_email_messages, public.inbound_email_messages); Type: FUNCTION; Schema: gridex_ediel_transport; Owner: -
@@ -61861,6 +61935,26 @@ RETURN jsonb_build_object('basis',b,'intentId',o.intent_id,'actorUserId',o.actor
 END$$;
 
 --
+-- Name: ediel_brp_change_notice_exemption_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_brp_change_notice_exemption_v1(p_company_id uuid, p_event_id uuid) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  e gridex_brp_changes.events%ROWTYPE;
+BEGIN
+  IF p_company_id IS NULL OR p_event_id IS NULL THEN
+    RAISE EXCEPTION 'brp_change_notice_exemption_invalid_input' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO e FROM gridex_brp_changes.events WHERE id = p_event_id AND company_id = p_company_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN gridex_brp_changes.notice_exemption_v1(e.company_id, e.environment, e.metering_point_id,
+    e.supply_period_id, e.supply_source_message_id, e.effective_at, now());
+END $$;
+
+--
 -- Name: ediel_brp_change_source_v1(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -92327,6 +92421,78 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+
+--
+-- Name: gridex_ediel_split_interchange_child_v1(uuid, uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_split_interchange_child_v1(p_parent_id uuid, p_company_id uuid, p_raw_payload text, p_unh_message text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  parent public.inbound_email_messages%ROWTYPE;
+  existing public.inbound_email_messages%ROWTYPE;
+  unh_hash text;
+  unh_wire text;
+  child_id uuid;
+BEGIN
+  IF p_company_id IS NULL THEN
+    RAISE EXCEPTION 'ediel_split_company_required' USING ERRCODE = '22004';
+  END IF;
+  IF p_parent_id IS NULL OR p_raw_payload IS NULL OR p_unh_message IS NULL OR pg_catalog.left(p_unh_message, 4) <> 'UNH+' THEN
+    RAISE EXCEPTION 'ediel_split_input_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT FROM public.companies c WHERE c.id = p_company_id) THEN
+    RAISE EXCEPTION 'ediel_split_company_unknown' USING ERRCODE = '23503';
+  END IF;
+  SELECT * INTO parent FROM public.inbound_email_messages m WHERE m.id = p_parent_id FOR UPDATE;
+  IF parent.id IS NULL THEN
+    RAISE EXCEPTION 'ediel_split_parent_missing' USING ERRCODE = '23503';
+  END IF;
+  -- Only an unattributed physical interchange is split; a child is never split again.
+  IF parent.company_id IS NOT NULL OR parent.split_parent_id IS NOT NULL OR parent.ai_processing_decision_id IS NOT NULL THEN
+    RAISE EXCEPTION 'ediel_split_parent_not_splittable' USING ERRCODE = '23514';
+  END IF;
+  -- The child carries exactly one UNH: its own, byte for byte as in the parent.
+  IF pg_catalog.strpos(p_raw_payload, p_unh_message) = 0
+    OR (pg_catalog.length(p_raw_payload) - pg_catalog.length(pg_catalog.replace(p_raw_payload, 'UNH+', ''))) <> 4
+    OR (pg_catalog.length(p_unh_message) - pg_catalog.length(pg_catalog.replace(p_unh_message, 'UNH+', ''))) <> 4 THEN
+    RAISE EXCEPTION 'ediel_split_child_single_unh_required' USING ERRCODE = '23514';
+  END IF;
+  -- Line breaks between segments are transport formatting, not EDIFACT data; all other bytes must match.
+  unh_wire := pg_catalog.regexp_replace(p_unh_message, '[\r\n]', '', 'g');
+  IF NOT (pg_catalog.strpos(pg_catalog.regexp_replace(COALESCE(parent.raw_edifact_payload, ''), '[\r\n]', '', 'g'), unh_wire) > 0
+    OR pg_catalog.strpos(pg_catalog.regexp_replace(COALESCE(parent.body_text, ''), '[\r\n]', '', 'g'), unh_wire) > 0
+    OR pg_catalog.strpos(pg_catalog.regexp_replace(COALESCE(parent.raw_email, ''), '[\r\n]', '', 'g'), unh_wire) > 0
+    OR EXISTS (SELECT FROM public.inbound_email_attachments a
+               WHERE a.inbound_email_message_id = parent.id
+                 AND pg_catalog.strpos(pg_catalog.regexp_replace(COALESCE(a.raw_text, ''), '[\r\n]', '', 'g'), unh_wire) > 0)) THEN
+    RAISE EXCEPTION 'ediel_split_unh_not_in_parent' USING ERRCODE = '23514';
+  END IF;
+  unh_hash := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(unh_wire, 'UTF8')), 'hex');
+  SELECT * INTO existing FROM public.inbound_email_messages m
+   WHERE m.split_parent_id = parent.id AND m.split_unh_sha256 = unh_hash;
+  IF existing.id IS NOT NULL THEN
+    -- Idempotent replay: the same UNH always belongs to the same company with the same bytes.
+    IF existing.company_id IS DISTINCT FROM p_company_id OR existing.raw_edifact_payload IS DISTINCT FROM p_raw_payload THEN
+      RAISE EXCEPTION 'ediel_split_child_conflict' USING ERRCODE = '23505';
+    END IF;
+    RETURN existing.id;
+  END IF;
+  INSERT INTO public.inbound_email_messages (
+    company_id, mailbox_id, from_address, to_address, subject, received_at, received_at_source,
+    raw_edifact_payload, environment, processing_status, match_status, match_payload,
+    split_parent_id, split_unh_sha256)
+  VALUES (
+    p_company_id, parent.mailbox_id, parent.from_address, parent.to_address, parent.subject, parent.received_at,
+    parent.received_at_source, p_raw_payload, parent.environment, 'received', 'not_checked',
+    pg_catalog.jsonb_build_object('splitParentId', parent.id, 'splitUnhSha256', unh_hash),
+    parent.id, unh_hash)
+  RETURNING id INTO child_id;
+  RETURN child_id;
+END
+$$;
 
 --
 -- Name: gridex_ediel_transport_attempt_v1(jsonb); Type: FUNCTION; Schema: public; Owner: -
@@ -147642,7 +147808,7 @@ CREATE TABLE gridex_certificate_trust.crl_sources (
     company_id uuid NOT NULL,
     url text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT crl_sources_url_check CHECK (((url ~ '^https://[^/@:]+(/[^\s]*)?$'::text) AND (length(url) <= 2048)))
+    CONSTRAINT crl_sources_url_check CHECK (gridex_certificate_trust.crl_url_valid_v1(url))
 );
 
 ALTER TABLE ONLY gridex_certificate_trust.crl_sources FORCE ROW LEVEL SECURITY;
@@ -198065,6 +198231,12 @@ CREATE UNIQUE INDEX ux_inbound_email_messages_imap_transport ON public.inbound_e
 CREATE UNIQUE INDEX ux_inbound_email_messages_mailbox_message ON public.inbound_email_messages USING btree (mailbox_id, internet_message_id) WHERE ((mailbox_id IS NOT NULL) AND (internet_message_id IS NOT NULL) AND (imap_uid IS NULL));
 
 --
+-- Name: ux_inbound_email_split_child; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_inbound_email_split_child ON public.inbound_email_messages USING btree (split_parent_id, split_unh_sha256) WHERE (split_parent_id IS NOT NULL);
+
+--
 -- Name: ux_metering_permissions_company_permission_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -222653,6 +222825,13 @@ ALTER TABLE ONLY public.inbound_email_messages
 
 ALTER TABLE ONLY public.inbound_email_messages
     ADD CONSTRAINT inbound_email_messages_mailbox_id_fkey FOREIGN KEY (mailbox_id) REFERENCES public.ediel_mailboxes(id) ON DELETE SET NULL;
+
+--
+-- Name: inbound_email_messages inbound_email_messages_split_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inbound_email_messages
+    ADD CONSTRAINT inbound_email_messages_split_parent_id_fkey FOREIGN KEY (split_parent_id) REFERENCES public.inbound_email_messages(id) ON DELETE RESTRICT;
 
 --
 -- Name: inbound_operation_events inbound_operation_events_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -249528,6 +249707,12 @@ REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_fetch_failure_record_v1(p_so
 GRANT ALL ON FUNCTION gridex_certificate_trust.crl_fetch_failure_record_v1(p_source_id uuid, p_code text, p_failed_at timestamp with time zone) TO service_role;
 
 --
+-- Name: FUNCTION crl_issuer_v1(p_pem text); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_issuer_v1(p_pem text) FROM PUBLIC;
+
+--
 -- Name: FUNCTION crl_snapshot_record_v1(p_source_id uuid, p_crl_pem text, p_crl_sha256 text, p_this_update timestamp with time zone, p_next_update timestamp with time zone, p_fetched_at timestamp with time zone); Type: ACL; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -249540,6 +249725,18 @@ GRANT ALL ON FUNCTION gridex_certificate_trust.crl_snapshot_record_v1(p_source_i
 
 REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_sources_v1() FROM PUBLIC;
 GRANT ALL ON FUNCTION gridex_certificate_trust.crl_sources_v1() TO service_role;
+
+--
+-- Name: FUNCTION crl_url_valid_v1(p_url text); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_url_valid_v1(p_url text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION der_header_v1(b bytea, pos integer); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.der_header_v1(b bytea, pos integer) FROM PUBLIC;
 
 --
 -- Name: FUNCTION immutable_v1(); Type: ACL; Schema: gridex_certificate_trust; Owner: -
@@ -257810,6 +258007,13 @@ REVOKE ALL ON FUNCTION public.ediel_brp_change_message_basis_v1(p_company_id uui
 GRANT ALL ON FUNCTION public.ediel_brp_change_message_basis_v1(p_company_id uuid, p_message_id uuid, p_actor_user_id uuid) TO service_role;
 
 --
+-- Name: FUNCTION ediel_brp_change_notice_exemption_v1(p_company_id uuid, p_event_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_brp_change_notice_exemption_v1(p_company_id uuid, p_event_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_brp_change_notice_exemption_v1(p_company_id uuid, p_event_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION ediel_brp_change_source_v1(p_company_id uuid, p_event_id uuid, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -262766,6 +262970,13 @@ GRANT ALL ON FUNCTION public.gridex_ediel_smtp_throttle_limit_v1(p_company_id uu
 --
 
 REVOKE ALL ON FUNCTION public.gridex_ediel_smtp_throttle_outbox_fence_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION gridex_ediel_split_interchange_child_v1(p_parent_id uuid, p_company_id uuid, p_raw_payload text, p_unh_message text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_split_interchange_child_v1(p_parent_id uuid, p_company_id uuid, p_raw_payload text, p_unh_message text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_split_interchange_child_v1(p_parent_id uuid, p_company_id uuid, p_raw_payload text, p_unh_message text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_ediel_transport_attempt_v1(p_input jsonb); Type: ACL; Schema: public; Owner: -
