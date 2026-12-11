@@ -94,9 +94,12 @@ describe.each([
 
     expect(response.status).toBe(304)
     expect(await response.text()).toBe('')
-    for (const header of ['etag', 'cache-control', 'vary', 'x-gridex-contract-version', 'x-request-id']) {
+    for (const header of ['etag', 'cache-control', 'vary', 'x-gridex-contract-version']) {
       expect(response.headers.get(header)).toBe(representation.headers.get(header))
     }
+    // Each response carries its own server-issued id; the client value is never echoed.
+    expect(response.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/)
+    expect(response.headers.get('x-request-id')).not.toBe(headers['x-request-id'])
   })
 
   it('serves the complete document for a nonmatching weak tag', async () => {

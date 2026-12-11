@@ -72,10 +72,12 @@ describe('client x-request-id', () => {
     expect((await download(VALID)).headers.get('X-Request-ID')).toBe(VALID)
   })
 
-  it('OpenAPI document responses validate the echoed value', async () => {
+  it('OpenAPI document responses never echo the client value and always issue a server id', async () => {
     const send = (value: string) => openApiDocumentResponse(new NextRequest('https://api.example.invalid/api/v1/openapi/x.json', { headers: { 'x-request-id': value } }),
       { openapi: '3.1.0', info: { title: 't', version: '2026-12-01.2' }, paths: {} }, 'x.json')
     for (const value of INVALID) expect(send(value).headers.get('X-Request-ID')).toMatch(UUID)
-    expect(send(VALID).headers.get('X-Request-ID')).toBe(VALID)
+    const valid = send(VALID).headers.get('X-Request-ID')
+    expect(valid).toMatch(UUID)
+    expect(valid).not.toBe(VALID)
   })
 })
