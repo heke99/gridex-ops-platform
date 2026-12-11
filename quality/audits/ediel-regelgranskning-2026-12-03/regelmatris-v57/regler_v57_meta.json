@@ -1,0 +1,62 @@
+{
+ "version": "regelmatris v57, omgång 22",
+ "skapad": "2026-12-11",
+ "bas": "regelmatris v56, omgång 21 (låst, regelmatris-v56-omg21-8c72e1f31b3e)",
+ "antal": 49964,
+ "fil": "regler_v57.jsonl.gz",
+ "format": "gzip, JSON Lines: en post per rad (samma fält som v56, plus andringar_v57)",
+ "falt": [
+  "id",
+  "sakerhet",
+  "sakerhet_grund",
+  "lucka",
+  "typ",
+  "flik",
+  "rad",
+  "befintligt_id",
+  "meddelande",
+  "variant",
+  "falt",
+  "giltig_fran",
+  "giltig_till",
+  "roll",
+  "riktning",
+  "regel",
+  "forvantat_beteende",
+  "testfall",
+  "kalla_dokument",
+  "kalla_sida",
+  "kalla_citat",
+  "citat_typ",
+  "provar_regel",
+  "kolumner",
+  "utgava",
+  "ansvar",
+  "gridex_del",
+  "hantering",
+  "kallkategori",
+  "andringar_v55",
+  "andringar_v56",
+  "andringar_v57"
+ ],
+ "nya_falt": {
+  "andringar_v57": "Fynd-id som ändrat eller lagt till raden i omgång 22; detaljer i ANDRINGAR_v57.tsv."
+ },
+ "sakerhet": {
+  "BESLUT": 79,
+  "GRIDEX": 963,
+  "HÄRLEDD": 7604,
+  "INFO": 4383,
+  "KÄLLA": 31761,
+  "LUCKA": 18,
+  "PROV": 5156
+ },
+ "utanfor": {
+  "antal": 3991,
+  "fil": "regler_v57_utanfor.jsonl.gz",
+  "anmarkning": "oförändrat från v56"
+ },
+ "nya_rader": 50,
+ "andrade_rader": 14,
+ "andringsposter": 67
+}
