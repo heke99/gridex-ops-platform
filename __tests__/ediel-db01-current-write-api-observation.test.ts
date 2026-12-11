@@ -1615,7 +1615,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // Train #1362 head 85614098f over 4e30d381: s8b (20261213000100), the duplicate-response SG3 fix and steps
     // 10-11 rest (20261213100000-20261213100300). Unlike s4, the writer closure changes: four writer definitions
     // change and shift_due_to_business_day_v1 joins: its own 259/2ae0dd78 profile. The post-forward writer
-    // preimage has no qualified native receipt yet, so before_catalog_sha256 stays unset (install refuses).
+    // preimage 5e2330fe is the receipt of DB01 run 48693814840, job 149675717094 (PASS guard qualification).
     s5ChangedCount: 77,
     s5ChangedKinds: [
       'ACL',
@@ -1754,7 +1754,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s5WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s5WriterUnchanged: false,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
