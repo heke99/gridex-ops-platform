@@ -176,3 +176,23 @@ describe('fetchVerifiedCrl over LDAP', () => {
     expect(await fetchVerifiedCrl({ ...base, ldap: async () => { throw new Error('ECONNREFUSED') } })).toMatchObject({ ok: false, code: 'crl_fetch_failed' })
   })
 })
+
+describe('refreshCrlSources over LDAP', () => {
+  const source = { sourceId: '00000000-0000-4000-8000-000000000002', url: ldapUrl, caPems: [] as string[] }
+  beforeAll(() => { source.caPems = [caPem] })
+  function store() {
+    const saved: unknown[] = [], alarms: string[] = []
+    const s: CrlSnapshotStore = { listSources: async () => [source], saveSnapshot: async (_id, snap) => { saved.push(snap) }, recordFailure: async (_id, code) => { alarms.push(code) } }
+    return { s, saved, alarms }
+  }
+  it('stores the LDAP snapshot through the same path as https', async () => {
+    const t = store()
+    expect(await refreshCrlSources({ store: t.s, allowedHosts: ldapAllow, fetch: neverFetch, ldap: ldapStub(() => [crlDer]).port, now: new Date() })).toEqual({ refreshed: 1, failed: 0 })
+    expect(t.saved).toHaveLength(1); expect(t.alarms).toEqual([])
+  })
+  it('keeps the previous CRL and raises an alarm when LDAP fails, like https', async () => {
+    const t = store()
+    expect(await refreshCrlSources({ store: t.s, allowedHosts: ldapAllow, fetch: neverFetch, ldap: async () => { throw new Error('down') }, now: new Date() })).toEqual({ refreshed: 0, failed: 1 })
+    expect(t.saved).toEqual([]); expect(t.alarms).toEqual(['crl_fetch_failed'])
+  })
+})
