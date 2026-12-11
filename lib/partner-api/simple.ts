@@ -466,7 +466,7 @@ async function withStoredPoaPdf<R extends { error: unknown }>(
  * installed client also returns an error object for a lost transport response, where the
  * write may have committed and linked the file; such outcomes keep the upload (OPS-1811-28).
  */
-function isDefinitiveDatabaseRejection(error: unknown) {
+export function isDefinitiveDatabaseRejection(error: unknown) {
   const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined
   return typeof code === 'string' && (/^[0-9A-Z]{5}$/.test(code) || /^PGRST\d+$/.test(code))
 }

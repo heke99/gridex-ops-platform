@@ -20,6 +20,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{
 }}))
 import {minimalPdf} from './helpers/minimalPdf'
 import {handleSimplePartnerApi} from '@/lib/partner-api/simple'
+import {handlePartnerApi} from '@/lib/partner-api/core'
 beforeEach(()=>{m.rows=[];m.files.clear();m.removed=[];m.sequence=[];m.failComplete=true;m.uploads=0;m.poaInsertError=null;m.ledger=null;vi.spyOn(console,'error').mockImplementation(()=>{})})
 const file={poa_type:'WEB',transaction_type:'SWITCH',file_base64:minimalPdf().toString('base64'),file_extension:'pdf'}
 function req(path:string,body:any){return new NextRequest('https://example.invalid/api/partner/v1/'+path,{method:'POST',headers:{'content-type':'application/json','idempotency-key':'synthetic-key-0001'},body:JSON.stringify(body)})}
@@ -78,4 +79,17 @@ it.each([['SWITCH','supplier_switch'],['MOVE_OUT','move_out']])('OPS-1811-25: st
  const r=await handleSimplePartnerApi(req('customer/customer-reference/site/site-reference/powerofattorney',{...file,transaction_type}),'POST',poaPath)
  expect(r?.status).toBe(201)
  expect(m.rows[0]).toMatchObject({scope,evidence_payload:{transaction_type}})
+})
+// Legacy /powers-of-attorney handler (core.ts) follows the same OPS-1811-28 cleanup guard.
+const legacyPoa={customer_reference:'customer-reference',site_reference:'site-reference',accepted:true,signer_name:'Synthetic Person',evidence_reference:'evidence-synthetic',file_base64:minimalPdf().toString('base64'),file_extension:'pdf'}
+function legacyReq(){return new NextRequest('https://example.invalid/api/partner/v1/powers-of-attorney',{method:'POST',headers:{'content-type':'application/json','idempotency-key':'synthetic-key-0002'},body:JSON.stringify(legacyPoa)})}
+it('OPS-1811-28: legacy POA handler keeps the upload when the mutation error has no database code',async()=>{
+ m.failComplete=false;m.poaInsertError={message:'TypeError: fetch failed',details:'',hint:'',code:''}
+ const r=await handlePartnerApi(legacyReq(),'POST',['powers-of-attorney'])
+ expect(r.status).not.toBe(201);expect(m.uploads).toBe(1);expect(m.removed).toHaveLength(0);expect(m.files.size).toBe(1)
+})
+it('OPS-1811-28: legacy POA handler removes the upload on a definitive database rejection',async()=>{
+ m.failComplete=false;m.poaInsertError={code:'23514',message:'synthetic rejection'}
+ const r=await handlePartnerApi(legacyReq(),'POST',['powers-of-attorney'])
+ expect(r.status).not.toBe(201);expect(m.uploads).toBe(1);expect(m.removed).toHaveLength(1);expect(m.files.size).toBe(0)
 })
