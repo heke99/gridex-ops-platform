@@ -18,6 +18,7 @@ Status:
 | M-07 | Z09B, undantag från månadsstart | Steg 3:s ägarbeslut ger undantag för återställning av balansansvar och för sen Z04. G2-Z09B-MANADSSTART (R-ALLM-X-043) saknade undantagen. | Undantagen byggs i nästa tåg (20261213104000) | Bekräfta att R-ALLM-X-043-SVAR inom 10 vardagar täcker återställningsundantaget | TILLFÄLLIGT VAL |
 | M-08 | Matrisfrågor från omgång 20 | DUBBEL-LI; 327 som period → 40/109; Z06E-ICKEDOD; E22; S05 valuta; S02 dygnsavräkning; E47 fält 210; skyddad identitet (matrisen har kod 89 före 1); kvittens per IDE | Matrisen följs | Svar i matris v57 eller ägarbeslut per punkt | ÖPPEN |
 | M-09 | Fältkatalogens luckor | 37 cellerna KAT-* är HÄRLEDDA (`quality/sources/ediel-faltkatalog-v57/FALTKATALOG_LUCKOR_v57.json`) och körs i läget `logg`. | `logg`, och matrisen vinner över katalogen | Mätning i drift plus källbelägg innan läget blir `aktiv` | ÖPPEN |
+| M-10 | CRL-hämtning via LDAP-CDP | Matrisen (`regelmatris-v54/bygghandbok/00_kuvert_och_transport.md` §10.5) anger CDP för EDIEL CA v2 och v3 som `ldap://sodir01.expisoft.se:389/cn=EDIEL CA v2/v3,…?certificateRevocationList;binary?`, men tåget #1362 godtog bara HTTPS (`crlFetch.ts`, CHECK i 20261208810000). | LDAP stöds från nästa tåg: framåtmigrering 20261213310000 och LDAP-väg i `lib/ediel/security/crl/crlFetch.ts`; `EDIEL_CRL_ALLOWED_HOSTS` med exakt `värd:port`, föreslaget `sodir01.expisoft.se:389` | Värdlistan för produktion bekräftas mot CDP i de aktiva produktionscertifikaten | TILLFÄLLIGT VAL |
 
 ## Arbetsgång
 
