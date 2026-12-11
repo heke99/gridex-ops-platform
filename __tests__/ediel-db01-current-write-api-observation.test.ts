@@ -1854,7 +1854,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s7WriterUnchanged: true,
     // PR #1383 head 6bbc15014 over 1292d63f: the withdrawal business-day end (20261213200000) and the audit19
     // requalification of gridex_register_contract_withdrawal_case_v1 (20261213200150) lie outside the writer closure
-    // (259/2ae0dd78 and CONTRL unchanged). Its writer preimage awaits its own producer receipt (unset).
+    // (259/2ae0dd78 and CONTRL unchanged). Its writer preimage 5e2330fe is the receipt of DB01 run 48789058525,
+    // job 149996947594 (PASS guard qualification).
     s8ChangedCount: 5,
     s8ChangedKinds: ['ACL', 'COMMENT', 'FUNCTION'],
     s8ChangedListSha256: '4e8ebc0fb2da592569bdde483e347e0c2eaa8b4b4055098a176dbf70d65c71d9',
@@ -1871,7 +1872,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s8WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s8WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
