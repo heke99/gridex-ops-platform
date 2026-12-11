@@ -137,7 +137,7 @@ it('SC-053 missing NULL/46 and verified 0/21 are stored apart, read as missing b
   // Correlation: the APERAK relates to this source and its transaction reference.
   expect(ack).toMatchObject({ related_message_id: incoming.source.id, message_family: 'APERAK', ack_outcome: 'positive', direction: 'outbound' })
   const documentNumber = /BGM\+[^+']*\+([^+']+)/.exec(incoming.source.raw_payload!)![1]
-  expect(ack.raw_payload).toContain(`DOC+E66:SVK:260+${documentNumber}'`)
+  expect(ack.raw_payload).toContain(`DOC+E66::260+${documentNumber}'`)
   expect(ack.raw_payload).toContain(`RFF+ACW:${reference}'`)
   expect(ack.raw_payload).toContain("ERC+100::260'")
   expect(disposition(f, incoming.source.id)).toMatchObject({ persistence_status: 'persisted', final_response_type: 'positive_aperak', response_message_id: ack.id, persisted_series_id: result.seriesId })
