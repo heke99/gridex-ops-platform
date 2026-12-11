@@ -55,8 +55,13 @@ async function sentChain() {
   const {mailboxId} = seedPollMailbox(f.companyId)
   // `at` places the receipt in the polled mailbox with that exact IMAP INTERNALDATE (whole seconds, RFC 3501) instead of SMTP arrival.
   // `strict` requires the engine to have processed every stored message without an auto-process error.
+  // A receipt delivered after an explicitly dated one must carry a strictly later INTERNALDATE second, as on a real mailbox:
+  // an explicit `at` may lie up to a few seconds ahead of the wall clock, so the next SMTP delivery waits until that second has passed.
+  let latestAt = 0
   const receive = async (raw: string, opts: {at?: Date; strict?: boolean} = {}) => {
     const mail = edifactMail({messageId: `${randomUUID()}@example.invalid`, edifact: raw})
+    while (Date.now() < latestAt + 1000) await new Promise(resolve => setTimeout(resolve, 50))
+    if (opts.at) latestAt = Math.max(latestAt, Math.floor(opts.at.getTime() / 1000) * 1000)
     if (opts.at) {
       const client = imapClient(); await client.connect()
       try { await client.append('INBOX', mail, [], opts.at) } finally { await client.logout() }
