@@ -77,7 +77,7 @@
     {
       "fil": "falt.allm.01.json",
       "regler": 228,
-      "sha256": "38f9cf8ea90d904e43a9af295d11efddea55d1e0eed126c10a89914392c221d2"
+      "sha256": "9196d7b256e4b6a3775d9e9d6b5e55fd4e5d9581e2ab2261929ff15df1e8a064"
     },
     {
       "fil": "falt.aperak.01.json",
@@ -101,63 +101,63 @@
     },
     {
       "fil": "falt.prodat.03.json",
-      "regler": 1866,
-      "sha256": "74cf6361e03f4a9c913c5445ea57ad6042750d1683c58bfe89a53f30ae8f749f"
+      "regler": 1862,
+      "sha256": "ee417b79a6ffc5d0d1e0b1413107e6f1308c820941575f42778d203ae8b0ff52"
     },
     {
       "fil": "falt.prodat.04.json",
-      "regler": 1839,
-      "sha256": "80b00f7c80b0b9c4d1e667d57cb77083a444ff47162ce3ecfc0be4db43eeaa8f"
+      "regler": 1836,
+      "sha256": "57c82d47a4c8f3a20aafe6f3a5796a4e332f214a5de6125f64115c1303afa29c"
     },
     {
       "fil": "falt.prodat.05.json",
-      "regler": 1630,
-      "sha256": "f534d2315896112d2e5c0d19ca144029babb1c8de0dff5c5a855c86163367524"
+      "regler": 1635,
+      "sha256": "0f6e8e04bb13394981c7a057a6b732b8b345be6cbe80ee98af1299e480a7dc90"
     },
     {
       "fil": "falt.prodat.06.json",
-      "regler": 1252,
-      "sha256": "bdd1b7940d8882c78f7b05f32b0747c2befd392423c27bb85f05d22b521f713a"
+      "regler": 1250,
+      "sha256": "44506037324e8b82796751fb561eb340bd5a0e022e9cee3f191dea52fe79857a"
     },
     {
       "fil": "falt.prodat.07.json",
       "regler": 1979,
-      "sha256": "317d2f01de06d6d0859f816625d258a301e98a64718e487532b0322ce9f1b71a"
+      "sha256": "6f214e79190657a5e810efb37e2977c14c18a3fa3b36b6fc3c020a73b199b233"
     },
     {
       "fil": "falt.prodat.08.json",
-      "regler": 1609,
-      "sha256": "ea1d09f2cfe6fa17ec300d885b80028a0019e1d84a72b30da8d9a7b8a06f44fb"
+      "regler": 1610,
+      "sha256": "185db6a30c29c5af095cee77019a2543c2cdb0f12beffea183f03f9eb8ed97f1"
     },
     {
       "fil": "falt.prodat.09.json",
       "regler": 1603,
-      "sha256": "1c8f441ff467b52fd550a33245647fa065caa6eff1ab0e6aafd51c3f365691f0"
+      "sha256": "c193729c9719017a863ed68895879d76c9b1b982de71b280b7377af63bfa170e"
     },
     {
       "fil": "falt.prodat.10.json",
-      "regler": 2219,
-      "sha256": "69c0ae464b2e7f71c6cdbee167a1ca077c97c3e375a4e51da4a49a14ba8a6ec0"
+      "regler": 2216,
+      "sha256": "62a6d15a1a0889a7060cf8f647863b0fd539898630deaf9a233ce8c77fdd760f"
     },
     {
       "fil": "falt.prodat.11.json",
-      "regler": 1004,
-      "sha256": "6a8215cab087c464ab25768cbd4532a864b5579b766ec2a56e63c2980ea3a289"
+      "regler": 1010,
+      "sha256": "7a03fcdd5e173a06f1d9c912c8cd9a0cf3d5076777415ac296f67e14976630e3"
     },
     {
       "fil": "falt.utilts.01.json",
-      "regler": 2024,
-      "sha256": "7e2630931e26f1207b562ea6325b48aab3a88fe5aaccfd5f040c51f38d23ffe0"
+      "regler": 2022,
+      "sha256": "708de67179b0bc005cddd0e324fa2f07d5701aba587ad0abc088032a2d6f3424"
     },
     {
       "fil": "falt.utilts.02.json",
-      "regler": 979,
-      "sha256": "d9e86ccf12279e9d721e6ba35010af7fb03cfeb93d3e41402f28f55e1194e14c"
+      "regler": 981,
+      "sha256": "00cec1a4736b61bb97061111df63819e938ca85e69ed9101eb3f672c3f91212b"
     },
     {
       "fil": "falt.utilts-err.01.json",
       "regler": 61,
-      "sha256": "03b84f525e7e001408ed7e5244f820385ed01d239cbab7aa414fe16688823246"
+      "sha256": "88b166bf3c708ccb14506d5464c5d6f0158fcf8f24ee3aab9430a160241463d0"
     },
     {
       "fil": "frist.prodat.01.json",
@@ -172,12 +172,12 @@
     {
       "fil": "kodlista.allm.01.json",
       "regler": 67,
-      "sha256": "30fd530a77ec57ed1af39303e1efa0221944d9c56499896893cd4a76565c4f71"
+      "sha256": "656f10b304ad9010fe220ec99e4c344749dfce231f61a03a5aaea8d55c2c24c2"
     },
     {
       "fil": "kodlista.aperak.01.json",
       "regler": 11,
-      "sha256": "1b50334259e7fba787a85cbb3dd1b1090368bc2bad7c5be7fd6cbb4ec1029b08"
+      "sha256": "9f3a5701046dfad5c8e938bf12f643862234cadfd44bf6b52f973f9a436907f4"
     },
     {
       "fil": "kodlista.contrl.01.json",
@@ -187,12 +187,12 @@
     {
       "fil": "kodlista.prodat.01.json",
       "regler": 785,
-      "sha256": "d060e66a222fadd981e0d1f332bf7ee7197dc272859af03ac5d32c10d6d3a60a"
+      "sha256": "5289bcee310b5d06f2d620344c850da23e4cc15446c7fc3180a45cd191180f19"
     },
     {
       "fil": "kodlista.utilts.01.json",
       "regler": 588,
-      "sha256": "13677b73a56a94183b1e110330f8b6ce443974ce3cce2d284e9ecc8fd10272df"
+      "sha256": "e76b070efc9daab703735f990d71d309985a687d8f1e45267fb9a5e663d107a3"
     },
     {
       "fil": "kvittens.allm.01.json",
@@ -202,7 +202,7 @@
     {
       "fil": "kvittens.aperak.01.json",
       "regler": 233,
-      "sha256": "b8973198d1ed40318888840ee6313b1526e5da82294b7e32b6bf85ddd959fa87"
+      "sha256": "6e8e86c911066607f8aaad39c3ee91a3e7f4b8dd8eb72a34e48c8978809a3639"
     },
     {
       "fil": "kvittens.contrl.01.json",
@@ -212,12 +212,12 @@
     {
       "fil": "kvittens.prodat.01.json",
       "regler": 337,
-      "sha256": "599a76bde8e7bc5db5a839944b1a47eac27b04a04f68dde254dda62a1a5b89a4"
+      "sha256": "dc9ee7d3eace2c49e54186f8b035ca7d127ae9f109a0b101820ee763ba243012"
     },
     {
       "fil": "kvittens.utilts.01.json",
       "regler": 374,
-      "sha256": "bf483b5c05eedff0ca90d0a1c1db26ec3cadaf0ec92bd2e2cd85b4a59d1c7dc3"
+      "sha256": "642083fb305922117318e4045d7471d81978b22b553b08ad7cbc3b47b8ef5e51"
     },
     {
       "fil": "kvittens.utilts-err.01.json",
@@ -226,48 +226,48 @@
     },
     {
       "fil": "process.allm.01.json",
-      "regler": 859,
-      "sha256": "9ce53660befd40f74a7454aa72be274eccb7dea1ee6aa728680a7baceeee59f5"
+      "regler": 861,
+      "sha256": "d0457f8f7904709b1da3fe35c80929bc8c8bdb5c7990c61340d906dfb52ff836"
     },
     {
       "fil": "process.aperak.01.json",
-      "regler": 63,
-      "sha256": "5706e9ce908aebef26ae046a2142d7ad99be3f30485e0e3bcae449787b43dbec"
+      "regler": 65,
+      "sha256": "accf966988a4b6cbc764dac89418aa9dd265262763c51abf94680845b14b62b0"
     },
     {
       "fil": "process.contrl.01.json",
       "regler": 63,
-      "sha256": "b099e3843e9fdb57669c1b1f6f776c80cc3483b31e808e640db052da028c14d0"
+      "sha256": "55d88b5880cef2218d729876519da73138d518c11a3d7268da90f86effca7b1a"
     },
     {
       "fil": "process.prodat.01.json",
-      "regler": 1346,
-      "sha256": "2620c50c6ad5ef01fcb1becb4942eb630ce5a3198fbaf9e1c160fd781ea181e7"
+      "regler": 1348,
+      "sha256": "ea6d057a91f7e9d20b0e566aebcc16c494cd69bb56517cd1e03a55720e3582f0"
     },
     {
       "fil": "process.prodat.02.json",
-      "regler": 2549,
-      "sha256": "b5120b68b7752852d9504fd16dc21ab3e4e3a037e8d0d3de159c484e445d88e7"
+      "regler": 2545,
+      "sha256": "7731111e012bbbb2e30360283f7e939d78cac30efcb2e98e0d6045a4e8b5e495"
     },
     {
       "fil": "process.prodat.03.json",
       "regler": 1983,
-      "sha256": "57accefd8ab063c3f373bc6b1cff22ecdb09e890327b69a54c56a7b17d6e26dc"
+      "sha256": "039a26f35aafeab14ad69968a3093f553777a3fd2440e10bf2fb4026e87550a4"
     },
     {
       "fil": "process.prodat.04.json",
-      "regler": 1796,
-      "sha256": "83edb636f2bf83a8a844dc819938cb270214368dc5cd9829ad492c421a836111"
+      "regler": 1795,
+      "sha256": "c9b2acd41e2ec6879ff1740fc4b7aa38bcf1f766da15e5039a93b97ab3e94d3e"
     },
     {
       "fil": "process.prodat.05.json",
-      "regler": 271,
-      "sha256": "0945f7e0f0cba3045f46160d6d8cd3b08d934a1cb617fde899912694c4a743ee"
+      "regler": 279,
+      "sha256": "27286485a98b2c259b54f09d9a4c692948677fb7f6b20f80cf11d33384247f6f"
     },
     {
       "fil": "process.utilts.01.json",
-      "regler": 1218,
-      "sha256": "28ca9dd636632540cab077f2f13971c8b6974260bfad2cda1d562b6c252690d2"
+      "regler": 1224,
+      "sha256": "2d54edc5b3fc2bb94577dcd5ce6fd0f4dfcdaf27c6cef98279f1d666ce97c227"
     },
     {
       "fil": "process.utilts-err.01.json",
@@ -292,7 +292,7 @@
     {
       "fil": "version.prodat.01.json",
       "regler": 17,
-      "sha256": "0a9365e36a06dcdbc5e4308a79d0830190db50da5e13e092d31124551a2a1710"
+      "sha256": "e15dffbea25089786b896eb3e7882fdb5228603ffaf896eb596c8cd8642b4371"
     },
     {
       "fil": "version.utilts.01.json",
@@ -302,23 +302,23 @@
     {
       "fil": "index.json",
       "regler": 0,
-      "sha256": "ae0b851e03fd78a356b0f22ff7ed486e887fec324c874ceb4facb42c8d67775d"
+      "sha256": "9d4e49c9f46beaec4cb8c5580e4f8c55199765f3be7deb64c8a388df478a338d"
     }
   ],
   "generator": {
     "fil": "scripts/generate-ediel-rules.cjs",
-    "sha256": "1d6817d62aa23ac60ec3fc2b687b9bec94961ee86729e7c8ffc865aaf4857736",
+    "sha256": "4696b20c38b1c9e93e033724eb8c63d0680a8eb7417b32d23644cf336e7860db",
     "version": 3
   },
   "kalla": {
-    "export": "EXPORT_v55.json",
-    "exportSha256": "5dc26ff9bdbda1453d35f4649e95ca5d41d660de06cc183c1b8ad2ce4e97137d",
-    "fil": "regler_v55.jsonl.gz",
+    "export": "EXPORT_v57.json",
+    "exportSha256": "8f4f45868cc634ae900188878b9f60a905a4db9d7e79492d3e74ef0ca4fcc0bd",
+    "fil": "regler_v57.jsonl.gz",
     "last": true,
-    "rader": 49912,
-    "sha256": "271b3b3921d6889d8c4d1fb6181d7a8a80f939143618d094c596c65768d17971",
+    "rader": 49965,
+    "sha256": "7d8af7263091925ab63df8d8bc18f0304f088cc991b7c4b0a6343dc7fed50f84",
     "status": "låst",
-    "versionsId": "regelmatris-v55-omg20-271b3b3921d6"
+    "versionsId": "regelmatris-v57-omg22-7d8af7263091"
   },
   "overrides": {
     "antal": 0,
@@ -326,29 +326,68 @@
     "utelamnade": []
   },
   "regler": {
-    "antal": 35384,
+    "antal": 35399,
     "ejSammanslagnaTvetydiga": 887,
     "idKalla": {
-      "ankare": 8402,
-      "befintligt_id": 26464
+      "ankare": 8403,
+      "befintligt_id": 26515
     },
-    "katalogluckor": 518,
-    "matrisrader": 39681,
+    "katalogluckor": 481,
+    "katalogluckorIMatrisen": [
+      "KAT-PRODAT-Z01-235",
+      "KAT-PRODAT-Z01-236",
+      "KAT-PRODAT-Z02-235",
+      "KAT-PRODAT-Z02-236",
+      "KAT-PRODAT-Z03-235",
+      "KAT-PRODAT-Z03-236",
+      "KAT-PRODAT-Z04-235",
+      "KAT-PRODAT-Z04-236",
+      "KAT-PRODAT-Z04-319",
+      "KAT-PRODAT-Z05-235",
+      "KAT-PRODAT-Z05-236",
+      "KAT-PRODAT-Z06-228",
+      "KAT-PRODAT-Z06-235",
+      "KAT-PRODAT-Z06-236",
+      "KAT-PRODAT-Z06-316",
+      "KAT-PRODAT-Z08-235",
+      "KAT-PRODAT-Z08-236",
+      "KAT-PRODAT-Z09-216",
+      "KAT-PRODAT-Z09-227",
+      "KAT-PRODAT-Z09-228",
+      "KAT-PRODAT-Z09-316",
+      "KAT-PRODAT-Z14-209",
+      "KAT-PRODAT-Z14-228",
+      "KAT-PRODAT-Z14-235",
+      "KAT-PRODAT-Z14-236",
+      "KAT-PRODAT-Z14-302",
+      "KAT-PRODAT-Z14-325",
+      "KAT-PRODAT-Z14-326",
+      "KAT-PRODAT-Z14-506",
+      "KAT-PRODAT-Z14-508",
+      "KAT-UTILTS-E31-520-MAXIMUM-POWER-QUALITY",
+      "KAT-UTILTS-E31-520-METER-READING-QUALITY",
+      "KAT-UTILTS-E66-520-METER-READING-QUALITY",
+      "KAT-UTILTS-S05-520-MAXIMUM-POWER-QUALITY",
+      "KAT-UTILTS-S05-520-METER-READING-QUALITY",
+      "KAT-UTILTS-S07-520-MAXIMUM-POWER-QUALITY",
+      "KAT-UTILTS-S07-520-METER-READING-QUALITY"
+    ],
+    "matrisrader": 39733,
     "parade26A27AEnergidelning": 564,
     "perKategori": {
       "falt": 22642,
       "frist": 15,
       "kodlista": 1475,
       "kvittens": 1044,
-      "process": 10153,
+      "process": 10168,
       "version": 55
     },
     "perioderPerSakerhet": {
-      "BESLUT": 67,
+      "BESLUT": 71,
       "GRIDEX": 960,
-      "HÄRLEDD": 8048,
-      "KÄLLA": 31116,
-      "LUCKA": 8
+      "HÄRLEDD": 8015,
+      "KÄLLA": 31150,
+      "LUCKA": 18
     },
     "sammanslagna26A27A": 4251
   },
@@ -3117,6 +3156,10 @@
     {
       "matrisId": "V12",
       "regel": "PRODAT-ENERGIDELNING-FORMAGA"
+    },
+    {
+      "matrisId": "Z04A-BILAT-CLARIFICATION-FRAN-2027-07-01",
+      "regel": "SISTAHAND-Z04A-FONSTER"
     },
     {
       "matrisId": "V16-Z06F-TUPPEL-L917-Z02-Z31",

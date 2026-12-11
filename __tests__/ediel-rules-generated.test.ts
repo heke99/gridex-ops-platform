@@ -104,13 +104,13 @@ function rad(over: Record<string, unknown>): Record<string, unknown> {
   }
 }
 
-/** Skriver en liten export (EXPORT_v55.json + datafil med sha256) och returnerar katalogen. */
+/** Skriver en liten export (EXPORT_v57.json + datafil med sha256) och returnerar katalogen. */
 function fixtureExport(rader: Record<string, unknown>[], { last = true } = {}): string {
   const dir = tempDir()
   const gz = gzipSync(Buffer.from(rader.map((r) => JSON.stringify(r)).join('\n') + '\n'))
   writeFileSync(path.join(dir, 'data.jsonl.gz'), gz)
   writeFileSync(
-    path.join(dir, 'EXPORT_v55.json'),
+    path.join(dir, 'EXPORT_v57.json'),
     JSON.stringify({
       versions_id: 'test',
       last,
