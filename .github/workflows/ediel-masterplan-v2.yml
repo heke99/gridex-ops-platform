@@ -80,7 +80,9 @@ jobs:
             TZ="$zone" node --max-old-space-size=6144 --experimental-vm-modules --test scripts/test-ediel-guide-governance.cjs
           done
       - name: Verify selected source identity without database dependencies
-        run: node --experimental-vm-modules --test scripts/test-ediel-rule-pack-source-identity.cjs
+        # Its 45 isolated runtimes now link the rule registry (via @/lib/time/stockholm):
+        # OOM at 2048 MB, passes at 4000 MB locally; 6144 MB as in guide governance.
+        run: node --max-old-space-size=6144 --experimental-vm-modules --test scripts/test-ediel-rule-pack-source-identity.cjs
       - name: Verify source-backed PRODAT fields and actual parser-renderer coherence
         run: node --experimental-vm-modules --test scripts/test-ediel-prodat-source-locators.cjs
       - name: Verify PRODAT characteristic-field components and real preflight consumers
