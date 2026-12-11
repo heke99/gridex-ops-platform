@@ -10,13 +10,27 @@ import { renderAndQueueBrpChange } from '@/lib/ediel/intent/brpChangeGateway'
 import { readBrpChangeSource, assertBrpChangeCanonicalRoute } from '@/lib/ediel/production/brpChangeSource'
 import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'
 
+const BRP_NOTICE_EXEMPTIONS = new Set(['brp_loss_restoration', 'late_z04_same_start'])
+
+/** Undantaget prövas i databasen för bolagets egen händelse; fel stoppar. */
+async function brpChangeNoticeExempt(companyId: string, eventId: string): Promise<boolean> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'ediel_brp_change_notice_exemption_v1', args: { p_company_id: string; p_event_id: string }) => PromiseLike<{ data: unknown; error: unknown }>
+  const { data, error } = await rpc('ediel_brp_change_notice_exemption_v1', { p_company_id: companyId, p_event_id: eventId })
+  if (error) throw error
+  return typeof data === 'string' && BRP_NOTICE_EXEMPTIONS.has(data)
+}
+
 /** Source-approved Z09B preserves each actual supply relation. Company BRP
  * defaults, AI data and caller role/contract claims are never origin evidence. */
 export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; eventId: string; actorUserId: string; preferredRouteId?: string | null }) {
   const basis = await readBrpChangeSource(input)
   if (basis.status === 'held') return basis
   // G2-Z09B-MANADSSTART: fristående BRP-byte bara den första i månaden (R-ALLM-X-043).
-  if (!isStockholmMonthStart(basis.effectiveAt)) return { status: 'held' as const, missing: ['z09b_month_start_required'] }
+  // Samma undantag som månadsspärren i steg 3 (20261208710000): återställning efter
+  // bortfall inom fristen och Z09B efter sen Z04 med leveransens start.
+  if (!isStockholmMonthStart(basis.effectiveAt) && !(await brpChangeNoticeExempt(basis.companyId, basis.eventId))) {
+    return { status: 'held' as const, missing: ['z09b_month_start_required'] }
+  }
   const applicationReference = resolveApplicationReference({ messageFamily: 'PRODAT', businessCode: 'Z09', actorRole: 'supplier', market: 'electricity' })
   const route = await resolveCanonicalOutboundContext({ companyId: basis.companyId, environment: basis.environment, requestType: 'customer_masterdata',
     receiverEdielId: basis.legalReceiverId, preferredRouteId: input.preferredRouteId, applicationReference })

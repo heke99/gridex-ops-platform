@@ -60564,6 +60564,8 @@ export type Database = {
           received_at_source: string | null
           receiver_ediel_id: string | null
           sender_ediel_id: string | null
+          split_parent_id: string | null
+          split_unh_sha256: string | null
           subject: string | null
           to_address: string | null
           transaction_reference: string | null
@@ -60607,6 +60609,8 @@ export type Database = {
           received_at_source?: string | null
           receiver_ediel_id?: string | null
           sender_ediel_id?: string | null
+          split_parent_id?: string | null
+          split_unh_sha256?: string | null
           subject?: string | null
           to_address?: string | null
           transaction_reference?: string | null
@@ -60650,6 +60654,8 @@ export type Database = {
           received_at_source?: string | null
           receiver_ediel_id?: string | null
           sender_ediel_id?: string | null
+          split_parent_id?: string | null
+          split_unh_sha256?: string | null
           subject?: string | null
           to_address?: string | null
           transaction_reference?: string | null
@@ -60780,6 +60786,13 @@ export type Database = {
             columns: ["mailbox_id"]
             isOneToOne: false
             referencedRelation: "ediel_mailboxes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "inbound_email_messages_split_parent_id_fkey"
+            columns: ["split_parent_id"]
+            isOneToOne: false
+            referencedRelation: "inbound_email_messages"
             referencedColumns: ["id"]
           },
         ]
@@ -104355,6 +104368,10 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_brp_change_notice_exemption_v1: {
+        Args: { p_company_id: string; p_event_id: string }
+        Returns: string
+      }
       ediel_brp_change_source_v1: {
         Args: {
           p_actor_user_id: string
@@ -109829,6 +109846,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_ediel_split_interchange_child_v1: {
+        Args: {
+          p_company_id: string
+          p_parent_id: string
+          p_raw_payload: string
+          p_unh_message: string
+        }
+        Returns: string
+      }
       gridex_ediel_transport_attempt_v1: {
         Args: { p_input: Json }
         Returns: Json
@@ -115015,6 +115041,10 @@ export type Database = {
           p_reference: string
         }
         Returns: Json
+      }
+      gridex_withdrawal_business_day_end_v1: {
+        Args: { p_deadline: string }
+        Returns: string
       }
       gridex_witness_correction_concern_v1: {
         Args: {

@@ -1,5 +1,5 @@
 // masterplan: TR-09, AT-TR-09
-// Fel-ID: G2-TLS-KLARTEXT, A-CERT-SERIAL (nyckelcache), steg 4 spår B (proaktiv
+// Fel-ID: G2-TLS-KLARTEXT, M-10 (LDAP-CDP för EDIEL CA v2/v3), A-CERT-SERIAL (nyckelcache), steg 4 spår B (proaktiv
 // mottagarcertifikatsuppdatering, openssl-kontroll, adminåtgärd). Synthetic material only.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -131,6 +131,27 @@ describe('trust admin action', () => {
   it('refuses invalid material before any RPC', async () => {
     await expect(proposeTrustEdition({ companyId: company, actorUserId: actor, proposal: { ...proposal, crlDistributionPoints: ['http://insecure.example.invalid/x'] }, originalRegister: new Uint8Array([1]) })).rejects.toThrow()
     await expect(proposeTrustEdition({ companyId: company, actorUserId: actor, proposal: { ...proposal, validTo: '2026-01-01T00:00:00Z' }, originalRegister: new Uint8Array([1]) })).rejects.toThrow()
+    expect(io.rpc).not.toHaveBeenCalled()
+  })
+  it('accepts an LDAP CDP only for the approved Ediel CA DNs and only when that CA is in the edition (M-10)', async () => {
+    const ca = (subj: string, name: string) => {
+      execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(dir, `${name}.key`), '-out', join(dir, `${name}.pem`), '-days', '2', '-subj', subj], { stdio: 'ignore' })
+      return readFileSync(join(dir, `${name}.pem`), 'utf8')
+    }
+    const v3 = ca('/C=SE/O=Expisoft AB/CN=EDIEL CA v3', 'ediel-v3'), other = ca('/C=SE/O=Other AB/CN=Other CA', 'other')
+    const ldapV3 = 'ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?'
+    io.rpc.mockResolvedValue({ data: '50000000-0000-4000-8000-000000000009', error: null })
+    await proposeTrustEdition({ companyId: company, actorUserId: actor, proposal: { ...proposal, anchors: [v3], crlDistributionPoints: [ldapV3] }, originalRegister: new Uint8Array([1]) })
+    expect(io.rpc).toHaveBeenCalledTimes(1)
+    io.rpc.mockClear()
+    for (const bad of [
+      { anchors: [other], crlDistributionPoints: [ldapV3] },
+      { anchors: [v3], crlDistributionPoints: ['ldap://sodir01.expisoft.se:389/cn=Other CA,o=Other AB,c=SE?certificateRevocationList;binary?'] },
+      { anchors: [v3], crlDistributionPoints: [ldapV3.replace(';binary', '')] },
+      { anchors: [v3], crlDistributionPoints: [ldapV3.replace(':389', ':636')] },
+      { anchors: [v3], crlDistributionPoints: [ldapV3.replace('ldap:', 'ldaps:')] },
+      { anchors: [v3], crlDistributionPoints: [ldapV3.replace('ldap://', 'ldap://anon@')] },
+    ]) await expect(proposeTrustEdition({ companyId: company, actorUserId: actor, proposal: { ...proposal, ...bad }, originalRegister: new Uint8Array([1]) })).rejects.toThrow()
     expect(io.rpc).not.toHaveBeenCalled()
   })
   it('routes approve/reject and propagates RPC errors from the overview', async () => {

@@ -1,5 +1,6 @@
 import directoryFacts from './unsmGrammar.generated.json'
 import { segmentComposite, tokenizeEdifact, type EdifactTokenizeResult, type EdifactTokenizedSegment } from './edifactTokenizer'
+import { getRule } from '@/lib/ediel/rules/registry'
 
 type Field = { id: string; min: number; max: number; representation?: string }
 type Node = { position: string; min: number; max: number; tag?: string; group?: number; children?: Node[] }
@@ -24,12 +25,18 @@ export type UnsmGrammarResult = {
  * (2026-10-02) per the national guide (P26A/16B p105): the Swedish subset
  * APERAK E2SE6A carries both own references of one acknowledged PRODAT object,
  * RFF+Z07 then RFF+LI, in SG4 of one ERC. Only that pair widens D.96A SG4 from
- * C1 to two repetitions; every other shape keeps the directory cardinality. */
+ * C1 to two repetitions; every other shape keeps the directory cardinality.
+ * P27A/16B (SG4/RFF Z07 + LI) keeps the same pair for its association (E2SE7A),
+ * so the PRODAT-APERAK associations are read from every PRODAT-VERSION-SAND period. */
+function isProdatAperakAssociation(association: string | undefined): boolean {
+  const code = String(association ?? '').trim().toUpperCase()
+  return Boolean(code) && getRule('PRODAT-VERSION-SAND').perioder.some(period => (period.params.versioner as readonly string[]).includes(code))
+}
 function withProdatOwnReferencePair(nodes: Node[]): Node[] {
   return nodes.map(node => node.group === 4 ? { ...node, max: 2 }
     : node.children ? { ...node, children: withProdatOwnReferencePair(node.children) } : node)
 }
-function ownReferencePairIssues(segments: EdifactTokenizedSegment[], tokens: EdifactTokenizeResult): UnsmGrammarIssue[] {
+function ownReferencePairIssues(segments: EdifactTokenizedSegment[], tokens: EdifactTokenizeResult, association: string): UnsmGrammarIssue[] {
   const issues: UnsmGrammarIssue[] = []
   segments.forEach((segment, at) => {
     if (segment.tag !== 'ERC') return
@@ -37,7 +44,7 @@ function ownReferencePairIssues(segments: EdifactTokenizedSegment[], tokens: Edi
     const refs = segments.slice(at + 1, end < 0 ? segments.length : end).filter(next => next.tag === 'RFF')
     if (refs.length === 2 && (segmentComposite(refs[0], 1, tokens.una)[0] !== 'Z07' || segmentComposite(refs[1], 1, tokens.una)[0] !== 'LI'))
       issues.push({ severity: 'error', code: 'UNSM_MESSAGE_STRUCTURE_INVALID', segmentIndex: refs[1].index,
-        description: 'APERAK:D:96A:UN:E2SE6A: två RFF i SG4 är endast tillåtna som eget RFF+Z07 följt av RFF+LI (P26A/16B s.105).' })
+        description: `APERAK:D:96A:UN:${association}: två RFF i SG4 är endast tillåtna som eget RFF+Z07 följt av RFF+LI (P26A/16B s.105, P27A/16B SG4/RFF).` })
   })
   return issues
 }
@@ -170,9 +177,9 @@ export function validateUnsmGrammar(input: string | EdifactTokenizeResult): Unsm
     }
     if (result.qualification !== 'unavailable') result.qualification = 'qualified'
     result.sources.push({ messageIndex: unh.index, key, archiveSha256: grammar.archiveSha256, members: grammar.sources })
-    const nationalOwnReferences = key === 'APERAK:D:96A:UN' && identifier[4]?.toUpperCase() === 'E2SE6A'
+    const nationalOwnReferences = key === 'APERAK:D:96A:UN' && isProdatAperakAssociation(identifier[4])
     const matched = matchStructure(nationalOwnReferences ? withProdatOwnReferencePair(grammar.structure) : grammar.structure, segments)
-    if (nationalOwnReferences) result.issues.push(...ownReferencePairIssues(segments, tokens))
+    if (nationalOwnReferences) result.issues.push(...ownReferencePairIssues(segments, tokens, identifier[4].toUpperCase()))
     if (!matched.ok) result.issues.push({ severity: 'error', code: 'UNSM_MESSAGE_STRUCTURE_INVALID',
       segmentIndex: segments[Math.min(matched.furthest, segments.length - 1)].index,
       description: `${key}: fysisk segmentordning, obligatoriska segment/grupper eller kardinalitet avviker från full directory.` })

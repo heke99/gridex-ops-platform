@@ -35,6 +35,9 @@ export type InboundTenantResolution = {
   reasons: string[]
   candidateCompanyIds: string[]
   warnings: string[]
+  /** E-FEL-MOTTAGARE-208: the complete, active set of legal identities has no
+   * company with this NAD+DO/MR id. Never set when any company holds the id. */
+  legalReceiverUnknown?: true
 }
 
 export type ResolveInboundTenantInput = {
@@ -509,7 +512,10 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
   if (companies.length !== 1 || conflictingHint) {
     return { ...held, status: companies.length > 1 || conflictingHint ? 'ambiguous' : 'unresolved',
       candidateCompanyIds: unique([...companies, normalized.existingCompanyId]), evidence: [...verified, ...routingEvidence],
-      reasons: ['Juridisk mottagare, teknisk transportidentitet och tenantkontext är inte entydigt verifierade; inga lokala objektfel skapas.'] }
+      reasons: ['Juridisk mottagare, teknisk transportidentitet och tenantkontext är inte entydigt verifierade; inga lokala objektfel skapas.'],
+      // E-FEL-MOTTAGARE-208: the complete active identity set has no company with
+      // this legal receiver. The ombud-level APERAK 42/208 is decided by the caller.
+      ...(candidates.length === 0 ? { legalReceiverUnknown: true as const } : {}) }
   }
   const result = resolutionFromEvidence({ input: normalized, evidence: verified })
   result.evidence = [...verified, ...routingEvidence]

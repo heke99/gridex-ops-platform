@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
-import { stockholmDateForInstant } from "@/lib/time/stockholm";
+import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from "@/lib/validation/customerFields";
 import { triggerEmailEvent } from "@/lib/email/emailEvents";
 import { legalAcceptanceTypeForModule, type PublicContractOffer } from "@/lib/website/publicContracts";
@@ -85,8 +85,7 @@ export function eventVariables(input: {
     facility_id: input.facilityId ?? "",
     metering_point_id: input.meteringPointId ?? "",
     support_email: input.supportEmail ?? "",
-    cancellation_deadline:
-      input.withdrawalDeadline ? stockholmDateForInstant(input.withdrawalDeadline) : "",
+    cancellation_deadline: withdrawalLastDayForDisplay(input.withdrawalDeadline),
     portal_url: input.portalUrl ?? "",
   };
 }

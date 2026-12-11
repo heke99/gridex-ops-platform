@@ -16,7 +16,7 @@ import { renderEmailTemplate } from "@/lib/email/templateRenderer";
 import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
-import { stockholmDateForInstant } from "@/lib/time/stockholm";
+import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
@@ -564,7 +564,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     receipt.customer_number ?? receipt.customer_id;
   const contractNumber = receipt.contract_number ?? receipt.contract_id;
   const withdrawalDeadline = contractState.withdrawal_deadline_at ?? receipt.withdrawal_deadline_at;
-  const cancellationDeadline = withdrawalDeadline ? stockholmDateForInstant(withdrawalDeadline) : "";
+  const cancellationDeadline = withdrawalLastDayForDisplay(withdrawalDeadline);
   const attachment = contractState.document_sha256 ? {
     filename: `avtalsbekraftelse-${contractNumber}.pdf`,
     content: "",

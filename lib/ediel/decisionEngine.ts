@@ -22,6 +22,7 @@ import { validateProdatBusinessRules } from '@/lib/ediel/prodat/prodatBusinessRu
 import {
   runUtiltsRuntimeForMessage,
   serializeUtiltsRuntimeUtiltsErrMessageText,
+  type UtiltsRuntimeResult,
 } from '@/lib/ediel/utiltsEngine'
 
 export type EdielEngineAckFamily = 'CONTRL' | 'APERAK' | 'UTILTS_ERR'
@@ -68,6 +69,8 @@ export type UtiltsResponseDecisionInput = {
   verifiedTestRun?: VerifiedUtiltsTestRun | null
   expectedFamily?: AckFamily | null
   expectedOutcome?: AckOutcome | null
+  /** Steg 8 (budget 1): the caller's own runtime result for this exact message. */
+  runtime?: UtiltsRuntimeResult | null
 }
 
 export type PortalValidationFeedback = {
@@ -384,7 +387,7 @@ export function decideUtiltsResponse(input: UtiltsResponseDecisionInput): EdielE
   })
 
   const testCase = normalize(input.testCaseCode)
-  const runtime = runUtiltsRuntimeForMessage(input.message)
+  const runtime = input.runtime ?? runUtiltsRuntimeForMessage(input.message)
   if (!runtime.validation.syntaxOk && runtime.ackPlan.contrlOutcome === 'negative') {
     return {
       kind: 'ack', ackFamily: 'CONTRL', outcome: 'negative',

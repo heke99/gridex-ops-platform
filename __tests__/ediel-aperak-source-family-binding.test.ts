@@ -10,6 +10,7 @@ import { buildAperakDraft } from '@/lib/ediel/ack'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
+import { validateUnsmGrammar } from '@/lib/ediel/core/unsmGrammar'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { raw as prodatRaw, line } from './fixtures/prodat-register'
 import { head, source } from './fixtures/prodat-identity'
@@ -64,5 +65,31 @@ describe('APERAK drafts take their wire profile from the selected version (ack.t
     at('2027-04-01T00:00:00+02:00')
     expect(selectRulebookVersion({ family: 'APERAK', sourceMessageFamily: 'PRODAT' })).toMatchObject({ selectedVersion: 'E2SE7A', previousVersion: 'E2SE6A', guideRevision: '27-A', messageTypeToken: 'APERAK:D:96A:UN:E2SE7A', acceptedVersions: ['E2SE7A', 'E2SE6A'] })
     for (const family of ['UTILTS', 'UTILTS_ERR'] as const) expect(selectRulebookVersion({ family: 'APERAK', sourceMessageFamily: family })).toMatchObject({ selectedVersion: 'E5SE5A', messageTypeToken: 'APERAK:D:04A:UN:E5SE5A' })
+  })
+
+  // 27-A s.SG4/RFF: E2SE7A keeps the own RFF+Z07 / RFF+LI pair in SG4 of one ERC,
+  // so the national D.96A widening must follow E2SE7A as well as E2SE6A.
+  it.each(['2027-04-01T10:00:00+02:00', '2027-04-14T23:00:00+02:00', '2027-04-15T10:00:00+02:00'])(
+    'an E2SE6A PRODAT original answered at %s builds a passing APERAK:D:96A:UN:E2SE7A envelope', (iso) => {
+      vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso))
+      const draft = buildAperakDraft({ sourceMessage: prodatRow(), outcome: 'positive' })
+      expect([draft.messageVersion, unh(draft)]).toEqual(['E2SE7A', expect.stringContaining('APERAK:D:96A:UN:E2SE7A')])
+      const refs = EdifactEnvelopeCodec.decode(draft.rawPayload ?? '').segments.filter(s => s.tag === 'RFF').map(s => s.raw)
+      expect(refs.some(r => r.startsWith('RFF+Z07:'))).toBe(true)
+      expect(refs.some(r => r.startsWith('RFF+LI:OWN-A'))).toBe(true)
+    })
+})
+
+describe('UNSM grammar: national SG4 own-reference pair', () => {
+  const aperak = (version: string, refs: string[]) => EdifactEnvelopeCodec.encode({ sender: 'A', receiver: 'B', interchangeReference: 'I', environment: 'test', acknowledgementRequest: false,
+    applicationReference: '23-DDQ-PRODAT', messages: [{ messageReference: 'M', messageTypeToken: `APERAK:D:96A:UN:${version}`, businessSegments: ['BGM+++34', 'DTM+137:202704011200:203', 'RFF+ACW:D',
+      'NAD+FR+A:160:SVK', 'NAD+DO+B:160:SVK', 'ERC+100::260', ...refs, 'FTX+AAO+++OK'] }] })
+  const errors = (raw: string) => validateUnsmGrammar(raw).issues.filter(i => i.severity === 'error').map(i => i.code)
+  it.each(['E2SE6A', 'E2SE7A'])('%s accepts RFF+Z07 then RFF+LI and rejects any other two-RFF shape', (version) => {
+    expect(errors(aperak(version, ['RFF+Z07:735999888777777778', 'RFF+LI:1']))).toEqual([])
+    expect(errors(aperak(version, ['RFF+LI:1', 'RFF+LI:2']))).toContain('UNSM_MESSAGE_STRUCTURE_INVALID')
+  })
+  it('a non-national association keeps the D.96A SG4 cardinality of one', () => {
+    expect(errors(aperak('E9ZZ9A', ['RFF+Z07:735999888777777778', 'RFF+LI:1']))).toContain('UNSM_MESSAGE_STRUCTURE_INVALID')
   })
 })

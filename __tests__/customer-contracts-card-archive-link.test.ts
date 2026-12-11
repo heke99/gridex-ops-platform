@@ -22,6 +22,7 @@ const documentPath = (hash: string) => `${ids.company}/${ids.contract}/signed-co
 const href = (documentId: string) => `/api/admin/customer-contract-documents/${documentId}`
 let documents: CustomerContractDocumentRow[]
 let signedHash: string | null
+let withdrawalDeadlineAt: string | null = null
 const MAX_POSTGREST_ROWS = 1000
 const documentPageSizes: number[] = []
 const download = vi.fn(async (path: string) => {
@@ -42,7 +43,7 @@ vi.mock('@/lib/customer-contracts/db', () => ({
       id: ids.contract, company_id: ids.company, customer_id: ids.customer,
       site_id: ids.site, metering_point_id: ids.meter, status: 'signed',
       contract_name: 'Syntetiskt avtal', signed_at: signedAt, starts_at: marketStart,
-      document_sha256: signedHash,
+      document_sha256: signedHash, withdrawal_deadline_at: withdrawalDeadlineAt,
     }]
   },
 }))
@@ -162,6 +163,7 @@ function archiveLinks(html: string) {
 
 beforeEach(() => {
   signedHash = digest(signedPdf)
+  withdrawalDeadlineAt = null
   documents = [archive(ids.original, originalPdf, '2026-11-01T13:00:00Z'), archive(ids.bound, signedPdf, signedAt)]
   download.mockClear()
   documentPageSizes.length = 0
@@ -228,5 +230,13 @@ describe('signed contract PDF in Staff customer history', () => {
   it('retains the previous archive presentation for a legacy contract without a bound digest', async () => {
     signedHash = null
     expect(await card()).toContain(`href="${href(ids.original)}"`)
+  })
+
+  it('shows the weekday-shifted last withdrawal day, not the raw stored instant', async () => {
+    // Signeringen sparar slutet av rå dag 14 (lördag 7 november); lag (1930:173) flyttar till måndag.
+    withdrawalDeadlineAt = '2026-11-07T22:59:59.999999Z'
+    const html = await card()
+    expect(html).toContain('Ångerfrist t.o.m.: 2026-11-09')
+    expect(html).not.toContain('2026-11-07')
   })
 })

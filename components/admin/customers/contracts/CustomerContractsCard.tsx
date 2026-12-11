@@ -10,6 +10,7 @@ import {
 } from '@/lib/customer-contracts/db'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import { listCustomerContractDocuments } from '@/lib/customer-contracts/documents'
+import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 import { listCustomerSitesByCustomerId, listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
 import { listSupplierSwitchRequestsByCustomerId } from '@/lib/operations/db'
 import {
@@ -469,7 +470,7 @@ export default async function CustomerContractsCard({
  <div className="mt-2 grid gap-2 md:grid-cols-2">
  <div>Erbjudandereferens: <span className="break-all font-mono">{valueOrDash(contract.offer_reference)}</span></div>
  <div>Publicerat erbjudande: <span className="break-all font-mono">{valueOrDash(contract.public_contract_offer_id)}</span></div>
- <div>Ångerfrist: {formatDateTime(contract.withdrawal_deadline_at)}</div>
+ <div>Ångerfrist t.o.m.: {valueOrDash(withdrawalLastDayForDisplay(contract.withdrawal_deadline_at))}</div>
  <div>Signaturhash: <span className="break-all font-mono">{valueOrDash(contract.signature_snapshot_sha256)}</span></div>
  {archivedDocument ? (
  <>

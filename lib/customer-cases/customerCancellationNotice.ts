@@ -2,6 +2,7 @@ import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CustomerCaseRow } from './types'
 import { isDistanceChannel } from './engine'
+import { withdrawalLastDayForDisplay } from '@/lib/time/withdrawalDeadline'
 
 /**
  * Customer-facing Swedish texts for withdrawal and cancellation outcomes.
@@ -19,10 +20,6 @@ import { isDistanceChannel } from './engine'
 export const CANCELLATION_NOTICE_RULE_SOURCE = 'EU 2026/855 bilaga tabell III.2 steg 2.3 och 2.10'
 
 const GENERIC_ACK_REASON = 'Nätägaren kunde inte godkänna annulleringen. Kontakta oss så hjälper vi dig vidare.'
-
-function dateOnly(value: string | null | undefined): string | null {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null
-}
 
 /** The customer's next step for a withdrawal case, replacing the internal staff instruction. */
 export function customerWithdrawalNextAction(row: Pick<CustomerCaseRow, 'withdrawal_scenario'>): string {
@@ -43,7 +40,8 @@ export function cancellationValidationFailedReason(row: Pick<CustomerCaseRow,
   'withdrawal_possible' | 'switch_can_be_stopped' | 'withdrawal_deadline_at'>
   & Partial<Pick<CustomerCaseRow, 'is_distance_agreement' | 'agreement_channel'>>): string {
   if (!row.withdrawal_possible) {
-    const deadline = dateOnly(row.withdrawal_deadline_at)
+    // The last day after the weekday shift (lag 1930:173), whatever shape was stored.
+    const deadline = withdrawalLastDayForDisplay(row.withdrawal_deadline_at)
     if (deadline) return `Ångerfristen på 14 dagar gick ut ${deadline}, och ångerrätten kan därför inte längre användas.`
     // assessWithdrawal gives no deadline both outside distance agreements and
     // when the agreement or information date is missing; tell them apart.

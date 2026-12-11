@@ -300,7 +300,9 @@ it('SC-068 unchanged TEST original is held by actual production admission and cu
     expect(io.rpc.mock.calls.map(([name]) => name)).toContain('ediel_probe_source_rule_pack_capture_v1')
     expect(probeErrors).toEqual(['ediel_inbound_legal_context_required'])
     expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
-    expect(io.from.mock.calls.map(([table]) => table).every(table => ['company_memberships', 'user_profiles', 'ediel_counterparties', 'grid_owner_data_requests', 'metering_permission_sites', 'metering_permissions'].includes(table))).toBe(true)
+    expect(io.from.mock.calls.map(([table]) => table).every(table => ['company_memberships', 'user_profiles', 'ediel_counterparties', 'grid_owner_data_requests', 'metering_permission_sites', 'metering_permissions',
+      // G2-UTILTS-DOKID-UNIK (läge logg): tenant-scoped read of the sender's earlier document ids; not a business sink.
+      'ediel_messages'].includes(table))).toBe(true)
     expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ payload: { reason: 'ediel_inbound_legal_context_required', manualReviewRequired: true } }))
     expectNoProductionEffect(); expect(businessSinks).toEqual(sinksBefore)
     expect(message).toEqual({ ...reference, ...original })

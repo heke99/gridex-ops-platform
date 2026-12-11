@@ -78,6 +78,18 @@ describe('signed receipt confirmation recovery', () => {
     const attachment = (io.mail[0].attachments as Array<{ content: string }>)[0]
     expect(Buffer.from(attachment.content, 'base64')).toEqual(originalPdf)
   })
+  it.each([
+    // accepted_at 2026-10-24 12:00 svensk tid + 14 d: dag 14 är en lördag -> måndag (lag 1930:173).
+    { stored: '2026-11-07T10:00:00.000Z', expected: '2026-11-09' },
+    // accepted_at 00:30 CEST 22 oktober + 14 d = 23:30 CET 4 november; sista dag är 5 november.
+    { stored: '2026-11-04T22:30:00.000Z', expected: '2026-11-05' },
+  ])('displays the weekday-shifted last day for $stored in both messages', async ({ stored, expected }) => {
+    io.rows.customer_contracts[0].withdrawal_deadline_at = stored
+    await deliverSignedContractReceipt(receipt)
+    expect(io.mail.length).toBeGreaterThan(0)
+    for (const mail of io.mail) expect((mail.variables as Record<string, unknown>).cancellation_deadline).toBe(expected)
+  })
+
   it('refuses an archive row belonging to another company', async () => {
     io.rows.customer_contract_documents[0].company_id = 'foreign-company'
     await expect(deliverSignedContractReceipt(receipt)).rejects.toThrow('signed_contract_document_binding_missing')

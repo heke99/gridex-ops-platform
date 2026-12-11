@@ -52,6 +52,11 @@ describe('SQL-spärren för Z03C (G2-Z03C-SPARR)', () => {
     const held = async (reason: string, today: string, start: string) =>
       (await db.query<{ held: boolean }>(`SELECT ${predicate![0]} AS held FROM (SELECT $1::jsonb own, $2::date today, $3::date start_day) x`, [JSON.stringify({ reason }), today, start])).rows[0].held
     expect(await held('Z22', '2026-12-08', '2026-12-10')).toBe(false)
+    // C03-L3-ALLOW: the native C03-L3-HOLD (Z03L held on start-3) was removed with the old
+    // start-4 spärr; start-4 and start-3 are now allowed and only the start day holds.
+    expect(await held('Z22', '2026-12-06', '2026-12-10')).toBe(false)
+    expect(await held('Z22', '2026-12-07', '2026-12-10')).toBe(false)
+    expect(await held('Z22', '2026-12-09', '2026-12-10')).toBe(false)
     expect(await held('Z22', '2026-12-10', '2026-12-10')).toBe(true)
     expect(await held('Z23', '2026-12-10', '2026-12-10')).toBe(false)
     expect(await held('Z23', '2026-12-11', '2026-12-10')).toBe(true)

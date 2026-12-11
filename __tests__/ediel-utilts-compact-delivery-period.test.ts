@@ -435,3 +435,16 @@ it.each([
   })
   expect(probes.database).not.toHaveBeenCalled()
 })
+
+// ediel-defect: steg 8 (decideUtiltsResponse kör UTILTS-runtime högst en gång per meddelande)
+it('steg 8: decideUtiltsResponse reuses a supplied runtime of the same message (budget 1)', async () => {
+  const { utiltsRuntimeInvocationCount, resetUtiltsRuntimeInvocationCounts } = await import('@/lib/ediel/utiltsEngine')
+  const source = e66(invalidStart)
+  resetUtiltsRuntimeInvocationCounts()
+  const runtime = run(source)
+  const reused = decideUtiltsResponse({ message: source, runtime })
+  expect(utiltsRuntimeInvocationCount(source.id)).toBe(1)
+  resetUtiltsRuntimeInvocationCounts()
+  expect(decideUtiltsResponse({ message: source })).toEqual(reused)
+  expect(utiltsRuntimeInvocationCount(source.id)).toBe(1)
+})

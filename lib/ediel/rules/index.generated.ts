@@ -43,6 +43,7 @@ import regel_PRODAT_SAND_Z03_217_KOD from './falt/PRODAT-SAND-Z03-217-KOD'
 import regel_PRODAT_SAND_Z09_217_KOD from './falt/PRODAT-SAND-Z09-217-KOD'
 import regel_PRODAT_SAND_Z13_222_KOD from './falt/PRODAT-SAND-Z13-222-KOD'
 import regel_PRODAT_SAND_Z13_506_KOD from './falt/PRODAT-SAND-Z13-506-KOD'
+import regel_UTILTS_MOTT_203_UNIK from './falt/UTILTS-MOTT-203-UNIK'
 import regel_UTILTS_MOTT_254_SAKNAS from './falt/UTILTS-MOTT-254-SAKNAS'
 import regel_UTILTS_MOTT_311_ROLL from './falt/UTILTS-MOTT-311-ROLL'
 import regel_UTILTS_MOTT_311_UPPLOSNING from './falt/UTILTS-MOTT-311-UPPLOSNING'
@@ -114,9 +115,11 @@ import regel_E73_SVAR_DATA from './process/E73-SVAR-DATA'
 import regel_MSG_U_E74 from './process/MSG-U-E74'
 import regel_MSG_U_S07 from './process/MSG-U-S07'
 import regel_PRODAT_ENERGIDELNING_FORMAGA from './process/PRODAT-ENERGIDELNING-FORMAGA'
+import regel_PRODAT_MOTT_208_FEL_MOTTAGARE from './process/PRODAT-MOTT-208-FEL-MOTTAGARE'
 import regel_PRODAT_MOTT_KORRELATION_ORIGINAL from './process/PRODAT-MOTT-KORRELATION-ORIGINAL'
 import regel_PRODAT_MOTT_Z05H_FALTFEL from './process/PRODAT-MOTT-Z05H-FALTFEL'
 import regel_PRODAT_MOTT_Z15C_693_ORIGINAL from './process/PRODAT-MOTT-Z15C-693-ORIGINAL'
+import regel_UTILTS_MOTT_208_FEL_MOTTAGARE from './process/UTILTS-MOTT-208-FEL-MOTTAGARE'
 import regel_UTILTS_MOTT_S02_AVTAL from './process/UTILTS-MOTT-S02-AVTAL'
 import regel_UTILTS_MOTT_S02_NEGATIV from './process/UTILTS-MOTT-S02-NEGATIV'
 import regel_Z13_KUNDINFO_MINASIDOR from './process/Z13-KUNDINFO-MINASIDOR'
@@ -167,6 +170,7 @@ export const ALL_RULES = [
   regel_PRODAT_SAND_Z09_217_KOD,
   regel_PRODAT_SAND_Z13_222_KOD,
   regel_PRODAT_SAND_Z13_506_KOD,
+  regel_UTILTS_MOTT_203_UNIK,
   regel_UTILTS_MOTT_254_SAKNAS,
   regel_UTILTS_MOTT_311_ROLL,
   regel_UTILTS_MOTT_311_UPPLOSNING,
@@ -238,9 +242,11 @@ export const ALL_RULES = [
   regel_MSG_U_E74,
   regel_MSG_U_S07,
   regel_PRODAT_ENERGIDELNING_FORMAGA,
+  regel_PRODAT_MOTT_208_FEL_MOTTAGARE,
   regel_PRODAT_MOTT_KORRELATION_ORIGINAL,
   regel_PRODAT_MOTT_Z05H_FALTFEL,
   regel_PRODAT_MOTT_Z15C_693_ORIGINAL,
+  regel_UTILTS_MOTT_208_FEL_MOTTAGARE,
   regel_UTILTS_MOTT_S02_AVTAL,
   regel_UTILTS_MOTT_S02_NEGATIV,
   regel_Z13_KUNDINFO_MINASIDOR,
@@ -255,13 +261,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = 'b6259f3a87bd8f13aaa7d90444c84f74c6cef40c956f47183cc091e7429259c3'
+export const EDIEL_RULE_EDITION_HASH = 'c9e02cd75eceab297af485a62d91023dcbfc3fe1abc4db8e656565fbbd29b759'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
-export const EDIEL_RULE_GENERATED_DATA_HASH = '392c65b11e5b19c831b97a32deb36a2942113f2c2dab0830680c58525acbab5a'
+export const EDIEL_RULE_GENERATED_DATA_HASH = '28c7d01afee57015e8b9742a702a908ed38f0a6593947fac6e5f62123c3a8726'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = '3a538a126242bbb0b0bb5a24f40db0215b9b70659412a3176c1f848c9fad712a'
+export const EDIEL_RULE_FULL_DATA_HASH = 'a94197f0a97ea138a2280fd64648e12307d12bde5c994f612fd811ebbc9735ba'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '70dc069438ba98a2cf1d5fefdee6815a38e03774f7dc93a97c881f4d8eec7525'
+export const EDIEL_RULE_EDITION_DATA_HASH = '229d1c2009af9ac14daafc1d352d07ec9e4aa04feb27a158159a103c7323ba01'

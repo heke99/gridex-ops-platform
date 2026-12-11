@@ -40,14 +40,14 @@ describe('UTILTS metering processor retained decision', () => {
       admissionAt: '2026-10-01T20:00:00.000Z', replayAt: '2027-01-15T10:00:00.000Z',
       measurementPeriods: [{ qualifier: '324', value: '202607010000202607010015', format: '719', originalOffset: '+0200' }] })
     mocks.getMessage.mockResolvedValue(source)
-    const actual = utiltsRuntime.runUtiltsRuntimeForMessage
+    // Steg 8: the pre-matching pass reuses the initial decision's own runtime; only
+    // the post-matching pass evaluates again, with the same selected policy.
     const runtime = vi.spyOn(utiltsRuntime, 'runUtiltsRuntimeForMessage')
-      .mockImplementationOnce(actual).mockImplementationOnce(() => { throw new Error('test-stop-before-persistence') })
+      .mockImplementationOnce(() => { throw new Error('test-stop-before-persistence') })
     try {
       await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id, canonicalPolicy: policy, canonicalDecision: decision })).rejects.toThrow('test-stop-before-persistence')
-      expect(runtime).toHaveBeenCalledTimes(2)
+      expect(runtime).toHaveBeenCalledTimes(1)
       expect(runtime.mock.calls[0][1]?.canonicalPolicy).toBe(policy)
-      expect(runtime.mock.calls[1][1]?.canonicalPolicy).toBe(policy)
     } finally { runtime.mockRestore() }
   })
 
