@@ -1928,8 +1928,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s9WriterUnchanged: true,
     // PR #1392 head d49880a2a over 89d6e0ea: Z14/Z13 second causality, DGI held pending approval, the rule log
     // measurements table with its retention class and the release receipt migration head by name change objects
-    // outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer preimage awaits its own producer
-    // receipt (unset).
+    // outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer preimage 5e2330fe is the receipt
+    // of DB01 run 48878652208, job 150314024043 (PASS guard qualification).
     s10ChangedCount: 15,
     s10ChangedKinds: ['ACL', 'CONSTRAINT', 'FK CONSTRAINT', 'FUNCTION', 'INDEX', 'POLICY', 'ROW SECURITY', 'TABLE'],
     s10ChangedListSha256: 'eb2f4f17379469f0d1fe5cbffdc5062121c6dca189489928e2df195a16b795ee',
@@ -1948,7 +1948,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s10WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s10WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
