@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
-import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { loadSvkImportRunStatus, type SvkImportRunStatusRow } from '@/lib/energy/svkImportRunStatus'
 
 export const dynamic = 'force-dynamic'
@@ -30,7 +30,7 @@ export default async function SvkImportRunsPage({
 }: {
   searchParams?: Promise<{ filter?: string }>
 }) {
-  const admin = await requirePlatformAdminAccess()
+  const admin = await requireAdminPageKeyAccess('platform.svk_import_runs')
   const params = await searchParams
   const needsActionOnly = params?.filter === 'needs_action'
   let rows: SvkImportRunStatusRow[] = []

@@ -26,6 +26,10 @@ const planRequal = readFileSync('supabase/migrations/20261207200200_audit19_requ
 export const audit19PurgeBatchHelperHash = '68cfb03edd1fc9fb2e9fd4d4b08e801ac772a0cf217a9f3feaf354cded165b67'
 const purgeBatch = readFileSync('supabase/migrations/20261208300000_retention_purge_batch_limit.sql', 'utf8')
 
+// #1385 (20261213200150) then swaps only the withdrawal-case writer pin on top of 68cfb03e: 68cfb03e -> ff859cab.
+export const audit19WithdrawalRequalHelperHash = 'ff859cabc65d6e5ea224936732752ececb00f6aacc6cc6371306e414d51b22ec'
+const withdrawalRequal = readFileSync('supabase/migrations/20261213200150_audit19_requalify_withdrawal_case_writer.sql', 'utf8')
+
 function hash(value: string) { return createHash('sha256').update(value).digest('hex') }
 function body(sql: string) {
   const delimiter = /\bAS\s+(\$[^$]*\$)/i.exec(sql)
@@ -47,8 +51,17 @@ function reverse(source: string, pairs: Array<[string, string]>) {
   return restored
 }
 
-/** Returns the 3b85cfa6 helper if `captured` is the exact 68cfb03e post-image of 20261208300000. */
-export function beforeAudit19PurgeBatchForward(captured: string) {
+/** Returns the 68cfb03e helper if `captured` is the exact ff859cab post-image of 20261213200150. */
+export function beforeAudit19WithdrawalRequal(captured: string) {
+  if (hash(body(captured)) !== audit19WithdrawalRequalHelperHash) return captured
+  const restored = reverse(captured, [[constant(withdrawalRequal, 'new_pin_0'), constant(withdrawalRequal, 'old_pin_0')]])
+  if (hash(body(restored)) !== audit19PurgeBatchHelperHash) throw new Error('audit19 withdrawal requalify reversal is not 68cfb03e')
+  return restored
+}
+
+/** Returns the 3b85cfa6 helper if `captured` is the exact 68cfb03e (or later ff859cab) post-image of 20261208300000. */
+export function beforeAudit19PurgeBatchForward(input: string) {
+  const captured = beforeAudit19WithdrawalRequal(input)
   if (hash(body(captured)) !== audit19PurgeBatchHelperHash) return captured
   const restored = reverse(captured, [
     [constant(purgeBatch, 'new_pin_0'), constant(purgeBatch, 'old_pin_0')],

@@ -88,7 +88,19 @@ const reviewedWhiteLabelReplayPinCurrent = reviewedCleanReplayPinCurrent.replace
   '202c07a7a9f0a7ead472217693e6de816e98b5c69d05e1b36da164f55e1f6ca5',
   'e1c7977c0b693441f0e2a225d50e4a1a64e592109dca3b90b5f0b1009fcaf4ae',
 )
+// Invert only the two customer-card regression steps (PR #1374 scripts) added to the
+// verify job, within the historical Git port. Restored bytes retain every earlier pin.
+const reviewedCustomerCardRegressionSteps = "      - run: npm run gridex:customer-card-tenant-ux-regression\n      - run: npm run gridex:customer-card-real-tenant-simplification-regression\n"
+function reviewedCustomerCardRegressionWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '4e30973af4718a516ad36dc310b83296bc9e2875a4a1360869c63514ab05f9b9') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(reviewedCustomerCardRegressionSteps).length !== 2) throw Error('fixture_reviewed_customer_card_steps_inverse_count')
+  const restored = Buffer.from(source.replace(reviewedCustomerCardRegressionSteps, ''))
+  if (sha256(restored) !== '9277be632f4567ed6f8558ef3b5a2997dfafb3be6d58f23d8d6f9bb7ffa7affb') throw Error('fixture_reviewed_customer_card_steps_inverse_digest_mismatch')
+  return restored
+}
 function reviewedWhiteLabelReplayPinWorkflow(bytes: Buffer) {
+  bytes = reviewedCustomerCardRegressionWorkflow(bytes)
   if (sha256(bytes) !== '9277be632f4567ed6f8558ef3b5a2997dfafb3be6d58f23d8d6f9bb7ffa7affb') return bytes
   const source = bytes.toString('utf8')
   if (source.split(reviewedWhiteLabelReplayPinCurrent).length !== 3) throw Error('fixture_reviewed_white_label_replay_pin_inverse_count')

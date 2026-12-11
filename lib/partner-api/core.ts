@@ -1,4 +1,5 @@
 import { inspectPdfStructure } from '@/lib/documents/pdfStructure'
+import { isDefinitiveDatabaseRejection } from '@/lib/partner-api/simple'
 import { clientOrServerRequestId } from '@/lib/api/requestId'
 import { partnerRateLimitHeaders } from '@/lib/partner-api/rateLimitHeaders'
 import { createHash, randomUUID } from 'node:crypto'
@@ -370,7 +371,7 @@ async function withStoredPoaPdf<R extends { error: unknown }>(
     }
   }
   const result = await mutate()
-  if (result.error && file) await cleanupPoa(file.path)
+  if (result.error && file && isDefinitiveDatabaseRejection(result.error)) await cleanupPoa(file.path)
   return result
 }
 

@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ requests: [] as URL[], missingCustomer: false }))
 vi.mock('@/lib/supabase/service', async () => {
@@ -15,6 +15,13 @@ vi.mock('@/lib/supabase/service', async () => {
   }) }
 })
 
+// Cold-loading the customer-case module graph can exceed the 5s per-test
+// timeout under parallel load. Loading it inside a test let the timed-out
+// import finish later and leak its request into the next test after the
+// beforeEach reset. Load once here, before any test-owned request capture.
+let db: typeof import('@/lib/customer-cases/db')
+beforeAll(async () => { db = await import('@/lib/customer-cases/db') }, 120_000)
+
 beforeEach(() => { io.requests = []; io.missingCustomer = false })
 
 it.each([
@@ -22,7 +29,7 @@ it.each([
   ['Ediel history', { source: 'ediel_inbound_state_machine' }],
   ['Ediel exception page', { source: 'ediel_inbound_state_machine', statuses: ['open'], offset: 200, limit: 201 }],
 ] as const)('uses the same-company customer relationship for %s and preserves customer display fields', async (_name, options) => {
-  const { listCustomerCases } = await import('@/lib/customer-cases/db')
+  const { listCustomerCases } = db
   const rows = await listCustomerCases({ companyId: 'company-a', ...options })
   expect(io.requests).toHaveLength(1)
   const request = io.requests[0]
@@ -40,7 +47,7 @@ it.each([
 
 it('retains a case without a related customer and returns nullable display fields', async () => {
   io.missingCustomer = true
-  const { listCustomerCases } = await import('@/lib/customer-cases/db')
+  const { listCustomerCases } = db
   const rows = await listCustomerCases({ companyId: 'company-a' })
   expect(rows).toEqual([{
     id: 'case-a', company_id: 'company-a', customer_id: null,

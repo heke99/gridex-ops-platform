@@ -27,4 +27,13 @@ describe('tenant navigation visibility', () => {
     const platformInCompanyView = hrefs({ permissions: ROLE_PERMISSION_PROFILES.super_admin.permissions, roles: ['super_admin'], isPlatformAdmin: true, mode: 'company_view' })
     expect(platformInCompanyView.some((href) => href.startsWith('/admin/whitelabel'))).toBe(false)
   })
+
+  it('links the SVK import status page for platform admins only', () => {
+    const platform = hrefs({ permissions: ROLE_PERMISSION_PROFILES.super_admin.permissions, roles: ['super_admin'], isPlatformAdmin: true, mode: 'platform_view' })
+    expect(platform).toContain('/admin/platform/svk-import-runs')
+    expect(hrefs(tenant)).not.toContain('/admin/platform/svk-import-runs')
+    const item = getAdminNavigationGroups({ permissions: ROLE_PERMISSION_PROFILES.super_admin.permissions, roles: ['super_admin'], isPlatformAdmin: true, mode: 'platform_view' })
+      .flatMap((group) => group.items).find((entry) => entry.href === '/admin/platform/svk-import-runs')
+    expect(item?.pageKey).toBe('platform.svk_import_runs')
+  })
 })

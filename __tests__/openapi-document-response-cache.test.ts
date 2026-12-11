@@ -88,7 +88,12 @@ describe('serialized OpenAPI response artifacts', () => {
     expect(await matching.text()).toBe('')
     expect(await another.text()).toBe(expectedBody)
     const responses = [first, matching, another]
-    expect(responses.map((response) => response.headers.get('x-request-id'))).toEqual(['fixture-1','fixture-2','fixture-3'])
+    const ids = responses.map((response) => response.headers.get('x-request-id'))
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f-]{36}$/)
+    expect(ids).not.toContain('fixture-1')
+    expect(ids).not.toContain('fixture-2')
+    expect(ids).not.toContain('fixture-3')
+    expect(new Set(ids).size).toBe(3)
     for (const response of responses) {
       expect(response.headers.get('etag')).toBe(expectedEtag)
       expect(response.headers.get('vary')).toBe('If-None-Match')
@@ -173,7 +178,8 @@ describe('serialized OpenAPI response artifacts', () => {
     expect(conditional.headers.get('etag')).toBe(tag)
     expect(conditional.headers.get('cache-control')).toBe('public, max-age=60')
     expect(conditional.headers.get('content-disposition')).toBe('inline; filename="named-spec.json"')
-    expect(conditional.headers.get('x-request-id')).toBe('second')
+    expect(conditional.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/)
+    expect(conditional.headers.get('x-request-id')).not.toBe('second')
     expect(conditional.headers.get('x-gridex-contract-version')).toBe('fixture-version')
     expect(createHash).toHaveBeenCalledTimes(1)
   })
