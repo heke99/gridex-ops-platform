@@ -1,0 +1,30 @@
+# Gridex OPS gitleaks configuration (GRIDEX-OPS-SEC-PIPELINE-001).
+# Extends the upstream default ruleset. Allowlists are deliberately narrow:
+# each entry requires BOTH an exact path AND an exact regex (condition = "AND")
+# and covers only verified synthetic fixtures. Do not add broad path or rule
+# allowlists; triage real findings instead.
+title = "gridex-ops-platform gitleaks config"
+
+[extend]
+useDefault = true
+
+# Synthetic eval fixtures of the vendored scan-secrets skill. Every value line
+# is marked "# ggignore: synthetic eval fixture" and the file header documents
+# that the values are fabricated, real-shape strings used to trigger detectors.
+[[allowlists]]
+description = "scan-secrets skill synthetic eval fixtures (verified fake)"
+condition = "AND"
+paths = ['''^\.agents/skills/scan-secrets/evals/files/_shared/secrets\.env$''']
+regexTarget = "line"
+regexes = ['''# ggignore: synthetic eval fixture$''']
+
+# Documentation example in the vendored code-security skill: a Stripe *test*
+# key shown as the "bad" example of a hard-coded secret.
+[[allowlists]]
+description = "code-security skill documentation example Stripe test key (verified fake)"
+condition = "AND"
+paths = [
+  '''^\.agents/skills/code-security/rules/secrets\.md$''',
+  '''^\.agents/skills/code-security/AGENTS\.md$''',
+]
+regexes = ['''^sk_test_20cbqx6v2hpftsbq203r36yqccazez$''']
