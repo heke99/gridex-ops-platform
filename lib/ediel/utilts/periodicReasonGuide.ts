@@ -7,6 +7,13 @@ const UNASSIGNED_OBJECT_ERR:Readonly<Record<string,{err:'E10'|'E50';code:string;
  ediel_periodic_reason_object_not_assigned:{err:'E10',code:'UTILTS_DGI_OBJECT_NOT_ASSIGNED',title:'Anläggningen saknar uppdrag',description:'Energitjänsteföretaget har inget uppdrag för anläggningen; E66 besvaras med UTILTS-ERR E10 (AGT UE1/UE2, beslut E14).'},
  ediel_periodic_reason_object_period_not_assigned:{err:'E50',code:'UTILTS_DGI_PERIOD_NOT_ASSIGNED',title:'Perioden ligger utanför uppdraget',description:'Anläggningen har uppdrag men perioden, produkten eller giltigheten täcks inte; E66 besvaras med UTILTS-ERR E50 (beslut E14).'},
 }
+// Ägarbeslut M-06 (2026-12-11): ett uppdrag som täcker objekt, produkt, period och giltighet men
+// väntar på godkännande (status held) ger intern hållning, inte E50. Ingen motor bearbetar hållna
+// E66 automatiskt vid aktivering eller avslag; operatören bevakar via denna orsak.
+const ASSIGNMENT_PENDING_APPROVAL='ediel_periodic_reason_assignment_pending_approval'
+const ASSIGNMENT_PENDING_APPROVAL_ISSUE:UtiltsValidationIssue=Object.freeze({severity:'warning',kind:'application',code:'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL',
+ title:'Uppdraget väntar på godkännande',
+ description:'DGI-E66 hålls internt eftersom uppdraget väntar på godkännande (M-06). Bearbeta om meddelandet när uppdraget blivit aktivt; avslås uppdraget besvaras E66 med UTILTS-ERR E50.'})
 /** Source U §3.6.11 / OE2g: current ESCO periodic DGI defaults to E23.
  * A signed and separately reviewed bilateral exception can qualify E88.
  * Unavailable scope gives a local hold, never an invented national rejection. */
@@ -43,6 +50,7 @@ export function applyPeriodicReasonGuide(input:{message:EdielMessageRow;policy:C
  if(!held.size)return input.result
  const result=input.result,dispositions=result.transactionDispositions.map(x=>held.has(x.transactionId)?{...x,disposition:'internal_review' as const,responseType:'none' as const,issueCodes:[...x.issueCodes,'UTILTS_PERIODIC_REASON_SOURCE_UNAVAILABLE']}:x)
  return {...result,transactionDispositions:dispositions,validation:{...result.validation,ok:false,classification:result.validation.classification==='application_rejected'?result.validation.classification:'internal_review',
-  issues:[...result.validation.issues,{severity:'warning',kind:'application',code:'UTILTS_PERIODIC_REASON_SOURCE_UNAVAILABLE',title:'Periodiskt avtalsunderlag saknas',description:facts.holdReason??'Current native bilateral reason qualification unavailable.'}]},
+  issues:[...result.validation.issues,{severity:'warning',kind:'application',code:'UTILTS_PERIODIC_REASON_SOURCE_UNAVAILABLE',title:'Periodiskt avtalsunderlag saknas',description:facts.holdReason??'Current native bilateral reason qualification unavailable.'},
+   ...(facts.holdReason===ASSIGNMENT_PENDING_APPROVAL?[ASSIGNMENT_PENDING_APPROVAL_ISSUE]:[])]},
   ackPlan:{...result.ackPlan,shouldSendUtiltsErr:false,...(result.ackPlan.aperakOutcome==='positive'?{shouldSendAperak:false,aperakOutcome:null}:{}),reason:'Periodisk avtalsscope är inte kvalificerad; inga positiva affärseffekter eller nationella felkoder skapas.'}}
 }

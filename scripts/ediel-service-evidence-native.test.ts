@@ -235,12 +235,13 @@ it('ESCO02 native last timing receipt failure rolls back permission/link/request
  expect(external.send).not.toHaveBeenCalled()
 })
 it.each(['V','VH'] as const)('genuine archived/reviewed %s scope, sent Z13, native Z14, published grant, accepted storage and atomic ACK; missing approval has zero effects',async mode=>{
- // G2-DGI-HOLD (20261211000600; AGT UTILTS UE1/UE2, matris v55 E14): a periodic DGI E66 for
- // an object whose assignment is not yet active (approval missing) does not cover the
- // period/validity, so it is refused with UTILTS-ERR (E50) instead of an internal hold.
- // Computing the runtime still persists nothing.
- const f=await seed(mode),unqualified=await f.utilts('accepted','NATIVE-ESCO-UNQUALIFIED-'+mode,'processability_rejected'),initial=f.effects()
- expect(unqualified.runtime.ackPlan).toMatchObject({shouldSendAperak:false,shouldSendUtiltsErr:true});expect(f.effects()).toEqual(initial)
+ // motsägelse: M-06 (ägarbeslut 2026-12-11, 20261213420000) ersätter G2-DGI-HOLD:s E50 här: en periodisk
+ // DGI-E66 för ett objekt vars uppdrag täcker period och giltighet men väntar på godkännande (held) hålls
+ // internt (internal_review med orsak), utan UTILTS-ERR och utan affärseffekt. Avslag eller ej täckt
+ // period/giltighet ger fortfarande E50. Computing the runtime still persists nothing.
+ const f=await seed(mode),unqualified=await f.utilts('accepted','NATIVE-ESCO-UNQUALIFIED-'+mode,'internal_review'),initial=f.effects()
+ expect(unqualified.runtime.ackPlan).toMatchObject({shouldSendUtiltsErr:false});expect(unqualified.runtime.ackPlan.shouldSendAperak).not.toBe(true)
+ expect(unqualified.runtime.validation.issues.map(x=>x.code)).toContain('UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL');expect(f.effects()).toEqual(initial)
  // A genuine current communication contract is required separately from data
  // permission. No absent agreement is turned into a national error or E87.
  const evidence=await archiveReviewEvidence(f)
