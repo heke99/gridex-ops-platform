@@ -76,7 +76,7 @@ import { submitPortalWithdrawal } from '@/lib/customer-legal/portalWithdrawal'
 import { PRELIMINARY_BILLING_LIMIT_WARNING, trackPreliminaryBilling, closePreliminaryBillingWatch } from '@/lib/customer-legal/preliminaryBilling'
 import { registerTermsChangeNotice } from '@/lib/customer-legal/termsChange'
 import { recordCustomerLegalEvent } from '@/lib/customer-legal/records'
-import { DYNAMIC_PRICE_RISK_VERSION, ensureDynamicPriceConsentForSigning } from '@/lib/customer-legal/dynamicPriceConsent'
+import { DYNAMIC_PRICE_RISK_VERSION, confirmStaffDynamicPriceConsentForImport, ensureDynamicPriceConsentForSigning } from '@/lib/customer-legal/dynamicPriceConsent'
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 
 const db = () => port.db as PGlite
@@ -203,6 +203,44 @@ describe('dynamiskt pris: samtycke i signeringen', () => {
     // Månadsrörligt pris kräver inget samtycke.
     expect(await ensureDynamicPriceConsentForSigning({ ...args, contractType: 'variable_monthly', accepted: false })).toBe('not_required')
     await db().query(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type) VALUES ($1,$2,'signed','variable_monthly')`, [B, custB])
+  })
+})
+
+describe('dynamiskt pris: personalen bekräftar samtycket vid import av signerat avtal', () => {
+  const staff = id(41)
+  const hourly = async (company: string, customer: string) => (await db().query<{ id: string }>(
+    `INSERT INTO customer_contracts (company_id, customer_id, status, contract_type) VALUES ($1,$2,'draft','variable_hourly') RETURNING id`, [company, customer])).rows[0].id
+  const consents = async (contractId: string) => (await db().query<Row>(
+    `SELECT company_id, created_by, details FROM customer_legal_records WHERE kind = 'dynamic_price_consent' AND contract_id = $1`, [contractId])).rows
+
+  it('utan kryss nekas importen: inget samtycke och triggern spärrar signeringen', async () => {
+    const c = await hourly(B, custB)
+    await expect(confirmStaffDynamicPriceConsentForImport({ companyId: B, customerId: custB, contractId: c, confirmed: false, actorUserId: staff, today: '2027-01-05' }))
+      .rejects.toThrow('dynamic_price_consent_required')
+    expect(await consents(c)).toEqual([])
+    await expect(db().query(`UPDATE customer_contracts SET status = 'signed' WHERE id = $1`, [c])).rejects.toThrow('dynamic_price_consent_required')
+  })
+
+  it('med kryss registreras samtycket med personalen som aktör i bolaget, och signeringen godkänns', async () => {
+    const c = await hourly(B, custB)
+    expect(await confirmStaffDynamicPriceConsentForImport({ companyId: B, customerId: custB, contractId: c, confirmed: true, actorUserId: staff, today: '2027-01-05' })).toBe('recorded')
+    expect(await consents(c)).toEqual([{ company_id: B, created_by: staff, details: { riskInformationVersion: DYNAMIC_PRICE_RISK_VERSION, channel: 'staff_confirmed_signed_agreement' } }])
+    const audit = (await db().query<Row>(`SELECT company_id, actor_user_id FROM audit_logs WHERE entity_type = 'customer_legal_record' AND entity_id IN
+      (SELECT id::text FROM customer_legal_records WHERE contract_id = $1)`, [c])).rows
+    expect(audit).toEqual([{ company_id: B, actor_user_id: staff }])
+    await db().query(`UPDATE customer_contracts SET status = 'signed' WHERE id = $1`, [c])
+  })
+
+  it('ett avtal i ett annat bolag kan inte få samtycke via fel bolag', async () => {
+    const c = await hourly(B, custB)
+    await expect(confirmStaffDynamicPriceConsentForImport({ companyId: A, customerId: custB, contractId: c, confirmed: true, actorUserId: staff, today: '2027-01-05' }))
+      .rejects.toThrow('dynamic_price_consent_contract_not_in_company')
+    expect(await consents(c)).toEqual([])
+  })
+
+  it('månadsrörligt avtal kräver inget kryss', async () => {
+    const c = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, status) VALUES ($1,$2,'draft') RETURNING id`, [B, custB])).rows[0].id
+    expect(await confirmStaffDynamicPriceConsentForImport({ companyId: B, customerId: custB, contractId: c, confirmed: false, actorUserId: staff, today: '2027-01-05' })).toBe('not_required')
   })
 })
 

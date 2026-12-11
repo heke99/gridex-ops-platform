@@ -27,6 +27,16 @@ import { renderAperakEdiel } from '@/lib/ediel/aperakEngine'
 import { PRODAT_APERAK_APPLICATION_TEXTS } from '@/lib/ediel/prodat/prodatAperakText'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { stockholmLocalToUtc } from '@/lib/time/stockholm'
+// G2-Z09B-MANADSSTART (R-ALLM-X-043; EMH 26B s. 97): a standalone BRP change
+// takes effect only at a Stockholm month start. The first month start on or
+// after supply start + days keeps the one-calendar-month notice.
+function brpMonthStartAfter(requestedStartDate: string, days: number): string {
+  const d = new Date(Date.parse(`${requestedStartDate}T00:00:00Z`) + days * 86_400_000)
+  let year = d.getUTCFullYear(), month = d.getUTCMonth() + 1
+  if (d.getUTCDate() !== 1) { month += 1; if (month > 12) { month = 1; year += 1 } }
+  return stockholmLocalToUtc({ year, month, day: 1 }).toISOString()
+}
 
 const smtp = vi.hoisted(() => ({ provider: vi.fn() }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: smtp.provider }) } }))
@@ -56,7 +66,7 @@ function masterdataRoute(f: Fixture) {
  * period, built only from the installed source basis and registry ground. */
 async function brpChangeEvent(f: Fixture) {
   // One calendar month notice (fixed UTC+1) plus margin, inside the open period.
-  const effectiveAt = new Date(Date.parse(`${f.requestedStartDate}T00:00:00+01:00`) + 40 * 86_400_000).toISOString()
+  const effectiveAt = brpMonthStartAfter(f.requestedStartDate, 40)
   const basis = sql<{ qualified: boolean; customerId: string; meteringPointId: string; legalActorId: string; sourceMessageId: string; marketStateVersion: number; dsoEdielId: string;
     sourceObjects: { point: string; identityAgency: string; gridArea: string }[] }>(`SELECT gridex_received_sources.supply_period_source_basis_v1(${literal(f.companyId)},${literal(f.periodId)},
       ${literal(effectiveAt)}::timestamptz,${literal(effectiveAt)}::timestamptz+interval '1 minute')`)

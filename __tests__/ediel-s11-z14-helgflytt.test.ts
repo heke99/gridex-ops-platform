@@ -3,6 +3,7 @@
 // (1930:173) 2 § även i databasens bevakning. Planen bär helgflytten och
 // helgdagarna; SQL-hjälparen flyttar förfallodagen.
 import { readFileSync } from 'node:fs'
+import { schemaFunctionDefinition } from './helpers/schemaFunctionPatch'
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 import { PGlite } from '@electric-sql/pglite'
@@ -48,9 +49,8 @@ describe('SQL: förfallodagen flyttas till nästa vardag (R-Z13V-X-001)', () => 
   })
 
   it('migreringen byter bara calendar_days-raden i den pinnade mutate_v1 och vägrar en ändrad förkropp', async () => {
-    const schema = readFileSync('supabase/schema.sql', 'utf8')
-    const start = schema.indexOf('CREATE FUNCTION gridex_business_expectations.mutate_v1(p_input jsonb)')
-    const create = schema.slice(start, schema.indexOf('$$;', schema.indexOf('AS $$', start)) + 3)
+    // Förkroppen tas ur fångsten före migreringen; den aktuella fångsten har redan den nya raden.
+    const create = schemaFunctionDefinition('gridex_business_expectations.mutate_v1(p_input jsonb)')
     const db = new PGlite()
     // Bara förkroppen prövas här; tabellerna som %rowtype pekar på finns inte i testet.
     await db.exec('SET check_function_bodies = off; CREATE SCHEMA gridex_business_expectations;')
@@ -61,6 +61,7 @@ describe('SQL: förfallodagen flyttas till nästa vardag (R-Z13V-X-001)', () => 
     expect(body.match(/shift_due_to_business_day_v1/g)).toHaveLength(1)
     // En andra körning möter en ändrad förkropp och vägrar.
     await expect(db.exec(sql)).rejects.toThrow(/holiday_shift_prerequisite_changed/)
+    expect(readFileSync('supabase/schema.sql', 'utf8')).toContain(body)
     await db.close()
   })
 })

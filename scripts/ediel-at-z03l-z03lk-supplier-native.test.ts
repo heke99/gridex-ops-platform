@@ -1533,7 +1533,9 @@ describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',va
         }
         if (contrast==='object') return segment.replaceAll(f.external,other!.external)
         if (contrast==='grid area'&&segment.startsWith('RFF+Z05:')) return 'RFF+Z05:OTHER'
-        if (contrast==='start date'&&segment.startsWith('DTM+92:')) return `DTM+92:${days(f.requestedStartDate,1).replaceAll('-','')}0000:203`
+        // G2-Z04LK-DATUM (20261212300400; EMH 26B §4.1.5 s. 78-80): a Z04LK may confirm a
+        // move-in date up to 15 days from the requested one, so the LK contrast is 16 days.
+        if (contrast==='start date'&&segment.startsWith('DTM+92:')) return `DTM+92:${days(f.requestedStartDate,variant==='LK'?16:1).replaceAll('-','')}0000:203`
         if (contrast==='opposite subtype'&&segment.startsWith('CAV+'+(variant==='L'?'Z22':'Z23'))) return 'CAV+'+(variant==='L'?'Z23':'Z22')
         return segment
       }),true))

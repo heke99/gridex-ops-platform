@@ -72,8 +72,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Since steg 6 (2c414bb14) guideRegistry reads the rule registry, so each of
+          # the 98 isolated VM runtimes links ~189 source modules (136 rule modules);
+          # V8 keeps vm module code alive per runtime. Measured: OOM at 3000 MB,
+          # passes at 6144 MB. Isolation per test is the test's purpose and is kept.
           for zone in UTC Europe/Stockholm Pacific/Apia; do
-            TZ="$zone" node --experimental-vm-modules --test scripts/test-ediel-guide-governance.cjs
+            TZ="$zone" node --max-old-space-size=6144 --experimental-vm-modules --test scripts/test-ediel-guide-governance.cjs
           done
       - name: Verify selected source identity without database dependencies
         run: node --experimental-vm-modules --test scripts/test-ediel-rule-pack-source-identity.cjs
