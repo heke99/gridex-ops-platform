@@ -1,12 +1,12 @@
 // masterplan: TR-09, AT-TR-09
-// Fel-ID: A-CRL-HAMTNING. Synthetic CA/CRL only; the fetch port is injected, no network.
+// Fel-ID: A-CRL-HAMTNING, M-10 (LDAP-CDP). Synthetic CA/CRL only; the fetch port is injected, no network.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseCrl, verifyCrlSignature } from '@/lib/ediel/security/crl/derCrl'
-import { fetchVerifiedCrl, type CrlFetchPort } from '@/lib/ediel/security/crl/crlFetch'
+import { crlUrlAllowed, fetchVerifiedCrl, type CrlFetchPort, type CrlLdapPort } from '@/lib/ediel/security/crl/crlFetch'
 import { refreshCrlSources, crlTransportDecision, type CrlSnapshotStore } from '@/lib/ediel/security/crl/crlRefresh'
 
 let dir: string, caPem: string, otherCaPem: string, crlPem: string, crlDer: Buffer, foreignCrlPem: string
@@ -111,5 +111,68 @@ describe('refreshCrlSources and transport decision', () => {
     expect(crlTransportDecision({ snapshot: expired, now, family: 'UTILTS', messageCode: 'ERR' })).toEqual({ action: 'tls_acknowledgement' })
     expect(crlTransportDecision({ snapshot: expired, now, family: 'UTILTS', messageCode: 'E66' })).toEqual({ action: 'hold', code: 'crl_stale_encrypted_send_stopped' })
     expect(crlTransportDecision({ snapshot: expired, now, family: 'UTILTS-ERR' })).toEqual({ action: 'hold', code: 'crl_stale_encrypted_send_stopped' })
+  })
+})
+
+const ldapUrl = 'ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?'
+const ldapAllow = ['sodir01.expisoft.se:389']
+const ldapStub = (values: () => Buffer[]) => {
+  const calls: Parameters<CrlLdapPort>[0][] = []
+  const port: CrlLdapPort = async q => { calls.push(q); return values() }
+  return { port, calls }
+}
+const neverFetch: CrlFetchPort = async () => { throw new Error('https fetch must not be used for ldap') }
+
+describe('CDP URL validation (https and ldap)', () => {
+  it('accepts allowlisted https hosts and ldap host:port exactly', () => {
+    expect(crlUrlAllowed(url, allow)).toBe(true)
+    expect(crlUrlAllowed(ldapUrl, ldapAllow)).toBe(true)
+    expect(crlUrlAllowed('ldap://SODIR01.expisoft.se:389/cn=EDIEL CA v2,o=Steria AB,c=SE?certificateRevocationList;binary?', [' Sodir01.Expisoft.se:389 '])).toBe(true)
+  })
+  it('refuses wrong attribute, userinfo, unlisted port, ldaps/other scheme, wrong host and host-only ldap entries', () => {
+    for (const [u, hosts] of [
+      ['ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?userCertificate;binary?', ldapAllow],
+      ['ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList?', ldapAllow],
+      ['ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?base', ldapAllow],
+      ['ldap://anon@sodir01.expisoft.se:389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ldapAllow],
+      ['ldap://sodir01.expisoft.se:3389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ldapAllow],
+      ['ldap://sodir01.expisoft.se/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ldapAllow],
+      ['ldap://sodir01.expisoft.se:389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ['sodir01.expisoft.se']],
+      ['ldaps://sodir01.expisoft.se:636/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ['sodir01.expisoft.se:636']],
+      ['ftp://sodir01.expisoft.se:389/ca.crl', ldapAllow],
+      ['ldap://evil.example.invalid:389/cn=EDIEL CA v3,c=SE?certificateRevocationList;binary?', ldapAllow],
+      ['ldap://sodir01.expisoft.se:389/cn=EDIEL\nCA,c=SE?certificateRevocationList;binary?', ldapAllow],
+      ['https://sodir01.expisoft.se:389/ca.crl', ldapAllow],
+    ] as const) expect(crlUrlAllowed(u, hosts)).toBe(false)
+  })
+})
+
+describe('fetchVerifiedCrl over LDAP', () => {
+  const base = { url: ldapUrl, allowedHosts: ldapAllow, caPems: [] as string[], fetch: neverFetch, maxBytes: 1_048_576, timeoutMs: 1000, now: new Date() }
+  beforeAll(() => { base.caPems = [caPem] })
+  it('binds anonymously via the port, searches the exact DN for the binary CRL attribute and stores the verified snapshot', async () => {
+    const s = ldapStub(() => [crlDer])
+    const r = await fetchVerifiedCrl({ ...base, ldap: s.port })
+    expect(r.ok).toBe(true)
+    if (r.ok) { expect(r.snapshot.pem).toContain('BEGIN X509 CRL'); expect(r.snapshot.sourceUrl).toBe(ldapUrl) }
+    expect(s.calls).toHaveLength(1)
+    expect(s.calls[0]).toMatchObject({ host: 'sodir01.expisoft.se', port: 389, dn: 'cn=EDIEL CA v3,o=Expisoft AB,c=SE', attribute: 'certificateRevocationList;binary', timeoutMs: 1000 })
+  })
+  it('never contacts LDAP for a refused URL', async () => {
+    const s = ldapStub(() => [crlDer])
+    expect(await fetchVerifiedCrl({ ...base, allowedHosts: ['sodir01.expisoft.se'], ldap: s.port })).toMatchObject({ ok: false, code: 'crl_host_not_allowed' })
+    expect(s.calls).toHaveLength(0)
+  })
+  it('applies the same size cap, time limit, signature and freshness checks as https', async () => {
+    expect(await fetchVerifiedCrl({ ...base, maxBytes: 64, ldap: ldapStub(() => [crlDer]).port })).toMatchObject({ ok: false, code: 'crl_too_large' })
+    expect(await fetchVerifiedCrl({ ...base, timeoutMs: 20, ldap: () => new Promise(() => undefined) })).toMatchObject({ ok: false, code: 'crl_fetch_failed' })
+    expect(await fetchVerifiedCrl({ ...base, ldap: ldapStub(() => [Buffer.from(foreignCrlPem)]).port })).toMatchObject({ ok: false, code: 'crl_signature_invalid' })
+    expect(await fetchVerifiedCrl({ ...base, now: new Date(Date.now() + 3 * 86400_000), ldap: ldapStub(() => [crlDer]).port })).toMatchObject({ ok: false, code: 'crl_not_current' })
+    expect(await fetchVerifiedCrl({ ...base, ldap: ldapStub(() => [Buffer.from('junk')]).port })).toMatchObject({ ok: false, code: 'crl_parse_failed' })
+  })
+  it('fails closed on a missing, ambiguous or failing directory entry', async () => {
+    expect(await fetchVerifiedCrl({ ...base, ldap: ldapStub(() => []).port })).toMatchObject({ ok: false, code: 'crl_fetch_failed' })
+    expect(await fetchVerifiedCrl({ ...base, ldap: ldapStub(() => [crlDer, crlDer]).port })).toMatchObject({ ok: false, code: 'crl_fetch_failed' })
+    expect(await fetchVerifiedCrl({ ...base, ldap: async () => { throw new Error('ECONNREFUSED') } })).toMatchObject({ ok: false, code: 'crl_fetch_failed' })
   })
 })

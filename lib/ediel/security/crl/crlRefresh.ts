@@ -1,6 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
-import { fetchVerifiedCrl, type CrlFetchFailureCode, type CrlFetchPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
+import { fetchVerifiedCrl, type CrlFetchFailureCode, type CrlFetchPort, type CrlLdapPort, type CrlSnapshot } from '@/lib/ediel/security/crl/crlFetch'
 
 export type CrlSource = { sourceId: string; url: string; caPems: string[] }
 export interface CrlSnapshotStore {
@@ -12,11 +12,11 @@ export interface CrlSnapshotStore {
 
 /** Cron body: every source is attempted independently; one failing CDP never
  * blocks another, and a failure never deletes the previous snapshot. */
-export async function refreshCrlSources(input: { store: CrlSnapshotStore; allowedHosts: readonly string[]; fetch: CrlFetchPort; now?: Date; maxBytes?: number; timeoutMs?: number }) {
+export async function refreshCrlSources(input: { store: CrlSnapshotStore; allowedHosts: readonly string[]; fetch: CrlFetchPort; ldap?: CrlLdapPort; now?: Date; maxBytes?: number; timeoutMs?: number }) {
   const now = input.now ?? new Date()
   let refreshed = 0, failed = 0
   for (const source of await input.store.listSources()) {
-    const result = await fetchVerifiedCrl({ url: source.url, allowedHosts: input.allowedHosts, caPems: source.caPems, fetch: input.fetch, now, maxBytes: input.maxBytes, timeoutMs: input.timeoutMs })
+    const result = await fetchVerifiedCrl({ url: source.url, allowedHosts: input.allowedHosts, caPems: source.caPems, fetch: input.fetch, ldap: input.ldap, now, maxBytes: input.maxBytes, timeoutMs: input.timeoutMs })
     if (result.ok) {
       try { await input.store.saveSnapshot(source.sourceId, result.snapshot); refreshed++; continue }
       catch { await input.store.recordFailure(source.sourceId, 'crl_store_failed', now.toISOString()); failed++; continue }
