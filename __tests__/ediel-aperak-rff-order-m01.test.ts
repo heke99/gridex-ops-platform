@@ -4,6 +4,7 @@ import { validateUnsmGrammar } from '@/lib/ediel/core/unsmGrammar'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { planFelMottagareAperak } from '@/lib/ediel/ack/ombudFelMottagare'
+import { duplicate103ErcGroups } from '@/lib/ediel/inbound/duplicateResponses'
 
 const wire = (body: string[], profile: string) =>
   "UNB+UNOC:3+22222:ZZ+11111:ZZ+261001:1200+I++23-DDQ-PRODAT++++1'" +
@@ -63,5 +64,17 @@ describe('M-01 byggare: ombudets APERAK när ett objekt har fler än två refere
     expect(groups).toEqual([['Z07:735999000000000001', 'LI:A1'], ['LI:A2'], ['LI:A3']])
     expect(structural(plan.rawPayload, 'outbound')).toEqual([])
     expect(validateUnsmGrammar(plan.rawPayload, { direction: 'outbound' }).syntaxOk).toBe(true)
+  })
+})
+
+describe('M-01 byggare: dubblettsvar 40/103 när ett objekt har fler än två referenser', () => {
+  it('[Z07,LI,LI,LI] ger aldrig LI+LI i samma SG3', () => {
+    const segments = duplicate103ErcGroups([['RFF+Z07:P1', 'RFF+LI:L1', 'RFF+LI:L2', 'RFF+LI:L3']])
+    const groups: string[][] = []
+    for (const s of segments) {
+      if (s.startsWith('ERC+')) groups.push([])
+      else if (s.startsWith('RFF+')) groups[groups.length - 1].push(s)
+    }
+    expect(groups).toEqual([['RFF+Z07:P1', 'RFF+LI:L1'], ['RFF+LI:L2'], ['RFF+LI:L3']])
   })
 })

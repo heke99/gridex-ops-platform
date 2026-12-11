@@ -13,6 +13,7 @@ import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { originalAckLegalNadSegment, originalAckPartyIdentities } from '@/lib/ediel/core/originalAckPartyIdentities'
 import { duplicate103ObjectReferences } from '@/lib/ediel/inbound/duplicateResponses'
+import { ownReferenceChunks } from '@/lib/ediel/core/aperakOwnReferenceChunks'
 import { prodatAperakInvalidPrefix } from '@/lib/ediel/prodat/prodatAperakText'
 import { prodatNowDate203 } from '@/lib/ediel/prodat/render/dates'
 import { edielSendVersion } from '@/lib/ediel/rulebook/guideRegistry'
@@ -144,14 +145,4 @@ export function planFelMottagareAperak(input: {
     legalReceiver, sender, receiver, originalInterchangeReference: parties.transport.interchangeReference,
     rawPayload, rawPayloadSha256: createHash('sha256').update(rawPayload, 'utf8').digest('hex'),
   })
-}
-
-/** M-01 (sändning): ett SG4-par är endast eget RFF+Z07 följt av RFF+LI.
- * Fler referenser för samma objekt ger upprepade SG3 med en RFF var, så att
- * LI+LI eller LI före Z07 aldrig sänds. */
-function ownReferenceChunks(refs: readonly string[]): string[][] {
-  const z07 = refs.filter(ref => ref.startsWith('RFF+Z07:'))
-  const rest = refs.filter(ref => !ref.startsWith('RFF+Z07:'))
-  if (z07.length === 1 && rest.length) return [[z07[0], rest[0]], ...rest.slice(1).map(ref => [ref])]
-  return refs.map(ref => [ref])
 }
