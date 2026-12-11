@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requireAdminPageAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
-import { EDIEL_RULE_LOG_PERIODS, isEdielRuleLogPeriod, readEdielRuleLogSummary, type EdielRuleLogPeriod } from '@/lib/ediel/rules/loggMatning'
+import { EDIEL_RULE_LOG_PERIODS, isEdielRuleLogPeriod, readEdielRuleLogSummary, type EdielRuleLogPeriod } from '@/lib/ediel/measurement/loggMatning'
 
 export const dynamic = 'force-dynamic'
 

@@ -16,7 +16,7 @@ import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceiv
 import { readReceivedStructuralSources } from '@/lib/ediel/utilts/receivedStructuralSources'
 import { readAndRecordDurableReceivedSources } from '@/lib/ediel/utilts/receivedSourceLedger'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
-import { recordRuntimeRuleLog } from '@/lib/ediel/rules/loggMatning'
+import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage, updateEdielMessageStatus } from '@/lib/ediel/db'
 

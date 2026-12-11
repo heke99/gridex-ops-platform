@@ -1,11 +1,11 @@
-// Mätning av regler i läget logg per bolag (lib/ediel/rules/loggMatning.ts):
+// Mätning av regler i läget logg per bolag (lib/ediel/measurement/loggMatning.ts):
 // aggregering, tenant-isolering i läsningen och att läget logg aldrig ändrar
 // kvittens eller affärseffekt, inte heller när sparandet fallerar.
 import { describe, expect, it, vi } from 'vitest'
 import {
   aggregateEdielRuleLog, edielRuleLogRows, readEdielRuleLogSummary, recordEdielRuleLogMeasurements, recordRuntimeRuleLog,
   type EdielRuleLogStoredRow,
-} from '@/lib/ediel/rules/loggMatning'
+} from '@/lib/ediel/measurement/loggMatning'
 import type { tenantDb } from '@/lib/supabase/tenantDb'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'

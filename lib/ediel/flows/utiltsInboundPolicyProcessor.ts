@@ -1,6 +1,6 @@
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
-import { recordRuntimeRuleLog } from '@/lib/ediel/rules/loggMatning'
+import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
