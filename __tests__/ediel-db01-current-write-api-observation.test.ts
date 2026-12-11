@@ -1891,8 +1891,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s8WriterUnchanged: true,
     // PR #1383 head 77387ff9e over ec8a1562: only ux_inbound_email_split_child becomes company-scoped (F-8),
-    // outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer preimage awaits its own producer
-    // receipt (unset).
+    // outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer preimage 5e2330fe is the receipt
+    // of DB01 run 48832491988, job 150150526677 (PASS guard qualification).
     s9ChangedCount: 1,
     s9ChangedKinds: ['INDEX'],
     s9ChangedListSha256: '4ef5446f24bc0a54196738f8c0327a91dff94e30c3288551c5dd875caca42174',
@@ -1906,7 +1906,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s9WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s9WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })

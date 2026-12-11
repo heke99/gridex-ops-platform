@@ -692,13 +692,13 @@ jobs:
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
                       before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
               # 89d6e0ea (PR #1383 head 77387ff9e, capture run 48826975619) only scopes ux_inbound_email_split_child per
-              # company (20261213200100, F-8); writer closure 259/2ae0dd78 and guard catalog 5a4b73a7 unchanged. No
-              # qualified native receipt exists yet for this schema's post-forward writer preimage, so
-              # before_catalog_sha256 stays unset and the install refuses this schema until a DB01 producer run pins it.
+              # company (20261213200100, F-8); writer closure 259/2ae0dd78 and guard catalog 5a4b73a7 unchanged. The
+              # post-forward writer preimage 5e2330fe (258 rows, entry absent only) is the actual receipt of DB01 run
+              # 48832491988, job 150150526677 (head bf2ad0b88, artifact 16549942625), after a PASS guard qualification.
               if schema=='89d6e0eaba76822b8d10d4c9b9babaf95923b5a902f30af9e6e2bb7e84bfe806':
                   profile.update(function_count=259,
                       canonical_definitions_sha256='2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
-                      before_catalog_sha256=None)
+                      before_catalog_sha256='5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e')
               return profile
 
           def write_writer_preimage_fingerprint(stage):
@@ -2200,7 +2200,7 @@ jobs:
           writer=receipt.get('current_write_api_projection',{});writer_api=receipt.get('current_write_api_schema_result',{})
           if writer.get('status')!='PASS' or writer.get('native_or_approval_credit') is not False or writer.get('source_sha')!=receipt['checkout_sha'] \
             or writer.get('source_schema_sha256')!=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] \
-            or writer.get('preimage_artifact_id')!=15261795613 or writer.get('before_catalog_sha256')!=(None if receipt['root_source']['blobs']['supabase/schema.sql']['sha256']=='89d6e0eaba76822b8d10d4c9b9babaf95923b5a902f30af9e6e2bb7e84bfe806' else '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' if receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('0d15cf192c2a835176bec5930ef48f4257a8abf0f289f9d63a57a661c188452b','8bbba44ecf40ae63120ba137a69528bd7b02e9531b38582eccad6c5cb9b769e3','1292d63f06d4fdeb63f855a87facf773510aa5ba94c216eb2c2a2b7919838a7f','ec8a1562fe5882c22bccbefc74edfb2f4c6283dba04ef73adfb16de4241b78e0') else 'a5499dc0ddee37b261d3f5305fb3e0cab9797458d9606713c3ee72cf6186cc4e' if s1_identity_schema else '94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e' if utilts_missing_bgm_schema else '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a') \
+            or writer.get('preimage_artifact_id')!=15261795613 or writer.get('before_catalog_sha256')!=('5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' if receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('0d15cf192c2a835176bec5930ef48f4257a8abf0f289f9d63a57a661c188452b','8bbba44ecf40ae63120ba137a69528bd7b02e9531b38582eccad6c5cb9b769e3','1292d63f06d4fdeb63f855a87facf773510aa5ba94c216eb2c2a2b7919838a7f','ec8a1562fe5882c22bccbefc74edfb2f4c6283dba04ef73adfb16de4241b78e0','89d6e0eaba76822b8d10d4c9b9babaf95923b5a902f30af9e6e2bb7e84bfe806') else 'a5499dc0ddee37b261d3f5305fb3e0cab9797458d9606713c3ee72cf6186cc4e' if s1_identity_schema else '94a5886d0e004ad87a21b0519e8a14fdd18b28906c840b0572a9b188ba29794e' if utilts_missing_bgm_schema else '5cce4d76375c81a8a8b38ee40c323e1aeb0b8b39b0aaae5d06924d88ecd76e0a') \
             or writer.get('function_count')!=(259 if receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('0d15cf192c2a835176bec5930ef48f4257a8abf0f289f9d63a57a661c188452b','8bbba44ecf40ae63120ba137a69528bd7b02e9531b38582eccad6c5cb9b769e3','1292d63f06d4fdeb63f855a87facf773510aa5ba94c216eb2c2a2b7919838a7f','ec8a1562fe5882c22bccbefc74edfb2f4c6283dba04ef73adfb16de4241b78e0','89d6e0eaba76822b8d10d4c9b9babaf95923b5a902f30af9e6e2bb7e84bfe806') else 258 if s1_identity_schema else 254 if utilts_missing_bgm_schema else 253) or writer.get('mismatches')!=[] \
             or writer_api.get('status')!='PASS' or writer_api.get('source_sha')!=receipt['checkout_sha'] or writer_api.get('native_or_approval_credit') is not False \
             or writer_api.get('rpc_paths')!=['/rpc/gridex_enqueue_normal_supplier_switch_v1'] or writer_api.get('method')!='post':
