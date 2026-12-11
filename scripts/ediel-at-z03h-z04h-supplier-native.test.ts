@@ -42,6 +42,7 @@ import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdat
 import { supabaseService } from '@/lib/supabase/service'
 import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
 import { EDIEL_ACK_DEADLINE_MINUTES } from '@/lib/ediel/specRegistry'
+import { contrlNormalDeadlineMinutesAt, unbSenderInstant } from '@/lib/ediel/sla/createAckTimers'
 import { createCanonicalOutboundMessage } from '@/lib/ediel/core/kernel'
 import { loadCustomerMasterdataValidationContext, prepareCustomerMasterdataSource } from '@/lib/ediel/production/customerMasterdataSource'
 import { applyCustomerSiteAddressCandidate } from '@/lib/customer-sites/addressIntake'
@@ -636,7 +637,9 @@ async function negativeAcknowledgement(f:Fixture,source:Original,decision:Awaite
   }
 }
 const required = { Z03: ['311','312','202','203','313','205','206','207','208','314','209','210','217','223','260','261','226','227','228','231','232','316','262'],
-  Z04: ['311','312','202','203','313','205','206','207','208','314','209','210','508','213','217','306','222','223','254','242','224','260','226','227','228','231','232','316','233','234','262'] } as const
+  // Received Z04 omits 313: PRODAT-MOTT-313-KRAV (P 26.A r4 §2.6 s. 44, V2-313)
+  // makes an omitted kvittensbegäran no error on receipt; asserted separately below.
+  Z04: ['311','312','202','203','205','206','207','208','314','209','210','508','213','217','306','222','223','254','242','224','260','226','227','228','231','232','316','233','234','262'] } as const
 const chars: Record<string, string> = { '217': 'Z04', '223': 'Z13', '306': 'Z07', '222': 'Z12', '254': 'Z15', '242': 'Z14' }
 const dtms: Record<string, string> = { '205': '137', '206': 'ZZZ', '210': '92', '508': '354' }
 const rffs: Record<string, string> = { '260': 'Z05', '261': 'ANJ', '226': 'LI', '224': 'MG' }
@@ -1121,6 +1124,19 @@ async function actualOutboundOmission(f:Fixture,original:Original,field:string,m
   expect(business(f)).toEqual(before); expect(sealed(original.id)).toEqual(originalBefore)
   expect(rows('public.ediel_messages',f.companyId)).toEqual(messages); expect(rows('public.ediel_outbox',f.companyId)).toEqual(outboxes)
 }
+// A-KVITTENSKLOCKOR (steg 8 del 2): an inbound CONTRL-requiring source opens, beside
+// the contrl_due/aperak_due watch from local ingress, the normal CONTRL clock
+// (CONTRL-FRIST-3MIN from ingress) and the outer clock from the sender's UNB time.
+function expectTechnicalAckTimers(timers:Row[],message:{message_received_at:string|null;raw_payload:string|null},ingressMinutes:number){
+  expect(timers.map(t=>t.timer_type).sort()).toEqual(['aperak_due','contrl_due','contrl_normal_due','contrl_sender_due'])
+  const received=Date.parse(message.message_received_at!),sender=unbSenderInstant(message.raw_payload)
+  expect(sender).not.toBeNull()
+  const due:Record<string,number>={aperak_due:received+ingressMinutes*60000,contrl_due:received+ingressMinutes*60000,
+    contrl_normal_due:received+contrlNormalDeadlineMinutesAt(message.message_received_at!)*60000,
+    contrl_sender_due:Date.parse(sender!)+EDIEL_ACK_DEADLINE_MINUTES*60000}
+  for(const timer of timers) expect(Date.parse(String(timer.due_at)),String(timer.timer_type)).toBe(due[String(timer.timer_type)])
+}
+
 describe('actual native H catalog component only; no admission or bilateral authority',()=>{
   const input=(multipleRegisters=false)=>{
     const refs=references(), body:Parts[]=[['BGM','Z04',refs.document,'9','AB'],line('1','735123456789012345',multipleRegisters?'1':undefined,'9'),
@@ -1202,8 +1218,7 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     // validity and grammar, not an invented L14/LK0 or Z04L3 business timer.
     const timers=sql<Row[]>(`SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY timer_type),'[]') FROM public.ediel_sla_timers t
       WHERE ediel_message_id=${literal(received.message.id)}`)
-    expect(timers.map(t=>t.timer_type).sort()).toEqual(['aperak_due','contrl_due'])
-    for(const timer of timers) expect(Date.parse(String(timer.due_at))).toBe(Date.parse(received.message.message_received_at!)+EDIEL_ACK_DEADLINE_MINUTES*60000)
+    expectTechnicalAckTimers(timers,received.message,EDIEL_ACK_DEADLINE_MINUTES)
     expect(sealed(original.id)).toEqual(originalBefore)
     const sealedAfter = record(sealed(received.message.id)), prior = record(sourceBefore)
     for (const key of ['id','raw','hash','company','direction','environment','receivedAt','canonical','execution','inbound','source']) expect(sealedAfter[key]).toEqual(prior[key])
@@ -1257,6 +1272,17 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
       await actualIncomingOmission(f,original,field,baselineRaw,baseline)
       if(field==='306')await actualIncomingInvalidInstallationStatusGate(f,original,baselineRaw,baseline)
     } else await actualOutboundOmission(f,original,field,malformed)
+  })
+  it('Z04 received without 313 (kvittensbegäran) is no field error (PRODAT-MOTT-313-KRAV) and has no business/provider effects', async () => {
+    const { f, original } = await sent(), baselineRaw = reply(f,original), baseline = await ready(f,original,baselineRaw)
+    const policy = baseline.decision.policy
+    expect(policy,JSON.stringify(baseline)).toBeDefined(); if(!policy)throw Error('actual_h_field_policy_required')
+    const malformed = omit(baselineRaw,'313'), before = business(f), immutable = sealed(original.id), sends = smtp.send.mock.calls.length
+    expect(malformed).not.toBe(baselineRaw)
+    const issues = validateCanonicalPolicyFields({policy,rawPayload:malformed,rawSegments:tokenizeEdifact(malformed).segments.map(s=>s.raw)})
+    expect(issues.filter(i=>i.blocking||i.severity==='error'),JSON.stringify(issues)).toEqual([])
+    expect(issues.some(i=>i.prodatDiagnostic?.kind==='field'&&i.prodatDiagnostic.fieldNumber==='313')).toBe(false)
+    expect(business(f)).toEqual(before); expect(sealed(original.id)).toEqual(immutable); expect(smtp.send.mock.calls.length).toBe(sends)
   })
   it.each(['250','251','252','253','317','318'])('selected actual Z04 IV parent activates child %s and refuses its omission', async field => {
     const {f,original}=await sent(true), selectedOriginal=await selectedInvoiceeOriginal(f,original), refs=references(), complete=reply(f,original,replyBody(f,original,refs,true),refs)
@@ -1789,8 +1815,7 @@ describe('H outgoing current-review authority and explicit controlled agreement 
       profiles:[expect.objectContaining({profileVersionId:f.profileVersionId,process:'normal_start_h',sourceHash})]})])
     assertFirstHBusinessDelta(f,original,received.message.id,received.message.raw_payload!,firstBefore,after,startedAt,completedAt)
     const timers=sql<Row[]>(`SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY timer_type),'[]') FROM public.ediel_sla_timers t WHERE ediel_message_id=${literal(received.message.id)}`)
-    expect(timers.map(t=>t.timer_type).sort()).toEqual(['aperak_due','contrl_due'])
-    for(const timer of timers)expect(Date.parse(String(timer.due_at))).toBe(Date.parse(received.message.message_received_at!)+agreement.watches.incoming.minutes*60000)
+    expectTechnicalAckTimers(timers,received.message,agreement.watches.incoming.minutes)
     await acknowledgements(f,original,received.message.id,received.message.raw_payload!)
     const frozen=durable(f,original,received.message.id)
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:received.message.id});expect(durable(f,original,received.message.id)).toEqual(frozen)
