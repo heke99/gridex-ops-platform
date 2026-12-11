@@ -515,6 +515,7 @@
     "20261213104100_customer_protected_identities_drop_inert_guard.sql": "f90c850c7f2136d2bef7e8b77302f38a10d297e9d812ffcbad4c6190be0db5ec",
     "20261213200100_ediel_interchange_split_child_per_unh.sql": "b2beec1e85ad980eaceff9717c2601a16c8c0376713b5a539b8676a28c8b56fb",
     "20261213290000_ediel_rule_edition_s8_s10_rest.sql": "0522a89c892fd1b206aad412b2870d882c6b64386e90b57081ff024ca2a07841",
-    "20261213310000_ediel_crl_sources_ldap_cdp.sql": "91d8495460ceda1c1077c3441379fbf5a1c7131cb464fb9e1c9b35dda547574f"
+    "20261213310000_ediel_crl_sources_ldap_cdp.sql": "91d8495460ceda1c1077c3441379fbf5a1c7131cb464fb9e1c9b35dda547574f",
+    "20261213700000_ediel_rule_edition_regelmatris_v57.sql": "cce3af6a99cfd2e0f68bebd5b57d7b3e9886b495bc164570122fdac8abbafaec"
   }
 }
