@@ -29,7 +29,7 @@ beforeEach(()=>{
   if(query.startsWith('SELECT jsonb_agg(jsonb_build_object(\'name\''))return actual.triggers.map(t=>({name:t.name,enabled:t.enabled,bodyMD5:t.function==='public.gridex_customer_contracts_auto_renew_guard()'?actual.candidateGuardBodyMD5:t.bodyMD5})).sort((a,b)=>a.name.localeCompare(b.name))
   if(query.startsWith('SELECT coalesce(jsonb_agg(jsonb_build_object(\'grantee\''))return [{grantee:'postgres',grantable:false}]
   if(query.startsWith('SELECT coalesce(jsonb_agg(DISTINCT'))return ['PUBLIC','postgres']
-  if(query.startsWith('SELECT to_jsonb(count(*))'))return 26
+  if(query.startsWith('SELECT to_jsonb(count(*))'))return 28
   if(query.startsWith('BEGIN;')){
    h.statements.push(query)
    if(/(?:CREATE(?: OR REPLACE)?|ALTER|DROP) FUNCTION (?:gridex_ediel_retention|gridex_correction_process)\./i.test(query)

@@ -243,6 +243,13 @@
       "bodyMD5": "b9b1e17a40dec80652294e44937179ab"
     },
     {
+      "name": "customer_contracts_dynamic_price_consent",
+      "ddl": "CREATE TRIGGER customer_contracts_dynamic_price_consent BEFORE INSERT OR UPDATE OF status ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_require_dynamic_price_consent_v1()",
+      "enabled": "O",
+      "function": "public.gridex_require_dynamic_price_consent_v1()",
+      "bodyMD5": "a69a27ac886c4c305bcada4a6f1ca4bc"
+    },
+    {
       "name": "customer_contracts_lock_signed",
       "ddl": "CREATE TRIGGER customer_contracts_lock_signed BEFORE DELETE OR UPDATE ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_ediel_retention.record_c40a67d5fa7766230451_guard_v1()",
       "enabled": "O",
@@ -255,6 +262,13 @@
       "enabled": "O",
       "function": "public.gridex_lock_customer_contract_tenant_snapshot()",
       "bodyMD5": "4d653e223a6111e641c4e1c54c1b84e9"
+    },
+    {
+      "name": "customer_contracts_open_estate_guard",
+      "ddl": "CREATE TRIGGER customer_contracts_open_estate_guard BEFORE INSERT ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_block_contract_for_open_estate_v1()",
+      "enabled": "O",
+      "function": "public.gridex_block_contract_for_open_estate_v1()",
+      "bodyMD5": "8f5081f8aa00b9f05f0d5508d4f981b3"
     },
     {
       "name": "customer_contracts_partner_api_events_v1",
