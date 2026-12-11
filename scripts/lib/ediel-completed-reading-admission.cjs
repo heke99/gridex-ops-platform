@@ -16,7 +16,7 @@ const pins = {
   [workflows.protected]: '0dd8dbc5572a92ef09c6fb540dd544868108a15077bdcbb162d5fe47e2446179',
   [workflows.fg]: '16534ee45bbbf538b9a2189bfcdcddba7f107927212c849bcceea02493cacbab',
   [workflows.z10m]: '47f1ae2eb69b24cc8daf75a7237020fcfd8c96af4a683616d8aa1725d0cad6e2',
-  'scripts/helpers/compose-ediel-completed-reading-clock.py': '2712b546d2eacaf044f68ee86bf3150d825b83af60540932b37903fad1468395',
+  'scripts/helpers/compose-ediel-completed-reading-clock.py': 'abc41aecba5b3b0372d2e960d866cd166e711acf69123bfcacd7146bf6ac92dd',
 }
 const acceptanceFile = kind => 'scripts/ediel-at-z06' + kind.toLowerCase() + '-supplier-acceptance-native.test.ts'
 const z10mFile = 'scripts/ediel-at-z10m-supplier-acceptance-native.test.ts'
