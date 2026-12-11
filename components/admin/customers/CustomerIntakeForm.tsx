@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
+import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
 import {
   CONTRACT_SIGNING_METHOD_LABELS,
   SIGNED_AGREEMENT_ACCEPT,
@@ -92,7 +93,7 @@ function inputClassName(
   }${span === "full" ? " md:col-span-2" : ""}`;
 }
 
-function ContractSigningMethodFields({ state }: { state: IntakeActionState }) {
+function ContractSigningMethodFields({ state, offerTypes }: { state: IntakeActionState; offerTypes: Record<string, string> }) {
   const [method, setMethod] = useState<string>(
     parseContractSigningMethod(state.values.contractSigningMethod) ?? "",
   );
@@ -126,6 +127,14 @@ function ContractSigningMethodFields({ state }: { state: IntakeActionState }) {
             />
             <FieldError state={state} name="signedAgreementFile" />
           </label>
+          <DynamicPriceConsentField
+            name="dynamicPriceConsent"
+            value="true"
+            typeFieldNames={["contractTypeOverride"]}
+            offerFieldName="contractOfferId"
+            offerTypes={offerTypes}
+            error={state.fieldErrors.dynamicPriceConsent ?? null}
+          />
           <label className="grid min-w-0 grid-cols-1 gap-1">
             <span className="text-slate-700">Signeringsdatum</span>
             <input
@@ -956,7 +965,7 @@ export default function CustomerIntakeForm({
             <FieldError state={state} name="contractStartDate" />
           </label>
 
-          <ContractSigningMethodFields state={state} />
+          <ContractSigningMethodFields state={state} offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.contract_type]))} />
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             <span className="text-slate-700">Förväntat startdatum</span>

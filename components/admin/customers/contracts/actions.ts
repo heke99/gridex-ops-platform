@@ -9,6 +9,8 @@ import { redirect } from 'next/navigation'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
+import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
+import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import {
   SIGNED_AGREEMENT_IMPORTED_MESSAGE,
   SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE,
@@ -277,6 +279,13 @@ function parseCreateSigningChoice(
 
 type ResolvedCreateSigningChoice = Extract<ResolvedSigningChoice, { ok: true }>
 
+// G2-DYNPRIS-SAMTYCKE: importing an already signed hourly/quarter agreement
+// requires the staff confirmation; validated before the contract is created.
+function staffDynamicPriceConsentError(formData: FormData, choice: ResolvedCreateSigningChoice, contractType: string | null) {
+  if (!choice.importSignedAgreement || !isDynamicPriceContract(contractType) || formData.get('dynamic_price_consent') === 'yes') return null
+  return { status: 'invalid' as const, message: STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE, field: 'dynamic_price_consent' }
+}
+
 // Runs after the contract (and its events) are committed: imports the signed
 // agreement or sends the signing link, then shows the outcome on the
 // signature page. Never throws for an import/send failure.
@@ -289,6 +298,7 @@ async function completeContractSigningChoice(input: {
   actorUserId: string
   choice: ResolvedCreateSigningChoice
   file: File | null
+  dynamicPriceConsentConfirmed: boolean
 }) {
   const signaturePath = `/admin/customers/${input.customerId}/contracts/${input.contractId}/signature`
   if (input.choice.importSignedAgreement && input.file) {
@@ -303,6 +313,8 @@ async function completeContractSigningChoice(input: {
         meteringPointId: input.meteringPointId,
         file: input.file,
         declaredSignedDate: input.choice.signedDate,
+        dynamicPriceConsentConfirmed: input.dynamicPriceConsentConfirmed,
+        actorUserId: input.actorUserId,
       })
     } catch (error) {
       console.error('[contracts] signed agreement import failed', {
@@ -423,6 +435,8 @@ export async function createContractFromOfferAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type)
+  if (consentError) return consentError
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
@@ -772,6 +786,7 @@ export async function createContractFromOfferAction(formData: FormData) {
     actorUserId: user.id,
     choice: signingChoice,
     file: signedAgreementFile,
+    dynamicPriceConsentConfirmed: formData.get('dynamic_price_consent') === 'yes',
   })
   redirect(`/admin/customers/${customerId}/contracts/${contract.id}/signature`)
 }
@@ -807,6 +822,8 @@ export async function createContractAction(formData: FormData) {
     return {status:'invalid' as const, message: entry?.[1] ?? 'Välj hur avtalet ska signeras.',
       field: entry ? fields[entry[0] as keyof typeof fields] : 'signing_method'}
   }
+  const consentError = staffDynamicPriceConsentError(formData, signingChoice, parseContractType(formData.get('contract_type')))
+  if (consentError) return consentError
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
@@ -966,6 +983,7 @@ export async function createContractAction(formData: FormData) {
     actorUserId: user.id,
     choice: signingChoice,
     file: signedAgreementFile,
+    dynamicPriceConsentConfirmed: formData.get('dynamic_price_consent') === 'yes',
   })
   redirect(`/admin/customers/${customerId}/contracts/${contract.id}/signature`)
 }
