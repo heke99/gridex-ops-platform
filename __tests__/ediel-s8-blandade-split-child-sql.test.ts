@@ -8,6 +8,8 @@ import { createHash } from 'node:crypto'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+// Fångsten på main före 20261213200100 (schema 8bbba44e). Den aktuella schema.sql innehåller redan migreringen.
+const PRE_MIGRATION_CAPTURE = '9fc7e8fad0d10acb78f02aa4e794fd726a932861'
 
 const MIGRATION = readFileSync('supabase/migrations/20261213200100_ediel_interchange_split_child_per_unh.sql', 'utf8')
 const FN = 'public.gridex_ediel_split_interchange_child_v1(uuid,uuid,text,text)'
@@ -33,7 +35,7 @@ const split = (db: PGlite, parent: string, company: string | null, raw: string, 
 describe('20261213200100 V2-BLANDADE: company-bound child per UNH', () => {
   let db: PGlite
   beforeAll(async () => {
-    db = await createFullCanonicalDatabase()
+    db = await createFullCanonicalDatabase(PRE_MIGRATION_CAPTURE)
     await db.exec('set check_function_bodies = on')
     await db.exec(MIGRATION)
     // Fixture rows only: seeding bypasses unrelated triggers; the function runs with every trigger active.
