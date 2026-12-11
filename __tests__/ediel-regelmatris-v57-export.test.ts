@@ -107,6 +107,10 @@ describe('regelmatris v57: innehåll', () => {
     expect(rad('M01-APERAK-RFF-ORDNING').sakerhet_grund).toMatch(/2026-12-11/)
     expect(rad('R-ALLM-X-043-UNDANTAG').regel).toMatch(/återställning av balansansvar och i fallet efter sen Z04/)
     expect(rad('G2-DGI-HOLD-E50').regel).toMatch(/E50/)
+    expect(rad('G2-DGI-HOLD-E50').regel).not.toMatch(/väntar på godkännande täcker inte/)
+    expect(rad('G2-DGI-VANTANDE-HALLNING').sakerhet).toBe('BESLUT')
+    expect(rad('G2-DGI-VANTANDE-HALLNING').regel).toMatch(/hålls internt/)
+    expect(rad('G2-DGI-VANTANDE-HALLNING').sakerhet_grund).toMatch(/2026-12-11/)
     expect(rad('CTRL-APERAK-ORDER-P26-B5-05').sakerhet_grund).toMatch(/Ägarbeslut 2026-12-11 \(M-01, v57\)/)
   })
 

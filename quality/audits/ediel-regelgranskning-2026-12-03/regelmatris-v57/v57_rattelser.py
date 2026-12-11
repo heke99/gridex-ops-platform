@@ -29,7 +29,7 @@ FYND = OrderedDict([
     ('M-05', 'Z02 fält 209: saknat fält ger ERC 41, fel innehåll ERC 42 (P §2.2 s. 17 och §3.3 s. 93); belägg i raderna.'),
     ('Ä-Z09B', 'Ägarbeslut (rättningsplanen steg 3, godkänd 2026-12-07): Z09B kräver månadsstart utom vid återställning och '
                'efter sen Z04.'),
-    ('Ä-DGI', 'Ägarbeslut G2-DGI-HOLD (förmedlat 2026-12-11): E66 från DGI utan täckande uppdrag ger UTILTS-ERR E50.'),
+    ('Ä-DGI', 'Ägarbeslut M-06 (2026-12-11): E66 från DGI utan uppdrag som täcker period och giltighet ger E50; väntande uppdrag ger intern hållning, därefter bearbetning eller E50.'),
     ('ÖPPEN', 'Frågor till Svk/Ediel (M-08, varav E22) som LUCKA-rader med frågetext; inga svar.'),
 ])
 
@@ -413,17 +413,31 @@ def m_rader(per_id, logg, mall):
     d = tom_rad(mall, 'G2-DGI-HOLD-E50')
     d.update(sakerhet='BESLUT', typ='regel', meddelande='E66', citat_typ='beslut', roll='DGI tar emot', riktning='tar emot',
              kalla_dokument='%s; ägarbeslut G2-DGI-HOLD' % U25, kalla_sida='%s Bilaga 2 s. 131; s. 10' % U25, kalla_citat=K57['DGI'][1])
-    d['regel'] = ('Mottaget 23-DGI-E66 för en anläggning där DGI-uppdraget inte täcker mätvärdenas giltighet besvaras med UTILTS-ERR med '
-                  'avvisningsorsak E50. Ett uppdrag som väntar på godkännande täcker inte giltigheten. Meddelandet hålls inte internt utan '
-                  'kvittens.')
-    d['forvantat_beteende'] = 'Positiv CONTRL och UTILTS-ERR med E50 för transaktionen; ingen intern hållning utan kvittens.'
-    d['testfall'] = ('Indata: 23-DGI-E66 där uppdraget saknas, har gått ut eller väntar på godkännande för perioden; förväntat: UTILTS-ERR E50 '
+    d['regel'] = ('Mottaget 23-DGI-E66 för en anläggning där det inte finns något DGI-uppdrag (aktivt eller väntande) som täcker '
+                  'mätvärdenas period och giltighet besvaras med UTILTS-ERR med avvisningsorsak E50. Ett uppdrag som väntar på '
+                  'godkännande hanteras i G2-DGI-VANTANDE-HALLNING.')
+    d['forvantat_beteende'] = 'Positiv CONTRL och UTILTS-ERR med E50 för transaktionen.'
+    d['testfall'] = ('Indata: 23-DGI-E66 där uppdraget saknas eller har gått ut för perioden; förväntat: UTILTS-ERR E50 '
                      '(jämför AGT UTILTS UE1 och UE2: positiv CONTRL och negativt UTILTS).')
-    d['sakerhet_grund'] = ('Ägarbeslut G2-DGI-HOLD: E50 (förmedlat i uppdraget för matris v57 2026-12-11). Motsägelse M-06 stängd 2026-12-11. '
-                           'Att ett väntande uppdrag räknas som "täcker inte" är beslutets val mellan E50 och intern hållning i M-06. Se '
-                           'R-UTILTS-X-103, R-UTILTS-X-104, V29-UTILTS_AGT-UE1 och V29-UTILTS_AGT-UE2.')
+    d['sakerhet_grund'] = ('Ägarbeslut G2-DGI-HOLD: E50 när uppdraget varken täcker period eller giltighet (2026-12-11). Motsägelse M-06 '
+                           'stängd 2026-12-11. Se R-UTILTS-X-103, R-UTILTS-X-104, V29-UTILTS_AGT-UE1 och V29-UTILTS_AGT-UE2.')
     logg.ny(d, 'Ä-DGI', 'Ägarbeslutet G2-DGI-HOLD som rad.', 'DGI')
     nya.append(d)
+    v = tom_rad(mall, 'G2-DGI-VANTANDE-HALLNING')
+    v.update(sakerhet='BESLUT', typ='regel', meddelande='E66', citat_typ='beslut', roll='DGI tar emot', riktning='tar emot',
+             kalla_dokument='Ägarbeslut M-06 (2026-12-11)', kalla_sida='rattningsplan-2026-12-07/MOTSAGELSER.md, M-06',
+             kalla_citat='')
+    v['regel'] = ('Mottaget 23-DGI-E66 medan DGI-uppdraget för anläggningen väntar på godkännande hålls internt och avvisas inte. '
+                  'Blir uppdraget aktivt bearbetas mätserien; avslås uppdraget besvaras meddelandet med UTILTS-ERR E50.')
+    v['forvantat_beteende'] = ('Intern hållning utan avvisning så länge uppdraget väntar; därefter bearbetning (aktivt uppdrag) eller '
+                               'UTILTS-ERR E50 (avslaget uppdrag).')
+    v['testfall'] = ('Indata: 23-DGI-E66 med väntande uppdrag; förväntat: hålls, ingen UTILTS-ERR. Uppdraget aktiveras; förväntat: '
+                     'mätserien bearbetas. Uppdraget avslås; förväntat: UTILTS-ERR E50.')
+    v['sakerhet_grund'] = ('Ägarbeslut M-06 2026-12-11 (förmedlat av samordnaren efter två granskare): väntande uppdrag ger intern '
+                           'hållning, inte E50. Koden svarar i dag E50 direkt; rättas i ett eget kodsteg.')
+    logg.ny(v, 'Ä-DGI', 'Ägarbeslutet M-06 om väntande uppdrag som rad.', kalla=('Ägarbeslut M-06 (2026-12-11), förmedlat av samordnaren',
+            'Beslut utan citat: väntande uppdrag hålls internt; aktivt uppdrag ger bearbetning, avslaget ger E50.'))
+    nya.append(v)
 
     # Öppna frågor (M-08, varav E22)
     for rad_id, medd, ref, fraga in OPPNA:

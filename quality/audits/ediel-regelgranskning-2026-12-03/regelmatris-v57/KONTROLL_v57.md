@@ -28,16 +28,16 @@ Den låsta v56 (`regelmatris-v56-omg21-8c72e1f31b3e`) under `quality/sources/edi
 
 | Säkerhet | v56 | v57 | Skillnad |
 |---|---|---|---|
-| BESLUT | 76 | 79 | +3 |
+| BESLUT | 76 | 80 | +4 |
 | GRIDEX | 963 | 963 | +0 |
 | HÄRLEDD | 7600 | 7604 | +4 |
 | INFO | 4383 | 4383 | +0 |
 | KÄLLA | 31728 | 31761 | +33 |
 | LUCKA | 8 | 18 | +10 |
 | PROV | 5156 | 5156 | +0 |
-| **Summa** | **49914** | **49964** | **+50** |
+| **Summa** | **49914** | **49965** | **+51** |
 
-Nya rader: 50. Ändrade v56-rader: 14. Ändringsposter: 67.
+Nya rader: 51. Ändrade v56-rader: 14. Ändringsposter: 68.
 
 ## Ändrade rader per fynd
 
@@ -49,6 +49,6 @@ Nya rader: 50. Ändrade v56-rader: 14. Ändringsposter: 67.
 | M-04 | 5 | 8 | Källcitat ifyllda för Svk31 (S02) och P-29 (Z05H); E31, E40 och U-07-B71058C märkta som Gridex-krav. |
 | M-05 | 4 | 4 | Z02 fält 209: saknat fält ger ERC 41, fel innehåll ERC 42 (P §2.2 s. 17 och §3.3 s. 93); belägg i raderna. |
 | Ä-Z09B | 2 | 2 | Ägarbeslut (rättningsplanen steg 3, godkänd 2026-12-07): Z09B kräver månadsstart utom vid återställning och efter sen Z04. |
-| Ä-DGI | 1 | 1 | Ägarbeslut G2-DGI-HOLD (förmedlat 2026-12-11): E66 från DGI utan täckande uppdrag ger UTILTS-ERR E50. |
+| Ä-DGI | 2 | 2 | Ägarbeslut M-06 (2026-12-11): E66 från DGI utan uppdrag som täcker period och giltighet ger E50; väntande uppdrag ger intern hållning, därefter bearbetning eller E50. |
 | ÖPPEN | 9 | 9 | Frågor till Svk/Ediel (M-08, varav E22) som LUCKA-rader med frågetext; inga svar. |
 

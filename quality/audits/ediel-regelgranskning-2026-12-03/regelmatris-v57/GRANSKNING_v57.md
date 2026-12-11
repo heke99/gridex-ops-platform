@@ -1,6 +1,6 @@
 # Diffrapport regelmatris v56 → v57 (omgång 22)
 
-Skriven för hand 2026-12-11. Basen är den låsta v56 (`regelmatris-v56-omg21-8c72e1f31b3e`, `quality/sources/ediel-regelmatris-v56/`). Varje ändring har en post i `ANDRINGAR_v57.tsv` med fynd-id, fält, före, efter, motiv, källa och citat. v57 har 49 964 rader: 50 nya och 14 ändrade v56-rader (67 ändringsposter). Inga v56-rader är borttagna. Regelgeneratorn är inte körd mot v57 och `lib/ediel/rules` är oförändrad.
+Skriven för hand 2026-12-11. Basen är den låsta v56 (`regelmatris-v56-omg21-8c72e1f31b3e`, `quality/sources/ediel-regelmatris-v56/`). Varje ändring har en post i `ANDRINGAR_v57.tsv` med fynd-id, fält, före, efter, motiv, källa och citat. v57 har 49 965 rader: 51 nya och 14 ändrade v56-rader (68 ändringsposter). Inga v56-rader är borttagna. Regelgeneratorn är inte körd mot v57 och `lib/ediel/rules` är oförändrad.
 
 ## Källdokument och citatkontroll
 
@@ -17,7 +17,20 @@ Sidnumren i anvisningarna är tryckt sida ("Sida N av M"), som där är lika med
 
 Citatkontrollen gjordes med ett Python-skript i sessionens scratchpad. Skriptet är inte incheckat, eftersom källtexterna inte finns i repot. Det tog varje text inom `"…"` och `”…”` i de nya och ändrade delarna av `kalla_citat`, `sakerhet_grund` och `regel`, och i citatkolumnen i `ANDRINGAR_v57.tsv`. Varje sådan text söktes som delsträng i källtexterna. Blanktecken slogs ihop på båda sidor; inga andra normaliseringar gjordes. Källtexterna var de fyra dokumenten ovan, `RATTNINGSPLAN.md`, `MOTSAGELSER.md` på origin/main före ändringen, `lib/ediel/rules/frist/SISTAHAND-Z04A-FONSTER.ts`, `lib/ediel/rulebook/fieldMatrix.ts`, `bilagor/B1_UTILTS_25-A-5.md` och v56-raderna.
 
-**Utfall:** 263 citat prövade och 0 fel. Ett andra skript krävde dessutom att 41 citat av formen `<dokument> … s. N: "…"` finns i just det dokumentet och på just den sidan. Det gav också 0 fel.
+**Utfall (efter granskningen):** 262 citat prövade och 0 fel. **230 citat är verifierade mot originaldokumenten** (pdftotext av de fyra dokumenten ovan). **32 citat stöds bara av repotext eller tidigare matris**, inte av originalen. Av dem står 13 i radernas fält och 19 i citatkolumnen i `ANDRINGAR_v57.tsv`. Det är 8 olika texter:
+
+| Text (förkortad) | Stöd | Rader |
+|---|---|---|
+| "ogiltig registerstruktur" | `lib/ediel/rulebook/fieldMatrix.ts`, MOTSAGELSER.md | `sakerhet_grund` i `FK-PF-Z02L-209`, `FK-PF-Z02LK-209`, `FK-P27-PF-Z02L-209`, `FK-P27-PF-Z02LK-209` |
+| "Från 2027-07-01 används Z04A (CAV+Z26) bara när sistahandsleverantören tar över." | `SISTAHAND-Z04A-FONSTER.ts`, v56-raden | `sakerhet_grund` i `Z04A-BILAT-CLARIFICATION-FRAN-2027-07-01` |
+| "Avvisas med LI→Z07" | v56-raderna | `sakerhet_grund` i de tre `CTRL-APERAK-*` |
+| "Ägarbeslut 2026-12-11: ta emot båda, sänd Z07→LI." | MOTSAGELSER.md (origin/main) | `kalla_citat` i `M01-APERAK-RFF-ORDNING` och `-FRAGA`; ANDRINGAR för M-01 (5) |
+| "Rättnings- och byggplan (godkänd av ägaren 2026-12-07)" och "Månadsspärren för Z09B får undantag …" | RATTNINGSPLAN.md | `kalla_citat` i `R-ALLM-X-043-UNDANTAG`; ANDRINGAR för Ä-Z09B (4) |
+| "20261211000600 (G2-DGI-HOLD) ger E50 när uppdraget inte täcker giltigheten." | MOTSAGELSER.md (origin/main) | `kalla_citat` i `G2-DGI-HOLD-E50`; ANDRINGAR (1) |
+| "DUBBEL-LI; 327 som period → 40/109; …" | MOTSAGELSER.md (origin/main) | ANDRINGAR för åtta M08-rader |
+| "Det fastställer inte en generell 42/302 respektive 42/321." | v56-raden `E22` (ägarens svar) | ANDRINGAR för `M08-E22` |
+
+Dessa citat avser ägarbeslut, kod eller tidigare matris och är inte källcitat. Ett andra skript krävde att 41 citat av formen `<dokument> … s. N: "…"` finns i just det dokumentet och på just den sidan. Det gav 0 fel.
 
 ## Ändrade och nya rader
 
@@ -91,13 +104,13 @@ Avsnittet för aggregerade mätvärden (s. 61) har bara tabellen "Energimängd �
 - **Ny `R-ALLM-X-043-UNDANTAG` (BESLUT):** Z09B får bara gälla från den första i en kalendermånad, utom vid återställning av balansansvar och i fallet efter sen Z04. Källa: `RATTNINGSPLAN.md` (godkänd av ägaren 2026-12-07), steg 3: "Månadsspärren för Z09B får undantag för återställning och för fallet efter sen Z04 …".
 - **Ändrad `R-ALLM-X-043`:** `sakerhet_grund` hänvisar till undantagsraden.
 
-### Ägarbeslut G2-DGI-HOLD (1 ny)
+### Ägarbeslut M-06 / G2-DGI-HOLD (2 nya)
 
-**Ny `G2-DGI-HOLD-E50` (BESLUT):** mottaget 23-DGI-E66 där uppdraget inte täcker giltigheten ger UTILTS-ERR E50. Ett uppdrag som väntar på godkännande räknas som "täcker inte", och meddelandet hålls inte internt utan kvittens.
+Rättat efter två granskare. Beslut 2026-12-11.
 
-- Källa för E50: U 25.A-5 s. 131, "Felkoden används också för fallet att anläggningen är känd, men perioden är fel.", och s. 10.
-- Beslutet förmedlades i uppdraget 2026-12-11 och finns inte som text i repot.
-- Att ett väntande uppdrag räknas som "täcker inte" är beslutets val mellan de två alternativen i M-06. Granskaren bör bekräfta den läsningen.
+- **`G2-DGI-HOLD-E50` (BESLUT):** UTILTS-ERR E50 när inget DGI-uppdrag, varken aktivt eller väntande, täcker period och giltighet. Källa för E50: U 25.A-5 s. 131 och s. 10.
+- **`G2-DGI-VANTANDE-HALLNING` (BESLUT, 2026-12-11):** E66 som kommer medan uppdraget väntar på godkännande hålls internt och avvisas inte. Blir uppdraget aktivt bearbetas mätserien. Avslås det svarar vi med E50.
+- Koden svarar i dag med E50 direkt. Det rättas i ett eget kodsteg.
 
 ### Öppna frågor till Svk/Ediel (9 nya LUCKA-rader, ÖPPEN)
 

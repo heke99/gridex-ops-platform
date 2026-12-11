@@ -1,5 +1,5 @@
 {
- "versions_id": "regelmatris-v57-omg22-fc14b560d412",
+ "versions_id": "regelmatris-v57-omg22-7d8af7263091",
  "version": "regelmatris v57, omgång 22",
  "skapad": "2026-12-11",
  "last": true,
@@ -23,9 +23,9 @@
  },
  "filer": {
   "regler_v57.jsonl.gz": {
-   "sha256": "fc14b560d412ef79233f3002a4605b340818ca2ba172e4e5bc7a876bf7fce1fc",
-   "byte": 11146432,
-   "rader": 49964
+   "sha256": "7d8af7263091925ab63df8d8bc18f0304f088cc991b7c4b0a6343dc7fed50f84",
+   "byte": 11146659,
+   "rader": 49965
   },
   "regler_v57_utanfor.jsonl.gz": {
    "sha256": "66e711a0130ca81bee9369da0e3c47c1439e2601f6e460d0f112d8a0701228e5",
@@ -33,33 +33,33 @@
    "rader": 3991
   },
   "regler_v57_meta.json": {
-   "sha256": "940b5d2a6b27b9d57fef1c102adc5610f366efefe0d09a5bb91a9d4f3cf4df4e",
+   "sha256": "e06a7cc517764591a0fb010b1e01614fbd130a648f8b7357d29caf26c54a8b13",
    "byte": 1224
   },
   "ANDRINGAR_v57.tsv": {
-   "sha256": "1ae3b1d9f626c9c2f3134b2e24e7f06a763740cb1db8a8d2f7af00cb00ea074a",
-   "byte": 45063,
-   "rader": 67
+   "sha256": "f9cfc67acdbc0893acb0f230a62dd46e334dcbdb11eaac5ec7d4c6549612ebe3",
+   "byte": 45346,
+   "rader": 68
   },
   "KONTROLL_v57.md": {
-   "sha256": "04aaaf67d42302f472df824dcbd44a5b0e5c2679aa08dfb457df4dc5b9bd0166",
-   "byte": 3202
+   "sha256": "4eb54a802d12d910f1f1c0fc634f636e02c51ac1c0d29b2f87b4b91e2f3f4efd",
+   "byte": 3269
   },
   "README.md": {
-   "sha256": "d7a4e22e513ff51c72206428381e31d808acd713848638a21d03b4708dbcb803",
-   "byte": 3324
+   "sha256": "bacf6979489329085baba3861dcf0fd16faed42a8d96d0e303056c1e2a476a63",
+   "byte": 3391
   },
   "GRANSKNING_v57.md": {
-   "sha256": "5333efbf738667add88bdcc2c3cc1abecee0ce9daa84af3dc68cbadcb1df7fc5",
-   "byte": 10470
+   "sha256": "a749f3eceb8435ea6102575e65d41894f199b03fd7e744bbd0a13cc8f66b160e",
+   "byte": 12056
   },
   "bygg_v57.py": {
    "sha256": "d5dd9a567172e955055f5e8369989b9f5cf1e05f97c705359e3da70443dd327d",
    "byte": 21235
   },
   "v57_rattelser.py": {
-   "sha256": "6a143e2646429f0ff392558d3fa0ec677e1532a3fef6452fb9d36fd1c6c9c427",
-   "byte": 32913
+   "sha256": "738ea338a34fc7423c2f4793f63e6bc7e30d6ccf1f9ace2c985a282cb469dc83",
+   "byte": 34366
   }
  },
  "kontroller": {
