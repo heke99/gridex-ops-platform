@@ -671,25 +671,37 @@ function generate({ root = ROOT, exportArg = null, overridesDir = OVERRIDES_DIR 
 
   // Den gamla fältkatalogens luckor (ägarbeslut 2026-12-10: matrisen vinner, katalogen fyller luckor).
   // Reglerna har säkerheten HÄRLEDD. Bara mot standardexporten: luckorna är räknade mot den
-  // låsta matrisen, inte mot en annan export. Regelmatris v57 har lagt in katalogens avvikande
-  // celler som egna rader med samma ID; där vinner matrisraden och katalogregeln genereras inte.
+  // låsta matrisen, inte mot en annan export.
+  // Regelmatris v57 har lagt in katalogens avvikande celler som egna rader med samma ID. Där
+  // vinner matrisraden (text, källa, säkerhet och alias), men fältkravet ändras inte: cellens
+  // katalogvärde (rdo) och matrisvärdet i läget logg (matrisRdo) följer med till matrisregeln,
+  // så att lib/ediel/rulebook/faltkrav.ts ger samma krav tills villkorsmotorn för D-fält följer med.
   const { katalogregler } = require('./generate-ediel-faltkatalog-v57.cjs')
   const katalogIMatrisen = []
-  const katalog = (standard ? katalogregler(root) : [])
-    .filter((regel) => {
-      if (!radIds.has(regel.id)) return true
+  const katalog = []
+  const matrisregelFor = new Map(regler.map((regel) => [regel.id, regel]))
+  for (const { perioder, ...regel } of standard ? katalogregler(root) : []) {
+    const matrisregel = matrisregelFor.get(regel.id)
+    if (matrisregel) {
+      const { falt, rdo, matrisRdo, semantik } = perioder[0].params
+      for (const period of matrisregel.perioder) {
+        if (period.params?.falt !== falt) fel.push(`katalogregeln ${regel.id}: matrisraden har fält ${period.params?.falt}, katalogen ${falt}`)
+        period.params = canonical({ ...period.params, rdo, ...(matrisRdo ? { matrisRdo } : {}), ...(semantik ? { semantik } : {}) })
+        period.lage = 'logg'
+      }
       katalogIMatrisen.push(regel.id)
-      return false
-    })
-    .map(({ perioder, ...regel }) =>
-    canonical({
-      ...regel,
-      namn: format.standardNamn(regel.scope.meddelanden[0], '', perioder[0].params.falt, regel.beskrivning),
-      vidFel: format.STANDARD_VIDFEL,
-      utvardering: { typ: 'matrisrad' },
-      perioder: perioder.map(({ dokument, ...p }) => ({ ...p, kalla: format.genereradKalla(p.matrisId[0], dokument, kallaInfo) })),
-    }),
-  )
+      continue
+    }
+    katalog.push(
+      canonical({
+        ...regel,
+        namn: format.standardNamn(regel.scope.meddelanden[0], '', perioder[0].params.falt, regel.beskrivning),
+        vidFel: format.STANDARD_VIDFEL,
+        utvardering: { typ: 'matrisrad' },
+        perioder: perioder.map(({ dokument, ...p }) => ({ ...p, kalla: format.genereradKalla(p.matrisId[0], dokument, kallaInfo) })),
+      }),
+    )
+  }
   for (const regel of katalog) if (regler.some((r) => r.id === regel.id)) fel.push(`katalogregeln ${regel.id} krockar med en matrisregel`)
   regler.push(...katalog)
   regler.sort(byId)
