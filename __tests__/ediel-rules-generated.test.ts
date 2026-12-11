@@ -166,7 +166,11 @@ describe('generatorn mot incheckat (scripts/generate-ediel-rules.cjs)', () => {
   })
 })
 
-describe('urval, sammanslagning och ID-schema', () => {
+// Every generator.generate() call transpiles and loads all handwritten rule files to
+// find their matrix IDs (scripts/generate-ediel-rules.cjs handskrivnaMatrisrader); the
+// rule tree grew to 136 files in steg 6-13. Locally 0.2-0.7 s per test, but under the
+// coverage E2E run two tests with 3-4 generate() calls exceeded vitest's default 5 s.
+describe('urval, sammanslagning och ID-schema', { timeout: 60_000 }, () => {
   const X26 = rad({ id: 'P26-X-01', befintligt_id: 'P26-X-01', flik: 'PRODAT per undertyp', rad: 10, utgava: '26.A r4', giltig_fran: '2026-04-01', giltig_till: '2027-03-31' })
   const X27 = rad({ id: 'P27-X-01', befintligt_id: 'P27-X-01', flik: 'PRODAT 27A per undertyp', rad: 11, utgava: '27.A r1', giltig_fran: '2027-04-01', kalla_dokument: 'P 27.A r1' })
 
@@ -253,7 +257,7 @@ describe('urval, sammanslagning och ID-schema', () => {
   })
 })
 
-describe('overrides', () => {
+describe('overrides', { timeout: 60_000 }, () => {
   const rader = [rad({ id: 'O-1', befintligt_id: 'O-1', rad: 1 }), rad({ id: 'O-2', befintligt_id: 'O-2', rad: 2, regel: 'Annan' })]
 
   it.each([
