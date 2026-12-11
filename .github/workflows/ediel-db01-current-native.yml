@@ -1552,7 +1552,16 @@ jobs:
            {'path': 'supabase/migrations/20261208550000_supplier_switch_power_of_attorney_send_gate.sql',
             'sha256': '89c115404523f7850ca7cb5cbdf20c442413653c83b199aa2cb09d7d591ed5fa'},
            {'path': 'supabase/migrations/20261208560000_swedish_identity_normalisation_and_web_poa_provisioning.sql',
-            'sha256': '7a5e52b5edb5033593631a14f86f1f8c25c7562710dd4569eeb57a72d91ed6f9'}]
+            'sha256': '7a5e52b5edb5033593631a14f86f1f8c25c7562710dd4569eeb57a72d91ed6f9'},
+           # Train PR #1362 (0d15cf19), approved under the DB01 ownership mandate: the duplicate-response SG3 per object
+           # (require_wire_v1), the Z14 holiday shift (mutate_v1 and the new shift_due_to_business_day_v1) and TF-15
+           # (mutate_before_requested_method_original_v1, require_binding_v1) change four writer definitions and add one.
+           {'path': 'supabase/migrations/20261212200100_ediel_duplicate_103_object_groups.sql',
+            'sha256': '61b62c677834549297eb36243fe9149eb0be1add35178760c800b10873f8d366'},
+           {'path': 'supabase/migrations/20261212300100_ediel_z14_watch_holiday_shift.sql',
+            'sha256': '6e1262e88073ff1b3c9254a9e78448e4a6f80cffa0c92f79b986160d8fe034e9'},
+           {'path': 'supabase/migrations/20261212300300_ediel_method_watch_later_of_receipt_and_validity.sql',
+            'sha256': '5311e3ac2f34e20976c91cad71f0ccb616ec29c4b12ee46fa40b8937cb929481'}]
 
           def apply_qualified_dependencies(specs):
               for spec in specs:
