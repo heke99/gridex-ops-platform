@@ -125,8 +125,9 @@ async function processExplicitNonBillingOutcome(params: {
   // initial canonical decision (runtimeDecision), before the one runtime evaluation.
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: params.message, canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority,
-    // Steg 8: one UTILTS runtime per message. The initial decision's own sealed
-    // runtime is reused; a copied decision or changed original runs it afresh.
+    // Steg 8: one UTILTS runtime per message. A deferred initial decision has no
+    // runtime, so this is its one evaluation; a retained non-deferred decision's
+    // own sealed runtime is reused; a copied decision or changed original runs it afresh.
     runtime: takeInitialUtiltsRuntime({ decision: params.canonicalDecision, message: params.message, policy })
       ?? runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
@@ -263,7 +264,10 @@ export async function processInboundUtiltsMessageByCanonicalPolicy(params: {
   if(!message.company_id) throw new Error('UTILTS-meddelandet saknar tenantkoppling.')
   await assertEdielTenantActor({companyId:message.company_id,actorUserId,permission:'metering.write'})
 
-  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy)
+  // Steg 8 (PR-E): a decision resolved here defers its UTILTS runtime; the actual
+  // metering or the non-billing path evaluates once and finalizes it in this
+  // invocation. A retained decision from the caller's own invocation is used as given.
+  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy,{deferRuntime:true})
   if (await holdCanonicalEvidenceGateBlocked({actorUserId,message,initialDecision})) {
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
   }

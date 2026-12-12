@@ -40,10 +40,11 @@ import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest
 import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { processInboundUtiltsMessageByCanonicalPolicy } from '@/lib/ediel/flows/utiltsInboundPolicyProcessor'
+import { resolveCanonicalRuntimeDecisionWithRegistry } from '@/lib/ediel/core/runtimeDecision'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
 import { matchMeteringPointIdByIdentifier, matchSiteAndCustomerForMeteringPoint } from '@/lib/ediel/matching'
 import { qualifyNextDurableE66 } from '@/lib/inbound-mail/qualifyDurableE66'
-import { resetUtiltsRuntimeInvocationCounts, runUtiltsRuntimeForMessage, utiltsE66Sg11FormatReviewRequired, utiltsGuideCandidateInvocationCount, utiltsRuntimeInvocationCount } from '@/lib/ediel/utiltsEngine'
+import { resetUtiltsRuntimeInvocationCounts, runUtiltsRuntimeForMessage, utiltsE66Sg11FormatReviewCandidate, utiltsE66Sg11FormatReviewRequired, utiltsGuideCandidateInvocationCount, utiltsRuntimeInvocationCount } from '@/lib/ediel/utiltsEngine'
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const LEASE = '33333333-3333-4333-8333-333333333333'
@@ -163,10 +164,11 @@ async function viaDurable(message: EdielMessageRow, state = 'qualified') {
   return utiltsRuntimeInvocationCount(message.id)
 }
 
-// One evaluation in the initial canonical decision plus the authoritative final
-// pass. Matching reads the pure fact projection, and the final pass applies the
-// SG11 review itself (was 3 with the flag on). Lower these as passes are removed.
-const BUDGET = { sg11Off: 2, sg11On: 2, sg11HeldOn: 2 } as const
+// Steg 8 (PR-E): the inbound UTILTS pipeline defers the initial decision's
+// evaluation, so one invocation evaluates once: the final pass on the matched
+// message, or for an SG11-held source the reviewed pass on the unmatched source
+// (was 2: initial decision plus final pass; 3 with the flag on before that).
+const BUDGET = { sg11Off: 1, sg11On: 1, sg11HeldOn: 1 } as const
 
 describe('steg 8: UTILTS runtime evaluations per inbound invocation (ratchet)', () => {
   it.each([
@@ -214,10 +216,11 @@ describe('steg 8: UTILTS runtime evaluations per inbound invocation (ratchet)', 
 
 // Static ratchet: production call sites of the full runtime in the inbound flow
 // and core layers. Adding one needs an explicit budget decision here.
-// flows: the SG11-held review evaluation and the final evaluation in the
-// data-request path (mutually exclusive per invocation), plus the non-billing
-// outcome processor's fallback.
-const PRODUCTION_CALL_SITES = { 'lib/ediel/flows': 3, 'lib/ediel/core': 3 } as const
+// flows: the data-request path's single evaluator (SG11 review of the unmatched
+// source or the final evaluation of the matched message), plus the non-billing
+// outcome processor's one evaluation. core: the non-deferred registry decision,
+// its synchronous fallback and the guide-only candidate pass.
+const PRODUCTION_CALL_SITES = { 'lib/ediel/flows': 2, 'lib/ediel/core': 3 } as const
 function callSites(directory: string): number {
   let total = 0
   for (const entry of readdirSync(directory)) {
@@ -374,5 +377,85 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
     }
     expect(observed[1]).toEqual(observed[0])
     expect(observed[0]).toEqual(E66_REGEL_MATNING)
+  })
+})
+
+// Steg 8 (PR-E): the deferred initial decision gives one evaluation per inbound
+// invocation on every path; a hold decided before the evaluation needs none.
+const RECEIPT_UNAVAILABLE = 'UTILTS_E66_REGISTRATION_RECEIPT_UNAVAILABLE'
+const SG11_CANDIDATE_NOT_HELD = 2
+const RETAINED_ASSESSMENT = 2
+describe('steg 8 PR-E: one UTILTS runtime evaluation per inbound invocation on every path', () => {
+  it.each(['', '1'])('an E66 request review evaluates once (SG11 flag "%s")', async flag => {
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', flag)
+    expect(await viaDispatcher(unknownReferenceE66())).toBe(1)
+  })
+
+  it('an SG11 hold on the direct path evaluates once, on the unmatched source, with the review applied', async () => {
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '1')
+    const message = sg11E66()
+    const outcome = await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: (io.get.mockResolvedValue(message), message.id) })
+    expect(outcome).toMatchObject({ internalReviewRequired: true, ackIds: [] })
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(1)
+    expectNoMatchingReads()
+  })
+
+  it.each([
+    ['a corrupt sent E73 row', () => { sentE73Override = () => ({ data: { requestedFrom: 'corrupt', requestedUntil: null }, error: null }) }, 'ediel_sent_e73_period_invalid'],
+    ['a transient DB error in matching', () => { vi.mocked(matchMeteringPointIdByIdentifier).mockRejectedValueOnce(new Error('transient_db_error')) }, 'transient_db_error'],
+  ] as const)('%s with the flag off fails before any evaluation', async (_label, fault, error) => {
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '')
+    fault()
+    const message = sg11E66(); io.get.mockResolvedValue(message)
+    await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })).rejects.toThrow(error)
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(0)
+    expect(io.ack).not.toHaveBeenCalled(); expect(io.link).not.toHaveBeenCalled()
+  })
+
+  it('an E66 without a qualified registration receipt is held before any evaluation', async () => {
+    const message = e66()
+    ;(message.execution_context_snapshot as { receivedUtiltsContext: { capturedAt: string } }).receivedUtiltsContext.capturedAt = 'not-a-receipt-time'
+    io.get.mockResolvedValue(message)
+    const outcome = await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(outcome).toMatchObject({ matchedDataRequest: null, ackIds: [], internalReviewRequired: true })
+    expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ reason: RECEIPT_UNAVAILABLE, manualReviewRequired: true }) }))
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(0)
+    expect(io.ack).not.toHaveBeenCalled(); expect(io.link).not.toHaveBeenCalled(); expect(io.meter).not.toHaveBeenCalled()
+  })
+
+  it('a second invocation for the same source evaluates afresh: no decision is reused across invocations (M-06)', async () => {
+    const message = e66()
+    expect(await viaDispatcher(message)).toBe(1)
+    expect(await viaDispatcher(message)).toBe(2)
+  })
+
+  // The generic receive pipeline persists its own initial canonical assessment
+  // (its response plan drives the gated ACK fallback) and hands that retained
+  // decision over; the flow reuses it and adds only the final evaluation.
+  it('a retained non-deferred decision of the caller is reused: its evaluation plus the final one', async () => {
+    const message = e66(); io.get.mockResolvedValue(message)
+    const retained = await resolveCanonicalRuntimeDecisionWithRegistry(message, { actorUserId: UTILTS_FIXTURE_ACTOR })
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(1)
+    await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: retained, canonicalPolicy: retained.policy })
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(RETAINED_ASSESSMENT)
+    expect(ackSequence()).toEqual(['CONTRL:positive', 'APERAK:positive'])
+  })
+
+  // The one remaining exception, ratcheted: an SG11 candidate whose reviewed
+  // evaluation of the unmatched source does not hold it (here a header-rejected
+  // source) still needs the final evaluation of the matched message. The hold
+  // must be decided before any matching read, and the matched message's object
+  // checks genuinely differ. It was 2 before as well (initial plus final pass).
+  it('an SG11 candidate the review does not hold (header rejection) evaluates twice (ratcheted exception)', async () => {
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '1')
+    const base = energyHandoffMessage('2026-10-01'); base.sender_ediel_id = '91100'; base.receiver_ediel_id = '21660'
+    base.raw_payload = recountEdifactUnt(base.raw_payload!.replace("MKS+23+E02::260'", "MKS+23+E99::260'")
+      .replace("QTY+136:500'", "QTY+136:500'\nQTY+135:3'\nDTM+597:202607010000:203'"))
+    const message = declaredTestSource(base); io.get.mockResolvedValue(message)
+    expect(utiltsE66Sg11FormatReviewCandidate(message, resolveCanonicalMessagePolicy(message)!)).toBe(true)
+    await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(ackSequence()).toEqual(['CONTRL:positive', 'APERAK:negative'])
+    expect(io.rpc.mock.calls.some(([, args]) => args?.p_transactions?.operation === 'hold_sg11_format_review')).toBe(false)
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(SG11_CANDIDATE_NOT_HELD)
   })
 })

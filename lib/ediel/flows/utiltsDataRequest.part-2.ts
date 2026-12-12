@@ -146,8 +146,10 @@ export async function processInboundUtiltsMessage(params: {
   // Matching/permission logic uses a parse-only fact projection. The one final ACK
   // decision runs after canonical business matching, because live/test must use the
   // same production rule: object identity/processability is validated before
-  // period/observation-count checks.
-  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy)
+  // period/observation-count checks. Steg 8 (PR-E): a decision resolved here defers
+  // its runtime, so this invocation evaluates the source once, below. A retained
+  // decision from the caller's own invocation is used as given.
+  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy,{deferRuntime:true})
   if (await holdCanonicalEvidenceGateBlocked({actorUserId,message,initialDecision})) {
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
   }
@@ -160,15 +162,20 @@ export async function processInboundUtiltsMessage(params: {
   // G2-S02-AVTAL / G2-UTILTS-DOKID-UNIK: the logg-rule prefetches are made once, in the
   // initial canonical decision (runtimeDecision), before the one runtime evaluation.
   // Steg 8: the SG11 hold is decided on the unmatched source before any matching,
-  // E73 or permission read, as before. The initial decision's own runtime is the
-  // same unreviewed evaluation of this source, so the decision needs no new
-  // evaluation; only a held source is evaluated again (with the review applied)
-  // to record its sealed final decision. A non-held source gets exactly one
-  // final evaluation, on the business-matched message.
+  // E73 or permission read, as before. With a deferred decision (PR-E) the one
+  // evaluation of an SG11 candidate is the reviewed evaluation of the unmatched
+  // source; a held source records its sealed final decision from it. A retained
+  // non-deferred decision's own runtime still answers the question without a new
+  // evaluation. A non-held source gets one final evaluation, on the matched message.
+  // The single evaluator of this path: the SG11 review of the unmatched source
+  // and the final evaluation of the matched message are mutually exclusive per
+  // invocation, except for an SG11 candidate the review does not hold (below).
+  const evaluate = (source: EdielMessageRow, holdSg11FormatReview?: true) =>
+    runUtiltsRuntimeForMessage(source, { canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority, ...(holdSg11FormatReview ? { holdSg11FormatReview } : {}) })
   if (process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1' && utiltsE66Sg11FormatReviewCandidate(message, canonicalPolicy)) {
     const initialRuntime = takeInitialUtiltsRuntime({ decision: initialDecision, message, policy: canonicalPolicy })
     if (!initialRuntime || utiltsE66Sg11FormatReviewRequired(message, initialRuntime, canonicalPolicy)) {
-      const reviewed = runUtiltsRuntimeForMessage(message, { canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority, holdSg11FormatReview: true })
+      const reviewed = evaluate(message, true)
       if (reviewed.validation.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)) {
         return await holdE66Sg11FormatReview({ actorUserId, message, initialDecision, runtime: reviewed,
           holdDurable: params.holdDurableE66Sg11FormatReview })
@@ -231,7 +238,7 @@ export async function processInboundUtiltsMessage(params: {
         : permissionProbeMessage.business_match_status,
   }
 
-  const finalRuntime = runUtiltsRuntimeForMessage(runtimeSourceMessage, { canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority })
+  const finalRuntime = evaluate(runtimeSourceMessage)
   // The source link is stored only after the SG11 hold decision and before effects.
   if (!classifyMixed) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
 
