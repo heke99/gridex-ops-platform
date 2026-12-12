@@ -36,6 +36,9 @@
 // customer (no row text with the marker, no link to A's customer id). As a
 // positive control, the same registry search for B's own marker does list B's
 // customer, so an empty A result cannot come from a broken or empty page.
+// Both searches pass flag=test_customers: tenant registries hide is_test_data
+// rows by default (lib/customers/getCustomers.ts), which would make the A check
+// pass without ever reaching the tenant filter.
 import { test, expect } from '@playwright/test'
 
 const env = (name) => String(process.env[name] || '').trim()
@@ -123,7 +126,7 @@ test.describe('ADM-06 tenant B admin requesting tenant A ids', () => {
   }
 
   test('registry search for the tenant A marker shows no tenant A customer', async ({ page }) => {
-    await page.goto(`/admin/customers?q=${encodeURIComponent(markerA)}`, { waitUntil: 'domcontentloaded' })
+    await page.goto(`/admin/customers?q=${encodeURIComponent(markerA)}&flag=test_customers`, { waitUntil: 'domcontentloaded' })
     await page.waitForLoadState('networkidle').catch(() => undefined)
     // The query itself is echoed in the search field, so assert on result rows and links instead of the whole page.
     expect(await page.locator(`a[href*="${customerA}"]`).count()).toBe(0)
@@ -132,7 +135,7 @@ test.describe('ADM-06 tenant B admin requesting tenant A ids', () => {
   })
 
   test('positive control: registry search for the tenant B marker lists tenant B\'s own customer', async ({ page }) => {
-    await page.goto(`/admin/customers?q=${encodeURIComponent(markerB)}`, { waitUntil: 'domcontentloaded' })
+    await page.goto(`/admin/customers?q=${encodeURIComponent(markerB)}&flag=test_customers`, { waitUntil: 'domcontentloaded' })
     await page.waitForLoadState('networkidle').catch(() => undefined)
     expect(new URL(page.url()).pathname, 'registry must render for the tenant B admin').toBe('/admin/customers')
     await expect(page.locator(`a[href="/admin/customers/${customerB}"]`).first()).toBeVisible()
