@@ -984,7 +984,7 @@ function canonicalE66PersistenceTransactions(facts: UtiltsRuntimeFacts): Array<R
   })
 }
 
-function applyCanonicalE66PersistencePayload(result: UtiltsRuntimeResult): UtiltsRuntimeResult {
+function applyCanonicalE66PersistencePayload<T extends Pick<UtiltsRuntimeResult, 'facts' | 'normalizedPayload'>>(result: T): T {
   if (String(result.facts.messageCode ?? '').trim().toUpperCase() !== 'E66') return result
 
   const timezone = parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(result.facts))
@@ -1017,11 +1017,8 @@ function applyCanonicalE66PersistencePayload(result: UtiltsRuntimeResult): Utilt
   }
 }
 
-function runUtiltsRuntimeForMessageCore(
-  message: EdielMessageRow,
-  options?: UtiltsRuntimeReferenceOptions,
-): UtiltsRuntimeResult {
-  let canonicalPolicy = options?.canonicalPolicy
+/** A retained policy must be this source's own UTILTS processability policy. */
+function assertRetainedUtiltsPolicyContext(message: EdielMessageRow, canonicalPolicy: CanonicalEdielPolicy | undefined): void {
   if (canonicalPolicy && (
     canonicalPolicy.family !== 'UTILTS'
     || (Boolean(message.message_code) && canonicalPolicy.code !== message.message_code)
@@ -1030,38 +1027,111 @@ function runUtiltsRuntimeForMessageCore(
   )) {
     throw new Error('utilts_runtime_policy_context_mismatch')
   }
+}
+
+/** Recheck source/time coherence with the retained explicit instants. This
+ * never selects a guide or substitutes the processing/replay clock. */
+function assertRetainedUtiltsTimeContext(message: EdielMessageRow, canonicalPolicy: CanonicalEdielPolicy | undefined): void {
+  if (!canonicalPolicy?.timeAnchors) return
+  const retained = canonicalPolicy.timeAnchors
+  try {
+    if (!retained.admissionAt) throw new Error('utilts_runtime_policy_time_context_mismatch')
+    const expected = resolveEdielMessageTimeAnchors(message, undefined, { admissionAt: retained.admissionAt, replayAt: retained.replayAt ?? undefined })
+    const fields = [...Object.keys(expected).filter(key => key !== 'admissionSource'), 'value', 'format', 'originalOffset', 'timeBasis', 'qualifier']
+    if (canonicalPolicy.referenceDate !== expected.admissionDate
+      || (retained.admissionSource === 'local_ingress' && retained.admissionAt !== expected.localIngressAt)
+      || JSON.stringify(retained, fields) !== JSON.stringify(expected, fields)) {
+      throw new Error('utilts_runtime_policy_time_context_mismatch')
+    }
+  } catch {
+    // Our own incoherent decision has no national field-error authority.
+    throw new Error('utilts_runtime_policy_time_context_mismatch')
+  }
+}
+
+function utiltsRuntimeSyntaxIssues(message: EdielMessageRow): UtiltsValidationIssue[] {
+  try {
+    const syntax = validateEdifactSyntax(message)
+    if (syntax.grammarQualification === 'unavailable') throw new Error('ediel_unsm_directory_source_unavailable')
+    return syntax.issues
+      .filter(issue => issue.code !== 'syntax_check_failed' && issue.code !== 'message_failed')
+      .map(issue => ({ ...issue, kind: 'syntax', edielErrorCode: '7' }))
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== 'edifact_dangling_release_character') throw error
+    return [{severity:'error',kind:'syntax',code:'edifact_dangling_release_character',title:'Ogiltig EDIFACT-release',
+      description:'Den fysiska källan slutar med ett release-tecken utan efterföljande tecken.',edielErrorCode:'7'}]
+  }
+}
+
+function parseSyntaxRejectedUtiltsFacts(message: EdielMessageRow): UtiltsRuntimeFacts {
+  try {
+    return parseUtiltsRuntimeFacts(message.raw_payload ?? '')
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== 'edifact_dangling_release_character') throw error
+    // Undecodable input has no AST, IDE, business identity or addressable
+    // envelope evidence. It still has a typed syntax rejection; downstream
+    // response admission must independently resolve the original envelope.
+    return {messageFamily:'UTILTS',messageCode:null,transactionReference:null,externalReference:null,applicationReference:null,
+      senderEdielId:null,receiverEdielId:null,rawSegments:[],parsedPayload:{},messageReference:null,messageVersion:null,
+      documentReference:null,interchangeReference:null,market:null,stage:null,senderRole:null,receiverRole:null,subordinateRole:null,
+      meterPointId:null,gridAreaId:null,transactionId:null,deliveryPeriodRaw:null,deliveryPeriodStart:null,deliveryPeriodEnd:null,
+      registrationTime:null,resolution:null,transactionReason:null,unit:null,quantities:[],transactions:[],references:[],isUtiltsErr:false}
+  }
+}
+
+export type UtiltsRuntimeFactProjection = {
+  facts: UtiltsRuntimeFacts
+  normalizedPayload: Record<string, unknown>
+  /** The physical header guide rejects the DTM+735 offset (UTILTS_TIMEZONE_INVALID). */
+  timezoneInvalid: boolean
+}
+
+/** Steg 8: the parsed facts and normalized payload of one received source,
+ * exactly as runUtiltsRuntimeForMessage returns them for the same source and
+ * retained policy, without running guide/functional validation. Pure: it is
+ * not counted as a runtime evaluation, grants no ACK/effect decision and
+ * seals no runtime owner. Business matching reads it before the one final
+ * evaluation. */
+export function projectUtiltsRuntimeFacts(
+  message: EdielMessageRow,
+  options?: { canonicalPolicy?: CanonicalEdielPolicy },
+): UtiltsRuntimeFactProjection {
+  // The same fail-closed retained-policy checks as the runtime, in the same
+  // order, so an incoherent decision stops before any matching or linking.
+  const policy = options?.canonicalPolicy
+  assertRetainedUtiltsPolicyContext(message, policy)
+  if (utiltsRuntimeSyntaxIssues(message).some(issue => issue.severity === 'error')) {
+    const facts = parseSyntaxRejectedUtiltsFacts(message)
+    return { facts, normalizedPayload: normalizeUtiltsRuntimePayload(facts, message), timezoneInvalid: false }
+  }
+  assertRetainedUtiltsTimeContext(message, policy)
+  const facts = parseUtiltsRuntimeFacts(message.raw_payload ?? '')
+  const projected = { facts, normalizedPayload: normalizeUtiltsRuntimePayload(facts, runtimeValidationMessage(message)) }
+  const timezoneInvalid = resolveUtiltsHeaderGuideIssues(message, facts.messageCode)
+    .some(issue => issue.code === 'UTILTS_TIMEZONE_INVALID')
+  // The runtime returns before the E66 persistence projection when a retained
+  // (time-anchored) policy finds no qualified registration receipt.
+  const receiptUnavailable = Boolean(policy?.timeAnchors) && facts.messageCode === 'E66'
+    && hasUnavailableE66RegistrationReceipt(message, policy ?? null)
+  if (receiptUnavailable) return { ...projected, timezoneInvalid }
+  const { normalizedPayload } = applyCanonicalE66PersistencePayload(projected)
+  return { facts, normalizedPayload, timezoneInvalid }
+}
+
+function runUtiltsRuntimeForMessageCore(
+  message: EdielMessageRow,
+  options?: UtiltsRuntimeReferenceOptions,
+): UtiltsRuntimeResult {
+  let canonicalPolicy = options?.canonicalPolicy
+  assertRetainedUtiltsPolicyContext(message, canonicalPolicy)
   // The selected processability profile is part of the decision. Matching may
   // enrich tenant/object facts, but must not choose a new guide at receipt time.
   const validationMessage = runtimeValidationMessage(message)
   // Cached persistence status is not physical syntax evidence on replay. Use
   // the existing wire validator before either guide or functional execution.
-  let syntaxIssues: UtiltsValidationIssue[]
-  try {
-    const syntax = validateEdifactSyntax(message)
-    if (syntax.grammarQualification === 'unavailable') throw new Error('ediel_unsm_directory_source_unavailable')
-    syntaxIssues = syntax.issues
-      .filter(issue => issue.code !== 'syntax_check_failed' && issue.code !== 'message_failed')
-      .map(issue => ({ ...issue, kind: 'syntax', edielErrorCode: '7' }))
-  } catch (error) {
-    if (!(error instanceof Error) || error.message !== 'edifact_dangling_release_character') throw error
-    syntaxIssues = [{severity:'error',kind:'syntax',code:'edifact_dangling_release_character',title:'Ogiltig EDIFACT-release',
-      description:'Den fysiska källan slutar med ett release-tecken utan efterföljande tecken.',edielErrorCode:'7'}]
-  }
+  const syntaxIssues = utiltsRuntimeSyntaxIssues(message)
   if (syntaxIssues.some(issue => issue.severity === 'error')) {
-    let facts: UtiltsRuntimeFacts
-    try {
-      facts = parseUtiltsRuntimeFacts(message.raw_payload ?? '')
-    } catch (error) {
-      if (!(error instanceof Error) || error.message !== 'edifact_dangling_release_character') throw error
-      // Undecodable input has no AST, IDE, business identity or addressable
-      // envelope evidence. It still has a typed syntax rejection; downstream
-      // response admission must independently resolve the original envelope.
-      facts = {messageFamily:'UTILTS',messageCode:null,transactionReference:null,externalReference:null,applicationReference:null,
-        senderEdielId:null,receiverEdielId:null,rawSegments:[],parsedPayload:{},messageReference:null,messageVersion:null,
-        documentReference:null,interchangeReference:null,market:null,stage:null,senderRole:null,receiverRole:null,subordinateRole:null,
-        meterPointId:null,gridAreaId:null,transactionId:null,deliveryPeriodRaw:null,deliveryPeriodStart:null,deliveryPeriodEnd:null,
-        registrationTime:null,resolution:null,transactionReason:null,unit:null,quantities:[],transactions:[],references:[],isUtiltsErr:false}
-    }
+    const facts = parseSyntaxRejectedUtiltsFacts(message)
     const validation = rebuildValidation(syntaxIssues)
     return {
       facts,
@@ -1073,24 +1143,7 @@ function runUtiltsRuntimeForMessageCore(
       ackPlan: decideUtiltsRuntimeAckPlan({ message, facts, validation }),
     }
   }
-  if (canonicalPolicy?.timeAnchors) {
-    const retained = canonicalPolicy.timeAnchors
-    // Recheck source/time coherence with the retained explicit instants. This
-    // never selects a guide or substitutes the processing/replay clock.
-    try {
-      if (!retained.admissionAt) throw new Error('utilts_runtime_policy_time_context_mismatch')
-      const expected = resolveEdielMessageTimeAnchors(message, undefined, { admissionAt: retained.admissionAt, replayAt: retained.replayAt ?? undefined })
-      const fields = [...Object.keys(expected).filter(key => key !== 'admissionSource'), 'value', 'format', 'originalOffset', 'timeBasis', 'qualifier']
-      if (canonicalPolicy.referenceDate !== expected.admissionDate
-        || (retained.admissionSource === 'local_ingress' && retained.admissionAt !== expected.localIngressAt)
-        || JSON.stringify(retained, fields) !== JSON.stringify(expected, fields)) {
-        throw new Error('utilts_runtime_policy_time_context_mismatch')
-      }
-    } catch {
-      // Our own incoherent decision has no national field-error authority.
-      throw new Error('utilts_runtime_policy_time_context_mismatch')
-    }
-  }
+  assertRetainedUtiltsTimeContext(message, canonicalPolicy)
   // Shared admission selects one complete source guide package. Candidate
   // passes always carry an explicit policy, so this default path cannot recurse.
   const sourceGuideIssues = s02SourceGuideHeaderIssues(message, canonicalPolicy, options)

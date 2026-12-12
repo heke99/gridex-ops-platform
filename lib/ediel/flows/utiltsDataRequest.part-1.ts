@@ -3,7 +3,7 @@ import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 
 
 
-import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
+import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments, type UtiltsRuntimeFactProjection, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
 import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
@@ -952,22 +952,33 @@ export function allUtiltsTransactionMeteringPointsMatched(matches: readonly Util
 
 export type SentE73Period = {from: string; until: string}
 
-function readE66DeliveryPeriods(runtime: UtiltsRuntimeResult) {
-  if (runtime.validation.issues.some(issue => issue.code === 'UTILTS_TIMEZONE_INVALID')) return null
-  const timezone = parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(runtime.facts))
-  if (!timezone || runtime.facts.transactions.length === 0) return null
+/** Matching reads only parsed facts and the header timezone verdict: the pure
+ * fact projection, or (compatibility) a full runtime result for the source. */
+type UtiltsMatchingFacts = Pick<UtiltsRuntimeFactProjection, 'facts' | 'timezoneInvalid'>
 
-  const periods = runtime.facts.transactions.flatMap(transaction => {
+function utiltsMatchingFacts(source: UtiltsRuntimeFactProjection | UtiltsRuntimeResult): UtiltsMatchingFacts {
+  return 'timezoneInvalid' in source ? source : {
+    facts: source.facts,
+    timezoneInvalid: source.validation.issues.some(issue => issue.code === 'UTILTS_TIMEZONE_INVALID'),
+  }
+}
+
+function readE66DeliveryPeriods(source: UtiltsMatchingFacts) {
+  if (source.timezoneInvalid) return null
+  const timezone = parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(source.facts))
+  if (!timezone || source.facts.transactions.length === 0) return null
+
+  const periods = source.facts.transactions.flatMap(transaction => {
     if (transaction.deliveryPeriodFormat !== '719') return []
     const start = localEdifactDateTimeToUtc(transaction.deliveryPeriodStart, timezone)
     const end = localEdifactDateTimeToUtc(transaction.deliveryPeriodEnd, timezone)
     return start && end && start < end ? [{start, end}] : []
   })
-  return periods.length===runtime.facts.transactions.length ? periods : null
+  return periods.length===source.facts.transactions.length ? periods : null
 }
 
 async function readE66RequestPeriodMatch(
-  runtime: UtiltsRuntimeResult,
+  runtime: UtiltsMatchingFacts,
   request: GridOwnerDataRequestRow,
   message: EdielMessageRow,
   actorUserId: string,
@@ -1035,14 +1046,25 @@ function readOriginalE66RequestReferences(message: EdielMessageRow) {
   }))]
 }
 
-export async function linkInboundUtiltsMessageCanonically(params: {
+export type InboundUtiltsCanonicalLinks = {
+  meteringPointId: string | null
+  siteAndCustomer: Awaited<ReturnType<typeof matchSiteAndCustomerForMeteringPoint>>
+  matchedDataRequest: GridOwnerDataRequestRow | null
+  requestReview: E66RequestCorrelationReview | null
+  sentRequestPeriod: SentE73Period | null
+}
+
+/** Read-only canonical business links for one received UTILTS source. Writes
+ * nothing; persistUtiltsSourceLink stores the result once the caller decides. */
+export async function readInboundUtiltsCanonicalLinks(params: {
   actorUserId: string
   message: EdielMessageRow
   transactionMatches?: readonly UtiltsTransactionMatch[]
-  provisionalRuntime?: UtiltsRuntimeResult
-  persistSourceLink?: boolean
-}) {
-  const {message, provisionalRuntime} = params
+  /** Pure fact projection (projectUtiltsRuntimeFacts) or a runtime result. */
+  projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
+}): Promise<InboundUtiltsCanonicalLinks> {
+  const {message} = params
+  const provisionalRuntime = params.projection ? utiltsMatchingFacts(params.projection) : undefined
   const isE66 = provisionalRuntime?.facts.messageCode==='E66' && Boolean(message.company_id)
   const physicalMatches = params.transactionMatches?.filter(match => match.externalMeteringPointId) ?? []
   const physicalPoints = new Set(physicalMatches.map(match => match.meteringPointId))
@@ -1077,7 +1099,23 @@ export async function linkInboundUtiltsMessageCanonically(params: {
     periodFrom:sourcePeriod?.start ?? null,periodUntil:sourcePeriod?.end ?? null,
   } : null
 
-  if (params.persistSourceLink !== false) await linkEdielMessage({
+  return {
+    meteringPointId,
+    siteAndCustomer,
+    matchedDataRequest,
+    requestReview,
+    sentRequestPeriod: matchedDataRequest ? periodMatch?.sentPeriod ?? null : null,
+  }
+}
+
+/** Stores the canonical business links read by readInboundUtiltsCanonicalLinks. */
+export async function persistUtiltsSourceLink(params: {
+  actorUserId: string
+  message: EdielMessageRow
+  links: Partial<InboundUtiltsCanonicalLinks>
+}) {
+  const {siteAndCustomer, matchedDataRequest, meteringPointId} = params.links
+  await linkEdielMessage({
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     gridOwnerDataRequestId: matchedDataRequest?.id ?? null,
@@ -1087,12 +1125,19 @@ export async function linkInboundUtiltsMessageCanonically(params: {
     gridOwnerId: siteAndCustomer?.gridOwnerId ?? matchedDataRequest?.grid_owner_id ?? null,
     relatedMessageId: null,
   })
+}
 
-  return {
-    meteringPointId,
-    siteAndCustomer,
-    matchedDataRequest,
-    requestReview,
-    sentRequestPeriod: matchedDataRequest ? periodMatch?.sentPeriod ?? null : null,
-  }
+export async function linkInboundUtiltsMessageCanonically(params: {
+  actorUserId: string
+  message: EdielMessageRow
+  transactionMatches?: readonly UtiltsTransactionMatch[]
+  projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
+  persistSourceLink?: boolean
+}): Promise<InboundUtiltsCanonicalLinks> {
+  const links = await readInboundUtiltsCanonicalLinks({
+    actorUserId: params.actorUserId, message: params.message, transactionMatches: params.transactionMatches,
+    projection: params.projection,
+  })
+  if (params.persistSourceLink !== false) await persistUtiltsSourceLink({actorUserId: params.actorUserId, message: params.message, links})
+  return links
 }

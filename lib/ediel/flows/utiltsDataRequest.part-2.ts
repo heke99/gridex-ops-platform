@@ -172,7 +172,7 @@ export async function processInboundUtiltsMessage(params: {
     actorUserId,
     message,
     transactionMatches,
-    provisionalRuntime,
+    projection: provisionalRuntime,
     persistSourceLink: !classifyMixed,
   })
 
