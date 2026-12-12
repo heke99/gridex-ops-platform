@@ -5,6 +5,7 @@ import {coordinateEdielServicePermission} from './commands'
 import {createZ18TerminationTask} from './z18Trigger'
 import {prepareAndQueueServicePermissionZ13,prepareAndQueueServicePermissionZ18} from '@/lib/ediel/flows/prodatServicePermission'
 import {EDIEL_SERVICE_PURPOSE_MAX_LENGTH} from './limits'
+import {reprocessHeldDgiE66AfterAssignmentDecision} from './heldDgiE66Reprocess'
 const uuid=z.string().uuid(),version=z.number().int().positive().safe(),date=z.string().datetime({offset:true})
 const calendarDate=z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/).refine(value=>{const day=new Date(value+'T00:00:00Z');return Number.isFinite(day.getTime())&&day.toISOString().slice(0,10)===value})
 const texts=z.array(z.string().trim().min(1).max(100)).nonempty().max(4096).refine(v=>new Set(v).size===v.length,'Duplicerade scopevärden.')
@@ -35,11 +36,15 @@ export async function executeEdielServiceAdministration(input:{companyId:string;
  if(command.action==='end_assignment'){
   const ended=await coordinateEdielServicePermission({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId,command:'end_assignment'})
   if(ended.status==='market_termination_required')await createZ18TerminationTask({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,permissionId:ended.permissionId})
+  // M-06: avslaget uppdrag; hållna DGI-E66 bearbetas om och besvaras med UTILTS-ERR E50. Kastar aldrig.
+  await reprocessHeldDgiE66AfterAssignmentDecision({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,decision:'rejected'})
   return ended
  }
  const {data,error}=await supabaseService.rpc('ediel_service_administration_command_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_input:command})
  if(error)throw error
  if(!data||typeof data.status!=='string')throw new Error('ediel_service_administration_result_invalid')
+ // M-06: godkänt uppdrag; hållna DGI-E66 för samma täckning bearbetas om. Kastar aldrig.
+ if(command.action==='approve_assignment'&&data.status==='approved_waiting_permission')await reprocessHeldDgiE66AfterAssignmentDecision({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,decision:'approved'})
  return data
 }
 

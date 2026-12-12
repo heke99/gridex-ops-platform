@@ -98,6 +98,24 @@ describe('rättade avvisningar (läge aktiv)', () => {
       ...characteristic('Z04', 'Z04'), ['RFF', ['Z05', 'NET']], ['RFF', ['LI', 'CASE']], ud, it_], 'Z02'))
     expect(r.errors.filter(e => e.falt === '209')).toEqual([expect.objectContaining({ erc: '41' })])
   })
+  it('M-05 (regelmatris v57): saknat 209 i Z02 har koden för saknat värde (41), fel innehåll behåller formatkoden (42)', () => {
+    const z02 = (lin: Parts) => raw([...head(), lin, ['DTM', ['92', '202610010000', '203']], ...characteristic('Z13', 'Z22'),
+      ...characteristic('Z04', 'Z04'), ['RFF', ['Z05', 'NET']], ['RFF', ['LI', 'CASE']], ud, it_], 'Z02')
+    const falt209 = (wire: string) => {
+      const r = validate(wire)
+      return {
+        erc: r.errors.filter(e => e.falt === '209').map(e => e.erc),
+        issues: r.result.issues.filter(i => i.fieldPath?.includes('LIN') && i.blocking).map(i => ({ code: i.code, title: i.title })),
+      }
+    }
+    const saknas = falt209(z02(['LIN', '1', '', ['', '', '', '9']]))
+    expect(saknas.erc).toEqual(['41'])
+    expect(saknas.issues).toEqual([expect.objectContaining({ code: 'FIELD_MATRIX_REQUIRED_FIELD_MISSING' })])
+    expect(saknas.issues[0].title).not.toMatch(/ogiltig registerstruktur/)
+    const fel = falt209(z02(['LIN', '1', '', ['7'.repeat(26), '', '', '9']]))
+    expect(fel.erc).toEqual(['42'])
+    expect(fel.issues).toEqual([expect.objectContaining({ code: 'FIELD_MATRIX_FIELD_FORMAT_INVALID' })])
+  })
   it('G2-FELKOD-41-42: 223 i en oanvänd CAV-position i Z05 ger 41/223, inte 42', () => {
     const r = validate(raw([...head(), line('1', point, undefined, '9'), ['DTM', ['93', '202610010000', '203']], ['CCI', '', 'Z13'], ['CAV', ['', '', '', 'Z24']],
       ['RFF', ['Z05', 'NET']], ['RFF', ['LI', 'CASE']], ud, it_, brp], 'Z05'))
