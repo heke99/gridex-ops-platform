@@ -135,7 +135,8 @@ function fakeDb(tables: Record<string, Array<Record<string, unknown>>>, companyI
 }
 
 describe('certificate inventory', () => {
-  const tables = () => ({
+  type Rows = Record<string, Array<Record<string, unknown>>>
+  const tables = (): Rows => ({
     platform_actor_certificates: [
       { id: 'a1', ediel_id: '11111', environment: 'production', purpose: 'encryption', status: 'valid', fingerprint_sha256: 'ff', raw_certificate_pem: ldapPem },
       { id: 'a2', ediel_id: '22222', environment: 'test', purpose: 'encryption', status: 'expired', fingerprint_sha256: null, raw_certificate_pem: expiredPem },
