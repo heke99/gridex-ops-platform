@@ -44,21 +44,38 @@ type Manifest = {
 }
 
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest
-const lineCounts = new Map<string, number>()
-function lineCount(rel: string): number {
-  let count = lineCounts.get(rel)
-  if (count === undefined) {
-    count = readFileSync(path.join(root, rel), 'utf8').split('\n').length
-    lineCounts.set(rel, count)
+const fileLines = new Map<string, string[]>()
+function linesOf(rel: string): string[] {
+  let lines = fileLines.get(rel)
+  if (!lines) {
+    lines = readFileSync(path.join(root, rel), 'utf8').split('\n').map(line => line.trim().replace(/\s+/g, ' '))
+    fileLines.set(rel, lines)
   }
-  return count
+  return lines
+}
+const SNIPPET_WINDOW = 3
+
+/** Parses `path:line#snippet`; returns an error string, or null when the snippet is found within +/-3 lines. */
+function evidenceProblem(ref: string): string | null {
+  const match = /^([^#]+?):(\d+)#(.{6,})$/.exec(ref)
+  if (!match) return `malformed evidence ${ref}`
+  const [, file, lineText, snippet] = match
+  if (!existsSync(path.join(root, file))) return `missing file ${file}`
+  const lines = linesOf(file)
+  const line = Number(lineText)
+  if (line < 1 || line > lines.length) return `line out of range ${ref}`
+  for (let i = Math.max(0, line - 1 - SNIPPET_WINDOW); i <= Math.min(lines.length - 1, line - 1 + SNIPPET_WINDOW); i++) {
+    if (lines[i].includes(snippet)) return null
+  }
+  return `snippet not found near ${ref}`
 }
 
 let schemaTables: Set<string> | null = null
 function tablesInSchema(): Set<string> {
   if (!schemaTables) {
     const schema = readFileSync(path.join(root, 'supabase/schema.sql'), 'utf8')
-    schemaTables = new Set([...schema.matchAll(/^CREATE TABLE public\.([a-z_][a-z0-9_]*)\s*\(/gm)].map(m => m[1]))
+    schemaTables = new Set([...schema.matchAll(/^CREATE (?:TABLE|VIEW|MATERIALIZED VIEW) ([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\b/gm)]
+      .map(m => (m[1] === 'public' ? m[2] : `${m[1]}.${m[2]}`)))
   }
   return schemaTables
 }
@@ -113,18 +130,23 @@ describe('two-tenant isolation matrix manifest', () => {
     for (const table of manifest.fixtures.records_owned_by_tenant_a) expect(tables.has(table), table).toBe(true)
   })
 
-  it('grounds every row in at least one existing file:line', () => {
+  it('grounds every row in file:line#snippet evidence that still matches the code', () => {
+    const problems: string[] = []
     for (const row of manifest.rows) {
-      expect(row.evidence.length, row.id).toBeGreaterThan(0)
+      if (row.evidence.length === 0) problems.push(`${row.id}: no evidence`)
       for (const ref of row.evidence) {
-        const match = /^(.+):(\d+)$/.exec(ref)
-        expect(match, `${row.id} ${ref}`).not.toBeNull()
-        const [, file, line] = match as RegExpExecArray
-        expect(existsSync(path.join(root, file)), `${row.id} ${file}`).toBe(true)
-        const n = Number(line)
-        expect(n >= 1 && n <= lineCount(file), `${row.id} ${ref} out of range`).toBe(true)
+        const problem = evidenceProblem(ref)
+        if (problem) problems.push(`${row.id}: ${problem}`)
       }
     }
+    expect(problems).toEqual([])
+  })
+
+  it('rejects a snippet that is absent or outside the +/-3 line window', () => {
+    const ref = manifest.rows[0].evidence[0]
+    const [location] = ref.split('#')
+    expect(evidenceProblem(`${location}#this snippet does not exist anywhere`)).toMatch(/snippet not found/)
+    expect(evidenceProblem(location)).toMatch(/malformed/)
   })
 
   it('keeps coverage claims honest: COVERED/PARTIAL name existing tests, GAP names none', () => {
