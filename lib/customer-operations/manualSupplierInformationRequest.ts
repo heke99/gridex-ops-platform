@@ -6,7 +6,7 @@ import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/in
 import { findCurrentSupplierManualContact, readManualSupplierSendContext, MANUAL_SUPPLIER_INFORMATION_REQUEST_TYPE } from './manualGridOwnerSendGuards'
 import { hasExternallySendablePoa } from '@/lib/customers/poaReadiness'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
-import { ensurePoaPdfArchive, PoaArchiveChecksumMismatchError } from '@/lib/customers/poaDocuments'
+import { ensurePoaPdfArchive, PoaArchiveChecksumMismatchError, PoaArchiveOriginalReviewRequiredError } from '@/lib/customers/poaDocuments'
 import { poaMailEvidence, poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence'
 import { resolveManualOperationsMailbox } from '@/lib/email/manualOperationsMailbox'
 import { resolveManualRecipient } from './requestMissingFacilityInformationCore'
@@ -178,7 +178,7 @@ export async function queueManualSupplierInformationRequest(input: {
   let archive: Awaited<ReturnType<typeof ensurePoaPdfArchive>>
   try { archive = await ensurePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: String(poa.id) }) }
   catch (error) {
-    if (error instanceof PoaArchiveChecksumMismatchError) return documentEvidenceChanged()
+    if (error instanceof PoaArchiveChecksumMismatchError || error instanceof PoaArchiveOriginalReviewRequiredError) return documentEvidenceChanged()
     return fail('poa_document_archive_required', 'Fullmaktens godkända original kunde inte verifieras och arkiveras.')
   }
   const freshRequest = await tenantSelect(input.companyId, 'grid_owner_information_requests', '*')
