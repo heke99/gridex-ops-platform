@@ -18,13 +18,8 @@ concurrency:
 
 jobs:
   dependency-review:
-    name: Dependency review (PR gate)
+    name: Dependency review (PR gate, advisory until dependency graph enabled)
     if: github.event_name == 'pull_request'
-    # BLOCKED (SEC-PIPELINE-001): the dependency-graph compare API returns
-    # Forbidden until the owner enables Dependency graph in repo Settings >
-    # Code security. Remove continue-on-error once it is enabled so a high
-    # severity finding blocks the PR again.
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -35,10 +30,22 @@ jobs:
         with:
           persist-credentials: false
 
+      # BLOCKED (SEC-PIPELINE-001): the dependency-graph compare API returns
+      # Forbidden (403) until the owner enables Dependency graph in repo
+      # Settings > Code security. Until then this step is advisory: its failure
+      # leaves the job green and the next step emits a warning. Once enabled,
+      # remove continue-on-error and the warning step so a high-severity
+      # finding blocks the PR again.
       - name: Dependency review
+        id: dependency-review
+        continue-on-error: true
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+
+      - name: Warn when dependency review did not pass
+        if: steps.dependency-review.outcome == 'failure'
+        run: echo "::warning::Dependency review did not complete (likely dependency graph disabled, 403)"
 
   sbom-and-audit:
     name: SBOM and npm audit report

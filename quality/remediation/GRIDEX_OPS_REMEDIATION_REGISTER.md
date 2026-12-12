@@ -37,7 +37,7 @@ Remaining before `CODE_REMEDIATED`:
 - Full-history triage is pending. A tree scan gave 562 `generic-api-key` findings. After the sha256-evidence allowlist, 216 remain in 95 files, none reviewed yet: 32 are 64-hex values in migrations, tests and memory files, and the rest are 40-hex git SHAs, identifiers and test fixtures. The full-history scan stays report-only until they are triaged.
 
 - Triage the first scan results: CodeQL alerts, gitleaks history findings, and the npm audit artifact, which covers the 25 vulnerabilities `npm ci` reports. A local tree scan gives about 560 `generic-api-key` hits, mostly hash or manifest strings. Each one needs a verified-false-positive decision, never a broad allowlist.
-- Dependency review gate is BLOCKED. It needs Dependency graph turned on in repo Settings > Code security, which the owner must do. Until then the PR job reports `Forbidden` and runs with `continue-on-error: true`. Once the setting is on, remove `continue-on-error` from `.github/workflows/dependency-review.yml`.
+- Dependency review gate is BLOCKED. It needs Dependency graph turned on in repo Settings > Code security, which the owner must do. Until then the `dependency-review-action` step reports `Forbidden` and is advisory. It has `continue-on-error: true`, so the job stays green and a following step prints a `::warning::`. Once the setting is on, remove the step-level `continue-on-error` and the warning step from `.github/workflows/dependency-review.yml`.
 - Prove that each gate fails on purpose: a seeded CodeQL sink, a seeded fake secret, and a high-severity dependency in a throwaway PR.
 - Pin actions inside the protected, test-pinned workflows in a separate PR.
 
