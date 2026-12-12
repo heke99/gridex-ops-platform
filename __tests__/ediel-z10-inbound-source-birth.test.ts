@@ -12,6 +12,12 @@ import { actor, company, inboundReceptionBoundary, mailId, newId, oldId, parseId
 const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), catalog: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', () => ({ resolveCanonicalRulePack: io.catalog }))
+const syntaxCalls = vi.hoisted(() => ({ directions: [] as unknown[] }))
+vi.mock('@/lib/ediel/core/syntaxValidator', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/core/syntaxValidator')>()
+  return { ...actual, validateEdifactSyntax: (message: Parameters<typeof actual.validateEdifactSyntax>[0]) => {
+    syntaxCalls.directions.push(message.direction); return actual.validateEdifactSyntax(message) } }
+})
 
 // Retained mail is in test scope; put the actual UNB test indicator on the wire.
 const guideOrderedFixtureRaw = (...args: Parameters<typeof orderedFixture>) => orderedFixture(...args)
@@ -210,4 +216,10 @@ it('pins physical version, original bytes and retained clock while catalog selec
   release(evidence)
   expect(await pending).toBe(newId)
   expect(db.writes('ediel_messages')[0].payload).toMatchObject({ raw_payload: raw, message_version: 'E2SE6A', message_received_at: receivedAt })
+})
+
+it('validates the received Z10 original with the inbound grammar', async () => {
+  syntaxCalls.directions = []
+  expect(await resolveMeterChangeSourceBirthProfile({ applicationReference: '23-DDQ-PRODAT', environment: 'test', rawPayload: raw, receivedAt })).not.toBeNull()
+  expect(syntaxCalls.directions).toEqual(['inbound'])
 })

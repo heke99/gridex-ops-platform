@@ -44,6 +44,12 @@ function table(name: string) {
       return result}, maybeSingle: async () => read()}
   return q
 }
+const syntaxCalls = vi.hoisted(() => ({ directions: [] as unknown[] }))
+vi.mock('@/lib/ediel/core/syntaxValidator', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/core/syntaxValidator')>()
+  return {...actual, validateEdifactSyntax: (message: Parameters<typeof actual.validateEdifactSyntax>[0]) => {
+    syntaxCalls.directions.push(message.direction); return actual.validateEdifactSyntax(message) } }
+})
 vi.mock('@/lib/supabase/service', () => ({supabaseService: {from: (name: string) => table(name), rpc: async (name: string, args: Row) => {
   io.calls.push({name, args: structuredClone(args)})
   if (name === 'gridex_actor_has_company_permission') {
@@ -378,4 +384,10 @@ it.each(['actorless', 'healthy', 'invalid-birth', 'invalid-syntax', 'L'] as cons
   expect(io.calls).toEqual([])
   expect(io.sourceQueryFilters).toEqual([])
   expect(io.rows).toEqual(stored)
+})
+
+it('validates the received Z05 original with the inbound grammar', async () => {
+  syntaxCalls.directions = []
+  await loadReceivedZ05RejectedIdentityRejection(io.source, actor)
+  expect(syntaxCalls.directions).toEqual(['inbound'])
 })

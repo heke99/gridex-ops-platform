@@ -123,6 +123,18 @@ describe('E-FEL-MOTTAGARE-208 för UTILTS: NAD+MR, BGM 313 på meddelandenivå',
     expect(periodAt('UTILTS-MOTT-208-FEL-MOTTAGARE', AT).lage).toBe('logg')
   })
 
+  it('U A509: originalets underroll (NAD+DDQ) speglas efter NAD+MR, ogiltig roll utelämnas', () => {
+    const roles = (raw: string) => {
+      const plan = planFelMottagareAperak({ rawPayload: raw, tenantStatus: 'unassigned', legalReceiverUnknown: true, receivedAt: AT, interchangeReference: 'GXREF3', createdAt: new Date(AT) })
+      if (plan.status !== 'planned') throw new Error('planned')
+      const { parsed, seg } = wire(plan.rawPayload)
+      return seg('NAD').map(s => segmentComposite(s, 1, parsed.una)[0])
+    }
+    expect(roles(e66())).toEqual(['MS', 'MR', 'DDQ'])
+    expect(roles(e66().replace("NAD+DDQ'", "NAD+XXX'"))).toEqual(['MS', 'MR'])
+    expect(roles(e66().replace("NAD+DDQ'", ''))).toEqual(['MS', 'MR'])
+  })
+
   it('en UTILTS som ett bolag har, eller utan entydig NAD+MR, får inget svar', () => {
     const status = (raw: string, unknown: boolean) => planFelMottagareAperak({ rawPayload: raw, tenantStatus: 'unassigned', legalReceiverUnknown: unknown, receivedAt: AT, interchangeReference: 'X' }).status
     expect(status(e66(), false)).toBe('not_applicable')

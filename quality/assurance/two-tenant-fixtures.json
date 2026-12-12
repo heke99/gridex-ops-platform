@@ -757,8 +757,8 @@
    "table": "communication_logs",
    "expected": "empty",
    "evidence": [
-    "supabase/schema.sql:229227#CREATE POLICY communication_logs_tenant_read ON public.commu",
-    "supabase/schema.sql:77690#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
+    "supabase/schema.sql:229296#CREATE POLICY communication_logs_tenant_read ON public.commu",
+    "supabase/schema.sql:77699#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -871,8 +871,8 @@
    "table": "audit_logs",
    "expected": "empty",
    "evidence": [
-    "supabase/schema.sql:228693#CREATE POLICY audit_log_technical_platform_read ON public.au",
-    "supabase/schema.sql:228711#CREATE POLICY audit_logs_company_less_platform_admin_read ON"
+    "supabase/schema.sql:228762#CREATE POLICY audit_log_technical_platform_read ON public.au",
+    "supabase/schema.sql:228780#CREATE POLICY audit_logs_company_less_platform_admin_read ON"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -891,7 +891,7 @@
    "table": "audit_logs",
    "expected": "deny_403",
    "evidence": [
-    "supabase/schema.sql:241082#CREATE POLICY tenant_lifecycle_delete_guard ON public.audit_"
+    "supabase/schema.sql:241175#CREATE POLICY tenant_lifecycle_delete_guard ON public.audit_"
    ],
    "coverage": "GAP",
    "tests": [],
@@ -1232,7 +1232,7 @@
    "table": "company_memberships",
    "expected": "deny_403",
    "evidence": [
-    "supabase/schema.sql:77690#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
+    "supabase/schema.sql:77699#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
    ],
    "coverage": "PARTIAL",
    "tests": [
