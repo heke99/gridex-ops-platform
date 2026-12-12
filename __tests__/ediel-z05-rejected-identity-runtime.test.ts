@@ -255,3 +255,13 @@ it.each(['refused', 'capture-refused', 'ready'] as const)('public ingress %s enf
   expect(io.writes.some(write => write.port.startsWith('table:') && write.port !== 'table:ediel_messages')).toBe(false)
   expect({source: io.source, rows: io.rows}).toEqual(before)
 })
+
+it('the protected 209 rejection keeps the non-enumerable Z05H rule log measurement of its base decision', async () => {
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(io.source, {actorUserId: actor})
+  expect(decision.applicationDecision).toBe('rejected')
+  expect(hasReceivedZ05RejectedIdentityRejection(decision, io.source, actor)).toBe(true)
+  expect(decision.prodatRegelMatning).toEqual({bedomda: ['PRODAT-MOTT-Z05H-FALTFEL'], underkanda: [{ruleId: 'PRODAT-MOTT-Z05H-FALTFEL', vidFel: 'ERC 42'}]})
+  expect(Object.keys(decision)).not.toContain('prodatRegelMatning')
+  expect(JSON.stringify(decision)).not.toContain('prodatRegelMatning')
+  expect(response(decision)).not.toBeNull()
+})

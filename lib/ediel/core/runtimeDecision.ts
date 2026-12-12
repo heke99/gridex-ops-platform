@@ -971,7 +971,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
         const sourceRule=errors[0].prodatFieldDiagnostic!.sourceRule
         const result=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',
           applicationDecision:'rejected',functionalDecision:'not_applicable',responsePlan,issues:base.issues,
-          sourceRules:[...base.sourceRules,sourceRule],decisionTrace:[...base.decisionTrace,
+          prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,sourceRule],decisionTrace:[...base.decisionTrace,
             'Skyddad negativ originalmottagning; ingen operativ policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
         result.validationReport.fieldRuleSource='physical_common_header_rejection_only'
         if(ownReceivedProdatHeaderRejection(result,message,actor,token))return result
@@ -981,6 +981,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   const rejectedIdentity = await resolveReceivedZ05RejectedIdentityRuntime(message,base,receivedReportingActorUserId)
   if(rejectedIdentity){
     const {decision,facet}=rejectedIdentity
+    // Den skyddade avvisningen byggs utan bas-beslutet; logg-mätningen följer den.
+    attachProdatRegelMatning(decision,base.prodatRegelMatning)
     if(!hasReceivedZ05RejectedIdentityRejection(decision,message,receivedReportingActorUserId))return base
     initialProdatResponseOwners.set(decision,{
       sourceIdentity:prodatResponseSourceIdentity(message),
@@ -1038,7 +1040,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
           const result=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',
             applicationDecision:'rejected',functionalDecision:'not_applicable',responsePlan,issues,
             prodatRegisterValidation:structural.evidence,prodatProcessingDisposition:registerFindings.disposition,
-            sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:210'],decisionTrace:[...base.decisionTrace,'Skyddad R210-avvisning; ingen operativ A-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
+            prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:210'],decisionTrace:[...base.decisionTrace,'Skyddad R210-avvisning; ingen operativ A-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
           result.validationReport.rulePackEvidence={profileKey:witness.profileKey,messageProfileId:witness.messageProfileId,
             rulePackId:witness.rulePackId,sourceHash:witness.sourceHash,version:witness.version,snapshot:witness.snapshot}
           result.validationReport.fieldRuleSource='physical_R210_rejection_only'
@@ -1068,7 +1070,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
             title:item.title,description:item.description,source:'validateProdatRegisterPolicy',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText}))]
           const result=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',
             applicationDecision:'rejected',functionalDecision:'not_applicable',responsePlan,issues,prodatRegisterValidation:structural.evidence,
-            prodatProcessingDisposition:registerFindings.disposition,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:258'],
+            prodatProcessingDisposition:registerFindings.disposition,prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:258'],
             decisionTrace:[...base.decisionTrace,'Skyddad fysisk 258-avvisning; ingen operativ H-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
           result.validationReport.rulePackEvidence={profileKey:witness.profileKey,messageProfileId:witness.messageProfileId,
             rulePackId:witness.rulePackId,sourceHash:witness.sourceHash,version:witness.version,snapshot:witness.snapshot}
@@ -1098,7 +1100,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
             issues:[...base.issues,...observed.observations.map(item=>issue({layer:'application',severity:item.severity,code:item.code,
               title:item.title,description:item.description,source:'PRODAT26A:§2.2:Z04:required',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText}))],
             prodatRegisterValidation:structural.evidence,prodatProcessingDisposition:findings.disposition,
-            sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:210/260/226'],
+            prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:210/260/226'],
             decisionTrace:[...base.decisionTrace,'Skyddad avvisning av egna obligatoriska H-fält; ingen operativ H-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
           result.validationReport.rulePackEvidence={profileKey:witness.profileKey,messageProfileId:witness.messageProfileId,rulePackId:witness.rulePackId,
             sourceHash:witness.sourceHash,version:witness.version,snapshot:witness.snapshot}
@@ -1128,7 +1130,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
             issues:[...base.issues,...observed.observations.map(item=>issue({layer:'application',severity:item.severity,code:item.code,
               title:item.title,description:item.description,source:'PRODAT26A:§2.2:Z04:structural',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText}))],
             prodatRegisterValidation:structural.evidence,prodatProcessingDisposition:findings.disposition,
-            sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:209/314'],
+            prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:209/314'],
             decisionTrace:[...base.decisionTrace,'Skyddad avvisning av eget strukturfält i H-originalet; ingen operativ H-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
           result.validationReport.rulePackEvidence={profileKey:witness.profileKey,messageProfileId:witness.messageProfileId,rulePackId:witness.rulePackId,
             sourceHash:witness.sourceHash,version:witness.version,snapshot:witness.snapshot}
@@ -1226,6 +1228,9 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       fieldRuleSource: 'canonical_policy',
     }
     const resolved={ ...base, sourceRules, decisionTrace, validationReport }
+    // Spridningen tappar den icke-uppräkningsbara logg-mätningen (även mottagen Z02 med
+    // tillgänglig adresskälla och Z04H med bilateral förmåga); den följer det slutliga beslutet.
+    attachProdatRegelMatning(resolved,base.prodatRegelMatning)
     if(selectedPolicy.family==='PRODAT'){const facet=buildReceivedProdatResponseValidation(message,resolved);if(facet)initialProdatResponseOwners.set(resolved,{sourceIdentity:prodatResponseSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),facet})}
     if(selectedPolicy.family==='PRODAT'&&base.syntaxDecision==='accepted'&&base.prodatApplicationValidation&&message.raw_payload){
       const facet=bindReceivedProdatApplicationObjects({...base.prodatApplicationValidation,sourcePayloadHash:evidenceHash(message.raw_payload)},message.raw_payload)
@@ -1286,6 +1291,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       decisionTrace,
       validationReport,
     }
+    attachProdatRegelMatning(held,base.prodatRegelMatning)
     if(description.startsWith('canonical_source_direction_not_allowed:'))evidenceGateBlockedDecisions.add(held)
     if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted'&&base.utiltsTransactionValidation
       &&base.utiltsTransactionValidation.transactions.every(transaction=>transaction.disposition!=='accepted')) {
