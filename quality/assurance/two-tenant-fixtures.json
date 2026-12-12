@@ -169,9 +169,12 @@
    "evidence": [
     "app/admin/customers/page.part-2.tsx:26#const context = await requireAdminPageKeyAccess('customers.l"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-admin-customer-list.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real page over a local adapter returns only company B rows; counts bound to company B."
   },
   {
    "id": "CUS-04",
@@ -242,9 +245,12 @@
    "evidence": [
     "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.customers AS RESTRICTIVE"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "medium"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-rls-delete-guards.test.ts"
+   ],
+   "risk": "medium",
+   "note": "Outcome is 0 rows deleted (RLS), not a 403."
   },
   {
    "id": "CON-01",
@@ -421,9 +427,12 @@
     "app/admin/billing/invoices/[id]/page.tsx:80#const detail = await getInvoiceReviewDetail({ companyId, inv",
     "app/admin/billing/invoices/[id]/page.tsx:102#invoice.company_id === companyId && detail.item.company_id ="
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-admin-detail-pages.test.ts"
+   ],
+   "risk": "high",
+   "note": "Page throws PGRST116 (error page, not a 404); no tenant A data rendered."
   },
   {
    "id": "INV-05",
@@ -476,9 +485,12 @@
    "evidence": [
     "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_invoices AS RESTRICTIVE"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "medium"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-rls-delete-guards.test.ts"
+   ],
+   "risk": "medium",
+   "note": "Outcome is 0 rows deleted (RLS), not a 403."
   },
   {
    "id": "CAS-01",
@@ -752,9 +764,12 @@
     "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:150#const { companyId } = await loadCustomerTenantContext(custom",
     "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:75#.eq('company_id', scope.companyId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-admin-detail-pages.test.ts"
+   ],
+   "risk": "high",
+   "note": "Page throws an access error (error page, not a 404); only customers is read."
   },
   {
    "id": "COM-02",
@@ -905,9 +920,12 @@
    "evidence": [
     "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.audit_"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "medium"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-rls-delete-guards.test.ts"
+   ],
+   "risk": "medium",
+   "note": "Outcome is 0 rows deleted (RLS), not a 403."
   },
   {
    "id": "EDI-01",
@@ -1102,9 +1120,12 @@
     "lib/partner-api/core.ts:141#const result = await requireIntegrationApiAccess(request, sc",
     "lib/integrations/apiAuth.ts:512#export async function requireIntegrationApiAccess("
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "medium"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-partner-anon.test.ts"
+   ],
+   "risk": "medium",
+   "note": "Anonymous requests only; unknown-token/wrong-secret not tested (private credential SQL absent from the schema export)."
   },
   {
    "id": "PAR-05",
@@ -1280,7 +1301,7 @@
    "coverage": "GAP",
    "tests": [],
    "risk": "critical",
-   "note": "No browser E2E logs in as tenant B and crawls tenant A ids; e2e/browser/zero-admin-crawler.spec.mjs is single-tenant."
+   "note": "Spec e2e/assurance/two-tenant-cross-access.spec.mjs exists but is skipped without TWO_TENANT_E2E_* and has never run against a live stack."
   },
   {
    "id": "PAR-08",
@@ -1580,9 +1601,12 @@
     "app/api/v1/customer/me/route.ts:28#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/me/route.ts:45#portal_identity: publicPortalIdentity(context.client.company"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "medium"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-me.test.ts"
+   ],
+   "risk": "medium",
+   "note": "API-key authentication stubbed; lookups and resolve_portal_customer_identity_v1 bound to company B."
   },
   {
    "id": "CUS-11",
@@ -1817,8 +1841,10 @@
    "evidence": [
     "app/api/admin/ediel/supplier-contacts/export/route.ts:14#await requirePlatformAdminAccess()"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-platform-admin-exports.test.ts"
+   ],
    "risk": "medium",
    "note": "Platform-only market actor data."
   },
@@ -1834,8 +1860,10 @@
    "evidence": [
     "app/api/admin/ediel/route-readiness/export/route.ts:14#await requirePlatformAdminAccess()"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-platform-admin-exports.test.ts"
+   ],
    "risk": "medium"
   },
   {
@@ -1875,10 +1903,12 @@
     "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:11#await requirePlatformAdminAccess()",
     "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:13#const pkg = await buildActorTestingEvidencePackage(companyId"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-platform-admin-exports.test.ts"
+   ],
    "risk": "high",
-   "note": "Platform-admin only; companyId path param is then trusted (acceptable for platform scope)."
+   "note": "Evidence builder stubbed. Platform-admin only; companyId path param is then trusted (acceptable for platform scope)."
   },
   {
    "id": "ADM-15",
@@ -1893,9 +1923,12 @@
     "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:17#await requirePlatformAdminAccess()",
     "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:19#const pkg = await buildActorTestingEvidencePackage(companyId"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-platform-admin-exports.test.ts"
+   ],
+   "risk": "high",
+   "note": "Evidence builder stubbed."
   },
   {
    "id": "ADM-16",
@@ -2231,10 +2264,12 @@
     "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:11#await requirePlatformAdminAccess()",
     "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:13#const pkg = await buildActorTestingEvidencePackage(companyId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-platform-admin-exports.test.ts"
+   ],
    "risk": "high",
-   "note": "Same guard as ADM-14/15: platform-admin only."
+   "note": "Evidence builder stubbed. Same guard as ADM-14/15: platform-admin only."
   },
   {
    "id": "EDI-20",
