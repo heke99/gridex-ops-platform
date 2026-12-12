@@ -95,6 +95,7 @@ const portfolioReads = () => io.rpc.filter(call => call.name.startsWith('gridex_
 describe('ADM-09 white-label portfolio export', () => {
   it('returns 404 to a platform B admin naming its own platform and a company of platform A', async () => {
     const response = await exportAs(userB, platformB, companyA)
+    expect(await response.clone().json()).toEqual({ error: 'Bolaget tillhör inte plattformen.' })
     expect(response.status).toBe(404)
     expect(response.headers.get('content-disposition')).toBeNull()
     expect(portfolioReads()).toEqual([])
@@ -197,15 +198,20 @@ describe('White-label portfolio selection and CSV', () => {
     expect(await response.text()).toContain(`bolag;2026-11;${platformB};${companyB};Vindkraft;`)
   })
 
-  it('exports all 1,000 returned companies when the exact total agrees', async () => {
-    io.platformCompanies[platformA] = Array.from({ length: 1000 }, (_, index) =>
+  it.each([1_000, 1_001, 10_000])('exports all %i returned companies when the exact total agrees', async (n) => {
+    io.platformCompanies[platformA] = Array.from({ length: n }, (_, index) =>
       `10000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
     )
     const response = await exportAs(userA, platformA)
 
     expect(response.status).toBe(200)
     const rows = (await response.text()).split('\n')
-    expect(rows.filter(row => row.startsWith('bolag;'))).toHaveLength(1000)
+    expect(rows.filter(row => row.startsWith('bolag;'))).toHaveLength(n)
+    expect(rows).toHaveLength(n + 2)
+    expect(rows.slice(1, -1).map(row => row.split(';')[3]).sort()).toEqual([...io.platformCompanies[platformA]].sort())
+    const total = rows.at(-1)?.split(';')
+    expect(total?.[5]).toBe(String(n * 23))
+    expect(total?.[15]).toBe(String(n * 31_000))
     expect(rows.at(-1)).toContain('plattform_total;2026-11;')
   })
 

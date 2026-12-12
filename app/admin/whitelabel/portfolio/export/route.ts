@@ -10,7 +10,8 @@ export async function GET(request: NextRequest) {
   const scope = await resolveWhiteLabelPortfolio(request.nextUrl.searchParams)
   if (scope.state !== 'ready') {
     const status = scope.state === 'invalid' ? 400 : scope.state === 'incomplete' ? 503 : 404
-    return NextResponse.json({ error: scope.message }, { status })
+    const error = scope.state === 'stale_company' ? 'Bolaget tillhör inte plattformen.' : scope.message
+    return NextResponse.json({ error }, { status })
   }
 
   const { from, month, platform, selected, tenants } = scope
