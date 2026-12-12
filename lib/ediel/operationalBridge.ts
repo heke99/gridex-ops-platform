@@ -6,6 +6,7 @@ import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { processInboundAckMessage } from '@/lib/ediel/flows/inboundAckProcessing'
 import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest'
 import { recordInboundBusinessDecision } from '@/lib/ediel/inboundBusinessDecision'
+import { readUtiltsFinalDecision, withUtiltsFinalDecision } from '@/lib/ediel/flows/utiltsFinalDecisionResult'
 
 type SimpleSwitchLike = {
   id: string
@@ -178,17 +179,18 @@ export async function processEdielOperationalMessage(params: {
   }
 
   if (message.message_family === 'UTILTS') {
-    await processInboundUtiltsMessage({
+    const utilts = await processInboundUtiltsMessage({
       actorUserId: params.actorUserId,
       edielMessageId: message.id,
       testCaseCode: params.testCaseCode ?? null,
     })
-    return {
+    // Steg 8 (PR-F): the operator caller reads this invocation's final decision.
+    return withUtiltsFinalDecision({
       messageId: message.id,
-      kind: 'inbound_utilts',
+      kind: 'inbound_utilts' as const,
       processed: true,
       summary: 'Inbound UTILTS processades mot mätvärden/billing-underlay-flödet.',
-    }
+    }, readUtiltsFinalDecision(utilts))
   }
 
   await createEdielMessageEvent({

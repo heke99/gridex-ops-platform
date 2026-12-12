@@ -14,6 +14,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { processEdielOperationalMessage } from '@/lib/ediel/operationalBridge'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { AutomationAlreadyRunningError, acquireAutomationLock, releaseAutomationLock } from '@/lib/automation/locks'
+import { readUtiltsFinalDecision } from '@/lib/ediel/flows/utiltsFinalDecisionResult'
 
 export const DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE = 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL'
 const PAGE_SIZE = 200
@@ -78,6 +79,20 @@ export async function withHeldDgiE66Claim<T>(input: { companyId: string; message
   } finally {
     await releaseAutomationLock(lock).catch(() => console.error('[held-dgi-e66] claim_release_failed', { companyId: input.companyId }))
   }
+}
+
+/**
+ * Steg 8 (PR-F): läser slutbeslutet från den färska utvärderingen under claimet (samma anrop)
+ * i stället för att utvärdera eller läsa om. Hålls E66 fortfarande i väntan på godkännande
+ * skrivs en notering. Inget beslut återanvänds mellan anrop (M-06). Kastar aldrig.
+ */
+export async function noteHeldDgiE66StillPendingFromFinalDecision(input: { actorUserId: string; edielMessageId: string; result: unknown; phase: string }): Promise<boolean> {
+  const decision = readUtiltsFinalDecision(input.result)
+  if (!decision?.issues.some((issue) => issue.code === DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE)) return false
+  await createEdielMessageEvent({ actorUserId: input.actorUserId, edielMessageId: input.edielMessageId, eventType: 'manual_note', eventStatus: 'info',
+    message: 'Den hållna DGI-E66 bearbetades under sitt claim men hålls fortfarande i väntan på uppdragets godkännande (M-06).',
+    payload: { phase: input.phase, source: 'final_decision', issue: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE } }).catch(() => null)
+  return true
 }
 
 /** Om meddelandet hålls i väntan på uppdragets godkännande (M-06). */
@@ -173,7 +188,9 @@ export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
               .eq('id', message.id).maybeSingle()
             if (currentError) throw new Error('held_dgi_e66_reread_failed')
             if (!current || !heldDgiE66CoveredByAssignment(current as HeldMessage, assignment)) return 'settled' as const
-            await processEdielOperationalMessage({ actorUserId: input.actorUserId, edielMessageId: message.id })
+            const processed = await processEdielOperationalMessage({ actorUserId: input.actorUserId, edielMessageId: message.id })
+            await noteHeldDgiE66StillPendingFromFinalDecision({ actorUserId: input.actorUserId, edielMessageId: message.id, result: processed,
+              phase: 'dgi_e66_assignment_decision_reprocess_still_pending' })
             return 'processed' as const
           } })
           if (!claim.claimed) claimedElsewhere.push(message.id)

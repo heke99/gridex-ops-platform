@@ -8,6 +8,7 @@ import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPo
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
 import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
+import { withUtiltsFinalDecision } from './utiltsFinalDecisionResult'
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { resolveUtiltsInboundBusinessOutcome } from '@/lib/ediel/utilts/inboundBusinessOutcome'
 import {
@@ -140,7 +141,7 @@ async function processExplicitNonBillingOutcome(params: {
       message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
   // Logg-utfallen sparas per bolag (ediel_rule_log_measurements). Sparandet kastar aldrig och styr inget.
   await recordRuntimeRuleLog(params.message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: dokumentIdMatning })
-  await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})
+  const { decision: finalDecision } = await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})
   // Test-centre fixtures apply only to a verified test run; production keeps the canonical plan.
   const ackPlan = structuralQualification.hasInternalReview || structuralQualification.hasNationalMismatch
     ? runtime.ackPlan : await resolveCertifiedUtiltsAckPlan({ runtime, message: params.message, testCaseCode: runtimeTestCaseCode })
@@ -230,7 +231,7 @@ async function processExplicitNonBillingOutcome(params: {
     },
   })
 
-  return {
+  return withUtiltsFinalDecision({
     message: updated,
     matchedDataRequest: null,
     ackIds,
@@ -239,7 +240,7 @@ async function processExplicitNonBillingOutcome(params: {
     ingestedMeterValueId: null,
     ingestedMeterValueIds: [],
     billingUnderlayId: null,
-  }
+  }, finalDecision)
 }
 
 /**

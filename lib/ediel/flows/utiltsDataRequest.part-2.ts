@@ -11,6 +11,7 @@ import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66Techni
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
+import { withUtiltsFinalDecision } from './utiltsFinalDecisionResult'
 import { E66_INVALID_REGISTRATION_DATE_ISSUE, projectUtiltsRuntimeFacts, runUtiltsRuntimeForMessage, utiltsE66Sg11FormatReviewCandidate, utiltsE66Sg11FormatReviewRequired } from '@/lib/ediel/utiltsEngine'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import { readReceivedStructuralSources } from '@/lib/ediel/utilts/receivedStructuralSources'
@@ -75,9 +76,10 @@ async function holdE66Sg11FormatReview(input: {
   initialDecision: CanonicalRuntimeDecision
   runtime: ReturnType<typeof runUtiltsRuntimeForMessage>
   holdDurable?: () => Promise<void>
+  finalDecision: FinalDecisionSink
 }): Promise<UtiltsProcessResult> {
   const { actorUserId, message, runtime } = input
-  await recordFinalCanonicalUtiltsDecision({ original: message, validated: message, initialDecision: input.initialDecision, runtime })
+  input.finalDecision.decision = (await recordFinalCanonicalUtiltsDecision({ original: message, validated: message, initialDecision: input.initialDecision, runtime })).decision
   if (input.holdDurable) {
     if (runtime.ackPlan.shouldSendContrl && runtime.ackPlan.contrlOutcome === 'positive') {
       await captureOwnedE66TechnicalSyntax(message, actorUserId)
@@ -100,7 +102,17 @@ async function holdE66Sg11FormatReview(input: {
     outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
 }
 
-export async function processInboundUtiltsMessage(params: {
+type FinalDecisionSink = { decision?: CanonicalRuntimeDecision }
+type ProcessInboundUtiltsParams = Parameters<typeof processInboundUtiltsMessageOnce>[0]
+
+/** Steg 8 (PR-F): the result carries this invocation's final canonical decision
+ * (readUtiltsFinalDecision), so callers read it instead of evaluating again. */
+export async function processInboundUtiltsMessage(params: ProcessInboundUtiltsParams): Promise<UtiltsProcessResult> {
+  const finalDecision: FinalDecisionSink = {}
+  return withUtiltsFinalDecision(await processInboundUtiltsMessageOnce(params, finalDecision), finalDecision.decision)
+}
+
+async function processInboundUtiltsMessageOnce(params: {
   actorUserId: string
   edielMessageId: string
   testCaseCode?: string | null
@@ -118,7 +130,7 @@ export async function processInboundUtiltsMessage(params: {
   ) => Promise<void>
   tryDurableE66TechnicalRejection?: (message: EdielMessageRow) => Promise<string | null>
   persistDurableE66RegistrationRejection?: (command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>) => Promise<unknown>
-}): Promise<UtiltsProcessResult> {
+}, finalDecision: FinalDecisionSink): Promise<UtiltsProcessResult> {
   const actorUserId = ensureActorUserId(params.actorUserId)
   const message = await getEdielMessageById(params.edielMessageId)
 
@@ -178,7 +190,7 @@ export async function processInboundUtiltsMessage(params: {
       const reviewed = evaluate(message, true)
       if (reviewed.validation.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)) {
         return await holdE66Sg11FormatReview({ actorUserId, message, initialDecision, runtime: reviewed,
-          holdDurable: params.holdDurableE66Sg11FormatReview })
+          holdDurable: params.holdDurableE66Sg11FormatReview, finalDecision })
       }
     }
   }
@@ -257,7 +269,8 @@ export async function processInboundUtiltsMessage(params: {
   await recordRuntimeRuleLog(message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: dokumentIdMatning })
   let canonicalAssessmentId: string
   try {
-    const { receipt } = await recordFinalCanonicalUtiltsDecision({original:message,validated:runtimeSourceMessage,initialDecision,runtime})
+    const { decision, receipt } = await recordFinalCanonicalUtiltsDecision({original:message,validated:runtimeSourceMessage,initialDecision,runtime})
+    finalDecision.decision = decision
     canonicalAssessmentId = receipt.assessmentId
   }
   catch (error) {
