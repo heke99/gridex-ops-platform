@@ -48,7 +48,7 @@ jobs:
           node --experimental-strip-types --experimental-loader ./tests/typescript-alias-loader.mjs --test tests/mobile-invoice-openapi.test.mjs
       - name: Install OPS dependencies
         run: npm ci --no-audit --no-fund
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
