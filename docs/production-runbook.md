@@ -46,6 +46,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 | `/api/cron/ediel/actor-readiness?mode=gates` | `17 * * * *` | hourly gate readiness per company and environment; writes `ediel_company_gate_readiness` and the self-test for the current capability fingerprint |  |
 | `/api/cron/ediel/drift-alarms?environment=production` | `6-56/10 * * * *` | one open alarm per (company, environment, kind, key) in `ediel_drift_alarms`; also purges operational logs inside the bounds in `ediel_retention_bounds` | production only: test originals have no business effects to alarm on |
 | `/api/cron/ediel/crl-refresh` | `19 * * * *` | hourly CRL snapshot refresh (allowlisted CDP hosts via `EDIEL_CRL_ALLOWED_HOSTS`); failure keeps the previous CRL and writes an alarm |  |
+| `/api/cron/ediel/crl-source-proposals` | `37 4 * * *` | daily system proposals of CRL sources from the CDPs of active stored certificates (host allowlist `EDIEL_CRL_ALLOWED_HOSTS`, authenticated with `CRON_SECRET`); an authorized person approves or rejects each proposal before it is published |  |
 | `/api/cron/ediel/recipient-certificate-refresh` | `49 3 * * *` | proactive lookup of receiver encryption certificates expiring within 30 days |  |
 | `/api/internal/webhooks/dispatch` | `0-55/5 * * * *` | `webhook_deliveries` status transitions, unique idempotency_key | max 8 attempts |
 | `/api/internal/customer-operations/cron` | `1-56/5 * * * *` | job claim locks; guarded status transitions | also resumes stuck intents |
