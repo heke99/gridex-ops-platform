@@ -1967,8 +1967,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s10WriterUnchanged: true,
     // PR #1436 head 8027a273c over fc324c3d: the CRL source system proposals (20261213900000) only add objects
-    // (no existing object modified), all outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer preimage awaits its own producer
-    // receipt (unset).
+    // (no existing object modified), all outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer
+    // preimage 5e2330fe is the receipt of DB01 run 49012174895, job 150753890507 (PASS guard qualification).
     s11ChangedCount: 38,
     s11ChangedKinds: ['ACL', 'CONSTRAINT', 'FK CONSTRAINT', 'FUNCTION', 'INDEX', 'POLICY', 'ROW SECURITY', 'TABLE', 'TRIGGER'],
     s11ChangedListSha256: 'f995a101d82527fb1b329fc32d2aba5fdc8e8ff72a9aa1e4cb09fb21b5fd3458',
@@ -1982,7 +1982,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s11WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s11WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
