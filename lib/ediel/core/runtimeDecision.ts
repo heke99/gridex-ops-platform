@@ -469,10 +469,13 @@ function buildResult(params: {
   }
   // Logg-mätningen är inte en del av beslutet: icke-uppräkningsbar, så att beslutets
   // JSON, digest och persistens är oförändrade. Den följer inte med vid spridning eller kloning.
-  const matning = params.prodatRegelMatning
+  attachProdatRegelMatning(result, params.prodatRegelMatning)
+  return result
+}
+
+function attachProdatRegelMatning(result: CanonicalRuntimeDecision, matning: ProdatRegelMatning | undefined): void {
   if (matning && (matning.bedomda.length || matning.underkanda.length))
     Object.defineProperty(result, 'prodatRegelMatning', { value: matning, enumerable: false })
-  return result
 }
 
 export type CanonicalRuntimeSourceFacts=EdielMessageTimeOptions&{deathStatusContext?:DeathStatusValidationContext;actorUserId?:string;receivedReportingContext?:ReceivedZ14ReportingContext}
@@ -932,6 +935,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     const decisionTrace=[...base.decisionTrace,'Z02-adressunderlaget hålls lokalt; inget nationellt fel fabriceras av saknad READ-källa.']
     const held:CanonicalRuntimeDecision={...base,applicationDecision,functionalDecision:'manual_review',issues,responsePlan,decisionTrace,prodatProcessingDisposition,
      validationReport:{...base.validationReport,applicationDecision,functionalDecision:'manual_review',issues,responsePlan,decisionTrace,prodatProcessingDisposition}}
+    // Spridningen tappar den icke-uppräkningsbara logg-mätningen; den följer det hållna beslutet.
+    attachProdatRegelMatning(held,base.prodatRegelMatning)
     // Attach historical evidence only to the unchanged held report. No address
     // availability or accepted APP/FUNCTION/response owner is established here.
     if(originalNull&&actorUserId&&historyScope&&historyCompanyId&&sameReceivedZ02HeldHistoryScope(historyScope,message,selectedPolicy,base.canonical)){

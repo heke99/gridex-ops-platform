@@ -1,3 +1,4 @@
+// ediel-rule: PRODAT-MOTT-227-KUNDID, PRODAT-MOTT-205-FRAMTID
 // Registrets PRODAT-fältregler i läget logg mäts i mottagningen och sparas per bolag.
 import { describe, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
