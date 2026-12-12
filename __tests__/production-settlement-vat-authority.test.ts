@@ -129,3 +129,26 @@ describe("PROD-232 – production VAT must come from an explicit snapshot value"
     expect(buildProductionSettlement({ quantityKwh: 100, pricingSnapshot: snapshot }).vatRate).toBe(snapshot.production.vat_rate);
   });
 });
+
+describe("PROD-232 – compare frozen VAT text before floating-point conversion", () => {
+  it.each([
+    { vat_rate_decimal: "0.2500000000000000001", vat_rate_percent: "25" },
+    { vat_rate_decimal: "0.06", vat_rate: "6.0000000000000000001" },
+    { vat_rate_decimal: "0.11999999999999999999", vat_rate_percent: "12" },
+    { vat_rate_decimal: 0.25, vat_rate: "25", vat_rate_percent: "25.00000000000000001" },
+    { vat_rate_decimal: "5e-324", vat_rate_percent: "6e-322" },
+  ])("rejects conflicting text even if both copies round to the same number (%j)", async rates => {
+    const { persisted } = await priceLockedSource(rates);
+    expect(persisted).toMatchObject({ status: "failed", lines: [], errors: [expect.stringMatching(/motstridig/i)] });
+  });
+
+  it.each([
+    [{ vat_rate_decimal: "06e-2", vat_rate: "6.00", vat_rate_percent: "0,60e1" }, 0.06],
+    [{ vat_rate_decimal: ".000700", vat_rate_percent: "7e-2" }, 0.0007],
+    [{ vat_rate_decimal: "-0.00", vat_rate_percent: "0e+42" }, 0],
+    [{ vat_rate_decimal: "1.0", vat_rate: "1", vat_rate_percent: "100" }, 1],
+  ] as const)("preserves equivalent frozen copies (%j)", async (rates, rate) => {
+    const { persisted } = await priceLockedSource(rates);
+    expect(persisted).toMatchObject({ status: "success", lines: [{ vat_rate: rate }] });
+  });
+});

@@ -19,7 +19,7 @@ export function standardConsumptionVatPercent(value: unknown): number {
   return SWEDISH_STANDARD_VAT_PERCENT;
 }
 
-function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageField: boolean): number | null {
+function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageField: boolean) {
   if (typeof raw !== "number" && typeof raw !== "string") return null;
   const source = String(raw).trim().replace(",", ".");
   const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i.exec(source);
@@ -28,7 +28,7 @@ function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageF
   const [, sign, whole = "", fractionWithWhole, fractionWithoutWhole, exponent = "0"] = match;
   const fraction = fractionWithWhole ?? fractionWithoutWhole ?? "";
   const digits = (whole + fraction).replace(/^0+/, "");
-  if (digits.length === 0) return 0;
+  if (digits.length === 0) return { rate: 0, decimalKey: "0" };
   if (sign === "-") return null;
 
   // The bounds and the legacy percentage threshold are powers of ten.
@@ -41,8 +41,12 @@ function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageF
   const exceedsOne = position > 1 || (position === 1 && abovePowerOfTen);
   const parsed = Number(source);
   // Historical vat_rate also accepts percentages above one.
-  const rate = percentageField || exceedsOne ? parsed / 100 : parsed;
-  return Number.isFinite(rate) && rate > 0 ? rate : null;
+  const percentage = percentageField || exceedsOne;
+  const rate = percentage ? parsed / 100 : parsed;
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+  // Significant digits plus the position of the decimal point, in fractional units.
+  const decimalKey = `${digits.replace(/([1-9])0+$/, "$1")}:${position - (percentage ? 2 : 0)}`;
+  return { rate, decimalKey };
 }
 
 /** Read the explicit rate in a frozen production price snapshot. */
@@ -52,21 +56,23 @@ export function readProductionVatRate(production: Record<string, unknown>): numb
     ["vat_rate", 100],
     ["vat_rate_percent", 100],
   ] as const;
+  const textualRates = new Set<string>();
   const rates = fields.flatMap(([field, maximum]) => {
     const raw = production[field];
     if (raw === null || raw === undefined) return [];
-    const rate = normalizedProductionVatRate(raw, maximum, field === "vat_rate_percent");
-    if (rate === null) {
+    const normalized = normalizedProductionVatRate(raw, maximum, field === "vat_rate_percent");
+    if (normalized === null) {
       throw new Error("Produktionsavräkningens momssats är ogiltig i det låsta prissnapshotet.");
     }
-    return [rate];
+    if (typeof raw === "string") textualRates.add(normalized.decimalKey);
+    return [normalized.rate];
   });
   const [rate, ...otherRates] = rates;
   if (rate === undefined) {
     throw new Error("Produktionsavräkningens momssats saknas i det låsta prissnapshotet.");
   }
   // Decimal and percentage copies can differ by one floating-point rounding step.
-  if (otherRates.some(other => Math.abs(rate - other) > Number.EPSILON * Math.max(rate, other))) {
+  if (textualRates.size > 1 || otherRates.some(other => Math.abs(rate - other) > Number.EPSILON * Math.max(rate, other))) {
     throw new Error("Produktionsavräkningens momssats är motstridig i det låsta prissnapshotet.");
   }
   return rate;
