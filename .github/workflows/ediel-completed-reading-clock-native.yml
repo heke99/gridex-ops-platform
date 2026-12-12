@@ -81,7 +81,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || inputs.reviewed_sha }}
           path: candidate
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
