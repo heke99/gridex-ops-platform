@@ -515,6 +515,10 @@
     "20261213104100_customer_protected_identities_drop_inert_guard.sql": "f90c850c7f2136d2bef7e8b77302f38a10d297e9d812ffcbad4c6190be0db5ec",
     "20261213200100_ediel_interchange_split_child_per_unh.sql": "b2beec1e85ad980eaceff9717c2601a16c8c0376713b5a539b8676a28c8b56fb",
     "20261213290000_ediel_rule_edition_s8_s10_rest.sql": "0522a89c892fd1b206aad412b2870d882c6b64386e90b57081ff024ca2a07841",
-    "20261213310000_ediel_crl_sources_ldap_cdp.sql": "91d8495460ceda1c1077c3441379fbf5a1c7131cb464fb9e1c9b35dda547574f"
+    "20261213310000_ediel_crl_sources_ldap_cdp.sql": "91d8495460ceda1c1077c3441379fbf5a1c7131cb464fb9e1c9b35dda547574f",
+    "20261213410000_ediel_z14_z13_accepted_second_causality.sql": "d8068fc15b10bdea0ac94f50c6773d13e1933f970995082eb561d5544251b069",
+    "20261213420000_ediel_dgi_e66_assignment_pending_hold.sql": "5cc9b64cf20e2b9f19af884b70c6494be1a459c759296943ad7de81ee837e9ce",
+    "20261213510000_ediel_rule_log_measurements.sql": "74ce664d6e15ff4aa4af7bbf1ca2b4968bbc58140efae3cc8f81e59a3087a6b7",
+    "20261213600000_ediel_release_receipt_migration_head_by_name.sql": "9454023eec8445c5d997682605e7540a28afdbc152b828fe0caee6886057c8e4"
   }
 }

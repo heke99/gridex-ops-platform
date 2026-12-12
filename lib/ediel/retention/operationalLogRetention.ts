@@ -6,6 +6,7 @@ import { supabaseService } from '@/lib/supabase/service'
 export const EDIEL_OPERATIONAL_RETENTION_BOUNDS = Object.freeze({
   ediel_inbound_poll_runs: Object.freeze({ floorDays: 90, ceilingDays: 400 }),
   ediel_drift_alarms_resolved: Object.freeze({ floorDays: 365, ceilingDays: 1096 }),
+  ediel_rule_log_measurements: Object.freeze({ floorDays: 90, ceilingDays: 400 }),
 })
 export type EdielOperationalRetentionClass = keyof typeof EDIEL_OPERATIONAL_RETENTION_BOUNDS
 
