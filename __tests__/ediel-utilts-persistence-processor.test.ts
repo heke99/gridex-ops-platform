@@ -884,9 +884,10 @@ it('steg 8 measurement: the E66 data-request path runs its UTILTS runtime within
   const count = utiltsRuntimeInvocationCount(message.id)
   console.info(`[steg8-matning] utilts_data_request_runtime_invocations=${count}`)
   // Before: 3 (initial decision, provisional pre-matching pass, final pass). The
-  // provisional pass now reuses the initial decision's own runtime (same input).
-  // The final pass runs on the business-matched message (metering point, grid
-  // owner, transaction matches), whose object checks genuinely differ, so the
-  // budget 1 needs matching before the initial decision (follow-up).
+  // provisional pass is gone: matching reads the pure fact projection. The final
+  // pass runs on the business-matched message (metering point, grid owner,
+  // transaction matches), whose object checks genuinely differ, so the budget 1
+  // needs matching before the initial decision (follow-up). See also
+  // ediel-s8-utilts-runtime-budget.test.ts.
   expect(count).toBe(2)
 })

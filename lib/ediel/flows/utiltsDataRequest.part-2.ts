@@ -9,9 +9,9 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { applyCertifiedUtiltsAckPolicy, verifyUtiltsTestRunForAckOverride } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
-import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import {readCanonicalPeriodicReasonAuthority,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
-import { E66_INVALID_REGISTRATION_DATE_ISSUE, runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { E66_INVALID_REGISTRATION_DATE_ISSUE, projectUtiltsRuntimeFacts, runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import { readReceivedStructuralSources } from '@/lib/ediel/utilts/receivedStructuralSources'
 import { readAndRecordDurableReceivedSources } from '@/lib/ediel/utilts/receivedSourceLedger'
@@ -35,7 +35,7 @@ import { createUtiltsRepliesAfterStore } from '@/lib/ediel/utilts/utiltsReplyAft
 
 
 import type { UtiltsProcessResult } from './utiltsDataRequest.part-1'
-import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
+import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, persistUtiltsSourceLink, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
 export type DurableE66RequestBasis = {
   requestId: string
   normalizedMeteringPayload: Record<string, unknown>
@@ -112,10 +112,10 @@ export async function processInboundUtiltsMessage(params: {
     explicitTestCaseCode: params.testCaseCode ?? null,
   })
 
-  // First build a parse-only runtime snapshot so matching/permission logic can use
-  // normalized UTILTS facts. The final ACK decision is run again after canonical
-  // business matching, because live/test must use the same production rule: object
-  // identity/processability is validated before period/observation-count checks.
+  // Matching/permission logic uses a parse-only fact projection. The one final ACK
+  // decision runs after canonical business matching, because live/test must use the
+  // same production rule: object identity/processability is validated before
+  // period/observation-count checks.
   const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy)
   if (await holdCanonicalEvidenceGateBlocked({actorUserId,message,initialDecision})) {
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
@@ -128,52 +128,29 @@ export async function processInboundUtiltsMessage(params: {
   const issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:initialDecision,message})??undefined
   // G2-S02-AVTAL / G2-UTILTS-DOKID-UNIK: the logg-rule prefetches are made once, in the
   // initial canonical decision (runtimeDecision), before the one runtime evaluation.
-  // Steg 8: the pre-matching runtime has exactly the initial decision's input, so
-  // its own sealed runtime is reused. Only the SG11 review option (which the
-  // initial pass does not apply) evaluates afresh.
+  // Steg 8: business matching reads the pure fact projection (parsed facts and
+  // normalized payload only; no validation, not counted, not sealed). The one
+  // authoritative evaluation below runs on the business-matched message and, when
+  // the flag is on, applies the SG11 format review itself.
   const holdSg11FormatReview = process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1'
-  const provisionalRuntime = (!holdSg11FormatReview ? takeInitialUtiltsRuntime({ decision: initialDecision, message, policy: canonicalPolicy }) : null)
-    ?? runUtiltsRuntimeForMessage(message, { canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority, holdSg11FormatReview })
-  const scopedFormatReview = provisionalRuntime.validation.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)
-  if (scopedFormatReview) {
-    await recordFinalCanonicalUtiltsDecision({ original: message, validated: message, initialDecision, runtime: provisionalRuntime })
-    if (params.holdDurableE66Sg11FormatReview) {
-      if (provisionalRuntime.ackPlan.shouldSendContrl && provisionalRuntime.ackPlan.contrlOutcome === 'positive') {
-        await captureOwnedE66TechnicalSyntax(message, actorUserId)
-      }
-      await params.holdDurableE66Sg11FormatReview()
-    } else {
-      const {data,error} = await supabaseService.rpc('gridex_persist_utilts_consumption_v1', {
-        p_company_id: message.company_id, p_environment: message.environment, p_source_message_id: message.id,
-        p_message_code: 'E66', p_raw_payload: message.raw_payload ?? '', p_actor_user_id: actorUserId,
-        p_transactions: { operation: 'hold_sg11_format_review' },
-      })
-      if (error) throw new Error(`e66_sg11_format_review_failed:${error.message}`)
-      const receipt = ensureJson(data)
-      if (receipt.kind !== 'sg11_format_review' || receipt.sourceId !== message.id ||
-          typeof receipt.replayed !== 'boolean' || ensureJson(receipt.diagnostic).reason !== E66_SG11_TIMESTAMP_REVIEW) {
-        throw new Error('e66_sg11_format_review_receipt_invalid')
-      }
-    }
-    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true,
-      outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
-  }
+  const projection = projectUtiltsRuntimeFacts(message, { canonicalPolicy })
   const transactionMatches = await matchUtiltsTransactionsForTenant({
     message,
-    facts: provisionalRuntime.facts,
+    facts: projection.facts,
   })
   const provisionalNormalizedPayload = {
-    ...provisionalRuntime.normalizedPayload,
+    ...projection.normalizedPayload,
     utiltsTransactionMatches: transactionMatches,
   }
   const classifyMixed = Boolean(params.commitDurableE66MixedQualification) && message.message_code === 'E66' &&
-    provisionalRuntime.facts.transactions.length > 1
+    projection.facts.transactions.length > 1
+  // Read only: the source link is stored after the SG11 hold check below.
   const canonicalLinks = await linkInboundUtiltsMessageCanonically({
     actorUserId,
     message,
     transactionMatches,
-    projection: provisionalRuntime,
-    persistSourceLink: !classifyMixed,
+    projection,
+    persistSourceLink: false,
   })
 
   const permissionProbeMessage: EdielMessageRow = {
@@ -188,7 +165,7 @@ export async function processInboundUtiltsMessage(params: {
     parsed_payload: {
       ...(message.parsed_payload ?? {}),
       normalizedMeteringPayload: provisionalNormalizedPayload,
-      utiltsRuntimeFacts: provisionalRuntime.facts,
+      utiltsRuntimeFacts: projection.facts,
       utiltsRuntimeTestCaseCode: runtimeTestCaseCode,
       utiltsTransactionMatches: transactionMatches,
     },
@@ -210,9 +187,38 @@ export async function processInboundUtiltsMessage(params: {
         : permissionProbeMessage.business_match_status,
   }
 
+  const finalRuntime = runUtiltsRuntimeForMessage(runtimeSourceMessage, {
+    canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority, ...(holdSg11FormatReview ? { holdSg11FormatReview } : {}),
+  })
+  // SG11 hold precedes the source link and every effect: a held source keeps no link.
+  if (finalRuntime.validation.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)) {
+    await recordFinalCanonicalUtiltsDecision({ original: message, validated: runtimeSourceMessage, initialDecision, runtime: finalRuntime })
+    if (params.holdDurableE66Sg11FormatReview) {
+      if (finalRuntime.ackPlan.shouldSendContrl && finalRuntime.ackPlan.contrlOutcome === 'positive') {
+        await captureOwnedE66TechnicalSyntax(message, actorUserId)
+      }
+      await params.holdDurableE66Sg11FormatReview()
+    } else {
+      const {data,error} = await supabaseService.rpc('gridex_persist_utilts_consumption_v1', {
+        p_company_id: message.company_id, p_environment: message.environment, p_source_message_id: message.id,
+        p_message_code: 'E66', p_raw_payload: message.raw_payload ?? '', p_actor_user_id: actorUserId,
+        p_transactions: { operation: 'hold_sg11_format_review' },
+      })
+      if (error) throw new Error(`e66_sg11_format_review_failed:${error.message}`)
+      const receipt = ensureJson(data)
+      if (receipt.kind !== 'sg11_format_review' || receipt.sourceId !== message.id ||
+          typeof receipt.replayed !== 'boolean' || ensureJson(receipt.diagnostic).reason !== E66_SG11_TIMESTAMP_REVIEW) {
+        throw new Error('e66_sg11_format_review_receipt_invalid')
+      }
+    }
+    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true,
+      outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
+  }
+  if (!classifyMixed) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
+
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: runtimeSourceMessage, canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority,
-    runtime: runUtiltsRuntimeForMessage(runtimeSourceMessage, { canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority }),
+    runtime: finalRuntime,
   })
   const runtime = structuralQualification.runtime
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
