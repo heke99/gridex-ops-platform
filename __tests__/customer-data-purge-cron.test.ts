@@ -212,7 +212,7 @@ describe('customer data purge batch loop', () => {
       log: event => events.push(event), batch: { batchLimit: 2, maxBatchesPerCompany: 4 },
     })
     expect(purgeCalls().filter(([, a]) => a.p_company_id === A)).toHaveLength(4)
-    expect(out[0]).toMatchObject({ companyId: A, ok: true, purge: { batches: 4, complete: false, stoppedBy: 'max_batches' } })
+    expect(out[0]).toMatchObject({ companyId: A, ok: false, status: 'work_remaining', purge: { batches: 4, complete: false, stoppedBy: 'max_batches' } })
     expect(out[1]).toMatchObject({ companyId: B, ok: true, purge: { batches: 1, complete: true } })
     expect(events).toContain('purge_batch_limit_reached')
   })
@@ -227,7 +227,7 @@ describe('customer data purge batch loop', () => {
     })
     expect(purgeCalls().filter(([, a]) => a.p_company_id === A)).toHaveLength(4)
     expect(out[0]).toMatchObject({ companyId: A, purge: { complete: false, stoppedBy: 'time_budget' } })
-    expect(out[1]).toEqual({ companyId: B, ok: false, errorCode: 'customer_data_purge_time_budget_exhausted' })
+    expect(out[1]).toMatchObject({ companyId: B, ok: false, errorCode: 'customer_data_purge_time_budget_exhausted' })
     expect(purgeCalls().some(([, a]) => a.p_company_id === B)).toBe(false)
   })
 
@@ -248,7 +248,54 @@ describe('customer data purge batch loop', () => {
       return ++n === 1 ? batchReply(2, true) : { data: null, error: { message: 'customer_data_purge_invalid_arguments' } }
     }) as unknown as Rpc
     const out = await runCustomerDataPurgeForCompanies({ companyIds: [A], actorUserId: ACTOR, dryRun: false, rpc, storage })
-    expect(out).toEqual([{ companyId: A, ok: false, errorCode: 'customer_data_purge_invalid_arguments' }])
+    expect(out).toMatchObject([{ companyId: A, ok: false, errorCode: 'customer_data_purge_invalid_arguments' }])
     expect(calls).not.toContain('gridex_customer_data_purge_file_queue_v1')
+  })
+})
+
+
+describe('scheduled purge operational outcomes', () => {
+  it('reports unavailable file recheck without changing the legitimate data hold result', async () => {
+    const item = { queue_id: 'fixture-queue-id', path_sha256: 'synthetic-hash', bucket: 'fixture', storage_path: 'fixture.pdf', attempts: 0 }
+    rpcMock.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'gridex_customer_data_purge_file_queue_v1') return { data: [item], error: null }
+      if (fn === 'gridex_customer_data_purge_file_claim_v1') {
+        return args.p_company_id === A
+          ? { data: null, error: { message: 'synthetic recheck outage' } }
+          : { data: { decision: 'blocked', reason_codes: ['legal_hold'] }, error: null }
+      }
+      if (fn === 'gridex_customer_data_purge_file_outcome_v1') return { data: { status: 'blocked' }, error: null }
+      return defaultRpc(fn)
+    })
+    const result = await GET(req())
+    expect(result.status).toBe(207)
+    expect(await result.json()).toMatchObject({
+      ok: false, failed_count: 1, incomplete_count: 0, unavailable_check_count: 1,
+      companies: [
+        { companyId: A, ok: false, status: 'check_unavailable', files: { recheckUnavailable: 1, byDecision: { blocked: 1 } } },
+        { companyId: B, ok: true, status: 'complete', files: { recheckUnavailable: 0, byDecision: { blocked: 1 } } },
+      ],
+    })
+    const outcomes = rpcMock.mock.calls.filter(([name]) => name === 'gridex_customer_data_purge_file_outcome_v1')
+    expect(outcomes).toHaveLength(1)
+    expect(outcomes[0][1]).toMatchObject({ p_company_id: B, p_outcome: 'blocked' })
+  })
+
+  it('reports the batch cap to callers while still handling the remaining companies', async () => {
+    rpcMock.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'gridex_purge_customer_derived_data_v1' && args.p_company_id === A) {
+        return { data: { mode: 'execute', summary: [], more_remaining: true }, error: null }
+      }
+      return defaultRpc(fn)
+    })
+    const result = await GET(req())
+    expect(result.status).toBe(207)
+    expect(await result.json()).toMatchObject({
+      ok: false, failed_count: 0, incomplete_count: 1, unavailable_check_count: 0,
+      companies: [
+        { companyId: A, ok: false, status: 'work_remaining', purge: { complete: false, stoppedBy: 'max_batches' } },
+        { companyId: B, ok: true, status: 'complete', purge: { complete: true } },
+      ],
+    })
   })
 })

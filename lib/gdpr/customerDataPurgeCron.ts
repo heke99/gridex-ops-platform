@@ -64,8 +64,9 @@ type PurgeResponse = { mode?: string; summary?: unknown; more_remaining?: boolea
 export type CompanyPurgeOutcome = {
   companyId: string
   ok: boolean
+  status: 'complete' | 'work_remaining' | 'check_unavailable' | 'failed'
   purge?: { mode: string; summary: unknown; batches: number; complete: boolean; stoppedBy?: 'max_batches' | 'time_budget' }
-  files?: { total: number; byDecision: Record<string, number> }
+  files?: { total: number; byDecision: Record<string, number>; recheckUnavailable: number }
   errorCode?: string
 }
 
@@ -156,10 +157,18 @@ export async function runCustomerDataPurgeForCompanies(input: {
         ...input.fileJobOptions,
       })
       const byDecision: Record<string, number> = {}
-      for (const file of files) byDecision[file.decision] = (byDecision[file.decision] ?? 0) + 1
+      let recheckUnavailable = 0
+      for (const file of files) {
+        byDecision[file.decision] = (byDecision[file.decision] ?? 0) + 1
+        if (file.decision === 'blocked' && file.reasonCodes.includes('recheck_unavailable')) recheckUnavailable += 1
+      }
+      const status = byDecision.failed ? 'failed'
+        : recheckUnavailable > 0 ? 'check_unavailable'
+          : more ? 'work_remaining' : 'complete'
       const outcome: CompanyPurgeOutcome = {
         companyId,
-        ok: !files.some(file => file.decision === 'failed'),
+        ok: status === 'complete',
+        status,
         purge: {
           mode: mode ?? (input.dryRun ? 'dry_run' : 'purge'),
           summary: input.dryRun ? dryRunSummary : summary,
@@ -167,17 +176,18 @@ export async function runCustomerDataPurgeForCompanies(input: {
           complete: !more,
           ...(stoppedBy ? { stoppedBy } : {}),
         },
-        files: { total: files.length, byDecision },
+        files: { total: files.length, byDecision, recheckUnavailable },
       }
       outcomes.push(outcome)
       log('company_completed', {
-        companyId, ok: outcome.ok, dryRun: input.dryRun, files: outcome.files,
+        companyId, ok: outcome.ok, status, dryRun: input.dryRun, files: outcome.files,
         purgeBatches: batches, purgeComplete: !more, ...(input.dryRun ? {} : { purgeSummary: summary }),
       })
     } catch (error) {
       const errorCode = errorCodeOf(error, 'customer_data_purge_company_failed')
-      outcomes.push({ companyId, ok: false, errorCode })
-      log('company_failed', { companyId, dryRun: input.dryRun, errorCode })
+      const status = errorCode === 'customer_data_purge_time_budget_exhausted' ? 'work_remaining' : 'failed'
+      outcomes.push({ companyId, ok: false, status, errorCode })
+      log('company_failed', { companyId, status, dryRun: input.dryRun, errorCode })
     }
   }
   return outcomes

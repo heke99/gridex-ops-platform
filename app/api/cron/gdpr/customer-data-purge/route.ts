@@ -50,11 +50,17 @@ async function run(request: NextRequest) {
         })
       },
     })
-    const failed = companies.filter(company => !company.ok).length
-    log('finished', { runId, dryRun: config.dryRun, companyCount: companies.length, failedCount: failed })
+    const ok = companies.every(company => company.ok)
+    const failed = companies.filter(company => company.status === 'failed' || company.status === 'check_unavailable').length
+    const incomplete = companies.filter(company => company.status === 'work_remaining' || company.purge?.complete === false).length
+    const unavailableChecks = companies.reduce((total, company) => total + (company.files?.recheckUnavailable ?? 0), 0)
+    log('finished', {
+      runId, ok, dryRun: config.dryRun, companyCount: companies.length,
+      failedCount: failed, incompleteCount: incomplete, unavailableCheckCount: unavailableChecks,
+    })
     return NextResponse.json(
-      { ok: failed === 0, run_id: runId, dry_run: config.dryRun, failed_count: failed, companies },
-      { status: failed === 0 ? 200 : 207 },
+      { ok, run_id: runId, dry_run: config.dryRun, failed_count: failed, incomplete_count: incomplete, unavailable_check_count: unavailableChecks, companies },
+      { status: ok ? 200 : 207 },
     )
   } catch (error) {
     const code = error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'automation_already_running'
