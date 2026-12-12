@@ -16,17 +16,28 @@ function text(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-export default async function BillingSettingsPage() {
+function deviationsHref(view: 'open' | 'history', cursor?: string) {
+  const params = new URLSearchParams({ deviationView: view })
+  if (cursor) params.set('deviationCursor', cursor)
+  return `/admin/billing/settings?${params}#billing-due-day-heading`
+}
+
+export default async function BillingSettingsPage({ searchParams }: {
+  searchParams?: Promise<{ deviationView?: string | string[]; deviationCursor?: string | string[] }>
+} = {}) {
   const admin = await requireAnyPermissionServer(['billing_underlay.read', BILLING_SETTINGS_PERMISSION])
   const { companyId } = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
+  const params = await searchParams
+  const view = params?.deviationView === 'history' ? 'history' : 'open'
+  const cursor = typeof params?.deviationCursor === 'string' ? params.deviationCursor : undefined
   const [company, settings, canWrite, deviations] = companyId
     ? await Promise.all([
         getCompanyById(companyId),
         loadCompanyBillingSettings(companyId),
         canPresentOperationalAction([BILLING_SETTINGS_PERMISSION], companyId),
-        listDueDayDeviations(companyId),
+        listDueDayDeviations(companyId, { view, cursor }),
       ])
-    : [null, null, false, []]
+    : [null, null, false, { items: [], nextCursor: null }]
 
   const issuer = company ? [
     ['Juridiskt namn', text(company.legal_name) ?? text(company.name)],
@@ -86,9 +97,23 @@ export default async function BillingSettingsPage() {
                 Konsumentfakturor förfaller tidigast den 28:e i förfallomånaden (Elhandel 2025 K punkt 4.1). En dokumenterad avvikelse för en kund
                 tar bort flytten till den 28:e, men förfallodagen är alltid minst 20 dagar efter faktiskt utskick. Avvikelsen som använts sparas på fakturan.
               </p>
+              <nav aria-label="Urval för förfallodagsavvikelser" className="mt-4 flex flex-wrap gap-4 text-sm">
+                <Link href={deviationsHref('open')} aria-current={view === 'open' ? 'page' : undefined} className="underline aria-[current=page]:font-semibold">
+                  Gällande och kommande
+                </Link>
+                <Link href={deviationsHref('history')} aria-current={view === 'history' ? 'page' : undefined} className="underline aria-[current=page]:font-semibold">
+                  Historik
+                </Link>
+              </nav>
               <div className="mt-4">
-                <DueDayDeviationForms companyId={companyId} deviations={deviations} canWrite={canWrite} />
+                <DueDayDeviationForms companyId={companyId} deviations={deviations.items} canWrite={canWrite} />
               </div>
+              {cursor || deviations.nextCursor ? (
+                <nav aria-label="Sidval för förfallodagsavvikelser" className="mt-4 flex flex-wrap gap-4 text-sm">
+                  {cursor ? <Link href={deviationsHref(view)} className="underline">Första sidan</Link> : null}
+                  {deviations.nextCursor ? <Link href={deviationsHref(view, deviations.nextCursor)} className="underline">Nästa sida</Link> : null}
+                </nav>
+              ) : null}
             </section>
 
             <section aria-labelledby="billing-issuer-heading" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
