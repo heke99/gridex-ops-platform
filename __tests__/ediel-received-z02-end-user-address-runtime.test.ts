@@ -215,3 +215,14 @@ it.each((['L','LK'] as const).flatMap(subtype=>[undefined,'','not-a-uuid'].map(a
  expect(readReceivedCanonicalProdatResponseValidation(decision,f.message)).toBeNull()
  expect(hasReceivedCanonicalProdatPartialOwner(decision,f.message)).toBe(false)
 })
+
+it('a held Z02 whose address source is unavailable keeps the non-enumerable rule log measurement',async()=>{
+ const f=fixture(),delegate=io.rpc.getMockImplementation()!
+ io.rpc.mockImplementation(async(name:string,...args:unknown[])=>name==='gridex_ediel_received_z02_address_source_basis_v1'?{data:null,error:null}:delegate(name,...args))
+ const held=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,{actorUserId:id(10)})
+ expect(held.issues.some(i=>i.code==='RECEIVED_Z02_END_USER_ADDRESS_SOURCE_UNAVAILABLE')).toBe(true)
+ expect(held.prodatRegelMatning?.bedomda).toEqual(expect.arrayContaining(['PRODAT-MOTT-227-KUNDID','PRODAT-MOTT-260-FORMAT']))
+ expect(held.prodatRegelMatning?.underkanda).toContainEqual({ruleId:'PRODAT-MOTT-227-KUNDID',vidFel:'ERC 42'})
+ expect(Object.keys(held)).not.toContain('prodatRegelMatning')
+ expect(JSON.stringify(held)).not.toContain('prodatRegelMatning')
+})

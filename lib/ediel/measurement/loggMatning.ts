@@ -195,3 +195,18 @@ export function recordRuntimeRuleLog(
     bedomda: [...(runtime.regelBedomda ?? []), ...(extra.bedomda ?? [])],
     underkanda: [...(runtime.regelMatning ?? []), ...(extra.underkanda ?? [])] }, write)
 }
+
+/**
+ * Sparar ett mottaget PRODAT-meddelandes logg-utfall ur den kanoniska
+ * runtime-beslutet (prodatRegelMatning). Beslutet läses bara. Kastar aldrig.
+ */
+export async function recordCanonicalProdatRuleLog(
+  message: EdielRuleLogMessage & { readonly message_received_at?: string | null },
+  decision: { readonly prodatRegelMatning?: { readonly bedomda: readonly string[]; readonly underkanda: readonly Matning[] } },
+  write: EdielRuleLogWriter = defaultWriter,
+): Promise<EdielRuleLogRecordResult> {
+  const matning = decision.prodatRegelMatning
+  if (!matning) return { status: 'skipped', rows: 0 }
+  return recordEdielRuleLogMeasurements({ message, bedomda: matning.bedomda, underkanda: matning.underkanda,
+    measuredAt: message.message_received_at ?? undefined }, write)
+}

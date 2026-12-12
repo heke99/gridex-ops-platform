@@ -29,7 +29,9 @@ describe('Z18 får en utlösare (G2-D-Z18-UTLOSARE)', () => {
     ports.coordinate.mockResolvedValue({ status: 'market_termination_required', permissionId: 'perm-1' })
     await expect(executeEdielServiceAdministration({ companyId: company, actorUserId: actor, command: { action: 'end_assignment', assignmentId, expectedVersion: 1 } }))
       .resolves.toMatchObject({ status: 'market_termination_required' })
-    expect(ports.filters).toEqual([['company_id', company], ['id', assignmentId]])
+    // Uppgiftens uppslag är först; M-06-ombearbetningen läser sedan samma uppdrag, också i bolaget.
+    expect(ports.filters.slice(0, 2)).toEqual([['company_id', company], ['id', assignmentId]])
+    expect(ports.filters.filter(([column]) => column === 'company_id').every(([, value]) => value === company)).toBe(true)
     expect(ports.task).toHaveBeenCalledTimes(1)
     expect(ports.task.mock.calls[0][0]).toMatchObject({ companyId: company, customerId: 'kund-1', taskType: 'send_z18_market_termination', priority: 'high', requirePersisted: true })
     expect(ports.task.mock.calls[0][0].description).toContain('perm-1')

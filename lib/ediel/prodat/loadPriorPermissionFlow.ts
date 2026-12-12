@@ -1,13 +1,14 @@
 import type {SupabaseClient} from '@supabase/supabase-js'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {assessPriorPermissionFlow,priorPermissionWire,priorPermissionScope,type PriorScopeRecords,type PriorScopeRow} from './prodatPriorPermissionFlow'
-import {matPriorPermissionFlow} from './priorPermissionRegelMatning'
+import {matPriorPermissionFlow,priorPermissionRegelBedomningFor} from './priorPermissionRegelMatning'
+import {recordEdielRuleLogMeasurements,type EdielRuleLogWriter} from '@/lib/ediel/measurement/loggMatning'
 
 const PAGE=50,MAX_PAGES=4
 const columns='id,company_id,environment,direction,message_family,message_code,status,application_reference,sender_ediel_id,receiver_ediel_id,raw_payload,created_at,message_sent_at,message_received_at'
 /** Only scoped metadata is read until historical legal/transport provenance is
  * verified. The raw-message query uses actual indexed ownership columns. */
-export async function loadPriorPermissionFlow(message:EdielMessageRow,db:SupabaseClient){
+export async function loadPriorPermissionFlow(message:EdielMessageRow,db:SupabaseClient,writeRuleLog?:EdielRuleLogWriter){
  const wire=priorPermissionWire(message)
  if(!['Z14','Z15'].includes(wire.code))return assessPriorPermissionFlow(message,null,[])
  if(!message.company_id||!['test','production'].includes(message.environment)||!message.message_received_at||!Number.isFinite(Date.parse(message.message_received_at))||!wire.businessAt||!wire.sender||!wire.receiver||!wire.transportSender||!wire.transportReceiver||!message.created_at)return assessPriorPermissionFlow(message,null,[])
@@ -47,5 +48,10 @@ export async function loadPriorPermissionFlow(message:EdielMessageRow,db:Supabas
   }
  }catch{return assessPriorPermissionFlow(message,records,[],'history_unavailable')}
  // V2-KORRELATION, G2-D-Z15C-693: utfallen mäts i läget logg mot de korrelerade originalen.
- return matPriorPermissionFlow(assessPriorPermissionFlow(message,records,candidates),candidates,message.message_received_at)
+ const context=matPriorPermissionFlow(assessPriorPermissionFlow(message,records,candidates),candidates,message.message_received_at)
+ // Utfallen sparas per bolag (ediel_rule_log_measurements), godkända och underkända.
+ // Sparandet kastar aldrig och ändrar varken kontexten, kvittensen eller affärseffekten.
+ const bedomning=priorPermissionRegelBedomningFor(context)
+ if(bedomning)await recordEdielRuleLogMeasurements({message,bedomda:bedomning.bedomda,underkanda:bedomning.underkanda,measuredAt:message.message_received_at},writeRuleLog)
+ return context
 }
