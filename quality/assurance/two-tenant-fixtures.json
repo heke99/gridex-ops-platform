@@ -1297,7 +1297,7 @@
    "surface": "rls",
    "path": null,
    "table": "company_memberships",
-   "expected": "deny_zero_rows",
+   "expected": "deny_403",
    "evidence": [
     "supabase/schema.sql#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
    ],
@@ -1307,7 +1307,7 @@
     "__tests__/db-05-tenant-end-access-revoke.test.ts"
    ],
    "risk": "high",
-   "note": "Real schema.sql RLS in PGlite: active B admin sees no A memberships; removed/suspended members see none; B's update/delete on A rows change nothing and insert is refused (42501). Fails when the select guard or gridex_user_company_ids status checks are removed."
+   "note": "Real schema.sql RLS in PGlite: active B admin sees no A memberships; removed/suspended members see none; B's update, insert and delete on A rows are each refused with 42501 (authenticated holds only SELECT) and change nothing. Read tests fail when the select guard or gridex_user_company_ids status checks are removed."
   },
   {
    "id": "ADM-06",

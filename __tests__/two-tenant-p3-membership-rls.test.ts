@@ -70,12 +70,13 @@ async function expectNoWrite(userId: string, companyId: string) {
       values ($1, $2, 'owner', 'active', true, now())`, [companyId, userId]],
     ['delete from public.company_memberships where company_id = $1', [companyId]],
   ] as const
+  // authenticated holds only SELECT on company_memberships (supabase/schema.sql), so every
+  // write is refused outright with 42501 (deny_403), and nothing changes.
   for (const [sql, params] of attempts) {
-    const { after } = await writeAs(userId, sql, [...params])
+    const { code, after } = await writeAs(userId, sql, [...params])
+    expect(code, sql).toBe('42501')
     expect(after).toEqual(before)
   }
-  // The INSERT can never be "filtered": it must be refused outright.
-  expect((await writeAs(userId, attempts[1][0], [...attempts[1][1]])).code).toBe('42501')
 }
 
 describe('ADM-05 company_memberships RLS for tenant B members', () => {

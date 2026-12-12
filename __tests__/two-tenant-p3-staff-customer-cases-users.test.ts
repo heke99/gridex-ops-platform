@@ -165,7 +165,7 @@ describe('CAS-06 staff case attachment file for a company B API client', () => {
 })
 
 describe('STP-19 staff users and roles lists for a company B API client', () => {
-  it('lists only company B memberships, ignoring ?company_id of company A', async () => {
+  it('lists only company B memberships to the company B client', async () => {
     const response = await usersGET(new NextRequest('https://app.gridex.se/api/v1/staff/users'))
     expect(response.status).toBe(200)
     const text = await response.text()
@@ -187,7 +187,9 @@ describe('STP-19 staff users and roles lists for a company B API client', () => 
 
   it('lists company A memberships to company A\'s own client (positive control)', async () => {
     io.companyId = companyA
-    const text = await (await usersGET(new NextRequest('https://app.gridex.se/api/v1/staff/users'))).text()
+    const response = await usersGET(new NextRequest('https://app.gridex.se/api/v1/staff/users'))
+    expect(response.status).toBe(200)
+    const text = await response.text()
     expect(text).toContain('staff.a@example.test')
     expect(text).not.toContain('staff.b@example.test')
   })
