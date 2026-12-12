@@ -33,6 +33,7 @@
     "/admin/ediel/route-readiness",
     "/admin/ediel/routes",
     "/admin/ediel/routes/legacy",
+    "/admin/ediel/rule-log",
     "/admin/ediel/rule-profiles",
     "/admin/ediel/settings",
     "/admin/ediel/system-tests",

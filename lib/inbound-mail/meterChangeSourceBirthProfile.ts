@@ -23,7 +23,7 @@ export async function resolveMeterChangeSourceBirthProfile(input: Readonly<{
   const canonical = parseCanonicalEdielPayload({ rawPayload, direction: 'inbound', standardHint: 'edifact' })
   if (canonical.family !== 'PRODAT' || canonical.messageCode !== 'Z10'
     || canonical.applicationReference !== '23-DDQ-PRODAT') return null
-  const syntax = validateEdifactSyntax({ raw_payload: rawPayload, message_family: 'PRODAT', message_code: 'Z10',
+  const syntax = validateEdifactSyntax({ raw_payload: rawPayload, message_family: 'PRODAT', message_code: 'Z10', direction: 'inbound',
     status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null })
   if (!syntax.ok || syntax.grammarQualification !== 'qualified') return null
   const { segments, una } = tokenizeEdifact(rawPayload)

@@ -1,6 +1,6 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
   context: { userId: 'actor', email: 'operator@example.invalid', permissions: ['communication.read', 'cases.read'], roles: ['operations'], isPlatformAdmin: false, companyId: 'company-a' },
@@ -39,6 +39,14 @@ vi.mock('@/lib/supabase/service', () => ({
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: { title: string }) => React.createElement('header', null, title) }))
 
 describe('Ediel operational cases at the actual Control Tower entry', () => {
+  // Den kalla importen av sidan (hela Control Tower-grafen) tar flera sekunder och
+  // låg tidigare i första testet, som då ibland nådde testgränsen 5 s. Den görs nu
+  // en gång i beforeAll, som har hook-gränsen (10 s) och inte räknas mot testerna.
+  let Page: (typeof import('@/app/admin/controltower/page'))['default']
+  beforeAll(async () => {
+    Page = (await import('@/app/admin/controltower/page')).default
+  })
+
   beforeEach(() => {
     io.scope.companyId = 'company-a'
     io.context.permissions = ['communication.read', 'cases.read']
@@ -50,7 +58,6 @@ describe('Ediel operational cases at the actual Control Tower entry', () => {
   })
 
   it('links the actual Ediel row to its exact case and counts that source cohort separately', async () => {
-    const { default: Page } = await import('@/app/admin/controltower/page')
     const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))
     expect(html).toContain('/admin/ediel/operational-cases?caseId=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
     expect(html).toContain('Öppna Ediel-ärenden')
@@ -61,7 +68,6 @@ describe('Ediel operational cases at the actual Control Tower entry', () => {
 
   it('does not offer an Ediel detail link to a Control Tower reader without case access', async () => {
     io.context.permissions = ['communication.read']
-    const { default: Page } = await import('@/app/admin/controltower/page')
     const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))
     expect(html).toContain('Granska oväntat PRODAT')
     expect(html).not.toContain('caseId=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
@@ -69,7 +75,6 @@ describe('Ediel operational cases at the actual Control Tower entry', () => {
 
   it('does not run unscoped service queries when a tenant has no selected company', async () => {
     io.scope.companyId = null as never
-    const { default: Page } = await import('@/app/admin/controltower/page')
     const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }))
     expect(html).toContain('Bolagskoppling saknas')
     expect(io.counts).toHaveLength(0)

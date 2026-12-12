@@ -682,9 +682,13 @@ export function validateFieldMatrixPayload(
       const registerState = family === 'PRODAT' ? prodatRegisterFieldState(rule.fieldNumber ?? rule.fieldKey, scopedSegments, input.una) : null
       if (registerState?.malformed) {
         // Mottaget obligatoriskt 209 utan värde i C212/7140 saknas: 41/209, inte 42 (matris Z0102-K-F209-MISSING gäller Z01/Z02 L och LK, P 26.A r4 §3.6).
+        // Regelmatris v57, M-05 (P §2.2 s. 17 och §3.3 s. 93): saknat fält ger koden för saknat värde; fel innehåll behåller 42.
         const saknas = input.direction === 'inbound' && code === 'Z02' && rule.fieldNumber === '209' && rule.requirement === 'required' && !registerState.value
-        emit({severity:'error',code:rule.errorCodeIfInvalid ?? 'FIELD_MATRIX_FIELD_FORMAT_INVALID',title:`${rule.label} har ogiltig registerstruktur`,
-          description:'Kontrollera LIN/C829, QTY/C186 och registerlokala CCI/CAV enligt P26.A s.47,54–58,67,114–116.',fieldPath:rule.segmentPath},saknas?'missing':'invalid')
+        emit(saknas
+          ? {severity:'error',code:rule.errorCodeIfMissing ?? 'FIELD_MATRIX_REQUIRED_FIELD_MISSING',title:`${rule.label} saknas`,
+            description:`${rule.segmentPath ?? rule.fieldKey} saknar värde i C212/7140 (P26.A §2.2 s.17, §3.3 s.93).`,fieldPath:rule.segmentPath}
+          : {severity:'error',code:rule.errorCodeIfInvalid ?? 'FIELD_MATRIX_FIELD_FORMAT_INVALID',title:`${rule.label} har ogiltig registerstruktur`,
+            description:'Kontrollera LIN/C829, QTY/C186 och registerlokala CCI/CAV enligt P26.A s.47,54–58,67,114–116.',fieldPath:rule.segmentPath},saknas?'missing':'invalid')
         continue
       }
       const dateState = date ? prodatDateState(date.fieldNumber, scopedSegments, input.una) : null

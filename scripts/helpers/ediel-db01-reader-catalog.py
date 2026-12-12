@@ -132,6 +132,10 @@ READER_SCOPE_BY_SCHEMA = {
     # split-child index; computed from this capture: same reader scope.
     '89d6e0eaba76822b8d10d4c9b9babaf95923b5a902f30af9e6e2bb7e84bfe806':
         '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
+    # Genuine CI capture fc324c3d (PR #1392 head d49880a2a, run 48871632946) = 89d6e0ea plus 20261213410000,
+    # 420000, 510000 and 600000; computed from this capture: same reader scope.
+    'fc324c3dcc7be3d1e1bdfbcdb8879841ffca67bc96ebe3e84d63c43580c06ba0':
+        '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
