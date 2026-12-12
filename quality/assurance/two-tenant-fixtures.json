@@ -1356,7 +1356,8 @@
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
   },
   {
    "id": "INV-13",
@@ -1376,7 +1377,8 @@
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
   },
   {
    "id": "INV-14",
@@ -1396,7 +1398,8 @@
     "__tests__/internal-billing-target-company-authorization.test.ts",
     "__tests__/manual-invoice-purchase-idempotency.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
   },
   {
    "id": "INV-15",
@@ -1433,7 +1436,8 @@
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
   },
   {
    "id": "INV-17",
@@ -1452,7 +1456,8 @@
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
   },
   {
    "id": "INV-18",
@@ -1471,7 +1476,8 @@
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
-   "risk": "critical"
+   "risk": "critical",
+   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
   },
   {
    "id": "CUS-08",
@@ -1781,12 +1787,15 @@
    "expected": "deny_403",
    "evidence": [
     "app/api/admin/ediel/contract-originals/route.ts:14#export async function GET(request:Request){try{const u=new U",
-    "lib/ediel/production/contractOriginalSourceIntake.ts:41#export async function readContractOriginalSource(artifactId:"
+    "lib/ediel/production/contractOriginalSourceIntake.ts:24#const actor=await requireAdminActionAccess({allOf:[write?'communication.write'",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:25#if(!actor.companyId)throw Error('contract_original_current_tenant_required')",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:26#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
+    "lib/ediel/production/contractOriginalSourceIntake.ts:30#p_company_id:context.companyId"
    ],
    "coverage": "GAP",
    "tests": [],
    "risk": "critical",
-   "note": "Route has no app-level guard; authorization is entirely in the session-bound native RPC."
+   "note": "Guard lives in the lib session(): requireAdminActionAccess (communication/customers/contracts read or write, plus ediel.source.review for review), requires actor.companyId, write-operational check, and binds the RPC to p_company_id=actor.companyId. GAP only for a cross-company test."
   },
   {
    "id": "ADM-14",
@@ -1968,11 +1977,12 @@
     "app/api/ediel/signed-brp-declarations/[artifactId]/original/route.ts:7#export async function GET(request:NextRequest,{params}:{para",
     "app/api/ediel/signed-brp-declarations/[artifactId]/original/route.ts:9#const result=await readSignedBrpDeclaration(guard.companyId!"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/ediel-signed-brp-intake.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Foreign native read scope test calls readSignedBrpDeclaration without the original flag; HTTP original test is own-company only."
   },
   {
    "id": "EDI-13",
@@ -2092,6 +2102,60 @@
    "coverage": "GAP",
    "tests": [],
    "risk": "high"
+  },
+  {
+   "id": "ADM-18",
+   "domain": "admin_pages",
+   "actor": "tenant_b_admin",
+   "operation": "export_download",
+   "surface": "ui_route",
+   "path": "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts",
+   "table": "actor_test_results",
+   "expected": "deny_403",
+   "evidence": [
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:12#const admin = await requireAdminAccess()",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:14#const allowed = await userCanManageActorTestingForCompany(admin.userId, companyId",
+    "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:15#if (!allowed) return new Response('Forbidden', { status: 403 })"
+   ],
+   "coverage": "GAP",
+   "tests": [],
+   "risk": "critical",
+   "note": "Same guard as ADM-16/17 (company must belong to a white-label platform where the user is active owner/admin)."
+  },
+  {
+   "id": "ADM-19",
+   "domain": "admin_pages",
+   "actor": "tenant_a_admin",
+   "operation": "export_download",
+   "surface": "ui_route",
+   "path": "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts",
+   "table": "actor_test_results",
+   "expected": "redirect_away",
+   "evidence": [
+    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:11#await requirePlatformAdminAccess()",
+    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:13#const pkg = await buildActorTestingEvidencePackage(companyId)"
+   ],
+   "coverage": "GAP",
+   "tests": [],
+   "risk": "high",
+   "note": "Same guard as ADM-14/15: platform-admin only."
+  },
+  {
+   "id": "EDI-20",
+   "domain": "ediel_messages",
+   "actor": "tenant_b_admin",
+   "operation": "export_download",
+   "surface": "api_route",
+   "path": "app/api/ediel/customer-source-agreements/[artifactId]/source/route.ts",
+   "table": "gridex_bilateral_customer_sources.artifacts",
+   "expected": "deny_403",
+   "evidence": [
+    "app/api/ediel/customer-source-agreements/[artifactId]/source/route.ts:6#return bilateralSourceHttp(['communication.read','customers.read','contracts.read'],async guard=>{"
+   ],
+   "coverage": "GAP",
+   "tests": [],
+   "risk": "high",
+   "note": "ediel-bilateral-customer-source-http.test.ts has no foreign-tenant case."
   }
  ],
  "evidence_format": "path:line#snippet - snippet must appear on that line or within +/-3 lines."
