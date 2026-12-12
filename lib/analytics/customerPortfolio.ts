@@ -146,11 +146,17 @@ export async function listReadableWhiteLabelPlatforms(): Promise<WhiteLabelPlatf
   }))
 }
 
-export async function getWhiteLabelPortfolioOverview(platformId: string, month: string): Promise<WhiteLabelTenantRow[]> {
+export async function getWhiteLabelPortfolioOverview(platformId: string, month: string): Promise<WhiteLabelTenantRow[] | null> {
   const supabase = await createSupabaseServerClient()
-  const { data, error } = await supabase.rpc('gridex_whitelabel_portfolio_overview', { p_white_label_platform_id: platformId, p_month: portfolioAsOf(month) })
+  const { count, data, error } = await supabase.rpc('gridex_whitelabel_portfolio_overview', {
+    p_white_label_platform_id: platformId,
+    p_month: portfolioAsOf(month),
+  }, { count: 'exact' })
   if (error) throw error
-  return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+  // PostgREST can cap the rows without changing the exact total from the same read.
+  if (!Array.isArray(data) || count !== data.length) return null
+
+  return (data as Record<string, unknown>[]).map((row) => ({
     companyId: String(row.company_id),
     companyName: String(row.company_name ?? ''),
     companyStatus: (row.company_status as string | null) ?? null,
