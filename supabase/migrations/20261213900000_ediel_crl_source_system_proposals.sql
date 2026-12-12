@@ -14,7 +14,6 @@
 -- CHECK decided_by <> proposed_by gäller även här. Tabellen har FORCE RLS, en RESTRICTIVE company-guard
 -- och inga grants; all åtkomst går via SECURITY DEFINER-funktioner med låst search_path.
 
-BEGIN;
 
 DO $pin$ BEGIN
  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid='gridex_certificate_trust.crl_url_valid_v1(text)'::regprocedure)
@@ -287,4 +286,3 @@ DO $grants$ DECLARE f text; BEGIN
  END LOOP;
 END $grants$;
 
-COMMIT;
