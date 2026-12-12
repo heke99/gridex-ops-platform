@@ -1,0 +1,93 @@
+# GRIDEX-OPS-SEC-PIPELINE-001: dependency review gate, SBOM and npm audit report.
+name: Dependency review
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "53 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dependency-review:
+    name: Dependency review (PR gate, advisory until dependency graph enabled)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # BLOCKED (SEC-PIPELINE-001): the dependency-graph compare API returns
+      # Forbidden (403) until the owner enables Dependency graph in repo
+      # Settings > Code security. Until then this step is advisory: its failure
+      # leaves the job green and the next step emits a warning. Once enabled,
+      # remove continue-on-error and the warning step so a high-severity
+      # finding blocks the PR again.
+      - name: Dependency review
+        id: dependency-review
+        continue-on-error: true
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+      - name: Warn when dependency review did not pass
+        if: steps.dependency-review.outcome == 'failure'
+        run: echo "::warning::Dependency review did not complete (likely dependency graph disabled, 403)"
+
+  sbom-and-audit:
+    name: SBOM and npm audit report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Generate CycloneDX SBOM (lockfile only)
+        run: |
+          set -euo pipefail
+          mkdir -p supply-chain
+          npx --yes @cyclonedx/cyclonedx-npm@7.0.1 \
+            --package-lock-only \
+            --output-format JSON \
+            --output-file supply-chain/sbom.cdx.json
+
+      - name: Full npm audit (including dev dependencies, report only)
+        run: |
+          set -uo pipefail
+          # Report only: capture npm audit's nonzero exit instead of letting the
+          # default `bash -e` shell abort the step.
+          rc=0
+          npm audit --json --include=dev > supply-chain/npm-audit.json || rc=$?
+          echo "npm audit exit code: $rc" > supply-chain/npm-audit.exit
+          node -e 'const r=require("./supply-chain/npm-audit.json");const m=(r.metadata&&r.metadata.vulnerabilities)||{};console.log("npm audit vulnerabilities:",JSON.stringify(m));' || true
+
+      - name: Upload supply-chain artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supply-chain-${{ github.sha }}
+          path: supply-chain/
+          if-no-files-found: warn
+          retention-days: 30

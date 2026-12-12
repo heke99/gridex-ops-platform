@@ -1,0 +1,3627 @@
+{
+ "schema": "public",
+ "totals": {
+  "per_cmd": {
+   "ALL": 171,
+   "DELETE": 520,
+   "INSERT": 623,
+   "SELECT": 751,
+   "UPDATE": 621
+  },
+  "per_role": {
+   "anon": 45,
+   "public": 347,
+   "service_role": 455,
+   "authenticated": 1835,
+   "authenticator": 1,
+   "dashboard_user": 1,
+   "supabase_privileged_role": 1,
+   "gridex_price_series_inspection_reader": 6
+  },
+  "policies": 2686,
+  "permissive": 1487,
+  "restrictive": 1199,
+  "tables_with_rls": 538,
+  "tables_in_public": 538,
+  "tables_with_policies": 424
+ },
+ "generated_at": "2026-12-11T21:40:17.986298+00:00",
+ "gridex_mp_policies": {
+  "total": 690,
+  "tables": 113,
+  "per_table": {
+   "campaigns": 7,
+   "companies": 5,
+   "customers": 5,
+   "admin_users": 8,
+   "grid_owners": 7,
+   "price_plans": 7,
+   "pricing_runs": 7,
+   "bidding_zones": 8,
+   "domain_events": 3,
+   "user_profiles": 4,
+   "customer_cases": 7,
+   "customer_sites": 5,
+   "ediel_messages": 5,
+   "metering_points": 5,
+   "metering_values": 7,
+   "price_components": 7,
+   "billing_underlays": 7,
+   "campaign_versions": 7,
+   "email_event_rules": 7,
+   "communication_logs": 3,
+   "customer_contracts": 5,
+   "ediel_ai_list_runs": 3,
+   "ediel_brp_settings": 3,
+   "powers_of_attorney": 7,
+   "spot_price_sources": 4,
+   "webhook_deliveries": 3,
+   "billing_export_runs": 7,
+   "billing_import_rows": 4,
+   "company_memberships": 5,
+   "customer_data_tasks": 7,
+   "ediel_route_history": 7,
+   "ediel_rule_versions": 8,
+   "platform_grid_areas": 8,
+   "price_plan_versions": 7,
+   "company_capabilities": 3,
+   "customer_import_rows": 7,
+   "ediel_counterparties": 7,
+   "ediel_message_events": 5,
+   "ediel_message_splits": 3,
+   "ediel_test_customers": 4,
+   "metering_period_gaps": 7,
+   "platform_actor_roles": 8,
+   "platform_grid_owners": 8,
+   "spot_price_intervals": 8,
+   "base_price_components": 7,
+   "ediel_ai_list_imports": 3,
+   "ediel_business_errors": 7,
+   "ediel_test_facilities": 4,
+   "platform_actor_routes": 8,
+   "pricing_preview_lines": 7,
+   "webhook_subscriptions": 7,
+   "white_label_platforms": 8,
+   "billing_import_batches": 4,
+   "billing_underlay_items": 7,
+   "company_email_settings": 7,
+   "customer_info_requests": 7,
+   "ediel_permission_cases": 3,
+   "platform_actor_aliases": 8,
+   "platform_market_actors": 8,
+   "supplier_switch_events": 7,
+   "company_email_templates": 7,
+   "customer_import_batches": 7,
+   "ediel_inbound_poll_runs": 4,
+   "ediel_message_semantics": 8,
+   "ediel_permission_events": 4,
+   "ediel_routing_decisions": 7,
+   "integration_api_clients": 7,
+   "platform_actor_contacts": 6,
+   "pricing_automation_runs": 4,
+   "admin_users_audit_events": 8,
+   "billing_export_run_items": 7,
+   "communication_log_events": 7,
+   "contract_price_snapshots": 7,
+   "customer_site_resolution": 7,
+   "ediel_transport_profiles": 7,
+   "integration_api_requests": 7,
+   "supplier_switch_requests": 7,
+   "tenant_governance_events": 8,
+   "company_email_dns_records": 7,
+   "ediel_error_code_mappings": 8,
+   "external_contract_intakes": 7,
+   "grid_owner_contact_routes": 7,
+   "platform_data_import_runs": 8,
+   "user_permission_overrides": 5,
+   "customer_portal_identities": 4,
+   "ediel_system_test_settings": 7,
+   "ediel_test_metering_points": 4,
+   "normalized_metering_values": 7,
+   "operations_automation_runs": 4,
+   "platform_actor_identifiers": 8,
+   "spot_price_daily_summaries": 4,
+   "company_market_party_routes": 3,
+   "customer_portal_completions": 4,
+   "ediel_ai_list_discrepancies": 4,
+   "customer_correction_requests": 7,
+   "facility_data_quality_issues": 7,
+   "platform_data_quality_issues": 7,
+   "platform_energy_lookup_cache": 6,
+   "production_route_wizard_runs": 4,
+   "spot_price_monthly_summaries": 8,
+   "platform_address_lookup_cache": 6,
+   "platform_grid_area_geometries": 8,
+   "gridex_data_retention_policies": 8,
+   "billing_provider_webhook_events": 4,
+   "customer_portal_api_access_logs": 4,
+   "grid_owner_information_requests": 7,
+   "website_application_review_items": 8,
+   "white_label_platform_memberships": 6,
+   "consumption_profile_month_weights": 4,
+   "integration_api_rate_limit_events": 7,
+   "platform_actor_contact_import_runs": 8,
+   "platform_postal_code_grid_mappings": 7,
+   "ediel_masterdata_reconciliation_items": 3
+  }
+ },
+ "unwrapped_helper_calls": {
+  "tables": 311,
+  "policies": 1495,
+  "call_sites": 2092,
+  "top50_tables": [
+   {
+    "table": "company_email_settings",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_021307019c81447eace2"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_3c1c99b1647d8b320f66"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_4e0f1ab2dd39a7ed6f5a"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_7ad101567b3ba65783c9"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_a24c0026efdf87ca5193"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_d9a2fca5e9c89052d94c"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_dc223c70fdd727816062"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 10
+   },
+   {
+    "table": "company_email_templates",
+    "policies": [
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_48543e63eb7f7b86aaf4"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_5406c9016c085c292b97"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_843b2105ef9a658e199d"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a3af40942dc13e428e7c"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_b05835934b649f7d4a81"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_d6e1e48246e00271d941"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_de4d7bd760b401ed1428"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 10
+   },
+   {
+    "table": "metering_period_gaps",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_0ebe515f6911da7c7c4d"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_3314557057132a164ce1"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_65b368ed15d9c21a2b2e"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_aa35ec7655c830bd6c48"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_c24b8cb9cf29f24cdda1"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_f64f8990c50e15b1bc44"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_f6f756f7475ea7b371d2"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 10
+   },
+   {
+    "table": "company_email_dns_records",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_4342d873c3083d7d0563"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_550abc3afc195185c164"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_7b6c83f00c69b5e76e54"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_90654e99f8600362e6e8"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_a5cdf95b8fe460854bd5"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a8066753b288c118495a"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_cbb7bab1bf183f5061ae"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 13,
+    "policies_with_unwrapped_calls": 10
+   },
+   {
+    "table": "email_event_rules",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_056af96ffd775658eaf3"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_5710cb6cc16b7c064f8f"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_89d93dd00e811b1d9c8b"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_8f31d1629fe20a2c4ea3"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_b43bd3af1bd781c7b143"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_bff61f1d2315ea73420e"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_d1948a9364810fef3015"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 13,
+    "policies_with_unwrapped_calls": 10
+   },
+   {
+    "table": "metering_values",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_0f867c6e0aa1ab45af28"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_7459d8d4221467a1bee7"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_ba82ee77918fc722e2b8"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_c0ebb4512308e76e83d7"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_e32113a00f03f01a51d7"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 22,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "customer_import_batches",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_62827e2c02c62231f111"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_765b5cc6bd1a2778db6d"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_88f85826d568e880fbdc"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_c5cebcde43f4e1373af0"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_caea6004845714ecd37c"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 18,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "customer_import_rows",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_3184c13010236cc79af5"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_402949d7fa4d6f1c7704"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_7024fdf2ac4f133ac5b8"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_89fd584c477af42b8f33"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_dd1c5bb931c46ca7ce36"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 18,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "billing_underlay_items",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_0a1f685518dab5e57c86"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_513e3b98447c4b6a79bb"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_5d05d54d0d77c8197744"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_9a4b538e3a3a483570a1"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_fc17c4508a10331013f8"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 15,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "billing_underlays",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_6d134064dfeb024cf146"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_98c416bf579663dbb6c6"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_c3aee7598effd59bb69f"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_d0a23b23406fc12abc0a"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_f1238cf1607fbe8cc164"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 15,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "supplier_switch_requests",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_248261c85c2e88c18d12"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_779ccf817e9e70313560"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_b661dee3e450aa874a7b"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_c8519ae05e83e7829c74"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_de4b4ef296fb8f2d2260"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 15,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "customer_contracts",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_3b2ae6804c3c1f2360ec"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_5e29c59c997bd0731aa9"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_b9e866773e1b5946e476"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_c489f3d162d8e49f4d42"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_cecd70b22218095bb897"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "customer_sites",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_7af212387d25c3fc5702"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_94b28a477b4f3605ac8f"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_e12eb99a28fee9d2798d"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_e41450d799fc948805ab"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_f9570695458121c7ccff"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "customers",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_2f07922a7a98cae76d60"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_417aff396ae8f545746f"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_9f70fde0c862614112d2"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a5f744341481a057ba49"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_fafefb8b50aeeb8b1d53"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "ediel_message_events",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_06ed90e240b7406afdaf"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_2b5aaae6a5f88afd1b74"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_71746aea63ee7dc59fd4"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_8f81fc0a90406e7bb3ba"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_fe48f5e50207a46cc0c5"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "ediel_messages",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_25f5ae9b1b728ba7cc8b"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_48d4153ddd8be07b99c5"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_7bd821a0c63bef93248d"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_82736c4aec9a2b5c4b18"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a2f857be40f1e68ceb6e"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "metering_points",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_2b582b6d624222a37d35"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a453fc79e2169d72710a"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a98f13fb311cdd9153b7"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_b2b2058c0bddb65ed6ae"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_f18c838347054655c5f1"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "base_price_components",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_72f42d1238ab44039329"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a9370d8f118b1ca1b5e5"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_b52031c276f6784092ec"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_b706e0030b964189d3d4"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_c314e7a420cf543833e5"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "campaign_versions",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_38b8f04d61463c5b4054"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_55e88cd21e46089aa1d6"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_9c6308fa5899c24ae0d6"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_b5a239237647de26cef8"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_d07bdcff8cb68ba693bd"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "campaigns",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_1e50d6917e8a71244670"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_302b8e85ba0060baea22"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_536499fc0e786ec913b7"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_66128f4ce8aa6e9a4777"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_820d209eb5408b65773d"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "contract_price_snapshots",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_004745c749b1bee8a43f"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_042e498880516b5e4297"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_3409852a978c1b023ce9"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_59885b183381f20ad0bc"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a5a8f4ffbd63a7ee2b21"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "normalized_metering_values",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_453fe883f8d1df8fad08"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_73e6ff83f96ea21fd3e9"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a6fc72070a2f564367bd"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_ec67615ae8f23bda11a0"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_f743956c42222a15062c"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "powers_of_attorney",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_24851d20c03e49a78e72"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_3bc58abc6ac2e7c2dca2"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_74b533756704b3f7d971"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_9e0c789e033fff2e438e"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_f95b28fc8e3f41deb0b5"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "price_components",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_0beb6f45640bf40999fc"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_2d54d56a72409bf9b75f"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_5517e1e3aa294ac0474b"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_adf6d4a5d24f8b8ddb8e"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_eb8e230f4c86e59e9669"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "price_plan_versions",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_400252019cefb03a0eba"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_7fd5e64d2f7f49c9498e"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_9ccd1520d5c35473021c"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_e0607843e3a8e0a9f4ea"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_ed4d00a35d1ff41535fe"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "price_plans",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_5f6d6e903e0c0d6fbec2"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_8a8aff07f268ad4c2142"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a2870afa4128459d44e4"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_b656cfdbdc8494205e4a"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_ec98e5ab6cfd1448d040"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "pricing_preview_lines",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_219960afcf932c0ff21a"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_52c8ef2d5ba803020fc2"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_599de30742c950184fbe"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_5f779cee38c7ed0fd0cb"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a8f80ec6c4bc3259a23e"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "pricing_runs",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_1cf945d212a61ccac425"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_72ab0a207a765a21cbc9"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_9c0bdf4c3018ec5ef2c7"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a508f1d6aba4d0860d97"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a9d5cb6740640fad6fcc"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "supplier_switch_events",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_3c28bd33d90b370fcc3d"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_887de2d44e7b19d8912e"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_9e14f3615d2d985997bc"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_d5aa89e7d3c29d03e72b"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_f9de01877d954ff67716"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 12,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "billing_export_run_items",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_272d11caff54b50fd87b"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_39c7692b64cbd58c10c0"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_56ee286f3225e52c6dcb"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_d31aa9ea6551524ab67d"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_d59c429ea016cd6099a4"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 11,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "billing_export_runs",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_3a3658b8f4a9b1be2fa0"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_594ba1ea269e20578a6f"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_a92d95caf038f235ad0d"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_ba9a6e281d0113b32dfa"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_bb18366953887925861a"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 11,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "company_memberships",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_0f75d8387f9b311a1232"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_1d47812647d6d50abfa0"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_58a0211400ea417d71c4"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_5ad5cf7dfbb2e22fd1d8"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_aefb0b5008c562e5c14b"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 11,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "customer_data_tasks",
+    "policies": [
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_5f2156d34ac30fda2b3a"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_ac4408980ee6fa312554"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_cbd39be4c52c95d737c3"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_e17f492741913dbfe0a9"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_f3de1f1348d6608787ba"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 11,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "user_permission_overrides",
+    "policies": [
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_010d8bdf326d05b94c22"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_275c56e6aea033404306"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "gridex_mp_8db48f3295d06cfde4c0"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_f05dd8c187305dd0f42c"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_f6e2038b8dd520929aaa"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 11,
+    "policies_with_unwrapped_calls": 8
+   },
+   {
+    "table": "ai_list_discrepancies",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_discrepancies_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_discrepancies_tenant_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_discrepancies_tenant_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_discrepancies_tenant_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "ai_list_import_rows",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_import_rows_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_import_rows_tenant_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_import_rows_tenant_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_import_rows_tenant_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "ai_list_imports",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_imports_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_imports_tenant_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_imports_tenant_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "gridcore_ai_list_imports_tenant_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 14,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "communication_logs",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "communication_logs_tenant_read"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_6ee7c0ed577c40261130"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_937b115c7307626e7f19"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "gridex_mp_b910ec68661803399eb7"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 10,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "company_actor_test_runs",
+    "policies": [
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "company_actor_test_runs_platform_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "company_actor_test_runs_platform_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "company_actor_test_runs_platform_update"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "company_actor_test_runs_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 10,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "grid_owner_contact_channels",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "grid_owner_contact_channels_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "grid_owner_contact_channels_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "grid_owner_contact_channels_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "grid_owner_contact_channels_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 10,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "legal_text_versions",
+    "policies": [
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "legal_text_versions_delete_platform_drafts_only"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "legal_text_versions_insert_platform"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "legal_text_versions_select_company"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "legal_text_versions_update_platform"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 10,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "manual_email_outbox",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "manual_email_outbox_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "manual_email_outbox_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "manual_email_outbox_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "manual_email_outbox_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 10,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "manual_inbound_messages",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "manual_inbound_messages_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "manual_inbound_messages_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "manual_inbound_messages_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "manual_inbound_messages_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 10,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "power_of_attorney_events",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company(",
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "power_of_attorney_events_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "power_of_attorney_events_tenant_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "power_of_attorney_events_tenant_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_user_is_platform_admin("
+      ],
+      "policy": "power_of_attorney_events_tenant_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 10,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "batch4c_security_checks",
+    "policies": [
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "batch4c_security_checks_bl001_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "batch4c_security_checks_bl001_insert"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "batch4c_security_checks_bl001_read"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "batch4c_security_checks_bl001_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 9,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "billing_automation_runs",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "billing_automation_runs_read_company_or_platform"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "billing_automation_runs_write_company_or_service_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "billing_automation_runs_write_company_or_service_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "billing_automation_runs_write_company_or_service_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 9,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "company_market_price_sources",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "company_market_price_sources_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "company_market_price_sources_tenant_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "company_market_price_sources_tenant_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "company_market_price_sources_tenant_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 9,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "contract_price_option_area_prices",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "contract_price_option_area_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "contract_price_option_area_tenant_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "contract_price_option_area_tenant_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "contract_price_option_area_tenant_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 9,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "contract_price_options",
+    "policies": [
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "contract_price_options_tenant_read"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "contract_price_options_tenant_write_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "contract_price_options_tenant_write_insert"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "contract_price_options_tenant_write_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 9,
+    "policies_with_unwrapped_calls": 7
+   },
+   {
+    "table": "customer_duplicate_resolution_events",
+    "policies": [
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "customer_duplicate_resolution_events_bl001_delete"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "customer_duplicate_resolution_events_bl001_insert"
+     },
+     {
+      "cmd": "SELECT",
+      "calls": [
+       "gridex_can_read_company("
+      ],
+      "policy": "customer_duplicate_resolution_events_bl001_read"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "customer_duplicate_resolution_events_bl001_update"
+     },
+     {
+      "cmd": "DELETE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_delete_guard"
+     },
+     {
+      "cmd": "INSERT",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_insert_guard"
+     },
+     {
+      "cmd": "UPDATE",
+      "calls": [
+       "gridex_can_write_company("
+      ],
+      "policy": "tenant_lifecycle_update_guard"
+     }
+    ],
+    "unwrapped_call_sites": 9,
+    "policies_with_unwrapped_calls": 7
+   }
+  ]
+ },
+ "public_tables_without_rls": [],
+ "rls_enabled_without_policy": [
+  "automation_locks",
+  "billing_adjustment_cases",
+  "billing_automation_jobs",
+  "company_number_sequences",
+  "contract_lifecycle_backfill_issues",
+  "contract_lifecycle_operation_errors",
+  "customer_application_intakes",
+  "customer_billing_profile_revisions",
+  "customer_case_attachment_archive_copies",
+  "customer_case_attachment_retention_classes",
+  "customer_case_attachments",
+  "customer_case_events",
+  "customer_consumption_cache_revisions",
+  "customer_contract_confirmation_deliveries",
+  "customer_contract_signature_requests",
+  "customer_data_purge_policies",
+  "customer_data_purge_storage_queue",
+  "customer_erasure_attachment_retentions",
+  "customer_erasure_cases",
+  "customer_erasure_ledger",
+  "customer_erasure_storage_objects",
+  "customer_identity_change_events",
+  "customer_identity_change_requests",
+  "customer_lifecycle_events",
+  "customer_portal_access_closure_notices",
+  "customer_portal_access_closures",
+  "customer_portal_write_idempotency",
+  "customer_portfolio_forecast_snapshots",
+  "customer_processing_restriction_exceptions",
+  "customer_processing_restrictions",
+  "customer_restriction_consents",
+  "customer_restriction_ediel_cases",
+  "customer_site_address_conflicts",
+  "customer_site_address_history",
+  "dependency_circuit_state",
+  "ediel_ack_matrix_rules",
+  "ediel_ack_transaction_results",
+  "ediel_assignment_permission_links",
+  "ediel_business_correlations",
+  "ediel_business_expectations",
+  "ediel_certification_evidence",
+  "ediel_contact_segment_profile",
+  "ediel_data_access_grants",
+  "ediel_engine_runs",
+  "ediel_functional_contacts",
+  "ediel_inbound_quarantine",
+  "ediel_production_send_approvals",
+  "ediel_repair_issues",
+  "ediel_repair_runs",
+  "ediel_rule_pack_backfill_issues",
+  "ediel_rule_pack_snapshots",
+  "ediel_service_assignments",
+  "ediel_service_evidence",
+  "ediel_service_history",
+  "grid_owner_access_agreements",
+  "gridex_performance_hardening_events",
+  "integration_api_client_profiles",
+  "integration_api_permission_groups",
+  "integration_api_rate_limit_buckets",
+  "integration_api_write_idempotency",
+  "invoice_due_date_rule_records",
+  "invoice_due_day_deviations",
+  "invoice_export_file_stops",
+  "invoice_export_file_transfers",
+  "invoice_export_files",
+  "invoice_export_restriction_holds",
+  "invoice_provider_catalog",
+  "legal_bundle_items",
+  "legal_bundles",
+  "market_process_policies",
+  "meter_reading_series",
+  "meter_reading_values",
+  "metering_point_monthly_consumption",
+  "metering_requirements",
+  "metering_value_sources",
+  "ops_publication_state",
+  "platform_go_live_route_simulations",
+  "platform_outbound_state",
+  "platform_performance_budgets",
+  "platform_reconciliation_findings",
+  "platform_release_receipts",
+  "platform_runtime_readiness",
+  "platform_schema_state",
+  "platform_usage_event_failures",
+  "platform_usage_events",
+  "portal_application_retention_policies",
+  "portfolio_settlement_invoice_bindings",
+  "price_area_localities",
+  "price_areas",
+  "price_book_lines",
+  "price_books",
+  "tenant_actor_identifiers",
+  "tenant_actor_roles",
+  "tenant_application_reference_profiles",
+  "tenant_bilateral_agreements",
+  "tenant_certificate_profiles",
+  "tenant_communication_profiles",
+  "tenant_counterparty_relations",
+  "tenant_counterparty_routes",
+  "tenant_customer_assertion_replays",
+  "tenant_customer_identity_providers",
+  "tenant_ediel_profiles",
+  "tenant_email_domains",
+  "tenant_email_outbox_runs",
+  "tenant_launch_states",
+  "tenant_mailboxes",
+  "tenant_message_capabilities",
+  "tenant_staff_actor_anchors",
+  "tenant_staff_assertion_replays",
+  "tenant_staff_identity_bindings",
+  "tenant_staff_identity_deliveries",
+  "tenant_website_installation_receipts",
+  "webhook_event_processing_classifications",
+  "website_public_contract_snapshots"
+ ],
+ "overlapping_permissive_top50": {
+  "top": [
+   {
+    "table": "communication_log_events",
+    "groups": [
+     {
+      "cmd": "SELECT",
+      "role": "authenticated",
+      "policies": [
+       "communication_log_events_tenant_read",
+       "gridex_perf_authenticated_select_v1"
+      ],
+      "permissive_policies": 2
+     },
+     {
+      "cmd": "DELETE",
+      "role": "service_role",
+      "policies": [
+       "communication_log_events_service_role_all",
+       "gridex_mp_b6112749507d7bcce80c"
+      ],
+      "permissive_policies": 2
+     },
+     {
+      "cmd": "INSERT",
+      "role": "service_role",
+      "policies": [
+       "communication_log_events_service_role_all",
+       "gridex_mp_b5100a466e33132de44a"
+      ],
+      "permissive_policies": 2
+     },
+     {
+      "cmd": "SELECT",
+      "role": "service_role",
+      "policies": [
+       "communication_log_events_service_role_all",
+       "gridex_mp_c4418fc7a835637cb907"
+      ],
+      "permissive_policies": 2
+     },
+     {
+      "cmd": "UPDATE",
+      "role": "service_role",
+      "policies": [
+       "communication_log_events_service_role_all",
+       "gridex_mp_bc39517e92c917d433c8"
+      ],
+      "permissive_policies": 2
+     }
+    ],
+    "overlapping_groups": 5,
+    "sum_permissive_over_groups": 10,
+    "max_permissive_per_role_cmd": 2
+   },
+   {
+    "table": "canonical_energy_flow_events",
+    "groups": [
+     {
+      "cmd": "SELECT",
+      "role": "authenticated",
+      "policies": [
+       "canonical_energy_flow_events_platform_scope_read",
+       "canonical_energy_flow_events_tenant_read"
+      ],
+      "permissive_policies": 2
+     }
+    ],
+    "overlapping_groups": 1,
+    "sum_permissive_over_groups": 2,
+    "max_permissive_per_role_cmd": 2
+   },
+   {
+    "table": "inbound_ediel_match_attempts",
+    "groups": [
+     {
+      "cmd": "SELECT",
+      "role": "public",
+      "policies": [
+       "inbound_ediel_match_attempts_platform_select",
+       "inbound_ediel_match_attempts_platform_write"
+      ],
+      "permissive_policies": 2
+     }
+    ],
+    "overlapping_groups": 1,
+    "sum_permissive_over_groups": 2,
+    "max_permissive_per_role_cmd": 2
+   },
+   {
+    "table": "inbound_ediel_parse_results",
+    "groups": [
+     {
+      "cmd": "SELECT",
+      "role": "public",
+      "policies": [
+       "inbound_ediel_parse_results_platform_select",
+       "inbound_ediel_parse_results_platform_write"
+      ],
+      "permissive_policies": 2
+     }
+    ],
+    "overlapping_groups": 1,
+    "sum_permissive_over_groups": 2,
+    "max_permissive_per_role_cmd": 2
+   },
+   {
+    "table": "inbound_email_attachments",
+    "groups": [
+     {
+      "cmd": "SELECT",
+      "role": "public",
+      "policies": [
+       "inbound_email_attachments_platform_select",
+       "inbound_email_attachments_platform_write"
+      ],
+      "permissive_policies": 2
+     }
+    ],
+    "overlapping_groups": 1,
+    "sum_permissive_over_groups": 2,
+    "max_permissive_per_role_cmd": 2
+   },
+   {
+    "table": "inbound_operation_events",
+    "groups": [
+     {
+      "cmd": "SELECT",
+      "role": "public",
+      "policies": [
+       "inbound_operation_events_read",
+       "inbound_operation_events_write"
+      ],
+      "permissive_policies": 2
+     }
+    ],
+    "overlapping_groups": 1,
+    "sum_permissive_over_groups": 2,
+    "max_permissive_per_role_cmd": 2
+   },
+   {
+    "table": "inbound_processing_jobs",
+    "groups": [
+     {
+      "cmd": "SELECT",
+      "role": "public",
+      "policies": [
+       "inbound_processing_jobs_platform_select",
+       "inbound_processing_jobs_platform_write"
+      ],
+      "permissive_policies": 2
+     }
+    ],
+    "overlapping_groups": 1,
+    "sum_permissive_over_groups": 2,
+    "max_permissive_per_role_cmd": 2
+   }
+  ],
+  "tables_with_overlap": 7
+ }
+}
