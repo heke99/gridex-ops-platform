@@ -35,7 +35,11 @@ export type IssuerSummaryWithOwn = IssuerSummary & { ownCertificateCount: number
 
 export type CertificateInventory = {
   active: InventoryRow[]; expired: InventoryRow[]; unparsable: InventoryRow[]
-  own: OwnCertificateRow[]; issuers: IssuerSummaryWithOwn[]
+  /** The selected company's own certificates only (tenantDb), also for platform admins. */
+  own: OwnCertificateRow[]
+  /** Platform-shared ediel_certificates rows (company_id null); never counted as the company's own. */
+  sharedOwn: OwnCertificateRow[]
+  issuers: IssuerSummaryWithOwn[]
 }
 
 export type InventoryScope = { companyId: string; isPlatformAdmin: boolean }
@@ -96,11 +100,13 @@ function row(source: InventorySource, r: Row, input: string | null, storedFp: st
 export async function readCertificateInventory(input: { scope: InventoryScope; db?: TenantScopedDb; now?: Date }): Promise<CertificateInventory> {
   const now = input.now ?? new Date()
   const db = input.db ?? tenantDb(input.scope.companyId)
-  const [actors, cache, own] = await Promise.all([
+  const [actors, cache, own, sharedOwn] = await Promise.all([
     // Platform-shared counterparty certificates (no company_id).
     all(() => (db.unscoped().from('platform_actor_certificates').select(PLATFORM_ACTOR_COLUMNS) as unknown as Query).not('raw_certificate_pem', 'is', null)),
     scoped(db, input.scope, 'ediel_certificate_directory_cache', DIRECTORY_CACHE_COLUMNS),
-    scoped(db, input.scope, 'ediel_certificates', OWN_CERTIFICATE_COLUMNS),
+    // Own certificates are always the selected company's (tenantDb), platform admins included.
+    all(() => db.from('ediel_certificates').select(OWN_CERTIFICATE_COLUMNS) as unknown as Query),
+    all(() => (db.unscoped().from('ediel_certificates').select(OWN_CERTIFICATE_COLUMNS) as unknown as Query).is('company_id', null)),
   ])
   const rows: InventoryRow[] = [
     ...actors.map(r => row('platform_actor_certificates', r, str(r.raw_certificate_pem), str(r.fingerprint_sha256), now, str(r.ediel_id))),
@@ -108,7 +114,7 @@ export async function readCertificateInventory(input: { scope: InventoryScope; d
       'ediel_certificate_directory_cache', r, str(r.public_certificate_pem) ?? str(r.certificate_pem) ?? str(r.raw_der_base64),
       str(r.fingerprint_sha256) ?? str(r.sha256_fingerprint), now, str(r.ediel_id) ?? str(r.smtp_email), r.crl_distribution_points)),
   ]
-  const ownRows: OwnCertificateRow[] = own.map(r => {
+  const ownRow = (r: Row): OwnCertificateRow => {
     const pem = str(r.public_certificate_pem)
     const parsed = pem ? inspect(pem, now).parsed : null
     return {
@@ -117,7 +123,9 @@ export async function readCertificateInventory(input: { scope: InventoryScope; d
       fingerprint: normalizeFingerprint(str(r.fingerprint_sha256) ?? str(r.thumbprint_sha256) ?? str(r.certificate_fingerprint)) || null,
       validFrom: str(r.valid_from), validTo: str(r.valid_to), publicPartMissing: !parsed, parsed,
     }
-  })
+  }
+  const ownRows = own.filter(r => r.company_id === input.scope.companyId).map(ownRow)
+  const sharedOwnRows = sharedOwn.filter(r => r.company_id == null).map(ownRow)
   const parsedRows = rows.filter(r => r.parsed)
   const ownByIssuer = new Map<string, number>()
   for (const o of ownRows) if (o.issuer) ownByIssuer.set(dnKey(o.issuer), (ownByIssuer.get(dnKey(o.issuer)) ?? 0) + 1)
@@ -127,6 +135,6 @@ export async function readCertificateInventory(input: { scope: InventoryScope; d
     active: parsedRows.filter(r => r.parsed!.validity === 'valid' || r.parsed!.validity === 'expires_soon'),
     expired: parsedRows.filter(r => r.parsed!.validity === 'expired' || r.parsed!.validity === 'not_yet_valid'),
     unparsable: rows.filter(r => !r.parsed),
-    own: ownRows, issuers,
+    own: ownRows, sharedOwn: sharedOwnRows, issuers,
   }
 }

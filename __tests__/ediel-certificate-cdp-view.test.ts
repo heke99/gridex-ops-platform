@@ -7,6 +7,8 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 const guardMock = vi.fn()
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: (...a: unknown[]) => guardMock(...a) }))
+const tenantDbMock = vi.fn()
+vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: (...a: unknown[]) => tenantDbMock(...a) }))
 
 import { crlDistributionPointUris, parsePublicCertificate, summarizeIssuers } from '@/lib/ediel/security/certificateCdp'
 import {
@@ -144,11 +146,37 @@ describe('certificate inventory', () => {
     expect(inv.own.map(o => o.id)).toEqual(['o1'])
     for (const c of calls.filter(c => c.kind === 'unscoped' && c.table !== 'platform_actor_certificates')) expect(c.filters).toContain('company_id is null')
   })
-  it('platform admin reads unscoped', async () => {
+  it('platform admin reads the directory cache unscoped but own certificates only for the selected company', async () => {
     const { db } = fakeDb(tables())
     const inv = await readCertificateInventory({ scope: { companyId: 'c1', isPlatformAdmin: true }, db, now: NOW })
     expect([...inv.active, ...inv.expired].map(r => r.id).sort()).toEqual(['a1', 'a2', 'd1', 'd2', 'd3'])
-    expect(inv.own.map(o => o.id).sort()).toEqual(['o1', 'o2'])
+    expect(inv.own.map(o => o.id)).toEqual(['o1'])
+  })
+  it('platform admin with company A selected never sees company B own certificates, in the list or the issuer count', async () => {
+    const t = tables()
+    t.ediel_certificates = [
+      { id: 'oa', company_id: 'c1', display_name: 'A own', environment: 'production', issuer: 'CN=EDIEL CA v3,O=Expisoft AB,C=SE' },
+      { id: 'ob1', company_id: 'c2', display_name: 'B own one', environment: 'production', issuer: 'CN=EDIEL CA v3,O=Expisoft AB,C=SE' },
+      { id: 'ob2', company_id: 'c2', display_name: 'B own two', environment: 'production', issuer: 'CN=EDIEL CA v3,O=Expisoft AB,C=SE' },
+      { id: 'os', company_id: null, display_name: 'Platform shared', environment: 'production', issuer: 'CN=EDIEL CA v3,O=Expisoft AB,C=SE' },
+    ]
+    const { db, calls } = fakeDb(t)
+    const inv = await readCertificateInventory({ scope: { companyId: 'c1', isPlatformAdmin: true }, db, now: NOW })
+    expect(inv.own.map(o => o.id)).toEqual(['oa'])
+    expect(inv.sharedOwn.map(o => o.id)).toEqual(['os'])
+    expect(inv.issuers.find(i => i.issuer === 'CN=EDIEL CA v3, O=Expisoft AB, C=SE')!.ownCertificateCount).toBe(1)
+    expect(calls.filter(c => c.table === 'ediel_certificates').map(c => `${c.kind}:${c.filters.join('|')}`).sort())
+      .toEqual(['scoped:', 'unscoped:company_id is null'])
+
+    const page = fakeDb(t)
+    tenantDbMock.mockReturnValueOnce(page.db)
+    guardMock.mockResolvedValueOnce({ userId: 'u', companyId: 'c1', isPlatformAdmin: true })
+    const { default: Page } = await import('@/app/admin/ediel/certificate-trust/certificates/page')
+    const html = JSON.stringify(await Page())
+    expect(tenantDbMock).toHaveBeenCalledWith('c1')
+    expect(html).toContain('A own')
+    expect(html).toContain('Platform shared')
+    expect(html).not.toContain('B own')
   })
   it('flags fingerprint and CDP column mismatches, separates expired, marks missing public part, summarises own issuer', async () => {
     const { db } = fakeDb(tables())

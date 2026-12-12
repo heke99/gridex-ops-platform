@@ -110,7 +110,7 @@ describe('system proposes, owner decides', () => {
     await expect(svc('select public.gridex_ediel_crl_source_proposals_v1($1,$2)', [otherOwner, company])).rejects.toThrow(/not_authorized/)
   })
   it('the system actor, a user without communication.write and another company cannot decide', async () => {
-    await expect(decide(SYSTEM, company, proposal, 'approve')).rejects.toThrow(/not_authorized|four_eyes/)
+    await expect(decide(SYSTEM, company, proposal, 'approve')).rejects.toThrow(/not_authorized/)
     await expect(decide(viewer, company, proposal, 'approve')).rejects.toThrow(/not_authorized/)
     await expect(decide(otherOwner, other, proposal, 'approve')).rejects.toThrow(/not_open/)
     await expect(decide(otherOwner, company, proposal, 'approve')).rejects.toThrow(/not_authorized/)
