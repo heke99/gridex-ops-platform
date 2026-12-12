@@ -280,9 +280,12 @@
     "app/api/v1/customer/contracts/route.ts:20#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/contracts/route.ts:25#companyId: context.client.company_id,"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-portal-lists.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real route and apiData; supabase-js fetch bridged to PGlite. An A row naming B's customer id is excluded by the company filter."
   },
   {
    "id": "CON-03",
@@ -377,9 +380,12 @@
     "app/api/v1/customer/invoices/route.ts:19#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/invoices/route.ts:24#companyId: context.client.company_id,"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-portal-lists.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real route and apiData; supabase-js fetch bridged to PGlite, credit totals by real SQL. An A row naming B's customer id is excluded by the company filter."
   },
   {
    "id": "INV-03",
@@ -704,9 +710,12 @@
     "app/api/v1/customer/documents/route.ts:31#companyId: context.client.company_id,",
     "app/api/v1/customer/documents/route.ts:49#return customerPortalJson({ error: 'Dokumentet hittades inte"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-portal-lists.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real portal_customer_documents_page_v2 and portal_customer_document_reference_v2 in PGlite: the list holds only B documents; A's document reference returns 404."
   },
   {
    "id": "DOC-04",
@@ -817,9 +826,12 @@
     "app/api/v1/customer/notifications/route.ts:19#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/notifications/route.ts:22#const portalContext = portalContextFromResolved({ companyId:"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "medium"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-portal-lists.test.ts"
+   ],
+   "risk": "medium",
+   "note": "Real route and apiData; supabase-js fetch bridged to PGlite. An A row naming B's customer id is excluded by the company filter."
   },
   {
    "id": "AUD-01",
@@ -931,9 +943,12 @@
     "app/admin/messages/page.tsx:142#if (!isPlatformAdmin && scope.companyId) {",
     "app/admin/messages/page.tsx:143#query = query.eq('company_id', scope.companyId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-admin-messages-list.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real server page over an in-memory fake that evaluates every filter. The customer-name lookup filter is redundant (its ids come from already-scoped rows); removing it alone is not detected."
   },
   {
    "id": "EDI-03",
@@ -988,9 +1003,12 @@
     "app/api/ediel/messages/[messageId]/delivery-reports/route.ts:11#if(!access.guard.companyId)return NextResponse.json({error:'",
     "app/api/ediel/messages/[messageId]/delivery-reports/route.ts:14#try{return NextResponse.json(await readDsnSourceObservations"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-native-sql-reads.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real ediel_read_dsn_source_observations_v1 in PGlite: B gets 403 (ediel_dsn_actor_scope_invalid), also when the guard names A."
   },
   {
    "id": "EDI-06",
@@ -1101,9 +1119,12 @@
     "app/api/v1/events/route.ts:94#const auth = await requireIntegrationApiAccess(request, ['ev",
     "app/api/v1/events/route.ts:108#companyId: auth.context.companyId,"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-partner-events-and-writes.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real route over an in-memory fake that evaluates every filter: only the API client's company events are listed."
   },
   {
    "id": "PAR-06",
@@ -1118,9 +1139,12 @@
     "lib/partner-api/core.ts:141#const result = await requireIntegrationApiAccess(request, sc",
     "lib/partner-api/core.ts:291#.eq('company_id', companyId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-partner-events-and-writes.test.ts"
+   ],
+   "risk": "high",
+   "note": "POST /api/partner/v1/sites with an A customer_reference from a B client: 404 customer_not_found, no insert. Idempotency claim is stubbed."
   },
   {
    "id": "PAR-07",
@@ -1312,12 +1336,13 @@
     "app/admin/billing/group-invoice-files/[id]/route.ts:28#if (file.kind === 'denied') return withheld(403, 'Saknar fil",
     "lib/billing/consolidatedInvoiceFileAdmin.ts:46#if (!scope.companyId || !UUID_PATTERN.test(scope.companyId))"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
-    "__tests__/two-tenant-group-invoice-file.test.ts"
+    "__tests__/two-tenant-group-invoice-file.test.ts",
+    "__tests__/two-tenant-native-sql-admin-exports.test.ts"
    ],
    "risk": "critical",
-   "note": "App-level binding; SQL simulated at RPC boundary. Actual outcome depends on case: B admin in own company gets not-found (no disclosure), B admin selecting company A without permission gets 403. Test: __tests__/two-tenant-group-invoice-file.test.ts:69#does not disclose a company-A file to a company-B admin (also :78)."
+   "note": "Real gridex_read_consolidated_invoice_neutral_file_v1 in PGlite: B in B gets 404 (no row), B selecting A gets 403 (no billing_underlay.export). Positive control proves A's row is reached (the synthetic file has no issued invoice, so A gets a receipt refusal, not bytes)."
   },
   {
    "id": "INV-10",
@@ -1433,9 +1458,12 @@
     "app/api/internal/invoices/[id]/corrections/preparation/route.ts:15#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoices/[id]/corrections/preparation/route.ts:25#const companyId = await requireAdminOperationalCompany(acces"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-native-sql-reads.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real gridex_read_invoice_correction_origin_v1 in PGlite: B gets 404 (not found in B), B selecting A gets 403. requireAdminOperationalCompany is stubbed to the session company."
   },
   {
    "id": "INV-16",
@@ -1749,12 +1777,13 @@
     "app/admin/whitelabel/portfolio/export/route.ts:24#if (!tenants.some((row) => row.companyId === companyId)) {",
     "lib/analytics/customerPortfolio.ts:151#const { data, error } = await supabase.rpc('gridex_whitelabe"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
-    "__tests__/two-tenant-whitelabel-portfolio-export.test.ts"
+    "__tests__/two-tenant-whitelabel-portfolio-export.test.ts",
+    "__tests__/two-tenant-native-sql-admin-exports.test.ts"
    ],
    "risk": "critical",
-   "note": "App-level binding; SQL simulated at RPC boundary. Route-level: B platform admin naming an A company gets 404 before any portfolio RPC; naming platform A is refused by the (simulated) membership-checked overview RPC."
+   "note": "Real gridex_whitelabel_portfolio_overview and portfolio assert_read SQL in PGlite (authenticated JWT): platform-B member gets 404 naming company A, 42501 naming platform A, 42501 on a direct company-A portfolio read."
   },
   {
    "id": "ADM-10",
@@ -1769,9 +1798,12 @@
     "app/admin/gdpr/ledger/route.ts:14#const access = await requireAdminActionAccess({ allOf: [CUST",
     "app/admin/gdpr/ledger/route.ts:17#companyId = await assertUserCanOperateCompany(access.userId,"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-native-sql-reads.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real gridex_customer_erasure_ledger_export_v1 in PGlite: B's export holds only B entries; B selecting A gets 403. assertUserCanOperateCompany is stubbed to the session company."
   },
   {
    "id": "ADM-11",
@@ -1822,12 +1854,13 @@
     "lib/ediel/production/contractOriginalSourceIntake.ts:26#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
     "lib/ediel/production/contractOriginalSourceIntake.ts:30#p_company_id:context.companyId"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
-    "__tests__/two-tenant-contract-originals.test.ts"
+    "__tests__/two-tenant-contract-originals.test.ts",
+    "__tests__/two-tenant-native-sql-admin-exports.test.ts"
    ],
    "risk": "critical",
-   "note": "App-level binding; SQL simulated at RPC boundary. Test: __tests__/two-tenant-contract-originals.test.ts:66#binds every company-B read, list, review and prepare to company B (also :82 request-named company rejected, :92 no current company)."
+   "note": "Real contract-original read/list SQL in PGlite (authenticated JWT): B gets contract_intake_*_scope_required (400, nothing disclosed); B with a guard naming A gets 42501."
   },
   {
    "id": "ADM-14",
@@ -2055,12 +2088,13 @@
     "app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:7#const artifactId=artifactSelector.parse((await params).artif"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
-    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+    "__tests__/two-tenant-ediel-source-downloads.test.ts",
+    "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "high",
-   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
   },
   {
    "id": "EDI-15",
@@ -2075,9 +2109,12 @@
     "app/api/ediel/bilateral-prodat-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/bilateral-prodat-sources/[artifactId]/source/route.ts:7#const artifactId=bilateralProdatArtifactId.parse((await para"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-native-sql.test.ts"
+   ],
+   "risk": "high",
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
   },
   {
    "id": "EDI-16",
@@ -2092,12 +2129,13 @@
     "app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:7#const artifactId=artifactSelector.parse((await params).artif"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
-    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+    "__tests__/two-tenant-ediel-source-downloads.test.ts",
+    "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "medium",
-   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
   },
   {
    "id": "EDI-17",
@@ -2112,9 +2150,12 @@
     "app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts:7#const artifactId=regulatedArtifactId.parse((await params).ar"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-native-sql.test.ts"
+   ],
+   "risk": "high",
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
   },
   {
    "id": "EDI-18",
@@ -2129,12 +2170,13 @@
     "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:7#return requestedChangeHttp(['communication.read','customers.",
     "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:9#const result=await readRequestedChangeArtifactBytes({company"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
-    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+    "__tests__/two-tenant-ediel-source-downloads.test.ts",
+    "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "high",
-   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
   },
   {
    "id": "EDI-19",
@@ -2148,9 +2190,12 @@
    "evidence": [
     "app/api/ediel/supply-rescission-sources/[artifactId]/source/route.ts:5#export async function GET(_request:NextRequest,{params}:{par"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-native-sql.test.ts"
+   ],
+   "risk": "high",
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). Session client: authenticated JWT."
   },
   {
    "id": "ADM-18",
@@ -2203,10 +2248,12 @@
    "evidence": [
     "app/api/ediel/customer-source-agreements/[artifactId]/source/route.ts:6#return bilateralSourceHttp(['communication.read','customers.read','contracts.read'],async guard=>{"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-native-sql.test.ts"
+   ],
    "risk": "high",
-   "note": "ediel-bilateral-customer-source-http.test.ts has no foreign-tenant case."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
   }
  ],
  "evidence_format": "path:line#snippet - snippet must appear on that line or within +/-3 lines."
