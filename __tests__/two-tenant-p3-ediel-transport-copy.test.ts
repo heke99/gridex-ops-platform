@@ -48,7 +48,7 @@ vi.mock('@/lib/supabase/service', () => ({
           asStream: async () => {
             io.downloads.push(`${bucket}/${path}`)
             const bytes = io.objects.get(`${bucket}/${path}`)
-            return bytes ? { data: new Blob([bytes]).stream(), error: null } : { data: null, error: { status: 404 } }
+            return bytes ? { data: new Blob([new Uint8Array(bytes)]).stream(), error: null } : { data: null, error: { status: 404 } }
           },
         }),
       }),
