@@ -1,5 +1,5 @@
 // M-11 (ägarbeslut 2026-12-12): schemalagt jobb som föreslår CRL-källor ur lagrade publika certifikat
-// som systemaktören. Förslagen publiceras först när en verklig behörig användare godkänner dem.
+// som systemaktören (autentisering: den gemensamma CRON_SECRET, ingen egen hemlighet). Förslagen publiceras först när en verklig behörig användare godkänner dem.
 import { NextRequest, NextResponse } from 'next/server'
 import { authorizeScheduledRequest } from '@/lib/automation/scheduledAuth'
 import { internalApiError } from '@/lib/http/apiError'
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 export async function GET(request: NextRequest) {
-  if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'EDIEL_CRL_SOURCE_PROPOSALS_CRON_SECRET' })) {
+  if (!authorizeScheduledRequest({ request, dedicatedSecretEnv: 'CRON_SECRET' })) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
   }
   try {
