@@ -152,3 +152,14 @@ describe("PROD-232 – compare frozen VAT text before floating-point conversion"
     expect(persisted).toMatchObject({ status: "success", lines: [{ vat_rate: rate }] });
   });
 });
+
+it.each([
+  ["0.07", "0.0007"],
+  ["1.236e-321", "1.236e-323"],
+  ["2.48e-322", "2.48e-324"],
+])("normalizes the exact percentage text %s before rounding it once", async (percent, decimal) => {
+  for (const rates of [{ vat_rate_percent: percent }, { vat_rate_percent: percent, vat_rate_decimal: decimal }]) {
+    const { persisted } = await priceLockedSource(rates);
+    expect(persisted).toMatchObject({ status: "success", lines: [{ vat_rate: Number(decimal) }] });
+  }
+});

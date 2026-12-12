@@ -39,10 +39,12 @@ function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageF
   if (position > maximumPosition || (position === maximumPosition && abovePowerOfTen)) return null;
 
   const exceedsOne = position > 1 || (position === 1 && abovePowerOfTen);
-  const parsed = Number(source);
   // Historical vat_rate also accepts percentages above one.
   const percentage = percentageField || exceedsOne;
-  const rate = percentage ? parsed / 100 : parsed;
+  // Shift percentage text before converting it. Rounding twice can make equal copies disagree.
+  const rate = typeof raw === "string"
+    ? Number(`${digits}e${position - digits.length - (percentage ? 2 : 0)}`)
+    : percentage ? raw / 100 : raw;
   if (!Number.isFinite(rate) || rate <= 0) return null;
   // Significant digits plus the position of the decimal point, in fractional units.
   const decimalKey = `${digits.replace(/([1-9])0+$/, "$1")}:${position - (percentage ? 2 : 0)}`;
