@@ -35,7 +35,7 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
         <AdminHeader title="Portföljöversikt" userEmail={admin.email} />
         <div className="space-y-3 p-4 sm:p-6 xl:p-8">
           <p role="status" className="text-sm font-semibold text-slate-800">{scope.message}</p>
-          {scope.state !== 'no_platform' ? (
+          {scope.state !== 'no_platform' && scope.state !== 'incomplete' ? (
             <Link href={recovery} className="text-sm font-bold text-emerald-800 underline">
               {scope.state === 'stale_company' ? 'Visa alla bolag' : 'Välj portföljurval på nytt'}
             </Link>

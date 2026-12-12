@@ -27,6 +27,9 @@ export async function resolveWhiteLabelPortfolio(params: URLSearchParams, allowD
   }
 
   const tenants = await getWhiteLabelPortfolioOverview(platform.id, range.month)
+  if (!tenants) {
+    return { state: 'incomplete' as const, message: 'Det gick inte att verifiera hela portföljen.' }
+  }
   const selected = companyId ? tenants.find(row => row.companyId === companyId) : null
   if (companyId && !selected) {
     return {

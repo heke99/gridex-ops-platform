@@ -11,7 +11,8 @@ const io = vi.hoisted(() => ({
   userId: '',
   memberships: {} as Record<string, string[]>,
   platformCompanies: {} as Record<string, string[]>,
-  rpc: [] as Array<{ name: string; args: Row }>,
+  rpc: [] as Array<{ name: string; args: Row; prefer: string | null }>,
+  portfolioTotal: undefined as number | null | undefined,
   requireRead: vi.fn(),
 }))
 
@@ -24,36 +25,43 @@ vi.mock('@/lib/admin/guards', () => ({
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/supabase/server', () => ({
-  createSupabaseServerClient: async () => ({
-    rpc: async (name: string, args: Row = {}) => {
-      io.rpc.push({ name, args })
-      if (name === 'gridex_list_readable_whitelabel_platforms') {
-        return { data: (io.memberships[io.userId] ?? []).map(id => ({ id, name: id })), error: null }
-      }
-      if (name === 'gridex_whitelabel_portfolio_overview') {
-        const platform = String(args.p_white_label_platform_id)
-        if (!(io.memberships[io.userId] ?? []).includes(platform)) {
-          return { data: null, error: { code: '42501', message: 'whitelabel_platform_access_denied' } }
+  createSupabaseServerClient: async () => {
+    const { createClient } = await import('@supabase/supabase-js')
+    return createClient('http://127.0.0.1:1', 'synthetic-portfolio-key', {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: async (input, init) => {
+        const request = new Request(input, init)
+        const name = new URL(request.url).pathname.split('/').at(-1)!
+        const args = await request.json() as Row
+        const prefer = request.headers.get('prefer')
+        io.rpc.push({ name, args, prefer })
+        if (name === 'gridex_list_readable_whitelabel_platforms') {
+          return Response.json((io.memberships[io.userId] ?? []).map(id => ({ id, name: id })))
         }
-        return {
-          data: (io.platformCompanies[platform] ?? []).map(companyId => ({
+        if (name === 'gridex_whitelabel_portfolio_overview') {
+          const platform = String(args.p_white_label_platform_id)
+          if (!(io.memberships[io.userId] ?? []).includes(platform)) {
+            return Response.json({ code: '42501', message: 'whitelabel_platform_access_denied' }, { status: 403 })
+          }
+          const rows = (io.platformCompanies[platform] ?? []).map(companyId => ({
             company_id: companyId,
             company_name: companyId === companyA ? 'Solkraft' : 'Vindkraft',
             active_customers: companyId === companyA ? 11 : 23,
             forecast_12m_kwh: companyId === companyA ? 12000 : 31000,
-          })),
-          error: null,
+          }))
+          const total = io.portfolioTotal === undefined ? rows.length : io.portfolioTotal
+          const headers = new Headers()
+          if (total !== null) headers.set('content-range', `${rows.length ? `0-${rows.length - 1}` : '*'}/${total}`)
+          return Response.json(rows, { headers })
         }
-      }
-      if (name === 'gridex_customer_portfolio_summary') {
-        return { data: [{ month: '2026-11-01', active_customers: 11 }], error: null }
-      }
-      if (name === 'gridex_customer_portfolio_forecast') {
-        return { data: [], error: null }
-      }
-      throw new Error(`Unexpected synthetic RPC ${name}`)
-    },
-  }),
+        if (name === 'gridex_customer_portfolio_summary') {
+          return Response.json([{ month: '2026-11-01', active_customers: 11 }])
+        }
+        if (name === 'gridex_customer_portfolio_forecast') return Response.json([])
+        throw new Error(`Unexpected synthetic RPC ${name}`)
+      } },
+    })
+  },
 }))
 
 const platformA = '09000000-0000-4000-8000-0000000000a0'
@@ -66,6 +74,7 @@ const userB = '09000000-0000-4000-8000-0000000000b1'
 beforeEach(() => {
   io.userId = userA
   io.rpc = []
+  io.portfolioTotal = undefined
   io.requireRead.mockClear()
   io.memberships = { [userA]: [platformA], [userB]: [platformB] }
   io.platformCompanies = { [platformA]: [companyA], [platformB]: [companyB] }
@@ -145,6 +154,38 @@ describe('White-label portfolio selection and CSV', () => {
     expect(html).not.toContain('Exportera CSV')
     expect(response.status).toBe(404)
     expect(portfolioReads()).toEqual([])
+  })
+
+  it.each([1001, null])('withholds partial overview and CSV when the returned count is %s', async (total) => {
+    io.platformCompanies[platformA] = Array.from({ length: 1000 }, (_, index) =>
+      `10000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
+    )
+    io.portfolioTotal = total
+
+    const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, month: '2026-11' }) }))
+    const response = await exportAs(userA, platformA)
+
+    expect(html).toContain('Det gick inte att verifiera hela portföljen.')
+    expect(html).not.toContain('Vindkraft')
+    expect(html).not.toContain('Exportera CSV')
+    expect(response.status).toBe(503)
+    expect(response.headers.get('content-disposition')).toBeNull()
+    expect(await response.json()).toEqual({ error: 'Det gick inte att verifiera hela portföljen.' })
+    const reads = io.rpc.filter(call => call.name === 'gridex_whitelabel_portfolio_overview')
+    expect(reads.map(call => call.prefer)).toEqual(['count=exact', 'count=exact'])
+    expect(portfolioReads()).toEqual([])
+  })
+
+  it('exports all 1,000 returned companies when the exact total agrees', async () => {
+    io.platformCompanies[platformA] = Array.from({ length: 1000 }, (_, index) =>
+      `10000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
+    )
+    const response = await exportAs(userA, platformA)
+
+    expect(response.status).toBe(200)
+    const rows = (await response.text()).split('\n')
+    expect(rows.filter(row => row.startsWith('bolag;'))).toHaveLength(1000)
+    expect(rows.at(-1)).toContain('plattform_total;2026-11;')
   })
 
   it('rejects repeated months consistently in the view and export', async () => {

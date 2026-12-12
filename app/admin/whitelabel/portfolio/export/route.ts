@@ -9,7 +9,8 @@ export async function GET(request: NextRequest) {
   await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
   const scope = await resolveWhiteLabelPortfolio(request.nextUrl.searchParams)
   if (scope.state !== 'ready') {
-    return NextResponse.json({ error: scope.message }, { status: scope.state === 'invalid' ? 400 : 404 })
+    const status = scope.state === 'invalid' ? 400 : scope.state === 'incomplete' ? 503 : 404
+    return NextResponse.json({ error: scope.message }, { status })
   }
 
   const { from, month, platform, selected, tenants } = scope
