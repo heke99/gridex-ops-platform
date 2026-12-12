@@ -425,7 +425,7 @@ jobs:
               if not isinstance(actual,dict) or actual.get('ref')!='refs/tags/agent-claims/masterplan/'+name or not isinstance(actual.get('object'),dict) or actual['object'].get('type')!='commit' or actual['object'].get('sha')!=sha: raise RuntimeError('h_custody_mismatch:'+name)
           print('H05H08_CUSTODY exact19refs verified; current per-resource source/inputepoch')
           PY
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
