@@ -1,5 +1,5 @@
 import { scanMeteringPeriodPoints } from '@/lib/operations/meteringPeriodScan'
-import { createBillingExportBlockerTasks } from '@/lib/billing/exportBlockerTasks'
+import { createBillingExportBlockerTasks, type BillingBlockerTaskBatchResult } from '@/lib/billing/exportBlockerTasks'
 import { createCustomerInfoRequestWithReceipt } from '@/lib/onboarding/infoRequests'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
@@ -12,6 +12,7 @@ export type Batch2BRunResult = {
   casesCreated: number
   exportsCreated: number
   blockersFound: number
+  billingBlockerFailures: number
   notes: string[]
 }
 
@@ -240,7 +241,7 @@ export async function runBatch2BAutomation(input: {
     if (effect.scopeMissing) meteringBlockersFound += 1
   }
 
-  const { casesCreated, blockersFound: billingBlockersFound } = await createBillingExportBlockerTasks(input)
+  const { casesCreated, blockersFound: billingBlockersFound, failed: billingBlockerFailures, outcomes } = await createBillingExportBlockerTasks(input)
   const blockersFound = unboundContractsFound + meteringBlockersFound + billingBlockersFound
 
   if (requestsCreated === 0 && casesCreated === 0) {
@@ -255,17 +256,22 @@ export async function runBatch2BAutomation(input: {
     casesCreated,
     exportsCreated,
     blockersFound,
+    billingBlockerFailures,
     notes,
   }
 
-  await recordAutomationRun({ ...result, actorUserId: input.actorUserId })
+  await recordAutomationRun({
+    ...result,
+    actorUserId: input.actorUserId,
+    metadata: { billingBlockerTaskOutcomes: outcomes },
+  })
   return result
 }
 
 export async function createBillingBlockerCasesForCompany(input: {
   companyId: string
   actorUserId: string
-}): Promise<{ casesCreated: number; blockersFound: number }> {
+}): Promise<BillingBlockerTaskBatchResult> {
   await requireCompanyOperationalForWrites(input.companyId)
   const result = await createBillingExportBlockerTasks(input)
   await recordAutomationRun({
@@ -276,7 +282,9 @@ export async function createBillingBlockerCasesForCompany(input: {
     tasksCreated: 0,
     requestsCreated: 0,
     exportsCreated: 0,
+    billingBlockerFailures: result.failed,
     notes: [],
+    metadata: { billingBlockerTaskOutcomes: result.outcomes },
   })
   return result
 }

@@ -2,31 +2,50 @@ import { supabaseService } from '@/lib/supabase/service'
 
 type BillingBlockerActor = { companyId: string; actorUserId: string }
 
-export async function ensureBillingExportBlockerTask(input: BillingBlockerActor, itemId: string): Promise<boolean> {
+type TaskOutcome = 'created' | 'reused' | 'held'
+
+export type BillingBlockerTaskBatchResult = {
+  casesCreated: number
+  blockersFound: number
+  failed: number
+  outcomes: Array<{ itemId: string; outcome: TaskOutcome | 'failed' }>
+}
+
+class BillingBlockerCommandError extends Error {}
+
+async function ensureBlockerTask(input: BillingBlockerActor, itemId: string): Promise<TaskOutcome> {
   const db = supabaseService as unknown as {
     rpc(
       name: 'gridex_ensure_billing_export_blocker_task_v1',
       args: { p_company_id: string; p_item_id: string; p_actor_user_id: string },
-    ): PromiseLike<{ data: { itemId?: unknown; outcome?: unknown; taskCreated?: unknown } | null; error: unknown }>
+    ): PromiseLike<{ data: { itemId?: unknown; outcome?: unknown; taskCreated?: unknown } | null; error: unknown; status?: number }>
   }
-  const { data, error } = await db.rpc('gridex_ensure_billing_export_blocker_task_v1', {
+  const { data, error, status } = await db.rpc('gridex_ensure_billing_export_blocker_task_v1', {
     p_company_id: input.companyId,
     p_item_id: itemId,
     p_actor_user_id: input.actorUserId,
   })
-  if (error) throw new Error('Faktureringsradens uppföljning kunde inte hanteras.', { cause: error })
+  const code = (error as { code?: string } | null)?.code
+  const failureMessage = 'Faktureringsradens uppföljning kunde inte hanteras.'
+  if (status === 401 || status === 403 || code === '42501' || code === '22023') {
+    throw new BillingBlockerCommandError(failureMessage, { cause: error })
+  }
+  if (error) throw new Error(failureMessage, { cause: error })
   if (!data || data.itemId !== itemId || typeof data.taskCreated !== 'boolean'
     || (data.outcome !== 'created' && data.outcome !== 'reused' && data.outcome !== 'held')
     || data.taskCreated !== (data.outcome === 'created')) {
     throw new Error('Faktureringsradens körkvitto är ogiltigt.')
   }
-  return data.taskCreated
+  return data.outcome
 }
 
-export async function createBillingExportBlockerTasks(input: BillingBlockerActor & { runId?: string }): Promise<{
-  casesCreated: number
-  blockersFound: number
-}> {
+export async function ensureBillingExportBlockerTask(input: BillingBlockerActor, itemId: string): Promise<boolean> {
+  return (await ensureBlockerTask(input, itemId)) === 'created'
+}
+
+export async function createBillingExportBlockerTasks(
+  input: BillingBlockerActor & { runId?: string },
+): Promise<BillingBlockerTaskBatchResult> {
   const itemIds: string[] = []
   let after: string | undefined
 
@@ -52,8 +71,26 @@ export async function createBillingExportBlockerTasks(input: BillingBlockerActor
   }
 
   let casesCreated = 0
-  for (const id of itemIds) {
-    if (await ensureBillingExportBlockerTask(input, id)) casesCreated += 1
+  let failed = 0
+  const outcomes: BillingBlockerTaskBatchResult['outcomes'] = []
+  for (const itemId of itemIds) {
+    try {
+      const outcome = await ensureBlockerTask(input, itemId)
+      outcomes.push({ itemId, outcome })
+      if (outcome === 'created') casesCreated += 1
+    } catch (error) {
+      if (error instanceof BillingBlockerCommandError) throw error
+      outcomes.push({ itemId, outcome: 'failed' })
+      failed += 1
+    }
   }
-  return { casesCreated, blockersFound: itemIds.length }
+  if (input.runId && failed) {
+    console.warn('Billing export blocker follow-up incomplete', {
+      companyId: input.companyId,
+      runId: input.runId,
+      failed,
+      failedItemIds: outcomes.filter(item => item.outcome === 'failed').slice(0, 20).map(item => item.itemId),
+    })
+  }
+  return { casesCreated, blockersFound: itemIds.length, failed, outcomes }
 }
