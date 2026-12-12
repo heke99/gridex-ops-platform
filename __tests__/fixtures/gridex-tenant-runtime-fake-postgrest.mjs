@@ -47,10 +47,23 @@ const json = (status, body) => new Response(body === undefined ? '' : JSON.strin
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(String(input))
   const body = init.body ? JSON.parse(init.body) : null
-  if (log) fs.appendFileSync(log, `${JSON.stringify({ path: url.pathname, body })}\n`)
+  if (log) fs.appendFileSync(log, `${JSON.stringify({ path: url.pathname, query: Object.fromEntries(url.searchParams), body })}\n`)
   if (init.method === 'GET' && url.pathname === '/rest/v1/companies') {
     const row = companies.get(url.searchParams.get('id').replace(/^eq\./, ''))
     return json(200, row ? [{ ...row }] : [])
+  }
+  if (init.method === 'GET' && ['/rest/v1/company_invitations', '/rest/v1/company_provisioning_jobs', '/rest/v1/canonical_event_outbox'].includes(url.pathname)) {
+    const row = companies.get(url.searchParams.get('company_id')?.replace(/^eq\./, ''))
+    const key = url.searchParams.get('idempotency_key')?.replace(/^eq\./, '')
+    const jobs = url.pathname.endsWith('/company_provisioning_jobs')
+    const outbox = url.pathname.endsWith('/canonical_event_outbox')
+    if (!row || !key?.startsWith(`gridex-e2e-paused-invite:${row.id}:`)
+        || (jobs && url.searchParams.get('job_key') !== 'eq.auth_invite')
+        || (outbox && url.searchParams.get('topic') !== 'eq.tenant.invitation.created')) {
+      return json(400, { code: 'fixture_invalid_invitation_readback' })
+    }
+    const unexpected = (jobs && mode === 'paused-job-written') || (outbox && mode === 'paused-outbox-written')
+    return json(200, unexpected ? [{ id: 'synthetic-unexpected-write' }] : [])
   }
   const name = url.pathname.replace('/rest/v1/rpc/', '')
   if (name === 'canonical_provision_company') {
@@ -64,17 +77,21 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (name === 'canonical_create_tenant_invitation') {
     const c = body.p_command
-    if (companies.get(c.company_id)?.status !== 'onboarding' && companies.get(c.company_id)?.status !== 'active') {
-      return json(403, { code: 'tenant_operation_blocked' })
+    if (c.staff_operation !== 'invite' || c.channel !== 'ops') {
+      return json(400, { code: 'fixture_expected_ops_invitation' })
     }
-    if (!commands.has(c.idempotency_key)) commands.set(c.idempotency_key, { invitation_id: `inv-${++seq}` })
+    if (companies.get(c.company_id)?.status !== 'onboarding' && companies.get(c.company_id)?.status !== 'active') {
+      if (mode === 'paused-invitation-unavailable') return json(503, { code: 'PGRST000', message: 'synthetic-private-rpc-detail' })
+      return json(400, { code: '23514', message: 'staff_company_not_operational' })
+    }
+    if (!commands.has(c.idempotency_key)) commands.set(c.idempotency_key, { company_id: c.company_id, invitation_id: `inv-${++seq}` })
     return json(200, commands.get(c.idempotency_key))
   }
   if (name === 'canonical_transition_tenant_lifecycle') {
     const row = companies.get(body.p_company_id)
     if (body.p_target_status === 'active' && (mode !== 'ready' || row.status === 'closed')) {
       const blocking = readinessBlockers(row)
-      return json(200, { changed: false, code: 'tenant_not_operationally_ready', blocking_reasons: blocking, readiness: { ready: false, blocking_reasons: blocking } })
+      return json(200, { changed: false, code: 'tenant_not_operationally_ready', blocking_reasons: blocking, readiness: { ready: false, tenant_id: row.id, blocking_reasons: blocking } })
     }
     if (row.lifecycle_state_version !== body.p_expected_state_version) return json(409, { code: 'stale' })
     if (!allowed[row.status]?.includes(body.p_target_status)) {

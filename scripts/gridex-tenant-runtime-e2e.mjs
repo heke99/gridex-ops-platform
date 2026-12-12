@@ -202,20 +202,35 @@ async function createInvitation(companyId, runId) {
     full_name: 'Gridex E2E Tenant Admin',
     membership_role: 'company_admin',
     role_key: 'company_admin',
+    staff_operation: 'invite',
+    channel: 'ops',
     source: 'gridex_tenant_runtime_e2e',
     idempotency_key: `gridex-e2e-invite:${companyId}:${runId}`,
   }
-  const first = await rpc('canonical_create_tenant_invitation', { p_command: command })
-  const invitationId = requireField(first, 'invitation_id', 'canonical_create_tenant_invitation')
-  const repeated = await rpc('canonical_create_tenant_invitation', { p_command: command })
-  const repeatedId = requireField(repeated, 'invitation_id', 'canonical_create_tenant_invitation idempotent replay')
-  if (invitationId !== repeatedId) throw new Error(`Invitation idempotency failed: ${invitationId} != ${repeatedId}`)
+  const first = unwrapObject(await rpc('canonical_create_tenant_invitation', { p_command: command }))
+  const invitationId = first?.invitation_id
+  if (first?.company_id !== companyId || typeof invitationId !== 'string' || !invitationId.trim()) {
+    throw new Error('Canonical OPS invitation did not return an invitation for the requested tenant.')
+  }
+  const repeated = unwrapObject(await rpc('canonical_create_tenant_invitation', { p_command: command }))
+  if (repeated?.company_id !== companyId || repeated.invitation_id !== invitationId) {
+    throw new Error('Canonical OPS invitation replay changed the tenant or invitation.')
+  }
   return { invitationId, email }
 }
 
 async function expectInvitationBlocked(companyId, runId) {
+  const before = await company(companyId).catch(() => { throw new Error('Paused invitation preflight could not read the tenant.') })
+  const stateVersion = Number(before?.lifecycle_state_version)
+  if (before?.id !== companyId || before.status !== 'paused' || before.lifecycle_state_version == null
+      || !Number.isSafeInteger(stateVersion) || stateVersion < 0) {
+    throw new Error('Paused invitation probe requires the exact paused tenant and a valid state version.')
+  }
+
+  const idempotencyKey = `gridex-e2e-paused-invite:${companyId}:${runId}`
+  let refused = false
   try {
-    const payload = await rpc('canonical_create_tenant_invitation', {
+    await rpc('canonical_create_tenant_invitation', {
       p_command: {
         company_id: companyId,
         actor_user_id: actorUserId,
@@ -223,21 +238,38 @@ async function expectInvitationBlocked(companyId, runId) {
         full_name: 'Paused tenant write probe',
         membership_role: 'company_admin',
         role_key: 'company_admin',
+        staff_operation: 'invite',
+        channel: 'ops',
         source: 'gridex_tenant_runtime_e2e_paused_probe',
-        idempotency_key: `gridex-e2e-paused-invite:${companyId}:${runId}`,
+        idempotency_key: idempotencyKey,
       },
     })
-    const result = unwrapObject(payload)
-    if (result?.invitation_id || result?.ok === true) {
-      throw new Error(`Paused tenant accepted a new invitation write: ${JSON.stringify(result)}`)
-    }
-    return { blocked: true, mode: 'canonical_result', code: result?.code ?? null }
   } catch (error) {
-    if (error?.status && Number(error.status) >= 400) {
-      return { blocked: true, mode: 'http_error', status: error.status }
+    if (error?.status !== 400 || error.payload?.code !== '23514'
+        || error.payload?.message !== 'staff_company_not_operational') {
+      const status = Number.isInteger(error?.status) ? ` (HTTP ${error.status})` : ''
+      throw new Error(`Paused invitation did not receive the canonical OPS refusal${status}.`)
     }
-    throw error
+    refused = true
   }
+  if (!refused) throw new Error('Paused tenant did not return the canonical OPS invitation refusal.')
+
+  const scope = { company_id: `eq.${companyId}`, idempotency_key: `eq.${idempotencyKey}`, select: 'id', limit: '1' }
+  const [invitations, jobs, events, after] = await Promise.all([
+    request('GET', `/rest/v1/company_invitations?${new URLSearchParams(scope)}`),
+    request('GET', `/rest/v1/company_provisioning_jobs?${new URLSearchParams({ ...scope, job_key: 'eq.auth_invite' })}`),
+    request('GET', `/rest/v1/canonical_event_outbox?${new URLSearchParams({ ...scope, topic: 'eq.tenant.invitation.created' })}`),
+    company(companyId),
+  ]).catch(() => { throw new Error('Paused invitation refusal could not be verified.') })
+  if (!Array.isArray(invitations) || invitations.length !== 0 || !Array.isArray(jobs) || jobs.length !== 0
+      || !Array.isArray(events) || events.length !== 0) {
+    throw new Error('Paused invitation refusal left a write or could not be verified.')
+  }
+  if (after?.id !== companyId || after.status !== 'paused' || after.lifecycle_state_version == null
+      || Number(after.lifecycle_state_version) !== stateVersion) {
+    throw new Error('Paused invitation refusal changed or lost the saved tenant lifecycle state.')
+  }
+  return { blocked: true, mode: 'canonical_staff_gate', code: 'staff_company_not_operational', stateVersion }
 }
 
 function runContractRoundtrip(companyId) {
