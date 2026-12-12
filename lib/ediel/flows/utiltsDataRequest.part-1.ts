@@ -1112,7 +1112,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
 export async function persistUtiltsSourceLink(params: {
   actorUserId: string
   message: EdielMessageRow
-  links: Partial<InboundUtiltsCanonicalLinks>
+  links: InboundUtiltsCanonicalLinks
 }) {
   const {siteAndCustomer, matchedDataRequest, meteringPointId} = params.links
   await linkEdielMessage({

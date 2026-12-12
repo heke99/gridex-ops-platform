@@ -1233,16 +1233,34 @@ function runUtiltsRuntimeForMessageCore(
   return applyCanonicalE66PersistencePayload(applyUtiltsProductConditionHolds(rebuildUtiltsRuntimeResult({ message, result: guided, issues }), productConditions))
 }
 
+function e66Sg11FormatReviewDiagnostics(message: EdielMessageRow, runtime: UtiltsRuntimeResult, policy: CanonicalEdielPolicy) {
+  const { ackPlan } = runtime
+  if (runtime.validation.classification === 'syntax_rejected' ||
+      ackPlan.contrlOutcome === 'negative' || ackPlan.utiltsHeaderRejection ||
+      runtime.transactionDispositions.length === 0) return []
+  return diagnoseE66ObservationTimestamp(message.raw_payload ?? '', policy)
+}
+
+/** Whether runUtiltsRuntimeForMessage(message, {canonicalPolicy: policy,
+ * holdSg11FormatReview: true}) holds this source for SG11 format review, given
+ * the same source's unreviewed runtime (for example the initial decision's own
+ * runtime). Pure: reads only that runtime and the raw DTM+597 diagnostics. */
+export function utiltsE66Sg11FormatReviewRequired(message: EdielMessageRow, runtime: UtiltsRuntimeResult, policy: CanonicalEdielPolicy): boolean {
+  return e66Sg11FormatReviewDiagnostics(message, runtime, policy).length > 0
+}
+
+/** Pre-gate without a runtime: false means no runtime can be held for SG11. */
+export function utiltsE66Sg11FormatReviewCandidate(message: EdielMessageRow, policy: CanonicalEdielPolicy): boolean {
+  return diagnoseE66ObservationTimestamp(message.raw_payload ?? '', policy).length > 0
+}
+
 function applyE66Sg11FormatReview(
   message: EdielMessageRow,
   runtime: UtiltsRuntimeResult,
   policy: CanonicalEdielPolicy,
 ): UtiltsRuntimeResult {
   const { ackPlan } = runtime
-  if (runtime.validation.classification === 'syntax_rejected' ||
-      ackPlan.contrlOutcome === 'negative' || ackPlan.utiltsHeaderRejection ||
-      runtime.transactionDispositions.length === 0) return runtime
-  const diagnostics = diagnoseE66ObservationTimestamp(message.raw_payload ?? '', policy)
+  const diagnostics = e66Sg11FormatReviewDiagnostics(message, runtime, policy)
   if (diagnostics.length === 0) return runtime
   const reason = 'E66 hålls för granskning eftersom DTM+597 hör till en otillåten mängdtyp.'
   return {

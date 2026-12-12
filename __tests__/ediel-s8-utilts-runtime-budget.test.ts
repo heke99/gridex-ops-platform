@@ -41,22 +41,26 @@ import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66Techni
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { processInboundUtiltsMessageByCanonicalPolicy } from '@/lib/ediel/flows/utiltsInboundPolicyProcessor'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { matchMeteringPointIdByIdentifier, matchSiteAndCustomerForMeteringPoint } from '@/lib/ediel/matching'
 import { qualifyNextDurableE66 } from '@/lib/inbound-mail/qualifyDurableE66'
-import { resetUtiltsRuntimeInvocationCounts, runUtiltsRuntimeForMessage, utiltsGuideCandidateInvocationCount, utiltsRuntimeInvocationCount } from '@/lib/ediel/utiltsEngine'
+import { resetUtiltsRuntimeInvocationCounts, runUtiltsRuntimeForMessage, utiltsE66Sg11FormatReviewRequired, utiltsGuideCandidateInvocationCount, utiltsRuntimeInvocationCount } from '@/lib/ediel/utiltsEngine'
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const LEASE = '33333333-3333-4333-8333-333333333333'
 let sourceOrdinal = 0
 let claimed: string | null = null
+let sentE73Override: ((args: Record<string, unknown>) => unknown) | null = null
 
 beforeEach(() => {
-  vi.clearAllMocks(); resetUtiltsCanonicalOwnerIo(); resetUtiltsRuntimeInvocationCounts(); claimed = null
+  vi.clearAllMocks(); resetUtiltsCanonicalOwnerIo(); resetUtiltsRuntimeInvocationCounts(); claimed = null; sentE73Override = null
+  vi.mocked(matchMeteringPointIdByIdentifier).mockReset().mockResolvedValue('point-a')
   io.findOutbound.mockResolvedValue(null); io.complete.mockResolvedValue(null)
   io.update.mockResolvedValue(null); io.event.mockResolvedValue(null); io.link.mockResolvedValue(null)
   io.meter.mockResolvedValue({ status: 'stored', meteringValue: { id: 'meter-value' } }); io.bill.mockResolvedValue({ id: 'underlay' })
   io.ack.mockImplementation(async ({ ackFamily }) => ({ id: `ack-${ackFamily}` }))
   const finalValidationIo = createUtiltsFinalValidationIo()
   io.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
+    if (name === 'gridex_read_sent_e73_period_v1' && sentE73Override) return Promise.resolve(sentE73Override(args))
     const canonical = finalValidationIo(name, args)
     if (canonical) return canonical
     const e73 = declaredFixtureE73Rpc(name, args)
@@ -74,6 +78,11 @@ beforeEach(() => {
       const input = { companyId: args.p_company_id, environment: args.p_environment, sourceMessageId: args.p_source_message_id, messageCode: args.p_message_code, rawPayload: args.p_raw_payload, transactions: args.p_transactions, contracts: (args.p_transactions as { consumptionContract: unknown }[]).map(t => t.consumptionContract) } as UtiltsBoundPersistenceInput
       const response = { data: bindingRpcRows(input, undefined), error: null }
       return Object.assign(Promise.resolve(response), { abortSignal: () => Promise.resolve(response) })
+    }
+    if (name === 'gridex_commit_e66_qualification_v1' || name === 'gridex_commit_e66_matched_qualification_v1') {
+      const [transaction] = args.p_transactions as { transactionId: string }[]
+      return Promise.resolve({ data: { kind: 'qualified', transactionId: transaction.transactionId, seriesId: '55555555-5555-4555-8555-555555555555',
+        contractHash: 'a'.repeat(64), replayed: false }, error: null })
     }
     if (name === 'gridex_sync_current_e66_request_v1') return Promise.resolve({ data: { status: 'received', outboundRequestId: null }, error: null })
     if (name === 'gridex_finalize_utilts_transaction_ack_v1') {
@@ -133,16 +142,24 @@ function unknownReferenceE66(): EdielMessageRow {
   return declaredTestSource(message, 'NO-MATCHING-E73')
 }
 
+const matchingRpcs = ['gridex_read_sent_e73_period_v1', 'gridex_match_e66_to_sent_e73_reference_v1']
+/** The SG11 hold is decided on the unmatched source: no matching, E73 or permission read. */
+function expectNoMatchingReads() {
+  expect(matchMeteringPointIdByIdentifier).not.toHaveBeenCalled()
+  expect(matchSiteAndCustomerForMeteringPoint).not.toHaveBeenCalled()
+  expect(io.rpc.mock.calls.filter(([name]) => matchingRpcs.includes(name))).toEqual([])
+  expect(io.from.mock.calls.filter(([table]) => /permission|grid_owner_data_requests/.test(table))).toEqual([])
+}
+
 async function viaDispatcher(message: EdielMessageRow) {
   io.get.mockResolvedValue(message)
-  // Native effect RPCs after the final evaluation are not modeled; the count is
-  // complete once the final pass ran (an earlier abort shows as a lower count).
-  await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }).catch(() => null)
+  await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
   return utiltsRuntimeInvocationCount(message.id)
 }
-async function viaDurable(message: EdielMessageRow) {
+async function viaDurable(message: EdielMessageRow, state = 'qualified') {
   io.get.mockResolvedValue(message); claimed = message.id
-  await qualifyNextDurableE66({ actorUserId: UTILTS_FIXTURE_ACTOR, companyId: message.company_id!, environment: 'test', mailboxId: '44444444-4444-4444-8444-444444444444' }).catch(() => null)
+  expect(await qualifyNextDurableE66({ actorUserId: UTILTS_FIXTURE_ACTOR, companyId: message.company_id!, environment: 'test', mailboxId: '44444444-4444-4444-8444-444444444444' }))
+    .toEqual({ state, sourceId: message.id })
   return utiltsRuntimeInvocationCount(message.id)
 }
 
@@ -174,9 +191,10 @@ describe('steg 8: UTILTS runtime evaluations per inbound invocation (ratchet)', 
   it('an SG11-held durable E66 with the flag on', async () => {
     vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '1')
     const message = sg11E66()
-    expect(await viaDurable(message)).toBe(BUDGET.sg11HeldOn)
+    expect(await viaDurable(message, 'sg11_format_review')).toBe(BUDGET.sg11HeldOn)
     expect(io.rpc.mock.calls.some(([name, args]) => name === 'gridex_commit_e66_qualification_v1'
       && args.p_transactions.operation === 'hold_sg11_format_review')).toBe(true)
+    expectNoMatchingReads()
   })
 
   it('counts guide-only candidate passes separately from full evaluations', () => {
@@ -196,7 +214,10 @@ describe('steg 8: UTILTS runtime evaluations per inbound invocation (ratchet)', 
 
 // Static ratchet: production call sites of the full runtime in the inbound flow
 // and core layers. Adding one needs an explicit budget decision here.
-const PRODUCTION_CALL_SITES = { 'lib/ediel/flows': 2, 'lib/ediel/core': 3 } as const
+// flows: the SG11-held review evaluation and the final evaluation in the
+// data-request path (mutually exclusive per invocation), plus the non-billing
+// outcome processor's fallback.
+const PRODUCTION_CALL_SITES = { 'lib/ediel/flows': 3, 'lib/ediel/core': 3 } as const
 function callSites(directory: string): number {
   let total = 0
   for (const entry of readdirSync(directory)) {
@@ -239,6 +260,52 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
     expect(recordRuntimeRuleLog).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['a corrupt sent E73 row', () => { sentE73Override = () => ({ data: { requestedFrom: 'corrupt', requestedUntil: null }, error: null }) }],
+    ['a transient DB error in matching', () => { vi.mocked(matchMeteringPointIdByIdentifier).mockRejectedValueOnce(new Error('transient_db_error')) }],
+  ] as const)('an SG11 source is held despite %s (decided before any matching read)', async (_label, fault) => {
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '1')
+    fault()
+    const message = sg11E66(); io.get.mockResolvedValue(message)
+    const outcome = await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(outcome).toMatchObject({ matchedDataRequest: null, ackIds: [], internalReviewRequired: true })
+    expect(io.link).not.toHaveBeenCalled(); expect(io.ack).not.toHaveBeenCalled()
+    expect(io.rpc.mock.calls.some(([name, args]) => name === 'gridex_persist_utilts_consumption_v1'
+      && args.p_transactions.operation === 'hold_sg11_format_review')).toBe(true)
+    expectNoMatchingReads()
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(BUDGET.sg11HeldOn)
+  })
+
+  it.each([
+    ['a corrupt sent E73 row', () => { sentE73Override = () => ({ data: { requestedFrom: 'corrupt', requestedUntil: null }, error: null }) }, 'ediel_sent_e73_period_invalid'],
+    ['a transient DB error in matching', () => { vi.mocked(matchMeteringPointIdByIdentifier).mockRejectedValueOnce(new Error('transient_db_error')) }, 'transient_db_error'],
+  ] as const)('the same fault is real: with the flag off %s fails the invocation', async (_label, fault, error) => {
+    vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '')
+    fault()
+    const message = sg11E66(); io.get.mockResolvedValue(message)
+    await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })).rejects.toThrow(error)
+  })
+
+  it('the SG11 hold decision is identical for the matched and the unmatched source', async () => {
+    const message = sg11E66()
+    const canonicalPolicy = resolveCanonicalMessagePolicy(message)!
+    const matched: EdielMessageRow = { ...message, customer_id: 'customer-a', site_id: 'site-a', metering_point_id: 'point-a', grid_owner_id: 'owner-a',
+      grid_owner_data_request_id: 'request-a', business_match_status: 'matched',
+      parsed_payload: { ...(message.parsed_payload ?? {}), utiltsTransactionMatches: [{ transactionReference: 'GRIDEX2607E66001',
+        externalMeteringPointId: '735999260731000007', externalGridAreaId: 'TES', meteringPointId: 'point-a', customerId: 'customer-a',
+        siteId: 'site-a', gridOwnerId: 'owner-a', matchStatus: 'matched' }] } }
+    const unmatched: EdielMessageRow = { ...message, metering_point_id: null, grid_owner_id: null, customer_id: null, site_id: null, business_match_status: 'unmatched' }
+    const held = (source: EdielMessageRow) => {
+      const reviewed = runUtiltsRuntimeForMessage(source, { canonicalPolicy, holdSg11FormatReview: true })
+      const plain = runUtiltsRuntimeForMessage(source, { canonicalPolicy })
+      return { reviewed: reviewed.validation.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW),
+        predicted: utiltsE66Sg11FormatReviewRequired(source, plain, canonicalPolicy) }
+    }
+    expect(held(unmatched)).toEqual({ reviewed: true, predicted: true })
+    expect(held(matched)).toEqual(held(unmatched))
+    expect(held(message)).toEqual(held(unmatched))
+  })
+
   it('the durable SG11 hold receipt is unchanged and writes no source link', async () => {
     vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '1')
     const message = sg11E66(); io.get.mockResolvedValue(message); claimed = message.id
@@ -257,7 +324,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
   it('with the flag off the same SG11 candidate is linked and processed on the ordinary path', async () => {
     vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', '')
     const message = sg11E66(); io.get.mockResolvedValue(message)
-    await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }).catch(() => null)
+    await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
     expect(io.rpc.mock.calls.some(([, args]) => args?.p_transactions?.operation === 'hold_sg11_format_review')).toBe(false)
     expect(io.link).toHaveBeenCalledTimes(1)
   })
@@ -277,7 +344,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
   it.each(['', '1'])('E66 ACKs, their order and the link-before-effects order are unchanged (SG11 flag "%s")', async flag => {
     vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', flag)
     const message = e66(); io.get.mockResolvedValue(message)
-    await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }).catch(() => null)
+    await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
     expect(ackSequence()).toEqual(['CONTRL:positive', 'APERAK:positive'])
     expect(io.link).toHaveBeenCalledTimes(1)
     expect(io.link).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: message.id, meteringPointId: 'point-a', customerId: 'customer-a' }))
@@ -287,7 +354,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
   it.each(['', '1'])('E30 ACKs and their order are unchanged (SG11 flag "%s")', async flag => {
     vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', flag)
     const message = e30(); io.get.mockResolvedValue(message)
-    await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }).catch(() => null)
+    await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
     expect(ackSequence()).toEqual(E30_ACKS)
     expect(io.link).toHaveBeenCalledTimes(1)
     expect(io.link.mock.invocationCallOrder[0]).toBeLessThan(firstEffectOrder())
@@ -299,7 +366,7 @@ describe('steg 8: one final UTILTS evaluation keeps holds, links, ACKs and rule 
       vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW', flag)
       vi.mocked(recordRuntimeRuleLog).mockClear()
       const message = e66(); io.get.mockResolvedValue(message)
-      await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }).catch(() => null)
+      await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
       expect(recordRuntimeRuleLog).toHaveBeenCalledTimes(1)
       const [logged, runtime] = vi.mocked(recordRuntimeRuleLog).mock.calls[0]
       expect(logged.id).toBe(message.id)

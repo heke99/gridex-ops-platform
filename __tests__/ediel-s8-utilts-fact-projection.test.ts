@@ -17,6 +17,8 @@ import {
 } from '@/lib/ediel/utiltsEngine'
 import { energyHandoffMessage, observationHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
+import { s02PlanningFixture, s02PlanningPair } from './helpers/utiltsS02PlanningFixture'
+import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 
 let ordinal = 0
 function source(template: EdielMessageRow, raw: string, code = template.message_code, withReceipt = true): EdielMessageRow {
@@ -43,9 +45,25 @@ function e30(): EdielMessageRow {
   return source(template, recountEdifactUnt(template.raw_payload!.replace('BGM+E66::260', 'BGM+E30::260').replace('23-DDQ-E66-T', '23-MDR-E30-S')), 'E30')
 }
 
+function s01(): EdielMessageRow {
+  const template = { ...energyHandoffMessage('2026-11-18'), message_code: 'S01', application_reference: '23-DDK-S01-S',
+    customer_id: null, site_id: null, metering_point_id: null } as EdielMessageRow
+  const raw = s01L359AggregateWire(template.raw_payload!, [{ transactionId: 'GRIDEX2611S01001', latestUpdateDate: '202611181800', quantity: '500' },
+    { transactionId: 'GRIDEX2611S01002', latestUpdateDate: '202611181801', quantity: '7' }])
+  return source(template, raw, 'S01')
+}
+function s02(): EdielMessageRow {
+  const template = s02PlanningFixture({ company: '184d2bcf-1756-440e-ab5e-f17c8cac66a9', transactions: s02PlanningPair('clean', true) })
+  return source(template, template.raw_payload!, 'S02')
+}
+
 type Case = { name: string; build: () => EdielMessageRow; expect: (runtime: ReturnType<typeof runUtiltsRuntimeForMessage>) => void }
 const corpus: Case[] = [
   { name: 'E30', build: e30, expect: runtime => expect(runtime.facts.messageCode).toBe('E30') },
+  { name: 'S01 aggregate (two IDE)', build: s01, expect: runtime => {
+    expect(runtime.facts.messageCode).toBe('S01'); expect(runtime.facts.transactions).toHaveLength(2) } },
+  { name: 'S02 planning (two IDE)', build: s02, expect: runtime => {
+    expect(runtime.facts.messageCode).toBe('S02'); expect(runtime.facts.transactions).toHaveLength(2) } },
   { name: 'single-IDE E66', build: () => source(e66(), e66().raw_payload!),
     expect: runtime => expect(runtime.normalizedPayload.edifactTimezoneOffset).toBe('+0200') },
   { name: 'multi-IDE E66', build: () => source(e66(), multiIdeE66()),
