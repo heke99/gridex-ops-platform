@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 import { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision'
-import { recordCanonicalProdatRuleLog } from '@/lib/ediel/measurement/loggMatning'
+import { recordCanonicalProdatRuleLog, type EdielRuleLogWriter } from '@/lib/ediel/measurement/loggMatning'
 import { periodAt } from '@/lib/ediel/rules/registry'
 import { raw, type Parts } from './fixtures/prodat-register'
 import { head, own, source } from './fixtures/prodat-identity'
@@ -33,10 +33,19 @@ describe('registrets fältregler i mottagningen (läge logg)', () => {
   })
   it('utfallet sparas i meddelandets bolag', async () => {
     const message = z05l(bad)
-    const write = vi.fn(async (_c: string, _r: readonly Record<string, unknown>[]) => ({ error: null }))
+    const write = vi.fn<EdielRuleLogWriter>(async () => ({ error: null }))
     await expect(recordCanonicalProdatRuleLog(message, resolveCanonicalRuntimeDecision(message), write)).resolves.toMatchObject({ status: 'recorded' })
     expect(write.mock.calls[0][0]).toBe(company)
     expect(write.mock.calls[0][1]).toContainEqual(expect.objectContaining({ rule_id: 'PRODAT-MOTT-227-KUNDID', outcome: 'would_reject', error_code: 'ERC 42' }))
     expect(write.mock.calls[0][1]).toContainEqual(expect.objectContaining({ rule_id: 'PRODAT-MOTT-205-FRAMTID', outcome: 'passed' }))
+  })
+})
+
+describe('mätningen ingår inte i beslutets serialisering', () => {
+  it('beslutets JSON saknar prodatRegelMatning', () => {
+    const d = resolveCanonicalRuntimeDecision(z05l(bad))
+    expect(d.prodatRegelMatning).toBeDefined()
+    expect(Object.keys(d)).not.toContain('prodatRegelMatning')
+    expect(JSON.stringify(d)).not.toContain('prodatRegelMatning')
   })
 })

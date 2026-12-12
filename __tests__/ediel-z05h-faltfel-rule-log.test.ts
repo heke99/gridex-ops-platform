@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
 import { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision'
-import { recordCanonicalProdatRuleLog } from '@/lib/ediel/measurement/loggMatning'
+import { recordCanonicalProdatRuleLog, type EdielRuleLogWriter } from '@/lib/ediel/measurement/loggMatning'
 import { raw, type Parts } from './fixtures/prodat-register'
 import { head, own, source } from './fixtures/prodat-identity'
 
@@ -22,14 +22,14 @@ describe('Z05H-fältfel sparas i mätningen (PRODAT-MOTT-Z05H-FALTFEL, läge log
   it('ett belagt fältfel sparas som skulle avvisa i meddelandets bolag', async () => {
     const message = z05h(bad)
     const decision = resolveCanonicalRuntimeDecision(message)
-    const write = vi.fn(async (_c: string, _r: readonly Record<string, unknown>[]) => ({ error: null }))
+    const write = vi.fn<EdielRuleLogWriter>(async () => ({ error: null }))
     await expect(recordCanonicalProdatRuleLog(message, decision, write)).resolves.toMatchObject({ status: 'recorded' })
     expect(write).toHaveBeenCalledWith(company, expect.anything())
     expect(z05hRows(write.mock.calls[0][1])).toEqual([expect.objectContaining({ ediel_message_id: message.id, outcome: 'would_reject', error_code: 'ERC 42', message_code: 'Z05', counterparty: '12345' })])
   })
   it('en Z05H utan fältfel sparas som godkänd', async () => {
     const message = z05h(good)
-    const write = vi.fn(async (_c: string, _r: readonly Record<string, unknown>[]) => ({ error: null }))
+    const write = vi.fn<EdielRuleLogWriter>(async () => ({ error: null }))
     await recordCanonicalProdatRuleLog(message, resolveCanonicalRuntimeDecision(message), write)
     expect(z05hRows(write.mock.calls[0][1])).toEqual([expect.objectContaining({ outcome: 'passed', error_code: '' })])
   })

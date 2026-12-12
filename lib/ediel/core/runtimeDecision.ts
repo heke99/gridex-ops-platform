@@ -97,8 +97,9 @@ export type CanonicalRuntimeDecision = {
   prodatApplicationValidation?: ProdatApplicationObjectValidation
   prodatRegisterValidation?: ProdatRegisterValidationEvidence
   prodatProcessingDisposition?: ProdatProcessingDisposition
-  /** Registrets PRODAT-regler i läget logg: bedömda och underkända. Sparas per bolag, styr inte kvittensen. */
-  prodatRegelMatning?: ProdatRegelMatning
+  /** Registrets PRODAT-regler i läget logg: bedömda och underkända. Sparas per bolag, styr inte kvittensen.
+   * Icke-uppräkningsbar: ingår inte i beslutets JSON eller digest. */
+  readonly prodatRegelMatning?: ProdatRegelMatning
   canonical: CanonicalEdielMessage
   policy: CanonicalEdielPolicy | null
   utiltsBusinessOutcome: UtiltsInboundBusinessOutcome | null
@@ -444,7 +445,7 @@ function buildResult(params: {
     canonicalPolicy: canonicalPolicyProjection(params.policy),
     utiltsBusinessOutcome: params.utiltsBusinessOutcome,
   }
-  return {
+  const result: CanonicalRuntimeDecision = {
     utiltsFunctionalValidation: params.utiltsFunctionalValidation,
     utiltsHeaderValidation: params.utiltsHeaderValidation,
     utiltsTransactionValidation: params.utiltsTransactionValidation,
@@ -453,7 +454,6 @@ function buildResult(params: {
     prodatRegisterValidation: params.prodatRegisterValidation,
     prodatIgnoredFields: params.prodatIgnoredFields,
     prodatProcessingDisposition: params.prodatProcessingDisposition,
-    ...(params.prodatRegelMatning && (params.prodatRegelMatning.bedomda.length || params.prodatRegelMatning.underkanda.length) ? { prodatRegelMatning: params.prodatRegelMatning } : {}),
     canonical: params.canonical,
     policy: params.policy,
     utiltsBusinessOutcome: params.utiltsBusinessOutcome,
@@ -467,6 +467,12 @@ function buildResult(params: {
     parsedPayload,
     validationReport,
   }
+  // Logg-mätningen är inte en del av beslutet: icke-uppräkningsbar, så att beslutets
+  // JSON, digest och persistens är oförändrade. Den följer inte med vid spridning eller kloning.
+  const matning = params.prodatRegelMatning
+  if (matning && (matning.bedomda.length || matning.underkanda.length))
+    Object.defineProperty(result, 'prodatRegelMatning', { value: matning, enumerable: false })
+  return result
 }
 
 export type CanonicalRuntimeSourceFacts=EdielMessageTimeOptions&{deathStatusContext?:DeathStatusValidationContext;actorUserId?:string;receivedReportingContext?:ReceivedZ14ReportingContext}
