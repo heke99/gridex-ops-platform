@@ -91,6 +91,7 @@
     "/api/admin/ediel/production-contracts",
     "/api/admin/ediel/recovery",
     "/api/cron/billing/monthly",
+    "/api/cron/ediel/drift-alarms",
     "/api/ediel/ai-purpose-sources",
     "/api/ediel/ai-purpose-sources/[artifactId]",
     "/api/ediel/ai-purpose-sources/[artifactId]/review",
