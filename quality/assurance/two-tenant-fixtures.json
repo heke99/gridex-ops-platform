@@ -240,7 +240,7 @@
    "table": "customers",
    "expected": "deny_403",
    "evidence": [
-    "supabase/schema.sql:241592#CREATE POLICY tenant_lifecycle_delete_guard ON public.customers AS RESTRICTIVE"
+    "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.customers AS RESTRICTIVE"
    ],
    "coverage": "GAP",
    "tests": [],
@@ -474,7 +474,7 @@
    "table": "customer_invoices",
    "expected": "deny_403",
    "evidence": [
-    "supabase/schema.sql:241742#CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_invoices AS RESTRICTIVE"
+    "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_invoices AS RESTRICTIVE"
    ],
    "coverage": "GAP",
    "tests": [],
@@ -766,8 +766,8 @@
    "table": "communication_logs",
    "expected": "empty",
    "evidence": [
-    "supabase/schema.sql:229296#CREATE POLICY communication_logs_tenant_read ON public.commu",
-    "supabase/schema.sql:77699#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
+    "supabase/schema.sql#CREATE POLICY communication_logs_tenant_read ON public.commu",
+    "supabase/schema.sql#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -883,8 +883,8 @@
    "table": "audit_logs",
    "expected": "empty",
    "evidence": [
-    "supabase/schema.sql:228762#CREATE POLICY audit_log_technical_platform_read ON public.au",
-    "supabase/schema.sql:228780#CREATE POLICY audit_logs_company_less_platform_admin_read ON"
+    "supabase/schema.sql#CREATE POLICY audit_log_technical_platform_read ON public.au",
+    "supabase/schema.sql#CREATE POLICY audit_logs_company_less_platform_admin_read ON"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -903,7 +903,7 @@
    "table": "audit_logs",
    "expected": "deny_403",
    "evidence": [
-    "supabase/schema.sql:241175#CREATE POLICY tenant_lifecycle_delete_guard ON public.audit_"
+    "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.audit_"
    ],
    "coverage": "GAP",
    "tests": [],
@@ -1256,7 +1256,7 @@
    "table": "company_memberships",
    "expected": "deny_403",
    "evidence": [
-    "supabase/schema.sql:77699#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
+    "supabase/schema.sql#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
    ],
    "coverage": "PARTIAL",
    "tests": [
@@ -2256,5 +2256,5 @@
    "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   }
  ],
- "evidence_format": "path:line#snippet - snippet must appear on that line or within +/-3 lines."
+ "evidence_format": "path:line#snippet - snippet must appear on that line or within +/-3 lines; supabase/schema.sql is cited as supabase/schema.sql#snippet without a line and the snippet must occur exactly once."
 }

@@ -86,7 +86,7 @@ export function callNative(db: PGlite, caller: NativeCaller, name: string, args:
     try {
       await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)])
       await db.exec(`set local role ${caller.role}`)
-      // PostgREST runs authenticated requests with RLS enforced; never let a session default disable it.
+      // PostgREST runs authenticated requests with row_security on; match it so policies filter rather than error.
       if (caller.role === 'authenticated') await db.exec('set local row_security = on')
       if (signature.returnsSet) {
         return { data: (await db.query(`select * from ${call}`, values)).rows, error: null }
