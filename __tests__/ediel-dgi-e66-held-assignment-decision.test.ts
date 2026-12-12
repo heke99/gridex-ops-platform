@@ -2,8 +2,8 @@
 // När ett hållet DGI-uppdrag godkänns eller avslås bearbetas hållna E66 för samma bolag,
 // miljö och täckning om genom den befintliga motorn (processEdielOperationalMessage).
 // Projektionen i databasen avgör utfallet: aktivt uppdrag ger kvalificerad E66, avslaget ger E50.
-// Varje meddelande bearbetas bara under sitt per-meddelande-claim (automation_locks), så samtidiga
-// körningar aldrig dubblerar E50.
+// Ombearbetningen schemaläggs efter svaret (next/server after) och varje meddelande bearbetas bara
+// under sitt per-meddelande-claim (automation_locks), så samtidiga körningar aldrig dubblerar E50.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
@@ -141,7 +141,7 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
   it('ett godkännande som hålls (uppdraget fortfarande held) bearbetar inget', async () => {
     io.rpc.mockResolvedValue({ data: { status: 'held', missing: ['x'] }, error: null })
     io.tables.ediel_service_assignments = [assignment({ status: 'held' })]
-    await executeEdielServiceAdministration({ ...own, command: approve })
+    await expect(executeEdielServiceAdministration({ ...own, command: approve })).resolves.toEqual({ status: 'held', missing: ['x'] })
     expect(io.afterQueue).toHaveLength(0)
     expect(io.process).not.toHaveBeenCalled()
   })
@@ -191,6 +191,32 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })
     expect(result.status).toBe('incomplete')
     expect(listReads()).toHaveLength(50)
+  })
+
+  it('beslutet svarar direkt med köad ombearbetning; ingen E66 bearbetas inom förfrågan', async () => {
+    const result = await executeEdielServiceAdministration({ ...own, command: approve })
+    expect(result).toEqual({ status: 'approved_waiting_permission', accessGranted: false, heldDgiE66Reprocess: { status: 'queued' } })
+    expect(io.process).not.toHaveBeenCalled()
+    expect(io.reads.some((r) => r.table === 'ediel_messages')).toBe(false)
+    expect(io.afterQueue).toHaveLength(1)
+    await flushAfter()
+    expect(io.process.mock.calls.map(([p]) => p.edielMessageId)).toEqual([uid(10)])
+  })
+
+  it('avslaget uppdrag svarar också direkt med köad ombearbetning', async () => {
+    io.tables.ediel_service_assignments = [assignment({ status: 'ended' })]
+    const result = await executeEdielServiceAdministration({ ...own, command: { action: 'end_assignment', assignmentId, expectedVersion: 1 } })
+    expect(result).toEqual({ status: 'assignment_ended', permissionId: null, heldDgiE66Reprocess: { status: 'queued' } })
+    expect(io.process).not.toHaveBeenCalled()
+    await flushAfter()
+    expect(io.process).toHaveBeenCalledTimes(1)
+  })
+
+  it('kan ombearbetningen inte schemaläggas står beslutet kvar och svaret säger not_queued', async () => {
+    io.afterThrows = true
+    const result = await executeEdielServiceAdministration({ ...own, command: approve })
+    expect(result).toEqual({ status: 'approved_waiting_permission', accessGranted: false, heldDgiE66Reprocess: { status: 'not_queued' } })
+    expect(io.process).not.toHaveBeenCalled()
   })
 
   it('två samtidiga beslut bearbetar samma hållna E66 exakt en gång (en E50)', async () => {

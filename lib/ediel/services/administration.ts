@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {after} from 'next/server'
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from './authorization'
 import {coordinateEdielServicePermission} from './commands'
@@ -27,6 +28,23 @@ export const edielServiceCommandSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('terminate_permission'),...lifecycle,permissionId:uuid,preferredRouteId:uuid.nullable().optional()}).strict(),
 ])
 export type EdielServiceAdministrationCommand=z.infer<typeof edielServiceCommandSchema>
+export type HeldDgiE66ReprocessSchedule={status:'queued'|'not_queued'}
+/** M-06: ombearbetningen av hållna DGI-E66 körs efter svaret (next/server after), inte i
+ * administratörens förfrågan. Bolag och aktör är sessionens; varje meddelande bearbetas under
+ * sitt claim. Misslyckas schemaläggningen står beslutet kvar och E66 förblir hållna (synliga
+ * och körbara via UTILTS-motorn). Kastar aldrig. */
+function scheduleHeldDgiE66Reprocess(input:{companyId:string;actorUserId:string;assignmentId:string;decision:'approved'|'rejected'}):HeldDgiE66ReprocessSchedule{
+ try{
+  after(async()=>{
+   const result=await reprocessHeldDgiE66AfterAssignmentDecision(input)
+   if(result.status!=='done'&&result.status!=='skipped')console.error('[held-dgi-e66] reprocess_not_done',{companyId:input.companyId,assignmentId:input.assignmentId,status:result.status,failed:result.failed.length})
+  })
+  return {status:'queued'}
+ }catch{
+  console.error('[held-dgi-e66] reprocess_not_queued',{companyId:input.companyId,assignmentId:input.assignmentId})
+  return {status:'not_queued'}
+ }
+}
 /** Session derives provider and actor; body never chooses either authority. */
 export async function executeEdielServiceAdministration(input:{companyId:string;actorUserId:string;command:unknown}):Promise<unknown>{
  const command=edielServiceCommandSchema.parse(input.command)
@@ -36,15 +54,16 @@ export async function executeEdielServiceAdministration(input:{companyId:string;
  if(command.action==='end_assignment'){
   const ended=await coordinateEdielServicePermission({...command,providerCompanyId:input.companyId,actorUserId:input.actorUserId,command:'end_assignment'})
   if(ended.status==='market_termination_required')await createZ18TerminationTask({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,permissionId:ended.permissionId})
-  // M-06: avslaget uppdrag; hållna DGI-E66 bearbetas om och besvaras med UTILTS-ERR E50. Kastar aldrig.
-  await reprocessHeldDgiE66AfterAssignmentDecision({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,decision:'rejected'})
-  return ended
+  // M-06: avslaget uppdrag; hållna DGI-E66 köas för ombearbetning och besvaras med UTILTS-ERR E50.
+  const heldDgiE66Reprocess=scheduleHeldDgiE66Reprocess({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,decision:'rejected'})
+  return {...ended,heldDgiE66Reprocess}
  }
  const {data,error}=await supabaseService.rpc('ediel_service_administration_command_v1',{p_company_id:input.companyId,p_actor_user_id:input.actorUserId,p_input:command})
  if(error)throw error
  if(!data||typeof data.status!=='string')throw new Error('ediel_service_administration_result_invalid')
- // M-06: godkänt uppdrag; hållna DGI-E66 för samma täckning bearbetas om. Kastar aldrig.
- if(command.action==='approve_assignment'&&data.status==='approved_waiting_permission')await reprocessHeldDgiE66AfterAssignmentDecision({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,decision:'approved'})
+ // M-06: godkänt uppdrag; hållna DGI-E66 för samma täckning köas för ombearbetning.
+ if(command.action==='approve_assignment'&&data.status==='approved_waiting_permission')
+  return {...data,heldDgiE66Reprocess:scheduleHeldDgiE66Reprocess({companyId:input.companyId,actorUserId:input.actorUserId,assignmentId:command.assignmentId,decision:'approved'})}
  return data
 }
 
