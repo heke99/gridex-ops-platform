@@ -13,6 +13,7 @@ const io = vi.hoisted(() => ({
   alarmCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   alarmError: false,
   readError: '' as string,
+  readErrorCompany: '' as string,
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async (name: string, args: Record<string, unknown>) => {
@@ -30,11 +31,19 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     const ops: unknown[][] = []
     io.reads.push({ table, ops })
     const run = () => {
-      if (io.readError === table) return { data: null, error: { message: 'declared read failure' } }
+      if (io.readError === table && (!io.readErrorCompany || ops.some(([op, k, v]) => op === 'eq' && k === 'company_id' && v === io.readErrorCompany)))
+        return { data: null, error: { message: 'declared read failure' } }
       let data = (io.tables[table] ?? []).filter((row) => ops.every(([op, k, v]) => op === 'eq' ? row[String(k)] === v
         : op === 'is' ? row[String(k)] === v
         : op === 'in' ? (v as unknown[]).includes(row[String(k)])
         : op === 'contains' ? JSON.stringify(row[String(k)] ?? null).includes('UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL') : true))
+      // Nyckelmängdsfilter created_at.gt."c",and(created_at.eq."c",id.gt.i) som PostgREST tolkar det.
+      const keyset = ops.find(([op]) => op === 'or')
+      if (keyset) {
+        const m = /^created_at\.gt\."([^"]+)",and\(created_at\.eq\."([^"]+)",id\.gt\.([^)]+)\)$/.exec(String(keyset[1]))
+        if (!m || m[1] !== m[2]) throw new Error(`unexpected keyset ${String(keyset[1])}`)
+        data = data.filter((row) => String(row.created_at) > m[1] || (row.created_at === m[1] && String(row.id) > m[3]))
+      }
       if (ops.some(([op]) => op === 'order')) data = [...data].sort((a, b) => String(a.created_at ?? a.id).localeCompare(String(b.created_at ?? b.id)) || String(a.id).localeCompare(String(b.id)))
       const limit = ops.find(([op]) => op === 'limit')
       if (limit) data = data.slice(0, Number(limit[1]))
@@ -67,7 +76,7 @@ const settle = (messageId: string) => { io.tables.ediel_messages.find((m) => m.i
 
 beforeEach(() => {
   vi.clearAllMocks()
-  io.reads = []; io.locks.clear(); io.readError = ''; io.alarmCalls = []; io.alarmError = false
+  io.reads = []; io.locks.clear(); io.readError = ''; io.readErrorCompany = ''; io.alarmCalls = []; io.alarmError = false
   io.actor.mockResolvedValue(AUTOMATION)
   io.process.mockImplementation(async ({ edielMessageId }: { edielMessageId: string }) => { settle(edielMessageId); return { processed: true } })
   io.event.mockResolvedValue(undefined)
@@ -127,7 +136,8 @@ describe('M-06: svepet läker en avbruten ombearbetning', () => {
     // Kvar finns bara E66 utan beslutat uppdrag: inget att starta, även efter tidsbudgeten.
     expect(timed).toMatchObject({ status: 'done', heldFound: 2, runs: [] })
     io.tables.ediel_messages.push(held(12, A))
-    expect(await sweepHeldDgiE66({ environment: 'production', deadlineMs: 0, now: () => 1 })).toMatchObject({ status: 'partial', runs: [] })
+    expect(await sweepHeldDgiE66({ environment: 'production', deadlineMs: 0, now: () => 1 })).toMatchObject({ status: 'partial', runs: [],
+      reason: 'held_dgi_e66_sweep_budget_exhausted', companyIssues: [{ companyId: A, reason: 'held_dgi_e66_sweep_budget_exhausted' }] })
   })
 
   it('miljön styr: inga produktions-E66 sveps i test', async () => {
@@ -145,10 +155,10 @@ describe('M-06: svepet läker en avbruten ombearbetning', () => {
   it('en läsfel rapporteras som failed, aldrig som klart', async () => {
     io.readError = 'ediel_messages'
     expect(await sweepHeldDgiE66({ environment: 'production' })).toMatchObject({ status: 'failed', reason: 'held_dgi_e66_discovery_failed',
-      companyIssues: [{ companyId: A, reason: 'held_dgi_e66_discovery_failed' }] })
+      companyIssues: [{ companyId: A, reason: 'held_dgi_e66_discovery_failed' }, { companyId: B, reason: 'held_dgi_e66_discovery_failed' }] })
     io.readError = 'ediel_service_assignments'
     expect(await sweepHeldDgiE66({ environment: 'production' })).toMatchObject({ status: 'failed', reason: 'held_dgi_e66_assignment_read_failed',
-      companyIssues: [{ companyId: A, reason: 'held_dgi_e66_assignment_read_failed' }] })
+      companyIssues: [{ companyId: A, reason: 'held_dgi_e66_assignment_read_failed' }, { companyId: B, reason: 'held_dgi_e66_assignment_read_failed' }] })
     expect(io.process).not.toHaveBeenCalled()
   })
 
@@ -185,5 +195,64 @@ describe('M-06: svepet läker en avbruten ombearbetning', () => {
     io.process.mockRejectedValueOnce(new Error('ediel_tenant_actor_forbidden'))
     const sweep = await sweepHeldDgiE66({ environment: 'production' })
     await expect(raiseHeldDgiE66SweepAlarms(sweep)).resolves.toEqual({ raised: 0, resolved: 0, failedWrites: 1 })
+  })
+
+  it('ett läsfel i ett bolag avbryter inte svepet för övriga bolag', async () => {
+    io.readError = 'ediel_messages'; io.readErrorCompany = A
+    const result = await sweepHeldDgiE66({ environment: 'production' })
+    expect(result).toMatchObject({ status: 'failed', reason: 'held_dgi_e66_discovery_failed', companyIssues: [{ companyId: A, reason: 'held_dgi_e66_discovery_failed' }] })
+    expect(result.runs.map((r) => [r.companyId, r.result.reprocessed])).toEqual([[B, [uid(20)]]])
+    // Ett ofullständigt svep stänger inga larm.
+    await expect(raiseHeldDgiE66SweepAlarms(result)).resolves.toMatchObject({ raised: 1, resolved: 0 })
+  })
+
+  it('en E66 som även täcks av ett uppdrag som fortfarande väntar bearbetas inte om, varje körning', async () => {
+    io.tables.ediel_service_assignments.push(assignment(102, A, 'held')) // väntar och täcker samma objekt som uppdrag 100
+    for (let run = 0; run < 2; run++) {
+      const result = await sweepHeldDgiE66({ environment: 'production' })
+      expect(result.status).toBe('done')
+      // Första körningen besvarar B:s E66; A:s överlappande E66 rörs aldrig.
+      expect(result.runs.map((r) => r.companyId)).toEqual(run === 0 ? [B] : [])
+    }
+    expect(io.process.mock.calls.map(([p]) => p.edielMessageId)).toEqual([uid(20)])
+  })
+
+  it('en föräldralös E66 bakom många väntande-täckta hanteras ändå (de fyller aldrig fönstret)', async () => {
+    io.tables.ediel_service_assignments = [assignment(100, A, 'active'), assignment(102, A, 'held'), assignment(103, A, 'active', '735999999999999994')]
+    const stamp = (n: number) => `2026-02-03T${String(Math.floor(n / 3600)).padStart(2, '0')}:${String(Math.floor(n / 60) % 60).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000000+00:00`
+    io.tables.ediel_messages = Array.from({ length: 450 }, (_, n) => held(1000 + n, A, '735999999999999991', { created_at: stamp(n) }))
+    io.tables.ediel_messages.push(held(5000, A, '735999999999999994', { created_at: stamp(460) }))
+    const result = await sweepHeldDgiE66({ environment: 'production', messageLimit: 5 })
+    expect(result).toMatchObject({ status: 'done', heldFound: 451, companyIssues: [] })
+    expect(result.runs.map((r) => [r.assignmentId, r.result.reprocessed])).toEqual([[uid(103), [uid(5000)]]])
+    expect(io.process.mock.calls.map(([p]) => p.edielMessageId)).toEqual([uid(5000)])
+  })
+
+  it('ett avskuret meddelandefönster ger partial med larm, aldrig done, och stänger inga larm', async () => {
+    io.tables.ediel_messages.push(held(13, A), held(14, A))
+    const result = await sweepHeldDgiE66({ environment: 'production', messageLimit: 1 })
+    expect(result).toMatchObject({ status: 'partial', reason: 'held_dgi_e66_sweep_budget_exhausted', companyIssues: [{ companyId: A, reason: 'held_dgi_e66_sweep_budget_exhausted' }] })
+    await expect(raiseHeldDgiE66SweepAlarms(result, '2026-12-12T10:00:00Z')).resolves.toEqual({ raised: 1, resolved: 0, failedWrites: 0 })
+    expect(io.alarmCalls.map((c) => [c.name, c.args.p_company_id, c.args.p_alarm_key, c.args.p_severity])).toEqual([
+      ['gridex_raise_ediel_drift_alarm_v1', A, 'held_dgi_e66_sweep_budget_exhausted', 'warning']])
+  })
+
+  it('en avskuren uppdragsläsning (gränsen 200) ger partial, aldrig done', async () => {
+    io.tables.ediel_service_assignments.push(...Array.from({ length: 200 }, (_, n) => assignment(10000 + n, A, 'ended', `73599999999${String(n).padStart(7, '0')}`)))
+    const result = await sweepHeldDgiE66({ environment: 'production' })
+    expect(result.status).toBe('partial')
+    expect(result.companyIssues).toContainEqual({ companyId: A, reason: 'held_dgi_e66_sweep_budget_exhausted' })
+  })
+
+  it('svepets tidsgräns gäller inne i ombearbetningen: ett uppdrag med många E66 stannar som incomplete', async () => {
+    io.tables.ediel_messages = Array.from({ length: 40 }, (_, n) => held(2000 + n, A, '735999999999999991', { created_at: `2026-02-03T00:00:${String(n).padStart(2, '0')}.000000+00:00` }))
+    let clock = 0
+    io.process.mockImplementation(async ({ edielMessageId }: { edielMessageId: string }) => { clock += 10; settle(edielMessageId); return { processed: true } })
+    const result = await sweepHeldDgiE66({ environment: 'production', deadlineMs: 30, now: () => clock })
+    expect(result.status).toBe('partial')
+    expect(result.runs).toHaveLength(1)
+    expect(result.runs[0].result).toMatchObject({ status: 'incomplete' })
+    expect(result.runs[0].result.reprocessed).toHaveLength(3)
+    expect(io.locks.size).toBe(0)
   })
 })

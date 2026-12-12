@@ -239,7 +239,8 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     expect(io.process).toHaveBeenCalledTimes(1)
     expect(results.flatMap((r) => r.reprocessed)).toEqual([uid(10)])
     expect(results.flatMap((r) => r.claimedElsewhere)).toEqual([uid(10)])
-    expect(results.map((r) => r.status)).toEqual(['done', 'done'])
+    // Den som inte fick claimet är ofullständig, aldrig done (den andra körningen kan ha dött).
+    expect(results.map((r) => r.status).sort()).toEqual(['done', 'incomplete'])
     // Claimet är bolagsbundet och släpps efteråt.
     const acquired = io.lockCalls.filter((c) => c.name === 'gridex_acquire_automation_lock')
     expect(acquired.map((c) => [c.args.p_lock_key, c.args.p_company_id])).toEqual([
@@ -267,7 +268,7 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     const engine = withHeldDgiE66Claim({ companyId: own.companyId, messageId: uid(10), run: async () => { await gate; settle(uid(10)); return 'engine' } })
     await new Promise((done) => setTimeout(done, 0))
     const decision = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })
-    expect(decision).toMatchObject({ status: 'done', reprocessed: [], claimedElsewhere: [uid(10)] })
+    expect(decision).toMatchObject({ status: 'incomplete', reprocessed: [], claimedElsewhere: [uid(10)] })
     expect(io.process).not.toHaveBeenCalled()
     release()
     await expect(engine).resolves.toEqual({ claimed: true, value: 'engine' })
@@ -283,5 +284,29 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     await expect(reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })).resolves.toMatchObject({ reprocessed: [uid(10)], claimedElsewhere: [] })
     release()
     await foreign
+  })
+
+  it('tidsgränsen kontrolleras per meddelande: ett uppdrag med många hållna E66 stannar som incomplete och släpper claimen', async () => {
+    io.tables.ediel_messages = Array.from({ length: 30 }, (_, n) => held(600 + n, { created_at: `2026-02-03T00:00:${String(n).padStart(2, '0')}.000000+00:00` }))
+    let clock = 0
+    io.process.mockImplementation(async () => { clock += 10; return { processed: true } })
+    const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved', deadlineMs: 50, now: () => clock })
+    expect(result.status).toBe('incomplete')
+    expect(result.reprocessed).toHaveLength(5)
+    expect(io.process).toHaveBeenCalledTimes(5)
+    expect(io.locks.size).toBe(0)
+  })
+
+  it('maxMessages begränsar antalet påbörjade meddelanden och ger incomplete', async () => {
+    io.tables.ediel_messages = Array.from({ length: 5 }, (_, n) => held(700 + n, { created_at: `2026-02-03T00:01:${String(n).padStart(2, '0')}.000000+00:00` }))
+    const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved', maxMessages: 2 })
+    expect(result).toMatchObject({ status: 'incomplete', reprocessed: [uid(700), uid(701)] })
+  })
+
+  it('skipMessage lämnar meddelanden som även täcks av ett väntande uppdrag orörda', async () => {
+    io.tables.ediel_messages = [held(10), held(16)]
+    const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved', skipMessage: (m) => m.id === uid(10) })
+    expect(result).toMatchObject({ status: 'done', reprocessed: [uid(16)] })
+    expect(io.process.mock.calls.map(([p]) => p.edielMessageId)).toEqual([uid(16)])
   })
 })

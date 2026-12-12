@@ -62,7 +62,8 @@ export type EdielOperationalMessageActionResult =
   | { status: "processed" }
   | { status: "application_reply_exists"; existingAckMessageIds: string[] }
   | { status: "reply_failed_after_store"; reason: string; storedMeterValueCount: number; billingUnderlayId: string | null }
-  | { status: "reprocess_in_progress" };
+  | { status: "reprocess_in_progress" }
+  | { status: "already_settled" };
 
 // Form entry point: the result is for callers and tests; a form action resolves to void.
 export async function processEdielOperationalMessageAction(formData: FormData): Promise<void> {
@@ -93,9 +94,27 @@ export async function runEdielOperationalMessageAction(formData: FormData): Prom
     const claim = await withHeldDgiE66Claim({
       companyId: sourceMessage.company_id,
       messageId: edielMessageId,
-      run: () => runOperationalMessageEngine(context, edielMessageId, sourceMessage),
+      run: async (): Promise<EdielOperationalMessageActionResult> => {
+        // Läs om under claimet (bolagsbundet): en schemalagd ombearbetning kan just ha besvarat E66.
+        const current = await requireScopedEdielMessageForAction(edielMessageId, context);
+        if (current.company_id !== sourceMessage.company_id || !isHeldDgiE66PendingApproval(current)) return { status: "already_settled" };
+        return runOperationalMessageEngine(context, edielMessageId, current);
+      },
     });
-    if (claim.claimed) return claim.value;
+    if (claim.claimed) {
+      if (claim.value.status === "already_settled") {
+        await createEdielMessageEvent({
+          actorUserId: context.userId,
+          edielMessageId,
+          eventType: "manual_note",
+          eventStatus: "info",
+          message: "Engine kördes inte: den hållna DGI-E66 har redan bearbetats om efter beslut om uppdraget (M-06).",
+          payload: { phase: "dgi_e66_assignment_decision_reprocess_already_settled" },
+        });
+        revalidateEdiel(edielMessageId);
+      }
+      return claim.value;
+    }
     await createEdielMessageEvent({
       actorUserId: context.userId,
       edielMessageId,

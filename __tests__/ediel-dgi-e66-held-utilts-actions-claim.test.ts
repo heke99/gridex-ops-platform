@@ -134,3 +134,17 @@ it('the billing action reads the message through the tenant-scoped action guard'
   expect(io.process).not.toHaveBeenCalled()
   expect(locks.calls).toEqual([])
 })
+
+it.each(['processEdielUtiltsBillingAction', 'registerInboundUtiltsAction'] as const)('%s does not process a held DGI-E66 the scheduled reprocess answered just before the claim', async (name) => {
+  // The tenant-scoped re-read under the claim sees the answered message.
+  const settled = source({ utiltsRuntime: { validation: { issues: [{ code: 'UTILTS_DGI_PERIOD_NOT_ASSIGNED' }] } } })
+  if (name === 'processEdielUtiltsBillingAction') io.scoped.mockResolvedValueOnce(source()).mockResolvedValueOnce(settled)
+  else io.scoped.mockResolvedValueOnce(settled)
+  const run = name === 'processEdielUtiltsBillingAction' ? actions.processEdielUtiltsBillingAction(billingForm()) : actions.registerInboundUtiltsAction(registerForm())
+  await expect(run).resolves.toEqual({ status: 'already_settled' })
+  expect(io.process).not.toHaveBeenCalled()
+  expect(io.scoped).toHaveBeenLastCalledWith(SOURCE, { userId: ACTOR, companyId: COMPANY })
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: SOURCE, eventStatus: 'info',
+    payload: { phase: 'dgi_e66_assignment_decision_reprocess_already_settled' } }))
+  expect(locks.held.size).toBe(0)
+})

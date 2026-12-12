@@ -951,7 +951,7 @@ export async function prepareAiListAction(formData: FormData) {
   await revalidateRelatedMessage(message.id);
 }
 
-export type HeldDgiE66GuardedUtiltsResult = { status: "processed" } | { status: "reprocess_in_progress" }
+export type HeldDgiE66GuardedUtiltsResult = { status: "processed" } | { status: "reprocess_in_progress" } | { status: "already_settled" }
 
 // M-06: en DGI-E66 som hålls i väntan på uppdragets godkännande bearbetas bara under samma
 // per-meddelande-claim som ombearbetningen efter uppdragsbeslutet (ingen dubbel UTILTS-ERR E50).
@@ -959,14 +959,34 @@ export type HeldDgiE66GuardedUtiltsResult = { status: "processed" } | { status: 
 async function processInboundUtiltsUnderHeldDgiE66Claim(
   actorUserId: string,
   message: { id: string; company_id?: string | null; validation_report?: unknown },
+  /** Bolagsbunden omläsning av meddelandet under claimet. */
+  reread: () => Promise<{ company_id?: string | null; validation_report?: unknown }>,
 ): Promise<HeldDgiE66GuardedUtiltsResult> {
   const run = async () => {
     await processInboundUtiltsMessage({ actorUserId, edielMessageId: message.id });
     return { status: "processed" } as const;
   };
   if (!message.company_id || !isHeldDgiE66PendingApproval(message)) return run();
-  const claim = await withHeldDgiE66Claim({ companyId: message.company_id, messageId: message.id, run });
-  if (claim.claimed) return claim.value;
+  const companyId = message.company_id;
+  const claim = await withHeldDgiE66Claim({ companyId, messageId: message.id, run: async (): Promise<HeldDgiE66GuardedUtiltsResult> => {
+    // Läs om under claimet: en schemalagd ombearbetning kan just ha besvarat E66.
+    const current = await reread();
+    if (current.company_id !== companyId || !isHeldDgiE66PendingApproval(current)) return { status: "already_settled" };
+    return run();
+  } });
+  if (claim.claimed) {
+    if (claim.value.status === "already_settled") {
+      await createEdielMessageEvent({
+        actorUserId,
+        edielMessageId: message.id,
+        eventType: "manual_note",
+        eventStatus: "info",
+        message: "UTILTS-bearbetningen kördes inte: den hållna DGI-E66 har redan bearbetats om efter beslut om uppdraget (M-06).",
+        payload: { phase: "dgi_e66_assignment_decision_reprocess_already_settled" },
+      });
+    }
+    return claim.value;
+  }
   await createEdielMessageEvent({
     actorUserId,
     edielMessageId: message.id,
@@ -1034,7 +1054,8 @@ export async function registerInboundUtiltsAction(formData: FormData): Promise<H
     input,
   });
 
-  const result = await processInboundUtiltsUnderHeldDgiE66Claim(context.userId, message);
+  const result = await processInboundUtiltsUnderHeldDgiE66Claim(context.userId, message,
+    () => requireScopedEdielMessageForAction(message.id, context));
 
   await revalidateRelatedMessage(message.id);
   return result;
@@ -1126,7 +1147,8 @@ export async function processEdielUtiltsBillingAction(formData: FormData): Promi
 
   // Bolagsbunden läsning (samma som övriga meddelandeåtgärder) för att avgöra om E66 hålls.
   const message = await requireScopedEdielMessageForAction(edielMessageId, context);
-  const result = await processInboundUtiltsUnderHeldDgiE66Claim(context.userId, message);
+  const result = await processInboundUtiltsUnderHeldDgiE66Claim(context.userId, message,
+    () => requireScopedEdielMessageForAction(edielMessageId, context));
 
   await revalidateRelatedMessage(edielMessageId);
   return result;

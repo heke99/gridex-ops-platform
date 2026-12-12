@@ -148,3 +148,15 @@ it('a message that is not held for assignment approval runs as before, without a
   await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({ status: 'processed' })
   expect(locks.calls).toEqual([])
 })
+
+it('when the scheduled reprocess answered the E66 just before the claim, the engine does not process it again', async () => {
+  // First read: still held. Re-read under the claim: after() has just answered it.
+  io.scoped.mockResolvedValueOnce(source()).mockResolvedValueOnce(source({ utiltsRuntime: { validation: { issues: [{ code: 'UTILTS_DGI_PERIOD_NOT_ASSIGNED' }] } } }))
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({ status: 'already_settled' })
+  expect(io.process).not.toHaveBeenCalled()
+  expect(io.listAcks).not.toHaveBeenCalled()
+  expect(io.scoped).toHaveBeenCalledTimes(2)
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: SOURCE, eventStatus: 'info',
+    payload: { phase: 'dgi_e66_assignment_decision_reprocess_already_settled' } }))
+  expect(locks.held.size).toBe(0)
+})

@@ -32,7 +32,7 @@ export type HeldDgiAssignment = {
   readonly data_end: string | null
 }
 
-type HeldMessage = {
+export type HeldMessage = {
   readonly id: string
   readonly created_at?: string | null
   readonly company_id: string | null
@@ -117,10 +117,24 @@ export type HeldDgiReprocessResult = {
   readonly alreadySettled: readonly string[]
 }
 
-/** Bearbetar om hållna DGI-E66 efter godkännande eller avslag av uppdraget. Kastar aldrig. */
+/**
+ * Bearbetar om hållna DGI-E66 efter godkännande eller avslag av uppdraget. Kastar aldrig.
+ * Status: done bara när alla täckta meddelanden är genomgångna och inget hölls av en annan
+ * körning; incomplete när sidgränsen, tidsgränsen (deadlineMs) eller maxMessages nåddes eller
+ * när ett claim hölls av en annan körning (som kan ha dött); failed vid fel.
+ */
 export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
   companyId: string; actorUserId: string; assignmentId: string; decision: 'approved' | 'rejected'
+  /** Inget nytt meddelande påbörjas efter denna tidpunkt (ms sedan epoch). */
+  deadlineMs?: number
+  /** Högst så många meddelanden påbörjas (bearbetas, avgörs eller hoppas på grund av claim). */
+  maxMessages?: number
+  /** Meddelanden som inte ska röras (t.ex. även täckta av ett uppdrag som fortfarande väntar). */
+  skipMessage?: (message: HeldMessage) => boolean
+  now?: () => number
 }): Promise<HeldDgiReprocessResult> {
+  const now = input.now ?? Date.now
+  let attempted = 0, budgetReached = false
   const reprocessed: string[] = [], failed: string[] = [], claimedElsewhere: string[] = [], alreadySettled: string[] = []
   const result = (status: HeldDgiReprocessResult['status']): HeldDgiReprocessResult => ({ status, reprocessed, failed, claimedElsewhere, alreadySettled })
   try {
@@ -145,7 +159,12 @@ export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
       const { data, error: readError } = await query.order('created_at', { ascending: true }).order('id', { ascending: true }).limit(PAGE_SIZE)
       if (readError || !Array.isArray(data)) return result('failed')
       const rows = data as HeldMessage[]
-      for (const message of rows.filter((m) => heldDgiE66CoveredByAssignment(m, assignment))) {
+      for (const message of rows.filter((m) => heldDgiE66CoveredByAssignment(m, assignment) && !input.skipMessage?.(m))) {
+        if ((input.deadlineMs !== undefined && now() >= input.deadlineMs) || (input.maxMessages !== undefined && attempted >= input.maxMessages)) {
+          budgetReached = true
+          break
+        }
+        attempted += 1
         try {
           const claim = await withHeldDgiE66Claim({ companyId: input.companyId, messageId: message.id, run: async () => {
             // Läs om under claimet: en tidigare körning kan redan ha bearbetat meddelandet.
@@ -167,13 +186,14 @@ export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
             payload: { phase: 'dgi_e66_assignment_decision_reprocess', assignmentId: assignment.id, decision: input.decision, error: cause instanceof Error ? cause.message : String(cause) } }).catch(() => null)
         }
       }
+      if (budgetReached) break
       if (rows.length < PAGE_SIZE) { exhausted = true; break }
       const last = rows[rows.length - 1]
       if (typeof last.created_at !== 'string' || !last.created_at) return result('failed')
       cursor = { created_at: last.created_at, id: last.id }
     }
     if (failed.length) return result('failed')
-    if (!exhausted) return result('incomplete')
+    if (!exhausted || budgetReached || claimedElsewhere.length) return result('incomplete')
     return result('done')
   } catch {
     return result('failed')
