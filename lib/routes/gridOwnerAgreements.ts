@@ -74,6 +74,17 @@ function normalizeText(value: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
+function gridOwnerAccessAgreements() {
+  return supabaseService.from('grid_owner_access_agreements')
+}
+
+function filterByValidityDate<T extends { or(filters: string): T }>(query: T, date: string): T {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Expected agreement date in YYYY-MM-DD format')
+  return query
+    .or(`valid_from.is.null,valid_from.lte.${date}`)
+    .or(`valid_to.is.null,valid_to.gte.${date}`)
+}
+
 export function isAgreementActiveForDate(
   agreement: Pick<GridOwnerAccessAgreementRow, 'status' | 'valid_from' | 'valid_to'>,
   atDate = todayDateOnly()
@@ -92,8 +103,7 @@ export async function listGridOwnerAccessAgreements(options: {
   activeAtDate?: string
   limit?: number
 } = {}): Promise<GridOwnerAccessAgreementRow[]> {
-  let query = supabaseService
-    .from('grid_owner_access_agreements')
+  let query = gridOwnerAccessAgreements()
     .select('*')
     .order('updated_at', { ascending: false })
     .limit(options.limit ?? 200)
@@ -104,17 +114,59 @@ export async function listGridOwnerAccessAgreements(options: {
     query = query.eq('agreement_scope', options.agreementScope)
   }
   if (options.status && options.status !== 'all') query = query.eq('status', options.status)
-  if (options.activeAtDate) {
-    const date = options.activeAtDate
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Expected agreement date in YYYY-MM-DD format')
-    query = query
-      .or(`valid_from.is.null,valid_from.lte.${date}`)
-      .or(`valid_to.is.null,valid_to.gte.${date}`)
-  }
+  if (options.activeAtDate) query = filterByValidityDate(query, options.activeAtDate)
 
   const { data, error } = await query
   if (error) throw error
   return (data ?? []) as GridOwnerAccessAgreementRow[]
+}
+
+function readAgreementCount({ count, error }: { count?: unknown; error: unknown }): number {
+  if (error) throw error
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+    throw new Error('Kunde inte räkna nätägaravtalen.')
+  }
+  return count
+}
+
+// Platform-wide read for the guarded agreement register. Counts cover the full
+// inventory independently from the requested page.
+export async function getGridOwnerAgreementOverview(requestedPage: number) {
+  const atDate = todayDateOnly()
+  const pageSize = 250
+  const countAgreements = () => gridOwnerAccessAgreements().select('id', { count: 'exact', head: true })
+  const [total, active, blocked] = await Promise.all([
+    countAgreements(),
+    filterByValidityDate(countAgreements().eq('status', 'active'), atDate),
+    countAgreements().eq('status', 'blocked'),
+  ])
+  const totalCount = readAgreementCount(total)
+  const activeCount = readAgreementCount(active)
+  const blockedCount = readAgreementCount(blocked)
+
+  const lastPage = Math.max(1, Math.ceil(totalCount / pageSize))
+  const page = Math.min(requestedPage, lastPage)
+  const offset = (page - 1) * pageSize
+  const agreements = await gridOwnerAccessAgreements()
+    .select('*')
+    .order('updated_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(offset, offset + pageSize - 1)
+
+  // A deletion between the counts and the list can remove the last page.
+  if (agreements.error && !(offset > 0 && agreements.error.code === 'PGRST103')) {
+    throw agreements.error
+  }
+
+  return {
+    agreements: (agreements.data ?? []) as GridOwnerAccessAgreementRow[],
+    totalCount,
+    activeCount,
+    blockedCount,
+    atDate,
+    page,
+    lastPage,
+  }
 }
 
 export async function getGridOwnerAccessAgreementById(
