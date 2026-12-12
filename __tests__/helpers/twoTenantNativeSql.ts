@@ -73,33 +73,44 @@ export function callNative(db: PGlite, caller: NativeCaller, name: string, args:
       if (value !== null && typeof value === 'object' && !(Array.isArray(value) && type.endsWith('[]'))) return JSON.stringify(value)
       return value ?? null
     })
-    if (!rolesPrepared.has(db)) {
-      // Supabase's service_role has BYPASSRLS; the platform stub role does not.
-      await db.exec('alter role service_role with bypassrls')
-      rolesPrepared.add(db)
-    }
     const call = `public.${name}(${keys.map((key, i) => `${key} => $${i + 1}::${signature.types[signature.names.indexOf(key)]}`).join(', ')})`
-    const claims = caller.role === 'service_role'
-      ? { role: 'service_role' }
-      : { role: 'authenticated', sub: caller.userId, aud: 'authenticated' }
-    await db.exec('begin')
-    try {
-      await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)])
-      await db.exec(`set local role ${caller.role}`)
-      // PostgREST runs authenticated requests with row_security on; match it so policies filter rather than error.
-      if (caller.role === 'authenticated') await db.exec('set local row_security = on')
+    return inCallerTransaction(db, caller, async () => {
       if (signature.returnsSet) {
         return { data: (await db.query(`select * from ${call}`, values)).rows, error: null }
       }
       const rows = (await db.query<{ result: unknown }>(`select ${call} as result`, values)).rows
       return { data: rows[0]?.result ?? null, error: null }
-    } catch (error) {
-      const failure = error as { code?: string; message?: string }
-      return { data: null, error: { code: failure.code ?? 'XX000', message: failure.message ?? String(error) } }
-    } finally {
-      await db.exec('rollback')
-    }
+    })
   })
+}
+
+/** Runs plain SQL with the identity PostgREST would use, in a rolled-back transaction (RLS canary). */
+export function selectAs(db: PGlite, caller: NativeCaller, sql: string, params: unknown[] = []): Promise<NativeResult> {
+  return serialized(() => inCallerTransaction(db, caller, async () => ({ data: (await db.query(sql, params)).rows, error: null })))
+}
+
+async function inCallerTransaction(db: PGlite, caller: NativeCaller, work: () => Promise<NativeResult>): Promise<NativeResult> {
+  if (!rolesPrepared.has(db)) {
+    // Supabase's service_role has BYPASSRLS; the platform stub role does not.
+    await db.exec('alter role service_role with bypassrls')
+    rolesPrepared.add(db)
+  }
+  const claims = caller.role === 'service_role'
+    ? { role: 'service_role' }
+    : { role: 'authenticated', sub: caller.userId, aud: 'authenticated' }
+  await db.exec('begin')
+  try {
+    await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)])
+    await db.exec(`set local role ${caller.role}`)
+    // PostgREST runs authenticated requests with row_security on; match it so policies filter rather than error.
+    if (caller.role === 'authenticated') await db.exec('set local row_security = on')
+    return await work()
+  } catch (error) {
+    const failure = error as { code?: string; message?: string }
+    return { data: null, error: { code: failure.code ?? 'XX000', message: failure.message ?? String(error) } }
+  } finally {
+    await db.exec('rollback')
+  }
 }
 
 export type BridgeRequest = { method: string; table: string; query: string; sql?: string }
