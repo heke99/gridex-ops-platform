@@ -8,12 +8,12 @@ const UNASSIGNED_OBJECT_ERR:Readonly<Record<string,{err:'E10'|'E50';code:string;
  ediel_periodic_reason_object_period_not_assigned:{err:'E50',code:'UTILTS_DGI_PERIOD_NOT_ASSIGNED',title:'Perioden ligger utanför uppdraget',description:'Anläggningen har uppdrag men perioden, produkten eller giltigheten täcks inte; E66 besvaras med UTILTS-ERR E50 (beslut E14).'},
 }
 // Ägarbeslut M-06 (2026-12-11): ett uppdrag som täcker objekt, produkt, period och giltighet men
-// väntar på godkännande (status held) ger intern hållning, inte E50. Ingen motor bearbetar hållna
-// E66 automatiskt vid aktivering eller avslag; operatören bevakar via denna orsak.
+// väntar på godkännande (status held) ger intern hållning, inte E50. När uppdraget godkänns eller
+// avslutas bearbetas hållna E66 om automatiskt (lib/ediel/services/heldDgiE66Reprocess.ts).
 const ASSIGNMENT_PENDING_APPROVAL='ediel_periodic_reason_assignment_pending_approval'
 const ASSIGNMENT_PENDING_APPROVAL_ISSUE:UtiltsValidationIssue=Object.freeze({severity:'warning',kind:'application',code:'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL',
  title:'Uppdraget väntar på godkännande',
- description:'DGI-E66 hålls internt eftersom uppdraget väntar på godkännande (M-06). Bearbeta om meddelandet när uppdraget blivit aktivt; avslås uppdraget besvaras E66 med UTILTS-ERR E50.'})
+ description:'DGI-E66 hålls internt eftersom uppdraget väntar på godkännande (M-06). Meddelandet bearbetas om automatiskt när uppdraget blir aktivt; avslås uppdraget besvaras E66 med UTILTS-ERR E50.'})
 /** Source U §3.6.11 / OE2g: current ESCO periodic DGI defaults to E23.
  * A signed and separately reviewed bilateral exception can qualify E88.
  * Unavailable scope gives a local hold, never an invented national rejection. */
