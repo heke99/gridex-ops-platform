@@ -240,7 +240,7 @@
    "table": "customers",
    "expected": "deny_403",
    "evidence": [
-    "supabase/schema.sql:241742#CREATE POLICY tenant_lifecycle_delete_guard ON public.custom"
+    "supabase/schema.sql:241592#CREATE POLICY tenant_lifecycle_delete_guard ON public.customers AS RESTRICTIVE"
    ],
    "coverage": "GAP",
    "tests": [],
@@ -285,7 +285,7 @@
     "__tests__/two-tenant-customer-portal-lists.test.ts"
    ],
    "risk": "high",
-   "note": "Real route and apiData; supabase-js fetch bridged to PGlite. An A row naming B's customer id is excluded by the company filter."
+   "note": "Real route and apiData; supabase-js fetch bridged to PGlite. An A row naming B's customer id is excluded by the company filter. The bridge reads tables as table owner, so this proves the app's company/customer filters, not RLS; customer_portal_api_access_logs writes are acknowledged, not stored."
   },
   {
    "id": "CON-03",
@@ -385,7 +385,7 @@
     "__tests__/two-tenant-customer-portal-lists.test.ts"
    ],
    "risk": "high",
-   "note": "Real route and apiData; supabase-js fetch bridged to PGlite, credit totals by real SQL. An A row naming B's customer id is excluded by the company filter."
+   "note": "Real route and apiData; supabase-js fetch bridged to PGlite, credit totals by real SQL. An A row naming B's customer id is excluded by the company filter. The bridge reads tables as table owner, so this proves the app's company/customer filters, not RLS; customer_portal_api_access_logs writes are acknowledged, not stored."
   },
   {
    "id": "INV-03",
@@ -474,7 +474,7 @@
    "table": "customer_invoices",
    "expected": "deny_403",
    "evidence": [
-    "supabase/schema.sql:241592#CREATE POLICY tenant_lifecycle_delete_guard ON public.custom"
+    "supabase/schema.sql:241742#CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_invoices AS RESTRICTIVE"
    ],
    "coverage": "GAP",
    "tests": [],
@@ -831,7 +831,7 @@
     "__tests__/two-tenant-customer-portal-lists.test.ts"
    ],
    "risk": "medium",
-   "note": "Real route and apiData; supabase-js fetch bridged to PGlite. An A row naming B's customer id is excluded by the company filter."
+   "note": "Real route and apiData; supabase-js fetch bridged to PGlite. An A row naming B's customer id is excluded by the company filter. The bridge reads tables as table owner, so this proves the app's company/customer filters, not RLS; customer_portal_api_access_logs writes are acknowledged, not stored."
   },
   {
    "id": "AUD-01",
@@ -1008,7 +1008,7 @@
     "__tests__/two-tenant-native-sql-reads.test.ts"
    ],
    "risk": "high",
-   "note": "Real ediel_read_dsn_source_observations_v1 in PGlite: B gets 403 (ediel_dsn_actor_scope_invalid), also when the guard names A."
+   "note": "Real ediel_read_dsn_source_observations_v1 in PGlite: B gets 403 (ediel_dsn_actor_scope_invalid), also when the guard names A. @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   },
   {
    "id": "EDI-06",
@@ -2094,7 +2094,7 @@
     "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "high",
-   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   },
   {
    "id": "EDI-15",
@@ -2114,7 +2114,7 @@
     "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "high",
-   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   },
   {
    "id": "EDI-16",
@@ -2135,7 +2135,7 @@
     "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "medium",
-   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   },
   {
    "id": "EDI-17",
@@ -2155,7 +2155,7 @@
     "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "high",
-   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   },
   {
    "id": "EDI-18",
@@ -2176,7 +2176,7 @@
     "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "high",
-   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   },
   {
    "id": "EDI-19",
@@ -2195,7 +2195,7 @@
     "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "high",
-   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). Session client: authenticated JWT."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). Session client: authenticated JWT. @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   },
   {
    "id": "ADM-18",
@@ -2253,7 +2253,7 @@
     "__tests__/two-tenant-ediel-source-native-sql.test.ts"
    ],
    "risk": "high",
-   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control)."
+   "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
   }
  ],
  "evidence_format": "path:line#snippet - snippet must appear on that line or within +/-3 lines."

@@ -86,6 +86,8 @@ export function callNative(db: PGlite, caller: NativeCaller, name: string, args:
     try {
       await db.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)])
       await db.exec(`set local role ${caller.role}`)
+      // PostgREST runs authenticated requests with RLS enforced; never let a session default disable it.
+      if (caller.role === 'authenticated') await db.exec('set local row_security = on')
       if (signature.returnsSet) {
         return { data: (await db.query(`select * from ${call}`, values)).rows, error: null }
       }
@@ -100,7 +102,6 @@ export function callNative(db: PGlite, caller: NativeCaller, name: string, args:
   })
 }
 
-/** A Supabase-client shaped stub whose rpc runs the real SQL function. */
 export type BridgeRequest = { method: string; table: string; query: string; sql?: string }
 
 /** A PostgREST-shaped fetch for supabase-js over PGlite, enough for the portal
@@ -171,6 +172,7 @@ export function postgrestBridgeFetch(db: () => PGlite, log: BridgeRequest[] = []
 }
 
 export type NativeCall = { name: string; args: Record<string, unknown>; caller: NativeCaller; result?: NativeResult }
+/** A Supabase-client shaped stub whose rpc runs the real SQL function. */
 export function nativeClient(db: () => PGlite, caller: () => NativeCaller, log?: NativeCall[]) {
   return {
     rpc: async (name: string, args: Record<string, unknown> = {}) => {
