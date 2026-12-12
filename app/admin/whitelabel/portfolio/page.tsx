@@ -2,71 +2,76 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { CustomerPortfolioPanel, PortfolioInsightsPanel } from '@/components/admin/analytics/CustomerPortfolioViews'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { getCustomerPortfolio, getCustomerPortfolioInsights, getWhiteLabelPortfolioOverview, listReadableWhiteLabelPlatforms } from '@/lib/analytics/customerPortfolio'
-import { addMonths, formatMwh, formatNumber, monthStart } from '@/lib/analytics/utils'
+import { getCustomerPortfolio, getCustomerPortfolioInsights } from '@/lib/analytics/customerPortfolio'
+import { formatMwh, formatNumber } from '@/lib/analytics/utils'
+import { resolveWhiteLabelPortfolio, summarizeWhiteLabelOverview } from './scope'
 
 export const dynamic = 'force-dynamic'
 
-type PageProps = { searchParams: Promise<{ platform?: string; company?: string; month?: string }> }
+type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> }
 
-// Read-only: white-label members see every tenant attached to their platform.
-// Access is enforced again by the database RPCs; nothing here writes.
+const portfolioPath = '/admin/whitelabel/portfolio'
+
+function queryFor(month: string, platform?: string, company?: string) {
+  const query = new URLSearchParams({ month: month.slice(0, 7) })
+  if (platform) query.set('platform', platform)
+  if (company) query.set('company', company)
+  return query.toString()
+}
+
 export default async function WhiteLabelPortfolioPage({ searchParams }: PageProps) {
   const admin = await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
-  const params = await searchParams
-  const month = monthStart(params.month)
-  const platforms = await listReadableWhiteLabelPlatforms()
-  const platform = platforms.find((row) => row.id === params.platform) ?? platforms[0]
-
-  if (!platform) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(await searchParams)) {
+    for (const entry of Array.isArray(value) ? value : value === undefined ? [] : [value]) params.append(key, entry)
+  }
+  const scope = await resolveWhiteLabelPortfolio(params, true)
+  if (scope.state !== 'ready') {
+    const recovery = scope.state === 'stale_company'
+      ? `${portfolioPath}?${queryFor(scope.month, scope.platform.id)}`
+      : scope.state === 'stale_platform' ? `${portfolioPath}?${queryFor(scope.month)}` : portfolioPath
     return (
       <div className="min-h-screen">
-        <AdminHeader title="Portföljöversikt" subtitle="Du är inte medlem i någon white-label-plattform." userEmail={admin.email} />
+        <AdminHeader title="Portföljöversikt" userEmail={admin.email} />
+        <div className="space-y-3 p-4 sm:p-6 xl:p-8">
+          <p role="status" className="text-sm font-semibold text-slate-800">{scope.message}</p>
+          {scope.state !== 'no_platform' ? (
+            <Link href={recovery} className="text-sm font-bold text-emerald-800 underline">
+              {scope.state === 'stale_company' ? 'Visa alla bolag' : 'Välj portföljurval på nytt'}
+            </Link>
+          ) : null}
+        </div>
       </div>
     )
   }
 
-  const tenants = await getWhiteLabelPortfolioOverview(platform.id, month)
-  const selected = tenants.find((row) => row.companyId === params.company) ?? null
-  const detail = selected
-    ? await Promise.all([
-        getCustomerPortfolio(selected.companyId, addMonths(month, -11), month),
-        getCustomerPortfolioInsights(selected.companyId, addMonths(month, -11), month),
-      ])
-    : null
-  const totals = tenants.reduce(
-    (sum, row) => ({
-      active: sum.active + row.activeCustomers,
-      added: sum.added + row.newCustomers,
-      churned: sum.churned + row.churnedCustomers,
-      poa: sum.poa + row.poaRequested,
-      requests: sum.requests + row.meteringRequestsTotal,
-      m1: sum.m1 + row.forecastMonthKwh,
-      m3: sum.m3 + row.forecast3mKwh,
-      m6: sum.m6 + row.forecast6mKwh,
-      m12: sum.m12 + row.forecast12mKwh,
-    }),
-    { active: 0, added: 0, churned: 0, poa: 0, requests: 0, m1: 0, m3: 0, m6: 0, m12: 0 },
-  )
-  const href = (company?: string) => {
-    const query = new URLSearchParams({ platform: platform.id, month: month.slice(0, 7) })
-    if (company) query.set('company', company)
-    return `/admin/whitelabel/portfolio?${query.toString()}`
-  }
+  const { platforms, platform, tenants, selected, from, month } = scope
+  const detail = selected ? await Promise.all([
+    getCustomerPortfolio(selected.companyId, from, month),
+    getCustomerPortfolioInsights(selected.companyId, from, month),
+  ]) : null
+  const totals = summarizeWhiteLabelOverview(tenants)
+  const href = (company?: string) => `${portfolioPath}?${queryFor(month, platform.id, company)}`
+  const exportHref = `${portfolioPath}/export?${queryFor(month, platform.id, selected?.companyId)}`
 
   return (
     <div className="min-h-screen">
       <AdminHeader title={`Portföljöversikt – ${platform.name}`} subtitle="Endast läsbehörighet. Kunder, fullmakter, mätvärden och prognos för alla bolag under plattformen." userEmail={admin.email} workspaceName="Min plattform" />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
-        <form className="flex flex-wrap items-end gap-3">
-          {platforms.length > 1 ? (
+        {platforms.length > 1 ? (
+          <form action={portfolioPath} method="get" className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="month" value={month.slice(0, 7)} />
             <label className="text-sm font-bold text-slate-700">
               Plattform
               <select name="platform" defaultValue={platform.id} className="mt-1 block rounded-2xl border border-slate-300 px-3 py-2">
-                {platforms.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+                {platforms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
               </select>
             </label>
-          ) : <input type="hidden" name="platform" value={platform.id} />}
+            <button className="rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-800">Byt plattform</button>
+          </form>
+        ) : null}
+        <form action={portfolioPath} method="get" className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="platform" value={platform.id} />
           <label className="text-sm font-bold text-slate-700">
             Bolag
             <select name="company" defaultValue={selected?.companyId ?? ''} className="mt-1 block rounded-2xl border border-slate-300 px-3 py-2">
@@ -85,18 +90,21 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
           <>
             <p className="text-sm font-bold text-slate-600">
               <Link href={href()} className="text-emerald-800 underline">← Alla bolag</Link> · {selected.companyName} ·{' '}
-              <a href={`/admin/whitelabel/portfolio/export?platform=${platform.id}&company=${selected.companyId}&month=${month.slice(0, 7)}`} className="text-emerald-800 underline">Exportera CSV</a>
+              <a href={exportHref} className="text-emerald-800 underline">Exportera CSV</a>
             </p>
             <CustomerPortfolioPanel {...detail[0]} />
             <PortfolioInsightsPanel insights={detail[1]} />
           </>
         ) : (
           <>
+            <p className="text-sm font-bold text-slate-600">
+              Alla bolag · <a href={exportHref} className="text-emerald-800 underline">Exportera CSV</a>
+            </p>
             <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <Stat label="Bolag" value={formatNumber(tenants.length)} />
-              <Stat label="Aktiva kunder" value={formatNumber(totals.active)} hint={`+${formatNumber(totals.added)} nya, −${formatNumber(totals.churned)} lämnade`} />
-              <Stat label="Fullmakter / mätvärdesbegäran" value={`${formatNumber(totals.poa)} / ${formatNumber(totals.requests)}`} hint="Begärda i månaden" />
-              <Stat label="Prognos 12 mån" value={formatMwh(totals.m12)} hint={`Månad ${formatMwh(totals.m1)} · 3 mån ${formatMwh(totals.m3)} · 6 mån ${formatMwh(totals.m6)}`} />
+              <Stat label="Aktiva kunder" value={formatNumber(totals.activeCustomers)} hint={`+${formatNumber(totals.newCustomers)} nya, −${formatNumber(totals.churnedCustomers)} lämnade`} />
+              <Stat label="Fullmakter / mätvärdesbegäran" value={`${formatNumber(totals.poaRequested)} / ${formatNumber(totals.meteringRequestsTotal)}`} hint="Begärda i månaden" />
+              <Stat label="Prognos 12 mån" value={formatMwh(totals.forecast12mKwh)} hint={`Månad ${formatMwh(totals.forecastMonthKwh)} · 3 mån ${formatMwh(totals.forecast3mKwh)} · 6 mån ${formatMwh(totals.forecast6mKwh)}`} />
             </section>
             <div className="overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-sm">
               <table className="min-w-full text-sm">
