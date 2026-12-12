@@ -11,7 +11,9 @@ import { processEdielOperationalMessage } from '@/lib/ediel/operationalBridge'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 
 export const DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE = 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL'
-const MAX_MESSAGES = 200
+const PAGE_SIZE = 200
+// Övre gräns för antal sidor per beslut. Nås gränsen rapporteras 'incomplete', aldrig 'done'.
+const MAX_PAGES = 50
 
 export type HeldDgiAssignment = {
   readonly id: string
@@ -25,6 +27,7 @@ export type HeldDgiAssignment = {
 
 type HeldMessage = {
   readonly id: string
+  readonly created_at?: string | null
   readonly company_id: string | null
   readonly environment: string | null
   readonly parsed_payload?: unknown
@@ -37,6 +40,7 @@ type Period = { meterPointId?: unknown; deliveryPeriodStart?: unknown; deliveryP
 type Chain = {
   eq: (column: string, value: unknown) => Chain
   contains: (column: string, value: unknown) => Chain
+  or: (filters: string) => Chain
   order: (column: string, options: { ascending: boolean }) => Chain
   limit: (n: number) => PromiseLike<{ data: unknown; error: unknown }>
   maybeSingle: () => PromiseLike<{ data: unknown; error: unknown }>
@@ -66,7 +70,7 @@ export function heldDgiE66CoveredByAssignment(message: HeldMessage, assignment: 
   })
 }
 
-export type HeldDgiReprocessResult = { readonly status: 'done' | 'skipped' | 'failed'; readonly reprocessed: readonly string[]; readonly failed: readonly string[] }
+export type HeldDgiReprocessResult = { readonly status: 'done' | 'incomplete' | 'skipped' | 'failed'; readonly reprocessed: readonly string[]; readonly failed: readonly string[] }
 
 /** Bearbetar om hållna DGI-E66 efter godkännande eller avslag av uppdraget. Kastar aldrig. */
 export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
@@ -82,25 +86,38 @@ export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
     if (error || !assignment || assignment.company_id !== input.companyId) return { status: 'failed', reprocessed, failed }
     // Ett godkännande kräver aktivt uppdrag; ett avslag ett uppdrag som inte längre väntar eller gäller.
     if (input.decision === 'approved' ? assignment.status !== 'active' : !['ended', 'revoked'].includes(assignment.status)) return { status: 'skipped', reprocessed, failed }
-    const { data, error: readError } = await (db.from('ediel_messages')
-      .select('id,company_id,environment,parsed_payload,validation_report') as Chain)
-      .eq('environment', assignment.environment)
-      .eq('direction', 'inbound').eq('message_family', 'UTILTS').eq('message_code', 'E66')
-      .contains('validation_report', { utiltsRuntime: { validation: { issues: [{ code: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE }] } } })
-      .order('created_at', { ascending: true }).limit(MAX_MESSAGES)
-    if (readError || !Array.isArray(data)) return { status: 'failed', reprocessed, failed }
-    for (const message of (data as HeldMessage[]).filter((m) => heldDgiE66CoveredByAssignment(m, assignment))) {
-      try {
-        await processEdielOperationalMessage({ actorUserId: input.actorUserId, edielMessageId: message.id })
-        reprocessed.push(message.id)
-      } catch (cause) {
-        failed.push(message.id)
-        await createEdielMessageEvent({ actorUserId: input.actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'warning',
-          message: 'Hållen DGI-E66 kunde inte bearbetas om efter beslut om uppdraget (M-06). Kör UTILTS-motorn manuellt.',
-          payload: { phase: 'dgi_e66_assignment_decision_reprocess', assignmentId: assignment.id, decision: input.decision, error: cause instanceof Error ? cause.message : String(cause) } }).catch(() => null)
+    // Nyckelmängdssidor på (created_at, id) så att täckta E66 bortom första sidan också bearbetas om.
+    let cursor: { created_at: string; id: string } | null = null
+    let exhausted = false
+    for (let page = 0; page < MAX_PAGES; page++) {
+      let query = (db.from('ediel_messages')
+        .select('id,company_id,environment,created_at,parsed_payload,validation_report') as Chain)
+        .eq('environment', assignment.environment)
+        .eq('direction', 'inbound').eq('message_family', 'UTILTS').eq('message_code', 'E66')
+        .contains('validation_report', { utiltsRuntime: { validation: { issues: [{ code: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE }] } } })
+      if (cursor) query = query.or(`created_at.gt."${cursor.created_at}",and(created_at.eq."${cursor.created_at}",id.gt.${cursor.id})`)
+      const { data, error: readError } = await query.order('created_at', { ascending: true }).order('id', { ascending: true }).limit(PAGE_SIZE)
+      if (readError || !Array.isArray(data)) return { status: 'failed', reprocessed, failed }
+      const rows = data as HeldMessage[]
+      for (const message of rows.filter((m) => heldDgiE66CoveredByAssignment(m, assignment))) {
+        try {
+          await processEdielOperationalMessage({ actorUserId: input.actorUserId, edielMessageId: message.id })
+          reprocessed.push(message.id)
+        } catch (cause) {
+          failed.push(message.id)
+          await createEdielMessageEvent({ actorUserId: input.actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'warning',
+            message: 'Hållen DGI-E66 kunde inte bearbetas om efter beslut om uppdraget (M-06). Kör UTILTS-motorn manuellt.',
+            payload: { phase: 'dgi_e66_assignment_decision_reprocess', assignmentId: assignment.id, decision: input.decision, error: cause instanceof Error ? cause.message : String(cause) } }).catch(() => null)
+        }
       }
+      if (rows.length < PAGE_SIZE) { exhausted = true; break }
+      const last = rows[rows.length - 1]
+      if (typeof last.created_at !== 'string' || !last.created_at) return { status: 'failed', reprocessed, failed }
+      cursor = { created_at: last.created_at, id: last.id }
     }
-    return { status: failed.length ? 'failed' : 'done', reprocessed, failed }
+    if (failed.length) return { status: 'failed', reprocessed, failed }
+    if (!exhausted) return { status: 'incomplete', reprocessed, failed }
+    return { status: 'done', reprocessed, failed }
   } catch {
     return { status: 'failed', reprocessed, failed }
   }

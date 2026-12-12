@@ -16,12 +16,22 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     io.reads.push({ table, ops })
     const q: Record<string, unknown> = {
       then: (done: (v: unknown) => unknown) => {
-        const data = io.tables[table].filter((row) => ops.every(([op, k, v]) => op === 'eq' ? row[String(k)] === v
+        let data = io.tables[table].filter((row) => ops.every(([op, k, v]) => op === 'eq' ? row[String(k)] === v
           : op === 'contains' ? JSON.stringify(row[String(k)] ?? null).includes('UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL') : true))
+        // Nyckelmängdsfilter created_at.gt."c",and(created_at.eq."c",id.gt.i) som PostgREST tolkar det.
+        const keyset = ops.find(([op]) => op === 'or')
+        if (keyset) {
+          const m = /^created_at\.gt\."([^"]+)",and\(created_at\.eq\."([^"]+)",id\.gt\.([^)]+)\)$/.exec(String(keyset[1]))
+          if (!m || m[1] !== m[2]) throw new Error(`unexpected keyset ${String(keyset[1])}`)
+          data = data.filter((row) => String(row.created_at) > m[1] || (row.created_at === m[1] && String(row.id) > m[3]))
+        }
+        if (ops.some(([op]) => op === 'order')) data = [...data].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)))
+        const limit = ops.find(([op]) => op === 'limit')
+        if (limit) data = data.slice(0, Number(limit[1]))
         return Promise.resolve(done({ data, error: null }))
       },
     }
-    for (const op of ['select', 'eq', 'contains', 'order', 'limit']) q[op] = (...v: unknown[]) => { ops.push([op, ...v]); return q }
+    for (const op of ['select', 'eq', 'contains', 'or', 'order', 'limit']) q[op] = (...v: unknown[]) => { ops.push([op, ...v]); return q }
     q.maybeSingle = () => ({ then: (done: (v: unknown) => unknown) => (q.then as (d: (v: unknown) => unknown) => Promise<unknown>)((r: unknown) => done({ ...(r as object), data: ((r as { data: unknown[] }).data)[0] ?? null })) })
     return q
   },
@@ -34,7 +44,7 @@ vi.mock('@/lib/ediel/operationalBridge', () => ({ processEdielOperationalMessage
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.event }))
 
 import { executeEdielServiceAdministration } from '@/lib/ediel/services/administration'
-import { heldDgiE66CoveredByAssignment } from '@/lib/ediel/services/heldDgiE66Reprocess'
+import { heldDgiE66CoveredByAssignment, reprocessHeldDgiE66AfterAssignmentDecision } from '@/lib/ediel/services/heldDgiE66Reprocess'
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const own = { companyId: uid(1), actorUserId: uid(2) }
@@ -42,7 +52,7 @@ const assignmentId = uid(4)
 const assignment = (patch: Record<string, unknown> = {}) => ({ id: assignmentId, company_id: own.companyId, environment: 'test', status: 'active',
   object_ids: ['735999999999999991'], product_ids: ['8716867000030'], data_start: '2026-01-01T00:00:00Z', data_end: null, ...patch })
 const held = (id: number, patch: Record<string, unknown> = {}, point = '735999999999999991', start = '2026-02-01T00:00:00Z') => ({
-  id: uid(id), company_id: own.companyId, environment: 'test', direction: 'inbound', message_family: 'UTILTS', message_code: 'E66',
+  id: uid(id), created_at: '2026-02-03T00:00:00.000000+00:00', company_id: own.companyId, environment: 'test', direction: 'inbound', message_family: 'UTILTS', message_code: 'E66',
   validation_report: { utiltsRuntime: { validation: { issues: [{ code: 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL' }] } } },
   parsed_payload: { utiltsRuntimeFacts: { meterPointId: point, deliveryPeriodStart: start, deliveryPeriodEnd: '2026-02-02T00:00:00Z',
     transactions: [{ meterPointId: point, deliveryPeriodStart: start, deliveryPeriodEnd: '2026-02-02T00:00:00Z' }] } },
@@ -113,5 +123,24 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     expect(heldDgiE66CoveredByAssignment(held(14, { environment: 'production' }), a)).toBe(false)
     expect(heldDgiE66CoveredByAssignment(held(12, {}, '735999999999999991', '2025-12-01T00:00:00Z'), a)).toBe(false)
     expect(heldDgiE66CoveredByAssignment(held(10), { ...a, data_end: '2026-02-01T12:00:00Z' })).toBe(false)
+  })
+
+  it('täckta E66 bortom första sidan om 200 bearbetas om (nyckelmängdssidor på created_at, id)', async () => {
+    const stamp = (n: number) => `2026-02-03T00:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000000+00:00`
+    // 450 hållna E66 för andra objekt; två täckta ligger på sida 2 och 3, en delar tidsstämpel med sidgränsen.
+    io.tables.ediel_messages = Array.from({ length: 450 }, (_, n) => held(1000 + n, { created_at: stamp(n) }, '735999999999999999'))
+    io.tables.ediel_messages.push(held(5000, { created_at: stamp(199) }), held(5001, { created_at: stamp(420) }))
+    const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })
+    expect(result).toEqual({ status: 'done', reprocessed: [uid(5000), uid(5001)], failed: [] })
+    expect(io.reads.filter((r) => r.table === 'ediel_messages')).toHaveLength(3)
+    for (const read of io.reads.filter((r) => r.table === 'ediel_messages')) expect(read.ops).toContainEqual(['eq', 'company_id', own.companyId])
+  })
+
+  it('når ombearbetningen sidgränsen rapporteras den som ofullständig, aldrig done', async () => {
+    const stamp = (n: number) => `2026-02-03T${String(Math.floor(n / 3600)).padStart(2, '0')}:${String(Math.floor(n / 60) % 60).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000000+00:00`
+    io.tables.ediel_messages = Array.from({ length: 200 * 50 + 1 }, (_, n) => held(100000 + n, { created_at: stamp(n) }, '735999999999999999'))
+    const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })
+    expect(result.status).toBe('incomplete')
+    expect(io.reads.filter((r) => r.table === 'ediel_messages')).toHaveLength(50)
   })
 })
