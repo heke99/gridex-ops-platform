@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_DOCUMENTATION_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 
 /**
@@ -106,6 +106,22 @@ const CUSTOMER_A2 = '000000a2-0000-4000-8000-000000000000'
 const CUSTOMER_B1 = '000000b1-0000-4000-8000-000000000000'
 const STAFF_A = '0000057a-0000-4000-8000-000000000000'
 
+// Load the module graphs once outside the tests: a cold transform inside a test
+// can exceed the 5 s per-test budget under parallel load, and a timed-out body
+// keeps mutating the shared in-memory db after the next test's beforeEach.
+let preloadedSupportModule: typeof import('@/lib/customer-cases/support')
+let preloadedPublicReferencesModule: typeof import('@/lib/integrations/publicReferences')
+let preloadedSupportConversationModule: typeof import('@/lib/customer-service/supportConversation')
+let preloadedKeysetPaginationModule: typeof import('@/lib/customer-portal/keysetPagination')
+let preloadedSupportApiModule: typeof import('@/lib/customer-service/supportApi')
+beforeAll(async () => {
+  preloadedSupportModule = await import('@/lib/customer-cases/support')
+  preloadedPublicReferencesModule = await import('@/lib/integrations/publicReferences')
+  preloadedSupportConversationModule = await import('@/lib/customer-service/supportConversation')
+  preloadedKeysetPaginationModule = await import('@/lib/customer-portal/keysetPagination')
+  preloadedSupportApiModule = await import('@/lib/customer-service/supportApi')
+}, 120_000)
+
 beforeEach(() => {
   for (const key of Object.keys(db)) delete db[key]
   db.customers = [
@@ -122,8 +138,8 @@ beforeEach(() => {
   // real enforcement/rollback lives in customer-support-quota-sql.test.ts.
   rpc.mockReset().mockImplementation(async (name: string, args: Row) => {
     if (name === 'gridex_create_customer_support_case_v1') {
-      const { createTenantSupportCase } = await import('@/lib/customer-cases/support')
-      const { publicReference } = await import('@/lib/integrations/publicReferences')
+      const { createTenantSupportCase } = preloadedSupportModule
+      const { publicReference } = preloadedPublicReferencesModule
       const created = await createTenantSupportCase({
         companyId: String(args.p_company_id), customerId: String(args.p_customer_id),
         title: String(args.p_title), description: String(args.p_message), category: String(args.p_category),
@@ -156,8 +172,8 @@ beforeEach(() => {
 const scopeA1 = { companyId: TENANT_A, customerId: CUSTOMER_A1 }
 
 it('paginates customer support by latest update with an ID tie-breaker', async () => {
-  const { listCustomerSupportCases } = await import('@/lib/customer-service/supportConversation')
-  const { encodePortalCursor } = await import('@/lib/customer-portal/keysetPagination')
+  const { listCustomerSupportCases } = preloadedSupportConversationModule
+  const { encodePortalCursor } = preloadedKeysetPaginationModule
   const updated = '2026-11-22T12:00:00.000Z'
   db.customer_cases = [
     { id: nextId(), title: 'Older update', created_at: '2026-11-17T00:00:00.000Z', updated_at: '2026-11-21T00:00:00.000Z' },
@@ -179,7 +195,7 @@ it('paginates customer support by latest update with an ID tie-breaker', async (
 })
 
 async function openCase(key = 'key-1') {
-  const support = await import('@/lib/customer-service/supportConversation')
+  const support = preloadedSupportConversationModule
   return support.createCustomerSupportCase({
     ...scopeA1, apiClientId: 'client-a', portalIdentityId: 'ident-a1', title: 'Fel på fakturan', message: 'Jag har fått fel belopp.', idempotencyKey: key,
   })
@@ -187,7 +203,7 @@ async function openCase(key = 'key-1') {
 
 describe('scenario A: web case → OPS reply → customer sees only customer-visible content', () => {
   it('customer creates a case; staff reply is visible, internal note and phone log are not', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     const created = await openCase()
     expect(created.case.case_reference).toMatch(/^support_case_/)
     expect(created.case.description).toBe('Jag har fått fel belopp.')
@@ -211,7 +227,7 @@ describe('scenario A: web case → OPS reply → customer sees only customer-vis
   })
 
   it('a technical/status event with visibility customer but non-public type is still hidden', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     await openCase()
     const caseId = String(db.customer_cases[0].id)
     db.customer_case_events.push({
@@ -225,7 +241,7 @@ describe('scenario A: web case → OPS reply → customer sees only customer-vis
 
 describe('scenario D: phone summary is published explicitly and labelled as staff', () => {
   it('phone summary appears only after explicit publication, as staff phone_summary', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     await openCase()
     const staffScope = { ...scopeA1, caseId: String(db.customer_cases[0].id), actorUserId: STAFF_A }
     await support.recordPhoneInteraction({ ...staffScope, direction: 'inbound', summary: 'Samtal om faktura.', verificationMethod: 'callback_registered_number' })
@@ -237,7 +253,7 @@ describe('scenario D: phone summary is published explicitly and labelled as staf
   })
 
   it('records an unidentified caller as limited intake without customer access', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     await openCase()
     const staffScope = { ...scopeA1, caseId: String(db.customer_cases[0].id), actorUserId: STAFF_A }
     await support.recordPhoneInteraction({ ...staffScope, direction: 'inbound', summary: 'Okänd uppringare.', verificationMethod: 'unverified' })
@@ -250,7 +266,7 @@ describe('scenario D: phone summary is published explicitly and labelled as staf
 
 describe('tenant and customer isolation', () => {
   it('another customer in the same tenant, or another tenant, cannot read or write the case', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     const created = await openCase()
     const reference = created.case.case_reference
 
@@ -263,7 +279,7 @@ describe('tenant and customer isolation', () => {
   })
 
   it('staff of tenant B cannot act on tenant A case by id', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     await openCase()
     const caseId = String(db.customer_cases[0].id)
     await expect(support.replyToCustomer({ companyId: TENANT_B, customerId: CUSTOMER_A1, caseId, actorUserId: STAFF_A, message: 'x' }))
@@ -271,7 +287,7 @@ describe('tenant and customer isolation', () => {
   })
 
   it('non-support (internal) cases of the customer are not listed', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     db.customer_cases.push({ id: nextId(), company_id: TENANT_A, customer_id: CUSTOMER_A1, title: 'Ångerrätt intern', status: 'open', metadata: {}, created_at: new Date().toISOString() })
     expect((await support.listCustomerSupportCases(scopeA1, {})).items).toEqual([])
   })
@@ -295,7 +311,7 @@ describe('idempotency and lifecycle', () => {
   })
 
   it('a closed case refuses new customer messages', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     const created = await openCase()
     db.customer_cases[0].status = 'closed'
     await expect(support.addCustomerSupportMessage({
@@ -304,7 +320,7 @@ describe('idempotency and lifecycle', () => {
   })
 
   it('maps internal statuses to the customer-visible status vocabulary', async () => {
-    const { publicSupportStatus } = await import('@/lib/customer-service/supportConversation')
+    const { publicSupportStatus } = preloadedSupportConversationModule
     expect(publicSupportStatus('open')).toBe('received')
     expect(publicSupportStatus('billing_blocked')).toBe('in_progress')
     expect(publicSupportStatus('resolved')).toBe('resolved')
@@ -330,7 +346,7 @@ describe('atomic quota transaction boundary (T10)', () => {
   })
 
   it('maps message quota rejection to 429 without a separate event insert', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     const created = await openCase('message-quota')
     const before = db.customer_case_events.length
     rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_message_quota_exceeded' } })
@@ -353,7 +369,7 @@ describe('atomic quota transaction boundary (T10)', () => {
   })
 
   it('preserves the closed-case response if the SQL admission recheck loses a race with closing', async () => {
-    const support = await import('@/lib/customer-service/supportConversation')
+    const support = preloadedSupportConversationModule
     const created = await openCase('close-race')
     rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'support_case_closed' } })
     await expect(support.addCustomerSupportMessage({
@@ -362,8 +378,8 @@ describe('atomic quota transaction boundary (T10)', () => {
   })
 
   it('keeps the published quota values and API error contract', async () => {
-    const { toSupportApiError } = await import('@/lib/customer-service/supportApi')
-    const { SupportConversationError, SUPPORT_CUSTOMER_QUOTAS } = await import('@/lib/customer-service/supportConversation')
+    const { toSupportApiError } = preloadedSupportApiModule
+    const { SupportConversationError, SUPPORT_CUSTOMER_QUOTAS } = preloadedSupportConversationModule
     expect(SUPPORT_CUSTOMER_QUOTAS).toEqual({ newCasesPerDay: 50, messagesPerHour: 150 })
     expect(toSupportApiError(new SupportConversationError('support_quota_exceeded', 'x', 429))).toMatchObject({ status: 429, code: 'support_quota_exceeded' })
   })

@@ -2,7 +2,7 @@ import { postgrestOr } from './helpers/postgrestOrFilter'
 import { NextRequest } from 'next/server'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 
 const { validateResponse } = createRequire(import.meta.url)('../scripts/lib/openapi-schema-validator.cjs') as {
@@ -134,6 +134,21 @@ function request(method: string, path: string, body?: unknown, key?: string) {
   })
 }
 
+// Load the module graphs once outside the tests: a cold transform inside a test
+// can exceed the 5 s per-test budget under parallel load, and a timed-out body
+// keeps mutating the shared in-memory db after the next test's beforeEach.
+let preloadedSupportCasesRouteModule: typeof import('@/app/api/v1/customer/support/cases/route')
+let preloadedCasesReferenceRouteModule: typeof import('@/app/api/v1/customer/support/cases/[reference]/route')
+let preloadedReferenceMessagesRouteModule: typeof import('@/app/api/v1/customer/support/cases/[reference]/messages/route')
+beforeAll(async () => {
+  // supportPortalHarness imports these lazily on the first create RPC; warm them here too.
+  await import('@/lib/customer-cases/support')
+  await import('@/lib/integrations/publicReferences')
+  preloadedSupportCasesRouteModule = await import('@/app/api/v1/customer/support/cases/route')
+  preloadedCasesReferenceRouteModule = await import('@/app/api/v1/customer/support/cases/[reference]/route')
+  preloadedReferenceMessagesRouteModule = await import('@/app/api/v1/customer/support/cases/[reference]/messages/route')
+}, 120_000)
+
 beforeEach(() => {
   for (const key of Object.keys(db)) delete db[key]
   db.customers = [{ id: CUSTOMER_A1, company_id: TENANT_A }, { id: CUSTOMER_A2, company_id: TENANT_A }]
@@ -148,8 +163,8 @@ beforeEach(() => {
 
 describe('mounted customer support routes', () => {
   it('creates, lists and reads a case without leaking internal identifiers', async () => {
-    const cases = await import('@/app/api/v1/customer/support/cases/route')
-    const detail = await import('@/app/api/v1/customer/support/cases/[reference]/route')
+    const cases = preloadedSupportCasesRouteModule
+    const detail = preloadedCasesReferenceRouteModule
     const created = await cases.POST(request('POST', '/api/v1/customer/support/cases', { title: 'Fel faktura', message: 'Beloppet stämmer inte.' }, 'key-0001-abcdefgh'))
     expect(created.status).toBe(201)
     const createdBody = await created.json()
@@ -180,9 +195,9 @@ describe('mounted customer support routes', () => {
   })
 
   it('excludes operational Ediel cases with inherited support metadata from customer reads', async () => {
-    const cases = await import('@/app/api/v1/customer/support/cases/route')
-    const detail = await import('@/app/api/v1/customer/support/cases/[reference]/route')
-    const messages = await import('@/app/api/v1/customer/support/cases/[reference]/messages/route')
+    const cases = preloadedSupportCasesRouteModule
+    const detail = preloadedCasesReferenceRouteModule
+    const messages = preloadedReferenceMessagesRouteModule
     const opened = await cases.POST(request('POST', '/api/v1/customer/support/cases',
       { title: 'Synthetic support', message: 'Synthetic message' }, 'key-support-legacy-01'))
     expect(opened.status).toBe(201)
@@ -215,7 +230,7 @@ describe('mounted customer support routes', () => {
 
   it('rejects writes bound only by customer identifiers', async () => {
     auth.binding = 'identifier_match'
-    const cases = await import('@/app/api/v1/customer/support/cases/route')
+    const cases = preloadedSupportCasesRouteModule
     const response = await cases.POST(request('POST', '/api/v1/customer/support/cases', { title: 'x', message: 'y' }, 'key-0002-abcdefgh'))
     expect(response.status).toBe(403)
     expect((await response.json()).error.code).toBe('customer_identity_binding_required')
@@ -224,20 +239,20 @@ describe('mounted customer support routes', () => {
 
   it('requires the explicit support scopes; customer_portal.* alone is not enough', async () => {
     auth.scopes = ['customer_portal.read', 'customer_portal.write']
-    const cases = await import('@/app/api/v1/customer/support/cases/route')
+    const cases = preloadedSupportCasesRouteModule
     expect((await cases.GET(request('GET', '/api/v1/customer/support/cases'))).status).toBe(403)
   })
 
   it('requires an Idempotency-Key for writes', async () => {
-    const cases = await import('@/app/api/v1/customer/support/cases/route')
+    const cases = preloadedSupportCasesRouteModule
     const response = await cases.POST(request('POST', '/api/v1/customer/support/cases', { title: 'x', message: 'y' }))
     expect(response.status).toBe(400)
     expect(db.customer_cases).toHaveLength(0)
   })
 
   it('another customer of the same tenant gets 404 for a known reference', async () => {
-    const cases = await import('@/app/api/v1/customer/support/cases/route')
-    const messages = await import('@/app/api/v1/customer/support/cases/[reference]/messages/route')
+    const cases = preloadedSupportCasesRouteModule
+    const messages = preloadedReferenceMessagesRouteModule
     const created = await (await cases.POST(request('POST', '/api/v1/customer/support/cases', { title: 'A', message: 'B' }, 'key-0003-abcdefgh'))).json()
     auth.customerId = CUSTOMER_A2
     const reference = created.data.case_reference
@@ -251,9 +266,9 @@ describe('mounted customer support routes', () => {
 
 describe('synthetic reference client (docs/examples) against the mounted routes', () => {
   it('opens, reads and replies through the published contract; another customer is denied', async () => {
-    const cases = await import('@/app/api/v1/customer/support/cases/route')
-    const detail = await import('@/app/api/v1/customer/support/cases/[reference]/route')
-    const messages = await import('@/app/api/v1/customer/support/cases/[reference]/messages/route')
+    const cases = preloadedSupportCasesRouteModule
+    const detail = preloadedCasesReferenceRouteModule
+    const messages = preloadedReferenceMessagesRouteModule
     const routeFetch = async (url: string, init: RequestInit) => {
       const path = new URL(url).pathname
       const request = new NextRequest(url, init as never)

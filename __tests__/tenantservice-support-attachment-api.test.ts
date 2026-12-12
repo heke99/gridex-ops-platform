@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { readFileSync } from 'node:fs'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
 
 /**
@@ -167,6 +167,25 @@ function request(method: string, path: string, body?: unknown, key?: string) {
   })
 }
 
+// The route/action module graphs take several seconds to transform cold. Loading
+// them inside a test exceeded the 5 s per-test budget, and the timed-out body kept
+// writing to the shared in-memory db after the next test's beforeEach reset it.
+let casesRoute: typeof import('@/app/api/v1/customer/support/cases/route')
+let attachmentsRoute: typeof import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
+let attachmentFileRoute: typeof import('@/app/api/v1/customer/support/cases/[reference]/attachments/[attachmentReference]/route')
+let staffActions: typeof import('@/app/admin/customer-cases/actions')
+let supportAttachments: typeof import('@/lib/customer-service/supportAttachments')
+beforeAll(async () => {
+  // supportPortalHarness imports these lazily on the first create RPC; warm them here too.
+  await import('@/lib/customer-cases/support')
+  await import('@/lib/integrations/publicReferences')
+  casesRoute = await import('@/app/api/v1/customer/support/cases/route')
+  attachmentsRoute = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
+  attachmentFileRoute = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/[attachmentReference]/route')
+  staffActions = await import('@/app/admin/customer-cases/actions')
+  supportAttachments = await import('@/lib/customer-service/supportAttachments')
+}, 120_000)
+
 beforeEach(() => {
   objects.clear()
   for (const key of Object.keys(db)) delete db[key]
@@ -195,7 +214,7 @@ function upload(reference: string, bytes: Buffer, options: { type?: string; key?
 }
 
 async function openCase(): Promise<string> {
-  const cases = await import('@/app/api/v1/customer/support/cases/route')
+  const cases = casesRoute
   const created = await cases.POST(request('POST', '/api/v1/customer/support/cases', { title: 'Faktura', message: 'Se bilaga.' }, 'key-case-0001-abcdefgh'))
   expect(created.status).toBe(201)
   return (await created.json()).data.case_reference
@@ -207,8 +226,8 @@ const fileParams = (reference: string, attachmentReference: string) => ({ params
 describe('mounted customer support attachment routes', () => {
   it('uploads into quarantine, releases a clean file, lists and downloads it without internal identifiers', async () => {
     const reference = await openCase()
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
-    const fileRoute = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/[attachmentReference]/route')
+    const route = attachmentsRoute
+    const fileRoute = attachmentFileRoute
 
     const created = await route.POST(upload(reference, pdf(), { name: '../faktura maj.exe' }), params(reference))
     expect(created.status).toBe(201)
@@ -248,7 +267,7 @@ describe('mounted customer support attachment routes', () => {
     const caseId = String(db.customer_cases[0].id)
     const bytes = pdf()
     const sha256 = createHash('sha256').update(bytes).digest('hex')
-    const { uploadSupportAttachmentAction } = await import('@/app/admin/customer-cases/actions')
+    const { uploadSupportAttachmentAction } = staffActions
 
     for (const [visibility, name] of [['customer', 'delad.pdf'], ['internal', 'intern.pdf']]) {
       const form = new FormData()
@@ -267,8 +286,8 @@ describe('mounted customer support attachment routes', () => {
     })
     expect(internal).toMatchObject({ visibility: 'internal', scan_status: 'released', uploaded_by_kind: 'staff' })
 
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
-    const fileRoute = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/[attachmentReference]/route')
+    const route = attachmentsRoute
+    const fileRoute = attachmentFileRoute
     const caseAttachmentsPath = `/api/v1/customer/support/cases/${reference}/attachments`
     const listed = await route.GET(request('GET', caseAttachmentsPath), params(reference))
     expect(listed.status).toBe(200)
@@ -293,7 +312,7 @@ describe('mounted customer support attachment routes', () => {
 
   it('rejects active PDF content with 422 and never lists or serves it', async () => {
     const reference = await openCase()
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
+    const route = attachmentsRoute
     const response = await route.POST(upload(reference, pdf('/OpenAction << /S /JavaScript /JS (app.alert(1)) >>')), params(reference))
     expect(response.status).toBe(422)
     expect((await response.json()).error.code).toBe('attachment_rejected')
@@ -304,7 +323,7 @@ describe('mounted customer support attachment routes', () => {
 
   it('validates type, size, empty body, idempotency key and scope before storing anything', async () => {
     const reference = await openCase()
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
+    const route = attachmentsRoute
     const html = await route.POST(upload(reference, Buffer.from('<html>'), { type: 'text/html' }), params(reference))
     expect(html.status).toBe(415)
     const big = await route.POST(upload(reference, Buffer.alloc(16), { length: 4 * 1024 * 1024 + 1 }), params(reference))
@@ -324,7 +343,7 @@ describe('mounted customer support attachment routes', () => {
 
   it('returns the oversized upload response while stream cleanup is still pending', async () => {
     const reference = await openCase()
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
+    const route = attachmentsRoute
     let finishCleanup!: () => void
     let signalCancellation!: () => void
     const cleanup = new Promise<void>((resolve) => { finishCleanup = resolve })
@@ -366,7 +385,7 @@ describe('mounted customer support attachment routes', () => {
 
   it('replays the same Idempotency-Key and bytes without a second file, and rejects a different file under the same key', async () => {
     const reference = await openCase()
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
+    const route = attachmentsRoute
     const first = await route.POST(upload(reference, pdf(), { key: 'key-att-replay-abcdefgh' }), params(reference))
     const second = await route.POST(upload(reference, pdf(), { key: 'key-att-replay-abcdefgh' }), params(reference))
     expect(first.status).toBe(201)
@@ -381,8 +400,8 @@ describe('mounted customer support attachment routes', () => {
 
   it('another customer of the same tenant gets 404 for the case and the file', async () => {
     const reference = await openCase()
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
-    const fileRoute = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/[attachmentReference]/route')
+    const route = attachmentsRoute
+    const fileRoute = attachmentFileRoute
     const created = await (await route.POST(upload(reference, pdf()), params(reference))).json()
     auth.customerId = CUSTOMER_A2
     expect((await route.GET(request('GET', `/x`), params(reference))).status).toBe(404)
@@ -392,9 +411,9 @@ describe('mounted customer support attachment routes', () => {
 
   it('internal staff files are never listed or served to the customer', async () => {
     const reference = await openCase()
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
-    const fileRoute = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/[attachmentReference]/route')
-    const { addSupportAttachment } = await import('@/lib/customer-service/supportAttachments')
+    const route = attachmentsRoute
+    const fileRoute = attachmentFileRoute
+    const { addSupportAttachment } = supportAttachments
     const caseRow = db.customer_cases[0]
     const internal = await addSupportAttachment({ companyId: TENANT_A, customerId: CUSTOMER_A1, caseId: String(caseRow.id), bytes: pdf(), fileName: 'intern.pdf', declaredMime: null, visibility: 'internal', uploadedBy: { kind: 'staff', userId: 'staff-1' } })
     expect(internal.scan_status).toBe('released')
@@ -405,7 +424,7 @@ describe('mounted customer support attachment routes', () => {
   it('a closed case rejects new attachments with 409', async () => {
     const reference = await openCase()
     db.customer_cases[0].status = 'closed'
-    const route = await import('@/app/api/v1/customer/support/cases/[reference]/attachments/route')
+    const route = attachmentsRoute
     const response = await route.POST(upload(reference, pdf()), params(reference))
     expect(response.status).toBe(409)
     expect((await response.json()).error.code).toBe('support_case_closed')

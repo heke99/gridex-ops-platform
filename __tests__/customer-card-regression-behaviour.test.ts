@@ -13,6 +13,8 @@ const io = vi.hoisted(() => ({
   calls: [] as string[],
   companyId: 'company-a' as string | null,
   redirectTo: null as string | null,
+  platformGuard: 'allow' as 'allow' | 'reject' | 'throw',
+  tenantGuardRejects: false,
 }))
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -21,14 +23,23 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: async () => { io.calls.push('requireAdminActionAccess') },
-  requirePlatformAdminActionAccess: async () => { io.calls.push('requirePlatformAdminActionAccess'); return { userId: 'platform-actor' } },
+  requirePlatformAdminActionAccess: async () => {
+    io.calls.push('requirePlatformAdminActionAccess')
+    if (io.platformGuard === 'reject') return Promise.reject(new Error('Forbidden'))
+    if (io.platformGuard === 'throw') throw Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/admin;307;' })
+    return { userId: 'platform-actor' }
+  },
   isPlatformAdminContext: () => false,
 }))
 vi.mock('@/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'actor-a' } } }) } }),
 }))
 vi.mock('@/lib/tenant/scope', () => ({
-  assertUserCanOperateCompany: async (_actor: string, companyId: string | null) => { io.calls.push(`assertUserCanOperateCompany:${companyId}`); return companyId },
+  assertUserCanOperateCompany: async (_actor: string, companyId: string | null) => {
+    io.calls.push(`assertUserCanOperateCompany:${companyId}`)
+    if (io.tenantGuardRejects) throw new Error('Du saknar behörighet för bolaget.')
+    return companyId
+  },
 }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logUsageEvent: vi.fn(async () => undefined), logAdminActionAndUsage: vi.fn(async () => undefined) }))
 vi.mock('@/lib/supabase/service', () => {
@@ -56,17 +67,24 @@ vi.mock('@/lib/supabase/service', () => {
 
 type ActionsModule = typeof import('@/app/admin/customers/[id]/profile-actions.part-2')
 type PageModule = typeof import('@/app/admin/customers/[id]/page.part-1')
+type TenantViewModule = typeof import('@/lib/customer-operations/customerCardTenantView')
+type BusinessActionsModule = typeof import('@/lib/customer-operations/customerBusinessActions')
 let actions: ActionsModule
 let page: PageModule
+let tenantView: TenantViewModule
+let businessActions: BusinessActionsModule
 // Cold module graphs can exceed the per-test timeout under parallel load;
 // load them once outside the tests (see customer-case-status-transaction).
 beforeAll(async () => {
   actions = await import('@/app/admin/customers/[id]/profile-actions.part-2')
   page = await import('@/app/admin/customers/[id]/page.part-1')
+  tenantView = await import('@/lib/customer-operations/customerCardTenantView')
+  businessActions = await import('@/lib/customer-operations/customerBusinessActions')
 }, 120_000)
 
 beforeEach(() => {
   io.rpc = []; io.rpcError = null; io.rpcData = null; io.calls = []; io.companyId = 'company-a'; io.redirectTo = null
+  io.platformGuard = 'allow'; io.tenantGuardRejects = false
 })
 
 const form = (fields: Record<string, string>) => {
@@ -118,8 +136,8 @@ describe('tenant customer card view model', () => {
   it.each([
     'request_data', 'continue_data_request', 'approve_and_send', 'dispatch_in_progress',
     'wait_for_grid_owner', 'create_supplier_switch', 'review_blocker', 'no_action_required',
-  ] as const)('builds at most one primary action, process steps and no technical tokens (%s)', async (action) => {
-    const { buildTenantCustomerCardView } = await import('@/lib/customer-operations/customerCardTenantView')
+  ] as const)('builds at most one primary action, process steps and no technical tokens (%s)', (action) => {
+    const { buildTenantCustomerCardView } = tenantView
     const view = buildTenantCustomerCardView({ snapshot: snapshot(), workflow: workflow(action) })
     expect(view.processSteps.map((step) => step.id)).toEqual(['customer', 'legal', 'facility', 'switch', 'delivery', 'billing'])
     if (['review_blocker', 'no_action_required'].includes(action)) expect(view.primaryAction).toBeNull()
@@ -128,8 +146,8 @@ describe('tenant customer card view model', () => {
     for (const token of technicalTokens) expect(rendered).not.toContain(token)
   })
 
-  it('maps the registry primary actions to tenant action ids and target tabs instead of hash links', async () => {
-    const { buildCustomerBusinessActionPlan } = await import('@/lib/customer-operations/customerBusinessActions')
+  it('maps the registry primary actions to tenant action ids and target tabs instead of hash links', () => {
+    const { buildCustomerBusinessActionPlan } = businessActions
     for (const [action, id] of [['request_data', 'request_grid_owner_information'], ['create_supplier_switch', 'start_supplier_switch']] as const) {
       const plan = buildCustomerBusinessActionPlan({ workflow: workflow(action), snapshot: snapshot(), visibility: 'tenant' })
       expect(plan.filter((item) => item.primary).map((item) => item.id)).toEqual([id])
@@ -178,5 +196,24 @@ describe('customer delete and archive actions', () => {
     const failed = await actions.archiveCustomerAction(idle, form({ customer_id: 'cust-1', confirm_archive: 'ARKIVERA' }))
     expect(failed).toMatchObject({ status: 'error', code: 'unexpected' })
     expect(io.rpc).toHaveLength(1)
+  })
+
+  it.each(['reject', 'throw'] as const)('never calls gridex_delete_test_customer_v1 when the platform-admin guard %ss', async (mode) => {
+    io.platformGuard = mode
+    const pending = actions.deleteCustomerForRecreateAction(idle, form({ customer_id: 'cust-1', confirm_delete: 'RADERA' }))
+    // A plain denial becomes an error state; a guard redirect propagates.
+    if (mode === 'reject') await expect(pending).resolves.toMatchObject({ status: 'error' })
+    else await expect(pending).rejects.toThrow('NEXT_REDIRECT')
+    expect(io.calls).toEqual(['requirePlatformAdminActionAccess'])
+    expect(io.rpc).toEqual([])
+  })
+
+  it('never calls gridex_archive_customer_v1 when the tenant access check rejects', async () => {
+    io.tenantGuardRejects = true
+    const result = await actions.archiveCustomerAction(idle, form({ customer_id: 'cust-1', confirm_archive: 'ARKIVERA' }))
+    expect(result).toMatchObject({ status: 'error' })
+    expect(io.calls).toContain('assertUserCanOperateCompany:company-a')
+    expect(io.calls).not.toContain('rpc:gridex_archive_customer_v1')
+    expect(io.rpc).toEqual([])
   })
 })

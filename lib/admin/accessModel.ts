@@ -22,6 +22,7 @@ export type AdminPageKey =
   | 'platform.actor_testing'
   | 'platform.go_live'
   | 'platform.svk_import_runs'
+  | 'platform.legal_readiness'
   | 'platform.white_labels'
   | 'whitelabel.companies'
   | 'whitelabel.actor_testing'
@@ -101,6 +102,7 @@ export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
   'platform.actor_testing': { allOf: ['tenants.write'] },
   'platform.go_live': { allOf: ['tenants.write'] },
   'platform.svk_import_runs': { allOf: ['tenants.write'] },
+  'platform.legal_readiness': { allOf: ['tenants.write'] },
   'platform.white_labels': { allOf: ['tenants.write'] },
   'whitelabel.companies': { anyOf: ['whitelabel.read'] },
   'whitelabel.actor_testing': { anyOf: ['whitelabel.read'] },

@@ -20,7 +20,8 @@ import { edielSendVersion } from '@/lib/ediel/rulebook/guideRegistry'
 import { evaluateRule, periodAt } from '@/lib/ediel/rules/registry'
 import { CANONICAL_ACK_GUIDE_CONSTRAINTS } from '@/lib/ediel/rulebook/ackGuidePolicy'
 import { isUtiltsAperakSourceText } from '@/lib/ediel/utilts/aperakSourceText'
-import { utiltsDocumentListAgency } from '@/lib/ediel/aperakEngine'
+import { utiltsDocumentListAgency, utiltsSubordinateRoles } from '@/lib/ediel/aperakEngine'
+import { UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS } from '@/lib/ediel/utilts/headerIdentityGuide'
 import { buildEdielAckGroupReference } from '@/lib/ediel/core/referenceRegistry'
 
 const REGEL = { PRODAT: 'PRODAT-MOTT-208-FEL-MOTTAGARE', UTILTS: 'UTILTS-MOTT-208-FEL-MOTTAGARE' } as const
@@ -119,6 +120,10 @@ export function planFelMottagareAperak(input: {
       `DOC+${escapeEdifactValue(documentCode)}:${utiltsDocumentListAgency(documentCode)}:${guide.agency}+${escapeEdifactValue(document)}`,
       originalAckLegalNadSegment('MS', parties.legalReceiver),
       originalAckLegalNadSegment('MR', parties.legalSender),
+      // U A509 (25.A-5 s. 109): originalets faktiskt angivna underroll speglas; ogiltigt värde utelämnas (beslut E38).
+      ...utiltsSubordinateRoles(input.rawPayload)
+        .filter(role => UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS.ancillaryRoles.includes(role))
+        .map(role => `NAD+${role}`),
       `ERC+${erc}::${guide.agency}`,
       `FTX+${guide.textQualifier}++${FALT}::${guide.agency}+${escapeEdifactValue(text)}`,
       `RFF+DM:${buildEdielAckGroupReference({ parentReference: input.interchangeReference, groupIndex: 0, groupCount: 1, maxLength: guide.ownDmMax })}`,

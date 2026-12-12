@@ -31,6 +31,16 @@ describe('G2-DGI-HOLD: E66 för anläggning utan uppdrag',()=>{
   expect(runtime.ackPlan.shouldSendUtiltsErr).toBe(true)
   expect(runtime.validation.issues.find(x=>x.utiltsErrCode===err)).toMatchObject({kind:'functional',referenceNumber:'GRIDEX2607E66001'})
  })
+ // motsägelse: M-06 (ägarbeslut 2026-12-11): ett uppdrag som väntar på godkännande hålls internt, ingen E50.
+ it('väntande uppdrag (M-06) hålls internt med orsak, utan UTILTS-ERR och utan affärseffekt',async()=>{
+  const row=source(),selected=policy(row);io.rpc.mockResolvedValue({data:native(row,'E23',{status:'held',expectedReasons:[],holdReason:'ediel_periodic_reason_assignment_pending_approval'}),error:null})
+  const authority=await readPeriodicReasonAuthority({message:row,policy:selected}),runtime=runUtiltsRuntimeForMessage(row,{canonicalPolicy:selected,periodicReasonAuthority:authority})
+  expect(runtime.transactionDispositions[0]).toMatchObject({disposition:'internal_review',responseType:'none'})
+  expect(runtime.transactionDispositions.some(x=>x.disposition==='accepted'||x.disposition==='processability_rejected')).toBe(false)
+  expect(runtime.ackPlan.shouldSendUtiltsErr).toBe(false)
+  expect(runtime.validation.issues.some(x=>x.utiltsErrCode)).toBe(false)
+  expect(runtime.validation.issues.find(x=>x.code==='UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL')).toMatchObject({severity:'warning',kind:'application'})
+ })
  it('annan hållning (avtalsunderlag saknas) förblir intern utan nationell felkod',async()=>{
   const row=source(),selected=policy(row);io.rpc.mockResolvedValue({data:native(row,'E23',{status:'held',expectedReasons:[],holdReason:'ediel_periodic_reason_current_contract_source_fact_required'}),error:null})
   const authority=await readPeriodicReasonAuthority({message:row,policy:selected}),runtime=runUtiltsRuntimeForMessage(row,{canonicalPolicy:selected,periodicReasonAuthority:authority})
