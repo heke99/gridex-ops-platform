@@ -1306,7 +1306,7 @@
     "e2e/assurance/two-tenant-cross-access.spec.mjs"
    ],
    "risk": "critical",
-   "note": "Live staging runs of two-tenant-staging-e2e on 2026-12-12, each with a per-run tenant B company_admin (not a platform admin) requesting tenant A ids on admin pages and APIs: run 49038777637 at main ee50a01d1 concluded success (7/7 passed, 0 skipped, cleanup success, one stale B user swept); run 49039516530 at 908fe71d5 concluded success (8/8 passed, 0 skipped, cleanup success) with the registry positive control: both registry searches pass flag=test_customers (tenant registries hide is_test_data rows by default, which had made the A-marker check pass without reaching the tenant filter), B's search lists B's own TEST customer and the A-marker search lists no A customer."
+   "note": "Live staging runs of two-tenant-staging-e2e on 2026-12-12, each with a per-run tenant B company_admin (not a platform admin) requesting tenant A ids on admin pages and APIs. The registry check is meaningful only from run 49039516530 on: tenant registries hide is_test_data rows by default, so the earlier A-marker search passed without reaching the tenant filter. Both registry searches now pass flag=test_customers and assert that /admin/customers rendered; B's search lists B's own TEST customer (positive control) and the A-marker search lists no A customer. Run 49039945011 at 70448627d concluded success (8/8 passed, 0 skipped, cleanup success); run 49039516530 at 908fe71d5 likewise (8/8). Run 49038777637 at main ee50a01d1 (7/7, cleanup success, one stale B user swept) proves the page/API refusals and cleanup only."
   },
   {
    "id": "PAR-08",
