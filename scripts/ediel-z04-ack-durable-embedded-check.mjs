@@ -36,8 +36,9 @@ if(process.argv.includes('--record-native-syntax-facet')){
   assert.equal(source.raw_payload,supplied.raw_payload);assert.equal(source.id,supplied.id);assert.equal(source.company_id,supplied.company_id)
   const {hash,facts}=await syntaxFacet(source)
   // The technical syntax port requires the fixture's current tenant actor (142520); the purge
-  // system account (20261207500000, viewer in every company) is not a tenant actor.
-  const actor=psql(`SELECT user_id FROM public.company_memberships WHERE company_id=${sqlLiteral(source.company_id)}::uuid AND status='active' AND is_active AND user_id<>'7e5e0000-0000-4000-8000-00000000d0a1'::uuid`)
+  // system account (20261207500000) and the CRL source system account (20261213900000), viewers in
+  // every company, are not tenant actors.
+  const actor=psql(`SELECT user_id FROM public.company_memberships WHERE company_id=${sqlLiteral(source.company_id)}::uuid AND status='active' AND is_active AND user_id NOT IN ('7e5e0000-0000-4000-8000-00000000d0a1'::uuid,'7e5e0000-0000-4000-8000-00000000c71a'::uuid)`)
   assert.ok(uuid(actor),'single current fixture actor')
   psql(`BEGIN; SET LOCAL ROLE service_role; SELECT public.ediel_record_technical_syntax_facet_v2(${sqlLiteral(source.company_id)}::uuid,${sqlLiteral(source.id)}::uuid,${sqlLiteral(hash)},${sqlLiteral(facts)},${sqlLiteral(actor)}::uuid,'prepare'); COMMIT;`)
   // Production receive order (lib/ediel/flows/inboundProcessing.ts): the

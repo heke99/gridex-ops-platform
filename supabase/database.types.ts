@@ -109825,6 +109825,30 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_ediel_crl_source_candidates_v1: { Args: never; Returns: Json }
+      gridex_ediel_crl_source_decide_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_decision: string
+          p_proposal_id: string
+        }
+        Returns: string
+      }
+      gridex_ediel_crl_source_proposals_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: Json
+      }
+      gridex_ediel_crl_source_propose_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_authority_version_id: string
+          p_company_id: string
+          p_evidence: Json
+          p_url: string
+        }
+        Returns: string
+      }
       gridex_ediel_crl_sources_v1: { Args: never; Returns: Json }
       gridex_ediel_dsn_attempt_candidates_v1: {
         Args: {
@@ -110588,6 +110612,10 @@ export type Database = {
         }
       }
       gridex_grant_customer_data_purge_system_actor_v1: {
+        Args: { p_company_id: string }
+        Returns: boolean
+      }
+      gridex_grant_ediel_crl_source_system_actor_v1: {
         Args: { p_company_id: string }
         Returns: boolean
       }
