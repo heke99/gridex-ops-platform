@@ -752,9 +752,12 @@
     "supabase/schema.sql:229227#CREATE POLICY communication_logs_tenant_read ON public.commu",
     "supabase/schema.sql:77690#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-rls-communication-audit.test.ts"
+   ],
+   "risk": "high",
+   "note": "Full captured schema in PGlite, authenticated B member."
   },
   {
    "id": "COM-03",
@@ -863,10 +866,12 @@
     "supabase/schema.sql:228693#CREATE POLICY audit_log_technical_platform_read ON public.au",
     "supabase/schema.sql:228711#CREATE POLICY audit_logs_company_less_platform_admin_read ON"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-rls-communication-audit.test.ts"
+   ],
    "risk": "high",
-   "note": "db-05 runs authenticated visibleAuditLogs for members of one tenant, but never as a tenant B member against tenant A audit rows."
+   "note": "Full captured schema in PGlite, authenticated B member; tenant members see no audit_logs rows (platform-only technical read)."
   },
   {
    "id": "AUD-04",
@@ -1258,10 +1263,11 @@
     "lib/partner-api/simple.ts:376#async function resolveCustomer(companyId: string, reference:",
     "lib/partner-api/simple.ts:380#.eq('company_id', companyId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high",
-   "note": "resolveCustomer per-reference lookup; no test passes an A customer reference with a B client."
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-partner-resolve-customer.test.ts"
+   ],
+   "risk": "high"
   },
   {
    "id": "INV-08",
@@ -1335,9 +1341,12 @@
     "app/api/internal/invoices/[id]/credit/route.ts:124#const companyId = await requireAdminOperationalCompany(acces",
     "app/api/internal/invoices/[id]/credit/route.ts:208#const companyId = await requireAdminOperationalCompany(acces"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "critical"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-internal-invoice-credit.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Real route over the real gridex_issue_single_invoice_credit_v1 in PGlite: B admin -> 404, no credit note; forged selected company A refused by requireAdminOperationalCompany."
   },
   {
    "id": "INV-12",
@@ -1569,9 +1578,12 @@
     "app/api/v1/customer/metering-values/route.ts:85#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/metering-values/route.ts:115#.eq('company_id', context.client.company_id)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-metering-values.test.ts"
+   ],
+   "risk": "high",
+   "note": "Query bound to client company + identity customer; meterValueWithinSupply is a second (fail-closed 500) line of defence."
   },
   {
    "id": "CUS-13",
@@ -1625,9 +1637,12 @@
     "app/api/v1/customer/move-out/route.ts:47#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/move-out/route.ts:120#companyId: context.client.company_id,"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-move-out.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real route over the real move-out v2/v1 commands in PGlite: B customer naming A facility -> 404, no completion/case/event/audit."
   },
   {
    "id": "CUS-16",
@@ -1642,9 +1657,12 @@
     "app/api/v1/customer/profile-update/route.ts:243#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/profile-update/route.ts:65#.eq('company_id', input.companyId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-profile-update.test.ts"
+   ],
+   "risk": "high",
+   "note": "B customer naming an A facility reference -> 404 before any profile or address write."
   },
   {
    "id": "CUS-17",
@@ -1721,10 +1739,12 @@
     "app/admin/whitelabel/portfolio/export/route.ts:24#if (!tenants.some((row) => row.companyId === companyId)) {",
     "lib/analytics/customerPortfolio.ts:151#const { data, error } = await supabase.rpc('gridex_whitelabe"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-whitelabel-portfolio-export.test.ts"
+   ],
    "risk": "critical",
-   "note": "platform/company come from the query string; route checks company-in-platform, platform membership is left to the RPC. Only a source-string test exists (customer-portfolio.test.ts:137), which is not counted."
+   "note": "Route-level: B platform admin naming an A company gets 404 before any portfolio RPC; naming platform A is refused by the (simulated) membership-checked overview RPC."
   },
   {
    "id": "ADM-10",
@@ -1960,9 +1980,12 @@
    "evidence": [
     "app/api/ediel/message-content-retention/[decisionId]/document/route.ts:6#return messageRetentionDocument(decisionId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-retention-document.test.ts"
+   ],
+   "risk": "high",
+   "note": "Forged retention cookie refused by the session RPC check; an A decision returned to a B session is refused by the companyId check in readDecision."
   },
   {
    "id": "EDI-12",
@@ -2015,9 +2038,12 @@
     "app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:7#const artifactId=artifactSelector.parse((await params).artif"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+   ],
+   "risk": "high",
+   "note": "Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-15",
@@ -2049,9 +2075,12 @@
     "app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:7#const artifactId=artifactSelector.parse((await params).artif"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "medium"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+   ],
+   "risk": "medium",
+   "note": "Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-17",
@@ -2083,9 +2112,12 @@
     "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:7#return requestedChangeHttp(['communication.read','customers.",
     "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:9#const result=await readRequestedChangeArtifactBytes({company"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+   ],
+   "risk": "high",
+   "note": "Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-19",
