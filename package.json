@@ -304,7 +304,7 @@
     "@supabase/supabase-js": "^2.100.0",
     "fast-xml-parser": "5.11.2",
     "imapflow": "2.2.1",
-    "ldapts": "^8.1.8",
+    "ldapts": "^9.3.6",
     "mailauth": "7.3.1",
     "next": "16.4.6",
     "node-forge": "^1.4.0",
