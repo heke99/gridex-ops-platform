@@ -20,6 +20,7 @@ import { resolveCanonicalOutboundContext } from "@/lib/ediel/core/kernel"
 import { getSupplierSwitchRequestById } from "@/lib/operations/db"
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from "@/lib/masterdata/db"
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest"
+import { isHeldDgiE66PendingApproval, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
 
 
 
@@ -950,7 +951,34 @@ export async function prepareAiListAction(formData: FormData) {
   await revalidateRelatedMessage(message.id);
 }
 
-export async function registerInboundUtiltsAction(formData: FormData) {
+export type HeldDgiE66GuardedUtiltsResult = { status: "processed" } | { status: "reprocess_in_progress" }
+
+// M-06: en DGI-E66 som hålls i väntan på uppdragets godkännande bearbetas bara under samma
+// per-meddelande-claim som ombearbetningen efter uppdragsbeslutet (ingen dubbel UTILTS-ERR E50).
+// Andra meddelanden bearbetas som förut, utan claim.
+async function processInboundUtiltsUnderHeldDgiE66Claim(
+  actorUserId: string,
+  message: { id: string; company_id?: string | null; validation_report?: unknown },
+): Promise<HeldDgiE66GuardedUtiltsResult> {
+  const run = async () => {
+    await processInboundUtiltsMessage({ actorUserId, edielMessageId: message.id });
+    return { status: "processed" } as const;
+  };
+  if (!message.company_id || !isHeldDgiE66PendingApproval(message)) return run();
+  const claim = await withHeldDgiE66Claim({ companyId: message.company_id, messageId: message.id, run });
+  if (claim.claimed) return claim.value;
+  await createEdielMessageEvent({
+    actorUserId,
+    edielMessageId: message.id,
+    eventType: "manual_note",
+    eventStatus: "info",
+    message: "UTILTS-bearbetningen kördes inte: den hållna DGI-E66 bearbetas redan om efter beslut om uppdraget (M-06).",
+    payload: { phase: "dgi_e66_assignment_decision_reprocess_in_progress" },
+  });
+  return { status: "reprocess_in_progress" };
+}
+
+export async function registerInboundUtiltsAction(formData: FormData): Promise<HeldDgiE66GuardedUtiltsResult> {
   const context = await requireEdielWriteActionAccess();
 
   const messageCode = formString(formData.get("messageCode")) as
@@ -1006,12 +1034,10 @@ export async function registerInboundUtiltsAction(formData: FormData) {
     input,
   });
 
-  await processInboundUtiltsMessage({
-    actorUserId: context.userId,
-    edielMessageId: message.id,
-  });
+  const result = await processInboundUtiltsUnderHeldDgiE66Claim(context.userId, message);
 
   await revalidateRelatedMessage(message.id);
+  return result;
 }
 
 export async function runEdielSelfTestAction(formData: FormData) {
@@ -1093,17 +1119,17 @@ export async function rejectEdielSafeApplyAction(formData: FormData) {
   await revalidateRelatedMessage(edielMessageId);
 }
 
-export async function processEdielUtiltsBillingAction(formData: FormData) {
+export async function processEdielUtiltsBillingAction(formData: FormData): Promise<HeldDgiE66GuardedUtiltsResult> {
   const context = await requireEdielWriteActionAccess();
   const edielMessageId = formString(formData.get("edielMessageId"));
   if (!edielMessageId) throw new Error("edielMessageId saknas");
 
-  await processInboundUtiltsMessage({
-    actorUserId: context.userId,
-    edielMessageId,
-  });
+  // Bolagsbunden läsning (samma som övriga meddelandeåtgärder) för att avgöra om E66 hålls.
+  const message = await requireScopedEdielMessageForAction(edielMessageId, context);
+  const result = await processInboundUtiltsUnderHeldDgiE66Claim(context.userId, message);
 
   await revalidateRelatedMessage(edielMessageId);
+  return result;
 }
 
 // Compatibility export; the pure form codec no longer imports action dependencies.
