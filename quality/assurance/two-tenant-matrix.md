@@ -25,7 +25,7 @@ and requests tenant A ids. Existing cross-tenant proof is unit/PGlite-level (cit
   (including mocked loaders without an other-company fixture, and helper-level-only proofs).
 - **GAP**: no existing test asserts this combination.
 
-Totals (step-1 rows): 109 rows; 77 COVERED, 31 PARTIAL, 1 GAP. With the 31 step-2 STP rows below: 140 rows; 106 COVERED, 33 PARTIAL, 1 GAP.
+Totals (step-1 rows): 109 rows; 77 COVERED, 32 PARTIAL, 0 GAP. With the 31 step-2 STP rows below: 140 rows; 106 COVERED, 34 PARTIAL, 0 GAP.
 INV-12/13/14/16/17/18 are PARTIAL: their tests prove explicit target-company authorization, not a tenant B user
 requesting a tenant A id.
 
@@ -48,8 +48,13 @@ Outcomes recorded as observed: INV-04/COM-01 `error_page` (the page throws); CUS
 
 Remaining:
 
-1. **ADM-06** – two-tenant browser spec `e2e/assurance/two-tenant-cross-access.spec.mjs` exists but is skipped
-   without `TWO_TENANT_E2E_*` and has not run against a live stack.
+No GAP rows remain. ADM-06 moved from GAP to PARTIAL with the live staging run of `.github/workflows/two-tenant-staging-e2e.yml`
+(`two-tenant-staging-e2e` run 49025483594, 2026-12-12, 7/7 passed, 0 skipped, commit 007aa500e) executing
+`e2e/assurance/two-tenant-cross-access.spec.mjs`: the spec passed, but the job failed at cleanup, so it stays PARTIAL until a
+fully green run (and a positive control for B's own registry). Follow-up in the fixture: company B keeps a persistent
+anchor `company_admin` so the per-run tenant B admin can be removed without tripping the last-functioning-admin
+guard, and leftover ephemeral B users from earlier runs are swept. The 31 PARTIAL step-1 rows and STP-19/STP-24
+remain PARTIAL.
 
 ## Observations (not defects)
 
@@ -228,7 +233,7 @@ Also step-2 scope: route handlers outside `app/api` (19 under `app/admin`/portal
 | ADM-03 | tenant_b_admin | read_by_id | api_route | `app/api/admin/customer-documents/[documentId]/route.ts` / `company_memberships` | deny_403 | `lib/admin/apiGuards.ts:118` | COVERED | `__tests__/admin-api-current-permission-context.test.ts` Copied API guard is rechecked for the actual different company. | critical |
 | ADM-04 | tenant_a_user | read_list | ui_route | `app/admin/messages/page.tsx` / `companies` | deny_403 | `lib/tenant/adminScope.ts:10`<br>`lib/tenant/adminScope.ts:56` | COVERED | `__tests__/tenant-read-scope-fail-closed.test.ts` Tenant user without active company never becomes an unfiltered read. | critical |
 | ADM-05 | tenant_b_admin | write | rls | `company_memberships` (RLS) | deny_403 | `supabase/schema.sql` (policy snippet in fixtures) | PARTIAL | `__tests__/db-05-tenant-end-access-revoke.test.ts` Helper-level only: db-05 proves the real gridex_can_read/write helpers revoke a removed membership (PGlite); it does not query tenant A rows as a tenant B member. | high |
-| ADM-06 | tenant_b_admin | read_list | ui_route | `app/admin/layout.tsx` / `customers` | own_only | `app/admin/layout.tsx:21` | GAP | — Spec e2e/assurance/two-tenant-cross-access.spec.mjs exists but is skipped without TWO_TENANT_E2E_* and has never run against a live stack. | critical |
+| ADM-06 | tenant_b_admin | read_list | ui_route | `app/admin/layout.tsx` / `customers` | own_only | `app/admin/layout.tsx:21` | PARTIAL | `e2e/assurance/two-tenant-cross-access.spec.mjs` Live staging run 49025483594 (2026-12-12, 007aa500e): spec 7/7 passed, 0 skipped; job failed at cleanup only (last-functioning-admin guard). COVERED after a fully green run; registry check lacks a positive control. | critical |
 | ADM-07 | tenant_b_admin | export_download | ui_route | `app/admin/analytics/export/route.ts` / `forecast_runs` | own_only | `app/admin/analytics/export/route.ts:27`<br>`app/admin/analytics/export/route.ts:30`<br>`app/admin/analytics/export/route.ts:40` | PARTIAL | `__tests__/analytics-pages-canonical-scope.test.ts`<br>`__tests__/analytics-deviations-export.test.ts` | high |
 | ADM-08 | tenant_b_admin | export_download | ui_route | `app/admin/analytics/portfolio/export/route.ts` / `customers` | own_only | `app/admin/analytics/portfolio/export/route.ts:9`<br>`app/admin/analytics/portfolio/export/route.ts:14` | PARTIAL | `__tests__/customer-portfolio-page-scope.test.ts` | high |
 | ADM-09 | tenant_b_admin | export_download | ui_route | `app/admin/whitelabel/portfolio/export/route.ts` / `white_label_platform_memberships` | deny_404 | `app/admin/whitelabel/portfolio/export/route.ts:13`<br>`app/admin/whitelabel/portfolio/export/route.ts:23`<br>`app/admin/whitelabel/portfolio/export/route.ts:24`<br>`lib/analytics/customerPortfolio.ts:151` | COVERED | `__tests__/two-tenant-whitelabel-portfolio-export.test.ts`<br>`__tests__/two-tenant-native-sql-admin-exports.test.ts` Real gridex_whitelabel_portfolio_overview and portfolio assert_read SQL in PGlite (authenticated JWT): platform-B member gets 404 naming company A, 42501 naming platform A, 42501 on a direct company-A portfolio read. | critical |

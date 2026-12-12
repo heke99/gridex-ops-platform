@@ -7,7 +7,13 @@ name: Two-tenant staging cross-access E2E
 # two_tenant_assurance = a | b, operating_environment 'test'), the is_test_data
 # customer TT-A-ASSURANCE in A and its draft contract are ensured idempotently
 # and are never deleted (the database retains contract and tenant history by
-# design). Only the ephemeral company_admin user of B is created per run; it is
+# design). Company B also keeps a persistent anchor company_admin
+# (two-tenant-b-anchor@example.invalid, never a platform admin, random password
+# that is never stored) so that the database guard against removing the last
+# functioning admin of a company still holds while the per-run admin is removed.
+# The provision step ensures that anchor BEFORE the ephemeral user is created and
+# sweeps ephemeral B-only users left behind by earlier runs (counts only logged).
+# Only the ephemeral company_admin user of B is created per run; it is
 # removed in an always() step and the job fails if that cleanup fails.
 
 on:
@@ -53,7 +59,8 @@ jobs:
           [[ "$GRIDEX_E2E_STAGING_PROJECT_REF" == 'pqzxwhesganzwyhfmswt' ]] || { echo 'Staging project ref is not pqzxwhesganzwyhfmswt; refusing.' >&2; exit 1; }
           # The B password is typed only into the staging OPS host (exact https origin).
           node scripts/gridex-two-tenant-staging-fixture.cjs check-base-url
-      - name: Ensure the persistent TEST fixture companies A and B
+      # Must run before the ephemeral user is provisioned: it ensures the anchor admin of B.
+      - name: Ensure the persistent TEST fixture (companies A and B, anchor admin of B) and sweep stale B users
         env:
           GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
           GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
