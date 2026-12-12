@@ -19,6 +19,32 @@ export function standardConsumptionVatPercent(value: unknown): number {
   return SWEDISH_STANDARD_VAT_PERCENT;
 }
 
+function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageField: boolean): number | null {
+  if (typeof raw !== "number" && typeof raw !== "string") return null;
+  const source = String(raw).trim().replace(",", ".");
+  const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i.exec(source);
+  if (!match) return null;
+
+  const [, sign, whole = "", fractionWithWhole, fractionWithoutWhole, exponent = "0"] = match;
+  const fraction = fractionWithWhole ?? fractionWithoutWhole ?? "";
+  const digits = (whole + fraction).replace(/^0+/, "");
+  if (digits.length === 0) return 0;
+  if (sign === "-") return null;
+
+  // The bounds and the legacy percentage threshold are powers of ten.
+  // Compare their decimal positions and significant digits before rounding.
+  const position = digits.length - fraction.length + Number(exponent);
+  const abovePowerOfTen = digits[0] !== "1" || /[1-9]/.test(digits.slice(1));
+  const maximumPosition = maximum === 1 ? 1 : 3;
+  if (position > maximumPosition || (position === maximumPosition && abovePowerOfTen)) return null;
+
+  const exceedsOne = position > 1 || (position === 1 && abovePowerOfTen);
+  const parsed = Number(source);
+  // Historical vat_rate also accepts percentages above one.
+  const rate = percentageField || exceedsOne ? parsed / 100 : parsed;
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
 /** Read the explicit rate in a frozen production price snapshot. */
 export function readProductionVatRate(production: Record<string, unknown>): number {
   const fields = [
@@ -29,14 +55,11 @@ export function readProductionVatRate(production: Record<string, unknown>): numb
   const rates = fields.flatMap(([field, maximum]) => {
     const raw = production[field];
     if (raw === null || raw === undefined) return [];
-    const parsed = typeof raw === "number" ? raw
-      : typeof raw === "string" && /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$/.test(raw.trim())
-        ? Number(raw.trim().replace(",", ".")) : Number.NaN;
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > maximum) {
+    const rate = normalizedProductionVatRate(raw, maximum, field === "vat_rate_percent");
+    if (rate === null) {
       throw new Error("Produktionsavräkningens momssats är ogiltig i det låsta prissnapshotet.");
     }
-    // Historical vat_rate also accepts percentages above one.
-    return [field === "vat_rate_percent" || parsed > 1 ? parsed / 100 : parsed];
+    return [rate];
   });
   const [rate, ...otherRates] = rates;
   if (rate === undefined) {

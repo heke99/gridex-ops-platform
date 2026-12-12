@@ -93,6 +93,13 @@ describe("PROD-232 – production VAT must come from an explicit snapshot value"
     ["missing", {}], ["null", { vat_rate: null }], ["blank", { vat_rate: " " }], ["invalid", { vat_rate: "okänd" }],
     ["conflicting aliases", { vat_rate: 0, vat_rate_percent: 25 }], ["invalid plus an otherwise valid alias", { vat_rate: "okänd", vat_rate_percent: 0 }],
     ["out of range", { vat_rate: 125 }],
+    ["negative decimal that would round to zero", { vat_rate_decimal: "-1e-999" }],
+    ["positive decimal that would round to zero", { vat_rate_decimal: "1e-999" }],
+    ["decimal just above one", { vat_rate_decimal: "1.0000000000000001" }],
+    ["text percentage that would normalize to zero", { vat_rate_percent: "1e-322" }],
+    ["numeric percentage that would normalize to zero", { vat_rate_percent: Number.MIN_VALUE }],
+    ["percentage just above one hundred", { vat_rate_percent: "100.000000000000001" }],
+    ["legacy percentage just above one hundred", { vat_rate: "100.000000000000001" }],
   ])("persists only a failed pricing diagnostic with no invoice lines for %s", async (_label, rates) => {
     const { result, persisted } = await priceLockedSource(rates);
     expect(result).toMatchObject({ status: "failed", pricingRunId: run, lines: [], errors: [expect.stringMatching(/momssats/i)] });
@@ -105,6 +112,11 @@ describe("PROD-232 – production VAT must come from an explicit snapshot value"
     [{ vat_rate: 25 }, 0.25, -18.13, -90.63],
     [{ vat_rate_percent: 25 }, 0.25, -18.13, -90.63],
     [{ vat_rate_decimal: "0,0007", vat_rate_percent: 0.07 }, 0.0007, -0.05, -72.55],
+    [{ vat_rate_decimal: " +,25E+0 ", vat_rate_percent: "25." }, 0.25, -18.13, -90.63],
+    [{ vat_rate_decimal: "1.0000", vat_rate_percent: "100.00" }, 1, -72.5, -145],
+    [{ vat_rate_decimal: "-0,0e-99999999999" }, 0, 0, -72.5],
+    [{ vat_rate_decimal: "5e-324" }, Number.MIN_VALUE, 0, -72.5],
+    [{ vat_rate: "1.0000000000000001" }, 0.01, -0.73, -73.23],
   ] as const)("keeps expressed legacy VAT and monetary results (%j)", async (rates, rate, vat, total) => {
     const { result, persisted } = await priceLockedSource(rates);
     expect(result).toMatchObject({ status: "success", settlementType: "credit_invoice", subtotalSekExVat: -72.5, vatSek: vat, totalSekIncVat: total });
