@@ -5,15 +5,22 @@
 // Databasens projektion (periodic_reason_projection_v1) avgör utfallet: ett aktivt uppdrag ger
 // kvalificerad E66, ett avslaget (ended/revoked) ger UTILTS-ERR E50. Ingen ny motor.
 // Ombearbetningen kastar aldrig: uppdragsbeslutet är redan sparat när den körs.
+// Samtidighet: varje hållen E66 bearbetas bara under ett per-meddelande-claim (befintliga
+// automation_locks, nyckel per bolag och meddelande). Under claimet läses meddelandet om och
+// bearbetas bara om det fortfarande hålls; så ger två samtidiga beslut, eller ett beslut och en
+// manuell motorkörning, aldrig dubbel bearbetning eller dubbel UTILTS-ERR E50.
 
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { processEdielOperationalMessage } from '@/lib/ediel/operationalBridge'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
+import { AutomationAlreadyRunningError, acquireAutomationLock, releaseAutomationLock } from '@/lib/automation/locks'
 
 export const DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE = 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL'
 const PAGE_SIZE = 200
 // Övre gräns för antal sidor per beslut. Nås gränsen rapporteras 'incomplete', aldrig 'done'.
 const MAX_PAGES = 50
+// Claimets livslängd; en avbruten körning släpper meddelandet senast då.
+const CLAIM_TTL_SECONDS = 900
 
 export type HeldDgiAssignment = {
   readonly id: string
@@ -48,6 +55,36 @@ type Chain = {
 
 const time = (v: unknown) => (typeof v === 'string' ? Date.parse(v) : NaN)
 
+/** Bolagsbunden claim-nyckel för en hållen DGI-E66. */
+export function heldDgiE66ClaimKey(companyId: string, messageId: string): string {
+  return `ediel:held-dgi-e66:${companyId}:${messageId}`
+}
+
+/**
+ * Kör `run` under meddelandets claim. Hålls claimet redan (annat beslut eller motorkörning)
+ * returneras { claimed: false } utan att `run` körs. Andra fel vid claim kastas.
+ */
+export async function withHeldDgiE66Claim<T>(input: { companyId: string; messageId: string; run: () => Promise<T> }): Promise<{ claimed: true; value: T } | { claimed: false }> {
+  let lock: { lockKey: string; lockToken: string }
+  try {
+    lock = await acquireAutomationLock({ lockKey: heldDgiE66ClaimKey(input.companyId, input.messageId), companyId: input.companyId,
+      ttlSeconds: CLAIM_TTL_SECONDS, metadata: { kind: 'held_dgi_e66_reprocess', edielMessageId: input.messageId } })
+  } catch (cause) {
+    if (cause instanceof AutomationAlreadyRunningError) return { claimed: false }
+    throw cause
+  }
+  try {
+    return { claimed: true, value: await input.run() }
+  } finally {
+    await releaseAutomationLock(lock).catch(() => console.error('[held-dgi-e66] claim_release_failed', { companyId: input.companyId }))
+  }
+}
+
+/** Om meddelandet hålls i väntan på uppdragets godkännande (M-06). */
+export function isHeldDgiE66PendingApproval(message: { readonly validation_report?: unknown }): boolean {
+  return heldForPendingApproval(message as HeldMessage)
+}
+
 function heldForPendingApproval(message: HeldMessage): boolean {
   const issues = (message.validation_report as { utiltsRuntime?: { validation?: { issues?: unknown } } } | null)?.utiltsRuntime?.validation?.issues
   return Array.isArray(issues) && issues.some((i) => (i as { code?: unknown } | null)?.code === DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE)
@@ -70,22 +107,31 @@ export function heldDgiE66CoveredByAssignment(message: HeldMessage, assignment: 
   })
 }
 
-export type HeldDgiReprocessResult = { readonly status: 'done' | 'incomplete' | 'skipped' | 'failed'; readonly reprocessed: readonly string[]; readonly failed: readonly string[] }
+export type HeldDgiReprocessResult = {
+  readonly status: 'done' | 'incomplete' | 'skipped' | 'failed'
+  readonly reprocessed: readonly string[]
+  readonly failed: readonly string[]
+  /** Claimet hölls av en annan samtidig körning, som bearbetar meddelandet. */
+  readonly claimedElsewhere: readonly string[]
+  /** Under claimet visade sig meddelandet redan vara bearbetat (inte längre hållet). */
+  readonly alreadySettled: readonly string[]
+}
 
 /** Bearbetar om hållna DGI-E66 efter godkännande eller avslag av uppdraget. Kastar aldrig. */
 export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
   companyId: string; actorUserId: string; assignmentId: string; decision: 'approved' | 'rejected'
 }): Promise<HeldDgiReprocessResult> {
-  const reprocessed: string[] = [], failed: string[] = []
+  const reprocessed: string[] = [], failed: string[] = [], claimedElsewhere: string[] = [], alreadySettled: string[] = []
+  const result = (status: HeldDgiReprocessResult['status']): HeldDgiReprocessResult => ({ status, reprocessed, failed, claimedElsewhere, alreadySettled })
   try {
     const db = tenantDb(input.companyId)
     const { data: row, error } = await (db.from('ediel_service_assignments')
       .select('id,company_id,environment,status,object_ids,data_start,data_end') as Chain)
       .eq('id', input.assignmentId).maybeSingle()
     const assignment = row as HeldDgiAssignment | null
-    if (error || !assignment || assignment.company_id !== input.companyId) return { status: 'failed', reprocessed, failed }
+    if (error || !assignment || assignment.company_id !== input.companyId) return result('failed')
     // Ett godkännande kräver aktivt uppdrag; ett avslag ett uppdrag som inte längre väntar eller gäller.
-    if (input.decision === 'approved' ? assignment.status !== 'active' : !['ended', 'revoked'].includes(assignment.status)) return { status: 'skipped', reprocessed, failed }
+    if (input.decision === 'approved' ? assignment.status !== 'active' : !['ended', 'revoked'].includes(assignment.status)) return result('skipped')
     // Nyckelmängdssidor på (created_at, id) så att täckta E66 bortom första sidan också bearbetas om.
     let cursor: { created_at: string; id: string } | null = null
     let exhausted = false
@@ -97,12 +143,23 @@ export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
         .contains('validation_report', { utiltsRuntime: { validation: { issues: [{ code: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE }] } } })
       if (cursor) query = query.or(`created_at.gt."${cursor.created_at}",and(created_at.eq."${cursor.created_at}",id.gt.${cursor.id})`)
       const { data, error: readError } = await query.order('created_at', { ascending: true }).order('id', { ascending: true }).limit(PAGE_SIZE)
-      if (readError || !Array.isArray(data)) return { status: 'failed', reprocessed, failed }
+      if (readError || !Array.isArray(data)) return result('failed')
       const rows = data as HeldMessage[]
       for (const message of rows.filter((m) => heldDgiE66CoveredByAssignment(m, assignment))) {
         try {
-          await processEdielOperationalMessage({ actorUserId: input.actorUserId, edielMessageId: message.id })
-          reprocessed.push(message.id)
+          const claim = await withHeldDgiE66Claim({ companyId: input.companyId, messageId: message.id, run: async () => {
+            // Läs om under claimet: en tidigare körning kan redan ha bearbetat meddelandet.
+            const { data: current, error: currentError } = await (db.from('ediel_messages')
+              .select('id,company_id,environment,created_at,parsed_payload,validation_report') as Chain)
+              .eq('id', message.id).maybeSingle()
+            if (currentError) throw new Error('held_dgi_e66_reread_failed')
+            if (!current || !heldDgiE66CoveredByAssignment(current as HeldMessage, assignment)) return 'settled' as const
+            await processEdielOperationalMessage({ actorUserId: input.actorUserId, edielMessageId: message.id })
+            return 'processed' as const
+          } })
+          if (!claim.claimed) claimedElsewhere.push(message.id)
+          else if (claim.value === 'processed') reprocessed.push(message.id)
+          else alreadySettled.push(message.id)
         } catch (cause) {
           failed.push(message.id)
           await createEdielMessageEvent({ actorUserId: input.actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'warning',
@@ -112,13 +169,13 @@ export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
       }
       if (rows.length < PAGE_SIZE) { exhausted = true; break }
       const last = rows[rows.length - 1]
-      if (typeof last.created_at !== 'string' || !last.created_at) return { status: 'failed', reprocessed, failed }
+      if (typeof last.created_at !== 'string' || !last.created_at) return result('failed')
       cursor = { created_at: last.created_at, id: last.id }
     }
-    if (failed.length) return { status: 'failed', reprocessed, failed }
-    if (!exhausted) return { status: 'incomplete', reprocessed, failed }
-    return { status: 'done', reprocessed, failed }
+    if (failed.length) return result('failed')
+    if (!exhausted) return result('incomplete')
+    return result('done')
   } catch {
-    return { status: 'failed', reprocessed, failed }
+    return result('failed')
   }
 }

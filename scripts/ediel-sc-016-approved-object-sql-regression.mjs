@@ -133,7 +133,7 @@ export default async function probe({db,id,incoming,permission}){
   './z18Trigger':{createZ18TerminationTask:()=>{throw Error('unexpected Z18 termination task')}},
   // M-06: ombearbetning av hållna DGI-E66 efter uppdragsbeslut. SC-016 har inga hållna E66;
   // porten är ett avgränsat nej-svar som inte ändrar kommandots utfall.
-  './heldDgiE66Reprocess':{reprocessHeldDgiE66AfterAssignmentDecision:async()=>({status:'skipped',reprocessed:[],failed:[]})},
+  './heldDgiE66Reprocess':{reprocessHeldDgiE66AfterAssignmentDecision:async()=>({status:'skipped',reprocessed:[],failed:[],claimedElsewhere:[],alreadySettled:[]})},
  }).executeEdielServiceAdministration
  const message=(await db.query('SELECT * FROM ediel_messages WHERE id=$1',[sid])).rows[0]
  let first,committed

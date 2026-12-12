@@ -2,15 +2,41 @@
 // När ett hållet DGI-uppdrag godkänns eller avslås bearbetas hållna E66 för samma bolag,
 // miljö och täckning om genom den befintliga motorn (processEdielOperationalMessage).
 // Projektionen i databasen avgör utfallet: aktivt uppdrag ger kvalificerad E66, avslaget ger E50.
+// Varje meddelande bearbetas bara under sitt per-meddelande-claim (automation_locks), så samtidiga
+// körningar aldrig dubblerar E50.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
   actor: vi.fn(), rpc: vi.fn(), process: vi.fn(), event: vi.fn(),
   tables: { ediel_service_assignments: [] as Record<string, unknown>[], ediel_messages: [] as Record<string, unknown>[] },
   reads: [] as Array<{ table: string; ops: unknown[][] }>,
+  // automation_locks enligt gridex_acquire_automation_lock: insert ... on conflict (lock_key) do nothing.
+  locks: new Map<string, { token: unknown; companyId: unknown }>(),
+  lockCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
+  onAcquire: null as null | ((key: string) => void),
+  afterQueue: [] as Array<() => unknown>,
+  afterThrows: false,
 }))
+vi.mock('next/server', () => ({ after: (task: () => unknown) => { if (io.afterThrows) throw new Error('after_outside_request_scope'); io.afterQueue.push(task) } }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
-  rpc: io.rpc,
+  rpc: async (name: string, args: Record<string, unknown>) => {
+    if (name === 'gridex_acquire_automation_lock') {
+      io.lockCalls.push({ name, args })
+      const key = String(args.p_lock_key)
+      if (io.locks.has(key)) return { data: false, error: null }
+      io.locks.set(key, { token: args.p_lock_token, companyId: args.p_company_id })
+      io.onAcquire?.(key)
+      return { data: true, error: null }
+    }
+    if (name === 'gridex_release_automation_lock') {
+      io.lockCalls.push({ name, args })
+      const key = String(args.p_lock_key)
+      const held = io.locks.get(key)?.token === args.p_lock_token
+      if (held) io.locks.delete(key)
+      return { data: held, error: null }
+    }
+    return io.rpc(name, args)
+  },
   from: (table: keyof typeof io.tables) => {
     const ops: unknown[][] = []
     io.reads.push({ table, ops })
@@ -44,7 +70,7 @@ vi.mock('@/lib/ediel/operationalBridge', () => ({ processEdielOperationalMessage
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.event }))
 
 import { executeEdielServiceAdministration } from '@/lib/ediel/services/administration'
-import { heldDgiE66CoveredByAssignment, reprocessHeldDgiE66AfterAssignmentDecision } from '@/lib/ediel/services/heldDgiE66Reprocess'
+import { heldDgiE66ClaimKey, heldDgiE66CoveredByAssignment, reprocessHeldDgiE66AfterAssignmentDecision, withHeldDgiE66Claim } from '@/lib/ediel/services/heldDgiE66Reprocess'
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const own = { companyId: uid(1), actorUserId: uid(2) }
@@ -58,9 +84,25 @@ const held = (id: number, patch: Record<string, unknown> = {}, point = '73599999
     transactions: [{ meterPointId: point, deliveryPeriodStart: start, deliveryPeriodEnd: '2026-02-02T00:00:00Z' }] } },
   ...patch })
 
+/** Kör det som schemalagts efter svaret (next/server after). */
+async function flushAfter() {
+  while (io.afterQueue.length) await io.afterQueue.shift()!()
+}
+const listReads = () => io.reads.filter((r) => r.table === 'ediel_messages' && r.ops.some(([op]) => op === 'limit'))
+/** Motorn besvarar E66 och skriver om valideringsrapporten: meddelandet hålls inte längre. */
+function settle(messageId: string) {
+  const row = io.tables.ediel_messages.find((m) => m.id === messageId)!
+  row.validation_report = { utiltsRuntime: { validation: { issues: [{ code: 'UTILTS_DGI_PERIOD_NOT_ASSIGNED' }] } } }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   io.reads = []
+  io.locks.clear()
+  io.lockCalls = []
+  io.onAcquire = null
+  io.afterQueue = []
+  io.afterThrows = false
   io.actor.mockResolvedValue(undefined)
   io.process.mockResolvedValue({ processed: true })
   io.event.mockResolvedValue(undefined)
@@ -81,6 +123,7 @@ const approve = { action: 'approve_assignment', commandId: uid(3), assignmentId,
 describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
   it('godkänt uppdrag bearbetar om bara hållna E66 i samma bolag, miljö och täckning', async () => {
     await expect(executeEdielServiceAdministration({ ...own, command: approve })).resolves.toMatchObject({ status: 'approved_waiting_permission' })
+    await flushAfter()
     expect(io.process.mock.calls.map(([p]) => p)).toEqual([{ actorUserId: own.actorUserId, edielMessageId: uid(10) }])
     const read = io.reads.find((r) => r.table === 'ediel_messages')!
     expect(read.ops).toContainEqual(['eq', 'company_id', own.companyId])
@@ -91,6 +134,7 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
   it('avslaget uppdrag (end_assignment) bearbetar om samma E66 så att projektionen ger UTILTS-ERR E50', async () => {
     io.tables.ediel_service_assignments = [assignment({ status: 'ended' })]
     await executeEdielServiceAdministration({ ...own, command: { action: 'end_assignment', assignmentId, expectedVersion: 1 } })
+    await flushAfter()
     expect(io.process.mock.calls.map(([p]) => p.edielMessageId)).toEqual([uid(10)])
   })
 
@@ -98,6 +142,7 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     io.rpc.mockResolvedValue({ data: { status: 'held', missing: ['x'] }, error: null })
     io.tables.ediel_service_assignments = [assignment({ status: 'held' })]
     await executeEdielServiceAdministration({ ...own, command: approve })
+    expect(io.afterQueue).toHaveLength(0)
     expect(io.process).not.toHaveBeenCalled()
   })
 
@@ -105,6 +150,7 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     io.rpc.mockResolvedValue({ data: { status: 'pending' }, error: null })
     await executeEdielServiceAdministration({ ...own, command: { action: 'stage_evidence', commandId: uid(3), assignmentId, expectedVersion: 1,
       fields: { kind: 'end_user_contract', source_reference: 'SYNTHETIC', source_sha256: 'a'.repeat(64), source_version: 'f', valid_from: '2026-01-01T00:00:00Z', valid_to: null } } })
+    expect(io.afterQueue).toHaveLength(0)
     expect(io.process).not.toHaveBeenCalled()
   })
 
@@ -112,7 +158,10 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     io.tables.ediel_messages = [held(10), held(16)]
     io.process.mockRejectedValueOnce(new Error('engine_down'))
     await expect(executeEdielServiceAdministration({ ...own, command: approve })).resolves.toMatchObject({ status: 'approved_waiting_permission' })
+    await flushAfter()
     expect(io.process).toHaveBeenCalledTimes(2)
+    // Claimet släpps även när bearbetningen misslyckas.
+    expect(io.locks.size).toBe(0)
   })
 
   it('täckningen kräver bolag, miljö, objekt och period', () => {
@@ -131,8 +180,8 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     io.tables.ediel_messages = Array.from({ length: 450 }, (_, n) => held(1000 + n, { created_at: stamp(n) }, '735999999999999999'))
     io.tables.ediel_messages.push(held(5000, { created_at: stamp(199) }), held(5001, { created_at: stamp(420) }))
     const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })
-    expect(result).toEqual({ status: 'done', reprocessed: [uid(5000), uid(5001)], failed: [] })
-    expect(io.reads.filter((r) => r.table === 'ediel_messages')).toHaveLength(3)
+    expect(result).toEqual({ status: 'done', reprocessed: [uid(5000), uid(5001)], failed: [], claimedElsewhere: [], alreadySettled: [] })
+    expect(listReads()).toHaveLength(3)
     for (const read of io.reads.filter((r) => r.table === 'ediel_messages')) expect(read.ops).toContainEqual(['eq', 'company_id', own.companyId])
   })
 
@@ -141,6 +190,72 @@ describe('M-06: hållna DGI-E66 efter beslut om uppdraget', () => {
     io.tables.ediel_messages = Array.from({ length: 200 * 50 + 1 }, (_, n) => held(100000 + n, { created_at: stamp(n) }, '735999999999999999'))
     const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })
     expect(result.status).toBe('incomplete')
-    expect(io.reads.filter((r) => r.table === 'ediel_messages')).toHaveLength(50)
+    expect(listReads()).toHaveLength(50)
+  })
+
+  it('två samtidiga beslut bearbetar samma hållna E66 exakt en gång (en E50)', async () => {
+    io.tables.ediel_service_assignments = [assignment({ status: 'ended' })]
+    let release!: () => void
+    const gate = new Promise<void>((done) => { release = done })
+    const e50: string[] = []
+    io.process.mockImplementation(async ({ edielMessageId }: { edielMessageId: string }) => {
+      await gate
+      e50.push(edielMessageId)
+      settle(edielMessageId)
+      return { processed: true }
+    })
+    const decide = () => reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'rejected' })
+    const first = decide(), second = decide()
+    await new Promise((done) => setTimeout(done, 0))
+    release()
+    const results = await Promise.all([first, second])
+    expect(e50).toEqual([uid(10)])
+    expect(io.process).toHaveBeenCalledTimes(1)
+    expect(results.flatMap((r) => r.reprocessed)).toEqual([uid(10)])
+    expect(results.flatMap((r) => r.claimedElsewhere)).toEqual([uid(10)])
+    expect(results.map((r) => r.status)).toEqual(['done', 'done'])
+    // Claimet är bolagsbundet och släpps efteråt.
+    const acquired = io.lockCalls.filter((c) => c.name === 'gridex_acquire_automation_lock')
+    expect(acquired.map((c) => [c.args.p_lock_key, c.args.p_company_id])).toEqual([
+      [heldDgiE66ClaimKey(own.companyId, uid(10)), own.companyId], [heldDgiE66ClaimKey(own.companyId, uid(10)), own.companyId]])
+    expect(io.locks.size).toBe(0)
+    // Ett senare beslut hittar inget kvar att bearbeta.
+    await expect(decide()).resolves.toMatchObject({ status: 'done', reprocessed: [], claimedElsewhere: [], alreadySettled: [] })
+    expect(io.process).toHaveBeenCalledTimes(1)
+  })
+
+  it('bearbetades E66 strax före claimet bearbetas den inte igen', async () => {
+    // En annan körning hann besvara E66 mellan listningen och claimet.
+    io.onAcquire = (key) => { if (key === heldDgiE66ClaimKey(own.companyId, uid(10))) settle(uid(10)) }
+    const result = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })
+    expect(result).toEqual({ status: 'done', reprocessed: [], failed: [], claimedElsewhere: [], alreadySettled: [uid(10)] })
+    expect(io.process).not.toHaveBeenCalled()
+    const reread = io.reads.filter((r) => r.table === 'ediel_messages' && r.ops.some(([op, k]) => op === 'eq' && k === 'id'))
+    expect(reread).toHaveLength(1)
+    expect(reread[0].ops).toContainEqual(['eq', 'company_id', own.companyId])
+  })
+
+  it('en pågående motorkörning under claimet hindrar beslutet från att bearbeta samma E66', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((done) => { release = done })
+    const engine = withHeldDgiE66Claim({ companyId: own.companyId, messageId: uid(10), run: async () => { await gate; settle(uid(10)); return 'engine' } })
+    await new Promise((done) => setTimeout(done, 0))
+    const decision = await reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })
+    expect(decision).toMatchObject({ status: 'done', reprocessed: [], claimedElsewhere: [uid(10)] })
+    expect(io.process).not.toHaveBeenCalled()
+    release()
+    await expect(engine).resolves.toEqual({ claimed: true, value: 'engine' })
+    expect(io.locks.size).toBe(0)
+  })
+
+  it('claimet för ett meddelande i ett bolag hindrar inte samma meddelande-id i ett annat bolag', async () => {
+    expect(heldDgiE66ClaimKey(own.companyId, uid(10))).not.toBe(heldDgiE66ClaimKey(uid(99), uid(10)))
+    let release!: () => void
+    const gate = new Promise<void>((done) => { release = done })
+    const foreign = withHeldDgiE66Claim({ companyId: uid(99), messageId: uid(10), run: () => gate })
+    await new Promise((done) => setTimeout(done, 0))
+    await expect(reprocessHeldDgiE66AfterAssignmentDecision({ ...own, assignmentId, decision: 'approved' })).resolves.toMatchObject({ reprocessed: [uid(10)], claimedElsewhere: [] })
+    release()
+    await foreign
   })
 })
