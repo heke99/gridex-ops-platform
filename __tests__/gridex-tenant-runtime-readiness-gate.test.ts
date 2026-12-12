@@ -10,7 +10,7 @@ const scriptUrl = pathToFileURL(path.resolve(root, 'scripts/gridex-tenant-runtim
 const fakeUrl = pathToFileURL(path.resolve(root, '__tests__/fixtures/gridex-tenant-runtime-fake-postgrest.mjs')).href
 const stagingRef = 'abcdefghijklmnopqrst'
 
-function run(mode: 'fresh' | 'ready' | 'missing-admin-core' | 'extra-optional') {
+function run(mode: 'fresh' | 'ready' | 'missing-admin-core' | 'extra-optional' | 'paused-invitation-unavailable' | 'paused-job-written' | 'paused-outbox-written') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gridex-runtime-e2e-'))
   const callLog = path.join(dir, 'calls.ndjson')
   const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `await import(${JSON.stringify(scriptUrl)})`], {
@@ -41,6 +41,7 @@ it('proves readiness-gated activation of a fresh tenant instead of requiring it 
   expect(result.stderr).toBe('')
   expect(result.status).toBe(0)
   expect(result.stdout).toContain('PASS readiness gate refuses activating unprepared tenant A')
+  expect(result.stdout).toContain('PASS paused tenant rejects new writes')
   expect(result.stdout).toContain('PASS paused unprepared tenant A cannot bypass readiness by resuming')
   expect(result.stdout).toContain('PASS close tenant A terminally')
   expect(result.stdout).toContain('Gridex runtime tenant E2E passed')
@@ -48,6 +49,28 @@ it('proves readiness-gated activation of a fresh tenant instead of requiring it 
     .filter((call) => call.path.endsWith('/canonical_transition_tenant_lifecycle'))
     .map((call) => call.body.p_target_status)
   expect(targets).toEqual(['active', 'paused', 'active', 'closed', 'active', 'pending_deletion', 'deleted_test_only'])
+  const commands = result.calls.filter((call) => call.path.endsWith('/canonical_create_tenant_invitation'))
+  expect(commands).toHaveLength(3)
+  expect(commands.every((call) => call.body.p_command.staff_operation === 'invite' && call.body.p_command.channel === 'ops')).toBe(true)
+  const readbacks = result.calls.filter((call) => ['/rest/v1/company_invitations', '/rest/v1/company_provisioning_jobs', '/rest/v1/canonical_event_outbox'].includes(call.path))
+  const paused = commands[2].body.p_command
+  expect(readbacks.map((call) => [call.path, call.query.company_id, call.query.idempotency_key])).toEqual([
+    ['/rest/v1/company_invitations', `eq.${paused.company_id}`, `eq.${paused.idempotency_key}`],
+    ['/rest/v1/company_provisioning_jobs', `eq.${paused.company_id}`, `eq.${paused.idempotency_key}`],
+    ['/rest/v1/canonical_event_outbox', `eq.${paused.company_id}`, `eq.${paused.idempotency_key}`],
+  ])
+})
+
+it.each([
+  ['paused-invitation-unavailable', 'canonical OPS refusal (HTTP 503)'],
+  ['paused-job-written', 'Paused invitation refusal left a write'],
+  ['paused-outbox-written', 'Paused invitation refusal left a write'],
+] as const)('fails the complete scenario when %s prevents confirmed refusal', (mode, message) => {
+  const result = run(mode)
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain(message)
+  expect(result.stderr).not.toContain('synthetic-private-rpc-detail')
+  expect(result.stdout).not.toContain('PASS paused tenant rejects new writes')
 })
 
 it('fails when the readiness gate does not refuse activation of an unprepared tenant', () => {
