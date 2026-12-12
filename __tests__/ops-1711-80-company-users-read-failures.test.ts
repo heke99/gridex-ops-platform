@@ -6,6 +6,16 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({ users: vi.fn(), clients: vi.fn(), formClients: [] as unknown[][] }))
+vi.mock('@/lib/supabase/server', () => {
+  const result = { data: { id: 'co-1', status: 'active', is_active: true }, error: null }
+  const query = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    retry: vi.fn().mockReturnThis(),
+    maybeSingle: async () => result,
+  }
+  return { createSupabaseServerClient: async () => ({ from: () => query }) }
+})
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({ email: 'admin@example.invalid' }) }))
 vi.mock('@/lib/tenant/governance', () => ({
   getCompanyById: async () => ({ id: 'co-1', name: 'Bolaget', status: 'active', org_number: null }),

@@ -3,6 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { COMPANY_USER_ROLE_OPTIONS } from '@/lib/tenant/companyUserRoles'
 
+const availability = vi.hoisted(() => ({
+  sessionClient: vi.fn(),
+  from: vi.fn(),
+  select: vi.fn(),
+  eq: vi.fn(),
+  retry: vi.fn(),
+  maybeSingle: vi.fn(),
+}))
+
 const fixture = vi.hoisted(() => ({
   guard: vi.fn(),
   getCompany: vi.fn(),
@@ -15,6 +24,7 @@ const fixture = vi.hoisted(() => ({
   ],
 }))
 
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: availability.sessionClient }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: fixture.guard }))
 vi.mock('@/lib/tenant/governance', () => ({
   getCompanyById: fixture.getCompany,
@@ -24,7 +34,7 @@ vi.mock('@/lib/tenant/governance', () => ({
 }))
 vi.mock('@/lib/auth/externalStaffEnrollmentAdmin', () => ({ externalStaffEnrollmentAdmin: { listClients: async () => [] } }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
-vi.mock('@/components/admin/companies/ExternalStaffEnrollmentForm', () => ({ default: () => null }))
+vi.mock('@/components/admin/companies/ExternalStaffEnrollmentForm', () => ({ default: () => createElement('div', null, 'Personalportalens befintliga formulär') }))
 vi.mock('@/app/admin/companies/actions', () => ({
   inviteCompanyUserAction: fixture.actions.invite,
   removeUserFromCompanyAction: fixture.actions.remove,
@@ -46,7 +56,81 @@ async function renderUsers() {
 beforeEach(() => {
   fixture.guard.mockReset().mockResolvedValue({ email: 'admin@example.invalid' })
   fixture.getCompany.mockReset().mockResolvedValue({ id: 'synthetic-company', name: 'Syntetiskt bolag', status: 'active' })
+  availability.sessionClient.mockReset().mockResolvedValue({ from: availability.from })
+  availability.from.mockReset().mockReturnValue({ select: availability.select })
+  availability.select.mockReset().mockReturnValue({ eq: availability.eq })
+  availability.eq.mockReset().mockReturnValue({ retry: availability.retry })
+  availability.retry.mockReset().mockReturnValue({ maybeSingle: availability.maybeSingle })
+  availability.maybeSingle.mockReset().mockResolvedValue({
+    data: { id: 'synthetic-company', status: 'active', is_active: true },
+    error: null,
+  })
   Object.values(fixture.actions).forEach(action => action.mockClear())
+})
+
+describe('ordinary OPS invitation availability', () => {
+  it.each(['active', 'onboarding'])('keeps the standard invitation form for %s with the active flag', async (status) => {
+    availability.maybeSingle.mockResolvedValueOnce({ data: { id: 'synthetic-company', status, is_active: true }, error: null })
+    const html = await renderUsers()
+    expect(html).toContain('Lägg till')
+    expect(html).toContain('name="company_id" value="synthetic-company"')
+    expect(html).not.toContain('Nya inbjudningar är blockerade')
+    expect(availability.sessionClient).toHaveBeenCalledOnce()
+    expect(availability.from).toHaveBeenCalledExactlyOnceWith('companies')
+    expect(availability.select).toHaveBeenCalledExactlyOnceWith('id,status,is_active')
+    expect(availability.eq).toHaveBeenCalledExactlyOnceWith('id', 'synthetic-company')
+    expect(availability.retry).toHaveBeenCalledExactlyOnceWith(false)
+    expect(fixture.actions.invite).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['paused', false],
+    ['paused', true],
+    ['onboarding', false],
+    ['suspended', false],
+  ])('explains a verified unavailable invitation for %s with active=%s', async (status, active) => {
+    availability.maybeSingle.mockResolvedValueOnce({ data: { id: 'synthetic-company', status, is_active: active }, error: null })
+    const html = await renderUsers()
+    expect(html).not.toContain('Lägg till')
+    expect(html).not.toContain('aria-label="E-post för inbjudan"')
+    expect(html).toContain('Nya inbjudningar är blockerade medan bolaget inte är i drift.')
+    expect(html).toContain('Personalportalens befintliga formulär')
+    expect(html).toContain('alpha@example.invalid')
+    expect(fixture.actions.invite).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { data: null, error: null },
+    { data: { id: 'synthetic-company', status: 'active', is_active: null }, error: null },
+    { data: null, error: { message: 'Syntetisk databasdetalj' } },
+    { data: { id: 'another-company', status: 'active', is_active: true }, error: null },
+  ])('shows a retry and keeps the member list when availability cannot be verified', async (result) => {
+    availability.maybeSingle.mockResolvedValueOnce(result)
+    const html = await renderUsers()
+    expect(html).toContain('Bolagets status för inbjudningar kunde inte kontrolleras.')
+    expect(html).toContain('href="/admin/companies/synthetic-company/users"')
+    expect(html).not.toContain('Syntetisk databasdetalj')
+    expect(html).not.toContain('Lägg till')
+    expect(html).toContain('alpha@example.invalid')
+  })
+
+  it('keeps the existing lists available when the status transport throws', async () => {
+    availability.maybeSingle.mockRejectedValueOnce(new Error('Syntetiskt transportfel'))
+    const html = await renderUsers()
+    expect(html).toContain('Bolagets status för inbjudningar kunde inte kontrolleras.')
+    expect(html).not.toContain('Lägg till')
+    expect(html).toContain('Personalportalens befintliga formulär')
+    expect(html).toContain('alpha@example.invalid')
+  })
+
+  it('keeps the authorization check ahead of any invitation availability lookup', async () => {
+    const refusal = new Error('Syntetiskt behörighetsavslag')
+    fixture.guard.mockRejectedValueOnce(refusal)
+    await expect(renderUsers()).rejects.toBe(refusal)
+    expect(fixture.getCompany).not.toHaveBeenCalled()
+    expect(availability.sessionClient).not.toHaveBeenCalled()
+    expect(availability.from).not.toHaveBeenCalled()
+  })
 })
 
 describe('company invitation and user role control labels', () => {
