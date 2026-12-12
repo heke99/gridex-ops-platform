@@ -82,7 +82,7 @@ jobs:
         run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" node scripts/gridex-ci-ordinary-unit-receipt.cjs
       - name: Upload ordinary unit evidence
         if: ${{ always() && steps.ordinary-unit-tests.outcome != 'skipped' && steps.ordinary-unit-tests.outcome != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-ordinary-unit-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/ordinary-unit/*.json
@@ -565,7 +565,7 @@ jobs:
           rm -f "$RUNNER_TEMP/e035-native-sensitive.json" "$RUNNER_TEMP/e035-native-status.json" "$RUNNER_TEMP/ediel-case-browser-fixture.json" "$RUNNER_TEMP/ediel-requested-change-browser-fixture.json" "$RUNNER_TEMP/ediel-regulated-supply-browser-fixture.json" "$RUNNER_TEMP/ediel-bilateral-customer-browser-fixture.json" "$RUNNER_TEMP/ediel-bilateral-prodat-browser-fixture.json" "$RUNNER_TEMP/ediel-ai-purpose-browser-fixture.json" "$RUNNER_TEMP/ediel-record-retention-browser-fixture.json" "$RUNNER_TEMP/ediel-business-incident-browser-fixture.json" "$RUNNER_TEMP/ediel-blob-retention-browser-fixture.json" "$RUNNER_TEMP/ediel-process-retention-browser-fixture.json" "$RUNNER_TEMP/ediel-finance-retention-browser-fixture.json" "$RUNNER_TEMP/ediel-decision-retention-browser-fixture.json"
       - name: Upload clean-replay evidence
         if: ${{ always() && steps.redact_clean_evidence.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-rem-002-clean-replay
           path: |
@@ -704,7 +704,7 @@ jobs:
           fi
       - name: Upload authentic upgrade evidence
         if: ${{ always() && steps.redact_upgrade_evidence.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-rem-002-upgrade-replay
           path: |

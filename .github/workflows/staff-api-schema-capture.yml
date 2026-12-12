@@ -1158,7 +1158,7 @@ jobs:
           PY_CAPTURE_DIAGNOSTIC
       - name: Upload capture-only artifacts
         if: always() && steps.capture_turn.outputs.pending == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: staff-schema-capture-${{ github.event.pull_request.head.sha }}
           if-no-files-found: warn
