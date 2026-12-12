@@ -241,7 +241,7 @@ export default async function CompaniesPage({
           <div className="min-w-0 space-y-4">
             <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
               <h2 className="text-lg font-semibold text-slate-950">Registrerade bolag</h2>
-              <p className="mt-1 text-sm text-slate-700">Lifecycle-knappar visas bara när övergången faktiskt är tillåten. Terminalt stängda bolag kan inte återaktiveras av misstag.</p>
+              <p className="mt-1 text-sm text-slate-700">Tillgängliga åtgärder beror på bolagets status. Vid aktivering kontrolleras bolagets aktuella aktiveringskrav.</p>
             </div>
 
             {companies.length === 0 ? (
@@ -335,6 +335,11 @@ export default async function CompaniesPage({
                         ) : (
                           <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="paused" label="Pausa tillfälligt" reasonPlaceholder="Anledning till paus" />
+                            {company.status !== 'active' && canTransitionCompanyStatus(company.status, 'active') ? (
+                              <Link href={`/admin/platform/companies/${company.id}/activation`} prefetch={false} className="rounded-2xl border border-slate-200 bg-white p-3 text-xs font-semibold text-emerald-800 underline">
+                                Kontrollera aktiveringsberedskap
+                              </Link>
+                            ) : null}
                             <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="active" label="Återaktivera" reasonPlaceholder="Anledning, valfritt" />
                             <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="suspended" label="Stäng av" reasonPlaceholder="Anledning till avstängning" danger />
                             <GovernanceActionForm companyId={company.id} currentStatus={company.status} status="closed" label="Stäng permanent" reasonPlaceholder="Obligatorisk stängningsorsak" danger />
