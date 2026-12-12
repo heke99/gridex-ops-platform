@@ -1749,12 +1749,12 @@
     "app/admin/whitelabel/portfolio/export/route.ts:24#if (!tenants.some((row) => row.companyId === companyId)) {",
     "lib/analytics/customerPortfolio.ts:151#const { data, error } = await supabase.rpc('gridex_whitelabe"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/two-tenant-whitelabel-portfolio-export.test.ts"
    ],
    "risk": "critical",
-   "note": "Route-level: B platform admin naming an A company gets 404 before any portfolio RPC; naming platform A is refused by the (simulated) membership-checked overview RPC."
+   "note": "App-level binding; SQL simulated at RPC boundary. Route-level: B platform admin naming an A company gets 404 before any portfolio RPC; naming platform A is refused by the (simulated) membership-checked overview RPC."
   },
   {
    "id": "ADM-10",
@@ -2055,12 +2055,12 @@
     "app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:7#const artifactId=artifactSelector.parse((await params).artif"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/two-tenant-ediel-source-downloads.test.ts"
    ],
    "risk": "high",
-   "note": "Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
+   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-15",
@@ -2092,12 +2092,12 @@
     "app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:7#const artifactId=artifactSelector.parse((await params).artif"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/two-tenant-ediel-source-downloads.test.ts"
    ],
    "risk": "medium",
-   "note": "Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
+   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-17",
@@ -2129,12 +2129,12 @@
     "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:7#return requestedChangeHttp(['communication.read','customers.",
     "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:9#const result=await readRequestedChangeArtifactBytes({company"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/two-tenant-ediel-source-downloads.test.ts"
    ],
    "risk": "high",
-   "note": "Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
+   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-19",

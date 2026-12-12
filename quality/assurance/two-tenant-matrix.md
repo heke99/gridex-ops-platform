@@ -24,18 +24,18 @@ and requests tenant A ids. Existing cross-tenant proof is unit/PGlite-level (cit
   (including mocked loaders without an other-company fixture, and helper-level-only proofs).
 - **GAP**: no existing test asserts this combination.
 
-Totals: 109 rows; 54 COVERED, 27 PARTIAL, 28 GAP.
+Totals: 109 rows; 50 COVERED, 31 PARTIAL, 28 GAP.
 
 ## Highest-risk GAPs (recommended next PRs)
 
-Closed by two-tenant tests (#1410, #1411): ADM-09, ADM-16/17/18, INV-03, INV-11, DOC-01, CON-04, CUS-12/15/16,
-EDI-11, EDI-14/16/18, PAR-08, COM-02, AUD-03 (COVERED); ADM-13 and INV-09 are PARTIAL (app-level binding
+Closed by two-tenant tests (#1410, #1411): ADM-16/17/18, INV-03, INV-11, DOC-01, CON-04, CUS-12/15/16,
+EDI-11, PAR-08, COM-02, AUD-03 (COVERED); ADM-09, ADM-13, INV-09, EDI-14/16/18 are PARTIAL (app-level binding
 proven, native SQL simulated at the RPC boundary). AUD-03 caveat: tenant members see no `audit_logs` rows at all.
 
 Remaining:
 
 1. **ADM-06** – no two-tenant browser E2E (tenant B logged in, crawling tenant A ids).
-2. **ADM-13 / INV-09** – native SQL company checks need a PGlite/native test to reach COVERED.
+2. **ADM-09 / ADM-13 / INV-09 / EDI-14 / EDI-16 / EDI-18** – native SQL company checks need a PGlite/native test to reach COVERED.
 3. **EDI-15 / EDI-17 / EDI-19 / EDI-20** – source downloads with their own helpers (bilateral PRODAT, regulated
    supply, supply rescission, bilateral customer source); **EDI-02 / EDI-05** – Ediel list and delivery reports.
 4. **INV-15**, **CON-02 / INV-02 / DOC-03 / COM-05** (portal lists), **PAR-05 / PAR-06**, **ADM-10**.
@@ -187,11 +187,11 @@ Also step-2 scope: route handlers outside `app/api` (19 under `app/admin`/portal
 | EDI-11 | tenant_b_admin | export_download | api_route | `app/api/ediel/message-content-retention/[decisionId]/document/route.ts` / `gridex_ediel_retention.blob_decisions` | deny_403 | `app/api/ediel/message-content-retention/[decisionId]/document/route.ts:6` | COVERED | `__tests__/two-tenant-ediel-retention-document.test.ts` | high |
 | EDI-12 | tenant_b_admin | export_download | api_route | `app/api/ediel/signed-brp-declarations/[artifactId]/original/route.ts` / `gridex_brp_declaration_intake.artifacts` | deny_403 | `app/api/ediel/signed-brp-declarations/[artifactId]/original/route.ts:7`<br>`app/api/ediel/signed-brp-declarations/[artifactId]/original/route.ts:9` | PARTIAL | `__tests__/ediel-signed-brp-intake.test.ts` Foreign native read scope test calls readSignedBrpDeclaration without the original flag; HTTP original test is own-company only. | high |
 | EDI-13 | tenant_b_admin | export_download | api_route | `app/api/ediel/requested-customer-change-sources/[artifactId]/source/route.ts` / `gridex_requested_customer_changes.artifacts` | deny_403 | `app/api/ediel/requested-customer-change-sources/[artifactId]/source/route.ts:6` | PARTIAL | `__tests__/ediel-requested-customer-change-http.test.ts` | high |
-| EDI-14 | tenant_b_admin | export_download | api_route | `app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts` / `gridex_ai_purpose_sources.artifacts` | deny_403 | `app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:6`<br>`app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:7` | COVERED | `__tests__/two-tenant-ediel-source-downloads.test.ts` | high |
+| EDI-14 | tenant_b_admin | export_download | api_route | `app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts` / `gridex_ai_purpose_sources.artifacts` | deny_403 | `app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:6`<br>`app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:7` | PARTIAL | `__tests__/two-tenant-ediel-source-downloads.test.ts` | high |
 | EDI-15 | tenant_b_admin | export_download | api_route | `app/api/ediel/bilateral-prodat-sources/[artifactId]/source/route.ts` / `gridex_bilateral_prodat.artifacts` | deny_403 | `app/api/ediel/bilateral-prodat-sources/[artifactId]/source/route.ts:6`<br>`app/api/ediel/bilateral-prodat-sources/[artifactId]/source/route.ts:7` | GAP | — | high |
-| EDI-16 | tenant_b_admin | export_download | api_route | `app/api/ediel/network-registry-sources/[artifactId]/source/route.ts` / `gridex_network_registry_sources.artifacts` | deny_403 | `app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:6`<br>`app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:7` | COVERED | `__tests__/two-tenant-ediel-source-downloads.test.ts` | medium |
+| EDI-16 | tenant_b_admin | export_download | api_route | `app/api/ediel/network-registry-sources/[artifactId]/source/route.ts` / `gridex_network_registry_sources.artifacts` | deny_403 | `app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:6`<br>`app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:7` | PARTIAL | `__tests__/two-tenant-ediel-source-downloads.test.ts` | medium |
 | EDI-17 | tenant_b_admin | export_download | api_route | `app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts` / `gridex_regulated_supply.artifacts` | deny_403 | `app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts:6`<br>`app/api/ediel/regulated-supply-sources/[artifactId]/source/route.ts:7` | GAP | — | high |
-| EDI-18 | tenant_b_admin | export_download | api_route | `app/api/ediel/requested-change-sources/[artifactId]/source/route.ts` / `gridex_requested_changes.artifacts` | deny_403 | `app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:7`<br>`app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:9` | COVERED | `__tests__/two-tenant-ediel-source-downloads.test.ts` | high |
+| EDI-18 | tenant_b_admin | export_download | api_route | `app/api/ediel/requested-change-sources/[artifactId]/source/route.ts` / `gridex_requested_changes.artifacts` | deny_403 | `app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:7`<br>`app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:9` | PARTIAL | `__tests__/two-tenant-ediel-source-downloads.test.ts` | high |
 | EDI-19 | tenant_b_admin | export_download | api_route | `app/api/ediel/supply-rescission-sources/[artifactId]/source/route.ts` / `gridex_supply_rescission.artifacts` | deny_403 | `app/api/ediel/supply-rescission-sources/[artifactId]/source/route.ts:5` | GAP | — | high |
 | EDI-20 | tenant_b_admin | export_download | api_route | `app/api/ediel/customer-source-agreements/[artifactId]/source/route.ts` / `gridex_bilateral_customer_sources.artifacts` | deny_403 | `app/api/ediel/customer-source-agreements/[artifactId]/source/route.ts:6` | GAP | — ediel-bilateral-customer-source-http.test.ts has no foreign-tenant case. | high |
 
@@ -220,7 +220,7 @@ Also step-2 scope: route handlers outside `app/api` (19 under `app/admin`/portal
 | ADM-06 | tenant_b_admin | read_list | ui_route | `app/admin/layout.tsx` / `customers` | own_only | `app/admin/layout.tsx:21` | GAP | — No browser E2E logs in as tenant B and crawls tenant A ids; e2e/browser/zero-admin-crawler.spec.mjs is single-tenant. | critical |
 | ADM-07 | tenant_b_admin | export_download | ui_route | `app/admin/analytics/export/route.ts` / `forecast_runs` | own_only | `app/admin/analytics/export/route.ts:27`<br>`app/admin/analytics/export/route.ts:30`<br>`app/admin/analytics/export/route.ts:40` | PARTIAL | `__tests__/analytics-pages-canonical-scope.test.ts`<br>`__tests__/analytics-deviations-export.test.ts` | high |
 | ADM-08 | tenant_b_admin | export_download | ui_route | `app/admin/analytics/portfolio/export/route.ts` / `customers` | own_only | `app/admin/analytics/portfolio/export/route.ts:9`<br>`app/admin/analytics/portfolio/export/route.ts:14` | PARTIAL | `__tests__/customer-portfolio-page-scope.test.ts` | high |
-| ADM-09 | tenant_b_admin | export_download | ui_route | `app/admin/whitelabel/portfolio/export/route.ts` / `white_label_platform_memberships` | deny_404 | `app/admin/whitelabel/portfolio/export/route.ts:13`<br>`app/admin/whitelabel/portfolio/export/route.ts:23`<br>`app/admin/whitelabel/portfolio/export/route.ts:24`<br>`lib/analytics/customerPortfolio.ts:151` | COVERED | `__tests__/two-tenant-whitelabel-portfolio-export.test.ts` | critical |
+| ADM-09 | tenant_b_admin | export_download | ui_route | `app/admin/whitelabel/portfolio/export/route.ts` / `white_label_platform_memberships` | deny_404 | `app/admin/whitelabel/portfolio/export/route.ts:13`<br>`app/admin/whitelabel/portfolio/export/route.ts:23`<br>`app/admin/whitelabel/portfolio/export/route.ts:24`<br>`lib/analytics/customerPortfolio.ts:151` | PARTIAL | `__tests__/two-tenant-whitelabel-portfolio-export.test.ts` | critical |
 | ADM-10 | tenant_b_admin | export_download | ui_route | `app/admin/gdpr/ledger/route.ts` / `customer_erasure_ledger` | deny_403 | `app/admin/gdpr/ledger/route.ts:14`<br>`app/admin/gdpr/ledger/route.ts:17` | GAP | — | high |
 | ADM-11 | tenant_a_admin | export_download | api_route | `app/api/admin/ediel/supplier-contacts/export/route.ts` / `platform_actor_contacts` | redirect_away | `app/api/admin/ediel/supplier-contacts/export/route.ts:14` | GAP | — Platform-only market actor data. | medium |
 | ADM-12 | tenant_a_admin | export_download | api_route | `app/api/admin/ediel/route-readiness/export/route.ts` / `gridex_route_readiness_v` | redirect_away | `app/api/admin/ediel/route-readiness/export/route.ts:14` | GAP | — | medium |
