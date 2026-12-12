@@ -125,7 +125,7 @@ describe('planCrlSourceProposals: unusable and malformed certificates', () => {
       listCertificates: async () => certificates, listEditions: async () => editions().slice(0, 1),
       propose: async plan => { proposed.push(plan); return 'p1' },
     }
-    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, proposed: 1, failed: 0 })
+    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, submitted: 1, failed: 0 })
     expect(proposed[0].evidence.certificates.map(c => c.id)).toEqual(['good'])
   })
   it('host case variants are one source, also against an already published source', () => {
@@ -176,6 +176,14 @@ describe('planCrlSourceProposals: LDAP CDP canonical form', () => {
 })
 
 describe('runCrlSourceProposalJob', () => {
+  it('counts a refused or failing propose call as failed and a null answer (already published) as submitted', async () => {
+    const certificates: PublicCertificateRecord[] = [{ table: 'platform_actor_certificates', id: 'a1', companyId: null, pem: leaf('41', [LDAP_V3]) }]
+    const base = { listCertificates: async () => certificates, listEditions: async () => editions() }
+    expect(await runCrlSourceProposalJob({ port: { ...base, propose: async () => null }, allowedHosts: HOSTS, now: NOW }))
+      .toEqual({ planned: 2, submitted: 2, failed: 0 })
+    expect(await runCrlSourceProposalJob({ port: { ...base, propose: async () => { throw new Error('rpc') } }, allowedHosts: HOSTS, now: NOW }))
+      .toEqual({ planned: 2, submitted: 0, failed: 2 })
+  })
   it('proposes as the fixed system actor and is idempotent across runs', async () => {
     const store = new Map<string, string>()
     const proposals: PlannedCrlSource[] = []
@@ -184,8 +192,12 @@ describe('runCrlSourceProposalJob', () => {
       listEditions: async () => editions().slice(0, 1),
       propose: async plan => { proposals.push(plan); const k = `${plan.authorityVersionId}|${plan.url}`; if (!store.has(k)) store.set(k, `p${store.size}`); return store.get(k)! },
     }
-    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, proposed: 1, failed: 0 })
-    await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })
+    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, submitted: 1, failed: 0 })
+    // A second run submits the same plan again; the idempotent RPC returns the existing proposal, so the
+    // result reports a submitted call, never a new row.
+    const second = await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })
+    expect(second).toEqual({ planned: 1, submitted: 1, failed: 0 })
+    expect(second).not.toHaveProperty('proposed')
     expect(store.size).toBe(1)
     expect(isSystemAccountId(CRL_SOURCE_SYSTEM_ACTOR_ID)).toBe(true)
   })
