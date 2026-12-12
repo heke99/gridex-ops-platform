@@ -117,7 +117,7 @@ export type BridgeRequest = { method: string; table: string; query: string; sql?
 
 /** A PostgREST-shaped fetch for supabase-js over PGlite, enough for the portal
  * reads under test: GET with a plain column select, eq/neq/in/is/lt/lte/gt/gte
- * filters, order and limit, executed as the table owner (service_role bypasses
+ * filters (plus not.is.null), order and limit, executed as the table owner (service_role bypasses
  * RLS in Supabase); POST /rpc/<fn> runs the real function as service_role.
  * Writes (access logs) are acknowledged and recorded, not stored. Any other
  * grammar (embeds, or=, ranges) fails loudly so an unsupported read cannot pass. */
@@ -164,6 +164,7 @@ export function postgrestBridgeFetch(db: () => PGlite, log: BridgeRequest[] = []
         if (op in operators) { values.push(value); where.push(`${ident(key)}::text ${operators[op]} $${values.length}::text`) }
         else if (op === 'in') { values.push(value.replace(/^\(|\)$/g, '').split(',').map(item => item.replace(/^"|"$/g, ''))); where.push(`${ident(key)}::text = any($${values.length}::text[])`) }
         else if (op === 'is' && value === 'null') where.push(`${ident(key)} is null`)
+        else if (op === 'not' && value === 'is.null') where.push(`${ident(key)} is not null`)
         else throw new Error(`Unsupported PostgREST filter ${key}=${raw}`)
       }
     }
