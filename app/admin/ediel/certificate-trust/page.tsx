@@ -20,6 +20,7 @@ export default async function CertificateTrustPage() {
   return (
     <main className="mx-auto max-w-4xl space-y-8 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
+      <p><a className="underline" href="/admin/ediel/certificate-trust/certificates">Lagrade certifikat och CRL-källor (endast läsning)</a></p>
 
       <section className="space-y-2" aria-labelledby="proposals">
         <h2 id="proposals" className="text-xl font-semibold">Förslag som väntar på godkännande</h2>
