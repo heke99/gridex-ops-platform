@@ -9,6 +9,7 @@ import {observeReceivedZ04HRequiredFields,loadReceivedZ04HRequiredFieldRejection
 import {loadProdatOwnSourceReadingContext,type ProdatOwnSourceReadingContext} from './prodatOwnSourceRegisterReadingDeclarations'
 import {loadProdatZ10OwnSourceReadingContext,type ProdatZ10OwnSourceReadingContext} from './prodatZ10OwnSourceRegisterReadingDeclarations'
 import {observeReceivedZ04HRegister,validateReceivedZ04HRegisterStructure,loadReceivedZ04HRegisterRejection,readReceivedZ04HRegisterWitness,ownReceivedZ04HRegisterRejection} from '@/lib/ediel/prodat/receivedZ04HRegisterRejection'
+import type {RegelUtfall} from '@/lib/ediel/prodat/mottagning/registerregler'
 import {z05hFaltfelBedomning} from '@/lib/ediel/prodat/z05hFaltfelMatning'
 import {loadReceivedZ14ReportingContext,receivedZ14ReportingContextForMessage,heldReceivedZ14ReportingContextForMessage,type ReceivedZ14ReportingContext} from '@/lib/ediel/prodat/receivedZ14ReportingContext'
 import {readPeriodicReasonAuthority,type PeriodicReasonAuthority} from '@/lib/ediel/utilts/periodicReasonAuthority'
@@ -184,6 +185,13 @@ function addNegativeAperakIfAllowed(params: {
   }
 }
 
+/** Utfallen för registrets fältregler i läget logg (pass och fail); övriga lägen och ej tillämpliga utelämnas. */
+function prodatLoggRegelMatning(utfall: readonly RegelUtfall[]): ProdatRegelMatning {
+  const logg = utfall.filter(u => u.period.lage === 'logg' && (u.utfall.status === 'pass' || u.utfall.status === 'fail'))
+  return { bedomda: [...new Set(logg.map(u => u.ruleId))],
+    underkanda: logg.filter(u => u.utfall.status === 'fail').map(u => ({ ruleId: u.ruleId, vidFel: [u.vidFel.typ, u.vidFel.kod].filter(Boolean).join(' ') })) }
+}
+
 function applyProdatPolicyDecision(params: {
   sourceMessage:EdielMessageRow
   receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext
@@ -196,6 +204,7 @@ function applyProdatPolicyDecision(params: {
   issues: CanonicalDecisionIssue[]
   sourceRules: string[]
   decisionTrace: string[]
+  regelMatning?: { value?: ProdatRegelMatning }
 }): { applicationDecision: CanonicalDecisionState; functionalDecision: CanonicalDecisionState; prodatProcessingDisposition: ProdatProcessingDisposition; prodatSourceFunctionValidation?:ReceivedProdatSourceFunctionValidation; prodatApplicationValidation?:ProdatApplicationObjectValidation; prodatRegisterValidation?: ProdatRegisterValidationEvidence; prodatIgnoredFields: ProdatIgnoredField[] } {
   let prodatSourceFunctionValidation:ReceivedProdatSourceFunctionValidation|undefined
   let prodatApplicationValidation:ProdatApplicationObjectValidation|undefined
@@ -215,6 +224,8 @@ function applyProdatPolicyDecision(params: {
     onSourceFunctionObjects: evidence => {prodatSourceFunctionValidation=evidence},
     onApplicationObjects: evidence => { prodatApplicationValidation = evidence },
     onIgnoredField: field => { if (!prodatIgnoredFields.some(existing => JSON.stringify(existing) === JSON.stringify(field))) prodatIgnoredFields.push(field) },
+    // Registrets fältregler: läget aktiv verkar redan som issues ovan; läget logg mäts här och styr inte kvittensen.
+    onRegelutfall: utfall => { if (params.regelMatning) params.regelMatning.value = prodatLoggRegelMatning(utfall) },
   })
   params.sourceRules.push('CANONICAL_EDIEL_POLICY', 'PRODAT_26A_POLICY_FIELD_VALIDATOR', 'PRODAT_DEPENDENT_CONDITION_ENGINE')
   params.decisionTrace.push(`PRODAT ${params.policy.code}${params.policy.subtype ?? ''} validerades mot en canonical policy med ${params.policy.prodatDependentConditions.length} D-villkor.`)
@@ -645,6 +656,8 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
   let prodatRegisterValidation: ProdatRegisterValidationEvidence | undefined
   let prodatProcessingDisposition: ProdatProcessingDisposition | undefined
   let prodatIgnoredFields: ProdatIgnoredField[] | undefined
+  let prodatRegelMatning: ProdatRegelMatning | undefined
+  const prodatRegelMatningRef: { value?: ProdatRegelMatning } = {}
   let applicationDecision: CanonicalDecisionState = 'not_applicable'
   let functionalDecision: CanonicalDecisionState = 'not_applicable'
   let utiltsBusinessOutcome: UtiltsInboundBusinessOutcome | null = null
@@ -658,12 +671,13 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
     utiltsHeaderValidation = utilts.utiltsHeaderValidation
     utiltsTransactionValidation = utilts.utiltsTransactionValidation
   } else if (canonical.family === 'PRODAT' && policy) {
-    const prodat = applyProdatPolicyDecision({ sourceMessage:message,receivedZ02EndUserAddressContext:options?.receivedZ02EndUserAddressContext,rawPayload:message.raw_payload,receivedReportingContext:receivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId)??heldReceivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId),sourceFunctionContext:facts.deathStatusContext,policy, canonical, responsePlan, issues, sourceRules, decisionTrace })
+    const prodat = applyProdatPolicyDecision({ regelMatning: prodatRegelMatningRef, sourceMessage:message,receivedZ02EndUserAddressContext:options?.receivedZ02EndUserAddressContext,rawPayload:message.raw_payload,receivedReportingContext:receivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId)??heldReceivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId),sourceFunctionContext:facts.deathStatusContext,policy, canonical, responsePlan, issues, sourceRules, decisionTrace })
     prodatSourceFunctionValidation=prodat.prodatSourceFunctionValidation
     prodatApplicationValidation=prodat.prodatApplicationValidation
     prodatRegisterValidation = prodat.prodatRegisterValidation
     prodatIgnoredFields = prodat.prodatIgnoredFields
     prodatProcessingDisposition = prodat.prodatProcessingDisposition
+    prodatRegelMatning = prodatRegelMatningRef.value
     applicationDecision = prodat.applicationDecision
     functionalDecision = prodat.functionalDecision
   } else if ((canonical.family === 'APERAK' || canonical.family === 'CONTRL' || canonical.family === 'UTILTS_ERR') && policy) {
@@ -684,6 +698,7 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
     prodatRegisterValidation,
     prodatIgnoredFields,
     prodatProcessingDisposition,
+    prodatRegelMatning,
     canonical,
     policy,
     utiltsBusinessOutcome,
