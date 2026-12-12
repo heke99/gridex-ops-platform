@@ -25,14 +25,16 @@ const CA_NAME = [{ name: 'commonName', value: 'EDIEL CA v3' }, { name: 'organiza
 let caKeys: forge.pki.rsa.KeyPair, otherCaKeys: forge.pki.rsa.KeyPair, leafKeys: forge.pki.rsa.KeyPair
 let caPem: string, otherCaPem: string
 
-function cert(opts: { subject: forge.pki.CertificateField[]; issuer: forge.pki.CertificateField[]; signer: forge.pki.rsa.PrivateKey; ca?: boolean; cdp?: string[]; serial: string }) {
+function cert(opts: { subject: forge.pki.CertificateField[]; issuer: forge.pki.CertificateField[]; signer: forge.pki.rsa.PrivateKey; ca?: boolean; cdp?: string[]; serial: string
+  notBefore?: Date; notAfter?: Date; rawCdpHex?: string }) {
   const c = forge.pki.createCertificate()
   c.publicKey = opts.ca ? (opts.signer === caKeys.privateKey ? caKeys.publicKey : otherCaKeys.publicKey) : leafKeys.publicKey
   c.serialNumber = opts.serial
-  c.validity.notBefore = new Date('2026-01-01T00:00:00Z'); c.validity.notAfter = new Date('2028-01-01T00:00:00Z')
+  c.validity.notBefore = opts.notBefore ?? new Date('2026-01-01T00:00:00Z'); c.validity.notAfter = opts.notAfter ?? new Date('2028-01-01T00:00:00Z')
   c.setSubject(opts.subject); c.setIssuer(opts.issuer)
   const ext: object[] = [{ name: 'basicConstraints', cA: Boolean(opts.ca) }]
   if (opts.cdp?.length) ext.push({ name: 'cRLDistributionPoints', altNames: opts.cdp.map(value => ({ type: 6, value })) })
+  if (opts.rawCdpHex) ext.push({ id: '2.5.29.31', value: forge.util.hexToBytes(opts.rawCdpHex) })
   c.setExtensions(ext)
   c.sign(opts.signer, forge.md.sha256.create())
   return forge.pki.certificateToPem(c)
@@ -86,6 +88,59 @@ describe('planCrlSourceProposals', () => {
     const forged: PlannedCrlSource = { ...plan, url: 'https://sodir01.expisoft.se/not-in-any-certificate.crl' }
     expect(() => assertPlanBackedByCertificates(forged, certs, HOSTS)).toThrow('crl_source_url_not_in_certificate')
     expect(() => assertPlanBackedByCertificates({ ...plan, url: LDAP_OTHER_HOST }, certs, HOSTS)).toThrow('crl_source_url_not_allowed')
+  })
+})
+
+describe('planCrlSourceProposals: unusable and malformed certificates', () => {
+  const at = (serial: string, cdp: string[], extra: { notBefore?: Date; notAfter?: Date; rawCdpHex?: string } = {}) =>
+    cert({ subject: [{ name: 'commonName', value: `leaf ${serial}` }], issuer: CA_NAME, signer: caKeys.privateKey, cdp, serial, ...extra })
+  it('expired, not-yet-valid and stored revoked/invalid leaves are never proposed', () => {
+    const certs: PublicCertificateRecord[] = [
+      { table: 'platform_actor_certificates', id: 'expired', companyId: null, pem: at('50', [LDAP_V3], { notBefore: new Date('2025-01-01T00:00:00Z'), notAfter: new Date('2026-06-01T00:00:00Z') }) },
+      { table: 'platform_actor_certificates', id: 'future', companyId: null, pem: at('51', [LDAP_V3], { notBefore: new Date('2027-01-01T00:00:00Z') }) },
+      { table: 'ediel_certificate_directory_cache', id: 'revoked', companyId: null, pem: at('52', [LDAP_V3]), status: 'revoked' },
+      { table: 'platform_actor_certificates', id: 'invalid', companyId: null, pem: at('53', [LDAP_V3]), status: 'invalid' },
+      { table: 'platform_actor_certificates', id: 'stored-expired', companyId: null, pem: at('54', [LDAP_V3]), status: 'expired' },
+    ]
+    expect(planCrlSourceProposals({ certificates: certs, editions: editions(), allowedHosts: HOSTS, now: NOW })).toEqual([])
+    const usable: PublicCertificateRecord = { table: 'platform_actor_certificates', id: 'ok', companyId: null, pem: at('55', [LDAP_V3]), status: 'valid' }
+    const plans = planCrlSourceProposals({ certificates: [...certs, usable], editions: editions().slice(0, 1), allowedHosts: HOSTS, now: NOW })
+    expect(plans.map(p => p.evidence.certificates.map(c => c.id))).toEqual([['ok']])
+  })
+  it('a certificate with a malformed CDP extension is skipped and does not abort the job', async () => {
+    // A CDP whose outer SEQUENCE uses a non-minimal 5-byte length: OpenSSL accepts it (checkIssued and verify
+    // pass), the bounded DER walker refuses it (cert_der_length_invalid). Before the per-certificate guard this
+    // threw out of the planner and aborted the whole job.
+    const uri = Buffer.from(LDAP_V3, 'latin1')
+    const tlv = (tag: number, body: Buffer) => Buffer.concat([Buffer.from([tag, 0x81, body.length]), body])
+    const dp = tlv(0x30, tlv(0xa0, tlv(0xa0, tlv(0x86, uri))))
+    const malformed = at('60', [], { rawCdpHex: Buffer.concat([Buffer.from([0x30, 0x85, 0, 0, 0, 0, dp.length]), dp]).toString('hex') })
+    const good = at('61', [LDAP_V3])
+    const certificates: PublicCertificateRecord[] = [
+      { table: 'platform_actor_certificates', id: 'malformed', companyId: null, pem: malformed },
+      { table: 'platform_actor_certificates', id: 'good', companyId: null, pem: good },
+    ]
+    const proposed: PlannedCrlSource[] = []
+    const port: CrlSourceProposalPort = {
+      listCertificates: async () => certificates, listEditions: async () => editions().slice(0, 1),
+      propose: async plan => { proposed.push(plan); return 'p1' },
+    }
+    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, proposed: 1, failed: 0 })
+    expect(proposed[0].evidence.certificates.map(c => c.id)).toEqual(['good'])
+  })
+  it('host case variants are one source, also against an already published source', () => {
+    // The accepted CDP forms require a lowercase scheme, so only the host can vary in case here.
+    const upper = 'ldap://SODIR01.Expisoft.SE:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?'
+    const certs: PublicCertificateRecord[] = [
+      { table: 'platform_actor_certificates', id: 'lower', companyId: null, pem: at('70', [LDAP_V3]) },
+      { table: 'platform_actor_certificates', id: 'upper', companyId: null, pem: at('71', [upper]) },
+    ]
+    const plans = planCrlSourceProposals({ certificates: certs, editions: editions().slice(0, 1), allowedHosts: HOSTS, now: NOW })
+    expect(plans).toHaveLength(1)
+    expect(plans[0].evidence.certificates.map(c => c.id)).toEqual(['lower', 'upper'])
+    expect(() => assertPlanBackedByCertificates(plans[0], certs, HOSTS)).not.toThrow()
+    const published = editions().slice(0, 1).map(e => ({ ...e, crlUrls: [upper] }))
+    expect(planCrlSourceProposals({ certificates: certs, editions: published, allowedHosts: HOSTS, now: NOW })).toEqual([])
   })
 })
 

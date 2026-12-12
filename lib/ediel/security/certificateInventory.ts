@@ -42,6 +42,7 @@ export type CertificateInventory = {
   issuers: IssuerSummaryWithOwn[]
 }
 
+/** isPlatformAdmin never widens the read: every section is the selected company plus platform-shared rows. */
 export type InventoryScope = { companyId: string; isPlatformAdmin: boolean }
 
 // Exact public column lists. Never add p12_*, private_key_*, secret_reference or password columns.
@@ -64,13 +65,12 @@ async function all(make: () => Query): Promise<Row[]> {
   }
 }
 
-/** Company rows via tenantDb; platform-shared (company_id null) rows too. Platform admins read unscoped. */
-async function scoped(db: TenantScopedDb, scope: InventoryScope, table: string, columns: string): Promise<Row[]> {
-  const unscoped = () => db.unscoped().from(table).select(columns) as unknown as Query
-  if (scope.isPlatformAdmin) return all(unscoped)
+/** Selected company's rows via tenantDb plus platform-shared (company_id null) rows. Platform admins get the
+ * same scope for the selected company: another company's rows are never shown or counted. */
+async function scoped(db: TenantScopedDb, table: string, columns: string): Promise<Row[]> {
   const [own, shared] = await Promise.all([
-    all(() => db.from(table).select(columns) as Query),
-    all(() => unscoped().is('company_id', null)),
+    all(() => db.from(table).select(columns) as unknown as Query),
+    all(() => (db.unscoped().from(table).select(columns) as unknown as Query).is('company_id', null)),
   ])
   return [...own, ...shared]
 }
@@ -103,7 +103,7 @@ export async function readCertificateInventory(input: { scope: InventoryScope; d
   const [actors, cache, own, sharedOwn] = await Promise.all([
     // Platform-shared counterparty certificates (no company_id).
     all(() => (db.unscoped().from('platform_actor_certificates').select(PLATFORM_ACTOR_COLUMNS) as unknown as Query).not('raw_certificate_pem', 'is', null)),
-    scoped(db, input.scope, 'ediel_certificate_directory_cache', DIRECTORY_CACHE_COLUMNS),
+    scoped(db, 'ediel_certificate_directory_cache', DIRECTORY_CACHE_COLUMNS),
     // Own certificates are always the selected company's (tenantDb), platform admins included.
     all(() => db.from('ediel_certificates').select(OWN_CERTIFICATE_COLUMNS) as unknown as Query),
     all(() => (db.unscoped().from('ediel_certificates').select(OWN_CERTIFICATE_COLUMNS) as unknown as Query).is('company_id', null)),

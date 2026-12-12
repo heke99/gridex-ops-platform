@@ -91,6 +91,20 @@ describe('issuer summary', () => {
       { issuer: 'CN=B', certificateCount: 1, environments: ['test'], sources: [] },
     ])
   })
+  it('summarizeIssuers treats scheme and host case variants as one source and keeps the path as is', () => {
+    const upper = 'LDAP://SODIR01.Expisoft.SE:389/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?'
+    const otherPath = 'ldap://sodir01.expisoft.se:389/CN=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?'
+    const s = summarizeIssuers([
+      { issuer: 'CN=A', environment: 'production', crlDistributionPoints: [LDAP_CDP] },
+      { issuer: 'CN=A', environment: 'test', crlDistributionPoints: [upper, 'HTTP://CRL.Example.TEST/ediel-ca.crl'] },
+      { issuer: 'CN=A', environment: 'test', crlDistributionPoints: [HTTP_CDP, otherPath] },
+    ])
+    expect(s[0].sources).toEqual([
+      { issuer: 'CN=A', url: HTTP_CDP, certificateCount: 2, environments: ['test'] },
+      { issuer: 'CN=A', url: LDAP_CDP, certificateCount: 2, environments: ['production', 'test'] },
+      { issuer: 'CN=A', url: otherPath, certificateCount: 1, environments: ['test'] },
+    ])
+  })
 })
 
 type Call = { kind: 'scoped' | 'unscoped'; table: string; columns: string; filters: string[] }
@@ -146,11 +160,15 @@ describe('certificate inventory', () => {
     expect(inv.own.map(o => o.id)).toEqual(['o1'])
     for (const c of calls.filter(c => c.kind === 'unscoped' && c.table !== 'platform_actor_certificates')) expect(c.filters).toContain('company_id is null')
   })
-  it('platform admin reads the directory cache unscoped but own certificates only for the selected company', async () => {
-    const { db } = fakeDb(tables())
+  it('platform admin gets the selected company plus platform-shared rows only, in every section', async () => {
+    const { db, calls } = fakeDb(tables())
     const inv = await readCertificateInventory({ scope: { companyId: 'c1', isPlatformAdmin: true }, db, now: NOW })
-    expect([...inv.active, ...inv.expired].map(r => r.id).sort()).toEqual(['a1', 'a2', 'd1', 'd2', 'd3'])
+    expect([...inv.active, ...inv.expired, ...inv.unparsable].map(r => r.id).sort()).toEqual(['a1', 'a2', 'd1', 'd3'])
     expect(inv.own.map(o => o.id)).toEqual(['o1'])
+    // The issuer summary is built from the same scoped rows: company c2's d2 is not counted.
+    const issuer = inv.issuers.find(i => i.issuer === 'CN=EDIEL CA v3, O=Expisoft AB, C=SE')!
+    expect(issuer.sources.find(s => s.url === HTTP_CDP)!.certificateCount).toBe(1)
+    for (const c of calls.filter(c => c.kind === 'unscoped' && c.table !== 'platform_actor_certificates')) expect(c.filters).toContain('company_id is null')
   })
   it('platform admin with company A selected never sees company B own certificates, in the list or the issuer count', async () => {
     const t = tables()

@@ -59,7 +59,7 @@ export default async function CertificateInventoryPage() {
   return (
     <main className="mx-auto max-w-5xl space-y-8 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
-      <p className="text-sm">Endast läsning. Fälten härleds ur certifikatets DER. Vyn skapar inga förslag. CRL-källor föreslås av ett schemalagt systemjobb och publiceras först när en behörig person godkänner dem.</p>
+      <p className="text-sm">Certifikatuppgifterna visas endast för läsning och härleds ur certifikatets DER. Vyn skapar inga förslag: CRL-källor föreslås av ett schemalagt systemjobb, och här godkänner eller avslår en behörig person dem innan de publiceras.</p>
 
       <section className="space-y-2" aria-labelledby="crl-proposals">
         <h2 id="crl-proposals" className="text-xl font-semibold">Systemförslag på CRL-källor</h2>

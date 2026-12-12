@@ -128,14 +128,20 @@ export type IssuerSummaryInput = { issuer: string; environment: string; crlDistr
 export type IssuerCrlSource = { issuer: string; url: string; certificateCount: number; environments: string[] }
 export type IssuerSummary = { issuer: string; certificateCount: number; environments: string[]; sources: IssuerCrlSource[] }
 
-/** Unique CRL sources per issuer DN, with certificate count and environments per source. */
+/** CRL source identity: scheme and host (authority) lowercased, path/query unchanged. */
+export function crlSourceKey(url: string): string {
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)([\s\S]*)$/.exec(url)
+  return m ? `${m[1].toLowerCase()}://${m[2].toLowerCase()}${m[3]}` : url
+}
+
+/** Unique CRL sources per issuer DN (scheme/host case-insensitive), with certificate count and environments per source. */
 export function summarizeIssuers(rows: readonly IssuerSummaryInput[]): IssuerSummary[] {
   const byIssuer = new Map<string, { count: number; envs: Set<string>; sources: Map<string, { count: number; envs: Set<string> }> }>()
   for (const row of rows) {
     const issuer = byIssuer.get(row.issuer) ?? { count: 0, envs: new Set<string>(), sources: new Map() }
     byIssuer.set(row.issuer, issuer)
     issuer.count++; issuer.envs.add(row.environment)
-    for (const url of new Set(row.crlDistributionPoints)) {
+    for (const url of new Set(row.crlDistributionPoints.map(crlSourceKey))) {
       const source = issuer.sources.get(url) ?? { count: 0, envs: new Set<string>() }
       issuer.sources.set(url, source)
       source.count++; source.envs.add(row.environment)
