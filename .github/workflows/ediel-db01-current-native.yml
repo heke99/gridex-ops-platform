@@ -2250,7 +2250,7 @@ jobs:
           exit "$driver_exit"
       - name: Upload only redacted supplemental evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-db01-current-native-${{ github.event.pull_request.head.sha }}
           path: db01-current-native-evidence/

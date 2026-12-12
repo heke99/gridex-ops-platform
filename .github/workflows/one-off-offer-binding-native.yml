@@ -64,7 +64,7 @@ jobs:
           exit "$native_exit"
       - name: Upload redacted native feedback
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: one-off-offer-binding-native-${{ github.event.pull_request.head.sha }}
           path: one-off-native-evidence/

@@ -560,7 +560,7 @@ jobs:
           exit "$component_exit"
       - name: Upload redacted SC071 native feedback
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-sc071-native-${{ github.event.pull_request.head.sha }}
           path: sc071-native-evidence/

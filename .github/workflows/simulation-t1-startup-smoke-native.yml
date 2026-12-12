@@ -190,7 +190,7 @@ jobs:
           bash "$H/scripts/simulation/track1/down.sh"
       - name: Preserve constructed infrastructure evidence, including unqualified failures
         if: always() && env.SMOKE_HOME != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-startup-infrastructure-proof
           path: ${{ env.SMOKE_HOME }}/safe/proof.json
@@ -350,7 +350,7 @@ jobs:
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/harness/scripts/simulation/runtime/assigned_backend.py" phase-checkpoint --assignment "$SMOKE_HOME/assignment.json" --ordinal 0
       - name: Publish actual checkpoint 0 for external independent reviewers
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-phase-${{ github.run_id }}-0
           path: ${{ env.SMOKE_HOME }}/phase-checkpoints/0.json
@@ -369,7 +369,7 @@ jobs:
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/harness/scripts/simulation/runtime/assigned_backend.py" phase-checkpoint --assignment "$SMOKE_HOME/assignment.json" --ordinal 1
       - name: Publish actual checkpoint 1 for external independent reviewers
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-phase-${{ github.run_id }}-1
           path: ${{ env.SMOKE_HOME }}/phase-checkpoints/1.json
@@ -388,7 +388,7 @@ jobs:
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/harness/scripts/simulation/runtime/assigned_backend.py" phase-checkpoint --assignment "$SMOKE_HOME/assignment.json" --ordinal 2
       - name: Publish actual checkpoint 2 for external independent reviewers
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-phase-${{ github.run_id }}-2
           path: ${{ env.SMOKE_HOME }}/phase-checkpoints/2.json
@@ -407,7 +407,7 @@ jobs:
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/harness/scripts/simulation/runtime/assigned_backend.py" phase-checkpoint --assignment "$SMOKE_HOME/assignment.json" --ordinal 3
       - name: Publish actual checkpoint 3 for external independent reviewers
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-phase-${{ github.run_id }}-3
           path: ${{ env.SMOKE_HOME }}/phase-checkpoints/3.json
@@ -426,7 +426,7 @@ jobs:
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/harness/scripts/simulation/runtime/assigned_backend.py" phase-checkpoint --assignment "$SMOKE_HOME/assignment.json" --ordinal 4
       - name: Publish actual checkpoint 4 for external independent reviewers
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-phase-${{ github.run_id }}-4
           path: ${{ env.SMOKE_HOME }}/phase-checkpoints/4.json
@@ -447,7 +447,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/harness/scripts/simulation/runtime/assigned_backend.py" phase-finish --admission "$SMOKE_HOME/admission.json"
       - name: Preserve the bounded phased result including refusal
         if: always() && env.SMOKE_HOME != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-phased-cohort-proof
           path: ${{ env.SMOKE_HOME }}/safe/phased-proof.json
@@ -639,7 +639,7 @@ jobs:
           PY
       - name: Preserve only constructed SITE substep/cleanup evidence
         if: always() && env.SMOKE_HOME != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-site-native-limited-proof
           path: |
@@ -688,7 +688,7 @@ jobs:
           python3 -B "$GITHUB_WORKSPACE/carrier/scripts/simulation/runtime/assigned_backend.py" bootstrap-probe --home "$BOOTSTRAP_HOME" --source-root "$GITHUB_WORKSPACE/carrier"
       - name: Preserve only opaque host proof and constructed safe diagnostics
         if: always() && env.BOOTSTRAP_HOME != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-bootstrap-observation-${{ github.run_id }}-1
           path: |
@@ -734,7 +734,7 @@ jobs:
           printf 'UI_HOME=%s\n' "$UI_HOME" >> "$GITHUB_ENV"
           python3 "$GITHUB_WORKSPACE/carrier/scripts/simulation/runtime/assigned_backend.py" ui-bootstrap --home "$UI_HOME" --source-root "$GITHUB_WORKSPACE/carrier"
       - name: Deliver encrypted same-job proof for actual ROOT consumption
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-ui-navigation-pretool
           path: |
@@ -793,7 +793,7 @@ jobs:
           PY
       - name: Preserve constructed UI status and opaque private evidence only
         if: always() && env.UI_HOME != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: t1-ui-navigation-proof
           path: |
