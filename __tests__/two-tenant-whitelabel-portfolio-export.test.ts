@@ -1,42 +1,68 @@
-// Two-tenant matrix ADM-09: /admin/whitelabel/portfolio/export takes platform and
-// company from the query string. The route only exports a company that the
-// (membership-checked) platform overview lists; the overview RPC is simulated at
-// the session-client boundary with its database rule (caller must be a member
-// of the platform). A white-label admin of platform B gets no CSV for a
-// company of platform A, whether B names its own platform or platform A.
+// The white-label page and export share the platform and company selection.
+// Keep the ADM-09 membership checks at the simulated session-client boundary.
 import { NextRequest } from 'next/server'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import PortfolioPage from '@/app/admin/whitelabel/portfolio/page'
+import { GET } from '@/app/admin/whitelabel/portfolio/export/route'
 
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({
   userId: '',
   memberships: {} as Record<string, string[]>,
   platformCompanies: {} as Record<string, string[]>,
-  rpc: [] as Array<{ name: string; args: Row }>,
+  rpc: [] as Array<{ name: string; args: Row; prefer: string | null }>,
+  portfolioTotals: {} as Record<string, number | null | undefined>,
+  requireRead: vi.fn(),
 }))
 
-vi.mock('server-only', () => ({}))
-vi.mock('@/lib/admin/guards', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/admin/guards')>(),
-  requireAdminPageAccess: async () => ({ userId: io.userId, companyId: null, roles: [], permissions: ['whitelabel.read'], isPlatformAdmin: false }),
+vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
+vi.mock('@/lib/admin/guards', () => ({
+  requireAdminPageAccess: async (policy: unknown) => {
+    io.requireRead(policy)
+    return { email: 'portfolio@example.test' }
+  },
 }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/supabase/server', () => ({
-  createSupabaseServerClient: async () => ({
-    rpc: async (name: string, args: Row) => {
-      io.rpc.push({ name, args })
-      if (name === 'gridex_whitelabel_portfolio_overview') {
-        const platform = String(args.p_white_label_platform_id)
-        if (!(io.memberships[io.userId] ?? []).includes(platform)) {
-          return { data: null, error: { code: '42501', message: 'whitelabel_platform_access_denied' } }
+  createSupabaseServerClient: async () => {
+    const { createClient } = await import('@supabase/supabase-js')
+    return createClient('http://127.0.0.1:1', 'synthetic-portfolio-key', {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: async (input, init) => {
+        const request = new Request(input, init)
+        const name = new URL(request.url).pathname.split('/').at(-1)!
+        const args = await request.json() as Row
+        const prefer = request.headers.get('prefer')
+        io.rpc.push({ name, args, prefer })
+        if (name === 'gridex_list_readable_whitelabel_platforms') {
+          return Response.json((io.memberships[io.userId] ?? []).map(id => ({ id, name: id })))
         }
-        return { data: (io.platformCompanies[platform] ?? []).map(companyId => ({ company_id: companyId, company_name: companyId })), error: null }
-      }
-      if (name === 'gridex_customer_portfolio_summary' || name === 'gridex_customer_portfolio_forecast') {
-        return { data: [], error: null }
-      }
-      throw new Error(`Unexpected synthetic RPC ${name}`)
-    },
-  }),
+        if (name === 'gridex_whitelabel_portfolio_overview') {
+          const platform = String(args.p_white_label_platform_id)
+          if (!(io.memberships[io.userId] ?? []).includes(platform)) {
+            return Response.json({ code: '42501', message: 'whitelabel_platform_access_denied' }, { status: 403 })
+          }
+          const rows = (io.platformCompanies[platform] ?? []).map(companyId => ({
+            company_id: companyId,
+            company_name: companyId === companyA ? 'Solkraft' : 'Vindkraft',
+            active_customers: companyId === companyA ? 11 : 23,
+            forecast_12m_kwh: companyId === companyA ? 12000 : 31000,
+          }))
+          const configuredTotal = io.portfolioTotals[platform]
+          const total = configuredTotal === undefined ? rows.length : configuredTotal
+          const headers = new Headers()
+          if (total !== null) headers.set('content-range', `${rows.length ? `0-${rows.length - 1}` : '*'}/${total}`)
+          return Response.json(rows, { headers })
+        }
+        if (name === 'gridex_customer_portfolio_summary') {
+          return Response.json([{ month: '2026-11-01', active_customers: 11 }])
+        }
+        if (name === 'gridex_customer_portfolio_forecast') return Response.json([])
+        throw new Error(`Unexpected synthetic RPC ${name}`)
+      } },
+    })
+  },
 }))
 
 const platformA = '09000000-0000-4000-8000-0000000000a0'
@@ -46,20 +72,22 @@ const companyB = '09000000-0000-4000-8000-00000000000b'
 const userA = '09000000-0000-4000-8000-0000000000a1'
 const userB = '09000000-0000-4000-8000-0000000000b1'
 
-let GET: typeof import('@/app/admin/whitelabel/portfolio/export/route').GET
-beforeAll(async () => {
-  ({ GET } = await import('@/app/admin/whitelabel/portfolio/export/route'))
-}, 120_000)
-
 beforeEach(() => {
+  io.userId = userA
   io.rpc = []
+  io.portfolioTotals = {}
+  io.requireRead.mockClear()
   io.memberships = { [userA]: [platformA], [userB]: [platformB] }
   io.platformCompanies = { [platformA]: [companyA], [platformB]: [companyB] }
 })
 
-function exportAs(userId: string, platform: string, company: string) {
+const portfolioPath = 'https://ops.example.test/admin/whitelabel/portfolio/export'
+
+function exportAs(userId: string, platform: string, company?: string) {
   io.userId = userId
-  return GET(new NextRequest(`https://ops.example.test/admin/whitelabel/portfolio/export?platform=${platform}&company=${company}&month=2026-11`))
+  const query = new URLSearchParams({ platform, month: '2026-11' })
+  if (company) query.set('company', company)
+  return GET(new NextRequest(`${portfolioPath}?${query}`))
 }
 
 const portfolioReads = () => io.rpc.filter(call => call.name.startsWith('gridex_customer_portfolio_'))
@@ -73,7 +101,9 @@ describe('ADM-09 white-label portfolio export', () => {
   })
 
   it('exports nothing to a platform B admin naming platform A and its company', async () => {
-    await expect(exportAs(userB, platformA, companyA)).rejects.toMatchObject({ code: '42501' })
+    const response = await exportAs(userB, platformA, companyA)
+    expect(response.status).toBe(404)
+    expect(response.headers.get('content-disposition')).toBeNull()
     expect(portfolioReads()).toEqual([])
   })
 
@@ -81,6 +111,113 @@ describe('ADM-09 white-label portfolio export', () => {
     const response = await exportAs(userA, platformA, companyA)
     expect(response.status).toBe(200)
     expect(response.headers.get('content-disposition')).toContain(`kundportfolj-${companyA}-2026-11.csv`)
+    expect(await response.text()).toContain('utfall;2026-11-01;11;')
     expect(portfolioReads().map(call => call.args.p_company_id)).toEqual([companyA, companyA])
+    expect(portfolioReads()[0]?.args).toMatchObject({ p_from: '2025-12-01', p_to: '2026-11-01' })
+  })
+})
+
+describe('White-label portfolio selection and CSV', () => {
+  it('exports the same authorized company rows and totals as the visible overview', async () => {
+    io.platformCompanies[platformA] = [companyA, companyB]
+    const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, month: '2026-11' }) }))
+    const response = await exportAs(userA, platformA)
+
+    expect(html).toContain('Solkraft')
+    expect(html).toContain('Vindkraft')
+    expect(html).toContain('>34</p>')
+    expect(html).toContain('43 MWh')
+    expect(html).toContain('Exportera CSV')
+    const exportQuery = html.match(/href="\/admin\/whitelabel\/portfolio\/export\?([^"]+)"/)?.[1]
+    expect(Object.fromEntries(new URLSearchParams(exportQuery?.replaceAll('&amp;', '&')))).toEqual({ month: '2026-11', platform: platformA })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.get('content-disposition')).toContain(`kundportfolj-plattform-${platformA}-2026-11.csv`)
+    const encodedCsv = new Uint8Array(await response.arrayBuffer())
+    expect(Array.from(encodedCsv.subarray(0, 3))).toEqual([239, 187, 191])
+    const rows = new TextDecoder().decode(encodedCsv).split('\n').map(line => line.split(';'))
+    expect(rows.slice(1).map(row => [row[0], row[2], row[3], row[5], row[15]])).toEqual([
+      ['bolag', platformA, companyA, '11', '12000'],
+      ['bolag', platformA, companyB, '23', '31000'],
+      ['plattform_total', platformA, '', '34', '43000'],
+    ])
+    expect(io.requireRead.mock.calls).toEqual([[{ anyOf: ['whitelabel.read'] }], [{ anyOf: ['whitelabel.read'] }]])
+    expect(portfolioReads()).toEqual([])
+  })
+
+  it('shows an explicit recovery for a saved company that no longer appears in the overview', async () => {
+    io.platformCompanies[platformA] = []
+    const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, company: companyA, month: '2026-11' }) }))
+    const response = await exportAs(userA, platformA, companyA)
+
+    expect(html).toContain('Det valda bolaget är inte tillgängligt på den valda plattformen.')
+    expect(html).toContain('Visa alla bolag')
+    expect(html).not.toContain('Exportera CSV')
+    expect(response.status).toBe(404)
+    expect(portfolioReads()).toEqual([])
+  })
+
+  it.each([1001, null])('withholds partial overview and CSV when the returned count is %s', async (total) => {
+    io.platformCompanies[platformA] = Array.from({ length: 1000 }, (_, index) =>
+      `10000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
+    )
+    io.portfolioTotals[platformA] = total
+
+    const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, month: '2026-11' }) }))
+    const response = await exportAs(userA, platformA)
+
+    expect(html).toContain('Det gick inte att verifiera hela portföljen.')
+    expect(html).not.toContain('Vindkraft')
+    expect(html).not.toContain('Exportera CSV')
+    expect(response.status).toBe(503)
+    expect(response.headers.get('content-disposition')).toBeNull()
+    expect(await response.json()).toEqual({ error: 'Det gick inte att verifiera hela portföljen.' })
+    const reads = io.rpc.filter(call => call.name === 'gridex_whitelabel_portfolio_overview')
+    expect(reads.map(call => call.prefer)).toEqual(['count=exact', 'count=exact'])
+    expect(portfolioReads()).toEqual([])
+  })
+
+  it('keeps another authorized platform reachable when the default portfolio is partial', async () => {
+    io.memberships[userA] = [platformA, platformB]
+    io.portfolioTotals[platformA] = 2
+
+    const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ month: '2026-11' }) }))
+    expect(html).toContain('Det gick inte att verifiera hela portföljen.')
+    expect(html).not.toContain('Solkraft')
+    expect(html).not.toContain('Exportera CSV')
+    expect(html).toContain('Byt plattform')
+    expect(html).toContain(`value="${platformB}"`)
+    expect(html).toContain('name="month" value="2026-11"')
+
+    const recovered = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformB, month: '2026-11' }) }))
+    expect(recovered).toContain('Vindkraft')
+    expect(recovered).toContain('Exportera CSV')
+    const response = await exportAs(userA, platformB)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain(`bolag;2026-11;${platformB};${companyB};Vindkraft;`)
+  })
+
+  it('exports all 1,000 returned companies when the exact total agrees', async () => {
+    io.platformCompanies[platformA] = Array.from({ length: 1000 }, (_, index) =>
+      `10000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
+    )
+    const response = await exportAs(userA, platformA)
+
+    expect(response.status).toBe(200)
+    const rows = (await response.text()).split('\n')
+    expect(rows.filter(row => row.startsWith('bolag;'))).toHaveLength(1000)
+    expect(rows.at(-1)).toContain('plattform_total;2026-11;')
+  })
+
+  it('rejects repeated months consistently in the view and export', async () => {
+    const month = ['2026-10', '2026-11']
+    const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, month }) }))
+    const query = new URLSearchParams([['platform', platformA], ...month.map(value => ['month', value])])
+    const response = await GET(new NextRequest(`${portfolioPath}?${query}`))
+
+    expect(html).toContain('Månaden måste anges som ÅÅÅÅ-MM.')
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: 'Månaden måste anges som ÅÅÅÅ-MM.' })
+    expect(io.rpc).toEqual([])
   })
 })

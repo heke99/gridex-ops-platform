@@ -1,35 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { getCustomerPortfolio, getWhiteLabelPortfolioOverview, portfolioMonthsCsv } from '@/lib/analytics/customerPortfolio'
-import { readPortfolioExportRange } from '@/lib/analytics/utils'
+import { getCustomerPortfolio, portfolioMonthsCsv } from '@/lib/analytics/customerPortfolio'
+import { resolveWhiteLabelPortfolio, whiteLabelOverviewCsv } from '../scope'
 
 export const dynamic = 'force-dynamic'
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-// Read-only export for white-label members. The company must belong to the
-// requested platform, and the RPCs re-check platform membership in the database.
 export async function GET(request: NextRequest) {
   await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })
-  const platformId = request.nextUrl.searchParams.get('platform') ?? ''
-  const companyId = request.nextUrl.searchParams.get('company') ?? ''
-  if (!UUID.test(platformId) || !UUID.test(companyId)) {
-    return NextResponse.json({ error: 'platform och company krävs.' }, { status: 400 })
+  const scope = await resolveWhiteLabelPortfolio(request.nextUrl.searchParams)
+  if (scope.state !== 'ready') {
+    const status = scope.state === 'invalid' ? 400 : scope.state === 'incomplete' ? 503 : 404
+    return NextResponse.json({ error: scope.message }, { status })
   }
 
-  const range = readPortfolioExportRange(request.nextUrl.searchParams)
-  if (!range) return NextResponse.json({ error: 'Månaden måste anges som ÅÅÅÅ-MM.' }, { status: 400 })
-  const { from, month } = range
-  const tenants = await getWhiteLabelPortfolioOverview(platformId, month)
-  if (!tenants.some((row) => row.companyId === companyId)) {
-    return NextResponse.json({ error: 'Bolaget tillhör inte plattformen.' }, { status: 404 })
+  const { from, month, platform, selected, tenants } = scope
+  const subject = selected ? selected.companyId : `plattform-${platform.id}`
+  let csv: string
+  if (selected) {
+    const portfolio = await getCustomerPortfolio(selected.companyId, from, month)
+    csv = portfolioMonthsCsv(portfolio.months, portfolio.forecastMonths)
+  } else {
+    csv = whiteLabelOverviewCsv(platform.id, month, tenants)
   }
-
-  const portfolio = await getCustomerPortfolio(companyId, from, month)
-  return new NextResponse(`﻿${portfolioMonthsCsv(portfolio.months, portfolio.forecastMonths)}`, {
+  return new NextResponse(`\ufeff${csv}`, {
     headers: {
       'content-type': 'text/csv; charset=utf-8',
-      'content-disposition': `attachment; filename="kundportfolj-${companyId}-${month.slice(0, 7)}.csv"`,
+      'content-disposition': `attachment; filename="kundportfolj-${subject}-${month.slice(0, 7)}.csv"`,
       'cache-control': 'no-store',
     },
   })
