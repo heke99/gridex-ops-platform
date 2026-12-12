@@ -317,9 +317,12 @@
     "app/api/admin/customer-contract-documents/[documentId]/route.ts:20#const access = await requireAdminApiAccess([",
     "app/api/admin/customer-contract-documents/[documentId]/route.ts:42#await assertCompanyAccessForGuard(document.company_id, acces"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "critical"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-admin-document-downloads.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Test: __tests__/two-tenant-admin-document-downloads.test.ts:115#denies an admin of company B the contract document of company A."
   },
   {
    "id": "CON-05",
@@ -391,9 +394,12 @@
     "app/api/v1/customer/invoices/[id]/route.ts:118#.eq('company_id', context.client.company_id)",
     "app/api/v1/customer/invoices/[id]/route.ts:135#return customerPortalJson({ error: 'Bilagan hittades inte.',"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "critical"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-portal-invoice-attachment.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Test: __tests__/two-tenant-portal-invoice-attachment.test.ts:107#returns 404 to company B for the invoice reference of company A (also :116 foreign attachment reference)."
   },
   {
    "id": "INV-04",
@@ -657,10 +663,12 @@
     "app/api/admin/customer-documents/[documentId]/route.ts:56#.from('customer_authorization_documents')",
     "app/api/admin/customer-documents/[documentId]/route.ts:68#await assertCompanyAccessForGuard(document.company_id, acces"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-admin-document-downloads.test.ts"
+   ],
    "risk": "critical",
-   "note": "Row-level company mismatch (assertCompanyAccessForGuard -> 403) is not asserted."
+   "note": "Test: __tests__/two-tenant-admin-document-downloads.test.ts:90#denies an admin of company B the document of company A without signing a URL."
   },
   {
    "id": "DOC-02",
@@ -752,9 +760,12 @@
     "supabase/schema.sql:229227#CREATE POLICY communication_logs_tenant_read ON public.commu",
     "supabase/schema.sql:77690#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-rls-communication-audit.test.ts"
+   ],
+   "risk": "high",
+   "note": "Full captured schema in PGlite, authenticated B member."
   },
   {
    "id": "COM-03",
@@ -863,10 +874,12 @@
     "supabase/schema.sql:228693#CREATE POLICY audit_log_technical_platform_read ON public.au",
     "supabase/schema.sql:228711#CREATE POLICY audit_logs_company_less_platform_admin_read ON"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-rls-communication-audit.test.ts"
+   ],
    "risk": "high",
-   "note": "db-05 runs authenticated visibleAuditLogs for members of one tenant, but never as a tenant B member against tenant A audit rows."
+   "note": "Full captured schema in PGlite, authenticated B member; tenant members see no audit_logs rows (platform-only technical read). Caveat: tenant members see no audit_logs rows at all (restrictive audit_log_technical_platform_read), so the empty B result also reflects that platform-only rule, not only tenant scoping."
   },
   {
    "id": "AUD-04",
@@ -1258,10 +1271,11 @@
     "lib/partner-api/simple.ts:376#async function resolveCustomer(companyId: string, reference:",
     "lib/partner-api/simple.ts:380#.eq('company_id', companyId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high",
-   "note": "resolveCustomer per-reference lookup; no test passes an A customer reference with a B client."
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-partner-resolve-customer.test.ts"
+   ],
+   "risk": "high"
   },
   {
    "id": "INV-08",
@@ -1298,10 +1312,12 @@
     "app/admin/billing/group-invoice-files/[id]/route.ts:28#if (file.kind === 'denied') return withheld(403, 'Saknar fil",
     "lib/billing/consolidatedInvoiceFileAdmin.ts:46#if (!scope.companyId || !UUID_PATTERN.test(scope.companyId))"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "PARTIAL",
+   "tests": [
+    "__tests__/two-tenant-group-invoice-file.test.ts"
+   ],
    "risk": "critical",
-   "note": "Company check is inside the RPC (p_company_id from selected scope)."
+   "note": "App-level binding; SQL simulated at RPC boundary. Actual outcome depends on case: B admin in own company gets not-found (no disclosure), B admin selecting company A without permission gets 403. Test: __tests__/two-tenant-group-invoice-file.test.ts:69#does not disclose a company-A file to a company-B admin (also :78)."
   },
   {
    "id": "INV-10",
@@ -1335,9 +1351,12 @@
     "app/api/internal/invoices/[id]/credit/route.ts:124#const companyId = await requireAdminOperationalCompany(acces",
     "app/api/internal/invoices/[id]/credit/route.ts:208#const companyId = await requireAdminOperationalCompany(acces"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "critical"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-internal-invoice-credit.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Real route over the real gridex_issue_single_invoice_credit_v1 in PGlite: B admin -> 404, no credit note; forged selected company A refused by requireAdminOperationalCompany."
   },
   {
    "id": "INV-12",
@@ -1569,9 +1588,12 @@
     "app/api/v1/customer/metering-values/route.ts:85#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/metering-values/route.ts:115#.eq('company_id', context.client.company_id)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-metering-values.test.ts"
+   ],
+   "risk": "high",
+   "note": "Query bound to client company + identity customer; meterValueWithinSupply is a second (fail-closed 500) line of defence."
   },
   {
    "id": "CUS-13",
@@ -1625,9 +1647,12 @@
     "app/api/v1/customer/move-out/route.ts:47#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/move-out/route.ts:120#companyId: context.client.company_id,"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-move-out.test.ts"
+   ],
+   "risk": "high",
+   "note": "Real route over the real move-out v2/v1 commands in PGlite: B customer naming A facility -> 404, no completion/case/event/audit."
   },
   {
    "id": "CUS-16",
@@ -1642,9 +1667,12 @@
     "app/api/v1/customer/profile-update/route.ts:243#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/profile-update/route.ts:65#.eq('company_id', input.companyId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-customer-profile-update.test.ts"
+   ],
+   "risk": "high",
+   "note": "B customer naming an A facility reference -> 404 before any profile or address write."
   },
   {
    "id": "CUS-17",
@@ -1721,10 +1749,12 @@
     "app/admin/whitelabel/portfolio/export/route.ts:24#if (!tenants.some((row) => row.companyId === companyId)) {",
     "lib/analytics/customerPortfolio.ts:151#const { data, error } = await supabase.rpc('gridex_whitelabe"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "PARTIAL",
+   "tests": [
+    "__tests__/two-tenant-whitelabel-portfolio-export.test.ts"
+   ],
    "risk": "critical",
-   "note": "platform/company come from the query string; route checks company-in-platform, platform membership is left to the RPC. Only a source-string test exists (customer-portfolio.test.ts:137), which is not counted."
+   "note": "App-level binding; SQL simulated at RPC boundary. Route-level: B platform admin naming an A company gets 404 before any portfolio RPC; naming platform A is refused by the (simulated) membership-checked overview RPC."
   },
   {
    "id": "ADM-10",
@@ -1792,10 +1822,12 @@
     "lib/ediel/production/contractOriginalSourceIntake.ts:26#if(write)await requireCompanyOperationalForWrites(actor.companyId)",
     "lib/ediel/production/contractOriginalSourceIntake.ts:30#p_company_id:context.companyId"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "PARTIAL",
+   "tests": [
+    "__tests__/two-tenant-contract-originals.test.ts"
+   ],
    "risk": "critical",
-   "note": "Guard lives in the lib session(): requireAdminActionAccess (communication/customers/contracts read or write, plus ediel.source.review for review), requires actor.companyId, write-operational check, and binds the RPC to p_company_id=actor.companyId. GAP only for a cross-company test."
+   "note": "App-level binding; SQL simulated at RPC boundary. Test: __tests__/two-tenant-contract-originals.test.ts:66#binds every company-B read, list, review and prepare to company B (also :82 request-named company rejected, :92 no current company)."
   },
   {
    "id": "ADM-14",
@@ -1848,10 +1880,12 @@
     "lib/ediel/actorTesting.ts:886#const platformIds = await listWhiteLabelPlatformIdsForUser(u",
     "lib/ediel/actorTesting.ts:897#return nonEmpty(platformId) && platformIds.includes(platform"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-whitelabel-actor-testing-evidence.test.ts"
+   ],
    "risk": "critical",
-   "note": "IDOR candidate on [companyId]: guard does check that the company belongs to a white-label platform where the user is active owner/admin; no test asserts it."
+   "note": "Test: __tests__/two-tenant-whitelabel-actor-testing-evidence.test.ts:83#denies a platform-B admin the evidence of a platform-A company (csv)."
   },
   {
    "id": "ADM-17",
@@ -1867,9 +1901,12 @@
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts:20#const allowed = await userCanManageActorTestingForCompany(ad",
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/pdf/route.ts:21#if (!allowed) return new Response('Forbidden', { status: 403"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "critical"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-whitelabel-actor-testing-evidence.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Test: __tests__/two-tenant-whitelabel-actor-testing-evidence.test.ts:83#denies a platform-B admin the evidence of a platform-A company (pdf)."
   },
   {
    "id": "EDI-07",
@@ -1960,9 +1997,12 @@
    "evidence": [
     "app/api/ediel/message-content-retention/[decisionId]/document/route.ts:6#return messageRetentionDocument(decisionId)"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-ediel-retention-document.test.ts"
+   ],
+   "risk": "high",
+   "note": "Forged retention cookie refused by the session RPC check; an A decision returned to a B session is refused by the companyId check in readDecision."
   },
   {
    "id": "EDI-12",
@@ -2015,9 +2055,12 @@
     "app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/ai-purpose-sources/[artifactId]/source/route.ts:7#const artifactId=artifactSelector.parse((await params).artif"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "PARTIAL",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+   ],
+   "risk": "high",
+   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-15",
@@ -2049,9 +2092,12 @@
     "app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
     "app/api/ediel/network-registry-sources/[artifactId]/source/route.ts:7#const artifactId=artifactSelector.parse((await params).artif"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "medium"
+   "coverage": "PARTIAL",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+   ],
+   "risk": "medium",
+   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-17",
@@ -2083,9 +2129,12 @@
     "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:7#return requestedChangeHttp(['communication.read','customers.",
     "app/api/ediel/requested-change-sources/[artifactId]/source/route.ts:9#const result=await readRequestedChangeArtifactBytes({company"
    ],
-   "coverage": "GAP",
-   "tests": [],
-   "risk": "high"
+   "coverage": "PARTIAL",
+   "tests": [
+    "__tests__/two-tenant-ediel-source-downloads.test.ts"
+   ],
+   "risk": "high",
+   "note": "App-level binding; SQL simulated at RPC boundary. Shared requestedChangeHttp guard plus route; native artifact read simulated with its company_id predicate."
   },
   {
    "id": "EDI-19",
@@ -2117,10 +2166,12 @@
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:14#const allowed = await userCanManageActorTestingForCompany(admin.userId, companyId",
     "app/admin/whitelabel/actor-testing/[companyId]/evidence/raw/route.ts:15#if (!allowed) return new Response('Forbidden', { status: 403 })"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-whitelabel-actor-testing-evidence.test.ts"
+   ],
    "risk": "critical",
-   "note": "Same guard as ADM-16/17 (company must belong to a white-label platform where the user is active owner/admin)."
+   "note": "Test: __tests__/two-tenant-whitelabel-actor-testing-evidence.test.ts:83#denies a platform-B admin the evidence of a platform-A company (raw)."
   },
   {
    "id": "ADM-19",
