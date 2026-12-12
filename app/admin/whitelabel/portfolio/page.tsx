@@ -2,7 +2,7 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { CustomerPortfolioPanel, PortfolioInsightsPanel } from '@/components/admin/analytics/CustomerPortfolioViews'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
-import { getCustomerPortfolio, getCustomerPortfolioInsights } from '@/lib/analytics/customerPortfolio'
+import { getCustomerPortfolio, getCustomerPortfolioInsights, type WhiteLabelPlatformOption } from '@/lib/analytics/customerPortfolio'
 import { formatMwh, formatNumber } from '@/lib/analytics/utils'
 import { resolveWhiteLabelPortfolio, summarizeWhiteLabelOverview } from './scope'
 
@@ -17,6 +17,27 @@ function queryFor(month: string, platform?: string, company?: string) {
   if (platform) query.set('platform', platform)
   if (company) query.set('company', company)
   return query.toString()
+}
+
+function PlatformPicker({ platforms, platformId, month }: {
+  platforms: WhiteLabelPlatformOption[]
+  platformId: string
+  month: string
+}) {
+  if (platforms.length < 2) return null
+
+  return (
+    <form action={portfolioPath} method="get" className="flex flex-wrap items-end gap-3">
+      <input type="hidden" name="month" value={month.slice(0, 7)} />
+      <label className="text-sm font-bold text-slate-700">
+        Plattform
+        <select name="platform" defaultValue={platformId} className="mt-1 block rounded-2xl border border-slate-300 px-3 py-2">
+          {platforms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select>
+      </label>
+      <button className="rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-800">Byt plattform</button>
+    </form>
+  )
 }
 
 export default async function WhiteLabelPortfolioPage({ searchParams }: PageProps) {
@@ -35,7 +56,9 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
         <AdminHeader title="Portföljöversikt" userEmail={admin.email} />
         <div className="space-y-3 p-4 sm:p-6 xl:p-8">
           <p role="status" className="text-sm font-semibold text-slate-800">{scope.message}</p>
-          {scope.state !== 'no_platform' && scope.state !== 'incomplete' ? (
+          {scope.state === 'incomplete' ? (
+            <PlatformPicker platforms={scope.platforms} platformId={scope.platform.id} month={scope.month} />
+          ) : scope.state !== 'no_platform' ? (
             <Link href={recovery} className="text-sm font-bold text-emerald-800 underline">
               {scope.state === 'stale_company' ? 'Visa alla bolag' : 'Välj portföljurval på nytt'}
             </Link>
@@ -58,18 +81,7 @@ export default async function WhiteLabelPortfolioPage({ searchParams }: PageProp
     <div className="min-h-screen">
       <AdminHeader title={`Portföljöversikt – ${platform.name}`} subtitle="Endast läsbehörighet. Kunder, fullmakter, mätvärden och prognos för alla bolag under plattformen." userEmail={admin.email} workspaceName="Min plattform" />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
-        {platforms.length > 1 ? (
-          <form action={portfolioPath} method="get" className="flex flex-wrap items-end gap-3">
-            <input type="hidden" name="month" value={month.slice(0, 7)} />
-            <label className="text-sm font-bold text-slate-700">
-              Plattform
-              <select name="platform" defaultValue={platform.id} className="mt-1 block rounded-2xl border border-slate-300 px-3 py-2">
-                {platforms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-              </select>
-            </label>
-            <button className="rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-black text-white hover:bg-slate-800">Byt plattform</button>
-          </form>
-        ) : null}
+        <PlatformPicker platforms={platforms} platformId={platform.id} month={month} />
         <form action={portfolioPath} method="get" className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="platform" value={platform.id} />
           <label className="text-sm font-bold text-slate-700">

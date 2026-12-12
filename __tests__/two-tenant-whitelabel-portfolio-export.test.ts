@@ -12,7 +12,7 @@ const io = vi.hoisted(() => ({
   memberships: {} as Record<string, string[]>,
   platformCompanies: {} as Record<string, string[]>,
   rpc: [] as Array<{ name: string; args: Row; prefer: string | null }>,
-  portfolioTotal: undefined as number | null | undefined,
+  portfolioTotals: {} as Record<string, number | null | undefined>,
   requireRead: vi.fn(),
 }))
 
@@ -49,7 +49,8 @@ vi.mock('@/lib/supabase/server', () => ({
             active_customers: companyId === companyA ? 11 : 23,
             forecast_12m_kwh: companyId === companyA ? 12000 : 31000,
           }))
-          const total = io.portfolioTotal === undefined ? rows.length : io.portfolioTotal
+          const configuredTotal = io.portfolioTotals[platform]
+          const total = configuredTotal === undefined ? rows.length : configuredTotal
           const headers = new Headers()
           if (total !== null) headers.set('content-range', `${rows.length ? `0-${rows.length - 1}` : '*'}/${total}`)
           return Response.json(rows, { headers })
@@ -74,7 +75,7 @@ const userB = '09000000-0000-4000-8000-0000000000b1'
 beforeEach(() => {
   io.userId = userA
   io.rpc = []
-  io.portfolioTotal = undefined
+  io.portfolioTotals = {}
   io.requireRead.mockClear()
   io.memberships = { [userA]: [platformA], [userB]: [platformB] }
   io.platformCompanies = { [platformA]: [companyA], [platformB]: [companyB] }
@@ -160,7 +161,7 @@ describe('White-label portfolio selection and CSV', () => {
     io.platformCompanies[platformA] = Array.from({ length: 1000 }, (_, index) =>
       `10000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}`,
     )
-    io.portfolioTotal = total
+    io.portfolioTotals[platformA] = total
 
     const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformA, month: '2026-11' }) }))
     const response = await exportAs(userA, platformA)
@@ -174,6 +175,26 @@ describe('White-label portfolio selection and CSV', () => {
     const reads = io.rpc.filter(call => call.name === 'gridex_whitelabel_portfolio_overview')
     expect(reads.map(call => call.prefer)).toEqual(['count=exact', 'count=exact'])
     expect(portfolioReads()).toEqual([])
+  })
+
+  it('keeps another authorized platform reachable when the default portfolio is partial', async () => {
+    io.memberships[userA] = [platformA, platformB]
+    io.portfolioTotals[platformA] = 2
+
+    const html = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ month: '2026-11' }) }))
+    expect(html).toContain('Det gick inte att verifiera hela portföljen.')
+    expect(html).not.toContain('Solkraft')
+    expect(html).not.toContain('Exportera CSV')
+    expect(html).toContain('Byt plattform')
+    expect(html).toContain(`value="${platformB}"`)
+    expect(html).toContain('name="month" value="2026-11"')
+
+    const recovered = renderToStaticMarkup(await PortfolioPage({ searchParams: Promise.resolve({ platform: platformB, month: '2026-11' }) }))
+    expect(recovered).toContain('Vindkraft')
+    expect(recovered).toContain('Exportera CSV')
+    const response = await exportAs(userA, platformB)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain(`bolag;2026-11;${platformB};${companyB};Vindkraft;`)
   })
 
   it('exports all 1,000 returned companies when the exact total agrees', async () => {
