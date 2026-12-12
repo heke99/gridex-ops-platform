@@ -1,0 +1,122 @@
+name: Two-tenant staging cross-access E2E
+
+# Manual only. Matrix row ADM-06: a per-run tenant B company_admin requests
+# tenant A record ids on admin pages and APIs, on the staging Supabase project.
+#
+# PERMANENT STAGING TEST DATA: the two fixture companies (metadata
+# two_tenant_assurance = a | b, operating_environment 'test'), the is_test_data
+# customer TT-A-ASSURANCE in A and its draft contract are ensured idempotently
+# and are never deleted (the database retains contract and tenant history by
+# design). Only the ephemeral company_admin user of B is created per run; it is
+# removed in an always() step and the job fails if that cleanup fails.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: two-tenant-staging-e2e
+  cancel-in-progress: false
+
+jobs:
+  two-tenant-staging:
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble-amd64@sha256:c091b21d9fae78c76e85cd4356431e9b018402f172a214fc7d7a5e9a7e29d8ac
+      options: --user 1001
+    timeout-minutes: 30
+    environment: staging-e2e
+    # Secrets are set per step, only where a step needs them.
+    env:
+      TWO_TENANT_E2E_BASE_URL: ${{ vars.GRIDEX_E2E_STAGING_BASE_URL || 'https://gridex-ops-platform-env-staging-div3rsa.vercel.app' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Runs before any password is generated or typed.
+      - name: Refuse anything but the staging Supabase project and staging OPS host
+        shell: bash
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          expected='https://pqzxwhesganzwyhfmswt.supabase.co'
+          [[ "${GRIDEX_E2E_SUPABASE_URL%/}" == "$expected" ]] || { echo 'Supabase URL is not the staging project; refusing.' >&2; exit 1; }
+          [[ "$GRIDEX_E2E_STAGING_PROJECT_REF" == 'pqzxwhesganzwyhfmswt' ]] || { echo 'Staging project ref is not pqzxwhesganzwyhfmswt; refusing.' >&2; exit 1; }
+          # The B password is typed only into the staging OPS host (exact https origin).
+          node scripts/gridex-two-tenant-staging-fixture.cjs check-base-url
+      - name: Ensure the persistent TEST fixture companies A and B
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/gridex-two-tenant-staging-fixture.cjs provision
+      - name: Provision ephemeral company_admin of company B
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_REAL_COMPANY_ID: ${{ env.TWO_TENANT_FIXTURE_B_COMPANY_ID }}
+          GRIDEX_E2E_EPHEMERAL_KINDS: user
+          GRIDEX_E2E_EPHEMERAL_ROLE: company_admin
+        # Random password generated in-process and masked with ::add-mask:: before it reaches GITHUB_ENV.
+        run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs provision
+      - name: Verify the tenant B user is not a platform admin
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/gridex-two-tenant-staging-fixture.cjs verify-b-user
+      - name: Run the two-tenant cross-access spec
+        env:
+          TWO_TENANT_E2E_B_EMAIL: ${{ env.GRIDEX_E2E_BROWSER_EMAIL }}
+          TWO_TENANT_E2E_B_PASSWORD: ${{ env.GRIDEX_E2E_BROWSER_PASSWORD }}
+        # Traces are off: a trace would record the typed password. Nothing is uploaded.
+        run: npx playwright test --config=e2e/assurance/playwright.two-tenant.config.mjs --trace=off
+      - name: Fail when no test ran or any test was skipped
+        shell: bash
+        run: |
+          set -euo pipefail
+          report='e2e-artifacts/two-tenant-assurance-report.json'
+          [[ -s "$report" ]] || { echo "Missing Playwright JSON report $report." >&2; exit 1; }
+          node -e '
+            const stats = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).stats ?? {}
+            const n = (key) => Number(stats[key] ?? NaN)
+            console.log(`passed=${n("expected")} skipped=${n("skipped")} failed=${n("unexpected")} flaky=${n("flaky")}`)
+            if (!(n("expected") > 0) || n("skipped") !== 0 || n("unexpected") !== 0 || n("flaky") !== 0) {
+              console.error("Two-tenant E2E did not execute every test: refusing a green run.")
+              process.exit(1)
+            }
+          ' "$report"
+      - name: Remove the tenant B user, membership and roles
+        id: cleanup-user
+        if: always()
+        # The next step turns a failed cleanup into a failed job.
+        continue-on-error: true
+        env:
+          GRIDEX_E2E_SUPABASE_URL: ${{ secrets.GRIDEX_E2E_SUPABASE_URL }}
+          GRIDEX_E2E_STAGING_PROJECT_REF: ${{ vars.GRIDEX_E2E_STAGING_PROJECT_REF || secrets.GRIDEX_E2E_STAGING_PROJECT_REF }}
+          GRIDEX_E2E_ACTOR_USER_ID: ${{ secrets.GRIDEX_E2E_ACTOR_USER_ID }}
+          GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.GRIDEX_E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          GRIDEX_E2E_REAL_COMPANY_ID: ${{ env.TWO_TENANT_FIXTURE_B_COMPANY_ID || '00000000-0000-4000-8000-000000000000' }}
+        run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs cleanup
+      - name: Fail when any cleanup step failed
+        if: always()
+        shell: bash
+        env:
+          USER_CLEANUP: ${{ steps.cleanup-user.outcome }}
+        run: |
+          set -euo pipefail
+          echo "user cleanup: $USER_CLEANUP"
+          [[ "$USER_CLEANUP" == 'success' ]] || { echo 'Ephemeral tenant B user cleanup failed; see the cleanup step.' >&2; exit 1; }

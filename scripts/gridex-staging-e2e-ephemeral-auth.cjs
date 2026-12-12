@@ -12,6 +12,9 @@
 //             read-only company role (executive_readonly) in the configured
 //             staging TEST company through company_memberships + user_roles,
 //             the same tables canonical_authenticated_tenant_context reads.
+//             GRIDEX_E2E_EPHEMERAL_ROLE may select company_admin instead (used by
+//             the two-tenant staging E2E for a per-run tenant admin); unset keeps
+//             executive_readonly. No other role, and never a platform role.
 //   api_key - a non-primary tenant_website integration client for the same
 //             company, activated through the canonical v2 go-live contract the
 //             database enforces (receipt -> credential_created -> launch_ready,
@@ -35,7 +38,10 @@ const originPattern = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/
 const errorCodePattern = /^[A-Za-z0-9_.:-]{1,120}$/
 
 const BROWSER_ROLE_KEY = 'executive_readonly'
-const BROWSER_MEMBERSHIP_ROLE = 'viewer'
+// Company role key -> company_memberships.membership_role. Only company-scoped
+// roles are selectable; platform administration lives in admin_users and is
+// never granted here.
+const EPHEMERAL_ROLES = Object.freeze({ executive_readonly: 'viewer', company_admin: 'company_admin' })
 const API_SCOPES = Object.freeze(['integration_context.read', 'website_contracts.read'])
 const API_RATE_LIMIT_PER_MINUTE = 5000
 const API_KEY_LIFETIME_MS = 6 * 60 * 60 * 1000
@@ -73,6 +79,14 @@ function readConfig(env) {
   if (!uuidPattern.test(actorUserId)) fail('staging_actor_user_id_missing')
   if (!positivePattern.test(run) || !positivePattern.test(attempt)) fail('workflow_run_identity_missing')
   return { supabaseUrl, serviceKey, companyId, apiCompanyId, actorUserId, run, attempt, marker: `gh-${run}-${attempt}` }
+}
+
+function parseRole(value) {
+  const role = String(value || '').trim() || BROWSER_ROLE_KEY
+  if (!Object.prototype.hasOwnProperty.call(EPHEMERAL_ROLES, role)) {
+    fail('ephemeral_role_invalid', 'GRIDEX_E2E_EPHEMERAL_ROLE must be executive_readonly or company_admin')
+  }
+  return { roleKey: role, membershipRole: EPHEMERAL_ROLES[role] }
 }
 
 function parseKinds(value) {
@@ -153,11 +167,12 @@ function generateApiToken(random) {
   return { token, keyPrefix, secretHash: createHash('sha256').update(token).digest('hex') }
 }
 
-async function provisionUser({ config, request, exportValue, random }) {
-  const roles = await request(`/rest/v1/roles?select=id,key,scope,is_active&key=eq.${BROWSER_ROLE_KEY}`)
+async function provisionUser({ config, request, exportValue, random, role = parseRole('') }) {
+  const { roleKey, membershipRole } = role
+  const roles = await request(`/rest/v1/roles?select=id,key,scope,is_active&key=eq.${roleKey}`)
   if (!Array.isArray(roles) || roles.length !== 1 || roles[0].scope !== 'company' || roles[0].is_active === false ||
       !uuidPattern.test(roles[0].id || '')) {
-    fail('staging_browser_role_unavailable', BROWSER_ROLE_KEY)
+    fail('staging_browser_role_unavailable', roleKey)
   }
   const roleId = roles[0].id
 
@@ -182,9 +197,9 @@ async function provisionUser({ config, request, exportValue, random }) {
     body: {
       company_id: config.companyId,
       user_id: user.id,
-      membership_role: BROWSER_MEMBERSHIP_ROLE,
+      membership_role: membershipRole,
       role_id: roleId,
-      role_key: BROWSER_ROLE_KEY,
+      role_key: roleKey,
       status: 'active',
       is_active: true,
       accepted_at: now,
@@ -199,7 +214,7 @@ async function provisionUser({ config, request, exportValue, random }) {
       user_id: user.id,
       company_id: config.companyId,
       role_id: roleId,
-      role: BROWSER_ROLE_KEY,
+      role: roleKey,
       status: 'active',
       is_active: true,
     },
@@ -427,6 +442,8 @@ async function provision({
 } = {}) {
   const config = readConfig(env)
   const kinds = parseKinds(env.GRIDEX_E2E_EPHEMERAL_KINDS)
+  // The role option only concerns the browser user; api_key-only runs ignore it.
+  const role = kinds.has('user') ? parseRole(env.GRIDEX_E2E_EPHEMERAL_ROLE) : null
   const request = createClient(config, fetchImpl)
   const exported = {}
   const writeEnv = makeEnvWriter(env, emit)
@@ -438,7 +455,7 @@ async function provision({
   try {
     if (kinds.has('user')) {
       await requireStagingTestCompany(request, config.companyId)
-      await provisionUser({ config, request, exportValue, random })
+      await provisionUser({ config, request, exportValue, random, role })
     }
     if (kinds.has('api_key')) {
       // Same guards for the k6 company: it must be an active TEST tenant.
@@ -456,7 +473,7 @@ async function provision({
   return exported
 }
 
-module.exports = { provision, cleanup, ensurePublishedWebsiteContract, EphemeralAuthError, MARKER_KEY, API_SCOPES, BROWSER_ROLE_KEY }
+module.exports = { provision, cleanup, ensurePublishedWebsiteContract, EphemeralAuthError, MARKER_KEY, API_SCOPES, BROWSER_ROLE_KEY, EPHEMERAL_ROLES }
 
 if (require.main === module) {
   const action = process.argv[2]
