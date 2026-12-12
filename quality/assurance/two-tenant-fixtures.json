@@ -111,6 +111,7 @@
   "deny_401",
   "deny_403",
   "deny_404",
+  "deny_409",
   "not_found_page",
   "redirect_login",
   "redirect_away",
@@ -2289,6 +2290,690 @@
    ],
    "risk": "high",
    "note": "Route + real SQL read in PGlite (captured schema): the artifact lookup by (id, company_id = B) finds nothing, so B gets 403 without bytes; a guard naming A is refused by the SQL actor check (42501); A downloads (positive control). @/lib/admin/apiGuards (requireAdminApiAccess) is stubbed at the session boundary to return the acting admin and its selected company."
+  },
+  {
+   "id": "STP-01",
+   "domain": "customer_cases",
+   "actor": "tenant_b_api_client",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/v1/staff/cases/[reference]/route.ts",
+   "table": "customer_cases",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/v1/staff/cases/[reference]/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "app/api/v1/staff/cases/[reference]/assignee/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "app/api/v1/staff/cases/[reference]/attachments/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "app/api/v1/staff/cases/[reference]/attachments/[attachmentReference]/file/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "app/api/v1/staff/cases/[reference]/events/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "app/api/v1/staff/cases/[reference]/messages/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "app/api/v1/staff/cases/[reference]/notes/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "app/api/v1/staff/cases/[reference]/phone-interactions/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "app/api/v1/staff/cases/[reference]/status/route.ts:1#from '@/lib/staff-api/caseHandlers'",
+    "lib/staff-api/cases.ts:67#if (!row || row.company_id !== companyId || publicReference('support_case', companyId, row.id) !== reference) {"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-staff-routes.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-01. All 9 [reference] route files (10 handlers) resolve the case through findStaffCase."
+  },
+  {
+   "id": "STP-02",
+   "domain": "customers",
+   "actor": "tenant_b_api_client",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/v1/staff/customers/[ref]/identity-change/route.ts",
+   "table": "customers",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/v1/staff/customers/[ref]/identity-change/route.ts:1#postStaffCustomerIdentityChange as POST",
+    "lib/staff-api/customers.ts:21#gridex_staff_customer_id_for_reference_v1', { p_company_id: companyId"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-staff-routes.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-02."
+  },
+  {
+   "id": "STP-03",
+   "domain": "customers",
+   "actor": "tenant_b_api_client",
+   "operation": "read_by_id",
+   "surface": "api_route",
+   "path": "app/api/v1/website/customer-applications/[applicationId]/route.ts",
+   "table": "website_customer_applications",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/v1/website/customer-applications/[applicationId]/route.ts:37#companyId: auth.context.companyId",
+    "lib/website/customerApplicationStatus.ts:364#.eq('company_id', input.companyId)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-website-application.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-03."
+  },
+  {
+   "id": "STP-04",
+   "domain": "customer_cases",
+   "actor": "tenant_b_customer",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/v1/customer/support/cases/[reference]/attachments/route.ts",
+   "table": "customer_case_attachments",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/v1/customer/support/cases/[reference]/attachments/route.ts:7#export const POST = postSupportAttachment",
+    "lib/customer-service/supportConversation.ts:208#export async function findCustomerSupportCase(scope: CustomerScope",
+    "lib/customer-service/supportConversation.ts:183#.eq('customer_id', scope.customerId)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-customer-portal.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-04. GET and POST; also denies another customer of the same tenant."
+  },
+  {
+   "id": "STP-05",
+   "domain": "customers",
+   "actor": "tenant_b_customer",
+   "operation": "read_list",
+   "surface": "api_route",
+   "path": "app/api/v1/customer/powers-of-attorney/route.ts",
+   "table": "powers_of_attorney",
+   "expected": "own_only",
+   "evidence": [
+    "app/api/v1/customer/powers-of-attorney/route.ts:24#companyId: context.client.company_id,",
+    "lib/customer-portal/apiData.ts:232#.eq('customer_id', input.context.customerId)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-customer-portal.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-05."
+  },
+  {
+   "id": "STP-06",
+   "domain": "customers",
+   "actor": "tenant_b_customer",
+   "operation": "read_list",
+   "surface": "api_route",
+   "path": "app/api/v1/customer/legal-acceptances/route.ts",
+   "table": "customer_legal_acceptances",
+   "expected": "own_only",
+   "evidence": [
+    "app/api/v1/customer/legal-acceptances/route.ts:56#requireCustomerPortalApiContext(request, ['customer_legal.read'])",
+    "lib/customer-portal/apiData.ts:232#.eq('customer_id', input.context.customerId)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-customer-portal.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-06."
+  },
+  {
+   "id": "STP-07",
+   "domain": "invoices",
+   "actor": "tenant_b_admin",
+   "operation": "read_by_id",
+   "surface": "api_route",
+   "path": "app/api/internal/invoices/[id]/corrections/preparation/route.ts",
+   "table": "customer_invoices",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/internal/invoices/[id]/corrections/preparation/route.ts:25#const companyId = await requireAdminOperationalCompany(access.guard)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-internal-billing.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-07. Native gridex_read_invoice_correction_origin_v1 bound to the operational company."
+  },
+  {
+   "id": "STP-08",
+   "domain": "invoices",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/internal/billing/full-credit-reviews/[id]/route.ts",
+   "table": "gridex_invoice_groups.full_credit_review_intents",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:133#const companyId = await requireAdminOperationalCompany(access.guard)",
+    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:134#gridex_read_group_full_credit_finance_review_v1",
+    "app/api/internal/billing/full-credit-reviews/[id]/route.ts:185#gridex_record_group_full_credit_finance_decision_v1"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-internal-billing.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-08. GET read and POST decision."
+  },
+  {
+   "id": "STP-09",
+   "domain": "ediel_messages",
+   "actor": "tenant_b_admin",
+   "operation": "read_by_id",
+   "surface": "api_route",
+   "path": "app/api/ediel/ai-purpose-sources/[artifactId]/route.ts",
+   "table": "gridex_requested_changes.artifacts",
+   "expected": "deny_403",
+   "evidence": [
+    "app/api/ediel/ai-purpose-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/bilateral-prodat-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/customer-source-agreements/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/network-registry-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/regulated-supply-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/requested-change-sources/[artifactId]/route.ts:7#return requestedChangeHttp(['communication.read','customers.",
+    "app/api/ediel/requested-customer-change-sources/[artifactId]/route.ts:6#export async function GET(_request:NextRequest,{params}:{par",
+    "app/api/ediel/signed-brp-declarations/[artifactId]/route.ts:9#return NextResponse.json(await readSignedBrpDeclaration(guar",
+    "app/api/ediel/supply-rescission-sources/[artifactId]/route.ts:5#export async function GET(_request:NextRequest,{params}:{par",
+    "lib/ediel/production/requestedChangeHttp.ts:46#if(!access.guard.companyId)return NextResponse.json({error:'Välj ett behörigt bolag.'}"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-ediel-artifact-reads.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-09. All 9 Ediel [artifactId] read routes."
+  },
+  {
+   "id": "STP-10",
+   "domain": "admin_pages",
+   "actor": "anon",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/cron/analytics/daily/route.ts",
+   "table": "operations_automation_runs",
+   "expected": "deny_401",
+   "evidence": [
+    "app/api/cron/analytics/daily/route.ts:13#if (!isAnalyticsCronAuthorized(request)) return NextResponse",
+    "app/api/cron/analytics/monthly/route.ts:11#if (!isAnalyticsCronAuthorized(request)) return NextResponse",
+    "app/api/cron/billing/invoice-dispatch-period/route.ts:12#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
+    "app/api/cron/billing/invoice-export-retry/route.ts:14#function authorized(request: NextRequest) {",
+    "app/api/cron/billing/invoice-file-reconciliation/route.ts:12#if (!authorizeScheduledRequest({",
+    "app/api/cron/billing/monthly/route.ts:14#function authorized(request: NextRequest) {",
+    "app/api/cron/data-quality/scan/route.ts:12#if (!isAnalyticsCronAuthorized(request)) return NextResponse",
+    "app/api/cron/ediel/actor-readiness/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
+    "app/api/cron/ediel/crl-refresh/route.ts:16#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
+    "app/api/cron/ediel/drift-alarms/route.ts:10#function isAuthorized(request: NextRequest): boolean {",
+    "app/api/cron/ediel/recipient-certificate-refresh/route.ts:11#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
+    "app/api/cron/forecast/run/route.ts:12#if (!isAnalyticsCronAuthorized(request)) return NextResponse",
+    "app/api/cron/gdpr/customer-data-purge/route.ts:26#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
+    "app/api/cron/gdpr/portal-retention/route.ts:75#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
+    "app/api/cron/maintenance/test-customer-wipe-storage/route.ts:15#if (!authorizeScheduledRequest({ request, dedicatedSecretEnv",
+    "app/api/cron/pricing/spot-prices/route.ts:17#function isAuthorized(request: NextRequest): boolean {",
+    "app/api/cron/pricing/spot-settlement/route.ts:10#function isAuthorized(request: NextRequest): boolean {",
+    "app/api/cron/reconciliation/daily/route.ts:69#if (!authorizeScheduledRequest({",
+    "app/api/cron/reconciliation/end-to-end/route.ts:17#if (!authorizeScheduledRequest({",
+    "app/api/internal/customer-operations/cron/route.ts:31#function authorized(request: NextRequest) {",
+    "app/api/internal/ediel/release-receipt/route.ts:13#function authorized(request: NextRequest): boolean {",
+    "app/api/internal/email/outbox/process/route.ts:29#const authorization = request.headers.get('authorization') ?",
+    "app/api/internal/inbound-mail/cron/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
+    "app/api/internal/manual-email/outbox/process/route.ts:27#const authorization = request.headers.get('authorization') ?",
+    "app/api/internal/manual-inbound/cron/route.ts:38#const authorization = request.headers.get('authorization') ?",
+    "app/api/internal/platform/grid-areas/import/cron/route.ts:23#function authorized(request: NextRequest) {",
+    "app/api/internal/system/health/route.ts:21#const authorization = request.headers.get('authorization') ?",
+    "app/api/internal/tenant-provisioning/cron/route.ts:13#function authorized(request: NextRequest) {",
+    "app/api/internal/webhooks/dispatch/route.ts:23#function authorized(request: NextRequest): boolean {"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-scheduler-webhook-auth.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-10. All 29 cron and internal scheduler routes refuse a request without the scheduler secret."
+  },
+  {
+   "id": "STP-11",
+   "domain": "communications",
+   "actor": "anon",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/webhooks/manual-inbound/route.ts",
+   "table": "manual_inbound_messages",
+   "expected": "deny_401",
+   "evidence": [
+    "app/api/webhooks/manual-inbound/route.ts:34#function verifyRequest(request: NextRequest, rawBody: string)",
+    "app/api/webhooks/resend/route.ts:38#event = verifyResendWebhook(payload, webhookHeaders)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-scheduler-webhook-auth.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-11. Also covers app/api/webhooks/resend/route.ts."
+  },
+  {
+   "id": "STP-12",
+   "domain": "invoices",
+   "actor": "anon",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/webhooks/billing/[provider]/route.ts",
+   "table": "billing_provider_webhook_events",
+   "expected": "deny_401",
+   "evidence": [
+    "app/api/webhooks/billing/[provider]/route.ts:22#receiveBillingProviderWebhook({ provider, body, headers: request.headers })",
+    "lib/billing/providerWebhooks.ts:101#if (!/^[a-f0-9]{64}$/i.test(provided)) throw new BillingProviderWebhookAuthError("
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/billing-provider-webhook-routing-oracle.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-12."
+  },
+  {
+   "id": "STP-13",
+   "domain": "contracts",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/internal/contracts/[contractId]/price-addenda/route.ts",
+   "table": "customer_contracts",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/internal/contracts/[contractId]/price-addenda/route.ts:37#requirePriceAddendumStaffScope(",
+    "app/api/internal/contracts/[contractId]/price-addenda/[documentId]/review/route.ts:47#requirePriceAddendumStaffScope(",
+    "app/api/internal/contracts/[contractId]/price-addenda/[documentId]/activate/route.ts:40#requirePriceAddendumStaffScope(",
+    "lib/customer-contracts/testPriceAddendumStaffHttp.ts:57#if (contractRead.data?.id !== contract.data || contractRead.data?.company_id !== company.data"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-price-addenda.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-13. 3 route files, 4 handlers."
+  },
+  {
+   "id": "STP-14",
+   "domain": "ediel_messages",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/ediel/ai-purpose-sources/[artifactId]/review/route.ts",
+   "table": "gridex_requested_changes.artifacts",
+   "expected": "deny_403",
+   "evidence": [
+    "app/api/ediel/ai-purpose-sources/[artifactId]/review/route.ts:6#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/bilateral-prodat-sources/[artifactId]/review/route.ts:6#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/customer-source-agreements/[artifactId]/apply/route.ts:7#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/customer-source-agreements/[artifactId]/review/route.ts:6#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/network-registry-sources/[artifactId]/review/route.ts:6#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/network-registry-sources/[artifactId]/revoke/route.ts:6#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/regulated-supply-sources/[artifactId]/review/route.ts:6#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/requested-change-sources/[artifactId]/review/route.ts:7#return requestedChangeHttp(['communication.write','customers",
+    "app/api/ediel/signed-brp-declarations/[artifactId]/revoke/route.ts:9#return NextResponse.json(await revokeSignedBrpDeclaration(gu",
+    "app/api/ediel/supply-rescission-sources/[artifactId]/queue/route.ts:8#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/supply-rescission-sources/[artifactId]/review/route.ts:5#export async function POST(request:NextRequest,{params}:{par",
+    "lib/ediel/production/requestedChangeHttp.ts:46#if(!access.guard.companyId)return NextResponse.json({error:'Välj ett behörigt bolag.'}"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-ediel-artifact-writes.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-14. 11 Ediel [artifactId] write routes; strict body schemas reject a body company_id."
+  },
+  {
+   "id": "STP-15",
+   "domain": "customers",
+   "actor": "tenant_b_customer",
+   "operation": "read_list",
+   "surface": "api_route",
+   "path": "app/api/v1/customer/events/route.ts",
+   "table": "customer_events",
+   "expected": "own_only",
+   "evidence": [
+    "app/api/v1/customer/events/route.ts:24#companyId: context.client.company_id, customerId: context.identity.customer_id",
+    "app/api/v1/customer/support/cases/route.ts:6#export const GET = getSupportCases",
+    "lib/customer-service/supportConversation.ts:174#export async function listCustomerSupportCases("
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-customer-portal-reads.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-15. Also covers app/api/v1/customer/support/cases/route.ts (customer_cases)."
+  },
+  {
+   "id": "STP-16",
+   "domain": "customers",
+   "actor": "tenant_b_customer",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/v1/customer/notifications/read/route.ts",
+   "table": "customer_notifications",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/v1/customer/notifications/read/route.ts:71#async function resolveNotificationIds(input: {",
+    "app/api/v1/customer/notifications/read/route.ts:77#p_company_id: input.companyId,"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-customer-portal-reads.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-16."
+  },
+  {
+   "id": "STP-17",
+   "domain": "customers",
+   "actor": "tenant_b_api_client",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/v1/customer/sync/route.ts",
+   "table": "customers",
+   "expected": "own_only",
+   "evidence": [
+    "app/api/v1/customer/sync/route.ts:29#requireCustomerPortalApiContextForIdentifiers(request, portalIdentifiersFromPayload(body)",
+    "lib/customer-portal/customerResolver.ts:172#.eq('company_id', input.companyId)",
+    "lib/customer-portal/customerLifecycle.ts:21#String(customer.company_id) !== input.companyId"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-portal-sync-resolver.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-17. Tenant A identifiers never resolve or write the tenant A customer."
+  },
+  {
+   "id": "STP-18",
+   "domain": "partner_api",
+   "actor": "tenant_b_api_client",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/v1/staff/users/[id]/route.ts",
+   "table": "company_memberships",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/v1/staff/users/[id]/route.ts:4#export const PATCH = patchStaffUser",
+    "app/api/v1/staff/users/[id]/disable/route.ts:4#export const POST = disableStaffUser",
+    "app/api/v1/staff/users/[id]/enable/route.ts:4#export const POST = enableStaffUser",
+    "lib/staff-api/userHandlers.ts:29#tenantSelect(ctx.companyId, 'company_memberships', 'user_id')"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-staff-users.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-18. 3 route files."
+  },
+  {
+   "id": "STP-19",
+   "domain": "partner_api",
+   "actor": "tenant_b_api_client",
+   "operation": "read_list",
+   "surface": "api_route",
+   "path": "app/api/v1/staff/users/route.ts",
+   "table": "company_memberships",
+   "expected": "own_only",
+   "evidence": [
+    "app/api/v1/staff/users/route.ts:4#export const GET = getStaffUsers",
+    "app/api/v1/staff/roles/route.ts:4#export const GET = getStaffRoles",
+    "lib/staff-api/userHandlers.ts:18#return { companyId: ctx.companyId, actorUserId: ctx.actorUserId"
+   ],
+   "coverage": "PARTIAL",
+   "tests": [
+    "__tests__/two-tenant-s2-staff-users.test.ts"
+   ],
+   "risk": "medium",
+   "note": "Step-2 row S2-19. Binding only; the request carries no company to mutate."
+  },
+  {
+   "id": "STP-20",
+   "domain": "invoices",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/internal/pricing/lock-preview/route.ts",
+   "table": "pricing_runs",
+   "expected": "own_only",
+   "evidence": [
+    "app/api/internal/pricing/lock-preview/route.ts:14#const companyId = await requireAdminOperationalCompany(access.guard)",
+    "app/api/internal/pricing/preview/route.ts:21#const companyId = await requireAdminOperationalCompany(access.guard)",
+    "app/api/internal/pricing/reprice/route.ts:15#const companyId = await requireAdminOperationalCompany(access.guard)",
+    "app/api/internal/billing/qualify-mixed-e66/route.ts:18#const companyId = await requireAdminOperationalCompany(access.guard)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-internal-body-keyed.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-20. Body company ignored; also preview, reprice and qualify-mixed-e66."
+  },
+  {
+   "id": "STP-21",
+   "domain": "invoices",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/internal/billing/generate-underlay/route.ts",
+   "table": "billing_underlays",
+   "expected": "deny_409",
+   "evidence": [
+    "app/api/internal/billing/generate-underlay/route.ts:104#(body.expected_company_id !== companyId || body.expected_actor_user_id !== access.guard.userId)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-internal-body-keyed.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-21."
+  },
+  {
+   "id": "STP-22",
+   "domain": "admin_pages",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/internal/z01-repair/route.ts",
+   "table": "customers",
+   "expected": "deny_403",
+   "evidence": [
+    "app/api/internal/z01-repair/route.ts:32#const guard = await requirePlatformAdminAccess().catch(() => null)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-internal-body-keyed.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-22."
+  },
+  {
+   "id": "STP-23",
+   "domain": "admin_pages",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "ui_route",
+   "path": "app/admin/navigation-mode/route.ts",
+   "table": "company_memberships",
+   "expected": "deny_409",
+   "evidence": [
+    "app/admin/navigation-mode/route.ts:71#const requestedIsMember = memberships.some((company) => company.companyId === requestedCompanyId)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-admin-portal-handlers.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-23. Selected-company cookie is not set for a non-member company."
+  },
+  {
+   "id": "STP-24",
+   "domain": "invoices",
+   "actor": "tenant_b_customer",
+   "operation": "read_by_id",
+   "surface": "ui_route",
+   "path": "app/portal/fakturor/[id]/pdf/route.ts",
+   "table": "customer_invoices",
+   "expected": "deny_404",
+   "evidence": [
+    "app/portal/fakturor/[id]/pdf/route.ts:25#const context = await getCustomerPortalContext()",
+    "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
+    "lib/customer-portal/db.ts:233#.eq('company_id', context.companyId)"
+   ],
+   "coverage": "PARTIAL",
+   "tests": [
+    "__tests__/two-tenant-s2-admin-portal-handlers.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-24. pdf route asserted against a tenant A invoice; underlag route only asserts the company/customer binding (guard is native SQL)."
+  },
+  {
+   "id": "STP-25",
+   "domain": "admin_pages",
+   "actor": "tenant_b_admin",
+   "operation": "read_list",
+   "surface": "ui_route",
+   "path": "app/admin/gdpr/ledger/route.ts",
+   "table": "customer_erasure_ledger",
+   "expected": "deny_403",
+   "evidence": [
+    "app/admin/gdpr/ledger/route.ts:17#companyId = await assertUserCanOperateCompany(access.userId, access.companyId)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-admin-handlers-batch3.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-25. Also proves ADM-10."
+  },
+  {
+   "id": "STP-26",
+   "domain": "admin_pages",
+   "actor": "tenant_b_admin",
+   "operation": "export_download",
+   "surface": "ui_route",
+   "path": "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts",
+   "table": "actor_test_results",
+   "expected": "redirect_away",
+   "evidence": [
+    "app/admin/platform/actor-testing/[companyId]/evidence/csv/route.ts:11#await requirePlatformAdminAccess()",
+    "app/admin/platform/actor-testing/[companyId]/evidence/pdf/route.ts:17#await requirePlatformAdminAccess()",
+    "app/admin/platform/actor-testing/[companyId]/evidence/raw/route.ts:11#await requirePlatformAdminAccess()"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-admin-handlers-batch3.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-26. csv, pdf and raw; also proves ADM-14/15/19."
+  },
+  {
+   "id": "STP-27",
+   "domain": "invoices",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "ui_route",
+   "path": "app/admin/billing/invoice-files/create/route.ts",
+   "table": "invoice_export_files",
+   "expected": "redirect_away",
+   "evidence": [
+    "app/admin/billing/invoice-files/create/route.ts:42#const location = await submitInvoiceFile(form)",
+    "app/admin/billing/invoice-files/submit.ts:46#if (intent.companyId !== scope.companyId || intent.actorUserId !== scope.actorUserId ||",
+    "app/admin/billing/invoice-files/submit.ts:55#if (actor.userId !== scope.actorUserId || selected.companyId !== scope.companyId) throw scopeMismatch()"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-admin-handlers-batch3.test.ts"
+   ],
+   "risk": "critical",
+   "note": "Step-2 row S2-27. 303 redirect with scope_mismatch."
+  },
+  {
+   "id": "STP-28",
+   "domain": "invoices",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/internal/billing/requalify-single-e66/route.ts",
+   "table": "normalized_metering_values",
+   "expected": "deny_404",
+   "evidence": [
+    "app/api/internal/billing/requalify-single-e66/route.ts:46#if (!access.guard.companyId) {",
+    "app/api/internal/billing/requalify-single-e66/route.ts:57#const companyId = await requireAdminOperationalCompany(access.guard)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-internal-batch3.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-28. 403 when no company is selected."
+  },
+  {
+   "id": "STP-29",
+   "domain": "invoices",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/internal/billing/period-locks/route.ts",
+   "table": "billing_period_locks",
+   "expected": "own_only",
+   "evidence": [
+    "app/api/internal/billing/period-locks/route.ts:39#const companyId = await requireBillingPeriodReadCompany(access.guard)",
+    "app/api/internal/billing/period-locks/route.ts:24#if (!guard.isPlatformAdmin || !guard.companyId) return requireAdminOperationalCompany(guard)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-internal-batch3.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-29. GET read, POST lock and unlock; query/body company ignored."
+  },
+  {
+   "id": "STP-30",
+   "domain": "ediel_messages",
+   "actor": "tenant_b_admin",
+   "operation": "write",
+   "surface": "api_route",
+   "path": "app/api/ediel/signed-brp-declarations/[artifactId]/review/route.ts",
+   "table": "gridex_requested_changes.artifacts",
+   "expected": "deny_403",
+   "evidence": [
+    "app/api/ediel/signed-brp-declarations/[artifactId]/review/route.ts:7#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/requested-customer-change-sources/[artifactId]/review/route.ts:6#export async function POST(request:NextRequest,{params}:{par",
+    "app/api/ediel/requested-customer-change-sources/[artifactId]/queue/route.ts:6#export async function POST(request:NextRequest,{params}:{par",
+    "lib/ediel/production/requestedChangeHttp.ts:46#if(!access.guard.companyId)return NextResponse.json({error:'Välj ett behörigt bolag.'}"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/two-tenant-s2-ediel-artifact-writes-batch3.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-30. With STP-14 covers all 14 Ediel [artifactId] write routes."
+  },
+  {
+   "id": "STP-31",
+   "domain": "partner_api",
+   "actor": "tenant_b_api_client",
+   "operation": "read_by_id",
+   "surface": "api_route",
+   "path": "app/api/v1/staff-onboarding/identity/resolve/route.ts",
+   "table": "tenant_staff_identity_bindings",
+   "expected": "deny_401",
+   "evidence": [
+    "app/api/v1/staff-onboarding/identity/resolve/route.ts:9#return resolveStaffIdentity(request)",
+    "lib/staff-api/identityResolution.ts:61#const provider = await ports.loadProvider(client.company_id)"
+   ],
+   "coverage": "COVERED",
+   "tests": [
+    "__tests__/staff-identity-resolution.test.ts"
+   ],
+   "risk": "high",
+   "note": "Step-2 row S2-31. Foreign-company claims give 401; a foreign provider gives 403."
   }
  ],
  "evidence_format": "path:line#snippet - snippet must appear on that line or within +/-3 lines; supabase/schema.sql is cited as supabase/schema.sql#snippet without a line and the snippet must occur exactly once."
