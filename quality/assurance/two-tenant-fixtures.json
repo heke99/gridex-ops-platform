@@ -1301,10 +1301,12 @@
    "evidence": [
     "app/admin/layout.tsx:21#const admin = await requireAdminAccess()"
    ],
-   "coverage": "GAP",
-   "tests": [],
+   "coverage": "PARTIAL",
+   "tests": [
+    "e2e/assurance/two-tenant-cross-access.spec.mjs"
+   ],
    "risk": "critical",
-   "note": "Spec e2e/assurance/two-tenant-cross-access.spec.mjs exists but is skipped without TWO_TENANT_E2E_* and has never run against a live stack."
+   "note": "Live staging run: two-tenant-staging-e2e run 49025483594 on 2026-12-12 at commit 007aa500e: the spec passed 7/7 with 0 skipped (a per-run tenant B company_admin requested tenant A ids on admin pages and APIs), but the job concluded failure at the cleanup step only (last-functioning-admin guard). PARTIAL until a fully green run after the anchor fix, and the registry check still lacks a positive control that B's own list loads."
   },
   {
    "id": "PAR-08",

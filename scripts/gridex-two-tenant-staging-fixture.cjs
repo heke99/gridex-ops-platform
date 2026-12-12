@@ -20,14 +20,33 @@
 //                 updated_by = GRIDEX_E2E_ACTOR_USER_ID. An existing contract is
 //                 reused only while it is still a draft. Ids go to GITHUB_ENV
 //                 (not secret).
+//                 It then ensures the persistent ANCHOR admin of B: auth user
+//                 two-tenant-b-anchor@example.invalid (app_metadata and
+//                 user_metadata two_tenant_assurance = anchor), created through
+//                 the GoTrue admin API with a random password that is discarded
+//                 at once, with an active user profile, an active company_admin
+//                 membership in B and the matching user_roles row (the same rows
+//                 gridex-staging-e2e-ephemeral-auth.cjs writes). It is never a
+//                 platform admin. It keeps B at >= 1 functioning admin (see
+//                 guard_last_functioning_tenant_admin in supabase/schema.sql), so
+//                 the per-run company_admin can be removed without weakening that
+//                 guard.
+//                 Finally it sweeps stale ephemeral users of earlier runs: only
+//                 e2e-...@example.invalid users carrying the ephemeral run marker,
+//                 whose every membership and role is in B and who are not platform
+//                 admins; never the anchor, never this run's user. Same deletion
+//                 order and identity checks as the ephemeral cleanup. Only counts
+//                 are logged.
 // verify-b-user - the ephemeral tenant B user (created per run by
 //                 gridex-staging-e2e-ephemeral-auth.cjs with role company_admin)
 //                 has no admin_users row and exactly one active membership, in B.
 // check-base-url - TWO_TENANT_E2E_BASE_URL must be https on exactly the staging
 //                 OPS host below; run before any password is generated or typed.
-// The per-run user is removed by gridex-staging-e2e-ephemeral-auth.cjs cleanup.
+// The per-run user is removed by gridex-staging-e2e-ephemeral-auth.cjs cleanup; a
+// user a failed cleanup left behind is removed by the next run's provision sweep.
 
 const { appendFileSync } = require('node:fs')
+const { randomBytes } = require('node:crypto')
 
 const STAGING_PROJECT_REF = 'pqzxwhesganzwyhfmswt'
 const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`
@@ -35,6 +54,15 @@ const STAGING_OPS_HOST = 'gridex-ops-platform-env-staging-div3rsa.vercel.app'
 const MARKER_KEY = 'two_tenant_assurance'
 const CUSTOMER_MARKER = 'TT-A-ASSURANCE'
 const CUSTOMER_SOURCE = 'two_tenant_e2e_test'
+const ANCHOR_EMAIL = 'two-tenant-b-anchor@example.invalid'
+const ANCHOR_MARKER = 'anchor'
+const ANCHOR_ROLE_KEY = 'company_admin'
+// Must match gridex-staging-e2e-ephemeral-auth.cjs (user_metadata marker and address shape).
+const EPHEMERAL_MARKER_KEY = 'gridex_e2e_ephemeral_run'
+const ephemeralEmailPattern = /^e2e-[0-9]+-[0-9]+-[0-9a-f]+@example\.invalid$/
+const ephemeralMarkerPattern = /^gh-[0-9]+-[0-9]+$/
+const AUTH_PAGE_SIZE = 1000
+const AUTH_MAX_PAGES = 50
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const positivePattern = /^[1-9][0-9]*$/
@@ -78,7 +106,7 @@ function checkBaseUrl({ env, log = console.log } = {}) {
 }
 
 function createClient(config, fetchImpl) {
-  return async function request(path, { method = 'GET', body, prefer } = {}) {
+  return async function request(path, { method = 'GET', body, prefer, allowNotFound = false } = {}) {
     let response
     try {
       response = await fetchImpl(config.supabaseUrl + path, {
@@ -97,6 +125,7 @@ function createClient(config, fetchImpl) {
     } catch {
       fail('staging_supabase_unreachable', `${method} ${path.split('?')[0]}`)
     }
+    if (allowNotFound && response.status === 404) return null
     if (!response.ok) {
       let code = ''
       try {
@@ -216,7 +245,171 @@ async function ensureContract(request, companyA, customerId, actorUserId) {
   return contract.id
 }
 
-async function provision({ env, fetchImpl = fetch, log = console.log } = {}) {
+// Every auth user, page by page (GoTrue has no exact-email filter).
+async function listAuthUsers(request) {
+  const users = []
+  for (let page = 1; page <= AUTH_MAX_PAGES; page++) {
+    const payload = await request(`/auth/v1/admin/users?page=${page}&per_page=${AUTH_PAGE_SIZE}`)
+    if (!Array.isArray(payload?.users)) fail('two_tenant_auth_user_listing_invalid')
+    users.push(...payload.users)
+    if (payload.users.length < AUTH_PAGE_SIZE) return users
+  }
+  fail('two_tenant_auth_user_listing_too_large')
+}
+
+const isAnchorMarked = (user) =>
+  String(user?.email || '').toLowerCase() === ANCHOR_EMAIL ||
+  user?.app_metadata?.[MARKER_KEY] === ANCHOR_MARKER || user?.user_metadata?.[MARKER_KEY] === ANCHOR_MARKER
+
+// The anchor must count as a functioning admin for guard_last_functioning_tenant_admin:
+// auth user not deleted, not banned, email confirmed; profile user_status 'active';
+// membership active, is_active, role company_admin.
+function requireFunctioningAuthUser(user, now) {
+  const banned = user.banned_until && Date.parse(user.banned_until) > now()
+  if (!user.email_confirmed_at || user.deleted_at || banned) fail('two_tenant_anchor_not_functioning')
+}
+
+async function ensureAnchorAdmin(request, companyB, users, { random, now }) {
+  const marked = users.filter(isAnchorMarked)
+  if (marked.length > 1) fail('two_tenant_anchor_ambiguous')
+  let user = marked[0] ?? null
+  if (user && (String(user.email || '').toLowerCase() !== ANCHOR_EMAIL ||
+      user.app_metadata?.[MARKER_KEY] !== ANCHOR_MARKER || user.user_metadata?.[MARKER_KEY] !== ANCHOR_MARKER)) {
+    fail('two_tenant_anchor_marker_mismatch')
+  }
+
+  const roles = await request(`/rest/v1/roles?select=id,key,scope,is_active&key=eq.${ANCHOR_ROLE_KEY}`)
+  if (!Array.isArray(roles) || roles.length !== 1 || roles[0].scope !== 'company' || roles[0].is_active === false ||
+      !uuidPattern.test(roles[0].id || '')) {
+    fail('two_tenant_anchor_role_unavailable')
+  }
+  const roleId = roles[0].id
+
+  if (!user) {
+    // The password is random and discarded here: nobody ever signs in as the anchor.
+    user = await request('/auth/v1/admin/users', {
+      method: 'POST',
+      body: {
+        email: ANCHOR_EMAIL,
+        password: `${random(24).toString('base64url')}-Aa1`,
+        email_confirm: true,
+        user_metadata: { [MARKER_KEY]: ANCHOR_MARKER },
+        app_metadata: { [MARKER_KEY]: ANCHOR_MARKER },
+      },
+    })
+    if (!uuidPattern.test(user?.id || '')) fail('two_tenant_anchor_not_created')
+  }
+  const userId = String(user.id || '').toLowerCase()
+  if (!uuidPattern.test(userId)) fail('two_tenant_anchor_invalid')
+  requireFunctioningAuthUser(user, now)
+
+  // Never a platform admin: any admin_users row, active or not, is refused.
+  const admins = await request(`/rest/v1/admin_users?select=id&user_id=eq.${userId}`)
+  if (!Array.isArray(admins) || admins.length !== 0) fail('two_tenant_anchor_is_platform_admin')
+
+  const profiles = await request(`/rest/v1/user_profiles?select=id,user_status&id=eq.${userId}`)
+  if (!Array.isArray(profiles) || profiles.length > 1) fail('two_tenant_anchor_profile_invalid')
+  if (profiles.length === 0) {
+    await request('/rest/v1/user_profiles?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal',
+      body: { id: userId, email: ANCHOR_EMAIL, full_name: 'Gridex two-tenant B anchor admin (staging TEST)', user_status: 'active' },
+    })
+  } else if (profiles[0].user_status !== 'active') {
+    fail('two_tenant_anchor_profile_not_active')
+  }
+
+  const memberships = await request(
+    `/rest/v1/company_memberships?select=company_id,membership_role,status,is_active&user_id=eq.${userId}`,
+  )
+  if (!Array.isArray(memberships)) fail('two_tenant_anchor_membership_invalid')
+  if (memberships.length === 0) {
+    const stamp = new Date(now()).toISOString()
+    await request('/rest/v1/company_memberships', {
+      method: 'POST',
+      prefer: 'return=minimal',
+      body: {
+        company_id: companyB,
+        user_id: userId,
+        membership_role: ANCHOR_ROLE_KEY,
+        role_id: roleId,
+        role_key: ANCHOR_ROLE_KEY,
+        status: 'active',
+        is_active: true,
+        accepted_at: stamp,
+        joined_at: stamp,
+        metadata: { [MARKER_KEY]: ANCHOR_MARKER },
+      },
+    })
+  } else if (memberships.length !== 1 || memberships[0].company_id !== companyB ||
+      memberships[0].membership_role !== ANCHOR_ROLE_KEY || memberships[0].status !== 'active' || memberships[0].is_active !== true) {
+    fail('two_tenant_anchor_membership_invalid')
+  }
+
+  const userRoles = await request(`/rest/v1/user_roles?select=company_id,role_id,role,status,is_active&user_id=eq.${userId}`)
+  if (!Array.isArray(userRoles) || userRoles.some((row) => row.company_id !== companyB)) {
+    fail('two_tenant_anchor_roles_outside_company_b')
+  }
+  if (userRoles.length === 0) {
+    await request('/rest/v1/user_roles', {
+      method: 'POST',
+      prefer: 'return=minimal',
+      body: { user_id: userId, company_id: companyB, role_id: roleId, role: ANCHOR_ROLE_KEY, status: 'active', is_active: true },
+    })
+  } else if (!userRoles.some((row) => row.role_id === roleId && row.role === ANCHOR_ROLE_KEY &&
+      row.status === 'active' && row.is_active === true)) {
+    fail('two_tenant_anchor_role_invalid')
+  }
+  return userId
+}
+
+// Removes ephemeral tenant B users left behind by earlier runs. Errors are reduced
+// to counts: request failures would otherwise name a user id in their path.
+async function sweepStaleEphemeralUsers(request, companyB, users, { anchorId, currentUserId, currentMarker, log }) {
+  const candidates = users.filter((user) => {
+    const id = String(user?.id || '').toLowerCase()
+    const marker = user?.user_metadata?.[EPHEMERAL_MARKER_KEY]
+    return uuidPattern.test(id) && id !== anchorId && id !== currentUserId &&
+      ephemeralEmailPattern.test(user.email || '') && typeof marker === 'string' &&
+      ephemeralMarkerPattern.test(marker) && marker !== currentMarker && !isAnchorMarked(user)
+  })
+  let deleted = 0
+  let skipped = 0
+  let failed = 0
+  for (const candidate of candidates) {
+    const userId = String(candidate.id).toLowerCase()
+    try {
+      const memberships = await request(`/rest/v1/company_memberships?select=company_id&user_id=eq.${userId}`)
+      const roles = await request(`/rest/v1/user_roles?select=company_id&user_id=eq.${userId}`)
+      const admins = await request(`/rest/v1/admin_users?select=id&user_id=eq.${userId}`)
+      if (!Array.isArray(memberships) || memberships.length === 0 || memberships.some((row) => row.company_id !== companyB) ||
+          !Array.isArray(roles) || roles.some((row) => row.company_id !== companyB) ||
+          !Array.isArray(admins) || admins.length !== 0) {
+        skipped++
+        continue
+      }
+      // Same identity check and deletion order as gridex-staging-e2e-ephemeral-auth.cjs cleanup.
+      const user = await request(`/auth/v1/admin/users/${userId}`, { allowNotFound: true })
+      if (!user) { skipped++; continue }
+      if (String(user.id || '').toLowerCase() !== userId || user.user_metadata?.[EPHEMERAL_MARKER_KEY] !== candidate.user_metadata[EPHEMERAL_MARKER_KEY] ||
+          !ephemeralEmailPattern.test(user.email || '') || isAnchorMarked(user)) {
+        skipped++
+        continue
+      }
+      await request(`/rest/v1/user_roles?user_id=eq.${userId}&company_id=eq.${companyB}`, { method: 'DELETE', prefer: 'return=minimal' })
+      await request(`/rest/v1/company_memberships?user_id=eq.${userId}&company_id=eq.${companyB}`, { method: 'DELETE', prefer: 'return=minimal' })
+      await request(`/auth/v1/admin/users/${userId}`, { method: 'DELETE', allowNotFound: true })
+      deleted++
+    } catch {
+      failed++
+    }
+  }
+  log(`Stale ephemeral tenant B users: ${candidates.length} candidate(s), ${deleted} deleted, ${skipped} skipped, ${failed} failed.`)
+  if (failed > 0) fail('two_tenant_stale_sweep_failed', `${failed} of ${candidates.length}`)
+  return { candidates: candidates.length, deleted, skipped, failed }
+}
+
+async function provision({ env, fetchImpl = fetch, log = console.log, random = randomBytes, now = Date.now } = {}) {
   const config = readConfig(env)
   const request = createClient(config, fetchImpl)
   const exportValue = makeEnvWriter(env)
@@ -232,7 +425,16 @@ async function provision({ env, fetchImpl = fetch, log = console.log } = {}) {
   const contractId = await ensureContract(request, companyA, customerId, config.actorUserId)
   exportValue('TWO_TENANT_E2E_A_CONTRACT_ID', contractId)
   log('Persistent two-tenant TEST fixture ensured (companies A and B, test customer and draft contract in A).')
-  return { companyA, companyB, customerId, contractId }
+
+  // The anchor goes first: removing a stale company_admin of B needs another functioning admin.
+  const users = await listAuthUsers(request)
+  const anchorId = await ensureAnchorAdmin(request, companyB, users, { random, now })
+  log('Persistent anchor company_admin of B ensured (not a platform admin).')
+  const currentUserId = String(env.GRIDEX_E2E_EPHEMERAL_USER_ID || '').trim().toLowerCase()
+  const sweep = await sweepStaleEphemeralUsers(request, companyB, users, {
+    anchorId, currentUserId, currentMarker: `gh-${config.run}-${config.attempt}`, log,
+  })
+  return { companyA, companyB, customerId, contractId, anchorId, sweep }
 }
 
 async function verifyBUser({ env, fetchImpl = fetch, log = console.log } = {}) {
@@ -259,7 +461,10 @@ async function verifyBUser({ env, fetchImpl = fetch, log = console.log } = {}) {
   log('Tenant B user verified: company_admin of B only, not a platform admin.')
 }
 
-module.exports = { provision, verifyBUser, checkBaseUrl, FixtureError, STAGING_SUPABASE_URL, STAGING_OPS_HOST, MARKER_KEY, CUSTOMER_MARKER }
+module.exports = {
+  provision, verifyBUser, checkBaseUrl, FixtureError, STAGING_SUPABASE_URL, STAGING_OPS_HOST, MARKER_KEY, CUSTOMER_MARKER,
+  ANCHOR_EMAIL, ANCHOR_MARKER,
+}
 
 if (require.main === module) {
   const actions = { provision, 'verify-b-user': verifyBUser, 'check-base-url': async (options) => checkBaseUrl(options) }
