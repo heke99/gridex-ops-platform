@@ -1,6 +1,8 @@
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { readCertificateInventory, type CertificateInventory, type InventoryRow } from '@/lib/ediel/security/certificateInventory'
 import { crlDistributionPointValid } from '@/lib/ediel/security/crl/crlFetch'
+import { readPendingCrlSourceProposals, type PendingCrlSourceProposal } from '@/lib/ediel/security/crlSourceProposals'
+import { decideCrlSourceAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 const title = 'Lagrade certifikat och CRL-källor'
@@ -34,12 +36,34 @@ export default async function CertificateInventoryPage() {
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }
   let data: CertificateInventory | null = null
+  let proposals: PendingCrlSourceProposal[] | null = null
   try { data = await readCertificateInventory({ scope: { companyId: guard.companyId, isPlatformAdmin: guard.isPlatformAdmin } }) } catch { data = null }
+  try { proposals = await readPendingCrlSourceProposals({ companyId: guard.companyId, actorUserId: guard.userId }) } catch { proposals = null }
   if (!data) return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p role="alert">Certifikaten kunde inte läsas med aktuell behörighet.</p></main>
   return (
     <main className="mx-auto max-w-5xl space-y-8 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
-      <p className="text-sm">Endast läsning. Fälten härleds ur certifikatets DER. Vyn skapar inga förslag.</p>
+      <p className="text-sm">Endast läsning. Fälten härleds ur certifikatets DER. Vyn skapar inga förslag. CRL-källor föreslås av ett schemalagt systemjobb och publiceras först när en behörig person godkänner dem.</p>
+
+      <section className="space-y-2" aria-labelledby="crl-proposals">
+        <h2 id="crl-proposals" className="text-xl font-semibold">Systemförslag på CRL-källor</h2>
+        {proposals === null ? <p role="alert">Förslagen kunde inte läsas med aktuell bolagsbehörighet.</p> : proposals.length === 0 ? <p>Inga väntande förslag.</p> : (
+          <ul className="divide-y rounded border" aria-label="Väntande CRL-källor">
+            {proposals.map(p => (
+              <li key={p.id} className="space-y-1 p-3 text-sm">
+                <p className="break-all font-medium">{p.url} · {p.environment}</p>
+                <p>Föreslagen av systemet {p.proposedAt} · utfärdare {p.evidence.issuer ?? '–'}</p>
+                <ul className="list-disc pl-5">{p.evidence.certificates.map(c => <li key={c.fingerprintSha256} className="break-all">{c.table} · {c.fingerprintSha256}</li>)}</ul>
+                <form action={decideCrlSourceAction} className="flex gap-2">
+                  <input type="hidden" name="proposalId" value={p.id} />
+                  <button name="decision" value="approve" className="rounded border px-3 py-1" disabled={p.proposedBy === guard.userId}>Godkänn</button>
+                  <button name="decision" value="reject" className="rounded border px-3 py-1" disabled={p.proposedBy === guard.userId}>Avslå</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="space-y-2" aria-labelledby="issuers">
         <h2 id="issuers" className="text-xl font-semibold">CRL-källor per utfärdare</h2>

@@ -13,7 +13,7 @@ import {
 export type InventorySource = 'platform_actor_certificates' | 'ediel_certificate_directory_cache' | 'ediel_certificates'
 
 export type InventoryRow = {
-  source: InventorySource; id: string; label: string | null; environment: string; purpose: string | null
+  source: InventorySource; id: string; companyId: string | null; label: string | null; environment: string; purpose: string | null
   storedStatus: string | null; storedFingerprint: string | null
   /** Stored fingerprint differs from SHA-256 of DER. */
   fingerprintMismatch: boolean
@@ -85,7 +85,7 @@ function row(source: InventorySource, r: Row, input: string | null, storedFp: st
   const stored = normalizeFingerprint(storedFp)
   const column = cdpColumn === undefined ? [] : cdpList(cdpColumn)
   return {
-    source, id: String(r.id), label, environment: str(r.environment) ?? 'unknown', purpose: str(r.purpose),
+    source, id: String(r.id), companyId: str(r.company_id), label, environment: str(r.environment) ?? 'unknown', purpose: str(r.purpose),
     storedStatus: str(r.status), storedFingerprint: stored || null,
     fingerprintMismatch: Boolean(parsed && stored && stored !== parsed.fingerprintSha256),
     cdpColumnMismatch: Boolean(parsed && column.length > 0 && column.join('\n') !== parsed.crlDistributionPoints.join('\n')),
