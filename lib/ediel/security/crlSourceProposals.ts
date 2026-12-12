@@ -53,10 +53,11 @@ export function planCrlSourceProposals(input: { certificates: readonly PublicCer
         parsed = parsePublicCertificate(leaf.raw, now)
       } catch { continue }
       if (parsed.validity === 'expired' || parsed.validity === 'not_yet_valid') continue
-      for (const url of parsed.crlDistributionPoints) {
-        const source = crlSourceKey(url)
-        if (existing.has(source) || !crlDistributionPointValid(url) || !crlUrlAllowed(url, input.allowedHosts)) continue
-        const key = `${edition.authorityVersionId}\n${source}`
+      for (const cdp of parsed.crlDistributionPoints) {
+        // The canonical form (default LDAP port, decoded DN, lowercase scheme/host) is what is checked and proposed.
+        const url = crlSourceKey(cdp)
+        if (existing.has(url) || !crlDistributionPointValid(url) || !crlUrlAllowed(url, input.allowedHosts)) continue
+        const key = `${edition.authorityVersionId}\n${url}`
         const plan = plans.get(key) ?? { authorityVersionId: edition.authorityVersionId, companyId: edition.companyId, url,
           evidence: { source: 'system', issuer: parsed.issuer, certificates: [] } }
         plans.set(key, plan)

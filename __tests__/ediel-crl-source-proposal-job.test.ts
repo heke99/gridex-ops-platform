@@ -144,6 +144,37 @@ describe('planCrlSourceProposals: unusable and malformed certificates', () => {
   })
 })
 
+describe('planCrlSourceProposals: LDAP CDP canonical form', () => {
+  const at = (serial: string, cdp: string[]) =>
+    cert({ subject: [{ name: 'commonName', value: `leaf ${serial}` }], issuer: CA_NAME, signer: caKeys.privateKey, cdp, serial })
+  it('proposes an LDAP CDP without explicit :389 or with a %20-encoded DN in its canonical form, once', () => {
+    const noPort = 'ldap://sodir01.expisoft.se/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?'
+    const encoded = 'ldap://sodir01.expisoft.se:389/cn=EDIEL%20CA%20v3,o=Expisoft%20AB,c=SE?certificateRevocationList;binary?'
+    const certs: PublicCertificateRecord[] = [
+      { table: 'platform_actor_certificates', id: 'no-port', companyId: null, pem: at('80', [noPort]) },
+      { table: 'platform_actor_certificates', id: 'encoded', companyId: null, pem: at('81', [encoded]) },
+    ]
+    const plans = planCrlSourceProposals({ certificates: certs, editions: editions().slice(0, 1), allowedHosts: HOSTS, now: NOW })
+    expect(plans.map(p => p.url)).toEqual([LDAP_V3])
+    expect(plans[0].evidence.certificates.map(c => c.id)).toEqual(['no-port', 'encoded'])
+    expect(() => assertPlanBackedByCertificates(plans[0], certs, HOSTS)).not.toThrow()
+    // Already published in canonical form: nothing new.
+    const published = editions().slice(0, 1).map(e => ({ ...e, crlUrls: [LDAP_V3] }))
+    expect(planCrlSourceProposals({ certificates: certs, editions: published, allowedHosts: HOSTS, now: NOW })).toEqual([])
+  })
+  it('keeps the host allowlist, the port and the approved DN strict after canonicalisation', () => {
+    const certs: PublicCertificateRecord[] = [
+      { table: 'platform_actor_certificates', id: 'other-host', companyId: null, pem: at('82', ['ldap://evil.example.invalid/cn=EDIEL%20CA%20v3,o=Expisoft%20AB,c=SE?certificateRevocationList;binary?']) },
+      { table: 'platform_actor_certificates', id: 'other-port', companyId: null, pem: at('83', ['ldap://sodir01.expisoft.se:636/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?']) },
+      { table: 'platform_actor_certificates', id: 'other-dn', companyId: null, pem: at('84', ['ldap://sodir01.expisoft.se/cn=Evil%20CA,o=X,c=SE?certificateRevocationList;binary?']) },
+      // An encoded '?' is not decoded into a new query part.
+      { table: 'platform_actor_certificates', id: 'encoded-query', companyId: null, pem: at('85', ['ldap://sodir01.expisoft.se/cn=EDIEL CA v3,o=Expisoft AB,c=SE%3FcertificateRevocationList;binary?']) },
+      { table: 'platform_actor_certificates', id: 'http', companyId: null, pem: at('86', ['http://sodir01.expisoft.se/ediel.crl']) },
+    ]
+    expect(planCrlSourceProposals({ certificates: certs, editions: editions().slice(0, 1), allowedHosts: HOSTS, now: NOW })).toEqual([])
+  })
+})
+
 describe('runCrlSourceProposalJob', () => {
   it('proposes as the fixed system actor and is idempotent across runs', async () => {
     const store = new Map<string, string>()

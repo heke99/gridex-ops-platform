@@ -128,10 +128,28 @@ export type IssuerSummaryInput = { issuer: string; environment: string; crlDistr
 export type IssuerCrlSource = { issuer: string; url: string; certificateCount: number; environments: string[] }
 export type IssuerSummary = { issuer: string; certificateCount: number; environments: string[]; sources: IssuerCrlSource[] }
 
-/** CRL source identity: scheme and host (authority) lowercased, path/query unchanged. */
+/** Percent-decodes printable ASCII except the URL structure characters / ? # % (a decoded DN never gains a new path or query). */
+const decodeLdapPart = (value: string) => value.replace(/%([0-9A-Fa-f]{2})/g, (escape, hex: string) => {
+  const code = parseInt(hex, 16)
+  return code >= 0x20 && code < 0x7f && !'/?#%'.includes(String.fromCharCode(code)) ? String.fromCharCode(code) : escape
+})
+
+/**
+ * Canonical CRL source: scheme and host (authority) lowercased, path/query otherwise unchanged. LDAP CDPs also get
+ * the implicit default port :389 and a percent-decoded DN (e.g. %20), so the same directory entry has one form; the
+ * strict CDP form and the host allowlist are still checked on this canonical form.
+ */
 export function crlSourceKey(url: string): string {
   const m = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)([\s\S]*)$/.exec(url)
-  return m ? `${m[1].toLowerCase()}://${m[2].toLowerCase()}${m[3]}` : url
+  if (!m) return url
+  const scheme = m[1].toLowerCase()
+  let authority = m[2].toLowerCase()
+  let rest = m[3]
+  if (scheme === 'ldap') {
+    if (!authority.includes(':') && !authority.includes('@')) authority += ':389'
+    rest = decodeLdapPart(rest)
+  }
+  return `${scheme}://${authority}${rest}`
 }
 
 /** Unique CRL sources per issuer DN (scheme/host case-insensitive), with certificate count and environments per source. */
