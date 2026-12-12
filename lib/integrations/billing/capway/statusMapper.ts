@@ -21,8 +21,9 @@ export function normalizeCapwayFinanceStatus(value: unknown): string {
 }
 
 export function normalizeCapwayInvoiceStatus(status: unknown): string {
-  const n = typeof status === 'number' ? status : typeof status === 'string' ? Number(status) : NaN
-  if (!Number.isFinite(n)) return 'unknown'
+  const n = typeof status === 'string' && status.trim() ? Number(status) : status
+  // Aptic's status flags are a nonnegative int32. Validate before bitwise coercion.
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 0x7fffffff) return 'unknown'
   if ((n & 1) === 1) return 'paid'
   if ((n & 4) === 4) return 'overdue'
   if ((n & 8) === 8) return 'reminder_sent'
