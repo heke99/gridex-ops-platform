@@ -906,7 +906,10 @@ export default function ContractOfferAdminForm({
         </details>
       </section>
 
-      <details className="min-w-0 overflow-hidden rounded-3xl border border-emerald-200 bg-emerald-50 p-4 sm:p-5">
+      <details
+        className="min-w-0 overflow-hidden rounded-3xl border border-emerald-200 bg-emerald-50 p-4 sm:p-5"
+        onInvalid={(event) => { event.currentTarget.open = true; }}
+      >
         <summary className="cursor-pointer font-black text-emerald-950">
           Produktionsavtal (valfritt)
         </summary>
