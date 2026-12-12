@@ -24,6 +24,7 @@ import { resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboun
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
 import { queueCustomerInfoRequestForDispatch } from '@/lib/onboarding/infoRequests'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
+import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
 import { resolveManualReplyReview } from '@/lib/inbound-mail/manualReplyReview'
 import { recordManualCounterpartyReply } from '@/lib/inbound-mail/manualCounterpartyReply'
 import { assessManualReply } from '@/lib/inbound-mail/manualReplyAssessment'
@@ -199,6 +200,19 @@ describe('supplier inquiry queue', () => {
     request.metadata = { ...(request.metadata as Row), counterparty_reply: { requires_review: true } }
     expect((await queueManualSupplierInformationRequest(input)).status).toBe('needs_review')
     expect(db.tables.manual_email_outbox).toHaveLength(1)
+  })
+
+  it('sends later POA evidence to manual review without queuing a supplier mail for the old original', async () => {
+    const scope = { companyId: CO, customerId: 'customer-1', powerOfAttorneyId: 'poa-1' }
+    const original = await ensurePoaPdfArchive(scope)
+    await completePoaCaptureEvidence(scope, { signerName: 'Synthetic Customer', signerIdentity: '199001011234',
+      method: 'website_acceptance', acceptedAt: '2026-01-01T10:00:00Z', signerIp: '192.0.2.10' })
+    const result = await queueManualSupplierInformationRequest(input)
+    expect(result.status).toBe('needs_review')
+    expect(result.blockerCode).toBe('poa_document_evidence_changed')
+    expect(db.tables.manual_email_outbox).toHaveLength(0)
+    expect(db.tables.powers_of_attorney[0].document_path).toBe(original.path)
+    expect(db.storageUploads).toHaveLength(1)
   })
 
   it('does not label downloaded old PDF bytes with a concurrently changed POA fingerprint', async () => {

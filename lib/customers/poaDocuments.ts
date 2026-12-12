@@ -113,12 +113,51 @@ export class PoaArchiveChecksumMismatchError extends Error {
   }
 }
 
+function readCanonicalArchiveBinding(poa: Row, scope: PoaDocumentScope) {
+  const path = clean(poa.document_path)
+  const owner = path ? archiveOwner(path, scope) : null
+  const archive = record(record(poa.metadata).document_archive)
+  const evidence = clean(archive.evidence_sha256)
+  if (!path || !owner || owner.customerId !== scope.customerId || poa.id !== scope.powerOfAttorneyId
+    || poa.company_id !== scope.companyId || poa.customer_id !== scope.customerId
+    || archive.path !== path || archive.storage_bucket !== BUCKET || archive.sha256 !== owner.sha256
+    || !evidence || !/^[a-f0-9]{64}$/.test(evidence)) return null
+  return { path, sha256: owner.sha256, evidence, updatedAt: poa.updated_at }
+}
+
+type PoaArchiveBinding = NonNullable<ReturnType<typeof readCanonicalArchiveBinding>>
+
+export class PoaArchiveOriginalReviewRequiredError extends Error {
+  readonly code = 'poa_archive_original_review_required'
+  readonly #observed: PoaArchiveBinding | null
+
+  constructor(observed: PoaArchiveBinding | null) {
+    super('Det sparade fullmaktsoriginalet ska ligga kvar. Granska kompletteringen separat innan fullmakten används.')
+    this.#observed = observed
+  }
+
+  matchesOriginal(binding: PoaArchiveBinding): boolean {
+    return this.#observed?.path === binding.path && this.#observed.sha256 === binding.sha256
+      && this.#observed.evidence === binding.evidence && this.#observed.updatedAt === binding.updatedAt
+  }
+}
+
 async function downloadVerifiedArchive(path: string, scope: PoaDocumentScope, sha256: string): Promise<Buffer> {
   const pdf = await download(path, scope)
   if (createHash('sha256').update(pdf).digest('hex') !== sha256) {
     throw new PoaArchiveChecksumMismatchError()
   }
   return pdf
+}
+
+/** Review reads the same original that triggered the decision, even when later evidence is unqualified. */
+export async function readPoaPdfOriginalForReview(scope: PoaDocumentScope, review: PoaArchiveOriginalReviewRequiredError) {
+  const original = readCanonicalArchiveBinding(await readPoa(scope), scope)
+  if (!original || !review.matchesOriginal(original)) throw new PoaArchiveChecksumMismatchError()
+  const pdf = await downloadVerifiedArchive(original.path, scope, original.sha256)
+  const current = readCanonicalArchiveBinding(await readPoa(scope), scope)
+  if (!current || !review.matchesOriginal(current)) throw new PoaArchiveChecksumMismatchError()
+  return { path: original.path, pdf }
 }
 
 // No overwrite: a signed/uploaded original and its bytes survive later edits
@@ -136,7 +175,9 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   const originalUpload = Boolean(previousPath && !isArchived && !movedArchive)
   if (previousPath && !isArchived) pdf = await download(previousPath, scope, poa.source === 'partner_api', poa)
   const sha256 = createHash('sha256').update(pdf).digest('hex')
-  if (isArchived && previousPath && previousSha256 === sha256) {
+  if (isArchived && previousPath && previousSha256) {
+    if (previousSha256 !== sha256 || (!previousArchive.original_upload
+      && previousArchive.evidence_sha256 !== expectedEvidenceFingerprint)) throw new PoaArchiveOriginalReviewRequiredError(readCanonicalArchiveBinding(poa, scope))
     return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, sha256) }
   }
   if (!inspectPdfStructure(pdf).ok) throw new Error('Fullmakten kunde inte arkiveras som en läsbar PDF.')
@@ -181,9 +222,10 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
     const sha256 = clean(archive.sha256)
     const ownArchive = previousPath.startsWith(`companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/`)
     if (!ownArchive || !sha256) return savePoaPdfArchive(scope, await download(previousPath, scope, poa.source === 'partner_api', poa), evidenceFingerprint(poa))
-    if (archive.original_upload || archive.evidence_sha256 === evidenceFingerprint(poa)) {
-      return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, sha256) }
+    if (!archive.original_upload && archive.evidence_sha256 !== evidenceFingerprint(poa)) {
+      throw new PoaArchiveOriginalReviewRequiredError(readCanonicalArchiveBinding(poa, scope))
     }
+    return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, sha256) }
   }
   // pending_verification holds the customer's captured acceptance; its PDF is
   // the evidence the manual verification reviews. Status still gates any use.
