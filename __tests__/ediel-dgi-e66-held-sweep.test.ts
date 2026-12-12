@@ -10,6 +10,8 @@ const io = vi.hoisted(() => ({
   tables: { companies: [] as Row[], ediel_service_assignments: [] as Row[], ediel_messages: [] as Row[] } as Record<string, Row[]>,
   reads: [] as Array<{ table: string; ops: unknown[][] }>,
   locks: new Map<string, unknown>(),
+  alarmCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
+  alarmError: false,
   readError: '' as string,
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
@@ -17,6 +19,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     const key = String(args.p_lock_key)
     if (name === 'gridex_acquire_automation_lock') { if (io.locks.has(key)) return { data: false, error: null }; io.locks.set(key, args.p_lock_token); return { data: true, error: null } }
     if (name === 'gridex_release_automation_lock') { const own = io.locks.get(key) === args.p_lock_token; if (own) io.locks.delete(key); return { data: own, error: null } }
+    if (name === 'gridex_raise_ediel_drift_alarm_v1' || name === 'gridex_resolve_ediel_drift_alarms_v1') {
+      io.alarmCalls.push({ name, args })
+      if (io.alarmError) return { data: null, error: { message: 'declared alarm write failure' } }
+      return { data: name === 'gridex_raise_ediel_drift_alarm_v1' ? 'created' : 2, error: null }
+    }
     throw new Error(`undeclared rpc ${name}`)
   },
   from: (table: string) => {
@@ -43,7 +50,7 @@ vi.mock('@/lib/ediel/operationalBridge', () => ({ processEdielOperationalMessage
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.event }))
 vi.mock('@/lib/ediel/automationActor', () => ({ resolveConfiguredEdielAutomationActorId: io.actor }))
 
-import { sweepHeldDgiE66 } from '@/lib/ediel/services/heldDgiE66Sweep'
+import { raiseHeldDgiE66SweepAlarms, sweepHeldDgiE66 } from '@/lib/ediel/services/heldDgiE66Sweep'
 
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = uid(1), B = uid(2), INACTIVE = uid(3), AUTOMATION = uid(50)
@@ -60,7 +67,7 @@ const settle = (messageId: string) => { io.tables.ediel_messages.find((m) => m.i
 
 beforeEach(() => {
   vi.clearAllMocks()
-  io.reads = []; io.locks.clear(); io.readError = ''
+  io.reads = []; io.locks.clear(); io.readError = ''; io.alarmCalls = []; io.alarmError = false
   io.actor.mockResolvedValue(AUTOMATION)
   io.process.mockImplementation(async ({ edielMessageId }: { edielMessageId: string }) => { settle(edielMessageId); return { processed: true } })
   io.event.mockResolvedValue(undefined)
@@ -124,21 +131,24 @@ describe('M-06: svepet läker en avbruten ombearbetning', () => {
   })
 
   it('miljön styr: inga produktions-E66 sveps i test', async () => {
-    expect(await sweepHeldDgiE66({ environment: 'test' })).toEqual({ environment: 'test', status: 'nothing_held', heldFound: 0, runs: [] })
+    expect(await sweepHeldDgiE66({ environment: 'test' })).toEqual({ environment: 'test', status: 'nothing_held', heldFound: 0, runs: [], companyIssues: [] })
     expect(io.actor).not.toHaveBeenCalled()
   })
 
   it('utan konfigurerad automationsaktör rapporteras failed och inget bearbetas', async () => {
     io.actor.mockRejectedValue(new Error('ediel_actor_invalid_uuid'))
-    expect(await sweepHeldDgiE66({ environment: 'production' })).toMatchObject({ status: 'failed', reason: 'ediel_automation_actor_unavailable', heldFound: 4, runs: [] })
+    expect(await sweepHeldDgiE66({ environment: 'production' })).toMatchObject({ status: 'failed', reason: 'ediel_automation_actor_unavailable', heldFound: 4, runs: [],
+      companyIssues: [{ companyId: A, reason: 'ediel_automation_actor_unavailable' }, { companyId: B, reason: 'ediel_automation_actor_unavailable' }] })
     expect(io.process).not.toHaveBeenCalled()
   })
 
   it('en läsfel rapporteras som failed, aldrig som klart', async () => {
     io.readError = 'ediel_messages'
-    expect(await sweepHeldDgiE66({ environment: 'production' })).toMatchObject({ status: 'failed', reason: 'held_dgi_e66_discovery_failed' })
+    expect(await sweepHeldDgiE66({ environment: 'production' })).toMatchObject({ status: 'failed', reason: 'held_dgi_e66_discovery_failed',
+      companyIssues: [{ companyId: A, reason: 'held_dgi_e66_discovery_failed' }] })
     io.readError = 'ediel_service_assignments'
-    expect(await sweepHeldDgiE66({ environment: 'production' })).toMatchObject({ status: 'failed', reason: 'held_dgi_e66_assignment_read_failed' })
+    expect(await sweepHeldDgiE66({ environment: 'production' })).toMatchObject({ status: 'failed', reason: 'held_dgi_e66_assignment_read_failed',
+      companyIssues: [{ companyId: A, reason: 'held_dgi_e66_assignment_read_failed' }] })
     expect(io.process).not.toHaveBeenCalled()
   })
 
@@ -147,6 +157,33 @@ describe('M-06: svepet läker en avbruten ombearbetning', () => {
     const result = await sweepHeldDgiE66({ environment: 'production' })
     expect(result.status).toBe('partial')
     expect(result.runs[0].result.failed).toEqual([uid(10)])
+    // T.ex. automationsaktören saknar metering.write i bolaget: bolaget larmas med meddelandena.
+    expect(result.companyIssues).toEqual([{ companyId: A, reason: 'held_dgi_e66_reprocess_failed', messageIds: [uid(10)] }])
     expect(io.tables.ediel_messages.find((m) => m.id === uid(10))!.validation_report).toMatchObject({ utiltsRuntime: { validation: { issues: [{ code: 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL' }] } } })
+  })
+
+  it('larmar varje bolagsproblem genom driftlarmen, bolagsbundet, och stänger inget efter ett ofullständigt svep', async () => {
+    io.actor.mockRejectedValue(new Error('ediel_actor_invalid_uuid'))
+    const sweep = await sweepHeldDgiE66({ environment: 'production' })
+    await expect(raiseHeldDgiE66SweepAlarms(sweep, '2026-12-12T10:00:00Z')).resolves.toEqual({ raised: 2, resolved: 0, failedWrites: 0 })
+    expect(io.alarmCalls.map((c) => [c.name, c.args.p_company_id, c.args.p_environment, c.args.p_alarm_kind, c.args.p_alarm_key, c.args.p_severity])).toEqual([
+      ['gridex_raise_ediel_drift_alarm_v1', A, 'production', 'held_dgi_e66_sweep', 'ediel_automation_actor_unavailable', 'critical'],
+      ['gridex_raise_ediel_drift_alarm_v1', B, 'production', 'held_dgi_e66_sweep', 'ediel_automation_actor_unavailable', 'critical'],
+    ])
+  })
+
+  it('ett fullständigt svep utan problem stänger svepets öppna larm', async () => {
+    const sweep = await sweepHeldDgiE66({ environment: 'production' })
+    expect(sweep.status).toBe('done')
+    await expect(raiseHeldDgiE66SweepAlarms(sweep, '2026-12-12T10:00:00Z')).resolves.toEqual({ raised: 0, resolved: 2, failedWrites: 0 })
+    expect(io.alarmCalls).toEqual([{ name: 'gridex_resolve_ediel_drift_alarms_v1',
+      args: { p_environment: 'production', p_alarm_kind: 'held_dgi_e66_sweep', p_active_keys: [], p_resolved_at: '2026-12-12T10:00:00Z' } }])
+  })
+
+  it('misslyckade larmskrivningar räknas och kastar aldrig', async () => {
+    io.alarmError = true
+    io.process.mockRejectedValueOnce(new Error('ediel_tenant_actor_forbidden'))
+    const sweep = await sweepHeldDgiE66({ environment: 'production' })
+    await expect(raiseHeldDgiE66SweepAlarms(sweep)).resolves.toEqual({ raised: 0, resolved: 0, failedWrites: 1 })
   })
 })

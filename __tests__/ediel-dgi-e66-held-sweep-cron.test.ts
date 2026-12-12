@@ -1,13 +1,14 @@
 // ediel-defect: G2-DGI-HOLD (ägarbeslut M-06), hållbarhet
 // Ediel-driftcronen (befintlig route, oförändrad CRON_SECRET-auth) kör svepet för hållna DGI-E66
-// per miljö med tidsbudget, och ett misslyckat svep döljs aldrig bakom en grön körning.
+// per miljö med tidsbudget. Svepet ändrar inte driftkontrollernas HTTP-status: ett misslyckat svep
+// står i sammanfattningen och larmas genom driftlarmen (held_dgi_e66_sweep).
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ drift: vi.fn(), purge: vi.fn(), sweep: vi.fn() }))
+const io = vi.hoisted(() => ({ drift: vi.fn(), purge: vi.fn(), sweep: vi.fn(), alarms: vi.fn() }))
 vi.mock('@/lib/ediel/ops/driftAlarms', () => ({ runEdielDriftAlarms: io.drift }))
 vi.mock('@/lib/ediel/retention/operationalLogRetention', () => ({ purgeEdielOperationalLogs: io.purge }))
-vi.mock('@/lib/ediel/services/heldDgiE66Sweep', () => ({ sweepHeldDgiE66: io.sweep }))
+vi.mock('@/lib/ediel/services/heldDgiE66Sweep', () => ({ sweepHeldDgiE66: io.sweep, raiseHeldDgiE66SweepAlarms: io.alarms }))
 
 import { POST } from '@/app/api/cron/ediel/drift-alarms/route'
 
@@ -21,7 +22,8 @@ beforeEach(() => {
   io.drift.mockImplementation(async ({ environment }: { environment: string }) => ({ environment, alarms: [], unavailable: {}, failedWrites: 0 }))
   io.purge.mockResolvedValue({})
   io.sweep.mockImplementation(async ({ environment }: { environment: string }) => ({ environment, status: 'done', heldFound: 1,
-    runs: [{ companyId: 'c1', assignmentId: 'a1', decision: 'approved', result: run }] }))
+    runs: [{ companyId: 'c1', assignmentId: 'a1', decision: 'approved', result: run }], companyIssues: [] }))
+  io.alarms.mockResolvedValue({ raised: 0, resolved: 0, failedWrites: 0 })
 })
 afterEach(() => vi.unstubAllEnvs())
 
@@ -44,11 +46,32 @@ it('sweeps both environments when none is requested', async () => {
   expect(io.sweep.mock.calls.map(([input]) => input.environment)).toEqual(['production', 'test'])
 })
 
-it('a failed sweep degrades the run instead of hiding behind a green status', async () => {
-  io.sweep.mockResolvedValue({ environment: 'production', status: 'failed', reason: 'ediel_automation_actor_unavailable', heldFound: 2, runs: [] })
+it.each([
+  ['ediel_automation_actor_unavailable', 'failed'],
+  ['held_dgi_e66_reprocess_failed', 'partial'],
+  ['held_dgi_e66_discovery_failed', 'failed'],
+] as const)('a sweep problem (%s) keeps the drift status, stays in the summary and is raised as an alarm', async (reason, status) => {
+  const sweep = { environment: 'production', status, reason, heldFound: 2, runs: [], companyIssues: [{ companyId: 'c1', reason }] }
+  io.sweep.mockResolvedValue(sweep)
+  io.alarms.mockResolvedValue({ raised: 1, resolved: 0, failedWrites: 0 })
+  const response = await POST(request())
+  expect(response.status).toBe(200)
+  expect(io.alarms).toHaveBeenCalledExactlyOnceWith(sweep)
+  expect(await response.json()).toMatchObject({ ok: true, heldDgiE66: [{ status, reason, companyIssues: [{ companyId: 'c1', reason }], alarms: { raised: 1 } }] })
+})
+
+it('the drift checks alone still decide a degraded run', async () => {
+  io.drift.mockResolvedValue({ environment: 'production', alarms: [], unavailable: { cron_missed: 'read failed' }, failedWrites: 0 })
   const response = await POST(request())
   expect(response.status).toBe(503)
-  expect(await response.json()).toMatchObject({ ok: false, heldDgiE66: [{ status: 'failed', reason: 'ediel_automation_actor_unavailable' }] })
+  expect(await response.json()).toMatchObject({ ok: false, heldDgiE66: [{ status: 'done' }] })
+})
+
+it('a thrown sweep is reported in the summary without changing the drift status', async () => {
+  io.sweep.mockRejectedValue(new Error('sweep_import_failed'))
+  const response = await POST(request())
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ ok: true, heldDgiE66: [{ status: 'failed', reason: 'sweep_import_failed' }] })
 })
 
 it('an unauthorized call runs neither the drift alarms nor the sweep', async () => {

@@ -47,26 +47,41 @@ export async function POST(request: NextRequest) {
     let purged: Record<string, number> | null = null
     let purgeError: string | null = null
     try { purged = await purgeEdielOperationalLogs() } catch (error) { purgeError = error instanceof Error ? error.message : 'ediel_retention_purge_failed' }
-    // M-06: läker en avbruten after()-ombearbetning av hållna DGI-E66 (bolagsbundet, avgränsat per körning).
-    const { sweepHeldDgiE66 } = await import('@/lib/ediel/services/heldDgiE66Sweep')
-    const heldDgiE66 = []
-    const sweepDeadlineMs = Date.now() + HELD_DGI_E66_SWEEP_BUDGET_MS
-    for (const environment of environments) heldDgiE66.push(await sweepHeldDgiE66({ environment, deadlineMs: sweepDeadlineMs }))
     // A read or write failure is reported, never hidden behind a green run.
     const degraded = purgeError !== null || runs.some((run) => Object.keys(run.unavailable).length > 0 || run.failedWrites > 0)
-      || heldDgiE66.some((sweep) => sweep.status === 'failed')
+    // M-06: läker en avbruten after()-ombearbetning av hållna DGI-E66 (bolagsbundet, avgränsat per körning).
+    // Svepet ändrar inte driftkontrollernas HTTP-status: dess problem står i sammanfattningen och
+    // larmas genom driftlarmen (held_dgi_e66_sweep).
+    const heldDgiE66 = await runHeldDgiE66Sweep(environments)
     return NextResponse.json({
       ok: !degraded,
       purged,
       purgeError,
-      heldDgiE66: heldDgiE66.map(({ runs: sweepRuns, ...sweep }) => ({ ...sweep, runs: sweepRuns.map((run) => ({
-        companyId: run.companyId, assignmentId: run.assignmentId, decision: run.decision, status: run.result.status,
-        reprocessed: run.result.reprocessed.length, failed: run.result.failed.length, claimedElsewhere: run.result.claimedElsewhere.length })) })),
+      heldDgiE66,
       runs: runs.map(({ alarms, ...run }) => ({ ...run, alarmKinds: alarms.map((alarm) => alarm.kind) })),
     }, { status: degraded ? 503 : 200 })
   } catch (error) {
     return internalApiError({ context: 'ediel-drift-alarms-cron', error, code: 'ediel_drift_alarms_failed', message: 'Driftlarmen kunde inte köras.' })
   }
+}
+
+async function runHeldDgiE66Sweep(environments: Array<'test' | 'production'>) {
+  const summaries = []
+  try {
+    const { sweepHeldDgiE66, raiseHeldDgiE66SweepAlarms } = await import('@/lib/ediel/services/heldDgiE66Sweep')
+    const deadlineMs = Date.now() + HELD_DGI_E66_SWEEP_BUDGET_MS
+    for (const environment of environments) {
+      const sweep = await sweepHeldDgiE66({ environment, deadlineMs })
+      const alarms = await raiseHeldDgiE66SweepAlarms(sweep)
+      const { runs: sweepRuns, ...rest } = sweep
+      summaries.push({ ...rest, alarms, runs: sweepRuns.map((run) => ({
+        companyId: run.companyId, assignmentId: run.assignmentId, decision: run.decision, status: run.result.status,
+        reprocessed: run.result.reprocessed.length, failed: run.result.failed.length, claimedElsewhere: run.result.claimedElsewhere.length })) })
+    }
+  } catch (error) {
+    summaries.push({ status: 'failed', reason: error instanceof Error ? error.message : 'held_dgi_e66_sweep_failed' })
+  }
+  return summaries
 }
 
 export async function GET(request: NextRequest) {
