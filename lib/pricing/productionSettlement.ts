@@ -1,4 +1,5 @@
 import type { PricingPreviewLine, SettlementType } from "@/lib/pricing/types";
+import { readProductionVatRate } from "@/lib/pricing/vat";
 import {
   divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal, multiplyInvoiceDecimals,
   negateInvoiceDecimal, roundInvoiceMoney, type ExactInvoiceDecimal,
@@ -17,17 +18,6 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
-}
-
-function normalizeVatRate(value: unknown): number {
-  const parsed = finiteNumber(value) ?? 0;
-  const normalized = parsed > 1 ? parsed / 100 : parsed;
-  if (normalized < 0 || normalized > 1) {
-    throw new Error(
-      "Produktionsavräkningens momssats måste vara mellan 0 och 100 procent.",
-    );
-  }
-  return normalized;
 }
 
 function roundMoney(value: number): number {
@@ -78,9 +68,7 @@ export function buildProductionSettlement(input: {
     );
   }
 
-  const vatRate = normalizeVatRate(
-    production.vat_rate_decimal ?? production.vat_rate,
-  );
+  const vatRate = readProductionVatRate(production);
   // OPS-1811C-08: exact kWh × frozen compensation, rounded once. A binary
   // float product (1,15 × 0,70 = 0,80499…) would round below the half öre.
   const exactCompensation: ExactInvoiceDecimal = directSek !== null
