@@ -3,7 +3,11 @@
 // PGlite does not ship (Supabase auth/storage/vault, PostGIS geometry) are
 // replaced by minimal stubs, and dump-client meta commands are dropped.
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { closeSync, existsSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist'
 
@@ -93,16 +97,82 @@ export function canonicalSchemaForPglite(captureRef?: string) {
     .replace(/^CREATE INDEX platform_grid_area_geometries_geom_gix .*$/m, '')
 }
 
-export async function createFullCanonicalDatabase(captureRef?: string): Promise<PGlite> {
+async function buildFullCanonicalDatabase(schema: string): Promise<PGlite> {
   const db = new PGlite({ extensions: { btree_gist } })
   await db.exec(PLATFORM_STUBS_EXPORT)
   const failures: string[] = []
-  for (const section of canonicalSchemaForPglite(captureRef).split(/\n(?=--\n-- Name: )/)) {
+  for (const section of schema.split(/\n(?=--\n-- Name: )/)) {
     try { await db.exec(section) } catch (error) {
       const name = /^-- Name: (.*); Type: (.*); Schema:/m.exec(section)
       const label = name ? `${name[2]} ${name[1]}` : section.slice(0, 80)
       if (!UNHOSTED_OBJECTS.some((pattern) => pattern.test(label))) throw new Error(`${label}: ${(error as Error).message}`)
       failures.push(label)
+    }
+  }
+  return db
+}
+
+// The schema build costs ~13 s per test file. The first file to need a given schema
+// builds it once and stores a PGlite data-directory snapshot keyed by the sha256 of
+// everything that shapes the result (schema text, stubs, unhosted list, PGlite version);
+// every later file restores a fresh, independent database from that snapshot.
+// GRIDEX_PGLITE_SCHEMA_SNAPSHOT=0 disables the cache and always builds from SQL.
+const SNAPSHOT_LOCK_STALE_MS = 180_000
+
+function snapshotPath(schema: string) {
+  // The package does not export ./package.json; locate it from the resolved entry point.
+  const entry = createRequire(import.meta.url).resolve('@electric-sql/pglite')
+  const root = entry.slice(0, entry.lastIndexOf('@electric-sql/pglite') + '@electric-sql/pglite'.length)
+  const pglite = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version
+  const key = createHash('sha256')
+    .update(`pglite ${pglite}\0`).update(PLATFORM_STUBS_EXPORT).update('\0')
+    .update(UNHOSTED_OBJECTS.map(String).join('\n')).update('\0').update(schema)
+    .digest('hex')
+  return join(tmpdir(), `gridex-pglite-canonical-schema-${key}.tar`)
+}
+
+async function snapshotFor(schema: string): Promise<Uint8Array | null> {
+  const file = snapshotPath(schema)
+  const lock = `${file}.lock`
+  for (;;) {
+    if (existsSync(file)) return readFileSync(file)
+    let fd: number
+    try { fd = openSync(lock, 'wx') } catch {
+      // Another worker is building this snapshot; wait, or take over a stale lock.
+      try { if (Date.now() - statSync(lock).mtimeMs > SNAPSHOT_LOCK_STALE_MS) unlinkSync(lock) } catch { /* raced */ }
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      continue
+    }
+    try {
+      const db = await buildFullCanonicalDatabase(schema)
+      const dump = new Uint8Array(await (await db.dumpDataDir('none')).arrayBuffer())
+      await db.close()
+      const partial = `${file}.${process.pid}.partial`
+      writeFileSync(partial, dump)
+      renameSync(partial, file)
+      return dump
+    } finally {
+      closeSync(fd)
+      try { unlinkSync(lock) } catch { /* already removed */ }
+    }
+  }
+}
+
+export async function createFullCanonicalDatabase(captureRef?: string): Promise<PGlite> {
+  const schema = canonicalSchemaForPglite(captureRef)
+  let db: PGlite
+  if (process.env.GRIDEX_PGLITE_SCHEMA_SNAPSHOT === '0') {
+    db = await buildFullCanonicalDatabase(schema)
+  } else {
+    // Any snapshot failure (unwritable tmpdir, dump/load error) falls back to the SQL build.
+    const snapshot = await snapshotFor(schema).catch(() => null)
+    if (snapshot) {
+      db = new PGlite({ extensions: { btree_gist }, loadDataDir: new Blob([snapshot as Uint8Array<ArrayBuffer>]) })
+      // A data directory holds no session state; replay the dump's session settings
+      // (check_function_bodies, row_security, client_min_messages, ...) in order, as the build leaves them.
+      await db.exec(schema.match(/^(SET \w+ = .*;|SELECT pg_catalog\.set_config\(.*\);)$/gm)?.join('\n') ?? '')
+    } else {
+      db = await buildFullCanonicalDatabase(schema)
     }
   }
   await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false)`)
