@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+const readSettings = vi.hoisted(() => vi.fn())
 
-import { estimateFromHistory, missingWindows, MONTHLY_CONSUMPTION_SHARE } from '@/lib/billing/consumptionEstimate'
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: readSettings }) }) }),
+  },
+}))
+
+import { companyEstimatesMissingConsumption, estimateFromHistory, missingWindows, MONTHLY_CONSUMPTION_SHARE } from '@/lib/billing/consumptionEstimate'
 
 const HOUR = 3_600_000
 const WEEK = 7 * 24 * HOUR
@@ -17,6 +23,32 @@ function hourlyRows(start: number, hours: number, kwh: (index: number) => number
 
 const periodStart = Date.parse('2026-09-01T00:00:00Z')
 const periodEnd = periodStart + 7 * 24 * HOUR
+
+describe('companyEstimatesMissingConsumption', () => {
+  const companyId = '24400000-0000-4000-8000-000000000001'
+
+  it.each([
+    ['read error', { data: null, error: { message: 'Synthetic database detail' } }],
+    ['missing company', { data: null, error: null }],
+  ] as const)('blocks estimation after a %s', async (_case, result) => {
+    readSettings.mockResolvedValueOnce(result)
+
+    await expect(companyEstimatesMissingConsumption(companyId)).rejects.toMatchObject({
+      code: 'billing_estimation_settings_unavailable',
+      message: 'Bolagets inställning för uppskattning av förbrukning kunde inte läsas.',
+    })
+  })
+
+  it.each([
+    [null, true],
+    [{ billing: { estimate_missing_consumption: true } }, true],
+    [{ billing: { estimate_missing_consumption: false } }, false],
+  ] as const)('preserves the setting after a successful read of %j', async (metadata, enabled) => {
+    readSettings.mockResolvedValueOnce({ data: { metadata }, error: null })
+
+    await expect(companyEstimatesMissingConsumption(companyId)).resolves.toBe(enabled)
+  })
+})
 
 describe('estimateFromHistory', () => {
   it('uses the same period last year, 52 weeks back so weekday and hour match', () => {
