@@ -13,8 +13,9 @@
 // provision     - idempotent ensure of PERMANENT staging test data: two TEST
 //                 companies (operating_environment 'test') found by the fixed
 //                 metadata marker two_tenant_assurance = a | b, one is_test_data
-//                 customer in A named TT-A-ASSURANCE, and one draft contract for
-//                 it. Each row is looked up first and created only when missing;
+//                 customer in A named TT-A-ASSURANCE, one draft contract for
+//                 it, and one is_test_data customer in B named TT-B-ASSURANCE
+//                 (positive control for the registry search). Each row is looked up first and created only when missing;
 //                 nothing here is ever deleted (the database keeps contract and
 //                 tenant history by design). Inserted rows carry created_by /
 //                 updated_by = GRIDEX_E2E_ACTOR_USER_ID. An existing contract is
@@ -53,6 +54,8 @@ const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`
 const STAGING_OPS_HOST = 'gridex-ops-platform-env-staging-div3rsa.vercel.app'
 const MARKER_KEY = 'two_tenant_assurance'
 const CUSTOMER_MARKER = 'TT-A-ASSURANCE'
+// Tenant B's own TEST customer: the positive control for the registry search (B must see it).
+const CUSTOMER_MARKER_B = 'TT-B-ASSURANCE'
 const CUSTOMER_SOURCE = 'two_tenant_e2e_test'
 const ANCHOR_EMAIL = 'two-tenant-b-anchor@example.invalid'
 const ANCHOR_MARKER = 'anchor'
@@ -190,28 +193,30 @@ async function ensureCompany(request, side, actorUserId) {
   return company.id
 }
 
-async function ensureCustomer(request, companyA, actorUserId) {
-  const lookup = `/rest/v1/customers?select=id,company_id,is_test_data&company_id=eq.${companyA}` +
-    `&first_name=eq.${CUSTOMER_MARKER}&source=eq.${CUSTOMER_SOURCE}`
-  let customer = atMostOne(await request(lookup), 'two_tenant_customer_ambiguous')
+// side 'A' keeps the original error codes; side 'B' uses two_tenant_customer_b_*.
+async function ensureCustomer(request, companyId, actorUserId, { marker = CUSTOMER_MARKER, side = 'A' } = {}) {
+  const code = side === 'A' ? 'two_tenant_customer' : 'two_tenant_customer_b'
+  const lookup = `/rest/v1/customers?select=id,company_id,is_test_data&company_id=eq.${companyId}` +
+    `&first_name=eq.${marker}&source=eq.${CUSTOMER_SOURCE}`
+  let customer = atMostOne(await request(lookup), `${code}_ambiguous`)
   if (!customer) {
     customer = single(await request('/rest/v1/customers?select=id,company_id,is_test_data', {
       method: 'POST',
       prefer: 'return=representation',
       body: {
-        company_id: companyA,
+        company_id: companyId,
         customer_type: 'private',
-        first_name: CUSTOMER_MARKER,
+        first_name: marker,
         last_name: 'Tvåtenant',
         status: 'draft',
         is_test_data: true,
         source: CUSTOMER_SOURCE,
         ...audit(actorUserId),
       },
-    }), 'two_tenant_customer_not_created')
+    }), `${code}_not_created`)
   }
-  if (customer.company_id !== companyA || customer.is_test_data !== true || !uuidPattern.test(customer.id || '')) {
-    fail('two_tenant_customer_scope_invalid')
+  if (customer.company_id !== companyId || customer.is_test_data !== true || !uuidPattern.test(customer.id || '')) {
+    fail(`${code}_scope_invalid`)
   }
   return customer.id
 }
@@ -424,7 +429,11 @@ async function provision({ env, fetchImpl = fetch, log = console.log, random = r
   exportValue('TWO_TENANT_E2E_A_MARKER', CUSTOMER_MARKER)
   const contractId = await ensureContract(request, companyA, customerId, config.actorUserId)
   exportValue('TWO_TENANT_E2E_A_CONTRACT_ID', contractId)
-  log('Persistent two-tenant TEST fixture ensured (companies A and B, test customer and draft contract in A).')
+  const customerB = await ensureCustomer(request, companyB, config.actorUserId, { marker: CUSTOMER_MARKER_B, side: 'B' })
+  if (customerB === customerId) fail('two_tenant_customers_not_distinct')
+  exportValue('TWO_TENANT_E2E_B_CUSTOMER_ID', customerB)
+  exportValue('TWO_TENANT_E2E_B_MARKER', CUSTOMER_MARKER_B)
+  log('Persistent two-tenant TEST fixture ensured (companies A and B, test customer and draft contract in A, test customer in B).')
 
   // The anchor goes first: removing a stale company_admin of B needs another functioning admin.
   const users = await listAuthUsers(request)
@@ -434,7 +443,7 @@ async function provision({ env, fetchImpl = fetch, log = console.log, random = r
   const sweep = await sweepStaleEphemeralUsers(request, companyB, users, {
     anchorId, currentUserId, currentMarker: `gh-${config.run}-${config.attempt}`, log,
   })
-  return { companyA, companyB, customerId, contractId, anchorId, sweep }
+  return { companyA, companyB, customerId, contractId, customerB, anchorId, sweep }
 }
 
 async function verifyBUser({ env, fetchImpl = fetch, log = console.log } = {}) {
@@ -462,7 +471,7 @@ async function verifyBUser({ env, fetchImpl = fetch, log = console.log } = {}) {
 }
 
 module.exports = {
-  provision, verifyBUser, checkBaseUrl, FixtureError, STAGING_SUPABASE_URL, STAGING_OPS_HOST, MARKER_KEY, CUSTOMER_MARKER,
+  provision, verifyBUser, checkBaseUrl, FixtureError, STAGING_SUPABASE_URL, STAGING_OPS_HOST, MARKER_KEY, CUSTOMER_MARKER, CUSTOMER_MARKER_B,
   ANCHOR_EMAIL, ANCHOR_MARKER,
 }
 

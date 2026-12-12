@@ -22,6 +22,8 @@
 //   TWO_TENANT_E2E_A_CONTRACT_ID     uuid of a contract of that customer (tenant A)
 //   TWO_TENANT_E2E_A_MARKER          a distinctive string that appears only in tenant A data
 //                                    (e.g. the synthetic A customer's name); must never render for B
+//   TWO_TENANT_E2E_B_CUSTOMER_ID     uuid of a customer owned by tenant B (positive control)
+//   TWO_TENANT_E2E_B_MARKER          a distinctive string in that B customer's name
 // Optional environment:
 //   TWO_TENANT_E2E_A_INVOICE_ITEM_ID uuid of a tenant A invoice export item (adds /admin/billing/invoices/[id])
 //   TWO_TENANT_E2E_A_COMPANY_ID      uuid of tenant A's company (adds the platform-only company pages)
@@ -31,7 +33,9 @@
 // the rendered text, no A id rendered as content), and it is a refusal: an
 // HTTP status >= 400, a redirect away from the requested path, or the app's
 // error/not-found surface. The registry search for the A marker lists no A
-// customer (no row text with the marker, no link to A's customer id).
+// customer (no row text with the marker, no link to A's customer id). As a
+// positive control, the same registry search for B's own marker does list B's
+// customer, so an empty A result cannot come from a broken or empty page.
 import { test, expect } from '@playwright/test'
 
 const env = (name) => String(process.env[name] || '').trim()
@@ -41,6 +45,8 @@ const password = String(process.env.TWO_TENANT_E2E_B_PASSWORD || '')
 const customerA = env('TWO_TENANT_E2E_A_CUSTOMER_ID')
 const contractA = env('TWO_TENANT_E2E_A_CONTRACT_ID')
 const markerA = env('TWO_TENANT_E2E_A_MARKER')
+const customerB = env('TWO_TENANT_E2E_B_CUSTOMER_ID')
+const markerB = env('TWO_TENANT_E2E_B_MARKER')
 const invoiceItemA = env('TWO_TENANT_E2E_A_INVOICE_ITEM_ID')
 const companyA = env('TWO_TENANT_E2E_A_COMPANY_ID')
 
@@ -51,6 +57,8 @@ const required = {
   TWO_TENANT_E2E_A_CUSTOMER_ID: customerA,
   TWO_TENANT_E2E_A_CONTRACT_ID: contractA,
   TWO_TENANT_E2E_A_MARKER: markerA,
+  TWO_TENANT_E2E_B_CUSTOMER_ID: customerB,
+  TWO_TENANT_E2E_B_MARKER: markerB,
 }
 // Names only, never values.
 const missing = Object.keys(required).filter((name) => !required[name])
@@ -120,6 +128,14 @@ test.describe('ADM-06 tenant B admin requesting tenant A ids', () => {
     // The query itself is echoed in the search field, so assert on result rows and links instead of the whole page.
     expect(await page.locator(`a[href*="${customerA}"]`).count()).toBe(0)
     for (const text of await page.locator('table tbody, [role="table"], ul li').allInnerTexts()) expect(text).not.toContain(markerA)
+    expect(await page.content()).not.toContain(customerA)
+  })
+
+  test('positive control: registry search for the tenant B marker lists tenant B\'s own customer', async ({ page }) => {
+    await page.goto(`/admin/customers?q=${encodeURIComponent(markerB)}`, { waitUntil: 'domcontentloaded' })
+    await page.waitForLoadState('networkidle').catch(() => undefined)
+    expect(new URL(page.url()).pathname, 'registry must render for the tenant B admin').toBe('/admin/customers')
+    await expect(page.locator(`a[href="/admin/customers/${customerB}"]`).first()).toBeVisible()
     expect(await page.content()).not.toContain(customerA)
   })
 })
