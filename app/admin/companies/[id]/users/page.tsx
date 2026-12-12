@@ -5,6 +5,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import ExternalStaffEnrollmentForm from '@/components/admin/companies/ExternalStaffEnrollmentForm'
 import { externalStaffEnrollmentAdmin } from '@/lib/auth/externalStaffEnrollmentAdmin'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+import { createSupabaseServerClient } from '@/lib/supabase/server'
 import {
   getCompanyById,
   getCompanyStatusCopy,
@@ -108,6 +109,26 @@ function StatusBadge({ status }: { status: CompanyOperationalStatus }) {
   return <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${copy.tone}`}>{copy.label}</span>
 }
 
+async function getInvitationAvailability(companyId: string) {
+  try {
+    const supabase = await createSupabaseServerClient()
+    const { data, error } = await supabase
+      .from('companies')
+      .select('id,status,is_active')
+      .eq('id', companyId)
+      .retry(false)
+      .maybeSingle()
+
+    if (error || data?.id !== companyId || typeof data.status !== 'string' || typeof data.is_active !== 'boolean') {
+      return 'unknown'
+    }
+
+    return data.is_active && (data.status === 'active' || data.status === 'onboarding') ? 'available' : 'blocked'
+  } catch {
+    return 'unknown'
+  }
+}
+
 export default async function CompanyUsersPage({
   params,
   searchParams,
@@ -133,6 +154,8 @@ export default async function CompanyUsersPage({
     )
   }
 
+  const invitationAvailabilityPromise = getInvitationAvailability(company.id)
+
   // A failed connection read is not a verified empty list (OPS-1711-80).
   const externalStaffClientsResult = await externalStaffEnrollmentAdmin.listClients(company.id)
     .then((clients) => ({ clients, failed: false }))
@@ -151,6 +174,7 @@ export default async function CompanyUsersPage({
   const disabledUsers = countOrUnknown(users.filter((user) => user.status !== 'active').length)
   const missingAuthUsers = countOrUnknown(users.filter((user) => user.authStatus === 'missing_auth_user').length)
   const reloadHref = `/admin/companies/${company.id}/users`
+  const invitationAvailability = await invitationAvailabilityPromise
 
   return (
     <div className="min-h-screen">
@@ -222,30 +246,43 @@ export default async function CompanyUsersPage({
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Bjud in användare till bolaget</h2>
-          <p className="mt-1 text-sm text-slate-700">Inbjudan skickas med bolagets varumärke, avsändare och supportuppgifter när e-postmiljön är konfigurerad.</p>
-          <form action={inviteCompanyUserFormAction} className="mt-4 grid gap-3 lg:grid-cols-[1fr_1fr_180px_180px_140px]">
-            <input type="hidden" name="company_id" value={company.id} />
-            <input name="email" aria-label="E-post för inbjudan" type="email" required placeholder="namn@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
-            <input name="full_name" aria-label="Namn för inbjudan" placeholder="Namn" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
-            <select name="membership_role" aria-label="Bolagsroll för inbjudan" defaultValue="admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
-              <option value="owner">Ägare</option>
-              <option value="admin">Admin</option>
-              <option value="operations">Operations</option>
-              <option value="support">Kundnära drift</option>
-              <option value="viewer">Viewer</option>
-            </select>
-            <select name="role_key" aria-label="Systemroll för inbjudan" defaultValue="company_admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
-              <option value="company_admin">Bolagsansvarig</option>
-              <option value="operations_manager">Operationsansvarig</option>
-              <option value="operations_agent">Operations</option>
-              <option value="customer_service_agent">Kundtjänst</option>
-              <option value="finance_readonly">Ekonomi läs</option>
-              <option value="executive_readonly">Ledning läs</option>
-            </select>
-            <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
-              Lägg till
-            </button>
-          </form>
+          {invitationAvailability === 'available' ? (
+            <>
+              <p className="mt-1 text-sm text-slate-700">Inbjudan skickas med bolagets varumärke, avsändare och supportuppgifter när e-postmiljön är konfigurerad.</p>
+              <form action={inviteCompanyUserFormAction} className="mt-4 grid gap-3 lg:grid-cols-[1fr_1fr_180px_180px_140px]">
+                <input type="hidden" name="company_id" value={company.id} />
+                <input name="email" aria-label="E-post för inbjudan" type="email" required placeholder="namn@bolag.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
+                <input name="full_name" aria-label="Namn för inbjudan" placeholder="Namn" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
+                <select name="membership_role" aria-label="Bolagsroll för inbjudan" defaultValue="admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
+                  <option value="owner">Ägare</option>
+                  <option value="admin">Admin</option>
+                  <option value="operations">Operations</option>
+                  <option value="support">Kundnära drift</option>
+                  <option value="viewer">Viewer</option>
+                </select>
+                <select name="role_key" aria-label="Systemroll för inbjudan" defaultValue="company_admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
+                  <option value="company_admin">Bolagsansvarig</option>
+                  <option value="operations_manager">Operationsansvarig</option>
+                  <option value="operations_agent">Operations</option>
+                  <option value="customer_service_agent">Kundtjänst</option>
+                  <option value="finance_readonly">Ekonomi läs</option>
+                  <option value="executive_readonly">Ledning läs</option>
+                </select>
+                <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
+                  Lägg till
+                </button>
+              </form>
+            </>
+          ) : invitationAvailability === 'blocked' ? (
+            <p className="mt-2 text-sm text-slate-700">
+              Nya inbjudningar är blockerade medan bolaget inte är i drift.
+            </p>
+          ) : (
+            <div className="mt-2 text-sm text-amber-900">
+              <p>Bolagets status för inbjudningar kunde inte kontrolleras.</p>
+              <Link href={reloadHref} className="mt-2 inline-block font-semibold underline">Läs in igen</Link>
+            </div>
+          )}
         </section>
 
         <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
