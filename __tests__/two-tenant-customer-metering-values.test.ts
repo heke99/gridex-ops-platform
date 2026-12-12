@@ -33,7 +33,7 @@ const periodOf = (n: number, company: string, customer: string, point: string) =
   actual_start_date: '2026-01-01', actual_end_date: null, end_date: null, market_start_at: '2025-12-31T23:00:00+00:00', market_end_at: null,
   market_state_version: 1,
 })
-const authority = {
+const authority: Record<string, { points: Row[]; periods: Row[] }> = {
   [companyA]: { points: [pointOf(companyA, customerA, siteA, pointA)], periods: [periodOf(1, companyA, customerA, pointA)] },
   [companyB]: { points: [pointOf(companyB, customerB, siteB, pointB)], periods: [periodOf(2, companyB, customerB, pointB)] },
 }
