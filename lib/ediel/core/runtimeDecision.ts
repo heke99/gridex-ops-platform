@@ -9,7 +9,7 @@ import {observeReceivedZ04HRequiredFields,loadReceivedZ04HRequiredFieldRejection
 import {loadProdatOwnSourceReadingContext,type ProdatOwnSourceReadingContext} from './prodatOwnSourceRegisterReadingDeclarations'
 import {loadProdatZ10OwnSourceReadingContext,type ProdatZ10OwnSourceReadingContext} from './prodatZ10OwnSourceRegisterReadingDeclarations'
 import {observeReceivedZ04HRegister,validateReceivedZ04HRegisterStructure,loadReceivedZ04HRegisterRejection,readReceivedZ04HRegisterWitness,ownReceivedZ04HRegisterRejection} from '@/lib/ediel/prodat/receivedZ04HRegisterRejection'
-import {z05hFaltfelMatning} from '@/lib/ediel/prodat/z05hFaltfelMatning'
+import {z05hFaltfelBedomning} from '@/lib/ediel/prodat/z05hFaltfelMatning'
 import {loadReceivedZ14ReportingContext,receivedZ14ReportingContextForMessage,heldReceivedZ14ReportingContextForMessage,type ReceivedZ14ReportingContext} from '@/lib/ediel/prodat/receivedZ14ReportingContext'
 import {readPeriodicReasonAuthority,type PeriodicReasonAuthority} from '@/lib/ediel/utilts/periodicReasonAuthority'
 import {loadReceivedZ04RequiredStartRejection,readReceivedZ04RequiredStartWitness,ownReceivedZ04RequiredStartRejection} from '@/lib/ediel/prodat/receivedZ04RequiredStartRejection'
@@ -85,6 +85,8 @@ export type CanonicalDecisionIssue = {
   originalSeverity?: 'error' | 'warning'
 }
 
+export type ProdatRegelMatning = { readonly bedomda: readonly string[]; readonly underkanda: readonly { readonly ruleId: string; readonly vidFel: string }[] }
+
 export type CanonicalRuntimeDecision = {
   utiltsFunctionalValidation?: ReceivedUtiltsFunctionalValidation
   utiltsHeaderValidation?: ReceivedUtiltsHeaderValidation
@@ -94,6 +96,8 @@ export type CanonicalRuntimeDecision = {
   prodatApplicationValidation?: ProdatApplicationObjectValidation
   prodatRegisterValidation?: ProdatRegisterValidationEvidence
   prodatProcessingDisposition?: ProdatProcessingDisposition
+  /** Registrets PRODAT-regler i läget logg: bedömda och underkända. Sparas per bolag, styr inte kvittensen. */
+  prodatRegelMatning?: ProdatRegelMatning
   canonical: CanonicalEdielMessage
   policy: CanonicalEdielPolicy | null
   utiltsBusinessOutcome: UtiltsInboundBusinessOutcome | null
@@ -400,6 +404,7 @@ function buildResult(params: {
   prodatApplicationValidation?: ProdatApplicationObjectValidation
   prodatRegisterValidation?: ProdatRegisterValidationEvidence
   prodatProcessingDisposition?: ProdatProcessingDisposition
+  prodatRegelMatning?: ProdatRegelMatning
   canonical: CanonicalEdielMessage
   policy: CanonicalEdielPolicy | null
   utiltsBusinessOutcome: UtiltsInboundBusinessOutcome | null
@@ -437,6 +442,7 @@ function buildResult(params: {
     prodatRegisterValidation: params.prodatRegisterValidation,
     prodatIgnoredFields: params.prodatIgnoredFields,
     prodatProcessingDisposition: params.prodatProcessingDisposition,
+    ...(params.prodatRegelMatning && (params.prodatRegelMatning.bedomda.length || params.prodatRegelMatning.underkanda.length) ? { prodatRegelMatning: params.prodatRegelMatning } : {}),
     canonical: params.canonical,
     policy: params.policy,
     utiltsBusinessOutcome: params.utiltsBusinessOutcome,
@@ -586,8 +592,12 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
           description:item.description,source:'PRODAT26A:§2.2:Z04:210/260/226',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText})))
       }
       // G2-Z05H-FALTFEL (läge logg): mät belagda 41/42-fältfel i en hållen bilateral Z05H.
+      // Utfallet (godkänt eller skulle avvisa) följer beslutet och sparas per bolag av mottagningen.
+      let z05hRegelMatning:ProdatRegelMatning|undefined
       if(message.direction==='inbound'&&canonical.family==='PRODAT'&&canonical.messageCode==='Z05'&&['H','Z25'].includes(canonical.subtype??'')&&message.message_received_at){
-        const z05h=z05hFaltfelMatning({rawSegments:canonical.rawSegments??[],una:canonical.una,at:message.message_received_at})
+        const bedomning=z05hFaltfelBedomning({rawSegments:canonical.rawSegments??[],una:canonical.una,at:message.message_received_at})
+        const z05h=bedomning.matning
+        if(bedomning.bedomd)z05hRegelMatning={bedomda:['PRODAT-MOTT-Z05H-FALTFEL'],underkanda:z05h?[{ruleId:z05h.ruleId,vidFel:z05h.vidFel}]:[]}
         if(z05h)decisionTrace.push(`${z05h.ruleId} (läge logg, utgåva ${z05h.editionHash}): ${z05h.vidFel} enligt ${z05h.regler.join(', ')}.`)
       }
       const contextRule = description.startsWith('ediel_energy_sharing_activation_held:') ? 'GOV-07'
@@ -596,7 +606,7 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
       const prodatProcessingDisposition: ProdatProcessingDisposition | undefined = canonical.family === 'PRODAT'
         ? { kind: 'internal_review', reasons: [{ code: failureDisposition.code, sourceRule: contextRule, reason: description }] }
         : undefined
-      const result = buildResult({ canonical, policy: null, prodatProcessingDisposition, utiltsBusinessOutcome: null,
+      const result = buildResult({ canonical, policy: null, prodatProcessingDisposition, prodatRegelMatning: z05hRegelMatning, utiltsBusinessOutcome: null,
         syntaxDecision: 'accepted', applicationDecision: 'manual_review', functionalDecision: 'not_applicable',
         responsePlan, issues, sourceRules, decisionTrace: [...decisionTrace, `Lokalt beslutsunderlag kräver granskning (${description}); inget nationellt APERAK-fältfel skapas.`], syntax })
       result.validationReport.failureDisposition = failureDisposition
