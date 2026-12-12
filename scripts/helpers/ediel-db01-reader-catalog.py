@@ -136,6 +136,10 @@ READER_SCOPE_BY_SCHEMA = {
     # 420000, 510000 and 600000; computed from this capture: same reader scope.
     'fc324c3dcc7be3d1e1bdfbcdb8879841ffca67bc96ebe3e84d63c43580c06ba0':
         '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
+    # Genuine CI capture 08bc56d5 (PR #1436 head 8027a273c, run 49007412403) = fc324c3d plus the CRL source
+    # system proposals (20261213900000); computed from this capture: same reader scope.
+    '08bc56d564ed5579cc67695b61624fcd1a11c3a39293a1a3019e0182223e92f9':
+        '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
