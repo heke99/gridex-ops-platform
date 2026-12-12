@@ -1248,14 +1248,19 @@ function withRegelMatning(message: EdielMessageRow, runtime: UtiltsRuntimeResult
 }
 
 // Steg 8 (mätning): how many full UTILTS runtime evaluations a received message
-// gets. Guide-only candidate passes are not counted. Bounded, process-local.
+// gets. Guide-only candidate passes (previous-guide grace selection in
+// messagePolicy) are counted separately so the full-evaluation budget stays
+// exact. Bounded, process-local.
 const utiltsRuntimeInvocations = new Map<string, number>()
+const utiltsGuideCandidateInvocations = new Map<string, number>()
 export function utiltsRuntimeInvocationCount(messageId: string): number { return utiltsRuntimeInvocations.get(messageId) ?? 0 }
-export function resetUtiltsRuntimeInvocationCounts(): void { utiltsRuntimeInvocations.clear() }
+export function utiltsGuideCandidateInvocationCount(messageId: string): number { return utiltsGuideCandidateInvocations.get(messageId) ?? 0 }
+export function resetUtiltsRuntimeInvocationCounts(): void { utiltsRuntimeInvocations.clear(); utiltsGuideCandidateInvocations.clear() }
 function countUtiltsRuntimeInvocation(message: EdielMessageRow, options?: UtiltsRuntimeReferenceOptions): void {
-  if (options?.guideOnly || typeof message?.id !== 'string') return
-  if (utiltsRuntimeInvocations.size >= 10000 && !utiltsRuntimeInvocations.has(message.id)) utiltsRuntimeInvocations.clear()
-  utiltsRuntimeInvocations.set(message.id, (utiltsRuntimeInvocations.get(message.id) ?? 0) + 1)
+  if (typeof message?.id !== 'string') return
+  const counter = options?.guideOnly ? utiltsGuideCandidateInvocations : utiltsRuntimeInvocations
+  if (counter.size >= 10000 && !counter.has(message.id)) counter.clear()
+  counter.set(message.id, (counter.get(message.id) ?? 0) + 1)
 }
 
 export function runUtiltsRuntimeForMessage(message:EdielMessageRow,options?:UtiltsRuntimeReferenceOptions):UtiltsRuntimeResult {
