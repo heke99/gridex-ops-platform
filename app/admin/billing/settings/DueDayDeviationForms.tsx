@@ -52,7 +52,7 @@ export default function DueDayDeviationForms({ companyId, deviations, canWrite }
   return (
     <div className="space-y-4">
       {deviations.length === 0 ? (
-        <p className="text-sm text-slate-600">Inga dokumenterade avvikelser. Konsumentfakturor flyttas till den 28:e.</p>
+        <p className="text-sm text-slate-600">Inga avvikelser i det här urvalet.</p>
       ) : (
         <ul className="space-y-3">
           {deviations.map(deviation => (

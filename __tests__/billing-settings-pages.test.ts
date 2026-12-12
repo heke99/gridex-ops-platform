@@ -22,9 +22,9 @@ const ports = vi.hoisted(() => ({
 vi.mock('@/lib/billing/invoiceDueDayDeviations', () => ({
   listDueDayDeviations: vi.fn(async (companyId: string) => {
     ports.deviationReads.push(companyId)
-    return [{ id: '00000000-0000-4000-8000-0000000000d1', customerId: 'cust-1', customerName: 'Anna Kund',
+    return { items: [{ id: '00000000-0000-4000-8000-0000000000d1', customerId: 'cust-1', customerName: 'Anna Kund',
       basis: 'Avtalad förfallodag den 1:a', documentReference: 'AVTAL-117', documentedBy: 'u', documentedAt: '2026-11-30T12:00:00Z',
-      validFrom: '2026-12-01', validTo: '2027-11-30', revokedAt: null, revokeReason: null }]
+      validFrom: '2026-12-01', validTo: '2027-11-30', revokedAt: null, revokeReason: null }], nextCursor: null }
   }),
 }))
 vi.mock('next/navigation', () => ({ redirect: vi.fn((target: string): never => { throw new Error(`REDIRECT:${target}`) }), unstable_rethrow: vi.fn() }))
