@@ -112,7 +112,9 @@
   "deny_403",
   "deny_404",
   "deny_409",
+  "deny_zero_rows",
   "not_found_page",
+  "error_page",
   "redirect_login",
   "redirect_away",
   "empty",
@@ -242,7 +244,7 @@
    "surface": "rls",
    "path": null,
    "table": "customers",
-   "expected": "deny_403",
+   "expected": "deny_zero_rows",
    "evidence": [
     "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.customers AS RESTRICTIVE"
    ],
@@ -251,7 +253,7 @@
     "__tests__/two-tenant-rls-delete-guards.test.ts"
    ],
    "risk": "medium",
-   "note": "Outcome is 0 rows deleted (RLS), not a 403."
+   "note": "RLS deletes 0 rows without an error."
   },
   {
    "id": "CON-01",
@@ -422,7 +424,7 @@
    "surface": "ui_route",
    "path": "app/admin/billing/invoices/[id]/page.tsx",
    "table": "customer_invoices",
-   "expected": "not_found_page",
+   "expected": "error_page",
    "evidence": [
     "app/admin/billing/invoices/[id]/page.tsx:78#const companyId = scope.companyId",
     "app/admin/billing/invoices/[id]/page.tsx:80#const detail = await getInvoiceReviewDetail({ companyId, inv",
@@ -433,7 +435,7 @@
     "__tests__/two-tenant-admin-detail-pages.test.ts"
    ],
    "risk": "high",
-   "note": "Page throws PGRST116 (error page, not a 404); no tenant A data rendered."
+   "note": "Page throws PGRST116, so B sees the error page; no tenant A data rendered."
   },
   {
    "id": "INV-05",
@@ -482,7 +484,7 @@
    "surface": "rls",
    "path": null,
    "table": "customer_invoices",
-   "expected": "deny_403",
+   "expected": "deny_zero_rows",
    "evidence": [
     "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.customer_invoices AS RESTRICTIVE"
    ],
@@ -491,7 +493,7 @@
     "__tests__/two-tenant-rls-delete-guards.test.ts"
    ],
    "risk": "medium",
-   "note": "Outcome is 0 rows deleted (RLS), not a 403."
+   "note": "RLS deletes 0 rows without an error."
   },
   {
    "id": "CAS-01",
@@ -697,7 +699,7 @@
    "surface": "storage",
    "path": "app/api/admin/customer-documents/[documentId]/route.ts",
    "table": "customer_authorization_documents",
-   "expected": "redirect_away",
+   "expected": "deny_404",
    "evidence": [
     "app/api/admin/customer-documents/[documentId]/route.ts:23#async function companyOwnedObjectName(document: { company_id",
     "app/api/admin/customer-documents/[documentId]/route.ts:27#if (isCompanyPrefixedStorageObject(name, document.company_id"
@@ -707,7 +709,7 @@
     "__tests__/admin-customer-document-storage-scope.test.ts"
    ],
    "risk": "critical",
-   "note": "A-owned row pointing at a B storage path is not signed."
+   "note": "A-owned row pointing at a B storage path is not signed; the route returns 404 (no redirect)."
   },
   {
    "id": "DOC-03",
@@ -759,7 +761,7 @@
    "surface": "ui_route",
    "path": "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx",
    "table": "communication_logs",
-   "expected": "not_found_page",
+   "expected": "error_page",
    "evidence": [
     "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:149#const access = await requireAdminPageAccess({ anyOf: ['contr",
     "app/admin/customers/[id]/contracts/[contractId]/signature/page.tsx:150#const { companyId } = await loadCustomerTenantContext(custom",
@@ -770,7 +772,7 @@
     "__tests__/two-tenant-admin-detail-pages.test.ts"
    ],
    "risk": "high",
-   "note": "Page throws an access error (error page, not a 404); only customers is read."
+   "note": "Page throws an access error, so B sees the error page; only customers is read."
   },
   {
    "id": "COM-02",
@@ -917,7 +919,7 @@
    "surface": "rls",
    "path": null,
    "table": "audit_logs",
-   "expected": "deny_403",
+   "expected": "deny_zero_rows",
    "evidence": [
     "supabase/schema.sql#CREATE POLICY tenant_lifecycle_delete_guard ON public.audit_"
    ],
@@ -926,7 +928,7 @@
     "__tests__/two-tenant-rls-delete-guards.test.ts"
    ],
    "risk": "medium",
-   "note": "Outcome is 0 rows deleted (RLS), not a 403."
+   "note": "RLS deletes 0 rows without an error."
   },
   {
    "id": "EDI-01",
@@ -1418,12 +1420,12 @@
     "app/api/internal/invoices/[id]/dispute/route.ts:20#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoices/[id]/dispute/route.ts:22#const companyId = requestedCompanyId?.trim() ? await assertU"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "high",
-   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
+   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
   },
   {
    "id": "INV-13",
@@ -1439,12 +1441,12 @@
     "app/api/internal/invoices/[id]/provider-status/route.ts:26#const companyId = await requireAdminReadableCompany(access.g",
     "app/api/internal/invoices/[id]/provider-status/route.ts:27#const { data: item, error } = await supabaseService.from('in"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "high",
-   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
+   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
   },
   {
    "id": "INV-14",
@@ -1459,13 +1461,13 @@
     "app/api/internal/invoices/[id]/purchase/route.ts:50#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoices/[id]/purchase/route.ts:52#const companyId = requestedCompanyId ? await assertUserCanOp"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts",
     "__tests__/manual-invoice-purchase-idempotency.test.ts"
    ],
    "risk": "high",
-   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
+   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
   },
   {
    "id": "INV-15",
@@ -1501,12 +1503,12 @@
     "app/api/internal/invoice-exports/[id]/route.ts:19#const companyId = await requireAdminReadableCompany(access.g",
     "app/api/internal/invoice-exports/[id]/route.ts:20#const result = await getInvoiceExportRun({ companyId, export"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "high",
-   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
+   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
   },
   {
    "id": "INV-17",
@@ -1521,12 +1523,12 @@
     "app/api/internal/invoice-exports/[id]/retry/route.ts:27#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoice-exports/[id]/retry/route.ts:29#const companyId = requestedCompanyId?.trim() ? await assertU"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "high",
-   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
+   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
   },
   {
    "id": "INV-18",
@@ -1541,12 +1543,12 @@
     "app/api/internal/invoice-exports/[id]/send/route.ts:27#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoice-exports/[id]/send/route.ts:29#const companyId = requestedCompanyId?.trim()"
    ],
-   "coverage": "COVERED",
+   "coverage": "PARTIAL",
    "tests": [
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "critical",
-   "note": "Coverage is explicit target-company authorization (different company refused), not a B user requesting an A id."
+   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
   },
   {
    "id": "CUS-08",
@@ -2533,7 +2535,7 @@
     "__tests__/two-tenant-s2-scheduler-webhook-auth.test.ts"
    ],
    "risk": "critical",
-   "note": "Step-2 row S2-10. All 29 cron and internal scheduler routes refuse a request without the scheduler secret."
+   "note": "Step-2 row S2-10. Tests scheduler authentication (shared secrets), not tenant data: a request without the scheduler secret is refused with 401 before any read or write. Route set: all 19 app/api/cron/**/route.ts plus internal scheduler routes customer-operations/cron, ediel/release-receipt, email/outbox/process, inbound-mail/cron, manual-email/outbox/process, manual-inbound/cron, platform/grid-areas/import/cron, system/health, tenant-provisioning/cron, webhooks/dispatch."
   },
   {
    "id": "STP-11",
@@ -2553,7 +2555,7 @@
     "__tests__/two-tenant-s2-scheduler-webhook-auth.test.ts"
    ],
    "risk": "critical",
-   "note": "Step-2 row S2-11. Also covers app/api/webhooks/resend/route.ts."
+   "note": "Step-2 row S2-11. Tests inbound webhook authentication (signature/secret verification), not tenant data: an unsigned or wrongly signed request is refused with 401. Route set: app/api/webhooks/manual-inbound/route.ts and app/api/webhooks/resend/route.ts."
   },
   {
    "id": "STP-12",

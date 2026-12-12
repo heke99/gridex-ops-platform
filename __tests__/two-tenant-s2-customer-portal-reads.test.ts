@@ -28,6 +28,11 @@ vi.mock('@/lib/supabase/service', async () => {
           .filter(row => (args.p_references as string[]).includes(String(row.notification_reference)))
         return { data: rows, error: null }
       }
+      if (name === 'gridex_mark_customer_notifications_read_v1') {
+        // Native receipt: the read update and the replayable receipt commit together.
+        return { data: { status: 200, body: { data: { updated_count: (args.p_notification_ids as string[]).length,
+          read_at: '2026-12-01T09:00:00.000Z', notification_references: args.p_references } } }, error: null }
+      }
       if (name === 'portal_customer_events_page_v1') {
         return { data: (db.customer_events ?? []).filter(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id), error: null }
       }
@@ -106,9 +111,12 @@ describe('POST /api/v1/customer/notifications/read', () => {
       .toMatchObject({ p_company_id: TENANT_B, p_customer_id: CUSTOMER_B1 })
     expect(io.rpc.some(call => call.name === 'gridex_mark_customer_notifications_read_v1')).toBe(false)
   })
-  it('reaches the mark command for the owning customer (positive control)', async () => {
+  it('marks the notification for the owning customer end to end (positive control)', async () => {
     actAs(TENANT_A, CUSTOMER_A1)
-    await markRead()
+    const response = await markRead()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ data: { updated_count: 1,
+      notification_references: [publicReference('notification', TENANT_A, notificationA)] } })
     expect(io.rpc.find(call => call.name === 'gridex_mark_customer_notifications_read_v1')?.args)
       .toMatchObject({ p_company_id: TENANT_A, p_customer_id: CUSTOMER_A1, p_notification_ids: [notificationA] })
   })
@@ -122,5 +130,11 @@ describe.each([
     const response = await handler()(new NextRequest(`https://app.gridex.se/api/v1/customer/${path}`))
     expect(response.status).toBeLessThan(500)
     expect(await response.text()).not.toContain(marker)
+  })
+  it('returns the company A customer its own row (positive control)', async () => {
+    actAs(TENANT_A, CUSTOMER_A1)
+    const response = await handler()(new NextRequest(`https://app.gridex.se/api/v1/customer/${path}`))
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain(marker)
   })
 })
