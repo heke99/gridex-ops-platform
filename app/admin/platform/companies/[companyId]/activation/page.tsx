@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { z } from 'zod'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
+import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { getCompanyStatusCopy } from '@/lib/tenant/governance'
 import { canTransitionCompanyStatus } from '@/lib/tenant/lifecycle'
@@ -100,7 +101,8 @@ export default async function CompanyActivationPage({ params }: { params: Promis
   const { companyId } = await params
   if (!z.uuid().safeParse(companyId).success) notFound()
   const id = companyId.toLowerCase()
-  const { data, error } = await supabaseService.from('companies').select('id,name,status').eq('id', id).maybeSingle()
+  const supabase = await createSupabaseServerClient()
+  const { data, error } = await supabase.from('companies').select('id,name,status').eq('id', id).maybeSingle()
   if (!error && data === null) notFound()
 
   const result = companySchema.safeParse(data)

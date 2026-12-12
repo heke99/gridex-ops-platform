@@ -13,7 +13,7 @@ const companyName = 'Provenergi AB'
 const io = vi.hoisted(() => ({
   companyStatus: 'onboarding' as CompanyOperationalStatus,
   assessment: {} as Record<string, unknown>,
-  requests: [] as Array<{ method: string; path: string; query: Record<string, string>; body: unknown }>,
+  requests: [] as Array<{ client: 'session' | 'service'; method: string; path: string; query: Record<string, string>; body: unknown }>,
   requirePlatformAdmin: vi.fn(),
 }))
 
@@ -25,8 +25,27 @@ vi.mock('@/app/admin/companies/actions', () => ({
   requestCompanyDeletionAction: vi.fn(),
   setCompanyOperationalStatusAction: vi.fn(),
 }))
+const makeClient = vi.hoisted(() => async (client: 'session' | 'service') => {
+  const { createClient } = await import('@supabase/supabase-js')
+  return createClient('http://127.0.0.1:1', 'synthetic-activation-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: async (input, init) => {
+      const request = new Request(input, init)
+      const url = new URL(request.url)
+      io.requests.push({ client, method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body: request.body ? await request.json() : null })
+      if (url.pathname === '/rest/v1/companies') {
+        return Response.json([{ id: companyId, name: companyName, status: io.companyStatus }])
+      }
+      if (url.pathname === '/rest/v1/rpc/gridex_tenant_activation_readiness') {
+        return Response.json(io.assessment)
+      }
+      throw new Error(`Unexpected synthetic activation request ${url.pathname}`)
+    } },
+  })
+})
+
 vi.mock('@/lib/supabase/server', () => ({
-  createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }),
+  createSupabaseServerClient: () => makeClient('session'),
 }))
 vi.mock('@/lib/tenant/governance', () => ({
   getCompanyStatusCopy: (status: string) => ({ label: status, description: '' }),
@@ -35,26 +54,7 @@ vi.mock('@/lib/tenant/governance', () => ({
     { id: activeCompanyId, name: 'Driftsatt provbolag', status: 'active', canHardDelete: true, blockedBillingUnderlays: 0, deleteBlockers: [] },
   ],
 }))
-vi.mock('@/lib/supabase/service', async () => {
-  const { createClient } = await import('@supabase/supabase-js')
-  return {
-    supabaseService: createClient('http://127.0.0.1:1', 'synthetic-activation-key', {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      global: { fetch: async (input, init) => {
-        const request = new Request(input, init)
-        const url = new URL(request.url)
-        io.requests.push({ method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body: request.body ? await request.json() : null })
-        if (url.pathname === '/rest/v1/companies') {
-          return Response.json([{ id: companyId, name: companyName, status: io.companyStatus }])
-        }
-        if (url.pathname === '/rest/v1/rpc/gridex_tenant_activation_readiness') {
-          return Response.json(io.assessment)
-        }
-        throw new Error(`Unexpected synthetic activation request ${url.pathname}`)
-      } },
-    }),
-  }
-})
+vi.mock('@/lib/supabase/service', async () => ({ supabaseService: await makeClient('service') }))
 
 type ActivationRoute = { default: (props: { params: Promise<{ companyId: string }> }) => Promise<ReactNode> }
 const routes = Object.values(import.meta.glob<ActivationRoute>('../app/admin/platform/companies/*/activation/page.tsx'))
@@ -66,7 +66,7 @@ async function openActivation() {
 }
 
 const expectedCompanyRead = {
-  method: 'GET', path: '/rest/v1/companies', query: { select: 'id,name,status', id: `eq.${companyId}` }, body: null,
+  client: 'session', method: 'GET', path: '/rest/v1/companies', query: { select: 'id,name,status', id: `eq.${companyId}` }, body: null,
 }
 
 beforeEach(() => {
@@ -111,7 +111,7 @@ describe('Company activation assessment', () => {
     expect(markup).toContain(`<time dateTime="${evaluatedAt}">`)
     expect(io.requests).toEqual([
       expectedCompanyRead,
-      { method: 'POST', path: '/rest/v1/rpc/gridex_tenant_activation_readiness', query: {}, body: { p_company_id: companyId } },
+      { client: 'service', method: 'POST', path: '/rest/v1/rpc/gridex_tenant_activation_readiness', query: {}, body: { p_company_id: companyId } },
     ])
   })
 
