@@ -21,7 +21,7 @@ import PortfolioPricingEditor, {
 } from "@/components/admin/contracts/PortfolioPricingEditor";
 import PricingCalculationBaseField from "@/components/admin/contracts/PricingCalculationBaseField";
 import CommercialPricingEditor from "@/components/admin/contracts/CommercialPricingEditor";
-import { SWEDISH_STANDARD_VAT_PERCENT } from "@/lib/pricing/vat";
+import { readProductionVatRate, SWEDISH_STANDARD_VAT_PERCENT } from "@/lib/pricing/vat";
 
 const ALL_PRICE_AREAS = ["SE1", "SE2", "SE3", "SE4"] as const;
 
@@ -77,13 +77,15 @@ function snapshotValue(
     if (compensation !== null && compensation !== undefined) return compensation;
   }
   if (key === "production_vat_rate") {
-    if (production?.vat_rate_percent !== null && production?.vat_rate_percent !== undefined) {
-      return production.vat_rate_percent;
+    // Disabled production stores a placeholder zero, not a chosen rate.
+    if (production?.enabled === false) return undefined;
+    const percent = production?.vat_rate_percent ?? snapshot[key] ?? pricing?.[key];
+    try {
+      const rate = readProductionVatRate({ ...production, vat_rate_percent: percent });
+      return percent ?? rate * 100;
+    } catch {
+      return undefined;
     }
-    const rate = production?.vat_rate_decimal ?? production?.vat_rate;
-    const parsed = typeof rate === "number" ? rate
-      : typeof rate === "string" && rate.trim() ? Number(rate.replace(",", ".")) : Number.NaN;
-    if (Number.isFinite(parsed)) return parsed <= 1 ? parsed * 100 : parsed;
   }
   if (key === "production_settlement_mode") {
     const mode = production?.settlement_mode ?? production?.billing_direction;
@@ -929,7 +931,15 @@ export default function ContractOfferAdminForm({
               required
               helpText="Obligatorisk och måste vara över 0 när produktionsavräkning är aktiverad."
             />
-            <input name="production_vat_rate" defaultValue={asString(snapshotValue(offer, "production_vat_rate"), "0")} placeholder="Moms på ersättning %" className={controlClass} />
+            <input
+              name="production_vat_rate"
+              required
+              inputMode="decimal"
+              aria-label="Moms på ersättning i procent"
+              defaultValue={asString(snapshotValue(offer, "production_vat_rate"))}
+              placeholder="Moms på ersättning %"
+              className={controlClass}
+            />
             <select name="production_settlement_mode" defaultValue={asString(snapshotValue(offer, "production_settlement_mode"), "credit_invoice")} className={controlClass}>
               <option value="credit_invoice">Kreditunderlag</option><option value="self_billing">Självfakturering</option>
             </select>

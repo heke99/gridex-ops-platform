@@ -53,6 +53,18 @@ function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageF
   return { rate, legacyRate, decimalKey };
 }
 
+/** Validate both the submitted percent and its stored numeric fraction. */
+export function requiredProductionVatPercent(raw: unknown): number {
+  if (raw == null || (typeof raw === "string" && !raw.trim())) {
+    throw new Error("Moms på produktionsersättning krävs när produktionsavräkning är aktiverad.");
+  }
+  const normalized = normalizedProductionVatRate(raw, 100, true);
+  if (!normalized || (normalized.rate > 0 && normalized.legacyRate === 0)) {
+    throw new Error("Moms på produktionsersättning måste vara ett giltigt procenttal mellan 0 och 100.");
+  }
+  return Number(String(raw).trim().replace(",", "."));
+}
+
 /** Read the explicit rate in a frozen production price snapshot. */
 export function readProductionVatRate(production: Record<string, unknown>): number {
   const fields = [
