@@ -41,7 +41,7 @@ jobs:
       isolated: ${{ steps.plan.outputs.isolated }}
       exclude: ${{ steps.plan.outputs.exclude }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.PROOF_SHA }}
       - id: plan
@@ -67,7 +67,7 @@ jobs:
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps: &steps
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.PROOF_SHA }}
       - uses: actions/setup-node@v4
@@ -140,7 +140,7 @@ jobs:
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.PROOF_SHA }}
       - uses: actions/download-artifact@v4
