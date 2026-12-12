@@ -290,6 +290,7 @@
     "20261125100127_qualify_planned_move_out_supply_close.sql": "5752f8f6229c623ffd55f29e67c24eb46bf7164bc39c98d643ecf05c433470e8",
     "20261125100128_qualify_planned_move_out_finance.sql": "e796c68f6ed0d417dbc030e7d204fb713634e9efbd9e405010109c8434368680",
     "20261125100129_requalify_single_planned_move_out_metering.sql": "b82847ddfa4751f7de76aaf32cd04a8dedaf766baf8bc6ad8a9dec5ec814a9b9",
-    "20261125100130_keep_portfolio_denial_on_optional_schema.sql": "b73f8b98600fcf2f8fb8e1547b2e04ee4edda5e7dd8be0cc3386b2c61c842d00"
+    "20261125100130_keep_portfolio_denial_on_optional_schema.sql": "b73f8b98600fcf2f8fb8e1547b2e04ee4edda5e7dd8be0cc3386b2c61c842d00",
+    "20261208400000_avtalslank_preparation_command.sql": "782eb827cb45ac8153083b2a3a84d3a6d87b4f058f552d86bd1213839f0abe3e"
   }
 }
