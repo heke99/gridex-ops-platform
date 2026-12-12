@@ -1238,10 +1238,13 @@ function utiltsRegisterKontrollFor(message: EdielMessageRow, messageCode: string
 /** Utfall ur regelregistrets regler i läge logg: mäts och sparas med regel-id och utgåva, styr inte kvittensen. */
 function withRegelMatning(message: EdielMessageRow, runtime: UtiltsRuntimeResult): UtiltsRuntimeResult {
   if (!runtime.validation.syntaxOk) return runtime
-  const loggade = [...utiltsRegisterKontrollFor(message, runtime.facts.messageCode).loggade,
+  const kontroll = utiltsRegisterKontrollFor(message, runtime.facts.messageCode)
+  const bedomda = kontroll.bedomdaLogg ?? []
+  const loggade = [...kontroll.loggade,
     // G2-KVITTENS-PER-IDE: antalet kvittenser per slag för originalet (läge logg).
     ...utiltsKvittensPerOriginal(runtime.transactionDispositions, utiltsRegelTidpunkt(message))]
-  return loggade.length ? { ...runtime, regelMatning: loggade } : runtime
+  if (!loggade.length && !bedomda.length) return runtime
+  return { ...runtime, ...(loggade.length ? { regelMatning: loggade } : {}), ...(bedomda.length ? { regelBedomda: bedomda } : {}) }
 }
 
 // Steg 8 (mätning): how many full UTILTS runtime evaluations a received message

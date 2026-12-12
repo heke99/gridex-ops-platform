@@ -26915,6 +26915,12 @@ BEGIN
     AND x.provider_actor_id::text=ctx->>'legalActorId' AND x.actor_profile_id::text=ctx#>>'{facts,profile,id}'
     AND x.status='active' AND x.valid_from<=now() AND (x.valid_to IS NULL OR now()<x.valid_to)
     AND point=ANY(x.object_ids) AND product=ANY(x.product_ids) AND v_start>=x.data_start AND (x.data_end IS NULL OR v_end<=x.data_end)) THEN
+    IF EXISTS(SELECT FROM public.ediel_service_assignments x WHERE x.company_id=c AND x.environment=env
+     AND x.provider_actor_id::text=ctx->>'legalActorId' AND x.actor_profile_id::text=ctx#>>'{facts,profile,id}'
+     AND x.status='held' AND x.valid_from<=now() AND (x.valid_to IS NULL OR now()<x.valid_to)
+     AND point=ANY(x.object_ids) AND product=ANY(x.product_ids) AND v_start>=x.data_start AND (x.data_end IS NULL OR v_end<=x.data_end)) THEN
+     RAISE EXCEPTION 'ediel_periodic_reason_assignment_pending_approval' USING ERRCODE='42501';
+    END IF;
     RAISE EXCEPTION 'ediel_periodic_reason_object_period_not_assigned' USING ERRCODE='42501';
    END IF;
    RAISE EXCEPTION 'ediel_periodic_reason_current_contract_source_fact_required' USING ERRCODE='42501';
@@ -42447,7 +42453,7 @@ BEGIN
     ELSE
      accepted:=gridex_ediel_transport.accepted_source_basis_v1(z);
      IF accepted IS NULL OR accepted->>'status' IS DISTINCT FROM 'accepted_projection' OR accepted->>'messageId' IS DISTINCT FROM z.id::text OR accepted->>'companyId' IS DISTINCT FROM m.company_id::text OR accepted->>'environment' IS DISTINCT FROM m.environment OR accepted->>'originalHash' IS DISTINCT FROM z.immutable_payload_hash
-      OR nullif(accepted->>'observedAt','') IS NULL OR NOT isfinite((accepted->>'observedAt')::timestamptz) OR (accepted->>'observedAt')::timestamptz<z.immutable_rendered_at OR (accepted->>'observedAt')::timestamptz>s.source_received_at
+      OR nullif(accepted->>'observedAt','') IS NULL OR NOT isfinite((accepted->>'observedAt')::timestamptz) OR (accepted->>'observedAt')::timestamptz<z.immutable_rendered_at OR pg_catalog.date_trunc('second',(accepted->>'observedAt')::timestamptz)>s.source_received_at
      THEN missing:=array_append(missing,'actual_unique_accepted_original_before_receive_required');END IF;
      original_wire:=gridex_received_sources.permission_partition_wire_v1(z.raw_payload);original_tokens:=gridex_received_sources.closure_wire_tokens_v2(z.raw_payload);original_env:=gridex_ediel_technical_ack.envelope(z.raw_payload);
      original_own:=NULL;original_customer:=NULL;
@@ -65880,7 +65886,7 @@ CREATE FUNCTION public.ediel_record_capability_release_receipt_v1(p_release_sha 
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $_$
-DECLARE applied_head text; receipt_id uuid;
+DECLARE applied_head text; applied_version text; receipt_id uuid;
 BEGIN
   IF p_release_sha IS NULL OR p_release_sha !~ '^[0-9a-f]{40}$'
      OR nullif(btrim(coalesce(p_ci_run_id, '')), '') IS NULL OR length(p_ci_run_id) > 200
@@ -65899,8 +65905,11 @@ BEGIN
   END IF;
   -- Migreringshuvudet i fingeravtrycket ska vara det som faktiskt är tillämpat.
   IF to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
-    EXECUTE 'SELECT max(version) FROM supabase_migrations.schema_migrations' INTO applied_head;
-    IF applied_head IS DISTINCT FROM p_components->>'migrationHead' THEN
+    -- Management API sätter version till appliceringstiden; filnamnets prefix är huvudet.
+    EXECUTE 'SELECT max(left(name, 14)) FILTER (WHERE name ~ ''^[0-9]{14}_''), max(version) FROM supabase_migrations.schema_migrations'
+      INTO applied_head, applied_version;
+    IF applied_head IS DISTINCT FROM p_components->>'migrationHead'
+       AND applied_version IS DISTINCT FROM p_components->>'migrationHead' THEN
       RAISE EXCEPTION 'ediel_release_receipt_migration_head_mismatch' USING ERRCODE = '22023';
     END IF;
   END IF;
@@ -120225,6 +120234,8 @@ BEGIN
   END IF;
   IF p_retention_class = 'ediel_inbound_poll_runs' THEN
     DELETE FROM public.ediel_inbound_poll_runs WHERE started_at < p_now - make_interval(days => v_days);
+  ELSIF p_retention_class = 'ediel_rule_log_measurements' THEN
+    DELETE FROM public.ediel_rule_log_measurements WHERE measured_at < p_now - make_interval(days => v_days);
   ELSE
     DELETE FROM public.ediel_drift_alarms
      WHERE status = 'resolved' AND resolved_at < p_now - make_interval(days => v_days);
@@ -166014,6 +166025,31 @@ CREATE TABLE public.ediel_rule_compile_results (
 );
 
 --
+-- Name: ediel_rule_log_measurements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ediel_rule_log_measurements (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    ediel_message_id uuid NOT NULL,
+    rule_id text NOT NULL,
+    counterparty text,
+    message_code text NOT NULL,
+    outcome text NOT NULL,
+    error_code text DEFAULT ''::text NOT NULL,
+    measured_at timestamp with time zone NOT NULL,
+    recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT ediel_rule_log_measurements_counterparty_check CHECK (((counterparty IS NULL) OR ((length(counterparty) >= 1) AND (length(counterparty) <= 64)))),
+    CONSTRAINT ediel_rule_log_measurements_error_code_check CHECK ((length(error_code) <= 64)),
+    CONSTRAINT ediel_rule_log_measurements_message_code_check CHECK (((length(message_code) >= 1) AND (length(message_code) <= 16))),
+    CONSTRAINT ediel_rule_log_measurements_outcome_check CHECK ((outcome = ANY (ARRAY['would_reject'::text, 'passed'::text]))),
+    CONSTRAINT ediel_rule_log_measurements_passed_has_no_code CHECK (((outcome = 'would_reject'::text) OR (error_code = ''::text))),
+    CONSTRAINT ediel_rule_log_measurements_rule_id_check CHECK ((rule_id ~ '^[A-Z0-9][A-Z0-9-]{0,119}$'::text))
+);
+
+ALTER TABLE ONLY public.ediel_rule_log_measurements FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: ediel_rule_pack_backfill_issues; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -184449,6 +184485,20 @@ ALTER TABLE ONLY public.ediel_rule_compile_results
     ADD CONSTRAINT ediel_rule_compile_results_pkey PRIMARY KEY (id);
 
 --
+-- Name: ediel_rule_log_measurements ediel_rule_log_measurements_once; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ediel_rule_log_measurements
+    ADD CONSTRAINT ediel_rule_log_measurements_once UNIQUE (company_id, ediel_message_id, rule_id, outcome, error_code);
+
+--
+-- Name: ediel_rule_log_measurements ediel_rule_log_measurements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ediel_rule_log_measurements
+    ADD CONSTRAINT ediel_rule_log_measurements_pkey PRIMARY KEY (id);
+
+--
 -- Name: ediel_rule_pack_backfill_issues ediel_rule_pack_backfill_issues_ediel_message_id_issue_code_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -190885,6 +190935,18 @@ CREATE INDEX ediel_rule_activation_log_profile_idx ON public.ediel_rule_activati
 --
 
 CREATE INDEX ediel_rule_compile_results_profile_idx ON public.ediel_rule_compile_results USING btree (profile_key, version, created_at DESC);
+
+--
+-- Name: ediel_rule_log_measurements_period_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ediel_rule_log_measurements_period_idx ON public.ediel_rule_log_measurements USING btree (company_id, measured_at DESC, rule_id);
+
+--
+-- Name: ediel_rule_log_measurements_retention_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ediel_rule_log_measurements_retention_idx ON public.ediel_rule_log_measurements USING btree (measured_at);
 
 --
 -- Name: ediel_rule_pack_snapshots_company_idx; Type: INDEX; Schema: public; Owner: -
@@ -221920,6 +221982,13 @@ ALTER TABLE ONLY public.ediel_rule_compile_results
     ADD CONSTRAINT ediel_rule_compile_results_rule_profile_version_id_fkey FOREIGN KEY (rule_profile_version_id) REFERENCES public.ediel_rule_profile_versions(id) ON DELETE CASCADE;
 
 --
+-- Name: ediel_rule_log_measurements ediel_rule_log_measurements_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ediel_rule_log_measurements
+    ADD CONSTRAINT ediel_rule_log_measurements_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE CASCADE;
+
+--
 -- Name: ediel_rule_pack_backfill_issues ediel_rule_pack_backfill_issues_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -231879,6 +231948,30 @@ ALTER TABLE public.ediel_rule_change_logs ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.ediel_rule_compile_results ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_rule_log_measurements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ediel_rule_log_measurements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_rule_log_measurements ediel_rule_log_measurements_company_guard; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_rule_log_measurements_company_guard ON public.ediel_rule_log_measurements AS RESTRICTIVE TO authenticated USING (( SELECT public.gridex_can_read_company(ediel_rule_log_measurements.company_id) AS gridex_can_read_company)) WITH CHECK (( SELECT public.gridex_can_read_company(ediel_rule_log_measurements.company_id) AS gridex_can_read_company));
+
+--
+-- Name: ediel_rule_log_measurements ediel_rule_log_measurements_company_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_rule_log_measurements_company_read ON public.ediel_rule_log_measurements FOR SELECT TO authenticated USING (( SELECT public.gridex_can_read_company(ediel_rule_log_measurements.company_id) AS gridex_can_read_company));
+
+--
+-- Name: ediel_rule_log_measurements ediel_rule_log_measurements_service_role_all; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY ediel_rule_log_measurements_service_role_all ON public.ediel_rule_log_measurements TO service_role USING (true) WITH CHECK (true);
 
 --
 -- Name: ediel_rule_pack_backfill_issues; Type: ROW SECURITY; Schema: public; Owner: -
@@ -271288,6 +271381,13 @@ GRANT ALL ON TABLE public.ediel_rule_change_logs TO service_role;
 
 GRANT ALL ON TABLE public.ediel_rule_compile_results TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_compile_results TO service_role;
+
+--
+-- Name: TABLE ediel_rule_log_measurements; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.ediel_rule_log_measurements TO authenticated;
+GRANT SELECT,INSERT,DELETE ON TABLE public.ediel_rule_log_measurements TO service_role;
 
 --
 -- Name: TABLE ediel_rule_pack_backfill_issues; Type: ACL; Schema: public; Owner: -

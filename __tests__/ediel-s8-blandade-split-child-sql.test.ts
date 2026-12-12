@@ -107,6 +107,22 @@ describe('20261213200100 V2-BLANDADE: company-bound child per UNH', () => {
       .toBe(createHash('sha256').update(MY).digest('hex'))
   })
 
+  it('refuses a child for another company on the same parent and UNH and leaves the first child untouched', async () => {
+    const childX = await split(db, PARENT, X, post(MX, 'M1'), MX)
+    const unh = createHash('sha256').update(MX).digest('hex')
+    await expect(split(db, PARENT, Y, post(MX, 'M1'), MX)).rejects.toThrow(/ediel_split_child_conflict/)
+    const rows = (await db.query<{ id: string; company_id: string }>(`select id, company_id::text from public.inbound_email_messages
+      where split_parent_id = $1 and split_unh_sha256 = $2`, [PARENT, unh])).rows
+    expect(rows).toEqual([{ id: childX, company_id: X }])
+  })
+
+  it('anon and authenticated cannot call the function', async () => {
+    for (const [role, claims] of [['anon', { role: 'anon' }], ['authenticated', { sub: Y_USER, role: 'authenticated' }]] as const) {
+      await expect(as(db, role, claims, () => db.query(`select public.gridex_ediel_split_interchange_child_v1($1::uuid, $2::uuid, $3, $4)`,
+        [PARENT, Y, post(MY, 'M2'), MY]))).rejects.toThrow(/permission denied/)
+    }
+  })
+
   it('is SECURITY DEFINER with a locked search_path and executable only by service_role', async () => {
     const meta = (await db.query<{ secdef: boolean; config: string[]; anon: boolean; auth: boolean; service: boolean; pub: boolean }>(
       `select p.prosecdef secdef, p.proconfig config,
