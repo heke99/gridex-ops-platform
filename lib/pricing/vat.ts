@@ -28,7 +28,7 @@ function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageF
   const [, sign, whole = "", fractionWithWhole, fractionWithoutWhole, exponent = "0"] = match;
   const fraction = fractionWithWhole ?? fractionWithoutWhole ?? "";
   const digits = (whole + fraction).replace(/^0+/, "");
-  if (digits.length === 0) return { rate: 0, decimalKey: "0" };
+  if (digits.length === 0) return { rate: 0, legacyRate: 0, decimalKey: "0" };
   if (sign === "-") return null;
 
   // The bounds and the legacy percentage threshold are powers of ten.
@@ -48,7 +48,9 @@ function normalizedProductionVatRate(raw: unknown, maximum: 1 | 100, percentageF
   if (!Number.isFinite(rate) || rate <= 0) return null;
   // Significant digits plus the position of the decimal point, in fractional units.
   const decimalKey = `${digits.replace(/([1-9])0+$/, "$1")}:${position - (percentage ? 2 : 0)}`;
-  return { rate, decimalKey };
+  // Older contract snapshots stored the numeric result of dividing an already parsed percentage.
+  const legacyRate = percentage && typeof raw === "string" ? Number(source) / 100 : rate;
+  return { rate, legacyRate, decimalKey };
 }
 
 /** Read the explicit rate in a frozen production price snapshot. */
@@ -67,15 +69,18 @@ export function readProductionVatRate(production: Record<string, unknown>): numb
       throw new Error("Produktionsavräkningens momssats är ogiltig i det låsta prissnapshotet.");
     }
     if (typeof raw === "string") textualRates.add(normalized.decimalKey);
-    return [normalized.rate];
+    return [normalized];
   });
-  const [rate, ...otherRates] = rates;
-  if (rate === undefined) {
+  const [first, ...otherRates] = rates;
+  if (first === undefined) {
     throw new Error("Produktionsavräkningens momssats saknas i det låsta prissnapshotet.");
   }
   // Decimal and percentage copies can differ by one floating-point rounding step.
-  if (textualRates.size > 1 || otherRates.some(other => Math.abs(rate - other) > Number.EPSILON * Math.max(rate, other))) {
+  if (textualRates.size > 1 || otherRates.some(other => {
+    if (first.legacyRate > 0 && first.legacyRate === other.legacyRate) return false;
+    return Math.abs(first.rate - other.rate) > Number.EPSILON * Math.max(first.rate, other.rate);
+  })) {
     throw new Error("Produktionsavräkningens momssats är motstridig i det låsta prissnapshotet.");
   }
-  return rate;
+  return first.rate;
 }

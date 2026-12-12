@@ -163,3 +163,14 @@ it.each([
     expect(persisted).toMatchObject({ status: "success", lines: [{ vat_rate: Number(decimal) }] });
   }
 });
+
+it("keeps a legacy numeric fraction computed from percentage text without accepting a zero or different text copy", async () => {
+  const percent = "1.236e-321";
+  const oldFraction = Number(percent) / 100;
+  const { persisted } = await priceLockedSource({ vat_rate: oldFraction, vat_rate_percent: percent });
+  expect(persisted).toMatchObject({ status: "success", lines: [{ vat_rate: oldFraction }] });
+  for (const fraction of [0, Number.MIN_VALUE, String(oldFraction)]) {
+    const invalid = await priceLockedSource({ vat_rate: fraction, vat_rate_percent: percent });
+    expect(invalid.persisted).toMatchObject({ status: "failed", lines: [], errors: [expect.stringMatching(/motstridig/i)] });
+  }
+});
