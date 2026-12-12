@@ -1,0 +1,84 @@
+import { requireAdminPageAccess } from '@/lib/admin/guards'
+import { readCertificateInventory, type CertificateInventory, type InventoryRow } from '@/lib/ediel/security/certificateInventory'
+import { crlDistributionPointValid } from '@/lib/ediel/security/crl/crlFetch'
+
+export const dynamic = 'force-dynamic'
+const title = 'Lagrade certifikat och CRL-källor'
+const STATUS: Record<string, string> = { valid: 'Giltigt', expires_soon: 'Går snart ut', expired: 'Utgånget', not_yet_valid: 'Ännu inte giltigt' }
+
+function CertificateList({ rows, label }: { rows: InventoryRow[]; label: string }) {
+  if (rows.length === 0) return <p>Inga certifikat.</p>
+  return (
+    <ul className="divide-y rounded border" aria-label={label}>
+      {rows.map(r => {
+        const p = r.parsed!
+        return (
+          <li key={`${r.source}:${r.id}`} className="space-y-1 p-3 text-sm">
+            <p className="font-medium">{r.label ?? r.id} · {r.environment} · {r.source}</p>
+            <p>Subject: {p.subject}</p>
+            <p>Issuer: {p.issuer}</p>
+            <p>Giltighet: {p.notBefore} – {p.notAfter} · <strong>{STATUS[p.validity]}</strong></p>
+            <p className="break-all">SHA-256 (ur DER): {p.fingerprintSha256}{r.fingerprintMismatch ? <strong role="alert"> · Avviker från lagrat {r.storedFingerprint}</strong> : null}</p>
+            <p>Användning: {r.purpose ?? '–'} · keyUsage {p.keyUsage.join(', ') || '–'} · EKU {p.extendedKeyUsage.join(', ') || '–'}</p>
+            <p className="break-all">CDP: {p.crlDistributionPoints.length ? p.crlDistributionPoints.join(' · ') : 'saknas'}{r.cdpColumnMismatch ? <strong> · lagrad CDP-kolumn avviker</strong> : null}</p>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export default async function CertificateInventoryPage() {
+  const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
+  if (!guard.companyId) {
+    return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
+  }
+  let data: CertificateInventory | null = null
+  try { data = await readCertificateInventory({ scope: { companyId: guard.companyId, isPlatformAdmin: guard.isPlatformAdmin } }) } catch { data = null }
+  if (!data) return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p role="alert">Certifikaten kunde inte läsas med aktuell behörighet.</p></main>
+  return (
+    <main className="mx-auto max-w-5xl space-y-8 p-4 sm:p-6">
+      <h1 className="text-2xl font-semibold">{title}</h1>
+      <p className="text-sm">Endast läsning. Fälten härleds ur certifikatets DER. Vyn skapar inga förslag.</p>
+
+      <section className="space-y-2" aria-labelledby="issuers">
+        <h2 id="issuers" className="text-xl font-semibold">CRL-källor per utfärdare</h2>
+        {data.issuers.length === 0 ? <p>Inga tolkade certifikat.</p> : data.issuers.map(i => (
+          <div key={i.issuer} className="space-y-1 rounded border p-3 text-sm">
+            <p className="font-medium">{i.issuer}</p>
+            <p>{i.certificateCount} certifikat · miljöer {i.environments.join(', ')}{i.ownCertificateCount ? ` · ${i.ownCertificateCount} egna certifikat har samma utfärdare` : ''}</p>
+            <ul className="list-disc pl-5">
+              {i.sources.map(s => (
+                <li key={s.url} className="break-all">
+                  {s.url} · {s.certificateCount} certifikat · {s.environments.join(', ')}{' '}
+                  {crlDistributionPointValid(s.url)
+                    ? <span>(godtagbar CRL-adress)</span>
+                    : <span>(adressen accepteras inte av förslagsflödet)</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+
+      <section className="space-y-2" aria-labelledby="active"><h2 id="active" className="text-xl font-semibold">Aktiva certifikat ({data.active.length})</h2><CertificateList rows={data.active} label="Aktiva certifikat" /></section>
+      <section className="space-y-2" aria-labelledby="own">
+        <h2 id="own" className="text-xl font-semibold">Egna certifikat ({data.own.length})</h2>
+        {data.own.length === 0 ? <p>Inga egna certifikat.</p> : (
+          <ul className="divide-y rounded border" aria-label="Egna certifikat">
+            {data.own.map(o => (
+              <li key={o.id} className="space-y-1 p-3 text-sm">
+                <p className="font-medium">{o.label ?? o.id} · {o.environment} · {o.purpose ?? '–'} · {o.status ?? '–'}</p>
+                <p>Issuer: {o.issuer ?? '–'} · Subject: {o.subject ?? '–'}</p>
+                <p className="break-all">Fingeravtryck: {o.fingerprint ?? '–'} · giltig {o.validFrom ?? '–'} – {o.validTo ?? '–'}</p>
+                {o.publicPartMissing ? <p><strong>Publik del saknas i DB</strong></p> : <p className="break-all">CDP: {o.parsed!.crlDistributionPoints.join(' · ') || 'saknas'}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="space-y-2" aria-labelledby="expired"><h2 id="expired" className="text-xl font-semibold">Utgångna eller ännu ej giltiga ({data.expired.length})</h2><CertificateList rows={data.expired} label="Utgångna certifikat" /></section>
+      {data.unparsable.length > 0 ? <section aria-labelledby="unparsable"><h2 id="unparsable" className="text-xl font-semibold">Kunde inte tolkas ({data.unparsable.length})</h2><ul className="text-sm">{data.unparsable.map(r => <li key={`${r.source}:${r.id}`}>{r.source} · {r.label ?? r.id} · {r.parseError}</li>)}</ul></section> : null}
+    </main>
+  )
+}
