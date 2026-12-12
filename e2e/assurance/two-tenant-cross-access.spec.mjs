@@ -128,6 +128,7 @@ test.describe('ADM-06 tenant B admin requesting tenant A ids', () => {
   test('registry search for the tenant A marker shows no tenant A customer', async ({ page }) => {
     await page.goto(`/admin/customers?q=${encodeURIComponent(markerA)}&flag=test_customers`, { waitUntil: 'domcontentloaded' })
     await page.waitForLoadState('networkidle').catch(() => undefined)
+    expect(new URL(page.url()).pathname, 'registry must render for the tenant B admin').toBe('/admin/customers')
     // The query itself is echoed in the search field, so assert on result rows and links instead of the whole page.
     expect(await page.locator(`a[href*="${customerA}"]`).count()).toBe(0)
     for (const text of await page.locator('table tbody, [role="table"], ul li').allInnerTexts()) expect(text).not.toContain(markerA)
