@@ -524,6 +524,7 @@
     "20261213900000_ediel_crl_source_system_proposals.sql": "e56474994ce4c52119db457854a4e3acd1f08345ca54329544b0883f772d09d0",
     "20261214010000_ediel_held_dgi_e66_sweep_alarm.sql": "6751d1ebd5121b45f83ebc01eb137fe83927ede5b38aa1fc4803e5f85c9891c0",
     "20261214100000_revoke_truncate_from_api_roles.sql": "0f34e8eb8588edcbb43eed41cb8e8e86829ec89ca1fe1b0a2121e8fd7ed1e3da",
-    "20261214800000_customer_purge_outstanding_count.sql": "5ca8a50ec1da22d0eeda4ef4679d17df335a684a86917b2d8585c54964230130"
+    "20261214800000_customer_purge_outstanding_count.sql": "5ca8a50ec1da22d0eeda4ef4679d17df335a684a86917b2d8585c54964230130",
+    "20261215200000_contract_termination_first_notice_wins.sql": "155b038dff6bba931ddf5c3851ba2d1da067b4870c6453ec8dd807d3b865cba5"
   }
 }
