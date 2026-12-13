@@ -194,7 +194,11 @@ describe('manual production release preflight', () => {
     if (kind === 'missing') results.pop()
     if (kind === 'duplicate') results[1] = results[0]
     if (kind === 'substitution') results[0].id = 'unrelated'
-    if (kind === 'wrong command') results[0].file = 'other.cjs'
+    if (kind === 'wrong command') {
+      const first = results[0]
+      if ('file' in first) first.file = 'other.cjs'
+      else first.script = 'other-script'
+    }
     if (kind === 'extra') results.push(results[0])
     summary.total = summary.passed = results.length
     data.receipt.files[0].sha256 = data.digest(Buffer.from(JSON.stringify(data.report)))

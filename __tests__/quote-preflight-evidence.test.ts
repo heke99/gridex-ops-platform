@@ -135,7 +135,7 @@ it('matches only the original OPS issuance in the expected company and client', 
       }))
       return spawnSync(process.execPath, ['scripts/verify-ops-quote-receipt.mjs', file], {
         input: JSON.stringify(row), encoding: 'utf8',
-        env: { OPS_EXPECTED_COMPANY_ID: expected.companyId, OPS_EXPECTED_CLIENT_ID: expected.clientId },
+        env: { NODE_ENV: 'test', OPS_EXPECTED_COMPANY_ID: expected.companyId, OPS_EXPECTED_CLIENT_ID: expected.clientId },
       })
     }
     const ok = verify([{ pathname: proof.pathname, status: proof.status }])
