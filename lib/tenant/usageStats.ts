@@ -91,7 +91,9 @@ async function countMemberships(companyId: string, activeOnly = false): Promise<
   }
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || !Array.isArray(data)) return null
   if (count === 0) return data.length === 0 ? 0 : null
-  return data.length === 1 && typeof data[0]?.id === 'string' && data[0].id.length > 0 ? count : null
+  const row = data[0]
+  if (data.length !== 1 || !row || typeof row !== 'object' || !('id' in row)) return null
+  return typeof row.id === 'string' && row.id.length > 0 ? count : null
 }
 
 async function safeLatestTimestamp(
