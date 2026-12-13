@@ -48,7 +48,8 @@ describe('actual service administration boundary',()=>{
   const command={action:'end_assignment',assignmentId:uid(4),expectedVersion:3}
   const result={status,permissionId:uid(5)}
   mocks.coordinate.mockResolvedValue(result)
-  await expect(executeEdielServiceAdministration({...own,command})).resolves.toBe(result)
+  // M-06: the coordinator result is returned unchanged plus the held DGI-E66 reprocess schedule.
+  await expect(executeEdielServiceAdministration({...own,command})).resolves.toEqual({...result,heldDgiE66Reprocess:{status:expect.stringMatching(/^(queued|not_queued)$/)}})
   expect(mocks.actor).toHaveBeenCalledWith({...own,permission:'metering.write'})
   expect(mocks.coordinate).toHaveBeenCalledExactlyOnceWith({...command,providerCompanyId:own.companyId,actorUserId:own.actorUserId,command:'end_assignment'})
   expect(mocks.actor.mock.invocationCallOrder[0]).toBeLessThan(mocks.coordinate.mock.invocationCallOrder[0])

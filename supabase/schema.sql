@@ -164848,7 +164848,7 @@ CREATE TABLE public.ediel_drift_alarms (
     raise_count integer DEFAULT 1 NOT NULL,
     resolved_at timestamp with time zone,
     CONSTRAINT ediel_drift_alarms_alarm_key_check CHECK (((length(alarm_key) >= 1) AND (length(alarm_key) <= 200))),
-    CONSTRAINT ediel_drift_alarms_alarm_kind_check CHECK ((alarm_kind = ANY (ARRAY['cron_missed'::text, 'poll_failed'::text, 'queue_growing'::text, 'ack_deadline_overdue'::text, 'negative_ack_ratio'::text, 'smtp_from_fallback'::text, 'crl_send_stopped'::text, 'rule_reserve_hold'::text]))),
+    CONSTRAINT ediel_drift_alarms_alarm_kind_check CHECK ((alarm_kind = ANY (ARRAY['cron_missed'::text, 'poll_failed'::text, 'queue_growing'::text, 'ack_deadline_overdue'::text, 'negative_ack_ratio'::text, 'smtp_from_fallback'::text, 'crl_send_stopped'::text, 'rule_reserve_hold'::text, 'held_dgi_e66_sweep'::text]))),
     CONSTRAINT ediel_drift_alarms_details_check CHECK ((jsonb_typeof(details) = 'object'::text)),
     CONSTRAINT ediel_drift_alarms_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
     CONSTRAINT ediel_drift_alarms_raise_count_check CHECK ((raise_count >= 1)),

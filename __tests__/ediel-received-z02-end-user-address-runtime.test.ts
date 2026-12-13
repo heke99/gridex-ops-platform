@@ -226,3 +226,24 @@ it('a held Z02 whose address source is unavailable keeps the non-enumerable rule
  expect(Object.keys(held)).not.toContain('prodatRegelMatning')
  expect(JSON.stringify(held)).not.toContain('prodatRegelMatning')
 })
+
+
+it('a received Z02 whose address source is available keeps the non-enumerable rule log measurement',async()=>{
+ const f=fixture(),decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,{actorUserId:id(10)})
+ expect(decision.applicationDecision).toBe('accepted')
+ expect(decision.prodatRegelMatning?.bedomda).toEqual(expect.arrayContaining(['PRODAT-MOTT-227-KUNDID','PRODAT-MOTT-260-FORMAT']))
+ expect(decision.prodatRegelMatning?.underkanda).toContainEqual({ruleId:'PRODAT-MOTT-227-KUNDID',vidFel:'ERC 42'})
+ expect(Object.keys(decision)).not.toContain('prodatRegelMatning')
+ expect(JSON.stringify(decision)).not.toContain('prodatRegelMatning')
+ // The source-function owner still binds to the unchanged JSON of the decision.
+ expect(readReceivedCanonicalProdatResponseValidation(decision,f.message)).not.toBeNull()
+})
+
+it('a received Z02 held at the rule pack gate keeps the non-enumerable rule log measurement',async()=>{
+ const f=fixture(),delegate=io.rpc.getMockImplementation()!
+ io.rpc.mockImplementation(async(name:string,...args:unknown[])=>name==='resolve_canonical_ediel_rule_pack_with_witness_v1'?{data:null,error:{code:'P0001',message:'Declared registry unavailable'}}:delegate(name,...args))
+ const held=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,{actorUserId:id(10)})
+ expect(held.issues.some(i=>i.code==='CANONICAL_RULE_PACK_EVIDENCE_NOT_ACTIVE')).toBe(true)
+ expect(held.prodatRegelMatning?.bedomda).toEqual(expect.arrayContaining(['PRODAT-MOTT-227-KUNDID','PRODAT-MOTT-260-FORMAT']))
+ expect(Object.keys(held)).not.toContain('prodatRegelMatning')
+})

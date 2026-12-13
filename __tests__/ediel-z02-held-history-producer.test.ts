@@ -365,3 +365,13 @@ function expectCurrentNullSemantics(){
  legacyProjection.policy!.fieldRules=rules.map((current,index)=>index===32?legacyRule:current)
  expect(semanticDigest(legacyProjection),'original full semantic decision/report changed beyond documented306 metadata').toBe(expected)
 }
+
+it.each(['L','LK'] as const)('held %s history keeps the non-enumerable PRODAT rule log measurement on the delivered decision',async v=>{
+ const before=fixture(v)
+ await run();held(before)
+ expect(calls('ediel_probe_source_rule_pack_capture_v1')).toHaveLength(1)
+ expect(io.actualDecision!.validationReport.rulePackEvidence).toBeDefined()
+ expect(io.actualDecision!.prodatRegelMatning?.bedomda).toEqual(expect.arrayContaining(['PRODAT-MOTT-227-KUNDID','PRODAT-MOTT-260-FORMAT']))
+ expect(Object.keys(io.actualDecision!)).not.toContain('prodatRegelMatning')
+ expect(JSON.stringify(io.actualDecision)).not.toContain('prodatRegelMatning')
+})
