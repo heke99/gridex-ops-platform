@@ -338,7 +338,12 @@ export async function estimateMissingConsumption(input: {
 
 export async function companyEstimatesMissingConsumption(companyId: string): Promise<boolean> {
   const { data, error } = await supabaseService.from("companies").select("metadata").eq("id", companyId).maybeSingle();
-  if (error || !data) return true;
+  if (error || !data) {
+    throw Object.assign(
+      new Error("Bolagets inställning för uppskattning av förbrukning kunde inte läsas."),
+      { code: "billing_estimation_settings_unavailable" },
+    );
+  }
   const metadata = (data as { metadata?: Record<string, unknown> | null }).metadata ?? {};
   const billing = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>).billing : null;
   // Default on; a tenant can opt out with metadata.billing.estimate_missing_consumption = false.
