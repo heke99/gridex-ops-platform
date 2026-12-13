@@ -59,7 +59,7 @@ function signedBrpOf(companyId: string): Row {
 }
 function customerChangeOf(companyId: string): Row {
   return { rpc: 'ediel_read_requested_customer_change_v1', companyId, artifactId: artifactA, data: {
-    status: 'archived', artifactId: artifactA, mimeType: 'application/pdf', byteLength: customerChangeA.length,
+    status: 'archived', artifactId: artifactA, companyId, mimeType: 'application/pdf', byteLength: customerChangeA.length,
     sourceHash: sha(customerChangeA), bytesBase64: customerChangeA.toString('base64'),
   } }
 }
