@@ -1,4 +1,5 @@
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { platformCompanyPage } from '@/lib/tenant/activeCompanies'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
 import { monthStart, nullableNumber } from '@/lib/analytics/utils'
 import { getMonthlyMetric } from '@/lib/analytics/db'
@@ -13,12 +14,7 @@ async function readPlatformAnalyticsCompanies(): Promise<PlatformAnalyticsCompan
   let cursor: string | undefined
   let total: number | undefined
   for (;;) {
-    let query = supabaseService.from('companies')
-      .select('id,name,status,created_at', { count: 'exact' })
-      .order('id', { ascending: true })
-      .limit(250)
-    if (cursor !== undefined) query = query.gt('id', cursor)
-    const { data, count, error } = await query
+    const { data, count, error } = await platformCompanyPage(cursor)
     if (error || !Array.isArray(data) || typeof count !== 'number' || !Number.isSafeInteger(count) ||
         count < data.length || count > 10_000) return null
 
@@ -41,7 +37,7 @@ async function platformAnalyticsCount(
   status?: string | string[],
 ): Promise<number | null> {
   try {
-    let query = supabaseService.from(table).select('id', { count: 'exact', head: true }).eq('company_id', companyId)
+    let query = tenantSelect(companyId, table, 'id', { count: 'exact', head: true })
     if (Array.isArray(status)) query = query.in('status', status)
     else if (status) query = query.eq('status', status)
     const { count, error } = await query

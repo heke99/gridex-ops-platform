@@ -1,5 +1,5 @@
 import 'server-only'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 export type ForecastProgress = {
   forecastRunId: string
@@ -12,12 +12,10 @@ export type ForecastProgress = {
 export async function confirmedForecastProgress(companyId: string, forecastRunId: string): Promise<ForecastProgress> {
   const created: ForecastProgress = { forecastRunId, lastConfirmedPhase: 'run_created' }
   try {
-    const { data, error } = await supabaseService.from('forecast_runs')
-      .select('id,status,forecast_run_items(count)')
-      .eq('company_id', companyId)
+    const { data, error } = await tenantSelect(companyId, 'forecast_runs', 'id,status,forecast_run_items(count)')
       .eq('id', forecastRunId)
       .eq('forecast_run_items.company_id', companyId)
-      .maybeSingle()
+      .maybeSingle<{ id: string; status: string; forecast_run_items: { count: number }[] }>()
     if (error || data?.id !== forecastRunId) return created
     const count = data.forecast_run_items?.[0]?.count
     const persistedItems = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined
