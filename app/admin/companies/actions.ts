@@ -28,6 +28,7 @@ export type CompanyActionState = {
   message: string
 }
 
+const INVALID_COMPANY_ORGANIZATION_NUMBER = 'Ange ett giltigt svenskt organisationsnummer med kontrollsiffra.'
 const ACTIVE_COMPANY_STATUSES: CompanyOperationalStatus[] = ['active', 'onboarding']
 const GOVERNANCE_COMPANY_STATUSES: CompanyOperationalStatus[] = [
   'active',
@@ -245,6 +246,9 @@ export async function createCompanyAction(
     const initialAdminName = normalizeText(formData.get('admin_name')) || primaryContactName
 
     if (!name) return { ok: false, message: 'Bolagsnamn krävs.' }
+    if (orgNumber && !/[0-9]/.test(orgNumber)) {
+      return { ok: false, message: INVALID_COMPANY_ORGANIZATION_NUMBER }
+    }
 
     const slug = slugify(normalizeText(formData.get('slug')) || name)
     const idempotencyKey = `tenant-provision:${randomUUID()}`
@@ -264,6 +268,9 @@ export async function createCompanyAction(
         idempotency_key: idempotencyKey,
       },
     })
+    if (companyError?.code === '23514' && companyError.message === 'invalid_swedish_organization_number') {
+      return { ok: false, message: INVALID_COMPANY_ORGANIZATION_NUMBER }
+    }
     if (companyError) throw companyError
     const provisionedResult = provisionedCompany as { company_id?: string | null } | null
     createdCompanyId = provisionedResult?.company_id ?? null

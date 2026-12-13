@@ -1,10 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
+const ORIGINAL_REVISION = '2026-12-11T06:00:00.000Z'
+const CHANGED_REVISION = '2026-12-11T06:01:00.000Z'
 const io = vi.hoisted(() => ({
   companyId: 'guard-A' as string | null, platform: false, user: true,
   guard: vi.fn(), legacy: vi.fn(), provider: vi.fn(), dispatch: vi.fn(), clientId: vi.fn(),
   selection: vi.fn(), retry: vi.fn(), config: vi.fn(), ping: vi.fn(), audit: vi.fn(),
   filters: [] as Array<[string, unknown]>,
+  connection: {} as Record<string, unknown>,
 }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: io.guard, isPlatformAdminContext: () => io.platform,
@@ -20,11 +23,19 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from() {
+    const filters: Array<[string, unknown]> = []
+    let updates: Record<string, unknown> | undefined
+    const run = () => {
+      if (filters.some(([key, value]) => io.connection[key] !== value)) return { data: null, error: null }
+      if (updates) Object.assign(io.connection, updates)
+      return { data: { ...io.connection }, error: null }
+    }
     const query = {
-      select: () => query, update: () => query,
-      eq(key: string, value: unknown) { io.filters.push([key, value]); return query },
-      maybeSingle: async () => ({ data: { id: 'connection', readiness_issues: [] }, error: null }),
-      then(resolve: (result: unknown) => unknown) { return Promise.resolve({ data: null, error: null }).then(resolve) },
+      select: () => query,
+      update(values: Record<string, unknown>) { updates = values; return query },
+      eq(key: string, value: unknown) { io.filters.push([key, value]); filters.push([key, value]); return query },
+      maybeSingle: async () => run(),
+      then(resolve: (result: unknown) => unknown) { return Promise.resolve(run()).then(resolve) },
     }
     return query
   },
@@ -35,7 +46,10 @@ vi.mock('@/lib/billing/providers/registry', () => ({
   selectTenantInvoiceProvider: io.provider, setTenantInvoiceDispatchEnabled: io.dispatch, saveNordfinClientId: io.clientId,
 }))
 vi.mock('@/lib/billing/providerEventProcessor', () => ({ reprocessInvoiceProviderEventsForOperator: io.retry }))
-vi.mock('@/lib/integrations/billing/capway/auth', () => ({ resolveCapwayConnectionConfig: io.config }))
+vi.mock('@/lib/integrations/billing/capway/auth', () => ({
+  resolveCapwayConnectionConfig: io.config,
+  CapwayConnectionChangedError: class extends Error {},
+}))
 vi.mock('@/lib/integrations/billing/capway/client', () => ({ CapwayApticClient: class { ping = io.ping } }))
 vi.mock('@/lib/audit/actionLogger', () => ({ logAdminActionAndUsage: io.audit }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -49,6 +63,7 @@ import {
   testCapwayConnectionAction, reprocessInvoiceProviderEventsAction,
 } from '@/app/admin/billing/integrations/actions'
 import { InvoiceProviderConfigError } from '@/lib/billing/providers/registry'
+import { CapwayConnectionChangedError } from '@/lib/integrations/billing/capway/auth'
 
 function form(values: Record<string, string>) {
   const data = new FormData()
@@ -65,6 +80,10 @@ const actions = [
 
 beforeEach(() => {
   io.companyId = 'guard-A'; io.platform = false; io.user = true; io.filters = []
+  io.connection = {
+    id: 'connection', company_id: 'guard-A', environment: 'production', provider: 'capway_aptic',
+    status: 'incomplete', readiness_issues: [], updated_at: ORIGINAL_REVISION,
+  }
   io.guard.mockReset().mockImplementation(async () => ({ userId: 'operator', companyId: io.companyId,
     isPlatformAdmin: io.platform, roles: [], permissions: ['billing_underlay.export', 'pricing.write'] }))
   io.legacy.mockReset().mockResolvedValue({ companyId: 'legacy-B', companyName: 'Legacy B' })
@@ -127,4 +146,70 @@ it('does not let an unrelated legacy selection failure redirect a canonical comp
   await call(() => selectInvoiceProviderAction(form({ provider: 'capway_aptic' })), 'selected')
   expect(io.provider).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'guard-A' }))
   expect(io.legacy).not.toHaveBeenCalled()
+})
+
+it.each(['paused', 'disabled'])('preserves %s after a successful diagnostic', async status => {
+  io.connection.status = status
+  await testCapwayConnectionAction()
+  expect(io.connection.status).toBe(status)
+  expect(io.connection.last_test_result).toMatchObject({ ok: true, billing_activation_allowed: false })
+})
+
+it.each(['paused', 'disabled'])('preserves %s after a failed diagnostic', async status => {
+  io.connection.status = status
+  io.ping.mockRejectedValue(new Error('Synthetic diagnostic failed'))
+  await testCapwayConnectionAction()
+  expect(io.connection.status).toBe(status)
+  expect(io.connection.last_test_result).toMatchObject({ ok: false, billing_activation_allowed: false })
+})
+
+it.each([true, false])('preserves a concurrent pause regardless of diagnostic success (%s)', async ok => {
+  io.connection.status = 'ready'
+  const paused = { status: 'paused', updated_at: CHANGED_REVISION }
+  io.ping.mockImplementationOnce(async () => {
+    Object.assign(io.connection, paused)
+    if (!ok) throw new Error('Synthetic diagnostic failed')
+    return { ok: true }
+  })
+  await testCapwayConnectionAction()
+  expect(io.connection).toMatchObject(paused)
+  expect(io.connection.last_test_result).toBeUndefined()
+  expect(io.audit).not.toHaveBeenCalled()
+})
+
+it('preserves a concurrent settings revision even if its status is unchanged', async () => {
+  io.ping.mockImplementationOnce(async () => {
+    io.connection.updated_at = CHANGED_REVISION
+    return { ok: true }
+  })
+  await testCapwayConnectionAction()
+  expect(io.connection).toMatchObject({ status: 'incomplete', updated_at: CHANGED_REVISION })
+  expect(io.connection.last_test_result).toBeUndefined()
+  expect(io.audit).not.toHaveBeenCalled()
+})
+
+it('records a successful diagnostic and makes a stable incomplete connection ready', async () => {
+  const unrelated = { code: 'provider_configuration_review', message: 'Separat kontroll' }
+  io.connection.readiness_issues = [
+    { code: 'connection_test_required' },
+    { code: 'connection_test_failed' },
+    unrelated,
+  ]
+  await testCapwayConnectionAction()
+  expect(io.connection.status).toBe('ready')
+  expect(io.connection.last_test_result).toMatchObject({ ok: true, billing_activation_allowed: false })
+  expect(io.connection.readiness_issues).toEqual([unrelated])
+  expect(io.config).toHaveBeenCalledWith({
+    companyId: 'guard-A', environment: 'production', allowIncompleteStatus: true,
+    expectedConnection: { id: 'connection', status: 'incomplete', updatedAt: ORIGINAL_REVISION },
+  })
+})
+
+it('does not send Ping or persist a diagnostic if the resolver cannot select the original revision', async () => {
+  io.config.mockRejectedValue(new CapwayConnectionChangedError())
+  await testCapwayConnectionAction()
+  expect(io.ping).not.toHaveBeenCalled()
+  expect(io.connection).toMatchObject({ status: 'incomplete', updated_at: ORIGINAL_REVISION })
+  expect(io.connection.last_test_result).toBeUndefined()
+  expect(io.audit).not.toHaveBeenCalled()
 })

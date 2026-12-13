@@ -25,7 +25,11 @@ function itemsBuilder() {
   const filters: Array<[string, string, unknown]> = [];
   let patch: Row | null = null;
   const matches = () =>
-    filters.every(([op, k, v]) => k === 'status_payload' && typeof v === 'string'
+    filters.every(([op, k, v]) =>
+      op === 'in' ? Array.isArray(v) && v.includes(db.item[k])
+      : k === 'response_payload->automatic_purchase_reconciliation->>invoice_guid'
+        ? ((db.item.response_payload as Row)?.automatic_purchase_reconciliation as Row)?.invoice_guid === v
+      : k === 'status_payload' && typeof v === 'string'
       ? isDeepStrictEqual(db.item[k], JSON.parse(v))
       : (op === "is" ? (db.item[k] ?? null) === v : db.item[k] === v));
   const run = () => {
@@ -52,6 +56,10 @@ function itemsBuilder() {
     filters.push(["eq", k, v]);
     return b;
   };
+  b.in = (k: string, values: unknown[]) => {
+    filters.push(['in', k, values])
+    return b
+  }
   b.is = (k: string, v: unknown) => {
     filters.push(["is", k, v]);
     return b;
@@ -400,3 +408,59 @@ describe("API-198: retry backoff, attempt cap and operator reprocess", () => {
     expect(PROVIDER_EVENT_MAX_ATTEMPTS).toBe(8);
   });
 });
+
+it.each([-1, 1.25, 2_147_483_649])('Capway invalid status flags never project payment (%s)', async flags => {
+  db.item.provider_status = 'unpaid'
+  const response = await run(event('synthetic-flags-observation', 'invoice.status_changed', { status: flags }))
+  expect(response.results).toEqual([expect.objectContaining({ outcome: 'needs_review', reason: 'unknown_provider_state' })])
+  expect(db.item.provider_status).toBe('unpaid')
+  expect(db.itemWrites).toBe(0)
+  expect(db.portal).toEqual([])
+})
+
+it.each(['0x1', '1.00000000000000001', '1,00000000000000001', '1e0', '0b1', '-1e-999'])(
+  'text status diagnostic retains the original format before interpreting a flag (%s)',
+  async status => {
+    db.item.provider_status = 'unpaid'
+    const response = await run(event('synthetic-text-flag', 'invoice.status_changed', { status }))
+    expect(response.results).toEqual([expect.objectContaining({ outcome: 'needs_review', reason: 'unknown_provider_state' })])
+    expect(db.item.provider_status).toBe('unpaid')
+    expect(db.itemWrites).toBe(0)
+    expect(db.portal).toEqual([])
+  },
+)
+
+it.each(['1', ' 001 ', 'paid', 'invoice.paid'])('preserves a supported payment state %s', async status => {
+  db.item.provider_status = 'unpaid'
+  await run(event('synthetic-valid-payment', 'invoice.status_changed', { status }))
+  expect(db.item.provider_status).toBe('paid')
+  expect(db.portal[0]).toMatchObject({ status: 'paid' })
+})
+
+it.each([
+  ['0001', 1, 'signed_event_bound_to_automatic_purchase_checkpoint'],
+  ['1.00000000000000001', 1, 'unknown_provider_state'],
+  ['0001', 2, 'no_matching_export_item'],
+])('keeps an unpublished purchase under review for flag %s and attempt %i', async (status, attempt, reason) => {
+  const checkpoint = {
+    invoice_export_item_id: 'item-1', company_id: COMPANY, export_run_id: 'run-1',
+    provider: 'capway_aptic', environment: 'test', invoice_guid: 'guid-1',
+    provider_idempotency_key: 'invoice:c-1:item-1', attempt_no: attempt,
+    financing_mode: 'factoring_with_recourse',
+  }
+  Object.assign(db.item, {
+    status: 'pending', provider_status: 'unpaid', provider: 'capway_aptic',
+    export_run_id: 'run-1', provider_invoice_guid: null, provider_invoice_id: null, attempt_count: 1,
+    response_payload: {
+      create_invoice: { invoiceGuids: ['guid-1'] },
+      automatic_purchase_reconciliation: checkpoint,
+    },
+  })
+  const before = structuredClone(db.item)
+  const result = await run({ ...event('held', 'invoice.status_changed', { status }), provider: 'capway_aptic' })
+  expect(result.results).toEqual([expect.objectContaining({ outcome: 'needs_review', reason })])
+  expect(db.item).toEqual(before)
+  expect(db.itemWrites).toBe(0)
+  expect(db.portal).toEqual([])
+  expect(emitted.keys).toEqual([])
+})

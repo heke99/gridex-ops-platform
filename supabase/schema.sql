@@ -9871,9 +9871,9 @@ CREATE FUNCTION gridex_certificate_trust.crl_source_decide_v1(p_actor uuid, p_co
 DECLARE p gridex_certificate_trust.crl_source_proposals%rowtype; source uuid;
 BEGIN
  IF p_decision IS NULL OR p_decision NOT IN ('approve','reject') THEN RAISE EXCEPTION 'ediel_crl_source_decision_invalid'; END IF;
- IF p_actor IS NULL OR p_actor=gridex_certificate_trust.crl_source_system_actor_v1()
+ IF p_actor IS NULL OR p_company_id IS NULL OR p_actor=gridex_certificate_trust.crl_source_system_actor_v1()
   OR EXISTS(SELECT FROM auth.users u WHERE u.id=p_actor AND u.raw_app_meta_data @> '{"system_account":true}'::jsonb)
-  OR NOT gridex_certificate_trust.actor_authorized_v2(p_actor,p_company_id)
+  OR public.canonical_actor_is_platform_admin(p_actor) IS NOT TRUE
  THEN RAISE EXCEPTION 'ediel_crl_source_decider_not_authorized' USING ERRCODE='42501'; END IF;
  SELECT * INTO p FROM gridex_certificate_trust.crl_source_proposals WHERE id=p_proposal_id AND company_id=p_company_id FOR UPDATE;
  IF NOT FOUND OR p.status<>'proposed' THEN RAISE EXCEPTION 'ediel_crl_source_proposal_not_open'; END IF;
@@ -9919,7 +9919,9 @@ CREATE FUNCTION gridex_certificate_trust.crl_source_proposals_v1(p_actor uuid, p
     SET search_path TO 'pg_catalog'
     AS $$
 BEGIN
- IF NOT gridex_certificate_trust.actor_authorized_v2(p_actor,p_company_id) THEN RAISE EXCEPTION 'ediel_certificate_trust_config_actor_not_authorized' USING ERRCODE='42501'; END IF;
+ IF p_actor IS NULL OR p_company_id IS NULL OR p_actor=gridex_certificate_trust.crl_source_system_actor_v1()
+  OR public.canonical_actor_is_platform_admin(p_actor) IS NOT TRUE
+ THEN RAISE EXCEPTION 'ediel_certificate_trust_config_actor_not_authorized' USING ERRCODE='42501'; END IF;
  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'environment',p.environment,'authorityVersionId',p.authority_version_id,'url',p.url,
   'evidence',p.evidence,'proposedBy',p.proposed_by,'proposedAt',p.proposed_at) ORDER BY p.proposed_at DESC),'[]'::jsonb)
   FROM gridex_certificate_trust.crl_source_proposals p WHERE p.company_id=p_company_id AND p.status='proposed');
@@ -64919,7 +64921,7 @@ BEGIN
   SELECT page INTO STRICT retained FROM gridex_ediel_exports.results WHERE job_id=j.id AND beneficiary_company_id=j.beneficiary_company_id AND actor_user_id=j.actor_user_id AND expires_at>clock_timestamp() FOR SHARE;
   IF retained IS DISTINCT FROM current_page THEN RAISE EXCEPTION 'ediel_export_result_basis_changed'; END IF;
  END IF;
- RETURN jsonb_build_object('jobId',j.id,'status',j.status,'page',retained);
+ RETURN jsonb_build_object('jobId',j.id,'status',j.status,'page',retained,'beneficiaryCompanyId',j.beneficiary_company_id,'actorUserId',j.actor_user_id);
 END $$;
 
 --
@@ -65747,7 +65749,7 @@ DECLARE a gridex_requested_customer_changes.artifacts%rowtype;r gridex_requested
   IF a.claims->>'supplyQualified' IS DISTINCT FROM 'true' THEN missing:=missing||'["current_owned_supply_source_required"]'::jsonb;
   ELSIF gridex_requested_customer_changes.receipt_current_v1(a) IS NULL THEN missing:=missing||'["authentic_current_outgoing_customer_mandate"]'::jsonb;END IF;
  END IF;
- result:=jsonb_build_object('artifactId',a.id,'agreementId',a.agreement_id,'supplyPeriodId',a.supply_period_id,'contractId',a.contract_id,'eventId',o.event_id,'sourceReference',a.source_reference,'sourceVersion',a.source_version,'sourceHash',a.source_hash,'claimsHash',a.claims_hash,'mimeType','application/pdf','byteLength',octet_length(a.source_bytes),'status',status,'missing',missing);
+ result:=jsonb_build_object('artifactId',a.id,'companyId',a.company_id,'agreementId',a.agreement_id,'supplyPeriodId',a.supply_period_id,'contractId',a.contract_id,'eventId',o.event_id,'sourceReference',a.source_reference,'sourceVersion',a.source_version,'sourceHash',a.source_hash,'claimsHash',a.claims_hash,'mimeType','application/pdf','byteLength',octet_length(a.source_bytes),'status',status,'missing',missing);
  IF gridex_requested_customer_changes.actor_v1(p_company_id,p_actor_user_id,'read','method_contract') IS NOT TRUE THEN RAISE EXCEPTION 'requested_customer_change_post_wait_reader_forbidden' USING ERRCODE='42501';END IF;
  IF p_include_bytes THEN result:=result||jsonb_build_object('bytesBase64',replace(encode(a.source_bytes,'base64'),E'\n',''));END IF;RETURN result;END$$;
 
@@ -75893,6 +75895,121 @@ $$;
 --
 
 COMMENT ON FUNCTION public.gridex_authorization_scope_awaits_poa_verification_v1() IS 'Keeps an authorization scope of a fullmakt awaiting verification (pending_verification) in draft. The manual verification signs the fullmakt first and then activates this draft row (ensureAuthorizationScopeFromPowerOfAttorney).';
+
+--
+-- Name: gridex_avtalslank_preparation_v1(uuid, uuid, uuid, uuid, timestamp with time zone, uuid, uuid, uuid, uuid, text, text, text, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_avtalslank_preparation_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_id uuid, p_revision timestamp with time zone, p_publication_id uuid, p_price_snapshot_id uuid, p_legal_bundle_id uuid, p_provider_org uuid, p_intent_sha256 text, p_contract_sha256 text, p_poa_sha256 text, p_lease_id uuid DEFAULT NULL::uuid, p_result jsonb DEFAULT NULL::jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  c public.customer_contracts%ROWTYPE;
+  r private.avtalslank_preparations%ROWTYPE;
+  envelope uuid;
+  recipient uuid;
+  generation integer;
+  total integer;
+  quote text;
+  at_time timestamptz;
+BEGIN
+  IF current_setting('role', true) IS DISTINCT FROM 'service_role' THEN
+    RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='avtalslank_preparation_service_required';
+  END IF;
+  IF p_company_id IS NULL OR p_customer_id IS NULL OR p_contract_id IS NULL OR p_actor_id IS NULL
+    OR p_revision IS NULL OR p_publication_id IS NULL OR p_price_snapshot_id IS NULL OR p_legal_bundle_id IS NULL
+    OR p_provider_org IS NULL OR p_intent_sha256 IS NULL OR p_intent_sha256 !~ '^[0-9a-f]{64}$'
+    OR p_contract_sha256 IS NULL OR p_contract_sha256 !~ '^[0-9a-f]{64}$'
+    OR (p_poa_sha256 IS NOT NULL AND p_poa_sha256 !~ '^[0-9a-f]{64}$')
+    OR ((p_lease_id IS NULL) <> (p_result IS NULL)) THEN
+    RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='avtalslank_preparation_invalid';
+  END IF;
+  PERFORM public.gridex_assert_contract_permission(p_actor_id, 'contracts.create');
+  PERFORM id FROM public.companies WHERE id=p_company_id AND is_active
+    AND lifecycle_status='active' AND suspended_at IS NULL FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='avtalslank_company_not_operational';
+  END IF;
+  SELECT * INTO c FROM public.customer_contracts WHERE id=p_contract_id
+    AND company_id=p_company_id AND customer_id=p_customer_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE='P0002', MESSAGE='avtalslank_contract_not_found';
+  END IF;
+  PERFORM public.ediel_require_contract_records_available_v1(p_company_id,p_contract_id);
+  IF c.signed_at IS NOT NULL OR c.status NOT IN ('draft','pending_signature','signature_failed')
+    OR c.updated_at IS DISTINCT FROM p_revision
+    OR c.contract_publication_version_id IS DISTINCT FROM p_publication_id
+    OR c.contract_price_snapshot_id IS DISTINCT FROM p_price_snapshot_id
+    OR c.legal_bundle_version_id IS DISTINCT FROM p_legal_bundle_id
+    OR EXISTS (SELECT 1 FROM public.customer_contract_signature_requests s
+      WHERE s.company_id=p_company_id AND s.customer_id=p_customer_id AND s.customer_contract_id=p_contract_id
+        AND s.revoked_at IS NULL AND s.used_at IS NULL AND s.expires_at>clock_timestamp()) THEN
+    RAISE EXCEPTION USING ERRCODE='PT409', MESSAGE='avtalslank_contract_revision_unavailable';
+  END IF;
+  at_time := clock_timestamp();
+  SELECT * INTO r FROM private.avtalslank_preparations
+    WHERE company_id=p_company_id AND contract_id=p_contract_id AND revision=p_revision FOR UPDATE;
+  IF NOT FOUND THEN
+    IF p_lease_id IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE='PT409', MESSAGE='avtalslank_lease_lost';
+    END IF;
+    INSERT INTO private.avtalslank_preparations(company_id,customer_id,contract_id,revision,
+      publication_id,price_snapshot_id,legal_bundle_id,provider_organization_id,intent_sha256,
+      contract_sha256,poa_document_id,poa_sha256)
+    VALUES(p_company_id,p_customer_id,p_contract_id,p_revision,p_publication_id,p_price_snapshot_id,
+      p_legal_bundle_id,p_provider_org,p_intent_sha256,p_contract_sha256,
+      CASE WHEN p_poa_sha256 IS NOT NULL THEN gen_random_uuid() END,p_poa_sha256)
+    RETURNING * INTO r;
+  END IF;
+  IF r.customer_id IS DISTINCT FROM p_customer_id OR r.provider_organization_id IS DISTINCT FROM p_provider_org
+    OR r.intent_sha256 IS DISTINCT FROM p_intent_sha256 OR r.contract_sha256 IS DISTINCT FROM p_contract_sha256
+    OR r.poa_sha256 IS DISTINCT FROM p_poa_sha256 OR r.publication_id IS DISTINCT FROM p_publication_id
+    OR r.price_snapshot_id IS DISTINCT FROM p_price_snapshot_id OR r.legal_bundle_id IS DISTINCT FROM p_legal_bundle_id THEN
+    RAISE EXCEPTION USING ERRCODE='PT409', MESSAGE='avtalslank_preparation_intent_changed';
+  END IF;
+
+  IF p_result IS NOT NULL THEN
+    IF r.lease_id IS DISTINCT FROM p_lease_id OR r.lease_until<=at_time THEN
+      RAISE EXCEPTION USING ERRCODE='PT409', MESSAGE='avtalslank_lease_lost';
+    END IF;
+    IF jsonb_typeof(p_result) IS DISTINCT FROM 'object' OR (p_result->>'status' IN ('awaiting_scan','review_required')) IS NOT TRUE THEN
+      RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='avtalslank_result_invalid';
+    END IF;
+    envelope := (p_result->>'envelopeId')::uuid;
+    IF envelope IS NULL OR (r.envelope_id IS NOT NULL AND r.envelope_id<>envelope) THEN
+      RAISE EXCEPTION USING ERRCODE='PT409', MESSAGE='avtalslank_envelope_changed';
+    END IF;
+    IF p_result->>'status'='review_required' THEN
+      recipient := (p_result->>'recipientId')::uuid;
+      generation := (p_result->>'generation')::integer;
+      total := (p_result->>'totalOre')::integer;
+      quote := p_result->>'priceHash';
+      IF recipient IS NULL OR generation IS NULL OR generation<1 OR total IS NULL OR total<0
+        OR quote IS NULL OR quote !~ '^[0-9a-f]{64}$' THEN
+        RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='avtalslank_quote_invalid';
+      END IF;
+    END IF;
+    UPDATE private.avtalslank_preparations SET envelope_id=envelope,recipient_id=recipient,
+      quote_generation=generation,total_ore=total,quote_sha256=quote,lease_id=NULL,lease_until=NULL
+      WHERE id=r.id RETURNING * INTO r;
+  ELSIF r.quote_generation IS NULL AND (r.lease_until IS NULL OR r.lease_until<=at_time) THEN
+    UPDATE private.avtalslank_preparations SET lease_id=gen_random_uuid(),lease_until=at_time+interval '4 minutes'
+      WHERE id=r.id RETURNING * INTO r;
+    RETURN jsonb_build_object('status','leased','commandId',r.id,'leaseId',r.lease_id,
+      'contractDocumentId',r.contract_document_id,'poaDocumentId',r.poa_document_id);
+  ELSIF r.quote_generation IS NULL THEN
+    RETURN jsonb_build_object('status','in_progress');
+  END IF;
+  IF r.quote_generation IS NULL THEN
+    RETURN jsonb_build_object('status','awaiting_scan');
+  END IF;
+  RETURN jsonb_build_object('status','review_required','commandId',r.id,
+    'envelopeId',r.envelope_id,'recipientId',r.recipient_id,'generation',r.quote_generation,
+    'priceHash',r.quote_sha256,'totalOre',r.total_ore,
+    'contractDocumentId',r.contract_document_id,'poaDocumentId',r.poa_document_id);
+END
+$_$;
 
 --
 -- Name: gridex_backfill_contract_lifecycle(uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -261461,6 +261578,13 @@ GRANT ALL ON FUNCTION public.gridex_audit_staff_support_attachment_v1() TO servi
 
 REVOKE ALL ON FUNCTION public.gridex_authorization_scope_awaits_poa_verification_v1() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_authorization_scope_awaits_poa_verification_v1() TO service_role;
+
+--
+-- Name: FUNCTION gridex_avtalslank_preparation_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_id uuid, p_revision timestamp with time zone, p_publication_id uuid, p_price_snapshot_id uuid, p_legal_bundle_id uuid, p_provider_org uuid, p_intent_sha256 text, p_contract_sha256 text, p_poa_sha256 text, p_lease_id uuid, p_result jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_avtalslank_preparation_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_id uuid, p_revision timestamp with time zone, p_publication_id uuid, p_price_snapshot_id uuid, p_legal_bundle_id uuid, p_provider_org uuid, p_intent_sha256 text, p_contract_sha256 text, p_poa_sha256 text, p_lease_id uuid, p_result jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_avtalslank_preparation_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_id uuid, p_revision timestamp with time zone, p_publication_id uuid, p_price_snapshot_id uuid, p_legal_bundle_id uuid, p_provider_org uuid, p_intent_sha256 text, p_contract_sha256 text, p_poa_sha256 text, p_lease_id uuid, p_result jsonb) TO service_role;
 
 --
 -- Name: FUNCTION gridex_backfill_contract_lifecycle(p_company_id uuid); Type: ACL; Schema: public; Owner: -

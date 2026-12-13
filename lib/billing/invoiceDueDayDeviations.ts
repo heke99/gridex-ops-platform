@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
@@ -48,17 +49,38 @@ function toError(error: { message?: string } | null): DueDayDeviationError {
 
 type Row = Record<string, unknown>
 const str = (value: unknown) => (typeof value === 'string' ? value : null)
+const PAGE_SIZE = 50
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export async function listDueDayDeviations(companyId: string): Promise<DueDayDeviationView[]> {
-  const { data, error } = await (tenantDb(companyId).from('invoice_due_day_deviations')
-    .select('id,customer_id,basis,document_reference,documented_by,documented_at,valid_from,valid_to,revoked_at,revoke_reason') as ScopedSelect)
-    .order('valid_from', { ascending: false }).limit(200)
+export async function listDueDayDeviations(companyId: string, options: { view?: 'open' | 'history'; cursor?: string } = {}): Promise<{
+  items: DueDayDeviationView[]
+  nextCursor: string | null
+}> {
+  const db = tenantDb(companyId)
+  const today = currentStockholmCalendarDate()
+  let query = db.from('invoice_due_day_deviations')
+    .select('id,customer_id,basis,document_reference,documented_by,documented_at,valid_from,valid_to,revoked_at,revoke_reason') as ScopedSelect
+  query = options.view === 'history'
+    ? query.or(`revoked_at.not.is.null,valid_to.lt.${today}`)
+    : query.is('revoked_at', null).gte('valid_to', today)
+
+  if (options.cursor && UUID.test(options.cursor)) {
+    const { data: anchor, error } = await (db.from('invoice_due_day_deviations').select('valid_from') as ScopedSelect)
+      .eq('id', options.cursor).maybeSingle()
+    if (error) throw error
+    const from = str((anchor as Row | null)?.valid_from)
+    if (from) query = query.or(`valid_from.lt.${from},and(valid_from.eq.${from},id.lt.${options.cursor})`)
+  }
+
+  const { data, error } = await query.order('valid_from', { ascending: false })
+    .order('id', { ascending: false }).limit(PAGE_SIZE + 1)
   if (error) throw error
-  const rows = (data ?? []) as Row[]
+  const page = (data ?? []) as Row[]
+  const rows = page.slice(0, PAGE_SIZE)
   const customerIds = [...new Set(rows.map(row => str(row.customer_id)).filter((id): id is string => Boolean(id)))]
   const names = new Map<string, string>()
   if (customerIds.length) {
-    const customers = await (tenantDb(companyId).from('customers').select('id,full_name,company_name') as ScopedSelect)
+    const customers = await (db.from('customers').select('id,full_name,company_name') as ScopedSelect)
       .in('id', customerIds)
     if (customers.error) throw customers.error
     for (const customer of (customers.data ?? []) as Row[]) {
@@ -66,7 +88,7 @@ export async function listDueDayDeviations(companyId: string): Promise<DueDayDev
       if (str(customer.id) && name) names.set(String(customer.id), name)
     }
   }
-  return rows.map(row => ({
+  const items = rows.map(row => ({
     id: String(row.id),
     customerId: String(row.customer_id),
     customerName: names.get(String(row.customer_id)) ?? null,
@@ -79,6 +101,7 @@ export async function listDueDayDeviations(companyId: string): Promise<DueDayDev
     revokedAt: str(row.revoked_at),
     revokeReason: str(row.revoke_reason),
   }))
+  return { items, nextCursor: page.length > PAGE_SIZE ? items[items.length - 1].id : null }
 }
 
 export async function documentDueDayDeviation(input: {
