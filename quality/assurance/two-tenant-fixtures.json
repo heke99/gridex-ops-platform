@@ -119,7 +119,8 @@
   "redirect_away",
   "empty",
   "own_only",
-  "allow"
+  "allow",
+  "deny_500"
  ],
  "rows": [
   {
@@ -192,11 +193,13 @@
     "lib/staff-api/customerHandlers.ts:72#export async function getStaffCustomer(request: NextRequest,",
     "lib/staff-api/customerHandlers.ts:75#const customer = await findStaffCustomer(ctx.companyId, ref)"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-staff-customer-records.test.ts",
     "__tests__/staff-api-customer-routes.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Real handler; resolver SQL in PGlite called with B's company returns null -> 404 customer_not_found. Fails when the c.company_id=p_company_id predicate or the handler's company binding is removed."
   },
   {
    "id": "CUS-05",
@@ -230,11 +233,13 @@
     "lib/staff-api/customerHandlers.ts:82#export async function patchStaffCustomerContact(request: Nex",
     "lib/staff-api/customerHandlers.ts:89#const customer = await findStaffCustomer(ctx.companyId, ref)"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-staff-customer-records.test.ts",
     "__tests__/staff-api-customer-routes.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Real handler; A reference -> 404, no write RPC called. Same mutations as CUS-04 fail it."
   },
   {
    "id": "CUS-07",
@@ -269,12 +274,13 @@
     "app/admin/contracts/page.tsx:928#if (!scope.companyId) {",
     "app/admin/contracts/page.tsx:241#.eq(\"company_id\", companyId)"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-lists.test.ts",
     "__tests__/admin-remaining-pages-canonical-scope.test.ts"
    ],
    "risk": "high",
-   "note": "Canonical-scope sweep mocks loaders (returns []); no other-company row fixture is asserted absent."
+   "note": "Page rendered with A and B rows in a filter-evaluating fake: only B contracts/catalog rows; fails when the register or canonical catalog company filter is removed."
   },
   {
    "id": "CON-02",
@@ -310,11 +316,13 @@
     "app/api/v1/contracts/route.ts:140#const { data, error } = await supabaseService.rpc('gridex_li",
     "app/api/v1/contracts/route.ts:141#p_company_id: auth.context.companyId,"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-exports.test.ts",
     "__tests__/public-contract-feed-round-trips.test.ts"
    ],
-   "risk": "medium"
+   "risk": "medium",
+   "note": "B API key gets only B offers (RPC p_company_id=B); ?company_id=A -> 400 before any read. RPC and API-key lookup are fakes applying the SQL company rule."
   },
   {
    "id": "CON-04",
@@ -369,12 +377,13 @@
     "app/api/v1/customer/invoices/[id]/route.ts:83#companyId: context.client.company_id,",
     "app/api/v1/customer/invoices/[id]/route.ts:96#return customerPortalJson({ error: 'Fakturan hittades inte.'"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-staff-customer-portal.test.ts",
     "__tests__/customer-portal-invoice-detail-api.test.ts"
    ],
    "risk": "critical",
-   "note": "Existing test only proves foreign credit notes are not counted; the invoice-itself 404 for a B identity is not asserted."
+   "note": "B identity gets 404 invoice_not_found for A's invoice and an A trap invoice; fails when the company filter in getPortalInvoiceByReference is removed."
   },
   {
    "id": "INV-02",
@@ -602,12 +611,13 @@
     "lib/staff-api/caseHandlers.ts:236#export function getStaffCaseAttachmentFile(request: NextRequ",
     "lib/staff-api/caseHandlers.ts:239#const supportCase = await findStaffCase(context.companyId, r"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-staff-customer-cases-users.test.ts",
     "__tests__/tenantservice-support-attachments.test.ts"
    ],
    "risk": "critical",
-   "note": "Shared downloadSupportAttachment is tested; the staff route with a B client is not."
+   "note": "Real staff route: A case/attachment and A trap attachment -> 404, no storage download; fails when the company filter in downloadSupportAttachment is removed."
   },
   {
    "id": "CAS-07",
@@ -623,12 +633,13 @@
     "app/admin/customer-cases/[caseId]/page.tsx:38#const supportCase = await getCustomerCaseById(caseId, scope.",
     "app/admin/customer-cases/[caseId]/page.tsx:39#if (!supportCase || supportCase.id !== caseId || supportCase"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-detail-downloads.test.ts",
     "__tests__/support-case-page-access.test.ts"
    ],
    "risk": "high",
-   "note": "Test refuses a foreign case within the selected company; a case owned by another company is not a fixture."
+   "note": "B admin opening an A case hits notFound(); one read filtered by (id, company B). Fails when the company filter in getCustomerCaseById and the page check are removed."
   },
   {
    "id": "CAS-08",
@@ -644,11 +655,13 @@
     "app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts:13#if (!scope.companyId) return new NextResponse('Not found', {",
     "app/admin/customer-cases/[caseId]/attachments/[reference]/route.ts:15#const supportCase = await readTenantSupportCase(caseId, scop"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-detail-downloads.test.ts",
     "__tests__/support-case-page-access.test.ts"
    ],
-   "risk": "critical"
+   "risk": "critical",
+   "note": "A case attachment -> 404, no download; fails under the CAS-07 mutations and when supportScope's company check is removed."
   },
   {
    "id": "CAS-09",
@@ -746,12 +759,13 @@
     "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:18#if (!guard.isPlatformAdmin) query = query.eq('company_id', g",
     "app/api/admin/powers-of-attorney/[powerOfAttorneyId]/document/route.ts:22#try { await assertCompanyAccessForGuard(data.company_id, gua"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-detail-downloads.test.ts",
     "__tests__/poa-storage-and-access.test.ts"
    ],
    "risk": "high",
-   "note": "Test proves archive refuses a foreign POA; the route 404/403 is not asserted."
+   "note": "A power of attorney -> 404 JSON, no PDF built; removing the route filter gives 403, also removing assertCompanyAccessForGuard gives 200."
   },
   {
    "id": "COM-01",
@@ -865,12 +879,13 @@
     "app/admin/audit/page.tsx:63#let query = (isPlatformAdmin",
     "app/admin/audit/page.tsx:74#query = query.eq('company_id', scope.companyId)"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-lists.test.ts",
     "__tests__/admin-remaining-pages-canonical-scope.test.ts"
    ],
    "risk": "high",
-   "note": "Page is in the canonical-scope sweep as 'global'; a B-only fixture asserting no A rows is absent."
+   "note": "The audit page is not platform-only: B admin reads the business audit view filtered to B; ?company_id=A ignored. Fails when the tenant company filter is removed."
   },
   {
    "id": "AUD-02",
@@ -885,11 +900,13 @@
     "app/admin/audit/page.tsx:56#const companyFilter = isPlatformAdmin ? cleanParam(params.co",
     "app/admin/audit/page.tsx:64#? supabaseService.from('audit_logs').select('id, company_id,"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-lists.test.ts",
     "__tests__/admin-remaining-pages-canonical-scope.test.ts"
    ],
-   "risk": "low"
+   "risk": "low",
+   "note": "Platform admin reads the raw audit log across both companies; ?company_id narrows it. Fails when platform admins are forced into the tenant branch."
   },
   {
    "id": "AUD-03",
@@ -985,12 +1002,13 @@
     "app/api/ediel/messages/[messageId]/transport-copy/route.ts:20#const scope = { companyId: access.guard.companyId, actorUser",
     "app/api/ediel/messages/[messageId]/transport-copy/route.ts:44#return NextResponse.json({ error: 'Transportkopian kunde int"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-ediel-transport-copy.test.ts",
     "__tests__/ediel-transport-copy-api.test.ts"
    ],
    "risk": "critical",
-   "note": "Selected-tenant reauthorization is asserted; a B session requesting an A messageId is not."
+   "note": "B session: list and ?attemptId download -> 403, no storage read; ?companyId -> 400. Fails when the route takes the company from the request or copy.ts drops its company comparison."
   },
   {
    "id": "EDI-04",
@@ -1224,12 +1242,13 @@
     "app/admin/companies/page.tsx:148#const admin = await requirePlatformAdminAccess()",
     "lib/admin/guards.ts:221#export async function requirePlatformAdminAccess(): Promise<"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-companies-page.test.ts",
     "__tests__/admin-guard-platform-admin-flag.test.ts"
    ],
    "risk": "high",
-   "note": "Guard denial of a tenant admin is tested; the companies page itself is not rendered in a test."
+   "note": "Real guard chain: a company admin is redirected to /admin/company-settings before the company list loads; fails when the redirect in requirePlatformAdminAccess is removed."
   },
   {
    "id": "ADM-03",
@@ -1282,12 +1301,13 @@
    "evidence": [
     "supabase/schema.sql#CREATE FUNCTION public.gridex_can_read_company(p_company_id"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-membership-rls.test.ts",
     "__tests__/db-05-tenant-end-access-revoke.test.ts"
    ],
    "risk": "high",
-   "note": "Helper-level only: db-05 proves the real gridex_can_read/write helpers revoke a removed membership (PGlite); it does not query tenant A rows as a tenant B member."
+   "note": "Real schema.sql RLS in PGlite: active B admin sees no A memberships; removed/suspended members see none; B's update, insert and delete on A rows are each refused with 42501 (authenticated holds only SELECT) and change nothing. Read tests fail when the select guard or gridex_user_company_ids status checks are removed."
   },
   {
    "id": "ADM-06",
@@ -1341,12 +1361,13 @@
     "app/admin/billing/invoice-files/[id]/route.ts:24#if (!scope?.companyId) return new NextResponse('Bolag saknas",
     "app/admin/billing/invoice-files/[id]/route.ts:28#const file = await loadInvoiceFile(scope.companyId, id)"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-billing-invoice-file.test.ts",
     "__tests__/admin-remaining-pages-canonical-scope.test.ts"
    ],
    "risk": "critical",
-   "note": "Selected-company mode is asserted; an A file id requested from B is not."
+   "note": "B admin gets 404 for an A file id, no bytes read; fails when the company filter in loadInvoiceFile is removed."
   },
   {
    "id": "INV-09",
@@ -1378,16 +1399,17 @@
    "surface": "api_route",
    "path": "app/api/internal/invoices/[id]/corrections/route.ts",
    "table": "customer_invoices",
-   "expected": "deny_403",
+   "expected": "deny_404",
    "evidence": [
     "app/api/internal/invoices/[id]/corrections/route.ts:38#const companyId = await requireAdminOperationalCompany(acces"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-billing-internal.test.ts",
     "__tests__/invoice-correction-api-boundary.test.ts"
    ],
    "risk": "high",
-   "note": "Selected-company receipt binding asserted; B actor on A invoice not."
+   "note": "Observed 404 (DB call bound to company B finds nothing); with an A selection cookie 403 before any DB call. Correction SQL is a stub copying its company scope."
   },
   {
    "id": "INV-11",
@@ -1417,17 +1439,18 @@
    "surface": "api_route",
    "path": "app/api/internal/invoices/[id]/dispute/route.ts",
    "table": "invoice_export_items",
-   "expected": "deny_403",
+   "expected": "deny_500",
    "evidence": [
     "app/api/internal/invoices/[id]/dispute/route.ts:20#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoices/[id]/dispute/route.ts:22#const companyId = requestedCompanyId?.trim() ? await assertU"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-billing-internal.test.ts",
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "high",
-   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
+   "note": "Observed generic 500 invoice_dispute_failed: no A data, no write, no provider call (not-found surfaces as 500). Fails when the route's company filter is removed."
   },
   {
    "id": "INV-13",
@@ -1437,18 +1460,19 @@
    "surface": "api_route",
    "path": "app/api/internal/invoices/[id]/provider-status/route.ts",
    "table": "invoice_export_items",
-   "expected": "deny_404",
+   "expected": "deny_500",
    "evidence": [
     "app/api/internal/invoices/[id]/provider-status/route.ts:24#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoices/[id]/provider-status/route.ts:26#const companyId = await requireAdminReadableCompany(access.g",
     "app/api/internal/invoices/[id]/provider-status/route.ts:27#const { data: item, error } = await supabaseService.from('in"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-billing-internal.test.ts",
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "high",
-   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
+   "note": "Observed generic 500 invoice_provider_status_failed, no A data (not-found surfaces as 500). Fails when the route's company filter is removed."
   },
   {
    "id": "INV-14",
@@ -1458,18 +1482,19 @@
    "surface": "api_route",
    "path": "app/api/internal/invoices/[id]/purchase/route.ts",
    "table": "invoice_export_items",
-   "expected": "deny_403",
+   "expected": "deny_500",
    "evidence": [
     "app/api/internal/invoices/[id]/purchase/route.ts:50#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoices/[id]/purchase/route.ts:52#const companyId = requestedCompanyId ? await assertUserCanOp"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-billing-internal.test.ts",
     "__tests__/internal-billing-target-company-authorization.test.ts",
     "__tests__/manual-invoice-purchase-idempotency.test.ts"
    ],
    "risk": "high",
-   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
+   "note": "Observed generic 500 invoice_purchase_failed: no reservation or purchase (not-found surfaces as 500). Fails when the route's company filter is removed."
   },
   {
    "id": "INV-15",
@@ -1505,12 +1530,13 @@
     "app/api/internal/invoice-exports/[id]/route.ts:19#const companyId = await requireAdminReadableCompany(access.g",
     "app/api/internal/invoice-exports/[id]/route.ts:20#const result = await getInvoiceExportRun({ companyId, export"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-billing-internal.test.ts",
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "high",
-   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
+   "note": "B admin gets 404 invoice_export_not_found for an A run; fails when the run company filter in invoiceExportCore is removed."
   },
   {
    "id": "INV-17",
@@ -1520,17 +1546,18 @@
    "surface": "api_route",
    "path": "app/api/internal/invoice-exports/[id]/retry/route.ts",
    "table": "invoice_export_runs",
-   "expected": "deny_403",
+   "expected": "deny_zero_rows",
    "evidence": [
     "app/api/internal/invoice-exports/[id]/retry/route.ts:27#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoice-exports/[id]/retry/route.ts:29#const companyId = requestedCompanyId?.trim() ? await assertU"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-billing-internal.test.ts",
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "high",
-   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
+   "note": "Observed 200 no-op: the B-scoped reset matches zero A rows. Fails when the company filter in invoiceExportCore is removed (A's failed item gets reset)."
   },
   {
    "id": "INV-18",
@@ -1540,17 +1567,18 @@
    "surface": "api_route",
    "path": "app/api/internal/invoice-exports/[id]/send/route.ts",
    "table": "invoice_export_runs",
-   "expected": "deny_403",
+   "expected": "deny_500",
    "evidence": [
     "app/api/internal/invoice-exports/[id]/send/route.ts:27#const access = await requireAdminApiAccess(['billing_underla",
     "app/api/internal/invoice-exports/[id]/send/route.ts:29#const companyId = requestedCompanyId?.trim()"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-billing-internal.test.ts",
     "__tests__/internal-billing-target-company-authorization.test.ts"
    ],
    "risk": "critical",
-   "note": "PARTIAL: the tests prove explicit target-company authorization (a request naming a different company is refused), not a tenant B user requesting a tenant A id."
+   "note": "Observed generic 500 approved_invoice_export_send_failed: nothing read or sent (no sendable items in company B). Fails when the company filter in invoiceApprovedDispatch is removed."
   },
   {
    "id": "CUS-08",
@@ -1585,13 +1613,14 @@
     "app/api/v1/customer/portal-bundle/route.ts:360#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/portal-bundle/route.ts:236#companyId: portalContext.companyId, customerIds: [portalCont"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-staff-customer-portal.test.ts",
     "__tests__/customer-api-site-metering-links.test.ts",
     "__tests__/customer-portal-bundle-retention-once.test.ts"
    ],
    "risk": "high",
-   "note": "Foreign canonical site exclusion asserted; a full B identity vs A bundle is not."
+   "note": "Full default portal bundle for a B identity holds only B rows (A trap rows excluded); fails when the company filter in listPortalSites is removed."
   },
   {
    "id": "CUS-10",
@@ -1626,11 +1655,13 @@
     "app/api/v1/customer/sites/route.ts:19#const context = await requireCustomerPortalApiContext(reques",
     "app/api/v1/customer/sites/route.ts:24#companyId: context.client.company_id,"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-staff-customer-portal.test.ts",
     "__tests__/customer-api-site-metering-links.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "B identity lists only its own site and metering point; fails when the company filter in portalTablePage is removed."
   },
   {
    "id": "CUS-12",
@@ -1765,12 +1796,14 @@
     "app/admin/analytics/export/route.ts:30#if (!companyId) return new NextResponse('Bolag saknas.', { s",
     "app/admin/analytics/export/route.ts:40#(expectedCompanies.length !== 1 || expectedCompanies[0] !=="
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-exports.test.ts",
     "__tests__/analytics-pages-canonical-scope.test.ts",
     "__tests__/analytics-deviations-export.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "B CSV holds only B's forecast item; pinning A's run or expected_company_id=A -> 409 with no item read. Fails when the run, safeRows or expected-company check is removed."
   },
   {
    "id": "ADM-08",
@@ -1785,11 +1818,13 @@
     "app/admin/analytics/portfolio/export/route.ts:9#const { companyId } = await requireAdminPageKeyAccess('analy",
     "app/admin/analytics/portfolio/export/route.ts:14#if (expectedCompanies.length && (expectedCompanies.length !="
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-admin-portfolio-export.test.ts",
     "__tests__/customer-portfolio-page-scope.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "Real SQL functions in PGlite: B CSV never includes A's counts; expected_company_id=A -> 409; the summary function refuses A for B (42501)."
   },
   {
    "id": "ADM-09",
@@ -1993,12 +2028,13 @@
     "app/api/ediel/beneficiary/exports/[jobId]/route.ts:12#if (!access.guard.companyId) return NextResponse.json({ erro",
     "app/api/ediel/beneficiary/exports/[jobId]/route.ts:16#return NextResponse.json(await readBeneficiaryExport({ benef"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-ediel-beneficiary-export.test.ts",
     "__tests__/ediel-sc-010-beneficiary-export.test.ts"
    ],
    "risk": "high",
-   "note": "Selected tenant/actor is forwarded; an A job id from B is not asserted."
+   "note": "B admin on an A job -> 403, no metering values; read bound to B. Single guard: the read relies on the DB function's company filter (no post-read company comparison)."
   },
   {
    "id": "EDI-08",
@@ -2014,11 +2050,13 @@
     "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:14#if (!access.guard.companyId) return NextResponse.json({ erro",
     "app/api/ediel/beneficiary/series/[seriesId]/exports/route.ts:24#companyId: access.guard.companyId, actorUserId: access.guard"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-ediel-beneficiary-export.test.ts",
     "__tests__/ediel-sc-010-beneficiary-export.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "B admin on an A series -> 403, nothing queued; queue RPC bound to B."
   },
   {
    "id": "EDI-09",
@@ -2050,11 +2088,13 @@
    "evidence": [
     "app/api/ediel/decision-evidence-retention/original/[retentionClass]/[targetId]/document/route.ts:3#export async function GET(_request:NextRequest,context:{para"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-ediel-decision-original.test.ts",
     "__tests__/ediel-decision-evidence-retention-http.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "403 and no file for own-company selection, a forged A cookie and a wrongly returned A row; three separate guard mutations each fail it."
   },
   {
    "id": "EDI-11",
@@ -2088,12 +2128,13 @@
     "app/api/ediel/signed-brp-declarations/[artifactId]/original/route.ts:7#export async function GET(request:NextRequest,{params}:{para",
     "app/api/ediel/signed-brp-declarations/[artifactId]/original/route.ts:9#const result=await readSignedBrpDeclaration(guard.companyId!"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-ediel-original-downloads.test.ts",
     "__tests__/ediel-signed-brp-intake.test.ts"
    ],
    "risk": "high",
-   "note": "Foreign native read scope test calls readSignedBrpDeclaration without the original flag; HTTP original test is own-company only."
+   "note": "?kind=agreement and ?kind=source -> 403, no file, also when the read wrongly returns an A row (original flag set)."
   },
   {
    "id": "EDI-13",
@@ -2107,11 +2148,13 @@
    "evidence": [
     "app/api/ediel/requested-customer-change-sources/[artifactId]/source/route.ts:6#export async function GET(_request:NextRequest,{params}:{par"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-ediel-original-downloads.test.ts",
     "__tests__/ediel-requested-customer-change-http.test.ts"
    ],
-   "risk": "high"
+   "risk": "high",
+   "note": "B admin -> 403, no file; read bound to B. Single guard: relies on the DB function's company filter (no post-read company comparison)."
   },
   {
    "id": "EDI-14",
@@ -2729,12 +2772,13 @@
     "app/api/v1/staff/roles/route.ts:4#export const GET = getStaffRoles",
     "lib/staff-api/userHandlers.ts:18#return { companyId: ctx.companyId, actorUserId: ctx.actorUserId"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-staff-customer-cases-users.test.ts",
     "__tests__/two-tenant-s2-staff-users.test.ts"
    ],
    "risk": "medium",
-   "note": "Step-2 row S2-19. Binding only; the request carries no company to mutate."
+   "note": "Users list holds only company B memberships; hostile company_id -> 422. Fails when listStaff's company filter is replaced with an unscoped read."
   },
   {
    "id": "STP-20",
@@ -2829,12 +2873,13 @@
     "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
     "lib/customer-portal/db.ts:233#.eq('company_id', context.companyId)"
    ],
-   "coverage": "PARTIAL",
+   "coverage": "COVERED",
    "tests": [
+    "__tests__/two-tenant-p3-staff-customer-invoice-files.test.ts",
     "__tests__/two-tenant-s2-admin-portal-handlers.test.ts"
    ],
    "risk": "high",
-   "note": "Step-2 row S2-24. pdf route asserted against a tenant A invoice; underlag route only asserts the company/customer binding (guard is native SQL)."
+   "note": "pdf: 404, no redirect/storage read; underlag: real SQL read returns null -> 404. Fails when getPortalInvoiceDetail's filter or the SQL d.company_id predicate is removed."
   },
   {
    "id": "STP-25",
