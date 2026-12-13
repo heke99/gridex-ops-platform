@@ -6,6 +6,7 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {prodatRegisterGroups} from './prodatRegisterGroups'
 import {evaluateProdatTransactionReason} from './prodatTransactionReason'
 import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
+import {edifactInterchangeIsoDate,prodatInboundUnhAccepted} from '@/lib/ediel/rulebook/versionSelector'
 
 export type ReceivedZ02EndUserAddressContext = Readonly<{kind:'received_z02_end_user_address'}>
 export type ReceivedZ02AddressSourceClient = {rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}>}
@@ -38,7 +39,7 @@ function wire(raw:string,code:'Z01'|'Z02',environment:unknown){
  const own=(tag:string)=>{const found=t.segments.filter(s=>s.tag===tag);if(found.length!==1)return invalid();return found[0]}
  const unb=own('UNB'),unh=own('UNH'),unt=own('UNT'),unz=own('UNZ'),bgm=own('BGM')
  if(envelope.applicationReference!=='23-DDQ-PRODAT'||envelope.environment!==environment||!['',null,'1'].includes(envelope.testIndicator)
-  ||segmentComposite(unh,2,t.una).join(':')!=='PRODAT:D:97A:UN:E2SE6A'||segmentComposite(bgm,1,t.una)[0]!==code
+  ||!prodatInboundUnhAccepted(segmentComposite(unh,2,t.una),edifactInterchangeIsoDate(segmentComposite(unb,4,t.una)[0]))||segmentComposite(bgm,1,t.una)[0]!==code
   ||segmentComposite(unt,1,t.una)[0]!==String(unt.index-unh.index+1)||segmentComposite(unt,2,t.una)[0]!==segmentComposite(unh,1,t.una)[0]
   ||segmentComposite(unz,1,t.una)[0]!=='1'||segmentComposite(unz,2,t.una)[0]!==segmentComposite(unb,5,t.una)[0])return invalid()
  const grouped=prodatRegisterGroups(t.segments,t.una,code)

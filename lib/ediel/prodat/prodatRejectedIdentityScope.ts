@@ -4,6 +4,7 @@ import {prodatRegisterGroups, type ProdatRegisterGroup} from './prodatRegisterGr
 import {prodatRegisterFieldState} from './prodatRegisterFields'
 import {prodatCharacteristicValues} from './prodatCharacteristicFields'
 import {evaluateProdatTransactionReason} from './prodatTransactionReason'
+import {edifactInterchangeIsoDate,prodatInboundUnhAccepted} from '@/lib/ediel/rulebook/versionSelector'
 import {prodatErrorOccurrence, validProdatWireDiagnostic, type ProdatDiagnostic} from './prodatFieldDiagnostic'
 
 type Input = {code: string; group: ProdatRegisterGroup; rawSegments: readonly string[]; una: EdifactServiceStringAdvice}
@@ -71,7 +72,7 @@ function isRejectedZ04HIdentityScope(input:Input):boolean {
  const unb=all.tokens.filter(token=>token.tag==='UNB'),unh=all.tokens.filter(token=>token.tag==='UNH'),bgm=all.tokens.filter(token=>token.tag==='BGM')
  if(unb.length!==1||unh.length!==1||bgm.length!==1
   ||segmentComposite(unb[0],7,input.una).join(':')!=='23-DDQ-PRODAT'
-  ||segmentComposite(unh[0],2,input.una).join(':')!=='PRODAT:D:97A:UN:E2SE6A'
+  ||!prodatInboundUnhAccepted(segmentComposite(unh[0],2,input.una),edifactInterchangeIsoDate(segmentComposite(unb[0],4,input.una)[0]))
   ||segmentComposite(bgm[0],1,input.una).join(':')!=='Z04'||bgm[0].index>=lin.index
   ||own.messageIndex!==0||own.itemId!==null||own.identityAgency!==input.group.identityAgency
   ||own.lineIndex!==input.group.lineIndex||own.segments[0].index!==input.group.segments[0]?.index
