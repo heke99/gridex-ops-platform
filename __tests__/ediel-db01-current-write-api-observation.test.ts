@@ -2002,7 +2002,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s11WriterUnchanged: true,
     // PR #1441 head e4245813d over 08bc56d5: 20261214010000 only extends the ediel_drift_alarms alarm kind check
     // (one existing TABLE object), outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer
-    // preimage awaits its own producer receipt (unset).
+    // preimage 5e2330fe is the receipt of DB01 run 49047077741, job 150866967144 (PASS guard qualification).
     s12ChangedCount: 1,
     s12ChangedKinds: ['TABLE'],
     s12ChangedListSha256: '772d27e7ef0e4cfe08a1502b3ea0c1889a5ba17057650cdadff56151f708b916',
@@ -2016,7 +2016,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s12WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s12WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
