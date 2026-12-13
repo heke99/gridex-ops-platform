@@ -76,6 +76,18 @@ describe('private fullmakt PDF storage', () => {
     expect(io.db.storageUploads).toHaveLength(2)
     expect((io.db.tables.powers_of_attorney[0].metadata as Row).document_archive).toMatchObject({ previous_paths: [first.path] })
   })
+  it('does not replace a recorded original after its document pointer disappears (PROD-158)', async () => {
+    const first = await ensurePoaPdfArchive(scope)
+    const poa = io.db.tables.powers_of_attorney[0]
+    const metadata = structuredClone(poa.metadata)
+    poa.document_path = null
+    io.db.tables.companies[0].name = 'Changed after signing'
+    await expect(ensurePoaPdfArchive(scope)).rejects.toThrow('arkivkoppling')
+    await expect(savePoaPdfArchive(scope, first.pdf, poaMailEvidenceFingerprint(poa))).rejects.toThrow('arkivkoppling')
+    expect(io.db.storageUploads).toHaveLength(1)
+    expect(poa.metadata).toEqual(metadata)
+    expect(poa.document_path).toBeNull()
+  })
   it('rejects readable PDF bytes when they differ from the exact archived original', async () => {
     const original = await ensurePoaPdfArchive(scope)
     const key = `customer-documents/${original.path}`

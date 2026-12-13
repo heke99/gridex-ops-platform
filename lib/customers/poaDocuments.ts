@@ -121,6 +121,14 @@ async function downloadVerifiedArchive(path: string, scope: PoaDocumentScope, sh
   return pdf
 }
 
+// A lost pointer is not a first capture. Rebuilding from current company or
+// site data would replace the record of what was originally archived.
+function assertArchivePointer(path: string | null, archive: Row) {
+  if (!path && (clean(archive.path) || clean(archive.sha256))) {
+    throw new Error('Fullmaktens tidigare arkivkoppling saknas. Kontrollera originalet före fortsatt hantering.')
+  }
+}
+
 // No overwrite: a signed/uploaded original and its bytes survive later edits
 // to the customer, tenant profile or email templates. New consent gets a new POA.
 export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, expectedEvidenceFingerprint: string) {
@@ -128,6 +136,7 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   if (evidenceFingerprint(poa) !== expectedEvidenceFingerprint) throw new Error('Fullmaktens underlag ändrades under PDF-genereringen. Läs om underlaget.')
   const previousPath = clean(poa.document_path)
   const previousArchive = record(record(poa.metadata).document_archive)
+  assertArchivePointer(previousPath, previousArchive)
   const archivePrefix = `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/`
   const previousSha256 = clean(previousArchive.sha256)
   const isArchived = previousPath?.startsWith(archivePrefix) && Boolean(previousSha256)
@@ -212,6 +221,7 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
     }
   }
   if (!proof.legalText) throw new Error('Fullmakten saknar den sparade godkända texten. Komplettera originalunderlaget före PDF-generering.')
+  assertArchivePointer(previousPath, archive)
   const siteId = clean(poa.customer_site_id) ?? clean(poa.site_id)
   const [customerResult, companyResult, siteResult] = await Promise.all([
     tenantSelect(scope.companyId, 'customers').eq('id', scope.customerId).maybeSingle(),
