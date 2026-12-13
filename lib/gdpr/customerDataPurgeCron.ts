@@ -64,9 +64,41 @@ type PurgeResponse = { mode?: string; summary?: unknown; more_remaining?: boolea
 export type CompanyPurgeOutcome = {
   companyId: string
   ok: boolean
+  status: 'complete' | 'work_remaining' | 'check_unavailable' | 'failed'
   purge?: { mode: string; summary: unknown; batches: number; complete: boolean; stoppedBy?: 'max_batches' | 'time_budget' }
-  files?: { total: number; byDecision: Record<string, number> }
+  files?: {
+    stoppedBy?: 'time_budget'
+    total: number
+    byDecision: Record<string, number>
+    recheckUnavailable: number
+    claimedElsewhere: number
+    remainingCandidates: number | null
+  }
   errorCode?: string
+}
+
+// The worker queue omits exhausted attempts, active leases and rows beyond the API page.
+// The existing read-only preview still sees eligible source attachments until deletion
+// is confirmed. This count cannot tell us why a candidate remains, or permit a retry.
+async function remainingAttachmentCandidates(rpc: Rpc, companyId: string): Promise<number | null> {
+  try {
+    const { data, error } = await rpc<PurgeResponse & { company_id?: string }>('gridex_purge_customer_derived_data_v1', {
+      p_company_id: companyId,
+      p_actor_user_id: null,
+      p_categories: ['customer_case_attachments'],
+      p_dry_run: true,
+    })
+    if (error || data?.mode !== 'dry_run' || data.company_id !== companyId || !Array.isArray(data.summary)) return null
+    let count = 0
+    for (const row of data.summary) {
+      if (row?.category !== 'customer_case_attachments' || !Number.isSafeInteger(row.records) || row.records < 0
+        || (row.decision !== 'blocked' && row.decision !== 'would_purge')) return null
+      if (row.decision === 'would_purge') count += row.records
+    }
+    return Number.isSafeInteger(count) ? count : null
+  } catch {
+    return null
+  }
 }
 
 function errorCodeOf(error: unknown, fallback: string): string {
@@ -147,6 +179,7 @@ export async function runCustomerDataPurgeForCompanies(input: {
       }
       if (stoppedBy) log('purge_batch_limit_reached', { companyId, batches, stoppedBy, summary })
       // Filjobbet körs bara efter lyckad radgallring för samma bolag.
+      let filesDeferred = false
       const files: FileDeletionResult[] = await runCustomerDataFileDeletionJob({
         companyId,
         actorUserId: input.actorUserId ?? '',
@@ -154,12 +187,38 @@ export async function runCustomerDataPurgeForCompanies(input: {
         rpc: input.rpc,
         storage: input.storage,
         ...input.fileJobOptions,
+        canStartWork: () => {
+          if (now() < deadline) return true
+          filesDeferred = true
+          return false
+        },
       })
       const byDecision: Record<string, number> = {}
-      for (const file of files) byDecision[file.decision] = (byDecision[file.decision] ?? 0) + 1
+      let recheckUnavailable = 0
+      let claimedElsewhere = 0
+      for (const file of files) {
+        byDecision[file.decision] = (byDecision[file.decision] ?? 0) + 1
+        if (file.decision !== 'blocked') continue
+        if (file.reasonCodes.includes('claimed_by_other_worker')) claimedElsewhere += 1
+        if (file.reasonCodes.includes('recheck_unavailable') || file.reasonCodes.includes('queue_item_not_found')) {
+          recheckUnavailable += 1
+        }
+      }
+      // Only a would-be success needs a second read. Never extend the execution budget
+      // or perform another write to find out whether there is still work.
+      let remainingCandidates: number | null = null
+      if (!input.dryRun && !filesDeferred && !more && !byDecision.failed && !claimedElsewhere && !recheckUnavailable) {
+        if (now() < deadline) remainingCandidates = await remainingAttachmentCandidates(input.rpc, companyId)
+        if (remainingCandidates === null) recheckUnavailable += 1
+      }
+      const pending = filesDeferred || more || claimedElsewhere > 0 || (remainingCandidates ?? 0) > 0
+      const status = byDecision.failed ? 'failed'
+        : recheckUnavailable > 0 ? 'check_unavailable'
+          : pending ? 'work_remaining' : 'complete'
       const outcome: CompanyPurgeOutcome = {
         companyId,
-        ok: !files.some(file => file.decision === 'failed'),
+        ok: status === 'complete',
+        status,
         purge: {
           mode: mode ?? (input.dryRun ? 'dry_run' : 'purge'),
           summary: input.dryRun ? dryRunSummary : summary,
@@ -167,17 +226,21 @@ export async function runCustomerDataPurgeForCompanies(input: {
           complete: !more,
           ...(stoppedBy ? { stoppedBy } : {}),
         },
-        files: { total: files.length, byDecision },
+        files: {
+          total: files.length, byDecision, recheckUnavailable, claimedElsewhere, remainingCandidates,
+          ...(filesDeferred ? { stoppedBy: 'time_budget' } : {}),
+        },
       }
       outcomes.push(outcome)
       log('company_completed', {
-        companyId, ok: outcome.ok, dryRun: input.dryRun, files: outcome.files,
+        companyId, ok: outcome.ok, status, dryRun: input.dryRun, files: outcome.files,
         purgeBatches: batches, purgeComplete: !more, ...(input.dryRun ? {} : { purgeSummary: summary }),
       })
     } catch (error) {
       const errorCode = errorCodeOf(error, 'customer_data_purge_company_failed')
-      outcomes.push({ companyId, ok: false, errorCode })
-      log('company_failed', { companyId, dryRun: input.dryRun, errorCode })
+      const status = errorCode === 'customer_data_purge_time_budget_exhausted' ? 'work_remaining' : 'failed'
+      outcomes.push({ companyId, ok: false, status, errorCode })
+      log('company_failed', { companyId, status, dryRun: input.dryRun, errorCode })
     }
   }
   return outcomes

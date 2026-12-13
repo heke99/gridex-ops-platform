@@ -33,7 +33,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: createClient('http:/
       (fixture.cursorFailure !== "none" || !after || row.period_start > after[1] || (row.period_start === after[2] && row.id > after[3])))
     const page = selected.slice(0, Math.min(fixture.cap, Number(params.limit ?? '1000')))
     if (after && fixture.cursorFailure === 'backwards') page.pop()
-    return Response.json(page)
+    const projected = new Set(params.select?.split(',') ?? [])
+    return Response.json(page.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => projected.has(key)))))
   } },
 }) }))
 
@@ -101,4 +102,117 @@ it('uses metered import history without treating export or credit quantities as 
 
   fixture.readings = fixture.readings.filter(row => row.direction !== 'net_consumption')
   await expect(estimateMissingConsumption(input)).resolves.toBeNull()
+})
+
+it('selects gross consumption when both gross and net cover the same hours', async () => {
+  const net = fixture.readings.slice(-2688).map((row, index) => ({
+    ...row,
+    id: `68000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    direction: 'net_consumption',
+    quantity_kwh: 0.125,
+  }))
+  fixture.readings = [...fixture.readings, ...net].sort((left, right) =>
+    left.period_start.localeCompare(right.period_start) || left.id.localeCompare(right.id),
+  )
+
+  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
+    method: 'recent_four_weeks', estimatedKwh: 0.25,
+  })
+})
+
+it('uses a complete net stream when gross history is missing coverage', async () => {
+  const gross = fixture.readings.slice(-2688)
+  const net = gross.map((row, index) => ({
+    ...row,
+    id: `68000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    direction: 'net_consumption',
+    quantity_kwh: 0.125,
+  }))
+  fixture.readings = [...gross.slice(0, 1344), ...net].sort((left, right) =>
+    left.period_start.localeCompare(right.period_start) || left.id.localeCompare(right.id),
+  )
+
+  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
+    method: 'recent_four_weeks', estimatedKwh: 0.125,
+  })
+})
+
+it('does not claim complete history by combining fragments of different directions', async () => {
+  const reference = fixture.readings.slice(-2688)
+  fixture.readings = [...reference.slice(0, 1344), ...reference.slice(1344).map(row => ({
+    ...row, direction: 'net_consumption',
+  }))]
+
+  await expect(estimateMissingConsumption(input)).resolves.toBeNull()
+})
+
+it('discards a reference with overlapping readings in its selected direction', async () => {
+  const reference = fixture.readings.slice(-2688)
+  const overlappingHour = {
+    ...reference[0],
+    id: '68000000-0000-4000-8000-000000000000',
+    period_end: reference[3].period_end,
+    quantity_kwh: 1,
+  }
+  fixture.readings = [reference[0], overlappingHour, ...reference.slice(1)]
+
+  await expect(estimateMissingConsumption(input)).resolves.toBeNull()
+})
+
+
+it('uses complete recent history when two gross readings overlap in the prior-year period', async () => {
+  const recent = fixture.readings.slice(-2688)
+  const priorStart = start - 52 * 7 * day
+  const prior = [1, 2].map(index => ({
+    ...recent[0],
+    id: `68000000-0000-4000-8000-00000000000${index}`,
+    period_start: new Date(priorStart).toISOString(),
+    period_end: new Date(priorStart + stepMs).toISOString(),
+    quantity_kwh: 10,
+  }))
+  fixture.readings = [...prior, ...recent]
+
+  await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
+    method: 'recent_four_weeks', estimatedKwh: 0.25,
+  })
+})
+
+
+it('ignores overlap between separately requested gaps and prorates at their edges', async () => {
+  const priorStart = start - 52 * 7 * day
+  const from = fixture.readings[0]
+  const prior = (number: number, fromStep: number, toStep: number, quantity_kwh: number) => ({
+    ...from,
+    id: `68000000-0000-4000-8000-${String(number).padStart(12, '0')}`,
+    period_start: new Date(priorStart + fromStep * stepMs).toISOString(),
+    period_end: new Date(priorStart + toStep * stepMs).toISOString(),
+    quantity_kwh,
+  })
+  fixture.readings = [prior(1, 0, 2, 0.5), prior(2, 1, 3, 12), prior(3, 2, 4, 0.75)]
+  const windows = [input.windows[0], { start: start + 3 * stepMs, end: start + 4 * stepMs }]
+
+  const result = await estimateMissingConsumption({ ...input, windows })
+  expect(result?.method).toBe('same_period_last_year')
+  expect(result?.intervals.map(interval => interval.quantity_kwh)).toEqual([0.25, 0.375])
+})
+
+
+it('uses all four weeks for both sides of a reference-week boundary', async () => {
+  const firstGap = start + stepMs
+  const laterGap = start + 7 * day
+  const hour = 4 * stepMs
+  const historyStart = start - 28 * day
+  const from = fixture.readings[0]
+  fixture.readings = Array.from({ length: 673 }, (_, index) => ({
+    ...from,
+    id: `68000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    period_start: new Date(historyStart + index * hour).toISOString(),
+    period_end: new Date(historyStart + (index + 1) * hour).toISOString(),
+    quantity_kwh: 1,
+  }))
+  const windows = [{ start: firstGap, end: firstGap + stepMs }, { start: laterGap, end: laterGap + hour }]
+
+  const result = await estimateMissingConsumption({ ...input, windows, stepMs: hour })
+  expect(result?.method).toBe('recent_four_weeks')
+  expect(result?.intervals.map(interval => interval.quantity_kwh)).toEqual([0.25, 1])
 })

@@ -44,6 +44,7 @@ export type FileDeletionJobOptions = {
   maxAttempts?: number
   baseDelayMs?: number
   leaseSeconds?: number
+  canStartWork?: () => boolean
 }
 
 export function isTransientStorageError(error: StorageError | null | undefined) {
@@ -80,6 +81,7 @@ export async function runCustomerDataFileDeletionJob(options: FileDeletionJobOpt
   const leaseSeconds = options.leaseSeconds ?? 60
   const results: FileDeletionResult[] = []
 
+  if (options.canStartWork && !options.canStartWork()) return results
   const queue = await rpc<QueueItem[]>('gridex_customer_data_purge_file_queue_v1', { p_company_id: companyId, p_max_attempts: maxAttempts })
   if (queue.error) throw new Error('customer_data_purge_queue_unavailable')
 
@@ -92,6 +94,8 @@ export async function runCustomerDataFileDeletionJob(options: FileDeletionJobOpt
   }
 
   for (const item of queue.data ?? []) {
+    // Finish any claimed item including its receipt. Stop only before the next claim.
+    if (options.canStartWork && !options.canStartWork()) break
     const base = { queueId: item.queue_id, pathSha256: item.path_sha256 }
     try {
       results.push(await processItem(item))

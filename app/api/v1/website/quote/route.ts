@@ -149,6 +149,7 @@ async function createQuote(request: NextRequest) {
   }
 
   let idempotencyRecordId: string | null = null
+  let attemptStartedAt: string | undefined
 
   try {
     const parsed = await readJsonWithLimit(request)
@@ -308,6 +309,7 @@ async function createQuote(request: NextRequest) {
     }
     if (claim.outcome === 'claimed') {
       idempotencyRecordId = claim.recordId
+      attemptStartedAt = claim.attemptStartedAt
     }
 
     const result = await calculateOfferQuote({
@@ -336,6 +338,7 @@ async function createQuote(request: NextRequest) {
     )
     await completeIntegrationWriteIdempotency({
       recordId: idempotencyRecordId,
+      attemptStartedAt,
       companyId: auth.context.companyId,
       statusCode: 201,
       responseBody,
@@ -395,6 +398,7 @@ async function createQuote(request: NextRequest) {
       try {
         await completeIntegrationWriteIdempotency({
           recordId: idempotencyRecordId,
+          attemptStartedAt,
           companyId: auth.context.companyId,
           statusCode: error.status,
           responseBody: rejection,
@@ -472,9 +476,10 @@ async function createQuote(request: NextRequest) {
 
     // website_quote_failed is documented as retryable: release the key so the identical retry
     // runs again (a quote is a recalculation). Only an unconfirmed release marks it failed (O2).
-    if (!await releaseIntegrationWriteIdempotency({ recordId: idempotencyRecordId, companyId: auth.context.companyId })) {
+    if (!await releaseIntegrationWriteIdempotency({ recordId: idempotencyRecordId, attemptStartedAt, companyId: auth.context.companyId })) {
       await failIntegrationWriteIdempotency({
         recordId: idempotencyRecordId,
+        attemptStartedAt,
         companyId: auth.context.companyId,
         errorCode: 'website_quote_failed',
       })

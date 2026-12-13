@@ -1,3 +1,4 @@
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 import type { RouteScope } from '@/lib/routes/routeDecisionTypes'
 
@@ -64,10 +65,6 @@ export type GridOwnerAccessAgreementInput = {
   actorUserId?: string | null
 }
 
-function todayDateOnly(): string {
-  return new Date().toISOString().slice(0, 10)
-}
-
 function normalizeText(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
@@ -87,7 +84,7 @@ function filterByValidityDate<T extends { or(filters: string): T }>(query: T, da
 
 export function isAgreementActiveForDate(
   agreement: Pick<GridOwnerAccessAgreementRow, 'status' | 'valid_from' | 'valid_to'>,
-  atDate = todayDateOnly()
+  atDate = currentStockholmCalendarDate()
 ): boolean {
   if (agreement.status !== 'active') return false
   if (agreement.valid_from && agreement.valid_from > atDate) return false
@@ -132,7 +129,7 @@ function readAgreementCount({ count, error }: { count?: unknown; error: unknown 
 // Platform-wide read for the guarded agreement register. Counts cover the full
 // inventory independently from the requested page.
 export async function getGridOwnerAgreementOverview(requestedPage: number) {
-  const atDate = todayDateOnly()
+  const atDate = currentStockholmCalendarDate()
   const pageSize = 250
   const countAgreements = () => gridOwnerAccessAgreements().select('id', { count: 'exact', head: true })
   const [total, active, blocked] = await Promise.all([
@@ -195,7 +192,7 @@ export async function findActiveGridOwnerAccessAgreement(options: {
   agreement: GridOwnerAccessAgreementRow | null
   matches: GridOwnerAccessAgreementRow[]
 }> {
-  const atDate = options.atDate ?? todayDateOnly()
+  const atDate = options.atDate ?? currentStockholmCalendarDate()
   const rows = await listGridOwnerAccessAgreements({
     companyId: options.companyId,
     gridOwnerId: options.gridOwnerId,

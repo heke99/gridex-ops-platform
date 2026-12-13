@@ -634,7 +634,7 @@ export async function listWebhookDeliveries(input: {
 
   if (input.companyId) query = query.eq("company_id", input.companyId);
   if (input.status === "needs_attention") {
-    query = query.in("status", ["failed", "dead_letter"]);
+    query = query.in("status", ["failed", "dead_letter", "delivery_uncertain"]);
   } else if (input.status) {
     query = query.eq("status", input.status);
   }

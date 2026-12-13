@@ -11,6 +11,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { readSwitchActivationPresentation } from '@/lib/operations/switchActivationPresentation'
 import { customerOperationsReadKind, readCustomerOperationsRows } from '@/lib/customers/operationsSummaryRead'
+import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/readResult'
 
 import { type LatestCustomerContractSummary } from '@/lib/customer-contracts/db'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
@@ -19,6 +20,28 @@ import type { OutboundRequestRow } from '@/lib/cis/types'
 
 import type { CustomerWithOperations, CustomersPageProps } from './page.part-1'
 import { PAGE_SIZE, PaginationLink, buildCustomerOperationsSummary, buildCustomersHref, contractStatusLabel, contractStatusTone, contractTypeLabel, customerDisplayName, customerStatusLabel, customerTypeLabel, formatCurrency, formatDate, matchesContractFilter, matchesOperationsFilter, normalizeContractFilter, normalizeCustomerFlagFilter, normalizeCustomerTypeFilter, normalizeOperationsFilter, normalizePage, normalizeStatusFilter, safeLatestContractsByCustomerIds, sortCustomersByOperations } from './page.part-1'
+
+async function readRegistryCompanyNames(companyIds: string[]): Promise<Map<string, string>> {
+ const names = new Map<string, string>()
+ if (!companyIds.length) return names
+
+ const result = await readResult(async () => {
+  const client = await createSupabaseServerClient()
+  const { data, error } = await client.from('companies').select('id,name').in('id', companyIds)
+  if (error) throw error
+  if (!Array.isArray(data)) throw new InvalidReadModelResponseError()
+  return data
+ }, { definitionVersion: 'customer_registry_company_names_v1', errorCode: 'CUSTOMER_REGISTRY_COMPANY_NAMES_UNAVAILABLE' })
+
+ if (result.kind === 'ready') {
+  const allowedIds = new Set(companyIds)
+  for (const row of result.data) {
+   const name = typeof row?.name === 'string' ? row.name.trim() : ''
+   if (name && allowedIds.has(row.id)) names.set(row.id, name)
+  }
+ }
+ return names
+}
 
 export async function AdminCustomersPage({
  searchParams,
@@ -88,6 +111,11 @@ export async function AdminCustomersPage({
  const customerIds = customers.map((customer) => customer.id)
 
  const selectedCompanyIds = [...new Set(customers.flatMap(customer => customer.company_id ? [customer.company_id] : []))]
+ const isGlobalRegistry = tenantScope.isPlatformAdmin && !scopedCompanyId
+ const scopedCompanyName = scopedCompanyId && scopedCompanyId === companyScope.companyId ? companyScope.companyName?.trim() : undefined
+ const companyNamesPromise = readRegistryCompanyNames(
+  scopedCompanyId ? (scopedCompanyName ? [] : [scopedCompanyId]) : selectedCompanyIds,
+ )
  const [sitesRead, requestsRead, outboundRead, latestContractsByCustomerId] =
  customerIds.length > 0
  ? await Promise.all([
@@ -127,6 +155,10 @@ export async function AdminCustomersPage({
  await readCustomerOperationsRows<OutboundRequestRow>(() => Promise.resolve({ data: [], error: null, count: 0 }), [], 'outbound'),
  new Map<string, LatestCustomerContractSummary>(),
  ]
+ const companyNames = await companyNamesPromise
+ const workspaceName = isGlobalRegistry
+  ? 'Gridex Platform'
+  : scopedCompanyName || (scopedCompanyId && companyNames.get(scopedCompanyId)) || 'Valt bolag'
 
  const sites = sitesRead.kind === 'unavailable' ? [] : sitesRead.data
  const switchRequests = requestsRead.kind === 'unavailable' ? [] : requestsRead.data
@@ -232,13 +264,13 @@ export async function AdminCustomersPage({
 
  return (
  <div className="min-h-screen">
- <AdminHeader title="Kundregister" subtitle="Hitta en kund och följ nästa steg." userEmail={context.email} />
+ <AdminHeader title="Kundregister" subtitle="Hitta en kund och följ nästa steg." userEmail={context.email}
+  workspaceName={workspaceName} workspaceMode={isGlobalRegistry ? 'platform' : 'tenant'} />
  <div className="space-y-4 p-4 sm:p-6">
    <div className="flex flex-wrap items-center justify-between gap-3">
      <div className="min-w-0 text-sm text-slate-600">
-       <span className="font-semibold text-slate-900">{companyScope.companyName ?? 'Bolagskoppling saknas'}</span>
+       <span className="font-semibold text-slate-900">{isGlobalRegistry ? 'Alla bolag' : workspaceName}</span>
        <span className="ml-2">{pageResult.total} matchande kunder</span>
-       {companyScope.message ? <p className="mt-1 font-medium text-amber-800">{companyScope.message}</p> : null}
      </div>
      <div className="flex items-center gap-2">
        <Link href="/admin/customers/intake" className="inline-flex min-h-10 items-center rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">Ny kund</Link>
@@ -322,6 +354,9 @@ export async function AdminCustomersPage({
                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${customer.status === 'blocked' ? 'bg-red-50 text-red-800' : customer.status === 'active' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{customerStatusLabel(customer.status)}</span>
                  </div>
                  <p className="mt-1 text-xs text-slate-600">{customer.customer_number ?? 'Kundnummer saknas'} · {customerTypeLabel(customer.customer_type)}</p>
+                 {isGlobalRegistry ? <p className="mt-1 break-words text-xs text-slate-600">{customer.company_id
+                   ? `Bolag: ${companyNames.get(customer.company_id) ?? 'Bolagsnamn saknas'}`
+                   : 'Bolagskoppling saknas'}</p> : null}
                  {customer.possible_duplicate ? <p className="mt-1 text-xs font-medium text-amber-800">Möjlig dubblett · {customer.duplicate_review_status ?? 'granskning krävs'}</p> : null}
                  <p className="mt-1 text-xs text-slate-600">{contractBillingSummaryLabel(customer.contract_billing_summary)}</p>
                  <details className="mt-2 text-xs text-slate-600">
