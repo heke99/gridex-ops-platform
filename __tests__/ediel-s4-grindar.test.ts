@@ -162,7 +162,9 @@ describe('CI:s skyddade endpoint för releasekvittot', () => {
   it('avvisar fel deploy och ogiltig kropp, och skriver kvittot för rätt deploy', async () => {
     vi.stubEnv('EDIEL_RELEASE_RECEIPT_SECRET', 'secret-value')
     vi.stubEnv('VERCEL_GIT_COMMIT_SHA', 'c'.repeat(40))
-    expect((await post(body, 'Bearer secret-value')).status).toBe(409)
+    const wrongDeployment = await post(body, 'Bearer secret-value')
+    expect(wrongDeployment.status).toBe(409)
+    expect(await wrongDeployment.json()).toEqual({ ok: false, error: 'ediel_release_receipt_wrong_deployment', deployedSha: 'c'.repeat(40) })
     expect((await post({ ...body, releaseSha: 'x' }, 'Bearer secret-value')).status).toBe(400)
     vi.stubEnv('VERCEL_GIT_COMMIT_SHA', 'a'.repeat(40))
     io.rpc.mockResolvedValue({ data: { id: 'receipt', capabilityFingerprint: fingerprint }, error: null })
