@@ -54,6 +54,9 @@ function parseRunSummary(value: string | string[] | undefined) {
 export default async function CertificateInventoryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const runSummary = parseRunSummary((await searchParams).run)
   const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
+  if (!guard.isPlatformAdmin) {
+    return <main className="p-6"><p>Endast plattformens superadmin har åtkomst till certifikat och CRL-källor.</p></main>
+  }
   if (!guard.companyId) {
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }

@@ -9,6 +9,7 @@ import { runCrlSourceProposalsForCompany } from '@/lib/admin/crlSourceProposalsR
  * company, refuses system accounts and the proposer, and writes the audit row. */
 export async function decideCrlSourceAction(form: FormData) {
   const guard = await requireAdminActionAccess({ allOf: ['communication.write'] })
+  if (!guard.isPlatformAdmin) throw new Error('Endast plattformens superadmin får hantera CRL-källor.')
   if (!guard.companyId) throw new Error('Välj ett bolag där du har behörighet att hantera kommunikation.')
   const decision = String(form.get('decision') ?? '')
   if (decision !== 'approve' && decision !== 'reject') throw new Error('Ogiltigt beslut.')
@@ -20,6 +21,7 @@ export async function decideCrlSourceAction(form: FormData) {
  * proposes as the system actor, so four-eyes is unchanged; the run is audited with the caller. */
 export async function runCrlSourceProposalsNowAction(): Promise<void> {
   const guard = await requireAdminActionAccess({ allOf: ['communication.write'] })
+  if (!guard.isPlatformAdmin) throw new Error('Endast plattformens superadmin får hantera CRL-källor.')
   if (!guard.companyId) throw new Error('Välj ett bolag där du har behörighet att hantera kommunikation.')
   const result = await runCrlSourceProposalsForCompany({ companyId: guard.companyId, actorUserId: guard.userId })
   const path = '/admin/ediel/certificate-trust/certificates'
