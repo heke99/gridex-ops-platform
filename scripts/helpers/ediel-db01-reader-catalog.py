@@ -144,6 +144,11 @@ READER_SCOPE_BY_SCHEMA = {
     # kind check constraint extended (20261214010000); computed from this capture: same reader scope.
     '8a69196cd3b4c62ad1da2f8c0d71f2aa95b7974b7b93aef92d3c558b088eca48':
         '248b3cb5c81a0ff26755170ca39e42270b48f191b2bd764624f6eae52c22b49e',
+    # Genuine CI capture 88f2eaa0 (PR #1446 head 01f5558c1, run 49087266092) = 8a69196c with TRUNCATE revoked from
+    # anon/authenticated on every table (20261214100000). Computed from this capture: the reader scope changes only in
+    # the public.ediel_messages table ACL (GRANT ALL -> all privileges except TRUNCATE for anon and authenticated).
+    '88f2eaa09cfdbfad0f275733c5de8cd7661c3a5aea4b39aea8aae6c19977db39':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
