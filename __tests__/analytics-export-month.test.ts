@@ -22,6 +22,7 @@ const fixture = vi.hoisted(() => {
   }
 })
 
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageAccess: async () => ({ companyId: fixture.companyId }),
   requireAdminPageKeyAccess: async (page: string) => {
@@ -43,6 +44,7 @@ vi.mock('@/lib/analytics/db', () => ({
 vi.mock('@/lib/analytics/customerPortfolio', () => ({
   getCustomerPortfolio: fixture.readPortfolio,
   getWhiteLabelPortfolioOverview: fixture.readWhiteLabelOverview,
+  listReadableWhiteLabelPlatforms: async () => [{ id: fixture.platformId }],
   portfolioMonthsCsv: (months: Array<{ month: string; source: string }>) =>
     months.map(({ month, source }) => `${month};${source}`).join('\n'),
 }))
