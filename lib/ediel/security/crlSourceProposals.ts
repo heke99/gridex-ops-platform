@@ -155,7 +155,7 @@ const proposalSchema = z.array(z.object({ id: z.string().uuid(), environment: z.
   proposedBy: z.string().uuid(), proposedAt: z.string() }))
 export type PendingCrlSourceProposal = z.infer<typeof proposalSchema>[number]
 
-/** Pending proposals; the RPC re-checks the member and communication.write for exactly this company. */
+/** Pending proposals; the RPC re-checks that the caller is a platform admin and scopes the list to this company. */
 export async function readPendingCrlSourceProposals(input: { companyId: string; actorUserId: string }): Promise<PendingCrlSourceProposal[]> {
   const { data, error } = await rpc()('gridex_ediel_crl_source_proposals_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId })
   if (error) throw error

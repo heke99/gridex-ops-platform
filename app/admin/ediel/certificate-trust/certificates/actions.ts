@@ -5,8 +5,8 @@ import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { decideCrlSourceProposal } from '@/lib/ediel/security/crlSourceProposals'
 import { runCrlSourceProposalsForCompany } from '@/lib/admin/crlSourceProposalsRunNow'
 
-/** Approve or reject a system-proposed CRL source. The RPC re-checks communication.write for this
- * company, refuses system accounts and the proposer, and writes the audit row. */
+/** Approve or reject a system-proposed CRL source. The RPC re-checks that the caller is a platform
+ * admin, refuses system accounts and the proposer, and writes the audit row. */
 export async function decideCrlSourceAction(form: FormData) {
   const guard = await requireAdminActionAccess({ allOf: ['communication.write'] })
   if (!guard.isPlatformAdmin) throw new Error('Endast plattformens superadmin får hantera CRL-källor.')
