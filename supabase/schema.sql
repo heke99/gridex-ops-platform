@@ -9871,9 +9871,9 @@ CREATE FUNCTION gridex_certificate_trust.crl_source_decide_v1(p_actor uuid, p_co
 DECLARE p gridex_certificate_trust.crl_source_proposals%rowtype; source uuid;
 BEGIN
  IF p_decision IS NULL OR p_decision NOT IN ('approve','reject') THEN RAISE EXCEPTION 'ediel_crl_source_decision_invalid'; END IF;
- IF p_actor IS NULL OR p_actor=gridex_certificate_trust.crl_source_system_actor_v1()
+ IF p_actor IS NULL OR p_company_id IS NULL OR p_actor=gridex_certificate_trust.crl_source_system_actor_v1()
   OR EXISTS(SELECT FROM auth.users u WHERE u.id=p_actor AND u.raw_app_meta_data @> '{"system_account":true}'::jsonb)
-  OR NOT gridex_certificate_trust.actor_authorized_v2(p_actor,p_company_id)
+  OR public.canonical_actor_is_platform_admin(p_actor) IS NOT TRUE
  THEN RAISE EXCEPTION 'ediel_crl_source_decider_not_authorized' USING ERRCODE='42501'; END IF;
  SELECT * INTO p FROM gridex_certificate_trust.crl_source_proposals WHERE id=p_proposal_id AND company_id=p_company_id FOR UPDATE;
  IF NOT FOUND OR p.status<>'proposed' THEN RAISE EXCEPTION 'ediel_crl_source_proposal_not_open'; END IF;
@@ -9919,7 +9919,9 @@ CREATE FUNCTION gridex_certificate_trust.crl_source_proposals_v1(p_actor uuid, p
     SET search_path TO 'pg_catalog'
     AS $$
 BEGIN
- IF NOT gridex_certificate_trust.actor_authorized_v2(p_actor,p_company_id) THEN RAISE EXCEPTION 'ediel_certificate_trust_config_actor_not_authorized' USING ERRCODE='42501'; END IF;
+ IF p_actor IS NULL OR p_company_id IS NULL OR p_actor=gridex_certificate_trust.crl_source_system_actor_v1()
+  OR public.canonical_actor_is_platform_admin(p_actor) IS NOT TRUE
+ THEN RAISE EXCEPTION 'ediel_certificate_trust_config_actor_not_authorized' USING ERRCODE='42501'; END IF;
  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'environment',p.environment,'authorityVersionId',p.authority_version_id,'url',p.url,
   'evidence',p.evidence,'proposedBy',p.proposed_by,'proposedAt',p.proposed_at) ORDER BY p.proposed_at DESC),'[]'::jsonb)
   FROM gridex_certificate_trust.crl_source_proposals p WHERE p.company_id=p_company_id AND p.status='proposed');
@@ -64919,7 +64921,7 @@ BEGIN
   SELECT page INTO STRICT retained FROM gridex_ediel_exports.results WHERE job_id=j.id AND beneficiary_company_id=j.beneficiary_company_id AND actor_user_id=j.actor_user_id AND expires_at>clock_timestamp() FOR SHARE;
   IF retained IS DISTINCT FROM current_page THEN RAISE EXCEPTION 'ediel_export_result_basis_changed'; END IF;
  END IF;
- RETURN jsonb_build_object('jobId',j.id,'status',j.status,'page',retained);
+ RETURN jsonb_build_object('jobId',j.id,'status',j.status,'page',retained,'beneficiaryCompanyId',j.beneficiary_company_id,'actorUserId',j.actor_user_id);
 END $$;
 
 --
@@ -65747,7 +65749,7 @@ DECLARE a gridex_requested_customer_changes.artifacts%rowtype;r gridex_requested
   IF a.claims->>'supplyQualified' IS DISTINCT FROM 'true' THEN missing:=missing||'["current_owned_supply_source_required"]'::jsonb;
   ELSIF gridex_requested_customer_changes.receipt_current_v1(a) IS NULL THEN missing:=missing||'["authentic_current_outgoing_customer_mandate"]'::jsonb;END IF;
  END IF;
- result:=jsonb_build_object('artifactId',a.id,'agreementId',a.agreement_id,'supplyPeriodId',a.supply_period_id,'contractId',a.contract_id,'eventId',o.event_id,'sourceReference',a.source_reference,'sourceVersion',a.source_version,'sourceHash',a.source_hash,'claimsHash',a.claims_hash,'mimeType','application/pdf','byteLength',octet_length(a.source_bytes),'status',status,'missing',missing);
+ result:=jsonb_build_object('artifactId',a.id,'companyId',a.company_id,'agreementId',a.agreement_id,'supplyPeriodId',a.supply_period_id,'contractId',a.contract_id,'eventId',o.event_id,'sourceReference',a.source_reference,'sourceVersion',a.source_version,'sourceHash',a.source_hash,'claimsHash',a.claims_hash,'mimeType','application/pdf','byteLength',octet_length(a.source_bytes),'status',status,'missing',missing);
  IF gridex_requested_customer_changes.actor_v1(p_company_id,p_actor_user_id,'read','method_contract') IS NOT TRUE THEN RAISE EXCEPTION 'requested_customer_change_post_wait_reader_forbidden' USING ERRCODE='42501';END IF;
  IF p_include_bytes THEN result:=result||jsonb_build_object('bytesBase64',replace(encode(a.source_bytes,'base64'),E'\n',''));END IF;RETURN result;END$$;
 
