@@ -12,6 +12,7 @@ const ACTOR = '22222222-2222-4222-8222-222222222222'
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const CUSTOMER = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const CUSTOMER_B = '44444444-4444-4444-8444-444444444444'
 const CONTRACT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const USER = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const ANCHOR = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
@@ -72,11 +73,16 @@ describe('two-tenant staging fixture', () => {
   type AuthUser = Record<string, any>
   type Link = { user_id: string; company_id: string; membership_role?: string; role_id?: string; role?: string; status: string; is_active: boolean }
   type Store = {
-    companies: Record<string, string>; customer: boolean; contract: boolean
+    companies: Record<string, string>; customer: boolean; contract: boolean; customerB?: boolean
     users?: AuthUser[]; profiles?: Record<string, string>; memberships?: Link[]; userRoles?: Link[]; admins?: string[]
   }
   const eqParam = (path: string, key: string) => new RegExp(`[?&]${key}=eq\\.([0-9a-f-]+)`).exec(path)?.[1]
-  const fixtureApi = (store: Store, extra: Handler = () => undefined) => fake((call) => {
+  const fixtureApi = (store: Store, extra: Handler = () => undefined) => {
+    // B's customer starts out existing exactly when A's does, unless a test sets customerB explicitly.
+    store.customerB ??= store.customer
+    return fixtureApiFor(store, extra)
+  }
+  const fixtureApiFor = (store: Store, extra: Handler) => fake((call) => {
     const route = `${call.method} ${call.path.split('?')[0]}`
     const hit = extra(call)
     if (hit) return hit
@@ -126,6 +132,11 @@ describe('two-tenant staging fixture', () => {
       store.companies[marker] = marker === 'a' ? A : B
       return { status: 201, json: [{ id: store.companies[marker], operating_environment: 'test', status: 'active', is_active: true }] }
     }
+    const companyOf = (call: Call) => call.method === 'POST' ? call.body.company_id : eqParam(call.path, 'company_id')
+    if (route === 'GET /rest/v1/customers' && companyOf(call) === B) {
+      return { status: 200, json: store.customerB ? [{ id: CUSTOMER_B, company_id: B, is_test_data: true }] : [] }
+    }
+    if (route === 'POST /rest/v1/customers' && companyOf(call) === B) { store.customerB = true; return { status: 201, json: [{ id: CUSTOMER_B, company_id: B, is_test_data: true }] } }
     if (route === 'GET /rest/v1/customers') return { status: 200, json: store.customer ? [{ id: CUSTOMER, company_id: A, is_test_data: true }] : [] }
     if (route === 'POST /rest/v1/customers') { store.customer = true; return { status: 201, json: [{ id: CUSTOMER, company_id: A, is_test_data: true }] } }
     const contract = [{ id: CONTRACT, company_id: A, customer_id: CUSTOMER, status: 'draft' }]
@@ -139,6 +150,8 @@ describe('two-tenant staging fixture', () => {
     TWO_TENANT_E2E_A_CUSTOMER_ID: CUSTOMER,
     TWO_TENANT_E2E_A_MARKER: 'TT-A-ASSURANCE',
     TWO_TENANT_E2E_A_CONTRACT_ID: CONTRACT,
+    TWO_TENANT_E2E_B_CUSTOMER_ID: CUSTOMER_B,
+    TWO_TENANT_E2E_B_MARKER: 'TT-B-ASSURANCE',
   }
 
   it('creates the persistent fixture once when missing, then reuses it on the next run without writing', async () => {
@@ -149,7 +162,7 @@ describe('two-tenant staging fixture', () => {
     expect(values(first.file)).toEqual(expectedEnv)
     const posts = created.calls.filter((call) => call.method === 'POST')
     expect(posts.map((call) => call.path.split('?')[0])).toEqual([
-      '/rest/v1/companies', '/rest/v1/companies', '/rest/v1/customers', '/rest/v1/customer_contracts',
+      '/rest/v1/companies', '/rest/v1/companies', '/rest/v1/customers', '/rest/v1/customer_contracts', '/rest/v1/customers',
       '/auth/v1/admin/users', '/rest/v1/user_profiles', '/rest/v1/company_memberships', '/rest/v1/user_roles',
     ])
     expect(posts[0].body).toMatchObject({ operating_environment: 'test', metadata: { two_tenant_assurance: 'a' } })
@@ -157,7 +170,8 @@ describe('two-tenant staging fixture', () => {
     expect(posts[2].body).toMatchObject({ company_id: A, is_test_data: true, first_name: 'TT-A-ASSURANCE', source: 'two_tenant_e2e_test' })
     expect(posts[3].body).toMatchObject({ company_id: A, customer_id: CUSTOMER, status: 'draft' })
     // companies, customers and customer_contracts all have created_by/updated_by (supabase/schema.sql).
-    for (const post of posts.slice(0, 4)) expect(post.body).toMatchObject({ created_by: ACTOR, updated_by: ACTOR })
+    expect(posts[4].body).toMatchObject({ company_id: B, is_test_data: true, first_name: 'TT-B-ASSURANCE', source: 'two_tenant_e2e_test' })
+    for (const post of posts.slice(0, 5)) expect(post.body).toMatchObject({ created_by: ACTOR, updated_by: ACTOR })
 
     const second = env({ GITHUB_RUN_ID: '902' })
     const reused = fixtureApi(store)
@@ -182,6 +196,24 @@ describe('two-tenant staging fixture', () => {
       const api = fixtureApi({ companies: {}, customer: false, contract: false }, handler)
       await expect(provision({ env: env().env, fetchImpl: api.fetchImpl, log: () => {} })).rejects.toThrow(error)
       expect(api.calls.some((call) => call.method !== 'GET')).toBe(false)
+    }
+  })
+
+  it('refuses an ambiguous or out-of-scope tenant B test customer instead of guessing', async () => {
+    const isBLookup = (c: Call) => c.method === 'GET' && c.path.startsWith('/rest/v1/customers') && eqParam(c.path, 'company_id') === B
+    const cases: [Handler, RegExp][] = [
+      [(c) => isBLookup(c) ? { status: 200, json: [{ id: CUSTOMER_B, company_id: B, is_test_data: true }, { id: USER, company_id: B, is_test_data: true }] } : undefined,
+        /two_tenant_customer_b_ambiguous/],
+      [(c) => isBLookup(c) ? { status: 200, json: [{ id: CUSTOMER_B, company_id: A, is_test_data: true }] } : undefined, /two_tenant_customer_b_scope_invalid/],
+      [(c) => isBLookup(c) ? { status: 200, json: [{ id: CUSTOMER_B, company_id: B, is_test_data: false }] } : undefined, /two_tenant_customer_b_scope_invalid/],
+      [(c) => isBLookup(c) ? { status: 200, json: [{ id: CUSTOMER, company_id: B, is_test_data: true }] } : undefined, /two_tenant_customers_not_distinct/],
+    ]
+    for (const [handler, error] of cases) {
+      const api = fixtureApi({ companies: { a: A, b: B }, customer: true, contract: true }, handler)
+      await expect(provision({ env: env().env, fetchImpl: api.fetchImpl, log: () => {} })).rejects.toThrow(error)
+      const lookup = api.calls.find(isBLookup)!
+      expect(lookup.path).toContain('first_name=eq.TT-B-ASSURANCE')
+      expect(api.calls.some((call) => call.path.startsWith('/auth/v1/admin/users') && call.method !== 'GET')).toBe(false)
     }
   })
 
