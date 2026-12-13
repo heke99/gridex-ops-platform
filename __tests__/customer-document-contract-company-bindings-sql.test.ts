@@ -92,7 +92,7 @@ describe('customer document contract company bindings', () => {
     for (const policy of schema.matchAll(/CREATE POLICY [^\n]+ ON public\.customer_documents [^\n]+;/g)) {
       await db.exec(policy[0])
     }
-    await db.exec(source(/GRANT ALL ON TABLE public\.customer_documents TO authenticated;/))
+    await db.exec(source(/GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public\.customer_documents TO authenticated;/))
     await db.exec(`alter table public.customer_contracts enable row level security;
       create policy fixture_contract_select on public.customer_contracts for select to authenticated
         using(public.gridex_can_read_company(company_id));
