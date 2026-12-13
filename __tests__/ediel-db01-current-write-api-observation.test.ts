@@ -2044,7 +2044,8 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s12WriterUnchanged: true,
     // PR #1446 head 01f5558c1 over 8a69196c: 20261214100000 revokes TRUNCATE from anon and authenticated. Only 398
     // existing table ACL objects change, each exactly by that revoke; writer closure (259/2ae0dd78), its function ACLs
-    // and CONTRL are unchanged. Its writer preimage awaits its own producer receipt (unset).
+    // and CONTRL are unchanged. Its writer preimage 5e2330fe is the receipt of DB01 run 49092826549, job 151013007792
+    // (PASS guard qualification).
     s13ChangedCount: 398,
     s13ChangedKinds: ['ACL'],
     s13ChangedListSha256: '8e997a0c1a55dce03af5d696d38852a99bcd3d2a9d5e83681f803a0adafccad3',
@@ -2059,7 +2060,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s13WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s13WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
