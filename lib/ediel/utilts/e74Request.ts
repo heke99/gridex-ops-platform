@@ -78,6 +78,8 @@ export type E74RequestInput = Readonly<{
   /** F203, unique over time. */
   documentId: string
   createdAt: Date
+  /** Caller's clock; createdAt may not be after it (FK-U-F-062-1-11). */
+  now: Date
   environment: EdifactEnvironment
   transactions: readonly E74TransactionInput[]
 }>
@@ -91,6 +93,9 @@ export type E74BuiltRequest = Readonly<{
 }>
 
 const EDIEL_ID = /^\d{5}$/
+/** F203/F505 ids: rejected rather than escaped, so + : ? ' and similar can never
+ * change the parse or make two distinct ids collide on the wire. */
+const SAFE_ID = /^[A-Za-z0-9._\-/]{1,35}$/
 const GRID_AREA = /^[A-Z0-9]{3}$/
 const ONE_HOUR_MS = 60 * 60 * 1000
 
@@ -112,16 +117,31 @@ export function e74Format203(value: Date): string {
   return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}`
 }
 
-/** U-F-062-1-05 / R-E31-311-006: BPI of the requested E31/S03 for the sender's own role. */
-export function e74ApplicationReference(senderRole: string, requested: E74RequestedType, kind: E74ProductKind): string {
+/**
+ * U-F-062-1-05/E74: the BPI names the subordinate role of the requested
+ * response. Exchange series (product needs F260b/F260c) are reported to the
+ * DEA, so their BPI is 23-DEA-E31-T (V34-WIRE-SYN-E74-E31-UTBYTE and
+ * -E31-ENDAST-232); other series use the sender's own role.
+ */
+export function e74ResponseRole(senderRole: string, product: string): string {
   if (senderRole !== 'DDQ' && senderRole !== 'DGI') fail('utilts_e74_sender_role_unsupported')
-  const reference = `23-${senderRole}-${requested}-${kind}`
+  const facts = e74ProductFacts(product) ?? fail('utilts_e74_product_not_selectable')
+  return facts.identityFields.includes('260b') || facts.identityFields.includes('260c') ? 'DEA' : senderRole
+}
+
+export function e74ApplicationReference(responseRole: string, requested: E74RequestedType, kind: E74ProductKind): string {
+  if (!['DDQ', 'DGI', 'DEA'].includes(responseRole)) fail('utilts_e74_sender_role_unsupported')
+  const reference = `23-${responseRole}-${requested}-${kind}`
   if (!UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES[requested].includes(reference)) {
     fail('utilts_e74_application_reference_not_printed')
   }
   return reference
 }
 
+// SG2 and SG5 NAD use C082 1131=SVK, 3055=260 as the field rules require
+// (U-F-062-1-15/16, U-F-064-1-04/05: "C082/1131=SVK och 3055=260"). The
+// matrix's own V34-WIRE-SYN-E74-* recipes write SG5 NAD as `id::260`; that is
+// an internal conflict in v57 and the field rules are followed here.
 function party(id: string): string {
   return `${id}:SVK:260`
 }
@@ -138,6 +158,7 @@ function transactionSegments(
 ): string[] {
   const facts = e74ProductFacts(tx.product) ?? fail('utilts_e74_product_not_selectable')
   const transactionId = present(tx.transactionId) ?? fail('utilts_e74_transaction_id_required')
+  if (!SAFE_ID.test(transactionId)) fail('utilts_e74_transaction_id_charset')
   const needs = new Set(facts.identityFields)
   const exchange = needs.has('260b') || needs.has('260c')
   const gridArea = present(tx.gridArea)
@@ -185,11 +206,20 @@ function transactionSegments(
   const start = e74Format203(tx.periodStart)
   const end = e74Format203(tx.periodEnd)
   if (tx.periodEnd.getTime() <= tx.periodStart.getTime()) fail('utilts_e74_period_end_not_after_start')
+  // Period alignment in fixed +0100: month class (LOD Z58) is whole months;
+  // quarter-hour class lies on :00/:15/:30/:45.
+  if (lod === 'Z58') {
+    if (!start.endsWith('010000') || !end.endsWith('010000')) fail('utilts_e74_period_not_whole_month')
+  } else if (!/(00|15|30|45)$/.test(start) || !/(00|15|30|45)$/.test(end)) {
+    fail('utilts_e74_period_not_quarter_aligned')
+  }
   segments.push(`DTM+324:${start}${end}:719`)
   segments.push(`STS+7++${reasonComposite(tx.reason)}`)
   // F503 (U-F-064-1-13, R-E31-503-002): RFF+<requested> in every SG6, no 1154.
   segments.push(`RFF+${requested}`)
-  // F254 (R-E31-254-006-SVAR, V34-WIRE-SYN-E74-S03-SAKNAD-254).
+  // F254 (R-E31-254-006-SVAR, V34-WIRE-SYN-E74-S03-SAKNAD-254). R-E31-254-006
+  // says "Z01 vid S03, E44/E43 vid E31", which are F223 reason codes, not
+  // settlement methods; the clarifying -SVAR row and the recipes (E01/E02) win.
   segments.push('CCI+++E02::260', `CAV+${e74SettlementMethodFor(requested, kind)}::260`)
   // F513 (V34-WIRE-SYN-E74-S03-SAKNAD-513).
   segments.push('CCI+++E12::260', `CAV+${installation}::260`)
@@ -212,6 +242,11 @@ export function buildE74Request(input: E74RequestInput): E74BuiltRequest {
   }
   const documentId = present(input.documentId) ?? fail('utilts_e74_document_id_required')
   if (documentId.length > 35) fail('utilts_e74_document_id_too_long')
+  if (!SAFE_ID.test(documentId)) fail('utilts_e74_document_id_charset')
+  // FK-U-F-062-1-11 / R-E31-205-006: the message date must not be in the future.
+  // The builder is clock-free, so the caller supplies `now`.
+  if (!(input.now instanceof Date) || !Number.isFinite(input.now.getTime())) fail('utilts_e74_now_required')
+  if (input.createdAt.getTime() > input.now.getTime()) fail('utilts_e74_message_date_in_future')
 
   // V34-KOMB-001..384 per transaction, then one kind / reason / phase per message.
   const kinds = new Set<E74ProductKind>()
@@ -237,7 +272,10 @@ export function buildE74Request(input: E74RequestInput): E74BuiltRequest {
   if (reasons.size !== 1) fail('utilts_e74_mixed_reason')
   const kind = [...kinds][0] as E74ProductKind
   if (e74ReasonFor(requested, kind) !== [...reasons][0]) fail('utilts_e74_reason_mismatch')
-  const applicationReference = e74ApplicationReference(input.senderRole, requested, kind)
+  const roles = new Set(input.transactions.map(tx => e74ResponseRole(input.senderRole, tx.product)))
+  if (roles.size !== 1) fail('utilts_e74_mixed_response_role')
+  const responseRole = [...roles][0]
+  const applicationReference = e74ApplicationReference(responseRole, requested, kind)
 
   const businessSegments: string[] = [
     // F202/F203/F204/F313 (U-F-062-1-07..10, R-E31-202-006): E74, empty 1131, 260, 9, AB.
@@ -249,7 +287,7 @@ export function buildE74Request(input: E74RequestInput): E74BuiltRequest {
     `NAD+MS+${party(input.legalSenderEdielId)}`,
     `NAD+MR+${party(input.legalReceiverEdielId)}`,
     // F509 (U-F-062-1-17, R-E31-509-006): sender's role for the requested product, no C082.
-    `NAD+${input.senderRole}`,
+    `NAD+${responseRole}`,
     ...input.transactions.flatMap(tx => transactionSegments(tx, requested, kind)),
   ]
   const payload = EdifactEnvelopeCodec.encode({
@@ -372,6 +410,12 @@ export function decideInboundE74(raw: string): E74InboundDecision {
   return Object.freeze({ outcome: 'wrong_receiver', negativeAperak: true, releaseData: false, businessEffect: false, utiltsErrE14: false })
 }
 
+function sameRecord(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  const ka = Object.keys(a).sort()
+  const kb = Object.keys(b).sort()
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && a[k] === b[k])
+}
+
 export type E74ResponseMatch = Readonly<{ satisfied: boolean; reason: string }>
 
 /**
@@ -384,13 +428,18 @@ export function matchE74DataResponse(request: ParsedE74, response: ParsedE74): E
   if (!requested || response.documentName !== requested) return { satisfied: false, reason: 'response_type_differs_from_f503' }
   if (!response.documentId || response.documentId === request.documentId) return { satisfied: false, reason: 'response_reuses_request_document_id' }
   const requestIds = new Set(request.transactions.map(t => t.transactionId))
+  const used = new Set<ParsedE74Transaction>()
   for (const wanted of request.transactions) {
-    const hit = response.transactions.find(t =>
-      t.productTuple.join(':') === wanted.productTuple.join(':')
+    // One response transaction answers at most one requested series; area and
+    // party dimensions (LOC, NAD DDK/DDQ) must match independent of order.
+    const hit = response.transactions.find(t => !used.has(t)
+      && t.productTuple.join(':') === wanted.productTuple.join(':')
       && t.period === wanted.period
-      && JSON.stringify(t.gridAreas) === JSON.stringify(wanted.gridAreas))
+      && sameRecord(t.gridAreas, wanted.gridAreas)
+      && sameRecord(t.parties, wanted.parties))
     if (!hit) return { satisfied: false, reason: 'requested_series_missing' }
     if (requestIds.has(hit.transactionId)) return { satisfied: false, reason: 'response_reuses_request_transaction_id' }
+    used.add(hit)
   }
   return { satisfied: true, reason: 'ok' }
 }

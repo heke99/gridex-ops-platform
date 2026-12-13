@@ -32,7 +32,7 @@ function input(overrides: Partial<E74RequestInput> = {}): E74RequestInput {
     legalSenderEdielId: '12345', legalReceiverEdielId: '54321',
     transportSender: '12345', transportReceiver: '54321',
     interchangeReference: 'ICR1', messageReference: '1', documentId: 'V34-REQUEST',
-    createdAt: new Date('2026-12-10T09:30:00Z'), environment: 'test',
+    createdAt: new Date('2026-12-10T09:30:00Z'), now: new Date('2026-12-10T09:31:00Z'), environment: 'test',
     transactions: [s03Tx],
     ...overrides,
   }
@@ -72,7 +72,7 @@ describe('E74 build — header (U-F-062-1-*/E74, R-E31-*-006)', () => {
 })
 
 describe('E74 build — series segments against the synthetic recipes', () => {
-  it('S03 equals V34-WIRE-SYN-E74-S03 (field-rule SVK in SG5 NAD)', () => {
+  it('S03 follows V34-WIRE-SYN-E74-S03, with SG5 NAD SVK:260 per U-F-064-1-04/05 (recipe writes ::260)', () => {
     const built = buildE74Request(input())
     expect(body(built.businessSegments)).toBe(
       "IDE+24+V34-REQUEST-1'LOC+239+ZZQ:SVK:260'NAD+DDK+88001:SVK:260'NAD+DDQ+88002:SVK:260'"
@@ -81,7 +81,7 @@ describe('E74 build — series segments against the synthetic recipes', () => {
       + "CCI+++E02::260'CAV+E01::260'CCI+++E12::260'CAV+E17::260'")
   })
 
-  it('E31 final share equals V34-WIRE-SYN-E74-E31-SLUT', () => {
+  it('E31 final share follows V34-WIRE-SYN-E74-E31-SLUT, with SG5 NAD SVK:260 per U-F-064-1-04/05', () => {
     const built = buildE74Request(input({
       requestedType: 'E31', phase: 'E02',
       transactions: [{ ...s03Tx, product: 'L917', reason: 'E43' }],
@@ -94,13 +94,16 @@ describe('E74 build — series segments against the synthetic recipes', () => {
       + "CCI+++E02::260'CAV+E01::260'CCI+++E12::260'CAV+E17::260'")
   })
 
-  it('E31 exchange equals V34-WIRE-SYN-E74-E31-UTBYTE (232/233, E44, E02, E20)', () => {
+  it('E31 exchange equals V34-WIRE-SYN-E74-E31-UTBYTE in full, BPI 23-DEA-E31-T included', () => {
     const built = buildE74Request(input({
       requestedType: 'E31', phase: 'E02',
       transactions: [{ transactionId: 'V34-REQUEST-1', product: 'L120Q', reason: 'E44', gridAreaOut: 'ZZX', gridAreaIn: 'ZZY',
         installationType: 'E20', periodStart: NOV, periodEnd: NOV2 }],
     }))
-    expect(built.applicationReference).toBe('23-DDQ-E31-T')
+    expect(built.applicationReference).toBe('23-DEA-E31-T')
+    expect(parseE74(built.payload).applicationReference).toBe('23-DEA-E31-T')
+    expect(built.businessSegments[0]).toBe('BGM+E74::260+V34-REQUEST+9+AB')
+    expect(built.businessSegments[6]).toBe('NAD+DEA')
     expect(body(built.businessSegments)).toBe(
       "IDE+24+V34-REQUEST-1'LOC+232+ZZX:SVK:260'LOC+233+ZZY:SVK:260'"
       + "PIA+1+Z02:PC:SVK:260+U70:PT:SVK:260+Z07:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'"
@@ -188,6 +191,33 @@ describe('E74 build — rejections', () => {
   })
 })
 
+describe('E74 build — ids, date and period alignment', () => {
+  it.each(['DOC+9', 'DOC:1', 'DOC?', "DOC'X"])('rejects document id %s', id => {
+    expect(() => buildE74Request(input({ documentId: id }))).toThrow('utilts_e74_document_id_charset')
+  })
+  it.each(['T+1', 'T:1', 'T?1', "T'1"])('rejects transaction id %s', id => {
+    expect(() => buildE74Request(input({ transactions: [{ ...s03Tx, transactionId: id }] }))).toThrow('utilts_e74_transaction_id_charset')
+  })
+  it('rejects a future message date and a missing clock', () => {
+    expect(() => buildE74Request(input({ now: new Date('2026-12-10T09:29:00Z') }))).toThrow('utilts_e74_message_date_in_future')
+    expect(() => buildE74Request(input({ now: undefined as unknown as Date }))).toThrow('utilts_e74_now_required')
+  })
+  it('month class must be whole months', () => {
+    expect(() => buildE74Request(input({ transactions: [{ ...s03Tx, periodEnd: new Date('2026-11-15T23:00:00Z') }] }))).toThrow('utilts_e74_period_not_whole_month')
+    expect(() => buildE74Request(input({ transactions: [{ ...s03Tx, periodStart: new Date('2026-11-01T23:00:00Z') }] }))).toThrow('utilts_e74_period_not_whole_month')
+  })
+  it('quarter-hour class must lie on :00/:15/:30/:45', () => {
+    const tx: E74TransactionInput = { transactionId: 'T1', product: 'L120Q', reason: 'E44', gridAreaOut: 'ZZX', gridAreaIn: 'ZZY', installationType: 'E20', periodStart: NOV, periodEnd: new Date('2026-11-01T10:10:00Z') }
+    expect(() => buildE74Request(input({ requestedType: 'E31', phase: 'E02', transactions: [tx] }))).toThrow('utilts_e74_period_not_quarter_aligned')
+    expect(buildE74Request(input({ requestedType: 'E31', phase: 'E02', transactions: [{ ...tx, periodEnd: new Date('2026-11-01T10:15:00Z') }] })).applicationReference).toBe('23-DEA-E31-T')
+  })
+  it('non-exchange E31 keeps the sender role in BPI and 509', () => {
+    const built = buildE74Request(input({ requestedType: 'E31', phase: 'E02', transactions: [{ ...s03Tx, product: 'L917', reason: 'E43' }] }))
+    expect(built.applicationReference).toBe('23-DDQ-E31-S')
+    expect(built.businessSegments[6]).toBe('NAD+DDQ')
+  })
+})
+
 describe('E74 receive side (E36, 1a5, D1, Svk1)', () => {
   it('treats any inbound E74 to DDQ/DGI as wrong receiver, without data or ERR E14', () => {
     const { payload } = buildE74Request(input())
@@ -202,8 +232,8 @@ describe('E74 receive side (E36, 1a5, D1, Svk1)', () => {
 describe('E74 response correlation (V34-S-02, AGG-E74-RESPONSE, V43-REQ-G03)', () => {
   const request = parseE74(buildE74Request(input()).payload)
   const reply = (bgm: string, id: string, ide: string) => parseE74(
-    `UNB+UNOC:3+54321:ZZ+12345:ZZ+261211:1000+R2++23-DDQ-S03-S'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+${bgm}+${id}+9+AB'IDE+24+${ide}'LOC+239+ZZQ:SVK:260'`
-    + "PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'DTM+324:202611010000202612010000:719'UNT+6+1'UNZ+1+R2'")
+    `UNB+UNOC:3+54321:ZZ+12345:ZZ+261211:1000+R2++23-DDQ-S03-S'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+${bgm}+${id}+9+AB'IDE+24+${ide}'LOC+239+ZZQ:SVK:260'NAD+DDQ+88002:SVK:260'NAD+DDK+88001:SVK:260'`
+    + "PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'DTM+324:202611010000202612010000:719'UNT+8+1'UNZ+1+R2'")
 
   it('accepts a new S03 data message with new BGM/IDE for the requested series', () => {
     expect(matchE74DataResponse(request, reply('S03:SVK:260', 'NEW-DOC', 'NEW-IDE'))).toEqual({ satisfied: true, reason: 'ok' })
@@ -212,6 +242,22 @@ describe('E74 response correlation (V34-S-02, AGG-E74-RESPONSE, V43-REQ-G03)', (
   it('an APERAK or wrong type never answers the request', () => {
     expect(matchE74DataResponse(request, reply('E31::260', 'NEW-DOC', 'NEW-IDE')).satisfied).toBe(false)
     expect(matchE74DataResponse(request, { ...request, documentName: 'APERAK' }).satisfied).toBe(false)
+  })
+
+  it('requires NAD DDK/DDQ parties to match', () => {
+    const r = reply('S03:SVK:260', 'NEW-DOC', 'NEW-IDE')
+    // reply lists DDQ before DDK: key order must not matter
+    expect(matchE74DataResponse(request, r)).toEqual({ satisfied: true, reason: 'ok' })
+    expect(matchE74DataResponse(request, { ...r, transactions: [{ ...r.transactions[0], parties: { DDK: '88001', DDQ: '99999' } }] }).reason).toBe('requested_series_missing')
+    expect(matchE74DataResponse(request, { ...r, transactions: [{ ...r.transactions[0], parties: { DDK: '88001' } }] }).reason).toBe('requested_series_missing')
+  })
+
+  it('one response transaction cannot satisfy two requested series', () => {
+    const two = parseE74(buildE74Request(input({ transactions: [s03Tx, { ...s03Tx, transactionId: 'V34-REQUEST-2' }] })).payload)
+    const r = reply('S03:SVK:260', 'NEW-DOC', 'NEW-IDE')
+    const t = r.transactions[0]
+    expect(matchE74DataResponse(two, { ...r, transactions: [t] }).reason).toBe('requested_series_missing')
+    expect(matchE74DataResponse(two, { ...r, transactions: [t, { ...t, transactionId: 'NEW-IDE-2' }] }).satisfied).toBe(true)
   })
 
   it('reused request identities do not count as a data response', () => {
