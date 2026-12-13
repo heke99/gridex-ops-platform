@@ -1,5 +1,7 @@
 import {
+  AUTHORITATIVE_EDIEL_GUIDES,
   edielSendVersion,
+  prodatAssociationCodes,
   prodatInboundVersionRule,
   resolveAuthoritativeEdielGuide,
   resolveEdielGuideAcceptance,
@@ -134,4 +136,48 @@ export function selectRulebookVersion(input: {
  */
 export function prodatInboundVersionDecision(input: { version: string | null | undefined; referenceDate: string }): RegelResultat {
   return evaluateRule('PRODAT-VERSION-MOTTAG', { version: String(input.version ?? '').trim().toUpperCase() }, `${input.referenceDate}T12:00:00Z`)
+}
+
+/** UNB/S004 (YYMMDD eller CCYYMMDD) som ISO-datum: dagen då interchangen skickades, annars null.
+ * Ett sexsiffrigt datum (syntaxversion 3) läses som 20YY. */
+export function edifactInterchangeIsoDate(s004Date: string | null | undefined): string | null {
+  const value = String(s004Date ?? '').trim()
+  const match = /^(\d{2})?(\d{2})(\d{2})(\d{2})$/.exec(value)
+  if (!match) return null
+  const iso = `${match[1] ?? '20'}${match[2]}-${match[3]}-${match[4]}`
+  return Number.isFinite(Date.parse(`${iso}T00:00:00Z`)) && new Date(`${iso}T00:00:00Z`).toISOString().startsWith(iso) ? iso : null
+}
+
+/** Den tidigare fasta PRODAT-identiteten: registrets första associationskod (oförändrat beteende). */
+const prodatUnhUtanPeriod = () => `PRODAT:D:97A:UN:${prodatAssociationCodes()[0] ?? ''}`
+
+/**
+ * Om ett mottaget UNH/S009 (PRODAT:D:97A:UN:<version>) tas emot vid datumet enligt
+ * PRODAT-VERSION-MOTTAG (BD-01). I läge logg godtas också föregående periods versioner
+ * (regelns `versioner`); strikt avvisning gäller först när perioden är aktiv. Saknas datum
+ * eller period gäller den tidigare fasta kontrollen (första anvisningens version).
+ */
+export function prodatInboundUnhAccepted(unhType: readonly string[], referenceDate: string | null): boolean {
+  let versioner: readonly string[] | null = null
+  if (referenceDate) {
+    try { versioner = prodatInboundVersionRule(referenceDate).versioner } catch { versioner = null }
+  }
+  if (!versioner) return unhType.join(':') === prodatUnhUtanPeriod()
+  return unhType.length === 5 && unhType.slice(0, 4).join(':') === 'PRODAT:D:97A:UN' && versioner.includes(unhType[4])
+}
+
+/**
+ * Datumet som fältkraven läses vid för ett mottaget PRODAT: den mottagna versionens anvisning
+ * (UNH/S009) när den finns i registret, annars meddelandets datum. Inom övergångsfönstret får
+ * föregående versions meddelande därmed föregående anvisnings fältkrav. Utan datum, eller före första anvisningen: null
+ * (anroparens referensdatum gäller).
+ */
+export function prodatFieldRuleDate(unhVersion: string | null | undefined, referenceDate: string | null): string | null {
+  if (!referenceDate) return null
+  const guides = AUTHORITATIVE_EDIEL_GUIDES.filter((guide) => guide.family === 'PRODAT')
+  const guide = guides.find((g) => g.associationAssignedCode === String(unhVersion ?? '').trim().toUpperCase())
+  if (!guide) return guides.some((g) => g.effectiveFrom <= referenceDate) ? referenceDate : null
+  if (referenceDate < guide.effectiveFrom) return guide.effectiveFrom
+  if (guide.effectiveTo && referenceDate > guide.effectiveTo) return guide.effectiveTo
+  return referenceDate
 }
