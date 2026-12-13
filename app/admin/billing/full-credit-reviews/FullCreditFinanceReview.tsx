@@ -205,6 +205,12 @@ export default function FullCreditFinanceReview({ intentId }: { intentId: string
               </dl>
             </details>
           </div>
+          {view.review.environment === 'production' &&
+            (view.review.status === 'pending_finance_review' || view.review.decision.outcome === 'approved') ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                Utfärdande av helkredit för samlingsfakturor är ännu inte tillgängligt i produktion.
+              </p>
+            ) : null}
           {view.review.status === 'finance_decision_recorded' ? (
             <div role="status" className="space-y-2 rounded-lg border border-slate-200 p-4">
               <p className="font-semibold">Ekonomibeslut registrerat</p>
