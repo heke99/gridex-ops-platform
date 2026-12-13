@@ -91,7 +91,21 @@ const reviewedWhiteLabelReplayPinCurrent = reviewedCleanReplayPinCurrent.replace
 // Invert only the two customer-card regression steps (PR #1374 scripts) added to the
 // verify job, within the historical Git port. Restored bytes retain every earlier pin.
 const reviewedCustomerCardRegressionSteps = "      - run: npm run gridex:customer-card-tenant-ux-regression\n      - run: npm run gridex:customer-card-real-tenant-simplification-regression\n"
+// Invert only the owner-approved quality-release-gates timeout raise (50 -> 75 minutes,
+// 2026-12-13) within the historical Git port. Restored bytes retain every earlier pin.
+function reviewedQualityGatesTimeout75Workflow(bytes: Buffer) {
+  if (sha256(bytes) !== '5dc264cbbdc2ff1d0cc1b003abb0f1fa8d357747affcdf774057dfeaf3c735bf') return bytes
+  const source = bytes.toString('utf8')
+  const current = '  quality-release-gates:\n', raised = '    timeout-minutes: 75\n'
+  if (source.split(raised).length !== 2) throw Error('fixture_reviewed_quality_gates_timeout75_inverse_count')
+  const job = source.indexOf(current), at = source.indexOf(raised)
+  if (job < 0 || at < job || /\n  \S/.test(source.slice(job + current.length, at))) throw Error('fixture_reviewed_quality_gates_timeout75_inverse_scope')
+  const restored = Buffer.from(source.replace(raised, '    timeout-minutes: 50\n'))
+  if (sha256(restored) !== '4e30973af4718a516ad36dc310b83296bc9e2875a4a1360869c63514ab05f9b9') throw Error('fixture_reviewed_quality_gates_timeout75_inverse_digest_mismatch')
+  return restored
+}
 function reviewedCustomerCardRegressionWorkflow(bytes: Buffer) {
+  bytes = reviewedQualityGatesTimeout75Workflow(bytes)
   if (sha256(bytes) !== '4e30973af4718a516ad36dc310b83296bc9e2875a4a1360869c63514ab05f9b9') return bytes
   const source = bytes.toString('utf8')
   if (source.split(reviewedCustomerCardRegressionSteps).length !== 2) throw Error('fixture_reviewed_customer_card_steps_inverse_count')
