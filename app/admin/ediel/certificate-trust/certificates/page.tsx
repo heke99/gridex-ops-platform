@@ -51,15 +51,15 @@ function parseRunSummary(value: string | string[] | undefined) {
   return match ? { planned: Number(match[1]), submitted: Number(match[2]), failed: Number(match[3]) } : null
 }
 
-export default async function CertificateInventoryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const runSummary = parseRunSummary((await searchParams).run)
+export default async function CertificateInventoryPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
-  if (!guard.isPlatformAdmin) {
-    return <main className="p-6"><p>Endast plattformens superadmin har åtkomst till certifikat och CRL-källor.</p></main>
-  }
   if (!guard.companyId) {
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }
+  if (!guard.isPlatformAdmin) {
+    return <main className="p-6"><p>Endast plattformens superadmin har åtkomst till certifikat och CRL-källor.</p></main>
+  }
+  const runSummary = parseRunSummary((await searchParams)?.run)
   let data: CertificateInventory | null = null
   let proposals: PendingCrlSourceProposal[] | null = null
   try { data = await readCertificateInventory({ scope: { companyId: guard.companyId, isPlatformAdmin: guard.isPlatformAdmin } }) } catch { data = null }
