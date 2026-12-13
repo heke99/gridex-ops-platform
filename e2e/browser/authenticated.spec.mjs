@@ -43,10 +43,16 @@ test('staging user logs in and traverses dashboard, operations and customers', a
   // when its response carried a redirect that the page then followed.
   const abortedLoginActions = []
   let loginActionsSettled = false
+  // The aborted stream is reported when the request ends, which can be well after
+  // the page reached the redirect target; settle only once the login request ended.
+  let markLoginRequestDone
+  const loginRequestDone = new Promise((resolve) => { markLoginRequestDone = resolve })
+  page.on('requestfinished', (request) => { if (isLoginActionRequest(request, baseUrl)) markLoginRequestDone() })
   page.on('requestfailed', (request) => {
     if (isAbortedRscPrefetch(request, baseUrl)) ignoredRequests.push(ignoredRequestEvidence(request))
     else if (!loginActionsSettled && isLoginActionRequest(request, baseUrl) && request.failure()?.errorText === ABORTED_ERROR_TEXT) abortedLoginActions.push(ignoredRequestEvidence(request))
     else browserFailures.push('request_failed')
+    if (isLoginActionRequest(request, baseUrl)) markLoginRequestDone()
   })
 
   await page.goto('/login')
@@ -68,6 +74,11 @@ test('staging user logs in and traverses dashboard, operations and customers', a
   const loginTarget = new URL(loginRedirect.split(';')[0], baseUrl)
   expect(loginTarget.pathname.startsWith('/login'), 'login server action redirected back to /login').toBe(false)
   await page.waitForURL((url) => url.pathname === loginTarget.pathname, { timeout: 30_000 })
+  let loginRequestTimer
+  await Promise.race([
+    loginRequestDone,
+    new Promise((_, reject) => { loginRequestTimer = setTimeout(() => reject(new Error('login server action request did not end within 30s')), 30_000) }),
+  ]).finally(() => clearTimeout(loginRequestTimer))
   expect(abortedLoginActions.length, 'at most one aborted login server action').toBeLessThanOrEqual(1)
   ignoredRequests.push(...abortedLoginActions.map((evidence) => ({ ...evidence, accepted_because: 'redirect_followed' })))
   // A login action abort reported after this point is an ordinary failure.
