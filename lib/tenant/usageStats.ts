@@ -1,3 +1,4 @@
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { getActiveCustomerCounts } from '@/lib/analytics/customerPortfolio'
 import { excludeSystemAccounts } from '@/lib/auth/systemAccounts'
 import { unstable_cache } from 'next/cache'
@@ -78,9 +79,7 @@ async function safeCount(table: string, filters: Array<{ column: string; value: 
 async function countMemberships(companyId: string, activeOnly = false): Promise<number | null> {
   // Keep the response body for missing-schema errors; a HEAD response can omit it.
   let query = excludeSystemAccounts(
-    supabaseService.from('company_memberships')
-      .select('id', { count: 'exact' })
-      .eq('company_id', companyId)
+    tenantSelect(companyId, 'company_memberships', 'id', { count: 'exact' })
       .limit(1)
   )
   if (activeOnly) query = query.eq('status', 'active')

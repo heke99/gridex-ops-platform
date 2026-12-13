@@ -1,3 +1,4 @@
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
 import { systemAccountIdInList, withoutSystemAccounts } from '@/lib/auth/systemAccounts'
 import { mapWithConcurrency } from '@/lib/performance/mapWithConcurrency'
@@ -320,10 +321,7 @@ async function safeCount(table: string, filters: CountFilter[] = []): Promise<nu
 
 async function countPendingCompanyInvitations(companyId: string): Promise<number | 'Ej tillgängligt'> {
   try {
-    const { count, error } = await supabaseService
-      .from('company_invitations')
-      .select('id', { count: 'exact', head: true })
-      .eq('company_id', companyId)
+    const { count, error } = await tenantSelect(companyId, 'company_invitations', 'id', { count: 'exact', head: true })
       .eq('status', 'pending')
       .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
 
