@@ -30,7 +30,7 @@ vi.mock('@/lib/supabase/service', () => ({
         // Native: WHERE job.id = p_job_id AND job.beneficiary_company_id = p_beneficiary_company_id.
         const job = io.jobs.find(row => row.jobId === args.p_job_id && row.beneficiaryCompanyId === args.p_beneficiary_company_id)
         if (!job) return { data: null, error: { code: '42501', message: 'ediel_export_forbidden' } }
-        return { data: { jobId: job.jobId, status: job.status, page: job.page }, error: null }
+        return { data: { jobId: job.jobId, status: job.status, page: job.page, beneficiaryCompanyId: job.beneficiaryCompanyId, actorUserId: args.p_actor_user_id }, error: null }
       }
       if (name === 'ediel_queue_beneficiary_export_v1') {
         // Native: the current grant must be issued to p_beneficiary_company_id for this series and version.

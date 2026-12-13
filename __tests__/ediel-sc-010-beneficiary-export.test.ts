@@ -87,7 +87,7 @@ describe('SC010 reachable internal beneficiary export consumer', () => {
   })
 
   it('authenticates every result read and rejects an old result alongside a current RPC denial', async () => {
-    ports.rpc.mockResolvedValueOnce({ data: { jobId: job, status: 'queued', page: null }, error: null })
+    ports.rpc.mockResolvedValueOnce({ data: { jobId: job, status: 'queued', page: null, beneficiaryCompanyId: company, actorUserId: actor }, error: null })
       .mockResolvedValueOnce({ data: { jobId: job, status: 'completed', page: { rows: [{ quantity: '17.250' }] } }, error: new Error('ediel_grant_not_current') })
     expect((await readModule.GET(read(), { params: Promise.resolve({ jobId: job }) })).status).toBe(200)
     const response = await readModule.GET(read(), { params: Promise.resolve({ jobId: job }) })
