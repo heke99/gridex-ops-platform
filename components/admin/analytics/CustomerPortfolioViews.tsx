@@ -151,7 +151,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function SmallTable({ headers, rows, empty }: { headers: string[]; rows: Array<Array<string>>; empty: string }) {
+function SmallTable({ headers, rows, empty, unavailable }: { headers: string[]; rows: Array<Array<string>>; empty: string; unavailable?: boolean }) {
+  if (unavailable) return <p role="status" className="text-sm font-semibold text-amber-900">Underlaget kunde inte läsas. Försök igen.</p>
   if (rows.length === 0) return <p className="text-sm font-semibold text-slate-600">{empty}</p>
   return (
     <div className="overflow-x-auto">
@@ -182,6 +183,7 @@ export function PortfolioInsightsPanel({ insights }: { insights: PortfolioInsigh
           headers={['Kund', 'Omfattning', 'Giltig till', 'Dagar kvar']}
           rows={insights.expiringPoa.map((row) => [row.customerName ?? 'Okänd kund', row.scope ?? '–', row.validTo, formatNumber(row.daysLeft)])}
           empty="Inga giltiga fullmakter löper ut de närmaste 30 dagarna."
+          unavailable={insights.unavailable?.includes('expiringPoa')}
         />
       </Section>
       <Section title="Varför kunder lämnar (12 mån)">
@@ -189,6 +191,7 @@ export function PortfolioInsightsPanel({ insights }: { insights: PortfolioInsigh
           headers={['Orsak', 'Kunder']}
           rows={reasons.map(([reason, count]) => [churnReasonLabel(reason), formatNumber(count)])}
           empty="Inga kunder har lämnat under perioden."
+          unavailable={insights.unavailable?.includes('churnReasons')}
         />
       </Section>
       <Section title="Elområden">
@@ -196,6 +199,7 @@ export function PortfolioInsightsPanel({ insights }: { insights: PortfolioInsigh
           headers={['Elområde', 'Aktiva kunder', 'Anläggningar', 'Prognos 12 mån']}
           rows={insights.zones.map((row) => [zoneLabel(row.zone), formatNumber(row.activeCustomers), formatNumber(row.meteringPoints), formatMwh(row.forecast12mKwh)])}
           empty="Inga aktiva anläggningar."
+          unavailable={insights.unavailable?.includes('zones')}
         />
       </Section>
       <Section title="Prognos mot utfall">
@@ -208,6 +212,7 @@ export function PortfolioInsightsPanel({ insights }: { insights: PortfolioInsigh
             row.diffPercent === null ? '–' : `${row.diffPercent > 0 ? '+' : ''}${row.diffPercent.toLocaleString('sv-SE', { maximumFractionDigits: 1 })} %`,
           ])}
           empty="Ingen sparad prognos att jämföra med ännu. Den nattliga körningen sparar prognosen vid varje månadsstart."
+          unavailable={insights.unavailable?.includes('accuracy')}
         />
       </Section>
       <div className="xl:col-span-2">
@@ -216,6 +221,7 @@ export function PortfolioInsightsPanel({ insights }: { insights: PortfolioInsigh
             headers={['Startmånad', 'Kunder', 'Efter 1 mån', '3 mån', '6 mån', '12 mån']}
             rows={[...insights.cohorts].reverse().map((row) => [row.cohortMonth.slice(0, 7), formatNumber(row.customers), formatPercent(row.retained1m), formatPercent(row.retained3m), formatPercent(row.retained6m), formatPercent(row.retained12m)])}
             empty="Inga nya kunder de senaste 12 månaderna."
+            unavailable={insights.unavailable?.includes('cohorts')}
           />
         </Section>
       </div>

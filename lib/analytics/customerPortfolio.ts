@@ -1,6 +1,7 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { asNumber, buildCsv, monthStart } from '@/lib/analytics/utils'
 import { supabaseService } from '@/lib/supabase/service'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
 // "Kundportfölj": customer counts, churn and forward consumption per tenant.
 // All figures come from security-checked RPCs; tenant and white-label access is
@@ -115,7 +116,7 @@ export function mapForecastRow(row: Record<string, unknown>): PortfolioForecastM
 // selections share the same month-start anchor in overview, detail and exports.
 function portfolioAsOf(month: string): string {
   const selectedMonth = monthStart(month)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = currentStockholmCalendarDate()
   return selectedMonth === `${today.slice(0, 7)}-01` ? today : selectedMonth
 }
 
@@ -197,7 +198,7 @@ export async function getActiveCustomerCounts(companyIds: string[], at?: string)
   if (companyIds.length === 0) return result
   const { data, error } = await supabaseService.rpc('gridex_customer_portfolio_active_counts', {
     p_company_ids: companyIds,
-    p_at: at ?? new Date().toISOString().slice(0, 10),
+    p_at: at ?? currentStockholmCalendarDate(),
   })
   if (error) throw error
   for (const row of (data ?? []) as Record<string, unknown>[]) {
@@ -215,15 +216,26 @@ export type CohortRow = { cohortMonth: string; customers: number; retained1m: nu
 export type BiddingZoneRow = { zone: string; activeCustomers: number; meteringPoints: number; forecast12mKwh: number }
 export type ExpiringPoaRow = { id: string; customerId: string | null; customerName: string | null; scope: string | null; validTo: string; daysLeft: number }
 
+type PortfolioInsightKey = 'churnReasons' | 'accuracy' | 'cohorts' | 'zones' | 'expiringPoa'
+
 export type PortfolioInsights = {
   churnReasons: ChurnReasonRow[]
   accuracy: ForecastAccuracyRow[]
   cohorts: CohortRow[]
   zones: BiddingZoneRow[]
   expiringPoa: ExpiringPoaRow[]
+  unavailable?: readonly PortfolioInsightKey[]
 }
 
 const nullableNumber = (value: unknown) => (value === null || value === undefined ? null : asNumber(value))
+
+async function readPortfolioInsight(request: PromiseLike<{ data: unknown; error: { code: string } | null }>) {
+  const { data, error } = await request
+  // PostgreSQL statement cancellation is local to an optional card. Other
+  // failures, especially a refused read, keep the established error behavior.
+  if (error && error.code !== '57014') throw error
+  return !error && Array.isArray(data) ? data as Record<string, unknown>[] : null
+}
 
 export async function getCustomerPortfolioInsights(companyId: string, from: string, to: string): Promise<PortfolioInsights> {
   const supabase = await createSupabaseServerClient()
@@ -234,19 +246,20 @@ export async function getCustomerPortfolioInsights(companyId: string, from: stri
     supabase.rpc('gridex_customer_portfolio_cohorts_at', { p_company_id: companyId, p_as_of: asOf, p_months: 12 }),
     supabase.rpc('gridex_customer_portfolio_bidding_zones', { p_company_id: companyId, p_as_of: asOf }),
     supabase.rpc('gridex_customer_portfolio_expiring_poa', { p_company_id: companyId, p_days: 30 }),
-  ])
-  for (const response of [churn, accuracy, cohorts, zones, poa]) if (response.error) throw response.error
-  const rows = (value: unknown) => (value ?? []) as Record<string, unknown>[]
+  ].map(readPortfolioInsight))
+  const sources = { churnReasons: churn, accuracy, cohorts, zones, expiringPoa: poa }
+  const unavailable = (Object.keys(sources) as PortfolioInsightKey[]).filter((key) => sources[key] === null)
   return {
-    churnReasons: rows(churn.data).map((row) => ({ month: String(row.month).slice(0, 10), reason: String(row.reason ?? 'unknown'), customers: asNumber(row.customers) })),
-    accuracy: rows(accuracy.data).map((row) => ({
+    ...(unavailable.length > 0 ? { unavailable } : {}),
+    churnReasons: (churn ?? []).map((row) => ({ month: String(row.month).slice(0, 10), reason: String(row.reason ?? 'unknown'), customers: asNumber(row.customers) })),
+    accuracy: (accuracy ?? []).map((row) => ({
       month: String(row.month).slice(0, 10),
       forecastKwh: nullableNumber(row.forecast_kwh),
       actualKwh: nullableNumber(row.actual_kwh),
       diffKwh: nullableNumber(row.diff_kwh),
       diffPercent: nullableNumber(row.diff_percent),
     })),
-    cohorts: rows(cohorts.data).map((row) => ({
+    cohorts: (cohorts ?? []).map((row) => ({
       cohortMonth: String(row.cohort_month).slice(0, 10),
       customers: asNumber(row.customers),
       retained1m: nullableNumber(row.retained_1m),
@@ -254,13 +267,13 @@ export async function getCustomerPortfolioInsights(companyId: string, from: stri
       retained6m: nullableNumber(row.retained_6m),
       retained12m: nullableNumber(row.retained_12m),
     })),
-    zones: rows(zones.data).map((row) => ({
+    zones: (zones ?? []).map((row) => ({
       zone: String(row.bidding_zone_code ?? 'UNKNOWN'),
       activeCustomers: asNumber(row.active_customers),
       meteringPoints: asNumber(row.metering_points),
       forecast12mKwh: asNumber(row.forecast_12m_kwh),
     })),
-    expiringPoa: rows(poa.data).map((row) => ({
+    expiringPoa: (poa ?? []).map((row) => ({
       id: String(row.power_of_attorney_id),
       customerId: (row.customer_id as string | null) ?? null,
       customerName: (row.customer_name as string | null) ?? null,

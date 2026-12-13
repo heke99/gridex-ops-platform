@@ -29,7 +29,7 @@ describe('portfolio forecast calendar consistency', () => {
     expect(portfolioMonthsCsv(detail.months, detail.forecastMonths)).toContain('prognos;2026-09-01;')
   })
 
-  it('passes today UTC for current-month forecast eligibility in overview and detail', async () => {
+  it('passes today in Stockholm for current-month forecast eligibility in overview and detail', async () => {
     await getWhiteLabelPortfolioOverview('platform', '2026-10-01')
     await getCustomerPortfolio('company', '2025-11-01', '2026-10-01')
     expect(transport.rpc).toHaveBeenCalledWith('gridex_whitelabel_portfolio_overview', { p_white_label_platform_id: 'platform', p_month: '2026-10-13' }, { count: 'exact' })
@@ -46,4 +46,18 @@ describe('portfolio forecast calendar consistency', () => {
     transport.rpc.mockImplementation(async () => ({ data: null, error: { code: '42501', message: 'Denied' } }))
     await expect(getCustomerPortfolio('foreign-company', '2025-10-01', '2026-09-01')).rejects.toMatchObject({ code: '42501' })
   })
+})
+
+it('uses the Swedish business date after midnight across a month boundary', async () => {
+  vi.setSystemTime(new Date('2026-09-30T22:30:00Z'))
+  await getCustomerPortfolioInsights('company', '2025-11-01', '2026-09-01')
+  expect(transport.rpc).toHaveBeenCalledWith('gridex_customer_portfolio_bidding_zones', { p_company_id: 'company', p_as_of: '2026-09-01' })
+})
+
+it('marks a timed-out optional insight and keeps successful data', async () => {
+  transport.rpc.mockImplementation(async (name: string) => name.endsWith('bidding_zones')
+    ? { data: null, error: { code: '57014' } }
+    : { data: [{ customers: 12, reason: 'move', month: '2026-10-01' }], error: null })
+  const insights = await getCustomerPortfolioInsights('company', '2025-11-01', '2026-10-01')
+  expect(insights).toMatchObject({ unavailable: ['zones'], zones: [], churnReasons: [{ customers: 12 }] })
 })
