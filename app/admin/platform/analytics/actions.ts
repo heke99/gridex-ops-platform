@@ -8,7 +8,7 @@ import { listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { buildCompanyMonthlyMetrics, hasCustomerAnalyticsData } from '@/lib/analytics/monthlyMetricsBuilder'
 import { scanCompanyDataQuality } from '@/lib/analytics/dataQuality'
-import { supabaseService } from '@/lib/supabase/service'
+import { confirmedForecastProgress, type ForecastProgress } from '@/lib/analytics/forecastProgress'
 import { createForecastRun, ForecastRunSkippedError, generateForecastRunItems, runCompanyForecast } from '@/lib/forecasting/forecastRuns'
 import { monthStart } from '@/lib/analytics/utils'
 
@@ -192,36 +192,6 @@ export async function runPlatformForecastAction(): Promise<void> {
   const receipt = await runPlatformForecastReceiptAction()
   if (receipt.status !== 'completed' && receipt.status !== 'skipped') {
     throw new Error(`Plattformsprognosen kunde inte slutföras för alla bolag. Körnings-ID ${receipt.operationId}`)
-  }
-}
-
-type ForecastProgress = {
-  forecastRunId: string
-  lastConfirmedPhase: 'run_created' | 'items_persisted' | 'forecast_completed'
-  persistedItems?: number
-}
-
-// An acknowledged run can be completed even when the subsequent metrics build failed.
-// Read only that run after errors. Its state never proves the entire step succeeded.
-async function confirmedForecastProgress(companyId: string, forecastRunId: string): Promise<ForecastProgress> {
-  const created: ForecastProgress = { forecastRunId, lastConfirmedPhase: 'run_created' }
-  try {
-    const { data, error } = await supabaseService.from('forecast_runs')
-      .select('id,status,forecast_run_items(count)')
-      .eq('company_id', companyId)
-      .eq('id', forecastRunId)
-      .eq('forecast_run_items.company_id', companyId)
-      .maybeSingle()
-    if (error || data?.id !== forecastRunId) return created
-    const count = data.forecast_run_items?.[0]?.count
-    const persistedItems = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined
-    return {
-      forecastRunId,
-      persistedItems,
-      lastConfirmedPhase: data.status === 'completed' ? 'forecast_completed' : persistedItems ? 'items_persisted' : 'run_created',
-    }
-  } catch {
-    return created
   }
 }
 

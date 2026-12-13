@@ -27,6 +27,7 @@ const io = vi.hoisted(()=>({
   forecastWrites:[] as Array<Record<string,unknown>>,
   usage:[] as Array<Record<string,unknown>>,
 }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/lib/analytics/platformOverview',()=>({readPlatformOverview:io.overview}))
 vi.mock('next/cache', async original => ({ ...await original<typeof import('next/cache')>(), revalidatePath: io.revalidate }))
 vi.mock('@/lib/admin/guards',()=>({
