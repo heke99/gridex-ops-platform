@@ -1,7 +1,7 @@
 // ediel-defect: steg 8 (UTILTS-runtime-budget per inkommande E30/E66-anrop, mätt med räknare)
 // Ratchet: the number of full UTILTS runtime evaluations one inbound E30/E66
 // invocation performs. The counts may only go down; the target is one.
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -223,10 +223,10 @@ describe('steg 8: UTILTS runtime evaluations per inbound invocation (ratchet)', 
 const PRODUCTION_CALL_SITES = { 'lib/ediel/flows': 2, 'lib/ediel/core': 3 } as const
 function callSites(directory: string): number {
   let total = 0
-  for (const entry of readdirSync(directory)) {
-    const path = join(directory, entry)
-    if (statSync(path).isDirectory()) { total += callSites(path); continue }
-    if (!/\.tsx?$/.test(entry) || /\.test\.tsx?$/.test(entry)) continue
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name)
+    if (entry.isDirectory()) { total += callSites(path); continue }
+    if (!entry.isFile() || !/\.tsx?$/.test(entry.name) || /\.test\.tsx?$/.test(entry.name)) continue
     const source = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
     total += source.match(/\brunUtiltsRuntimeForMessage\(/g)?.length ?? 0
   }
