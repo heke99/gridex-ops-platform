@@ -3,6 +3,7 @@ import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {UtiltsValidationIssue} from '@/lib/ediel/utiltsEngine.part-1'
 import {canonicalUtiltsTransactions} from './canonicalObservationScope'
 import {utiltsE30StandardEnergyUnit,utiltsPhysicalQuantityUnit} from './quantityUnitScope'
+import {utiltsMonetaryCodeGuideViolations} from './monetaryCodeGuide'
 
 export type UtiltsDecimalGuideViolation={code:string;field:string;description:string;transactionId:string|null;missing:boolean;occurrence:{segmentIndex:number;elementIndex:number;componentIndex:number}}
 function decimals(value:string,una:EdifactServiceStringAdvice):number|null {
@@ -39,7 +40,7 @@ export function utiltsDecimalGuideViolations(segments:readonly EdifactTokenizedS
 
 export function utiltsDecimalGuideIssues(raw:string):UtiltsValidationIssue[] {
   const wire=tokenizeEdifact(raw)
-  return utiltsDecimalGuideViolations(wire.segments,wire.una).map(issue=>({severity:'error',kind:'application',code:issue.code,title:'Felaktigt numeriskt fält',description:issue.description,
+  return [...utiltsDecimalGuideViolations(wire.segments,wire.una),...utiltsMonetaryCodeGuideViolations(wire.segments,wire.una)].map(issue=>({severity:'error',kind:'application',code:issue.code,title:issue.code==='UTILTS_MONETARY_CODE_INVALID' ? 'Fel kod eller valuta för belopp/pris' : 'Felaktigt numeriskt fält',description:issue.description,
     aperakErcCode:issue.missing ? '41' : '42',aperakFieldCode:issue.field,aperakText:issue.missing ? 'MANDATORY FIELD MISSING' : 'INCORRECT DATA',
     aperakInvalidOccurrence:issue.occurrence,
     referenceQualifier:issue.transactionId ? 'ACW' : null,referenceNumber:issue.transactionId,lineItemReference:issue.transactionId}))

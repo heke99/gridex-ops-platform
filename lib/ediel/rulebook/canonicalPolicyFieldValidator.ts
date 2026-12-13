@@ -12,6 +12,7 @@ import {projectProdatApplicationObjects,type ProdatApplicationObjectValidation} 
 import {validateCanonicalAckGuide} from './ackGuidePolicy'
 import {validateEdifactHeaderGuide} from './edifactHeaderGuide'
 import {utiltsDecimalGuideViolations} from '@/lib/ediel/utilts/quantityPrecision'
+import {utiltsMonetaryCodeGuideViolations} from '@/lib/ediel/utilts/monetaryCodeGuide'
 import {evaluateUtiltsFieldMatrix} from '@/lib/ediel/utilts/fieldMatrixProjection'
 import {hasOutboundUtiltsEnergyTimestamp} from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { resolveUtiltsFieldConditions } from '@/lib/ediel/utilts/fieldMatrixConditions'
@@ -212,8 +213,8 @@ export function validateCanonicalPolicyFields(input: {
       issues.push(...validateEdifactHeaderGuide({ direction: input.policy.direction as 'inbound' | 'outbound',
         rawPayload: input.rawPayload, rawSegments: input.rawSegments, una: input.una }))
       const wire = tokenizeEdifact(rawPayload)
-      issues.push(...utiltsDecimalGuideViolations(wire.segments, wire.una).map(violation => ({
-        severity: 'error' as const, code: violation.code, title: 'Felaktigt numeriskt fält',
+      issues.push(...[...utiltsDecimalGuideViolations(wire.segments, wire.una), ...utiltsMonetaryCodeGuideViolations(wire.segments, wire.una)].map(violation => ({
+        severity: 'error' as const, code: violation.code, title: violation.code === 'UTILTS_MONETARY_CODE_INVALID' ? 'Fel kod eller valuta för belopp/pris' : 'Felaktigt numeriskt fält',
         description: violation.description, fieldPath: violation.field, blocking: true,
       })))
       // This projection owns only its qualified R/X slice. Dedicated header,
@@ -297,7 +298,7 @@ export function validateCanonicalPolicyFields(input: {
   if(input.policy.family==='UTILTS' && input.scope!=='dependent_only' && input.rawSegments?.length) {
     const una=input.una ?? DEFAULT_UNA
     const wire=tokenizeEdifact(serializeUna(una)+input.rawSegments.join(una.segmentTerminator)+una.segmentTerminator)
-    issues.push(...utiltsDecimalGuideViolations(wire.segments,wire.una).map(violation=>({severity:'error' as const,code:violation.code,title:'Felaktigt numeriskt fält',description:violation.description,fieldPath:violation.field,blocking:true})))
+    issues.push(...[...utiltsDecimalGuideViolations(wire.segments,wire.una),...utiltsMonetaryCodeGuideViolations(wire.segments,wire.una)].map(violation=>({severity:'error' as const,code:violation.code,title:violation.code==='UTILTS_MONETARY_CODE_INVALID'?'Fel kod eller valuta för belopp/pris':'Felaktigt numeriskt fält',description:violation.description,fieldPath:violation.field,blocking:true})))
   }
   if (input.policy.family !== 'PRODAT') return issues
   if(input.scope!=='dependent_only'&&rules.some(rule=>rule.fieldNumber==='223'))issues.push(...evaluateProdatTransactionReason({...matrixInput,rawSegments:input.rawSegments??[]}).issues)
