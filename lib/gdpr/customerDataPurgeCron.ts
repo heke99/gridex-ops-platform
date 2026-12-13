@@ -19,8 +19,15 @@
 // per kategori. Jobbet anropar igen medan databasen svarar more_remaining, högst
 // maxBatchesPerCompany gånger per bolag och inom en gemensam tidsbudget. Det som
 // återstår tas nästa körning. Loggarna innehåller endast summerade antal.
+// Fullständighet (20261214800000): kön döljer rader som nått försökstaket och rader
+// som en annan arbetare har lease på, så "inga fel i körningen" bevisar inte att
+// filerna är borta. Efter filjobbet räknar databasen bolagets kvarvarande filrader
+// (pending/failed/deleting). Bolaget är 'complete' endast när antalet är 0; rader
+// som nått taket eller står i 'deleting' utan lease → 'failed' (kräver operatör);
+// lease hos annan arbetare eller ej hunna rader → 'work_remaining'. Samma räkning
+// görs i dry-run (ren läsning), där köade filer alltså ger 'work_remaining'.
 import type { Rpc, PurgeStorage, FileDeletionResult } from '@/lib/gdpr/customerDataFileDeletionJob'
-import { runCustomerDataFileDeletionJob } from '@/lib/gdpr/customerDataFileDeletionJob'
+import { CUSTOMER_DATA_FILE_MAX_ATTEMPTS, runCustomerDataFileDeletionJob } from '@/lib/gdpr/customerDataFileDeletionJob'
 
 export const CUSTOMER_DATA_PURGE_CATEGORIES = [
   'customer_monthly_metrics',
@@ -66,8 +73,29 @@ export type CompanyPurgeOutcome = {
   ok: boolean
   status: 'complete' | 'work_remaining' | 'check_unavailable' | 'failed'
   purge?: { mode: string; summary: unknown; batches: number; complete: boolean; stoppedBy?: 'max_batches' | 'time_budget' }
-  files?: { total: number; byDecision: Record<string, number>; recheckUnavailable: number }
+  files?: {
+    total: number
+    byDecision: Record<string, number>
+    recheckUnavailable: number
+    claimedByOtherWorker: number
+    outstanding: OutstandingFiles
+  }
   errorCode?: string
+}
+
+// Kvarvarande filrader för ett bolag (endast antal).
+export type OutstandingFiles = { total: number; exhausted: number; leased: number; stalled: number }
+
+async function readOutstandingFiles(rpc: Rpc, companyId: string): Promise<OutstandingFiles> {
+  const r = await rpc<Record<string, unknown>>('gridex_customer_data_purge_file_outstanding_v1', {
+    p_company_id: companyId, p_max_attempts: CUSTOMER_DATA_FILE_MAX_ATTEMPTS,
+  })
+  const counts = [r.data?.outstanding, r.data?.exhausted, r.data?.leased, r.data?.stalled]
+  if (r.error || !counts.every(n => Number.isInteger(n) && (n as number) >= 0)) {
+    throw new Error('customer_data_purge_outstanding_unavailable')
+  }
+  const [total, exhausted, leased, stalled] = counts as number[]
+  return { total, exhausted, leased, stalled }
 }
 
 function errorCodeOf(error: unknown, fallback: string): string {
@@ -158,13 +186,17 @@ export async function runCustomerDataPurgeForCompanies(input: {
       })
       const byDecision: Record<string, number> = {}
       let recheckUnavailable = 0
+      let claimedByOtherWorker = 0
       for (const file of files) {
         byDecision[file.decision] = (byDecision[file.decision] ?? 0) + 1
         if (file.decision === 'blocked' && file.reasonCodes.includes('recheck_unavailable')) recheckUnavailable += 1
+        if (file.decision === 'blocked' && file.reasonCodes.includes('claimed_by_other_worker')) claimedByOtherWorker += 1
       }
-      const status = byDecision.failed ? 'failed'
+      // Läses efter filjobbet: det som återstår i databasen, inklusive rader kön döljer.
+      const outstanding = await readOutstandingFiles(input.rpc, companyId)
+      const status = byDecision.failed || outstanding.exhausted > 0 || outstanding.stalled > 0 ? 'failed'
         : recheckUnavailable > 0 ? 'check_unavailable'
-          : more ? 'work_remaining' : 'complete'
+          : more || claimedByOtherWorker > 0 || outstanding.total > 0 ? 'work_remaining' : 'complete'
       const outcome: CompanyPurgeOutcome = {
         companyId,
         ok: status === 'complete',
@@ -176,7 +208,7 @@ export async function runCustomerDataPurgeForCompanies(input: {
           complete: !more,
           ...(stoppedBy ? { stoppedBy } : {}),
         },
-        files: { total: files.length, byDecision, recheckUnavailable },
+        files: { total: files.length, byDecision, recheckUnavailable, claimedByOtherWorker, outstanding },
       }
       outcomes.push(outcome)
       log('company_completed', {

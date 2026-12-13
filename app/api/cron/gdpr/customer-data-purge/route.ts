@@ -52,7 +52,8 @@ async function run(request: NextRequest) {
     })
     const ok = companies.every(company => company.ok)
     const failed = companies.filter(company => company.status === 'failed' || company.status === 'check_unavailable').length
-    const incomplete = companies.filter(company => company.status === 'work_remaining' || company.purge?.complete === false).length
+    // Varje bolag räknas i högst en grupp: 'failed'/'check_unavailable' går före ofullständigt.
+    const incomplete = companies.filter(company => company.status === 'work_remaining').length
     const unavailableChecks = companies.reduce((total, company) => total + (company.files?.recheckUnavailable ?? 0), 0)
     log('finished', {
       runId, ok, dryRun: config.dryRun, companyCount: companies.length,
