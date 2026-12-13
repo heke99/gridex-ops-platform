@@ -2083,7 +2083,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     // PR #1455 head 922744da3 over 88f2eaa0: 20261214200000 and 20261214600000 only replace four function bodies
     // (two ediel_read_* readers return the row's company scope; CRL source decide/proposals require a platform
     // superadmin), outside the writer closure (259/2ae0dd78, its function ACLs and CONTRL unchanged); no ACL changes.
-    // Its writer preimage awaits its own producer receipt (unset).
+    // Its writer preimage 5e2330fe is the receipt of DB01 run 49129862991, job 151130179900 (PASS guard qualification).
     s14ChangedCount: 4,
     s14ChangedKinds: ['FUNCTION'],
     s14ChangedList: [
@@ -2103,7 +2103,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s14WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
       canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: null } },
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s14WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
