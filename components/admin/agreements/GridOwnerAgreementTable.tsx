@@ -1,10 +1,11 @@
 import { archiveGridOwnerAgreementAction } from '@/app/admin/agreements/grid-owners/actions'
-import type { GridOwnerAccessAgreementRow } from '@/lib/routes/gridOwnerAgreements'
+import { isAgreementActiveForDate, type GridOwnerAccessAgreementRow } from '@/lib/routes/gridOwnerAgreements'
 
 type Lookup = Record<string, string>
 
 type Props = {
   agreements: GridOwnerAccessAgreementRow[]
+  atDate: string
   companyById: Lookup
   gridOwnerById: Lookup
   routeById: Lookup
@@ -22,7 +23,26 @@ function statusTone(status: string) {
   return 'border-slate-200 bg-slate-50 text-slate-700'
 }
 
-export default function GridOwnerAgreementTable({ agreements, companyById, gridOwnerById, routeById }: Props) {
+function displayedStatus(agreement: GridOwnerAccessAgreementRow, atDate: string) {
+  if (agreement.status !== 'active' || isAgreementActiveForDate(agreement, atDate)) {
+    return { label: agreement.status, tone: statusTone(agreement.status) }
+  }
+  if (agreement.valid_from && agreement.valid_from > atDate) {
+    return { label: 'Gäller senare', tone: statusTone('draft') }
+  }
+  return { label: 'Giltighetstiden har gått ut', tone: statusTone('expired') }
+}
+
+function AgreementStatusBadge({ agreement, atDate }: { agreement: GridOwnerAccessAgreementRow; atDate: string }) {
+  const status = displayedStatus(agreement, atDate)
+  return (
+    <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${status.tone}`}>
+      {status.label}
+    </span>
+  )
+}
+
+export default function GridOwnerAgreementTable({ agreements, atDate, companyById, gridOwnerById, routeById }: Props) {
   if (agreements.length === 0) {
     return (
       <div className="rounded-3xl border border-dashed border-emerald-200 bg-white p-8 text-center text-sm text-slate-700">
@@ -62,9 +82,7 @@ export default function GridOwnerAgreementTable({ agreements, companyById, gridO
                   <div className="mt-1 text-xs text-slate-500">{agreement.agreement_type}</div>
                 </td>
                 <td className="px-4 py-4">
-                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${statusTone(String(agreement.status))}`}>
-                    {agreement.status}
-                  </span>
+                  <AgreementStatusBadge agreement={agreement} atDate={atDate} />
                 </td>
                 <td className="px-4 py-4 text-slate-700">
                   <div>{agreement.agreement_reference ?? 'Saknas'}</div>
