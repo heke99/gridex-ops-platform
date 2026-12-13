@@ -6,8 +6,10 @@ import {
   safeUrlOrigin,
   writeEvidence,
 } from './helpers/evidence.mjs'
+import { observedQuoteResponse, matchesPreflightQuoteResponse, verifyPreflightQuoteResponse } from './helpers/quote-preflight.mjs'
 
 const tenantWebsiteUrl = requireEnv('GRIDEX_E2E_TENANT_WEBSITE_URL').replace(/\/$/, '')
+const tenantWebsiteOrigin = safeUrlOrigin(tenantWebsiteUrl)
 const address = requireEnv('GRIDEX_E2E_CUSTOMER_ADDRESS').trim()
 const postalCode = requireEnv('GRIDEX_E2E_CUSTOMER_POSTAL_CODE').replace(/\s+/g, '').trim()
 const city = requireEnv('GRIDEX_E2E_CUSTOMER_CITY').trim()
@@ -35,16 +37,18 @@ test('authorized real customer address can resolve a canonical Gridex quote with
   const normalizedPostalCode = validatePostalCode(postalCode)
   const checks = []
   const observedResponses = []
+  const seen = new WeakSet()
 
   page.on('response', (response) => {
-    const url = response.url()
-    if (!url.startsWith(tenantWebsiteUrl)) return
-    const pathname = new URL(url).pathname
+    const { origin, pathname } = new URL(response.url())
+    if (origin !== tenantWebsiteOrigin) return
     if (
       pathname.includes('/api/public/') ||
-      pathname.includes('/api/checkout/context')
+      pathname === '/api/checkout/context' ||
+      pathname === '/api/checkout/quote'
     ) {
       observedResponses.push({ pathname, status: response.status() })
+      seen.add(response)
     }
   })
 
@@ -67,7 +71,24 @@ test('authorized real customer address can resolve a canonical Gridex quote with
     expect(selectedValue, 'At least one published Gridex contract must be selectable').not.toBe('')
     checks.push({ name: 'published_contract_available', status: 'passed' })
 
-    await page.getByRole('button', { name: 'Hämta pris' }).click()
+    const quoteScope = { origin: tenantWebsiteOrigin, selectedOffer: selectedValue, annualKwh }
+    const [matchedResponse] = await Promise.all([
+      page.waitForResponse((response) => matchesPreflightQuoteResponse(response, quoteScope), { timeout: 45_000 })
+        .catch((error) => {
+          if (error?.name === 'TimeoutError') return null
+          throw error
+        }),
+      page.getByRole('button', { name: 'Hämta pris' }).click(),
+    ])
+    const quoteResponse = observedQuoteResponse(matchedResponse, seen)
+    if (!quoteResponse) {
+      checks.push({
+        name: 'quote_api_chain',
+        status: 'incomplete',
+        detail: { reason: 'quote_preflight_observation_missing', observed_calls: observedResponses },
+      })
+    }
+    const quoteProof = await verifyPreflightQuoteResponse(quoteResponse, quoteScope)
 
     await expect(page.getByText(/Elområde:\s*SE[1-4]/).first()).toBeVisible({ timeout: 45_000 })
     await expect(page.getByText('Beräknad månadskostnad inkl. moms')).toBeVisible({ timeout: 45_000 })
@@ -86,6 +107,7 @@ test('authorized real customer address can resolve a canonical Gridex quote with
       status: 'passed',
       detail: {
         observed_calls: observedResponses.map((item) => ({ pathname: item.pathname, status: item.status })),
+        verified_quote: quoteProof,
       },
     })
 

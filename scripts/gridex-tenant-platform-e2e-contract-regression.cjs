@@ -60,10 +60,11 @@ const failures = [
 ]
 
 if (failures.length > 0) {
-  console.error('Gridex tenant platform E2E contract regression failed:')
+  console.error('Gridex tenant platform static source checks failed:')
   for (const failure of failures) console.error(`- ${failure}`)
   process.exit(1)
 }
 
-console.log('Gridex tenant platform E2E contract regression passed.')
-console.log('Locked invariants: canonical provisioning/invitations/lifecycle, fail-closed pause, tombstone deletion, tenant-bound website intake and idempotency.')
+console.log('Gridex tenant platform static source checks passed.')
+console.log('Checked source patterns for provisioning, invitations, tenant lifecycle, website intake and idempotency.')
+console.log('Tenant pause behavior requires the separate database-backed staging result.')

@@ -1,8 +1,11 @@
 const fs = require('node:fs')
 const path = require('node:path')
+const { readSourceModule } = require('./lib/read-source-module.cjs')
 
 const root = process.cwd()
-const read = (file) => fs.readFileSync(path.join(root, file), 'utf8')
+const read = (file) => file.endsWith('.ts')
+  ? readSourceModule(file, root)
+  : fs.readFileSync(path.join(root, file), 'utf8')
 const failures = []
 const requireText = (file, token) => {
   if (!read(file).includes(token)) failures.push(`${file}: missing ${token}`)
