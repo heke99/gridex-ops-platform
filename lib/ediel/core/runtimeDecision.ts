@@ -1343,7 +1343,12 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       // deferred evaluation and keeps every other outcome in manual review.
       initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority})
     }
-    if(deferUtilts)deferredInitialUtiltsDecisions.add(held)
+    // Only a decision that would have evaluated (both authorities read for these
+    // exact bytes) is marked deferred. An authority failure, e.g. a read whose
+    // locked source bytes differ from the bytes read upstream, ran no runtime on
+    // the old path either: it has no owner and no receipt-hold substitute, so the
+    // processor reaches finalize and refuses before any ACK, completion or sink.
+    if(deferUtilts&&deferredAuthoritiesRead)deferredInitialUtiltsDecisions.add(held)
     return held
   }
 }
