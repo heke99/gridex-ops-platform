@@ -1,5 +1,5 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { asNumber, buildCsv, monthStart } from '@/lib/analytics/utils'
+import { asNumber, buildCsv, monthStart, nullableNumber as nullableVolume } from '@/lib/analytics/utils'
 import { supabaseService } from '@/lib/supabase/service'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 
@@ -211,7 +211,14 @@ export async function getActiveCustomerCounts(companyIds: string[], at?: string)
 }
 
 export type ChurnReasonRow = { month: string; reason: string; customers: number }
-export type ForecastAccuracyRow = { month: string; forecastKwh: number | null; actualKwh: number | null; diffKwh: number | null; diffPercent: number | null }
+export type ForecastAccuracyRow = {
+  month: string
+  forecastKwh: number | null
+  actualKwh: number | null
+  comparisonStatus: 'unverified_population'
+  diffKwh: number | null
+  diffPercent: number | null
+}
 export type CohortRow = { cohortMonth: string; customers: number; retained1m: number | null; retained3m: number | null; retained6m: number | null; retained12m: number | null }
 export type BiddingZoneRow = { zone: string; activeCustomers: number; meteringPoints: number; forecast12mKwh: number }
 export type ExpiringPoaRow = { id: string; customerId: string | null; customerName: string | null; scope: string | null; validTo: string; daysLeft: number }
@@ -254,10 +261,13 @@ export async function getCustomerPortfolioInsights(companyId: string, from: stri
     churnReasons: (churn ?? []).map((row) => ({ month: String(row.month).slice(0, 10), reason: String(row.reason ?? 'unknown'), customers: asNumber(row.customers) })),
     accuracy: (accuracy ?? []).map((row) => ({
       month: String(row.month).slice(0, 10),
-      forecastKwh: nullableNumber(row.forecast_kwh),
-      actualKwh: nullableNumber(row.actual_kwh),
-      diffKwh: nullableNumber(row.diff_kwh),
-      diffPercent: nullableNumber(row.diff_percent),
+      forecastKwh: nullableVolume(row.forecast_kwh),
+      actualKwh: nullableVolume(row.actual_kwh),
+      // The legacy RPC aggregates all reported points, without the original
+      // forecast membership or interval coverage. Never publish its deltas.
+      comparisonStatus: 'unverified_population',
+      diffKwh: null,
+      diffPercent: null,
     })),
     cohorts: (cohorts ?? []).map((row) => ({
       cohortMonth: String(row.cohort_month).slice(0, 10),

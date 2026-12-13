@@ -61,3 +61,31 @@ it('marks a timed-out optional insight and keeps successful data', async () => {
   const insights = await getCustomerPortfolioInsights('company', '2025-11-01', '2026-10-01')
   expect(insights).toMatchObject({ unavailable: ['zones'], zones: [], churnReasons: [{ customers: 12 }] })
 })
+
+it('withholds aggregate differences when the frozen comparison population is unavailable (PROD-327)', async () => {
+  transport.rpc.mockImplementation(async (name: string) => ({
+    data: name.endsWith('forecast_accuracy') ? [
+      { month: '2026-07-01', forecast_kwh: 100, actual_kwh: 1000, diff_kwh: 900, diff_percent: 900 },
+      { month: '2026-08-01', forecast_kwh: 200, actual_kwh: 100, diff_kwh: -100, diff_percent: -50 },
+      { month: '2026-09-01', forecast_kwh: 100, actual_kwh: '0', diff_kwh: -100, diff_percent: -100 },
+      { month: '2026-10-01', forecast_kwh: 100, actual_kwh: 25, diff_kwh: -75, diff_percent: -75 },
+    ] : [],
+    error: null,
+  }))
+  const { accuracy } = await getCustomerPortfolioInsights('company', '2026-07-01', '2026-10-01')
+  expect(accuracy.map(row => [row.forecastKwh, row.actualKwh])).toEqual([[100, 1000], [200, 100], [100, 0], [100, 25]])
+  for (const row of accuracy) {
+    expect(row).toMatchObject({ comparisonStatus: 'unverified_population', diffKwh: null, diffPercent: null })
+  }
+})
+
+it('does not turn absent or invalid portfolio volume into a measured zero', async () => {
+  transport.rpc.mockImplementation(async (name: string) => ({
+    data: name.endsWith('forecast_accuracy')
+      ? [null, '', 'NaN'].map(actual_kwh => ({ month: '2026-10-01', forecast_kwh: '100', actual_kwh }))
+      : [],
+    error: null,
+  }))
+  const { accuracy } = await getCustomerPortfolioInsights('company', '2026-10-01', '2026-10-01')
+  expect(accuracy.map(row => row.actualKwh)).toEqual([null, null, null])
+})

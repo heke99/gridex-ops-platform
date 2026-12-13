@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { churnReasonLabel, type PortfolioForecastMonth, type PortfolioHorizon, type PortfolioInsights, type PortfolioMonthRow } from '@/lib/analytics/customerPortfolio'
 import { formatMwh, formatNumber } from '@/lib/analytics/utils'
 
@@ -171,6 +172,8 @@ function SmallTable({ headers, rows, empty, unavailable }: { headers: string[]; 
 }
 
 export function PortfolioInsightsPanel({ insights }: { insights: PortfolioInsights }) {
+  const currentMonth = currentStockholmCalendarDate().slice(0, 7)
+  const accuracyRows = [...insights.accuracy].reverse().filter(row => row.forecastKwh !== null || row.actualKwh !== null)
   const reasonTotals = new Map<string, number>()
   for (const row of insights.churnReasons) reasonTotals.set(row.reason, (reasonTotals.get(row.reason) ?? 0) + row.customers)
   const reasons = [...reasonTotals.entries()].sort((a, b) => b[1] - a[1])
@@ -204,16 +207,22 @@ export function PortfolioInsightsPanel({ insights }: { insights: PortfolioInsigh
       </Section>
       <Section title="Prognos mot utfall">
         <SmallTable
-          headers={['Månad', 'Prognos', 'Utfall', 'Avvikelse']}
-          rows={[...insights.accuracy].reverse().filter((row) => row.forecastKwh !== null || row.actualKwh !== null).map((row) => [
+          headers={['Månad', 'Prognos', 'Rapporterat utfall']}
+          rows={accuracyRows.map(row => [
             row.month.slice(0, 7),
-            row.forecastKwh === null ? '–' : formatMwh(row.forecastKwh),
-            row.actualKwh === null ? '–' : formatMwh(row.actualKwh),
-            row.diffPercent === null ? '–' : `${row.diffPercent > 0 ? '+' : ''}${row.diffPercent.toLocaleString('sv-SE', { maximumFractionDigits: 1 })} %`,
+            formatMwh(row.forecastKwh),
+            row.month.slice(0, 7) === currentMonth && row.actualKwh !== null
+              ? `Preliminärt ${formatMwh(row.actualKwh)}`
+              : formatMwh(row.actualKwh),
           ])}
           empty="Ingen sparad prognos att jämföra med ännu. Den nattliga körningen sparar prognosen vid varje månadsstart."
           unavailable={insights.unavailable?.includes('accuracy')}
         />
+        {accuracyRows.length > 0 && !insights.unavailable?.includes('accuracy') && (
+          <p className="mt-3 text-sm text-slate-600">
+            Avvikelsen visas först när vi kan bekräfta att prognos och utfall täcker samma mätpunkter och tidsintervall.
+          </p>
+        )}
       </Section>
       <div className="xl:col-span-2">
         <Section title="Kohorter – andel kunder kvar">
