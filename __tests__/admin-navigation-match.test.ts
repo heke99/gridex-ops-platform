@@ -18,12 +18,12 @@ describe('admin navigation destination', () => {
     expect(findActiveAdminNavigationHref(pathname, platformGroups)).toBe(expected)
   })
 
-  it('shows the CRL source approval page only with communication.write', () => {
+  it('shows the CRL source page only to the platform superadmin, never to a company admin', () => {
     const href = '/admin/ediel/certificate-trust/certificates'
-    const hrefs = (permissions: string[]) => getAdminNavigationGroups({ permissions, roles: [], isPlatformAdmin: false }).flatMap(g => g.items.map(i => i.href))
-    expect(hrefs(['communication.write'])).toContain(href)
-    expect(hrefs(['customers.read'])).not.toContain(href)
-    const groups = getAdminNavigationGroups({ permissions: ['communication.write'], roles: [], isPlatformAdmin: false })
+    const hrefs = (permissions: string[], isPlatformAdmin: boolean) => getAdminNavigationGroups({ permissions, roles: isPlatformAdmin ? [] : ['company_admin'], isPlatformAdmin, mode: 'company_view' }).flatMap(g => g.items.map(i => i.href))
+    expect(hrefs(['communication.write'], false)).not.toContain(href)
+    expect(hrefs(['communication.write'], true)).toContain(href)
+    const groups = getAdminNavigationGroups({ permissions: ['communication.write'], roles: [], isPlatformAdmin: true, mode: 'company_view' })
     expect(findActiveAdminNavigationHref(href, groups)).toBe(href)
     expect(findActiveAdminNavigationHref('/admin/ediel/certificate-trust', groups)).toBe('/admin/ediel/certificate-trust')
   })
