@@ -9847,6 +9847,134 @@ BEGIN
 END $$;
 
 --
+-- Name: crl_source_candidates_v1(); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.crl_source_candidates_v1() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+ SELECT coalesce(jsonb_agg(jsonb_build_object('authorityVersionId',v.id,'companyId',v.company_id,'environment',v.environment,
+  'receiverEdielId',v.receiver_ediel_id,'caPems',v.anchors||v.intermediates,
+  'crlUrls',(SELECT coalesce(jsonb_agg(s.url ORDER BY s.url),'[]'::jsonb) FROM gridex_certificate_trust.crl_sources s WHERE s.authority_version_id=v.id)) ORDER BY v.id),'[]'::jsonb)
+ FROM gridex_certificate_trust.authority_versions v WHERE v.valid_from<=now() AND v.valid_to>now()
+$$;
+
+--
+-- Name: crl_source_decide_v1(uuid, uuid, uuid, text); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.crl_source_decide_v1(p_actor uuid, p_company_id uuid, p_proposal_id uuid, p_decision text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE p gridex_certificate_trust.crl_source_proposals%rowtype; source uuid;
+BEGIN
+ IF p_decision IS NULL OR p_decision NOT IN ('approve','reject') THEN RAISE EXCEPTION 'ediel_crl_source_decision_invalid'; END IF;
+ IF p_actor IS NULL OR p_actor=gridex_certificate_trust.crl_source_system_actor_v1()
+  OR EXISTS(SELECT FROM auth.users u WHERE u.id=p_actor AND u.raw_app_meta_data @> '{"system_account":true}'::jsonb)
+  OR NOT gridex_certificate_trust.actor_authorized_v2(p_actor,p_company_id)
+ THEN RAISE EXCEPTION 'ediel_crl_source_decider_not_authorized' USING ERRCODE='42501'; END IF;
+ SELECT * INTO p FROM gridex_certificate_trust.crl_source_proposals WHERE id=p_proposal_id AND company_id=p_company_id FOR UPDATE;
+ IF NOT FOUND OR p.status<>'proposed' THEN RAISE EXCEPTION 'ediel_crl_source_proposal_not_open'; END IF;
+ IF p_actor=p.proposed_by THEN RAISE EXCEPTION 'ediel_certificate_trust_four_eyes_required' USING ERRCODE='42501'; END IF;
+ IF p_decision='approve' THEN
+  IF NOT EXISTS(SELECT FROM gridex_certificate_trust.authority_versions v WHERE v.id=p.authority_version_id AND v.company_id=p.company_id AND v.valid_to>now())
+  THEN RAISE EXCEPTION 'ediel_crl_source_edition_not_current'; END IF;
+  INSERT INTO gridex_certificate_trust.crl_sources(authority_version_id,company_id,url) VALUES(p.authority_version_id,p.company_id,p.url)
+  ON CONFLICT (authority_version_id,url) DO NOTHING RETURNING id INTO source;
+  IF source IS NULL THEN SELECT id INTO STRICT source FROM gridex_certificate_trust.crl_sources WHERE authority_version_id=p.authority_version_id AND url=p.url AND company_id=p.company_id; END IF;
+  UPDATE gridex_certificate_trust.crl_source_proposals SET status='published',decided_by=p_actor,decided_at=now(),crl_source_id=source WHERE id=p.id;
+ ELSE
+  UPDATE gridex_certificate_trust.crl_source_proposals SET status='rejected',decided_by=p_actor,decided_at=now() WHERE id=p.id;
+ END IF;
+ INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
+ VALUES(p.company_id,p_actor,'ediel_crl_source_proposal',p.id::text,CASE WHEN p_decision='approve' THEN 'ediel.crl_source.approved' ELSE 'ediel.crl_source.rejected' END,
+  jsonb_build_object('proposedBy',p.proposed_by,'authorityVersionId',p.authority_version_id,'url',p.url,'crlSourceId',source,'evidence',p.evidence));
+ RETURN source;
+END $$;
+
+--
+-- Name: crl_source_proposal_guard_v1(); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.crl_source_proposal_guard_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+ IF TG_OP='DELETE' OR OLD.status<>'proposed' OR NEW.id<>OLD.id OR NEW.company_id<>OLD.company_id OR NEW.environment<>OLD.environment
+  OR NEW.authority_version_id<>OLD.authority_version_id OR NEW.url<>OLD.url OR NEW.evidence<>OLD.evidence
+  OR NEW.proposed_by<>OLD.proposed_by OR NEW.proposed_at<>OLD.proposed_at
+ THEN RAISE EXCEPTION 'ediel_crl_source_proposal_immutable' USING ERRCODE='42501'; END IF;
+ RETURN NEW;
+END $$;
+
+--
+-- Name: crl_source_proposals_v1(uuid, uuid); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.crl_source_proposals_v1(p_actor uuid, p_company_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+ IF NOT gridex_certificate_trust.actor_authorized_v2(p_actor,p_company_id) THEN RAISE EXCEPTION 'ediel_certificate_trust_config_actor_not_authorized' USING ERRCODE='42501'; END IF;
+ RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'environment',p.environment,'authorityVersionId',p.authority_version_id,'url',p.url,
+  'evidence',p.evidence,'proposedBy',p.proposed_by,'proposedAt',p.proposed_at) ORDER BY p.proposed_at DESC),'[]'::jsonb)
+  FROM gridex_certificate_trust.crl_source_proposals p WHERE p.company_id=p_company_id AND p.status='proposed');
+END $$;
+
+--
+-- Name: crl_source_propose_v1(uuid, uuid, uuid, text, jsonb); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.crl_source_propose_v1(p_actor uuid, p_company_id uuid, p_authority_version_id uuid, p_url text, p_evidence jsonb) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE v gridex_certificate_trust.authority_versions%rowtype; result uuid; system_actor constant uuid:=gridex_certificate_trust.crl_source_system_actor_v1();
+BEGIN
+ IF p_actor IS DISTINCT FROM system_actor
+  OR NOT EXISTS(SELECT FROM auth.users u WHERE u.id=p_actor AND u.raw_app_meta_data @> '{"system_account":true}'::jsonb)
+  OR NOT EXISTS(SELECT FROM public.company_memberships x WHERE x.company_id=p_company_id AND x.user_id=p_actor AND x.status='active' AND x.is_active AND x.accepted_at IS NOT NULL)
+ THEN RAISE EXCEPTION 'ediel_crl_source_system_actor_required' USING ERRCODE='42501'; END IF;
+ SELECT * INTO v FROM gridex_certificate_trust.authority_versions WHERE id=p_authority_version_id AND company_id=p_company_id AND valid_from<=now() AND valid_to>now();
+ IF NOT FOUND THEN RAISE EXCEPTION 'ediel_crl_source_edition_not_current'; END IF;
+ IF NOT gridex_certificate_trust.crl_url_valid_v1(p_url) THEN RAISE EXCEPTION 'ediel_crl_source_url_invalid'; END IF;
+ IF p_evidence IS NULL OR jsonb_typeof(p_evidence) IS DISTINCT FROM 'object' OR p_evidence->>'source' IS DISTINCT FROM 'system'
+  OR jsonb_typeof(p_evidence->'certificates') IS DISTINCT FROM 'array' OR jsonb_array_length(p_evidence->'certificates') NOT BETWEEN 1 AND 256
+  OR octet_length(p_evidence::text)>262144
+  OR EXISTS(SELECT FROM jsonb_array_elements(p_evidence->'certificates') c WHERE jsonb_typeof(c)<>'object'
+   OR coalesce(c->>'fingerprintSha256','') !~ '^[a-f0-9]{64}$'
+   OR c->>'table' IS NULL OR c->>'table' NOT IN ('platform_actor_certificates','ediel_certificate_directory_cache','ediel_certificates'))
+ THEN RAISE EXCEPTION 'ediel_crl_source_evidence_invalid'; END IF;
+ SELECT id INTO result FROM gridex_certificate_trust.crl_source_proposals WHERE company_id=p_company_id AND authority_version_id=v.id AND url=p_url;
+ IF FOUND THEN RETURN result; END IF;
+ IF EXISTS(SELECT FROM gridex_certificate_trust.crl_sources s WHERE s.authority_version_id=v.id AND s.url=p_url) THEN RETURN NULL; END IF;
+ INSERT INTO gridex_certificate_trust.crl_source_proposals(company_id,environment,authority_version_id,url,evidence,proposed_by)
+ VALUES(p_company_id,v.environment,v.id,p_url,p_evidence,p_actor)
+ ON CONFLICT (company_id,authority_version_id,url) DO NOTHING RETURNING id INTO result;
+ IF result IS NULL THEN
+  SELECT id INTO result FROM gridex_certificate_trust.crl_source_proposals WHERE company_id=p_company_id AND authority_version_id=v.id AND url=p_url;
+  RETURN result;
+ END IF;
+ INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
+ VALUES(p_company_id,p_actor,'ediel_crl_source_proposal',result::text,'ediel.crl_source.proposed',
+  jsonb_build_object('source','system','authorityVersionId',v.id,'environment',v.environment,'url',p_url,'evidence',p_evidence));
+ RETURN result;
+END $_$;
+
+--
+-- Name: crl_source_system_actor_v1(); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE FUNCTION gridex_certificate_trust.crl_source_system_actor_v1() RETURNS uuid
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$ SELECT '7e5e0000-0000-4000-8000-00000000c71a'::uuid $$;
+
+--
 -- Name: crl_sources_v1(); Type: FUNCTION; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -91241,6 +91369,50 @@ BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_tr
  RETURN gridex_certificate_trust.crl_snapshot_record_v1(p_source_id,p_crl_pem,p_crl_sha256,p_this_update,p_next_update,p_fetched_at); END $$;
 
 --
+-- Name: gridex_ediel_crl_source_candidates_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_crl_source_candidates_v1() RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ RETURN gridex_certificate_trust.crl_source_candidates_v1(); END $$;
+
+--
+-- Name: gridex_ediel_crl_source_decide_v1(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_crl_source_decide_v1(p_actor_user_id uuid, p_company_id uuid, p_proposal_id uuid, p_decision text) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ RETURN gridex_certificate_trust.crl_source_decide_v1(p_actor_user_id,p_company_id,p_proposal_id,p_decision); END $$;
+
+--
+-- Name: gridex_ediel_crl_source_proposals_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_crl_source_proposals_v1(p_actor_user_id uuid, p_company_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ RETURN gridex_certificate_trust.crl_source_proposals_v1(p_actor_user_id,p_company_id); END $$;
+
+--
+-- Name: gridex_ediel_crl_source_propose_v1(uuid, uuid, uuid, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_ediel_crl_source_propose_v1(p_actor_user_id uuid, p_company_id uuid, p_authority_version_id uuid, p_url text, p_evidence jsonb) RETURNS uuid
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN IF current_user<>'service_role' THEN RAISE EXCEPTION 'ediel_certificate_trust_service_required' USING ERRCODE='42501'; END IF;
+ RETURN gridex_certificate_trust.crl_source_propose_v1(p_actor_user_id,p_company_id,p_authority_version_id,p_url,p_evidence); END $$;
+
+--
 -- Name: gridex_ediel_crl_sources_v1(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -101805,6 +101977,55 @@ BEGIN
   VALUES (p_company_id, v_actor, 'company_membership', v_membership::text, 'company_membership.system_actor_granted',
     jsonb_build_object('user_id', v_actor, 'membership_role', 'viewer', 'purpose', 'customer_data_purge',
       'source', 'gridex_grant_customer_data_purge_system_actor_v1'));
+  RETURN true;
+END
+$$;
+
+--
+-- Name: gridex_grant_ediel_crl_source_system_actor_trigger_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_grant_ediel_crl_source_system_actor_trigger_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+BEGIN
+  PERFORM public.gridex_grant_ediel_crl_source_system_actor_v1(NEW.id);
+  RETURN NULL;
+END
+$$;
+
+--
+-- Name: gridex_grant_ediel_crl_source_system_actor_v1(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_grant_ediel_crl_source_system_actor_v1(p_company_id uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000c71a';
+  v_membership uuid;
+  v_previous text := current_setting('gridex.system_actor_maintenance', true);
+BEGIN
+  IF p_company_id IS NULL
+     OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id = p_company_id AND c.status IS DISTINCT FROM 'deleted_test_only')
+     OR NOT EXISTS (SELECT FROM auth.users u WHERE u.id = v_actor AND u.raw_app_meta_data @> '{"system_account":true}'::jsonb) THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_catalog.set_config('gridex.system_actor_maintenance', pg_catalog.pg_current_xact_id()::text, true);
+  INSERT INTO public.company_memberships (company_id, user_id, role, role_key, membership_role, status, is_active,
+    joined_at, accepted_at, created_by, updated_by, status_reason, metadata)
+  VALUES (p_company_id, v_actor, 'viewer', 'viewer', 'viewer', 'active', true, now(), now(), v_actor, v_actor,
+    'system_account:ediel_crl_source_proposal', '{"system_account":true,"purpose":"ediel_crl_source_proposal"}'::jsonb)
+  ON CONFLICT (company_id, user_id) WHERE company_id IS NOT NULL AND user_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_membership;
+  PERFORM pg_catalog.set_config('gridex.system_actor_maintenance', coalesce(v_previous, ''), true);
+  IF v_membership IS NULL THEN RETURN false; END IF;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, metadata)
+  VALUES (p_company_id, v_actor, 'company_membership', v_membership::text, 'company_membership.system_actor_granted',
+    jsonb_build_object('user_id', v_actor, 'membership_role', 'viewer', 'purpose', 'ediel_crl_source_proposal',
+      'source', 'gridex_grant_ediel_crl_source_system_actor_v1'));
   RETURN true;
 END
 $$;
@@ -117732,6 +117953,34 @@ begin
   end if;
   return new;
 end;
+$$;
+
+--
+-- Name: gridex_protect_ediel_crl_source_system_actor_membership_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_protect_ediel_crl_source_system_actor_membership_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_actor constant uuid := '7e5e0000-0000-4000-8000-00000000c71a';
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.user_id IS DISTINCT FROM v_actor THEN RETURN NEW; END IF;
+    IF coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text
+       OR NEW.membership_role IS DISTINCT FROM 'viewer' OR NEW.role IS DISTINCT FROM 'viewer' OR NEW.role_key IS DISTINCT FROM 'viewer' THEN
+      RAISE EXCEPTION 'ediel_crl_source_system_actor_membership_protected' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF (OLD.user_id = v_actor OR (TG_OP = 'UPDATE' AND NEW.user_id = v_actor))
+     AND coalesce(current_setting('gridex.system_actor_maintenance', true), '') IS DISTINCT FROM pg_catalog.pg_current_xact_id()::text THEN
+    RAISE EXCEPTION 'ediel_crl_source_system_actor_membership_protected' USING ERRCODE = '42501';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END
 $$;
 
 --
@@ -147876,6 +148125,34 @@ CREATE TABLE gridex_certificate_trust.crl_snapshots (
 ALTER TABLE ONLY gridex_certificate_trust.crl_snapshots FORCE ROW LEVEL SECURITY;
 
 --
+-- Name: crl_source_proposals; Type: TABLE; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE TABLE gridex_certificate_trust.crl_source_proposals (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    environment text NOT NULL,
+    authority_version_id uuid NOT NULL,
+    url text NOT NULL,
+    evidence jsonb NOT NULL,
+    proposed_by uuid NOT NULL,
+    proposed_at timestamp with time zone DEFAULT now() NOT NULL,
+    status text DEFAULT 'proposed'::text NOT NULL,
+    decided_by uuid,
+    decided_at timestamp with time zone,
+    crl_source_id uuid,
+    CONSTRAINT crl_source_proposals_decision_check CHECK (((status = 'proposed'::text) = (decided_by IS NULL))),
+    CONSTRAINT crl_source_proposals_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
+    CONSTRAINT crl_source_proposals_evidence_check CHECK (((jsonb_typeof(evidence) = 'object'::text) AND (jsonb_typeof((evidence -> 'certificates'::text)) = 'array'::text) AND ((jsonb_array_length((evidence -> 'certificates'::text)) >= 1) AND (jsonb_array_length((evidence -> 'certificates'::text)) <= 256)) AND (octet_length((evidence)::text) <= 262144))),
+    CONSTRAINT crl_source_proposals_proposer_not_decider CHECK (((decided_by IS NULL) OR (decided_by <> proposed_by))),
+    CONSTRAINT crl_source_proposals_published_source CHECK (((status = 'published'::text) = (crl_source_id IS NOT NULL))),
+    CONSTRAINT crl_source_proposals_status_check CHECK ((status = ANY (ARRAY['proposed'::text, 'published'::text, 'rejected'::text]))),
+    CONSTRAINT crl_source_proposals_url_check CHECK (gridex_certificate_trust.crl_url_valid_v1(url))
+);
+
+ALTER TABLE ONLY gridex_certificate_trust.crl_source_proposals FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: crl_sources; Type: TABLE; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -164571,7 +164848,7 @@ CREATE TABLE public.ediel_drift_alarms (
     raise_count integer DEFAULT 1 NOT NULL,
     resolved_at timestamp with time zone,
     CONSTRAINT ediel_drift_alarms_alarm_key_check CHECK (((length(alarm_key) >= 1) AND (length(alarm_key) <= 200))),
-    CONSTRAINT ediel_drift_alarms_alarm_kind_check CHECK ((alarm_kind = ANY (ARRAY['cron_missed'::text, 'poll_failed'::text, 'queue_growing'::text, 'ack_deadline_overdue'::text, 'negative_ack_ratio'::text, 'smtp_from_fallback'::text, 'crl_send_stopped'::text, 'rule_reserve_hold'::text]))),
+    CONSTRAINT ediel_drift_alarms_alarm_kind_check CHECK ((alarm_kind = ANY (ARRAY['cron_missed'::text, 'poll_failed'::text, 'queue_growing'::text, 'ack_deadline_overdue'::text, 'negative_ack_ratio'::text, 'smtp_from_fallback'::text, 'crl_send_stopped'::text, 'rule_reserve_hold'::text, 'held_dgi_e66_sweep'::text]))),
     CONSTRAINT ediel_drift_alarms_details_check CHECK ((jsonb_typeof(details) = 'object'::text)),
     CONSTRAINT ediel_drift_alarms_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
     CONSTRAINT ediel_drift_alarms_raise_count_check CHECK ((raise_count >= 1)),
@@ -177411,6 +177688,13 @@ ALTER TABLE ONLY gridex_certificate_trust.crl_snapshots
     ADD CONSTRAINT crl_snapshots_source_id_crl_sha256_key UNIQUE (source_id, crl_sha256);
 
 --
+-- Name: crl_source_proposals crl_source_proposals_pkey; Type: CONSTRAINT; Schema: gridex_certificate_trust; Owner: -
+--
+
+ALTER TABLE ONLY gridex_certificate_trust.crl_source_proposals
+    ADD CONSTRAINT crl_source_proposals_pkey PRIMARY KEY (id);
+
+--
 -- Name: crl_sources crl_sources_authority_version_id_url_key; Type: CONSTRAINT; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -187017,6 +187301,18 @@ CREATE INDEX crl_fetch_alarms_company_time ON gridex_certificate_trust.crl_fetch
 --
 
 CREATE INDEX crl_snapshots_latest ON gridex_certificate_trust.crl_snapshots USING btree (source_id, this_update DESC);
+
+--
+-- Name: crl_source_proposals_one_per_edition_url; Type: INDEX; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE UNIQUE INDEX crl_source_proposals_one_per_edition_url ON gridex_certificate_trust.crl_source_proposals USING btree (company_id, authority_version_id, url);
+
+--
+-- Name: crl_source_proposals_open; Type: INDEX; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE INDEX crl_source_proposals_open ON gridex_certificate_trust.crl_source_proposals USING btree (company_id, status, proposed_at);
 
 --
 -- Name: publication_proposals_open_one_per_scope; Type: INDEX; Schema: gridex_certificate_trust; Owner: -
@@ -199694,6 +199990,12 @@ CREATE TRIGGER crl_fetch_alarms_immutable BEFORE DELETE OR UPDATE ON gridex_cert
 CREATE TRIGGER crl_snapshots_immutable BEFORE DELETE OR UPDATE ON gridex_certificate_trust.crl_snapshots FOR EACH ROW EXECUTE FUNCTION gridex_certificate_trust.immutable_v1();
 
 --
+-- Name: crl_source_proposals crl_source_proposals_guard; Type: TRIGGER; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE TRIGGER crl_source_proposals_guard BEFORE DELETE OR UPDATE ON gridex_certificate_trust.crl_source_proposals FOR EACH ROW EXECUTE FUNCTION gridex_certificate_trust.crl_source_proposal_guard_v1();
+
+--
 -- Name: crl_sources crl_sources_immutable; Type: TRIGGER; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -206494,6 +206796,12 @@ CREATE TRIGGER gridex_companies_customer_data_purge_system_actor AFTER INSERT ON
 CREATE TRIGGER gridex_companies_disposable_status_guard BEFORE UPDATE OF status ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_company_disposable_status_v1();
 
 --
+-- Name: companies gridex_companies_ediel_crl_source_system_actor; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_companies_ediel_crl_source_system_actor AFTER INSERT ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_grant_ediel_crl_source_system_actor_trigger_v1();
+
+--
 -- Name: companies gridex_companies_hard_delete_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -206510,6 +206818,12 @@ CREATE TRIGGER gridex_companies_legal_field_validation BEFORE INSERT OR UPDATE O
 --
 
 CREATE TRIGGER gridex_companies_legal_profile_sync AFTER INSERT OR UPDATE OF name, legal_name, org_number, vat_number, address_line_1, address_line_2, postal_code, city, country_code, primary_contact_name, primary_contact_email, support_email, phone, website, customer_service_hours, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, dispute_resolution_override ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_sync_company_legal_profile_trigger();
+
+--
+-- Name: company_memberships gridex_company_memberships_protect_ediel_crl_source_system_acto; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_company_memberships_protect_ediel_crl_source_system_acto BEFORE INSERT OR DELETE OR UPDATE ON public.company_memberships FOR EACH ROW EXECUTE FUNCTION public.gridex_protect_ediel_crl_source_system_actor_membership_v1();
 
 --
 -- Name: company_memberships gridex_company_memberships_protect_purge_system_actor; Type: TRIGGER; Schema: public; Owner: -
@@ -211466,6 +211780,27 @@ ALTER TABLE ONLY gridex_certificate_trust.crl_snapshots
 
 ALTER TABLE ONLY gridex_certificate_trust.crl_snapshots
     ADD CONSTRAINT crl_snapshots_source_id_fkey FOREIGN KEY (source_id) REFERENCES gridex_certificate_trust.crl_sources(id);
+
+--
+-- Name: crl_source_proposals crl_source_proposals_authority_version_id_fkey; Type: FK CONSTRAINT; Schema: gridex_certificate_trust; Owner: -
+--
+
+ALTER TABLE ONLY gridex_certificate_trust.crl_source_proposals
+    ADD CONSTRAINT crl_source_proposals_authority_version_id_fkey FOREIGN KEY (authority_version_id) REFERENCES gridex_certificate_trust.authority_versions(id);
+
+--
+-- Name: crl_source_proposals crl_source_proposals_company_id_fkey; Type: FK CONSTRAINT; Schema: gridex_certificate_trust; Owner: -
+--
+
+ALTER TABLE ONLY gridex_certificate_trust.crl_source_proposals
+    ADD CONSTRAINT crl_source_proposals_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+--
+-- Name: crl_source_proposals crl_source_proposals_crl_source_id_fkey; Type: FK CONSTRAINT; Schema: gridex_certificate_trust; Owner: -
+--
+
+ALTER TABLE ONLY gridex_certificate_trust.crl_source_proposals
+    ADD CONSTRAINT crl_source_proposals_crl_source_id_fkey FOREIGN KEY (crl_source_id) REFERENCES gridex_certificate_trust.crl_sources(id);
 
 --
 -- Name: crl_sources crl_sources_authority_version_id_fkey; Type: FK CONSTRAINT; Schema: gridex_certificate_trust; Owner: -
@@ -226186,6 +226521,18 @@ ALTER TABLE gridex_certificate_trust.crl_fetch_alarms ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE gridex_certificate_trust.crl_snapshots ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: crl_source_proposals; Type: ROW SECURITY; Schema: gridex_certificate_trust; Owner: -
+--
+
+ALTER TABLE gridex_certificate_trust.crl_source_proposals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: crl_source_proposals crl_source_proposals_company_guard; Type: POLICY; Schema: gridex_certificate_trust; Owner: -
+--
+
+CREATE POLICY crl_source_proposals_company_guard ON gridex_certificate_trust.crl_source_proposals AS RESTRICTIVE TO authenticated USING ((company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids))) WITH CHECK ((company_id IN ( SELECT public.gridex_user_company_ids() AS gridex_user_company_ids)));
 
 --
 -- Name: crl_sources; Type: ROW SECURITY; Schema: gridex_certificate_trust; Owner: -
@@ -249879,6 +250226,46 @@ REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_snapshot_record_v1(p_source_
 GRANT ALL ON FUNCTION gridex_certificate_trust.crl_snapshot_record_v1(p_source_id uuid, p_crl_pem text, p_crl_sha256 text, p_this_update timestamp with time zone, p_next_update timestamp with time zone, p_fetched_at timestamp with time zone) TO service_role;
 
 --
+-- Name: FUNCTION crl_source_candidates_v1(); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_source_candidates_v1() FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_certificate_trust.crl_source_candidates_v1() TO service_role;
+
+--
+-- Name: FUNCTION crl_source_decide_v1(p_actor uuid, p_company_id uuid, p_proposal_id uuid, p_decision text); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_source_decide_v1(p_actor uuid, p_company_id uuid, p_proposal_id uuid, p_decision text) FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_certificate_trust.crl_source_decide_v1(p_actor uuid, p_company_id uuid, p_proposal_id uuid, p_decision text) TO service_role;
+
+--
+-- Name: FUNCTION crl_source_proposal_guard_v1(); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_source_proposal_guard_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION crl_source_proposals_v1(p_actor uuid, p_company_id uuid); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_source_proposals_v1(p_actor uuid, p_company_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_certificate_trust.crl_source_proposals_v1(p_actor uuid, p_company_id uuid) TO service_role;
+
+--
+-- Name: FUNCTION crl_source_propose_v1(p_actor uuid, p_company_id uuid, p_authority_version_id uuid, p_url text, p_evidence jsonb); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_source_propose_v1(p_actor uuid, p_company_id uuid, p_authority_version_id uuid, p_url text, p_evidence jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION gridex_certificate_trust.crl_source_propose_v1(p_actor uuid, p_company_id uuid, p_authority_version_id uuid, p_url text, p_evidence jsonb) TO service_role;
+
+--
+-- Name: FUNCTION crl_source_system_actor_v1(); Type: ACL; Schema: gridex_certificate_trust; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_certificate_trust.crl_source_system_actor_v1() FROM PUBLIC;
+
+--
 -- Name: FUNCTION crl_sources_v1(); Type: ACL; Schema: gridex_certificate_trust; Owner: -
 --
 
@@ -262902,6 +263289,34 @@ REVOKE ALL ON FUNCTION public.gridex_ediel_crl_snapshot_record_v1(p_source_id uu
 GRANT ALL ON FUNCTION public.gridex_ediel_crl_snapshot_record_v1(p_source_id uuid, p_crl_pem text, p_crl_sha256 text, p_this_update timestamp with time zone, p_next_update timestamp with time zone, p_fetched_at timestamp with time zone) TO service_role;
 
 --
+-- Name: FUNCTION gridex_ediel_crl_source_candidates_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_crl_source_candidates_v1() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_crl_source_candidates_v1() TO service_role;
+
+--
+-- Name: FUNCTION gridex_ediel_crl_source_decide_v1(p_actor_user_id uuid, p_company_id uuid, p_proposal_id uuid, p_decision text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_crl_source_decide_v1(p_actor_user_id uuid, p_company_id uuid, p_proposal_id uuid, p_decision text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_crl_source_decide_v1(p_actor_user_id uuid, p_company_id uuid, p_proposal_id uuid, p_decision text) TO service_role;
+
+--
+-- Name: FUNCTION gridex_ediel_crl_source_proposals_v1(p_actor_user_id uuid, p_company_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_crl_source_proposals_v1(p_actor_user_id uuid, p_company_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_crl_source_proposals_v1(p_actor_user_id uuid, p_company_id uuid) TO service_role;
+
+--
+-- Name: FUNCTION gridex_ediel_crl_source_propose_v1(p_actor_user_id uuid, p_company_id uuid, p_authority_version_id uuid, p_url text, p_evidence jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_ediel_crl_source_propose_v1(p_actor_user_id uuid, p_company_id uuid, p_authority_version_id uuid, p_url text, p_evidence jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_ediel_crl_source_propose_v1(p_actor_user_id uuid, p_company_id uuid, p_authority_version_id uuid, p_url text, p_evidence jsonb) TO service_role;
+
+--
 -- Name: FUNCTION gridex_ediel_crl_sources_v1(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -263803,6 +264218,18 @@ REVOKE ALL ON FUNCTION public.gridex_grant_customer_data_purge_system_actor_trig
 --
 
 REVOKE ALL ON FUNCTION public.gridex_grant_customer_data_purge_system_actor_v1(p_company_id uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION gridex_grant_ediel_crl_source_system_actor_trigger_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_grant_ediel_crl_source_system_actor_trigger_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION gridex_grant_ediel_crl_source_system_actor_v1(p_company_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_grant_ediel_crl_source_system_actor_v1(p_company_id uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_grant_portfolio_settlement_permission(p_actor_user_id uuid, p_user_id uuid, p_permission text, p_company_id uuid, p_portfolio_id uuid, p_expires_at timestamp with time zone, p_reason text); Type: ACL; Schema: public; Owner: -
@@ -265661,6 +266088,12 @@ REVOKE ALL ON FUNCTION public.gridex_protect_customer_data_purge_system_actor_me
 GRANT ALL ON FUNCTION public.gridex_protect_customer_number() TO anon;
 GRANT ALL ON FUNCTION public.gridex_protect_customer_number() TO authenticated;
 GRANT ALL ON FUNCTION public.gridex_protect_customer_number() TO service_role;
+
+--
+-- Name: FUNCTION gridex_protect_ediel_crl_source_system_actor_membership_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_protect_ediel_crl_source_system_actor_membership_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_protect_locked_pricing_evidence_v1(); Type: ACL; Schema: public; Owner: -
