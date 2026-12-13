@@ -35,7 +35,7 @@ function harness(responses: Array<ReturnType<typeof reply> | Error>, options: Re
   const log = (line: string) => { lines.push(line) }
   const run = () => postReleaseReceipt({
     baseUrl: 'https://example.invalid/', secret: SECRET, releaseSha: SHA, ciRunId: '1-1', deploymentId: '1',
-    retryIntervalMs: 30_000, retryCapMs: 600_000, fetch, sleep, log, ...options,
+    retryIntervalMs: 30_000, retryCapMs: 600_000, fetch: fetch as unknown as typeof globalThis.fetch, sleep, log, ...options,
   })
   return { fetch, sleep, lines, run }
 }
@@ -141,8 +141,8 @@ describe('main', () => {
   it('fallerar utan hemlighet eller bas-URL och anropar inget', async () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {})
     try {
-      expect(await main({ RECEIPT_SECRET: '', RECEIPT_BASE_URL: 'https://example.invalid' })).toBe(1)
-      expect(await main({ RECEIPT_SECRET: SECRET, RECEIPT_BASE_URL: '' })).toBe(1)
+      expect(await main({ RECEIPT_SECRET: '', RECEIPT_BASE_URL: 'https://example.invalid' } as unknown as NodeJS.ProcessEnv)).toBe(1)
+      expect(await main({ RECEIPT_SECRET: SECRET, RECEIPT_BASE_URL: '' } as unknown as NodeJS.ProcessEnv)).toBe(1)
     } finally {
       spy.mockRestore()
     }
