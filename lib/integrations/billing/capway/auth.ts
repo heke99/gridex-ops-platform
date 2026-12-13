@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import type {
   CapwayAuthMode,
@@ -18,7 +19,12 @@ type CachedToken = {
   expiresAt: number
 }
 
-const tokenCache = new Map<string, CachedToken>()
+type OAuthCacheEntry = {
+  requestFingerprint: string
+  token?: CachedToken
+}
+
+const tokenCache = new Map<string, OAuthCacheEntry>()
 
 function stringValue(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -51,17 +57,25 @@ function normalizeAuthMode(value: unknown): CapwayAuthMode {
   return stringValue(value)?.toLowerCase() === 'apikey' ? 'apikey' : 'oauth2'
 }
 
+export class CapwayConnectionChangedError extends Error {
+  constructor() {
+    super('Capway/Aptic-kopplingen ändrades innan anslutningstestet kunde starta.')
+    this.name = 'CapwayConnectionChangedError'
+  }
+}
+
 export async function resolveCapwayConnectionConfig(input: {
   companyId: string
   environment?: CapwayEnvironment
   allowIncompleteStatus?: boolean
+  expectedConnection?: { id: string; status: string; updatedAt: string }
 }): Promise<CapwayConnectionConfig> {
   const environment = input.environment ?? 'test'
   let settings: Record<string, unknown> = {}
   let secretReference: Record<string, unknown> = {}
   let connectionStatus: string | null = null
 
-  let query = supabaseService
+  const { data, error } = await supabaseService
     .from('billing_provider_connections')
     .select('*')
     .eq('company_id', input.companyId)
@@ -69,14 +83,15 @@ export async function resolveCapwayConnectionConfig(input: {
     .eq('environment', environment)
     .order('updated_at', { ascending: false })
     .limit(1)
-
-  if (!input.allowIncompleteStatus) {
-    query = query.in('status', ['ready', 'active'])
-  }
-
-  const { data, error } = await query.maybeSingle()
+    .maybeSingle()
 
   if (error && !missingRelation(error)) throw error
+  const expected = input.expectedConnection
+  if (expected && (
+    !data || data.id !== expected.id || data.status !== expected.status || data.updated_at !== expected.updatedAt
+  )) {
+    throw new CapwayConnectionChangedError()
+  }
   if (data) {
     const row = data as Record<string, unknown>
     connectionStatus = stringValue(row.status)
@@ -175,10 +190,6 @@ export async function getCapwayAccessToken(
     )
   }
 
-  const cacheKey = `${config.companyId}:${config.environment}`
-  const cached = tokenCache.get(cacheKey)
-  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.accessToken
-
   const body = new URLSearchParams()
   body.set('grant_type', String(config.rawSettings?.grant_type ?? 'client_credentials'))
   body.set('client_id', config.clientId)
@@ -187,6 +198,18 @@ export async function getCapwayAccessToken(
   if (scope) body.set('scope', scope)
   const audience = stringValue(config.rawSettings?.audience)
   if (audience) body.set('audience', audience)
+
+  const cacheKey = `${config.companyId}:${config.environment}`
+  const requestFingerprint = createHash('sha256')
+    .update(JSON.stringify([config.baseUrl, config.tokenUrl, body.toString()]))
+    .digest('hex')
+  const current = tokenCache.get(cacheKey)
+  const entry: OAuthCacheEntry = current?.requestFingerprint === requestFingerprint
+    ? current
+    : { requestFingerprint }
+  if (entry !== current) tokenCache.set(cacheKey, entry)
+  const cached = entry.token
+  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.accessToken
 
   const controller = new AbortController()
   const timeout = setTimeout(
@@ -218,10 +241,13 @@ export async function getCapwayAccessToken(
     }
 
     const expiresIn = typeof payload.expires_in === 'number' ? payload.expires_in : 3300
-    tokenCache.set(cacheKey, {
-      accessToken: payload.access_token,
-      expiresAt: Date.now() + expiresIn * 1000,
-    })
+    // A late response cannot refill an entry replaced by rotation or explicit clearing.
+    if (tokenCache.get(cacheKey) === entry) {
+      entry.token = {
+        accessToken: payload.access_token,
+        expiresAt: Date.now() + expiresIn * 1000,
+      }
+    }
     return payload.access_token
   } finally {
     clearTimeout(timeout)
