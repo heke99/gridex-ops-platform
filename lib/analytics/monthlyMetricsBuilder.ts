@@ -16,12 +16,27 @@ export async function hasCustomerAnalyticsData(companyId: string): Promise<boole
 // portfolio snapshot, computed set-based in one transaction in the database
 // (gridex_rebuild_company_analytics_month). Consumption comes from the monthly rollup
 // metering_point_monthly_consumption, so totals are never truncated by API row limits.
-export async function buildCompanyMonthlyMetrics(companyId: string, month: string): Promise<void> {
-  const { error } = await supabaseService.rpc('gridex_rebuild_company_analytics_month', {
+type MonthlyAnalyticsStatus = 'completed' | 'skipped'
+
+export function buildCompanyMonthlyMetrics(companyId: string, month: string): Promise<void>
+export function buildCompanyMonthlyMetrics(companyId: string, month: string, options: { receipt: true }): Promise<MonthlyAnalyticsStatus>
+export async function buildCompanyMonthlyMetrics(
+  companyId: string,
+  month: string,
+  options?: { receipt: true }
+): Promise<void | MonthlyAnalyticsStatus> {
+  const selectedMonth = monthStart(month)
+  const { data, error } = await supabaseService.rpc('gridex_rebuild_company_analytics_month', {
     p_company_id: companyId,
-    p_month: monthStart(month),
+    p_month: selectedMonth,
   })
   if (error) throw error
+  if (options?.receipt) {
+    if (data?.month !== selectedMonth || (data.skipped !== undefined && data.skipped !== 'no_customer_data')) {
+      throw new Error('Invalid monthly analytics receipt')
+    }
+    return data.skipped === 'no_customer_data' ? 'skipped' : 'completed'
+  }
 }
 
 // Re-reads hourly values for a range of months (late corrections, initial backfill).
