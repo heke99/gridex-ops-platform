@@ -80,12 +80,27 @@ function evaluate(row: Row, column: string, expression: string): boolean {
       if (value === 'true' || value === 'false') return actual === (value === 'true')
       throw new Error(`unsupported is.${value}`)
     case 'like': {
-      const pattern = new RegExp(`^${value.replace(/[.+?^${}()|[\]]/g, '\\$&').replace(/\\_/g, '\u0000').replace(/%|\*/g, '.*').replace(/_/g, '.').replace(/\u0000/g, '_')}$`)
+      const pattern = likePattern(value)
       return present && pattern.test(String(actual))
     }
     default: throw new Error(`unsupported operator ${op} on ${column}`)
   }
 }
+
+/** LIKE pattern to RegExp: % and * match any run, _ one character, a backslash
+ * escapes the next character; every other character is matched literally. */
+function likePattern(value: string): RegExp {
+  let source = ''
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]
+    if (ch === '\\' && i + 1 < value.length) source += escapeRegExp(value[++i])
+    else if (ch === '%' || ch === '*') source += '.*'
+    else if (ch === '_') source += '.'
+    else source += escapeRegExp(ch)
+  }
+  return new RegExp(`^${source}$`)
+}
+const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
 
 /** Evaluates a logical group term such as `col.op.value`, `and(...)`, `or(...)`. */
 function term(row: Row, expression: string): boolean {
