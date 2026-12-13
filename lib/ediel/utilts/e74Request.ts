@@ -14,6 +14,7 @@
 import { EdifactEnvelopeCodec, type EdifactEnvironment } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES } from '@/lib/ediel/rulebook/utiltsApplicationReference'
+import { edielSendVersion } from '@/lib/ediel/rulebook/guideRegistry'
 import {
   e74ProductFacts,
   e74ReasonFor,
@@ -24,7 +25,8 @@ import {
   type E74RequestedType,
 } from '@/lib/ediel/utilts/e74ProductCombinations'
 
-export const E74_MESSAGE_TYPE_TOKEN = 'UTILTS:D:02B:UN:E5SE5A'
+/** UNH/S009 for E74, with the UTILTS version (0057) read from the rule registry for the message date. */
+export const e74MessageTypeToken = (referenceDate: string) => `UTILTS:D:02B:UN:${edielSendVersion('UTILTS', referenceDate)}`
 export type E74SenderRole = 'DDQ' | 'DGI'
 export type E74InstallationType = 'E17' | 'E18' | 'E20'
 
@@ -301,7 +303,7 @@ export function buildE74Request(input: E74RequestInput): E74BuiltRequest {
     environment: input.environment,
     createdAt: input.createdAt,
     timeZone: 'Europe/Stockholm',
-    messages: [{ messageReference: input.messageReference, messageTypeToken: E74_MESSAGE_TYPE_TOKEN, businessSegments }],
+    messages: [{ messageReference: input.messageReference, messageTypeToken: e74MessageTypeToken(input.createdAt.toISOString()), businessSegments }],
   })
   return Object.freeze({ payload, applicationReference, requestedType: requested, kind, businessSegments: Object.freeze(businessSegments) })
 }
