@@ -14,7 +14,7 @@ import {bindReceivedRegisterValidation} from '@/lib/ediel/core/receivedRegisterV
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {prodatRegisterFieldState} from '@/lib/ediel/prodat/prodatRegisterFields'
 import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
-import {edifactInterchangeIsoDate,prodatInboundUnhAccepted} from '@/lib/ediel/rulebook/versionSelector'
+import {edifactInterchangeIsoDate,prodatFieldRuleDate,prodatInboundUnhAccepted} from '@/lib/ediel/rulebook/versionSelector'
 import {validateFieldMatrixPayload} from '@/lib/ediel/rulebook/fieldMatrix'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import {DEFAULT_UNA,type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
@@ -165,7 +165,7 @@ export function observeReceivedZ04HStructuralFields(input:{rawSegments:readonly 
  const reason=segmentComposite(cav,1,una)
  if(segmentElementCount(cav,una)!==1||reason.length>5||reason[0]!=='Z25'||reason.slice(1).some(v=>v!=='')
   ||segmentUntrimmedRaw(cav)!==`CAV${una.dataElementSeparator}Z25${una.componentDataElementSeparator.repeat(reason.length-1)}`)return []
- const field=missing314?'314':'209',rules=canonicalProdat26AFieldRules('Z04',{at:edifactInterchangeIsoDate(segmentComposite(unb[0],4,una)[0])}).filter(rule=>rule.fieldNumber===field)
+ const field=missing314?'314':'209',rules=canonicalProdat26AFieldRules('Z04',{at:prodatFieldRuleDate(segmentComposite(unh[0],2,una)[4],edifactInterchangeIsoDate(segmentComposite(unb[0],4,una)[0]))}).filter(rule=>rule.fieldNumber===field)
  if(rules.length!==1||rules[0].requirement!=='required')return []
  return validateFieldMatrixPayload({family:'PRODAT',code:'Z04',direction:'inbound',mode:'parse',rawSegments:input.rawSegments,una},rules)
   .filter(issue=>issue.prodatDiagnostic?.kind==='field'&&issue.prodatDiagnostic.fieldNumber===field

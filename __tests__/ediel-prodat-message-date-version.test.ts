@@ -8,10 +8,10 @@ import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {isProdatRejectedIdentityScope} from '@/lib/ediel/prodat/prodatRejectedIdentityScope'
 import {observeReceivedZ04HStructuralFields} from '@/lib/ediel/prodat/receivedZ04HStructuralFieldRejection'
 import {canonicalProdat26AFieldRules} from '@/lib/ediel/prodat/prodatFaltPlacering'
-import {edifactInterchangeIsoDate,prodatInboundUnhAccepted,selectRulebookVersion} from '@/lib/ediel/rulebook/versionSelector'
+import {edifactInterchangeIsoDate,prodatFieldRuleDate,prodatInboundUnhAccepted,selectRulebookVersion} from '@/lib/ediel/rulebook/versionSelector'
 
 const base=ownerSource().raw_payload!.replace('735123456789012345','').replace('CAV+Z22','CAV+Z25')
-const dated=(yymmdd:string,version:string)=>base.replace('+260917:1200+',`+${yymmdd}:1200+`).replace('PRODAT:D:97A:UN:E2SE6A',`PRODAT:D:97A:UN:${version}`)
+const dated=(yymmdd:string,version:string)=>base.replace('+260917:1200+',yymmdd?`+${yymmdd}:1200+`:'++').replace('PRODAT:D:97A:UN:E2SE6A',`PRODAT:D:97A:UN:${version}`)
 function engines(raw:string){
  const wire=tokenizeEdifact(raw),groups=prodatRegisterGroups(wire.segments,wire.una,'Z04')
  return {
@@ -28,7 +28,8 @@ it('reads the interchange date from UNB/S004 and refuses an impossible date',()=
  expect(edifactInterchangeIsoDate(undefined)).toBeNull()
 })
 
-it('field requirements follow the message date: 26.A through 2027-03-31, 27.A from 2027-04-15',()=>{
+it('field requirements: 26.A through 2027-03-31, 27.A field rules apply from 2027-04-01',()=>{
+ expect(requirement('Z02','311','2027-04-01')).toBe('forbidden')
  expect(requirement('Z02','311','2027-03-31')).toBe('required')
  expect(requirement('Z02','311','2027-04-15')).toBe('forbidden')
  expect(requirement('Z14','313','2027-04-15')).toBe('forbidden')
@@ -46,13 +47,35 @@ it('send version and APERAK version follow the date through the version selector
  expect(aperak('2027-04-15')).toBe('APERAK:D:96A:UN:E2SE7A')
 })
 
-it('receive acceptance: E2SE6A only before, both in the window, E2SE7A only from 2027-04-15',()=>{
+it('in the transition window the received version selects the field rules, otherwise the date',()=>{
+ const at=(v:string|null,d:string|null)=>prodatFieldRuleDate(v,d)??undefined
+ expect(requirement('Z02','311',at('E2SE6A','2027-04-07'))).toBe('required')
+ expect(requirement('Z02','311',at('E2SE7A','2027-04-07'))).toBe('forbidden')
+ expect(requirement('Z02','311',at(null,'2027-04-07'))).toBe('forbidden')
+ expect(requirement('Z02','311',at('E2SE6A','2027-03-31'))).toBe('required')
+ // Utan datum eller före första anvisningen: referensdatumet (oförändrat).
+ expect(prodatFieldRuleDate('E2SE6A',null)).toBeNull()
+ expect(prodatFieldRuleDate(null,'2026-03-31')).toBeNull()
+ expect(prodatFieldRuleDate('E2SE6A','2026-03-31')).toBe('2026-04-01')
+})
+
+it('receive acceptance: E2SE6A only before, both from 2027-04-01, and E2SE6A still accepted after 04-15 while the rule is in logg mode',()=>{
  const ok=(v:string,d:string|null)=>prodatInboundUnhAccepted(['PRODAT','D','97A','UN',v],d)
  expect([ok('E2SE6A','2027-03-31'),ok('E2SE7A','2027-03-31')]).toEqual([true,false])
  expect([ok('E2SE6A','2027-04-01'),ok('E2SE7A','2027-04-01'),ok('E2SE6A','2027-04-14'),ok('E2SE7A','2027-04-14')]).toEqual([true,true,true,true])
- expect([ok('E2SE6A','2027-04-15'),ok('E2SE7A','2027-04-15')]).toEqual([false,true])
- expect(ok('E2SE6A',null)).toBe(false)
+ expect([ok('E2SE6A','2027-04-15'),ok('E2SE7A','2027-04-15')]).toEqual([true,true])
  expect(prodatInboundUnhAccepted(['PRODAT','D','96A','UN','E2SE6A'],'2026-09-17')).toBe(false)
+})
+
+it('without a date or registry period the previous fixed E2SE6A check applies',()=>{
+ for(const d of [null,'2026-03-31']){
+  expect(prodatInboundUnhAccepted(['PRODAT','D','97A','UN','E2SE6A'],d)).toBe(true)
+  expect(prodatInboundUnhAccepted(['PRODAT','D','97A','UN','E2SE7A'],d)).toBe(false)
+ }
+ for(const unb of ['','26X917','260331']){
+  expect(engines(dated(unb,'E2SE6A'))).toEqual({scope:true,structural:true})
+  expect(engines(dated(unb,'E2SE7A'))).toEqual({scope:false,structural:false})
+ }
 })
 
 it('Z04 H receive engines recognise the version valid at the UNB date',()=>{
@@ -62,5 +85,6 @@ it('Z04 H receive engines recognise the version valid at the UNB date',()=>{
  expect(engines(dated('270407','E2SE6A'))).toEqual({scope:true,structural:true})
  expect(engines(dated('270407','E2SE7A'))).toEqual({scope:true,structural:true})
  expect(engines(dated('270415','E2SE7A'))).toEqual({scope:true,structural:true})
- expect(engines(dated('270415','E2SE6A'))).toEqual({scope:false,structural:false})
+ // Läge logg: föregående version godtas fortfarande.
+ expect(engines(dated('270415','E2SE6A'))).toEqual({scope:true,structural:true})
 })
