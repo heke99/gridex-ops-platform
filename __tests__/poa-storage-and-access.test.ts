@@ -65,16 +65,13 @@ function seed() {
 beforeEach(() => { io.db = seed(); io.guard.companyId = A; io.guard.isPlatformAdmin = false; io.guard.permissions = ['poa.read']; io.denied = false; io.writable = true })
 
 describe('private fullmakt PDF storage', () => {
-  it('archives once and keeps previous original bytes when evidence is safely completed', async () => {
+  it('keeps the original bound and sends changed evidence to separate review', async () => {
     const first = await ensurePoaPdfArchive(scope)
     await completePoaCaptureEvidence(scope, { signerName: 'Synthetic Alpha', signerIdentity: 'synthetic-a', method: 'website_acceptance', acceptedAt, signerIp: '192.0.2.10' })
-    const completed = await ensurePoaPdfArchive(scope)
-    expect(completed.path).not.toBe(first.path)
-    expect(completed.pdf.toString('latin1')).toContain('192.0.2.10')
+    await expect(ensurePoaPdfArchive(scope)).rejects.toMatchObject({ code: 'poa_archive_original_review_required' })
     expect(io.db.storageFiles.get(`customer-documents/${first.path}`)).toEqual(first.pdf)
-    expect(await ensurePoaPdfArchive(scope)).toEqual(completed)
-    expect(io.db.storageUploads).toHaveLength(2)
-    expect((io.db.tables.powers_of_attorney[0].metadata as Row).document_archive).toMatchObject({ previous_paths: [first.path] })
+    expect(io.db.storageUploads).toHaveLength(1)
+    expect(io.db.tables.powers_of_attorney[0]).toMatchObject({ document_path: first.path, accepted_ip: '192.0.2.10' })
   })
   it('rejects readable PDF bytes when they differ from the exact archived original', async () => {
     const original = await ensurePoaPdfArchive(scope)
@@ -239,6 +236,74 @@ describe('tenant and superadmin fullmakt register', () => {
 
 describe('authenticated PDF download', () => {
   const get = (id: string) => GET(new NextRequest('https://ops.example/api/document?download=1'), { params: Promise.resolve({ powerOfAttorneyId: id }) })
+  it('lets staff read the same bound original for review after an IP supplement without updating the archive', async () => {
+    const original = await ensurePoaPdfArchive(scope)
+    await completePoaCaptureEvidence(scope, { signerName: 'Synthetic Alpha', signerIdentity: 'synthetic-a', method: 'website_acceptance', acceptedAt, signerIp: '192.0.2.10' })
+    const beforeWrites = io.db.writes.length
+    const response = await get(PA)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('X-Gridex-Poa-Archive-Review')).toBe('evidence-changed')
+    expect(response.headers.get('Content-Disposition')).toContain(`fullmakt-original-${PA}.pdf`)
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(original.pdf)
+    expect(io.db.storageUploads).toHaveLength(1)
+    expect(io.db.writes).toHaveLength(beforeWrites)
+    expect(io.db.tables.powers_of_attorney[0].document_path).toBe(original.path)
+  })
+  it('refuses an inconsistent native archive manifest after a supplement', async () => {
+    await ensurePoaPdfArchive(scope)
+    await completePoaCaptureEvidence(scope, { signerName: 'Synthetic Alpha', signerIdentity: 'synthetic-a', method: 'website_acceptance', acceptedAt, signerIp: '192.0.2.10' })
+    const archive = (io.db.tables.powers_of_attorney[0].metadata as Row).document_archive as Row
+    archive.path = `companies/${A}/customers/customer-a/different.pdf`
+    const storage = vi.spyOn(io.db.client.storage, 'from')
+    try {
+      expect((await get(PA)).status).toBe(422)
+      expect(storage).not.toHaveBeenCalled()
+      expect(io.db.storageUploads).toHaveLength(1)
+    } finally { storage.mockRestore() }
+  })
+  it('does not adopt a different verified PDF between the review decision and the first private read', async () => {
+    const original = await ensurePoaPdfArchive(scope)
+    await completePoaCaptureEvidence(scope, { signerName: 'Synthetic Alpha', signerIdentity: 'synthetic-a', method: 'website_acceptance', acceptedAt, signerIp: '192.0.2.10' })
+    const poa = io.db.tables.powers_of_attorney[0]
+    const archive = (poa.metadata as Row).document_archive as Row
+    const replacement = Buffer.from(original.pdf.toString('latin1').replace('Accepted terms', 'Modified terms'), 'latin1')
+    const sha256 = createHash('sha256').update(replacement).digest('hex')
+    const path = original.path.replace(/fullmakt-[a-f0-9]{64}\.pdf$/, `fullmakt-${sha256}.pdf`)
+    expect(path).not.toBe(original.path)
+    io.db.storageFiles.set(`customer-documents/${path}`, replacement)
+    const previousFrom = io.db.client.from
+    let poaReads = 0
+    const db = vi.spyOn(io.db.client, 'from').mockImplementation(table => {
+      if (table === 'powers_of_attorney' && ++poaReads === 3) {
+        Object.assign(poa, { document_path: path, updated_at: '2040-01-01T00:00:00Z',
+          metadata: { ...poa.metadata as Row, document_archive: { ...archive, path, sha256 } } })
+      }
+      return previousFrom(table)
+    })
+    const storage = vi.spyOn(io.db.client.storage, 'from')
+    try {
+      const response = await get(PA)
+      expect(response.status).toBe(422)
+      expect(response.headers.has('X-Gridex-Poa-Archive-Review')).toBe(false)
+      expect(storage).not.toHaveBeenCalled()
+    } finally { db.mockRestore(); storage.mockRestore() }
+  })
+  it('refuses to return an original if its row changed during the staff review download', async () => {
+    await ensurePoaPdfArchive(scope)
+    await completePoaCaptureEvidence(scope, { signerName: 'Synthetic Alpha', signerIdentity: 'synthetic-a', method: 'website_acceptance', acceptedAt, signerIp: '192.0.2.10' })
+    const storageFrom = io.db.client.storage.from
+    const read = vi.fn(async (path: string) => {
+      const result = await storageFrom('customer-documents').download(path)
+      io.db.tables.powers_of_attorney[0].updated_at = '2040-01-01T00:00:00Z'
+      return result
+    })
+    const storage = vi.spyOn(io.db.client.storage, 'from').mockImplementation(bucket => ({ ...storageFrom(bucket), download:read }))
+    try {
+      expect((await get(PA)).status).toBe(422)
+      expect(read).toHaveBeenCalledTimes(1)
+      expect(io.db.storageUploads).toHaveLength(1)
+    } finally { storage.mockRestore() }
+  })
   it('denies another tenant before accessing its private PDF', async () => {
     expect((await get(PB)).status).toBe(404)
     expect(io.db.storageUploads).toHaveLength(0)
