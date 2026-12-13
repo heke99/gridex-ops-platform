@@ -58,6 +58,10 @@
       "schedule": "19 * * * *"
     },
     {
+      "path": "/api/cron/ediel/crl-source-proposals",
+      "schedule": "37 4 * * *"
+    },
+    {
       "path": "/api/cron/ediel/recipient-certificate-refresh",
       "schedule": "49 3 * * *"
     },
