@@ -3,7 +3,7 @@
 import { NextRequest } from 'next/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const run = vi.fn(async () => ({ planned: 0, proposed: 0, failed: 0 }))
+const run = vi.fn(async () => ({ planned: 2, submitted: 2, failed: 0 }))
 vi.mock('@/lib/ediel/security/crlSourceProposals', () => ({ runCrlSourceProposalJob: run, supabaseCrlSourceProposalPort: () => ({}) }))
 vi.mock('@/lib/ediel/security/crl/crlRefresh', () => ({ configuredCrlAllowedHosts: () => [] }))
 
@@ -18,6 +18,8 @@ describe('crl-source-proposals cron auth', () => {
     const res = await GET(req('shared-secret'))
     expect(res.status).toBe(200)
     expect(run).toHaveBeenCalledOnce()
+    // The response reports submitted propose calls, not new proposals.
+    expect(await res.json()).toEqual({ ok: true, result: { planned: 2, submitted: 2, failed: 0 } })
   })
   it('refuses missing or wrong tokens and a former dedicated secret', async () => {
     vi.stubEnv('CRON_SECRET', 'shared-secret')

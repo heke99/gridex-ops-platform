@@ -53,10 +53,11 @@ export function planCrlSourceProposals(input: { certificates: readonly PublicCer
         parsed = parsePublicCertificate(leaf.raw, now)
       } catch { continue }
       if (parsed.validity === 'expired' || parsed.validity === 'not_yet_valid') continue
-      for (const url of parsed.crlDistributionPoints) {
-        const source = crlSourceKey(url)
-        if (existing.has(source) || !crlDistributionPointValid(url) || !crlUrlAllowed(url, input.allowedHosts)) continue
-        const key = `${edition.authorityVersionId}\n${source}`
+      for (const cdp of parsed.crlDistributionPoints) {
+        // The canonical form (default LDAP port, decoded DN, lowercase scheme/host) is what is checked and proposed.
+        const url = crlSourceKey(cdp)
+        if (existing.has(url) || !crlDistributionPointValid(url) || !crlUrlAllowed(url, input.allowedHosts)) continue
+        const key = `${edition.authorityVersionId}\n${url}`
         const plan = plans.get(key) ?? { authorityVersionId: edition.authorityVersionId, companyId: edition.companyId, url,
           evidence: { source: 'system', issuer: parsed.issuer, certificates: [] } }
         plans.set(key, plan)
@@ -84,17 +85,23 @@ export interface CrlSourceProposalPort {
   propose(plan: PlannedCrlSource): Promise<string | null>
 }
 
-export async function runCrlSourceProposalJob(input: { port: CrlSourceProposalPort; allowedHosts: readonly string[]; now?: Date }) {
+/**
+ * Job result. `submitted` counts propose calls that succeeded; the RPC is idempotent and returns the existing
+ * proposal (or nothing for an already published source), so it is not a count of new proposals.
+ */
+export type CrlSourceProposalJobResult = { planned: number; submitted: number; failed: number }
+
+export async function runCrlSourceProposalJob(input: { port: CrlSourceProposalPort; allowedHosts: readonly string[]; now?: Date }): Promise<CrlSourceProposalJobResult> {
   const editions = await input.port.listEditions()
   const companyIds = [...new Set(editions.map(e => e.companyId))]
-  if (companyIds.length === 0) return { planned: 0, proposed: 0, failed: 0 }
+  if (companyIds.length === 0) return { planned: 0, submitted: 0, failed: 0 }
   const certificates = await input.port.listCertificates(companyIds)
   const plans = planCrlSourceProposals({ certificates, editions, allowedHosts: input.allowedHosts, now: input.now })
-  let proposed = 0, failed = 0
+  let submitted = 0, failed = 0
   for (const plan of plans) {
-    try { assertPlanBackedByCertificates(plan, certificates, input.allowedHosts); if (await input.port.propose(plan)) proposed++ } catch { failed++ }
+    try { assertPlanBackedByCertificates(plan, certificates, input.allowedHosts); await input.port.propose(plan); submitted++ } catch { failed++ }
   }
-  return { planned: plans.length, proposed, failed }
+  return { planned: plans.length, submitted, failed }
 }
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>

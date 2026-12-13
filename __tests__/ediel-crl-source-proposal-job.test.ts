@@ -125,7 +125,7 @@ describe('planCrlSourceProposals: unusable and malformed certificates', () => {
       listCertificates: async () => certificates, listEditions: async () => editions().slice(0, 1),
       propose: async plan => { proposed.push(plan); return 'p1' },
     }
-    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, proposed: 1, failed: 0 })
+    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, submitted: 1, failed: 0 })
     expect(proposed[0].evidence.certificates.map(c => c.id)).toEqual(['good'])
   })
   it('host case variants are one source, also against an already published source', () => {
@@ -144,7 +144,46 @@ describe('planCrlSourceProposals: unusable and malformed certificates', () => {
   })
 })
 
+describe('planCrlSourceProposals: LDAP CDP canonical form', () => {
+  const at = (serial: string, cdp: string[]) =>
+    cert({ subject: [{ name: 'commonName', value: `leaf ${serial}` }], issuer: CA_NAME, signer: caKeys.privateKey, cdp, serial })
+  it('proposes an LDAP CDP without explicit :389 or with a %20-encoded DN in its canonical form, once', () => {
+    const noPort = 'ldap://sodir01.expisoft.se/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?'
+    const encoded = 'ldap://sodir01.expisoft.se:389/cn=EDIEL%20CA%20v3,o=Expisoft%20AB,c=SE?certificateRevocationList;binary?'
+    const certs: PublicCertificateRecord[] = [
+      { table: 'platform_actor_certificates', id: 'no-port', companyId: null, pem: at('80', [noPort]) },
+      { table: 'platform_actor_certificates', id: 'encoded', companyId: null, pem: at('81', [encoded]) },
+    ]
+    const plans = planCrlSourceProposals({ certificates: certs, editions: editions().slice(0, 1), allowedHosts: HOSTS, now: NOW })
+    expect(plans.map(p => p.url)).toEqual([LDAP_V3])
+    expect(plans[0].evidence.certificates.map(c => c.id)).toEqual(['no-port', 'encoded'])
+    expect(() => assertPlanBackedByCertificates(plans[0], certs, HOSTS)).not.toThrow()
+    // Already published in canonical form: nothing new.
+    const published = editions().slice(0, 1).map(e => ({ ...e, crlUrls: [LDAP_V3] }))
+    expect(planCrlSourceProposals({ certificates: certs, editions: published, allowedHosts: HOSTS, now: NOW })).toEqual([])
+  })
+  it('keeps the host allowlist, the port and the approved DN strict after canonicalisation', () => {
+    const certs: PublicCertificateRecord[] = [
+      { table: 'platform_actor_certificates', id: 'other-host', companyId: null, pem: at('82', ['ldap://evil.example.invalid/cn=EDIEL%20CA%20v3,o=Expisoft%20AB,c=SE?certificateRevocationList;binary?']) },
+      { table: 'platform_actor_certificates', id: 'other-port', companyId: null, pem: at('83', ['ldap://sodir01.expisoft.se:636/cn=EDIEL CA v3,o=Expisoft AB,c=SE?certificateRevocationList;binary?']) },
+      { table: 'platform_actor_certificates', id: 'other-dn', companyId: null, pem: at('84', ['ldap://sodir01.expisoft.se/cn=Evil%20CA,o=X,c=SE?certificateRevocationList;binary?']) },
+      // An encoded '?' is not decoded into a new query part.
+      { table: 'platform_actor_certificates', id: 'encoded-query', companyId: null, pem: at('85', ['ldap://sodir01.expisoft.se/cn=EDIEL CA v3,o=Expisoft AB,c=SE%3FcertificateRevocationList;binary?']) },
+      { table: 'platform_actor_certificates', id: 'http', companyId: null, pem: at('86', ['http://sodir01.expisoft.se/ediel.crl']) },
+    ]
+    expect(planCrlSourceProposals({ certificates: certs, editions: editions().slice(0, 1), allowedHosts: HOSTS, now: NOW })).toEqual([])
+  })
+})
+
 describe('runCrlSourceProposalJob', () => {
+  it('counts a refused or failing propose call as failed and a null answer (already published) as submitted', async () => {
+    const certificates: PublicCertificateRecord[] = [{ table: 'platform_actor_certificates', id: 'a1', companyId: null, pem: leaf('41', [LDAP_V3]) }]
+    const base = { listCertificates: async () => certificates, listEditions: async () => editions() }
+    expect(await runCrlSourceProposalJob({ port: { ...base, propose: async () => null }, allowedHosts: HOSTS, now: NOW }))
+      .toEqual({ planned: 2, submitted: 2, failed: 0 })
+    expect(await runCrlSourceProposalJob({ port: { ...base, propose: async () => { throw new Error('rpc') } }, allowedHosts: HOSTS, now: NOW }))
+      .toEqual({ planned: 2, submitted: 0, failed: 2 })
+  })
   it('proposes as the fixed system actor and is idempotent across runs', async () => {
     const store = new Map<string, string>()
     const proposals: PlannedCrlSource[] = []
@@ -153,8 +192,12 @@ describe('runCrlSourceProposalJob', () => {
       listEditions: async () => editions().slice(0, 1),
       propose: async plan => { proposals.push(plan); const k = `${plan.authorityVersionId}|${plan.url}`; if (!store.has(k)) store.set(k, `p${store.size}`); return store.get(k)! },
     }
-    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, proposed: 1, failed: 0 })
-    await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })
+    expect(await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })).toEqual({ planned: 1, submitted: 1, failed: 0 })
+    // A second run submits the same plan again; the idempotent RPC returns the existing proposal, so the
+    // result reports a submitted call, never a new row.
+    const second = await runCrlSourceProposalJob({ port, allowedHosts: HOSTS, now: NOW })
+    expect(second).toEqual({ planned: 1, submitted: 1, failed: 0 })
+    expect(second).not.toHaveProperty('proposed')
     expect(store.size).toBe(1)
     expect(isSystemAccountId(CRL_SOURCE_SYSTEM_ACTOR_ID)).toBe(true)
   })
