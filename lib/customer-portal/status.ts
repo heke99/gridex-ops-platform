@@ -485,6 +485,8 @@ export type PortalSiteSupplyState =
   | 'waiting_grid_owner'
   | 'confirmed'
   | 'started'
+  | 'ending'
+  | 'ended'
   | 'rejected'
   | 'needs_followup'
   | 'processing_power_of_attorney'
@@ -507,6 +509,8 @@ export type PortalSiteSupplyStatus = {
   confirmed_start_date: string | null
   /** Verified start of an activated delivery on or before today. */
   actual_start_date: string | null
+  /** Recorded actual delivery end on or before today. */
+  actual_end_date: string | null
   dates_differ: boolean
 }
 
@@ -526,7 +530,70 @@ const MOVE_PROCESS_TYPES = new Set(['move_in', 'takeover'])
 const HELD_REQUEST_STATUSES = new Set(['paused', 'blocked'])
 const CANCELLED_REQUEST_STATUSES = new Set(['cancelled', 'cancelled_before_start'])
 
-const LIVE_PERIOD_STATUSES = new Set(['active', 'confirmed_by_grid_owner'])
+const SUPPLY_PERIOD_STATUSES = new Set(['active', 'confirmed_by_grid_owner', 'ending', 'ended'])
+const VISIBLE_NEW_REQUEST_STATUSES = new Set([
+  'draft', 'queued', 'submitted', 'accepted', 'paused', 'blocked', 'rejected', 'failed', 'manual_followup_required',
+])
+
+type SupplyPeriod = {
+  state: 'started' | 'ending' | 'ended' | 'confirmed'
+  start: string | null
+  plannedEnd: string | null
+  actualStart: string | null
+  actualEnd: string | null
+  createdDate: string | null
+}
+
+function supplyPeriod(row: Row, today: string): SupplyPeriod | null {
+  const status = textAt(row, ['status'])?.toLowerCase() ?? ''
+  if (!SUPPLY_PERIOD_STATUSES.has(status)) return null
+
+  const actualStart = swedishDate(valueAt(row, 'actual_start_date'))
+  const actualEnd = swedishDate(valueAt(row, 'actual_end_date'))
+  const start = actualStart ?? swedishDate(valueAt(row, 'start_date'))
+  const plannedEnd = swedishDate(valueAt(row, 'end_date'))
+  // A move-out can advance the planned end while the grid owner's actual outcome is still pending.
+  if ((status === 'active' || status === 'confirmed_by_grid_owner') && !actualEnd && plannedEnd && plannedEnd < today) return null
+
+  let state: SupplyPeriod['state'] = 'confirmed'
+  if (actualEnd) {
+    // Delivery includes the last calendar day, even when its end has already been confirmed.
+    state = actualEnd < today ? 'ended' : 'ending'
+  } else if (status === 'ended') {
+    state = plannedEnd && plannedEnd >= today ? 'ending' : 'ended'
+  } else if (status === 'ending') {
+    state = 'ending'
+  } else if (status === 'active' && start && start <= today) {
+    state = 'started'
+  }
+
+  return {
+    state,
+    start,
+    plannedEnd,
+    actualStart: actualStart && actualStart <= today && state !== 'confirmed' ? actualStart : null,
+    actualEnd,
+    createdDate: swedishDate(valueAt(row, 'created_at')),
+  }
+}
+
+function requestFollowsDelivery(request: Row | null, ended: SupplyPeriod, today: string): boolean {
+  const status = textAt(request, ['status'])?.toLowerCase() ?? ''
+  const cancelled = CANCELLED_REQUEST_STATUSES.has(status)
+  const cancelledMove = cancelled && MOVE_PROCESS_TYPES.has(textAt(request, ['process_type']) ?? '')
+  const held = request?.lifecycle_blocked === true && !cancelled && status !== 'completed'
+  if (!VISIBLE_NEW_REQUEST_STATUSES.has(status) && !cancelledMove && !held) return false
+  const previousEnd = ended.actualEnd ?? ended.plannedEnd
+  const received = swedishDate(valueAt(request, 'created_at'))
+  if (previousEnd && received && received > previousEnd) return true
+
+  // For a legacy period without an end date, require both a later request and a future start.
+  const previousBoundary = previousEnd ?? ended.start
+  const proposed = swedishDate(valueAt(request, 'confirmed_start_date')) ?? swedishDate(valueAt(request, 'requested_start_date'))
+  return Boolean(received && ended.createdDate && received > ended.createdDate
+    && previousBoundary && proposed && proposed > previousBoundary && proposed >= today)
+}
+
 const longSwedishDate = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 function dateLabel(date: string): string {
@@ -556,13 +623,16 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
   const today = swedishToday(input.today)
   const owned = (row: Row) => textAt(row, ['company_id']) === companyId && customers.has(textAt(row, ['customer_id']) ?? '')
 
-  const sites = input.sites.filter((site) => textAt(site, ['id']) && customers.has(textAt(site, ['customer_id']) ?? ''))
-  const siteIds = new Set(sites.map((site) => textAt(site, ['id']) as string))
+  const sites = input.sites.filter((site) => {
+    const siteCompany = textAt(site, ['company_id'])
+    return textAt(site, ['id']) && customers.has(textAt(site, ['customer_id']) ?? '') && (!siteCompany || siteCompany === companyId)
+  })
+  const siteCustomers = new Map(sites.map((site) => [textAt(site, ['id']) as string, textAt(site, ['customer_id'])]))
   const pointSite = new Map<string, string>()
   for (const point of input.meteringPoints) {
     const pointId = textAt(point, ['id'])
     const siteId = textAt(point, ['site_id'])
-    if (pointId && siteId && siteIds.has(siteId)) pointSite.set(pointId, siteId)
+    if (pointId && siteId && siteCustomers.has(siteId)) pointSite.set(pointId, siteId)
   }
 
   function requestSite(row: Row): string | null {
@@ -570,24 +640,23 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
     const pointId = textAt(row, ['metering_point_id'])
     const viaPoint = pointId ? pointSite.get(pointId) ?? null : null
     if (pointId && !viaPoint) return null
-    if (declared && (!siteIds.has(declared) || (viaPoint && viaPoint !== declared))) return null
+    if (declared && (!siteCustomers.has(declared) || (viaPoint && viaPoint !== declared))) return null
     return declared ?? viaPoint
   }
 
   const requests = new Map<string, Row>()
   for (const row of input.switchRequests.filter(owned).sort(newestFirst)) {
     const siteId = requestSite(row)
-    if (siteId && !requests.has(siteId)) requests.set(siteId, row)
+    if (siteId && siteCustomers.get(siteId) === textAt(row, ['customer_id']) && !requests.has(siteId)) requests.set(siteId, row)
   }
 
-  const periods = new Map<string, Row[]>()
+  const periods = new Map<string, SupplyPeriod[]>()
   for (const row of input.supplyPeriods.filter(owned)) {
-    const status = textAt(row, ['status'])?.toLowerCase() ?? ''
     const siteId = pointSite.get(textAt(row, ['metering_point_id']) ?? '')
-    if (!siteId || !LIVE_PERIOD_STATUSES.has(status)) continue
-    const end = swedishDate(valueAt(row, 'actual_end_date')) ?? swedishDate(valueAt(row, 'end_date'))
-    if (end && end < today) continue
-    periods.set(siteId, [...(periods.get(siteId) ?? []), row])
+    if (!siteId || siteCustomers.get(siteId) !== textAt(row, ['customer_id'])) continue
+    const period = supplyPeriod(row, today)
+    if (!period) continue
+    periods.set(siteId, [...(periods.get(siteId) ?? []), period])
   }
 
   // A signed, unrevoked power of attorney whose original is not archived yet.
@@ -605,36 +674,69 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
   for (const site of sites) {
     const siteId = textAt(site, ['id']) as string
     const address = siteAddress(site)
-    const request = requests.get(siteId) ?? null
+    const latestRequest = requests.get(siteId) ?? null
     const sitePeriods = periods.get(siteId) ?? []
+    const started = sitePeriods.filter((row) => row.state === 'started').sort((a, b) => (b.start ?? '').localeCompare(a.start ?? ''))[0]
+    const ending = sitePeriods.filter((row) => row.state === 'ending').sort((a, b) => (b.start ?? '').localeCompare(a.start ?? ''))[0]
+    const ended = sitePeriods.filter((row) => row.state === 'ended').sort((a, b) =>
+      (b.actualEnd ?? b.plannedEnd ?? b.start ?? '').localeCompare(a.actualEnd ?? a.plannedEnd ?? a.start ?? ''))[0]
+    const previousBoundary = ended?.actualEnd ?? ended?.plannedEnd ?? ended?.start
+    const pending = sitePeriods.filter((row) => row.state === 'confirmed'
+      && (!ended || Boolean(previousBoundary && row.start && row.start > previousBoundary)))
+    const newerRequest = ended && requestFollowsDelivery(latestRequest, ended, today)
+    const request = ended && !newerRequest ? null : latestRequest
     const requested = swedishDate(valueAt(request, 'requested_start_date'))
-    const base = { site_id: siteId, address, requested_start_date: requested, confirmed_start_date: null, actual_start_date: null, dates_differ: false }
+    const base = {
+      site_id: siteId, address, requested_start_date: requested, confirmed_start_date: null,
+      actual_start_date: null, actual_end_date: null, dates_differ: false,
+    }
 
-    const started = sitePeriods
-      .filter((row) => textAt(row, ['status']) === 'active')
-      .map((row) => swedishDate(valueAt(row, 'actual_start_date')) ?? swedishDate(valueAt(row, 'start_date')))
-      .filter((date): date is string => Boolean(date && date <= today))
-      .sort()
-      .pop()
     if (started) {
       result.push({
         ...base,
         state: 'started',
         label: 'Din elhandel har startat',
-        message: `Leveransen till ${address} startade ${dateLabel(started)}.`,
+        message: started.actualStart
+          ? `Leveransen till ${address} startade ${dateLabel(started.actualStart)}.`
+          : `Leveransen till ${address} är aktiv.`,
         responsible: null,
-        actual_start_date: started,
+        actual_start_date: started.actualStart,
+      })
+      continue
+    }
+
+    const terminalPeriod = ending ?? (pending.length === 0 && !newerRequest ? ended : undefined)
+    if (terminalPeriod) {
+      const isEnding = terminalPeriod.state === 'ending'
+      const actualStart = terminalPeriod.actualStart ? ` Leveransen startade ${dateLabel(terminalPeriod.actualStart)}.` : ''
+      const { actualEnd, plannedEnd } = terminalPeriod
+      let end = ''
+      if (actualEnd) {
+        end = isEnding ? ` Sista leveransdag är ${dateLabel(actualEnd)}.` : ` Slutdatum var ${dateLabel(actualEnd)}.`
+      } else if (isEnding && plannedEnd) {
+        end = ` Planerat slutdatum ${plannedEnd < today ? 'var' : 'är'} ${dateLabel(plannedEnd)}.`
+      }
+      const historicalRequest = requestFollowsDelivery(latestRequest, terminalPeriod, today) ? null : latestRequest
+      const historicalRequested = swedishDate(valueAt(historicalRequest, 'requested_start_date'))
+      const historicalConfirmed = swedishDate(valueAt(historicalRequest, 'confirmed_start_date'))
+      result.push({
+        ...base,
+        requested_start_date: historicalRequested,
+        confirmed_start_date: historicalConfirmed,
+        dates_differ: Boolean(historicalRequested && historicalConfirmed && historicalRequested !== historicalConfirmed),
+        state: isEnding ? 'ending' : 'ended',
+        label: isEnding ? 'Din elhandel avslutas' : 'Din elhandel har avslutats',
+        message: `Leveransen till ${address} ${isEnding ? 'håller på att avslutas' : 'har avslutats'}.${actualStart}${end}`,
+        responsible: null,
+        actual_start_date: terminalPeriod.actualStart,
+        actual_end_date: isEnding ? null : actualEnd,
       })
       continue
     }
 
     const requestStatus = textAt(request, ['status'])?.toLowerCase() ?? null
-    const periodDate = sitePeriods
-      .map((row) => swedishDate(valueAt(row, 'start_date')))
-      .filter((date): date is string => Boolean(date))
-      .sort()
-      .pop() ?? null
-    if (sitePeriods.length > 0 || requestStatus === 'accepted' || requestStatus === 'completed') {
+    const periodDate = pending.map((row) => row.start).filter((date): date is string => date !== null).sort().pop() ?? null
+    if (pending.length > 0 || requestStatus === 'accepted' || requestStatus === 'completed') {
       const confirmed = swedishDate(valueAt(request, 'confirmed_start_date')) ?? periodDate
       const differ = Boolean(requested && confirmed && requested !== confirmed)
       result.push({
@@ -642,7 +744,9 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
         state: 'confirmed',
         label: 'Bytet är godkänt',
         message: (confirmed
-          ? `Nätägaren har bekräftat att leveransen till ${address} startar ${dateLabel(confirmed)}.`
+          ? confirmed < today
+            ? `Nätägaren bekräftade ${dateLabel(confirmed)} som planerat startdatum för ${address}. Vi väntar på besked om leveransstarten.`
+            : `Nätägaren har bekräftat att leveransen till ${address} startar ${dateLabel(confirmed)}.`
           : `Nätägaren har godkänt bytet för ${address}. Startdatumet visas här när det är bekräftat.`)
           + (differ && requested ? ` Du önskade ${dateLabel(requested)}.` : '')
           + ' Du behöver inte göra något.',

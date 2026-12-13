@@ -179,11 +179,9 @@ export function resolveProviderInvoiceState(eventType: string | null, payload: J
     const statusKey = statusText.toLowerCase().replace(/[^a-z0-9_.]/g, '_')
     if (EVENT_TYPE_STATE_MAP[statusKey]) return EVENT_TYPE_STATE_MAP[statusKey]
   }
-  const numericStatus = number(statusValue)
-  if (numericStatus !== null) {
-    const normalized = normalizeCapwayInvoiceStatus(numericStatus)
-    if (EVENT_TYPE_STATE_MAP[normalized]) return EVENT_TYPE_STATE_MAP[normalized]
-  }
+  // Keep the original flag text until the mapper has checked its integer format.
+  const normalized = normalizeCapwayInvoiceStatus(statusValue)
+  if (EVENT_TYPE_STATE_MAP[normalized]) return EVENT_TYPE_STATE_MAP[normalized]
   return 'unknown'
 }
 

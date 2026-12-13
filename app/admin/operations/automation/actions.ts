@@ -40,6 +40,9 @@ export async function runBatch2BAutomationAction(): Promise<void> {
     const companyId = await resolveCompanyId(admin)
     const result = await runBatch2BAutomation({ companyId, actorUserId: admin.userId })
     revalidate()
+    if (result.billingBlockerFailures) {
+      done('error', `Automation körd. ${result.casesCreated} driftuppgifter skapades. ${result.billingBlockerFailures} faktureringsrader behöver följas upp igen.`)
+    }
     done('success', `Automation körd. ${result.requestsCreated} requests, ${result.casesCreated} driftuppgifter och ${result.blockersFound} blockerare hanterades.`)
   } catch (error) {
     unstable_rethrow(error)
@@ -71,6 +74,9 @@ export async function createBillingBlockerCasesAction(): Promise<void> {
     const companyId = await resolveCompanyId(admin)
     const result = await createBillingBlockerCasesForCompany({ companyId, actorUserId: admin.userId })
     revalidate()
+    if (result.failed) {
+      done('error', `${result.casesCreated} driftuppgifter skapades. ${result.failed} faktureringsrader behöver följas upp igen.`)
+    }
     done('success', `${result.casesCreated} driftuppgifter skapades för ${result.blockersFound} blockerade export-/underlagsrader.`)
   } catch (error) {
     unstable_rethrow(error)

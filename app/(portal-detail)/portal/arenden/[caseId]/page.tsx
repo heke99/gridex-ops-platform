@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getCustomerPortalContext } from '@/lib/customer-portal/db'
 import { formatDate } from '@/lib/customer-portal/format'
+import { readLinkedMoveOutCaseReceipt } from '@/lib/customer-portal/moveOutCaseReceipt'
 import {
   buildPortalDatabasePage,
   decodePortalCursor,
@@ -128,19 +129,34 @@ export default async function PortalCaseConversationPage({
   const siteId = typeof row.site_id === 'string' ? row.site_id : null
   const isCompletion = isPortalCompletionCase(typeof row.source === 'string' ? row.source : null,
     typeof row.reason_category === 'string' ? row.reason_category : null)
-  const [history, latestStaffRows, completion, site] = await Promise.all([
+  const isMoveOut = row.source === 'customer_portal' && row.reason_category === 'portal_move_out'
+  const siteRead = siteId ? readPortalCaseSite(scope.companyId, scope.customerId, siteId) : Promise.resolve(null)
+  const [history, latestStaffRows, completion, site, moveOutReceipt] = await Promise.all([
     readPublishedEvents(scope, CUSTOMER_VISIBLE_SUPPORT_EVENT_TYPES, HISTORY_LIMIT + 1, boundary),
     cursor ? [] : readPublishedEvents(scope, [SUPPORT_EVENT_TYPES.staffReply], 1),
     isCompletion ? readLinkedPortalCompletion({ ...scope, siteId, completionId: row.completion_id }) : null,
-    siteId ? readPortalCaseSite(scope.companyId, scope.customerId, siteId) : null,
+    siteRead,
+    isMoveOut ? siteRead.then(site => site
+      ? readLinkedMoveOutCaseReceipt({ ...scope, siteId: site.id, completionId: row.completion_id })
+      : null) : null,
   ])
+  const caseRecheckColumns = moveOutReceipt
+    ? 'id,source,reason_category,site_id,completion_id:metadata->>completionId'
+    : 'id'
   const [currentCase] = await Promise.all([
-    tenantSelect(scope.companyId, 'customer_cases', 'id')
+    tenantSelect(scope.companyId, 'customer_cases', caseRecheckColumns)
       .eq('id', scope.caseId).eq('customer_id', scope.customerId).maybeSingle(),
     requireAvailableCaseCustomer(scope),
   ])
   if (currentCase.error) throw currentCase.error
   if (!isRecord(currentCase.data) || currentCase.data.id !== scope.caseId) notFound()
+
+  const currentMoveOutReceipt = moveOutReceipt && currentCase.data.source === 'customer_portal'
+    && currentCase.data.reason_category === 'portal_move_out'
+    && currentCase.data.site_id === moveOutReceipt.siteId
+    && currentCase.data.completion_id === moveOutReceipt.id
+    ? moveOutReceipt
+    : null
 
   const page = buildPortalDatabasePage(history, { ...scope, resource, limit: HISTORY_LIMIT, orderColumn: 'created_at' })
   const latest = latestStaffRows[0] ? publicSupportMessage(scope.companyId, latestStaffRows[0]) : null
@@ -149,17 +165,36 @@ export default async function PortalCaseConversationPage({
   const detailHref = `${CASES_PATH}/${caseId}`
   const status = typeof row.status === 'string' ? row.status : null
   const createdAt = typeof row.created_at === 'string' ? row.created_at : null
+  const title = isMoveOut ? 'Utflyttningsanmälan' : isCompletion ? 'Kompletterade uppgifter' : 'Ärendets konversation'
 
   return (
     <div className="space-y-6">
       <Link href={CASES_PATH} className="text-sm font-semibold text-emerald-800">Tillbaka till Mina ärenden</Link>
       <section className="rounded-3xl border border-slate-200 bg-white p-6">
-        <h1 className="text-2xl font-bold text-slate-950">{isCompletion ? 'Kompletterade uppgifter' : 'Ärendets konversation'}</h1>
+        <h1 className="text-2xl font-bold text-slate-950">{title}</h1>
         <p className="mt-2 text-sm text-slate-600">
           {STATUS_LABELS[publicSupportStatus(status)]} · Skapat {formatDate(createdAt)}
         </p>
         {site ? <p className="mt-2 text-sm text-slate-700">Anläggning {site.label}</p> : null}
       </section>
+
+      {isMoveOut ? (
+        <section className="rounded-3xl border border-slate-200 bg-white p-6">
+          <h2 className="text-lg font-semibold text-slate-950">Kvitto för utflyttningsanmälan</h2>
+          {currentMoveOutReceipt ? (
+            <dl className="mt-4 space-y-3 text-sm">
+              <div><dt className="font-semibold">Kvittoreferens</dt><dd className="break-all">{currentMoveOutReceipt.reference}</dd></div>
+              <div>
+                <dt className="font-semibold">Önskat utflyttningsdatum</dt>
+                <dd>{currentMoveOutReceipt.requestedDate
+                  ? <time dateTime={currentMoveOutReceipt.requestedDate}>{currentMoveOutReceipt.requestedDate}</time>
+                  : 'Ej angivet'}</dd>
+              </div>
+              <div><dt className="font-semibold">Status för anmälan</dt><dd>{currentMoveOutReceipt.status}</dd></div>
+            </dl>
+          ) : <p className="mt-2 text-sm text-slate-600">Kvittot för utflyttningsanmälan kunde inte verifieras.</p>}
+        </section>
+      ) : null}
 
       {completion ? (
         <section className="rounded-3xl border border-slate-200 bg-white p-6">

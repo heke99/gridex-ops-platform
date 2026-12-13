@@ -2,7 +2,7 @@ import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { readCertificateInventory, type CertificateInventory, type InventoryRow, type OwnCertificateRow } from '@/lib/ediel/security/certificateInventory'
 import { crlDistributionPointValid } from '@/lib/ediel/security/crl/crlFetch'
 import { readPendingCrlSourceProposals, type PendingCrlSourceProposal } from '@/lib/ediel/security/crlSourceProposals'
-import { decideCrlSourceAction } from './actions'
+import { decideCrlSourceAction, runCrlSourceProposalsNowAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 const title = 'Lagrade certifikat och CRL-källor'
@@ -46,11 +46,20 @@ function OwnCertificateList({ rows, label, empty }: { rows: OwnCertificateRow[];
   )
 }
 
-export default async function CertificateInventoryPage() {
+function parseRunSummary(value: string | string[] | undefined) {
+  const match = typeof value === 'string' ? /^(\d{1,6})-(\d{1,6})-(\d{1,6})$/.exec(value) : null
+  return match ? { planned: Number(match[1]), submitted: Number(match[2]), failed: Number(match[3]) } : null
+}
+
+export default async function CertificateInventoryPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const guard = await requireAdminPageAccess({ allOf: ['communication.write'] })
   if (!guard.companyId) {
     return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag där du har behörighet att hantera kommunikation.</p></main>
   }
+  if (!guard.isPlatformAdmin) {
+    return <main className="p-6"><p>Endast plattformens superadmin har åtkomst till certifikat och CRL-källor.</p></main>
+  }
+  const runSummary = parseRunSummary((await searchParams)?.run)
   let data: CertificateInventory | null = null
   let proposals: PendingCrlSourceProposal[] | null = null
   try { data = await readCertificateInventory({ scope: { companyId: guard.companyId, isPlatformAdmin: guard.isPlatformAdmin } }) } catch { data = null }
@@ -63,6 +72,11 @@ export default async function CertificateInventoryPage() {
 
       <section className="space-y-2" aria-labelledby="crl-proposals">
         <h2 id="crl-proposals" className="text-xl font-semibold">Systemförslag på CRL-källor</h2>
+        <form action={runCrlSourceProposalsNowAction} className="flex flex-wrap items-center gap-3">
+          <button type="submit" className="rounded border px-3 py-1">Kör förslagsjobbet nu</button>
+          <span className="text-sm">Jobbet körs annars varje natt. Förslagen skapas av systemet för det valda bolaget och godkänns här.</span>
+        </form>
+        {runSummary ? <p role="status" className="text-sm">Senaste körning: {runSummary.planned} planerade, {runSummary.submitted} skapade, {runSummary.failed} misslyckade.</p> : null}
         {proposals === null ? <p role="alert">Förslagen kunde inte läsas med aktuell bolagsbehörighet.</p> : proposals.length === 0 ? <p>Inga väntande förslag.</p> : (
           <ul className="divide-y rounded border" aria-label="Väntande CRL-källor">
             {proposals.map(p => (

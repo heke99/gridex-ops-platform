@@ -71,6 +71,29 @@ async function step(name: string, deps: string[], fn: () => Promise<unknown>) {
   flush()
 }
 function must(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message) }
+function ownedFixture(value: unknown) {
+  if (!value || typeof value !== 'object') return false
+  const metadata = value as Record<string, unknown>
+  return metadata.e2e === true && metadata.test_only === true && metadata.c1_proof_run === runId
+}
+
+function lifecycleVersion(value: unknown) {
+  const version = typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN
+  must(Number.isSafeInteger(version) && version >= 0 && version < Number.MAX_SAFE_INTEGER, 'invalid_lifecycle_state_version')
+  return version
+}
+
+function lifecycleReceipt(value: unknown) {
+  return (Array.isArray(value) ? value[0] : value) as {
+    code?: string; changed?: boolean; idempotent_replay?: boolean; company_id?: string
+    status?: string; state_version?: number | string; domain_event_id?: string
+  } | null
+}
+type FixtureCompanyRead = {
+  data: { id: string; status: string | null; lifecycle_state_version: number | string | null; metadata: unknown } | null
+  error: unknown
+}
+
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 
 // ---- synthetic quarter-hour UTILTS E66, one per civil day (February has no DST: 96 values/day) ----
@@ -104,25 +127,36 @@ function e66Day(input: { day: number; sender: string; receiver: string; point: s
 
 afterAll(async () => {
   // Cleanup: the tenant is terminal and test_only (pending_deletion -> deleted_test_only), never hard-deleted.
-  await step('cleanup_tenant_tombstoned', ['tenant_provisioned'], async () => {
+  await step('cleanup_tenant_tombstoned', [], async () => {
     const { supabaseService } = await import('@/lib/supabase/service')
-    const companyId = String(ctx.companyId)
+    const companyId = ctx.provisionCandidateId
+    if (typeof companyId !== 'string') throw new NotProvable('cleanup_company_receipt_unavailable')
     const transitions: string[] = []
     for (const status of ['pending_deletion', 'deleted_test_only']) {
-      const read = await supabaseService.from('companies').select('status,lifecycle_state_version').eq('id', companyId).single()
-      must(!read.error && read.data, `company_unreadable:${read.error?.message}`)
+      const read: FixtureCompanyRead = await supabaseService.from('companies').select('id,status,lifecycle_state_version,metadata').eq('id', companyId).single()
+      must(!read.error && read.data?.id === companyId && ownedFixture(read.data.metadata), 'cleanup_fixture_unverified')
+      if (read.data.status === 'deleted_test_only') break
       if (read.data.status === status) continue
+      const expectedVersion = lifecycleVersion(read.data.lifecycle_state_version)
       const moved = await supabaseService.rpc('canonical_transition_tenant_lifecycle', {
-        p_company_id: companyId, p_target_status: status, p_expected_state_version: Number(read.data.lifecycle_state_version),
+        p_company_id: companyId, p_target_status: status, p_expected_state_version: expectedVersion,
         p_reason: 'C1 staging proof: test_only tenant retired', p_actor_user_id: actorUserId, p_idempotency_key: `c1-proof:${runId}:${status}`,
       } as never)
       must(!moved.error, `transition_${status}:${moved.error?.message}`)
+      const receipt = lifecycleReceipt(moved.data)
+      must(receipt?.changed === true && receipt.company_id === companyId && receipt.status === status
+        && lifecycleVersion(receipt.state_version) === expectedVersion + 1, `cleanup_receipt_mismatch:${status}`)
+      const after: FixtureCompanyRead = await supabaseService.from('companies').select('id,status,lifecycle_state_version,metadata').eq('id', companyId).single()
+      must(!after.error && after.data?.id === companyId && ownedFixture(after.data.metadata) && after.data.status === status
+        && lifecycleVersion(after.data.lifecycle_state_version) === expectedVersion + 1, `cleanup_readback_mismatch:${status}`)
       transitions.push(status)
     }
     return { companyId, transitions }
   })
   writeFileSync(join(outDir, 'artifacts.json'), `${JSON.stringify(artifacts, null, 2)}\n`)
   flush()
+  const cleanup = steps.find(result => result.name === 'cleanup_tenant_tombstoned')
+  if (cleanup?.status === 'failed') throw new Error(`c1_cleanup_failed:${cleanup.reason}`)
 })
 
 it('C1 staging proof scenario (outcomes are recorded per step, not asserted here)', async () => {
@@ -141,18 +175,36 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
     const first = await db.rpc('canonical_provision_company', { p_command: command } as never)
     must(!first.error, `provision:${first.error?.message}`)
     const companyId = (Array.isArray(first.data) ? first.data[0] : first.data as { company_id?: string })?.company_id
-    must(companyId, 'provision_without_company_id')
+    must(typeof companyId === 'string' && companyId.length > 0, 'provision_without_company_id')
+    ctx.provisionCandidateId = companyId
+    const read = await db.from('companies').select('id,metadata').eq('id', companyId).single()
+    must(!read.error && read.data?.id === companyId && ownedFixture(read.data.metadata), 'provisioned_fixture_unverified')
     ctx.companyId = companyId
-    const read = await db.from('companies').select('status,lifecycle_state_version').eq('id', companyId).single()
-    must(!read.error && read.data, `company_unreadable:${read.error?.message}`)
-    if (read.data.status !== 'active') {
-      const moved = await db.rpc('canonical_transition_tenant_lifecycle', { p_company_id: companyId, p_target_status: 'active', p_expected_state_version: Number(read.data.lifecycle_state_version), p_reason: 'C1 staging proof activation', p_actor_user_id: actorUserId, p_idempotency_key: `c1-proof:${runId}:activate` } as never)
-      must(!moved.error, `activate:${moved.error?.message}`)
-    }
     return { companyId, test_only: true }
   })
 
-  await step('contract_offer_published', ['tenant_provisioned'], async () => {
+  await step('tenant_activated', ['tenant_provisioned'], async () => {
+    const companyId = String(ctx.companyId)
+    const before = await db.from('companies').select('id,status,lifecycle_state_version,metadata').eq('id', companyId).single()
+    must(!before.error && before.data?.id === companyId && ownedFixture(before.data.metadata), 'activation_fixture_unverified')
+    must(before.data.status === 'onboarding', `fresh_activation_requires_onboarding:${before.data.status}`)
+    const expectedVersion = lifecycleVersion(before.data.lifecycle_state_version)
+    const moved = await db.rpc('canonical_transition_tenant_lifecycle', {
+      p_company_id: companyId, p_target_status: 'active', p_expected_state_version: expectedVersion,
+      p_reason: 'C1 staging proof activation', p_actor_user_id: actorUserId, p_idempotency_key: `c1-proof:${runId}:activate`,
+    } as never)
+    must(!moved.error, `activate:${moved.error?.message}`)
+    const receipt = lifecycleReceipt(moved.data)
+    must(receipt?.changed === true && receipt.idempotent_replay !== true && receipt.company_id === companyId && receipt.status === 'active'
+      && lifecycleVersion(receipt.state_version) === expectedVersion + 1 && typeof receipt.domain_event_id === 'string'
+      && receipt.domain_event_id.length > 0, `activation_receipt_mismatch:${receipt?.code ?? 'invalid_receipt'}`)
+    const after = await db.from('companies').select('id,status,lifecycle_state_version,metadata').eq('id', companyId).single()
+    must(!after.error && after.data?.id === companyId && ownedFixture(after.data.metadata) && after.data.status === 'active'
+      && lifecycleVersion(after.data.lifecycle_state_version) === expectedVersion + 1, 'activation_readback_mismatch')
+    return { companyId, status: after.data.status, stateVersion: expectedVersion + 1, domainEventId: receipt.domain_event_id }
+  })
+
+  await step('contract_offer_published', ['tenant_activated'], async () => {
     const created = await db.rpc('gridex_upsert_internal_contract_offer_v2', {
       p_company_id: ctx.companyId, p_offer_id: null, p_actor_user_id: actorUserId,
       p_payload: { name: `C1 spot ${suffix}`, slug: `c1-spot-${suffix}`, contract_type: 'spot', customer_type: 'private', lifecycle_status: 'active', status: 'active', channels: { internal: 'active', website: 'paused', api: 'paused' }, valid_from: `${PROOF_MONTH}-01`, vat_rate: 25, monthly_fee_sek: 29, invoice_fee_sek: 0, spot_markup_ore_per_kwh: 5, variable_fee_ore_per_kwh: 0, price_areas: 'SE3' },
@@ -180,7 +232,7 @@ it('C1 staging proof scenario (outcomes are recorded per step, not asserted here
   })
 
   // Spot prices are platform-wide. Staging: only an already locked month is used (no shared writes).
-  await step('spot_month_locked', ['tenant_provisioned'], async () => {
+  await step('spot_month_locked', ['tenant_activated'], async () => {
     const read = () => db.from('spot_price_monthly_summaries').select('status,price_area,billing_month').eq('price_area', 'SE3').eq('billing_month', PROOF_MONTH).maybeSingle()
     let summary = await read()
     if (summary.data?.status !== 'locked') {
