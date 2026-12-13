@@ -59,7 +59,7 @@ jobs:
 
   quality-release-gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 75
     env:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
