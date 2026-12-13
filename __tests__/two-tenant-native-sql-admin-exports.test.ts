@@ -104,7 +104,14 @@ describe('ADM-09 white-label portfolio export (native SQL)', () => {
 
   it('refuses a platform-B member naming platform A in the overview SQL (42501), so no CSV', async () => {
     actAs(whiteLabelB, null)
-    await expect(exportCsv(platformA, companyA)).rejects.toMatchObject({ code: '42501' })
+    const response = await exportCsv(platformA, companyA)
+    expect(response.status).toBe(404)
+    expect(response.headers.get('content-disposition')).toBeNull()
+    expect(callsTo('gridex_whitelabel_portfolio_overview')).toEqual([])
+    const result = await callNative(io.db, { role: 'authenticated', userId: whiteLabelB },
+      'gridex_whitelabel_portfolio_overview', { p_white_label_platform_id: platformA, p_month: '2026-11-01' })
+    expect(result.data).toBeNull()
+    expect(result.error).toMatchObject({ code: '42501' })
     expect(callsTo('gridex_customer_portfolio_')).toEqual([])
   })
 

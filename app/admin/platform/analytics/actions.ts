@@ -8,7 +8,7 @@ import { listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
 import { buildCompanyMonthlyMetrics, hasCustomerAnalyticsData } from '@/lib/analytics/monthlyMetricsBuilder'
 import { scanCompanyDataQuality } from '@/lib/analytics/dataQuality'
-import { confirmedForecastProgress, type ForecastProgress } from '@/lib/analytics/forecastProgress'
+import type { ForecastProgress } from '@/lib/analytics/forecastProgress'
 import { createForecastRun, ForecastRunSkippedError, generateForecastRunItems, runCompanyForecast } from '@/lib/forecasting/forecastRuns'
 import { monthStart } from '@/lib/analytics/utils'
 
@@ -209,7 +209,10 @@ export async function runPlatformForecastReceiptAction() {
         const result = await generateForecastRunItems({ companyId, forecastRunId, periodStart: month })
         return { status: 'completed', forecastRunId, ...result }
       } catch {
-        if (forecastRunId) forecastProgress.set(companyId, await confirmedForecastProgress(companyId, forecastRunId))
+        if (forecastRunId) {
+          const { confirmedForecastProgress } = await import('@/lib/analytics/forecastProgress')
+          forecastProgress.set(companyId, await confirmedForecastProgress(companyId, forecastRunId))
+        }
         throw companyStepFailure('forecast_unconfirmed')
       }
     },
