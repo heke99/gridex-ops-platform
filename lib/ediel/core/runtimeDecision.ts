@@ -1208,11 +1208,16 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   let periodicReasonAuthority:PeriodicReasonAuthority|undefined
   let initialUtiltsRuntime:UtiltsRuntimeResult|undefined
   const deferUtilts=decisionOptions.deferInitialUtiltsRuntime===true&&selectedPolicy.family==='UTILTS'&&message.direction==='inbound'
+  // Only a failure after both authority reads may leave a deferred no-witness
+  // owner. A *_read_scope_invalid (or other) authority failure keeps the old
+  // outcome: no owner, so finalize refuses and no ACK or effect follows.
+  let deferredAuthoritiesRead=false
   try {
     if(deferUtilts){
       const policy=selectedPolicy
       issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy})
       periodicReasonAuthority=await readPeriodicReasonAuthority({message,policy})
+      deferredAuthoritiesRead=true
       // The deferred final evaluation reads these logg-rule prefetches synchronously.
       await forhamtaUtiltsBilateraltAvtal(message).catch(() => null)
       const decisionTrace=[...base.decisionTrace,'UTILTS-runtime skjuts upp till anroparens enda utvärdering på projicerade fakta.']
@@ -1333,7 +1338,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted'&&base.utiltsTransactionValidation
       &&base.utiltsTransactionValidation.transactions.every(transaction=>transaction.disposition!=='accepted')) {
       initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority,runtime:initialUtiltsRuntime})
-    } else if(deferUtilts&&base.syntaxDecision==='accepted') {
+    } else if(deferUtilts&&deferredAuthoritiesRead&&base.syntaxDecision==='accepted') {
       // No witness: finalize refuses any accepted transaction of the one
       // deferred evaluation and keeps every other outcome in manual review.
       initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority})

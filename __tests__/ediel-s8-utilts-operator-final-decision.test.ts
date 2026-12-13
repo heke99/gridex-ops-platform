@@ -28,13 +28,16 @@ vi.mock('@/lib/ediel/measurement/loggMatning', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/ediel/measurement/loggMatning')>()
   return { ...actual, recordRuntimeRuleLog: vi.fn(actual.recordRuntimeRuleLog) }
 })
-const held = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], assignment: null as Record<string, unknown> | null, lockOrder: [] as string[], locks: new Set<string>() }))
+const held = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], assignment: null as Record<string, unknown> | null, lockOrder: [] as string[], locks: new Set<string>(),
+  events: [] as Record<string, unknown>[], reads: [] as string[], companyOf: new Map<string, string>() }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: (companyId: string) => ({ from: (table: string) => {
   const filters: [string, unknown][] = []
-  const rows = () => (table === 'ediel_service_assignments' ? [held.assignment] : held.rows).filter(row => row && row.company_id === companyId && filters.every(([c, v]) => row[c] === v))
+  held.reads.push(`${companyId}:${table}`)
+  const source = table === 'ediel_service_assignments' ? [held.assignment] : table === 'ediel_message_events' ? held.events : held.rows
+  const rows = () => source.filter(row => row && row.company_id === companyId && filters.every(([c, v]) => row[c] === v))
   const q: Record<string, unknown> = {}
   Object.assign(q, { select: () => q, contains: () => q, or: () => q, order: () => q,
-    eq: (column: string, value: unknown) => { if (['id', 'environment'].includes(column)) filters.push([column, value]); return q },
+    eq: (column: string, value: unknown) => { if (['id', 'environment', 'ediel_message_id'].includes(column)) filters.push([column, value]); return q },
     limit: async () => ({ data: structuredClone(rows()), error: null }),
     maybeSingle: async () => ({ data: structuredClone(rows()[0] ?? null), error: null }) })
   return q
@@ -66,18 +69,33 @@ const LEASE = '33333333-3333-4333-8333-333333333333'
 let sourceOrdinal = 0
 let claimed: string | null = null
 let sentE73Override: ((args: Record<string, unknown>) => unknown) | null = null
+const COMPANY = '11111111-1111-4111-8111-111111111111'
+const pendingSources = new Map<string, EdielMessageRow>()
+/** The native periodic DGI reason read: the assignment for this E66 awaits approval (M-06). */
+function periodicReply(args: Record<string, unknown>) {
+  const row = pendingSources.get(String(args.p_message_id))
+  if (!row || args.p_company_id !== row.company_id) return { data: null, error: { message: 'unavailable' } }
+  return { data: { version: 1, companyId: row.company_id, environment: row.environment, sourceMessageId: row.id, sourcePayloadHash: hash(row.raw_payload!),
+    status: 'held', expectedReasons: [], holdReason: 'ediel_periodic_reason_assignment_pending_approval' }, error: null }
+}
 
 beforeEach(() => {
   vi.clearAllMocks(); resetUtiltsCanonicalOwnerIo(); resetUtiltsRuntimeInvocationCounts(); claimed = null; sentE73Override = null
-  held.rows = []; held.assignment = null; held.lockOrder = []; held.locks.clear()
+  held.rows = []; held.assignment = null; held.lockOrder = []; held.locks.clear(); held.events = []; held.reads = []; held.companyOf.clear()
   vi.mocked(matchMeteringPointIdByIdentifier).mockReset().mockResolvedValue('point-a')
   io.findOutbound.mockResolvedValue(null); io.complete.mockResolvedValue(null)
-  io.update.mockResolvedValue(null); io.event.mockResolvedValue(null); io.link.mockResolvedValue(null)
+  io.update.mockResolvedValue(null); io.link.mockResolvedValue(null)
+  // Events are stored newest first in the message's own company, as the table is.
+  io.event.mockImplementation(async (event: { edielMessageId: string; eventType: string; payload?: unknown }) => {
+    held.events.unshift({ company_id: held.companyOf.get(event.edielMessageId) ?? COMPANY, ediel_message_id: event.edielMessageId, event_type: event.eventType, payload: event.payload ?? {} })
+    return null
+  })
   io.meter.mockResolvedValue({ status: 'stored', meteringValue: { id: 'meter-value' } }); io.bill.mockResolvedValue({ id: 'underlay' })
   io.ack.mockImplementation(async ({ ackFamily }) => ({ id: `ack-${ackFamily}` }))
   const finalValidationIo = createUtiltsFinalValidationIo()
   io.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
     if (name === 'gridex_read_sent_e73_period_v1' && sentE73Override) return Promise.resolve(sentE73Override(args))
+    if (name === 'gridex_read_periodic_dgi_e66_reason_v1') return Promise.resolve(periodicReply(args))
     const canonical = finalValidationIo(name, args)
     if (canonical) return canonical
     const e73 = declaredFixtureE73Rpc(name, args)
@@ -139,7 +157,6 @@ function e66(): EdielMessageRow {
   return declaredTestSource(message)
 }
 
-const COMPANY = '11111111-1111-4111-8111-111111111111'
 const ASSIGNMENT = '66666666-6666-4666-8666-666666666666'
 /** A persisted row held for assignment approval, covered by the active assignment. */
 function heldRow(message: EdielMessageRow) {
@@ -149,6 +166,20 @@ function heldRow(message: EdielMessageRow) {
     parsed_payload: { utiltsRuntimeFacts: { transactions: [{ meterPointId: '735999260731000007', deliveryPeriodStart: '2026-07-01T00:00:00Z', deliveryPeriodEnd: '2026-08-01T00:00:00Z' }] } },
     validation_report: { utiltsRuntime: { validation: { issues: [{ code: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE }] } } } }]
 }
+const ackSequence = () => io.ack.mock.calls.map(([call]) => `${call.ackFamily}:${call.outcome}`)
+const stillPendingNotes = (id: string) => held.events.filter(row => row.ediel_message_id === id && row.event_type === 'manual_note'
+  && (row.payload as { source?: unknown }).source === 'final_decision')
+/** A real DGI E66 (23-DGI-E66-T, NAD+DGI, E23) whose native assignment awaits approval. */
+function dgiPendingE66(): EdielMessageRow {
+  const message = energyHandoffMessage('2026-10-01')
+  message.sender_ediel_id = '91100'; message.receiver_ediel_id = '21660'
+  message.application_reference = '23-DGI-E66-T'
+  message.raw_payload = recountEdifactUnt(message.raw_payload!.replaceAll('23-DDQ-E66-T', '23-DGI-E66-T').replaceAll('23-DDQ-E66-S', '23-DGI-E66-S')
+    .replace('NAD+DDQ', 'NAD+DGI').replace('STS+7++E88::260', 'STS+7++E23::260'))
+  const declared = declaredTestSource(message)
+  pendingSources.set(declared.id, declared)
+  return declared
+}
 const reprocess = () => reprocessHeldDgiE66AfterAssignmentDecision({ companyId: COMPANY, actorUserId: UTILTS_FIXTURE_ACTOR, assignmentId: ASSIGNMENT, decision: 'approved' })
 
 describe('steg 8 PR-F: operator paths read the final decision of their one evaluation', () => {
@@ -157,7 +188,7 @@ describe('steg 8 PR-F: operator paths read the final decision of their one evalu
     const result = await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
     expect(result).toEqual({ messageId: message.id, kind: 'inbound_utilts', processed: true, summary: expect.any(String) })
     expect(utiltsRuntimeInvocationCount(message.id)).toBe(1)
-    const final = readUtiltsFinalDecision(result)!
+    const final = readUtiltsFinalDecision(result, { companyId: COMPANY, messageId: message.id })!
     expect(final.policy).toMatchObject({ family: 'UTILTS', code: 'E66', direction: 'inbound' })
     expect(final.utiltsTransactionValidation?.transactions[0]).toMatchObject({ transactionId: 'GRIDEX2607E66001', disposition: 'accepted' })
     expect(final.decisionTrace.some(line => line.startsWith('Final faktisk UTILTS-ägare konsumerad'))).toBe(true)
@@ -167,13 +198,13 @@ describe('steg 8 PR-F: operator paths read the final decision of their one evalu
   it('the final decision never leaves the invocation: no copy, JSON or later call carries it (M-06)', async () => {
     const message = e66(); io.get.mockResolvedValue(message)
     const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
-    expect(readUtiltsFinalDecision(result)).not.toBeNull()
-    expect(readUtiltsFinalDecision({ ...result })).toBeNull()
-    expect(readUtiltsFinalDecision(JSON.parse(JSON.stringify(result)))).toBeNull()
+    expect(readUtiltsFinalDecision(result, { companyId: COMPANY, messageId: message.id })).not.toBeNull()
+    expect(readUtiltsFinalDecision({ ...result }, { companyId: COMPANY, messageId: message.id })).toBeNull()
+    expect(readUtiltsFinalDecision(JSON.parse(JSON.stringify(result)), { companyId: COMPANY, messageId: message.id })).toBeNull()
     expect(JSON.stringify(result)).not.toContain('Final faktisk UTILTS-ägare')
     const again = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
     expect(utiltsRuntimeInvocationCount(message.id)).toBe(2)
-    expect(readUtiltsFinalDecision(again)).not.toBe(readUtiltsFinalDecision(result))
+    expect(readUtiltsFinalDecision(again, { companyId: COMPANY, messageId: message.id })).not.toBe(readUtiltsFinalDecision(result, { companyId: COMPANY, messageId: message.id }))
   })
 
   it('an SG11 hold result carries the final decision of its one reviewed evaluation', async () => {
@@ -184,7 +215,7 @@ describe('steg 8 PR-F: operator paths read the final decision of their one evalu
     const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
     expect(result).toMatchObject({ internalReviewRequired: true, ackIds: [] })
     expect(utiltsRuntimeInvocationCount(message.id)).toBe(1)
-    expect(readUtiltsFinalDecision(result)?.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)).toBe(true)
+    expect(readUtiltsFinalDecision(result, { companyId: COMPANY, messageId: message.id })?.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)).toBe(true)
     expect(matchMeteringPointIdByIdentifier).not.toHaveBeenCalled()
   })
 
@@ -205,16 +236,77 @@ describe('steg 8 PR-F: operator paths read the final decision of their one evalu
     expect(utiltsRuntimeInvocationCount(message.id)).toBe(2)
   })
 
-  it('a reprocess whose final decision still holds the E66 for approval notes it from that decision only', async () => {
+  it('a real pending-approval DGI-E66 run through the flow keeps the M-06 code in its final decision', async () => {
+    const message = dgiPendingE66(); io.get.mockResolvedValue(message)
+    const result = await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(1)
+    const final = readUtiltsFinalDecision(result, { companyId: COMPANY, messageId: message.id })!
+    // E66 actual metering values allow an individual customer link, so the
+    // UTILTS_INDIVIDUAL_LINK_FORBIDDEN early return is not taken and the runtime
+    // issue codes are copied into the final decision.
+    expect(final.issues.some(issue => issue.code === 'UTILTS_INDIVIDUAL_LINK_FORBIDDEN')).toBe(false)
+    expect(final.issues.find(issue => issue.code === DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE)).toMatchObject({ severity: 'warning', source: 'runUtiltsRuntimeForMessage' })
+    expect(final.utiltsTransactionValidation?.transactions.every(item => item.disposition !== 'accepted')).toBe(true)
+    expect(ackSequence()).not.toContain('APERAK:positive')
+    expect(ackSequence().some(entry => entry.startsWith('UTILTS_ERR'))).toBe(false)
+    expect(io.meter).not.toHaveBeenCalled(); expect(io.bill).not.toHaveBeenCalled()
+  })
+
+  it('two consecutive held reprocesses of a still-pending E66 write exactly one note', async () => {
+    const message = dgiPendingE66(); io.get.mockResolvedValue(message); heldRow(message)
+    expect(await reprocess()).toMatchObject({ status: 'done', reprocessed: [message.id] })
+    expect(await reprocess()).toMatchObject({ status: 'done', reprocessed: [message.id] })
+    expect(utiltsRuntimeInvocationCount(message.id)).toBe(2)
+    expect(stillPendingNotes(message.id)).toHaveLength(1)
+    expect(stillPendingNotes(message.id)[0]).toMatchObject({ company_id: COMPANY, payload: { phase: 'dgi_e66_assignment_decision_reprocess_still_pending',
+      source: 'final_decision', issue: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE } })
+  })
+
+  it('a status change since the last note makes a later still-pending note new again', async () => {
+    const message = dgiPendingE66(); io.get.mockResolvedValue(message); heldRow(message)
+    await reprocess()
+    held.events.unshift({ company_id: COMPANY, ediel_message_id: message.id, event_type: 'utilts_err_sent', payload: {} })
+    await reprocess()
+    expect(stillPendingNotes(message.id)).toHaveLength(2)
+  })
+
+  it('a settled E66 (no pending code in its final decision) writes no note', async () => {
+    const message = e66(); io.get.mockResolvedValue(message); heldRow(message)
+    await reprocess()
+    expect(stillPendingNotes(message.id)).toEqual([])
+    expect(held.reads.filter(read => read.endsWith(':ediel_message_events'))).toEqual([])
+  })
+
+  it('company B\'s message and final decision never produce a note or an event read under company A', async () => {
+    const B = '99999999-9999-4999-8999-999999999999'
+    const message = dgiPendingE66(); io.get.mockResolvedValue(message)
+    const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(readUtiltsFinalDecision(result, { companyId: COMPANY, messageId: message.id })).not.toBeNull()
+    // The same decision presented as company B's (or under another message id) is not readable.
+    expect(readUtiltsFinalDecision(result, { companyId: B, messageId: message.id })).toBeNull()
+    expect(readUtiltsFinalDecision(result, { companyId: COMPANY, messageId: '22222222-2222-4222-8222-999999999999' })).toBeNull()
+    held.reads = []
+    const note = (companyId: string, edielMessageId: string) => noteHeldDgiE66StillPendingFromFinalDecision({ companyId, actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId, result, phase: 'p' })
+    expect(await note(B, message.id)).toBe(false)
+    expect(held.reads).toEqual([])
+    expect(stillPendingNotes(message.id)).toEqual([])
+    // Company B's earlier note for its own message never suppresses company A's note.
+    held.events.unshift({ company_id: B, ediel_message_id: message.id, event_type: 'manual_note', payload: { source: 'final_decision', issue: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE } })
+    expect(await note(COMPANY, message.id)).toBe(true)
+    expect(held.reads).toEqual([`${COMPANY}:ediel_message_events`])
+    expect(stillPendingNotes(message.id).filter(row => row.company_id === COMPANY)).toHaveLength(1)
+  })
+
+  it('only the attached decision of this exact result is read: copies, JSON and other decisions write nothing', async () => {
     const pending = { issues: [{ code: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE }] } as unknown as CanonicalRuntimeDecision
     const settled = { issues: [{ code: 'OTHER' }] } as unknown as CanonicalRuntimeDecision
-    const note = (result: unknown) => noteHeldDgiE66StillPendingFromFinalDecision({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: 'm', result, phase: 'p' })
-    const result = withUtiltsFinalDecision({ processed: true }, pending)
+    const scope = { companyId: COMPANY, messageId: 'm' }
+    const note = (result: unknown) => noteHeldDgiE66StillPendingFromFinalDecision({ companyId: COMPANY, actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: 'm', result, phase: 'p' })
+    const result = withUtiltsFinalDecision({ processed: true }, pending, scope)
+    for (const other of [{ ...result }, JSON.parse(JSON.stringify(result)), withUtiltsFinalDecision({}, settled, scope), undefined, null]) expect(await note(other)).toBe(false)
+    expect(io.event).not.toHaveBeenCalled()
     expect(await note(result)).toBe(true)
-    expect(io.event).toHaveBeenCalledTimes(1)
-    expect(io.event).toHaveBeenCalledWith(expect.objectContaining({ edielMessageId: 'm', eventType: 'manual_note',
-      payload: { phase: 'p', source: 'final_decision', issue: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE } }))
-    for (const other of [{ ...result }, JSON.parse(JSON.stringify(result)), withUtiltsFinalDecision({}, settled), undefined, null]) expect(await note(other)).toBe(false)
+    expect(await note(result)).toBe(false)
     expect(io.event).toHaveBeenCalledTimes(1)
   })
 })

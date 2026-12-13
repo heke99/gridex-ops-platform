@@ -240,7 +240,7 @@ async function processExplicitNonBillingOutcome(params: {
     ingestedMeterValueId: null,
     ingestedMeterValueIds: [],
     billingUnderlayId: null,
-  }, finalDecision)
+  }, finalDecision, { companyId: params.message.company_id, messageId: params.message.id })
 }
 
 /**

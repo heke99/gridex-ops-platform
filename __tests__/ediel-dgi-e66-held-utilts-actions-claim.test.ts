@@ -148,3 +148,28 @@ it.each(['processEdielUtiltsBillingAction', 'registerInboundUtiltsAction'] as co
     payload: { phase: 'dgi_e66_assignment_decision_reprocess_already_settled' } }))
   expect(locks.held.size).toBe(0)
 })
+
+// Steg 8 (PR-F): the claimed UTILTS actions read the final decision of their own
+// invocation. The real flow carries UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL into
+// that decision (ediel-s8-utilts-operator-final-decision.test.ts); here the flow
+// is mocked and returns a result with that decision attached for this source.
+const pendingDecision = { issues: [{ code: 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL' }] } as unknown as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision
+const stillPendingNote = expect.objectContaining({ edielMessageId: SOURCE, eventType: 'manual_note',
+  payload: { phase: 'dgi_e66_manual_utilts_still_pending', source: 'final_decision', issue: 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL' } })
+it.each(['processEdielUtiltsBillingAction', 'registerInboundUtiltsAction'] as const)('%s under its claim writes the note when the final decision is still pending', async (name) => {
+  const { withUtiltsFinalDecision } = await import('@/lib/ediel/flows/utiltsFinalDecisionResult')
+  io.process.mockImplementation(async () => withUtiltsFinalDecision({ message }, pendingDecision, { companyId: COMPANY, messageId: SOURCE }))
+  const run = name === 'processEdielUtiltsBillingAction' ? actions.processEdielUtiltsBillingAction(billingForm()) : actions.registerInboundUtiltsAction(registerForm())
+  await expect(run).resolves.toEqual({ status: 'processed' })
+  expect(io.event).toHaveBeenCalledWith(stillPendingNote)
+  expect(locks.held.size).toBe(0)
+})
+it.each(['processEdielUtiltsBillingAction', 'registerInboundUtiltsAction'] as const)('%s without a claim (not held) writes no note', async (name) => {
+  const { withUtiltsFinalDecision } = await import('@/lib/ediel/flows/utiltsFinalDecisionResult')
+  message = source({})
+  io.process.mockImplementation(async () => withUtiltsFinalDecision({ message }, pendingDecision, { companyId: COMPANY, messageId: SOURCE }))
+  const run = name === 'processEdielUtiltsBillingAction' ? actions.processEdielUtiltsBillingAction(billingForm()) : actions.registerInboundUtiltsAction(registerForm())
+  await expect(run).resolves.toEqual({ status: 'processed' })
+  expect(io.event).not.toHaveBeenCalledWith(stillPendingNote)
+  expect(locks.calls).toEqual([])
+})

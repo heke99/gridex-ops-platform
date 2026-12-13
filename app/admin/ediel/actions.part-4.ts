@@ -965,7 +965,7 @@ async function processInboundUtiltsUnderHeldDgiE66Claim(
   const run = async (heldClaim = false) => {
     const result = await processInboundUtiltsMessage({ actorUserId, edielMessageId: message.id });
     // Steg 8 (PR-F): read this invocation's final decision instead of evaluating again.
-    if (heldClaim) await noteHeldDgiE66StillPendingFromFinalDecision({ actorUserId, edielMessageId: message.id, result,
+    if (heldClaim && message.company_id) await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: message.company_id, actorUserId, edielMessageId: message.id, result,
       phase: "dgi_e66_manual_utilts_still_pending" });
     return { status: "processed" } as const;
   };

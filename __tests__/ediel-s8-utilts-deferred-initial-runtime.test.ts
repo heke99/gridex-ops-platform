@@ -106,4 +106,32 @@ describe('steg 8 PR-D: deferred initial UTILTS runtime evaluation',()=>{
   expect(Object.getOwnPropertyDescriptor(final,'prodatRegelMatning')?.enumerable).toBe(false)
   expect(JSON.stringify(final)).not.toContain('UTILTS-TEST')
  })
+
+ it('an authority *_read_scope_invalid keeps the old outcome: no owner, finalize refuses (no ACK can follow)',async()=>{
+  const issuerMessage=retainedMessage()
+  io.rpc.mockResolvedValue({data:{version:2},error:null})
+  const issuerHeld=await resolveCanonicalRuntimeDecisionWithRegistry(issuerMessage,{},{deferInitialUtiltsRuntime:true})
+  expect(issuerHeld.issues.find(item=>item.code==='CANONICAL_RULE_PACK_EVIDENCE_NOT_ACTIVE')?.description).toBe('ediel_utilts_issuer_identity_read_scope_invalid')
+  expect(io.registry).not.toHaveBeenCalled()
+  expect(readCanonicalUtiltsIssuerIdentityAuthority({decision:issuerHeld,message:issuerMessage})).toBeNull()
+  const runtime=runUtiltsRuntimeForMessage(issuerMessage,{canonicalPolicy:issuerHeld.policy!})
+  expect(()=>finalizeCanonicalUtiltsRuntimeDecision({message:issuerMessage,initialDecision:issuerHeld,runtime})).toThrow('ediel_initial_utilts_owner_unavailable')
+
+  resetUtiltsRuntimeInvocationCounts()
+  const row=energyHandoffMessage('2026-10-01')
+  const dgi=receivedUtiltsOwnerFixture({...row,application_reference:'23-DGI-E66-T',raw_payload:row.raw_payload!.replaceAll('23-DDQ-E66-T','23-DGI-E66-T').replaceAll('23-DDQ-E66-S','23-DGI-E66-S').replace('NAD+DDQ','NAD+DGI').replace('STS+7++E88::260','STS+7++E23::260')})
+  io.rpc.mockImplementation(async(name:string)=>name==='gridex_read_periodic_dgi_e66_reason_v1'?{data:{version:1,companyId:dgi.company_id,environment:dgi.environment,sourceMessageId:dgi.id,sourcePayloadHash:'0'.repeat(64),status:'held',expectedReasons:[],holdReason:'x'},error:null}
+   :{data:{version:1,companyId:dgi.company_id,environment:dgi.environment,sourceMessageId:dgi.id,sourcePayloadHash:createHash('sha256').update(dgi.raw_payload!).digest('hex'),status:'qualified',authorityVersionId:'10000000-0000-4000-8000-000000000001',namespaceEpoch:'1',messageReferenceCollision:false,transactionReferenceCollisions:[],holdReason:null},error:null})
+  const periodicHeld=await resolveCanonicalRuntimeDecisionWithRegistry(dgi,{},{deferInitialUtiltsRuntime:true})
+  expect(periodicHeld.issues.find(item=>item.code==='CANONICAL_RULE_PACK_EVIDENCE_NOT_ACTIVE')?.description).toBe('ediel_periodic_reason_read_scope_invalid')
+  expect(utiltsRuntimeInvocationCount(dgi.id)).toBe(0)
+  expect(()=>finalizeCanonicalUtiltsRuntimeDecision({message:dgi,initialDecision:periodicHeld,runtime:runUtiltsRuntimeForMessage(dgi,{canonicalPolicy:periodicHeld.policy!})})).toThrow('ediel_initial_utilts_owner_unavailable')
+ })
+
+ it('a failure after both authority reads (registry) leaves the deferred no-witness owner',async()=>{
+  const message=retainedMessage();io.registry.mockRejectedValue(new Error('registry-local-unavailable'))
+  const initialDecision=await initialFor(message,true)
+  expect(readCanonicalUtiltsIssuerIdentityAuthority({decision:initialDecision,message})).not.toBeNull()
+  expect(()=>finalizeCanonicalUtiltsRuntimeDecision({message,initialDecision,runtime:finalEvaluation(message,initialDecision)})).toThrow('ediel_final_utilts_rule_witness_required')
+ })
 })

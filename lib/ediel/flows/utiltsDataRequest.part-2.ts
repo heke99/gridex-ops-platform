@@ -80,6 +80,7 @@ async function holdE66Sg11FormatReview(input: {
 }): Promise<UtiltsProcessResult> {
   const { actorUserId, message, runtime } = input
   input.finalDecision.decision = (await recordFinalCanonicalUtiltsDecision({ original: message, validated: message, initialDecision: input.initialDecision, runtime })).decision
+  input.finalDecision.companyId = message.company_id; input.finalDecision.messageId = message.id
   if (input.holdDurable) {
     if (runtime.ackPlan.shouldSendContrl && runtime.ackPlan.contrlOutcome === 'positive') {
       await captureOwnedE66TechnicalSyntax(message, actorUserId)
@@ -102,14 +103,15 @@ async function holdE66Sg11FormatReview(input: {
     outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
 }
 
-type FinalDecisionSink = { decision?: CanonicalRuntimeDecision }
+type FinalDecisionSink = { decision?: CanonicalRuntimeDecision; companyId?: string | null; messageId?: string }
 type ProcessInboundUtiltsParams = Parameters<typeof processInboundUtiltsMessageOnce>[0]
 
 /** Steg 8 (PR-F): the result carries this invocation's final canonical decision
  * (readUtiltsFinalDecision), so callers read it instead of evaluating again. */
 export async function processInboundUtiltsMessage(params: ProcessInboundUtiltsParams): Promise<UtiltsProcessResult> {
   const finalDecision: FinalDecisionSink = {}
-  return withUtiltsFinalDecision(await processInboundUtiltsMessageOnce(params, finalDecision), finalDecision.decision)
+  return withUtiltsFinalDecision(await processInboundUtiltsMessageOnce(params, finalDecision), finalDecision.decision,
+    { companyId: finalDecision.companyId, messageId: finalDecision.messageId })
 }
 
 async function processInboundUtiltsMessageOnce(params: {
@@ -270,7 +272,7 @@ async function processInboundUtiltsMessageOnce(params: {
   let canonicalAssessmentId: string
   try {
     const { decision, receipt } = await recordFinalCanonicalUtiltsDecision({original:message,validated:runtimeSourceMessage,initialDecision,runtime})
-    finalDecision.decision = decision
+    finalDecision.decision = decision; finalDecision.companyId = message.company_id; finalDecision.messageId = message.id
     canonicalAssessmentId = receipt.assessmentId
   }
   catch (error) {

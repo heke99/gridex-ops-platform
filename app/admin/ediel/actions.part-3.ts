@@ -203,7 +203,7 @@ async function runOperationalMessageEngine(
       edielMessageId,
     });
     // Steg 8 (PR-F): read this invocation's final decision instead of evaluating again.
-    if (heldClaim) await noteHeldDgiE66StillPendingFromFinalDecision({ actorUserId: context.userId, edielMessageId, result: processed,
+    if (heldClaim && sourceMessage.company_id) await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: sourceMessage.company_id, actorUserId: context.userId, edielMessageId, result: processed,
       phase: "dgi_e66_engine_action_still_pending" });
   } catch (error) {
     // F107: the flow stored values and only the application reply failed. The
