@@ -72,7 +72,7 @@ describe('billing underlay event company binding', () => {
     for (const policy of schema.matchAll(/CREATE POLICY [^\n]+ ON public\.billing_underlay_events [^\n]+;/g)) {
       await db.exec(policy[0])
     }
-    await db.exec(source(/GRANT ALL ON TABLE public\.billing_underlay_events TO authenticated;/))
+    await db.exec(source(/GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public\.billing_underlay_events TO authenticated;/))
     // The finite parent policy makes the foreign parent invisible to the caller.
     // FK enforcement must still reject its known ID, independently of SELECT RLS.
     await db.exec(`alter table public.billing_underlays enable row level security;
