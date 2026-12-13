@@ -53,3 +53,29 @@ describe('CRL source proposal job run from the admin page', () => {
     await expect(runCrlSourceProposalsForCompany({ companyId: '', actorUserId: 'user-1' }, { port: fakePort() })).rejects.toThrow('crl_run_now_requires_company_and_actor')
   })
 })
+
+describe('CRL run-now safety (handoff review points)', () => {
+  it('cannot create duplicates when cron and a click (or two clicks) run concurrently: the propose RPC is idempotent per edition and URL', async () => {
+    const { readFileSync } = await import('node:fs')
+    const sql = readFileSync('supabase/migrations/20261213900000_ediel_crl_source_system_proposals.sql', 'utf8')
+    expect(sql).toMatch(/CREATE UNIQUE INDEX crl_source_proposals_one_per_edition_url ON gridex_certificate_trust\.crl_source_proposals\(company_id,authority_version_id,url\)/)
+    expect(sql).toMatch(/ON CONFLICT \(company_id,authority_version_id,url\) DO NOTHING/)
+  })
+
+  it('never makes the person who clicks the proposer: plans go to the system port unchanged and carry no user id', async () => {
+    const inner = fakePort()
+    const port = companyScopedCrlSourceProposalPort(inner, A)
+    await port.propose(plan(A))
+    expect(inner.propose).toHaveBeenCalledExactlyOnceWith(plan(A))
+    expect(JSON.stringify(inner.propose.mock.calls)).not.toContain('user-1')
+  })
+
+  it('audits only the counts and who started the run, no URLs or certificate content', async () => {
+    const audit = vi.fn(async () => undefined)
+    const runJob = vi.fn(async () => ({ planned: 2, submitted: 1, failed: 1 }))
+    await runCrlSourceProposalsForCompany({ companyId: A, actorUserId: 'user-1' }, { port: fakePort(), runJob: runJob as never, audit, allowedHosts: [] })
+    const logged = JSON.stringify(audit.mock.calls)
+    expect(audit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ newValues: { planned: 2, submitted: 1, failed: 1 } }))
+    expect(logged).not.toMatch(/http|crl\.example|BEGIN CERTIFICATE/)
+  })
+})
