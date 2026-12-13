@@ -20,7 +20,7 @@ import { resolveCanonicalOutboundContext } from "@/lib/ediel/core/kernel"
 import { getSupplierSwitchRequestById } from "@/lib/operations/db"
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from "@/lib/masterdata/db"
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest"
-import { isHeldDgiE66PendingApproval, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
+import { isHeldDgiE66PendingApproval, noteHeldDgiE66StillPendingFromFinalDecision, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
 
 
 
@@ -962,8 +962,11 @@ async function processInboundUtiltsUnderHeldDgiE66Claim(
   /** Bolagsbunden omläsning av meddelandet under claimet. */
   reread: () => Promise<{ company_id?: string | null; validation_report?: unknown }>,
 ): Promise<HeldDgiE66GuardedUtiltsResult> {
-  const run = async () => {
-    await processInboundUtiltsMessage({ actorUserId, edielMessageId: message.id });
+  const run = async (heldClaim = false) => {
+    const result = await processInboundUtiltsMessage({ actorUserId, edielMessageId: message.id });
+    // Steg 8 (PR-F): read this invocation's final decision instead of evaluating again.
+    if (heldClaim && message.company_id) await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: message.company_id, actorUserId, edielMessageId: message.id, result,
+      phase: "dgi_e66_manual_utilts_still_pending" });
     return { status: "processed" } as const;
   };
   if (!message.company_id || !isHeldDgiE66PendingApproval(message)) return run();
@@ -972,7 +975,7 @@ async function processInboundUtiltsUnderHeldDgiE66Claim(
     // Läs om under claimet: en schemalagd ombearbetning kan just ha besvarat E66.
     const current = await reread();
     if (current.company_id !== companyId || !isHeldDgiE66PendingApproval(current)) return { status: "already_settled" };
-    return run();
+    return run(true);
   } });
   if (claim.claimed) {
     if (claim.value.status === "already_settled") {

@@ -751,6 +751,10 @@ function prodatResponseSourceIdentity(source:{id:unknown;company_id?:unknown;env
   raw:source.raw_payload,receivedAt:source.message_received_at,executionContext:source.execution_context_snapshot}))
 }
 const initialUtiltsOwners=new WeakMap<CanonicalRuntimeDecision,{sourceIdentity:string;decisionHash:string;policy:CanonicalEdielPolicy;hasWitness:boolean;issuerIdentityAuthority?:UtiltsIssuerIdentityAuthority;periodicReasonAuthority?:PeriodicReasonAuthority;runtime?:UtiltsRuntimeResult}>()
+// Steg 8 (PR-D): initial inbound UTILTS decisions whose runtime evaluation was
+// deferred by the caller. Process-local and invocation-scoped: the decision
+// object is never persisted with this mark and a reloaded copy has none.
+const deferredInitialUtiltsDecisions=new WeakSet<CanonicalRuntimeDecision>()
 // Initial decisions blocked because the source catalog does not allow this
 // message in this direction: no rule basis can ever exist to answer it.
 const evidenceGateBlockedDecisions=new WeakSet<CanonicalRuntimeDecision>()
@@ -790,6 +794,15 @@ export function takeInitialUtiltsRuntime(input:{decision:CanonicalRuntimeDecisio
   return runtime
 }
 
+/** Steg 8 (PR-D): whether this exact initial decision deferred its UTILTS
+ * runtime evaluation. Such a decision carries no runtime facets yet: its one
+ * evaluation happens in the caller, on the projected and matched facts, and
+ * finalizeCanonicalUtiltsRuntimeDecision consumes that evaluation. Grants
+ * nothing; a copied decision is not marked. */
+export function isDeferredInitialUtiltsDecision(decision:CanonicalRuntimeDecision):boolean {
+  return deferredInitialUtiltsDecisions.has(decision)
+}
+
 /** Whether this exact initial decision was blocked because the source catalog
  * does not allow the message in this direction. Grants nothing; it only lets
  * callers hold the source for manual review. */
@@ -808,6 +821,7 @@ export function finalizeCanonicalUtiltsRuntimeDecision(input:{message:EdielMessa
   if(!actual)throw new Error('ediel_final_utilts_owner_unavailable')
   if(!owner.hasWitness&&actual.transactionDispositions.some(transaction=>transaction.disposition==='accepted'))throw new Error('ediel_final_utilts_rule_witness_required')
   initialUtiltsOwners.delete(initial)
+  deferredInitialUtiltsDecisions.delete(initial)
   const responsePlan=initial.responsePlan.filter(item=>item.family==='CONTRL')
   const issues=initial.issues.filter(item=>item.source!=='runUtiltsRuntimeForMessage')
   const sourceRules=initial.sourceRules.filter(rule=>!rule.startsWith('UTILTS_RUNTIME_')&&!rule.startsWith('UTILTS_BUSINESS_OUTCOME_'))
@@ -822,6 +836,8 @@ export function finalizeCanonicalUtiltsRuntimeDecision(input:{message:EdielMessa
     final.responsePlan=final.responsePlan.filter(response=>response.family==='CONTRL')
     final.validationReport={...final.validationReport,applicationDecision:'manual_review',functionalDecision:'manual_review',responsePlan:final.responsePlan,failureDisposition:initial.validationReport.failureDisposition}
   }
+  // The non-enumerable logg-measurement follows the final decision as well.
+  attachProdatRegelMatning(final,initial.prodatRegelMatning)
   return final
 }
 
@@ -868,7 +884,15 @@ function sameReceivedZ02HeldHistoryScope(scope:readonly unknown[],message:EdielM
  return current!==null&&current.length===scope.length&&current.every((value,index)=>value===scope[index])
 }
 
-export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts={}):Promise<CanonicalRuntimeDecision> {
+/** Steg 8 (PR-D): caller options for the registry decision. With
+ * deferInitialUtiltsRuntime an inbound UTILTS decision reads its issuer and
+ * periodic authorities and the logg prefetches, but runs no UTILTS runtime:
+ * the caller evaluates once, where the projected (and matched) facts exist,
+ * and finalizes this decision with that evaluation in the same invocation.
+ * The deferred decision is never persisted for reuse in another invocation. */
+export type CanonicalRuntimeDecisionOptions={deferInitialUtiltsRuntime?:boolean}
+
+export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts={},decisionOptions:CanonicalRuntimeDecisionOptions={}):Promise<CanonicalRuntimeDecision> {
   let receivedReportingContext:ReceivedZ14ReportingContext|undefined
   let receivedReportingActorUserId:string|undefined
   let ownSourceReadingContext:ProdatOwnSourceReadingContext|null|undefined
@@ -1183,8 +1207,25 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   let issuerIdentityAuthority:UtiltsIssuerIdentityAuthority|undefined
   let periodicReasonAuthority:PeriodicReasonAuthority|undefined
   let initialUtiltsRuntime:UtiltsRuntimeResult|undefined
+  const deferUtilts=decisionOptions.deferInitialUtiltsRuntime===true&&selectedPolicy.family==='UTILTS'&&message.direction==='inbound'
+  // Only a failure after both authority reads may leave a deferred no-witness
+  // owner. A *_read_scope_invalid (or other) authority failure keeps the old
+  // outcome: no owner, so finalize refuses and no ACK or effect follows.
+  let deferredAuthoritiesRead=false
   try {
-    if(selectedPolicy.family==='UTILTS'&&message.direction==='inbound'){
+    if(deferUtilts){
+      const policy=selectedPolicy
+      issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy})
+      periodicReasonAuthority=await readPeriodicReasonAuthority({message,policy})
+      deferredAuthoritiesRead=true
+      // The deferred final evaluation reads these logg-rule prefetches synchronously.
+      await forhamtaUtiltsBilateraltAvtal(message).catch(() => null)
+      const decisionTrace=[...base.decisionTrace,'UTILTS-runtime skjuts upp till anroparens enda utvärdering på projicerade fakta.']
+      const matning=base.prodatRegelMatning
+      base={...base,decisionTrace,validationReport:{...base.validationReport,decisionTrace}}
+      // Spridningen tappar den icke-uppräkningsbara logg-mätningen; den följer det uppskjutna beslutet.
+      attachProdatRegelMatning(base,matning)
+    } else if(selectedPolicy.family==='UTILTS'&&message.direction==='inbound'){
       const policy=selectedPolicy
       issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy})
       periodicReasonAuthority=await readPeriodicReasonAuthority({message,policy})
@@ -1241,6 +1282,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       if(facet)initialProdatSourceFunctionOwners.set(resolved,{sourceIdentity:prodatResponseSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),facet})
     }
     if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted')initialUtiltsOwners.set(resolved,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),policy:selectedPolicy,hasWitness:true,issuerIdentityAuthority,periodicReasonAuthority,runtime:initialUtiltsRuntime})
+    if(deferUtilts)deferredInitialUtiltsDecisions.add(resolved)
     return resolved
   } catch (error) {
     const description = error instanceof Error ? error.message : String(error)
@@ -1296,7 +1338,17 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted'&&base.utiltsTransactionValidation
       &&base.utiltsTransactionValidation.transactions.every(transaction=>transaction.disposition!=='accepted')) {
       initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority,runtime:initialUtiltsRuntime})
+    } else if(deferUtilts&&deferredAuthoritiesRead&&base.syntaxDecision==='accepted') {
+      // No witness: finalize refuses any accepted transaction of the one
+      // deferred evaluation and keeps every other outcome in manual review.
+      initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority})
     }
+    // Only a decision that would have evaluated (both authorities read for these
+    // exact bytes) is marked deferred. An authority failure, e.g. a read whose
+    // locked source bytes differ from the bytes read upstream, ran no runtime on
+    // the old path either: it has no owner and no receipt-hold substitute, so the
+    // processor reaches finalize and refuses before any ACK, completion or sink.
+    if(deferUtilts&&deferredAuthoritiesRead)deferredInitialUtiltsDecisions.add(held)
     return held
   }
 }

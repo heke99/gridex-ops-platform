@@ -40,7 +40,7 @@ import { attachAperakErrorDetailsToMessage, resolveAndStoreProdatAperakErrors } 
 
 import { processEdielOperationalMessage } from "@/lib/ediel/operationalBridge"
 import { readUtiltsReplyFailedAfterStore } from "@/lib/ediel/utilts/utiltsReplyAfterStore"
-import { isHeldDgiE66PendingApproval, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
+import { isHeldDgiE66PendingApproval, noteHeldDgiE66StillPendingFromFinalDecision, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
 
 
 
@@ -98,7 +98,7 @@ export async function runEdielOperationalMessageAction(formData: FormData): Prom
         // Läs om under claimet (bolagsbundet): en schemalagd ombearbetning kan just ha besvarat E66.
         const current = await requireScopedEdielMessageForAction(edielMessageId, context);
         if (current.company_id !== sourceMessage.company_id || !isHeldDgiE66PendingApproval(current)) return { status: "already_settled" };
-        return runOperationalMessageEngine(context, edielMessageId, current);
+        return runOperationalMessageEngine(context, edielMessageId, current, true);
       },
     });
     if (claim.claimed) {
@@ -135,6 +135,7 @@ async function runOperationalMessageEngine(
   context: Awaited<ReturnType<typeof requireEdielWriteActionAccess>>,
   edielMessageId: string,
   sourceMessage: Awaited<ReturnType<typeof requireScopedEdielMessageForAction>>,
+  heldClaim = false,
 ): Promise<EdielOperationalMessageActionResult> {
   const existingAckMessages = await listBusinessAckMessagesForSource({
     sourceMessageId: edielMessageId, companyId: sourceMessage.company_id ?? context.companyId, environment: sourceMessage.environment, actorUserId: context.userId,
@@ -197,10 +198,13 @@ async function runOperationalMessageEngine(
   }
 
   try {
-    await processEdielOperationalMessage({
+    const processed = await processEdielOperationalMessage({
       actorUserId: context.userId,
       edielMessageId,
     });
+    // Steg 8 (PR-F): read this invocation's final decision instead of evaluating again.
+    if (heldClaim && sourceMessage.company_id) await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: sourceMessage.company_id, actorUserId: context.userId, edielMessageId, result: processed,
+      phase: "dgi_e66_engine_action_still_pending" });
   } catch (error) {
     // F107: the flow stored values and only the application reply failed. The
     // flow already recorded that durably on the source; report it instead of an

@@ -160,3 +160,32 @@ it('when the scheduled reprocess answered the E66 just before the claim, the eng
     payload: { phase: 'dgi_e66_assignment_decision_reprocess_already_settled' } }))
   expect(locks.held.size).toBe(0)
 })
+
+// Steg 8 (PR-F): the claimed engine action reads the final decision of its own
+// invocation. The real flow carries UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL into
+// that decision (ediel-s8-utilts-operator-final-decision.test.ts); here the bridge
+// is mocked and returns a result with that decision attached for this source.
+const pendingDecision = { issues: [{ code: 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL' }] } as unknown as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision
+const stillPendingNote = expect.objectContaining({ edielMessageId: SOURCE, eventType: 'manual_note',
+  payload: { phase: 'dgi_e66_engine_action_still_pending', source: 'final_decision', issue: 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL' } })
+it('a claimed engine run whose final decision is still pending approval writes the note', async () => {
+  const { withUtiltsFinalDecision } = await import('@/lib/ediel/flows/utiltsFinalDecisionResult')
+  io.process.mockImplementation(async () => withUtiltsFinalDecision({ processed: true }, pendingDecision, { companyId: COMPANY, messageId: SOURCE }))
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({ status: 'processed' })
+  expect(io.event).toHaveBeenCalledWith(stillPendingNote)
+  expect(locks.held.size).toBe(0)
+})
+it('an unclaimed engine run (not held) writes no note even when its final decision carries the code', async () => {
+  const { withUtiltsFinalDecision } = await import('@/lib/ediel/flows/utiltsFinalDecisionResult')
+  db.state.messages = [source({})]
+  io.process.mockImplementation(async () => withUtiltsFinalDecision({ processed: true }, pendingDecision, { companyId: COMPANY, messageId: SOURCE }))
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({ status: 'processed' })
+  expect(io.event).not.toHaveBeenCalledWith(stillPendingNote)
+  expect(locks.calls).toEqual([])
+})
+it('a claimed engine run for another company\'s decision writes no note', async () => {
+  const { withUtiltsFinalDecision } = await import('@/lib/ediel/flows/utiltsFinalDecisionResult')
+  io.process.mockImplementation(async () => withUtiltsFinalDecision({ processed: true }, pendingDecision, { companyId: '99999999-9999-4999-8999-999999999999', messageId: SOURCE }))
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({ status: 'processed' })
+  expect(io.event).not.toHaveBeenCalledWith(stillPendingNote)
+})

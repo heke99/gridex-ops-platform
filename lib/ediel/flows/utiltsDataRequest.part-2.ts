@@ -11,7 +11,8 @@ import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66Techni
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
-import { E66_INVALID_REGISTRATION_DATE_ISSUE, runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { withUtiltsFinalDecision } from './utiltsFinalDecisionResult'
+import { E66_INVALID_REGISTRATION_DATE_ISSUE, projectUtiltsRuntimeFacts, runUtiltsRuntimeForMessage, utiltsE66Sg11FormatReviewCandidate, utiltsE66Sg11FormatReviewRequired } from '@/lib/ediel/utiltsEngine'
 import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import { readReceivedStructuralSources } from '@/lib/ediel/utilts/receivedStructuralSources'
 import { readAndRecordDurableReceivedSources } from '@/lib/ediel/utilts/receivedSourceLedger'
@@ -35,7 +36,7 @@ import { createUtiltsRepliesAfterStore } from '@/lib/ediel/utilts/utiltsReplyAft
 
 
 import type { UtiltsProcessResult } from './utiltsDataRequest.part-1'
-import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
+import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, persistUtiltsSourceLink, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
 export type DurableE66RequestBasis = {
   requestId: string
   normalizedMeteringPayload: Record<string, unknown>
@@ -69,7 +70,51 @@ function e66RequestPayload(
   }
 }
 
-export async function processInboundUtiltsMessage(params: {
+async function holdE66Sg11FormatReview(input: {
+  actorUserId: string
+  message: EdielMessageRow
+  initialDecision: CanonicalRuntimeDecision
+  runtime: ReturnType<typeof runUtiltsRuntimeForMessage>
+  holdDurable?: () => Promise<void>
+  finalDecision: FinalDecisionSink
+}): Promise<UtiltsProcessResult> {
+  const { actorUserId, message, runtime } = input
+  input.finalDecision.decision = (await recordFinalCanonicalUtiltsDecision({ original: message, validated: message, initialDecision: input.initialDecision, runtime })).decision
+  input.finalDecision.companyId = message.company_id; input.finalDecision.messageId = message.id
+  if (input.holdDurable) {
+    if (runtime.ackPlan.shouldSendContrl && runtime.ackPlan.contrlOutcome === 'positive') {
+      await captureOwnedE66TechnicalSyntax(message, actorUserId)
+    }
+    await input.holdDurable()
+  } else {
+    const {data,error} = await supabaseService.rpc('gridex_persist_utilts_consumption_v1', {
+      p_company_id: message.company_id, p_environment: message.environment, p_source_message_id: message.id,
+      p_message_code: 'E66', p_raw_payload: message.raw_payload ?? '', p_actor_user_id: actorUserId,
+      p_transactions: { operation: 'hold_sg11_format_review' },
+    })
+    if (error) throw new Error(`e66_sg11_format_review_failed:${error.message}`)
+    const receipt = ensureJson(data)
+    if (receipt.kind !== 'sg11_format_review' || receipt.sourceId !== message.id ||
+        typeof receipt.replayed !== 'boolean' || ensureJson(receipt.diagnostic).reason !== E66_SG11_TIMESTAMP_REVIEW) {
+      throw new Error('e66_sg11_format_review_receipt_invalid')
+    }
+  }
+  return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true,
+    outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
+}
+
+type FinalDecisionSink = { decision?: CanonicalRuntimeDecision; companyId?: string | null; messageId?: string }
+type ProcessInboundUtiltsParams = Parameters<typeof processInboundUtiltsMessageOnce>[0]
+
+/** Steg 8 (PR-F): the result carries this invocation's final canonical decision
+ * (readUtiltsFinalDecision), so callers read it instead of evaluating again. */
+export async function processInboundUtiltsMessage(params: ProcessInboundUtiltsParams): Promise<UtiltsProcessResult> {
+  const finalDecision: FinalDecisionSink = {}
+  return withUtiltsFinalDecision(await processInboundUtiltsMessageOnce(params, finalDecision), finalDecision.decision,
+    { companyId: finalDecision.companyId, messageId: finalDecision.messageId })
+}
+
+async function processInboundUtiltsMessageOnce(params: {
   actorUserId: string
   edielMessageId: string
   testCaseCode?: string | null
@@ -87,7 +132,7 @@ export async function processInboundUtiltsMessage(params: {
   ) => Promise<void>
   tryDurableE66TechnicalRejection?: (message: EdielMessageRow) => Promise<string | null>
   persistDurableE66RegistrationRejection?: (command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>) => Promise<unknown>
-}): Promise<UtiltsProcessResult> {
+}, finalDecision: FinalDecisionSink): Promise<UtiltsProcessResult> {
   const actorUserId = ensureActorUserId(params.actorUserId)
   const message = await getEdielMessageById(params.edielMessageId)
 
@@ -112,11 +157,13 @@ export async function processInboundUtiltsMessage(params: {
     explicitTestCaseCode: params.testCaseCode ?? null,
   })
 
-  // First build a parse-only runtime snapshot so matching/permission logic can use
-  // normalized UTILTS facts. The final ACK decision is run again after canonical
-  // business matching, because live/test must use the same production rule: object
-  // identity/processability is validated before period/observation-count checks.
-  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy)
+  // Matching/permission logic uses a parse-only fact projection. The one final ACK
+  // decision runs after canonical business matching, because live/test must use the
+  // same production rule: object identity/processability is validated before
+  // period/observation-count checks. Steg 8 (PR-E): a decision resolved here defers
+  // its runtime, so this invocation evaluates the source once, below. A retained
+  // decision from the caller's own invocation is used as given.
+  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy,{deferRuntime:true})
   if (await holdCanonicalEvidenceGateBlocked({actorUserId,message,initialDecision})) {
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
   }
@@ -128,52 +175,47 @@ export async function processInboundUtiltsMessage(params: {
   const issuerIdentityAuthority=readCanonicalUtiltsIssuerIdentityAuthority({decision:initialDecision,message})??undefined
   // G2-S02-AVTAL / G2-UTILTS-DOKID-UNIK: the logg-rule prefetches are made once, in the
   // initial canonical decision (runtimeDecision), before the one runtime evaluation.
-  // Steg 8: the pre-matching runtime has exactly the initial decision's input, so
-  // its own sealed runtime is reused. Only the SG11 review option (which the
-  // initial pass does not apply) evaluates afresh.
-  const holdSg11FormatReview = process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1'
-  const provisionalRuntime = (!holdSg11FormatReview ? takeInitialUtiltsRuntime({ decision: initialDecision, message, policy: canonicalPolicy }) : null)
-    ?? runUtiltsRuntimeForMessage(message, { canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority, holdSg11FormatReview })
-  const scopedFormatReview = provisionalRuntime.validation.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)
-  if (scopedFormatReview) {
-    await recordFinalCanonicalUtiltsDecision({ original: message, validated: message, initialDecision, runtime: provisionalRuntime })
-    if (params.holdDurableE66Sg11FormatReview) {
-      if (provisionalRuntime.ackPlan.shouldSendContrl && provisionalRuntime.ackPlan.contrlOutcome === 'positive') {
-        await captureOwnedE66TechnicalSyntax(message, actorUserId)
-      }
-      await params.holdDurableE66Sg11FormatReview()
-    } else {
-      const {data,error} = await supabaseService.rpc('gridex_persist_utilts_consumption_v1', {
-        p_company_id: message.company_id, p_environment: message.environment, p_source_message_id: message.id,
-        p_message_code: 'E66', p_raw_payload: message.raw_payload ?? '', p_actor_user_id: actorUserId,
-        p_transactions: { operation: 'hold_sg11_format_review' },
-      })
-      if (error) throw new Error(`e66_sg11_format_review_failed:${error.message}`)
-      const receipt = ensureJson(data)
-      if (receipt.kind !== 'sg11_format_review' || receipt.sourceId !== message.id ||
-          typeof receipt.replayed !== 'boolean' || ensureJson(receipt.diagnostic).reason !== E66_SG11_TIMESTAMP_REVIEW) {
-        throw new Error('e66_sg11_format_review_receipt_invalid')
+  // Steg 8: the SG11 hold is decided on the unmatched source before any matching,
+  // E73 or permission read, as before. With a deferred decision (PR-E) the one
+  // evaluation of an SG11 candidate is the reviewed evaluation of the unmatched
+  // source; a held source records its sealed final decision from it. A retained
+  // non-deferred decision's own runtime still answers the question without a new
+  // evaluation. A non-held source gets one final evaluation, on the matched message.
+  // The single evaluator of this path: the SG11 review of the unmatched source
+  // and the final evaluation of the matched message are mutually exclusive per
+  // invocation, except for an SG11 candidate the review does not hold (below).
+  const evaluate = (source: EdielMessageRow, holdSg11FormatReview?: true) =>
+    runUtiltsRuntimeForMessage(source, { canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority, ...(holdSg11FormatReview ? { holdSg11FormatReview } : {}) })
+  if (process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1' && utiltsE66Sg11FormatReviewCandidate(message, canonicalPolicy)) {
+    const initialRuntime = takeInitialUtiltsRuntime({ decision: initialDecision, message, policy: canonicalPolicy })
+    if (!initialRuntime || utiltsE66Sg11FormatReviewRequired(message, initialRuntime, canonicalPolicy)) {
+      const reviewed = evaluate(message, true)
+      if (reviewed.validation.issues.some(issue => issue.code === E66_SG11_TIMESTAMP_REVIEW)) {
+        return await holdE66Sg11FormatReview({ actorUserId, message, initialDecision, runtime: reviewed,
+          holdDurable: params.holdDurableE66Sg11FormatReview, finalDecision })
       }
     }
-    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true,
-      outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
   }
+  // Business matching reads the pure fact projection (parsed facts and normalized
+  // payload only; no validation, not counted, not sealed).
+  const projection = projectUtiltsRuntimeFacts(message, { canonicalPolicy })
   const transactionMatches = await matchUtiltsTransactionsForTenant({
     message,
-    facts: provisionalRuntime.facts,
+    facts: projection.facts,
   })
   const provisionalNormalizedPayload = {
-    ...provisionalRuntime.normalizedPayload,
+    ...projection.normalizedPayload,
     utiltsTransactionMatches: transactionMatches,
   }
   const classifyMixed = Boolean(params.commitDurableE66MixedQualification) && message.message_code === 'E66' &&
-    provisionalRuntime.facts.transactions.length > 1
+    projection.facts.transactions.length > 1
+  // Read only: the source link is stored after the final evaluation, before effects.
   const canonicalLinks = await linkInboundUtiltsMessageCanonically({
     actorUserId,
     message,
     transactionMatches,
-    provisionalRuntime,
-    persistSourceLink: !classifyMixed,
+    projection,
+    persistSourceLink: false,
   })
 
   const permissionProbeMessage: EdielMessageRow = {
@@ -188,7 +230,7 @@ export async function processInboundUtiltsMessage(params: {
     parsed_payload: {
       ...(message.parsed_payload ?? {}),
       normalizedMeteringPayload: provisionalNormalizedPayload,
-      utiltsRuntimeFacts: provisionalRuntime.facts,
+      utiltsRuntimeFacts: projection.facts,
       utiltsRuntimeTestCaseCode: runtimeTestCaseCode,
       utiltsTransactionMatches: transactionMatches,
     },
@@ -210,9 +252,13 @@ export async function processInboundUtiltsMessage(params: {
         : permissionProbeMessage.business_match_status,
   }
 
+  const finalRuntime = evaluate(runtimeSourceMessage)
+  // The source link is stored only after the SG11 hold decision and before effects.
+  if (!classifyMixed) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
+
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: runtimeSourceMessage, canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority,
-    runtime: runUtiltsRuntimeForMessage(runtimeSourceMessage, { canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority }),
+    runtime: finalRuntime,
   })
   const runtime = structuralQualification.runtime
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
@@ -225,7 +271,8 @@ export async function processInboundUtiltsMessage(params: {
   await recordRuntimeRuleLog(message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: dokumentIdMatning })
   let canonicalAssessmentId: string
   try {
-    const { receipt } = await recordFinalCanonicalUtiltsDecision({original:message,validated:runtimeSourceMessage,initialDecision,runtime})
+    const { decision, receipt } = await recordFinalCanonicalUtiltsDecision({original:message,validated:runtimeSourceMessage,initialDecision,runtime})
+    finalDecision.decision = decision; finalDecision.companyId = message.company_id; finalDecision.messageId = message.id
     canonicalAssessmentId = receipt.assessmentId
   }
   catch (error) {

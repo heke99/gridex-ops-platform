@@ -14,6 +14,7 @@ import { tenantDb } from '@/lib/supabase/tenantDb'
 import { processEdielOperationalMessage } from '@/lib/ediel/operationalBridge'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { AutomationAlreadyRunningError, acquireAutomationLock, releaseAutomationLock } from '@/lib/automation/locks'
+import { readUtiltsFinalDecision } from '@/lib/ediel/flows/utiltsFinalDecisionResult'
 
 export const DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE = 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL'
 const PAGE_SIZE = 200
@@ -78,6 +79,49 @@ export async function withHeldDgiE66Claim<T>(input: { companyId: string; message
   } finally {
     await releaseAutomationLock(lock).catch(() => console.error('[held-dgi-e66] claim_release_failed', { companyId: input.companyId }))
   }
+}
+
+// Avgränsad dedupe av noteringen: de senaste händelserna för meddelandet (bolagsbundet).
+const STILL_PENDING_NOTE_WINDOW = 50
+// Händelser som visar att meddelandet lämnat väntläget; en senare notering är då ny.
+const STATUS_CHANGE_EVENTS = new Set(['aperak_sent', 'utilts_err_sent', 'failed', 'cancelled'])
+
+/** Om samma väntenotering redan finns sedan senaste statusändring (bolagsbundet, avgränsat). */
+async function stillPendingAlreadyNoted(companyId: string, edielMessageId: string): Promise<boolean> {
+  try {
+    const { data, error } = await (tenantDb(companyId).from('ediel_message_events').select('company_id,event_type,payload,created_at') as Chain)
+      .eq('ediel_message_id', edielMessageId).order('created_at', { ascending: false }).limit(STILL_PENDING_NOTE_WINDOW)
+    if (error || !Array.isArray(data)) return false
+    for (const row of data as { company_id?: unknown; event_type?: unknown; payload?: unknown }[]) {
+      if (row.company_id !== undefined && row.company_id !== companyId) continue
+      if (STATUS_CHANGE_EVENTS.has(String(row.event_type))) return false
+      if (row.event_type !== 'manual_note' || !row.payload || typeof row.payload !== 'object') continue
+      const payload = row.payload as { source?: unknown; issue?: unknown; phase?: unknown }
+      if (typeof payload.phase === 'string' && payload.phase.endsWith('_already_settled')) return false
+      if (payload.source === 'final_decision' && payload.issue === DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE) return true
+    }
+    return false
+  } catch {
+    // Kan historiken inte läsas skrivs noteringen hellre en gång för mycket än aldrig.
+    return false
+  }
+}
+
+/**
+ * Steg 8 (PR-F): läser slutbeslutet från den färska utvärderingen under claimet (samma anrop)
+ * i stället för att utvärdera eller läsa om. Hålls E66 fortfarande i väntan på godkännande
+ * skrivs en notering, högst en gång per väntläge (svep/cron upprepar den inte). Beslutet läses
+ * bara för samma bolag och meddelande; inget beslut återanvänds mellan anrop (M-06).
+ * Noteringen styr inget. Kastar aldrig.
+ */
+export async function noteHeldDgiE66StillPendingFromFinalDecision(input: { companyId: string; actorUserId: string; edielMessageId: string; result: unknown; phase: string }): Promise<boolean> {
+  const decision = readUtiltsFinalDecision(input.result, { companyId: input.companyId, messageId: input.edielMessageId })
+  if (!decision?.issues.some((issue) => issue.code === DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE)) return false
+  if (await stillPendingAlreadyNoted(input.companyId, input.edielMessageId)) return false
+  await createEdielMessageEvent({ actorUserId: input.actorUserId, edielMessageId: input.edielMessageId, eventType: 'manual_note', eventStatus: 'info',
+    message: 'Den hållna DGI-E66 bearbetades under sitt claim men hålls fortfarande i väntan på uppdragets godkännande (M-06).',
+    payload: { phase: input.phase, source: 'final_decision', issue: DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE } }).catch(() => null)
+  return true
 }
 
 /** Om meddelandet hålls i väntan på uppdragets godkännande (M-06). */
@@ -173,7 +217,9 @@ export async function reprocessHeldDgiE66AfterAssignmentDecision(input: {
               .eq('id', message.id).maybeSingle()
             if (currentError) throw new Error('held_dgi_e66_reread_failed')
             if (!current || !heldDgiE66CoveredByAssignment(current as HeldMessage, assignment)) return 'settled' as const
-            await processEdielOperationalMessage({ actorUserId: input.actorUserId, edielMessageId: message.id })
+            const processed = await processEdielOperationalMessage({ actorUserId: input.actorUserId, edielMessageId: message.id })
+            await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: input.companyId, actorUserId: input.actorUserId, edielMessageId: message.id, result: processed,
+              phase: 'dgi_e66_assignment_decision_reprocess_still_pending' })
             return 'processed' as const
           } })
           if (!claim.claimed) claimedElsewhere.push(message.id)
