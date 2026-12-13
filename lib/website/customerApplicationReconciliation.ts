@@ -116,15 +116,16 @@ export async function reconcileCustomerApplicationContinuationJobs(input: { limi
     const status = clean(job.status)
     const attempts = Number(job.attempts ?? 0)
     const maxAttempts = Number(job.max_attempts ?? 5)
-    const shouldRequeue =
-      status === 'completed' ||
-      ((status === 'failed' || status === 'blocked' || status === 'delivery_uncertain') && attempts < maxAttempts)
+    const shouldRequeue = attempts < maxAttempts &&
+      (status === 'completed' || status === 'failed' || status === 'blocked' || status === 'delivery_uncertain')
     if (!shouldRequeue) {
       skipped += 1
       continue
     }
 
-    const { error: updateError } = await supabaseService
+    // Pause owns lifecycle-blocked jobs. Match the observed state so an active
+    // worker or concurrent reconciliation cannot have its progress overwritten.
+    const { data: updated, error: updateError } = await supabaseService
       .from('customer_operation_jobs')
       .update({
         status: 'queued',
@@ -140,8 +141,15 @@ export async function reconcileCustomerApplicationContinuationJobs(input: { limi
       })
       .eq('id', job.id)
       .eq('company_id', companyId)
+      .eq('lifecycle_blocked_by_tenant', false)
+      .eq('status', status)
+      .eq('attempts', attempts)
+      .eq('max_attempts', maxAttempts)
+      .select('id')
+      .maybeSingle()
     if (updateError) throw updateError
-    requeued += 1
+    if (updated?.id) requeued += 1
+    else skipped += 1
   }
 
   return { checked: workflows?.length ?? 0, created, requeued, skipped, schemaMissing: false }
