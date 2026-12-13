@@ -17,11 +17,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  dependency-review:
-    name: Dependency review (PR gate, advisory until dependency graph enabled)
-    if: github.event_name == 'pull_request'
+  sbom-and-audit:
+    name: SBOM and npm audit report
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -37,7 +36,9 @@ jobs:
       # remove continue-on-error and the warning step so a high-severity
       # finding blocks the PR again.
       - name: Dependency review
+        if: github.event_name == 'pull_request'
         id: dependency-review
+        timeout-minutes: 15
         continue-on-error: true
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
@@ -46,18 +47,6 @@ jobs:
       - name: Warn when dependency review did not pass
         if: steps.dependency-review.outcome == 'failure'
         run: echo "::warning::Dependency review did not complete (likely dependency graph disabled, 403)"
-
-  sbom-and-audit:
-    name: SBOM and npm audit report
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
