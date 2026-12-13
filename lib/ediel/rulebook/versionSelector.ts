@@ -135,3 +135,25 @@ export function selectRulebookVersion(input: {
 export function prodatInboundVersionDecision(input: { version: string | null | undefined; referenceDate: string }): RegelResultat {
   return evaluateRule('PRODAT-VERSION-MOTTAG', { version: String(input.version ?? '').trim().toUpperCase() }, `${input.referenceDate}T12:00:00Z`)
 }
+
+/** UNB/S004 (YYMMDD eller CCYYMMDD) som ISO-datum: dagen då interchangen skickades, annars null. */
+export function edifactInterchangeIsoDate(s004Date: string | null | undefined): string | null {
+  const value = String(s004Date ?? '').trim()
+  const match = /^(\d{2})?(\d{2})(\d{2})(\d{2})$/.exec(value)
+  if (!match) return null
+  const iso = `${match[1] ?? '20'}${match[2]}-${match[3]}-${match[4]}`
+  return Number.isFinite(Date.parse(`${iso}T00:00:00Z`)) && new Date(`${iso}T00:00:00Z`).toISOString().startsWith(iso) ? iso : null
+}
+
+/**
+ * Om ett mottaget UNH/S009 (PRODAT:D:97A:UN:<version>) tas emot vid datumet enligt
+ * PRODAT-VERSION-MOTTAG (BD-01, regelns strikta lista). Utan datum eller period: false.
+ */
+export function prodatInboundUnhAccepted(unhType: readonly string[], referenceDate: string | null): boolean {
+  if (!referenceDate || unhType.length !== 5 || unhType.slice(0, 4).join(':') !== 'PRODAT:D:97A:UN') return false
+  try {
+    return prodatInboundVersionRule(referenceDate).striktaVersioner.includes(unhType[4])
+  } catch {
+    return false
+  }
+}
