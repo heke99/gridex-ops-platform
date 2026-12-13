@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import type {
   CapwayAuthMode,
@@ -200,9 +199,9 @@ export async function getCapwayAccessToken(
   if (audience) body.set('audience', audience)
 
   const cacheKey = `${config.companyId}:${config.environment}`
-  const requestFingerprint = createHash('sha256')
-    .update(JSON.stringify([config.baseUrl, config.tokenUrl, body.toString()]))
-    .digest('hex')
+  // Exact in-process request identity (no password hashing): a changed endpoint, client or secret starts a new
+  // cache entry. It lives only in this process's memory, like the loaded configuration itself.
+  const requestFingerprint = JSON.stringify([config.baseUrl, config.tokenUrl, body.toString()])
   const current = tokenCache.get(cacheKey)
   const entry: OAuthCacheEntry = current?.requestFingerprint === requestFingerprint
     ? current
