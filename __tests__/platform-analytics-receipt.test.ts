@@ -360,3 +360,19 @@ it('rejects an incomplete forecast for callers without a receipt while continuin
   await expect(runPlatformForecastAction()).rejects.toThrow('Plattformsprognosen')
   expect(summary().metadata).toMatchObject({ status: 'partial', completedCompanyCount: 2 })
 })
+
+it('retains the acknowledged run when the recovery module cannot load', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  io.roster = [A]
+  io.fail.add(phase.inventory + ':' + A)
+  vi.doMock('@/lib/analytics/forecastProgress', () => { throw new Error('module unavailable') })
+  try {
+    await forecast()
+    expect(summary()).toMatchObject({ metadata: { companyResults: [{
+      companyId: A, status: 'unconfirmed', errorCode: 'forecast_unconfirmed',
+      forecastRunId: A + '-run', lastConfirmedPhase: 'run_created',
+    }] } })
+  } finally {
+    vi.doUnmock('@/lib/analytics/forecastProgress')
+  }
+})

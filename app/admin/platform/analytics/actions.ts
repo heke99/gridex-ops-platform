@@ -210,8 +210,12 @@ export async function runPlatformForecastReceiptAction() {
         return { status: 'completed', forecastRunId, ...result }
       } catch {
         if (forecastRunId) {
-          const { confirmedForecastProgress } = await import('@/lib/analytics/forecastProgress')
-          forecastProgress.set(companyId, await confirmedForecastProgress(companyId, forecastRunId))
+          try {
+            const { confirmedForecastProgress } = await import('@/lib/analytics/forecastProgress')
+            forecastProgress.set(companyId, await confirmedForecastProgress(companyId, forecastRunId))
+          } catch {
+            forecastProgress.set(companyId, { forecastRunId, lastConfirmedPhase: 'run_created' })
+          }
         }
         throw companyStepFailure('forecast_unconfirmed')
       }
