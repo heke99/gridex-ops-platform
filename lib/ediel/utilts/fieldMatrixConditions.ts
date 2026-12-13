@@ -154,7 +154,8 @@ export function resolveUtiltsFieldConditions(input:{policy:UtiltsFieldMatrixPoli
         const parentValue=segmentComposite(parent,1,physical.una)
         const required=(semantic:string,expected?:string)=>{const row=bySemantic(semantic);if(row&&row.requirement!=='X')apply(row,window,'required','swedish_detail',undefined,parent.index,expected)}
         if(parent.tag==='MOA'&&parentValue[0]==='9')required('monetary_currency')
-        if(parent.tag==='PRI')required('price_currency')
+        // U bilaga 1 s.127: CUX med annan 6347 än 2 är fel kod (ERC 42, monetaryCodeGuide), inte saknad valuta.
+        if(parent.tag==='PRI'&&!window.segments.some(segment=>segment.tag==='CUX'&&segmentComposite(segment,1,physical.una)[0]!=='2'))required('price_currency')
         if(parent.tag==='QTY'&&parentValue[0]==='220'&&input.policy.code==='E66') {
           required('meter_reading_date')
           required('meter_reading_origin',parentValue[1]==='NULL'?'E27':undefined)
