@@ -96,6 +96,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'energy_sharing', label: 'Energidelning', href: '/admin/ediel/energy-sharing', description: 'Anmälan, granskning, komplettering och bekräftelse', requiredPermissions: ['ediel.energy_sharing.manage'] },
       { key: 'transport_exception_alarms', label: 'Larm vid överföring', href: '/admin/ediel/transport-exception-alarms', description: 'Reservförfarande vid saknat certifikat eller spärrlista', requiredPermissions: ['communication.write'] },
       { key: 'certificate_trust', label: 'Förtroende och CRL', href: '/admin/ediel/certificate-trust', description: 'Förtroendeutgåvor med fyra ögon, CRL-larm och klartextlarm', requiredPermissions: ['communication.write'] },
+      { key: 'certificate_crl_sources', label: 'Certifikat och CRL-källor', href: '/admin/ediel/certificate-trust/certificates', description: 'Lagrade certifikat och godkännande av systemförslag på CRL-källor', requiredPermissions: ['communication.write'] },
     ],
   },
   {
@@ -223,6 +224,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'ediel.network_registry_sources', label: 'Nätregisterunderlag', href: '/admin/ediel/network-registry-sources', description: 'Daterade nätoriginal och separat granskning', requiredPermissions: ['communication.read', 'customers.read', 'contracts.read'], platformOnly: true },
       { key: 'ediel.business_incidents', label: 'Affärsfel efter kvittens', href: '/admin/ediel/business-incidents', description: 'Nya observationer med bevarade originalkvittensers scope', requiredPermissions: ['communication.read'], platformOnly: true },
       { key: 'ediel.process_watches', label: 'Processbevakning', href: '/admin/ediel/process-watches', description: 'Tidsfrister och nästa åtgärd för granskade ändringsunderlag', requiredPermissions: ['communication.read'], platformOnly: true },
+      { key: 'ediel.rule_log', label: 'Regler i läget logg', href: '/admin/ediel/rule-log', description: 'Hur ofta varje loggregel hade avvisat ett meddelande', requiredPermissions: ['communication.read'], platformOnly: true },
       { key: 'ediel.ai_list', label: 'AI-lista', href: '/admin/ediel/ai-list', description: 'AI/BI-listor och avvikelsekontroll', requiredPermissions: ['communication.read', 'customers.read'], platformOnly: true },
     ],
   },

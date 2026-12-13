@@ -493,7 +493,7 @@ export function utiltsDocumentListAgency(messageCode: string | null | undefined)
 
 /** Subordinate party roles of a UTILTS original's header: NAD segments other
  * than MS/MR that name no party, in physical order (U A509). */
-function utiltsSubordinateRoles(rawPayload: string | null | undefined): string[] {
+export function utiltsSubordinateRoles(rawPayload: string | null | undefined): string[] {
   if (!rawPayload) return []
   const wire = tokenizeEdifact(rawPayload)
   const firstDetail = wire.segments.findIndex(t => t.tag === 'IDE')

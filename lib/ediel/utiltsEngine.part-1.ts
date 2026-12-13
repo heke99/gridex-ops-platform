@@ -147,6 +147,8 @@ export type UtiltsRuntimeResult = {
   ackPlan: UtiltsRuntimeAckPlan
   /** Utfall ur regelregistrets regler i läge logg (lib/ediel/utilts/registerKontroll.ts). Styr inte kvittensen. */
   regelMatning?: readonly UtiltsRegelMatning[]
+  /** Regler i läge logg som prövades mot meddelandet; underlag för godkända utfall i mätningen. */
+  regelBedomda?: readonly string[]
 }
 
 export type UtiltsTransactionDisposition = {

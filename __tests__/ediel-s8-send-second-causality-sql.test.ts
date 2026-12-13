@@ -2,6 +2,7 @@
 // Behaviour of supabase/migrations/20261212000100_ediel_send_second_causality_z02_z14_e66.sql on
 // the complete GEN export: only the causal comparison changes, the pinned bodies are required, and
 // ACL, owner, language, return type, security and configuration stay unchanged.
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
@@ -61,9 +62,11 @@ describe('send-second causality migration on the complete schema', () => {
     await expect(db.exec(MIGRATION)).rejects.toThrow(/ediel_send_second_causality_prerequisite_changed/)
   })
 
-  it('the current GEN capture holds the migrated bodies', async () => {
+  it('the GEN capture before 20261213410000 holds the migrated bodies', async () => {
+    // 20261213410000 later rewrites received_z14_reporting_source_basis_v1 under its own prosrc pin, so the
+    // migrated bodies are checked against the last capture before it (bf2ad0b88, schema 89d6e0ea).
     const after = await procs(db)
-    const schema = readFileSync('supabase/schema.sql', 'utf8')
+    const schema = execFileSync('git', ['show', 'bf2ad0b88:supabase/schema.sql'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     for (const signature of Object.keys(TARGETS)) expect(schema).toContain(after.get(signature)!.src)
   })
 })

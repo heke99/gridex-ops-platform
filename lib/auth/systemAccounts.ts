@@ -11,11 +11,18 @@
  */
 export const CUSTOMER_DATA_PURGE_SYSTEM_ACCOUNT_ID = '7e5e0000-0000-4000-8000-00000000d0a1'
 
+/**
+ * Systemaktören som föreslår CRL-källor (M-11, 20261213900000). Kan bara föreslå; databasen nekar
+ * den att besluta. Medlemskapet underhålls bara av migrationen.
+ */
+export const EDIEL_CRL_SOURCE_SYSTEM_ACCOUNT_ID = '7e5e0000-0000-4000-8000-00000000c71a'
+
 export const SYSTEM_ACCOUNT_PROTECTED_CODE = 'staff_system_account_protected'
 
 /** Kända systemkonto-ID. Används i databasfilter där app_metadata inte går att läsa. */
 export const SYSTEM_ACCOUNT_USER_IDS: readonly string[] = Object.freeze([
   CUSTOMER_DATA_PURGE_SYSTEM_ACCOUNT_ID,
+  EDIEL_CRL_SOURCE_SYSTEM_ACCOUNT_ID,
 ])
 
 const SYSTEM_ACCOUNT_ID_SET = new Set(SYSTEM_ACCOUNT_USER_IDS)

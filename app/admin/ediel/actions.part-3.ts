@@ -40,6 +40,7 @@ import { attachAperakErrorDetailsToMessage, resolveAndStoreProdatAperakErrors } 
 
 import { processEdielOperationalMessage } from "@/lib/ediel/operationalBridge"
 import { readUtiltsReplyFailedAfterStore } from "@/lib/ediel/utilts/utiltsReplyAfterStore"
+import { isHeldDgiE66PendingApproval, noteHeldDgiE66StillPendingFromFinalDecision, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
 
 
 
@@ -60,7 +61,9 @@ import { assertNoExistingAckForSource } from './actions.part-4'
 export type EdielOperationalMessageActionResult =
   | { status: "processed" }
   | { status: "application_reply_exists"; existingAckMessageIds: string[] }
-  | { status: "reply_failed_after_store"; reason: string; storedMeterValueCount: number; billingUnderlayId: string | null };
+  | { status: "reply_failed_after_store"; reason: string; storedMeterValueCount: number; billingUnderlayId: string | null }
+  | { status: "reprocess_in_progress" }
+  | { status: "already_settled" };
 
 // Form entry point: the result is for callers and tests; a form action resolves to void.
 export async function processEdielOperationalMessageAction(formData: FormData): Promise<void> {
@@ -84,6 +87,56 @@ export async function runEdielOperationalMessageAction(formData: FormData): Prom
     );
   }
 
+  // M-06: en DGI-E66 som hålls i väntan på uppdragets godkännande bearbetas bara under samma
+  // per-meddelande-claim som den schemalagda ombearbetningen efter uppdragsbeslutet, så att de
+  // aldrig bearbetar samma E66 samtidigt (ingen dubbel UTILTS-ERR E50).
+  if (sourceMessage.company_id && isHeldDgiE66PendingApproval(sourceMessage)) {
+    const claim = await withHeldDgiE66Claim({
+      companyId: sourceMessage.company_id,
+      messageId: edielMessageId,
+      run: async (): Promise<EdielOperationalMessageActionResult> => {
+        // Läs om under claimet (bolagsbundet): en schemalagd ombearbetning kan just ha besvarat E66.
+        const current = await requireScopedEdielMessageForAction(edielMessageId, context);
+        if (current.company_id !== sourceMessage.company_id || !isHeldDgiE66PendingApproval(current)) return { status: "already_settled" };
+        return runOperationalMessageEngine(context, edielMessageId, current, true);
+      },
+    });
+    if (claim.claimed) {
+      if (claim.value.status === "already_settled") {
+        await createEdielMessageEvent({
+          actorUserId: context.userId,
+          edielMessageId,
+          eventType: "manual_note",
+          eventStatus: "info",
+          message: "Engine kördes inte: den hållna DGI-E66 har redan bearbetats om efter beslut om uppdraget (M-06).",
+          payload: { phase: "dgi_e66_assignment_decision_reprocess_already_settled" },
+        });
+        revalidateEdiel(edielMessageId);
+      }
+      return claim.value;
+    }
+    await createEdielMessageEvent({
+      actorUserId: context.userId,
+      edielMessageId,
+      eventType: "manual_note",
+      eventStatus: "info",
+      message:
+        "Engine kördes inte: den hållna DGI-E66 bearbetas redan om efter beslut om uppdraget (M-06).",
+      payload: { phase: "dgi_e66_assignment_decision_reprocess_in_progress" },
+    });
+    revalidateEdiel(edielMessageId);
+    return { status: "reprocess_in_progress" };
+  }
+
+  return runOperationalMessageEngine(context, edielMessageId, sourceMessage);
+}
+
+async function runOperationalMessageEngine(
+  context: Awaited<ReturnType<typeof requireEdielWriteActionAccess>>,
+  edielMessageId: string,
+  sourceMessage: Awaited<ReturnType<typeof requireScopedEdielMessageForAction>>,
+  heldClaim = false,
+): Promise<EdielOperationalMessageActionResult> {
   const existingAckMessages = await listBusinessAckMessagesForSource({
     sourceMessageId: edielMessageId, companyId: sourceMessage.company_id ?? context.companyId, environment: sourceMessage.environment, actorUserId: context.userId,
   });
@@ -145,10 +198,13 @@ export async function runEdielOperationalMessageAction(formData: FormData): Prom
   }
 
   try {
-    await processEdielOperationalMessage({
+    const processed = await processEdielOperationalMessage({
       actorUserId: context.userId,
       edielMessageId,
     });
+    // Steg 8 (PR-F): read this invocation's final decision instead of evaluating again.
+    if (heldClaim && sourceMessage.company_id) await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: sourceMessage.company_id, actorUserId: context.userId, edielMessageId, result: processed,
+      phase: "dgi_e66_engine_action_still_pending" });
   } catch (error) {
     // F107: the flow stored values and only the application reply failed. The
     // flow already recorded that durably on the source; report it instead of an

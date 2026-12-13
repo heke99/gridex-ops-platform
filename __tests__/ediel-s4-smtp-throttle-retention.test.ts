@@ -155,9 +155,9 @@ describe('Steg 4: Ediel retention has a floor and a ceiling', () => {
   })
 
   it('purges every class inside its bounds and reports the counts', async () => {
-    await expect(purgeEdielOperationalLogs({ now: new Date('2026-12-08T12:00:00Z') })).resolves.toEqual({ ediel_inbound_poll_runs: 4, ediel_drift_alarms_resolved: 4 })
+    await expect(purgeEdielOperationalLogs({ now: new Date('2026-12-08T12:00:00Z') })).resolves.toEqual({ ediel_inbound_poll_runs: 4, ediel_drift_alarms_resolved: 4, ediel_rule_log_measurements: 4 })
     expect(db.calls.map((call) => [call.args.p_retention_class, call.args.p_retention_days])).toEqual([
-      ['ediel_inbound_poll_runs', 400], ['ediel_drift_alarms_resolved', 1096],
+      ['ediel_inbound_poll_runs', 400], ['ediel_drift_alarms_resolved', 1096], ['ediel_rule_log_measurements', 400],
     ])
   })
 

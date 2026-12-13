@@ -18,6 +18,16 @@ describe('admin navigation destination', () => {
     expect(findActiveAdminNavigationHref(pathname, platformGroups)).toBe(expected)
   })
 
+  it('shows the CRL source approval page only with communication.write', () => {
+    const href = '/admin/ediel/certificate-trust/certificates'
+    const hrefs = (permissions: string[]) => getAdminNavigationGroups({ permissions, roles: [], isPlatformAdmin: false }).flatMap(g => g.items.map(i => i.href))
+    expect(hrefs(['communication.write'])).toContain(href)
+    expect(hrefs(['customers.read'])).not.toContain(href)
+    const groups = getAdminNavigationGroups({ permissions: ['communication.write'], roles: [], isPlatformAdmin: false })
+    expect(findActiveAdminNavigationHref(href, groups)).toBe(href)
+    expect(findActiveAdminNavigationHref('/admin/ediel/certificate-trust', groups)).toBe('/admin/ediel/certificate-trust')
+  })
+
   it('uses only destinations allowed for the current tenant and live access', () => {
     const groups = getAdminNavigationGroups({ permissions: ['customers.read'], roles: [], isPlatformAdmin: false, isCompanyLiveEnabled: false })
     expect(findActiveAdminNavigationHref('/admin/customers/customer-1', groups)).toBe('/admin/customers')

@@ -9,7 +9,8 @@ import {observeReceivedZ04HRequiredFields,loadReceivedZ04HRequiredFieldRejection
 import {loadProdatOwnSourceReadingContext,type ProdatOwnSourceReadingContext} from './prodatOwnSourceRegisterReadingDeclarations'
 import {loadProdatZ10OwnSourceReadingContext,type ProdatZ10OwnSourceReadingContext} from './prodatZ10OwnSourceRegisterReadingDeclarations'
 import {observeReceivedZ04HRegister,validateReceivedZ04HRegisterStructure,loadReceivedZ04HRegisterRejection,readReceivedZ04HRegisterWitness,ownReceivedZ04HRegisterRejection} from '@/lib/ediel/prodat/receivedZ04HRegisterRejection'
-import {z05hFaltfelMatning} from '@/lib/ediel/prodat/z05hFaltfelMatning'
+import type {RegelUtfall} from '@/lib/ediel/prodat/mottagning/registerregler'
+import {z05hFaltfelBedomning} from '@/lib/ediel/prodat/z05hFaltfelMatning'
 import {loadReceivedZ14ReportingContext,receivedZ14ReportingContextForMessage,heldReceivedZ14ReportingContextForMessage,type ReceivedZ14ReportingContext} from '@/lib/ediel/prodat/receivedZ14ReportingContext'
 import {readPeriodicReasonAuthority,type PeriodicReasonAuthority} from '@/lib/ediel/utilts/periodicReasonAuthority'
 import {loadReceivedZ04RequiredStartRejection,readReceivedZ04RequiredStartWitness,ownReceivedZ04RequiredStartRejection} from '@/lib/ediel/prodat/receivedZ04RequiredStartRejection'
@@ -85,6 +86,8 @@ export type CanonicalDecisionIssue = {
   originalSeverity?: 'error' | 'warning'
 }
 
+export type ProdatRegelMatning = { readonly bedomda: readonly string[]; readonly underkanda: readonly { readonly ruleId: string; readonly vidFel: string }[] }
+
 export type CanonicalRuntimeDecision = {
   utiltsFunctionalValidation?: ReceivedUtiltsFunctionalValidation
   utiltsHeaderValidation?: ReceivedUtiltsHeaderValidation
@@ -94,6 +97,9 @@ export type CanonicalRuntimeDecision = {
   prodatApplicationValidation?: ProdatApplicationObjectValidation
   prodatRegisterValidation?: ProdatRegisterValidationEvidence
   prodatProcessingDisposition?: ProdatProcessingDisposition
+  /** Registrets PRODAT-regler i läget logg: bedömda och underkända. Sparas per bolag, styr inte kvittensen.
+   * Icke-uppräkningsbar: ingår inte i beslutets JSON eller digest. */
+  readonly prodatRegelMatning?: ProdatRegelMatning
   canonical: CanonicalEdielMessage
   policy: CanonicalEdielPolicy | null
   utiltsBusinessOutcome: UtiltsInboundBusinessOutcome | null
@@ -180,6 +186,13 @@ function addNegativeAperakIfAllowed(params: {
   }
 }
 
+/** Utfallen för registrets fältregler i läget logg (pass och fail); övriga lägen och ej tillämpliga utelämnas. */
+function prodatLoggRegelMatning(utfall: readonly RegelUtfall[]): ProdatRegelMatning {
+  const logg = utfall.filter(u => u.period.lage === 'logg' && (u.utfall.status === 'pass' || u.utfall.status === 'fail'))
+  return { bedomda: [...new Set(logg.map(u => u.ruleId))],
+    underkanda: logg.filter(u => u.utfall.status === 'fail').map(u => ({ ruleId: u.ruleId, vidFel: [u.vidFel.typ, u.vidFel.kod].filter(Boolean).join(' ') })) }
+}
+
 function applyProdatPolicyDecision(params: {
   sourceMessage:EdielMessageRow
   receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext
@@ -192,6 +205,7 @@ function applyProdatPolicyDecision(params: {
   issues: CanonicalDecisionIssue[]
   sourceRules: string[]
   decisionTrace: string[]
+  regelMatning?: { value?: ProdatRegelMatning }
 }): { applicationDecision: CanonicalDecisionState; functionalDecision: CanonicalDecisionState; prodatProcessingDisposition: ProdatProcessingDisposition; prodatSourceFunctionValidation?:ReceivedProdatSourceFunctionValidation; prodatApplicationValidation?:ProdatApplicationObjectValidation; prodatRegisterValidation?: ProdatRegisterValidationEvidence; prodatIgnoredFields: ProdatIgnoredField[] } {
   let prodatSourceFunctionValidation:ReceivedProdatSourceFunctionValidation|undefined
   let prodatApplicationValidation:ProdatApplicationObjectValidation|undefined
@@ -211,6 +225,8 @@ function applyProdatPolicyDecision(params: {
     onSourceFunctionObjects: evidence => {prodatSourceFunctionValidation=evidence},
     onApplicationObjects: evidence => { prodatApplicationValidation = evidence },
     onIgnoredField: field => { if (!prodatIgnoredFields.some(existing => JSON.stringify(existing) === JSON.stringify(field))) prodatIgnoredFields.push(field) },
+    // Registrets fältregler: läget aktiv verkar redan som issues ovan; läget logg mäts här och styr inte kvittensen.
+    onRegelutfall: utfall => { if (params.regelMatning) params.regelMatning.value = prodatLoggRegelMatning(utfall) },
   })
   params.sourceRules.push('CANONICAL_EDIEL_POLICY', 'PRODAT_26A_POLICY_FIELD_VALIDATOR', 'PRODAT_DEPENDENT_CONDITION_ENGINE')
   params.decisionTrace.push(`PRODAT ${params.policy.code}${params.policy.subtype ?? ''} validerades mot en canonical policy med ${params.policy.prodatDependentConditions.length} D-villkor.`)
@@ -400,6 +416,7 @@ function buildResult(params: {
   prodatApplicationValidation?: ProdatApplicationObjectValidation
   prodatRegisterValidation?: ProdatRegisterValidationEvidence
   prodatProcessingDisposition?: ProdatProcessingDisposition
+  prodatRegelMatning?: ProdatRegelMatning
   canonical: CanonicalEdielMessage
   policy: CanonicalEdielPolicy | null
   utiltsBusinessOutcome: UtiltsInboundBusinessOutcome | null
@@ -428,7 +445,7 @@ function buildResult(params: {
     canonicalPolicy: canonicalPolicyProjection(params.policy),
     utiltsBusinessOutcome: params.utiltsBusinessOutcome,
   }
-  return {
+  const result: CanonicalRuntimeDecision = {
     utiltsFunctionalValidation: params.utiltsFunctionalValidation,
     utiltsHeaderValidation: params.utiltsHeaderValidation,
     utiltsTransactionValidation: params.utiltsTransactionValidation,
@@ -450,6 +467,15 @@ function buildResult(params: {
     parsedPayload,
     validationReport,
   }
+  // Logg-mätningen är inte en del av beslutet: icke-uppräkningsbar, så att beslutets
+  // JSON, digest och persistens är oförändrade. Den följer inte med vid spridning eller kloning.
+  attachProdatRegelMatning(result, params.prodatRegelMatning)
+  return result
+}
+
+function attachProdatRegelMatning(result: CanonicalRuntimeDecision, matning: ProdatRegelMatning | undefined): void {
+  if (matning && (matning.bedomda.length || matning.underkanda.length))
+    Object.defineProperty(result, 'prodatRegelMatning', { value: matning, enumerable: false })
 }
 
 export type CanonicalRuntimeSourceFacts=EdielMessageTimeOptions&{deathStatusContext?:DeathStatusValidationContext;actorUserId?:string;receivedReportingContext?:ReceivedZ14ReportingContext}
@@ -586,8 +612,12 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
           description:item.description,source:'PRODAT26A:§2.2:Z04:210/260/226',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText})))
       }
       // G2-Z05H-FALTFEL (läge logg): mät belagda 41/42-fältfel i en hållen bilateral Z05H.
+      // Utfallet (godkänt eller skulle avvisa) följer beslutet och sparas per bolag av mottagningen.
+      let z05hRegelMatning:ProdatRegelMatning|undefined
       if(message.direction==='inbound'&&canonical.family==='PRODAT'&&canonical.messageCode==='Z05'&&['H','Z25'].includes(canonical.subtype??'')&&message.message_received_at){
-        const z05h=z05hFaltfelMatning({rawSegments:canonical.rawSegments??[],una:canonical.una,at:message.message_received_at})
+        const bedomning=z05hFaltfelBedomning({rawSegments:canonical.rawSegments??[],una:canonical.una,at:message.message_received_at})
+        const z05h=bedomning.matning
+        if(bedomning.bedomd)z05hRegelMatning={bedomda:['PRODAT-MOTT-Z05H-FALTFEL'],underkanda:z05h?[{ruleId:z05h.ruleId,vidFel:z05h.vidFel}]:[]}
         if(z05h)decisionTrace.push(`${z05h.ruleId} (läge logg, utgåva ${z05h.editionHash}): ${z05h.vidFel} enligt ${z05h.regler.join(', ')}.`)
       }
       const contextRule = description.startsWith('ediel_energy_sharing_activation_held:') ? 'GOV-07'
@@ -596,7 +626,7 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
       const prodatProcessingDisposition: ProdatProcessingDisposition | undefined = canonical.family === 'PRODAT'
         ? { kind: 'internal_review', reasons: [{ code: failureDisposition.code, sourceRule: contextRule, reason: description }] }
         : undefined
-      const result = buildResult({ canonical, policy: null, prodatProcessingDisposition, utiltsBusinessOutcome: null,
+      const result = buildResult({ canonical, policy: null, prodatProcessingDisposition, prodatRegelMatning: z05hRegelMatning, utiltsBusinessOutcome: null,
         syntaxDecision: 'accepted', applicationDecision: 'manual_review', functionalDecision: 'not_applicable',
         responsePlan, issues, sourceRules, decisionTrace: [...decisionTrace, `Lokalt beslutsunderlag kräver granskning (${description}); inget nationellt APERAK-fältfel skapas.`], syntax })
       result.validationReport.failureDisposition = failureDisposition
@@ -635,6 +665,8 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
   let prodatRegisterValidation: ProdatRegisterValidationEvidence | undefined
   let prodatProcessingDisposition: ProdatProcessingDisposition | undefined
   let prodatIgnoredFields: ProdatIgnoredField[] | undefined
+  let prodatRegelMatning: ProdatRegelMatning | undefined
+  const prodatRegelMatningRef: { value?: ProdatRegelMatning } = {}
   let applicationDecision: CanonicalDecisionState = 'not_applicable'
   let functionalDecision: CanonicalDecisionState = 'not_applicable'
   let utiltsBusinessOutcome: UtiltsInboundBusinessOutcome | null = null
@@ -648,12 +680,13 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
     utiltsHeaderValidation = utilts.utiltsHeaderValidation
     utiltsTransactionValidation = utilts.utiltsTransactionValidation
   } else if (canonical.family === 'PRODAT' && policy) {
-    const prodat = applyProdatPolicyDecision({ sourceMessage:message,receivedZ02EndUserAddressContext:options?.receivedZ02EndUserAddressContext,rawPayload:message.raw_payload,receivedReportingContext:receivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId)??heldReceivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId),sourceFunctionContext:facts.deathStatusContext,policy, canonical, responsePlan, issues, sourceRules, decisionTrace })
+    const prodat = applyProdatPolicyDecision({ regelMatning: prodatRegelMatningRef, sourceMessage:message,receivedZ02EndUserAddressContext:options?.receivedZ02EndUserAddressContext,rawPayload:message.raw_payload,receivedReportingContext:receivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId)??heldReceivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId),sourceFunctionContext:facts.deathStatusContext,policy, canonical, responsePlan, issues, sourceRules, decisionTrace })
     prodatSourceFunctionValidation=prodat.prodatSourceFunctionValidation
     prodatApplicationValidation=prodat.prodatApplicationValidation
     prodatRegisterValidation = prodat.prodatRegisterValidation
     prodatIgnoredFields = prodat.prodatIgnoredFields
     prodatProcessingDisposition = prodat.prodatProcessingDisposition
+    prodatRegelMatning = prodatRegelMatningRef.value
     applicationDecision = prodat.applicationDecision
     functionalDecision = prodat.functionalDecision
   } else if ((canonical.family === 'APERAK' || canonical.family === 'CONTRL' || canonical.family === 'UTILTS_ERR') && policy) {
@@ -674,6 +707,7 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
     prodatRegisterValidation,
     prodatIgnoredFields,
     prodatProcessingDisposition,
+    prodatRegelMatning,
     canonical,
     policy,
     utiltsBusinessOutcome,
@@ -717,6 +751,10 @@ function prodatResponseSourceIdentity(source:{id:unknown;company_id?:unknown;env
   raw:source.raw_payload,receivedAt:source.message_received_at,executionContext:source.execution_context_snapshot}))
 }
 const initialUtiltsOwners=new WeakMap<CanonicalRuntimeDecision,{sourceIdentity:string;decisionHash:string;policy:CanonicalEdielPolicy;hasWitness:boolean;issuerIdentityAuthority?:UtiltsIssuerIdentityAuthority;periodicReasonAuthority?:PeriodicReasonAuthority;runtime?:UtiltsRuntimeResult}>()
+// Steg 8 (PR-D): initial inbound UTILTS decisions whose runtime evaluation was
+// deferred by the caller. Process-local and invocation-scoped: the decision
+// object is never persisted with this mark and a reloaded copy has none.
+const deferredInitialUtiltsDecisions=new WeakSet<CanonicalRuntimeDecision>()
 // Initial decisions blocked because the source catalog does not allow this
 // message in this direction: no rule basis can ever exist to answer it.
 const evidenceGateBlockedDecisions=new WeakSet<CanonicalRuntimeDecision>()
@@ -756,6 +794,15 @@ export function takeInitialUtiltsRuntime(input:{decision:CanonicalRuntimeDecisio
   return runtime
 }
 
+/** Steg 8 (PR-D): whether this exact initial decision deferred its UTILTS
+ * runtime evaluation. Such a decision carries no runtime facets yet: its one
+ * evaluation happens in the caller, on the projected and matched facts, and
+ * finalizeCanonicalUtiltsRuntimeDecision consumes that evaluation. Grants
+ * nothing; a copied decision is not marked. */
+export function isDeferredInitialUtiltsDecision(decision:CanonicalRuntimeDecision):boolean {
+  return deferredInitialUtiltsDecisions.has(decision)
+}
+
 /** Whether this exact initial decision was blocked because the source catalog
  * does not allow the message in this direction. Grants nothing; it only lets
  * callers hold the source for manual review. */
@@ -774,6 +821,7 @@ export function finalizeCanonicalUtiltsRuntimeDecision(input:{message:EdielMessa
   if(!actual)throw new Error('ediel_final_utilts_owner_unavailable')
   if(!owner.hasWitness&&actual.transactionDispositions.some(transaction=>transaction.disposition==='accepted'))throw new Error('ediel_final_utilts_rule_witness_required')
   initialUtiltsOwners.delete(initial)
+  deferredInitialUtiltsDecisions.delete(initial)
   const responsePlan=initial.responsePlan.filter(item=>item.family==='CONTRL')
   const issues=initial.issues.filter(item=>item.source!=='runUtiltsRuntimeForMessage')
   const sourceRules=initial.sourceRules.filter(rule=>!rule.startsWith('UTILTS_RUNTIME_')&&!rule.startsWith('UTILTS_BUSINESS_OUTCOME_'))
@@ -788,6 +836,8 @@ export function finalizeCanonicalUtiltsRuntimeDecision(input:{message:EdielMessa
     final.responsePlan=final.responsePlan.filter(response=>response.family==='CONTRL')
     final.validationReport={...final.validationReport,applicationDecision:'manual_review',functionalDecision:'manual_review',responsePlan:final.responsePlan,failureDisposition:initial.validationReport.failureDisposition}
   }
+  // The non-enumerable logg-measurement follows the final decision as well.
+  attachProdatRegelMatning(final,initial.prodatRegelMatning)
   return final
 }
 
@@ -834,7 +884,15 @@ function sameReceivedZ02HeldHistoryScope(scope:readonly unknown[],message:EdielM
  return current!==null&&current.length===scope.length&&current.every((value,index)=>value===scope[index])
 }
 
-export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts={}):Promise<CanonicalRuntimeDecision> {
+/** Steg 8 (PR-D): caller options for the registry decision. With
+ * deferInitialUtiltsRuntime an inbound UTILTS decision reads its issuer and
+ * periodic authorities and the logg prefetches, but runs no UTILTS runtime:
+ * the caller evaluates once, where the projected (and matched) facts exist,
+ * and finalizes this decision with that evaluation in the same invocation.
+ * The deferred decision is never persisted for reuse in another invocation. */
+export type CanonicalRuntimeDecisionOptions={deferInitialUtiltsRuntime?:boolean}
+
+export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts={},decisionOptions:CanonicalRuntimeDecisionOptions={}):Promise<CanonicalRuntimeDecision> {
   let receivedReportingContext:ReceivedZ14ReportingContext|undefined
   let receivedReportingActorUserId:string|undefined
   let ownSourceReadingContext:ProdatOwnSourceReadingContext|null|undefined
@@ -901,6 +959,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     const decisionTrace=[...base.decisionTrace,'Z02-adressunderlaget hålls lokalt; inget nationellt fel fabriceras av saknad READ-källa.']
     const held:CanonicalRuntimeDecision={...base,applicationDecision,functionalDecision:'manual_review',issues,responsePlan,decisionTrace,prodatProcessingDisposition,
      validationReport:{...base.validationReport,applicationDecision,functionalDecision:'manual_review',issues,responsePlan,decisionTrace,prodatProcessingDisposition}}
+    // Spridningen tappar den icke-uppräkningsbara logg-mätningen; den följer det hållna beslutet.
+    attachProdatRegelMatning(held,base.prodatRegelMatning)
     // Attach historical evidence only to the unchanged held report. No address
     // availability or accepted APP/FUNCTION/response owner is established here.
     if(originalNull&&actorUserId&&historyScope&&historyCompanyId&&sameReceivedZ02HeldHistoryScope(historyScope,message,selectedPolicy,base.canonical)){
@@ -935,7 +995,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
         const sourceRule=errors[0].prodatFieldDiagnostic!.sourceRule
         const result=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',
           applicationDecision:'rejected',functionalDecision:'not_applicable',responsePlan,issues:base.issues,
-          sourceRules:[...base.sourceRules,sourceRule],decisionTrace:[...base.decisionTrace,
+          prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,sourceRule],decisionTrace:[...base.decisionTrace,
             'Skyddad negativ originalmottagning; ingen operativ policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
         result.validationReport.fieldRuleSource='physical_common_header_rejection_only'
         if(ownReceivedProdatHeaderRejection(result,message,actor,token))return result
@@ -945,6 +1005,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   const rejectedIdentity = await resolveReceivedZ05RejectedIdentityRuntime(message,base,receivedReportingActorUserId)
   if(rejectedIdentity){
     const {decision,facet}=rejectedIdentity
+    // Den skyddade avvisningen byggs utan bas-beslutet; logg-mätningen följer den.
+    attachProdatRegelMatning(decision,base.prodatRegelMatning)
     if(!hasReceivedZ05RejectedIdentityRejection(decision,message,receivedReportingActorUserId))return base
     initialProdatResponseOwners.set(decision,{
       sourceIdentity:prodatResponseSourceIdentity(message),
@@ -1002,7 +1064,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
           const result=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',
             applicationDecision:'rejected',functionalDecision:'not_applicable',responsePlan,issues,
             prodatRegisterValidation:structural.evidence,prodatProcessingDisposition:registerFindings.disposition,
-            sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:210'],decisionTrace:[...base.decisionTrace,'Skyddad R210-avvisning; ingen operativ A-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
+            prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:210'],decisionTrace:[...base.decisionTrace,'Skyddad R210-avvisning; ingen operativ A-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
           result.validationReport.rulePackEvidence={profileKey:witness.profileKey,messageProfileId:witness.messageProfileId,
             rulePackId:witness.rulePackId,sourceHash:witness.sourceHash,version:witness.version,snapshot:witness.snapshot}
           result.validationReport.fieldRuleSource='physical_R210_rejection_only'
@@ -1032,7 +1094,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
             title:item.title,description:item.description,source:'validateProdatRegisterPolicy',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText}))]
           const result=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',
             applicationDecision:'rejected',functionalDecision:'not_applicable',responsePlan,issues,prodatRegisterValidation:structural.evidence,
-            prodatProcessingDisposition:registerFindings.disposition,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:258'],
+            prodatProcessingDisposition:registerFindings.disposition,prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:258'],
             decisionTrace:[...base.decisionTrace,'Skyddad fysisk 258-avvisning; ingen operativ H-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
           result.validationReport.rulePackEvidence={profileKey:witness.profileKey,messageProfileId:witness.messageProfileId,
             rulePackId:witness.rulePackId,sourceHash:witness.sourceHash,version:witness.version,snapshot:witness.snapshot}
@@ -1062,7 +1124,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
             issues:[...base.issues,...observed.observations.map(item=>issue({layer:'application',severity:item.severity,code:item.code,
               title:item.title,description:item.description,source:'PRODAT26A:§2.2:Z04:required',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText}))],
             prodatRegisterValidation:structural.evidence,prodatProcessingDisposition:findings.disposition,
-            sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:210/260/226'],
+            prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:210/260/226'],
             decisionTrace:[...base.decisionTrace,'Skyddad avvisning av egna obligatoriska H-fält; ingen operativ H-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
           result.validationReport.rulePackEvidence={profileKey:witness.profileKey,messageProfileId:witness.messageProfileId,rulePackId:witness.rulePackId,
             sourceHash:witness.sourceHash,version:witness.version,snapshot:witness.snapshot}
@@ -1092,7 +1154,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
             issues:[...base.issues,...observed.observations.map(item=>issue({layer:'application',severity:item.severity,code:item.code,
               title:item.title,description:item.description,source:'PRODAT26A:§2.2:Z04:structural',prodatDiagnostic:item.prodatDiagnostic,prodatAperakText:item.prodatAperakText}))],
             prodatRegisterValidation:structural.evidence,prodatProcessingDisposition:findings.disposition,
-            sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:209/314'],
+            prodatRegelMatning:base.prodatRegelMatning,sourceRules:[...base.sourceRules,'PRODAT26A:§2.2:Z04:209/314'],
             decisionTrace:[...base.decisionTrace,'Skyddad avvisning av eget strukturfält i H-originalet; ingen operativ H-policy eller affärsauktoritet.'],syntax:base.validationReport.syntax})
           result.validationReport.rulePackEvidence={profileKey:witness.profileKey,messageProfileId:witness.messageProfileId,rulePackId:witness.rulePackId,
             sourceHash:witness.sourceHash,version:witness.version,snapshot:witness.snapshot}
@@ -1145,8 +1207,25 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   let issuerIdentityAuthority:UtiltsIssuerIdentityAuthority|undefined
   let periodicReasonAuthority:PeriodicReasonAuthority|undefined
   let initialUtiltsRuntime:UtiltsRuntimeResult|undefined
+  const deferUtilts=decisionOptions.deferInitialUtiltsRuntime===true&&selectedPolicy.family==='UTILTS'&&message.direction==='inbound'
+  // Only a failure after both authority reads may leave a deferred no-witness
+  // owner. A *_read_scope_invalid (or other) authority failure keeps the old
+  // outcome: no owner, so finalize refuses and no ACK or effect follows.
+  let deferredAuthoritiesRead=false
   try {
-    if(selectedPolicy.family==='UTILTS'&&message.direction==='inbound'){
+    if(deferUtilts){
+      const policy=selectedPolicy
+      issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy})
+      periodicReasonAuthority=await readPeriodicReasonAuthority({message,policy})
+      deferredAuthoritiesRead=true
+      // The deferred final evaluation reads these logg-rule prefetches synchronously.
+      await forhamtaUtiltsBilateraltAvtal(message).catch(() => null)
+      const decisionTrace=[...base.decisionTrace,'UTILTS-runtime skjuts upp till anroparens enda utvärdering på projicerade fakta.']
+      const matning=base.prodatRegelMatning
+      base={...base,decisionTrace,validationReport:{...base.validationReport,decisionTrace}}
+      // Spridningen tappar den icke-uppräkningsbara logg-mätningen; den följer det uppskjutna beslutet.
+      attachProdatRegelMatning(base,matning)
+    } else if(selectedPolicy.family==='UTILTS'&&message.direction==='inbound'){
       const policy=selectedPolicy
       issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy})
       periodicReasonAuthority=await readPeriodicReasonAuthority({message,policy})
@@ -1190,6 +1269,9 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       fieldRuleSource: 'canonical_policy',
     }
     const resolved={ ...base, sourceRules, decisionTrace, validationReport }
+    // Spridningen tappar den icke-uppräkningsbara logg-mätningen (även mottagen Z02 med
+    // tillgänglig adresskälla och Z04H med bilateral förmåga); den följer det slutliga beslutet.
+    attachProdatRegelMatning(resolved,base.prodatRegelMatning)
     if(selectedPolicy.family==='PRODAT'){const facet=buildReceivedProdatResponseValidation(message,resolved);if(facet)initialProdatResponseOwners.set(resolved,{sourceIdentity:prodatResponseSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),facet})}
     if(selectedPolicy.family==='PRODAT'&&base.syntaxDecision==='accepted'&&base.prodatApplicationValidation&&message.raw_payload){
       const facet=bindReceivedProdatApplicationObjects({...base.prodatApplicationValidation,sourcePayloadHash:evidenceHash(message.raw_payload)},message.raw_payload)
@@ -1200,6 +1282,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       if(facet)initialProdatSourceFunctionOwners.set(resolved,{sourceIdentity:prodatResponseSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),facet})
     }
     if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted')initialUtiltsOwners.set(resolved,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(resolved)),policy:selectedPolicy,hasWitness:true,issuerIdentityAuthority,periodicReasonAuthority,runtime:initialUtiltsRuntime})
+    if(deferUtilts)deferredInitialUtiltsDecisions.add(resolved)
     return resolved
   } catch (error) {
     const description = error instanceof Error ? error.message : String(error)
@@ -1250,11 +1333,22 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       decisionTrace,
       validationReport,
     }
+    attachProdatRegelMatning(held,base.prodatRegelMatning)
     if(description.startsWith('canonical_source_direction_not_allowed:'))evidenceGateBlockedDecisions.add(held)
     if(selectedPolicy.family==='UTILTS'&&base.syntaxDecision==='accepted'&&base.utiltsTransactionValidation
       &&base.utiltsTransactionValidation.transactions.every(transaction=>transaction.disposition!=='accepted')) {
       initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority,runtime:initialUtiltsRuntime})
+    } else if(deferUtilts&&deferredAuthoritiesRead&&base.syntaxDecision==='accepted') {
+      // No witness: finalize refuses any accepted transaction of the one
+      // deferred evaluation and keeps every other outcome in manual review.
+      initialUtiltsOwners.set(held,{sourceIdentity:immutableUtiltsSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),policy:selectedPolicy,hasWitness:false,issuerIdentityAuthority,periodicReasonAuthority})
     }
+    // Only a decision that would have evaluated (both authorities read for these
+    // exact bytes) is marked deferred. An authority failure, e.g. a read whose
+    // locked source bytes differ from the bytes read upstream, ran no runtime on
+    // the old path either: it has no owner and no receipt-hold substitute, so the
+    // processor reaches finalize and refuses before any ACK, completion or sink.
+    if(deferUtilts&&deferredAuthoritiesRead)deferredInitialUtiltsDecisions.add(held)
     return held
   }
 }

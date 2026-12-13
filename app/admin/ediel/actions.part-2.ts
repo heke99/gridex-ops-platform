@@ -20,6 +20,7 @@ import { pollAndIngestEdielMailbox, sendQueuedEdielMessage } from "@/lib/ediel/o
 
 
 import { attachEdielMessageToTestRun, createEdielMessageEvent, createEdielTestRun, getEdielMessageById, listEdielTestRuns, updateEdielTestRunStatus } from "@/lib/ediel/db"
+import { isHeldDgiE66PendingApproval, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
 
 
 
@@ -1164,6 +1165,43 @@ export async function recalculateInboundAckAction(formData: FormData) {
     throw new Error("ACK kan bara räknas om från inbound-meddelanden.");
   }
 
+  // M-06: en hållen DGI-E66 räknas bara om under samma per-meddelande-claim som ombearbetningen
+  // efter uppdragsbeslutet, och bara om den fortfarande hålls när claimet är taget.
+  if (sourceMessage.company_id && isHeldDgiE66PendingApproval(sourceMessage)) {
+    const companyId = sourceMessage.company_id;
+    const claim = await withHeldDgiE66Claim({ companyId, messageId: edielMessageId, run: async () => {
+      const current = await requireScopedEdielMessageForAction(edielMessageId, context);
+      if (current.company_id !== companyId || !isHeldDgiE66PendingApproval(current)) return "already_settled" as const;
+      await rerunInboundRuntimeDecision(context, edielMessageId, current);
+      return "recalculated" as const;
+    } });
+    if (claim.claimed && claim.value === "recalculated") return;
+    await createEdielMessageEvent({
+      actorUserId: context.userId,
+      edielMessageId,
+      eventType: "manual_note",
+      eventStatus: "info",
+      message: claim.claimed
+        ? "Omräkningen kördes inte: den hållna DGI-E66 har redan bearbetats om efter beslut om uppdraget (M-06)."
+        : "Omräkningen kördes inte: den hållna DGI-E66 bearbetas redan om efter beslut om uppdraget (M-06).",
+      payload: {
+        recalculationAction: "rerun_inbound_runtime_decision",
+        phase: claim.claimed ? "dgi_e66_assignment_decision_reprocess_already_settled" : "dgi_e66_assignment_decision_reprocess_in_progress",
+      },
+    });
+    await revalidateRelatedMessage(edielMessageId);
+    revalidateEdiel(edielMessageId);
+    return;
+  }
+
+  await rerunInboundRuntimeDecision(context, edielMessageId, sourceMessage);
+}
+
+async function rerunInboundRuntimeDecision(
+  context: Awaited<ReturnType<typeof requireEdielWriteActionAccess>>,
+  edielMessageId: string,
+  sourceMessage: Awaited<ReturnType<typeof requireScopedEdielMessageForAction>>,
+): Promise<void> {
   const scope = {
     sourceMessageId: edielMessageId,
     companyId: sourceMessage.company_id ?? context.companyId,

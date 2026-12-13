@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
   // Kvittot gäller bara den deploy som svarar: release-SHA ska vara byggets egen.
   const deployedSha = String(process.env.VERCEL_GIT_COMMIT_SHA ?? '').trim().toLowerCase()
   if (deployedSha && deployedSha !== releaseSha) {
-    return NextResponse.json({ ok: false, error: 'ediel_release_receipt_wrong_deployment' }, { status: 409 })
+    // deployedSha (bakom hemligheten) låter CI logga vilken deploy som svarade medan den väntar på befordran.
+    return NextResponse.json({ ok: false, error: 'ediel_release_receipt_wrong_deployment', deployedSha }, { status: 409 })
   }
   try {
     const receipt = await recordEdielCapabilityReleaseReceipt({ releaseSha, ciRunId, deploymentId, environment: environment as ReceiptEnvironment })

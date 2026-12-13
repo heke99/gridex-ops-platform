@@ -556,3 +556,11 @@ it.each([
  expect(io.rpc.some(read=>read.name==='ediel_read_prodat_h_accepted_original_v1')).toBe(false)
  expect(io.rpc.some(read=>read.name==='ediel_read_prodat_customer_masterdata_original_v1')).toBe(false)
 })
+it('a Z04H with bilateral capability held at the rule pack gate keeps the non-enumerable PRODAT rule log measurement',async()=>{
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.source,{actorUserId:actor})
+ expect(decision.policy?.subtype).toBe('H')
+ expect(decision.issues.map(row=>row.code)).toEqual(['CANONICAL_RULE_PACK_EVIDENCE_NOT_ACTIVE'])
+ expect(decision.prodatRegelMatning?.bedomda).toEqual(expect.arrayContaining(['PRODAT-MOTT-205-FRAMTID','PRODAT-MOTT-217-KOD']))
+ expect(Object.keys(decision)).not.toContain('prodatRegelMatning')
+ expect(JSON.stringify(decision)).not.toContain('prodatRegelMatning')
+})

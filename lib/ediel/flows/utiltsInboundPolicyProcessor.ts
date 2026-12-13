@@ -1,5 +1,6 @@
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
+import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
@@ -7,6 +8,7 @@ import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPo
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
 import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
+import { withUtiltsFinalDecision } from './utiltsFinalDecisionResult'
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import { resolveUtiltsInboundBusinessOutcome } from '@/lib/ediel/utilts/inboundBusinessOutcome'
 import {
@@ -124,20 +126,22 @@ async function processExplicitNonBillingOutcome(params: {
   // initial canonical decision (runtimeDecision), before the one runtime evaluation.
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: params.message, canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority,
-    // Steg 8: one UTILTS runtime per message. The initial decision's own sealed
-    // runtime is reused; a copied decision or changed original runs it afresh.
+    // Steg 8: one UTILTS runtime per message. A deferred initial decision has no
+    // runtime, so this is its one evaluation; a retained non-deferred decision's
+    // own sealed runtime is reused; a copied decision or changed original runs it afresh.
     runtime: takeInitialUtiltsRuntime({ decision: params.canonicalDecision, message: params.message, policy })
       ?? runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
   const runtime = structuralQualification.runtime
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
   // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
-  if (runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch) {
-    const dokumentIdMatning = await matUtiltsDokumentIdUnik(params.message, utiltsRegelTidpunkt(params.message))
-    if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
+  const dokumentIdBedomd = runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch
+  const dokumentIdMatning = dokumentIdBedomd ? await matUtiltsDokumentIdUnik(params.message, utiltsRegelTidpunkt(params.message)) : []
+  if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
       message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
-  }
-  await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})
+  // Logg-utfallen sparas per bolag (ediel_rule_log_measurements). Sparandet kastar aldrig och styr inget.
+  await recordRuntimeRuleLog(params.message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: dokumentIdMatning })
+  const { decision: finalDecision } = await recordFinalCanonicalUtiltsDecision({original:params.message,validated:params.message,initialDecision:params.canonicalDecision,runtime})
   // Test-centre fixtures apply only to a verified test run; production keeps the canonical plan.
   const ackPlan = structuralQualification.hasInternalReview || structuralQualification.hasNationalMismatch
     ? runtime.ackPlan : await resolveCertifiedUtiltsAckPlan({ runtime, message: params.message, testCaseCode: runtimeTestCaseCode })
@@ -227,7 +231,7 @@ async function processExplicitNonBillingOutcome(params: {
     },
   })
 
-  return {
+  return withUtiltsFinalDecision({
     message: updated,
     matchedDataRequest: null,
     ackIds,
@@ -236,7 +240,7 @@ async function processExplicitNonBillingOutcome(params: {
     ingestedMeterValueId: null,
     ingestedMeterValueIds: [],
     billingUnderlayId: null,
-  }
+  }, finalDecision, { companyId: params.message.company_id, messageId: params.message.id })
 }
 
 /**
@@ -261,7 +265,10 @@ export async function processInboundUtiltsMessageByCanonicalPolicy(params: {
   if(!message.company_id) throw new Error('UTILTS-meddelandet saknar tenantkoppling.')
   await assertEdielTenantActor({companyId:message.company_id,actorUserId,permission:'metering.write'})
 
-  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy)
+  // Steg 8 (PR-E): a decision resolved here defers its UTILTS runtime; the actual
+  // metering or the non-billing path evaluates once and finalizes it in this
+  // invocation. A retained decision from the caller's own invocation is used as given.
+  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy,{deferRuntime:true})
   if (await holdCanonicalEvidenceGateBlocked({actorUserId,message,initialDecision})) {
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
   }

@@ -1,4 +1,4 @@
-import {finalizeCanonicalUtiltsRuntimeDecision,isEvidenceGateBlockedDecision,resolveCanonicalRuntimeDecisionWithRegistry,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import {finalizeCanonicalUtiltsRuntimeDecision,isDeferredInitialUtiltsDecision,isEvidenceGateBlockedDecision,resolveCanonicalRuntimeDecisionWithRegistry,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {createEdielMessageEvent} from '@/lib/ediel/db'
 import {recordReceivedSourceValidation} from '@/lib/ediel/core/receivedSourceValidationLedger'
 import {captureFreshEdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
@@ -7,9 +7,12 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import {E66_REGISTRATION_RECEIPT_UNAVAILABLE,hasUnavailableE66RegistrationReceipt,type UtiltsRuntimeResult} from '@/lib/ediel/utiltsEngine'
 
 /** Keep the actual initial owner object through matching. A policy alone does
- * not reproduce its locked original registry witness or its one-use receipt. */
-export async function initialCanonicalUtiltsDecision(message:EdielMessageRow,retained?:CanonicalRuntimeDecision|null,policy?:CanonicalEdielPolicy|null) {
-  const decision=retained ?? await resolveCanonicalRuntimeDecisionWithRegistry(message)
+ * not reproduce its locked original registry witness or its one-use receipt.
+ * Steg 8 (PR-D): with deferRuntime a decision resolved here runs no UTILTS
+ * runtime; the caller's one evaluation on the projected facts finalizes it in
+ * this invocation. A retained decision is used as given. */
+export async function initialCanonicalUtiltsDecision(message:EdielMessageRow,retained?:CanonicalRuntimeDecision|null,policy?:CanonicalEdielPolicy|null,options?:{deferRuntime?:boolean}) {
+  const decision=retained ?? await resolveCanonicalRuntimeDecisionWithRegistry(message,{},{deferInitialUtiltsRuntime:options?.deferRuntime===true})
   if(!decision.policy || decision.policy.family!=='UTILTS' || decision.policy.direction!=='inbound' || decision.policy.code!==message.message_code
     || (retained && policy && policy!==decision.policy)) throw new Error('utilts_initial_canonical_owner_context_mismatch')
   if (!decision.policy.timeAnchors) throw new Error('utilts_runtime_policy_time_context_mismatch')
@@ -37,8 +40,13 @@ export async function recordFinalCanonicalUtiltsDecision(input:{original:EdielMe
  * code this platform never receives) and no final owner exists. The source is
  * held for manual review: no ACK, receipt, consumption or business effect. */
 export async function holdCanonicalEvidenceGateBlocked(input:{actorUserId:string;message:EdielMessageRow;initialDecision:CanonicalRuntimeDecision}):Promise<boolean> {
-  if(input.initialDecision.issues.some(issue=>issue.code===E66_REGISTRATION_RECEIPT_UNAVAILABLE)
-    &&hasUnavailableE66RegistrationReceipt(input.message,input.initialDecision.policy)) {
+  // A deferred decision has not run the runtime that raises this issue. The
+  // runtime raises it for exactly this pure receipt check on a syntax-accepted
+  // source under a time-anchored retained policy, so the hold is unchanged and
+  // decided before any evaluation.
+  const receiptIssue=input.initialDecision.issues.some(issue=>issue.code===E66_REGISTRATION_RECEIPT_UNAVAILABLE)
+    ||isDeferredInitialUtiltsDecision(input.initialDecision)&&input.initialDecision.syntaxDecision==='accepted'&&Boolean(input.initialDecision.policy?.timeAnchors)
+  if(receiptIssue&&hasUnavailableE66RegistrationReceipt(input.message,input.initialDecision.policy)) {
     await createEdielMessageEvent({actorUserId:input.actorUserId,edielMessageId:input.message.id,eventType:'validated',eventStatus:'warning',
       message:'Mottagningstiden för E66 kunde inte verifieras. Meddelandet hålls för manuell granskning utan kvittens eller affärseffekt.',
       payload:{reason:E66_REGISTRATION_RECEIPT_UNAVAILABLE,manualReviewRequired:true}})

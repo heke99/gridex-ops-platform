@@ -1,3 +1,4 @@
+import { recordCanonicalProdatRuleLog } from '@/lib/ediel/measurement/loggMatning';
 import {hasReceivedZ04HStructuralFieldRejection} from '@/lib/ediel/prodat/receivedZ04HStructuralFieldRejection'
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {hasReceivedZ04HRequiredFieldRejection} from '@/lib/ediel/prodat/receivedZ04HRequiredFieldRejection'
@@ -390,6 +391,8 @@ async function applyCanonicalRuntimeDecision(params: {
     catch(error){lifeEventSourceReadFailure=formatErrorMessage(error,'Kundhändelsens skyddade källa kunde inte läsas.')}
   }
   const decision = await resolveCanonicalRuntimeDecisionWithRegistry(params.message,{deathStatusContext,actorUserId:params.actorUserId});
+  // Registrets PRODAT-regler i läget logg sparas per bolag. Kastar aldrig och ändrar varken beslut eller kvittens.
+  await recordCanonicalProdatRuleLog({...params.message,company_id:params.resolvedCompanyId},decision);
   // Only the opaque result of this exact rule invocation may keep independent
   // good own scopes moving past a sibling's internal hold. Public JSON cannot.
   const authorizedPartialOwner=hasReceivedCanonicalProdatPartialOwner(decision,params.message);

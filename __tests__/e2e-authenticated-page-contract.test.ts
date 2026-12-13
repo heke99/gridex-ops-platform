@@ -77,6 +77,9 @@ class FixturePage {
   signals: string[] = []
   failedRequests: FailedRequest[] = []
   overrides = new Map<string, Partial<Snapshot>>()
+  // How the login server-action request ends: finished normally, or its RSC stream
+  // aborted (reported after the redirect target was reached, before settle).
+  loginRequestEnd: 'finished' | 'aborted' = 'finished'
   async goto(route: string) {
     const requested = new URL(route, baseUrl)
     this.visits.push(requested.pathname + requested.hash)
@@ -91,7 +94,11 @@ class FixturePage {
   }
   url() { return this.current.finalUrl }
   on(name: string, callback: (value: unknown) => void) { this.listeners.set(name, callback) }
-  async waitForURL(predicate: (url: URL) => boolean) { expect(predicate(new URL(this.url()))).toBe(true) }
+  async waitForURL(predicate: (url: URL) => boolean) {
+    expect(predicate(new URL(this.url()))).toBe(true)
+    if (this.pendingLoginEnd) { const end = this.pendingLoginEnd; this.pendingLoginEnd = null; setTimeout(end, 0) }
+  }
+  pendingLoginEnd: (() => void) | null = null
   async waitForResponse(predicate: (response: unknown) => boolean) {
     // Synthetic login server-action response; the predicate must recognise it.
     const response = {
@@ -152,7 +159,16 @@ class FixtureLocator {
   async evaluateAll(callback: (nodes: Array<{ value: string }>) => unknown) { return callback(this.page.current.members.map(member => ({ value: member.companyId }))) }
   async getAttribute(name: string) { return name === 'open' && this.member?.open ? '' : null }
   async click() {
-    if (this.selector === 'role:button') { this.page.current = snapshot('/dashboard'); return }
+    if (this.selector === 'role:button') {
+      this.page.current = snapshot('/dashboard')
+      const page = this.page
+      const login = failedRequest({ url: `${baseUrl}/login`, headers: { 'next-action': 'synthetic-action-id' }, method: 'POST' })
+      // The request ends only after the page has reached the redirect target.
+      page.pendingLoginEnd = () => page.loginRequestEnd === 'aborted'
+        ? page.listeners.get('requestfailed')?.(login)
+        : page.listeners.get('requestfinished')?.(login)
+      return
+    }
     if (this.selector === 'summary' && this.member) { this.member.open = !this.member.open; return }
     throw new Error(`unexpected fixture click ${this.selector}`)
   }
@@ -184,7 +200,7 @@ function loadSpec(relative: string) {
   }
   function load(file: string): Record<string, unknown> {
     const exports = {}
-    const context: Record<string, unknown> = { exports, module: { exports }, process: { env }, URL, Buffer, console }
+    const context: Record<string, unknown> = { exports, module: { exports }, process: { env }, URL, Buffer, console, setTimeout, clearTimeout }
     context.require = (name: string) => {
       if (name === '@playwright/test') return { test, expect: playwrightExpect }
       if (name === '@axe-core/playwright') return class { withTags() { return this } async analyze() { return { violations: [] } } }
@@ -291,6 +307,16 @@ describe('actual authenticated spec navigation boundary', () => {
       { method: 'GET', path: '/admin/customers', rsc_param: true, error_text: 'net::ERR_ABORTED', resource_type: 'fetch' },
       { method: 'GET', path: '/admin/customers', rsc_param: false, error_text: 'net::ERR_ABORTED', resource_type: 'fetch' },
       { method: 'GET', path: '/dashboard', rsc_param: true, error_text: 'net::ERR_ABORTED', resource_type: 'fetch' },
+    ])
+  })
+
+  it('accepts a login action stream abort reported after the redirect target was reached but before the request ended', async () => {
+    const spec = loadSpec('e2e/browser/authenticated.spec.mjs')
+    const page = new FixturePage()
+    page.loginRequestEnd = 'aborted'
+    await expect(spec.run(page)).resolves.toBeUndefined()
+    expect(spec.attachments.get('ignored-aborted-rsc-prefetches.json')).toEqual([
+      { method: 'POST', path: '/login', rsc_param: false, error_text: 'net::ERR_ABORTED', resource_type: 'fetch', accepted_because: 'redirect_followed' },
     ])
   })
 

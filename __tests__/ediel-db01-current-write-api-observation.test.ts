@@ -91,6 +91,12 @@ const capturedS8RestSchema = '1292d63f06d4fdeb63f855a87facf773510aa5ba94c216eb2c
 const capturedS8WithdrawalSchema = 'ec8a1562fe5882c22bccbefc74edfb2f4c6283dba04ef73adfb16de4241b78e0'
 // PR #1383 head 77387ff9e: ec8a1562 with the company-scoped split-child index (F-8).
 const capturedS8SplitScopeSchema = '89d6e0eaba76822b8d10d4c9b9babaf95923b5a902f30af9e6e2bb7e84bfe806'
+// PR #1392 head d49880a2a: 89d6e0ea plus 20261213410000, 420000, 510000 and 600000.
+const capturedReleaseReceiptSchema = 'fc324c3dcc7be3d1e1bdfbcdb8879841ffca67bc96ebe3e84d63c43580c06ba0'
+// PR #1436 head 8027a273c: fc324c3d plus the CRL source system proposals (20261213900000).
+const capturedCrlProposalSchema = '08bc56d564ed5579cc67695b61624fcd1a11c3a39293a1a3019e0182223e92f9'
+// PR #1441 head e4245813d: 08bc56d5 with the drift alarm kind held_dgi_e66_sweep (20261214010000).
+const capturedHeldE66SweepAlarmSchema = '8a69196cd3b4c62ad1da2f8c0d71f2aa95b7974b7b93aef92d3c558b088eca48'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
 // Compile only the observer with synthetic source/catalog ports. This does not
@@ -344,6 +350,9 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedS8RestSchema, observedSchema: capturedS4ProtSchema },
     { schema: capturedS8WithdrawalSchema, observedSchema: capturedS8RestSchema },
     { schema: capturedS8SplitScopeSchema, observedSchema: capturedS8WithdrawalSchema },
+    { schema: capturedReleaseReceiptSchema, observedSchema: capturedS8SplitScopeSchema },
+    { schema: capturedCrlProposalSchema, observedSchema: capturedReleaseReceiptSchema },
+    { schema: capturedHeldE66SweepAlarmSchema, observedSchema: capturedCrlProposalSchema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
@@ -554,7 +563,9 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       // customer_legal_records, written by the national rescission fixture.
       '20261212510000',
       // The inbound split child RPC, reached through the national rescission fixture.
-      '20261213200100', 'guard-donors', 'provider-status',
+      '20261213200100',
+      // ediel_rule_log_measurements (bounded table/RLS prefix), read by lib/ediel/db.ts.
+      '20261213510000', 'guard-donors', 'provider-status',
     ])
     expect(result.runs).toBe(1)
     expect(result.receipt.current_contrl_source_install?.status).toBe('PASS')
@@ -579,7 +590,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedS8SplitScopeSchema)
+    expect(schemaSha256).toBe(capturedHeldE66SweepAlarmSchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -718,10 +729,13 @@ s5src=subprocess.check_output(['git','show','2824d7af9:supabase/schema.sql'],tex
 s6src=subprocess.check_output(['git','show','b74fbd9e2:supabase/schema.sql'],text=True)
 s7src=subprocess.check_output(['git','show','167237174:supabase/schema.sql'],text=True)
 s8src=subprocess.check_output(['git','show','935e1d64f:supabase/schema.sql'],text=True)
+s9src=subprocess.check_output(['git','show','bf2ad0b88:supabase/schema.sql'],text=True)
+s10src=subprocess.check_output(['git','show','9be3a1f27:supabase/schema.sql'],text=True)
+s11src=subprocess.check_output(['git','show','e196d4e4b:supabase/schema.sql'],text=True)
 historical,current=json.load(sys.stdin)
 with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder:
  path=pathlib.Path(folder)/'receipt.json'
- for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,ac0048c2,t3017,followup836,rc800,p9src,p11src,p12src,p13src,p14src,portalsrc,fiscalsrc,sysactorsrc,wipesrc,termsrc,batchsrc,creditsrc,b1319src,s1src,s2src,s3src,s4src,s5src,s6src,s7src,s8src,(repo/'supabase/schema.sql').read_text()]:
+ for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,ac0048c2,t3017,followup836,rc800,p9src,p11src,p12src,p13src,p14src,portalsrc,fiscalsrc,sysactorsrc,wipesrc,termsrc,batchsrc,creditsrc,b1319src,s1src,s2src,s3src,s4src,s5src,s6src,s7src,s8src,s9src,s10src,s11src,(repo/'supabase/schema.sql').read_text()]:
   catalog=namespace['blocks'](source);receipt={'checkout_sha':'source-only','root_source':{'blobs':{'supabase/schema.sql':{'sha256':sha(source)}}}}
   namespace.update(expected=catalog,source_functions=namespace['functions'](catalog),receipt=receipt,receipt_path=path,sql=lambda query:'[]')
   namespace['observe_current_write_api']();observation=receipt['current_write_api_observation']
@@ -729,9 +743,9 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
   acl={key:body for key,body in catalog.items() if key[1]=='ACL' and key[2].startswith('FUNCTION ')
       and key[0]+'.'+key[2][len('FUNCTION '):].split('(')[0] in names}
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9, p11, p12, p13, p14, portal, fiscal, sysactor, wipe, term, batch, credit, b1319, s1, s2, s3, s4, s5, s6, s7, s8, s9=results
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9, p11, p12, p13, p14, portal, fiscal, sysactor, wipe, term, batch, credit, b1319, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12=results
  successor=ac0048c2_result
- del results[-31:]
+ del results[-34:]
  def changed_objects(before,after):
   return [list(key) for key in sorted(set(before['catalog'])|set(after['catalog']))
           if before['catalog'].get(key)!=after['catalog'].get(key)]
@@ -1014,6 +1028,42 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    's9WriterProfileCheck':{'count':len(s9['names'])==namespace['current_write_api_schema_profile'](s9['schema'])['function_count'],
      'canonical':sha(json.dumps(s9['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s9['schema'])['canonical_definitions_sha256'],
      'profile':namespace['current_write_api_schema_profile'](s9['schema'])},
+   's10WriterProfile':namespace['current_write_api_schema_profile'](s10['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
+   's10Schema':s10['schema'],'s10ChangedCount':len(changed_objects(s9,s10)),
+   's10ChangedListSha256':sha(json.dumps(changed_objects(s9,s10),separators=(',',':'))),
+   's10ModifiedExisting':[key for key in changed_objects(s9,s10) if tuple(key) in s9['catalog']],
+   's10ChangedKinds':sorted({key[1] for key in changed_objects(s9,s10)}),
+   's10WriterUnchanged':s10['names']==s9['names'] and s10['definitions']==s9['definitions'] and s10['acl']==s9['acl'],
+   's10ContrlUnchanged':all(s10['catalog'][key]==s9['catalog'][key] for key in (contrl,contrl_acl)),
+   's10WriterNamesAdded':sorted(s10['names']-s9['names']),'s10WriterNamesRemoved':sorted(s9['names']-s10['names']),
+   's10WriterDefinitionsChanged':sorted(d['identity'] for d in s10['definitions'] if d not in s9['definitions'] and d['identity'] in [x['identity'] for x in s9['definitions']]),
+   's10WriterProfileCheck':{'count':len(s10['names'])==namespace['current_write_api_schema_profile'](s10['schema'])['function_count'],
+     'canonical':sha(json.dumps(s10['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s10['schema'])['canonical_definitions_sha256'],
+     'profile':namespace['current_write_api_schema_profile'](s10['schema'])},
+   's11WriterProfile':namespace['current_write_api_schema_profile'](s11['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
+   's11Schema':s11['schema'],'s11ChangedCount':len(changed_objects(s10,s11)),
+   's11ChangedListSha256':sha(json.dumps(changed_objects(s10,s11),separators=(',',':'))),
+   's11ModifiedExisting':[key for key in changed_objects(s10,s11) if tuple(key) in s10['catalog']],
+   's11ChangedKinds':sorted({key[1] for key in changed_objects(s10,s11)}),
+   's11WriterUnchanged':s11['names']==s10['names'] and s11['definitions']==s10['definitions'] and s11['acl']==s10['acl'],
+   's11ContrlUnchanged':all(s11['catalog'][key]==s10['catalog'][key] for key in (contrl,contrl_acl)),
+   's11WriterNamesAdded':sorted(s11['names']-s10['names']),'s11WriterNamesRemoved':sorted(s10['names']-s11['names']),
+   's11WriterDefinitionsChanged':sorted(d['identity'] for d in s11['definitions'] if d not in s10['definitions'] and d['identity'] in [x['identity'] for x in s10['definitions']]),
+   's11WriterProfileCheck':{'count':len(s11['names'])==namespace['current_write_api_schema_profile'](s11['schema'])['function_count'],
+     'canonical':sha(json.dumps(s11['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s11['schema'])['canonical_definitions_sha256'],
+     'profile':namespace['current_write_api_schema_profile'](s11['schema'])},
+   's12WriterProfile':namespace['current_write_api_schema_profile'](s12['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
+   's12Schema':s12['schema'],'s12ChangedCount':len(changed_objects(s11,s12)),
+   's12ChangedListSha256':sha(json.dumps(changed_objects(s11,s12),separators=(',',':'))),
+   's12ModifiedExisting':[key for key in changed_objects(s11,s12) if tuple(key) in s11['catalog']],
+   's12ChangedKinds':sorted({key[1] for key in changed_objects(s11,s12)}),
+   's12WriterUnchanged':s12['names']==s11['names'] and s12['definitions']==s11['definitions'] and s12['acl']==s11['acl'],
+   's12ContrlUnchanged':all(s12['catalog'][key]==s11['catalog'][key] for key in (contrl,contrl_acl)),
+   's12WriterNamesAdded':sorted(s12['names']-s11['names']),'s12WriterNamesRemoved':sorted(s11['names']-s12['names']),
+   's12WriterDefinitionsChanged':sorted(d['identity'] for d in s12['definitions'] if d not in s11['definitions'] and d['identity'] in [x['identity'] for x in s11['definitions']]),
+   's12WriterProfileCheck':{'count':len(s12['names'])==namespace['current_write_api_schema_profile'](s12['schema'])['function_count'],
+     'canonical':sha(json.dumps(s12['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s12['schema'])['canonical_definitions_sha256'],
+     'profile':namespace['current_write_api_schema_profile'](s12['schema'])},
    'baselineRowsPins':sorted({namespace['current_write_api_schema_profile'](x)['baseline_observed_rows_sha256'] for x in spec['reviewed_schema_hashes']}),
    '949InWriter':any('gridex_ack_authority.read_outbound_originals_v1' in x['names'] for x in results),'beforeCatalogPin':spec['before_catalog_sha256']}))
 `
@@ -1021,7 +1071,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 75_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -1908,6 +1958,66 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
       before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s9WriterUnchanged: true,
+    // PR #1392 head d49880a2a over 89d6e0ea: Z14/Z13 second causality, DGI held pending approval, the rule log
+    // measurements table with its retention class and the release receipt migration head by name change objects
+    // outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer preimage 5e2330fe is the receipt
+    // of DB01 run 48878652208, job 150314024043 (PASS guard qualification).
+    s10ChangedCount: 15,
+    s10ChangedKinds: ['ACL', 'CONSTRAINT', 'FK CONSTRAINT', 'FUNCTION', 'INDEX', 'POLICY', 'ROW SECURITY', 'TABLE'],
+    s10ChangedListSha256: 'eb2f4f17379469f0d1fe5cbffdc5062121c6dca189489928e2df195a16b795ee',
+    s10ContrlUnchanged: true,
+    s10ModifiedExisting: [
+      ['gridex_ediel_services', 'FUNCTION', 'periodic_reason_projection_v1(uuid, text, uuid)'],
+      ['gridex_received_sources', 'FUNCTION', 'received_z14_reporting_source_basis_v1(uuid, uuid)'],
+      ['public', 'FUNCTION', 'ediel_record_capability_release_receipt_v1(text, text, text, text, text, jsonb)'],
+      ['public', 'FUNCTION', 'gridex_purge_ediel_operational_logs_v1(text, integer, timestamp with time zone)'],
+    ],
+    s10Schema: capturedReleaseReceiptSchema,
+    s10WriterDefinitionsChanged: [],
+    s10WriterNamesAdded: [],
+    s10WriterNamesRemoved: [],
+    s10WriterProfile: false,
+    s10WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
+      canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
+      baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
+    s10WriterUnchanged: true,
+    // PR #1436 head 8027a273c over fc324c3d: the CRL source system proposals (20261213900000) only add objects
+    // (no existing object modified), all outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer
+    // preimage 5e2330fe is the receipt of DB01 run 49012174895, job 150753890507 (PASS guard qualification).
+    s11ChangedCount: 38,
+    s11ChangedKinds: ['ACL', 'CONSTRAINT', 'FK CONSTRAINT', 'FUNCTION', 'INDEX', 'POLICY', 'ROW SECURITY', 'TABLE', 'TRIGGER'],
+    s11ChangedListSha256: 'f995a101d82527fb1b329fc32d2aba5fdc8e8ff72a9aa1e4cb09fb21b5fd3458',
+    s11ContrlUnchanged: true,
+    s11ModifiedExisting: [],
+    s11Schema: capturedCrlProposalSchema,
+    s11WriterDefinitionsChanged: [],
+    s11WriterNamesAdded: [],
+    s11WriterNamesRemoved: [],
+    s11WriterProfile: false,
+    s11WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
+      canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
+      baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
+    s11WriterUnchanged: true,
+    // PR #1441 head e4245813d over 08bc56d5: 20261214010000 only extends the ediel_drift_alarms alarm kind check
+    // (one existing TABLE object), outside the writer closure (259/2ae0dd78 and CONTRL unchanged). Its writer
+    // preimage 5e2330fe is the receipt of DB01 run 49047077741, job 150866967144 (PASS guard qualification).
+    s12ChangedCount: 1,
+    s12ChangedKinds: ['TABLE'],
+    s12ChangedListSha256: '772d27e7ef0e4cfe08a1502b3ea0c1889a5ba17057650cdadff56151f708b916',
+    s12ContrlUnchanged: true,
+    s12ModifiedExisting: [['public', 'TABLE', 'ediel_drift_alarms']],
+    s12Schema: capturedHeldE66SweepAlarmSchema,
+    s12WriterDefinitionsChanged: [],
+    s12WriterNamesAdded: [],
+    s12WriterNamesRemoved: [],
+    s12WriterProfile: false,
+    s12WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
+      canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
+      baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
+      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
+    s12WriterUnchanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
 })
