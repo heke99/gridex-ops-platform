@@ -248862,8 +248862,8 @@ REVOKE ALL ON FUNCTION gridex_ai_processing.current_purpose_decision_v1(c uuid, 
 -- Name: TABLE ediel_message_intents; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_intents TO anon;
-GRANT ALL ON TABLE public.ediel_message_intents TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_intents TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_intents TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_intents TO service_role;
 
 --
@@ -249428,7 +249428,7 @@ REVOKE ALL ON FUNCTION gridex_bilateral_prodat.lock_supply_v1() FROM PUBLIC;
 -- Name: TABLE ediel_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_messages TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_messages TO authenticated;
 GRANT ALL ON TABLE public.ediel_messages TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.ediel_messages TO gridex_ediel_retention_owner;
 
@@ -249592,7 +249592,7 @@ REVOKE ALL ON FUNCTION gridex_billing_source.capture_correction_v1() FROM PUBLIC
 -- Name: TABLE contract_price_snapshots; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_price_snapshots TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_price_snapshots TO authenticated;
 GRANT ALL ON TABLE public.contract_price_snapshots TO service_role;
 
 --
@@ -249671,7 +249671,7 @@ REVOKE ALL ON FUNCTION gridex_billing_source.has_zero_only_addendum_invoice_fee_
 -- Name: TABLE billing_underlays; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_underlays TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_underlays TO authenticated;
 GRANT ALL ON TABLE public.billing_underlays TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.billing_underlays TO gridex_ediel_retention_owner;
 GRANT SELECT ON TABLE public.billing_underlays TO gridex_price_series_inspection_reader;
@@ -249742,7 +249742,7 @@ GRANT ALL ON FUNCTION public.gridex_new_public_resource_reference(p_prefix text)
 -- Name: TABLE customer_contracts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_contracts TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_contracts TO authenticated;
 GRANT ALL ON TABLE public.customer_contracts TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_contracts TO gridex_ediel_retention_owner;
 
@@ -249750,7 +249750,7 @@ GRANT SELECT,UPDATE ON TABLE public.customer_contracts TO gridex_ediel_retention
 -- Name: TABLE customer_supply_periods; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_supply_periods TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_supply_periods TO authenticated;
 GRANT ALL ON TABLE public.customer_supply_periods TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_supply_periods TO gridex_ediel_retention_owner;
 
@@ -249830,7 +249830,7 @@ REVOKE ALL ON FUNCTION gridex_billing_source.protect_underlay_v1() FROM PUBLIC;
 -- Name: TABLE normalized_metering_values; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.normalized_metering_values TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.normalized_metering_values TO authenticated;
 GRANT ALL ON TABLE public.normalized_metering_values TO service_role;
 
 --
@@ -249976,7 +249976,7 @@ REVOKE ALL ON FUNCTION gridex_brp_changes.registry_snapshot_v1(dso uuid, brp uui
 -- Name: TABLE outbound_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.outbound_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.outbound_requests TO authenticated;
 GRANT ALL ON TABLE public.outbound_requests TO service_role;
 
 --
@@ -250158,7 +250158,7 @@ REVOKE ALL ON FUNCTION gridex_case_confirmation.require_underlay_invoice_open_v1
 -- Name: TABLE tenant_email_outbox; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_email_outbox TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_email_outbox TO authenticated;
 GRANT ALL ON TABLE public.tenant_email_outbox TO service_role;
 
 --
@@ -250807,7 +250807,7 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.complete_historical_qualification_v1(p_
 -- Name: TABLE metering_values; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_values TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.metering_values TO authenticated;
 GRANT ALL ON TABLE public.metering_values TO service_role;
 
 --
@@ -252189,7 +252189,7 @@ REVOKE ALL ON FUNCTION gridex_ediel_outbox_batches.recover_unstarted_v1(p_run_id
 -- Name: TABLE ediel_outbox; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_outbox TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_outbox TO authenticated;
 GRANT ALL ON TABLE public.ediel_outbox TO service_role;
 
 --
@@ -252286,7 +252286,7 @@ REVOKE ALL ON FUNCTION gridex_ediel_retention.audit19_guard_v1() FROM PUBLIC;
 -- Name: TABLE audit_logs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.audit_logs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.audit_logs TO authenticated;
 GRANT ALL ON TABLE public.audit_logs TO service_role;
 GRANT SELECT,INSERT,DELETE ON TABLE public.audit_logs TO gridex_ediel_retention_owner;
 
@@ -252763,7 +252763,7 @@ GRANT ALL ON FUNCTION public.gridex_normalize_phone(p_phone text) TO service_rol
 -- Name: TABLE customers; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customers TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customers TO authenticated;
 GRANT ALL ON TABLE public.customers TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customers TO gridex_ediel_retention_owner;
 
@@ -253817,7 +253817,7 @@ REVOKE ALL ON FUNCTION gridex_ediel_transport.guard_mailbox_bytes_digest_v1() FR
 -- Name: TABLE inbound_email_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.inbound_email_messages TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.inbound_email_messages TO authenticated;
 GRANT ALL ON TABLE public.inbound_email_messages TO service_role;
 
 --
@@ -254310,7 +254310,7 @@ REVOKE ALL ON FUNCTION gridex_invoice_groups.corrected_payment_period_v1(p_compa
 -- Name: TABLE customer_invoices; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_invoices TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_invoices TO authenticated;
 GRANT ALL ON TABLE public.customer_invoices TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_invoices TO gridex_ediel_retention_owner;
 GRANT SELECT ON TABLE public.customer_invoices TO gridex_price_series_inspection_reader;
@@ -255078,7 +255078,7 @@ GRANT ALL ON FUNCTION gridex_portal_document_references.legacy_reference(company
 -- Name: TABLE customer_portal_completions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_portal_completions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_portal_completions TO authenticated;
 GRANT ALL ON TABLE public.customer_portal_completions TO service_role;
 
 --
@@ -255153,7 +255153,7 @@ REVOKE ALL ON FUNCTION gridex_prodat_object_batch.raw_segments_v1(raw text) FROM
 -- Name: TABLE ediel_inbound_cases; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_inbound_cases TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_inbound_cases TO authenticated;
 GRANT ALL ON TABLE public.ediel_inbound_cases TO service_role;
 
 --
@@ -256394,7 +256394,7 @@ REVOKE ALL ON FUNCTION gridex_registry_import.route_source_v1(rid uuid) FROM PUB
 -- Name: TABLE platform_actor_routes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_routes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_routes TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_routes TO service_role;
 
 --
@@ -256646,7 +256646,7 @@ REVOKE ALL ON FUNCTION gridex_service_administration.manual_hold_v1(c uuid, cust
 -- Name: TABLE metering_permissions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_permissions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.metering_permissions TO authenticated;
 GRANT ALL ON TABLE public.metering_permissions TO service_role;
 
 --
@@ -257698,7 +257698,7 @@ REVOKE ALL ON FUNCTION gridex_vh_history.restore_v1(c uuid, pid uuid, zid uuid, 
 -- Name: TABLE spot_price_monthly_summaries; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.spot_price_monthly_summaries TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.spot_price_monthly_summaries TO authenticated;
 GRANT ALL ON TABLE public.spot_price_monthly_summaries TO service_role;
 
 --
@@ -258217,8 +258217,8 @@ GRANT ALL ON FUNCTION public.claim_ediel_outbox_items(p_environment text, p_comp
 -- Name: TABLE inbound_processing_jobs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.inbound_processing_jobs TO anon;
-GRANT ALL ON TABLE public.inbound_processing_jobs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.inbound_processing_jobs TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.inbound_processing_jobs TO authenticated;
 GRANT ALL ON TABLE public.inbound_processing_jobs TO service_role;
 
 --
@@ -260805,7 +260805,7 @@ GRANT ALL ON FUNCTION public.gridex_quality_open_key_v1(p_company uuid, p_source
 -- Name: TABLE companies; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.companies TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.companies TO authenticated;
 GRANT ALL ON TABLE public.companies TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.companies TO gridex_ediel_retention_owner;
 
@@ -260813,14 +260813,14 @@ GRANT SELECT,UPDATE ON TABLE public.companies TO gridex_ediel_retention_owner;
 -- Name: TABLE customer_operation_tasks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_operation_tasks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_operation_tasks TO authenticated;
 GRANT ALL ON TABLE public.customer_operation_tasks TO service_role;
 
 --
 -- Name: TABLE customer_sites; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_sites TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_sites TO authenticated;
 GRANT ALL ON TABLE public.customer_sites TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_sites TO gridex_ediel_retention_owner;
 
@@ -260835,21 +260835,21 @@ GRANT ALL ON TABLE public.data_quality_issues TO service_role;
 -- Name: TABLE ediel_business_errors; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_business_errors TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_business_errors TO authenticated;
 GRANT ALL ON TABLE public.ediel_business_errors TO service_role;
 
 --
 -- Name: TABLE external_contract_intakes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.external_contract_intakes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.external_contract_intakes TO authenticated;
 GRANT ALL ON TABLE public.external_contract_intakes TO service_role;
 
 --
 -- Name: TABLE grid_owner_data_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owner_data_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_data_requests TO authenticated;
 GRANT ALL ON TABLE public.grid_owner_data_requests TO service_role;
 
 --
@@ -260870,56 +260870,56 @@ GRANT SELECT ON TABLE public.gridex_actionable_data_quality_issues_v TO authenti
 -- Name: TABLE metering_points; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_points TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.metering_points TO authenticated;
 GRANT ALL ON TABLE public.metering_points TO service_role;
 
 --
 -- Name: TABLE supplier_switch_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.supplier_switch_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.supplier_switch_requests TO authenticated;
 GRANT ALL ON TABLE public.supplier_switch_requests TO service_role;
 
 --
 -- Name: TABLE gridex_company_launch_blocker_reasons_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_company_launch_blocker_reasons_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_company_launch_blocker_reasons_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_company_launch_blocker_reasons_v TO service_role;
 
 --
 -- Name: TABLE platform_actor_roles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_roles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_roles TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_roles TO service_role;
 
 --
 -- Name: TABLE platform_market_actors; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_market_actors TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_market_actors TO authenticated;
 GRANT ALL ON TABLE public.platform_market_actors TO service_role;
 
 --
 -- Name: TABLE gridex_route_readiness_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_route_readiness_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_route_readiness_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_route_readiness_v TO service_role;
 
 --
 -- Name: TABLE integration_api_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.integration_api_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.integration_api_requests TO authenticated;
 GRANT ALL ON TABLE public.integration_api_requests TO service_role;
 
 --
 -- Name: TABLE company_dashboard_summary_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_dashboard_summary_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_dashboard_summary_v TO authenticated;
 GRANT ALL ON TABLE public.company_dashboard_summary_v TO service_role;
 
 --
@@ -262206,7 +262206,7 @@ GRANT ALL ON FUNCTION public.gridex_contract_business_usage_counts(p_company_id 
 -- Name: TABLE tenant_contract_assignments; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_contract_assignments TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_contract_assignments TO authenticated;
 GRANT ALL ON TABLE public.tenant_contract_assignments TO service_role;
 
 --
@@ -262654,7 +262654,7 @@ REVOKE ALL ON FUNCTION public.gridex_customer_erasure_audit_v1(p_company_id uuid
 -- Name: TABLE customer_documents; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_documents TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_documents TO authenticated;
 GRANT ALL ON TABLE public.customer_documents TO service_role;
 
 --
@@ -262768,7 +262768,7 @@ GRANT ALL ON FUNCTION public.gridex_customer_identity_events_append_only() TO se
 -- Name: TABLE company_customer_intake_queue_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_customer_intake_queue_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_customer_intake_queue_v TO authenticated;
 GRANT ALL ON TABLE public.company_customer_intake_queue_v TO service_role;
 
 --
@@ -262805,7 +262805,7 @@ GRANT ALL ON FUNCTION public.gridex_customer_legal_identity_key_v1() TO service_
 -- Name: TABLE company_customer_list_summary_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_customer_list_summary_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_customer_list_summary_v TO authenticated;
 GRANT ALL ON TABLE public.company_customer_list_summary_v TO service_role;
 
 --
@@ -264102,28 +264102,28 @@ GRANT ALL ON FUNCTION public.gridex_get_customer_contract_signature_receipt_v1(p
 -- Name: TABLE customer_info_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_info_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_info_requests TO authenticated;
 GRANT ALL ON TABLE public.customer_info_requests TO service_role;
 
 --
 -- Name: TABLE grid_owners; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owners TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owners TO authenticated;
 GRANT ALL ON TABLE public.grid_owners TO service_role;
 
 --
 -- Name: TABLE powers_of_attorney; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.powers_of_attorney TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.powers_of_attorney TO authenticated;
 GRANT ALL ON TABLE public.powers_of_attorney TO service_role;
 
 --
 -- Name: TABLE gridex_facility_work_queue_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_facility_work_queue_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_facility_work_queue_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_facility_work_queue_v TO service_role;
 
 --
@@ -264189,14 +264189,14 @@ GRANT ALL ON FUNCTION public.gridex_user_is_platform_admin() TO gridex_price_ser
 -- Name: TABLE customer_blockers; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_blockers TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_blockers TO authenticated;
 GRANT ALL ON TABLE public.customer_blockers TO service_role;
 
 --
 -- Name: TABLE gridex_work_queue_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_work_queue_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_work_queue_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_work_queue_v TO service_role;
 
 --
@@ -264590,7 +264590,7 @@ REVOKE ALL ON FUNCTION public.gridex_invoice_export_hold_audit_v1(p_company_id u
 -- Name: TABLE invoice_export_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.invoice_export_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.invoice_export_items TO authenticated;
 GRANT ALL ON TABLE public.invoice_export_items TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.invoice_export_items TO gridex_ediel_retention_owner;
 
@@ -264942,14 +264942,14 @@ GRANT ALL ON FUNCTION public.gridex_list_webhook_admin_commands_v1(p_targets jso
 -- Name: TABLE webhook_deliveries; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.webhook_deliveries TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.webhook_deliveries TO authenticated;
 GRANT ALL ON TABLE public.webhook_deliveries TO service_role;
 
 --
 -- Name: TABLE webhook_subscriptions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.webhook_subscriptions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.webhook_subscriptions TO authenticated;
 GRANT ALL ON TABLE public.webhook_subscriptions TO service_role;
 
 --
@@ -265076,8 +265076,8 @@ GRANT ALL ON FUNCTION public.gridex_manual_inbound_source_retired_v1(p_mailbox t
 -- Name: TABLE manual_inbound_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.manual_inbound_messages TO anon;
-GRANT ALL ON TABLE public.manual_inbound_messages TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_inbound_messages TO authenticated;
 GRANT ALL ON TABLE public.manual_inbound_messages TO service_role;
 
 --
@@ -266202,7 +266202,7 @@ GRANT ALL ON FUNCTION public.gridex_publish_contract_channel(p_company_id uuid, 
 -- Name: TABLE contract_publication_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_publication_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_publication_versions TO authenticated;
 GRANT ALL ON TABLE public.contract_publication_versions TO service_role;
 
 --
@@ -268076,7 +268076,7 @@ GRANT ALL ON FUNCTION public.gridex_set_portal_application_retention_policy_v1(p
 -- Name: TABLE company_monthly_metrics; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_monthly_metrics TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_monthly_metrics TO authenticated;
 GRANT ALL ON TABLE public.company_monthly_metrics TO service_role;
 
 --
@@ -268185,7 +268185,7 @@ REVOKE ALL ON FUNCTION public.gridex_staff_identity_immutable_v1() FROM PUBLIC;
 -- Name: TABLE company_invitations; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.company_invitations TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.company_invitations TO authenticated;
 GRANT ALL ON TABLE public.company_invitations TO service_role;
 
 --
@@ -268539,7 +268539,7 @@ GRANT ALL ON FUNCTION public.gridex_tenant_activation_readiness(p_company_id uui
 -- Name: TABLE tenant_legal_profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_legal_profiles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_legal_profiles TO authenticated;
 GRANT ALL ON TABLE public.tenant_legal_profiles TO service_role;
 
 --
@@ -269590,22 +269590,22 @@ GRANT SELECT,INSERT ON TABLE gridex_requested_changes.revocations TO gridex_edie
 -- Name: TABLE platform_actor_identifiers; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_identifiers TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_identifiers TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_identifiers TO service_role;
 
 --
 -- Name: TABLE actor_electricity_scope_classification_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.actor_electricity_scope_classification_v TO anon;
-GRANT ALL ON TABLE public.actor_electricity_scope_classification_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_electricity_scope_classification_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_electricity_scope_classification_v TO authenticated;
 GRANT ALL ON TABLE public.actor_electricity_scope_classification_v TO service_role;
 
 --
 -- Name: TABLE platform_actor_certificates; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_certificates TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_certificates TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_certificates TO service_role;
 
 --
@@ -269625,32 +269625,32 @@ GRANT ALL ON TABLE public.actor_readiness_by_role_v TO service_role;
 -- Name: TABLE actor_registry_conflicts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.actor_registry_conflicts TO anon;
-GRANT ALL ON TABLE public.actor_registry_conflicts TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_registry_conflicts TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_registry_conflicts TO authenticated;
 GRANT ALL ON TABLE public.actor_registry_conflicts TO service_role;
 
 --
 -- Name: TABLE actor_registry_duplicate_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.actor_registry_duplicate_candidates_v TO anon;
-GRANT ALL ON TABLE public.actor_registry_duplicate_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_registry_duplicate_candidates_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_registry_duplicate_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.actor_registry_duplicate_candidates_v TO service_role;
 
 --
 -- Name: TABLE actor_registry_import_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.actor_registry_import_items TO anon;
-GRANT ALL ON TABLE public.actor_registry_import_items TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_registry_import_items TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_registry_import_items TO authenticated;
 GRANT ALL ON TABLE public.actor_registry_import_items TO service_role;
 
 --
 -- Name: TABLE actor_registry_import_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.actor_registry_import_runs TO anon;
-GRANT ALL ON TABLE public.actor_registry_import_runs TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_registry_import_runs TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_registry_import_runs TO authenticated;
 GRANT ALL ON TABLE public.actor_registry_import_runs TO service_role;
 
 --
@@ -269678,8 +269678,8 @@ GRANT ALL ON TABLE public.ediel_active_test_configurations TO service_role;
 -- Name: TABLE actor_test_current_results_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.actor_test_current_results_v TO anon;
-GRANT ALL ON TABLE public.actor_test_current_results_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_test_current_results_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.actor_test_current_results_v TO authenticated;
 GRANT ALL ON TABLE public.actor_test_current_results_v TO service_role;
 
 --
@@ -269714,60 +269714,60 @@ GRANT ALL ON TABLE public.admin_users_audit_events TO service_role;
 -- Name: TABLE ai_list_discrepancies; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ai_list_discrepancies TO anon;
-GRANT ALL ON TABLE public.ai_list_discrepancies TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ai_list_discrepancies TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ai_list_discrepancies TO authenticated;
 GRANT ALL ON TABLE public.ai_list_discrepancies TO service_role;
 
 --
 -- Name: TABLE ai_list_import_rows; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ai_list_import_rows TO anon;
-GRANT ALL ON TABLE public.ai_list_import_rows TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ai_list_import_rows TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ai_list_import_rows TO authenticated;
 GRANT ALL ON TABLE public.ai_list_import_rows TO service_role;
 
 --
 -- Name: TABLE ai_list_imports; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ai_list_imports TO anon;
-GRANT ALL ON TABLE public.ai_list_imports TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ai_list_imports TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ai_list_imports TO authenticated;
 GRANT ALL ON TABLE public.ai_list_imports TO service_role;
 
 --
 -- Name: TABLE bidding_zones; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.bidding_zones TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.bidding_zones TO authenticated;
 GRANT ALL ON TABLE public.bidding_zones TO service_role;
 
 --
 -- Name: TABLE forecast_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.forecast_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.forecast_runs TO authenticated;
 GRANT ALL ON TABLE public.forecast_runs TO service_role;
 
 --
 -- Name: TABLE analytics_forecasting_readiness_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.analytics_forecasting_readiness_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.analytics_forecasting_readiness_v TO authenticated;
 GRANT ALL ON TABLE public.analytics_forecasting_readiness_v TO service_role;
 
 --
 -- Name: TABLE auth_email_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.auth_email_events TO anon;
-GRANT ALL ON TABLE public.auth_email_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.auth_email_events TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.auth_email_events TO authenticated;
 GRANT ALL ON TABLE public.auth_email_events TO service_role;
 
 --
 -- Name: TABLE authorization_scopes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.authorization_scopes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.authorization_scopes TO authenticated;
 GRANT ALL ON TABLE public.authorization_scopes TO service_role;
 
 --
@@ -269780,21 +269780,21 @@ GRANT ALL ON TABLE public.automation_locks TO service_role;
 -- Name: TABLE backfill_run_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.backfill_run_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.backfill_run_items TO authenticated;
 GRANT ALL ON TABLE public.backfill_run_items TO service_role;
 
 --
 -- Name: TABLE backfill_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.backfill_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.backfill_runs TO authenticated;
 GRANT ALL ON TABLE public.backfill_runs TO service_role;
 
 --
 -- Name: TABLE base_price_components; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.base_price_components TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.base_price_components TO authenticated;
 GRANT ALL ON TABLE public.base_price_components TO service_role;
 
 --
@@ -269808,7 +269808,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.batch4c_security_checks TO aut
 -- Name: TABLE bidding_zone_monthly_metrics; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.bidding_zone_monthly_metrics TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.bidding_zone_monthly_metrics TO authenticated;
 GRANT ALL ON TABLE public.bidding_zone_monthly_metrics TO service_role;
 
 --
@@ -269821,15 +269821,15 @@ GRANT ALL ON TABLE public.billing_adjustment_cases TO service_role;
 -- Name: TABLE billing_automation_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_automation_runs TO anon;
-GRANT ALL ON TABLE public.billing_automation_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_automation_runs TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_automation_runs TO authenticated;
 GRANT ALL ON TABLE public.billing_automation_runs TO service_role;
 
 --
 -- Name: TABLE billing_underlay_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_underlay_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_underlay_items TO authenticated;
 GRANT ALL ON TABLE public.billing_underlay_items TO service_role;
 
 --
@@ -269843,14 +269843,14 @@ GRANT SELECT ON TABLE public.pricing_interval_evidence TO authenticated;
 -- Name: TABLE pricing_preview_lines; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.pricing_preview_lines TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.pricing_preview_lines TO authenticated;
 GRANT ALL ON TABLE public.pricing_preview_lines TO service_role;
 
 --
 -- Name: TABLE pricing_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.pricing_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.pricing_runs TO authenticated;
 GRANT ALL ON TABLE public.pricing_runs TO service_role;
 GRANT SELECT ON TABLE public.pricing_runs TO gridex_price_series_inspection_reader;
 
@@ -269864,7 +269864,7 @@ GRANT ALL ON TABLE public.billing_export_readiness_v TO service_role;
 -- Name: TABLE billing_export_run_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_export_run_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_export_run_items TO authenticated;
 GRANT ALL ON TABLE public.billing_export_run_items TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.billing_export_run_items TO gridex_ediel_retention_owner;
 
@@ -269872,35 +269872,35 @@ GRANT SELECT,UPDATE ON TABLE public.billing_export_run_items TO gridex_ediel_ret
 -- Name: TABLE billing_export_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_export_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_export_runs TO authenticated;
 GRANT ALL ON TABLE public.billing_export_runs TO service_role;
 
 --
 -- Name: TABLE billing_import_batches; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_import_batches TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_import_batches TO authenticated;
 GRANT ALL ON TABLE public.billing_import_batches TO service_role;
 
 --
 -- Name: TABLE billing_import_rows; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_import_rows TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_import_rows TO authenticated;
 GRANT ALL ON TABLE public.billing_import_rows TO service_role;
 
 --
 -- Name: TABLE billing_period_locks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_period_locks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_period_locks TO authenticated;
 GRANT ALL ON TABLE public.billing_period_locks TO service_role;
 
 --
 -- Name: TABLE billing_provider_connections; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_provider_connections TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_provider_connections TO authenticated;
 GRANT ALL ON TABLE public.billing_provider_connections TO service_role;
 
 --
@@ -269913,28 +269913,28 @@ GRANT ALL ON TABLE public.billing_provider_webhook_events TO service_role;
 -- Name: TABLE billing_underlay_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.billing_underlay_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.billing_underlay_events TO authenticated;
 GRANT ALL ON TABLE public.billing_underlay_events TO service_role;
 
 --
 -- Name: TABLE campaign_price_components; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.campaign_price_components TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.campaign_price_components TO authenticated;
 GRANT ALL ON TABLE public.campaign_price_components TO service_role;
 
 --
 -- Name: TABLE campaign_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.campaign_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.campaign_versions TO authenticated;
 GRANT ALL ON TABLE public.campaign_versions TO service_role;
 
 --
 -- Name: TABLE campaigns; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.campaigns TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.campaigns TO authenticated;
 GRANT ALL ON TABLE public.campaigns TO service_role;
 
 --
@@ -269974,16 +269974,16 @@ GRANT SELECT ON TABLE public.canonical_ediel_profile_identities TO authenticated
 -- Name: TABLE canonical_energy_flow_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_energy_flow_events TO anon;
-GRANT ALL ON TABLE public.canonical_energy_flow_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_energy_flow_events TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_energy_flow_events TO authenticated;
 GRANT ALL ON TABLE public.canonical_energy_flow_events TO service_role;
 
 --
 -- Name: TABLE canonical_energy_remediation_queue; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_energy_remediation_queue TO anon;
-GRANT ALL ON TABLE public.canonical_energy_remediation_queue TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_energy_remediation_queue TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_energy_remediation_queue TO authenticated;
 GRANT ALL ON TABLE public.canonical_energy_remediation_queue TO service_role;
 
 --
@@ -270002,86 +270002,86 @@ GRANT SELECT,INSERT,UPDATE ON TABLE public.canonical_hardening_preflight_results
 -- Name: TABLE contract_offers; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.contract_offers TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.contract_offers TO authenticated;
 GRANT ALL ON TABLE public.contract_offers TO service_role;
 
 --
 -- Name: TABLE contract_product_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_product_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_product_versions TO authenticated;
 GRANT ALL ON TABLE public.contract_product_versions TO service_role;
 
 --
 -- Name: TABLE contract_products; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_products TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_products TO authenticated;
 GRANT ALL ON TABLE public.contract_products TO service_role;
 
 --
 -- Name: TABLE contract_publications; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_publications TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_publications TO authenticated;
 GRANT ALL ON TABLE public.contract_publications TO service_role;
 
 --
 -- Name: TABLE public_contract_offers; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.public_contract_offers TO anon;
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.public_contract_offers TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.public_contract_offers TO anon;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.public_contract_offers TO authenticated;
 GRANT ALL ON TABLE public.public_contract_offers TO service_role;
 
 --
 -- Name: TABLE tenant_contract_channels; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_contract_channels TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_contract_channels TO authenticated;
 GRANT ALL ON TABLE public.tenant_contract_channels TO service_role;
 
 --
 -- Name: TABLE contract_publication_graph_integrity_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_publication_graph_integrity_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_publication_graph_integrity_v TO authenticated;
 GRANT ALL ON TABLE public.contract_publication_graph_integrity_v TO service_role;
 
 --
 -- Name: TABLE integration_api_clients; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.integration_api_clients TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.integration_api_clients TO authenticated;
 GRANT ALL ON TABLE public.integration_api_clients TO service_role;
 
 --
 -- Name: TABLE canonical_internal_contract_offers_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_internal_contract_offers_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_internal_contract_offers_v TO authenticated;
 GRANT ALL ON TABLE public.canonical_internal_contract_offers_v TO service_role;
 
 --
 -- Name: TABLE legal_template_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.legal_template_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.legal_template_versions TO authenticated;
 GRANT ALL ON TABLE public.legal_template_versions TO service_role;
 
 --
 -- Name: TABLE legal_templates; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.legal_templates TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.legal_templates TO authenticated;
 GRANT ALL ON TABLE public.legal_templates TO service_role;
 
 --
 -- Name: TABLE canonical_legal_template_versions_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_legal_template_versions_v TO anon;
-GRANT ALL ON TABLE public.canonical_legal_template_versions_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_legal_template_versions_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_legal_template_versions_v TO authenticated;
 GRANT ALL ON TABLE public.canonical_legal_template_versions_v TO service_role;
 
 --
@@ -270119,38 +270119,38 @@ GRANT ALL ON TABLE public.canonical_provisioning_requests TO service_role;
 -- Name: TABLE contract_price_option_area_prices; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_price_option_area_prices TO anon;
-GRANT ALL ON TABLE public.contract_price_option_area_prices TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_price_option_area_prices TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_price_option_area_prices TO authenticated;
 GRANT ALL ON TABLE public.contract_price_option_area_prices TO service_role;
 
 --
 -- Name: TABLE contract_price_options; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_price_options TO anon;
-GRANT ALL ON TABLE public.contract_price_options TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_price_options TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_price_options TO authenticated;
 GRANT ALL ON TABLE public.contract_price_options TO service_role;
 
 --
 -- Name: TABLE legal_bundle_version_documents; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.legal_bundle_version_documents TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.legal_bundle_version_documents TO authenticated;
 GRANT ALL ON TABLE public.legal_bundle_version_documents TO service_role;
 
 --
 -- Name: TABLE legal_bundle_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.legal_bundle_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.legal_bundle_versions TO authenticated;
 GRANT ALL ON TABLE public.legal_bundle_versions TO service_role;
 
 --
 -- Name: TABLE canonical_public_contract_diagnostics_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_public_contract_diagnostics_v TO anon;
-GRANT ALL ON TABLE public.canonical_public_contract_diagnostics_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_public_contract_diagnostics_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_public_contract_diagnostics_v TO authenticated;
 GRANT ALL ON TABLE public.canonical_public_contract_diagnostics_v TO service_role;
 
 --
@@ -270163,14 +270163,14 @@ GRANT ALL ON TABLE public.canonical_public_contract_delivery_readiness_v TO serv
 -- Name: TABLE price_plan_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.price_plan_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.price_plan_versions TO authenticated;
 GRANT ALL ON TABLE public.price_plan_versions TO service_role;
 
 --
 -- Name: TABLE canonical_public_contract_offers_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_public_contract_offers_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_public_contract_offers_v TO authenticated;
 GRANT ALL ON TABLE public.canonical_public_contract_offers_v TO service_role;
 
 --
@@ -270184,7 +270184,7 @@ GRANT SELECT ON TABLE public.canonical_readiness_shadow_comparisons TO authentic
 -- Name: TABLE canonical_record_links; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_record_links TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_record_links TO authenticated;
 GRANT ALL ON TABLE public.canonical_record_links TO service_role;
 
 --
@@ -270197,15 +270197,15 @@ GRANT SELECT,INSERT,UPDATE ON TABLE public.canonical_tenant_access_role_mapping 
 -- Name: TABLE tenant_legal_overrides; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_legal_overrides TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_legal_overrides TO authenticated;
 GRANT ALL ON TABLE public.tenant_legal_overrides TO service_role;
 
 --
 -- Name: TABLE gridex_tenant_effective_legal_sources_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_tenant_effective_legal_sources_v TO anon;
-GRANT ALL ON TABLE public.gridex_tenant_effective_legal_sources_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_tenant_effective_legal_sources_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_tenant_effective_legal_sources_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_tenant_effective_legal_sources_v TO service_role;
 
 --
@@ -270219,45 +270219,45 @@ GRANT SELECT ON TABLE public.canonical_tenant_effective_legal_sources_v TO servi
 -- Name: TABLE canonical_tenant_legal_overrides_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_tenant_legal_overrides_v TO anon;
-GRANT ALL ON TABLE public.canonical_tenant_legal_overrides_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_tenant_legal_overrides_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_tenant_legal_overrides_v TO authenticated;
 GRANT ALL ON TABLE public.canonical_tenant_legal_overrides_v TO service_role;
 
 --
 -- Name: TABLE canonical_visible_public_contracts_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.canonical_visible_public_contracts_v TO anon;
-GRANT ALL ON TABLE public.canonical_visible_public_contracts_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_visible_public_contracts_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.canonical_visible_public_contracts_v TO authenticated;
 GRANT ALL ON TABLE public.canonical_visible_public_contracts_v TO service_role;
 
 --
 -- Name: TABLE communication_log_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.communication_log_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.communication_log_events TO authenticated;
 GRANT ALL ON TABLE public.communication_log_events TO service_role;
 
 --
 -- Name: TABLE communication_logs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.communication_logs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.communication_logs TO authenticated;
 GRANT ALL ON TABLE public.communication_logs TO service_role;
 
 --
 -- Name: TABLE communication_routes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.communication_routes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.communication_routes TO authenticated;
 GRANT ALL ON TABLE public.communication_routes TO service_role;
 
 --
 -- Name: TABLE company_actor_test_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_actor_test_runs TO anon;
-GRANT ALL ON TABLE public.company_actor_test_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_actor_test_runs TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_actor_test_runs TO authenticated;
 GRANT ALL ON TABLE public.company_actor_test_runs TO service_role;
 
 --
@@ -270270,7 +270270,7 @@ GRANT ALL ON TABLE public.company_actor_testing_status_v TO service_role;
 -- Name: TABLE company_billing_period_summary_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_billing_period_summary_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_billing_period_summary_v TO authenticated;
 GRANT ALL ON TABLE public.company_billing_period_summary_v TO service_role;
 
 --
@@ -270284,58 +270284,58 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.company_capabilities 
 -- Name: TABLE company_customer_number_sequences; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_customer_number_sequences TO anon;
-GRANT ALL ON TABLE public.company_customer_number_sequences TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_customer_number_sequences TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_customer_number_sequences TO authenticated;
 GRANT ALL ON TABLE public.company_customer_number_sequences TO service_role;
 
 --
 -- Name: TABLE company_dashboard_snapshots; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_dashboard_snapshots TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_dashboard_snapshots TO authenticated;
 GRANT ALL ON TABLE public.company_dashboard_snapshots TO service_role;
 
 --
 -- Name: TABLE company_email_dns_records; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_email_dns_records TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_email_dns_records TO authenticated;
 GRANT ALL ON TABLE public.company_email_dns_records TO service_role;
 
 --
 -- Name: TABLE company_email_settings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_email_settings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_email_settings TO authenticated;
 GRANT ALL ON TABLE public.company_email_settings TO service_role;
 
 --
 -- Name: TABLE company_email_templates; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_email_templates TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_email_templates TO authenticated;
 GRANT ALL ON TABLE public.company_email_templates TO service_role;
 
 --
 -- Name: TABLE company_market_party_routes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_market_party_routes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_market_party_routes TO authenticated;
 GRANT ALL ON TABLE public.company_market_party_routes TO service_role;
 
 --
 -- Name: TABLE company_market_price_sources; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_market_price_sources TO anon;
-GRANT ALL ON TABLE public.company_market_price_sources TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_market_price_sources TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_market_price_sources TO authenticated;
 GRANT ALL ON TABLE public.company_market_price_sources TO service_role;
 
 --
 -- Name: TABLE company_memberships; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.company_memberships TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.company_memberships TO authenticated;
 GRANT ALL ON TABLE public.company_memberships TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.company_memberships TO gridex_ediel_retention_owner;
 
@@ -270349,44 +270349,44 @@ GRANT ALL ON TABLE public.company_number_sequences TO service_role;
 -- Name: TABLE company_onboarding_lifecycle; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_onboarding_lifecycle TO anon;
-GRANT ALL ON TABLE public.company_onboarding_lifecycle TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_onboarding_lifecycle TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_onboarding_lifecycle TO authenticated;
 GRANT ALL ON TABLE public.company_onboarding_lifecycle TO service_role;
 
 --
 -- Name: TABLE company_onboarding_tasks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_onboarding_tasks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_onboarding_tasks TO authenticated;
 GRANT ALL ON TABLE public.company_onboarding_tasks TO service_role;
 
 --
 -- Name: TABLE company_provisioning_jobs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_provisioning_jobs TO anon;
-GRANT ALL ON TABLE public.company_provisioning_jobs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_provisioning_jobs TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_provisioning_jobs TO authenticated;
 GRANT ALL ON TABLE public.company_provisioning_jobs TO service_role;
 
 --
 -- Name: TABLE company_switch_queue_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.company_switch_queue_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.company_switch_queue_v TO authenticated;
 GRANT ALL ON TABLE public.company_switch_queue_v TO service_role;
 
 --
 -- Name: TABLE consumption_profile_month_weights; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.consumption_profile_month_weights TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.consumption_profile_month_weights TO authenticated;
 GRANT ALL ON TABLE public.consumption_profile_month_weights TO service_role;
 
 --
 -- Name: TABLE consumption_profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.consumption_profiles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.consumption_profiles TO authenticated;
 GRANT ALL ON TABLE public.consumption_profiles TO service_role;
 
 --
@@ -270400,16 +270400,16 @@ GRANT SELECT ON TABLE public.contract_charge_ledger TO authenticated;
 -- Name: TABLE contract_fixed_area_prices_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_fixed_area_prices_v TO anon;
-GRANT ALL ON TABLE public.contract_fixed_area_prices_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_fixed_area_prices_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_fixed_area_prices_v TO authenticated;
 GRANT ALL ON TABLE public.contract_fixed_area_prices_v TO service_role;
 
 --
 -- Name: TABLE contract_invoice_fee_remediation_tasks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_invoice_fee_remediation_tasks TO anon;
-GRANT ALL ON TABLE public.contract_invoice_fee_remediation_tasks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_invoice_fee_remediation_tasks TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_invoice_fee_remediation_tasks TO authenticated;
 GRANT ALL ON TABLE public.contract_invoice_fee_remediation_tasks TO service_role;
 
 --
@@ -270428,23 +270428,23 @@ GRANT ALL ON TABLE public.contract_lifecycle_operation_errors TO service_role;
 -- Name: TABLE contract_offer_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_offer_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_offer_versions TO authenticated;
 GRANT ALL ON TABLE public.contract_offer_versions TO service_role;
 
 --
 -- Name: TABLE contract_pricing_migration_reviews; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_pricing_migration_reviews TO anon;
-GRANT ALL ON TABLE public.contract_pricing_migration_reviews TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_pricing_migration_reviews TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_pricing_migration_reviews TO authenticated;
 GRANT ALL ON TABLE public.contract_pricing_migration_reviews TO service_role;
 
 --
 -- Name: TABLE contract_publication_graph_issues; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.contract_publication_graph_issues TO anon;
-GRANT ALL ON TABLE public.contract_publication_graph_issues TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_publication_graph_issues TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.contract_publication_graph_issues TO authenticated;
 GRANT ALL ON TABLE public.contract_publication_graph_issues TO service_role;
 
 --
@@ -270464,7 +270464,7 @@ GRANT ALL ON TABLE public.price_books TO service_role;
 -- Name: TABLE price_plans; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.price_plans TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.price_plans TO authenticated;
 GRANT ALL ON TABLE public.price_plans TO service_role;
 
 --
@@ -270484,7 +270484,7 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.contract_publication_
 -- Name: TABLE customer_addresses; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_addresses TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_addresses TO authenticated;
 GRANT ALL ON TABLE public.customer_addresses TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_addresses TO gridex_ediel_retention_owner;
 
@@ -270564,8 +270564,8 @@ GRANT ALL ON TABLE public.customer_application_intakes TO service_role;
 -- Name: TABLE customer_application_provisioning_steps; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_application_provisioning_steps TO anon;
-GRANT ALL ON TABLE public.customer_application_provisioning_steps TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_application_provisioning_steps TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_application_provisioning_steps TO authenticated;
 GRANT ALL ON TABLE public.customer_application_provisioning_steps TO service_role;
 
 --
@@ -270586,7 +270586,7 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_application_
 -- Name: TABLE customer_authorization_documents; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_authorization_documents TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_authorization_documents TO authenticated;
 GRANT ALL ON TABLE public.customer_authorization_documents TO service_role;
 
 --
@@ -270623,28 +270623,28 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_case_events 
 -- Name: TABLE customer_cases; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_cases TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_cases TO authenticated;
 GRANT ALL ON TABLE public.customer_cases TO service_role;
 
 --
 -- Name: TABLE customer_communication_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_communication_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_communication_events TO authenticated;
 GRANT ALL ON TABLE public.customer_communication_events TO service_role;
 
 --
 -- Name: TABLE customer_communication_templates; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_communication_templates TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_communication_templates TO authenticated;
 GRANT ALL ON TABLE public.customer_communication_templates TO service_role;
 
 --
 -- Name: TABLE customer_communications; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_communications TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_communications TO authenticated;
 GRANT ALL ON TABLE public.customer_communications TO service_role;
 
 --
@@ -270657,14 +270657,14 @@ GRANT SELECT ON TABLE public.customer_consumption_cache_revisions TO service_rol
 -- Name: TABLE customer_contacts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_contacts TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_contacts TO authenticated;
 GRANT ALL ON TABLE public.customer_contacts TO service_role;
 
 --
 -- Name: TABLE customer_contract_acceptances; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_contract_acceptances TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_contract_acceptances TO authenticated;
 GRANT ALL ON TABLE public.customer_contract_acceptances TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_contract_acceptances TO gridex_ediel_retention_owner;
 
@@ -270678,7 +270678,7 @@ GRANT ALL ON TABLE public.customer_contract_confirmation_deliveries TO service_r
 -- Name: TABLE customer_contract_documents; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_contract_documents TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_contract_documents TO authenticated;
 GRANT ALL ON TABLE public.customer_contract_documents TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_contract_documents TO gridex_ediel_retention_owner;
 
@@ -270686,14 +270686,14 @@ GRANT SELECT,UPDATE ON TABLE public.customer_contract_documents TO gridex_ediel_
 -- Name: TABLE customer_contract_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_contract_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_contract_events TO authenticated;
 GRANT ALL ON TABLE public.customer_contract_events TO service_role;
 
 --
 -- Name: TABLE customer_contract_evidence; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_contract_evidence TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_contract_evidence TO authenticated;
 GRANT ALL ON TABLE public.customer_contract_evidence TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_contract_evidence TO gridex_ediel_retention_owner;
 
@@ -270701,8 +270701,8 @@ GRANT SELECT,UPDATE ON TABLE public.customer_contract_evidence TO gridex_ediel_r
 -- Name: TABLE customer_legal_acceptances; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_legal_acceptances TO anon;
-GRANT ALL ON TABLE public.customer_legal_acceptances TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_legal_acceptances TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_legal_acceptances TO authenticated;
 GRANT ALL ON TABLE public.customer_legal_acceptances TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_legal_acceptances TO gridex_ediel_retention_owner;
 
@@ -270723,7 +270723,7 @@ GRANT SELECT,UPDATE ON TABLE public.customer_contract_signature_requests TO grid
 -- Name: TABLE customer_correction_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_correction_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_correction_requests TO authenticated;
 GRANT ALL ON TABLE public.customer_correction_requests TO service_role;
 
 --
@@ -270742,7 +270742,7 @@ GRANT ALL ON TABLE public.customer_data_quality_open_issues TO service_role;
 -- Name: TABLE customer_data_tasks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_data_tasks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_data_tasks TO authenticated;
 GRANT ALL ON TABLE public.customer_data_tasks TO service_role;
 
 --
@@ -270774,8 +270774,8 @@ GRANT SELECT ON TABLE public.customer_erasure_storage_objects TO service_role;
 -- Name: TABLE customer_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_events TO anon;
-GRANT ALL ON TABLE public.customer_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_events TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_events TO authenticated;
 GRANT ALL ON TABLE public.customer_events TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_events TO gridex_ediel_retention_owner;
 
@@ -270809,21 +270809,21 @@ GRANT ALL ON TABLE public.customer_import_rows TO service_role;
 -- Name: TABLE customer_info_request_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_info_request_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_info_request_events TO authenticated;
 GRANT ALL ON TABLE public.customer_info_request_events TO service_role;
 
 --
 -- Name: TABLE customer_internal_notes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_internal_notes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_internal_notes TO authenticated;
 GRANT ALL ON TABLE public.customer_internal_notes TO service_role;
 
 --
 -- Name: TABLE customer_invoice_documents; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_invoice_documents TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_invoice_documents TO authenticated;
 GRANT ALL ON TABLE public.customer_invoice_documents TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_invoice_documents TO gridex_ediel_retention_owner;
 
@@ -270831,7 +270831,7 @@ GRANT SELECT,UPDATE ON TABLE public.customer_invoice_documents TO gridex_ediel_r
 -- Name: TABLE customer_invoice_lines; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_invoice_lines TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_invoice_lines TO authenticated;
 GRANT ALL ON TABLE public.customer_invoice_lines TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_invoice_lines TO gridex_ediel_retention_owner;
 
@@ -270859,8 +270859,8 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.customer_lifecycle_ev
 -- Name: TABLE customer_match_review_cases; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_match_review_cases TO anon;
-GRANT ALL ON TABLE public.customer_match_review_cases TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_match_review_cases TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_match_review_cases TO authenticated;
 GRANT ALL ON TABLE public.customer_match_review_cases TO service_role;
 
 --
@@ -270874,31 +270874,31 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.customer_merge_events TO authe
 -- Name: TABLE customer_monthly_metrics; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_monthly_metrics TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_monthly_metrics TO authenticated;
 GRANT ALL ON TABLE public.customer_monthly_metrics TO service_role;
 
 --
 -- Name: TABLE customer_notifications; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_notifications TO anon;
-GRANT ALL ON TABLE public.customer_notifications TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_notifications TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_notifications TO authenticated;
 GRANT ALL ON TABLE public.customer_notifications TO service_role;
 
 --
 -- Name: TABLE customer_onboarding_applications; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_onboarding_applications TO anon;
-GRANT ALL ON TABLE public.customer_onboarding_applications TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_onboarding_applications TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_onboarding_applications TO authenticated;
 GRANT ALL ON TABLE public.customer_onboarding_applications TO service_role;
 
 --
 -- Name: TABLE customer_onboarding_legal_snapshots; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_onboarding_legal_snapshots TO anon;
-GRANT ALL ON TABLE public.customer_onboarding_legal_snapshots TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_onboarding_legal_snapshots TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_onboarding_legal_snapshots TO authenticated;
 GRANT ALL ON TABLE public.customer_onboarding_legal_snapshots TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_onboarding_legal_snapshots TO gridex_ediel_retention_owner;
 
@@ -270906,16 +270906,16 @@ GRANT SELECT,UPDATE ON TABLE public.customer_onboarding_legal_snapshots TO gride
 -- Name: TABLE customer_onboarding_operations; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_onboarding_operations TO anon;
-GRANT ALL ON TABLE public.customer_onboarding_operations TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_onboarding_operations TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_onboarding_operations TO authenticated;
 GRANT ALL ON TABLE public.customer_onboarding_operations TO service_role;
 
 --
 -- Name: TABLE customer_operation_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_operation_events TO anon;
-GRANT ALL ON TABLE public.customer_operation_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_operation_events TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_operation_events TO authenticated;
 GRANT ALL ON TABLE public.customer_operation_events TO service_role;
 
 --
@@ -270928,15 +270928,15 @@ GRANT ALL ON TABLE public.customer_operation_outcomes_v TO service_role;
 -- Name: TABLE customer_operation_request_snapshots; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_operation_request_snapshots TO anon;
-GRANT ALL ON TABLE public.customer_operation_request_snapshots TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_operation_request_snapshots TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_operation_request_snapshots TO authenticated;
 GRANT ALL ON TABLE public.customer_operation_request_snapshots TO service_role;
 
 --
 -- Name: TABLE ediel_route_profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_route_profiles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_route_profiles TO authenticated;
 GRANT ALL ON TABLE public.ediel_route_profiles TO service_role;
 
 --
@@ -270949,7 +270949,7 @@ GRANT ALL ON TABLE public.customer_ops_master_readiness_v TO service_role;
 -- Name: TABLE domain_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.domain_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.domain_events TO authenticated;
 GRANT ALL ON TABLE public.domain_events TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.domain_events TO gridex_ediel_retention_owner;
 
@@ -270975,7 +270975,7 @@ GRANT SELECT ON TABLE public.customer_portal_access_closures TO service_role;
 -- Name: TABLE customer_portal_accounts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_portal_accounts TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_portal_accounts TO authenticated;
 GRANT ALL ON TABLE public.customer_portal_accounts TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_portal_accounts TO gridex_ediel_retention_owner;
 
@@ -270983,7 +270983,7 @@ GRANT SELECT,UPDATE ON TABLE public.customer_portal_accounts TO gridex_ediel_ret
 -- Name: TABLE customer_portal_api_access_logs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_portal_api_access_logs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_portal_api_access_logs TO authenticated;
 GRANT ALL ON TABLE public.customer_portal_api_access_logs TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_portal_api_access_logs TO gridex_ediel_retention_owner;
 
@@ -270991,7 +270991,7 @@ GRANT SELECT,UPDATE ON TABLE public.customer_portal_api_access_logs TO gridex_ed
 -- Name: TABLE customer_portal_claims; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_portal_claims TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_portal_claims TO authenticated;
 GRANT ALL ON TABLE public.customer_portal_claims TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_portal_claims TO gridex_ediel_retention_owner;
 
@@ -270999,7 +270999,7 @@ GRANT SELECT,UPDATE ON TABLE public.customer_portal_claims TO gridex_ediel_reten
 -- Name: TABLE customer_portal_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_portal_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_portal_events TO authenticated;
 GRANT ALL ON TABLE public.customer_portal_events TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.customer_portal_events TO gridex_ediel_retention_owner;
 
@@ -271007,14 +271007,14 @@ GRANT SELECT,UPDATE ON TABLE public.customer_portal_events TO gridex_ediel_reten
 -- Name: TABLE customer_portal_identities; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_portal_identities TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_portal_identities TO authenticated;
 GRANT ALL ON TABLE public.customer_portal_identities TO service_role;
 
 --
 -- Name: TABLE customer_portal_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_portal_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_portal_requests TO authenticated;
 GRANT ALL ON TABLE public.customer_portal_requests TO service_role;
 
 --
@@ -271076,7 +271076,7 @@ GRANT ALL ON TABLE public.customer_site_address_history TO service_role;
 -- Name: TABLE customer_site_resolution; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.customer_site_resolution TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.customer_site_resolution TO authenticated;
 GRANT ALL ON TABLE public.customer_site_resolution TO service_role;
 
 --
@@ -271104,28 +271104,28 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.document_ai_extractions TO aut
 -- Name: TABLE duplicate_group_members; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.duplicate_group_members TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.duplicate_group_members TO authenticated;
 GRANT ALL ON TABLE public.duplicate_group_members TO service_role;
 
 --
 -- Name: TABLE duplicate_groups; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.duplicate_groups TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.duplicate_groups TO authenticated;
 GRANT ALL ON TABLE public.duplicate_groups TO service_role;
 
 --
 -- Name: TABLE ediel_ack_chains; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_ack_chains TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_ack_chains TO authenticated;
 GRANT ALL ON TABLE public.ediel_ack_chains TO service_role;
 
 --
 -- Name: TABLE ediel_ack_lifecycle; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_ack_lifecycle TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_ack_lifecycle TO authenticated;
 GRANT ALL ON TABLE public.ediel_ack_lifecycle TO service_role;
 
 --
@@ -271145,7 +271145,7 @@ GRANT SELECT ON TABLE public.ediel_ack_rules TO authenticated;
 -- Name: TABLE ediel_ack_sla_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_ack_sla_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_ack_sla_events TO authenticated;
 GRANT ALL ON TABLE public.ediel_ack_sla_events TO service_role;
 
 --
@@ -271158,14 +271158,14 @@ GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.
 -- Name: TABLE ediel_actor_settings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_actor_settings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_actor_settings TO authenticated;
 GRANT ALL ON TABLE public.ediel_actor_settings TO service_role;
 
 --
 -- Name: TABLE ediel_active_actor_settings_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_active_actor_settings_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_active_actor_settings_v TO authenticated;
 GRANT ALL ON TABLE public.ediel_active_actor_settings_v TO service_role;
 
 --
@@ -271178,35 +271178,35 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_agt_readiness T
 -- Name: TABLE ediel_ai_list_discrepancies; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_ai_list_discrepancies TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_ai_list_discrepancies TO authenticated;
 GRANT ALL ON TABLE public.ediel_ai_list_discrepancies TO service_role;
 
 --
 -- Name: TABLE ediel_ai_list_imports; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_ai_list_imports TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_ai_list_imports TO authenticated;
 GRANT ALL ON TABLE public.ediel_ai_list_imports TO service_role;
 
 --
 -- Name: TABLE ediel_ai_list_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_ai_list_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_ai_list_runs TO authenticated;
 GRANT ALL ON TABLE public.ediel_ai_list_runs TO service_role;
 
 --
 -- Name: TABLE ediel_aperak_error_details; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_aperak_error_details TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_aperak_error_details TO authenticated;
 GRANT ALL ON TABLE public.ediel_aperak_error_details TO service_role;
 
 --
 -- Name: TABLE ediel_aperak_error_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_aperak_error_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_aperak_error_rules TO authenticated;
 GRANT ALL ON TABLE public.ediel_aperak_error_rules TO service_role;
 
 --
@@ -271225,8 +271225,8 @@ GRANT ALL ON TABLE public.grid_owner_supplier_switch_readiness_v TO service_role
 -- Name: TABLE ediel_blocked_grid_owner_certificate_refresh_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_blocked_grid_owner_certificate_refresh_candidates_v TO anon;
-GRANT ALL ON TABLE public.ediel_blocked_grid_owner_certificate_refresh_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_blocked_grid_owner_certificate_refresh_candidates_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_blocked_grid_owner_certificate_refresh_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.ediel_blocked_grid_owner_certificate_refresh_candidates_v TO service_role;
 
 --
@@ -271239,7 +271239,7 @@ GRANT SELECT ON TABLE public.ediel_brp_loss_notices TO authenticated;
 -- Name: TABLE ediel_brp_settings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_brp_settings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_brp_settings TO authenticated;
 GRANT ALL ON TABLE public.ediel_brp_settings TO service_role;
 
 --
@@ -271252,7 +271252,7 @@ GRANT ALL ON TABLE public.ediel_business_correlations TO service_role;
 -- Name: TABLE ediel_business_deadline_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_business_deadline_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_business_deadline_rules TO authenticated;
 GRANT ALL ON TABLE public.ediel_business_deadline_rules TO service_role;
 
 --
@@ -271266,51 +271266,51 @@ GRANT SELECT ON TABLE public.ediel_business_process_rules TO authenticated;
 -- Name: TABLE ediel_business_references; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_business_references TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_business_references TO authenticated;
 GRANT ALL ON TABLE public.ediel_business_references TO service_role;
 
 --
 -- Name: TABLE ediel_canonical_error_mappings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_canonical_error_mappings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_canonical_error_mappings TO authenticated;
 GRANT ALL ON TABLE public.ediel_canonical_error_mappings TO service_role;
 
 --
 -- Name: TABLE ediel_certificate_directory_cache; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_certificate_directory_cache TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certificate_directory_cache TO authenticated;
 GRANT ALL ON TABLE public.ediel_certificate_directory_cache TO service_role;
 
 --
 -- Name: TABLE ediel_certificate_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_certificate_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certificate_events TO authenticated;
 GRANT ALL ON TABLE public.ediel_certificate_events TO service_role;
 
 --
 -- Name: TABLE ediel_certificate_refresh_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_certificate_refresh_candidates_v TO anon;
-GRANT ALL ON TABLE public.ediel_certificate_refresh_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certificate_refresh_candidates_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certificate_refresh_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.ediel_certificate_refresh_candidates_v TO service_role;
 
 --
 -- Name: TABLE ediel_certificate_refresh_jobs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,MAINTAIN,UPDATE ON TABLE public.ediel_certificate_refresh_jobs TO anon;
-GRANT ALL ON TABLE public.ediel_certificate_refresh_jobs TO authenticated;
+GRANT INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certificate_refresh_jobs TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certificate_refresh_jobs TO authenticated;
 GRANT ALL ON TABLE public.ediel_certificate_refresh_jobs TO service_role;
 
 --
 -- Name: TABLE ediel_certificates; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_certificates TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certificates TO authenticated;
 GRANT ALL ON TABLE public.ediel_certificates TO service_role;
 
 --
@@ -271323,21 +271323,21 @@ GRANT ALL ON TABLE public.ediel_certification_evidence TO service_role;
 -- Name: TABLE ediel_certification_golden_results; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_certification_golden_results TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certification_golden_results TO authenticated;
 GRANT ALL ON TABLE public.ediel_certification_golden_results TO service_role;
 
 --
 -- Name: TABLE ediel_certification_test_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_certification_test_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_certification_test_runs TO authenticated;
 GRANT ALL ON TABLE public.ediel_certification_test_runs TO service_role;
 
 --
 -- Name: TABLE ediel_cleanup_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_cleanup_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_cleanup_runs TO authenticated;
 GRANT ALL ON TABLE public.ediel_cleanup_runs TO service_role;
 
 --
@@ -271358,7 +271358,7 @@ GRANT SELECT ON TABLE public.ediel_code_lists TO authenticated;
 -- Name: TABLE ediel_code_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_code_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_code_rules TO authenticated;
 GRANT ALL ON TABLE public.ediel_code_rules TO service_role;
 
 --
@@ -271378,7 +271378,7 @@ GRANT SELECT ON TABLE public.ediel_contact_segment_profile TO service_role;
 -- Name: TABLE ediel_counterparties; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_counterparties TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_counterparties TO authenticated;
 GRANT ALL ON TABLE public.ediel_counterparties TO service_role;
 
 --
@@ -271391,21 +271391,21 @@ GRANT SELECT ON TABLE public.ediel_data_access_grants TO service_role;
 -- Name: TABLE ediel_dead_letter_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_dead_letter_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_dead_letter_items TO authenticated;
 GRANT ALL ON TABLE public.ediel_dead_letter_items TO service_role;
 
 --
 -- Name: TABLE ediel_decision_traces; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_decision_traces TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_decision_traces TO authenticated;
 GRANT ALL ON TABLE public.ediel_decision_traces TO service_role;
 
 --
 -- Name: TABLE ediel_dedupe_keys; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_dedupe_keys TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_dedupe_keys TO authenticated;
 GRANT ALL ON TABLE public.ediel_dedupe_keys TO service_role;
 
 --
@@ -271419,7 +271419,7 @@ GRANT SELECT ON TABLE public.ediel_drift_alarms TO authenticated;
 -- Name: TABLE ediel_duplicate_ack_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_duplicate_ack_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_duplicate_ack_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.ediel_duplicate_ack_candidates_v TO service_role;
 
 --
@@ -271432,7 +271432,7 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_engine_runs TO 
 -- Name: TABLE ediel_error_code_mappings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_error_code_mappings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_error_code_mappings TO authenticated;
 GRANT ALL ON TABLE public.ediel_error_code_mappings TO service_role;
 
 --
@@ -271446,21 +271446,21 @@ GRANT SELECT ON TABLE public.ediel_error_rules TO authenticated;
 -- Name: TABLE ediel_exchange_logs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_exchange_logs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_exchange_logs TO authenticated;
 GRANT ALL ON TABLE public.ediel_exchange_logs TO service_role;
 
 --
 -- Name: TABLE ediel_field_matrix_imports; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_field_matrix_imports TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_field_matrix_imports TO authenticated;
 GRANT ALL ON TABLE public.ediel_field_matrix_imports TO service_role;
 
 --
 -- Name: TABLE ediel_field_matrix_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_field_matrix_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_field_matrix_rules TO authenticated;
 GRANT ALL ON TABLE public.ediel_field_matrix_rules TO service_role;
 
 --
@@ -271487,28 +271487,28 @@ GRANT SELECT ON TABLE public.ediel_gate_admin_audit TO service_role;
 -- Name: TABLE ediel_go_live_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_go_live_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_go_live_events TO authenticated;
 GRANT ALL ON TABLE public.ediel_go_live_events TO service_role;
 
 --
 -- Name: TABLE ediel_high_risk_approvals; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_high_risk_approvals TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_high_risk_approvals TO authenticated;
 GRANT ALL ON TABLE public.ediel_high_risk_approvals TO service_role;
 
 --
 -- Name: TABLE ediel_inbound_business_decisions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_inbound_business_decisions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_inbound_business_decisions TO authenticated;
 GRANT ALL ON TABLE public.ediel_inbound_business_decisions TO service_role;
 
 --
 -- Name: TABLE ediel_inbound_poll_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_inbound_poll_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_inbound_poll_runs TO authenticated;
 GRANT ALL ON TABLE public.ediel_inbound_poll_runs TO service_role;
 
 --
@@ -271521,84 +271521,84 @@ GRANT ALL ON TABLE public.ediel_inbound_quarantine TO service_role;
 -- Name: TABLE ediel_inbound_request_decisions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_inbound_request_decisions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_inbound_request_decisions TO authenticated;
 GRANT ALL ON TABLE public.ediel_inbound_request_decisions TO service_role;
 
 --
 -- Name: TABLE ediel_it_system_profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_it_system_profiles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_it_system_profiles TO authenticated;
 GRANT ALL ON TABLE public.ediel_it_system_profiles TO service_role;
 
 --
 -- Name: TABLE ediel_mailboxes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_mailboxes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_mailboxes TO authenticated;
 GRANT ALL ON TABLE public.ediel_mailboxes TO service_role;
 
 --
 -- Name: TABLE ediel_manual_review_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_manual_review_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_manual_review_items TO authenticated;
 GRANT ALL ON TABLE public.ediel_manual_review_items TO service_role;
 
 --
 -- Name: TABLE ediel_market_calendar_entries; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_market_calendar_entries TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_market_calendar_entries TO authenticated;
 GRANT ALL ON TABLE public.ediel_market_calendar_entries TO service_role;
 
 --
 -- Name: TABLE ediel_masterdata_reconciliation_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_masterdata_reconciliation_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_masterdata_reconciliation_items TO authenticated;
 GRANT ALL ON TABLE public.ediel_masterdata_reconciliation_items TO service_role;
 
 --
 -- Name: TABLE ediel_match_candidates; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_match_candidates TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_match_candidates TO authenticated;
 GRANT ALL ON TABLE public.ediel_match_candidates TO service_role;
 
 --
 -- Name: TABLE ediel_message_ack_state_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_ack_state_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_ack_state_v TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_ack_state_v TO service_role;
 
 --
 -- Name: TABLE ediel_message_build_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_build_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_build_rules TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_build_rules TO service_role;
 
 --
 -- Name: TABLE ediel_message_correlations; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_correlations TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_correlations TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_correlations TO service_role;
 
 --
 -- Name: TABLE ediel_message_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_events TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_events TO service_role;
 
 --
 -- Name: TABLE ediel_message_payloads; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_payloads TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_payloads TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_payloads TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.ediel_message_payloads TO gridex_ediel_retention_owner;
 
@@ -271613,35 +271613,35 @@ GRANT SELECT ON TABLE public.ediel_message_profiles TO authenticated;
 -- Name: TABLE ediel_message_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_rules TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_rules TO service_role;
 
 --
 -- Name: TABLE ediel_message_semantics; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_semantics TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_semantics TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_semantics TO service_role;
 
 --
 -- Name: TABLE ediel_message_splits; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_splits TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_splits TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_splits TO service_role;
 
 --
 -- Name: TABLE ediel_message_validation_issues; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_message_validation_issues TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_message_validation_issues TO authenticated;
 GRANT ALL ON TABLE public.ediel_message_validation_issues TO service_role;
 
 --
 -- Name: TABLE ediel_outbound_queue; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_outbound_queue TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_outbound_queue TO authenticated;
 GRANT ALL ON TABLE public.ediel_outbound_queue TO service_role;
 
 --
@@ -271655,63 +271655,63 @@ GRANT SELECT ON TABLE public.ediel_outbound_requeues TO service_role;
 -- Name: TABLE ediel_overdue_message_acks_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_overdue_message_acks_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_overdue_message_acks_v TO authenticated;
 GRANT ALL ON TABLE public.ediel_overdue_message_acks_v TO service_role;
 
 --
 -- Name: TABLE ediel_parties; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_parties TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_parties TO authenticated;
 GRANT ALL ON TABLE public.ediel_parties TO service_role;
 
 --
 -- Name: TABLE ediel_permission_cases; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_permission_cases TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_permission_cases TO authenticated;
 GRANT ALL ON TABLE public.ediel_permission_cases TO service_role;
 
 --
 -- Name: TABLE ediel_permission_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_permission_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_permission_events TO authenticated;
 GRANT ALL ON TABLE public.ediel_permission_events TO service_role;
 
 --
 -- Name: TABLE energy_service_permissions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.energy_service_permissions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.energy_service_permissions TO authenticated;
 GRANT ALL ON TABLE public.energy_service_permissions TO service_role;
 
 --
 -- Name: TABLE ediel_permissions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_permissions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_permissions TO authenticated;
 GRANT ALL ON TABLE public.ediel_permissions TO service_role;
 
 --
 -- Name: TABLE ediel_portal_validation_feedback; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_portal_validation_feedback TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_portal_validation_feedback TO authenticated;
 GRANT ALL ON TABLE public.ediel_portal_validation_feedback TO service_role;
 
 --
 -- Name: TABLE ediel_process_links; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_process_links TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_process_links TO authenticated;
 GRANT ALL ON TABLE public.ediel_process_links TO service_role;
 
 --
 -- Name: TABLE ediel_processing_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_processing_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_processing_runs TO authenticated;
 GRANT ALL ON TABLE public.ediel_processing_runs TO service_role;
 
 --
@@ -271725,7 +271725,7 @@ GRANT SELECT ON TABLE public.ediel_product_codes TO authenticated;
 -- Name: TABLE ediel_production_readiness_checks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_production_readiness_checks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_production_readiness_checks TO authenticated;
 GRANT ALL ON TABLE public.ediel_production_readiness_checks TO service_role;
 
 --
@@ -271763,56 +271763,56 @@ GRANT ALL ON TABLE public.ediel_retention_bounds TO service_role;
 -- Name: TABLE ediel_retest_invalidations; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_retest_invalidations TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_retest_invalidations TO authenticated;
 GRANT ALL ON TABLE public.ediel_retest_invalidations TO service_role;
 
 --
 -- Name: TABLE ediel_route_history; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_route_history TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_route_history TO authenticated;
 GRANT ALL ON TABLE public.ediel_route_history TO service_role;
 
 --
 -- Name: TABLE ediel_route_runtime_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_route_runtime_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_route_runtime_v TO authenticated;
 GRANT ALL ON TABLE public.ediel_route_runtime_v TO service_role;
 
 --
 -- Name: TABLE ediel_routing_decisions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_routing_decisions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_routing_decisions TO authenticated;
 GRANT ALL ON TABLE public.ediel_routing_decisions TO service_role;
 
 --
 -- Name: TABLE ediel_rule_activation_log; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rule_activation_log TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rule_activation_log TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_activation_log TO service_role;
 
 --
 -- Name: TABLE ediel_rule_ambiguities_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rule_ambiguities_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rule_ambiguities_v TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_ambiguities_v TO service_role;
 
 --
 -- Name: TABLE ediel_rule_change_logs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rule_change_logs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rule_change_logs TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_change_logs TO service_role;
 
 --
 -- Name: TABLE ediel_rule_compile_results; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rule_compile_results TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rule_compile_results TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_compile_results TO service_role;
 
 --
@@ -271852,35 +271852,35 @@ GRANT SELECT ON TABLE public.ediel_rule_packs TO authenticated;
 -- Name: TABLE ediel_rule_profile_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rule_profile_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rule_profile_versions TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_profile_versions TO service_role;
 
 --
 -- Name: TABLE ediel_rule_profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rule_profiles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rule_profiles TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_profiles TO service_role;
 
 --
 -- Name: TABLE ediel_rule_sources; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rule_sources TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rule_sources TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_sources TO service_role;
 
 --
 -- Name: TABLE ediel_rule_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rule_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rule_versions TO authenticated;
 GRANT ALL ON TABLE public.ediel_rule_versions TO service_role;
 
 --
 -- Name: TABLE ediel_rulebooks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_rulebooks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_rulebooks TO authenticated;
 GRANT ALL ON TABLE public.ediel_rulebooks TO service_role;
 
 --
@@ -271894,7 +271894,7 @@ GRANT SELECT ON TABLE public.ediel_runtime_capabilities TO authenticated;
 -- Name: TABLE ediel_runtime_health_checks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_runtime_health_checks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_runtime_health_checks TO authenticated;
 GRANT ALL ON TABLE public.ediel_runtime_health_checks TO service_role;
 
 --
@@ -271908,7 +271908,7 @@ GRANT SELECT ON TABLE public.ediel_segment_rules TO authenticated;
 -- Name: TABLE ediel_send_locks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_send_locks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_send_locks TO authenticated;
 GRANT ALL ON TABLE public.ediel_send_locks TO service_role;
 
 --
@@ -271927,7 +271927,7 @@ GRANT ALL ON SEQUENCE public.ediel_service_history_id_seq TO service_role;
 -- Name: TABLE ediel_sla_timers; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_sla_timers TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_sla_timers TO authenticated;
 GRANT ALL ON TABLE public.ediel_sla_timers TO service_role;
 
 --
@@ -271953,7 +271953,7 @@ GRANT ALL ON TABLE public.ediel_smtp_throttle_waits TO service_role;
 -- Name: TABLE ediel_system_test_settings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_system_test_settings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_system_test_settings TO authenticated;
 GRANT ALL ON TABLE public.ediel_system_test_settings TO service_role;
 
 --
@@ -271973,7 +271973,7 @@ GRANT SELECT ON TABLE public.ediel_test_artifacts TO authenticated;
 -- Name: TABLE ediel_test_cases; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_test_cases TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_test_cases TO authenticated;
 GRANT ALL ON TABLE public.ediel_test_cases TO service_role;
 
 --
@@ -271987,7 +271987,7 @@ GRANT ALL ON TABLE public.ediel_test_customers TO service_role;
 -- Name: TABLE ediel_test_data_sets; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_test_data_sets TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_test_data_sets TO authenticated;
 GRANT ALL ON TABLE public.ediel_test_data_sets TO service_role;
 
 --
@@ -272042,7 +272042,7 @@ GRANT SELECT ON TABLE public.ediel_test_run_messages TO authenticated;
 -- Name: TABLE ediel_test_run_snapshots; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_test_run_snapshots TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_test_run_snapshots TO authenticated;
 GRANT ALL ON TABLE public.ediel_test_run_snapshots TO service_role;
 
 --
@@ -272063,21 +272063,21 @@ GRANT SELECT ON TABLE public.ediel_test_runs TO authenticated;
 -- Name: TABLE ediel_test_steps; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_test_steps TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_test_steps TO authenticated;
 GRANT ALL ON TABLE public.ediel_test_steps TO service_role;
 
 --
 -- Name: TABLE ediel_test_suites; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_test_suites TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_test_suites TO authenticated;
 GRANT ALL ON TABLE public.ediel_test_suites TO service_role;
 
 --
 -- Name: TABLE ediel_tgt_test_data; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_tgt_test_data TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_tgt_test_data TO authenticated;
 GRANT ALL ON TABLE public.ediel_tgt_test_data TO service_role;
 
 --
@@ -272091,7 +272091,7 @@ GRANT SELECT ON TABLE public.ediel_timeseries_products TO authenticated;
 -- Name: TABLE ediel_transport_profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_transport_profiles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_transport_profiles TO authenticated;
 GRANT ALL ON TABLE public.ediel_transport_profiles TO service_role;
 
 --
@@ -272104,21 +272104,21 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.ediel_unlinked_test_m
 -- Name: TABLE ediel_unresolved_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_unresolved_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_items TO authenticated;
 GRANT ALL ON TABLE public.ediel_unresolved_items TO service_role;
 
 --
 -- Name: TABLE ediel_unresolved_messages; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_unresolved_messages TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_unresolved_messages TO authenticated;
 GRANT ALL ON TABLE public.ediel_unresolved_messages TO service_role;
 
 --
 -- Name: TABLE ediel_version_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.ediel_version_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ediel_version_rules TO authenticated;
 GRANT ALL ON TABLE public.ediel_version_rules TO service_role;
 
 --
@@ -272131,37 +272131,37 @@ GRANT ALL ON TABLE public.electricity_supplier_readiness_v TO service_role;
 -- Name: TABLE electricity_suppliers; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.electricity_suppliers TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.electricity_suppliers TO authenticated;
 GRANT ALL ON TABLE public.electricity_suppliers TO service_role;
 
 --
 -- Name: TABLE email_event_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.email_event_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.email_event_rules TO authenticated;
 GRANT ALL ON TABLE public.email_event_rules TO service_role;
 
 --
 -- Name: TABLE energy_geodata_features_staging; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.energy_geodata_features_staging TO anon;
-GRANT ALL ON TABLE public.energy_geodata_features_staging TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.energy_geodata_features_staging TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.energy_geodata_features_staging TO authenticated;
 GRANT ALL ON TABLE public.energy_geodata_features_staging TO service_role;
 
 --
 -- Name: TABLE energy_geodata_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.energy_geodata_versions TO anon;
-GRANT ALL ON TABLE public.energy_geodata_versions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.energy_geodata_versions TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.energy_geodata_versions TO authenticated;
 GRANT ALL ON TABLE public.energy_geodata_versions TO service_role;
 
 --
 -- Name: TABLE energy_service_permission_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.energy_service_permission_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.energy_service_permission_events TO authenticated;
 GRANT ALL ON TABLE public.energy_service_permission_events TO service_role;
 
 --
@@ -272188,28 +272188,28 @@ GRANT ALL ON TABLE public.event_outbox TO service_role;
 -- Name: TABLE facility_data_quality_issues; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.facility_data_quality_issues TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.facility_data_quality_issues TO authenticated;
 GRANT ALL ON TABLE public.facility_data_quality_issues TO service_role;
 
 --
 -- Name: TABLE forecast_adjustments; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.forecast_adjustments TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.forecast_adjustments TO authenticated;
 GRANT ALL ON TABLE public.forecast_adjustments TO service_role;
 
 --
 -- Name: TABLE forecast_run_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.forecast_run_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.forecast_run_items TO authenticated;
 GRANT ALL ON TABLE public.forecast_run_items TO service_role;
 
 --
 -- Name: TABLE grid_area_mappings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_area_mappings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_area_mappings TO authenticated;
 GRANT ALL ON TABLE public.grid_area_mappings TO service_role;
 
 --
@@ -272222,85 +272222,85 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.grid_owner_access_agr
 -- Name: TABLE grid_owner_contact_channels; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owner_contact_channels TO anon;
-GRANT ALL ON TABLE public.grid_owner_contact_channels TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_contact_channels TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_contact_channels TO authenticated;
 GRANT ALL ON TABLE public.grid_owner_contact_channels TO service_role;
 
 --
 -- Name: TABLE grid_owner_contact_routes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owner_contact_routes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_contact_routes TO authenticated;
 GRANT ALL ON TABLE public.grid_owner_contact_routes TO service_role;
 
 --
 -- Name: TABLE grid_owner_information_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owner_information_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_information_requests TO authenticated;
 GRANT ALL ON TABLE public.grid_owner_information_requests TO service_role;
 
 --
 -- Name: TABLE grid_owner_monthly_metrics; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owner_monthly_metrics TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_monthly_metrics TO authenticated;
 GRANT ALL ON TABLE public.grid_owner_monthly_metrics TO service_role;
 
 --
 -- Name: TABLE grid_owner_verification_reviews; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.grid_owner_verification_reviews TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_verification_reviews TO authenticated;
 GRANT ALL ON TABLE public.grid_owner_verification_reviews TO service_role;
 
 --
 -- Name: TABLE gridcore_ediel_duplicate_ack_chains_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridcore_ediel_duplicate_ack_chains_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridcore_ediel_duplicate_ack_chains_v TO authenticated;
 GRANT ALL ON TABLE public.gridcore_ediel_duplicate_ack_chains_v TO service_role;
 
 --
 -- Name: TABLE gridcore_ediel_duplicate_metering_points_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridcore_ediel_duplicate_metering_points_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridcore_ediel_duplicate_metering_points_v TO authenticated;
 GRANT ALL ON TABLE public.gridcore_ediel_duplicate_metering_points_v TO service_role;
 
 --
 -- Name: TABLE gridcore_ediel_duplicate_metering_values_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridcore_ediel_duplicate_metering_values_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridcore_ediel_duplicate_metering_values_v TO authenticated;
 GRANT ALL ON TABLE public.gridcore_ediel_duplicate_metering_values_v TO service_role;
 
 --
 -- Name: TABLE gridcore_ediel_duplicate_permission_id_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridcore_ediel_duplicate_permission_id_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridcore_ediel_duplicate_permission_id_v TO authenticated;
 GRANT ALL ON TABLE public.gridcore_ediel_duplicate_permission_id_v TO service_role;
 
 --
 -- Name: TABLE gridcore_ediel_duplicate_permission_rff_li_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridcore_ediel_duplicate_permission_rff_li_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridcore_ediel_duplicate_permission_rff_li_v TO authenticated;
 GRANT ALL ON TABLE public.gridcore_ediel_duplicate_permission_rff_li_v TO service_role;
 
 --
 -- Name: TABLE gridcore_ediel_duplicate_switch_rff_li_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridcore_ediel_duplicate_switch_rff_li_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridcore_ediel_duplicate_switch_rff_li_v TO authenticated;
 GRANT ALL ON TABLE public.gridcore_ediel_duplicate_switch_rff_li_v TO service_role;
 
 --
 -- Name: TABLE platform_actor_import_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_import_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_import_runs TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_import_runs TO service_role;
 
 --
@@ -272325,14 +272325,14 @@ GRANT SELECT ON TABLE public.gridex_audit_business_v TO service_role;
 -- Name: TABLE gridex_auth_rls_initplan_remaining_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_auth_rls_initplan_remaining_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_auth_rls_initplan_remaining_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_auth_rls_initplan_remaining_v TO service_role;
 
 --
 -- Name: TABLE partner_exports; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.partner_exports TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.partner_exports TO authenticated;
 GRANT ALL ON TABLE public.partner_exports TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.partner_exports TO gridex_ediel_retention_owner;
 
@@ -272346,7 +272346,7 @@ GRANT ALL ON TABLE public.gridex_automation_control_center_v TO service_role;
 -- Name: TABLE operations_automation_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.operations_automation_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.operations_automation_runs TO authenticated;
 GRANT ALL ON TABLE public.operations_automation_runs TO service_role;
 
 --
@@ -272359,14 +272359,14 @@ GRANT ALL ON TABLE public.gridex_batch_2b_live_control_tower_v TO service_role;
 -- Name: TABLE metering_period_gaps; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_period_gaps TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.metering_period_gaps TO authenticated;
 GRANT ALL ON TABLE public.metering_period_gaps TO service_role;
 
 --
 -- Name: TABLE gridex_batch_2c_drift_queue_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_batch_2c_drift_queue_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_batch_2c_drift_queue_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_batch_2c_drift_queue_v TO service_role;
 
 --
@@ -272379,36 +272379,36 @@ GRANT ALL ON TABLE public.gridex_batch_2c_control_tower_summary_v TO service_rol
 -- Name: TABLE gridex_billing_launch_readiness_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_billing_launch_readiness_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_billing_launch_readiness_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_billing_launch_readiness_v TO service_role;
 
 --
 -- Name: TABLE gridex_certificate_lookup_runtime_debug_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_certificate_lookup_runtime_debug_v TO anon;
-GRANT ALL ON TABLE public.gridex_certificate_lookup_runtime_debug_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_certificate_lookup_runtime_debug_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_certificate_lookup_runtime_debug_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_certificate_lookup_runtime_debug_v TO service_role;
 
 --
 -- Name: TABLE integration_api_rate_limit_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.integration_api_rate_limit_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.integration_api_rate_limit_events TO authenticated;
 GRANT ALL ON TABLE public.integration_api_rate_limit_events TO service_role;
 
 --
 -- Name: TABLE platform_actor_import_issues; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_import_issues TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_import_issues TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_import_issues TO service_role;
 
 --
 -- Name: TABLE gridex_company_operations_statistics_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_company_operations_statistics_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_company_operations_statistics_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_company_operations_statistics_v TO service_role;
 
 --
@@ -272421,16 +272421,16 @@ GRANT ALL ON TABLE public.gridex_company_route_readiness_v TO service_role;
 -- Name: TABLE gridex_customer_contracts_missing_price_snapshot_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_customer_contracts_missing_price_snapshot_v TO anon;
-GRANT ALL ON TABLE public.gridex_customer_contracts_missing_price_snapshot_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_customer_contracts_missing_price_snapshot_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_customer_contracts_missing_price_snapshot_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_customer_contracts_missing_price_snapshot_v TO service_role;
 
 --
 -- Name: TABLE gridex_customer_identity_duplicate_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_customer_identity_duplicate_candidates_v TO anon;
-GRANT ALL ON TABLE public.gridex_customer_identity_duplicate_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_customer_identity_duplicate_candidates_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_customer_identity_duplicate_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_customer_identity_duplicate_candidates_v TO service_role;
 
 --
@@ -272450,70 +272450,70 @@ GRANT ALL ON TABLE public.gridex_data_cleanup_customer_candidates_v TO service_r
 -- Name: TABLE gridex_data_retention_policies; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_data_retention_policies TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_data_retention_policies TO authenticated;
 GRANT ALL ON TABLE public.gridex_data_retention_policies TO service_role;
 
 --
 -- Name: TABLE gridex_db1_duplicate_customer_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_duplicate_customer_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_duplicate_customer_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_duplicate_customer_candidates_v TO service_role;
 
 --
 -- Name: TABLE gridex_db1_duplicate_metering_point_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_duplicate_metering_point_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_duplicate_metering_point_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_duplicate_metering_point_candidates_v TO service_role;
 
 --
 -- Name: TABLE gridex_db1_duplicate_site_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_duplicate_site_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_duplicate_site_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_duplicate_site_candidates_v TO service_role;
 
 --
 -- Name: TABLE gridex_db1_rls_policy_gap_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_rls_policy_gap_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_rls_policy_gap_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_rls_policy_gap_v TO service_role;
 
 --
 -- Name: TABLE gridex_db1_schema_gap_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_schema_gap_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_schema_gap_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_schema_gap_v TO service_role;
 
 --
 -- Name: TABLE gridex_db1_storage_gap_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_storage_gap_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_storage_gap_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_storage_gap_v TO service_role;
 
 --
 -- Name: TABLE gridex_db1_tenant_gap_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_tenant_gap_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_tenant_gap_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_tenant_gap_v TO service_role;
 
 --
 -- Name: TABLE gridex_db1_backfill_readiness_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_backfill_readiness_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_backfill_readiness_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_backfill_readiness_v TO service_role;
 
 --
 -- Name: TABLE gridex_db1_rbac_health_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_db1_rbac_health_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_db1_rbac_health_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_db1_rbac_health_v TO service_role;
 
 --
@@ -272533,14 +272533,14 @@ GRANT SELECT ON TABLE public.gridex_ediel_ack_deadline_task_context_v1 TO authen
 -- Name: TABLE platform_grid_area_geometries; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_grid_area_geometries TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_grid_area_geometries TO authenticated;
 GRANT ALL ON TABLE public.platform_grid_area_geometries TO service_role;
 
 --
 -- Name: TABLE platform_grid_areas; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_grid_areas TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_grid_areas TO authenticated;
 GRANT ALL ON TABLE public.platform_grid_areas TO service_role;
 
 --
@@ -272553,24 +272553,24 @@ GRANT ALL ON TABLE public.gridex_energy_geodata_health_v TO service_role;
 -- Name: TABLE gridex_energy_resolutions_needing_review_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_energy_resolutions_needing_review_v TO anon;
-GRANT ALL ON TABLE public.gridex_energy_resolutions_needing_review_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_energy_resolutions_needing_review_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_energy_resolutions_needing_review_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_energy_resolutions_needing_review_v TO service_role;
 
 --
 -- Name: TABLE gridex_route_materialization_readiness_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_route_materialization_readiness_v TO anon;
-GRANT ALL ON TABLE public.gridex_route_materialization_readiness_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_route_materialization_readiness_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_route_materialization_readiness_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_route_materialization_readiness_v TO service_role;
 
 --
 -- Name: TABLE gridex_energy_route_health_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_energy_route_health_v TO anon;
-GRANT ALL ON TABLE public.gridex_energy_route_health_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_energy_route_health_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_energy_route_health_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_energy_route_health_v TO service_role;
 
 --
@@ -272583,8 +272583,8 @@ GRANT ALL ON TABLE public.gridex_grid_owner_business_readiness_v TO service_role
 -- Name: TABLE gridex_grid_owner_duplicate_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_grid_owner_duplicate_v TO anon;
-GRANT ALL ON TABLE public.gridex_grid_owner_duplicate_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_grid_owner_duplicate_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_grid_owner_duplicate_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_grid_owner_duplicate_v TO service_role;
 
 --
@@ -272597,45 +272597,45 @@ GRANT ALL ON TABLE public.gridex_grid_owner_verification_status_v TO service_rol
 -- Name: TABLE spot_price_daily_summaries; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.spot_price_daily_summaries TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.spot_price_daily_summaries TO authenticated;
 GRANT ALL ON TABLE public.spot_price_daily_summaries TO service_role;
 
 --
 -- Name: TABLE gridex_latest_spot_price_by_area_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_latest_spot_price_by_area_v TO anon;
-GRANT ALL ON TABLE public.gridex_latest_spot_price_by_area_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_latest_spot_price_by_area_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_latest_spot_price_by_area_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_latest_spot_price_by_area_v TO service_role;
 
 --
 -- Name: TABLE gridex_launch_db_security_warnings_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_launch_db_security_warnings_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_launch_db_security_warnings_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_launch_db_security_warnings_v TO service_role;
 
 --
 -- Name: TABLE gridex_launch_error_summary_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_launch_error_summary_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_launch_error_summary_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_launch_error_summary_v TO service_role;
 
 --
 -- Name: TABLE gridex_locked_spot_periods_missing_evidence_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_locked_spot_periods_missing_evidence_v TO anon;
-GRANT ALL ON TABLE public.gridex_locked_spot_periods_missing_evidence_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_locked_spot_periods_missing_evidence_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_locked_spot_periods_missing_evidence_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_locked_spot_periods_missing_evidence_v TO service_role;
 
 --
 -- Name: TABLE market_price_previews; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.market_price_previews TO anon;
-GRANT ALL ON TABLE public.market_price_previews TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.market_price_previews TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.market_price_previews TO authenticated;
 GRANT ALL ON TABLE public.market_price_previews TO service_role;
 
 --
@@ -272654,8 +272654,8 @@ GRANT ALL ON TABLE public.gridex_market_price_readiness_v TO service_role;
 -- Name: TABLE gridex_metering_points_incomplete_area_context_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_metering_points_incomplete_area_context_v TO anon;
-GRANT ALL ON TABLE public.gridex_metering_points_incomplete_area_context_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_metering_points_incomplete_area_context_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_metering_points_incomplete_area_context_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_metering_points_incomplete_area_context_v TO service_role;
 
 --
@@ -272674,16 +272674,16 @@ GRANT ALL ON TABLE public.gridex_multiple_permissive_policy_candidates_v TO serv
 -- Name: TABLE gridex_o6_3_safe_blank_subaddress_candidates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_o6_3_safe_blank_subaddress_candidates_v TO anon;
-GRANT ALL ON TABLE public.gridex_o6_3_safe_blank_subaddress_candidates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_o6_3_safe_blank_subaddress_candidates_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_o6_3_safe_blank_subaddress_candidates_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_o6_3_safe_blank_subaddress_candidates_v TO service_role;
 
 --
 -- Name: TABLE gridex_old_geodata_versions_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_old_geodata_versions_v TO anon;
-GRANT ALL ON TABLE public.gridex_old_geodata_versions_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_old_geodata_versions_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_old_geodata_versions_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_old_geodata_versions_v TO service_role;
 
 --
@@ -272733,23 +272733,23 @@ GRANT ALL ON TABLE public.gridex_public_contract_offer_api_diagnostics_v TO serv
 -- Name: TABLE website_contract_quotes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.website_contract_quotes TO anon;
-GRANT ALL ON TABLE public.website_contract_quotes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.website_contract_quotes TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.website_contract_quotes TO authenticated;
 GRANT ALL ON TABLE public.website_contract_quotes TO service_role;
 
 --
 -- Name: TABLE gridex_quotes_without_canonical_resolution_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_quotes_without_canonical_resolution_v TO anon;
-GRANT ALL ON TABLE public.gridex_quotes_without_canonical_resolution_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_quotes_without_canonical_resolution_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_quotes_without_canonical_resolution_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_quotes_without_canonical_resolution_v TO service_role;
 
 --
 -- Name: TABLE gridex_rls_policy_inventory_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_rls_policy_inventory_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_rls_policy_inventory_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_rls_policy_inventory_v TO service_role;
 
 --
@@ -272774,84 +272774,84 @@ GRANT ALL ON TABLE public.gridex_runtime_schema_capabilities_v3 TO service_role;
 -- Name: TABLE gridex_schema_repair_findings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_schema_repair_findings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_schema_repair_findings TO authenticated;
 GRANT ALL ON TABLE public.gridex_schema_repair_findings TO service_role;
 
 --
 -- Name: TABLE gridex_schema_repair_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_schema_repair_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_schema_repair_runs TO authenticated;
 GRANT ALL ON TABLE public.gridex_schema_repair_runs TO service_role;
 
 --
 -- Name: TABLE gridex_spot_complete_unlocked_periods_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_spot_complete_unlocked_periods_v TO anon;
-GRANT ALL ON TABLE public.gridex_spot_complete_unlocked_periods_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_spot_complete_unlocked_periods_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_spot_complete_unlocked_periods_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_spot_complete_unlocked_periods_v TO service_role;
 
 --
 -- Name: TABLE gridex_spot_incomplete_days_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_spot_incomplete_days_v TO anon;
-GRANT ALL ON TABLE public.gridex_spot_incomplete_days_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_spot_incomplete_days_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_spot_incomplete_days_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_spot_incomplete_days_v TO service_role;
 
 --
 -- Name: TABLE spot_price_intervals; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.spot_price_intervals TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.spot_price_intervals TO authenticated;
 GRANT ALL ON TABLE public.spot_price_intervals TO service_role;
 
 --
 -- Name: TABLE gridex_spot_interval_gaps_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_spot_interval_gaps_v TO anon;
-GRANT ALL ON TABLE public.gridex_spot_interval_gaps_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_spot_interval_gaps_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_spot_interval_gaps_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_spot_interval_gaps_v TO service_role;
 
 --
 -- Name: TABLE gridex_spot_interval_overlaps_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_spot_interval_overlaps_v TO anon;
-GRANT ALL ON TABLE public.gridex_spot_interval_overlaps_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_spot_interval_overlaps_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_spot_interval_overlaps_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_spot_interval_overlaps_v TO service_role;
 
 --
 -- Name: TABLE gridex_stale_market_previews_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_stale_market_previews_v TO anon;
-GRANT ALL ON TABLE public.gridex_stale_market_previews_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_stale_market_previews_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_stale_market_previews_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_stale_market_previews_v TO service_role;
 
 --
 -- Name: TABLE spot_price_import_jobs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.spot_price_import_jobs TO anon;
-GRANT ALL ON TABLE public.spot_price_import_jobs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.spot_price_import_jobs TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.spot_price_import_jobs TO authenticated;
 GRANT ALL ON TABLE public.spot_price_import_jobs TO service_role;
 
 --
 -- Name: TABLE gridex_stuck_spot_import_jobs_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_stuck_spot_import_jobs_v TO anon;
-GRANT ALL ON TABLE public.gridex_stuck_spot_import_jobs_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_stuck_spot_import_jobs_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_stuck_spot_import_jobs_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_stuck_spot_import_jobs_v TO service_role;
 
 --
 -- Name: TABLE supplier_switch_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.supplier_switch_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.supplier_switch_events TO authenticated;
 GRANT ALL ON TABLE public.supplier_switch_events TO service_role;
 
 --
@@ -272889,15 +272889,15 @@ GRANT ALL ON TABLE public.gridex_tenant_usage_monthly_v TO service_role;
 -- Name: TABLE gridex_verified_grid_owners_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.gridex_verified_grid_owners_v TO anon;
-GRANT ALL ON TABLE public.gridex_verified_grid_owners_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_verified_grid_owners_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.gridex_verified_grid_owners_v TO authenticated;
 GRANT ALL ON TABLE public.gridex_verified_grid_owners_v TO service_role;
 
 --
 -- Name: TABLE website_customer_applications; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.website_customer_applications TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.website_customer_applications TO authenticated;
 GRANT ALL ON TABLE public.website_customer_applications TO service_role;
 
 --
@@ -272953,14 +272953,14 @@ GRANT ALL ON TABLE public.integration_legacy_api_key_sunset_v TO service_role;
 -- Name: TABLE integration_provider_accounts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.integration_provider_accounts TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.integration_provider_accounts TO authenticated;
 GRANT ALL ON TABLE public.integration_provider_accounts TO service_role;
 
 --
 -- Name: TABLE invoice_dead_letters; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.invoice_dead_letters TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.invoice_dead_letters TO authenticated;
 GRANT ALL ON TABLE public.invoice_dead_letters TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.invoice_dead_letters TO gridex_ediel_retention_owner;
 
@@ -272968,7 +272968,7 @@ GRANT SELECT,UPDATE ON TABLE public.invoice_dead_letters TO gridex_ediel_retenti
 -- Name: TABLE invoice_documents; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.invoice_documents TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.invoice_documents TO authenticated;
 GRANT ALL ON TABLE public.invoice_documents TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.invoice_documents TO gridex_ediel_retention_owner;
 
@@ -272982,8 +272982,8 @@ GRANT SELECT ON TABLE public.invoice_due_day_deviations TO service_role;
 -- Name: TABLE invoice_export_attempts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.invoice_export_attempts TO anon;
-GRANT ALL ON TABLE public.invoice_export_attempts TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.invoice_export_attempts TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.invoice_export_attempts TO authenticated;
 GRANT ALL ON TABLE public.invoice_export_attempts TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.invoice_export_attempts TO gridex_ediel_retention_owner;
 
@@ -273015,7 +273015,7 @@ GRANT SELECT ON TABLE public.invoice_export_restriction_holds TO service_role;
 -- Name: TABLE invoice_export_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.invoice_export_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.invoice_export_runs TO authenticated;
 GRANT ALL ON TABLE public.invoice_export_runs TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.invoice_export_runs TO gridex_ediel_retention_owner;
 
@@ -273029,7 +273029,7 @@ GRANT ALL ON TABLE public.invoice_provider_catalog TO service_role;
 -- Name: TABLE invoice_purchase_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.invoice_purchase_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.invoice_purchase_events TO authenticated;
 GRANT ALL ON TABLE public.invoice_purchase_events TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.invoice_purchase_events TO gridex_ediel_retention_owner;
 
@@ -273049,32 +273049,32 @@ GRANT ALL ON TABLE public.legal_bundles TO service_role;
 -- Name: TABLE legal_requirement_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.legal_requirement_rules TO anon;
-GRANT ALL ON TABLE public.legal_requirement_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.legal_requirement_rules TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.legal_requirement_rules TO authenticated;
 GRANT ALL ON TABLE public.legal_requirement_rules TO service_role;
 
 --
 -- Name: TABLE legal_text_versions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.legal_text_versions TO anon;
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.legal_text_versions TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.legal_text_versions TO anon;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.legal_text_versions TO authenticated;
 GRANT ALL ON TABLE public.legal_text_versions TO service_role;
 
 --
 -- Name: TABLE manual_communication_mailboxes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.manual_communication_mailboxes TO anon;
-GRANT ALL ON TABLE public.manual_communication_mailboxes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_communication_mailboxes TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_communication_mailboxes TO authenticated;
 GRANT ALL ON TABLE public.manual_communication_mailboxes TO service_role;
 
 --
 -- Name: TABLE manual_email_outbox; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.manual_email_outbox TO anon;
-GRANT ALL ON TABLE public.manual_email_outbox TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_email_outbox TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.manual_email_outbox TO authenticated;
 GRANT ALL ON TABLE public.manual_email_outbox TO service_role;
 
 --
@@ -273100,7 +273100,7 @@ GRANT SELECT ON TABLE public.metering_period_attribution_settings TO authenticat
 -- Name: TABLE metering_permission_sites; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_permission_sites TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.metering_permission_sites TO authenticated;
 GRANT ALL ON TABLE public.metering_permission_sites TO service_role;
 
 --
@@ -273126,14 +273126,14 @@ GRANT SELECT ON TABLE public.metering_series_watch TO authenticated;
 -- Name: TABLE metering_value_batches; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_value_batches TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.metering_value_batches TO authenticated;
 GRANT ALL ON TABLE public.metering_value_batches TO service_role;
 
 --
 -- Name: TABLE metering_value_errors; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.metering_value_errors TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.metering_value_errors TO authenticated;
 GRANT ALL ON TABLE public.metering_value_errors TO service_role;
 
 --
@@ -273170,14 +273170,14 @@ GRANT ALL ON TABLE public.ops_publication_state TO service_role;
 -- Name: TABLE outbound_dispatch_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.outbound_dispatch_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.outbound_dispatch_events TO authenticated;
 GRANT ALL ON TABLE public.outbound_dispatch_events TO service_role;
 
 --
 -- Name: TABLE permissions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.permissions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.permissions TO authenticated;
 GRANT ALL ON TABLE public.permissions TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.permissions TO gridex_ediel_retention_owner;
 
@@ -273185,101 +273185,101 @@ GRANT SELECT,UPDATE ON TABLE public.permissions TO gridex_ediel_retention_owner;
 -- Name: TABLE platform_actor_aliases; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_aliases TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_aliases TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_aliases TO service_role;
 
 --
 -- Name: TABLE platform_actor_contact_import_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_contact_import_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_contact_import_runs TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_contact_import_runs TO service_role;
 
 --
 -- Name: TABLE platform_actor_contacts; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_contacts TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_contacts TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_contacts TO service_role;
 
 --
 -- Name: TABLE platform_actor_readiness_checks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_readiness_checks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_readiness_checks TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_readiness_checks TO service_role;
 
 --
 -- Name: TABLE platform_actor_readiness_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_readiness_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_readiness_runs TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_readiness_runs TO service_role;
 
 --
 -- Name: TABLE platform_actor_route_duplicates_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_route_duplicates_v TO anon;
-GRANT ALL ON TABLE public.platform_actor_route_duplicates_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_route_duplicates_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_route_duplicates_v TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_route_duplicates_v TO service_role;
 
 --
 -- Name: TABLE platform_actor_send_readiness_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_send_readiness_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_send_readiness_v TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_send_readiness_v TO service_role;
 
 --
 -- Name: TABLE platform_actor_send_readiness_summary_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_actor_send_readiness_summary_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_actor_send_readiness_summary_v TO authenticated;
 GRANT ALL ON TABLE public.platform_actor_send_readiness_summary_v TO service_role;
 
 --
 -- Name: TABLE platform_address_lookup_cache; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_address_lookup_cache TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_address_lookup_cache TO authenticated;
 GRANT ALL ON TABLE public.platform_address_lookup_cache TO service_role;
 
 --
 -- Name: TABLE platform_customer_relationship_observations; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_customer_relationship_observations TO anon;
-GRANT ALL ON TABLE public.platform_customer_relationship_observations TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_customer_relationship_observations TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_customer_relationship_observations TO authenticated;
 GRANT ALL ON TABLE public.platform_customer_relationship_observations TO service_role;
 
 --
 -- Name: TABLE platform_data_import_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_data_import_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_data_import_runs TO authenticated;
 GRANT ALL ON TABLE public.platform_data_import_runs TO service_role;
 
 --
 -- Name: TABLE platform_data_quality_issues; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_data_quality_issues TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_data_quality_issues TO authenticated;
 GRANT ALL ON TABLE public.platform_data_quality_issues TO service_role;
 
 --
 -- Name: TABLE platform_default_legal_templates; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.platform_default_legal_templates TO anon;
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.platform_default_legal_templates TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.platform_default_legal_templates TO anon;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.platform_default_legal_templates TO authenticated;
 GRANT ALL ON TABLE public.platform_default_legal_templates TO service_role;
 
 --
 -- Name: TABLE platform_energy_lookup_cache; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_energy_lookup_cache TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_energy_lookup_cache TO authenticated;
 GRANT ALL ON TABLE public.platform_energy_lookup_cache TO service_role;
 
 --
@@ -273298,7 +273298,7 @@ GRANT ALL ON TABLE public.platform_go_live_route_simulations TO service_role;
 -- Name: TABLE platform_grid_owners; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_grid_owners TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_grid_owners TO authenticated;
 GRANT ALL ON TABLE public.platform_grid_owners TO service_role;
 
 --
@@ -273323,7 +273323,7 @@ GRANT ALL ON TABLE public.platform_performance_budgets TO service_role;
 -- Name: TABLE platform_postal_code_grid_mappings; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.platform_postal_code_grid_mappings TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.platform_postal_code_grid_mappings TO authenticated;
 GRANT ALL ON TABLE public.platform_postal_code_grid_mappings TO service_role;
 
 --
@@ -273366,8 +273366,8 @@ GRANT SELECT ON TABLE public.portal_application_retention_policies TO service_ro
 -- Name: TABLE portfolio_monthly_price_history; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.portfolio_monthly_price_history TO anon;
-GRANT ALL ON TABLE public.portfolio_monthly_price_history TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.portfolio_monthly_price_history TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.portfolio_monthly_price_history TO authenticated;
 GRANT ALL ON TABLE public.portfolio_monthly_price_history TO service_role;
 
 --
@@ -273438,29 +273438,29 @@ GRANT SELECT ON TABLE public.portfolio_settlement_role_templates TO authenticate
 -- Name: TABLE power_of_attorney_events; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.power_of_attorney_events TO anon;
-GRANT ALL ON TABLE public.power_of_attorney_events TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.power_of_attorney_events TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.power_of_attorney_events TO authenticated;
 GRANT ALL ON TABLE public.power_of_attorney_events TO service_role;
 
 --
 -- Name: TABLE power_of_attorney_scopes; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.power_of_attorney_scopes TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.power_of_attorney_scopes TO authenticated;
 GRANT ALL ON TABLE public.power_of_attorney_scopes TO service_role;
 
 --
 -- Name: TABLE price_area_localities; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.price_area_localities TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.price_area_localities TO authenticated;
 GRANT ALL ON TABLE public.price_area_localities TO service_role;
 
 --
 -- Name: TABLE price_areas; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.price_areas TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.price_areas TO authenticated;
 GRANT ALL ON TABLE public.price_areas TO service_role;
 
 --
@@ -273473,42 +273473,42 @@ GRANT ALL ON TABLE public.price_book_lines TO service_role;
 -- Name: TABLE price_components; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.price_components TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.price_components TO authenticated;
 GRANT ALL ON TABLE public.price_components TO service_role;
 
 --
 -- Name: TABLE price_period_locks; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.price_period_locks TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.price_period_locks TO authenticated;
 GRANT ALL ON TABLE public.price_period_locks TO service_role;
 
 --
 -- Name: TABLE pricing_audit_logs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.pricing_audit_logs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.pricing_audit_logs TO authenticated;
 GRANT ALL ON TABLE public.pricing_audit_logs TO service_role;
 
 --
 -- Name: TABLE pricing_automation_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.pricing_automation_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.pricing_automation_runs TO authenticated;
 GRANT ALL ON TABLE public.pricing_automation_runs TO service_role;
 
 --
 -- Name: TABLE pricing_component_rules; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.pricing_component_rules TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.pricing_component_rules TO authenticated;
 GRANT ALL ON TABLE public.pricing_component_rules TO service_role;
 
 --
 -- Name: TABLE pricing_run_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.pricing_run_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.pricing_run_items TO authenticated;
 GRANT ALL ON TABLE public.pricing_run_items TO service_role;
 
 --
@@ -273522,7 +273522,7 @@ GRANT ALL ON TABLE public.production_route_wizard_runs TO service_role;
 -- Name: TABLE role_permissions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.role_permissions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.role_permissions TO authenticated;
 GRANT ALL ON TABLE public.role_permissions TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.role_permissions TO gridex_ediel_retention_owner;
 
@@ -273530,7 +273530,7 @@ GRANT SELECT,UPDATE ON TABLE public.role_permissions TO gridex_ediel_retention_o
 -- Name: TABLE roles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.roles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.roles TO authenticated;
 GRANT ALL ON TABLE public.roles TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.roles TO gridex_ediel_retention_owner;
 
@@ -273538,21 +273538,21 @@ GRANT SELECT,UPDATE ON TABLE public.roles TO gridex_ediel_retention_owner;
 -- Name: TABLE route_decision_logs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.route_decision_logs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.route_decision_logs TO authenticated;
 GRANT ALL ON TABLE public.route_decision_logs TO service_role;
 
 --
 -- Name: TABLE spot_price_import_runs; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.spot_price_import_runs TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.spot_price_import_runs TO authenticated;
 GRANT ALL ON TABLE public.spot_price_import_runs TO service_role;
 
 --
 -- Name: TABLE spot_price_sources; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.spot_price_sources TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.spot_price_sources TO authenticated;
 GRANT ALL ON TABLE public.spot_price_sources TO service_role;
 
 --
@@ -273601,8 +273601,8 @@ GRANT ALL ON TABLE public.tenant_communication_profiles TO service_role;
 -- Name: TABLE tenant_contract_catalog_v; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_contract_catalog_v TO anon;
-GRANT ALL ON TABLE public.tenant_contract_catalog_v TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_contract_catalog_v TO anon;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_contract_catalog_v TO authenticated;
 GRANT ALL ON TABLE public.tenant_contract_catalog_v TO service_role;
 
 --
@@ -273645,7 +273645,7 @@ GRANT ALL ON TABLE public.tenant_customer_intake_tracking_v TO service_role;
 -- Name: TABLE tenant_customer_sync_requests; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_customer_sync_requests TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_customer_sync_requests TO authenticated;
 GRANT ALL ON TABLE public.tenant_customer_sync_requests TO service_role;
 
 --
@@ -273670,7 +273670,7 @@ GRANT ALL ON TABLE public.tenant_email_outbox_runs TO service_role;
 -- Name: TABLE tenant_email_templates; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_email_templates TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_email_templates TO authenticated;
 GRANT ALL ON TABLE public.tenant_email_templates TO service_role;
 
 --
@@ -273744,7 +273744,7 @@ GRANT ALL ON TABLE public.tenant_message_capabilities TO service_role;
 -- Name: TABLE tenant_portal_customer_links; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.tenant_portal_customer_links TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.tenant_portal_customer_links TO authenticated;
 GRANT ALL ON TABLE public.tenant_portal_customer_links TO service_role;
 
 --
@@ -273769,7 +273769,7 @@ GRANT ALL ON TABLE public.tenant_website_readiness_v TO service_role;
 -- Name: TABLE user_permission_overrides; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.user_permission_overrides TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.user_permission_overrides TO authenticated;
 GRANT ALL ON TABLE public.user_permission_overrides TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.user_permission_overrides TO gridex_ediel_retention_owner;
 
@@ -273777,7 +273777,7 @@ GRANT SELECT,UPDATE ON TABLE public.user_permission_overrides TO gridex_ediel_re
 -- Name: TABLE user_permissions; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.user_permissions TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.user_permissions TO authenticated;
 GRANT ALL ON TABLE public.user_permissions TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.user_permissions TO gridex_ediel_retention_owner;
 
@@ -273785,7 +273785,7 @@ GRANT SELECT,UPDATE ON TABLE public.user_permissions TO gridex_ediel_retention_o
 -- Name: TABLE user_profiles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.user_profiles TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.user_profiles TO authenticated;
 GRANT ALL ON TABLE public.user_profiles TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.user_profiles TO gridex_ediel_retention_owner;
 
@@ -273793,7 +273793,7 @@ GRANT SELECT,UPDATE ON TABLE public.user_profiles TO gridex_ediel_retention_owne
 -- Name: TABLE user_roles; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE public.user_roles TO authenticated;
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE public.user_roles TO authenticated;
 GRANT ALL ON TABLE public.user_roles TO service_role;
 GRANT SELECT,UPDATE ON TABLE public.user_roles TO gridex_ediel_retention_owner;
 
@@ -273807,7 +273807,7 @@ GRANT ALL ON TABLE public.webhook_event_processing_classifications TO service_ro
 -- Name: TABLE website_application_review_items; Type: ACL; Schema: public; Owner: -
 --
 
-GRANT ALL ON TABLE public.website_application_review_items TO authenticated;
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.website_application_review_items TO authenticated;
 GRANT ALL ON TABLE public.website_application_review_items TO service_role;
 
 --

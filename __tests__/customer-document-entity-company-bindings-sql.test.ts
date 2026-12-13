@@ -116,7 +116,7 @@ describe('customer document site, meter and POA company bindings', () => {
       .toEqual(['customer_documents_company_id_fkey', 'customer_documents_contract_id_fkey', 'customer_documents_customer_company_fk'].map(conname => ({ conname })))
     await db.exec(source(/ALTER TABLE public\.customer_documents ENABLE ROW LEVEL SECURITY;/))
     for (const match of schema.matchAll(/CREATE POLICY [^\n]+ ON public\.customer_documents [^\n]+;/g)) await db.exec(match[0])
-    await db.exec(source(/GRANT ALL ON TABLE public\.customer_documents TO authenticated;/))
+    await db.exec(source(/GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public\.customer_documents TO authenticated;/))
     for (const link of links) await db.exec(`alter table public.${link.table} enable row level security;
       create policy fixture_parent_select on public.${link.table} for select to authenticated using(public.gridex_can_read_company(company_id));
       grant select on public.${link.table} to authenticated;`)
