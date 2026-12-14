@@ -1,8 +1,8 @@
 # Granskning av API-ytan: minska, säkra, göra kompakt (2026-12-14)
 
 Granskning utan kodändringar, gjord på `main` vid `e4ffc985`. Underlaget är källkod, migrationer,
-OpenAPI-specar och route-registret. Ingen produktionsdatabas har lästs, inga tester har körts och
-appen har inte startats. Varje påstående nedan är verifierat i koden om det inte står
+OpenAPI-specar och route-registret. I OPS-databasen har bara aggregerad statistik lästs (avsnitt 2b).
+Inga tester har körts och appen har inte startats. Varje påstående nedan är verifierat i koden om det inte står
 **Ej verifierat**.
 
 Mål från produktägaren: färre API-rader, tydliga tillvalsmoduler (t.ex. ska en tenant inte behöva
@@ -63,6 +63,62 @@ Affärsraderna fördelade per modul (registret):
 | Support (kund) | 8 |
 | Staff | 22 |
 | Staff-onboarding | 2 |
+
+## 2b. Faktisk användning (läst 2026-12-14)
+
+Läsningen gjordes i `public.integration_api_requests` i Supabase-projektet `piidsfebjqjmnepdpnas`
+(`gridex-ops-dev`, som repodokumentationen anger som OPS-databasen). Bara aggregat är lästa, inga
+personuppgifter. Tabellen har 21 012 rader från 2026-06-09 till 2026-12-14, fördelade på 2 företag
+och 5 API-klienter. Just nu är 2 klienter aktiva, båda i 1 företag. Systemet är alltså i pilotskede:
+"aldrig anropad" betyder inte att en funktion är onödig, men det visar var avveckling är riskfri.
+Dokumentroutes (`/openapi/**`) loggar inte, så deras användning syns inte här.
+
+| Route | Anrop totalt | Anrop 90 dagar | Senast |
+|---|---:|---:|---|
+| GET `/website/public-contracts` | 13 786 | 7 183 | 2026-12-14 |
+| GET `/integration/context` | 5 311 | 2 814 | 2026-12-14 |
+| GET `/website/switch-status` | 394 | **0** | 2026-09-03 |
+| POST `/website/quote` | 309 | 248 | 2026-12-06 |
+| POST `/website/energy-area/resolve` | 303 | 232 | 2026-12-06 |
+| POST `/website/quote/validate` | 236 | 202 | 2026-12-06 |
+| POST `/website/customer-applications` | 93 | 3 | 2026-10-20 |
+| GET `/website/legal-bundle` | 92 | 69 | 2026-10-20 |
+| POST `/website/market-price/current` | 86 | 85 | 2026-10-20 |
+| POST `/customer/portal-bundle` | 67 | 12 | 2026-12-09 |
+| GET `/website/public-contracts/diagnostics` | 49 | **0** | 2026-08-01 |
+| Mina sidor-läsningar (contracts, sites, invoices, me, documents, …) | 4–37 per route | | ≤ 2026-11-13 |
+| Staff, support, onboarding (bara läsningar) | 1–18 per route | | ≤ 2026-12-09 |
+| GET `/customer/portal-bundle` | 5 | **0** | 2026-07-11 |
+| POST `/events` | 4 (0 lyckade) | **0** | 2026-06-17 |
+| Partner `GET …/powerofattorney` | 3 | 3 | 2026-10-20 |
+
+**Aldrig anropade (33 av 72 affärsrader):**
+
+- API-kanalens avtalsflöde: `/contracts`, `/public-contracts` och `/public-contracts/diagnostics`
+- `portfolio-prices`
+- `website/customer-events` och `GET /events`
+- `notifications/read`, `profile-update` och `move-out`
+- 7 av 8 supportroutes (alla utom `GET /customer/support/cases`)
+- 16 av 22 Staff-routes, bland annat alla Staff-skrivningar
+- `staff-onboarding/invitations/accept`
+
+Inga Partner-anrop utöver POA-läsningen ovan har gjorts, och inga anrop till Partners odokumenterade
+plural-vägar.
+
+Övriga data från samma databas:
+
+- **API-klienter:** inga har `partner_*`-scopes. Partner-POA-läsningarna gjordes alltså med en
+  kundportalnyckel, vilket är precis mönstret i 4.1. Att byta till egna partner-scopes bryter ingen
+  konfigurerad partnerklient.
+- **`customer_notifications`:** 0 rader. Ingen producent finns, vilket bekräftar avsnitt 3.
+- **`customer_portal_api_access_logs`:** 0 rader, trots minst cirka 50 lyckade läsningar i Mina
+  sidor. Antingen har testkundsgallringen 2026-12-07 tagit bort dem (**ej verifierat**), eller så
+  misslyckas skrivningen tyst. `lib/customer-portal/apiData.ts:77-87` ignorerar felet med
+  `.then(() => null)`. Det måste utredas, eftersom loggen är åtkomstspårning för personuppgifter.
+- **Tabellerna i avsnitt 6 som ingen kod använder finns i databasen:**
+  `integration_api_permission_groups` (13 rader), `integration_api_client_profiles` (2 rader),
+  `company_capabilities` (73 rader), vyerna och de fem funktionerna. De innehåller data och ska
+  därför inte tas bort förrän ägaren har bekräftat.
 
 ## 3. Moduler: vad är kärna och vad är tillval
 
@@ -277,29 +333,122 @@ Målbild:
 6. **Städmigration.** Ta bort de oanvända objekten ovan via en framåtriktad migration, efter
    kontroll mot den levande databasen och `pg_depend`. Applicerade migrationer skrivs aldrig om.
 
-## 7. Plan i små PR:er
+## 7. Moduler och standardval (beslut 2026-12-14)
 
-Ordningen styrs av risk och nytta. Varje steg ska följa AGENTS.md: test först, två oberoende
-slutgranskningar och migrationer endast framåt.
+Produktägarens beslut: det viktiga är förvalt, allt annat kan bockas i, och systemet ska fungera
+även när en tenant saknar API-moduler.
 
-| # | PR | Påverkar externa integratörer? | Förutsättning |
+**Systemet fungerar utan externa API:er.** OPS, fakturering, Ediel, kundportalen som Gridex hostar
+och schemalagda jobb anropar `lib/**` direkt, aldrig `/api/v1` (avsnitt 3). En tenant utan någon
+API-nyckel kan alltså drivas helt från OPS. API-modulerna är integrationsytor för tenantens egna
+system, inte förutsättningar för kärnan.
+
+I dag finns 20 kryssrutor för behörighetsgrupper per API-nyckel
+(`lib/integrations/apiClientScopes.ts`, som används i `app/admin/platform/api-clients/CreateApiClientForm.tsx`
+och `app/admin/companies/[id]/TenantPlatformControls.tsx`). Förslaget samlar dem i 8 moduler. Läget
+"Avancerat" behåller de enskilda scopes.
+
+| Modul | Ingår (dagens grupper) | Förvald |
+|---|---|---|
+| **Webbplats** (kärna) | integration_context, website_contracts, website_energy_area, website_market_prices, website_quotes, website_legal, website_applications, website_switch_status | **Ja** |
+| **Mina sidor** | customer_portal, documents_notifications, facility_power_of_attorney (inkl. förbrukning v2) | **Ja** |
+| **Händelser och webhooks** | customer_events | **Ja** |
+| Fullmaktsarkiv (POA-PDF) | läsdelen av customer_power_of_attorney + verifierad assertion | Nej, bockas i |
+| Kundsupport | customer_support | Nej, bockas i |
+| Personal (Staff) | staff_users, staff_customers, staff_cases (+ onboarding) | Nej, bockas i |
+| Partner-API | partner_api (+ nya `partner_*.read`) | Nej, bockas i |
+| Diagnostik och API-kanal | api_contracts, api_contract_diagnostics, website_contract_diagnostics | Nej, bockas i |
+
+Modulerna gäller på två nivåer:
+
+1. **Företag:** vad tenanten har tillgång till. Inställningen görs i OPS.
+2. **API-nyckel:** vad varje nyckel får göra, inom företagets moduler.
+
+En avbockad modul ger `403 api_module_disabled` på sina routes och påverkar ingenting annat. Den
+tidigare avvikelsen att support-ärenden kunde skapas via events stängs i fas 1.
+
+## 8. Plan för att åtgärda allt
+
+Varje PR följer AGENTS.md: test först, egna tester per effekt, obligatoriska kontroller, två
+oberoende slutgranskningar och normal merge av befintlig leveransägare. Migrationer görs bara
+framåt. Siffrorna i 2b visar vilka ändringar som är riskfria.
+
+### Fas 1: säkerhet (bara kod, ingen migration)
+
+| PR | Innehåll | Filer | Risk enligt data |
 |---|---|---|---|
-| 1 | **Säkerhet:** egna partner-läs-scopes (4.1) och kravet `customer_support.write` på support-grenen i events (4.2) | Ja, partnerklienter behöver nya scopes. Migrera befintliga automatiskt | Lista berörda klienter i `integration_api_clients` |
-| 2 | Partner: ta bort kod som inte kan nås (beteende oförändrat) | Nej | – |
-| 3 | Mät användningen: `integration_api_requests` per route och klient de senaste 90 dagarna | Nej | **Kräver läsbehörighet mot produktion** |
-| 4 | Dynamisk OpenAPI-route; releaser tas ur specarnas `paths`; manifestet rättas | Nej (samma URL:er) | – |
-| 5 | Avveckla med Deprecation/Sunset och poster i `legacyApiCompatibility.json` för raderna i 5.2 och Partners plural-vägar | Ja, med sunset-period | Underlag från steg 3 |
-| 6 | Modulbrytare i DB, auth-funktionen och OPS-UI (avsnitt 6.1) | Nej för befintliga (sätt nuvarande moduler som på) | Produktbeslut om standardvärden |
-| 7 | Gemensam route-pipeline och registret som enda scope-källa | Nej | – |
-| 8 | Konsolidera idempotens, logg och replay-skydd; städmigration | Nej | Kontroll av levande databas |
-| 9 | Ta bort raderna i 5.2 efter sunset; gravstenen; städa cron-namnen | Ja, efter sunset | – |
-| 10 | Utvecklarportalen: modulsidor (Kärna, Mina sidor, Support, Staff, Partner, Webhooks), ett språk, länkar till alla specar | Nej | – |
+| 1 | Partner-läsningar kräver nya `partner_customers.read`, `partner_sites.read`, `partner_power_of_attorney.read`, `partner_invoices.read` och `partner_metering.read` i stället för `customer_*` (4.1). Scopes läggs i gruppen `partner_api`. Kontrollera först att SQL-funktionen inte har en egen vitlista över scope-namn | `lib/partner-api/{simple,core,canonical,business}.ts`, `lib/partner-api/openApi.ts`, `lib/integrations/apiClientScopes.ts`, nya tester | 0 klienter har partner-scopes; bara testanrop med portalnyckel påverkas |
+| 2 | Support-grenen i `POST /events` och `/website/customer-events` kräver `customer_support.write` (4.2) | `app/api/v1/events/route.ts`, `app/api/v1/website/customer-events/route.ts`, test | `customer-events` har 0 anrop; `/events` har 0 lyckade |
+| 3 | Utred varför portalens åtkomstlogg är tom. Låt skrivfel synas, med logg eller larm, i stället för att svälja dem | `lib/customer-portal/apiData.ts`, test | Ingen ändring av API-beteendet |
 
-## 8. Inte gjort eller ej verifierat
+### Fas 2: städning utan beteendeändring
 
-- Ingen läsning av produktionsdatabasen. Användning per route, oanvända objekt i den levande
-  databasen och antal konfigurerade klienter per modul är okända.
+| PR | Innehåll | Filer |
+|---|---|---|
+| 4 | Partner: ta bort kod i `canonical.ts` som inte kan nås, och märk plural-vägarna i `core.ts` som deprecated med header (0 anrop) | `lib/partner-api/canonical.ts`, `core.ts`, `app/api/partner/v1/[[...path]]/route.ts` |
+| 5 | OpenAPI: en dynamisk route i stället för 80 filer; releaser tas ur specarnas `paths`; releaser före `2026-10-02.3` ger 410 med hänvisning; manifestet rättas (alla specar, `released_at`) | `app/api/v1/openapi/**`, `lib/api/publicRouteRegistry.ts`, `lib/integrations/openApiReleaseManifest.ts`, `docs/openapi/*.json`, OpenAPI-tester |
+| 6 | Utvecklarportalen: modulsidor, ett språk, rätt Partner-scopes, alla specar och Staff länkade, taggar i specarna | `app/developers/**`, `components/developers/**` |
+
+### Fas 3: moduler, standard plus kryssrutor
+
+| PR | Innehåll | Filer | Beroende |
+|---|---|---|---|
+| 7 | Modulkatalog i TS (avsnitt 7) med fältet `module` på varje registerrad. Kryssrutor per modul med förval och läget "Avancerat". Ingen DB-ändring | `lib/integrations/apiModules.ts` (ny), `apiClientScopes.ts`, `publicRouteRegistry.ts`, `app/admin/platform/api-clients/**`, `app/admin/companies/[id]/TenantPlatformControls.tsx` | Starta när PR #1430 är klar (rör `app/admin/companies/page.tsx`) |
+| 8 | Modulbrytare per företag i DB. Auth-funktionen kontrollerar modulen och svarar annars `403 api_module_disabled`. Backfill ger befintliga företag de moduler som deras nuvarande scopes motsvarar, så ingenting slutar fungera | ny migration, `supabase/schema.sql`, `supabase/database.types.ts`, manifest och fingerprint, `lib/integrations/apiAuth.ts` | **Efter att PR #1466 är mergad**: den ändrar samma genererade DB-filer |
+
+### Fas 4: avveckling med sunset
+
+| PR | Innehåll | Data |
+|---|---|---|
+| 9 | Deprecation- och Sunset-headers samt poster i `lib/integrations/legacyApiCompatibility.json`. Föreslagen sunset `2027-03-31`, samma som för `x-api-key`. Gäller `/contracts`, `switch-status`, `website/customer-events`, GET `portal-bundle`, gamla `metering-values`/`sites`, `notifications` (2 rader), gammal POA-lista, `?diagnostics=true` och Partners plural-vägar | Alla har 0 anrop de senaste 90 dagarna utom `metering-values` (2), `sites` (12), POA-lista (3) och notifications (2), som alla har v2-ersättare |
+| 10 | Efter sunset: ta bort routes och den 410-svarande `public/energy-area` | – |
+
+### Fas 5: intern förenkling
+
+| PR | Innehåll | Beroende |
+|---|---|---|
+| 11 | Gemensam route-pipeline `defineIntegrationRoute`, med registret som enda källa för scopes, idempotens och rate-klass. Webbplats-routerna först | Inget |
+| 12 | DB: en idempotenstabell, en helper för replay-skydd, städmigration av objekt som ingen kod använder (efter ägarbekräftelse, se 2b) | Efter #1466 och fas 3 |
+| 13 | Flytta 4 delade moduler från `lib/staff-api` till `lib/auth` | Efter #1466 (rör inbjudningsflödet) |
+| 14 | Enhetliga cron-namn, men bara för jobb som inte hör till Ediel | Ediel-jobben lämnas orörda |
+
+Förväntat resultat: cirka 64 registerrader i stället för 152 och cirka 205 route-filer i stället
+för 295. En webbplats-tenant behöver 13 endpoints, och övriga moduler är kryssrutor.
+
+## 9. Skydd för pågående Codex- och Ediel-arbete
+
+Den aktuella samordningen sker i [#840](https://github.com/heke99/gridex-ops-platform/issues/840),
+eftersom #766 är full. Vid granskningen (2026-12-14) arbetade Codex i PR #1466 med avgränsade
+skrivturer i Ediel-CI- och DB01-filer, samt i PR #1465, #1430 och #1427.
+
+Ingen PR i denna plan får röra:
+
+- **Ediel-matrisen och Ediel-koden:** `docs/ediel/**`, `quality/audits/ediel-masterplan-v2/**`
+  (bland annat `coverage.json`), `app/api/ediel/**`, `app/api/{admin,internal,cron}/ediel/**`,
+  `lib/ediel/**`, `scripts/*ediel*`, `scripts/helpers/ediel*` och `__tests__/ediel*`.
+- **CI och samordningsminne:** `.github/workflows/**` och `.agent-memory/masterplan-*`.
+- **Filer i öppna Codex-PR:er, medan de är öppna:** `supabase/schema.sql`,
+  `supabase/database.types.ts`, `supabase/schema.fingerprint.json`,
+  `scripts/migration-history-manifest*.json`, `scripts/supabase-types-manifest.json`,
+  `app/admin/companies/{actions.ts,page.tsx,CompanyCreateForm.tsx}`,
+  `app/admin/platform/companies/**`, `lib/tenant/governance.ts`, `app/admin/whitelabel/**` och
+  `lib/analytics/customerPortfolio.ts`.
+
+Före varje PR:
+
+1. Läs om filistorna för de öppna PR:erna och de senaste kommentarerna i #840.
+2. Om någon fil överlappar: vänta, eller avgränsa PR:en så att filen undviks. Tvinga aldrig igenom
+   en ändring.
+
+Fas 1, 2, PR 6, 9 och 11 berör ingen av filerna ovan och kan göras nu. PR 8, 12 och 13 väntar tills
+#1466 är mergad.
+
+## 10. Inte gjort eller ej verifierat
+
 - Inga tester har körts. Påståenden om beteende bygger på läsning av koden.
+- Användningsdata kommer bara från `gridex-ops-dev`. Staging och pilotprojekten är inte lästa, och
+  dokumentroutes loggar inte.
 - Kedjan "event-referens leder till Partner-uppslag" (4.1) är inte verifierad.
+- Orsaken till den tomma åtkomstloggen (2b) är inte fastställd.
 - Ediel-routes och interna OPS-routes har bara inventerats, inte granskats.
 - Siffrorna i målläget är räknade från registret. Partners radbesparing är en uppskattning.
