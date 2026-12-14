@@ -1,4 +1,4 @@
-// masterplan: none (simulation finding 20261029-3f1a8ab1/claude-track2/015, port of PR #938)
+// Simulation finding 20261029-3f1a8ab1/claude-track2/015, port of PR #938 (no masterplan ID).
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
