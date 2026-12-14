@@ -1,19 +1,21 @@
+import { IntakeCompanyBinding } from '@/components/admin/customers/IntakeCompanyBinding'
 import type { ReactNode } from 'react'
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { intakeDestination, manualIntakeRoute } from '@/lib/customers/manualIntakeDestination'
 
-export default async function CustomerIntakeLayout({ children }: { children: ReactNode }) {
+export default async function CustomerIntakeTemplate({ children }: { children: ReactNode }) {
   const route = manualIntakeRoute()
   if (!route) return children
   const actor = await requireAdminPageAccess({ anyOf: ['customers.write', 'masterdata.read'] })
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
   const destination = await intakeDestination(route, companyId, actor.userId)
-  if (destination.kind === 'ordinary') return children
+  const bound = <IntakeCompanyBinding companyId={companyId}>{children}</IntakeCompanyBinding>
+  if (destination.kind === 'ordinary') return bound
   if (destination.kind === 'selected') {
     return <>
       <p className="bg-emerald-50 p-4 text-emerald-950">Nya kunder registreras i <strong>{destination.name}</strong>.</p>
-      {children}
+      {bound}
     </>
   }
   if (destination.kind === 'blocked') {

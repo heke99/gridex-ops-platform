@@ -40,11 +40,16 @@ export async function intakeDestination(
 
 // Existing review rows stay in their original import batch. Only guard new
 // submissions, including stale forms opened before the switch.
-export async function guardNewManualIntake(mode: 'manual' | 'bulk') {
+export async function guardNewManualIntake(mode: 'manual' | 'bulk', form: FormData) {
   const route = manualIntakeRoute()
   if (!route) return
   const actor = await requireAdminActionAccess({ allOf: ['customers.write'] })
   const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
+  // The form is only a comparison, never a source of authority.
+  const rendered = form.getAll('intake_rendered_company_id')
+  if (!companyId || rendered.length !== 1 || rendered[0] !== companyId) {
+    redirect(`/admin/customers/intake?mode=${mode}&select_workspace=1`)
+  }
   const destination = await intakeDestination(route, companyId, actor.userId)
   if (destination.kind === 'switch' || destination.kind === 'blocked') {
     redirect(`/admin/customers/intake?mode=${mode}&select_workspace=1`)
