@@ -53,6 +53,8 @@ BEGIN
       when pg_typeof(new.starts_at) = 'date'::regtype then new.starts_at::date
       else (new.starts_at::timestamptz at time zone 'Europe/Stockholm')::date end)$expr$);
   EXECUTE command_sql;
+  -- Match production UTC for implicit date-to-instant writes, scoped to this call only.
+  EXECUTE format('ALTER FUNCTION %s SET timezone TO %L', command_oid, 'UTC');
   EXECUTE guard_sql;
 
   IF NOT EXISTS (

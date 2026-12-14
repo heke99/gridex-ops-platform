@@ -116,6 +116,19 @@ describe.each(['date', 'timestamptz'])('contract calendar with %s columns', (typ
     expect(audit.rows[0].entry).toMatchObject({ previous_termination_notice_date: '2026-09-01', new_termination_notice_date: '2026-08-20' })
   })
 
+  it('keeps the Swedish day on first write and retry from Tokyo', async () => {
+    await db.exec("set time zone 'Asia/Tokyo'")
+    try {
+      await record('2026-03-28T23:15:00Z', 'tokyo-first')
+      await record('2026-03-28T23:15:00Z', 'tokyo-retry')
+      const day = type === 'date' ? 'termination_notice_date' : "(termination_notice_date at time zone 'Europe/Stockholm')::date"
+      const result = await db.query(`select ${day}::text as day, current_setting('TimeZone') as zone from public.customer_contracts`)
+      expect(result.rows).toEqual([{ day: '2026-03-29', zone: 'Asia/Tokyo' }])
+    } finally {
+      await db.exec("set time zone 'UTC'")
+    }
+  })
+
   it('keeps both audit dates as calendar dates', async () => {
     await record('2026-09-01T10:00:00Z', 'first')
     await record('2026-08-19T22:15:00Z', 'correct', { override: true, override_reason: 'Documented correction' })
