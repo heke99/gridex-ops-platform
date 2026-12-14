@@ -28,7 +28,7 @@ export default async function PortalSitesPage({
   const context = await getCustomerPortalContext()
   const companyId = context.companyId
   const supportEmail = companyId && context.branding?.companyId === companyId ? context.branding.supportEmail : null
-  const supportHref = supportEmail ? `mailto:${encodeURIComponent(supportEmail).replace('%40', '@')}` : null
+  const supportHref = supportEmail ? `mailto:${encodeURIComponent(supportEmail).replaceAll('%40', '@')}` : null
   const params = await searchParams
   const selection = params?.site_id
   const continued = selection === undefined && params?.cursor !== undefined
