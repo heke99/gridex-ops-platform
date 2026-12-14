@@ -276,6 +276,12 @@ const reviewedServiceClientFiles = new Set([
   "app/admin/companies/[id]/email-template-actions.ts",
   "app/admin/companies/[id]/page.tsx",
   "app/admin/companies/[id]/TenantPlatformControls.tsx",
+  // Reviewed 2026-12-14 (API module switches): CompanyApiModulesPanel calls
+  // requirePlatformAdminAccess and reads only api_module_* rows for the page's company_id;
+  // setCompanyApiModulesAction calls requirePlatformAdminActionAccess, validates the UUID,
+  // confirms the company exists and writes only that company's api_module_* rows plus an audit row.
+  "app/admin/companies/[id]/CompanyApiModulesPanel.tsx",
+  "app/admin/platform/api-clients/moduleActions.ts",
   "app/admin/companies/[id]/tenant-platform-actions.ts",
   "app/admin/company-settings/actions.ts",
   // Reviewed 2026-08-02: platform-admin guard precedes the service-only
