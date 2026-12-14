@@ -5,7 +5,7 @@ import { withAutomationLock } from '@/lib/automation/locks'
 import { supabaseService } from '@/lib/supabase/service'
 import { listRetentionCronCompanyIds } from '@/lib/gdpr/retentionCronCompanies'
 import { supabasePurgeStorage, type Rpc } from '@/lib/gdpr/customerDataFileDeletionJob'
-import { readCustomerDataPurgeCronConfig, runCustomerDataPurgeForCompanies } from '@/lib/gdpr/customerDataPurgeCron'
+import { CUSTOMER_DATA_PURGE_BATCH_DEFAULTS, readCustomerDataPurgeCronConfig, runCustomerDataPurgeForCompanies } from '@/lib/gdpr/customerDataPurgeCron'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -31,6 +31,7 @@ async function run(request: NextRequest) {
     log('disabled', {})
     return NextResponse.json({ ok: true, skipped: 'disabled' })
   }
+  const startedAt = Date.now()
   const runId = randomUUID()
   try {
     const companies = await withAutomationLock({
@@ -42,6 +43,7 @@ async function run(request: NextRequest) {
         log('started', { runId, dryRun: config.dryRun, companyCount: companyIds.length })
         return runCustomerDataPurgeForCompanies({
           companyIds,
+          batch: { timeBudgetMs: Math.max(0, CUSTOMER_DATA_PURGE_BATCH_DEFAULTS.timeBudgetMs - (Date.now() - startedAt)) },
           actorUserId: config.actorUserId,
           dryRun: config.dryRun,
           rpc: serviceRpc,
@@ -55,13 +57,15 @@ async function run(request: NextRequest) {
     // Varje bolag räknas i högst en grupp: 'failed'/'check_unavailable' går före ofullständigt.
     const incomplete = companies.filter(company => company.status === 'work_remaining').length
     const unavailableChecks = companies.reduce((total, company) => total + (company.files?.recheckUnavailable ?? 0), 0)
+    const httpStatus = ok ? 200 : 207
     log('finished', {
+      httpStatus, elapsedMs: Date.now() - startedAt,
       runId, ok, dryRun: config.dryRun, companyCount: companies.length,
       failedCount: failed, incompleteCount: incomplete, unavailableCheckCount: unavailableChecks,
     })
     return NextResponse.json(
       { ok, run_id: runId, dry_run: config.dryRun, failed_count: failed, incomplete_count: incomplete, unavailable_check_count: unavailableChecks, companies },
-      { status: ok ? 200 : 207 },
+      { status: httpStatus },
     )
   } catch (error) {
     const code = error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'automation_already_running'

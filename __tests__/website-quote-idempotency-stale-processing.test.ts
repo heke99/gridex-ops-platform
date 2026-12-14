@@ -64,11 +64,13 @@ describe('website quote ledger after an unconfirmed receipt', () => {
     await expect(quoteClaim()).rejects.toMatchObject({ code: 'idempotency_in_progress', status: 409 })
 
     age(2 * 60_000)
-    expect(await quoteClaim()).toEqual({ outcome: 'claimed', recordId: 'ledger_synthetic' })
+    const resumed = await quoteClaim()
+    expect(resumed).toEqual({ outcome: 'claimed', recordId: 'ledger_synthetic', attemptStartedAt: m.row!.started_at })
     // The takeover is exclusive: a second retry in the same moment is in progress again.
     await expect(quoteClaim()).rejects.toMatchObject({ code: 'idempotency_in_progress' })
 
-    await completeIntegrationWriteIdempotency({ recordId: 'ledger_synthetic', companyId: base.companyId, statusCode: 201, responseBody: { data: { quote_reference: 'quote_1' } } })
+    if (resumed.outcome !== 'claimed') throw Error('Expected a resumed claim')
+    await completeIntegrationWriteIdempotency({ ...resumed, companyId: base.companyId, statusCode: 201, responseBody: { data: { quote_reference: 'quote_1' } } })
     expect(await quoteClaim()).toMatchObject({ outcome: 'replay', statusCode: 201 })
   })
 
@@ -81,7 +83,7 @@ describe('website quote ledger after an unconfirmed receipt', () => {
   })
 
   it('callers that do not opt in keep the previous in-progress answer', async () => {
-    await claimIntegrationWriteIdempotency(base)
+    expect(await claimIntegrationWriteIdempotency(base)).toEqual({ outcome: 'claimed', recordId: 'ledger_synthetic' })
     age(60 * 60_000)
     await expect(claimIntegrationWriteIdempotency(base)).rejects.toMatchObject({ code: 'idempotency_in_progress' })
   })

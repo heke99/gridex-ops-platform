@@ -73,18 +73,38 @@ function toSource(rows: Array<Record<string, unknown>>): SourceRow[] {
     .sort((a, b) => a.start - b.start);
 }
 
-function coverage(rows: SourceRow[], window: TimeWindow): number {
-  let covered = 0;
-  let cursor = window.start;
+function qualifyReferenceHistory(rows: SourceRow[], windows: TimeWindow[]): SourceRow[] | null {
+  const clipped: SourceRow[] = [];
+  const covered = windows.map(() => 0);
+  let firstWindow = 0;
+
+  // The requested windows are ordered and disjoint. A row spanning an already
+  // covered gap can contribute only the portion falling inside a requested window.
   for (const row of rows) {
-    const start = Math.max(row.start, cursor);
-    const end = Math.min(row.end, window.end);
-    if (end > start) {
-      covered += end - start;
-      cursor = end;
+    while (firstWindow < windows.length && windows[firstWindow].end <= row.start) {
+      firstWindow += 1;
+    }
+    for (let index = firstWindow; index < windows.length && windows[index].start < row.end; index += 1) {
+      const start = Math.max(row.start, windows[index].start);
+      const end = Math.min(row.end, windows[index].end);
+      const previous = clipped.at(-1);
+      if (previous && start < previous.end) return null;
+      covered[index] += end - start;
+      clipped.push({ start, end, kwh: row.kwh * ((end - start) / (row.end - row.start)) });
     }
   }
-  return covered / (window.end - window.start);
+
+  return windows.every((window, index) => covered[index] / (window.end - window.start) >= MIN_REFERENCE_COVERAGE)
+    ? clipped
+    : null;
+}
+
+function selectReferenceHistory(byDirection: SourceRow[][], windows: TimeWindow[]): SourceRow[] | null {
+  for (const direction of byDirection) {
+    const history = qualifyReferenceHistory(direction, windows);
+    if (history) return history;
+  }
+  return null;
 }
 
 /** Energy of `rows` inside [start, end), pro rata for partial overlap. */
@@ -164,37 +184,49 @@ export function estimateFromHistory(input: {
 }): ConsumptionEstimate | null {
   if (input.windows.length === 0) return null;
   const slots = slotGrid(input.windows, input.stepMs);
-  const history = toSource(input.history);
+  // Gross consumption is the primary stream. Net-only histories remain usable
+  // when they cover a reference on their own.
+  const historyByDirection = [
+    toSource(input.history.filter((row) => row.direction === "consumption" || row.direction === undefined)),
+    toSource(input.history.filter((row) => row.direction === "net_consumption")),
+  ];
   const first = input.windows[0].start;
   const last = input.windows[input.windows.length - 1].end;
 
   // 1. Same period last year (52 weeks back keeps weekday and hour).
   const { lastYear, recent } = estimateHistoryReferenceWindows(first, last);
-  const lastYearCoverage = input.windows.every(
-    (window) =>
-      coverage(history, { start: window.start - YEAR_SHIFT_MS, end: window.end - YEAR_SHIFT_MS }) >=
-      MIN_REFERENCE_COVERAGE,
-  );
-  if (lastYearCoverage) {
+  const shiftedWindows = input.windows.map((window) => ({
+    start: window.start - YEAR_SHIFT_MS,
+    end: window.end - YEAR_SHIFT_MS,
+  }));
+  const lastYearHistory = selectReferenceHistory(historyByDirection, shiftedWindows);
+  if (lastYearHistory) {
     return finish(
       "same_period_last_year",
       slots,
-      (slot) => energyIn(history, slot.start - YEAR_SHIFT_MS, slot.end - YEAR_SHIFT_MS),
+      (slot) => energyIn(lastYearHistory, slot.start - YEAR_SHIFT_MS, slot.end - YEAR_SHIFT_MS),
       lastYear,
     );
   }
 
   // 2. Most recent complete four weeks before the gap, repeated weekly.
-  if (coverage(history, recent) >= MIN_REFERENCE_COVERAGE) {
+  const recentHistory = selectReferenceHistory(historyByDirection, [recent]);
+  if (recentHistory) {
     return finish(
       "recent_four_weeks",
       slots,
       (slot) => {
-        // Average of the same weekday/hour in each of the four reference weeks.
-        const firstWeek = Math.max(1, Math.ceil((slot.end - recent.end) / WEEK_MS));
+        // A slot can cross a boundary of the weekly pattern when the first gap
+        // starts off the hour. Average each part against four full references.
         let sum = 0;
-        for (let week = firstWeek; week < firstWeek + 4; week += 1) {
-          sum += energyIn(history, slot.start - week * WEEK_MS, slot.end - week * WEEK_MS);
+        let start = slot.start;
+        while (start < slot.end) {
+          const firstWeek = Math.floor((start - recent.end) / WEEK_MS) + 1;
+          const end = Math.min(slot.end, recent.end + firstWeek * WEEK_MS);
+          for (let week = firstWeek; week < firstWeek + 4; week += 1) {
+            sum += energyIn(recentHistory, start - week * WEEK_MS, end - week * WEEK_MS);
+          }
+          start = end;
         }
         return sum / 4;
       },
@@ -227,6 +259,7 @@ type EstimateHistoryRow = {
   period_end: string;
   quantity_kwh: number | string;
   quality_status: string | null;
+  direction: "consumption" | "net_consumption";
 };
 
 const ESTIMATE_HISTORY_PAGE_SIZE = 1000;
@@ -247,7 +280,7 @@ async function loadEstimateHistoryWindow(companyId: string, pointId: string, win
   while (rows.length <= ESTIMATE_HISTORY_MAX_ROWS) {
     const query = supabaseService
       .from("normalized_metering_values")
-      .select("id,period_start,period_end,quantity_kwh,quality_status")
+      .select("id,period_start,period_end,quantity_kwh,quality_status,direction")
       .eq("company_id", companyId)
       .eq("metering_point_id", pointId)
       .eq("revision_status", "current")

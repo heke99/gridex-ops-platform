@@ -10,6 +10,7 @@ const siteId = id(7), contractId = id(8)
 const io = vi.hoisted(() => ({
   rpc: vi.fn(),
   user: true,
+  ownedCustomers: undefined as string[] | undefined,
   redirect: vi.fn((to: string) => { throw Object.assign(new Error('NEXT_REDIRECT'), { to }) }),
 }))
 vi.mock('server-only', () => ({}))
@@ -23,13 +24,13 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }))
 vi.mock('@/lib/customer-portal/db', () => ({
-  getCustomerPortalContext: async () => ({ companyId, customerIds: [customerId] }),
+  getCustomerPortalContext: async () => ({ companyId, customerIds: [customerId], requestResponseCustomerIds: io.ownedCustomers }),
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 
 import { submitPortalMoveOutAction } from '@/app/portal/anlaggningar/actions'
 
-beforeEach(() => { io.rpc.mockReset(); io.user = true })
+beforeEach(() => { io.rpc.mockReset(); io.user = true; io.ownedCustomers = [customerId] })
 
 function form(fields: Record<string, string>) {
   const data = new FormData()
@@ -84,6 +85,7 @@ it.each([
 
 it.each([
   ['portal_move_out_date_invalid', 'date'],
+  ['portal_move_out_attempt_conflict', 'attempt'],
   ['portal_move_out_active_submission_conflict', 'conflict'],
   ['move_out_already_active', 'conflict'],
   ['portal_move_out_forbidden', 'invalid'],
@@ -106,4 +108,14 @@ it('K23: anmälan utan valt avtal skickar null, aldrig en tom sträng', async ()
   io.rpc.mockResolvedValueOnce({ data: { caseId }, error: null })
   await submit({ contract_id: '' })
   expect(io.rpc.mock.calls[0][1]).toMatchObject({ p_contract_id: null })
+})
+
+it.each([[], [id(80)], undefined].map(owners => ({ owners })))('PROD-218: aktuellt ägarskap för rätt kund krävs före RPC', async ({ owners }) => {
+  io.ownedCustomers = owners
+  io.rpc.mockResolvedValueOnce({ data: { caseId }, error: null })
+  const to = await submit({ role: 'owner' })
+  expect(io.rpc).not.toHaveBeenCalled()
+  expect(to.pathname).toBe('/portal/anlaggningar')
+  expect(to.searchParams.get('move_out')).toBe('blocked')
+  expect(to.searchParams.get('reason')).toBe('permission')
 })

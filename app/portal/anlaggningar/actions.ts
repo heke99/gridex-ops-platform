@@ -6,6 +6,7 @@ import { getCustomerPortalContext } from "@/lib/customer-portal/db";
 import { supabaseService } from "@/lib/supabase/service";
 import { strictIsoDate } from "@/lib/time/stockholm";
 import { isUuid } from "@/lib/validation/uuid";
+import { getPortalMoveOutBlockReason } from "./moveOutAccess";
 
 function text(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -19,12 +20,12 @@ type PortalMoveOutRpc = {
   }): PromiseLike<{ data: { caseId?: string } | null; error: { message?: string } | null }>;
 };
 
-export type PortalMoveOutBlockReason = "invalid" | "date" | "conflict" | "failed";
+export type PortalMoveOutBlockReason = "invalid" | "permission" | "date" | "attempt" | "conflict" | "failed";
 
 function databaseReason(message: string | undefined): PortalMoveOutBlockReason {
   if (message === "portal_move_out_date_invalid") return "date";
-  if (message === "move_out_already_active" || message === "portal_move_out_active_submission_conflict"
-    || message === "portal_move_out_attempt_conflict") return "conflict";
+  if (message === "move_out_already_active" || message === "portal_move_out_active_submission_conflict") return "conflict";
+  if (message === "portal_move_out_attempt_conflict") return "attempt";
   if (message === "portal_move_out_forbidden" || message === "portal_move_out_contract_status_invalid"
     || message === "portal_move_out_invalid_command") return "invalid";
   return "failed";
@@ -56,9 +57,8 @@ export async function submitPortalMoveOutAction(formData: FormData) {
     redirect(`/portal/anlaggningar?${query}`);
   }
 
-  if (!context.companyId || companyId !== context.companyId || !context.customerIds.includes(customerId)) {
-    blocked("invalid");
-  }
+  const accessBlocked = getPortalMoveOutBlockReason(context, companyId, customerId);
+  if (accessBlocked) blocked(accessBlocked);
   if (!isUuid(siteId) || !isUuid(attempt) || (contractId && !isUuid(contractId)) || reason.length > 500
     || claimsError || token?.claims.sub !== user.id || typeof sessionId !== "string" || !isUuid(sessionId)) {
     blocked("invalid");

@@ -26,8 +26,8 @@ function sdk(scope: 'service' | 'request') {
         return new Response(JSON.stringify({ customer_ids: port.parents.map(row => row.id), total: port.parents.length }), { headers: { 'content-type': 'application/json' } })
       }
       port.queries.push({ table, params: [...url.searchParams] })
-      if (scope === 'request') expect(table).toBe('customer_supply_periods')
-      if (table === 'customer_supply_periods') expect(scope).toBe('request')
+      const requestTable = table === 'customer_supply_periods' || table === 'companies'
+      expect(scope).toBe(requestTable ? 'request' : 'service')
       if (port.failures[table]) return new Response(JSON.stringify(port.failures[table]), { status: 500 })
       let rows = [...(port.tables[table] ?? [])]
       for (const [field, filter] of url.searchParams) {
@@ -81,10 +81,13 @@ vi.mock('@/lib/tenant/scope', () => ({
   getOperationalCompanyScope: async () => ({ companyId: 'legacy-other', companyName: 'Valt bolag', isPlatformAdmin: port.platform }),
   isMissingRelationError: (error: { code?: string } | null) => ['42P01', 'PGRST205'].includes(error?.code ?? ''),
 }))
-vi.mock('@/lib/customers/getCustomers', () => ({ listCustomersPage: async () => ({
-  rows: port.parents, total: port.parents.length, page: 1, pageSize: 100, totalPages: 1,
-  counts: { all: port.parents.length, draft: 0, pending_verification: 0, active: port.parents.length, inactive: 0, moved: 0, terminated: 0, blocked: 0, archived: 0 },
-}) }))
+vi.mock('@/lib/customers/getCustomers', async original => ({
+  ...await original<typeof import('@/lib/customers/getCustomers')>(),
+  listCustomersPage: async () => ({
+    rows: port.parents, total: port.parents.length, page: 1, pageSize: 100, totalPages: 1,
+    counts: { all: port.parents.length, draft: 0, pending_verification: 0, active: port.parents.length, inactive: 0, moved: 0, terminated: 0, blocked: 0, archived: 0 },
+  }),
+}))
 vi.mock('@/lib/customer-contracts/db', () => ({ listLatestCustomerContractsByCustomerIds: async () => new Map() }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title }: { title: string }) => React.createElement('header', null, title) }))
 vi.mock('@/components/admin/customers/CustomerActionsMenu', () => ({ default: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children) }))
@@ -97,6 +100,8 @@ const COMPANY = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), SITE_A = id(3), SITE_B = id(4), REQUEST_A = id(5), REQUEST_B = id(6)
+const operationsReads = () => port.queries.filter(query => ['customer_sites', 'supplier_switch_requests', 'outbound_requests'].includes(query.table))
+const companyNameReads = () => port.queries.filter(query => query.table === 'companies').map(query => new URLSearchParams(query.params).get('id'))
 function parent(customerId = A, companyId: string | null = COMPANY): Row {
   return { id: customerId, company_id: companyId, full_name: customerId === A ? 'Kund A' : 'Kund B', customer_number: 'SYNTHETIC', status: 'active', customer_type: 'private', site_count: 1, active_site_count: 1, metering_point_count: 0, active_metering_point_count: 0, created_at: '2026-10-01T10:00:00Z' }
 }
@@ -148,8 +153,10 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(
 describe('actual selected-customer summary coverage and canonical lifecycle', () => {
   it('retains true empty as no active signal and keeps exactly three bounded operational reads', async () => {
     expect(row(await html())).toContain('Ingen aktiv')
-    expect(port.queries.filter(query => ['customer_sites', 'supplier_switch_requests', 'outbound_requests'].includes(query.table))).toHaveLength(3)
-    for (const query of port.queries) expect(new URLSearchParams(query.params).get('limit')).toBe('150')
+    expect(operationsReads()).toHaveLength(3)
+    expect(companyNameReads()).toEqual([`in.(${COMPANY})`])
+    expect(port.queries).toHaveLength(4)
+    for (const query of operationsReads()) expect(new URLSearchParams(query.params).get('limit')).toBe('150')
   })
   it.each(['customer_sites', 'supplier_switch_requests', 'outbound_requests'])('does not let many A children hide B behind the %s cap', async table => {
     port.parents = [parent(), parent(B)]
@@ -216,8 +223,8 @@ describe('actual selected-customer summary coverage and canonical lifecycle', ()
   })
   it('all three real child queries preserve canonical tenant company and selected customer IDs', async () => {
     await html()
-    expect(port.queries).toHaveLength(3)
-    for (const query of port.queries) {
+    expect(operationsReads()).toHaveLength(3)
+    for (const query of operationsReads()) {
       const params = new URLSearchParams(query.params)
       expect(params.get('company_id')).toBe(`eq.${COMPANY}`)
       expect(params.get('customer_id')).toBe(`in.(${A})`)
@@ -230,7 +237,9 @@ describe('actual selected-customer summary coverage and canonical lifecycle', ()
     port.counts.supplier_switch_requests = '1'
     const markup = await html()
     unknown(markup)
-    for (const query of port.queries) {
+    expect(operationsReads()).toHaveLength(3)
+    expect(companyNameReads()).toEqual([`in.(${COMPANY},${OTHER})`])
+    for (const query of operationsReads()) {
       expect(new URLSearchParams(query.params).get('company_id')).toBe(`in.(${COMPANY},${OTHER})`)
     }
   })

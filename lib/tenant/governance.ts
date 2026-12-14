@@ -93,7 +93,7 @@ export type GovernanceCompany = {
   created_at: string | null
   updated_at: string | null
   activeUsers: number
-  pendingInvites: number
+  pendingInvites: number | 'Ej tillgängligt'
   customers: number
   contractOffers: number
   publishedContractOffers: number
@@ -318,6 +318,19 @@ async function safeCount(table: string, filters: CountFilter[] = []): Promise<nu
   }
 }
 
+async function countPendingCompanyInvitations(companyId: string): Promise<number | 'Ej tillgängligt'> {
+  try {
+    const { tenantSelect } = await import('@/lib/supabase/tenantQuery')
+    const { count, error } = await tenantSelect(companyId, 'company_invitations', 'id', { count: 'exact', head: true })
+      .eq('status', 'pending')
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+
+    return !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : 'Ej tillgängligt'
+  } catch {
+    return 'Ej tillgängligt'
+  }
+}
+
 async function latestTimestamp(table: string, companyId: string, column = 'created_at'): Promise<string | null> {
   try {
     const { data, error } = await supabaseService
@@ -414,10 +427,7 @@ export async function getCompanyGovernanceSummary(company: CompanyRow): Promise<
       { column: 'status', value: 'active' },
       { column: 'user_id', value: systemAccountIdInList(), op: 'not_in' },
     ]),
-    safeCount('company_invitations', [
-      { column: 'company_id', value: companyId },
-      { column: 'status', value: 'pending' },
-    ]),
+    countPendingCompanyInvitations(companyId),
     safeCount('customers', [{ column: 'company_id', value: companyId }]),
     safeCount('contract_offers', [{ column: 'company_id', value: companyId }]),
     safeCount('public_contract_offers', [

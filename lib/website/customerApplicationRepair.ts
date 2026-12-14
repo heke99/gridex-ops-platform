@@ -379,6 +379,7 @@ export async function continueWebsiteCustomerApplication(input: {
   }
 
   const application = appRow as Record<string, unknown>;
+  const applicationNumber = clean(application.application_number);
   const customerId = clean(application.customer_id);
   if (!customerId) {
     return {
@@ -533,6 +534,7 @@ export async function continueWebsiteCustomerApplication(input: {
     source: "customer_application_continuation",
     idempotencyKey: `customer-application-accepted:${input.companyId}:${input.applicationId}`,
     payload: {
+      ...(applicationNumber ? { application_number: applicationNumber, status: "accepted" } : {}),
       application_id: input.applicationId,
       customer_id: customerId,
       customer_number: customerNumber,
@@ -631,7 +633,7 @@ export async function continueWebsiteCustomerApplication(input: {
       workflow_id: clean(workflow.id),
       communication_events: communication.events,
     };
-    await supabaseService
+    const { data: updatedApplication, error: updateError } = await supabaseService
       .from("website_customer_applications")
       .update({
         status: "needs_information",
@@ -640,7 +642,13 @@ export async function continueWebsiteCustomerApplication(input: {
         updated_at: new Date().toISOString(),
       })
       .eq("id", input.applicationId)
-      .eq("company_id", input.companyId);
+      .eq("company_id", input.companyId)
+      .select("id")
+      .maybeSingle();
+    if (updateError) throw updateError;
+    if (updatedApplication?.id !== input.applicationId) {
+      throw new Error("website_application_information_save_unconfirmed");
+    }
     await emitDomainEvent({
       companyId: input.companyId,
       eventType: "customer_application.needs_information",
@@ -649,7 +657,10 @@ export async function continueWebsiteCustomerApplication(input: {
       subjectCustomerId: customerId,
       source: "customer_application_continuation",
       idempotencyKey: `customer-application-needs-poa:${input.companyId}:${input.applicationId}`,
-      payload: result,
+      payload: {
+        ...result,
+        ...(applicationNumber ? { application_number: applicationNumber, status: "needs_customer_information" } : {}),
+      },
     });
     return { status: "needs_review", result };
   }

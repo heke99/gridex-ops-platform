@@ -25,7 +25,7 @@ export class IntegrationWriteIdempotencyError extends Error {
 
 export type IntegrationWriteIdempotencyClaim =
   | { outcome: 'disabled' }
-  | { outcome: 'claimed'; recordId: string }
+  | { outcome: 'claimed'; recordId: string; attemptStartedAt?: string }
   | {
       outcome: 'replay'
       recordId: string
@@ -117,7 +117,10 @@ export async function claimIntegrationWriteIdempotency(input: {
     .maybeSingle()
 
   if (!inserted.error && inserted.data?.id) {
-    return { outcome: 'claimed', recordId: String(inserted.data.id) }
+    const recordId = String(inserted.data.id)
+    return input.resumeStaleProcessingAfterMs === undefined
+      ? { outcome: 'claimed', recordId }
+      : { outcome: 'claimed', recordId, attemptStartedAt: now }
   }
 
   if (databaseCode(inserted.error) !== '23505') {
@@ -185,16 +188,20 @@ export async function claimIntegrationWriteIdempotency(input: {
   // AUD-API-2026-12-02 F4: an attempt that stopped without a stored receipt (for example
   // 503 idempotency_completion_unavailable, which tells the client to retry) would otherwise
   // answer in_progress forever. An opted-in operation takes the stale claim over exactly once.
+  const takeoverTime = Date.now()
   const startedAt = Date.parse(String(existing.data.started_at ?? ''))
   if (
     status === 'processing' &&
     input.resumeStaleProcessingAfterMs !== undefined &&
     Number.isFinite(startedAt) &&
-    Date.now() - startedAt > input.resumeStaleProcessingAfterMs
+    takeoverTime - startedAt > input.resumeStaleProcessingAfterMs
   ) {
+    // A slow initial insert may have waited for the entire lease. Use the
+    // takeover instant, not the timestamp from before that insert.
+    const attemptStartedAt = new Date(takeoverTime).toISOString()
     const resumed = await supabaseService
       .from('integration_api_write_idempotency')
-      .update({ started_at: now, updated_at: now })
+      .update({ started_at: attemptStartedAt, updated_at: attemptStartedAt })
       .eq('id', existing.data.id)
       .eq('company_id', input.companyId)
       .eq('status', 'processing')
@@ -210,7 +217,7 @@ export async function claimIntegrationWriteIdempotency(input: {
         retryable: true,
       })
     }
-    if (resumed.data?.id) return { outcome: 'claimed', recordId: String(resumed.data.id) }
+    if (resumed.data?.id) return { outcome: 'claimed', recordId: String(resumed.data.id), attemptStartedAt }
   }
 
   throw new IntegrationWriteIdempotencyError({
@@ -223,6 +230,7 @@ export async function claimIntegrationWriteIdempotency(input: {
 
 export async function completeIntegrationWriteIdempotency(input: {
   recordId: string | null
+  attemptStartedAt?: string
   companyId: string
   statusCode: number
   responseBody: unknown
@@ -230,7 +238,7 @@ export async function completeIntegrationWriteIdempotency(input: {
   if (!input.recordId) return true
 
   const completedAt = new Date().toISOString()
-  const { data, error } = await supabaseService
+  const update = supabaseService
     .from('integration_api_write_idempotency')
     .update({
       status: 'completed',
@@ -243,8 +251,8 @@ export async function completeIntegrationWriteIdempotency(input: {
     .eq('id', input.recordId)
     .eq('company_id', input.companyId)
     .eq('status', 'processing')
-    .select('id')
-    .maybeSingle()
+  if (input.attemptStartedAt !== undefined) update.eq('started_at', input.attemptStartedAt)
+  const { data, error } = await update.select('id').maybeSingle()
 
   if (error || !data) {
     throw new IntegrationWriteIdempotencyError({
@@ -259,6 +267,7 @@ export async function completeIntegrationWriteIdempotency(input: {
 
 export async function failIntegrationWriteIdempotency(input: {
   recordId: string | null
+  attemptStartedAt?: string
   companyId: string
   errorCode: string
 }): Promise<boolean> {
@@ -266,7 +275,7 @@ export async function failIntegrationWriteIdempotency(input: {
 
   try {
     const completedAt = new Date().toISOString()
-    const { error } = await supabaseService
+    const mutation = supabaseService
       .from('integration_api_write_idempotency')
       .update({
         status: 'failed',
@@ -279,7 +288,10 @@ export async function failIntegrationWriteIdempotency(input: {
       .eq('id', input.recordId)
       .eq('company_id', input.companyId)
       .eq('status', 'processing')
-
+    const { error, data } = input.attemptStartedAt === undefined
+      ? await mutation
+      : await mutation.eq('started_at', input.attemptStartedAt).select('id').maybeSingle()
+    if (!error && input.attemptStartedAt !== undefined) return data?.id === input.recordId
     if (error) {
       console.error('[integration-write-idempotency] failure_state_failed', {
         recordId: input.recordId,
@@ -306,16 +318,21 @@ export async function failIntegrationWriteIdempotency(input: {
  */
 export async function releaseIntegrationWriteIdempotency(input: {
   recordId: string | null
+  attemptStartedAt?: string
   companyId: string
 }): Promise<boolean> {
   if (!input.recordId) return true
   try {
-    const { error } = await supabaseService
+    const mutation = supabaseService
       .from('integration_api_write_idempotency')
       .delete()
       .eq('id', input.recordId)
       .eq('company_id', input.companyId)
       .eq('status', 'processing')
+    const { error, data } = input.attemptStartedAt === undefined
+      ? await mutation
+      : await mutation.eq('started_at', input.attemptStartedAt).select('id').maybeSingle()
+    if (!error && input.attemptStartedAt !== undefined) return data?.id === input.recordId
     if (error) {
       console.error('[integration-write-idempotency] release_failed', {
         recordId: input.recordId,

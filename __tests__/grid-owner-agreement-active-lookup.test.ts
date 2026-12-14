@@ -48,3 +48,24 @@ it('finds current agreements beyond the history limit and includes both date bou
     matches: [{ id: 'current' }, { id: 'open' }],
   })
 })
+
+it.each([
+  ['2026-11-30T23:00:00Z', '2026-11-30', '2026-12-01'],
+  ['2026-06-30T22:00:00Z', '2026-06-30', '2026-07-01'],
+])('switches agreement on Stockholm midnight %s and respects an explicit as-of day', async (instant, previous, next) => {
+  const options = { companyId: 'company', gridOwnerId: 'owner', agreementScope: 'metering' }
+  state.rows = [
+    { id: 'expired', valid_from: null, valid_to: previous },
+    { id: 'current', valid_from: next, valid_to: null },
+  ]
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date(Date.parse(instant) - 1))
+    expect(await findActiveGridOwnerAccessAgreement(options)).toMatchObject({ agreement: { id: 'expired' } })
+    vi.setSystemTime(new Date(instant))
+    expect(await findActiveGridOwnerAccessAgreement(options)).toMatchObject({ agreement: { id: 'current' } })
+    expect(await findActiveGridOwnerAccessAgreement({ ...options, atDate: previous })).toMatchObject({ agreement: { id: 'expired' } })
+  } finally {
+    vi.useRealTimers()
+  }
+})
