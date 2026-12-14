@@ -10,9 +10,16 @@ const customer = '00000000-0000-0000-0000-00000000a001'
 const contract = '00000000-0000-0000-0000-00000000b001'
 const actor = '00000000-0000-0000-0000-00000000d001'
 
-/** The current command exactly as captured in supabase/schema.sql (the body
- * 20261124030200 produced), so the migration's sha256 pin is exercised. */
+/** The predecessor command exactly as captured in supabase/schema.sql 4871ff7a
+ * (the body 20261124030200 produced, before this forward), frozen as a fixture
+ * because the current capture already contains the forward's result. The
+ * migration's sha256 pin over prosrc is exercised against it. */
 function currentCommandDdl() {
+  return fs.readFileSync('__tests__/fixtures/contract-event-command-4871ff7a.sql', 'utf8')
+}
+
+/** The command as captured in the current supabase/schema.sql (after this forward). */
+function capturedCommandDdl() {
   const schema = fs.readFileSync('supabase/schema.sql', 'utf8')
   const start = schema.indexOf('CREATE FUNCTION public.gridex_record_customer_contract_event_v1(')
   const end = schema.indexOf('\n$$;\n', start)
@@ -105,6 +112,25 @@ describe('migration prerequisite pin', () => {
         .rejects.toThrow(/contract_termination_first_notice_wins_prerequisite_changed/)
     } finally {
       await other.close()
+    }
+  })
+
+  it('the fixture is the pinned predecessor and the current capture is the forward result', async () => {
+    const prosrc = async (target: PGlite) => (await target.query<{ sha: string }>(`
+      select encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') as sha from pg_proc p
+      where p.oid='public.gridex_record_customer_contract_event_v1(uuid,uuid,uuid,text,timestamptz,text,jsonb,uuid,timestamptz,text)'::regprocedure`)).rows[0].sha
+    const captured = new PGlite()
+    const predecessor = new PGlite()
+    try {
+      await predecessor.exec(harness)
+      await predecessor.exec(currentCommandDdl())
+      expect(await prosrc(predecessor)).toBe('08854710533b55827b39a692c191c3c61fde8b4342e7d3091392d8ee44aa86ed')
+      await captured.exec(harness)
+      await captured.exec(capturedCommandDdl())
+      expect(await prosrc(captured)).toBe(await prosrc(db))
+    } finally {
+      await captured.close()
+      await predecessor.close()
     }
   })
 
