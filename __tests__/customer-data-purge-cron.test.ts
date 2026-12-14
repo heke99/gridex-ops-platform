@@ -54,9 +54,12 @@ function req(query = '', secret: string | null = 'cron-secret') {
   })
 }
 
+const NONE_OUTSTANDING = { outstanding: 0, exhausted: 0, leased: 0, stalled: 0 }
+
 function defaultRpc(fn: string) {
   if (fn === 'gridex_purge_customer_derived_data_v1') return { data: { mode: 'purge', summary: [] }, error: null }
   if (fn === 'gridex_customer_data_purge_file_queue_v1') return { data: [], error: null }
+  if (fn === 'gridex_customer_data_purge_file_outstanding_v1') return { data: NONE_OUTSTANDING, error: null }
   return { data: null, error: { message: 'unexpected' } }
 }
 
@@ -96,9 +99,14 @@ describe('customer data purge cron route', () => {
     expect(calls).toEqual([
       ['gridex_purge_customer_derived_data_v1', A, false],
       ['gridex_customer_data_purge_file_queue_v1', A, undefined],
+      ['gridex_customer_data_purge_file_outstanding_v1', A, undefined],
       ['gridex_purge_customer_derived_data_v1', B, false],
       ['gridex_customer_data_purge_file_queue_v1', B, undefined],
+      ['gridex_customer_data_purge_file_outstanding_v1', B, undefined],
     ])
+    // The queue and the outstanding count use the same attempt cap, so exhausted rows are counted, not hidden.
+    const capped = rpcMock.mock.calls.filter(([fn]) => fn !== 'gridex_purge_customer_derived_data_v1')
+    expect(capped.every(([, a]) => a.p_max_attempts === 4)).toBe(true)
     const purge = rpcMock.mock.calls[0][1]
     expect(purge.p_actor_user_id).toBe(ACTOR)
     expect(purge.p_categories).toEqual(['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments'])
@@ -173,6 +181,7 @@ describe('customer data purge batch loop', () => {
     const rpc = (async (fn: string, args: Args) => {
       calls.push([fn, args])
       if (fn === 'gridex_customer_data_purge_file_queue_v1') return { data: [], error: null }
+      if (fn === 'gridex_customer_data_purge_file_outstanding_v1') return { data: NONE_OUTSTANDING, error: null }
       const queue = replies[String(args.p_company_id)]
       return queue.shift() ?? batchReply(0, false)
     }) as unknown as Rpc
@@ -190,7 +199,7 @@ describe('customer data purge batch loop', () => {
     expect(purgeCalls().every(([, a]) => a.p_limit === 2 && a.p_company_id === A && a.p_dry_run === false)).toBe(true)
     expect(calls.map(([fn]) => fn)).toEqual([
       'gridex_purge_customer_derived_data_v1', 'gridex_purge_customer_derived_data_v1', 'gridex_purge_customer_derived_data_v1',
-      'gridex_customer_data_purge_file_queue_v1',
+      'gridex_customer_data_purge_file_queue_v1', 'gridex_customer_data_purge_file_outstanding_v1',
     ])
     expect(out[0]).toMatchObject({ ok: true, purge: { batches: 3, complete: true } })
     expect(out[0].purge?.summary).toEqual([
@@ -212,7 +221,7 @@ describe('customer data purge batch loop', () => {
       log: event => events.push(event), batch: { batchLimit: 2, maxBatchesPerCompany: 4 },
     })
     expect(purgeCalls().filter(([, a]) => a.p_company_id === A)).toHaveLength(4)
-    expect(out[0]).toMatchObject({ companyId: A, ok: true, purge: { batches: 4, complete: false, stoppedBy: 'max_batches' } })
+    expect(out[0]).toMatchObject({ companyId: A, ok: false, status: 'work_remaining', purge: { batches: 4, complete: false, stoppedBy: 'max_batches' } })
     expect(out[1]).toMatchObject({ companyId: B, ok: true, purge: { batches: 1, complete: true } })
     expect(events).toContain('purge_batch_limit_reached')
   })
@@ -226,8 +235,8 @@ describe('customer data purge batch loop', () => {
       batch: { batchLimit: 2, maxBatchesPerCompany: 100, timeBudgetMs: 3500, now: () => clock },
     })
     expect(purgeCalls().filter(([, a]) => a.p_company_id === A)).toHaveLength(4)
-    expect(out[0]).toMatchObject({ companyId: A, purge: { complete: false, stoppedBy: 'time_budget' } })
-    expect(out[1]).toEqual({ companyId: B, ok: false, errorCode: 'customer_data_purge_time_budget_exhausted' })
+    expect(out[0]).toMatchObject({ companyId: A, ok: false, status: 'work_remaining', purge: { complete: false, stoppedBy: 'time_budget' } })
+    expect(out[1]).toMatchObject({ companyId: B, ok: false, status: 'work_remaining', errorCode: 'customer_data_purge_time_budget_exhausted' })
     expect(purgeCalls().some(([, a]) => a.p_company_id === B)).toBe(false)
   })
 
@@ -248,7 +257,143 @@ describe('customer data purge batch loop', () => {
       return ++n === 1 ? batchReply(2, true) : { data: null, error: { message: 'customer_data_purge_invalid_arguments' } }
     }) as unknown as Rpc
     const out = await runCustomerDataPurgeForCompanies({ companyIds: [A], actorUserId: ACTOR, dryRun: false, rpc, storage })
-    expect(out).toEqual([{ companyId: A, ok: false, errorCode: 'customer_data_purge_invalid_arguments' }])
+    expect(out).toMatchObject([{ companyId: A, ok: false, errorCode: 'customer_data_purge_invalid_arguments' }])
     expect(calls).not.toContain('gridex_customer_data_purge_file_queue_v1')
+  })
+})
+
+
+describe('scheduled purge operational outcomes', () => {
+  it('reports unavailable file recheck without changing the legitimate data hold result', async () => {
+    const item = { queue_id: 'fixture-queue-id', path_sha256: 'synthetic-hash', bucket: 'fixture', storage_path: 'fixture.pdf', attempts: 0 }
+    rpcMock.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'gridex_customer_data_purge_file_queue_v1') return { data: [item], error: null }
+      if (fn === 'gridex_customer_data_purge_file_claim_v1') {
+        return args.p_company_id === A
+          ? { data: null, error: { message: 'synthetic recheck outage' } }
+          : { data: { decision: 'blocked', reason_codes: ['legal_hold'] }, error: null }
+      }
+      if (fn === 'gridex_customer_data_purge_file_outcome_v1') return { data: { status: 'blocked' }, error: null }
+      return defaultRpc(fn)
+    })
+    const result = await GET(req())
+    expect(result.status).toBe(207)
+    expect(await result.json()).toMatchObject({
+      ok: false, failed_count: 1, incomplete_count: 0, unavailable_check_count: 1,
+      companies: [
+        { companyId: A, ok: false, status: 'check_unavailable', files: { recheckUnavailable: 1, byDecision: { blocked: 1 } } },
+        { companyId: B, ok: true, status: 'complete', files: { recheckUnavailable: 0, byDecision: { blocked: 1 } } },
+      ],
+    })
+    const outcomes = rpcMock.mock.calls.filter(([name]) => name === 'gridex_customer_data_purge_file_outcome_v1')
+    expect(outcomes).toHaveLength(1)
+    expect(outcomes[0][1]).toMatchObject({ p_company_id: B, p_outcome: 'blocked' })
+  })
+
+  it('reports the batch cap to callers while still handling the remaining companies', async () => {
+    rpcMock.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'gridex_purge_customer_derived_data_v1' && args.p_company_id === A) {
+        return { data: { mode: 'execute', summary: [], more_remaining: true }, error: null }
+      }
+      return defaultRpc(fn)
+    })
+    const result = await GET(req())
+    expect(result.status).toBe(207)
+    expect(await result.json()).toMatchObject({
+      ok: false, failed_count: 0, incomplete_count: 1, unavailable_check_count: 0,
+      companies: [
+        { companyId: A, ok: false, status: 'work_remaining', purge: { complete: false, stoppedBy: 'max_batches' } },
+        { companyId: B, ok: true, status: 'complete', purge: { complete: true } },
+      ],
+    })
+  })
+})
+
+// finding: review of #1431. The queue RPC hides rows with attempts >= p_max_attempts and rows
+// leased to another worker; "no failed items in this run" is therefore not proof of completion.
+// The cron asks the database how many file rows are still outstanding for the same company.
+describe('scheduled purge completion requires an empty outstanding count', () => {
+  const storage = { remove: vi.fn(), exists: vi.fn() }
+  type Args = Record<string, unknown>
+  function rpcWith(outstanding: Record<string, unknown> | { error: string }, queue: unknown[] = [], claim?: unknown) {
+    const calls: [string, Args][] = []
+    const rpc = (async (fn: string, args: Args) => {
+      calls.push([fn, args])
+      if (fn === 'gridex_purge_customer_derived_data_v1') return { data: { mode: 'execute', summary: [] }, error: null }
+      if (fn === 'gridex_customer_data_purge_file_queue_v1') return { data: queue, error: null }
+      if (fn === 'gridex_customer_data_purge_file_claim_v1') return { data: claim, error: null }
+      if (fn === 'gridex_customer_data_purge_file_outstanding_v1') {
+        return 'error' in outstanding ? { data: null, error: { message: outstanding.error } } : { data: outstanding, error: null }
+      }
+      return { data: null, error: { message: 'unexpected' } }
+    }) as unknown as Rpc
+    return { rpc, calls }
+  }
+  const runFor = (rpc: Rpc) => runCustomerDataPurgeForCompanies({ companyIds: [A], actorUserId: ACTOR, dryRun: false, rpc, storage })
+
+  it('empty queue but exhausted rows remain: failed (operator attention), never complete', async () => {
+    const { rpc, calls } = rpcWith({ outstanding: 2, exhausted: 2, leased: 0, stalled: 0 })
+    const [out] = await runFor(rpc)
+    expect(out).toMatchObject({ companyId: A, ok: false, status: 'failed',
+      files: { total: 0, outstanding: { total: 2, exhausted: 2, leased: 0, stalled: 0 } } })
+    const count = calls.find(([fn]) => fn === 'gridex_customer_data_purge_file_outstanding_v1')
+    expect(count?.[1]).toEqual({ p_company_id: A, p_max_attempts: 4 })
+  })
+
+  it('a deleting row without a lease (never reclaimable) is failed, not complete', async () => {
+    const { rpc } = rpcWith({ outstanding: 1, exhausted: 0, leased: 0, stalled: 1 })
+    expect((await runFor(rpc))[0]).toMatchObject({ ok: false, status: 'failed' })
+  })
+
+  it('rows leased to another worker: work_remaining', async () => {
+    const { rpc } = rpcWith({ outstanding: 1, exhausted: 0, leased: 1, stalled: 0 })
+    expect((await runFor(rpc))[0]).toMatchObject({ ok: false, status: 'work_remaining', files: { outstanding: { leased: 1 } } })
+  })
+
+  it('a claim refused as claimed_by_other_worker is in-flight work, not an ordinary block', async () => {
+    const item = { queue_id: 'q-1', path_sha256: 'synthetic-hash', bucket: 'fixture', storage_path: 'fixture.pdf', attempts: 0 }
+    const { rpc, calls } = rpcWith({ outstanding: 0, exhausted: 0, leased: 0, stalled: 0 }, [item],
+      { decision: 'blocked', reason_codes: ['claimed_by_other_worker'] })
+    const [out] = await runFor(rpc)
+    expect(out).toMatchObject({ ok: false, status: 'work_remaining', files: { claimedByOtherWorker: 1 } })
+    expect(calls.some(([fn]) => fn === 'gridex_customer_data_purge_file_outcome_v1')).toBe(false)
+  })
+
+  it('pending rows the run did not finish (count > 0, nothing exhausted or leased): work_remaining', async () => {
+    const { rpc } = rpcWith({ outstanding: 3, exhausted: 0, leased: 0, stalled: 0 })
+    expect((await runFor(rpc))[0]).toMatchObject({ ok: false, status: 'work_remaining' })
+  })
+
+  it('complete only when the outstanding count is zero', async () => {
+    const { rpc } = rpcWith({ outstanding: 0, exhausted: 0, leased: 0, stalled: 0 })
+    expect((await runFor(rpc))[0]).toMatchObject({ ok: true, status: 'complete', files: { outstanding: { total: 0 } } })
+  })
+
+  it('fails closed when the outstanding count is unavailable or malformed', async () => {
+    const unavailable = await runFor(rpcWith({ error: 'synthetic outage' }).rpc)
+    expect(unavailable[0]).toMatchObject({ ok: false, status: 'failed', errorCode: 'customer_data_purge_outstanding_unavailable' })
+    const malformed = await runFor(rpcWith({ outstanding: 'x' }).rpc)
+    expect(malformed[0]).toMatchObject({ ok: false, status: 'failed', errorCode: 'customer_data_purge_outstanding_unavailable' })
+  })
+
+  it('route: exhausted rows yield 207 and a failed company is not also counted as incomplete', async () => {
+    rpcMock.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'gridex_purge_customer_derived_data_v1' && args.p_company_id === A) {
+        return { data: { mode: 'execute', summary: [], more_remaining: true }, error: null }
+      }
+      if (fn === 'gridex_customer_data_purge_file_outstanding_v1' && args.p_company_id === A) {
+        return { data: { outstanding: 1, exhausted: 1, leased: 0, stalled: 0 }, error: null }
+      }
+      return defaultRpc(fn)
+    })
+    const result = await GET(req())
+    expect(result.status).toBe(207)
+    expect(await result.json()).toMatchObject({
+      ok: false, failed_count: 1, incomplete_count: 0,
+      companies: [
+        { companyId: A, ok: false, status: 'failed', purge: { complete: false } },
+        { companyId: B, ok: true, status: 'complete' },
+      ],
+    })
   })
 })

@@ -159,6 +159,11 @@ READER_SCOPE_BY_SCHEMA = {
     # reader scope.
     '4871ff7aca4a210d1a36e816e0399becef5c289e6bf50ed5d27cd971701e72cd':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Genuine CI capture d5758588 (PR #1462 head e8497ab11, run 49173510716) = 4871ff7a plus the customer purge
+    # outstanding-count function (20261214800000) and the contract termination first-notice-wins forward
+    # (20261215200000); computed from this capture: same reader scope.
+    'd575858829cf3fb024e0f0a0b493d88a39b9e6d0df615d8415e523b1e54ad504':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

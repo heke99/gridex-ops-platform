@@ -46,6 +46,11 @@ export type FileDeletionJobOptions = {
   leaseSeconds?: number
 }
 
+// Högsta antal försök per köat objekt. Kön (gridex_customer_data_purge_file_queue_v1)
+// döljer rader som nått taket; samma tak skickas till räkningen av kvarvarande
+// rader (gridex_customer_data_purge_file_outstanding_v1) så att de syns där.
+export const CUSTOMER_DATA_FILE_MAX_ATTEMPTS = 4
+
 export function isTransientStorageError(error: StorageError | null | undefined) {
   if (!error) return false
   if (error.status === undefined) return true // network/timeout without HTTP status
@@ -75,7 +80,7 @@ async function withRetry<T extends { error: StorageError | null }>(
 export async function runCustomerDataFileDeletionJob(options: FileDeletionJobOptions): Promise<FileDeletionResult[]> {
   const { companyId, actorUserId, dryRun, rpc, storage } = options
   const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
-  const maxAttempts = options.maxAttempts ?? 4
+  const maxAttempts = options.maxAttempts ?? CUSTOMER_DATA_FILE_MAX_ATTEMPTS
   const baseDelayMs = options.baseDelayMs ?? 500
   const leaseSeconds = options.leaseSeconds ?? 60
   const results: FileDeletionResult[] = []

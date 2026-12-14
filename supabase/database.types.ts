@@ -109080,6 +109080,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_customer_data_purge_file_outstanding_v1: {
+        Args: { p_company_id: string; p_max_attempts: number }
+        Returns: Json
+      }
       gridex_customer_data_purge_file_queue_v1: {
         Args: { p_company_id: string; p_max_attempts: number }
         Returns: {

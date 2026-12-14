@@ -87804,6 +87804,33 @@ END
 $_$;
 
 --
+-- Name: gridex_customer_data_purge_file_outstanding_v1(uuid, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_customer_data_purge_file_outstanding_v1(p_company_id uuid, p_max_attempts integer) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE cap integer; result jsonb;
+BEGIN
+  IF p_company_id IS NULL OR p_max_attempts IS NULL THEN
+    RAISE EXCEPTION 'customer_data_purge_invalid_arguments' USING ERRCODE = '22023';
+  END IF;
+  cap := greatest(p_max_attempts, 1);
+  SELECT jsonb_build_object(
+    'outstanding', count(*),
+    'exhausted', count(*) FILTER (WHERE q.attempts >= cap),
+    'leased', count(*) FILTER (WHERE q.attempts < cap AND q.status = 'deleting' AND q.lease_expires_at > now()),
+    'stalled', count(*) FILTER (WHERE q.attempts < cap AND q.status = 'deleting' AND q.lease_expires_at IS NULL))
+  INTO result
+  FROM public.customer_data_purge_storage_queue q
+  WHERE q.company_id = p_company_id
+    AND q.status IN ('pending', 'failed', 'deleting');
+  RETURN result;
+END
+$$;
+
+--
 -- Name: gridex_customer_data_purge_file_queue_v1(uuid, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -102428,6 +102455,38 @@ begin
 
   raise exception 'Only platform superadmins can change a company''s white-label platform' using errcode = '42501';
 end;
+$$;
+
+--
+-- Name: gridex_guard_customer_contract_termination_notice_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_guard_customer_contract_termination_notice_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_catalog', 'pg_temp'
+    AS $$
+begin
+  if old.termination_notice_date is not null
+     and new.termination_notice_date is distinct from old.termination_notice_date
+     and coalesce(current_setting('gridex.contract_event_writer', true), '') <> 'on' then
+    raise exception using
+      errcode = '23514',
+      message = 'termination_notice_already_recorded';
+  end if;
+  -- First direct setting: same start/signing check as the command. When start
+  -- and signing are both unknown the comparison is null and it is allowed.
+  if old.termination_notice_date is null
+     and new.termination_notice_date is not null
+     and coalesce(current_setting('gridex.contract_event_writer', true), '') <> 'on'
+     and (new.termination_notice_date < coalesce(new.actual_start_date, new.starts_at)
+       or new.termination_notice_date
+         < (new.signed_at at time zone 'Europe/Stockholm')::date) then
+    raise exception using
+      errcode = '23514',
+      message = 'termination_notice_before_contract_start';
+  end if;
+  return new;
+end
 $$;
 
 --
@@ -125794,6 +125853,12 @@ declare
   v_new_status text;
   v_domain_event_id uuid;
   v_notice_receipt jsonb;
+  v_notice_date date := (p_happened_at at time zone 'Europe/Stockholm')::date;
+  v_notice_override boolean := false;
+  v_notice_override_reason text;
+  v_notice_audit jsonb;
+  v_previous_notice_date date;
+  v_previous_ended_at timestamptz;
   v_idempotency_key text := coalesce(
     nullif(btrim(p_idempotency_key), ''),
     encode(digest(
@@ -125863,6 +125928,65 @@ begin
       'existing', true
     ) || case when v_notice_receipt is null then '{}'::jsonb
       else jsonb_build_object('terminationNotice',v_notice_receipt) end;
+  end if;
+
+  if p_event_type in ('termination_notice_received', 'terminated', 'cancelled') then
+    v_notice_override := coalesce(p_metadata->>'override', '') = 'true';
+    v_notice_override_reason := nullif(btrim(coalesce(p_metadata->>'override_reason', '')), '');
+    if v_notice_override and v_notice_override_reason is null then
+      raise exception using
+        errcode = '22023',
+        message = 'termination_notice_override_reason_required';
+    end if;
+  end if;
+  if p_event_type = 'termination_notice_received' then
+    if v_notice_date < coalesce(v_contract.actual_start_date, v_contract.starts_at)
+       or v_notice_date < (v_contract.signed_at at time zone 'Europe/Stockholm')::date then
+      raise exception using
+        errcode = '23514',
+        message = 'termination_notice_before_contract_start';
+    end if;
+    if v_notice_override
+       and v_contract.termination_notice_date is distinct from v_notice_date
+       and v_contract.ended_at is not null
+       and v_contract.status not in ('terminated', 'cancelled', 'expired')
+       and p_derived_ends_at is null then
+      -- Never keep an end derived from the replaced notice date. A final
+      -- contract keeps its actual end (20261124030200) and needs none.
+      raise exception using
+        errcode = '22023',
+        message = 'termination_notice_override_ends_at_required';
+    end if;
+    if v_contract.termination_notice_date is not null and not v_notice_override then
+      if v_contract.termination_notice_date <> v_notice_date then
+        raise exception using
+          errcode = '23514',
+          message = 'termination_notice_already_recorded';
+      end if;
+      select *
+      into v_event
+      from public.customer_contract_events event
+      where event.company_id = p_company_id
+        and event.customer_contract_id = p_customer_contract_id
+        and event.customer_id = p_customer_id
+        and event.event_type = 'termination_notice_received'
+        and (event.happened_at at time zone 'Europe/Stockholm')::date = v_notice_date
+      order by event.created_at
+      limit 1;
+      if found then
+        select jsonb_build_object('noticeReceivedOn', receipt.notice_received_on, 'plannedContractEndOn', receipt.planned_contract_end_on)
+          into v_notice_receipt
+        from gridex_contract_notice_receipts.receipts receipt
+        where receipt.event_id=v_event.id and receipt.company_id=p_company_id
+          and receipt.customer_id=p_customer_id and receipt.contract_id=p_customer_contract_id;
+        return jsonb_build_object(
+          'event', to_jsonb(v_event),
+          'contract_status', v_contract.status,
+          'existing', true
+        ) || case when v_notice_receipt is null then '{}'::jsonb
+          else jsonb_build_object('terminationNotice',v_notice_receipt) end;
+      end if;
+    end if;
   end if;
 
   v_previous_status := v_contract.status;
@@ -125935,6 +126059,9 @@ begin
       when p_event_type = 'terminated' then 'terminated'
       else 'cancelled'
     end;
+    v_previous_notice_date := v_contract.termination_notice_date;
+    v_previous_ended_at := v_contract.ended_at;
+    perform set_config('gridex.contract_event_writer', 'on', true);
     update public.customer_contracts
     set status = v_new_status,
         ended_at = coalesce(
@@ -125943,10 +126070,20 @@ begin
           p_happened_at,
           ended_at
         ),
-        termination_notice_date = coalesce(
-          nullif(p_metadata->>'termination_notice_date', '')::timestamptz,
-          termination_notice_date
-        ),
+        -- Lifecycle close, supply end and archive pass today's date; a
+        -- recorded notice is kept silently unless explicitly overridden.
+        termination_notice_date = case
+          when v_notice_override then coalesce(
+            (nullif(p_metadata->>'termination_notice_date', '')::timestamptz
+              at time zone 'Europe/Stockholm')::date,
+            termination_notice_date
+          )
+          else coalesce(
+            termination_notice_date,
+            (nullif(p_metadata->>'termination_notice_date', '')::timestamptz
+              at time zone 'Europe/Stockholm')::date
+          )
+        end,
         termination_reason = coalesce(
           nullif(p_metadata->>'termination_reason', ''),
           termination_reason
@@ -125972,16 +126109,44 @@ begin
         updated_by = p_actor_user_id,
         updated_at = now()
     where id = p_customer_contract_id
-      and company_id = p_company_id;
+      and company_id = p_company_id
+    returning termination_notice_date, ended_at
+    into v_contract.termination_notice_date, v_contract.ended_at;
+    perform set_config('gridex.contract_event_writer', '', true);
+    if v_notice_override
+       and v_contract.termination_notice_date is distinct from v_previous_notice_date then
+      v_notice_audit := jsonb_build_object(
+        'reason', v_notice_override_reason,
+        'previous_termination_notice_date', v_previous_notice_date,
+        'previous_ended_at', v_previous_ended_at,
+        'new_termination_notice_date', v_contract.termination_notice_date,
+        'new_ended_at', v_contract.ended_at
+      );
+    end if;
   elsif p_event_type = 'termination_notice_received' then
+    v_previous_notice_date := v_contract.termination_notice_date;
+    v_previous_ended_at := v_contract.ended_at;
+    perform set_config('gridex.contract_event_writer', 'on', true);
     update public.customer_contracts
-    set termination_notice_date = (p_happened_at at time zone 'Europe/Stockholm')::date,
+    set termination_notice_date = v_notice_date,
         ended_at = case when v_contract.status in ('terminated', 'cancelled', 'expired')
           then ended_at else coalesce(p_derived_ends_at, ended_at) end,
         updated_by = p_actor_user_id,
         updated_at = now()
     where id = p_customer_contract_id
-      and company_id = p_company_id;
+      and company_id = p_company_id
+    returning termination_notice_date, ended_at
+    into v_contract.termination_notice_date, v_contract.ended_at;
+    perform set_config('gridex.contract_event_writer', '', true);
+    if v_notice_override then
+      v_notice_audit := jsonb_build_object(
+        'reason', v_notice_override_reason,
+        'previous_termination_notice_date', v_previous_notice_date,
+        'previous_ended_at', v_previous_ended_at,
+        'new_termination_notice_date', v_contract.termination_notice_date,
+        'new_ended_at', v_contract.ended_at
+      );
+    end if;
   end if;
 
   insert into public.customer_contract_events(
@@ -126001,7 +126166,11 @@ begin
     p_happened_at,
     p_note,
     coalesce(p_metadata, '{}'::jsonb)
-      || jsonb_build_object('idempotency_key', v_idempotency_key),
+      || jsonb_build_object('idempotency_key', v_idempotency_key)
+      || case
+        when v_notice_audit is null then '{}'::jsonb
+        else jsonb_build_object('termination_notice_override', v_notice_audit)
+      end,
     p_actor_user_id
   )
   returning * into v_event;
@@ -126046,7 +126215,10 @@ begin
       'event_type', p_event_type,
       'previous_status', v_previous_status,
       'new_status', v_new_status
-    )
+    ) || case
+      when v_notice_audit is null then '{}'::jsonb
+      else jsonb_build_object('termination_notice_override', v_notice_audit)
+    end
   )
   on conflict do nothing
   returning id into v_domain_event_id;
@@ -126084,7 +126256,7 @@ $$;
 -- Name: FUNCTION gridex_record_customer_contract_event_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_event_type text, p_happened_at timestamp with time zone, p_note text, p_metadata jsonb, p_actor_user_id uuid, p_derived_ends_at timestamp with time zone, p_idempotency_key text); Type: COMMENT; Schema: public; Owner: -
 --
 
-COMMENT ON FUNCTION public.gridex_record_customer_contract_event_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_event_type text, p_happened_at timestamp with time zone, p_note text, p_metadata jsonb, p_actor_user_id uuid, p_derived_ends_at timestamp with time zone, p_idempotency_key text) IS 'Atomic, tenant-scoped customer-contract event command. Signed events require pre-existing canonical evidence; activation is reserved for the supply activation graph.';
+COMMENT ON FUNCTION public.gridex_record_customer_contract_event_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_event_type text, p_happened_at timestamp with time zone, p_note text, p_metadata jsonb, p_actor_user_id uuid, p_derived_ends_at timestamp with time zone, p_idempotency_key text) IS 'Atomic, tenant-scoped customer-contract event command. Signed events require pre-existing canonical evidence; activation is reserved for the supply activation graph. Termination notices: first valid receipt wins, corrections require an audited override with reason, receipts before contract start or signing are rejected.';
 
 --
 -- Name: gridex_record_customer_erasure_instruction_v1(uuid, uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
@@ -205741,6 +205913,12 @@ CREATE TRIGGER customer_contracts_signed_operation_v1 AFTER INSERT OR UPDATE ON 
 CREATE TRIGGER customer_contracts_state_machine_v1 BEFORE INSERT OR UPDATE OF status ON public.customer_contracts FOR EACH ROW EXECUTE FUNCTION public.gridex_enforce_customer_contract_state_v1();
 
 --
+-- Name: customer_contracts customer_contracts_termination_notice_first_wins; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER customer_contracts_termination_notice_first_wins BEFORE UPDATE OF termination_notice_date ON public.customer_contracts FOR EACH ROW EXECUTE FUNCTION public.gridex_guard_customer_contract_termination_notice_v1();
+
+--
 -- Name: customer_erasure_cases customer_erasure_four_eyes_flag_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -262737,6 +262915,13 @@ REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_file_outcome_v1(p_compa
 GRANT ALL ON FUNCTION public.gridex_customer_data_purge_file_outcome_v1(p_company_id uuid, p_actor_user_id uuid, p_queue_id uuid, p_outcome text, p_error_code text) TO service_role;
 
 --
+-- Name: FUNCTION gridex_customer_data_purge_file_outstanding_v1(p_company_id uuid, p_max_attempts integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_customer_data_purge_file_outstanding_v1(p_company_id uuid, p_max_attempts integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_customer_data_purge_file_outstanding_v1(p_company_id uuid, p_max_attempts integer) TO service_role;
+
+--
 -- Name: FUNCTION gridex_customer_data_purge_file_queue_v1(p_company_id uuid, p_max_attempts integer); Type: ACL; Schema: public; Owner: -
 --
 
@@ -264415,6 +264600,13 @@ REVOKE ALL ON FUNCTION public.gridex_guard_company_hard_delete_v1() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION public.gridex_guard_company_white_label_platform() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_guard_company_white_label_platform() TO service_role;
+
+--
+-- Name: FUNCTION gridex_guard_customer_contract_termination_notice_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_guard_customer_contract_termination_notice_v1() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_guard_customer_contract_termination_notice_v1() TO service_role;
 
 --
 -- Name: FUNCTION gridex_guard_customer_hard_delete_v1(); Type: ACL; Schema: public; Owner: -

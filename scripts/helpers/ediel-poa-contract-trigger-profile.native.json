@@ -299,6 +299,13 @@
       "bodyMD5": "0e284faf5a5227464e544a22001f62a1"
     },
     {
+      "name": "customer_contracts_termination_notice_first_wins",
+      "ddl": "CREATE TRIGGER customer_contracts_termination_notice_first_wins BEFORE UPDATE OF termination_notice_date ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_guard_customer_contract_termination_notice_v1()",
+      "enabled": "O",
+      "function": "public.gridex_guard_customer_contract_termination_notice_v1()",
+      "bodyMD5": "d46b770930635d54edf5bbe7b13f3cea"
+    },
+    {
       "name": "e035_process_after_write",
       "ddl": "CREATE TRIGGER e035_process_after_write AFTER INSERT OR UPDATE ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_correction_process.capture_v1()",
       "enabled": "A",
