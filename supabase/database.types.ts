@@ -107756,6 +107756,25 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_avtalslank_preparation_v1: {
+        Args: {
+          p_actor_id: string
+          p_company_id: string
+          p_contract_id: string
+          p_contract_sha256: string
+          p_customer_id: string
+          p_intent_sha256: string
+          p_lease_id?: string
+          p_legal_bundle_id: string
+          p_poa_sha256: string
+          p_price_snapshot_id: string
+          p_provider_org: string
+          p_publication_id: string
+          p_result?: Json
+          p_revision: string
+        }
+        Returns: Json
+      }
       gridex_backfill_contract_lifecycle: {
         Args: { p_company_id?: string }
         Returns: Json

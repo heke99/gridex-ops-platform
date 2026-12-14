@@ -5,7 +5,7 @@ import { redirect, unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { reprocessInvoiceProviderEventsForOperator } from '@/lib/billing/providerEventProcessor'
-import { resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway/auth'
+import { CapwayConnectionChangedError, resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway/auth'
 import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
@@ -97,130 +97,95 @@ export async function testCapwayConnectionAction(): Promise<void> {
   const { context, companyId } = await requireScopedBillingCompany()
   const testedAt = new Date().toISOString()
   const environment = await selectedEnvironment(companyId)
+  const endpoint = '/v1/Invoices/Ping'
+  const { data: existing, error: loadError } = await supabaseService
+    .from('billing_provider_connections')
+    .select('id,status,updated_at,readiness_issues')
+    .eq('company_id', companyId)
+    .eq('provider', 'capway_aptic')
+    .eq('environment', environment)
+    .maybeSingle()
 
+  let result: { ok: true; authMode: string; response: Record<string, unknown> } | { ok: false; error: string }
   try {
+    if (loadError) throw loadError
+    if (!existing) throw new Error('Capway-koppling saknas. Välj Capway som fakturaleverantör först.')
     const config = await resolveCapwayConnectionConfig({
       companyId,
       environment,
       allowIncompleteStatus: true,
+      expectedConnection: { id: existing.id, status: existing.status, updatedAt: existing.updated_at },
     })
-    const client = new CapwayApticClient(config)
-    const ping = await client.ping()
+    const response = await new CapwayApticClient(config).ping()
+    result = { ok: true, authMode: config.authMode, response }
+  } catch (error) {
+    unstable_rethrow(error)
+    if (error instanceof CapwayConnectionChangedError) {
+      revalidatePath('/admin/billing/integrations')
+      return
+    }
+    result = { ok: false, error: safeProviderError(error) }
+  }
 
-    const { data: existing, error: loadError } = await supabaseService
-      .from('billing_provider_connections')
-      .select('id,readiness_issues')
-      .eq('company_id', companyId)
-      .eq('provider', 'capway_aptic')
-      .eq('environment', environment)
-      .maybeSingle()
-    if (loadError) throw loadError
-    if (!existing) throw new Error('Capway-koppling saknas. Välj Capway som fakturaleverantör först.')
-
-    const remainingIssues = Array.isArray(existing.readiness_issues)
-      ? existing.readiness_issues.filter((item) => {
-          if (!item || typeof item !== 'object' || Array.isArray(item)) return true
-          return String((item as Record<string, unknown>).code ?? '') !== 'connection_test_required'
-        })
-      : []
-
-    const { error: updateError } = await supabaseService
+  if (existing) {
+    const issues = (Array.isArray(existing.readiness_issues) ? existing.readiness_issues : []).filter(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return true
+      if (item.code === 'connection_test_failed') return false
+      return !result.ok || item.code !== 'connection_test_required'
+    })
+    if (!result.ok) issues.push({
+      code: 'connection_test_failed',
+      message: 'OAuth/API-auth eller Aptic Ping kunde inte verifieras.',
+    })
+    const status = existing.status === 'paused' || existing.status === 'disabled'
+      ? existing.status
+      : result.ok ? 'ready' : 'incomplete'
+    const revision = new Date(Math.max(Date.now(), Date.parse(existing.updated_at) + 1)).toISOString()
+    const { data: updated, error: writeError } = await supabaseService
       .from('billing_provider_connections')
       .update({
-        status: 'ready',
-        readiness_issues: remainingIssues,
+        status,
+        readiness_issues: issues,
         last_tested_at: testedAt,
         last_test_result: {
-          ok: true,
+          ok: result.ok,
           environment,
-          auth_mode: config.authMode,
-          endpoint: '/v1/Invoices/Ping',
-          response: ping,
+          endpoint,
+          ...(result.ok ? { auth_mode: result.authMode, response: result.response } : { error: result.error }),
           tested_at: testedAt,
           billing_activation_allowed: false,
         },
         updated_by: context.userId,
-        updated_at: testedAt,
+        updated_at: revision,
       })
       .eq('id', existing.id)
       .eq('company_id', companyId)
-    if (updateError) throw updateError
-
-    await logAdminActionAndUsage({
-      companyId,
-      actorUserId: context.userId,
-      entityType: 'billing_provider_connection',
-      entityId: existing.id,
-      action: 'capway_test_connection_succeeded',
-      label: 'Capway/Aptic testanslutning verifierad',
-      newValues: {
-        environment,
-        endpoint: '/v1/Invoices/Ping',
-        authMode: config.authMode,
-        billingActivationAllowed: false,
-      },
-      source: 'billing_integrations',
-    }).catch(() => undefined)
-  } catch (error) {
-    unstable_rethrow(error)
-    const message = safeProviderError(error)
-    const { data: existing } = await supabaseService
-      .from('billing_provider_connections')
-      .select('id,readiness_issues')
-      .eq('company_id', companyId)
       .eq('provider', 'capway_aptic')
       .eq('environment', environment)
+      .eq('status', existing.status)
+      .eq('updated_at', existing.updated_at)
+      .select('id')
       .maybeSingle()
 
-    if (existing?.id) {
-      const priorIssues = Array.isArray(existing.readiness_issues)
-        ? existing.readiness_issues.filter((item) => {
-            if (!item || typeof item !== 'object' || Array.isArray(item)) return true
-            return String((item as Record<string, unknown>).code ?? '') !== 'connection_test_failed'
-          })
-        : []
-      await supabaseService
-        .from('billing_provider_connections')
-        .update({
-          status: 'incomplete',
-          readiness_issues: [
-            ...priorIssues,
-            {
-              code: 'connection_test_failed',
-              message: 'OAuth/API-auth eller Aptic Ping kunde inte verifieras.',
-            },
-          ],
-          last_tested_at: testedAt,
-          last_test_result: {
-            ok: false,
-            environment,
-            endpoint: '/v1/Invoices/Ping',
-            error: message,
-            tested_at: testedAt,
-            billing_activation_allowed: false,
-          },
-          updated_by: context.userId,
-          updated_at: testedAt,
-        })
-        .eq('id', existing.id)
-        .eq('company_id', companyId)
+    if (writeError) throw writeError
+    if (!updated) {
+      revalidatePath('/admin/billing/integrations')
+      return
     }
-
-    await logAdminActionAndUsage({
-      companyId,
-      actorUserId: context.userId,
-      entityType: 'billing_provider_connection',
-      entityId: existing?.id ?? companyId,
-      action: 'capway_test_connection_failed',
-      label: 'Capway/Aptic testanslutning misslyckades',
-      newValues: { environment, error: message },
-      source: 'billing_integrations',
-    }).catch(() => undefined)
-
-    revalidatePath('/admin/billing/integrations')
-    return
   }
 
+  await logAdminActionAndUsage({
+    companyId,
+    actorUserId: context.userId,
+    entityType: 'billing_provider_connection',
+    entityId: existing?.id ?? companyId,
+    action: result.ok ? 'capway_test_connection_succeeded' : 'capway_test_connection_failed',
+    label: result.ok ? 'Capway/Aptic testanslutning verifierad' : 'Capway/Aptic testanslutning misslyckades',
+    newValues: result.ok
+      ? { environment, endpoint, authMode: result.authMode, billingActivationAllowed: false }
+      : { environment, error: result.error },
+    source: 'billing_integrations',
+  }).catch(() => undefined)
   revalidatePath('/admin/billing/integrations')
 }
 

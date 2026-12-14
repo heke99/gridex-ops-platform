@@ -49,6 +49,95 @@ function isAlreadyExistsError(error: { message?: string; statusCode?: string | n
   );
 }
 
+async function readVerifiedDocumentBytes(bucket: string, objectName: string, documentSha256: string): Promise<Buffer> {
+  const { data, error } = await supabaseService.storage.from(bucket).download(objectName);
+  if (error || !data) {
+    throw error ?? new Error("customer_contract_document_download_failed");
+  }
+  const buffer = Buffer.from(await data.arrayBuffer());
+  if (createHash("sha256").update(buffer).digest("hex") !== documentSha256) {
+    throw new Error("customer_contract_document_hash_mismatch");
+  }
+  return buffer;
+}
+
+type ArchiveIdentity = { companyId: string; contractId: string; documentSha256: string };
+
+async function readArchiveMetadata(input: ArchiveIdentity): Promise<CustomerContractDocumentRow | null> {
+  const { data, error } = await supabaseService.from("customer_contract_documents").select("*")
+    .eq("company_id", input.companyId).eq("customer_contract_id", input.contractId)
+    .eq("document_type", "signed_contract_pdf").eq("document_sha256", input.documentSha256).maybeSingle();
+  if (error) throw error;
+  return data as CustomerContractDocumentRow | null;
+}
+
+function matchesArchive(document: CustomerContractDocumentRow, input: ArchiveIdentity, storagePath: string): boolean {
+  return document.company_id === input.companyId && document.customer_contract_id === input.contractId
+    && document.document_type === "signed_contract_pdf" && document.document_sha256 === input.documentSha256
+    && document.storage_bucket === CUSTOMER_CONTRACT_DOCUMENT_BUCKET && document.storage_path === storagePath;
+}
+
+function isArchiveMetadataConflict(error: { code?: string; message?: string }): boolean {
+  return error.code === "23505" && [
+    "customer_contract_documents_customer_contract_id_document_t_key",
+    "customer_contract_documents_storage_uidx",
+  ].some(constraint => (error.message ?? "").includes(`"${constraint}"`));
+}
+
+function requireArchiveDocumentAvailable(document: CustomerContractDocumentRow): Promise<void> {
+  return requireCustomerRecordAvailable({ companyId: document.company_id, retentionClass: 'contract_signed_pdf_bytes', targetId: document.id });
+}
+
+async function completeArchiveMetadata(document: CustomerContractDocumentRow, storagePath: string): Promise<CustomerContractDocumentRow> {
+  const attachStorage = document.storage_path === null;
+  const checkedAt = new Date().toISOString();
+  let update = supabaseService.from("customer_contract_documents")
+    .update({
+      ...(attachStorage ? { storage_bucket: CUSTOMER_CONTRACT_DOCUMENT_BUCKET, storage_path: storagePath } : {}),
+      ...(document.archived_at === null ? { archived_at: checkedAt } : {}),
+      ...(document.verified_at === null ? { verified_at: checkedAt } : {}),
+    })
+    .eq("id", document.id).eq("company_id", document.company_id)
+    .eq("customer_contract_id", document.customer_contract_id).eq("document_type", "signed_contract_pdf")
+    .eq("document_sha256", document.document_sha256).eq("mime_type", document.mime_type);
+  update = attachStorage ? update.is("storage_path", null) : update.eq("storage_path", storagePath);
+  update = document.storage_bucket === null ? update.is("storage_bucket", null) : update.eq("storage_bucket", document.storage_bucket);
+  update = document.archived_at === null ? update.is("archived_at", null) : update.eq("archived_at", document.archived_at);
+  update = document.verified_at === null ? update.is("verified_at", null) : update.eq("verified_at", document.verified_at);
+
+  const { data, error } = await update.select("*").maybeSingle();
+  if (error) throw error;
+  if (data) {
+    const updated = data as CustomerContractDocumentRow;
+    await requireArchiveDocumentAvailable(updated);
+    return updated;
+  }
+
+  const identity = { companyId: document.company_id, contractId: document.customer_contract_id, documentSha256: document.document_sha256 };
+  const winner = await readArchiveMetadata(identity);
+  if (!winner || !matchesArchive(winner, identity, storagePath) || winner.id !== document.id
+    || winner.mime_type !== document.mime_type || !winner.archived_at || !winner.verified_at) {
+    throw new Error("customer_contract_document_verification_changed");
+  }
+  if (attachStorage) return verifyExistingArchive(winner, storagePath);
+  await requireArchiveDocumentAvailable(winner);
+  return winner;
+}
+
+async function verifyExistingArchive(document: CustomerContractDocumentRow, storagePath: string): Promise<CustomerContractDocumentRow> {
+  const complete = Boolean(document.archived_at && document.verified_at);
+  if (complete) await requireArchiveDocumentAvailable(document);
+  await readVerifiedDocumentBytes(CUSTOMER_CONTRACT_DOCUMENT_BUCKET, storagePath, document.document_sha256);
+  if (complete) {
+    await requireArchiveDocumentAvailable(document);
+    return document;
+  }
+
+  // The document-level retention check requires both marks; incomplete rows use the enclosing contract gate.
+  await requireContractRecordsAvailable({ companyId: document.company_id, contractId: document.customer_contract_id });
+  return completeArchiveMetadata(document, storagePath);
+}
+
 export async function archiveSignedCustomerContractPdf(input: {
   companyId: string;
   customerContractId: string;
@@ -58,45 +147,47 @@ export async function archiveSignedCustomerContractPdf(input: {
   generatedAt?: string;
   generationSnapshot: Record<string, unknown>;
 }): Promise<CustomerContractDocumentRow> {
-  await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.customerContractId });
+  const contractScope = { companyId: input.companyId, contractId: input.customerContractId };
+  await requireContractRecordsAvailable(contractScope);
   const mimeType = input.mimeType ?? "application/pdf";
   const generatedAt = input.generatedAt ?? new Date().toISOString();
-  const documentSha256 =
-    input.documentSha256 ??
-    createHash("sha256").update(input.pdfBuffer).digest("hex");
+  const documentSha256 = createHash("sha256").update(input.pdfBuffer).digest("hex");
+  if (input.documentSha256 != null && input.documentSha256 !== documentSha256) {
+    throw new Error("customer_contract_document_hash_mismatch");
+  }
   const storagePath = signedContractPath({
     companyId: input.companyId,
     customerContractId: input.customerContractId,
     documentSha256,
   });
 
-  const { data: existing, error: existingError } = await supabaseService
-    .from("customer_contract_documents")
-    .select("*")
-    .eq("company_id", input.companyId)
-    .eq("customer_contract_id", input.customerContractId)
-    .eq("document_type", "signed_contract_pdf")
-    .eq("document_sha256", documentSha256)
-    .maybeSingle();
-  if (existingError) throw existingError;
-
-  if (
-    existing?.storage_bucket === CUSTOMER_CONTRACT_DOCUMENT_BUCKET &&
-    existing.storage_path === storagePath
-  ) {
-    return existing as CustomerContractDocumentRow;
+  const identity = { ...contractScope, documentSha256 };
+  const existing = await readArchiveMetadata(identity);
+  if (existing && existing.mime_type !== "application/pdf") {
+    throw new Error("customer_contract_document_binding_conflict");
+  }
+  if (existing && matchesArchive(existing, identity, storagePath)) {
+    return verifyExistingArchive(existing, storagePath);
+  }
+  if (existing && existing.storage_path !== null) {
+    throw new Error("customer_contract_document_binding_conflict");
   }
 
   const upload = await supabaseService.storage
     .from(CUSTOMER_CONTRACT_DOCUMENT_BUCKET)
     .upload(storagePath, input.pdfBuffer, {
-      contentType: mimeType,
+      contentType: existing?.mime_type ?? mimeType,
       cacheControl: "31536000",
       upsert: false,
     });
-  if (upload.error && !isAlreadyExistsError(upload.error)) {
-    throw upload.error;
+  if (upload.error && !isAlreadyExistsError(upload.error)) throw upload.error;
+  let verifiedAt = generatedAt;
+  if (upload.error || existing) {
+    await readVerifiedDocumentBytes(CUSTOMER_CONTRACT_DOCUMENT_BUCKET, storagePath, documentSha256);
+    await requireContractRecordsAvailable(contractScope);
+    verifiedAt = new Date().toISOString();
   }
+  if (existing) return completeArchiveMetadata(existing, storagePath);
 
   const payload = {
     company_id: input.companyId,
@@ -109,23 +200,19 @@ export async function archiveSignedCustomerContractPdf(input: {
     generated_at: generatedAt,
     generation_snapshot: input.generationSnapshot,
     archived_at: generatedAt,
-    verified_at: generatedAt,
+    verified_at: verifiedAt,
   };
 
-  const response = existing
-    ? await supabaseService
-        .from("customer_contract_documents")
-        .update(payload)
-        .eq("id", existing.id)
-        .eq("company_id", input.companyId)
-        .select("*")
-        .single()
-    : await supabaseService
-        .from("customer_contract_documents")
-        .insert(payload)
-        .select("*")
-        .single();
-  if (response.error) throw response.error;
+  const response = await supabaseService.from("customer_contract_documents").insert(payload).select("*").single();
+  if (response.error) {
+    if (isArchiveMetadataConflict(response.error)) {
+      const winner = await readArchiveMetadata(identity);
+      if (winner?.archived_at && winner.verified_at && matchesArchive(winner, identity, storagePath)) {
+        return verifyExistingArchive(winner, storagePath);
+      }
+    }
+    throw response.error;
+  }
 
   return response.data as CustomerContractDocumentRow;
 }
@@ -229,18 +316,7 @@ export async function downloadAndVerifyCustomerContractDocument(
     throw new Error("customer_contract_document_storage_path_missing");
   }
   const { bucket, objectName } = await companyOwnedContractObject(document, document.storage_path);
-  const { data, error } = await supabaseService.storage
-    .from(bucket)
-    .download(objectName);
-  if (error || !data) {
-    throw error ?? new Error("customer_contract_document_download_failed");
-  }
-
-  const buffer = Buffer.from(await data.arrayBuffer());
-  const actualSha256 = createHash("sha256").update(buffer).digest("hex");
-  if (actualSha256 !== document.document_sha256) {
-    throw new Error("customer_contract_document_hash_mismatch");
-  }
+  const buffer = await readVerifiedDocumentBytes(bucket, objectName, document.document_sha256);
 
   if (!document.verified_at) {
     await supabaseService

@@ -154,6 +154,11 @@ READER_SCOPE_BY_SCHEMA = {
     # this capture: same reader scope.
     '92e5d186069b92c1514d87caa595ed029e02e1b25a0ab28b28202ee71a077b6e':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Genuine CI capture 4871ff7a (PR #1456 head cb0c0d8c9, run 49151239265) = 92e5d186 plus one new service_role-only
+    # function public.gridex_avtalslank_preparation_v1 and its ACL (20261215000000); computed from this capture: same
+    # reader scope.
+    '4871ff7aca4a210d1a36e816e0399becef5c289e6bf50ed5d27cd971701e72cd':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

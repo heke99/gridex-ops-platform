@@ -1,4 +1,4 @@
-import { standardConsumptionVatPercent } from "@/lib/pricing/vat";
+import { requiredProductionVatPercent, standardConsumptionVatPercent } from "@/lib/pricing/vat";
 
 export type ContractPricingModel =
   | "spot"
@@ -640,11 +640,12 @@ export function normalizeContractPricing(
     "Ersättning för producerad el",
     { min: 0 },
   );
-  const productionVatRate =
-    optionalNumber(input.productionVatRate, "Moms på produktionsersättning", {
-      min: 0,
-      max: 100,
-    }) ?? 0;
+  const productionVatRate = productionEnabled
+    ? requiredProductionVatPercent(input.productionVatRate)
+    : optionalNumber(input.productionVatRate, "Moms på produktionsersättning", {
+        min: 0,
+        max: 100,
+      }) ?? 0;
   const productionSettlementModeRaw = String(
     input.productionSettlementMode ?? "credit_invoice",
   ).trim();
