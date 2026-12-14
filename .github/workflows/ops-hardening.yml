@@ -75,6 +75,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck:scripts
       - run: npm run typecheck:tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
       - run: bash quality/mechanical/verify.sh
       - run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" npx vitest run --config quality/vitest.config.ts
       - name: Run ordinary unit tests with per-file evidence
