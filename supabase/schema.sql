@@ -56556,7 +56556,7 @@ begin
 
   foreach v_job_key in array array[
     'legal_profile','email_configuration','capability_review','onboarding_tasks',
-    'admin_access','auth_invite','ediel_configuration'
+    'admin_access','ediel_configuration'
   ] loop
     insert into public.company_provisioning_jobs(company_id,job_key,idempotency_key)
     values(v_company_id,v_job_key,v_idempotency_key)
@@ -69787,6 +69787,7 @@ CREATE TABLE public.companies (
     technical_contact_name text,
     technical_contact_email text,
     white_label_platform_id uuid,
+    legal_company_id uuid,
     CONSTRAINT companies_billing_provider_environment_check CHECK (((billing_provider_environment IS NULL) OR (billing_provider_environment = ANY (ARRAY['test'::text, 'production'::text])))),
     CONSTRAINT companies_canonical_status_check CHECK ((status = ANY (ARRAY['onboarding'::text, 'active'::text, 'paused'::text, 'suspended'::text, 'archived'::text, 'pending_deletion'::text, 'closed'::text, 'deleted_test_only'::text]))),
     CONSTRAINT companies_customer_number_prefix_check CHECK (((customer_number_prefix IS NULL) OR (customer_number_prefix ~ '^[A-Z0-9]{2,12}$'::text))),
@@ -69799,7 +69800,8 @@ CREATE TABLE public.companies (
     CONSTRAINT companies_lifecycle_status_check CHECK ((lifecycle_status = ANY (ARRAY['creating'::text, 'provisioning'::text, 'onboarding'::text, 'ready'::text, 'active'::text, 'suspended'::text, 'closing'::text, 'closed'::text]))),
     CONSTRAINT companies_operating_environment_check CHECK ((operating_environment = ANY (ARRAY['test'::text, 'production'::text]))),
     CONSTRAINT companies_outbound_frozen_channels_check CHECK ((outbound_frozen_channels <@ ARRAY['ediel'::text, 'manual_email'::text, 'customer_email'::text, 'invoice_export'::text, 'webhook'::text])),
-    CONSTRAINT companies_status_check CHECK ((status = ANY (ARRAY['active'::text, 'onboarding'::text, 'paused'::text, 'suspended'::text, 'closed'::text, 'archived'::text, 'pending_deletion'::text, 'deleted_test_only'::text])))
+    CONSTRAINT companies_status_check CHECK ((status = ANY (ARRAY['active'::text, 'onboarding'::text, 'paused'::text, 'suspended'::text, 'closed'::text, 'archived'::text, 'pending_deletion'::text, 'deleted_test_only'::text]))),
+    CONSTRAINT companies_workspace_identity CHECK (((legal_company_id IS NULL) OR ((legal_company_id <> id) AND (normalized_org_number IS NOT NULL))))
 );
 
 --
@@ -77060,6 +77062,46 @@ begin
   return new;
 end;
 $$;
+
+--
+-- Name: gridex_bind_company_workspace(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_bind_company_workspace() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+declare
+  owner_row public.companies%rowtype;
+  binding jsonb;
+begin
+  if tg_op = 'UPDATE' then
+    if new.legal_company_id is distinct from old.legal_company_id then
+      raise exception 'workspace_owner_immutable';
+    end if;
+    return new;
+  end if;
+  if new.legal_company_id is not null then
+    raise exception 'workspace_requires_provisioning';
+  end if;
+  binding := nullif(current_setting('gridex.provision_workspace',true),'')::jsonb;
+  if binding is null or binding->>'id' is distinct from new.id::text then return new; end if;
+  -- A client-set custom setting alone must never authorize a workspace insert.
+  if current_user <> pg_get_userbyid((select proowner from pg_proc
+      where oid = 'public.canonical_provision_company_v1_unchecked(jsonb)'::regprocedure))
+    or not coalesce(public.canonical_actor_is_platform_admin(new.created_by),false) then
+    raise exception 'actor_not_authorized_for_tenant_provisioning';
+  end if;
+  select * into owner_row from public.companies
+    where id = (binding->>'owner')::uuid and legal_company_id is null
+      and status = 'active' and is_active and not is_paused
+      and normalized_org_number = public.gridex_normalize_org_number(new.org_number)
+    for share;
+  if not found then raise exception 'workspace_owner_invalid'; end if;
+  new.legal_company_id := owner_row.id;
+  new.legal_name := coalesce(nullif(btrim(owner_row.legal_name),''),owner_row.name);
+  return new;
+end $$;
 
 --
 -- Name: gridex_bind_contract_snapshot_to_quote_v1(); Type: FUNCTION; Schema: public; Owner: -
@@ -118405,6 +118447,38 @@ begin
   return new;
 end;
 $$;
+
+--
+-- Name: gridex_provision_company_workspace(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_provision_company_workspace(p_command jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+    AS $$
+declare
+  actor uuid := (p_command->>'actor_user_id')::uuid;
+  owner_id uuid := (p_command->>'legal_company_id')::uuid;
+  workspace_id uuid := (p_command->>'company_id')::uuid;
+  result jsonb;
+  previous_binding text := current_setting('gridex.provision_workspace',true);
+begin
+  if not coalesce(public.canonical_actor_is_platform_admin(actor),false) then
+    raise exception 'actor_not_authorized_for_tenant_provisioning';
+  end if;
+  if owner_id is null or workspace_id is null or owner_id = workspace_id then
+    raise exception 'workspace_owner_invalid';
+  end if;
+  perform set_config('gridex.provision_workspace',
+    jsonb_build_object('id',workspace_id,'owner',owner_id)::text,true);
+  result := public.canonical_provision_company(p_command);
+  perform set_config('gridex.provision_workspace',coalesce(previous_binding,''),true);
+  if (result->>'company_id')::uuid is distinct from workspace_id or not exists (
+    select 1 from public.companies where id = workspace_id and legal_company_id = owner_id
+      and normalized_org_number = public.gridex_normalize_org_number(p_command->>'organization_number')
+  ) then raise exception 'workspace_owner_invalid'; end if;
+  return result;
+end $$;
 
 --
 -- Name: gridex_provision_tenant_website_client_v1(uuid, text, text, text, text, text[], text[], integer, uuid, text); Type: FUNCTION; Schema: public; Owner: -
@@ -182961,6 +183035,13 @@ ALTER TABLE ONLY public.communication_routes
     ADD CONSTRAINT communication_routes_pkey PRIMARY KEY (id);
 
 --
+-- Name: companies companies_id_org_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.companies
+    ADD CONSTRAINT companies_id_org_key UNIQUE (id, normalized_org_number);
+
+--
 -- Name: companies companies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -188544,6 +188625,12 @@ CREATE INDEX companies_production_status_idx ON public.companies USING btree (pr
 --
 
 CREATE INDEX companies_white_label_platform_idx ON public.companies USING btree (white_label_platform_id);
+
+--
+-- Name: companies_workspace_owner_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX companies_workspace_owner_idx ON public.companies USING btree (legal_company_id) WHERE (legal_company_id IS NOT NULL);
 
 --
 -- Name: company_actor_test_runs_company_status_idx; Type: INDEX; Schema: public; Owner: -
@@ -198827,7 +198914,7 @@ CREATE UNIQUE INDEX ux_campaign_versions_campaign_label ON public.campaign_versi
 -- Name: ux_companies_normalized_org; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX ux_companies_normalized_org ON public.companies USING btree (normalized_org_number) WHERE (normalized_org_number IS NOT NULL);
+CREATE UNIQUE INDEX ux_companies_normalized_org ON public.companies USING btree (normalized_org_number) WHERE ((normalized_org_number IS NOT NULL) AND (legal_company_id IS NULL));
 
 --
 -- Name: ux_companies_slug; Type: INDEX; Schema: public; Owner: -
@@ -209443,6 +209530,12 @@ CREATE TRIGGER gridex_utilts_issuer_capture AFTER INSERT ON public.ediel_message
 CREATE TRIGGER gridex_validate_website_application_portal_identity BEFORE INSERT OR UPDATE OF payload, portal_identity_required ON public.website_customer_applications FOR EACH ROW EXECUTE FUNCTION public.gridex_validate_website_application_portal_identity();
 
 --
+-- Name: companies gridex_workspace_binding; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_workspace_binding BEFORE INSERT OR UPDATE OF legal_company_id ON public.companies FOR EACH ROW EXECUTE FUNCTION public.gridex_bind_company_workspace();
+
+--
 -- Name: ediel_messages guard_aperak_cancellation_transport; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -218879,6 +218972,13 @@ ALTER TABLE ONLY public.companies
 
 ALTER TABLE ONLY public.companies
     ADD CONSTRAINT companies_white_label_platform_id_fkey FOREIGN KEY (white_label_platform_id) REFERENCES public.white_label_platforms(id) ON DELETE SET NULL;
+
+--
+-- Name: companies companies_workspace_owner; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.companies
+    ADD CONSTRAINT companies_workspace_owner FOREIGN KEY (legal_company_id, normalized_org_number) REFERENCES public.companies(id, normalized_org_number);
 
 --
 -- Name: company_actor_test_runs company_actor_test_runs_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -261829,6 +261929,13 @@ REVOKE ALL ON FUNCTION public.gridex_billing_underlay_item_gate_guard() FROM PUB
 GRANT ALL ON FUNCTION public.gridex_billing_underlay_item_gate_guard() TO service_role;
 
 --
+-- Name: FUNCTION gridex_bind_company_workspace(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_bind_company_workspace() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_bind_company_workspace() TO service_role;
+
+--
 -- Name: FUNCTION gridex_bind_contract_snapshot_to_quote_v1(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -266464,6 +266571,13 @@ GRANT ALL ON FUNCTION public.gridex_protect_sent_invoice_export_items() TO servi
 GRANT ALL ON FUNCTION public.gridex_protect_signed_poa_scope() TO anon;
 GRANT ALL ON FUNCTION public.gridex_protect_signed_poa_scope() TO authenticated;
 GRANT ALL ON FUNCTION public.gridex_protect_signed_poa_scope() TO service_role;
+
+--
+-- Name: FUNCTION gridex_provision_company_workspace(p_command jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_provision_company_workspace(p_command jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_provision_company_workspace(p_command jsonb) TO service_role;
 
 --
 -- Name: FUNCTION gridex_provision_tenant_website_client_v1(p_company_id uuid, p_environment text, p_client_name text, p_key_prefix text, p_secret_hash text, p_scopes text[], p_allowed_origins text[], p_rate_limit_per_minute integer, p_actor_user_id uuid, p_idempotency_key text); Type: ACL; Schema: public; Owner: -
