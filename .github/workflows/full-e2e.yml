@@ -127,7 +127,7 @@ jobs:
           node-version: 22
       - run: npm ci
       - name: Download executed smoke evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: gridex-e2e-smoke-${{ github.run_id }}
@@ -405,19 +405,19 @@ jobs:
           node-version: 22
       - run: npm ci
       - name: Download executed full evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: gridex-e2e-full-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/inputs/full
       - name: Download executed runtime evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: gridex-e2e-runtime-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/inputs/runtime
       - name: Download executed real evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: gridex-e2e-real-customer-${{ github.run_id }}-${{ github.run_attempt }}
@@ -452,19 +452,19 @@ jobs:
         with:
           node-version: 22
       - name: Download current attempt full evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: gridex-e2e-full-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/inputs/full
       - name: Download current attempt runtime evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: gridex-e2e-runtime-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/inputs/runtime
       - name: Download current attempt real evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: gridex-e2e-real-customer-${{ github.run_id }}-${{ github.run_attempt }}
