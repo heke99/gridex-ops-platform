@@ -417,7 +417,7 @@ describe('PROD-97 shared time budget and scheduler signal', () => {
       queue_id, path_sha256: 'synthetic-hash', bucket: 'fixture', storage_path: 'fixture.pdf', attempts: 0,
     }))
     try {
-      rpcMock.mockImplementation(async (fn, args) => {
+      rpcMock.mockImplementation(async (fn) => {
         if (fn === 'gridex_purge_customer_derived_data_v1' && stage === 'purge') now = 240000
         if (fn === 'gridex_customer_data_purge_file_queue_v1') {
           if (stage === 'queue') now = 240000
