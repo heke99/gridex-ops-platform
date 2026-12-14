@@ -16,6 +16,18 @@ function requireEvidence(condition, code) {
   if (!condition) throw new Error(code)
 }
 
+// The Full runner executes smoke and fullOnly once per ID, in declaration order.
+const fullScenarios = require('./lib/ops-full-scenarios.json')
+
+function matchesFullScenarios(results) {
+  return results.length === fullScenarios.length && fullScenarios.every(([id, category, kind, command], index) => {
+    const row = results[index]
+    if (row.id !== id || row.category !== category || row.kind !== kind) return false
+    if (kind === 'npm') return row.script === command
+    return kind === 'node' && row.file === command && Array.isArray(row.args) && row.args.length === 0
+  })
+}
+
 function inventory(response, key) {
   requireEvidence(Array.isArray(response?.[key]) && response.total_count === response[key].length,
     'release_evidence_inventory_incomplete')
@@ -26,7 +38,14 @@ function verifyReleaseEvidence({ sha, tree, api, readFullEvidence }) {
   requireEvidence(shaPattern.test(sha) && shaPattern.test(tree), 'release_evidence_source_invalid')
   const commit = api('git/commits/' + sha)
   requireEvidence(commit?.sha === sha && commit.tree?.sha === tree, 'release_evidence_source_mismatch')
-  const runs = inventory(api('actions/runs?head_sha=' + sha + '&event=push&per_page=100'), 'workflow_runs')
+  const runs = inventory(api('actions/runs?head_sha=' + sha + '&per_page=100'), 'workflow_runs')
+  const jobCache = new Map()
+  function jobsFor(run) {
+    requireEvidence(positiveId(run.id) && positiveId(run.run_attempt), 'release_evidence_attempt_invalid')
+    const key = 'actions/runs/' + run.id + '/attempts/' + run.run_attempt
+    if (!jobCache.has(key)) jobCache.set(key, inventory(api(key + '/jobs?per_page=100'), 'jobs'))
+    return jobCache.get(key)
+  }
   const specifications = [
     ['ops-hardening.yml', [
       ['verify'],
@@ -38,10 +57,19 @@ function verifyReleaseEvidence({ sha, tree, api, readFullEvidence }) {
       ['full', run => 'gridex-e2e-full-' + run.id],
       ['coverage', run => 'gridex-coverage-' + run.id],
     ]],
+    ['full-e2e.yml', [['runtime-staging', run => 'gridex-e2e-runtime-' + run.id]], true],
+    ['full-e2e.yml', [['real-customer-staging', run => 'gridex-e2e-real-customer-' + run.id]], true],
+    ['browser-quality-e2e.yml', [['staging-quality-certificate', run => 'gridex-staging-quality-certificate-' + run.id]], true],
   ]
-  return specifications.flatMap(([workflow, requirements]) => {
-    const matching = runs.filter(run => run.path === '.github/workflows/' + workflow && run.event === 'push'
+  return specifications.flatMap(([workflow, requirements, staging]) => {
+    let matching = runs.filter(run => run.path === '.github/workflows/' + workflow
+      && (staging ? ['schedule', 'workflow_dispatch'].includes(run.event) : run.event === 'push')
       && run.head_branch === 'main' && run.head_sha === sha)
+    if (staging) {
+      // Separate runtime and real dispatches intentionally skip the other mode.
+      const target = requirements[0][0]
+      matching = matching.filter(run => jobsFor(run).some(job => job.name === target && job.conclusion !== 'skipped'))
+    }
     requireEvidence(matching.length > 0 && matching.every(run => positiveId(run.run_number)), 'release_evidence_producer_missing:' + workflow)
     const latest = Math.max(...matching.map(run => run.run_number))
     const selected = matching.filter(run => run.run_number === latest)
@@ -58,7 +86,7 @@ function verifyReleaseEvidence({ sha, tree, api, readFullEvidence }) {
       && attempt.repository?.id === repositoryId && attempt.head_repository?.id === repositoryId
       && attempt.status === 'completed' && attempt.conclusion === 'success'
       && Number.isFinite(attemptStart) && attemptStart <= attemptEnd, 'release_evidence_attempt_unqualified:' + workflow)
-    const jobs = inventory(api(attemptPath + '/jobs?per_page=100'), 'jobs')
+    const jobs = jobsFor(run)
     const artifacts = inventory(api('actions/runs/' + run.id + '/artifacts?per_page=100'), 'artifacts')
     return requirements.map(([name, artifactName]) => {
       const candidates = jobs.filter(job => job.name === name)
@@ -72,7 +100,10 @@ function verifyReleaseEvidence({ sha, tree, api, readFullEvidence }) {
       const result = { workflow, run_id: run.id, run_attempt: run.run_attempt, job: name, job_id: job.id }
       if (!artifactName) return result
 
-      const expectedName = artifactName(run)
+      const baseName = artifactName(run)
+      const runtime = staging && workflow === 'full-e2e.yml'
+      const bundled = run.event === 'schedule' || jobs.some(item => item.name === 'manual-all-evidence' && item.conclusion !== 'skipped')
+      const expectedName = runtime && bundled ? baseName + '-' + run.run_attempt : baseName
       const sameName = artifacts.filter(artifact => artifact.name === expectedName && artifact.expired === false)
       // Only a timestamp before this exact job can exclude a retained upload.
       const currentUploads = sameName.filter(artifact => {
@@ -104,6 +135,7 @@ function verifyReleaseEvidence({ sha, tree, api, readFullEvidence }) {
           && report.summary?.total === report.results.length && report.summary.passed === report.results.length
           && report.summary.failed === 0 && report.results.every(row => row.status === 'passed' && row.exit_code === 0),
         'release_evidence_full_report_unqualified')
+        requireEvidence(matchesFullScenarios(report.results), 'release_evidence_full_scenarios_unqualified')
       }
       return { ...result, artifact_id: artifact.id, artifact_digest: artifact.digest }
     })
