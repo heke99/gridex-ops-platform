@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import CompanyCreateForm from './CompanyCreateForm'
 import { redirect } from 'next/navigation'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -54,6 +55,7 @@ function ActionBanner({ success, error }: { success?: string; error?: string }) 
 async function createCompanyFormAction(formData: FormData) {
   'use server'
   const result = await createCompanyAction(emptyCompanyActionState, formData)
+  if (!result.ok) return result
   redirect(buildCompaniesActionRedirect(result))
 }
 
@@ -182,60 +184,17 @@ export default async function CompaniesPage({
 
             <h2 className="mt-5 text-lg font-semibold text-slate-950">Skapa nytt elhandelsbolag</h2>
             <p className="mt-1 text-sm leading-6 text-slate-700">
-              Skapa tenant och skicka en verifierad Auth-inbjudan till första bolagsansvarig.
+              Välj nytt bolag eller en separat arbetsyta för ett befintligt bolag. En inbjudan skickas bara om du anger en administratörs e-postadress.
             </p>
 
-            <form action={createCompanyFormAction} className="mt-5 space-y-4">
-              <label className="grid gap-2 text-sm">
-                <span className="font-medium text-slate-700">Bolagsnamn</span>
-                <input name="name" required className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3" placeholder="Ex. Exempel Energi AB" />
-              </label>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm">
-                  <span className="font-medium text-slate-700">Organisationsnummer</span>
-                  <input name="org_number" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3" />
-                </label>
-                <label className="grid gap-2 text-sm">
-                  <span className="font-medium text-slate-700">Kortnamn</span>
-                  <input name="slug" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3" placeholder="Skapas automatiskt" />
-                </label>
-              </div>
-
-              <label className="grid gap-2 text-sm">
-                <span className="font-medium text-slate-700">Kundnummerprefix</span>
-                <input name="customer_number_prefix" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3 uppercase" placeholder="Ex. DX, GDX eller NIB" />
-                <span className="text-xs leading-5 text-slate-500">Valfritt. Används för kundnummer som DX-100001 per bolag. Om fältet lämnas tomt skapas prefix från bolagets namn.</span>
-              </label>
-
-              <label className="grid gap-2 text-sm">
-                <span className="font-medium text-slate-700">Kontaktperson</span>
-                <input name="primary_contact_name" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3" />
-              </label>
-
-              <label className="grid gap-2 text-sm">
-                <span className="font-medium text-slate-700">Kontakt e-post</span>
-                <input name="primary_contact_email" type="email" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3" />
-              </label>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <input name="phone" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3 text-sm" placeholder="Telefon" />
-                <input name="website" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3 text-sm" placeholder="Webbplats" />
-              </div>
-
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <h3 className="text-sm font-semibold text-slate-900">Första bolagsansvarig</h3>
-                <div className="mt-4 grid gap-3">
-                  <input name="admin_name" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3 text-sm" placeholder="Namn" />
-                  <input name="admin_email" type="email" className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3 text-sm" placeholder="namn@bolag.se" />
-                  <p className="text-xs leading-5 text-slate-600">Administratören anger aldrig användarens lösenord. Åtkomst aktiveras först efter verifiering via länken.</p>
-                </div>
-              </div>
-
-              <button className="w-full rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
-                Skapa bolag
-              </button>
-            </form>
+            <CompanyCreateForm
+              createAction={createCompanyFormAction}
+              owners={companies.flatMap(company =>
+                company.status === 'active' && company.org_number && company.workspaceLegalCompanyId === null
+                  ? [{ id: company.id, name: company.name, org: company.org_number }]
+                  : [],
+              )}
+            />
           </div>
 
           <div className="min-w-0 space-y-4">
@@ -270,6 +229,9 @@ export default async function CompaniesPage({
                         </div>
 
                         <p className="break-words text-sm text-slate-700">
+                          {company.workspaceLegalCompanyId && (
+                            <Link className="font-semibold underline" href={`/admin/companies/${company.workspaceLegalCompanyId}`}>Arbetsyta · Visa huvudbolag</Link>
+                          )}{company.workspaceLegalCompanyId && ' · '}
                           {company.org_number ?? 'Organisationsnummer saknas'} · {company.slug ?? 'Kortnamn saknas'} · Kundnummerprefix {company.customer_number_prefix ?? 'auto'}
                         </p>
                         <p className="break-all rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">ID: {company.id}</p>

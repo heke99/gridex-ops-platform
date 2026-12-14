@@ -237,6 +237,10 @@ export async function createCompanyAction(
 
     const name = normalizeText(formData.get('name'))
     const orgNumber = normalizeText(formData.get('org_number')) || null
+    const legalCompanyId = normalizeText(formData.get('legal_company_id'))
+    if (legalCompanyId && (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(legalCompanyId) || !orgNumber)) {
+      return { ok: false, message: 'Välj ett aktivt huvudbolag med organisationsnummer.' }
+    }
     const customerNumberPrefix = normalizeCustomerNumberPrefix(formData.get('customer_number_prefix'))
     const primaryContactEmail = normalizeEmail(formData.get('primary_contact_email')) || null
     const primaryContactName = normalizeText(formData.get('primary_contact_name')) || null
@@ -251,12 +255,15 @@ export async function createCompanyAction(
     }
 
     const slug = slugify(normalizeText(formData.get('slug')) || name)
+    if (!slug) return { ok: false, message: 'Ange ett kortnamn med bokstäver eller siffror.' }
+    const workspaceId = legalCompanyId ? randomUUID() : null
     const idempotencyKey = `tenant-provision:${randomUUID()}`
-    const { data: provisionedCompany, error: companyError } = await supabaseService.rpc('canonical_provision_company', {
+    const args = {
       p_command: {
         name,
         slug,
         organization_number: orgNumber,
+        ...(workspaceId ? { company_id: workspaceId, legal_company_id: legalCompanyId } : {}),
         customer_number_prefix: customerNumberPrefix,
         primary_contact_email: primaryContactEmail,
         primary_contact_name: primaryContactName,
@@ -267,12 +274,32 @@ export async function createCompanyAction(
         actor_user_id: actorUserId,
         idempotency_key: idempotencyKey,
       },
-    })
+    }
+    const { data: provisionedCompany, error: companyError } = workspaceId
+      ? await supabaseService.rpc('gridex_provision_company_workspace', args)
+      : await supabaseService.rpc('canonical_provision_company', args)
     if (companyError?.code === '23514' && companyError.message === 'invalid_swedish_organization_number') {
       return { ok: false, message: INVALID_COMPANY_ORGANIZATION_NUMBER }
     }
+    if (companyError?.code === '23505') {
+      if (companyError.message.includes('"ux_companies_normalized_org"')) {
+        return { ok: false, message: 'Organisationsnumret är redan registrerat. Välj det befintliga bolaget för en separat arbetsyta eller kontrollera numret och arkiverade bolag.' }
+      }
+      if (companyError.message.includes('"ux_companies_slug"') || companyError.message.includes('"companies_slug_key"')) {
+        return { ok: false, message: 'Kortnamnet är upptaget. Ange ett annat kortnamn.' }
+      }
+    }
+    if (workspaceId && companyError?.message === 'workspace_owner_invalid') {
+      return { ok: false, message: 'Huvudbolaget är inte aktivt eller organisationsnumret stämmer inte. Ladda om bolagslistan.' }
+    }
+    if (workspaceId && companyError?.code === 'PGRST202') {
+      return { ok: false, message: 'Separata arbetsytor är ännu inte aktiverade i databasen. Inget bolag skapades.' }
+    }
     if (companyError) throw companyError
     const provisionedResult = provisionedCompany as { company_id?: string | null } | null
+    if (workspaceId && provisionedResult?.company_id !== workspaceId) {
+      return { ok: false, message: 'Arbetsytans ID kunde inte verifieras. Kontrollera bolagslistan innan du försöker igen.' }
+    }
     createdCompanyId = provisionedResult?.company_id ?? null
     if (!createdCompanyId) throw new Error('Canonical provisioning returnerade inget company_id.')
     await verifyCompanyCreated(createdCompanyId)
@@ -299,10 +326,11 @@ export async function createCompanyAction(
       action: 'SUPERADMIN_COMPANY_CREATED',
       actorUserId,
       companyId: createdCompanyId,
-      reason: 'Bolag skapades',
+      reason: workspaceId ? 'Separat arbetsyta skapades' : 'Bolag skapades',
       metadata: {
         name,
         orgNumber,
+        ...(workspaceId ? { legalCompanyId } : {}),
         customerNumberPrefix,
         accountFlow: initialAdminEmail ? 'verified_auth_invitation_link' : 'company_without_initial_admin',
         canonicalProvisioningIdempotencyKey: idempotencyKey,
@@ -314,7 +342,9 @@ export async function createCompanyAction(
 
     return {
       ok: true,
-      message: initialAdminEmail
+      message: workspaceId
+        ? 'Arbetsytan skapades. Kunder flyttas inte automatiskt. Kontrollera aktivering och kundflöden innan användning.'
+        : initialAdminEmail
         ? 'Elhandelsbolaget skapades via canonical provisioning. Bolagsansvarig får åtkomst först efter verifierad Auth-inbjudan.'
         : 'Elhandelsbolaget skapades i databasen och verifierades.',
     }

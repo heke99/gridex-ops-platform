@@ -108,3 +108,64 @@ describe('organisationsnummer vid bolagsskapande', () => {
     expect(io.rpc).not.toHaveBeenCalled()
   })
 })
+
+describe('separat arbetsyta', () => {
+  const owner = '30000000-0000-4000-8000-000000000110'
+  function workspace(id = owner) {
+    const form = new FormData()
+    form.set('name', 'Andra arbetsytan')
+    form.set('org_number', '550000-0004')
+    form.set('legal_company_id', id)
+    form.set('admin_email', 'admin@example.invalid')
+    return createCompanyAction({ ok: false, message: '' }, form)
+  }
+
+  it.each([
+    ['ux_companies_normalized_org', 'separat arbetsyta'],
+    ['ux_companies_slug', 'Kortnamnet'],
+    ['companies_slug_key', 'Kortnamnet'],
+  ])('explains %s without automatically opening or provisioning another tenant', async (index, message) => {
+    io.rpc.mockResolvedValue({ data: null, error: { code: '23505', message: `duplicate key value violates unique constraint "${index}"` } })
+    const result = await submit('550000-0004', true)
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining(message) })
+    expect(result.message).not.toContain('23505')
+    expect(io.rpc).toHaveBeenCalledTimes(1)
+    expect(io.invite).not.toHaveBeenCalled()
+  })
+
+  it('only seeds and invites the new tenant', async () => {
+    io.rpc.mockImplementation(async (_, { p_command }) => ({ data: { company_id: p_command.company_id }, error: null }))
+    expect((await workspace()).ok).toBe(true)
+    const [rpc, { p_command: command }] = io.rpc.mock.calls[0]
+    expect(rpc).toBe('gridex_provision_company_workspace')
+    expect(command).toMatchObject({ legal_company_id: owner, organization_number: '550000-0004', slug: 'andra-arbetsytan' })
+    expect(command.company_id).not.toBe(owner)
+    expect(io.seedEmail).toHaveBeenCalledExactlyOnceWith(command.company_id)
+    expect(io.invite).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ companyId: command.company_id }))
+    expect(io.audit).toHaveBeenCalledWith(expect.objectContaining({ companyId: command.company_id, metadata: expect.objectContaining({ legalCompanyId: owner }) }))
+  })
+
+  it('never compensates the owner if a different ID is returned', async () => {
+    io.rpc.mockResolvedValue({ data: { company_id: owner }, error: null })
+    expect((await workspace()).ok).toBe(false)
+    expect(io.rpc).toHaveBeenCalledTimes(1)
+    expect(io.from).not.toHaveBeenCalled()
+    expect(io.invite).not.toHaveBeenCalled()
+  })
+
+  it('rejects malformed or unauthorized workspace requests before provisioning', async () => {
+    expect((await workspace('broken')).ok).toBe(false)
+    io.guard.mockRejectedValue(new Error('Åtkomst nekad.'))
+    expect((await workspace()).ok).toBe(false)
+    expect(io.rpc).not.toHaveBeenCalled()
+  })
+
+  it.each([{ code: 'PGRST202', message: 'not found' }, { code: 'P0001', message: 'workspace_owner_invalid' }])(
+    'does not fall back to a draft on $code', async error => {
+      io.rpc.mockResolvedValue({ data: null, error })
+      expect((await workspace()).ok).toBe(false)
+      expect(io.rpc).toHaveBeenCalledTimes(1)
+      expect(io.invite).not.toHaveBeenCalled()
+    },
+  )
+})
