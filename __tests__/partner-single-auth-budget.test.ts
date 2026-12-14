@@ -42,7 +42,7 @@ function authRow(allowed: boolean, count: number, budget: number) {
 
 vi.mock('@/lib/supabase/service', () => {
   const chain: Record<string, unknown> = {}
-  for (const key of ['update', 'eq', 'insert', 'select', 'maybeSingle']) chain[key] = () => chain
+  for (const key of ['update', 'eq', 'like', 'insert', 'select', 'maybeSingle']) chain[key] = () => chain
   chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(resolve)
   return {
     supabaseService: {

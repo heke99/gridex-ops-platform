@@ -13,6 +13,7 @@ import {
 import type { ContractOfferRow } from "@/lib/customer-contracts/types";
 import { permissionGroupLabelsForScopes } from "@/lib/integrations/apiClientScopes";
 import { integrationPermissionGroupsByModule } from "@/lib/integrations/apiModules";
+import CompanyApiModulesPanel from "./CompanyApiModulesPanel";
 import {
   publishContractChannelAction,
   unpublishContractChannelAction,
@@ -1225,6 +1226,7 @@ export default async function TenantPlatformControls({
             Lägg till API-klient
           </Link>
         </div>
+        <CompanyApiModulesPanel companyId={companyId} />
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           {apiClients.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">
