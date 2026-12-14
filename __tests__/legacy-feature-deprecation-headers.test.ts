@@ -30,7 +30,7 @@ describe('announced legacy features', () => {
   })
 
   it('marks only the alias path when two paths share one handler', async () => {
-    const handler = deprecatedLegacyFeature('contractsAlias', async (_request: NextRequest) => Response.json({ ok: true }), { onlyPath: '/api/v1/contracts' })
+    const handler = deprecatedLegacyFeature('contractsAlias', async (request: NextRequest) => Response.json({ path: request.nextUrl.pathname }), { onlyPath: '/api/v1/contracts' })
     const alias = await handler(new NextRequest('https://fixture.invalid/api/v1/contracts'))
     const canonical = await handler(new NextRequest('https://fixture.invalid/api/v1/public-contracts'))
     expect(alias.headers.get('Deprecation')).toBe('true')
