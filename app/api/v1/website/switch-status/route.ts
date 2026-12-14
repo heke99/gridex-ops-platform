@@ -1,3 +1,4 @@
+import { deprecatedLegacyFeature } from '@/lib/integrations/legacyCompatibilityStatus'
 import { randomUUID } from 'node:crypto'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
@@ -11,7 +12,7 @@ import { publicOrganizationReference } from '@/lib/integrations/publicReferences
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export const GET = withApiContractRepresentation('website', getSwitchStatus)
+export const GET = deprecatedLegacyFeature('websiteSwitchStatus', withApiContractRepresentation('website', getSwitchStatus))
 
 async function getSwitchStatus(request: NextRequest) {
   const startedAt = Date.now()

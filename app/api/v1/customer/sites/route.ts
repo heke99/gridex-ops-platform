@@ -1,3 +1,4 @@
+import { deprecatedLegacyFeature } from '@/lib/integrations/legacyCompatibilityStatus'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
 import {
@@ -50,4 +51,4 @@ export const dynamic = 'force-dynamic'
   }
 }
 
-export const GET = withApiContractRepresentation('customer', profiledGET)
+export const GET = deprecatedLegacyFeature('customerSites', withApiContractRepresentation('customer', profiledGET))

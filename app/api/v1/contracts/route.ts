@@ -1,3 +1,4 @@
+import { deprecatedLegacyFeature } from '@/lib/integrations/legacyCompatibilityStatus'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
@@ -304,4 +305,4 @@ function contractHeaders(requestId: string): Record<string, string> {
   }
 }
 
-export const GET = withApiContractRepresentation('website', profiledGET)
+export const GET = deprecatedLegacyFeature('contractsAlias', withApiContractRepresentation('website', profiledGET), { onlyPath: '/api/v1/contracts' })

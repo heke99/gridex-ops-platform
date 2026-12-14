@@ -1,3 +1,4 @@
+import { deprecatedLegacyFeature } from '@/lib/integrations/legacyCompatibilityStatus'
 import { randomUUID } from 'node:crypto'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
@@ -14,7 +15,7 @@ import { createSupportCaseFromCustomerEvent } from '@/lib/customer-cases/support
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export const POST = withApiContractRepresentation('website', publishCustomerEvent)
+export const POST = deprecatedLegacyFeature('websiteCustomerEvents', withApiContractRepresentation('website', publishCustomerEvent))
 
 async function publishCustomerEvent(request: NextRequest) {
   const startedAt = Date.now()

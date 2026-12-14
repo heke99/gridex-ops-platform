@@ -121,6 +121,9 @@ describe('Partner API route ownership', () => {
     const response = await run(method, path)
     expect(response.status).toBe(401)
     expect(response.headers.get('Deprecation')).toBe('true')
-    expect(response.headers.get('Link')).toBe('</api/partner/v1/openapi.json>; rel="successor-version"')
+    expect(response.headers.get('Sunset')).toBe(new Date('2027-03-31T22:00:00.000Z').toUTCString())
+    expect(response.headers.get('Link')).toBe(
+      '</api/partner/v1/openapi.json>; rel="successor-version", </api/v1/openapi/legacy-compatibility.json>; rel="deprecation"; type="application/json"',
+    )
   })
 })
