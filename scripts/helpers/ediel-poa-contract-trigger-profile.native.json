@@ -303,7 +303,7 @@
       "ddl": "CREATE TRIGGER customer_contracts_termination_notice_first_wins BEFORE UPDATE OF termination_notice_date ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_guard_customer_contract_termination_notice_v1()",
       "enabled": "O",
       "function": "public.gridex_guard_customer_contract_termination_notice_v1()",
-      "bodyMD5": "d46b770930635d54edf5bbe7b13f3cea"
+      "bodyMD5": "ab2fdfbc43d09f87c85dfa10b547872a"
     },
     {
       "name": "e035_process_after_write",
