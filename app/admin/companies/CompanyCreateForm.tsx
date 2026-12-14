@@ -25,16 +25,16 @@ export default function CompanyCreateForm({ owners, createAction }: {
 
   return (
     <form action={submit} className="mt-5 space-y-4" aria-busy={pending}>
-      <label className="grid gap-2 text-sm">
-        <span className="font-medium text-slate-700">Juridiskt bolag</span>
-        <select name="legal_company_id" disabled={pending} value={ownerId} onChange={event => setOwnerId(event.target.value)}
+      <div className="grid gap-2 text-sm">
+        <label htmlFor="legal-company" className="font-medium text-slate-700">Juridiskt bolag</label>
+        <select id="legal-company" name="legal_company_id" disabled={pending} value={ownerId} onChange={event => setOwnerId(event.target.value)}
           className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3">
           <option value="">Nytt bolag med eget organisationsnummer</option>
           {owners.map(item => (
             <option key={item.id} value={item.id}>Separat arbetsyta för {item.name} · {item.org}</option>
           ))}
         </select>
-      </label>
+      </div>
       {owner && (
         <p className="text-sm text-slate-700">
           Arbetsytan får egna kunder och användare. Inga uppgifter flyttas från{' '}
