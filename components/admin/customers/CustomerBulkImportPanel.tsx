@@ -1,5 +1,7 @@
 'use client'
 
+import { IntakeCompanyField } from './IntakeCompanyBinding'
+
 import { useActionState } from 'react'
 import Link from 'next/link'
 import {
@@ -105,6 +107,7 @@ export default function CustomerBulkImportPanel({ example, contractOffers }: Cus
  </div>
 
  <form className="mt-4 space-y-4" encType="multipart/form-data">
+ <IntakeCompanyField />
  <label className="grid gap-2 text-sm text-slate-700 ">
  <span className="font-medium">Importfil</span>
  <input

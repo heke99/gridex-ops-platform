@@ -1,5 +1,7 @@
 "use client";
 
+import { IntakeCompanyField } from './IntakeCompanyBinding'
+
 import { useEffect, useMemo, useState } from "react";
 
 type IntakeOffer = {
@@ -381,6 +383,7 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
 
   return (
     <div className="space-y-3">
+      <IntakeCompanyField />
       <p className="text-sm text-slate-600">{intakeSummary}</p>
 
       {selectedOffer ? (
