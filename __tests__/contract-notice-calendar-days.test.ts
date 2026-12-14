@@ -112,14 +112,14 @@ describe.each(['date', 'timestamptz'])('contract calendar with %s columns', (typ
     await db.query('update public.customer_contracts set termination_notice_date=$1',
       [type === 'date' ? '2026-09-01' : '2026-08-31T22:15:00Z'])
     await record('2026-08-19T22:15:00Z', 'correct', { override: true, override_reason: 'Documented correction' })
-    const audit = await db.query(`select metadata->'termination_notice_override' as entry from public.customer_contract_events`)
+    const audit = await db.query<{ entry: unknown }>(`select metadata->'termination_notice_override' as entry from public.customer_contract_events`)
     expect(audit.rows[0].entry).toMatchObject({ previous_termination_notice_date: '2026-09-01', new_termination_notice_date: '2026-08-20' })
   })
 
   it('keeps both audit dates as calendar dates', async () => {
     await record('2026-09-01T10:00:00Z', 'first')
     await record('2026-08-19T22:15:00Z', 'correct', { override: true, override_reason: 'Documented correction' })
-    const audit = (await db.query(`select metadata->'termination_notice_override' as entry
+    const audit = (await db.query<{ entry: unknown }>(`select metadata->'termination_notice_override' as entry
       from public.customer_contract_events where metadata ? 'termination_notice_override'`)).rows
     expect(audit).toHaveLength(1)
     expect(audit[0].entry).toMatchObject({ previous_termination_notice_date: '2026-09-01', new_termination_notice_date: '2026-08-20' })
