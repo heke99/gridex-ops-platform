@@ -1,3 +1,4 @@
+import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 import { API_MODULES } from '@/lib/integrations/apiModules'
 import { API_MODULE_CAPABILITY_PREFIX } from '@/lib/integrations/apiModuleGate'
@@ -5,6 +6,7 @@ import { setCompanyApiModulesAction } from '@/app/admin/platform/api-clients/mod
 
 /** Company-level API module switches. OPS works without any of them. */
 export default async function CompanyApiModulesPanel({ companyId }: { companyId: string }) {
+  await requirePlatformAdminAccess()
   const { data, error } = await supabaseService
     .from('company_capabilities')
     .select('capability_code')
