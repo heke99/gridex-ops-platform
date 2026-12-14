@@ -17,6 +17,14 @@ function definition(name: string) {
   return schema.slice(start, end + 3)
 }
 
+// The captured schema is already upgraded. Restore the one previous job list
+// for replay. The migration itself checks the entire predecessor body by SHA256.
+const capturedProvisioning = definition('canonical_provision_company_v1_unchecked')
+const beforeDelivery = capturedProvisioning.replace(
+  "'admin_access','ediel_configuration'",
+  "'admin_access','auth_invite','ediel_configuration'",
+)
+
 beforeAll(async () => {
   // Run the real canonical wrappers against isolated tenant tables. Stub only
   // unrelated seed jobs, hash implementation and the platform actor directory.
@@ -52,7 +60,7 @@ beforeAll(async () => {
     create function canonical_json_sha256(jsonb) returns text language sql as 'select md5($1::text)';
     create function canonical_seed_company_capabilities(uuid) returns void language sql as 'select';
     create function gridex_seed_company_onboarding_tasks(uuid) returns void language sql as 'select';
-    ${definition('canonical_provision_company_v1_unchecked')}
+    ${beforeDelivery}
     ${definition('canonical_provision_company_v3_pre_invitation_intent')}
     ${definition('canonical_provision_company')}
     ${migration}
@@ -61,6 +69,14 @@ beforeAll(async () => {
 }, 30000)
 
 afterAll(() => db.close())
+
+it('replays the exact previous job list into the current captured function', async () => {
+  expect(beforeDelivery).not.toBe(capturedProvisioning)
+  const { rows } = await db.query<{ prosrc: string }>(
+    "select prosrc from pg_proc where oid = 'public.canonical_provision_company_v1_unchecked(jsonb)'::regprocedure",
+  )
+  expect(rows).toEqual([{ prosrc: capturedProvisioning.split('$$')[1] }])
+})
 
 function provision(overrides = {}) {
   const command = { company_id: child, legal_company_id: root, actor_user_id: actor, name: 'Synthetic 2',
