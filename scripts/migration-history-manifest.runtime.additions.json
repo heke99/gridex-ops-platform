@@ -292,7 +292,6 @@
     "20261125100129_requalify_single_planned_move_out_metering.sql": "b82847ddfa4751f7de76aaf32cd04a8dedaf766baf8bc6ad8a9dec5ec814a9b9",
     "20261125100130_keep_portfolio_denial_on_optional_schema.sql": "b73f8b98600fcf2f8fb8e1547b2e04ee4edda5e7dd8be0cc3386b2c61c842d00",
     "20261215400000_company_workspace.sql": "2f04707cadf7fffe98c8fadf5485b670aeadcee2592ba8adb25a71b493b1239b",
-    "20261215401000_company_invitation_job.sql": "01a5be876603c0e94fa518e2cba9dfbb9e6c01b07546002b15a7e09c2a4eccd6",
-    "20261215500000_partner_read_scopes.sql": "3052f5427217ebd2ac76f1472d91caa142c9af93fda89e36e9ef9afc736d03a7"
+    "20261215401000_company_invitation_job.sql": "01a5be876603c0e94fa518e2cba9dfbb9e6c01b07546002b15a7e09c2a4eccd6"
   }
 }
