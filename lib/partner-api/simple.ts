@@ -38,6 +38,7 @@ import {
 import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmInvoiceDate, stockholmNextDayStartUtc } from './partnerTime'
+import { PARTNER_READ_SCOPES } from '@/lib/partner-api/readScopes'
 
 const POA_BUCKET = 'customer-documents'
 const MAX_POA_BYTES = 5 * 1024 * 1024
@@ -909,7 +910,7 @@ async function createContract(request: NextRequest) {
 }
 
 async function getContractState(request: NextRequest, contractReference: string) {
-  const context = await auth(request, ['customer_contracts.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.contracts])
   if (!context.ok) return context.response
   try {
     const result = await supabaseService
@@ -928,7 +929,7 @@ async function getContractState(request: NextRequest, contractReference: string)
 }
 
 async function getCustomer(request: NextRequest, customerReference: string) {
-  const context = await auth(request, ['customer_profile.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.customers])
   if (!context.ok) return context.response
   try {
     const customer = await resolveCustomer(context.client.company_id, customerReference)
@@ -940,7 +941,7 @@ async function getCustomer(request: NextRequest, customerReference: string) {
 }
 
 async function getSite(request: NextRequest, customerReference: string, siteReference: string) {
-  const context = await auth(request, ['customer_sites.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.sites])
   if (!context.ok) return context.response
   try {
     const { site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
@@ -952,7 +953,7 @@ async function getSite(request: NextRequest, customerReference: string, siteRefe
 }
 
 async function getPowerOfAttorney(request: NextRequest, customerReference: string, siteReference: string) {
-  const context = await auth(request, ['customer_power_of_attorney.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.powerOfAttorney])
   if (!context.ok) return context.response
   try {
     // API-110: include_document=false returns status and availability without reading Storage.
@@ -996,7 +997,7 @@ async function getPowerOfAttorney(request: NextRequest, customerReference: strin
 }
 
 async function getInvoices(request: NextRequest, customerReference: string, siteReference: string) {
-  const context = await auth(request, ['customer_invoices.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.invoices])
   if (!context.ok) return context.response
   try {
     const { customer, site } = await requireCustomerSite(context.client.company_id, customerReference, siteReference)
@@ -1065,7 +1066,7 @@ async function resolveInvoice(companyId: string, invoiceReference: string) {
 }
 
 async function getInvoice(request: NextRequest, invoiceReference: string) {
-  const context = await auth(request, ['customer_invoices.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.invoices])
   if (!context.ok) return context.response
   try {
     const invoice = await resolveInvoice(context.client.company_id, invoiceReference)
@@ -1085,7 +1086,7 @@ async function getInvoice(request: NextRequest, invoiceReference: string) {
 }
 
 async function getInvoicePdf(request: NextRequest, invoiceReference: string) {
-  const context = await auth(request, ['customer_invoices.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.invoices])
   if (!context.ok) return context.response
   try {
     const invoice = await resolveInvoice(context.client.company_id, invoiceReference)
@@ -1127,7 +1128,7 @@ async function getInvoicePdf(request: NextRequest, invoiceReference: string) {
 }
 
 async function getMeasurements(request: NextRequest, customerReference: string, siteReference: string) {
-  const context = await auth(request, ['customer_metering.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.metering])
   if (!context.ok) return context.response
   try {
     const from = requireIsoDate(request.nextUrl.searchParams.get('from_date'), 'from_date')

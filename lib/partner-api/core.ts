@@ -26,6 +26,7 @@ import { partnerMeasurementAfterFilter, partnerMeasurementsWithinSupply, readCom
 import { supplyWindowBounds } from '@/lib/customer-portal/consumptionAccess'
 import { requirePartnerOfferDirection } from './offerDirection'
 import { PARTNER_VISIBLE_INVOICE_STATUSES, calendarDaysInclusive, stockholmDayStartUtc, stockholmNextDayStartUtc } from './partnerTime'
+import { PARTNER_READ_SCOPES } from '@/lib/partner-api/readScopes'
 
 const POA_BUCKET = 'customer-documents'
 const MAX_POA_BYTES = 5 * 1024 * 1024
@@ -842,7 +843,7 @@ async function createWebhook(request: NextRequest) {
 }
 
 async function getCustomer(request: NextRequest, customerReference: string) {
-  const context = await auth(request, ['customer_profile.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.customers])
   if (!context.ok) return context.response
   try {
     const customer = await resolveCustomer(context.client.company_id, customerReference)
@@ -854,7 +855,7 @@ async function getCustomer(request: NextRequest, customerReference: string) {
 }
 
 async function getSite(request: NextRequest, siteReference: string) {
-  const context = await auth(request, ['customer_sites.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.sites])
   if (!context.ok) return context.response
   try {
     const site = await resolveSite(context.client.company_id, siteReference)
@@ -866,7 +867,7 @@ async function getSite(request: NextRequest, siteReference: string) {
 }
 
 async function getContract(request: NextRequest, contractReference: string, statusOnly: boolean) {
-  const context = await auth(request, ['customer_contracts.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.contracts])
   if (!context.ok) return context.response
   try {
     const contract = await resolveContract(context.client.company_id, contractReference)
@@ -889,7 +890,7 @@ async function getContract(request: NextRequest, contractReference: string, stat
 }
 
 async function getPoa(request: NextRequest, reference: string) {
-  const context = await auth(request, ['customer_power_of_attorney.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.powerOfAttorney])
   if (!context.ok) return context.response
   try {
     const result = await supabaseService
@@ -937,7 +938,7 @@ function compatInvoiceAfterFilter(cursor: PortalCursorTuple): string {
 }
 
 async function invoicesForCustomer(request: NextRequest, customerReference: string) {
-  const context = await auth(request, ['customer_invoices.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.invoices])
   if (!context.ok) return context.response
   try {
     const customer = await resolveCustomer(context.client.company_id, customerReference)
@@ -1012,7 +1013,7 @@ async function resolveInvoice(companyId: string, reference: string) {
 }
 
 async function getInvoice(request: NextRequest, reference: string, pdf: boolean) {
-  const context = await auth(request, ['customer_invoices.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.invoices])
   if (!context.ok) return context.response
   try {
     const invoice = await resolveInvoice(context.client.company_id, reference)
@@ -1074,7 +1075,7 @@ async function getInvoice(request: NextRequest, reference: string, pdf: boolean)
 }
 
 async function measurements(request: NextRequest, siteReference: string) {
-  const context = await auth(request, ['customer_metering.read'])
+  const context = await auth(request, [PARTNER_READ_SCOPES.metering])
   if (!context.ok) return context.response
   try {
     const from = requireIsoDate(request.nextUrl.searchParams.get('from_date'), 'from_date')

@@ -112,7 +112,7 @@ describe('Partner invoice PDF availability', () => {
     const body = await response.json()
     expect(body).toMatchObject({ error: { code: 'invoice_pdf_storage_unavailable' } })
     expect(JSON.stringify(body)).not.toMatch(/Synthetic private|transport timeout|companies\//)
-    expect(io.access).toHaveBeenCalledExactlyOnceWith(expect.any(NextRequest), ['customer_invoices.read'])
+    expect(io.access).toHaveBeenCalledExactlyOnceWith(expect.any(NextRequest), ['partner_invoices.read'])
     expect(io.retention).toEqual([{ p_company_id: companyId, p_retention_class: 'customer_invoice_document_pdf_bytes', p_target_id: documentId }])
     expect(io.reads).toHaveLength(4)
     expect(io.requestLog).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 503, errorCode: 'invoice_pdf_storage_unavailable' }))

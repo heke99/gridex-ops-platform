@@ -175,7 +175,7 @@ describe('Partner invoice PDF retention through the public dispatcher', () => {
     expect(await response.json()).toMatchObject({
       error: { code: 'invoice_pdf_not_available', message: 'Invoice PDF is not available.' },
     })
-    expect(requireIntegrationApiAccess).toHaveBeenCalledWith(expect.any(NextRequest), ['customer_invoices.read'])
+    expect(requireIntegrationApiAccess).toHaveBeenCalledWith(expect.any(NextRequest), ['partner_invoices.read'])
     expect(m.readRetention).toHaveBeenCalledExactlyOnceWith('ediel_require_invoice_file_copy_available_v1', {
       p_company_id: m.companyId,
       p_retention_class: 'customer_invoice_document_pdf_bytes',
