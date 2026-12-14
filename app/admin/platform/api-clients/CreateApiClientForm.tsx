@@ -6,7 +6,8 @@ import {
   createIntegrationApiClientAction,
   type CreateApiClientState,
 } from './actions'
-import { INTEGRATION_API_PERMISSION_GROUPS, recommendedPermissionGroups } from '@/lib/integrations/apiClientScopes'
+import { recommendedPermissionGroups } from '@/lib/integrations/apiClientScopes'
+import { integrationPermissionGroupsByModule } from '@/lib/integrations/apiModules'
 import { WEBSITE_INTEGRATION_BASE_URL, WEBSITE_INTEGRATION_OPENAPI_URL } from '@/lib/integrations/websiteIntegrationContract'
 
 type CompanyOption = {
@@ -200,22 +201,29 @@ export default function CreateApiClientForm({
 
             <fieldset className="rounded-3xl border border-slate-200 bg-white p-4">
               <legend className="px-2 text-sm font-semibold text-slate-800">Behörigheter</legend>
-              <p className="mt-1 text-xs leading-5 text-slate-600">Standardpaketet är förvalt. Ändra bara vid ett medvetet integrationsbehov.</p>
-              <div className="mt-3 grid gap-3">
-                {INTEGRATION_API_PERMISSION_GROUPS.map((group) => (
-                  <label key={group.groupKey} className="flex gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-3">
-                    <input
-                      type="checkbox"
-                      name="permissionGroups"
-                      value={group.groupKey}
-                      defaultChecked={DEFAULT_PERMISSION_GROUPS.has(group.groupKey)}
-                      className="mt-1"
-                    />
-                    <span>
-                      <span className="block text-sm font-semibold text-slate-900">{group.label}</span>
-                      <span className="block text-xs leading-5 text-slate-600">{group.description}</span>
-                    </span>
-                  </label>
+              <p className="mt-1 text-xs leading-5 text-slate-600">Webbplats, Mina sidor och Händelser är förvalda. Övriga moduler bockas i vid behov; OPS fungerar utan dem.</p>
+              <div className="mt-3 grid gap-4">
+                {integrationPermissionGroupsByModule().map(({ module, groups }) => (
+                  <div key={module.moduleKey} className="grid gap-2">
+                    <p className="text-xs font-semibold text-slate-800">
+                      {module.label}{module.recommendedDefault ? ' · förvald' : ' · tillval'}
+                    </p>
+                    {groups.map((group) => (
+                      <label key={group.groupKey} className="flex gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-3">
+                        <input
+                          type="checkbox"
+                          name="permissionGroups"
+                          value={group.groupKey}
+                          defaultChecked={DEFAULT_PERMISSION_GROUPS.has(group.groupKey)}
+                          className="mt-1"
+                        />
+                        <span>
+                          <span className="block text-sm font-semibold text-slate-900">{group.label}</span>
+                          <span className="block text-xs leading-5 text-slate-600">{group.description}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
                 ))}
               </div>
             </fieldset>
