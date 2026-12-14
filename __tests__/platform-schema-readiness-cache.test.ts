@@ -47,6 +47,7 @@ async function transport(input: RequestInfo | URL, init?: RequestInit): Promise<
       client_status: 'active', tenant_status: 'active', scopes: ['customer_profile.read'],
     }])
   }
+  if (url.pathname === '/rest/v1/company_capabilities' && init?.method === 'GET') return Response.json([])
   if (url.pathname === '/rest/v1/integration_api_clients' && init?.method === 'PATCH') {
     return new Response(null, { status: 204 })
   }

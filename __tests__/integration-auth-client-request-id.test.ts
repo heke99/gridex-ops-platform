@@ -23,7 +23,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     const filter = (name: string) => (...args: unknown[]) => { write?.filters.push(`${name}:${args.join('|')}`); return chain }
     chain.insert = (value: Record<string, unknown>) => { write = { table, kind: 'insert', value, filters: [] }; return chain }
     chain.update = (value: Record<string, unknown>) => { write = { table, kind: 'update', value, filters: [] }; return chain }
-    chain.eq = filter('eq'); chain.or = filter('or'); chain.lt = filter('lt')
+    chain.eq = filter('eq'); chain.or = filter('or'); chain.lt = filter('lt'); chain.like = filter('like')
+    // API module switches: no company has turned a module off.
+    chain.select = () => chain
     chain.then = (resolve: (value: unknown) => unknown) => {
       if (write) m.writes.push(write)
       const error = write?.kind === 'insert' && table === 'integration_api_requests' ? m.insertError : null

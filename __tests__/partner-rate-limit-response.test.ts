@@ -51,6 +51,7 @@ vi.mock('@/lib/supabase/service', async () => {
         if (name === 'customer_portal_write_idempotency' && (method === 'POST' || method === 'PATCH')) {
           return Response.json({ id: 'synthetic-idempotency-row' })
         }
+        if (name === 'company_capabilities' && method === 'GET') return Response.json([])
         if (['integration_api_clients', 'integration_api_requests', 'integration_api_rate_limit_events'].includes(name)) {
           return new Response(null, { status: 204 })
         }

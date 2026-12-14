@@ -11,10 +11,9 @@ import {
   previewContractDelete,
 } from "@/lib/contracts/adminRepository";
 import type { ContractOfferRow } from "@/lib/customer-contracts/types";
-import {
-  INTEGRATION_API_PERMISSION_GROUPS,
-  permissionGroupLabelsForScopes,
-} from "@/lib/integrations/apiClientScopes";
+import { permissionGroupLabelsForScopes } from "@/lib/integrations/apiClientScopes";
+import { integrationPermissionGroupsByModule } from "@/lib/integrations/apiModules";
+import CompanyApiModulesPanel from "./CompanyApiModulesPanel";
 import {
   publishContractChannelAction,
   unpublishContractChannelAction,
@@ -1227,6 +1226,7 @@ export default async function TenantPlatformControls({
             Lägg till API-klient
           </Link>
         </div>
+        <CompanyApiModulesPanel companyId={companyId} />
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           {apiClients.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">
@@ -1301,25 +1301,30 @@ export default async function TenantPlatformControls({
                     className="mt-3 grid gap-3"
                   >
                     <input type="hidden" name="clientId" value={client.id} />
-                    {INTEGRATION_API_PERMISSION_GROUPS.map((group) => (
-                      <label
-                        key={group.groupKey}
-                        className="flex gap-2 text-xs"
-                      >
-                        <input
-                          type="checkbox"
-                          name="permissionGroups"
-                          value={group.groupKey}
-                          defaultChecked={group.scopes.some((scope) =>
-                            scopes.includes(scope),
-                          )}
-                        />
-                        <span>
-                          <strong>{group.label}</strong>
-                          <br />
-                          {group.description}
-                        </span>
-                      </label>
+                    {integrationPermissionGroupsByModule().map(({ module, groups }) => (
+                      <div key={module.moduleKey} className="grid gap-2">
+                        <p className="text-xs font-black text-slate-700">{module.label}</p>
+                        {groups.map((group) => (
+                          <label
+                            key={group.groupKey}
+                            className="flex gap-2 text-xs"
+                          >
+                            <input
+                              type="checkbox"
+                              name="permissionGroups"
+                              value={group.groupKey}
+                              defaultChecked={group.scopes.some((scope) =>
+                                scopes.includes(scope),
+                              )}
+                            />
+                            <span>
+                              <strong>{group.label}</strong>
+                              <br />
+                              {group.description}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
                     ))}
                     <textarea
                       name="allowedOrigins"
