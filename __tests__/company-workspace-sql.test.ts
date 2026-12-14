@@ -4,6 +4,7 @@ import { beforeAll, afterAll, expect, it } from 'vitest'
 
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migration = readFileSync('supabase/migrations/20261215400000_company_workspace.sql', 'utf8')
+const deliveryMigration = readFileSync('supabase/migrations/20261215401000_company_invitation_job.sql', 'utf8')
 const root = '11111111-1111-4111-8111-111111111111'
 const child = '22222222-2222-4222-8222-222222222222'
 const actor = '33333333-3333-4333-8333-333333333333'
@@ -34,7 +35,12 @@ beforeAll(async () => {
     create table canonical_provisioning_requests(idempotency_key text primary key,company_id uuid,request_payload jsonb,
       result_payload jsonb,request_hash text,completed_at timestamptz);
     create table company_onboarding_lifecycle(company_id uuid primary key,current_step text,status text);
-    create table company_provisioning_jobs(company_id uuid,job_key text,idempotency_key text);
+    create table company_provisioning_jobs(company_id uuid,job_key text,idempotency_key text,
+      unique(company_id,job_key,idempotency_key));
+    create table company_invitations(company_id uuid,status text,idempotency_key text);
+    ${definition('canonical_enqueue_invitation_delivery_job')}
+    create trigger canonical_enqueue_invitation_delivery_job after insert on company_invitations
+      for each row execute function canonical_enqueue_invitation_delivery_job();
     create table canonical_audit_events(company_id uuid,event_type text,aggregate_type text,aggregate_id uuid,
       state_version int,actor_user_id uuid,reason text,idempotency_key text,after_state jsonb,metadata jsonb);
     create table canonical_domain_events(id uuid default gen_random_uuid(),company_id uuid,event_type text,
@@ -50,6 +56,7 @@ beforeAll(async () => {
     ${definition('canonical_provision_company_v3_pre_invitation_intent')}
     ${definition('canonical_provision_company')}
     ${migration}
+    ${deliveryMigration}
   `)
 }, 30000)
 
@@ -94,4 +101,28 @@ it('rejects non-admins, unrelated numbers, missing owners and paused companies',
     await db.query('update companies set is_paused=false where id=$1', [root])
   }
   expect((await db.query("select id from companies where slug='third'")).rows).toEqual([])
+})
+
+it('queues delivery only for a saved pending invitation and never for the provisioning key', async () => {
+  const workspace = crypto.randomUUID()
+  await provision({ company_id: workspace, slug: 'invitation-test', idempotency_key: 'invite-workspace' })
+  const jobs = () => db.query(
+    "select company_id,idempotency_key from company_provisioning_jobs where job_key='auth_invite' and company_id=$1",
+    [workspace],
+  )
+  expect((await jobs()).rows).toEqual([])
+  await db.query("insert into company_invitations values ($1,'revoked','old')", [workspace])
+  expect((await jobs()).rows).toEqual([])
+  await db.query("insert into company_invitations values ($1,'pending','invite-1'),($1,'pending','invite-1')", [workspace])
+  expect((await jobs()).rows).toEqual([{ company_id: workspace, idempotency_key: 'invite-1' }])
+})
+
+it('fails closed without the delivery trigger or when the provisioning definition has changed', async () => {
+  await db.exec('alter table company_invitations disable trigger canonical_enqueue_invitation_delivery_job')
+  try {
+    await expect(db.exec(deliveryMigration)).rejects.toThrow('Active invitation delivery trigger required')
+  } finally {
+    await db.exec('alter table company_invitations enable trigger canonical_enqueue_invitation_delivery_job')
+  }
+  await expect(db.exec(deliveryMigration)).rejects.toThrow('Company provisioning definition changed')
 })
