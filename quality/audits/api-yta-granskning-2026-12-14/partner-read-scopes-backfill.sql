@@ -1,3 +1,7 @@
+-- Runbook, inte en migration: körs en gång per miljö av ordinarie DB-ansvarig efter att
+-- PR #1468 är driftsatt. Ger befintliga partnernycklar de nya partner_*.read-scopen.
+-- Idempotent. Lades inte som migration eftersom en ny migrationssvans kräver en ny
+-- typfångst som hör till DB-producenten.
 -- Partner reads now require dedicated partner_*.read scopes instead of the
 -- customer portal customer_*.read scopes. Partner clients (any partner_* write
 -- or webhook scope) keep the read access they had: each customer_*.read they
