@@ -547,7 +547,7 @@ const GOVERNANCE_SUMMARY_CONCURRENCY = 5
 
 export async function listCompanyGovernanceSummaries(): Promise<GovernanceCompany[]> {
   const fields = 'id, name, legal_name, slug, org_number, vat_number, customer_number_prefix, status, status_reason, primary_contact_email, primary_contact_name, phone, website, customer_service_hours, billing_contact_email, billing_contact_phone, billing_address_line_1, billing_address_line_2, billing_postal_code, billing_city, billing_country_code, billing_terms_summary, support_email, address_line_1, address_line_2, postal_code, city, country_code, complaints_contact_name, complaints_email, complaints_phone, complaints_address_line_1, complaints_address_line_2, complaints_postal_code, complaints_city, complaints_country_code, complaints_description, data_protection_contact_name, data_protection_email, data_protection_phone, data_protection_address_line_1, data_protection_address_line_2, data_protection_postal_code, data_protection_city, data_protection_country_code, ediel_id, actor_role, sender_sub_address, ediel_mailbox, operating_environment, production_status, live_ediel_enabled, live_approved_at, live_blocked_reason, production_ediel_id, production_mailbox, production_application_reference, production_counterparty_ediel_id, branding, created_at, updated_at'
-  const read = (columns: string) => supabaseService
+  const read = <Columns extends string>(columns: Columns) => supabaseService
     .from('companies')
     .select(columns)
     .neq('status', 'deleted_test_only')
