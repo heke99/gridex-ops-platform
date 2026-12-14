@@ -149,7 +149,7 @@ jobs:
               with open(os.environ['GITHUB_OUTPUT'],'a') as out:out.write('admission_unchanged=true\n')
           else:path.write_text(json.dumps(identity,sort_keys=True)+'\n')
           PY
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
