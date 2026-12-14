@@ -164,6 +164,9 @@ READER_SCOPE_BY_SCHEMA = {
     # (20261215200000); computed from this capture: same reader scope.
     'd575858829cf3fb024e0f0a0b493d88a39b9e6d0df615d8415e523b1e54ad504':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Workspace capture 49343838520 must preserve the reviewed reader catalog.
+    'd2c01e0d262bb82bec3fdb76b5b7959393c5c98df12826cdf8488df019e2239d':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

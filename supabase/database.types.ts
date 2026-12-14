@@ -8991,6 +8991,7 @@ export type Database = {
           invoice_export_target_system: string | null
           is_active: boolean
           is_paused: boolean
+          legal_company_id: string | null
           legal_name: string | null
           lifecycle_last_idempotency_key: string | null
           lifecycle_last_transition_at: string | null
@@ -9139,6 +9140,7 @@ export type Database = {
           invoice_export_target_system?: string | null
           is_active?: boolean
           is_paused?: boolean
+          legal_company_id?: string | null
           legal_name?: string | null
           lifecycle_last_idempotency_key?: string | null
           lifecycle_last_transition_at?: string | null
@@ -9287,6 +9289,7 @@ export type Database = {
           invoice_export_target_system?: string | null
           is_active?: boolean
           is_paused?: boolean
+          legal_company_id?: string | null
           legal_name?: string | null
           lifecycle_last_idempotency_key?: string | null
           lifecycle_last_transition_at?: string | null
@@ -9361,6 +9364,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "white_label_platforms"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "companies_workspace_owner"
+            columns: ["legal_company_id", "normalized_org_number"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id", "normalized_org_number"]
           },
         ]
       }
@@ -107668,6 +107678,7 @@ export type Database = {
           invoice_export_target_system: string | null
           is_active: boolean
           is_paused: boolean
+          legal_company_id: string | null
           legal_name: string | null
           lifecycle_last_idempotency_key: string | null
           lifecycle_last_transition_at: string | null
@@ -112173,6 +112184,10 @@ export type Database = {
           p_company_id: string
           p_proposal: Json
         }
+        Returns: Json
+      }
+      gridex_provision_company_workspace: {
+        Args: { p_command: Json }
         Returns: Json
       }
       gridex_provision_tenant_website_client_v1: {

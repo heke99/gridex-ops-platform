@@ -75,6 +75,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck:scripts
       - run: npm run typecheck:tests
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
       - run: bash quality/mechanical/verify.sh
       - run: NODE_OPTIONS="$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs" npx vitest run --config quality/vitest.config.ts
       - name: Run ordinary unit tests with per-file evidence
@@ -162,7 +164,7 @@ jobs:
           rm -f rem002-clean-replay.log
           GRIDEX_STORAGE_STEP_DIR="$(mktemp -d "$RUNNER_TEMP/gridex-storage-step.XXXXXX")"
           trap 'rm -rf -- "$GRIDEX_STORAGE_STEP_DIR"' EXIT
-          test "$(sha256sum scripts/gridex-local-storage-lifecycle.py | cut -d ' ' -f 1)" = "e1c7977c0b693441f0e2a225d50e4a1a64e592109dca3b90b5f0b1009fcaf4ae"
+          test "$(sha256sum scripts/gridex-local-storage-lifecycle.py | cut -d ' ' -f 1)" = "9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f"
           test "$(sha256sum scripts/sql/gridex-local-storage-owner-bootstrap.sql | cut -d ' ' -f 1)" = "c01914b7343bb6d84729ccf96b6ff442e78bf46dcd96b563d7f137d970db18c0"
           # Preserve exact reviewed helper bytes. Its SQL sibling basename is
           # internal staging only; canonical source paths remain the two above.
@@ -662,7 +664,7 @@ jobs:
           rm -f rem002-upgrade-replay.log
           GRIDEX_STORAGE_STEP_DIR="$(mktemp -d "$RUNNER_TEMP/gridex-storage-step.XXXXXX")"
           trap 'rm -rf -- "$GRIDEX_STORAGE_STEP_DIR"' EXIT
-          test "$(sha256sum scripts/gridex-local-storage-lifecycle.py | cut -d ' ' -f 1)" = "e1c7977c0b693441f0e2a225d50e4a1a64e592109dca3b90b5f0b1009fcaf4ae"
+          test "$(sha256sum scripts/gridex-local-storage-lifecycle.py | cut -d ' ' -f 1)" = "9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f"
           test "$(sha256sum scripts/sql/gridex-local-storage-owner-bootstrap.sql | cut -d ' ' -f 1)" = "c01914b7343bb6d84729ccf96b6ff442e78bf46dcd96b563d7f137d970db18c0"
           # Preserve exact reviewed helper bytes. Its SQL sibling basename is
           # internal staging only; canonical source paths remain the two above.
