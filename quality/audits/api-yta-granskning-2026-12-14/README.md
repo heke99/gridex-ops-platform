@@ -462,14 +462,15 @@ Fas 1, 2, PR 6, 9 och 11 berör ingen av filerna ovan och kan göras nu. PR 8, 1
 
 ## 11. Genomförande 2026-12-14
 
-Fyra staplade grenar. Varje gren bygger på den föregående och är pushad men inte mergad. Ingen
-PR är öppnad. Ingen gren rör Ediel-filer, CI-filer, samordningsminnet eller filerna i öppna
+Fyra staplade grenar, öppnade som PR #1468 (fas 1, mot main), #1469, #1470 och #1471 (var och en
+mot föregående gren). Ingen är mergad; varje PR kräver två oberoende slutgranskare. Ingen gren rör Ediel-filer, CI-filer, samordningsminnet eller filerna i öppna
 Codex-PR:er.
 
 | Gren | Commit | Innehåll |
 |---|---|---|
 | `claude/api-fas1-sakerhet` | `7f8fd7f6` | PR 2: support via `/events` och `/website/customer-events` kräver `customer_support.write` |
-| | `c34d166d` | PR 1: Partner-läsningar kräver sex nya `partner_*.read`. Datamigrationen `20261215500000_partner_read_scopes.sql` ger befintliga partnernycklar motsvarande läsrätt |
+| | `c34d166d` | PR 1: Partner-läsningar kräver sex nya `partner_*.read`. Ingen migration (se nedan) |
+| | `c024cd11` | PR 1: migrationen ersatt av körbok `partner-read-scopes-backfill.sql` i denna mapp |
 | | `7430a877` | PR 3: misslyckade skrivningar till portalens åtkomstlogg rapporteras med route, action och felkod (inga kunduppgifter) |
 | `claude/api-fas2-kontrakt` | `954c08cf` | PR 4: `canonical.ts` minskar från 428 till 29 rader. Odokumenterade Partner-vägar svarar med `Deprecation` |
 | | `5532aacb` | PR 5 (del): `released_at` i manifestet följer release 2026-12-10.1 |
@@ -494,7 +495,20 @@ Codex-PR:er.
   - PR 9: 1 789 tester i 121 filer.
 - `node scripts/verify-openapi-release.cjs` gick igenom lokalt för 2026-12-10.1.
 - `node scripts/check-public-api-contract.cjs` gick igenom, liksom `node scripts/check-api-compatibility.cjs` mot 2026-12-07.1.
-- `node scripts/check-migration-versions.cjs` gick igenom (PR 1).
+- `npm run db:migrations:check` går igenom på alla fyra grenar.
+- `npm run api:docs` går igenom. `scripts/check-api-documentation-version.cjs` krävde tidigare att
+  `canonical.ts` avvisar path/body-skillnad. Kontrollen kräver nu i stället att kompatibilitetsvägarna
+  inte läser eller skriver om request-kroppar, eftersom alla skrivande vägar är borttagna där.
+- Lint: 0 fel. `typecheck:scripts` och `quality/mechanical/verify.sh` går igenom.
+
+### Migrationen blev en körbok
+
+En ny migrationsfil ändrar migrationssvansen. Då kräver `db:types:check` en ny kanonisk typfångst från
+`staff-api-schema-capture.yml`, och den adoptionen skriver i Ediel DB01-profilfiler som ägs av
+DB-producenten. Därför finns backfillen som körbok:
+`quality/audits/api-yta-granskning-2026-12-14/partner-read-scopes-backfill.sql`. DB-ägaren kör den en
+gång per miljö efter merge av PR #1468. Fram till dess saknar befintliga partnernycklar de nya
+läsrättigheterna och får `403` på läsningar. Alternativt sparar en admin om nyckelns behörigheter.
 - Hela testsviten (2 279 filer) har inte körts i en följd.
 
 ### Inte genomfört, med orsak
