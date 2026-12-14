@@ -22,7 +22,7 @@ jobs:
     # Kvittot väntar upp till RECEIPT_RETRY_CAP_SECONDS på att deployen blir live.
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: scripts/ediel-release-receipt.mjs

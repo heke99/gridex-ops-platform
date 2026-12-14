@@ -64,19 +64,19 @@ jobs:
         run: |
           [[ "$GRIDEX_COMPLETED_READING_EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
       - name: Check out the trusted main or expressly reviewed same-repo composer
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: clock-driver
           persist-credentials: false
       - name: Check out the exact already verified Z03C controller source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: 70dd4508a79d9745c8d5a1c876acac4a3f2cc2b8
           path: verified-z03c
           persist-credentials: false
       - name: Check out the reviewed product candidate
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || inputs.reviewed_sha }}
           path: candidate
