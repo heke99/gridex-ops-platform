@@ -163,7 +163,8 @@ describe('mounted customer event merge conflicts', () => {
     ['/api/v1/website/customer-events', 'customer_cases'],
     ['/api/v1/website/customer-events', 'customer_case_events'],
   ])('%s returns a controlled 409 for exact guard from %s', async (path, table) => {
-    auth.scopes = ['website_events.write']
+    // Support events (customer_case* guards) belong to the opt-in support module.
+    auth.scopes = table.startsWith('customer_case') ? ['website_events.write', 'customer_support.write'] : ['website_events.write']
     injectedGuardTable = table
     const route = path === '/api/v1/events' ? await import('@/app/api/v1/events/route') : await import('@/app/api/v1/website/customer-events/route')
     const response = await route.POST(request('POST', path, {
