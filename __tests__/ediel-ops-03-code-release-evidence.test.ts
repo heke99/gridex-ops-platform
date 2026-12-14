@@ -91,9 +91,23 @@ const reviewedWhiteLabelReplayPinCurrent = reviewedCleanReplayPinCurrent.replace
 // Invert only the two customer-card regression steps (PR #1374 scripts) added to the
 // verify job, within the historical Git port. Restored bytes retain every earlier pin.
 const reviewedCustomerCardRegressionSteps = "      - run: npm run gridex:customer-card-tenant-ux-regression\n      - run: npm run gridex:customer-card-real-tenant-simplification-regression\n"
+// Only the two wrapper digests differ from the previously reviewed workflow.
+const workspaceReplayPin = reviewedWhiteLabelReplayPinCurrent.replace(
+  'e1c7977c0b693441f0e2a225d50e4a1a64e592109dca3b90b5f0b1009fcaf4ae',
+  '9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f',
+)
+function reviewedWorkspaceReplayWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '62eabbce4c181490ec89f85729b3432f2e42645b75e9299a60c96b8758587f6c') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(workspaceReplayPin).length !== 3) throw Error('fixture_workspace_replay_pin_count')
+  const restored = Buffer.from(source.replaceAll(workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent))
+  if (sha256(restored) !== '5dc264cbbdc2ff1d0cc1b003abb0f1fa8d357747affcdf774057dfeaf3c735bf') throw Error('fixture_workspace_replay_pin_digest')
+  return restored
+}
 // Invert only the owner-approved quality-release-gates timeout raise (50 -> 75 minutes,
 // 2026-12-13) within the historical Git port. Restored bytes retain every earlier pin.
 function reviewedQualityGatesTimeout75Workflow(bytes: Buffer) {
+  bytes = reviewedWorkspaceReplayWorkflow(bytes)
   if (sha256(bytes) !== '5dc264cbbdc2ff1d0cc1b003abb0f1fa8d357747affcdf774057dfeaf3c735bf') return bytes
   const source = bytes.toString('utf8')
   const current = '  quality-release-gates:\n', raised = '    timeout-minutes: 75\n'
@@ -978,10 +992,12 @@ it.each([
   ['missing download', (source: string) => source.replace(source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0], '')],
   ['duplicate download', (source: string) => source + source.match(/          # Retry transient DNS\/transfer faults;[^\n]*\n(?:[^\n]*\n){4}/)![0]],
   ['foreign storage wrapper pin', (source: string) => {
-    const pin = [reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
+    const pin = [workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
     return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
   }],
-  ['only one storage wrapper pin', (source: string) => source.includes(reviewedWhiteLabelReplayPinCurrent)
+  ['only one storage wrapper pin', (source: string) => source.includes(workspaceReplayPin)
+    ? source.replace(workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent)
+    : source.includes(reviewedWhiteLabelReplayPinCurrent)
     ? source.replace(reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent)
     : source.includes(reviewedCleanReplayPinCurrent)
       ? source.replace(reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent)
