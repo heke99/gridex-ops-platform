@@ -119,6 +119,9 @@ plural-vägar.
   `integration_api_permission_groups` (13 rader), `integration_api_client_profiles` (2 rader),
   `company_capabilities` (73 rader), vyerna och de fem funktionerna. De innehåller data och ska
   därför inte tas bort förrän ägaren har bekräftat.
+  - Rättelse 2026-12-14: `company_capabilities` används. `reconcileTenantWebsiteCapabilities`
+    (`lib/integrations/tenantWebsiteReadiness.ts:519`) skriver sina egna koder där, och sedan
+    PR 8 läser API-autentiseringen modulbrytarna därifrån.
 
 ## 3. Moduler: vad är kärna och vad är tillval
 
@@ -129,6 +132,8 @@ Hur avstängning fungerar i dag:
   (`supabase/migrations/20260801143000_canonical_multitenant_platform_hardening.sql:119-135`), men
   ingen läser dem. Funktionen `canonical_company_capability_enabled` anropas ingenstans, varken i SQL
   eller i TS.
+  (Rättelse: tabellen skrivs av webbplatsens beredskapsavstämning, men flaggorna styr ingen
+  åtkomst.)
 
 | Modul | Behövs för kärnan? | Vem beror på den | Kan stängas av per tenant i dag | Förslag |
 |---|---|---|---|---|
@@ -445,10 +450,72 @@ Fas 1, 2, PR 6, 9 och 11 berör ingen av filerna ovan och kan göras nu. PR 8, 1
 
 ## 10. Inte gjort eller ej verifierat
 
-- Inga tester har körts. Påståenden om beteende bygger på läsning av koden.
+- Inga tester kördes under själva granskningen. Påståendena om beteende byggde på läsning av
+  koden. Testerna för åtgärderna finns i avsnitt 11.
 - Användningsdata kommer bara från `gridex-ops-dev`. Staging och pilotprojekten är inte lästa, och
   dokumentroutes loggar inte.
 - Kedjan "event-referens leder till Partner-uppslag" (4.1) är inte verifierad.
-- Orsaken till den tomma åtkomstloggen (2b) är inte fastställd.
+- Orsaken till den tomma åtkomstloggen (2b) är inte fastställd. Skrivfel syns nu i loggen (PR 3),
+  så orsaken kan läsas ut i nästa körning.
 - Ediel-routes och interna OPS-routes har bara inventerats, inte granskats.
 - Siffrorna i målläget är räknade från registret. Partners radbesparing är en uppskattning.
+
+## 11. Genomförande 2026-12-14
+
+Fyra staplade grenar. Varje gren bygger på den föregående och är pushad men inte mergad. Ingen
+PR är öppnad. Ingen gren rör Ediel-filer, CI-filer, samordningsminnet eller filerna i öppna
+Codex-PR:er.
+
+| Gren | Commit | Innehåll |
+|---|---|---|
+| `claude/api-fas1-sakerhet` | `7f8fd7f6` | PR 2: support via `/events` och `/website/customer-events` kräver `customer_support.write` |
+| | `c34d166d` | PR 1: Partner-läsningar kräver sex nya `partner_*.read`. Datamigrationen `20261215500000_partner_read_scopes.sql` ger befintliga partnernycklar motsvarande läsrätt |
+| | `7430a877` | PR 3: misslyckade skrivningar till portalens åtkomstlogg rapporteras med route, action och felkod (inga kunduppgifter) |
+| `claude/api-fas2-kontrakt` | `954c08cf` | PR 4: `canonical.ts` minskar från 428 till 29 rader. Odokumenterade Partner-vägar svarar med `Deprecation` |
+| | `5532aacb` | PR 5 (del): `released_at` i manifestet följer release 2026-12-10.1 |
+| | `e44292ca` | PR 6: utvecklarportalen visar Partners verkliga scopes (testat mot handlarna), POA-länken följer aktuell release, `/developers` länkar Staff |
+| `claude/api-fas3-moduler` | `c1e1e10f` | PR 7: sju moduler i `lib/integrations/apiModules.ts`, kryssrutor per modul i båda adminformulären |
+| | `1e1dc842` | PR 8: modulbrytare per företag på företagssidan. `company_capabilities` `api_module_<nyckel>` med `enabled = false` ger `403 api_module_disabled`. Utan rad är modulen på, så inget företag påverkas. Ingen schemaändring |
+| `claude/api-fas4-avveckling` | `f346961e`, `d16a55fc` | PR 9: `Deprecation`, `Sunset` 2027-03-31 och länk till kompatibilitetsstatus på tio äldre funktioner, med poster i `legacyApiCompatibility.json` |
+
+### Verifiering
+
+- Typkontroll (`tsc -p tsconfig.app.json`) gick igenom efter varje commit.
+- ESLint ger inga fel i ändrade filer. De tre varningarna i `lib/integrations/apiAuth.ts` fanns sedan tidigare.
+- Tester per steg:
+  - PR 1: 815 tester i 50 Partner- och scopefiler. Det nya testet fallerar (32 av 32) mot den gamla koden.
+  - PR 2: 79 tester.
+  - PR 3: 469 tester. Det nya testet fallerar mot den gamla koden.
+  - PR 4: 775 tester i 47 Partnerfiler.
+  - PR 5: 322 tester.
+  - PR 6: 363 tester.
+  - PR 7: 96 tester.
+  - PR 8: 1 812 tester i 165 filer med autentisering och admin.
+  - PR 9: 1 789 tester i 121 filer.
+- `node scripts/verify-openapi-release.cjs` gick igenom lokalt för 2026-12-10.1.
+- `node scripts/check-public-api-contract.cjs` gick igenom, liksom `node scripts/check-api-compatibility.cjs` mot 2026-12-07.1.
+- `node scripts/check-migration-versions.cjs` gick igenom (PR 1).
+- Hela testsviten (2 279 filer) har inte körts i en följd.
+
+### Inte genomfört, med orsak
+
+| Del | Orsak |
+|---|---|
+| PR 5: 80 OpenAPI-routefiler blir en dynamisk route | `scripts/gridex-website-quote-integrity-regression.mjs` kräver en `route.ts` per aktuell release, och skriptet är hashbundet i Ediel-workflowen `staff-api-schema-capture.yml` |
+| PR 5: ta bort releaser ur specarnas `paths`, saknade specar i manifestet, 410 för gamla releaser | Kräver en ny specrelease. Manifestets schema har `additionalProperties: false` och `const`-versioner. Det är release-producentens uppgift. 410 är en beteendeändring och hör hemma i fas 4 |
+| PR 6: ett språk, taggar i specarna | Språkvalet är ett produktbeslut. Taggar kräver en ny specrelease |
+| PR 10: borttag efter sunset | Väntar till efter 2027-03-31. Gravstenen `public/energy-area` refereras av Ediel-bevis och regressionsskript |
+| PR 11: gemensam route-pipeline | Strukturell refaktor utan verifierat fel. Bör göras separat, route för route |
+| PR 12: DB-konsolidering | Kräver ägarens bekräftelse (avsnitt 2b) |
+| PR 13: flytta fyra moduler till `lib/auth` | Ediel-källfångster i `quality/audits/ediel-masterplan-v2/**` binder deras sökvägar |
+| PR 14: cron-namn | `vercel.json` innehåller även Ediel-jobb och är en delad fil |
+
+### Nya fynd under genomförandet
+
+- **RLS (medel, bekräftad i `supabase/schema.sql`):** policyn `gridex_perf_authenticated_select_v1`
+  på `company_capabilities` har `USING (true)` för `authenticated`. Varje inloggad användare kan
+  läsa alla företags flaggor och `configuration` (bland annat `api_client_id`). Rättning: begränsa
+  policyn till `gridex_user_is_platform_admin() or gridex_can_read_company(company_id)`, som i den
+  ursprungliga policyn. Ingen ändring är gjord, eftersom den rör den delade schemafilen.
+- `__tests__/poa-validity-boundary.test.ts` testade fullmaktsgränsen genom `canonical.ts`, som inte
+  kan nås. Testet går nu genom den publika `simple`-handlaren.
