@@ -76,6 +76,75 @@ describe('private fullmakt PDF storage', () => {
     expect(io.db.storageUploads).toHaveLength(2)
     expect((io.db.tables.powers_of_attorney[0].metadata as Row).document_archive).toMatchObject({ previous_paths: [first.path] })
   })
+  it('keeps the first linked PDF when a second render finishes late with the same evidence', async () => {
+    const first = await ensurePoaPdfArchive(scope)
+    const late = Buffer.from(first.pdf.toString('latin1').replace('Tenant A', 'Tenant Z'), 'latin1')
+    expect(late).not.toEqual(first.pdf)
+    const fingerprint = poaMailEvidenceFingerprint(io.db.tables.powers_of_attorney[0])
+    expect(await savePoaPdfArchive(scope, late, fingerprint)).toEqual(first)
+    expect(io.db.storageUploads).toHaveLength(1)
+  })
+  it('retains the interrupted original when signer evidence is completed before retry', async () => {
+    io.db.hooks.push(({ next }) => next.document_path ? { code: 'fixture', message: 'link failed' } : null)
+    await expect(ensurePoaPdfArchive(scope)).rejects.toMatchObject({ message: 'link failed' })
+    io.db.hooks.pop()
+    const first = io.db.storageUploads[0].slice('customer-documents/'.length)
+    await completePoaCaptureEvidence(scope, { signerName: 'Synthetic Alpha', signerIdentity: 'synthetic-a', method: 'website_acceptance', acceptedAt, signerIp: '192.0.2.10' })
+    const updated = await ensurePoaPdfArchive(scope)
+    expect(updated.pdf.toString('latin1')).toContain('192.0.2.10')
+    expect(updated.path).not.toBe(first)
+    expect(io.db.tables.powers_of_attorney[0].metadata).toMatchObject({ document_archive: { previous_paths: [first] } })
+  })
+  it.each([false, true])('only retries an interrupted first upload with identical bytes (changed=%s)', async changed => {
+    const storage = io.db.client.storage
+    vi.spyOn(storage, 'from').mockReturnValueOnce({
+      ...storage.from('customer-documents'),
+      upload: async () => ({ data: null, error: { statusCode: '503' } }),
+    })
+    await expect(ensurePoaPdfArchive(scope)).rejects.toMatchObject({ statusCode: '503' })
+    expect(io.db.storageUploads).toHaveLength(0)
+    if (changed) {
+      io.db.tables.companies[0].name = 'Changed before retry'
+      await expect(ensurePoaPdfArchive(scope)).rejects.toThrow()
+      expect(io.db.storageUploads).toHaveLength(0)
+    } else {
+      await ensurePoaPdfArchive(scope)
+      expect(io.db.storageUploads).toHaveLength(1)
+    }
+  })
+  it.each([false, true])('preserves the first upload across a failed pointer write (damaged=%s, PROD-158)', async damaged => {
+    io.db.hooks.push(({ table, next }) => table === 'powers_of_attorney' && next.document_path
+      ? { code: 'fixture', message: 'interrupted archive link' } : null)
+    await expect(ensurePoaPdfArchive(scope)).rejects.toMatchObject({ message: 'interrupted archive link' })
+    io.db.hooks.pop()
+    expect(io.db.storageUploads).toHaveLength(1)
+    const key = io.db.storageUploads[0]
+    const first = io.db.storageFiles.get(key)
+    io.db.tables.companies[0].name = 'Changed after first upload'
+    if (damaged) {
+      io.db.storageFiles.delete(key)
+      await expect(ensurePoaPdfArchive(scope)).rejects.toThrow()
+      expect(io.db.tables.powers_of_attorney[0].document_path).toBeFalsy()
+    } else {
+      const recovered = await ensurePoaPdfArchive(scope)
+      expect(recovered.pdf).toEqual(first)
+      expect('customer-documents/' + recovered.path).toBe(key)
+      expect(io.db.tables.powers_of_attorney[0].metadata).not.toHaveProperty('pending_pdf_archive')
+    }
+    expect(io.db.storageUploads).toHaveLength(1)
+  })
+  it('does not replace a recorded original after its document pointer disappears (PROD-158)', async () => {
+    const first = await ensurePoaPdfArchive(scope)
+    const poa = io.db.tables.powers_of_attorney[0]
+    const metadata = structuredClone(poa.metadata)
+    poa.document_path = null
+    io.db.tables.companies[0].name = 'Changed after signing'
+    await expect(ensurePoaPdfArchive(scope)).rejects.toThrow('arkivkoppling')
+    await expect(savePoaPdfArchive(scope, first.pdf, poaMailEvidenceFingerprint(poa))).rejects.toThrow('arkivkoppling')
+    expect(io.db.storageUploads).toHaveLength(1)
+    expect(poa.metadata).toEqual(metadata)
+    expect(poa.document_path).toBeNull()
+  })
   it('rejects readable PDF bytes when they differ from the exact archived original', async () => {
     const original = await ensurePoaPdfArchive(scope)
     const key = `customer-documents/${original.path}`

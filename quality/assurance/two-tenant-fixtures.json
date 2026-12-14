@@ -1836,10 +1836,15 @@
    "table": "white_label_platform_memberships",
    "expected": "deny_404",
    "evidence": [
-    "app/admin/whitelabel/portfolio/export/route.ts:13#await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })",
-    "app/admin/whitelabel/portfolio/export/route.ts:23#const tenants = await getWhiteLabelPortfolioOverview(platfor",
-    "app/admin/whitelabel/portfolio/export/route.ts:24#if (!tenants.some((row) => row.companyId === companyId)) {",
-    "lib/analytics/customerPortfolio.ts:151#const { data, error } = await supabase.rpc('gridex_whitelabe"
+    "app/admin/whitelabel/portfolio/export/route.ts:9#await requireAdminPageAccess({ anyOf: ['whitelabel.read'] })",
+    "app/admin/whitelabel/portfolio/export/route.ts:10#const scope = await resolveWhiteLabelPortfolio(request.nextUrl.searchParams)",
+    "app/admin/whitelabel/portfolio/export/route.ts:12#const status = scope.state === 'invalid' ? 400 : scope.state === 'incomplete' ? 503 : 404",
+    "app/admin/whitelabel/portfolio/scope.ts:21#const platforms = await listReadableWhiteLabelPlatforms()",
+    "app/admin/whitelabel/portfolio/scope.ts:22#const platform = platformId ? platforms.find(row => row.id === platformId) : platforms[0]",
+    "app/admin/whitelabel/portfolio/scope.ts:29#const tenants = await getWhiteLabelPortfolioOverview(platform.id, range.month)",
+    "app/admin/whitelabel/portfolio/scope.ts:39#const selected = companyId ? tenants.find(row => row.companyId === companyId) : null",
+    "app/admin/whitelabel/portfolio/scope.ts:40#if (companyId && !selected) {",
+    "lib/analytics/customerPortfolio.ts:151#const { count, data, error } = await supabase.rpc('gridex_whitelabel_portfolio_overview', {"
    ],
    "coverage": "COVERED",
    "tests": [

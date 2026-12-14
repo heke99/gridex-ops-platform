@@ -5,9 +5,22 @@ export type ActiveCompanyOption = {
   name: string | null
 }
 
+function companyDirectory() {
+  return supabaseService.from('companies')
+}
+
+// The platform overview includes inactive companies and requires an exact remaining count.
+export function platformCompanyPage(after?: string) {
+  let query = companyDirectory()
+    .select('id,name,status,created_at', { count: 'exact' })
+    .order('id', { ascending: true })
+    .limit(250)
+  if (after !== undefined) query = query.gt('id', after)
+  return query
+}
+
 export function activeCompaniesQuery() {
-  return supabaseService
-    .from('companies')
+  return companyDirectory()
     .select('id,name')
     .eq('status', 'active')
     .eq('lifecycle_status', 'active')

@@ -187,10 +187,14 @@ export type NativeCall = { name: string; args: Record<string, unknown>; caller: 
 /** A Supabase-client shaped stub whose rpc runs the real SQL function. */
 export function nativeClient(db: () => PGlite, caller: () => NativeCaller, log?: NativeCall[]) {
   return {
-    rpc: async (name: string, args: Record<string, unknown> = {}) => {
+    rpc: async (name: string, args: Record<string, unknown> = {}, options?: { count?: string }) => {
       const entry: NativeCall = { name, args, caller: caller() }
       log?.push(entry)
       entry.result = await callNative(db(), entry.caller, name, args)
+      // callNative returns all SQL rows without a PostgREST page limit.
+      if (options?.count === 'exact' && Array.isArray(entry.result.data)) {
+        return { ...entry.result, count: entry.result.data.length }
+      }
       return entry.result
     },
   }

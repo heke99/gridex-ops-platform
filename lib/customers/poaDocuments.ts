@@ -121,6 +121,14 @@ async function downloadVerifiedArchive(path: string, scope: PoaDocumentScope, sh
   return pdf
 }
 
+// A lost pointer is not a first capture. Rebuilding from current company or
+// site data would replace the record of what was originally archived.
+function assertArchivePointer(path: string | null, archive: Row) {
+  if (!path && (clean(archive.path) || clean(archive.sha256))) {
+    throw new Error('Fullmaktens tidigare arkivkoppling saknas. Kontrollera originalet före fortsatt hantering.')
+  }
+}
+
 // No overwrite: a signed/uploaded original and its bytes survive later edits
 // to the customer, tenant profile or email templates. New consent gets a new POA.
 export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, expectedEvidenceFingerprint: string) {
@@ -128,6 +136,7 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   if (evidenceFingerprint(poa) !== expectedEvidenceFingerprint) throw new Error('Fullmaktens underlag ändrades under PDF-genereringen. Läs om underlaget.')
   const previousPath = clean(poa.document_path)
   const previousArchive = record(record(poa.metadata).document_archive)
+  assertArchivePointer(previousPath, previousArchive)
   const archivePrefix = `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/`
   const previousSha256 = clean(previousArchive.sha256)
   const isArchived = previousPath?.startsWith(archivePrefix) && Boolean(previousSha256)
@@ -136,41 +145,80 @@ export async function savePoaPdfArchive(scope: PoaDocumentScope, pdf: Buffer, ex
   const originalUpload = Boolean(previousPath && !isArchived && !movedArchive)
   if (previousPath && !isArchived) pdf = await download(previousPath, scope, poa.source === 'partner_api', poa)
   const sha256 = createHash('sha256').update(pdf).digest('hex')
-  if (isArchived && previousPath && previousSha256 === sha256) {
-    return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, sha256) }
+  if (isArchived && previousPath && previousSha256 &&
+      (previousSha256 === sha256 || previousArchive.original_upload || previousArchive.evidence_sha256 === expectedEvidenceFingerprint)) {
+    return { path: previousPath, pdf: await downloadVerifiedArchive(previousPath, scope, previousSha256) }
   }
   if (!inspectPdfStructure(pdf).ok) throw new Error('Fullmakten kunde inte arkiveras som en läsbar PDF.')
   for (const value of Object.values(scope)) if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('Ogiltig dokumentkoppling.')
   const path = `companies/${scope.companyId}/customers/${scope.customerId}/powers-of-attorney/${scope.powerOfAttorneyId}/fullmakt-${sha256}.pdf`
-  const result = await supabaseService.storage.from(BUCKET).upload(path, pdf, { contentType: 'application/pdf', upsert: false })
+  // Reserve the first document before object storage and the row can diverge.
+  // Never publish the reservation as a completed archive.
+  let version = poa.updated_at
+  const metadata = { ...record(poa.metadata) }
+  const pending = record(metadata.pending_pdf_archive)
   let original = pdf
-  if (result.error) {
-    if (String((result.error as { statusCode?: unknown }).statusCode) !== '409') throw result.error
-    original = await downloadVerifiedArchive(path, scope, sha256)
+  let archivePath = path
+  const previousPaths = Array.isArray(previousArchive.previous_paths) ? [...previousArchive.previous_paths] : []
+  if (!previousPath && metadata.pending_pdf_archive != null) {
+    const digest = clean(pending.sha256)
+    if (!digest || !/^[a-f0-9]{64}$/.test(digest) || typeof pending.evidence_sha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(pending.evidence_sha256)) {
+      throw new Error('Fullmaktens påbörjade arkivering behöver granskas.')
+    }
+    if (digest !== sha256) {
+      const firstPath = archivePrefix + 'fullmakt-' + digest + '.pdf'
+      const first = await downloadVerifiedArchive(firstPath, scope, digest)
+      if (pending.evidence_sha256 === expectedEvidenceFingerprint) {
+        archivePath = firstPath
+        original = first
+      } else {
+        // A later evidence completion creates a revision, never discard the first upload.
+        previousPaths.push(firstPath)
+      }
+    }
+  } else if (!previousPath) {
+    let claim = tenantUpdate(scope.companyId, 'powers_of_attorney', {
+      metadata: { ...metadata, pending_pdf_archive: { sha256, evidence_sha256: expectedEvidenceFingerprint } },
+      updated_at: new Date().toISOString(),
+    }).eq('customer_id', scope.customerId).eq('id', scope.powerOfAttorneyId).is('document_path', null)
+    claim = version ? claim.eq('updated_at', String(version)) : claim.is('updated_at', null)
+    const reserved = await claim.select('updated_at').maybeSingle()
+    if (reserved.error) throw reserved.error
+    if (!reserved.data?.updated_at) throw new Error('Fullmakten ändrades samtidigt. Läs om underlaget före arkivering.')
+    version = reserved.data.updated_at
   }
-  const archive = { storage_bucket: BUCKET, path, sha256: createHash('sha256').update(original).digest('hex'),
+  if (archivePath === path) {
+    const result = await supabaseService.storage.from(BUCKET).upload(path, pdf, { contentType: 'application/pdf', upsert: false })
+    if (result.error) {
+      if (String((result.error as { statusCode?: unknown }).statusCode) !== '409') throw result.error
+      original = await downloadVerifiedArchive(path, scope, sha256)
+    }
+  }
+  delete metadata.pending_pdf_archive
+  const archive = { storage_bucket: BUCKET, path: archivePath, sha256: createHash('sha256').update(original).digest('hex'),
     saved_at: new Date().toISOString(), verification_number: poaMailEvidence(poa).verificationReference,
     evidence_sha256: evidenceFingerprint(poa),
     ...(originalUpload ? { source_path: previousPath, original_upload: true } :
       previousArchive.original_upload ? { source_path: previousArchive.source_path, original_upload: true } : {}),
-    previous_paths: [...(Array.isArray(previousArchive.previous_paths) ? previousArchive.previous_paths : []), ...(previousPath && previousPath !== path ? [previousPath] : [])],
+    previous_paths: [...previousPaths, ...(previousPath && previousPath !== archivePath ? [previousPath] : [])],
   }
-  let update = tenantUpdate(scope.companyId, 'powers_of_attorney', { document_path: path,
-    metadata: { ...record(poa.metadata), document_archive: archive }, updated_at: new Date().toISOString() })
+  let update = tenantUpdate(scope.companyId, 'powers_of_attorney', { document_path: archivePath,
+    metadata: { ...metadata, document_archive: archive }, updated_at: new Date().toISOString() })
     .eq('customer_id', scope.customerId).eq('id', scope.powerOfAttorneyId)
   update = previousPath ? update.eq('document_path', previousPath) : update.is('document_path', null)
-  update = poa.updated_at ? update.eq('updated_at', String(poa.updated_at)) : update.is('updated_at', null)
+  update = version ? update.eq('updated_at', String(version)) : update.is('updated_at', null)
   const saved = await update.select('id').maybeSingle()
   if (saved.error) throw saved.error
   if (!saved.data) {
     const current = await readPoa(scope)
     const currentPath = clean(current.document_path)
-    if (!currentPath || currentPath !== path || evidenceFingerprint(current) !== evidenceFingerprint(poa)) {
+    if (!currentPath || currentPath !== archivePath || evidenceFingerprint(current) !== evidenceFingerprint(poa)) {
       throw new Error('Fullmakten ändrades samtidigt. Läs om underlaget före arkivering eller utskick.')
     }
-    return { path: currentPath, pdf: await downloadVerifiedArchive(currentPath, scope, sha256) }
+    return { path: currentPath, pdf: await downloadVerifiedArchive(currentPath, scope, archive.sha256) }
   }
-  return { path, pdf: original }
+  return { path: archivePath, pdf: original }
 }
 
 export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
@@ -212,6 +260,7 @@ export async function ensurePoaPdfArchive(scope: PoaDocumentScope) {
     }
   }
   if (!proof.legalText) throw new Error('Fullmakten saknar den sparade godkända texten. Komplettera originalunderlaget före PDF-generering.')
+  assertArchivePointer(previousPath, archive)
   const siteId = clean(poa.customer_site_id) ?? clean(poa.site_id)
   const [customerResult, companyResult, siteResult] = await Promise.all([
     tenantSelect(scope.companyId, 'customers').eq('id', scope.customerId).maybeSingle(),
