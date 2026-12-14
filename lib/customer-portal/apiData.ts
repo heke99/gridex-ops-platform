@@ -86,19 +86,8 @@ async function writePortalAccess(input: PortalAccess) {
       ...(input.metadata ?? {}),
     },
   })
-  // The access log records personal-data reads. A failed write must be visible
-  // to operators; it stays non-blocking so the customer read is unchanged.
+  // A failed personal-data access log write must be visible, but never blocks the customer read.
   if (error) reportPortalAccessLogFailure(input, error)
-}
-
-/** Structured, PII-free report of a failed personal-data access log write. */
-// Only the error code is reported: database messages can echo row values.
-export function reportPortalAccessLogFailure(input: Pick<PortalAccess, 'route' | 'action'>, error: { code?: string | null }) {
-  console.error('[portal-access-log] write failed', {
-    route: input.route,
-    action: input.action,
-    code: error.code ?? 'unknown',
-  })
 }
 
 async function logPortalAccess(input: PortalAccess) {
@@ -114,9 +103,7 @@ async function readWithPortalAccessOutcome<T>(input: PortalAccess, read: () => P
     outcome = 'succeeded'
     return result
   } finally {
-    await writePortalAccess({ ...input, metadata: { ...input.metadata, outcome } }).catch((error: unknown) => {
-      reportPortalAccessLogFailure(input, { code: error instanceof Error ? 'transport_error' : 'unknown' })
-    })
+    await writePortalAccess({ ...input, metadata: { ...input.metadata, outcome } }).catch((error: unknown) => reportPortalAccessLogFailure(input, { code: error instanceof Error ? 'transport_error' : 'unknown' }))
   }
 }
 
@@ -997,5 +984,15 @@ export async function listPortalNotificationsPage(
   return portalTablePage({
     context, page, resource: 'notifications', table: 'customer_notifications',
     selects: [NOTIFICATION_SELECT, NOTIFICATION_LEGACY_SELECT], orderColumn: 'created_at',
+  })
+}
+
+/** Structured, PII-free report of a failed personal-data access log write. */
+// Only the error code is reported: database messages can echo row values.
+export function reportPortalAccessLogFailure(input: Pick<PortalAccess, 'route' | 'action'>, error: { code?: string | null }) {
+  console.error('[portal-access-log] write failed', {
+    route: input.route,
+    action: input.action,
+    code: error.code ?? 'unknown',
   })
 }
