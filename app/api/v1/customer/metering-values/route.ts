@@ -1,3 +1,4 @@
+import { deprecatedLegacyFeature } from '@/lib/integrations/legacyCompatibilityStatus'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
 import { ApiInputError } from '@/lib/api/strictRequest'
@@ -185,4 +186,4 @@ async function profiledGET(request: NextRequest) {
   }
 }
 
-export const GET = withApiContractRepresentation('customer', profiledGET)
+export const GET = deprecatedLegacyFeature('customerMeteringValues', withApiContractRepresentation('customer', profiledGET))

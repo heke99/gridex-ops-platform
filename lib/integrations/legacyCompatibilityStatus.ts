@@ -43,3 +43,37 @@ export function withLegacyApiKeyDeprecation<T extends Response>(request: { heade
   }
   return response
 }
+
+export type LegacyFeatureKey = keyof typeof LEGACY_COMPATIBILITY
+
+/** Deprecation, Sunset and a link to the compatibility status for one catalogued legacy feature. */
+export function legacyFeatureDeprecationHeaders(key: LegacyFeatureKey): Record<string, string> {
+  const { sunset_at } = LEGACY_COMPATIBILITY[key]
+  return {
+    Deprecation: 'true',
+    ...(sunset_at ? { Sunset: new Date(sunset_at).toUTCString() } : {}),
+    Link: `<${LEGACY_COMPATIBILITY_PATH}>; rel="deprecation"; type="application/json"`,
+  }
+}
+
+/** Marks a response as a deprecated legacy feature; an existing Link header is kept. */
+export function markLegacyFeature<T extends Response>(key: LegacyFeatureKey, response: T): T {
+  for (const [name, value] of Object.entries(legacyFeatureDeprecationHeaders(key))) {
+    if (name === 'Link') response.headers.append(name, value)
+    else response.headers.set(name, value)
+  }
+  return response
+}
+
+/** Wraps a route handler so every response carries the feature's deprecation headers. */
+export function deprecatedLegacyFeature<Req extends { nextUrl: { pathname: string } }, Args extends unknown[], R extends Response>(
+  key: LegacyFeatureKey,
+  handler: (request: Req, ...args: Args) => Promise<R>,
+  options: { onlyPath?: string } = {},
+) {
+  return async (request: Req, ...args: Args): Promise<R> => {
+    const response = await handler(request, ...args)
+    if (options.onlyPath && request.nextUrl.pathname.replace(/\/$/, '') !== options.onlyPath) return response
+    return markLegacyFeature(key, response)
+  }
+}

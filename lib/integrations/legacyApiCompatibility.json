@@ -17,7 +17,7 @@
     "feature": "diagnostics=true on public-contracts",
     "replacement": "/api/v1/website/public-contracts/diagnostics",
     "status": "deprecated_supported",
-    "sunset_at": null,
+    "sunset_at": "2027-03-31T22:00:00.000Z",
     "previously_announced_sunset_at": "2026-10-31T23:59:59.000Z"
   },
   "legacyApiKeyHeader": {
@@ -26,5 +26,68 @@
     "status": "deprecated_supported",
     "sunset_at": "2027-03-31T22:00:00.000Z",
     "previously_announced_sunset_at": "2026-10-31T23:59:59.000Z"
+  },
+  "contractsAlias": {
+    "feature": "GET /api/v1/contracts",
+    "replacement": "GET /api/v1/public-contracts",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
+  },
+  "websiteSwitchStatus": {
+    "feature": "GET /api/v1/website/switch-status",
+    "replacement": "GET /api/v1/website/customer-applications/{application_reference} (switch object)",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
+  },
+  "websiteCustomerEvents": {
+    "feature": "POST /api/v1/website/customer-events",
+    "replacement": "POST /api/v1/events",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
+  },
+  "customerPortalBundleGet": {
+    "feature": "GET /api/v1/customer/portal-bundle",
+    "replacement": "POST /api/v1/customer/portal-bundle",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
+  },
+  "customerMeteringValues": {
+    "feature": "GET /api/v1/customer/metering-values",
+    "replacement": "/api/v1/customer/consumption",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
+  },
+  "customerSites": {
+    "feature": "GET /api/v1/customer/sites",
+    "replacement": "/api/v1/customer/consumption",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
+  },
+  "customerPowerOfAttorneyList": {
+    "feature": "GET /api/v1/customer/powers-of-attorney",
+    "replacement": "GET /api/v1/customer/powers-of-attorney/evidence",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
+  },
+  "customerNotifications": {
+    "feature": "GET /api/v1/customer/notifications and POST /api/v1/customer/notifications/read",
+    "replacement": "none: no notification producer exists",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
+  },
+  "partnerLegacyPaths": {
+    "feature": "Partner API plural paths and undocumented singular translations",
+    "replacement": "the singular paths in /api/partner/v1/openapi.json",
+    "status": "deprecated_supported",
+    "sunset_at": "2027-03-31T22:00:00.000Z",
+    "previously_announced_sunset_at": null
   }
 }

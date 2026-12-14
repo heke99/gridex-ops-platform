@@ -1,3 +1,4 @@
+import { deprecatedLegacyFeature } from '@/lib/integrations/legacyCompatibilityStatus'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
 import {
@@ -173,4 +174,4 @@ async function profiledPOST(request: NextRequest) {
   }
 }
 
-export const POST = withApiContractRepresentation('customer', profiledPOST)
+export const POST = deprecatedLegacyFeature('customerNotifications', withApiContractRepresentation('customer', profiledPOST))

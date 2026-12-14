@@ -1,5 +1,5 @@
 import { clientOrServerRequestId } from '@/lib/api/requestId'
-import { withLegacyApiKeyDeprecation } from '@/lib/integrations/legacyCompatibilityStatus'
+import { markLegacyFeature, withLegacyApiKeyDeprecation } from '@/lib/integrations/legacyCompatibilityStatus'
 import { NextRequest, NextResponse } from 'next/server'
 import { logIntegrationApiRequest, requireIntegrationApiAccess } from '@/lib/integrations/apiAuth'
 import { assertPublicWebhookTarget } from '@/lib/integrations/publicWebhookTransport'
@@ -112,9 +112,8 @@ const LEGACY_PLURAL_ROOTS = new Set(['contracts', 'customers', 'sites', 'powers-
 
 /** Undocumented compatibility paths keep working but announce their deprecation. */
 function markUndocumentedPartnerPath(response: NextResponse) {
-  response.headers.set('Deprecation', 'true')
   response.headers.set('Link', '</api/partner/v1/openapi.json>; rel="successor-version"')
-  return response
+  return markLegacyFeature('partnerLegacyPaths', response)
 }
 
 export async function GET(request: NextRequest, context: RouteContext) {

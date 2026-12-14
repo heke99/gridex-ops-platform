@@ -1,3 +1,4 @@
+import { deprecatedLegacyFeature } from '@/lib/integrations/legacyCompatibilityStatus'
 import { readPortalCustomerStatus } from '@/lib/customer-portal/supplierSwitchStatus'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { randomUUID } from 'node:crypto'
@@ -391,6 +392,6 @@ async function buildBundleResponse(input: {
   }
 }
 
-export const GET = withApiContractRepresentation('customer', profiledGET)
+export const GET = deprecatedLegacyFeature('customerPortalBundleGet', withApiContractRepresentation('customer', profiledGET))
 
 export const POST = withApiContractRepresentation('customer', profiledPOST)
