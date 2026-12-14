@@ -478,7 +478,6 @@ async function resolveIntegrationApiAccess(
 
   const moduleDenial = await apiModuleDenial(client, scopes)
   if (moduleDenial) return moduleDenial
-
   // Usage telemetry must not hold the response path open (API-132): coalesced
   // per client and run with after(), with failures reported.
   await recordClientUsage(client.id)
@@ -505,43 +504,6 @@ async function resolveIntegrationApiAccess(
   return { ok: true, client, context, rateLimit }
 }
 
-
-let apiModuleScopeIndex: Map<string, Set<string>> | null = null
-
-/**
- * Company-level API module off switch (company_capabilities api_module_*).
- * Runs only for routes whose scopes belong to a module, and fails closed when
- * the module state cannot be read.
- */
-async function apiModuleDenial(
-  client: IntegrationApiClient,
-  scopes: { requiredAll: string[]; requiredAny: string[] },
-): Promise<IntegrationApiAuthResult | null> {
-  apiModuleScopeIndex ??= scopeModuleIndex((values) => expandIntegrationApiScopes(values))
-  if (modulesForRequirement(apiModuleScopeIndex, scopes).size === 0) return null
-  const { data, error } = await supabaseService
-    .from('company_capabilities')
-    .select('capability_code')
-    .eq('company_id', client.company_id)
-    .eq('enabled', false)
-    .like('capability_code', `${API_MODULE_CAPABILITY_PREFIX}%`)
-  if (error) {
-    return publicError({ status: 503, code: 'api_module_state_unavailable', message: 'API module settings could not be verified.', client })
-  }
-  const disabledModules = new Set(
-    ((data ?? []) as Array<{ capability_code: string }>).map((row) => row.capability_code.slice(API_MODULE_CAPABILITY_PREFIX.length)),
-  )
-  if (disabledModules.size === 0) return null
-  const blocked = blockingApiModule({
-    index: apiModuleScopeIndex,
-    requiredAll: scopes.requiredAll,
-    requiredAny: scopes.requiredAny,
-    clientScopes: expandIntegrationApiScopes(client.scopes ?? []),
-    disabledModules,
-  })
-  if (!blocked) return null
-  return publicError({ status: 403, code: 'api_module_disabled', message: `The ${blocked} API module is turned off for this organization.`, client })
-}
 
 const verifiedRequestAccess = new WeakMap<object, Map<string, Promise<IntegrationApiAuthResult>>>()
 
@@ -636,4 +598,41 @@ export async function logIntegrationApiRequest(input: {
   } catch {
     await persist()
   }
+}
+
+let apiModuleScopeIndex: Map<string, Set<string>> | null = null
+
+/**
+ * Company-level API module off switch (company_capabilities api_module_*).
+ * Runs only for routes whose scopes belong to a module, and fails closed when
+ * the module state cannot be read.
+ */
+async function apiModuleDenial(
+  client: IntegrationApiClient,
+  scopes: { requiredAll: string[]; requiredAny: string[] },
+): Promise<IntegrationApiAuthResult | null> {
+  apiModuleScopeIndex ??= scopeModuleIndex((values) => expandIntegrationApiScopes(values))
+  if (modulesForRequirement(apiModuleScopeIndex, scopes).size === 0) return null
+  const { data, error } = await supabaseService
+    .from('company_capabilities')
+    .select('capability_code')
+    .eq('company_id', client.company_id)
+    .eq('enabled', false)
+    .like('capability_code', `${API_MODULE_CAPABILITY_PREFIX}%`)
+  if (error) {
+    return publicError({ status: 503, code: 'api_module_state_unavailable', message: 'API module settings could not be verified.', client })
+  }
+  const disabledModules = new Set(
+    ((data ?? []) as Array<{ capability_code: string }>).map((row) => row.capability_code.slice(API_MODULE_CAPABILITY_PREFIX.length)),
+  )
+  if (disabledModules.size === 0) return null
+  const blocked = blockingApiModule({
+    index: apiModuleScopeIndex,
+    requiredAll: scopes.requiredAll,
+    requiredAny: scopes.requiredAny,
+    clientScopes: expandIntegrationApiScopes(client.scopes ?? []),
+    disabledModules,
+  })
+  if (!blocked) return null
+  return publicError({ status: 403, code: 'api_module_disabled', message: `The ${blocked} API module is turned off for this organization.`, client })
 }
