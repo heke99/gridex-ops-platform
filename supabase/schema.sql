@@ -102520,8 +102520,14 @@ begin
   if old.termination_notice_date is null
      and new.termination_notice_date is not null
      and coalesce(current_setting('gridex.contract_event_writer', true), '') <> 'on'
-     and (new.termination_notice_date < coalesce(new.actual_start_date, new.starts_at)
-       or new.termination_notice_date
+     and ((case
+      when pg_typeof(new.termination_notice_date) = 'date'::regtype then new.termination_notice_date::date
+      else (new.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end) < coalesce(new.actual_start_date, case
+      when pg_typeof(new.starts_at) = 'date'::regtype then new.starts_at::date
+      else (new.starts_at::timestamptz at time zone 'Europe/Stockholm')::date end)
+       or (case
+      when pg_typeof(new.termination_notice_date) = 'date'::regtype then new.termination_notice_date::date
+      else (new.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end)
          < (new.signed_at at time zone 'Europe/Stockholm')::date) then
     raise exception using
       errcode = '23514',
@@ -125919,6 +125925,7 @@ end $$;
 CREATE FUNCTION public.gridex_record_customer_contract_event_v1(p_company_id uuid, p_customer_contract_id uuid, p_customer_id uuid, p_event_type text, p_happened_at timestamp with time zone DEFAULT now(), p_note text DEFAULT NULL::text, p_metadata jsonb DEFAULT '{}'::jsonb, p_actor_user_id uuid DEFAULT NULL::uuid, p_derived_ends_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_idempotency_key text DEFAULT NULL::text) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'extensions', 'pg_catalog', 'pg_temp'
+    SET "TimeZone" TO 'UTC'
     AS $$
 declare
   v_contract public.customer_contracts%rowtype;
@@ -126014,14 +126021,18 @@ begin
     end if;
   end if;
   if p_event_type = 'termination_notice_received' then
-    if v_notice_date < coalesce(v_contract.actual_start_date, v_contract.starts_at)
+    if v_notice_date < coalesce(v_contract.actual_start_date, case
+      when pg_typeof(v_contract.starts_at) = 'date'::regtype then v_contract.starts_at::date
+      else (v_contract.starts_at::timestamptz at time zone 'Europe/Stockholm')::date end)
        or v_notice_date < (v_contract.signed_at at time zone 'Europe/Stockholm')::date then
       raise exception using
         errcode = '23514',
         message = 'termination_notice_before_contract_start';
     end if;
     if v_notice_override
-       and v_contract.termination_notice_date is distinct from v_notice_date
+       and (case
+      when pg_typeof(v_contract.termination_notice_date) = 'date'::regtype then v_contract.termination_notice_date::date
+      else (v_contract.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end) is distinct from v_notice_date
        and v_contract.ended_at is not null
        and v_contract.status not in ('terminated', 'cancelled', 'expired')
        and p_derived_ends_at is null then
@@ -126032,7 +126043,9 @@ begin
         message = 'termination_notice_override_ends_at_required';
     end if;
     if v_contract.termination_notice_date is not null and not v_notice_override then
-      if v_contract.termination_notice_date <> v_notice_date then
+      if (case
+      when pg_typeof(v_contract.termination_notice_date) = 'date'::regtype then v_contract.termination_notice_date::date
+      else (v_contract.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end) <> v_notice_date then
         raise exception using
           errcode = '23514',
           message = 'termination_notice_already_recorded';
@@ -126133,7 +126146,9 @@ begin
       when p_event_type = 'terminated' then 'terminated'
       else 'cancelled'
     end;
-    v_previous_notice_date := v_contract.termination_notice_date;
+    v_previous_notice_date := (case
+      when pg_typeof(v_contract.termination_notice_date) = 'date'::regtype then v_contract.termination_notice_date::date
+      else (v_contract.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end);
     v_previous_ended_at := v_contract.ended_at;
     perform set_config('gridex.contract_event_writer', 'on', true);
     update public.customer_contracts
@@ -126188,21 +126203,29 @@ begin
     into v_contract.termination_notice_date, v_contract.ended_at;
     perform set_config('gridex.contract_event_writer', '', true);
     if v_notice_override
-       and v_contract.termination_notice_date is distinct from v_previous_notice_date then
+       and (case
+      when pg_typeof(v_contract.termination_notice_date) = 'date'::regtype then v_contract.termination_notice_date::date
+      else (v_contract.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end) is distinct from v_previous_notice_date then
       v_notice_audit := jsonb_build_object(
         'reason', v_notice_override_reason,
         'previous_termination_notice_date', v_previous_notice_date,
         'previous_ended_at', v_previous_ended_at,
-        'new_termination_notice_date', v_contract.termination_notice_date,
+        'new_termination_notice_date', (case
+      when pg_typeof(v_contract.termination_notice_date) = 'date'::regtype then v_contract.termination_notice_date::date
+      else (v_contract.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end),
         'new_ended_at', v_contract.ended_at
       );
     end if;
   elsif p_event_type = 'termination_notice_received' then
-    v_previous_notice_date := v_contract.termination_notice_date;
+    v_previous_notice_date := (case
+      when pg_typeof(v_contract.termination_notice_date) = 'date'::regtype then v_contract.termination_notice_date::date
+      else (v_contract.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end);
     v_previous_ended_at := v_contract.ended_at;
     perform set_config('gridex.contract_event_writer', 'on', true);
     update public.customer_contracts
-    set termination_notice_date = v_notice_date,
+    set termination_notice_date = case
+          when v_notice_override then v_notice_date
+          else coalesce(termination_notice_date, v_notice_date) end,
         ended_at = case when v_contract.status in ('terminated', 'cancelled', 'expired')
           then ended_at else coalesce(p_derived_ends_at, ended_at) end,
         updated_by = p_actor_user_id,
@@ -126217,7 +126240,9 @@ begin
         'reason', v_notice_override_reason,
         'previous_termination_notice_date', v_previous_notice_date,
         'previous_ended_at', v_previous_ended_at,
-        'new_termination_notice_date', v_contract.termination_notice_date,
+        'new_termination_notice_date', (case
+      when pg_typeof(v_contract.termination_notice_date) = 'date'::regtype then v_contract.termination_notice_date::date
+      else (v_contract.termination_notice_date::timestamptz at time zone 'Europe/Stockholm')::date end),
         'new_ended_at', v_contract.ended_at
       );
     end if;
