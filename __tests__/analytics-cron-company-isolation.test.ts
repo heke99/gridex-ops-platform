@@ -104,3 +104,53 @@ describe.each(jobs)('$name cron tenant isolation', ({ path, handle }) => {
     expect(ports.rpc).not.toHaveBeenCalled()
   })
 })
+
+describe('data quality count evidence', () => {
+  it.each([
+    ['null value', { issues: null }],
+    ['empty string', { issues: '' }],
+    ['numeric string', { issues: '0' }],
+    ['false', { issues: false }],
+    ['true', { issues: true }],
+    ['array', { issues: [] }],
+    ['unsafe integer', { issues: Number.MAX_SAFE_INTEGER + 1 }],
+    ['negative integer', { issues: -1 }],
+    ['fraction', { issues: 0.1 }],
+    ['absent field', {}],
+    ['absent response', null],
+  ])('reports a failed scan for %s and preserves a later confirmed zero', async (_label, brokenData) => {
+    ports.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name === 'gridex_scan_data_quality_v1') {
+        return { data: companyOf(args) === broken ? brokenData : { issues: 0 }, error: null }
+      }
+      return { data: null, error: null }
+    })
+    const response = await dataQuality(request('data-quality/scan'))
+    const body = await response.json()
+    expect(response.status).toBe(500)
+    expect(body).toMatchObject({
+      ok: false, code: 'analytics_cron_incomplete',
+      results: [{ companyId: healthy, issues: 0 }],
+      failed: [{ companyId: broken, trace_id: expect.any(String) }],
+    })
+    expect(body.failed).toHaveLength(1)
+    expect(body.results).toHaveLength(1)
+  })
+
+  it('reports the missing scan count from the daily route too', async () => {
+    ports.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name === 'gridex_company_has_customer_data') return { data: true, error: null }
+      if (name === 'gridex_scan_data_quality_v1') {
+        return { data: { issues: companyOf(args) === broken ? null : 4 }, error: null }
+      }
+      return { data: null, error: null }
+    })
+    const response = await dailyAnalytics(request('analytics/daily'))
+    expect(response.status).toBe(500)
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      results: [{ companyId: healthy, issues: 4 }],
+      failed: [{ companyId: broken, trace_id: expect.any(String) }],
+    })
+  })
+})

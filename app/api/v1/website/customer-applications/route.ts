@@ -12,7 +12,7 @@ import { processWebsiteCustomerApplication } from '@/lib/website/customerApplica
 import { scheduleUsageEvent } from '@/lib/audit/actionLogger'
 import { readJsonWithLimit } from '@/lib/http/payloadLimit'
 import { publicWebsiteCustomerApplicationData } from '@/lib/website/publicCustomerApplication'
-import { canonicalApiError } from '@/lib/api/apiError'
+import { canonicalApiError, type ApiBlocker } from '@/lib/api/apiError'
 import { bindPayloadToTenant, TenantContextError } from '@/lib/tenant/context'
 import { loadTenantWebsiteFlowReadiness } from '@/lib/integrations/tenantWebsiteReadiness'
 
@@ -73,6 +73,22 @@ function readinessDiagnostics(readiness: {
   }
 }
 
+// Customer-facing diagnostics are limited to configured setup steps. Runtime
+// policy reasons, provider errors, and raw readiness details are logged internally.
+const publicCheckoutBlockerMessages = new Map([
+  ['allowed_origin_missing', 'Configure a permitted HTTPS origin for the website integration.'],
+  ['website_scopes_missing', 'Configure the required website permissions on the integration.'],
+  ['public_contracts_missing', 'Publish an agreement that customers can accept on the website.'],
+  ['legal_terms_missing', 'Publish the general terms for the website checkout.'],
+  ['privacy_policy_missing', 'Publish the privacy policy for the website checkout.'],
+  ['withdrawal_text_missing', 'Publish the withdrawal information for the website checkout.'],
+  ['power_of_attorney_text_missing', 'Publish the power-of-attorney information for the website checkout.'],
+  ['price_terms_missing', 'Publish the price terms for the website checkout.'],
+  ['verified_email_sender_missing', 'Verify a sender for checkout email.'],
+  ['required_email_templates_missing', 'Enable the required checkout email templates.'],
+  ['required_email_rules_missing', 'Enable the required checkout email rules.'],
+])
+
 // Builds the standard JSON error contract:
 //   { error: { code, message, stage, field, request_id, action? }, ... }
 // Legacy flat keys (code, error_stage, field, hint, details) are preserved
@@ -93,7 +109,11 @@ function publicApplicationMessage(code: string): string {
   return 'The customer application could not be processed.'
 }
 
-function buildErrorBody(body: Record<string, unknown>, requestId: string) {
+function buildErrorBody(
+  body: Record<string, unknown>,
+  requestId: string,
+  checkoutDiagnostics?: { blockers: ApiBlocker[]; hint: string },
+) {
   const code = publicApplicationErrorCode(body.code)
   const stage = (readField(body, 'error_stage') as string | null)
     ?? (readField(body, 'stage') as string | null)
@@ -104,10 +124,10 @@ function buildErrorBody(body: Record<string, unknown>, requestId: string) {
     requestId,
     correlationId: typeof body.correlation_id === 'string' ? body.correlation_id : requestId,
     field: (body.field as string | null | undefined) ?? null,
-    blockers: [],
+    blockers: checkoutDiagnostics?.blockers ?? [],
     details: null,
     stage: stage === 'tenant_readiness' ? 'integration_readiness' : stage,
-    hint: null,
+    hint: checkoutDiagnostics?.hint ?? null,
     retryable: body.retryable === true,
   })
 }
@@ -118,10 +138,11 @@ export const POST = withApiContractRepresentation('website', submitApplication)
 async function submitApplication(request: NextRequest) {
   const startedAt = Date.now()
   const requestId = randomUUID()
+  const requestLog = { request, requestId, startedAt }
   const auth = await requireIntegrationApiAccess(request, ['website_applications.write'])
 
   if (!auth.ok) {
-    await logIntegrationApiRequest({ client: auth.client ?? null, request, statusCode: auth.status, startedAt, errorCode: auth.errorCode })
+    await logIntegrationApiRequest({ ...requestLog, client: auth.client ?? null, statusCode: auth.status, errorCode: auth.errorCode })
     return customerPortalJson(
       buildErrorBody({ error: auth.error, code: auth.errorCode, error_stage: 'authorization' }, requestId),
       { status: auth.status },
@@ -147,35 +168,30 @@ async function submitApplication(request: NextRequest) {
         checkout_blocker_codes: checkoutBlockers.map((blocker) => blocker.code),
       })
       await logIntegrationApiRequest({
+        ...requestLog,
         client: auth.client,
-        request,
         statusCode: readinessStatus,
-        startedAt,
         errorCode: readinessCode,
         metadata: {
           request_id: requestId,
           blockers: checkoutBlockers.map((blocker) => blocker.code),
         },
       })
+      const blockers = schemaBlocked ? [] : checkoutBlockers.flatMap(({ code }) => {
+        const message = publicCheckoutBlockerMessages.get(code)
+        return message ? [{ code, message }] : []
+      })
       return customerPortalJson(
         buildErrorBody({
-          error: schemaBlocked
-            ? 'The integration schema is not ready.'
-            : 'The integration is not ready for production checkout.',
           code: readinessCode,
           error_stage: 'integration_readiness',
-          blockers: checkoutBlockers,
-          details: {
-            portal_identity_required: readiness.portal_identity_required,
-            portal_identity_submission_mode: readiness.portal_identity_submission_mode,
-            status_delivery_modes: readiness.status_delivery_modes,
-            warnings: readiness.warnings,
-          },
           retryable: true,
+        }, requestId, {
+          blockers,
           hint: schemaBlocked
             ? 'Contact Gridex support if this condition persists.'
-            : 'Complete the required integration setup before retrying.',
-        }, requestId),
+            : 'Review the integration setup before retrying or contact Gridex support.',
+        }),
         { status: readinessStatus },
       )
     }
@@ -193,7 +209,7 @@ async function submitApplication(request: NextRequest) {
     const parsed = await readJsonWithLimit(request)
     if (!parsed.ok) {
       const status = parsed.code === 'payload_too_large' ? 413 : 400
-      await logIntegrationApiRequest({ client: auth.client, request, statusCode: status, startedAt, errorCode: parsed.code })
+      await logIntegrationApiRequest({ ...requestLog, client: auth.client, statusCode: status, errorCode: parsed.code })
       return customerPortalJson(
         buildErrorBody({
           error: parsed.code === 'payload_too_large'
@@ -218,6 +234,7 @@ async function submitApplication(request: NextRequest) {
     })
 
     const applicationMetadata = {
+      request_id: requestId,
       result_count: result.ok ? 1 : 0,
       external_customer_id: typeof body?.external_customer_id === 'string' ? body.external_customer_id : body?.customer_external_id,
       customer_number: readStringField(result.ok ? result.body.data : null, 'customer_number'),
@@ -228,10 +245,9 @@ async function submitApplication(request: NextRequest) {
     }
 
     await logIntegrationApiRequest({
+      ...requestLog,
       client: auth.client,
-      request,
       statusCode: result.status,
-      startedAt,
       errorCode: result.ok ? null : String(result.body.error ?? 'website_application_error'),
       metadata: applicationMetadata,
     })
@@ -264,10 +280,9 @@ async function submitApplication(request: NextRequest) {
   } catch (error) {
     if (error instanceof TenantContextError) {
       await logIntegrationApiRequest({
+        ...requestLog,
         client: auth.client,
-        request,
         statusCode: error.status,
-        startedAt,
         errorCode: error.code.toLowerCase(),
         metadata: { request_id: requestId },
       })
@@ -283,10 +298,9 @@ async function submitApplication(request: NextRequest) {
 
     console.error('[website-customer-application] failed', { requestId, error })
     await logIntegrationApiRequest({
+      ...requestLog,
       client: auth.client,
-      request,
       statusCode: 500,
-      startedAt,
       errorCode: 'website_application_failed',
       metadata: { request_id: requestId },
     })

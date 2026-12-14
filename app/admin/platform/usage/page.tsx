@@ -9,6 +9,13 @@ function total(rows: TenantUsageStatsRow[], key: keyof TenantUsageStatsRow): num
   return rows.reduce((sum, row) => sum + (typeof row[key] === 'number' ? row[key] as number : 0), 0)
 }
 
+function totalMemberships(rows: TenantUsageStatsRow[], key: 'active' | 'total'): number | null {
+  return rows.reduce<number | null>((sum, row) => {
+    const count = row.membershipCounts?.[key]
+    return sum === null || count == null ? null : sum + count
+  }, 0)
+}
+
 function formatDate(value: string | null): string {
   if (!value) return '–'
   const date = new Date(value)
@@ -63,7 +70,8 @@ export default async function PlatformUsagePage() {
     billingExportRuns: total(rows, 'billingExportRuns'),
     customerBlockers: total(rows, 'customerBlockers'),
     blockedBillingRows: total(rows, 'blockedBillingRows'),
-    activeUsers: total(rows, 'activeUsers'),
+    activeMemberships: totalMemberships(rows, 'active'),
+    memberships: totalMemberships(rows, 'total'),
     adminUsageEvents: total(rows, 'adminUsageEvents'),
     billableUsageEvents: total(rows, 'billableUsageEvents'),
   }
@@ -100,7 +108,8 @@ export default async function PlatformUsagePage() {
           <MetricCard label="Mätpunkter" value={totals.meteringPoints} hint="Används som bas för drift- och faktureringsvolym" />
           <MetricCard label="Fullmakter" value={totals.powerOfAttorneys} hint="Signerade/registrerade fullmakter där tabellen finns" />
           <MetricCard label="Ediel" value={totals.edielMessages} hint="PRODAT, UTILTS, CONTRL och APERAK" />
-          <MetricCard label="Aktiva användare" value={totals.activeUsers || total(rows, 'users')} hint="Medlemmar per tenant" />
+          <MetricCard label="Aktiva medlemskap" value={totals.activeMemberships ?? 'Saknas'} hint={totals.activeMemberships === null ? 'Ofullständigt underlag' : 'Med aktiv status i visade bolag'} />
+          <MetricCard label="Totala medlemskap" value={totals.memberships ?? 'Saknas'} hint={totals.memberships === null ? 'Ofullständigt underlag' : 'Alla medlemskap i visade bolag, exklusive systemkonton'} />
           <MetricCard label="Usage events" value={totals.adminUsageEvents} hint={`${totals.billableUsageEvents} faktureringsbara`} href="/admin/platform/data-cleanup" />
         </section>
 
@@ -172,7 +181,7 @@ export default async function PlatformUsagePage() {
           <h2 className="text-lg font-black text-slate-950">Kontrollregler</h2>
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Alla volymer filtreras per company_id.</div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Saknade tabeller ger 0 i stället för att krascha usage-sidan.</div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Medlemskap visas som ofullständiga när räkneunderlag saknas. Andra saknade tabeller kan ge 0.</div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Fullmakter och fullmaktsscope visas separat så siffror inte blandas ihop.</div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700">Blockerare och väntande uppgifter används som drift- och faktureringsrisk.</div>
           </div>

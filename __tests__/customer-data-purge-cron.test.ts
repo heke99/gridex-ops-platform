@@ -397,3 +397,58 @@ describe('scheduled purge completion requires an empty outstanding count', () =>
     })
   })
 })
+
+describe('PROD-97 shared time budget and scheduler signal', () => {
+  it('counts company selection against the budget before starting any purge', async () => {
+    const request = req()
+    const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(240000)
+    try {
+      const response = await GET(request)
+      expect(response.status).toBe(207)
+      expect(await response.json()).toMatchObject({ok:false, incomplete_count:2, failed_count:0})
+      expect(rpcMock).not.toHaveBeenCalled()
+    } finally { clock.mockRestore() }
+  })
+
+  it.each(['purge', 'queue', 'claim'])('stops new file work after the budget expires during %s', async stage => {
+    let now = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const items = ['first', 'second'].map(queue_id => ({
+      queue_id, path_sha256: 'synthetic-hash', bucket: 'fixture', storage_path: 'fixture.pdf', attempts: 0,
+    }))
+    try {
+      rpcMock.mockImplementation(async (fn, args) => {
+        if (fn === 'gridex_purge_customer_derived_data_v1' && stage === 'purge') now = 240000
+        if (fn === 'gridex_customer_data_purge_file_queue_v1') {
+          if (stage === 'queue') now = 240000
+          return { data: items, error: null }
+        }
+        if (fn === 'gridex_customer_data_purge_file_claim_v1') {
+          now = 240000
+          return { data: { decision: 'allowed', reason_codes: [] }, error: null }
+        }
+        if (fn === 'gridex_customer_data_purge_file_outcome_v1') return { data: { status: 'deleted' }, error: null }
+        return defaultRpc(fn)
+      })
+      const response = await GET(req())
+      const body = await response.json()
+      expect(response.status).toBe(207)
+      expect(body).toMatchObject({
+        ok:false, incomplete_count:2, failed_count:0, unavailable_check_count:0,
+        companies:[
+          {companyId:A, status:'work_remaining', purge:{complete:true}, files:{stoppedBy:'time_budget', total:stage === 'claim' ? 1 : 0}},
+          {companyId:B, status:'work_remaining', errorCode:'customer_data_purge_time_budget_exhausted'},
+        ],
+      })
+      expect(rpcMock.mock.calls.map(([fn]) => fn)).toEqual([
+        'gridex_purge_customer_derived_data_v1',
+        ...(stage !== 'purge' ? ['gridex_customer_data_purge_file_queue_v1'] : []),
+        ...(stage === 'claim' ? ['gridex_customer_data_purge_file_claim_v1', 'gridex_customer_data_purge_file_outcome_v1'] : []),
+      ])
+      const finished = vi.mocked(console.info).mock.calls.map(([line]) => JSON.parse(line))
+        .find(message => message.event === 'finished' && message.runId === body.run_id)
+      expect(finished).toMatchObject({httpStatus:207, ok:false, incompleteCount:2, failedCount:0, elapsedMs:240000})
+      expect(JSON.stringify(finished)).not.toContain('fixture.pdf')
+    } finally { clock.mockRestore() }
+  })
+})

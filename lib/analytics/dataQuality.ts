@@ -45,8 +45,10 @@ async function scan(companyId: string, month: string, meteringPointId: string | 
   // Schema/read/write failures must remain failures. A partial scan must never
   // look like a successful zero-issue reconciliation.
   if (error) throw error
-  const issues = Number((data as { issues?: unknown } | null)?.issues)
-  if (!Number.isInteger(issues) || issues < 0) throw new Error('Invalid data-quality scan result')
+  const issues = (data as { issues?: unknown } | null)?.issues
+  if (typeof issues !== 'number' || !Number.isSafeInteger(issues) || issues < 0) {
+    throw new Error('Invalid data-quality scan result')
+  }
   return issues
 }
 

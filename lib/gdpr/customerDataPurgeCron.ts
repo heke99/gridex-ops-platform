@@ -78,7 +78,8 @@ export type CompanyPurgeOutcome = {
     byDecision: Record<string, number>
     recheckUnavailable: number
     claimedByOtherWorker: number
-    outstanding: OutstandingFiles
+    stoppedBy?: 'time_budget'
+    outstanding: OutstandingFiles | null
   }
   errorCode?: string
 }
@@ -176,6 +177,7 @@ export async function runCustomerDataPurgeForCompanies(input: {
       }
       if (stoppedBy) log('purge_batch_limit_reached', { companyId, batches, stoppedBy, summary })
       // Filjobbet körs bara efter lyckad radgallring för samma bolag.
+      let filesDeferred = false
       const files: FileDeletionResult[] = await runCustomerDataFileDeletionJob({
         companyId,
         actorUserId: input.actorUserId ?? '',
@@ -183,20 +185,26 @@ export async function runCustomerDataPurgeForCompanies(input: {
         rpc: input.rpc,
         storage: input.storage,
         ...input.fileJobOptions,
+        canStartWork: () => {
+          if (now() < deadline) return true
+          filesDeferred = true
+          return false
+        },
       })
       const byDecision: Record<string, number> = {}
       let recheckUnavailable = 0
       let claimedByOtherWorker = 0
       for (const file of files) {
         byDecision[file.decision] = (byDecision[file.decision] ?? 0) + 1
-        if (file.decision === 'blocked' && file.reasonCodes.includes('recheck_unavailable')) recheckUnavailable += 1
+        if (file.decision === 'blocked' && file.reasonCodes.some(code => code === 'recheck_unavailable' || code === 'queue_item_not_found')) recheckUnavailable += 1
         if (file.decision === 'blocked' && file.reasonCodes.includes('claimed_by_other_worker')) claimedByOtherWorker += 1
       }
       // Läses efter filjobbet: det som återstår i databasen, inklusive rader kön döljer.
-      const outstanding = await readOutstandingFiles(input.rpc, companyId)
-      const status = byDecision.failed || outstanding.exhausted > 0 || outstanding.stalled > 0 ? 'failed'
+      if (now() >= deadline) filesDeferred = true
+      const outstanding = filesDeferred ? null : await readOutstandingFiles(input.rpc, companyId)
+      const status = byDecision.failed || (outstanding && (outstanding.exhausted > 0 || outstanding.stalled > 0)) ? 'failed'
         : recheckUnavailable > 0 ? 'check_unavailable'
-          : more || claimedByOtherWorker > 0 || outstanding.total > 0 ? 'work_remaining' : 'complete'
+          : !outstanding || more || claimedByOtherWorker > 0 || outstanding.total > 0 ? 'work_remaining' : 'complete'
       const outcome: CompanyPurgeOutcome = {
         companyId,
         ok: status === 'complete',
@@ -208,7 +216,9 @@ export async function runCustomerDataPurgeForCompanies(input: {
           complete: !more,
           ...(stoppedBy ? { stoppedBy } : {}),
         },
-        files: { total: files.length, byDecision, recheckUnavailable, claimedByOtherWorker, outstanding },
+        files: { total: files.length, byDecision, recheckUnavailable, claimedByOtherWorker, outstanding,
+          ...(filesDeferred ? { stoppedBy: 'time_budget' as const } : {}),
+        },
       }
       outcomes.push(outcome)
       log('company_completed', {

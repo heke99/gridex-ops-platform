@@ -171,7 +171,7 @@
    "table": "customers",
    "expected": "own_only",
    "evidence": [
-    "app/admin/customers/page.part-2.tsx:26#const context = await requireAdminPageKeyAccess('customers.l"
+    "app/admin/customers/page.part-2.tsx:49#const context = await requireAdminPageKeyAccess('customers.l"
    ],
    "coverage": "COVERED",
    "tests": [

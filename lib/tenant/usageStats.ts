@@ -1,3 +1,4 @@
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { getActiveCustomerCounts } from '@/lib/analytics/customerPortfolio'
 import { excludeSystemAccounts } from '@/lib/auth/systemAccounts'
 import { unstable_cache } from 'next/cache'
@@ -34,6 +35,8 @@ export type TenantUsageStatsRow = {
   blockedBillingRows: number
   users: number
   activeUsers: number
+  // Older cached rows and existing consumers keep the numeric fields above.
+  membershipCounts?: { total: number | null; active: number | null }
   adminUsageEvents: number
   billableUsageEvents: number
   lastActivityAt: string | null
@@ -55,13 +58,12 @@ function isMissingRelationError(error: unknown): boolean {
   )
 }
 
-async function safeCount(table: string, filters: Array<{ column: string; value: string | number | boolean | null }> = [], options: { excludeSystemAccounts?: boolean } = {}): Promise<number> {
+async function safeCount(table: string, filters: Array<{ column: string; value: string | number | boolean | null }> = []): Promise<number> {
   try {
     let query = supabaseService.from(table).select('id', { count: 'exact', head: true })
     for (const filter of filters) {
       query = filter.value === null ? query.is(filter.column, null) : query.eq(filter.column, filter.value)
     }
-    if (options.excludeSystemAccounts) query = excludeSystemAccounts(query)
     const { count, error } = await query
     if (error) {
       if (isMissingRelationError(error)) return 0
@@ -74,6 +76,25 @@ async function safeCount(table: string, filters: Array<{ column: string; value: 
   }
 }
 
+async function countMemberships(companyId: string, activeOnly = false): Promise<number | null> {
+  // Keep the response body for missing-schema errors; a HEAD response can omit it.
+  let query = excludeSystemAccounts(
+    tenantSelect(companyId, 'company_memberships', 'id', { count: 'exact' })
+      .limit(1)
+  )
+  if (activeOnly) query = query.eq('status', 'active')
+
+  const { count, data, error } = await query
+  if (error) {
+    if (error.code === '42P01' || error.code === '42703' || error.code === 'PGRST205') return null
+    throw error
+  }
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || !Array.isArray(data)) return null
+  if (count === 0) return data.length === 0 ? 0 : null
+  const row = data[0]
+  if (data.length !== 1 || !row || typeof row !== 'object' || !('id' in row)) return null
+  return typeof row.id === 'string' && row.id.length > 0 ? count : null
+}
 
 async function safeLatestTimestamp(
   table: string,
@@ -223,8 +244,8 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         waitingInfoRequests,
         openSupplierSwitches,
         blockedBillingRows,
-        users,
-        activeUsers,
+        totalMemberships,
+        activeMemberships,
         adminUsageEvents,
         billableUsageEvents,
         latestUsageAt,
@@ -258,8 +279,8 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         safeCount('customer_info_requests', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'waiting_response' }]),
         safeCount('supplier_switch_requests', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'waiting_response' }]),
         safeCount('billing_export_run_items', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'blocked' }]),
-        safeCount('company_memberships', [{ column: 'company_id', value: companyId }], { excludeSystemAccounts: true }),
-        safeCount('company_memberships', [{ column: 'company_id', value: companyId }, { column: 'status', value: 'active' }], { excludeSystemAccounts: true }),
+        countMemberships(companyId),
+        countMemberships(companyId, true),
         safeCount('platform_usage_events', [{ column: 'company_id', value: companyId }]),
         safeCount('platform_usage_events', [{ column: 'company_id', value: companyId }, { column: 'is_billable', value: true }]),
         safeLatestTimestamp('platform_usage_events', companyId, 'occurred_at'),
@@ -298,8 +319,9 @@ async function listTenantUsageStatsUncached(): Promise<TenantUsageStatsRow[]> {
         waitingInfoRequests,
         openSupplierSwitches,
         blockedBillingRows,
-        users,
-        activeUsers,
+        users: totalMemberships ?? 0,
+        activeUsers: activeMemberships ?? 0,
+        membershipCounts: { total: totalMemberships, active: activeMemberships },
         adminUsageEvents,
         billableUsageEvents,
         lastActivityAt: latestTimestamp([latestUsageAt, latestCustomerAt, latestContractAt, latestEdielAt, latestExportAt]),
