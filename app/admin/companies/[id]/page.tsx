@@ -93,7 +93,7 @@ function productionRows(rows: EdielConfigRow[]): EdielConfigRow[] {
 
 function enabledProductionRoutes(config: CompanyActorConfiguration): EdielConfigRow[] {
   return productionRows(config.routeProfiles).filter((row) =>
-    row.is_enabled === true && row.is_active !== false && row.is_test_route !== true &&
+    row.is_enabled === true && row.is_active !== false && row.is_production_route !== false && row.is_test_route !== true &&
     (!row.environment_type || row.environment_type === 'production'),
   )
 }
@@ -443,7 +443,7 @@ function CompanySetupControlPanel({
   const productionStatus = rowText(companyRow, 'ediel_production_status', 'production_status') ?? 'not_ready'
   const edielPrepared = hasEdielId && hasBrp && hasProdatProduction
   const edielLive = productionLive && productionStatus === 'live' && edielPrepared
-  const edielStatus = edielLive ? 'Live' : edielPrepared ? 'Förberedd' : hasEdielId ? 'Åtgärd krävs' : 'Ej konfigurerad'
+  const edielStatus = edielLive ? 'Markerat som live' : edielPrepared ? 'Förberedd' : hasEdielId ? 'Åtgärd krävs' : 'Ej konfigurerad'
   const edielTone = edielLive ? 'green' : edielPrepared ? 'amber' : 'slate'
   const testsApproved = actorSummary?.actorTestStatus === 'approved'
   const internalBlockers = simpleList(contractReadiness?.internal_blockers).map(blockerCopy)
@@ -500,7 +500,7 @@ function CompanySetupControlPanel({
           title="Ediel production"
           status={edielStatus}
           tone={edielTone}
-          description={edielLive ? `Bolaget är live med Ediel-ID ${rowText(productionActor, 'ediel_id', 'actor_ediel_id') ?? 'satt'}. PRODAT och live-send är aktiverat. UTILTS: ${hasUtiltsProduction ? 'klar' : 'inte aktiverad ännu'}.` : edielPrepared ? `Production är förberedd men inte live. Kör readiness och dry run innan aktivering. UTILTS: ${hasUtiltsProduction ? 'klar' : 'saknas'}.` : `Påverkar leverantörsbyte och mätvärden. Saknas: ${[!hasEdielId ? 'Ediel-ID' : null, !hasBrp ? 'BRP' : null, !hasProdatProduction ? 'PRODAT route' : null].filter(Boolean).join(', ') || 'readiness'}.`}
+          description={edielLive ? `Bolaget har Ediel-ID ${rowText(productionActor, 'ediel_id', 'actor_ediel_id') ?? 'satt'}. PRODAT-rutten är aktiverad. Sändning prövas per meddelande. ${hasUtiltsProduction ? 'UTILTS-rutten är aktiverad.' : 'En aktiv UTILTS-rutt saknas.'}` : edielPrepared ? `Kontrollera produktionsberedskapen och genomför en provkörning före aktivering. ${hasUtiltsProduction ? 'UTILTS-rutten är aktiverad.' : 'En aktiv UTILTS-rutt saknas.'}` : `Påverkar leverantörsbyte och mätvärden. Saknas: ${[!hasEdielId ? 'Ediel-ID' : null, !hasBrp ? 'BRP' : null, !hasProdatProduction ? 'PRODAT route' : null].filter(Boolean).join(', ') || 'readiness'}.`}
           href={`/admin/platform/go-live/${company.id}/route-wizard`}
           actionLabel="Hantera Ediel routes"
         />

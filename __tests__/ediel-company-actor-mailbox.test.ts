@@ -32,9 +32,14 @@ function configure(rows: Array<typeof active>, environment = 'test', crowded = f
           id: 'preview-' + i, company_id: 'company-a', environment: 'test',
           is_active: true, is_enabled: true, message_family: 'UTILTS',
         })),
-        { id: 'one', company_id: 'company-a', environment, is_active: true, is_enabled: true, message_family: 'PRODAT' },
+        ...Array.from({ length: crowded ? 102 : 0 }, (_, i) => ({
+          id: 'archived-' + i, company_id: 'company-a', environment: 'production',
+          is_active: false, is_enabled: false, message_family: 'UTILTS',
+        })),
+        { id: 'one', company_id: 'company-a', environment, is_production_route: null, is_active: true, is_enabled: true, message_family: 'PRODAT' },
         { id: 'two', company_id: 'company-a', environment: 'production', is_active: false, is_enabled: true, message_family: 'UTILTS' },
         ...(pathname.endsWith('/ediel_route_profiles') ? [
+          { id: 'non-production', company_id: 'company-a', environment: 'production', is_production_route: false, is_active: true, is_enabled: true, message_family: 'UTILTS' },
           { id: 'disabled', company_id: 'company-a', environment: 'production', is_active: true, is_enabled: false, message_family: 'UTILTS' },
           { id: 'test', company_id: 'company-a', environment: 'production', environment_type: 'agt_test', is_active: true, is_enabled: true, message_family: 'UTILTS' },
         ] : []),
