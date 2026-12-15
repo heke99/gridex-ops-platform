@@ -14,6 +14,7 @@ import { withAutomationLock } from '@/lib/automation/locks'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { resolveCapwayConnectionConfig } from '@/lib/integrations/billing/capway/auth'
 import { CapwayApticClient } from '@/lib/integrations/billing/capway/client'
+import { resolveCapwayIssuer } from '@/lib/integrations/billing/capway/workspaceIssuer'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
 import { buildPurchasePayload } from '@/lib/integrations/billing/capway/purchase'
 import { shouldRequestPurchaseAfterCreate } from '@/lib/integrations/billing/capway/statusMapper'
@@ -459,6 +460,9 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       // OPS-1711-71: a new approval froze the customer and payment term the payload reads.
       const frozen = readApprovedInvoiceSnapshot(context.item, context.invoice)
       const customer = frozen?.customer ?? context.customer
+      const issuer = context.company?.legal_company_id
+        ? await resolveCapwayIssuer(context.company, config, customer)
+        : context.company
       const agreedPaymentDays = snapshotPaymentDays(frozen) ?? configuredPaymentDays(config, customer)
       const invoiceDate = new Date().toISOString()
       // Owner decision 2026-12-03: counted from the actual send date; consumer due dates no earlier than the 28th.
@@ -472,7 +476,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       const dueDate = addDays(invoiceDate, paymentDays)
       const payload = buildCapwayInvoicePayload({
         config,
-        company: context.company,
+        company: issuer,
         customer,
         pricingRun: context.pricingRun,
         pricingLines: context.lines,
