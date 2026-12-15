@@ -521,17 +521,20 @@ export async function sendEdielMessageViaSmtp(
     console.warn('[ediel-transport] Could not store raw payload snapshot', error)
   })
 
-  const sendFenced = (input: SendEdielEmailInput, recheck?: SendEdielEmailInput['finalProviderGate']) =>
+  type RecipientCheck = (actual: Readonly<Record<string, unknown>>) => Promise<() => Promise<void>>
+  const sendFenced = (input: SendEdielEmailInput, recheck?: RecipientCheck) =>
     sendCorrectionFencedEmail(controlledBinding || recheck ? {
       ...input,
       // Both checks run after journal entry, immediately before the same SMTP call.
       finalProviderGate: async actual => {
-        await recheck?.(actual)
+        const assertStillCurrent = await recheck?.(actual)
         if (controlledBinding) await assertControlledLiveSendAllowed(message, actorUserId, controlledBinding, {
           ...actual, originalHash: sha256(Buffer.from(message.raw_payload ?? '', 'utf8')),
           routeId: message.communication_route_id, payloadHash: sha256(payloadBytes), payloadLength: payloadBytes.length,
           encoding: mimeEncoding, mimeMode,
         })
+        // A controlled-send authorization may itself have spanned nextUpdate.
+        await assertStillCurrent?.()
       },
     } : input, {
       message, actorUserId, owner: params?.dispatchOwner, mimeMode,
@@ -671,7 +674,7 @@ export async function sendEdielMessageViaSmtp(
 
     // The CMS recipients and addresses are fixed once the encrypted MIME exists.
     const wireHash = sha256(rawMime)
-    const verifyEncryptedRecipient: SendEdielEmailInput['finalProviderGate'] = async actual => {
+    const verifyEncryptedRecipient: RecipientCheck = async actual => {
       const hold = () => new EdielExecutionFailure(
         { kind: 'security_quarantine', code: 'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD' },
         'Sändning stoppad: mottagare, rutt eller certifikatsurval ändrades efter S/MIME-paketering.',
@@ -683,17 +686,18 @@ export async function sendEdielMessageViaSmtp(
         ? await getEdielRouteProfileByCommunicationRouteId(routeId, { companyId: recipientInput.companyId })
         : null
       if (!isDeepStrictEqual(currentRoute, routeSnapshot)) throw hold()
-      const checkCrl = () => assertCrlAllowsEncryptedSend({
-        message: original, actorUserId, receiverEdielId: recipientInput.receiverEdielId, requireAuthority: true,
-      })
+      const crlInput = { message: original, actorUserId, receiverEdielId: recipientInput.receiverEdielId }
       const current = await resolveOutboundRecipientCertificate(recipientInput).catch(async error => {
         // Preserve the company alarm when expiry already stopped certificate resolution.
-        await checkCrl()
+        await assertCrlAllowsEncryptedSend({ ...crlInput, requireAuthority: true })
         throw error
       })
-      await checkCrl()
-      if (!isDeepStrictEqual(selectionKey(current), encryptedFor) ||
-          !isDeepStrictEqual(transportIdentity(), original)) throw hold()
+      if (!isDeepStrictEqual(selectionKey(current), encryptedFor)) throw hold()
+      const decision = await assertCrlAllowsEncryptedSend({
+        ...crlInput, verifiedRecipients: current.recipientCertificates.map(leaf => leaf.trustEvidence),
+      })
+      if (!decision?.assertStillCurrent || !isDeepStrictEqual(transportIdentity(), original)) throw hold()
+      return decision.assertStillCurrent
     }
 
     rawMimePreview = safePreview(rawMime.toString('ascii'), 900)

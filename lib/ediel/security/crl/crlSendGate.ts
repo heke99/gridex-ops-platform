@@ -2,10 +2,11 @@
 // efter CRL-tidsgränsen (nextUpdate) stoppas krypterad sändning av
 // affärsmeddelanden med orsak och larm. Föreskrivna kvittenser stoppas aldrig
 // av CRL-grinden; de går vidare på sin avtalade TLS-route.
+import { createHash } from 'node:crypto'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
-import { resolveEdielCertificateTrustAuthority } from '@/lib/ediel/security/certificateTrust'
-import { crlTransportDecision, type CrlStopCode, type CrlTransportDecision } from '@/lib/ediel/security/crl/crlRefresh'
+import { resolveEdielCertificateTrustAuthority, type EdielCertificateTrustResult } from '@/lib/ediel/security/certificateTrust'
+import { crlSnapshotStopCode, crlTransportDecision, type CrlStopCode, type CrlTransportDecision } from '@/lib/ediel/security/crl/crlRefresh'
 import type { CrlInterval } from '@/lib/ediel/security/crl/crlFetch'
 import { parseCrl } from '@/lib/ediel/security/crl/derCrl'
 import { supabaseService } from '@/lib/supabase/service'
@@ -57,34 +58,80 @@ export async function raiseCrlSendStoppedAlarm(input: { companyId: string; envir
   return true
 }
 
+type VerifiedLeaf = Extract<EdielCertificateTrustResult, { verified: true }>
+type SendDecision = CrlTransportDecision & { assertStillCurrent?: () => Promise<void> }
+
+function trustChanged(): never {
+  throw new EdielExecutionFailure({ kind: 'security_quarantine', code: 'EDIEL_RECIPIENT_CERTIFICATE_TRUST_HELD' },
+    'Sändning stoppad: certifikat eller spärrlista saknar aktuell verifiering för mottagaren.')
+}
+
 /**
  * Called only for a send that will be S/MIME-encrypted and has no approved
  * transport exception (the previous-CRL reserve is decided by that source).
  * At preflight the recipient resolver handles an absent trust edition.
  * At provider entry an edition that disappeared must also raise the CRL alarm.
  */
-export async function assertCrlAllowsEncryptedSend(input: { message: CrlSendGateMessage; receiverEdielId: string | null; actorUserId: string; now?: Date; requireAuthority?: boolean }): Promise<CrlTransportDecision | null> {
+export async function assertCrlAllowsEncryptedSend(input: {
+  message: CrlSendGateMessage
+  receiverEdielId: string | null
+  actorUserId: string
+  now?: Date
+  requireAuthority?: boolean
+  verifiedRecipients?: readonly VerifiedLeaf[]
+}): Promise<SendDecision | null> {
   const { message } = input
   const family = String(message.message_family ?? ''), messageCode = message.message_code == null ? null : String(message.message_code)
   const exempt = crlTransportDecision({ snapshot: null, now: input.now ?? new Date(), family, messageCode })
   if (exempt.action === 'tls_acknowledgement') return exempt
   const environment = message.environment, receiverEdielId = input.receiverEdielId?.trim()
-  if (!message.company_id || (environment !== 'test' && environment !== 'production') || !receiverEdielId) return null
-  const authority = await resolveEdielCertificateTrustAuthority({ companyId: message.company_id, environment, receiverEdielId })
-  if (!authority && !input.requireAuthority) return null
+  const companyId = message.company_id
+  if (!companyId || (environment !== 'test' && environment !== 'production') || !receiverEdielId) {
+    if (input.verifiedRecipients) trustChanged()
+    return null
+  }
+  const authority = await resolveEdielCertificateTrustAuthority({ companyId, environment, receiverEdielId })
+  if (!authority && !input.verifiedRecipients && !input.requireAuthority) return null
   const limit = effectiveCrlTimeLimit(authority?.crls)
   // Reading trust may itself span nextUpdate.
   const now = input.now ?? new Date()
   const decision = crlTransportDecision({ snapshot: limit, now, family, messageCode })
-  if (decision.action !== 'hold') return decision
-  const nextUpdate = limit?.nextUpdate.toISOString() ?? null
-  await raiseCrlSendStoppedAlarm({ companyId: message.company_id, environment, messageId: message.id, receiverEdielId, code: decision.code, nextUpdate, now }).catch(() => false)
-  await createEdielMessageEvent({
-    actorUserId: input.actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'error',
-    message: 'SMTP-skick stoppades: spärrlistan (CRL) för mottagaren saknas eller är inte aktuell. Krypterad sändning hålls tills en aktuell CRL har hämtats.',
-    payload: { block_reason: decision.code, receiverEdielId, crlThisUpdate: limit?.thisUpdate.toISOString() ?? null,
-      crlNextUpdate: nextUpdate, checkedAt: Number.isFinite(now.getTime()) ? now.toISOString() : null },
-  }).catch(error => { console.warn('[ediel-transport] CRL-stoppets händelse kunde inte sparas', error) })
-  throw new EdielExecutionFailure({ kind: 'security_quarantine', code: EDIEL_CRL_ENCRYPTED_SEND_STOPPED },
-    `Sändning stoppad: ${decision.code}. Krypterad sändning hålls tills en aktuell CRL har hämtats.`)
+  const stop = async (code: CrlStopCode, now: Date): Promise<never> => {
+    const nextUpdate = limit?.nextUpdate.toISOString() ?? null
+    await raiseCrlSendStoppedAlarm({ companyId, environment, messageId: message.id, receiverEdielId, code, nextUpdate, now }).catch(() => false)
+    await createEdielMessageEvent({
+      actorUserId: input.actorUserId, edielMessageId: message.id, eventType: 'manual_note', eventStatus: 'error',
+      message: 'SMTP-skick stoppades: spärrlistan (CRL) för mottagaren saknas eller är inte aktuell. Krypterad sändning hålls tills en aktuell CRL har hämtats.',
+      payload: { block_reason: code, receiverEdielId, crlThisUpdate: limit?.thisUpdate.toISOString() ?? null,
+        crlNextUpdate: nextUpdate, checkedAt: Number.isFinite(now.getTime()) ? now.toISOString() : null },
+    }).catch(error => { console.warn('[ediel-transport] CRL-stoppets händelse kunde inte sparas', error) })
+    throw new EdielExecutionFailure({ kind: 'security_quarantine', code: EDIEL_CRL_ENCRYPTED_SEND_STOPPED },
+      `Sändning stoppad: ${code}. Krypterad sändning hålls tills en aktuell CRL har hämtats.`)
+  }
+  if (decision.action === 'hold') return stop(decision.code, now)
+  const proofs = input.verifiedRecipients
+  if (!proofs) return decision
+
+  // The final trust read must cover the exact edition and CRLs that verified
+  // every leaf, including a rotation that left the mailbox unchanged.
+  if (!authority || authority.companyId !== companyId || authority.environment !== environment ||
+      authority.receiverEdielId !== receiverEdielId || !authority.registrationId || !authority.registerVersion ||
+      !Array.isArray(authority.recipientFingerprints) || !proofs.length ||
+      proofs.length !== authority.recipientFingerprints.length) trustChanged()
+  const hashes = authority.crls.map(pem => createHash('sha256').update(pem, 'utf8').digest('hex')).sort()
+  const remaining = new Set(authority.recipientFingerprints)
+  for (const proof of proofs) {
+    if (!proof?.verified || proof.registrationId !== authority.registrationId ||
+        proof.registerVersion !== authority.registerVersion || !remaining.delete(proof.leafFingerprint) ||
+        proof.crlSha256.length !== hashes.length ||
+        [...proof.crlSha256].sort().some((hash, index) => hash !== hashes[index])) trustChanged()
+  }
+  const start = Date.parse(authority.validFrom), end = Date.parse(authority.validTo)
+  if (!(start <= now.getTime() && now.getTime() < end)) trustChanged()
+  return { ...decision, assertStillCurrent: async () => {
+    const at = new Date()
+    const code = crlSnapshotStopCode(limit, at)
+    if (code) return stop(code, at)
+    if (!(start <= at.getTime() && at.getTime() < end)) trustChanged()
+  } }
 }
