@@ -17,6 +17,6 @@ export async function GET(request: NextRequest) {
       legacy_compatibility: Object.values(LEGACY_COMPATIBILITY),
     },
     'gridex-openapi-legacy-compatibility.json',
-    { cacheControl: 'no-store, max-age=0, must-revalidate' },
+    { cacheControl: 'no-store, max-age=0, must-revalidate, no-transform' },
   )
 }

@@ -75,7 +75,7 @@
       },
       "CacheControl": {
         "schema": {
-          "const": "no-store, max-age=0, must-revalidate"
+          "const": "no-store, max-age=0, must-revalidate, no-transform"
         }
       }
     },

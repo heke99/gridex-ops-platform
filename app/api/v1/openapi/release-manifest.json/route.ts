@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     request,
     buildOpenApiReleaseManifest(),
     'gridex-openapi-release-manifest.json',
-    { cacheControl: 'no-store, max-age=0, must-revalidate' },
+    { cacheControl: 'no-store, max-age=0, must-revalidate, no-transform' },
   )
   response.headers.append('Link', `<${LEGACY_COMPATIBILITY_PATH}>; rel="related"; type="application/json"`)
   response.headers.append('Access-Control-Expose-Headers', 'Link')
