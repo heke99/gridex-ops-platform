@@ -6,6 +6,8 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { formatAdminDate } from '@/lib/ui/format'
+import { hasPermissionRequirement } from '@/lib/admin/accessModel'
+import { customerStatusLabel } from '../page.part-1'
 
 export const dynamic = 'force-dynamic'
 
@@ -133,12 +135,12 @@ export default async function CustomerSegmentsPage({ searchParams }: PageProps) 
  >
  Till kundlistan
  </Link>
- <Link
+ {tenantScope.isPlatformAdmin || hasPermissionRequirement(access.permissions, { anyOf: ['customers.write', 'masterdata.read'] }) ? <Link
  href="/admin/customers/intake"
  className="inline-flex items-center rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 "
  >
  Kundintag
- </Link>
+ </Link> : null}
  </div>
 
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
@@ -228,11 +230,11 @@ export default async function CustomerSegmentsPage({ searchParams }: PageProps) 
  <td className="px-6 py-4">
  <div className="font-medium">{customerName(customer)}</div>
  <div className="mt-1 text-xs text-slate-700 ">
- {customer.customer_number ?? customer.id}
+ {customer.customer_number ?? 'Kundnummer saknas'}
  </div>
  </td>
  <td className="px-6 py-4">{customerTypeLabel(customer.customer_type)}</td>
- <td className="px-6 py-4">{customer.status ?? '—'}</td>
+ <td className="px-6 py-4">{customer.status ? customerStatusLabel(customer.status) : '—'}</td>
  <td className="px-6 py-4">
  <div>{customer.email ?? '—'}</div>
  <div className="mt-1 text-xs text-slate-700 ">

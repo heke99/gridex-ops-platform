@@ -33,6 +33,7 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/ui/AdminActionsMenu', () => ({ default: () => null }))
 vi.mock('@/lib/admin/actionPresentation', () => ({
   canPresentOperationalAction: vi.fn(async (requirement: string[]) => requirement.includes('billing.settings.manage') ? ports.canManage : true),
+  canPresentAdminAction: vi.fn(async () => true),
 }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: vi.fn(), isPlatformAdminContext: () => false }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({
@@ -117,6 +118,12 @@ describe('billing page', () => {
 })
 
 describe('billing settings page', () => {
+  it('links the issuer to company settings for a reader who may open them', async () => {
+    const { requireAnyPermissionServer } = await import('@/lib/auth/requirePermissionServer')
+    vi.mocked(requireAnyPermissionServer).mockResolvedValueOnce({ userId: 'actor', email: null, permissions: ['billing_underlay.read', 'users.read'] } as never)
+    expect(await html(BillingSettingsPage())).toContain('href="/admin/company-settings#company-details"')
+  })
+
   it('reads the selected company, lists what is missing and offers the labelled form to a manager', async () => {
     const page = await html(BillingSettingsPage())
     expect(ports.settingsReads).toEqual(['company-a'])
@@ -126,7 +133,9 @@ describe('billing settings page', () => {
     expect(page).toMatch(/name="expected_company_id" value="company-a"/)
     expect(page).toContain('Spara faktureringsinställningar')
     expect(page).toContain('Elbolaget AB')
-    expect(page).toContain('href="/admin/company-settings#company-details"')
+    // The reader cannot open company settings, so the page names who can change the issuer instead of linking.
+    expect(page).not.toContain('href="/admin/company-settings')
+    expect(page).toContain('Kontakta bolagets administratör')
     expect(ports.deviationReads).toEqual(['company-a'])
     expect(page).toContain('Avvikelse från förfallodag den 28:e')
     expect(page).toContain('Anna Kund')

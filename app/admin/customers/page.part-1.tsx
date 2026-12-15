@@ -294,7 +294,7 @@ export function buildCustomerOperationsSummary(params: {
  completed,
  activeOpen,
  primaryLabel: marketStartNeedsReview ? 'Marknadsstarten behöver kontrolleras' : 'Blockerad',
- primaryHref: `/admin/customers/${customerId}#switch-operations`,
+ primaryHref: `/admin/customers/${customerId}?tab=switch-operations#switch-operations`,
  primaryTone: lifecycleTone('blocked'),
  primaryDescription: marketStartNeedsReview
  ? 'En entydig marknadsstart från nätägarens bekräftelse saknas.'
@@ -332,7 +332,7 @@ export function buildCustomerOperationsSummary(params: {
  readKind: 'ready', blocked, queuedForOutbound, awaitingDispatch, awaitingResponse,
  awaitingMarketConfirmation, awaitingEffectiveDate, readyToExecute, failed, completed, activeOpen,
  primaryLabel: awaitingMarketConfirmation > 0 ? 'Väntar på nätägarens bekräftelse' : 'Väntar på startdatum',
- primaryHref: `/admin/customers/${customerId}#switch-operations`,
+ primaryHref: `/admin/customers/${customerId}?tab=switch-operations#switch-operations`,
  primaryTone: lifecycleTone('awaiting_response'),
  primaryDescription: awaitingMarketConfirmation > 0
  ? 'Utskicket är kvitterat men nätägarens bekräftelse av leverantörsbytet saknas fortfarande.'
@@ -448,7 +448,7 @@ export function buildCustomerOperationsSummary(params: {
  primaryLabel: completed > 0 ? 'Historik finns' : 'Ingen aktiv signal för leverantörsbyte',
  primaryHref:
  completed > 0
- ? `/admin/customers/${customerId}#switch-operations`
+ ? `/admin/customers/${customerId}?tab=switch-operations#switch-operations`
  : `/admin/customers/${customerId}`,
  primaryTone: lifecycleTone(completed > 0 ? 'completed' : 'queued_for_outbound'),
  primaryDescription:

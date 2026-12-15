@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import BillingExportQueueForm from '@/components/admin/outbound/BillingExportQueueForm'
-import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { canPresentAdminAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
@@ -308,7 +309,7 @@ async function queueReadyBillingExportsFormAction(formData: FormData): Promise<v
  await bulkQueueReadyBillingExportsAction(formData)
 }
 
-function SwitchEventItem({ event }: { event: SupplierSwitchEventRow }) {
+function SwitchEventItem({ event, canArchive }: { event: SupplierSwitchEventRow; canArchive: boolean }) {
  return (
  <details className="group rounded-2xl border border-slate-200 p-4 ">
  <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-3">
@@ -363,7 +364,7 @@ function SwitchEventItem({ event }: { event: SupplierSwitchEventRow }) {
  Visa leverantörsbyte
  </Link>
 
- <form action={archiveSupplierSwitchEventFromAdminAction}>
+ {canArchive ? <form action={archiveSupplierSwitchEventFromAdminAction}>
  <input type="hidden" name="event_id" value={event.id} />
  <input
  type="hidden"
@@ -378,7 +379,7 @@ function SwitchEventItem({ event }: { event: SupplierSwitchEventRow }) {
  <button className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 ">
  Arkivera händelse
  </button>
- </form>
+ </form> : null}
  </div>
  </div>
  </details>
@@ -391,6 +392,11 @@ export default async function AdminOperationsPage() {
  const companyId = tenantScope.companyId
  const exportCompanyId = tenantScope.isPlatformAdmin ? context.companyId : companyId
  const canQueueBilling = await canPresentOperationalAction(['billing_underlay.write', 'partner_exports.write'], exportCompanyId)
+ // Same requirements as archiveSupplierSwitchEventFromAdminAction and runOperationsAutomationSweepAction.
+ const [canArchiveEvents, canRunSweep] = await Promise.all([
+ canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE]),
+ canPresentAdminAction(['switching.write', 'metering.write', 'billing_underlay.write', 'partner_exports.write']),
+ ])
 
  const supabase = await createSupabaseServerClient()
  const {
@@ -758,13 +764,13 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  <SectionHeader
  title="Prioriterade arbetsköer"
  subtitle="Köerna är sorterade efter vad som normalt blockerar driftflödet först."
- action={
+ action={canRunSweep ? (
  <form action={runOperationsAutomationSweepAction}>
  <button className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 ">
  Kör automatisk genomgång
  </button>
  </form>
- }
+ ) : undefined}
  />
 
  <div className="grid gap-5 p-6 md:grid-cols-2 xl:grid-cols-3">
@@ -1041,7 +1047,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  ) : (
  <>
  {latestEvents.map((event) => (
- <SwitchEventItem key={event.id} event={event} />
+ <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} />
  ))}
 
  {archivedBehindAccordion.length > 0 ? (
@@ -1051,7 +1057,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  </summary>
  <div className="mt-4 space-y-3">
  {archivedBehindAccordion.map((event) => (
- <SwitchEventItem key={event.id} event={event} />
+ <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} />
  ))}
  </div>
  </details>

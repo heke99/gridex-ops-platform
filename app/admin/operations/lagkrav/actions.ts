@@ -23,6 +23,14 @@ function text(formData: FormData, key: string): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+/** Shows our own Swedish messages; guard denials and database errors get a plain explanation. */
+function safeMessage(error: unknown, fallback: string): string {
+  if (!(error instanceof Error)) return fallback
+  if (error.message === 'Forbidden' || error.message === 'Unauthorized') return 'Du saknar behörighet att utföra åtgärden.'
+  if ('code' in error || !/[åäöÅÄÖ]|^[A-ZÅÄÖ][a-zåäö]+ [a-zåäö]/.test(error.message)) return fallback
+  return error.message
+}
+
 function done(status: 'ok' | 'error', message: string): never {
   redirect(`${PAGE}?status=${status}&message=${encodeURIComponent(message)}`)
 }
@@ -69,7 +77,7 @@ export async function registerGridTerminationNoticeReceiptAction(formData: FormD
       metadata: { contractId: result.contractId, notifiedAt, channel, receiptReference, onTime: result.onTime } })
     message = result.onTime ? 'Anmälan är registrerad i tid.' : 'Anmälan är registrerad, men efter fristen.'
   } catch (error) {
-    done('error', error instanceof Error ? error.message : 'Kvittot kunde inte sparas.')
+    done('error', safeMessage(error, 'Kvittot kunde inte sparas.'))
   }
   revalidatePath(PAGE)
   revalidatePath('/admin/operations/tasks')
@@ -91,7 +99,7 @@ export async function sendAssignedSupplyQuarterlyInformationAction(formData: For
       metadata: { customerId: task.customer_id, nextTaskId: result.nextTaskId, onTime: result.onTime, stillAssigned } })
     message = result.nextTaskId ? 'Informationen är köad och nästa kvartal är schemalagt.' : 'Informationen är köad. Ingen ny påminnelse schemalades.'
   } catch (error) {
-    done('error', error instanceof Error ? error.message : 'Informationen kunde inte skickas.')
+    done('error', safeMessage(error, 'Informationen kunde inte skickas.'))
   }
   revalidatePath(PAGE)
   revalidatePath('/admin/operations/tasks')

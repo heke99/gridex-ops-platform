@@ -286,7 +286,7 @@ export function ActorTestPackageCards({ summary, readonly = false }: { summary: 
 }
 
 
-export function ActorProfileGuide({ summary }: { summary: ActorTestingSummary }) {
+export function ActorProfileGuide({ summary, readonly = false }: { summary: ActorTestingSummary; readonly?: boolean }) {
   const c = summary.company
   return (
     <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -305,6 +305,9 @@ export function ActorProfileGuide({ summary }: { summary: ActorTestingSummary })
           Nästa steg: spara profil, synka testmotor och kontrollera go-live-spärrar per bolag.
         </div>
       </div>
+      {readonly ? (
+        <p className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">Aktörsprofilen ändras av bolagets administratör eller plattformens superadmin.</p>
+      ) : (
       <form action={saveActorProfileAction} className="mt-5 grid gap-4">
         <input type="hidden" name="company_id" value={c.id} />
         <input type="hidden" name="company_name" value={c.name} />
@@ -354,6 +357,7 @@ export function ActorProfileGuide({ summary }: { summary: ActorTestingSummary })
         </div>
         <button className="w-fit rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">Spara aktörsprofil</button>
       </form>
+      )}
     </section>
   )
 }
@@ -466,12 +470,12 @@ export function GoLiveChecklist({
             <input type="hidden" name="company_id" value={summary.company.id} />
             <input type="hidden" name="redirect_to" value={redirectPath} />
             <h3 className="font-semibold text-slate-950">Förbered produktion</h3>
-            <p className="mt-2 text-sm leading-6 text-slate-700">Superadmin eller behörig white-label admin kan förbereda status. Om något saknas sätts bolaget som blockerat med tydlig orsak.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-700">Superadmin eller bolagets administratör med behörighet för produktion kan förbereda status. Om något saknas sätts bolaget som blockerat med tydlig orsak.</p>
             <button className="mt-4 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Kontrollera och förbered</button>
           </form>
         ) : (
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
-            Produktionsförberedelse görs av superadmin eller behörig white-label admin. Bolaget kan följa status, komplettera aktörsprofilen och köra aktörstester tills live godkänns.
+            Produktionsförberedelse görs av superadmin eller bolagets administratör med behörighet för produktion. Bolaget kan följa status, komplettera aktörsprofilen och köra aktörstester tills live godkänns.
           </div>
         )}
 

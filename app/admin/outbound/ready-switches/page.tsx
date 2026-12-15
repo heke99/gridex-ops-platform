@@ -2,6 +2,7 @@ import CustomerName from '@/components/admin/CustomerName'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import {
  bulkQueueReadySupplierSwitchesAction,
@@ -22,6 +23,8 @@ async function bulkQueueReadySupplierSwitchesFormAction(
 
 export default async function ReadySwitchesPage() {
  const context = await requireAdminPageKeyAccess('outbound.ready_switches')
+ // Both queue actions require switching.write; read-only roles only see the preview.
+ const canQueue = await canPresentAdminAction(['switching.write'])
  const tenantScope = await resolveAdminTenantReadScope(context)
  const companyId = tenantScope.companyId
 
@@ -100,7 +103,7 @@ export default async function ReadySwitchesPage() {
 
  <div className="rounded-2xl bg-amber-50 px-4 py-4 ">
  <div className="text-sm text-amber-700 ">
- Saknar outbound
+ Saknar utskick
  </div>
  <div className="mt-2 text-2xl font-semibold text-amber-900 ">
  {missingOutboundCount}
@@ -108,11 +111,13 @@ export default async function ReadySwitchesPage() {
  </div>
  </div>
 
+ {canQueue ? (
  <form action={bulkQueueReadySupplierSwitchesFormAction} className="mt-6">
  <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white ">
- Köa alla redo-för-byte
+ Köa alla klara leverantörsbyten
  </button>
  </form>
+ ) : null}
  </section>
 
  <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm ">
@@ -121,7 +126,7 @@ export default async function ReadySwitchesPage() {
  Förhandsvisning
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Switchärenden som är kandidater för extern dispatch.
+ Leverantörsbyten som kan skickas vidare.
  </p>
  </div>
 
@@ -201,6 +206,8 @@ export default async function ReadySwitchesPage() {
  <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700 ">
  Redan köad
  </span>
+ ) : !canQueue ? (
+ <span className="text-xs text-slate-600">Inte köad</span>
  ) : (
  <form action={queueSupplierSwitchOutboundAction}>
  <input type="hidden" name="request_id" value={request.id} />
