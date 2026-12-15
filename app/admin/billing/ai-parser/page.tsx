@@ -63,10 +63,10 @@ export default async function BillingAiParserPage() {
           <h2 className="mt-2 text-lg font-semibold text-slate-950">Klistra in OCR/PDF-text</h2>
           <p className="mt-2 text-sm leading-6 text-slate-700">Använd detta för scannade avtal, fullmakter eller ostrukturerade PDF:er. Resultatet måste granskas innan kund/anläggning/avtal skapas.</p>
           <div className="mt-5 grid gap-4">
-            <input name="source_file_name" placeholder="Filnamn / källa" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-            <input name="customer_id" placeholder="Kund-id om dokumentet redan hör till kund" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-            <textarea name="raw_text" rows={12} placeholder="OCR-text / PDF-text" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
-            <textarea name="review_notes" rows={3} placeholder="Intern granskningsnotering" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
+            <input aria-label="Filnamn / källa" name="source_file_name" placeholder="Filnamn / källa" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+            <input aria-label="Kund-id om dokumentet redan hör till kund" name="customer_id" placeholder="Kund-id om dokumentet redan hör till kund" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+            <textarea aria-label="OCR-text / PDF-text" name="raw_text" rows={12} placeholder="OCR-text / PDF-text" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
+            <textarea aria-label="Intern granskningsnotering" name="review_notes" rows={3} placeholder="Intern granskningsnotering" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
             <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">Skapa granskningsrad</button>
           </div>
         </form>
@@ -93,12 +93,12 @@ export default async function BillingAiParserPage() {
                 </div>
                 <form action={reviewDocumentAiExtractionAction} className="mt-4 grid gap-3 md:grid-cols-[1fr_2fr_auto]">
                   <input type="hidden" name="extraction_id" value={row.id} />
-                  <select name="status" defaultValue={row.status} className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
+                  <select aria-label="Granskningsstatus" name="status" defaultValue={row.status} className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
                     <option value="needs_review">Kräver granskning</option>
                     <option value="approved_for_manual_create">Godkänd för manuell skapelse</option>
                     <option value="rejected">Avvisad</option>
                   </select>
-                  <input name="review_notes" defaultValue={row.review_notes ?? ''} placeholder="Granskningsnotering" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+                  <input aria-label="Granskningsnotering" name="review_notes" defaultValue={row.review_notes ?? ''} placeholder="Granskningsnotering" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
                   <button className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">Spara</button>
                 </form>
               </article>

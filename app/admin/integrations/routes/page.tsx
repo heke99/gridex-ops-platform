@@ -69,14 +69,14 @@ export default async function CommunicationRoutesPage({
  <input name="company_id" type="hidden" value={companyScope.companyId} />
  ) : null}
 
- <input
+ <input aria-label="Routens namn"
  name="route_name"
  placeholder="Routens namn"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  required
  />
 
- <select
+ <select aria-label="Typ av underlag"
  name="route_scope"
  defaultValue="meter_values"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
@@ -87,7 +87,7 @@ export default async function CommunicationRoutesPage({
  <option value="billing_underlay">Faktureringsunderlag</option>
  </select>
 
- <select
+ <select aria-label="Leveranssätt"
  name="route_type"
  defaultValue="partner_api"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
@@ -98,7 +98,7 @@ export default async function CommunicationRoutesPage({
  <option value="email_manual">Email manual</option>
  </select>
 
- <select
+ <select aria-label="Nätägare"
  name="grid_owner_id"
  defaultValue=""
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
@@ -111,32 +111,32 @@ export default async function CommunicationRoutesPage({
  ))}
  </select>
 
- <input
+ <input aria-label="Mottagande system"
  name="target_system"
  placeholder="Mottagande system"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  defaultValue="partner_system"
  />
 
- <input
+ <input aria-label="Endpoint eller sökväg"
  name="endpoint"
  placeholder="Endpoint eller sökväg"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input
+ <input aria-label="Mottagande e-post"
  name="target_email"
  placeholder="Mottagande e-post"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input
+ <input aria-label="Payload-version"
  name="supported_payload_version"
  placeholder="Payload-version"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <textarea
+ <textarea aria-label="Notering"
  name="notes"
  rows={4}
  placeholder="Notering"

@@ -1225,7 +1225,7 @@ function CompanyEmailSection({
         {effectiveSender?.mode === 'fallback' ? <p className="mt-2 text-sm font-semibold text-amber-900">Testmail skickas via plattformens fallback-avsändare eftersom bolagets domän inte är verifierad.</p> : null}
         <form action={sendCompanyTestEmailAction} className="mt-4 flex flex-wrap gap-3">
           <input type="hidden" name="company_id" value={company.id} />
-          <input name="to" type="email" required placeholder="namn@exempel.se" className="min-w-72 rounded-2xl border border-slate-300 px-4 py-3" />
+          <input aria-label="namn@exempel.se" name="to" type="email" required placeholder="namn@exempel.se" className="min-w-72 rounded-2xl border border-slate-300 px-4 py-3" />
           <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-800">Skicka testmail</button>
         </form>
       </section>
@@ -1262,7 +1262,7 @@ function CompanyEmailSection({
                   <input type="hidden" name="template_key" value={key} />
                   <label className="grid gap-1 text-sm"><span className="text-xs font-bold text-slate-700">Ämne</span><input name="subject" defaultValue={template?.subject ?? fallback.subject} className="rounded-2xl border border-slate-300 bg-white px-4 py-3" /></label>
                   <label className="grid gap-1 text-sm"><span className="text-xs font-bold text-slate-700">HTML/text body</span><textarea name="body_html" rows={5} defaultValue={template?.body_html ?? fallback.body_html} className="rounded-2xl border border-slate-300 bg-white px-4 py-3 font-mono text-xs" /></label>
-                  <textarea name="body_text" rows={2} defaultValue={template?.body_text ?? fallback.body_text} className="rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs" />
+                  <textarea aria-label="Textversion av meddelandet" name="body_text" rows={2} defaultValue={template?.body_text ?? fallback.body_text} className="rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs" />
                   <label className="flex items-center gap-2 text-xs font-black text-slate-700"><input type="checkbox" name="is_active" defaultChecked={template?.is_active ?? true} />Aktiv</label>
                   <div className="flex flex-wrap gap-2"><button className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-black text-white">Redigera</button><span className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-black text-slate-700">Förhandsgranska</span></div>
                 </form>

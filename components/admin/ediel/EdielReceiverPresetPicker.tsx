@@ -75,7 +75,7 @@ export default function EdielReceiverPresetPicker({
  <p className="mt-1 text-xs text-slate-700">{description}</p>
 
  <div className="mt-3 flex flex-col gap-2 md:flex-row">
- <select
+ <select aria-label={title}
  value={selectedKey}
  onChange={(event) => setSelectedKey(event.target.value)}
  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"

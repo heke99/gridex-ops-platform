@@ -895,7 +895,7 @@ function SimpleCompanySetupPanel({
         action={saveSimpleSystemTestCompanySetupAction}
         className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4"
       >
-        <select
+        <select aria-label="Installationspaket"
           name="setupPackage"
           defaultValue={packageDefinition.value}
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -906,7 +906,7 @@ function SimpleCompanySetupPanel({
             </option>
           ))}
         </select>
-        <select
+        <select aria-label="Bolag"
           name="companyId"
           defaultValue={selectedCompanyId ?? ""}
           required
@@ -920,7 +920,7 @@ function SimpleCompanySetupPanel({
             </option>
           ))}
         </select>
-        <select
+        <select aria-label="Aktörsroll"
           name="actorRole"
           defaultValue={defaultActorRole}
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -928,20 +928,20 @@ function SimpleCompanySetupPanel({
           <option value="esco">Energitjänsteföretag / DGI</option>
           <option value="supplier">Elleverantör / DDQ</option>
         </select>
-        <input
+        <input aria-label="Bolagets Ediel-ID"
           name="edielId"
           defaultValue={defaultEdielId}
           required
           placeholder="Bolagets Ediel-ID"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
-        <input
+        <input aria-label="Teknisk mailbox"
           name="mailbox"
           required
           placeholder="Teknisk mailbox"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
-        <input
+        <input aria-label="Edielportalen Ediel-ID"
           name="portalEdielId"
           defaultValue={
             runtime?.testPortalEdielId ?? packageDefinition.portalEdielId
@@ -950,7 +950,7 @@ function SimpleCompanySetupPanel({
           placeholder="Edielportalen Ediel-ID"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
-        <input
+        <input aria-label="Edielportalen e-post"
           name="portalEmail"
           defaultValue={
             runtime?.testPortalEmail ?? packageDefinition.portalEmail
@@ -959,13 +959,13 @@ function SimpleCompanySetupPanel({
           placeholder="Edielportalen e-post"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
-        <input
+        <input aria-label="Test-BRP (bara leverantör)"
           name="testBrpEdielId"
           defaultValue={defaultTestBrpEdielId}
           placeholder="Test-BRP (bara leverantör)"
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
-        <select
+        <select aria-label="Kryptering"
           name="encryptionMode"
           defaultValue={packageDefinition.encryptionMode}
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -973,7 +973,7 @@ function SimpleCompanySetupPanel({
           <option value="none">Okrypterat test</option>
           <option value="smime">Krypterat S/MIME-test</option>
         </select>
-        <select
+        <select aria-label="Certifikat"
           name="certificateId"
           defaultValue=""
           className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -1021,7 +1021,7 @@ function SimpleCompanySetupPanel({
             );
           })}
         </select>
-        <input
+        <input aria-label="PRODAT subadress om krävs, annars tom"
           name="prodatSubaddress"
           defaultValue={packageDefinition.receiverSubaddress ?? ""}
           placeholder="PRODAT subadress om krävs, annars tom"
@@ -1358,13 +1358,13 @@ export default async function EdielSystemTestsPage({
           {selectedCompanyId ? (
             <input type="hidden" name="companyId" value={selectedCompanyId} />
           ) : null}
-          <input
+          <input aria-label="Sök U3.1.1, E66, SCH, kvart"
             name="q"
             defaultValue={q}
             placeholder="Sök U3.1.1, E66, SCH, kvart"
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2"
           />
-          <select
+          <select aria-label="Testsvit"
             name="suite"
             defaultValue={suite}
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -1375,7 +1375,7 @@ export default async function EdielSystemTestsPage({
             <option value="AI_LIST">AI-lista</option>
             <option value="NBS_XML">NBS/eSett XML</option>
           </select>
-          <select
+          <select aria-label="Meddelandefamilj"
             name="family"
             defaultValue={family}
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -1389,7 +1389,7 @@ export default async function EdielSystemTestsPage({
             <option value="AI_LIST">AI/BI-lista</option>
             <option value="NBS_XML">NBS/eSett XML</option>
           </select>
-          <select
+          <select aria-label="Roll"
             name="role"
             defaultValue={role}
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -1401,7 +1401,7 @@ export default async function EdielSystemTestsPage({
             <option value="balance_responsible">Balansansvarig</option>
             <option value="system_provider">Systemleverantör/TGT</option>
           </select>
-          <select
+          <select aria-label="Testtyp"
             name="testType"
             defaultValue={testType}
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -1412,7 +1412,7 @@ export default async function EdielSystemTestsPage({
             <option value="regression">Regression</option>
             <option value="payload">Payload-test</option>
           </select>
-          <select
+          <select aria-label="Riktning"
             name="direction"
             defaultValue={direction}
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -1423,7 +1423,7 @@ export default async function EdielSystemTestsPage({
             <option value="external_to_gridex">Extern aktör → Gridex</option>
             <option value="gridex_to_external">Gridex → extern aktör</option>
           </select>
-          <select
+          <select aria-label="Status"
             name="status"
             defaultValue={status}
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"

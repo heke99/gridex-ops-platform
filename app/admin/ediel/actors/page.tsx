@@ -250,8 +250,8 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
               <div className="font-black text-slate-950">Importera aktörsdata</div>
               <p className="mt-1">Ladda upp companies.xml (rekommenderas), companies.txt eller kompletterande CSV. Importen lägger nya och ändrade aktörer i granskning. Automatisk sändning är alltid av tills superadmin verifierar aktör och route.</p>
               <div className="mt-3 grid gap-2">
-                <input type="file" name="actorImportFile" accept=".xml,.txt,.csv,text/xml,text/plain,text/csv" required className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
-                <select name="format" defaultValue="auto" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                <input aria-label="Fil med aktörer" type="file" name="actorImportFile" accept=".xml,.txt,.csv,text/xml,text/plain,text/csv" required className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                <select aria-label="Filformat" name="format" defaultValue="auto" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
                   <option value="auto">Auto</option>
                   <option value="xml">companies.xml</option>
                   <option value="txt">companies.txt</option>
@@ -260,7 +260,7 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                 <label className="flex items-center gap-2"><input type="checkbox" name="syncGridOwners" value="on" defaultChecked /> Uppdatera även nätägarregistret (grid_owners) från filen</label>
                 <input type="hidden" name="source" value="actor_registry_ui" />
                 <button name="importMode" value="preview" className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50">Förhandsgranska diff</button>
-                <input name="confirmApply" placeholder="Skriv IMPORTERA för att godkänna" className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs" />
+                <input aria-label="Skriv IMPORTERA för att godkänna" name="confirmApply" placeholder="Skriv IMPORTERA för att godkänna" className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs" />
                 <button name="importMode" value="apply" className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-bold text-white">Godkänn och importera</button>
               </div>
               <p className="mt-2 text-[11px] text-slate-600">Förhandsgranskning uppdaterar inte masterdata. Godkänd import uppdaterar bara säkra fält; verifieringsstatus, auto-sändning och certifikat skyddas och kräver separat verifiering.</p>
@@ -449,13 +449,13 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
               <div className="text-sm font-black text-emerald-950">Lägg till nätägare</div>
               <p className="mt-2 text-xs leading-5 text-emerald-900">För riktiga nätägare: fyll Ediel-ID, PRODAT-subadress och SMTP. SMTP och subadress används för att hämta Expisoft-certifikatet. Rutten registreras under <a href="/admin/ediel/routes" className="font-bold underline">Ediel-rutter</a>.</p>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <input name="name" placeholder="Namn, t.ex. TVLAB" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
-                <input name="organizationNumber" placeholder="Org.nr, valfritt" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
-                <input name="edielId" placeholder="Ediel ID, t.ex. 11900" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
-                <input name="qualifier" defaultValue="ZZ" placeholder="Kvalificerare" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
-                <input name="subaddress" placeholder="PRODAT-subadress, t.ex. PRODAT-SE" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
-                <input name="smtpAddress" placeholder="SMTP, t.ex. 11900@tvlab.se" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
-                <textarea name="notes" rows={3} placeholder="Verifieringskälla, kontaktperson eller Ediel-registeranteckning" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm md:col-span-2" />
+                <input aria-label="Namn, t.ex. TVLAB" name="name" placeholder="Namn, t.ex. TVLAB" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="Org.nr, valfritt" name="organizationNumber" placeholder="Org.nr, valfritt" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
+                <input aria-label="Ediel ID, t.ex. 11900" name="edielId" placeholder="Ediel ID, t.ex. 11900" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="Kvalificerare" name="qualifier" defaultValue="ZZ" placeholder="Kvalificerare" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" />
+                <input aria-label="PRODAT-subadress, t.ex. PRODAT-SE" name="subaddress" placeholder="PRODAT-subadress, t.ex. PRODAT-SE" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="SMTP, t.ex. 11900@tvlab.se" name="smtpAddress" placeholder="SMTP, t.ex. 11900@tvlab.se" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm" required />
+                <textarea aria-label="Verifieringskälla, kontaktperson eller Ediel-registeranteckning" name="notes" rows={3} placeholder="Verifieringskälla, kontaktperson eller Ediel-registeranteckning" className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm md:col-span-2" />
               </div>
               <div className="mt-4 rounded-2xl border border-emerald-200 bg-white p-3 text-xs leading-5 text-emerald-900">
                 Efter sparning: status verified och synlig i kundflöde. Expisoft-certifikatet kopplas globalt om sökningen lyckas. Rutter sparas inte här.
@@ -475,13 +475,13 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
               <div className="text-sm font-black text-blue-950">Lägg till elleverantör</div>
               <p className="mt-2 text-xs leading-5 text-blue-900">För externa elleverantörer eller marknadsmotparter. Elhandelsbolag ska dessutom ha eget bolagskort med Ediel-ID, route-profiler och privat PFX för inkommande krypterad trafik.</p>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <input name="name" placeholder="Namn" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
-                <input name="organizationNumber" placeholder="Org.nr, valfritt" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" />
-                <input name="edielId" placeholder="Ediel ID" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
-                <input name="qualifier" defaultValue="ZZ" placeholder="Kvalificerare" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" />
-                <input name="subaddress" placeholder="PRODAT-subadress" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
-                <input name="smtpAddress" placeholder="SMTP-adress" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
-                <textarea name="notes" rows={3} placeholder="Roll: extern leverantör, tidigare leverantör, ny leverantör, testpart etc." className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm md:col-span-2" />
+                <input aria-label="Namn" name="name" placeholder="Namn" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="Org.nr, valfritt" name="organizationNumber" placeholder="Org.nr, valfritt" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" />
+                <input aria-label="Ediel ID" name="edielId" placeholder="Ediel ID" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="Kvalificerare" name="qualifier" defaultValue="ZZ" placeholder="Kvalificerare" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" />
+                <input aria-label="PRODAT-subadress" name="subaddress" placeholder="PRODAT-subadress" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
+                <input aria-label="SMTP-adress" name="smtpAddress" placeholder="SMTP-adress" className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm" required />
+                <textarea aria-label="Roll: extern leverantör, tidigare leverantör, ny leverantör, testpart etc." name="notes" rows={3} placeholder="Roll: extern leverantör, tidigare leverantör, ny leverantör, testpart etc." className="rounded-xl border border-blue-200 bg-white px-3 py-2 text-sm md:col-span-2" />
               </div>
               <div className="mt-4 rounded-2xl border border-blue-200 bg-white p-3 text-xs leading-5 text-blue-900">
                 Sparas som global motpart. Publikt certifikat återanvänds av alla bolag, men varje bolag skickar fortsatt med sin egen Ediel-identitet. Rutten registreras under Ediel-rutter.
@@ -496,17 +496,17 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
             Riktiga nätägare kan markeras synliga i kundflödet. Edielportalen och kontrollmotparter ska inte vara synliga vid normal kundskapning. Rutter (familj, affärskod, miljö, SMTP och kryptering) registreras under <a href="/admin/ediel/routes" className="font-bold underline">Ediel-rutter</a>, som är den enda ruttauktoriteten.
           </p>
           <form action={saveEdielPartyRegistryEntryAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <input name="name" placeholder="Namn" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input name="organizationNumber" placeholder="Org.nr (valfritt)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input name="edielId" placeholder="Ediel ID, t.ex. 11900" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <select name="status" defaultValue="needs_verification" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <input aria-label="Namn" name="name" placeholder="Namn" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="Org.nr (valfritt)" name="organizationNumber" placeholder="Org.nr (valfritt)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="Ediel ID, t.ex. 11900" name="edielId" placeholder="Ediel ID, t.ex. 11900" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <select aria-label="Status" name="status" defaultValue="needs_verification" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="verified">Verifierad</option>
               <option value="needs_verification">Kräver verifiering</option>
               <option value="draft">Utkast</option>
               <option value="inactive">Inaktiv</option>
               <option value="blocked">Blockerad</option>
             </select>
-            <select name="source" defaultValue="grid_owner_confirmation" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Källa" name="source" defaultValue="grid_owner_confirmation" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="grid_owner_confirmation">Nätägare bekräftad</option>
               <option value="manual_verified">Manuellt verifierad</option>
               <option value="ediel_registry">Ediel-registret</option>
@@ -526,13 +526,13 @@ export default async function EdielActorsPage({ searchParams }: PageProps) {
                 </label>
               ))}
             </div>
-            <input name="subaddress" placeholder="PRODAT subadress för certifikatsökning" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input name="smtpAddress" placeholder="SMTP för certifikatsökning" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="PRODAT subadress för certifikatsökning" name="subaddress" placeholder="PRODAT subadress för certifikatsökning" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="SMTP för certifikatsökning" name="smtpAddress" placeholder="SMTP för certifikatsökning" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
             <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
               <input type="checkbox" name="lookupCertificateOnSave" value="true" />
               Sök Expisoft-certifikat vid sparning
             </label>
-            <textarea name="notes" rows={3} placeholder="Anteckningar / verifieringskälla" className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2 xl:col-span-4" />
+            <textarea aria-label="Anteckningar / verifieringskälla" name="notes" rows={3} placeholder="Anteckningar / verifieringskälla" className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2 xl:col-span-4" />
             <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Spara Ediel-part</button>
           </form>
         </section>

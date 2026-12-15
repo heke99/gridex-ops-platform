@@ -171,22 +171,22 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
             Välj bolag, roll, testfall och transportläge. Backend hämtar route/certifikat från konfigurationen, lagrar expected flow och använder befintliga builders/parsers när testfallet kan förbereda outbound EDIFACT.
           </p>
           <form action={prepareEdielTestCenterRunAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <select name="companyId" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" required>
+            <select aria-label="Bolag" name="companyId" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" required>
               <option value="">Välj bolag/tenant</option>
               {(companies ?? []).map((company) => (
                 <option key={company.id} value={company.id}>{company.name ?? company.id}</option>
               ))}
             </select>
-            <select name="roleCode" required defaultValue="" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Rollkod" name="roleCode" required defaultValue="" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="">Välj aktörsroll</option>
               <option value="supplier">Elleverantör</option>
               <option value="esco">Energitjänsteföretag / DGI</option>
             </select>
-            <select name="testSuite" defaultValue="PRODAT" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Testsvit" name="testSuite" defaultValue="PRODAT" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="PRODAT">PRODAT</option>
               <option value="UTILTS">UTILTS</option>
             </select>
-            <select name="testCaseCode" defaultValue="L1" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Testfall" name="testCaseCode" defaultValue="L1" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="L1">L1 - Z03</option>
               <option value="L2">L2 - Z04</option>
               <option value="L3">L3 - Z05</option>
@@ -207,13 +207,13 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
               <option value="UE1">UE1</option>
               <option value="UE2">UE2</option>
             </select>
-            <select name="environmentType" defaultValue="agt_test" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Miljötyp" name="environmentType" defaultValue="agt_test" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="tgt_test">TGT / systemtest</option>
               <option value="agt_test">AGT / aktörtest</option>
               <option value="bilateral_test">Bilateralt test</option>
               <option value="production">Produktion</option>
             </select>
-            <select name="encryptionMode" defaultValue="none" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Kryptering" name="encryptionMode" defaultValue="none" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="none">Kör okrypterat test</option>
               <option value="smime">Kör krypterat test</option>
             </select>

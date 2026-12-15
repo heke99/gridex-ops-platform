@@ -123,7 +123,7 @@ export default async function MissingBillingUnderlaysPage({
  <div className="space-y-6 p-8">
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <form className="grid gap-4 xl:grid-cols-[260px_auto]">
- <input
+ <input aria-label="Period"
  type="month"
  name="period"
  defaultValue={selectedPeriod}

@@ -119,7 +119,7 @@ function GovernanceActionForm({
     <form action={setCompanyStatusFormAction} className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-3">
       <input type="hidden" name="company_id" value={companyId} />
       <input type="hidden" name="next_status" value={status} />
-      <input
+      <input aria-label={reasonPlaceholder}
         name="reason"
         required={status !== 'active'}
         placeholder={reasonPlaceholder}
@@ -304,14 +304,14 @@ export default async function CompaniesPage({
                             {canRequestDeletion ? (
                               <form action={requestCompanyDeletionFormAction} className="grid gap-2 rounded-2xl border border-orange-200 bg-orange-50 p-3">
                                 <input type="hidden" name="company_id" value={company.id} />
-                                <input name="reason" required placeholder="Anledning" className="min-w-0 rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-orange-500" />
+                                <input aria-label="Anledning" name="reason" required placeholder="Anledning" className="min-w-0 rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-orange-500" />
                                 <button className="rounded-xl border border-orange-200 bg-white px-3 py-2 text-xs font-semibold text-orange-800 hover:bg-orange-100">Begär radering</button>
                               </form>
                             ) : null}
                             {canDeleteTestOnly ? (
                               <form action={deleteTestCompanyFormAction} className="grid gap-2 rounded-2xl border border-red-200 bg-red-50 p-3">
                                 <input type="hidden" name="company_id" value={company.id} />
-                                <input name="reason" required placeholder="Bekräfta test/felregistrering" className="min-w-0 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-500" />
+                                <input aria-label="Bekräfta test/felregistrering" name="reason" required placeholder="Bekräfta test/felregistrering" className="min-w-0 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-red-500" />
                                 <button className="rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100">Radera test-/felregistrering</button>
                               </form>
                             ) : company.deleteBlockers.length > 0 ? (

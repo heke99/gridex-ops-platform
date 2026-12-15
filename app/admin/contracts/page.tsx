@@ -1642,7 +1642,7 @@ export default async function AdminContractsPage({
                             <form action={closeContractOfferAction} className="grid gap-2 rounded-xl border border-red-200 bg-red-50 p-2">
                               <input type="hidden" name="company_id" value={scope.companyId ?? ""} />
                               <input type="hidden" name="id" value={offer.id} />
-                              <input
+                              <input aria-label="Obligatorisk stängningsorsak"
                                 name="reason"
                                 required
                                 placeholder="Obligatorisk stängningsorsak"

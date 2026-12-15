@@ -14,7 +14,7 @@ export default async function CompanySelect({
 }) {
   const companies = await listPlatformCompanies()
   return (
-    <select name={name} defaultValue={defaultValue ?? ''} className={className}>
+    <select name={name} aria-label={emptyLabel} defaultValue={defaultValue ?? ''} className={className}>
       <option value="">{emptyLabel}</option>
       {companies.map((company) => (
         <option key={company.id} value={company.id}>

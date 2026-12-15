@@ -271,7 +271,7 @@ export default function UnresolvedRequestsList({
  <input type="hidden" name="outbound_request_id" value={request.id} />
  <input type="hidden" name="customer_id" value={request.customer_id} />
 
- <select
+ <select aria-label="Mottagare"
  name="communication_route_id"
  required
  defaultValue=""

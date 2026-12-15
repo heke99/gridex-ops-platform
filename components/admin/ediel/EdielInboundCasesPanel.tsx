@@ -139,7 +139,7 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  <option value="link_existing_only">Koppla till befintligt underlag utan att skapa ny kund</option>
  </select>
  </>}
- <textarea
+ <textarea aria-label="Intern kommentar, t.ex. godkänd mikroproduktion från Z04D."
  name="note"
  rows={2}
  placeholder="Intern kommentar, t.ex. godkänd mikroproduktion från Z04D."
