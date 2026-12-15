@@ -1,0 +1,251 @@
+# Gemensam plan för gränssnitt och API – utan att krocka med elmarknadsarbetet
+
+Datum 2026-12-15. Bara plan. Inget av detta påbörjas utan ägarens uttryckliga besked.
+
+Hör ihop med:
+- `plan-rattning.md`: besluten B1–B20 och rättningarna;
+- `arkitektur-och-samordning.md`: registren, lagren, spåren och API-agentens 38 punkter (avsnitt 6).
+
+---
+
+## 1. Kort sagt
+
+Tre arbeten pågår samtidigt:
+- **gränssnittet och rollerna:** vi;
+- **API:t:** API-agenten;
+- **elmarknadsarbetet:** Codex-agenten "R44.3".
+
+Elmarknadsarbetet är i full gång i dag. Det har 14 databasändringar som väntar hos den som bygger databasbilden, och det skriver i några filer utanför elmarknadens egna mappar.
+
+Planen bygger på tre enkla regler:
+1. **Röd zon:** filer som elmarknadsarbetet äger eller arbetar i rör vi aldrig.
+2. **Databasändringar i kö:** vi lägger inga databasändringar i huvudgrenen medan elmarknadens databasändringar väntar. Våra kommer efter deras, en i taget, via den som bygger databasbilden.
+3. **Allt annat i vågor:** först det som inte rör databasen alls, sedan databasändringarna i kö, sist flytt och förenkling.
+
+---
+
+## 2. Vad Codex elmarknadsagent gör just nu
+
+Uppgifterna är kontrollerade 2026-12-15 kl. 18.30 i #840 och bland öppna PR.
+
+- Agenten arbetar som **"R44.3" / "Codex-R443-PF"** på lokala grenar `codex/r443-resume…`. Den har haft över 70 skrivturer de senaste dagarna, och en ny tur kommer ungefär var tionde minut.
+- **Väntande databasändringar:** 14 stycken, `20261216000709`–`20261216000722`, i kandidaten "DB176". De väntar på att den ordinarie producenten bygger om databasbilden. Underlaget är låst till exakt den uppsättning databasändringar som finns i dag.
+- **Filer utanför elmarknadens mappar som agenten har skrivit i:**
+  - `scripts/migration-history-manifest.additions.json` och `scripts/migration-history-manifest.runtime.additions.json`, alltså listorna med kontrollsummor för databasändringar;
+  - `lib/inbound-mail/**`, alltså inkommande post;
+  - `lib/customer-legal/obligations.ts` och `__tests__/customer-legal-obligations.test.ts`;
+  - `lib/billing/invoiceApprovedDispatch.ts` och `lib/billing/underlayIntervals.ts`;
+  - `app/admin/companies/actions.ts`;
+  - `lib/time/instantMicros.ts`;
+  - `__tests__/helpers/**` och `__tests__/manual-mail-automatic-ingestion.test.ts`.
+- **Äldre öppna Codex-PR från november** rör filer som vår gren redan har ändrat (se 4.3).
+
+---
+
+## 3. Zoner
+
+### 3.1 Röd zon – rörs aldrig av gränssnitts- eller API-spåret
+
+Allt som API-agenten redan listade:
+- `docs/ediel/**` och `quality/audits/ediel-masterplan-v2/**`;
+- `app/api/ediel/**` och `app/api/{admin,internal,cron}/ediel/**`;
+- `lib/ediel/**`;
+- `scripts/*ediel*`, `scripts/helpers/ediel*` och `__tests__/ediel*`;
+- `.github/workflows/**` och `.agent-memory/masterplan-*`.
+
+Utökat efter dagens kontroll:
+- `lib/inbound-mail/**`;
+- `lib/customer-legal/obligations.ts`;
+- `lib/billing/invoiceApprovedDispatch.ts` och `lib/billing/underlayIntervals.ts`;
+- `app/admin/companies/actions.ts`;
+- `lib/time/**`;
+- `__tests__/helpers/**`;
+- `vercel.json`, som delas med elmarknadens schemalagda jobb.
+
+Databasbilden rör vi inte heller. Den ägs av den som bygger databasbilden:
+- `supabase/schema.sql`, `supabase/schema.fingerprint.json` och `supabase/database.types.ts`;
+- `scripts/supabase-types-manifest.json` och `scripts/migration-history-manifest.json`.
+
+Listorna med kontrollsummor (`…additions.json`, `…runtime.additions.json`) får bara få nya rader längst ned. Det sker först när elmarknadens väntande databasändringar är inne i huvudgrenen, och då i vår egen PR (se 5.2).
+
+### 3.2 Gul zon – personalens elmarknadssidor
+
+Gäller `app/admin/ediel/**`, `app/admin/platform/ediel/**` och `components/admin/ediel/**`.
+
+- Här får gränssnittsspåret ändra **texter och vilka knappar som visas**, men aldrig regler, flöden eller databasanrop.
+- Före varje steg kontrolleras #840 för det senaste dygnet. Har elmarknadsagenten en skrivtur på filen väntar vi.
+- Rättningarna körs med elmarknadens egna kontroller för gränssnittet. Det är de tester och skript som nämns i 4.2.
+- `lib/ediel/businessLabels.ts` är röd. Den gemensamma ordlistan i vår plan *läser* den filen men ändrar den inte.
+
+### 3.3 Grön zon – fritt med vanlig turordning
+
+Resten av personalens gränssnitt, Mina sidor och de publika sidorna, med regeln om en skrivare per fil. För API-agentens filer gäller listan med ensam skrivrätt i `arkitektur-och-samordning.md` 6.6 tills #1468–#1471 är inne.
+
+---
+
+## 4. Kontroll av det vi redan har gjort
+
+### 4.1 Filer på vår gren i gul zon
+
+Vår gren ändrar 22 filer i gul zon, och bara texter och visning:
+- `app/admin/ediel/{actors,certificate-trust,certificates,contract-originals,energy-sharing,messages/[id],readiness,route-readiness,routes/legacy,settings,system-tests,system-tests/cases/[id],test-center,test-center/invoice-test}`;
+- `app/admin/platform/ediel/{routes,rules,versions}`;
+- fem komponenter i `components/admin/ediel/`.
+
+Vår gren ändrar inga filer i röd zon. Utanför de två zonerna har grenen ändrat två filer som ligger nära elmarknadsarbetet:
+- `app/admin/inbound-mail/page.tsx`. Den ingår också i den gamla öppna PR:en #1049 (se 4.3).
+- `lib/customer-legal/portalWithdrawal.ts`. Den finns inte i Codex-agentens lista.
+
+### 4.2 Elmarknadens kontroller körda på vår gren (2026-12-15)
+
+| Kontroll | Resultat |
+|---|---|
+| `__tests__/ediel-company-scope.test.ts`, `ediel-e2e-regressions`, `ediel-testing-import-boundary`, `canonical-ediel-production-projection-convergence` | 59 av 59 godkända |
+| `scripts/gridex-tenant-source-of-truth-regression.cjs` | Godkänd |
+| `scripts/ediel-normative-authority-guard.cjs` | Godkänd |
+| `scripts/ediel-certification-regression.cjs` | Godkänd |
+| `scripts/ediel-inbound-tenant-resolution-regression.cjs` | 4 fel, **samma 4 fel på huvudgrenen** `cd2a1d49`. Felen fanns före oss och är inte våra |
+
+### 4.3 Krockar med äldre öppna Codex-PR
+
+Samma filer finns på vår gren och i dessa öppna PR:
+
+| PR | Senast ändrad | Gemensamma filer |
+|---|---|---|
+| #1048 (Elklart-demo) | 2026-11-11 | `app/admin/customers/intake/page.tsx`, `components/admin/customers/CustomerIntakeForm.tsx`, `app/admin/customers/actions.part-3.ts` |
+| #1269 (samlad verifiering) | 2026-11-24 | fyra testfiler, bland annat `customer-onboarding-final-audit-regression.test.ts` |
+| #913 (Ediel-reparationer) | 2026-10-30 | `app/admin/customers/actions.part-2.ts` |
+| #1049 (Ediel-testkvalificering) | 2026-11-12 | `app/admin/inbound-mail/page.tsx`, kontrollsummelistan |
+| #1044 (beredskap) | 2026-11-10 | kontrollsummelistan |
+| #1430 (aktiveringsläge) | 2026-12-12 | `app/admin/companies/page.tsx` |
+
+PR:erna från oktober och november har inte ändrats på 3–8 veckor. **Ägaren behöver avgöra** om de lever. Lever de gäller två regler:
+- den som läggs in sist anpassar sig;
+- vi rör inte filerna igen förrän de är avgjorda.
+
+### 4.4 Vår databasändring krockar med elmarknadens kö
+
+Vår ändring av revisionsloggen `20261215500000_audit_business_actor_customer.sql` hamnar *före* elmarknadens väntande `20261216000709`–`722` i ordningen. Den skulle därför ändra det låsta underlaget för deras kandidat DB176 om den lades in nu.
+
+Förslag till rättning, som kräver ägarens ja:
+- ge den ett senare tidsnummer, efter elmarknadens;
+- lägg den i producentens kö efter DB176.
+
+Det går, eftersom den inte är införd någonstans.
+
+---
+
+## 5. Spår och regler
+
+### 5.1 Spår
+
+| Spår | Ägare | Arbetar i |
+|---|---|---|
+| A – texter och gränssnitt | vi | grön zon fritt, gul zon bara texter och visning |
+| B – roller och behörighet | vi, ett steg i taget | `lib/admin/accessModel.ts`, `lib/admin/navigation.ts`, `lib/admin/guards.ts`, `lib/admin/actionPresentation.ts`, `lib/admin/hrefAccess.ts`, `lib/contracts/permissions.ts`, rollprofilen i databasen via kön |
+| D – API | API-agenten | sin egen lista (`arkitektur-och-samordning.md` 6.6) |
+| E – elmarknaden | Codex R44.3 | röd zon. Vi rör den inte |
+| Databasbilden | ordinarie producent | all generering av databasbild, och kön för databasändringar |
+
+### 5.2 Kön för databasändringar
+
+1. Elmarknadens DB176 (`20261216000709`–`722`) går först.
+2. Därefter en databasändring åt gången från UI- eller API-spåret, varje gång i sin egen PR. Föreslagen ordning:
+   1. **API 5:** stäng läsningen av alla bolags inställningar. Det är ett säkerhetsfel.
+   2. **Revisionsloggen** (vår), med nytt tidsnummer.
+   3. **Signering B11:** egen rättighet för att skicka avtal.
+   4. **Kundtjänst B12:** egen rättighet för kontaktuppgifter och adress.
+   5. **Drift B14:** stäng först certifikat- och källintag och ge sedan de rättigheter driften behöver.
+   6. **Priser B13:** samma rättighet i appen och databasen, och prisrollerna får spara marknadskällor.
+   7. **Fakturor B17**, om databasen behöver ändras.
+   8. **API 15, 28, 29 och 31** när besluten är tagna.
+3. Varje ändring får ett tidsnummer efter den senaste i huvudgrenen när den skrivs, inte ett fast intervall. Det ersätter förslaget med fasta intervall i `arkitektur-och-samordning.md` 5.2 regel 4.
+4. Innan en ändring lämnas till producenten kontrolleras #840. Väntar ett nytt elmarknadsunderlag, väntar vi.
+
+### 5.3 Före varje steg (fem minuter)
+
+1. Hämta huvudgrenen och utgå från den.
+2. Lista stegets filer. Ingen får ligga i röd zon.
+3. Kontrollera öppna PR: `gh api repos/heke99/gridex-ops-platform/pulls/<n>/files`.
+4. Kontrollera #840 för det senaste dygnet och leta efter "skrivtur" med stegets filer.
+5. Ligger en fil i gul zon: kör elmarknadens gränssnittskontroller från 4.2 före och efter.
+6. Kör efter steget de vanliga kontrollerna:
+   - typkontroll och lint;
+   - RBAC-granskningen;
+   - tvåbolagsmatrisen (citerade rader högst tre rader bort);
+   - testerna för de berörda filerna.
+7. Två oberoende granskare innan något läggs in.
+
+---
+
+## 6. Ordningen i vågor
+
+### Våg 0 – få in det som redan finns
+
+Ingen databasändring, ingen röd zon.
+
+| Steg | Vad | Spår | Krav |
+|---|---|---|---|
+| 0.1 | API-agentens #1468 → #1469 → #1470 → #1471 | D | Ägarens besked om omkörning av kontrollerna, två granskare per PR, engångsrättningen efter #1468 |
+| 0.2 | Vår gren delad i små PR: (a) granskningsdokument, (b) dölj nekade knappar och döda länkar, (c) bolagsansvarig stänger av användare | A, B | Ägarens besked om de gamla Codex-PR:erna i 4.3. Två granskare |
+| 0.3 | Revisionsloggen | B | Väntar på kön (5.2). Byter tidsnummer först |
+
+### Våg 1 – kod och gränssnitt utan databasändring
+
+Kan delvis gå parallellt.
+
+| Steg | Vad | Spår | Krav |
+|---|---|---|---|
+| 1.1 | **Prisfyndet:** åtgärden ska använda samma bolag som rättigheten kontrollerades för | B | Steg 0.2 inne. Säkerhetsfel, går först i våg 1 |
+| 1.2 | Etapp 1 i `plan-rattning.md`: fakturafliken, tekniska sidor stängs, bolagskontroll för avtalskanaler | B | 1.1 klar |
+| 1.3 | API 7, 8, 10, 14, 17, 18, 19 | D | #1471 inne |
+| 1.4 | API 11 och 13 (moduler i nyckelformuläret och på bolagskortet) | D | Turordningen i `arkitektur-och-samordning.md` 6.3 |
+| 1.5 | Texter i grön zon: personal, Mina sidor, "Ansök om avtal" | A | En fil i taget. Inte i API-agentens filer före merge |
+| 1.6 | Texter i gul zon (elmarknadssidorna) | A | Ingen skrivtur på filen i #840. Elmarknadens kontroller före och efter |
+| 1.7 | Partneransvarig och teknisk integration (B10, B18) i gränssnittet | B | #1468 och #1470 inne |
+
+### Våg 2 – databasändringarna, en i taget
+
+Ordningen följer 5.2. Varje steg är: ändringen, rollprofilen i databasen och appens rollregister i samma PR, med ett test som jämför dem. Spår B har ensam rätt till de heta filerna under tiden.
+
+### Våg 3 – register, menyer och förenkling
+
+| Steg | Vad | Spår | Krav |
+|---|---|---|---|
+| 3.1 | De fem registren plus koppling till API-agentens modulregister | B, sedan A | Våg 2 klar |
+| 3.2 | Menyer per rolltyp och sammanslagna sidor | A | Sidregistret finns |
+| 3.3 | API 27 och 30 (gemensam väg och skydd mot upprepning) | D | – |
+| 3.4 | Flytt till elva områden | C | Aldrig i röd zon. Elmarknadens område flyttas inte. Bara mappar utan öppna PR |
+| 3.5 | 16 roller blir 8 | B | Allt ovan klart |
+
+### Våg 4 – efter 2027-03-31
+
+API 20–25, 32 och 33, tillsammans med utgåveansvarig och elmarknadsarbetet. API 21, 25 och 33 är bundna till elmarknadens kontroller och görs bara på deras villkor.
+
+---
+
+## 7. Beslut som ägaren behöver ta
+
+Fem beslut finns sedan tidigare (`arkitektur-och-samordning.md` 6.5):
+1. moduler för nya bolag;
+2. språk på utvecklarsidan;
+3. kundnotiser;
+4. #1174 eller B11;
+5. borttag av oanvända databasdelar.
+
+Nya beslut:
+
+| # | Fråga | Förslag |
+|---|---|---|
+| 6 | Lever de gamla Codex-PR:erna #913, #1044, #1048, #1049 och #1269? | Stäng eller vila dem om de är inaktuella. Annars väntar vi med de gemensamma filerna |
+| 7 | Får revisionsloggens databasändring byta tidsnummer och ställas i kö efter elmarknadens DB176? | Ja |
+| 8 | Ska vi skriva korta meddelanden i #840 när vi tar en fil i gul zon, så att Codex-agenten ser det? | Ja, i samma korta form som Codex-agenten använder. Inga meddelanden utan ditt ja |
+| 9 | Får API-agenten köra om sina röda kontroller nu? | Ägarens sak. Det behövs för våg 0 |
+
+---
+
+## 8. Nästa steg
+
+1. Ägaren läser planen och tar besluten 1–9.
+2. API-agenten får avsnitt 3 och 5, så att båda arbetar med samma zoner och samma databaskö.
+3. Därefter våg 0. Ingenting rättas innan ägaren säger till.

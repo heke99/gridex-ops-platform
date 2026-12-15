@@ -82,3 +82,9 @@ API-agenten lämnade 38 punkter i `quality/audits/api-yta-granskning-2026-12-14/
 
 Nästa åtgärd: ägaren godkänner sammanslagen plan och tar besluten i 6.5; därefter skickas 6.3/6.4 till API-agenten. Ingen rättning utan uttryckligt besked.
 API-agentens direkta svar (meddelande 2026-12-15) inlagt som avsnitt 6.6: status per PR, inga migrationer eller personalroller i #1468–#1471, partnernycklar kräver plattformsadmin, lista över filer API-agenten har ensam skrivrätt till tills #1468–#1471 är inne. Inget svar skickat tillbaka ännu; väntar på ägarens godkännande.
+
+## Del 8 — gemensam plan UI + API utan krock med Codex elmarknadsagent (2026-12-15)
+
+Användaren: "skapa då en plan för UI och api men vi ska ej krocka med ediel agenten hos codex". Kontrollerat i #840 och öppna PR: Codex R44.3 har DB176 (20261216000709–722) i kö hos GEN-producenten och skriver även i lib/inbound-mail/**, lib/customer-legal/obligations.ts, lib/billing/{invoiceApprovedDispatch,underlayIntervals}.ts, app/admin/companies/actions.ts, lib/time/**, kontrollsummelistorna. Skrivet `quality/customer-intake-ui-20261215/plan-ui-och-api.md`: röd/gul/grön zon, databaskö (vår 20261215500000 ska byta tidsnummer och gå efter DB176), krockar med gamla Codex-PR #913/#1044/#1048/#1049/#1269/#1430, vågor 0–4, beslut 6–9. Elmarknadens UI-kontroller körda på vår gren: godkända; ediel-inbound-tenant-resolution-regression har samma 4 fel på main (befintliga). Ingen produktkod ändrad.
+
+Nästa åtgärd: ägaren tar beslut 1–9; sedan delas zoner och databaskö med API-agenten. Ingen rättning utan uttryckligt besked.
