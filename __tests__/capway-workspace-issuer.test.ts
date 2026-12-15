@@ -6,11 +6,11 @@ import type { CapwayConnectionConfig } from '@/lib/integrations/billing/capway/t
 import { sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
 import { invoiceApprovalSnapshotSha256, INVOICE_APPROVAL_SNAPSHOT_SCHEMA } from '@/lib/billing/invoiceApprovalSnapshot'
 
-const { eq, from, due, send } = vi.hoisted(() => ({
-  eq: vi.fn(), from: vi.fn(), due: vi.fn(), send: vi.fn(),
+const { eq, from, due, send, rpc, otherIds, numberFilter } = vi.hoisted(() => ({
+  rpc: vi.fn(), otherIds: vi.fn(), numberFilter: vi.fn(), eq: vi.fn(), from: vi.fn(), due: vi.fn(), send: vi.fn(),
 }))
 vi.mock('@/lib/supabase/service', () => ({
-  supabaseService: { from },
+  supabaseService: { from, rpc },
 }))
 const config: CapwayConnectionConfig = {
   companyId: 'workspace', environment: 'test', provider: 'capway_aptic', authMode: 'apikey',
@@ -24,8 +24,13 @@ const workspace = { ...owner, id: 'workspace', legal_company_id: owner.id, name:
   legal_name: 'Internal', customer_number_prefix: 'GE2' }
 const customer = { id: 'customer', customer_number: 'GE2-00012' }
 beforeEach(() => {
-  from.mockReset().mockImplementation(() => ({ select: () => ({ eq }) }))
-  eq.mockReset().mockResolvedValue({ data: [owner, workspace] })
+  rpc.mockReset()
+  otherIds.mockReset().mockResolvedValue({ count: 0 })
+  numberFilter.mockReset().mockReturnValue({ in: otherIds })
+  from.mockReset().mockImplementation((table: string) => ({
+    select: () => ({ eq: table === 'customers' ? numberFilter : eq }),
+  }))
+  eq.mockReset().mockResolvedValue({ data: [owner, workspace], count: 2 })
 })
 
 it('uses the owner on the invoice while preserving customer, workspace, pricing and VAT', async () => {
@@ -58,7 +63,7 @@ it.each([
   [owner, { ...workspace, legal_company_id: 'other' }],
   [owner, workspace, { ...workspace, id: 'sibling', customer_number_prefix: 'ge2' }],
 ].map(data => ({ data })))('blocks missing, conflicting or inactive records %#', async ({ data }) => {
-  eq.mockResolvedValue({ data })
+  eq.mockResolvedValue({ data, count: data.length })
   await expect(resolveCapwayIssuer(workspace, config, customer)).rejects.toThrow('blockerad')
 })
 it('blocks mismatched connection, creditor and customer references', async () => {
@@ -67,6 +72,35 @@ it('blocks mismatched connection, creditor and customer references', async () =>
   for (const customer_number of ['DX-001', 'GE21-001', 'GE2-', 'GE2-abc']) {
     await expect(resolveCapwayIssuer(workspace, config, { customer_number })).rejects.toThrow('blockerad')
   }
+})
+
+it('uses the database prefix for both workspace and owner and checks the full number across the family', async () => {
+  const rows = [{ ...owner, customer_number_prefix: null }, { ...workspace, customer_number_prefix: null },
+    { ...workspace, id: 'sibling', customer_number_prefix: 'G3' }]
+  eq.mockResolvedValue({ data: rows, count: 3 })
+  rpc.mockResolvedValueOnce({ data: 'G2' }).mockResolvedValueOnce({ data: 'DX' })
+  const issuer = await resolveCapwayIssuer(workspace, config, { ...customer, customer_number: 'G2-100001' })
+  expect(issuer.name).toBe(owner.legal_name)
+  expect(rpc.mock.calls).toEqual(['workspace', 'owner'].map(p_company_id =>
+    ['gridex_default_customer_number_prefix', { p_company_id }]))
+  expect(numberFilter).toHaveBeenCalledWith('customer_number', 'G2-100001')
+  expect(otherIds).toHaveBeenCalledWith('company_id', ['owner', 'sibling'])
+})
+
+it.each([{ count: 1 }, { count: null }, { count: 0, error: { code: 'unavailable' } }])(
+  'blocks reused numbers after a prefix change or an inconclusive check %#', async result => {
+    otherIds.mockResolvedValue(result)
+    await expect(resolveCapwayIssuer(workspace, config, customer)).rejects.toThrow('unikt')
+  })
+
+it('blocks incomplete family reads, failed lookups and colliding derived prefixes', async () => {
+  eq.mockResolvedValueOnce({ data: [owner, workspace], count: 3 })
+  await expect(resolveCapwayIssuer(workspace, config, customer)).rejects.toThrow('fakturautställaren')
+  eq.mockResolvedValue({ data: [{ ...owner, customer_number_prefix: null }, workspace], count: 2 })
+  rpc.mockResolvedValueOnce({ error: { code: 'unavailable' } }).mockResolvedValueOnce({ data: 'GE2' })
+  await expect(resolveCapwayIssuer(workspace, config, customer)).rejects.toThrow('verifiera kundnummerprefix')
+  await expect(resolveCapwayIssuer(workspace, config, customer)).rejects.toThrow('entydigt arbetsyteprefix')
+  expect(numberFilter).not.toHaveBeenCalled()
 })
 
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: vi.fn() }))
@@ -110,7 +144,7 @@ it('dispatch verifies the frozen customer and owner before recording a due date 
   from.mockImplementation((table: string) => {
     const read = () => ({ data: rows[table] })
     const query = {
-      select: () => query,
+      select: (_fields: string, options?: { head: boolean }) => options?.head ? { eq: numberFilter } : query,
       eq: (field: string, value: string) => field === 'normalized_org_number' ? eq(field, value) : query,
       in: () => query,
       order: () => table === 'pricing_preview_lines'
@@ -123,7 +157,7 @@ it('dispatch verifies the frozen customer and owner before recording a due date 
   due.mockResolvedValue('2027-01-28')
   send.mockResolvedValue({ reconciled: true })
   const dispatch = () => sendApprovedInvoiceExportRun({ companyId: workspace.id, exportRunId: 'run', actorUserId: 'actor' })
-  eq.mockResolvedValueOnce({ data: [workspace] })
+  eq.mockResolvedValueOnce({ data: [workspace], count: 1 })
   await expect(dispatch()).rejects.toThrow('juridisk ägare')
   expect(due).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
