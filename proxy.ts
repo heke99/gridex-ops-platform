@@ -249,12 +249,11 @@ async function authProxy(request: NextRequest, requestHeaders: Headers) {
 // The response CSP is the only CSP of the page; next.config.ts sends none for
 // these paths (lib/security/securityHeaders.ts).
 export async function proxy(request: NextRequest) {
-  // The host filters origin Link on 304. Supply the same discovery relation
-  // at the routing layer for revalidation, without changing the route or ETag.
-  if (request.nextUrl.pathname === '/api/v1/openapi/release-manifest.json') {
-    const response = NextResponse.next()
-    response.headers.set('Link', '</api/v1/openapi/legacy-compatibility.json>; rel="related"; type="application/json"')
-    return response
+  // Serve revalidation directly so discovery and ETag come from one response.
+  if (request.nextUrl.pathname === '/api/v1/openapi/release-manifest.json' &&
+      (request.method === 'GET' || request.method === 'HEAD') && request.headers.has('if-none-match')) {
+    const { GET } = await import('@/app/api/v1/openapi/release-manifest.json/route')
+    return GET(request)
   }
 
   const nonce = createCspNonce()
