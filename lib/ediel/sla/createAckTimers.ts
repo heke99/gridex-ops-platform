@@ -6,9 +6,11 @@ import { param } from '@/lib/ediel/rules/registry'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { canonicalAckRequirementsForFamilyCode } from '@/lib/ediel/rulebook/canonicalEdielFacade'
-import { matchesZ01Original, reviewZ01 } from './ackFollowUp'
+import { instant } from '@/lib/ediel/rules/tid'
+import { type AckObservation, compareExchangeReceipt, matchesZ01Original, preserveFraction, reviewZ01 } from './ackFollowUp'
 
 export type EdielAckTimerPlan = {
+  receiptReview?: ReturnType<typeof compareExchangeReceipt>
   syntaxAction?: 'Omgående Direkt' | null
   z01Response?: ReturnType<typeof reviewZ01> | null
   receivedAt: string
@@ -55,9 +57,11 @@ export function unbSenderInstant(rawPayload: string | null | undefined): string 
 }
 
 function addMinutes(iso: string, minutes: number): string {
-  const ms = new Date(iso).getTime()
-  if (!Number.isFinite(ms)) throw new Error('ack_timer_anchor_invalid')
-  return new Date(ms + minutes * 60_000).toISOString()
+  try {
+    return preserveFraction(new Date(instant(iso).epochMs + minutes * 60_000), iso)
+  } catch {
+    throw new Error('ack_timer_anchor_invalid')
+  }
 }
 
 export function buildAckTimerPlan(message: EdielMessageRow, params?: { testRunStartedAt?: string | null }): EdielAckTimerPlan {
@@ -90,7 +94,7 @@ export async function createAckTimersForMessage(params: {
   message: EdielMessageRow
   testRunStartedAt?: string | null
   /** Optional independently verified observations for a single transaction. */
-  z01Evidence?: Parameters<typeof reviewZ01>[0]
+  z01Evidence?: (NonNullable<Parameters<typeof reviewZ01>[0]> & { exchangeLog?: AckObservation }) | null
 }): Promise<EdielAckTimerPlan | null> {
   const shouldCreateTimers = params.message.direction === 'inbound' && params.message.message_standard === 'edifact'
 
@@ -106,6 +110,8 @@ export async function createAckTimersForMessage(params: {
     && matchesZ01Original(original.raw_payload, evidence.scope, evidence.subtype)
   const plan: EdielAckTimerPlan = {
     ...buildAckTimerPlan(params.message, { testRunStartedAt: params.testRunStartedAt }),
+    receiptReview: matches && original.message_family === 'PRODAT' && original.message_code === 'Z01'
+      ? compareExchangeReceipt(evidence) : null,
     syntaxAction: requirements.requiresContrl ? 'Omgående Direkt' : null,
     z01Response: params.message.message_family === 'PRODAT' && params.message.message_code === 'Z01'
       ? reviewZ01(matches ? evidence : null) : null,

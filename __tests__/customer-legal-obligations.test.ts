@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   contractEndNoticeStatus, contractEndNoticeWindow, dynamicPriceConsentGap, earliestTermsChangeDate, estateRecipient,
-  finalInvoiceDueDate, finalInvoiceStatus, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment, preliminarySettlementReview,
+  finalInvoiceDueDate, finalInvoiceStatus, reviewFinalInvoiceReceipt, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment, preliminarySettlementReview,
   rescissionMayProceed, socialServicesNoticeGaps, termsChangeNoticeGaps, withdrawalCompensationOre, withdrawalReceipt,
 } from '@/lib/customer-legal/obligations'
 
@@ -50,7 +50,7 @@ describe('G2-FAKTURAINFO', () => {
     expect(info.sections.historyYears).toEqual([2024, 2025, 2026])
   })
   it('komplett faktura', () => {
-    expect(invoiceInformation({ dynamicPrice: true, intervalCosts: [{ start: 'x', kwh: 1, costOre: 1 }], consumptionKwh: 1, sameMonthLastYearKwh: null,
+    expect(invoiceInformation({ dynamicPrice: true, intervalCosts: [{ start: '2027-01-01T00:00:00Z', kwh: 1, costOre: 1 }], consumptionKwh: 1, sameMonthLastYearKwh: null,
       energyMix: [{ source: 'vatten', percent: 60 }, { source: 'vind', percent: 40 }], energyMixYear: 2026, invoiceYear: 2027, history: [] }).missing).toEqual([])
   })
 })
@@ -121,4 +121,42 @@ it('A10 rejects future years and expired disclosures after the July boundary', (
   expect(invoiceInformation({ ...input, energyMixYear: 2028 }).sections.energyMix).toBe(false)
   expect(invoiceInformation({ ...input, invoiceOn: '2026-06-30' }).sections.energyMix).toBe(false)
   expect(invoiceInformation(input).sections.energyMix).toBe(false)
+})
+
+it('A17 rejects invalid, duplicated and non-finite interval data while accepting distinct autumn hours', () => {
+  const a = { start: '2027-10-31T02:00:00+02:00', kwh: 1, costOre: -1 }
+  const b = { ...a, start: '2027-10-31T02:00:00+01:00' }
+  const review = (intervalCosts: typeof a[]) => invoiceInformation({ dynamicPrice: true, intervalCosts,
+    consumptionKwh: 2, sameMonthLastYearKwh: null, energyMix: null, energyMixYear: null, invoiceYear: 2027, history: [] })
+  expect(review(new Array<typeof a>(1)).sections.intervalCosts).toBe(false)
+  expect(review([a, b]).sections.intervalCosts).toBe(true)
+  for (const row of [{ ...a, start: '2027-10-31T02:07:00+02:00' }, { ...a, start: 'x' }, { ...a, start: '2027-10-31T00:00:00Z' },
+    { ...b, kwh: NaN }, { ...b, costOre: Infinity }]) {
+    expect(review([a, row]).sections.intervalCosts).toBe(false)
+    expect(review([a, row]).missing).toContain('kostnad_per_intervall')
+  }
+})
+
+it('A05 A14 distinguishes customer receipt from issue and blocks subsequent EK billing after send', () => {
+  const scope = { company: 'A', customer: 'C', contract: 'K', invoice: 'I' }
+  const facts = { scope, endedOn: '2027-03-31', today: '2027-05-13', issuedOn: '2027-05-10',
+    sentOn: '2027-05-11', ekApplicable: true, readings: 'collected' as const }
+  const proof = { ...scope, verified: true, receivedOn: '2027-05-12' }
+  const run = (change: Partial<typeof proof>) => reviewFinalInvoiceReceipt({ ...facts, receipt: { ...proof, ...change } })
+  expect(reviewFinalInvoiceReceipt({ ...facts, receipt: null })).toMatchObject({
+    receiptStatus: 'overdue_unconfirmed', issueStatus: 'issued', blockFurtherEkBilling: true,
+  })
+  expect(reviewFinalInvoiceReceipt({ ...facts, sentOn: '2027-05-14', receipt: null }))
+    .toMatchObject({ receiptStatus: 'investigate', blockFurtherEkBilling: false })
+  expect(reviewFinalInvoiceReceipt({ ...facts, issuedOn: '2027-03-01', sentOn: '2027-03-01',
+    receipt: { ...proof, receivedOn: '2027-03-01' } }).receiptStatus).toBe('investigate')
+  expect(run({}).receiptStatus).toBe('on_time')
+  expect(run({ receivedOn: '2027-05-13' }).receiptStatus).toBe('late')
+  for (const change of [{ company: 'B' }, { invoice: 'X' }, { customer: 'X' }, { contract: 'X' },
+    { verified: false }, { receivedOn: '2027-05-09' }, { receivedOn: '2027-05-14' }]) {
+    expect(run(change).receiptStatus).toBe('investigate')
+  }
+  expect(reviewFinalInvoiceReceipt({ ...facts, sentOn: null, receipt: null, readings: 'unverified' }))
+    .toMatchObject({ blockFurtherEkBilling: false, needsReadingReview: true })
+  expect(reviewFinalInvoiceReceipt({ ...facts, receipt: proof, readings: 'exceptionVerified' }).needsReadingReview).toBe(false)
 })

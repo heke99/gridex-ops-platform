@@ -51,7 +51,7 @@ export function senderFollowUp(d: EdielProcessNextAction, checkedAt: string) {
   }
 }
 
-function preserveFraction(due: Date, anchor: string) {
+export function preserveFraction(due: Date, anchor: string) {
   const tail = /\.(\d{4,6})(?:Z|[+-]\d\d:\d\d)$/.exec(anchor)?.[1].slice(3) ?? ''
   return due.toISOString().replace(/Z$/, tail + 'Z')
 }
@@ -60,9 +60,9 @@ type Scope = {
   company: string, environment: 'test' | 'production', original: string, transaction: string,
   principal: string, counterparty: string
 }
-type Observation = { scope: Scope, at: string, verified: boolean }
+export type AckObservation = { scope: Scope, at: string, verified: boolean }
 const keys = ['company', 'environment', 'original', 'transaction', 'principal', 'counterparty'] as const
-function bound(scope: Scope, x: Observation) {
+function bound(scope: Scope, x: AckObservation) {
   return x.verified === true && ['test', 'production'].includes(scope.environment)
     && keys.every(k => typeof scope[k] === 'string' && scope[k].trim() && scope[k] === x.scope?.[k])
 }
@@ -92,11 +92,28 @@ export function matchesZ01Original(raw: string | null, scope: Scope, subtype: st
   }
 }
 
+// KQ17 records a discrepancy. It neither resets a timer nor chooses a new K02.
+export function compareExchangeReceipt(input: {
+  scope: Scope, receipt: AckObservation | null, exchangeLog?: AckObservation, checkedAt: string
+}) {
+  const { scope, receipt, exchangeLog, checkedAt } = input
+  if (!receipt || !exchangeLog || !bound(scope, receipt) || !bound(scope, exchangeLog)) return null
+  try {
+    const times = [exchangeLog.at, receipt.at, checkedAt].map(value => {
+      instant(value)
+      return instantMicros(value)
+    })
+    const [log, received, checked] = times
+    if (log == null || received == null || checked == null || log > checked || received > checked) return null
+    return { loggedAt: exchangeLog.at, k02: receipt.at, differs: log !== received }
+  } catch { return null }
+}
+
 // KQ6. Use only a verified recipient observation and an actual, qualified
 // business send for the same transaction. The SMTP watch remains independent.
 export function reviewZ01(input: {
-  scope: Scope, subtype: string, receipt: Observation | null, checkedAt: string,
-  sent: (Observation & { code: string, negativeErrorVerified?: boolean }) | null
+  scope: Scope, subtype: string, receipt: AckObservation | null, checkedAt: string,
+  sent: (AckObservation & { code: string, negativeErrorVerified?: boolean }) | null
 } | null) {
   if (!input?.receipt) return unknown
   const { scope, receipt, checkedAt, sent, subtype } = input
@@ -126,7 +143,7 @@ export function reviewZ01(input: {
 }
 
 export function exceptionalContact(input: {
-  scope: Scope, trigger: 'later_error' | 'cannot_send_in_time', finding: Observation
+  scope: Scope, trigger: 'later_error' | 'cannot_send_in_time', finding: AckObservation
 }) {
   if (!bound(input.scope, input.finding) || !['later_error', 'cannot_send_in_time'].includes(input.trigger)) return null
   try { instant(input.finding.at) } catch { return null }
@@ -139,7 +156,7 @@ export function exceptionalContact(input: {
 // KQ16: the caller has checked applicability and the actual expiry of the
 // agreed/statutory period. A KQ5 alarm alone supplies neither observation.
 export function withdrawalReview(input: {
-  scope: Scope, expiry: Observation | null, checkedAt: string,
+  scope: Scope, expiry: AckObservation | null, checkedAt: string,
   delivery: 'in_time' | 'missing' | 'late' | 'unknown', prescribed: boolean | null
 }) {
   const held = { state: 'uncertain', channel: null, authorizeSend: false } as const

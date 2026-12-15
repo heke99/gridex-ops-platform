@@ -16,6 +16,10 @@ export type SwitchCase =
   | { rule: 'T09', firstInjection: SwitchEvent, obligationDay: string | null, notified: boolean | null }
   | { rule: 'T10', completeReceipt: SwitchEvent | null, assigned: boolean, confirmation: 'Z04L' | 'Z04A',
       confirmed: SwitchEvent | null, notified: SwitchEvent | null }
+  | { rule: 'T11', received: SwitchEvent & { kind: 'networkReceivedZ08H' },
+      dayBasis: 'calendar' | null, calendarProof: string }
+  | { rule: 'T12', basis: Basis, withdrawn: SwitchEvent & { kind: 'takeoverWithdrawn' } }
+  | { rule: 'T13', trigger: SwitchEvent & { kind: 'completeNotice10_5' | 'userRequest' } }
   | { rule: 'T15', state: 'closed' | 'active', registered: SwitchEvent }
   | { rule: 'T16', changed: SwitchEvent, change: 'ordinary' | 'meter' | 'method', reading: boolean }
   | { rule: 'T23', request: 'Z03L' | 'Z03LK', inquiry: 'Z01L' | 'Z01LK', asked: SwitchEvent, submitted: SwitchEvent }
@@ -24,7 +28,8 @@ export type SwitchCase =
 
 type Observation = {
   rule: SwitchCase['rule'], status: 'investigate' | 'excluded' | 'watch' | 'ordered' | 'within' | 'late',
-  date: string | null, window?: [string, string], simultaneous?: boolean, message?: 'Z06F' | 'Z06G',
+  date: string | null, window?: [string, string], simultaneous?: boolean, message?: 'Z06F' | 'Z06G' | 'Z05L' | 'Z05C',
+  advice?: 'asSoonAsPossible', immediate?: true,
   canSend: false, grantAccess: false, externalCode: null
 }
 const present = (v: string) => typeof v === 'string' && v.trim().length > 0
@@ -85,6 +90,31 @@ export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observatio
         if (a === null || b === null || a < time(input.completeReceipt) || b < time(input.completeReceipt))
           return { ...result, status: 'investigate' }
         return { ...result, simultaneous: a === b, status: a === b ? 'watch' : 'investigate' }
+      }
+      case 'T11': {
+        // H 194. Sender SMTP evidence cannot establish receipt at the network.
+        // Only a separately qualified calendar-day branch can be calculated.
+        if (input.received.kind !== 'networkReceivedZ08H' || input.dayBasis !== 'calendar'
+          || !present(input.calendarProof)) return held
+        return { ...due(day(input.received), 3), message: 'Z05L' }
+      }
+      case 'T12': {
+        // E 11:10. Original takeover start, not the Z05C end date or queue time.
+        const b = input.basis
+        if (!matches(b) || b.status !== 'authorized' || b.originalSubtype !== 'L'
+          || !present(b.startAt) || input.withdrawn.kind !== 'takeoverWithdrawn') return held
+        const start = stockholmDatum(b.startAt)
+        const withdrawal = day(input.withdrawn)
+        if (start < '2025-06-01' || withdrawal < '2025-06-01') return held
+        return { ...due(start, -1), status: withdrawal >= start ? 'investigate' : 'watch',
+          message: 'Z05C', advice: 'asSoonAsPossible' }
+      }
+      case 'T13': {
+        // E 11:11. The separate H 194 watch from Z09 validity is T14.
+        if (input.trigger.kind !== 'completeNotice10_5' && input.trigger.kind !== 'userRequest') return held
+        const anchor = day(input.trigger)
+        if (anchor < '2025-06-01') return held
+        return { ...due(anchor, 40), message: 'Z06F', immediate: true }
       }
       case 'T15':
         return ['closed', 'active'].includes(input.state)

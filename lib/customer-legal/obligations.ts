@@ -3,6 +3,8 @@
 // (ÅÅÅÅ-MM-DD). Registreringen av utskick, samtycken, socialnämndsmeddelanden
 // och dödsbo/konkursbo sker per bolag via gridex_record_customer_legal_event_v1
 // (lib/customer-legal/records.ts) med revisionslogg och gallring.
+import { instantMicros } from '@/lib/time/instantMicros'
+import { instant } from '@/lib/ediel/rules/tid'
 import { disclosureYearMatches } from '@/lib/billing/invoiceCadence'
 import { addMonthsIso } from '@/lib/customer-contracts/commitment'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
@@ -117,7 +119,19 @@ export type InvoiceInformation = {
 
 export function invoiceInformation(input: InvoiceInformationInput): InvoiceInformation {
   const missing: string[] = []
-  if (input.dynamicPrice && input.intervalCosts.length === 0) missing.push('kostnad_per_intervall')
+  // A17. Compare instants, not local clock labels during the repeated autumn hour.
+  const starts = new Set<number>()
+  const intervalCosts = input.intervalCosts.length > 0 && input.intervalCosts.every(row => {
+    if (!Number.isFinite(row?.costOre) || !Number.isFinite(row?.kwh) || typeof row.start !== 'string') return false
+    try {
+      const ms = instant(row.start).epochMs
+      const micros = instantMicros(row.start)
+      if (micros === null || micros % BigInt(900_000_000) !== BigInt(0) || starts.has(ms)) return false
+      starts.add(ms)
+      return true
+    } catch { return false }
+  }) && starts.size === input.intervalCosts.length
+  if (input.dynamicPrice && !intervalCosts) missing.push('kostnad_per_intervall')
   const yearComparison = input.sameMonthLastYearKwh === null ? null : {
     lastYearKwh: input.sameMonthLastYearKwh,
     changePercent: input.sameMonthLastYearKwh > 0 ? Math.round(((input.consumptionKwh - input.sameMonthLastYearKwh) / input.sameMonthLastYearKwh) * 1000) / 10 : null,
@@ -129,7 +143,7 @@ export function invoiceInformation(input: InvoiceInformationInput): InvoiceInfor
     && disclosureYearMatches(input.energyMixYear, input.invoiceYear, input.invoiceOn)
   if (!mixOk) missing.push('energimix')
   const historyYears = [...new Set(input.history.map((row) => row.year))].filter((year) => year >= input.invoiceYear - 3 && year < input.invoiceYear).sort()
-  return { sections: { intervalCosts: input.intervalCosts.length > 0, yearComparison, energyMix: mixOk, historyYears }, missing }
+  return { sections: { intervalCosts, yearComparison, energyMix: mixOk, historyYears }, missing }
 }
 
 // ---------------------------------------------------------------------------
@@ -270,4 +284,40 @@ export function estateRecipient(estate: EstateCase | null): { recipient: 'kund' 
   if (!estate.representativeRole || !estate.representativeVerified) return { recipient, mayCreateContractForSurvivor: false, nextAction: 'verifiera_behorig_foretradare' }
   if (!estate.contractDecision) return { recipient, mayCreateContractForSurvivor: false, nextAction: 'begar_besked_om_avtalet' }
   return { recipient, mayCreateContractForSurvivor: estate.contractDecision === 'overtas', nextAction: null }
+}
+
+type FinalInvoiceScope = { company: string; customer: string; contract: string; invoice: string }
+
+// A05/A14. The caller establishes the applicable terms and supplies qualified
+// evidence. Issuance and dispatch alone never prove receipt or authorize billing.
+export function reviewFinalInvoiceReceipt(input: {
+  scope: FinalInvoiceScope
+  endedOn: string
+  today: string
+  issuedOn: string | null
+  sentOn: string | null
+  receipt: (FinalInvoiceScope & { verified: boolean; receivedOn: string }) | null
+  ekApplicable: boolean
+  readings: 'collected' | 'exceptionVerified' | 'unverified'
+}) {
+  const { scope, receipt } = input
+  const ended = day(input.endedOn, 'endedOn')
+  const today = day(input.today, 'today')
+  const issued = input.issuedOn === null ? null : day(input.issuedOn, 'issuedOn')
+  const sent = input.sentOn === null ? null : day(input.sentOn, 'sentOn')
+  const due = finalInvoiceDueDate(ended)
+  const facts = {
+    due, issueStatus: finalInvoiceStatus(ended, today, issued),
+    blockFurtherEkBilling: input.ekApplicable && sent !== null && sent <= today,
+    needsReadingReview: input.ekApplicable && !['collected', 'exceptionVerified'].includes(input.readings),
+  }
+  const keys = ['company', 'customer', 'contract', 'invoice'] as const
+  const investigate = { ...facts, receiptStatus: 'investigate' as const }
+  if (!keys.every(k => typeof scope[k] === 'string' && scope[k].trim())
+    || (issued && (issued < ended || issued > today)) || (sent && (!issued || sent < issued || sent > today))) return investigate
+  if (!receipt) return { ...facts, receiptStatus: today > due ? 'overdue_unconfirmed' : 'pending' } as const
+  if (!sent || receipt.verified !== true || !keys.every(k => receipt[k] === scope[k])) return investigate
+  const received = day(receipt.receivedOn, 'receivedOn')
+  if (received < sent || received > today) return investigate
+  return { ...facts, receiptStatus: received <= due ? 'on_time' : 'late' } as const
 }

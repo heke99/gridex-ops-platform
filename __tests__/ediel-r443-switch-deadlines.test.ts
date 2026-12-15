@@ -87,3 +87,34 @@ it('T24 holds transitional, non-monotone, invalid and missing evidence', () => {
     expect(observe({ ...processCase, steps }).status).toBe('investigate')
   }
 })
+
+it('T11 observes Z05L from qualified network receipt of Z08H only', () => {
+  const received = { ...event('2027-01-03T23:10:00Z'), kind: 'networkReceivedZ08H' } as const
+  const input = { rule: 'T11', received, dayBasis: 'calendar', calendarProof: 'review' } as const
+  expect(observe(input)).toMatchObject({ status: 'watch', date: '2027-01-07', message: 'Z05L' })
+  expect(observe({ ...input, dayBasis: null }).date).toBeNull()
+  expect(observe({ ...input, calendarProof: ' ' }).date).toBeNull()
+  expect(observe({ ...input, received: { ...received, kind: 'smtp' } } as unknown as SwitchCase).date).toBeNull()
+  expect(observe({ ...input, received: { ...received, companyId: 'other' } }).date).toBeNull()
+})
+it('T12 observes Z05C from original takeover start and escalates a passed deadline', () => {
+  const withdrawn = { ...event('2027-01-03T22:59:59Z'), kind: 'takeoverWithdrawn' } as const
+  const input = { rule: 'T12', basis, withdrawn } as const
+  expect(observe(input)).toMatchObject({ status: 'watch', date: '2027-01-03', message: 'Z05C', advice: 'asSoonAsPossible' })
+  expect(observe({ ...input, withdrawn: { ...withdrawn, at } })).toMatchObject({ status: 'investigate', date: '2027-01-03' })
+  expect(observe({ ...input, basis: { ...basis, originalSubtype: 'LK' } }).date).toBeNull()
+  expect(observe({ ...input, basis: { ...basis, li: 'other' } }).date).toBeNull()
+  expect(observe({ ...input, withdrawn: { ...withdrawn, pointId: 'other' } }).date).toBeNull()
+})
+it('T13 separates immediate action from the 40 calendar day limit, independent of Z09 validity', () => {
+  for (const kind of ['completeNotice10_5', 'userRequest'] as const) {
+    const trigger = { ...event('2027-03-27T23:00:00Z'), kind }
+    expect(observe({ rule: 'T13', trigger })).toMatchObject({
+      status: 'watch', date: '2027-05-07', immediate: true, message: 'Z06F',
+    })
+    expect(observe({ rule: 'T13', trigger: { ...trigger, reference: '' } }).date).toBeNull()
+    expect(observe({ rule: 'T13', trigger: { ...trigger, legalSenderId: 'other' } }).date).toBeNull()
+    expect(observe({ rule: 'T13', trigger: { ...trigger, at: '2025-05-30T00:00:00Z' } }).date).toBeNull()
+  }
+  expect(observe({ rule: 'T13', trigger: { ...event(), kind: 'Z09Validity' } } as unknown as SwitchCase).date).toBeNull()
+})
