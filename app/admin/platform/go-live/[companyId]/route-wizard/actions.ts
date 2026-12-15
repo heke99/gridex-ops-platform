@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
 import { supabaseService } from "@/lib/supabase/service";
+import { productionMailboxFilter, productionMailboxOwner } from "@/lib/ediel/productionMailboxScope";
+import { z } from "zod";
 
 type MessageFamily = "PRODAT" | "UTILTS";
 
@@ -93,15 +95,16 @@ function selectedMessageFamilies(formData: FormData): MessageFamily[] {
   );
 }
 
-async function assertPlatformCompanyExists(companyId: string): Promise<void> {
+async function getSupplierProductionMailbox(companyId: string): Promise<string | null> {
   const { data, error } = await supabaseService
     .from("companies")
-    .select("id")
+    .select("id,production_mailbox")
     .eq("id", companyId)
     .maybeSingle();
 
   if (error) throw error;
-  if (!data) throw new Error("Bolaget hittades inte eller är inte åtkomligt.");
+  if (!data || data.id !== companyId) throw new Error("Bolaget hittades inte eller är inte åtkomligt.");
+  return data.production_mailbox?.trim() || null;
 }
 
 async function getProductionActorSetting(companyId: string): Promise<{
@@ -109,11 +112,12 @@ async function getProductionActorSetting(companyId: string): Promise<{
   senderSubAddress: string | null;
   actorSettingId: string;
   actorRole: string;
+  mailbox: string | null;
 } | null> {
   const { data, error } = await supabaseService
     .from("ediel_actor_settings")
     .select(
-      "id,ediel_id,actor_ediel_id,sender_subaddress,sender_sub_address,actor_role,role,is_active",
+      "id,ediel_id,actor_ediel_id,sender_subaddress,sender_sub_address,actor_role,role,is_active,mailbox",
     )
     .eq("company_id", companyId)
     .eq("environment", "production")
@@ -139,6 +143,7 @@ async function getProductionActorSetting(companyId: string): Promise<{
         null,
     ),
     actorSettingId: String(row.id),
+    mailbox: typeof row.mailbox === "string" ? row.mailbox.trim() || null : null,
     actorRole,
   };
 }
@@ -160,55 +165,43 @@ function defaultDynamicReceiverStrategy(receiverSource: string): string {
   return "resolve_from_selected_metering_point_grid_owner";
 }
 
-async function getSharedProductionMailbox(companyId: string): Promise<{
-  targetEmail: string | null;
-  mailboxLabel: string | null;
-  mailboxId: string | null;
-  mode: "shared_platform_mailbox" | "company_specific_mailbox" | "missing";
-}> {
-  const { data, error } = await supabaseService
+async function getProductionMailbox(
+  companyId: string,
+  actor: { actorRole: string; mailbox: string | null },
+  supplierMailbox: string | null,
+) {
+  const missing = { targetEmail: null, mailboxLabel: null, mailboxId: null, mode: "missing" } as const;
+  // canonical_save_ediel_actor_profile reserves the company-level address for the supplier.
+  const companyAddress = ["supplier", "electricity_supplier"].includes(actor.actorRole.toLowerCase())
+    ? supplierMailbox?.toLowerCase()
+    : null;
+  const actorAddress = actor.mailbox?.toLowerCase();
+  if (actorAddress && companyAddress && actorAddress !== companyAddress) return missing;
+  const configured = actorAddress ?? companyAddress;
+
+  const { data, error, count } = await supabaseService
     .from("ediel_mailboxes")
-    .select("id,company_id,mailbox_name,email_address,environment,is_active")
+    .select("id,company_id,mailbox_name,email_address,environment,is_active,is_shared_platform_mailbox", { count: "exact" })
     .eq("environment", "production")
     .eq("is_active", true)
-    .limit(50);
+    .or(productionMailboxFilter(companyId));
 
-  if (error) {
-    console.warn(
-      "Production mailbox could not be resolved for route wizard",
-      error,
-    );
-    return {
-      targetEmail: null,
-      mailboxLabel: null,
-      mailboxId: null,
-      mode: "missing",
-    };
-  }
-
-  const rows = Array.isArray(data)
-    ? (data as Array<Record<string, unknown>>)
-    : [];
-  const shared = rows.find((row) => !row.company_id);
-  const companyMailbox = rows.find((row) => row.company_id === companyId);
-  const chosen = shared ?? companyMailbox ?? null;
+  // A row cap could conceal a duplicate registration for the same SMTP address.
+  if (error || !Array.isArray(data) || data.length !== count) return missing;
+  const matches = data.filter((row) =>
+    productionMailboxOwner(companyId, row) &&
+    (!configured || row.email_address?.toLowerCase() === configured),
+  );
+  if (matches.length !== 1) return missing;
+  const chosen = matches[0];
+  if (!chosen.id?.trim() || !z.email().safeParse(chosen.email_address).success) return missing;
 
   return {
-    targetEmail:
-      typeof chosen?.email_address === "string" && chosen.email_address.trim()
-        ? chosen.email_address.trim()
-        : null,
-    mailboxLabel:
-      typeof chosen?.mailbox_name === "string" && chosen.mailbox_name.trim()
-        ? chosen.mailbox_name.trim()
-        : null,
-    mailboxId: typeof chosen?.id === "string" ? chosen.id : null,
-    mode: shared
-      ? "shared_platform_mailbox"
-      : companyMailbox
-        ? "company_specific_mailbox"
-        : "missing",
-  };
+    targetEmail: chosen.email_address,
+    mailboxLabel: chosen.mailbox_name?.trim() || null,
+    mailboxId: chosen.id,
+    mode: chosen.company_id === null ? "shared_platform_mailbox" : "company_specific_mailbox",
+  } as const;
 }
 
 function routeMatchesFamily(
@@ -238,37 +231,54 @@ async function deactivateExistingProductionFamily(
   family: MessageFamily,
   actorUserId: string,
 ) {
-  const { data, error } = await supabaseService
+  const { data, error, count } = await supabaseService
     .from("ediel_route_profiles")
     .select(
-      "id,communication_route_id,message_family,application_reference,metadata",
+      "id,communication_route_id,message_family,application_reference,metadata,production_mode",
+      { count: "exact" },
     )
     .eq("company_id", companyId)
     .eq("environment", "production");
 
   if (error) throw error;
-  const rows = Array.isArray(data)
-    ? (data as Array<Record<string, unknown>>)
-    : [];
-  const existing = rows.filter((row) => routeMatchesFamily(row, family));
+  if (!Array.isArray(data) || count !== data.length)
+    throw new Error("Hela listan över produktionsprofiler kunde inte verifieras.");
+  const rows = data as Array<Record<string, unknown>>;
+  // The wizard owns its shadow templates only, never live or registry routes.
+  const existing = rows.filter((row) => {
+    const metadata = row.metadata as Record<string, unknown> | null;
+    return row.production_mode === "shadow" && metadata?.source === "platform_go_live_route_wizard" &&
+      metadata.platform_actor_route_id == null && routeMatchesFamily(row, family);
+  });
   const profileIds = existing
     .map((row) => String(row.id ?? "").trim())
     .filter(Boolean);
-  const routeIds = existing
+  const replacing = new Set(existing);
+  const protectedRoutes = new Set(rows.filter((row) => !replacing.has(row)).map((row) => row.communication_route_id));
+  const routeIds = Array.from(new Set(existing
+    .filter((row) => !protectedRoutes.has(row.communication_route_id))
     .map((row) => String(row.communication_route_id ?? "").trim())
-    .filter(Boolean);
+    .filter(Boolean)));
 
   if (profileIds.length > 0) {
-    const { error: updateError } = await supabaseService
+    const { error: updateError, count: updatedCount } = await supabaseService
       .from("ediel_route_profiles")
       .update({
         is_enabled: false,
-        production_mode: "superseded",
+        is_active: false,
+        production_mode: "disabled",
         updated_by: actorUserId,
         updated_at: new Date().toISOString(),
-      })
+      }, { count: "exact" })
+      .eq("company_id", companyId)
+      .eq("environment", "production")
+      .eq("production_mode", "shadow")
+      .eq("metadata->>source", "platform_go_live_route_wizard")
+      .is("metadata->>platform_actor_route_id", null)
       .in("id", profileIds);
     if (updateError) throw updateError;
+    if (updatedCount !== profileIds.length)
+      throw new Error("Produktionsprofilerna ändrades under kontrollen. Kontrollera rutterna igen.");
   }
 
   if (routeIds.length > 0) {
@@ -278,6 +288,9 @@ async function deactivateExistingProductionFamily(
         is_active: false,
         updated_at: new Date().toISOString(),
       })
+      .eq("company_id", companyId)
+      .eq("target_system", "production_ediel")
+      .is("grid_owner_id", null)
       .in("id", routeIds);
     if (updateError) throw updateError;
   }
@@ -312,7 +325,7 @@ function validateProductionRoute(input: {
     );
   if (!input.targetEmail)
     blockers.push(
-      "Gridex shared production mailbox saknas. Lägg upp plattformens production-transport innan Ediel production routes skapas.",
+      "Kontrollera att exakt en aktiv produktionsbrevlåda för bolaget eller delad av Gridex matchar aktörens adress.",
     );
   if (
     ![
@@ -357,13 +370,13 @@ export async function createProductionRouteFromWizardAction(
   formData: FormData,
 ) {
   const admin = await requirePlatformAdminActionAccess();
-  const companyId = text(formData, "company_id");
+  const companyId = text(formData, "company_id")?.toLowerCase();
   if (!companyId) throw new Error("Bolag saknas.");
 
   let outcome: { status: "created" | "blocked" | "failed"; message: string } | null = null;
 
   try {
-    await assertPlatformCompanyExists(companyId);
+    const supplierMailbox = await getSupplierProductionMailbox(companyId);
 
     const selectedFamilies = selectedMessageFamilies(formData);
     if (selectedFamilies.length === 0) {
@@ -372,10 +385,7 @@ export async function createProductionRouteFromWizardAction(
         message: "Välj minst PRODAT eller UTILTS för production route.",
       };
     } else {
-      const [actorSetting, sharedMailbox] = await Promise.all([
-        getProductionActorSetting(companyId),
-        getSharedProductionMailbox(companyId),
-      ]);
+      const actorSetting = await getProductionActorSetting(companyId);
       if (!actorSetting) {
         outcome = {
           status: "blocked",
@@ -396,6 +406,7 @@ export async function createProductionRouteFromWizardAction(
           const senderSubAddress =
             normalizeSubAddress(text(formData, "sender_sub_address")) ??
             actorSetting.senderSubAddress;
+          const sharedMailbox = await getProductionMailbox(companyId, actorSetting, supplierMailbox);
           const targetEmail = sharedMailbox.targetEmail;
           const mailboxLabel = sharedMailbox.mailboxLabel ?? sharedMailbox.mode;
           const dynamicReceiverStrategy = defaultDynamicReceiverStrategy(
@@ -471,7 +482,8 @@ export async function createProductionRouteFromWizardAction(
                 grid_owner_id: null,
                 target_system: "production_ediel",
                 endpoint: null,
-                target_email: targetEmail,
+                // This shadow route has no resolved grid owner yet. target_email is the recipient.
+                target_email: null,
                 auth_config: {},
                 supported_payload_version: config.defaultMessageVersion,
                 notes: config.notes,
@@ -516,7 +528,7 @@ export async function createProductionRouteFromWizardAction(
                 smtp_port: null,
                 imap_host: null,
                 imap_port: null,
-                mailbox: mailboxLabel,
+                mailbox: targetEmail,
                 encryption_mode: config.encryptionMode,
                 transport_mode: sharedMailbox.mode,
                 mailbox_id: sharedMailbox.mailboxId,

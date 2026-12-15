@@ -1,6 +1,7 @@
 // Extracted from productionReadiness.ts; keep public imports on the facade module.
 import { supabaseService } from "@/lib/supabase/service"
 
+import { productionMailboxFilter, productionMailboxOwner } from "./productionMailboxScope"
 import { isMissingRelationError } from "@/lib/tenant/scope"
 
 
@@ -243,6 +244,58 @@ export type MailboxRow = Record<string, unknown> & {
   signing_mode?: string | null;
   tls_required?: boolean | null;
 };
+
+/** Use the same ownership and address uniqueness as dsn_sending_mailbox_v1. */
+export async function readProductionMailboxes(companyId: string): Promise<MailboxRow[]> {
+  const { data, error, count } = await supabaseService
+    .from("ediel_mailboxes")
+    .select(
+      "id,company_id,environment,is_active,is_shared_platform_mailbox,email_address,mailbox_name,certificate_id,secret_reference,username,last_successful_poll_at,last_polled_at,last_error,locked_at",
+      { count: "exact" },
+    )
+    .eq("environment", "production")
+    .eq("is_active", true)
+    .or(productionMailboxFilter(companyId));
+  if (error) {
+    if (isMissingRelationError(error)) return [];
+    throw error;
+  }
+  // An API row cap can otherwise hide a second matching address.
+  return data && data.length === count ? data : [];
+}
+
+export function productionMailboxForRoute(
+  company: CompanyRow,
+  route: RouteProfileRow | null,
+  mailboxes: readonly MailboxRow[],
+  actors: readonly ActorSettingRow[],
+): MailboxRow | null {
+  if (route && (route.company_id !== company.id || route.environment !== "production"))
+    return null;
+  const eligible = mailboxes.filter((row) => productionMailboxOwner(company.id, row));
+  const id = text(route?.mailbox_id);
+  const routeValue = text(route?.mailbox);
+  // Historical wizard rows can have a display label. A label alone cannot
+  // establish a binding. Only the supplier owns the company-level address.
+  const routeAddress = routeValue?.includes("@") ? routeValue : null;
+  const actorId = text(route?.actor_setting_id);
+  const actor = actorId ? actors.find((item) => item.id === actorId &&
+    item.company_id === company.id && item.environment === "production" && item.is_active === true) : null;
+  const role = upper(text(actor?.actor_role) ?? actor?.role);
+  if (actorId && (!actor || !role)) return null;
+  const actorAddress = text(actor?.mailbox);
+  const companyAddress = (!actorId || role === "SUPPLIER" || role === "ELECTRICITY_SUPPLIER")
+    ? text(company.production_mailbox)
+    : null;
+  const byId = id ? eligible.find((row) => row.id === id) : null;
+  const address = upper(routeAddress ?? actorAddress ?? companyAddress ?? byId?.email_address);
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address)) return null;
+  if (actorAddress && upper(actorAddress) !== address) return null;
+  if (companyAddress && upper(companyAddress) !== address) return null;
+  const matching = eligible.filter((row) => upper(row.email_address) === address);
+  if (matching.length !== 1 || (id && matching[0].id !== id)) return null;
+  return matching[0];
+}
 
 export type SendLockRow = Record<string, unknown> & {
   id?: string | null;
