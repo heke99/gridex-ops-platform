@@ -1,16 +1,16 @@
+import * as versions from '@/lib/ediel/rulebook/versionSelector'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { renderProdat } from '@/lib/ediel/prodatEngine'
 import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
 
-// Pin only version selection. No registry RPCs from synthetic production envelopes.
-vi.mock('@/lib/ediel/core/versionRegistry', () => ({ resolveCanonicalOutboundVersion: async () => 'E5SE5A' }))
+const received='2026-10-25T01:00:00Z'
 type Environment = 'test' | 'production'
-async function wires(variant: 'V' | 'VH' = 'V', environment: Environment = 'test'): Promise<{ e73: string; z14: string }> {
+async function wires(variant: 'V' | 'VH' = 'V', environment: Environment = 'test'): Promise<{ e73: string; z14: string; messageVersion: string }> {
   const requestId = id(1), suffix = requestId.replaceAll('-', '')
   const meterPointId = '735999260731000007', gridAreaId = 'TES', product = '8716867000030'
   const periodStart = '2026-11-01T00:00:00+01:00', periodEnd = '2026-11-02T00:00:00+01:00'
   const draft = await buildUtiltsOutboundDraft({
-    code: 'E73', environment, applicationReference: '23-DGI-E66-T',
+    code: 'E73', environment, routeDefaultMessageVersion: 'E2SE6A', applicationReference: '23-DGI-E66-T',
     senderEdielId: '12345', receiverEdielId: '54321', gridOwnerDataRequestId: requestId,
     externalReference: 'E73' + suffix, transactionReference: 'T73' + suffix,
     payload: {
@@ -20,11 +20,16 @@ async function wires(variant: 'V' | 'VH' = 'V', environment: Environment = 'test
     },
   })
   if (!draft.rawPayload) throw new Error('Empty E73 test draft')
+  if (!draft.messageVersion) throw new Error('Missing E73 draft version')
 
-  const applicationReference = '23-DGI-PRODAT', messageTypeToken = 'PRODAT:D:97A:UN:E2SE6A'
+  const applicationReference = '23-DGI-PRODAT'
+  // Match the fixed Z14 receipt instant in seed(), independent of the test runner's date.
+  const {selectedVersion,messageTypeToken} = versions.selectRulebookVersion({
+    family:'PRODAT',code:'Z14',asOf:new Date(received),
+  })
   const rendered = renderProdat({
     code: 'Z14', variant, mode: 'test', actor: { senderEdielId: '54321', receiverEdielId: '12345' },
-    route: { applicationReference }, version: { selectedVersion: 'E2SE6A', messageTypeToken },
+    route: { applicationReference }, version: { selectedVersion, messageTypeToken },
     context: {
       code: 'Z14', bgmReference: 'TEST74', transactionReference: 'REQ74',
       senderEdielId: '54321', receiverEdielId: '12345', legalSenderId: '54321', legalReceiverId: '12345',
@@ -45,7 +50,7 @@ async function wires(variant: 'V' | 'VH' = 'V', environment: Environment = 'test
     environment, acknowledgementRequest: true,
     messages: [{ messageReference: '1', messageTypeToken, businessSegments: rendered.segments }],
   })
-  return { e73: draft.rawPayload, z14 }
+  return { e73: draft.rawPayload, z14, messageVersion: draft.messageVersion }
 }
 async function installWire(db: PGlite) {
   const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -103,7 +108,7 @@ const common={company_id:id(2)},tenant={...common,environment:'test'},customer={
 const subject={...customer,site_id:id(4),metering_point_id:id(5),grid_owner_id:id(6)}
 const active={...tenant,is_enabled:true,valid_from:'2020-01-01T00:00:00Z'}
 const msg={...tenant,...subject,id:id(7),grid_owner_data_request_id:id(1),direction:'outbound',message_family:'UTILTS',
- message_code:'E73',message_standard:'edifact',message_version:'E5SE5A',status:'draft',process_type:'meter_values_request',
+ message_code:'E73',message_standard:'edifact',status:'draft',process_type:'meter_values_request',
  receiver_email:'grid@example.invalid',sender_ediel_id:'12345',receiver_ediel_id:'54321',created_by:id(8),updated_by:id(8),transaction_reference:'T73'+id(1).replaceAll('-',''),
  application_reference:'23-DGI-E66-T',communication_route_id:id(26),route_profile_id:id(27)}
 const candidate={...msg,parsed_payload:{requestedMessageCode:'E66',bilateralCapabilityId:id(9),bilateralCapabilityVerified:true,resolution:'15'}}
@@ -172,10 +177,10 @@ const periodStart='2026-10-31T23:00:00Z',periodEnd='2026-11-01T23:00:00Z'
 async function seed(variant:'V'|'VH'='V',environment:Environment='test'){
   const tenant={...common,environment}
   const active={...tenant,is_enabled:true,valid_from:'2020-01-01T00:00:00Z'}
-  const {e73,z14}=await wires(variant,environment)
+  const {e73,z14,messageVersion}=await wires(variant,environment)
   const mode=variant==='V'?'S17':'S18'
   const sourceHash=createHash('sha256').update(z14).digest('hex')
-  const originHash='a'.repeat(64),received='2026-10-25T01:00:00Z'
+  const originHash='a'.repeat(64)
   const series={objectId:point,objectKind:'point',agency:'9',area:'TES',areaIn:null,areaOut:null,installation:'E17',periodStart,periodEnd}
   await insert('grid_owner_data_requests',{...subject,id:id(1),status:'pending',request_scope:'meter_values',request_payload:{},
     requested_period_start:'2026-11-01',requested_period_end:'2026-11-02'})
@@ -213,7 +218,7 @@ async function seed(variant:'V'|'VH'='V',environment:Environment='test'){
   await db.query('UPDATE decisions SET proof=$1::jsonb',[JSON.stringify({status:'qualified',companyId:id(2),environment,
     sourceMessageId:id(14),sourcePayloadHash:sourceHash,sourceReceivedAt:received,actorUserId:id(8),heldObjects:[],
     objects:[{scope,original,purpose:{kind:'present',code:'B72'},classification:'private',term:{kind:'bounded',endMinute:'202611020000'}}]})])
-  return {...msg,environment,raw_payload:e73,parsed_payload:{...candidate.parsed_payload,measurementMethod:'Z04',readingFrequency:'D',
+  return {...msg,environment,message_version:messageVersion,raw_payload:e73,parsed_payload:{...candidate.parsed_payload,measurementMethod:'Z04',readingFrequency:'D',
     timeSeriesProduct:product,structuralSource:{kind:'z14',sourceMessageId:id(14),sourceHash,originMessageId:id(13),
     originHash,assignmentId:id(16),assignmentVersion:2,permissionId:id(19),grantId:id(17),scopeBasisVersion:1,lineIndex:0}}}
 }
@@ -417,4 +422,24 @@ it.each(['V','VH'] as const)('binds production-format E73 to the same AV07 manda
     await db.exec('ROLLBACK TO SAVEPOINT expired; SET LOCAL ROLE service_role')
     await expect(db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")).rejects.toThrow(denied)
   } finally { await db.exec('ROLLBACK') }
+})
+
+it.each([
+  ['2026-09-30T21:59:59Z','2026-09-30','25-A-3'],
+  ['2026-09-30T22:00:00Z','2026-10-01','25-A-5'],
+  ['2026-10-14T22:00:00Z','2026-10-15','25-A-5'],
+])('selects the outbound E73 guide at Stockholm instant %s even with a conflicting route default', async (instant,day,revision) => {
+  const selector = vi.spyOn(versions,'selectRulebookVersion')
+  vi.useFakeTimers({toFake:['Date']})
+  try {
+    vi.setSystemTime(new Date(instant))
+    const {e73} = await wires('V','production')
+    expect(selector).toHaveBeenCalledWith(expect.objectContaining({family:'UTILTS',code:'E73',referenceDate:day}))
+    const index = selector.mock.calls.findIndex(([input]) => input.family==='UTILTS' && input.code==='E73')
+    expect(selector.mock.results[index].value).toMatchObject({guideRevision:revision,selectedVersion:'E5SE5A'})
+    expect(e73).toMatch(/UNH\+[^+']+\+UTILTS:D:02B:UN:E5SE5A'/)
+  } finally {
+    vi.useRealTimers()
+    selector.mockRestore()
+  }
 })
