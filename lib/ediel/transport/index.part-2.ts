@@ -696,6 +696,8 @@ export async function sendEdielMessageViaSmtp(
     if (ackIdentity() !== boundAck) throw new Error(changed)
   }
   const sendFenced = async (input: SendEdielEmailInput) => {
+    // Freeze the assembled ACK before any asynchronous dispatch work.
+    const rawAck = boundAck && 'raw' in input ? input.raw.toString('base64') : null
     if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
     return sendCorrectionFencedEmail(controlledBinding || customerMasterdataContext || checkE73 || boundAck ? {
@@ -704,7 +706,12 @@ export async function sendEdielMessageViaSmtp(
       // controlled-send authority check last and bound to the actual MIME.
       finalProviderGate: async actual => {
         if (boundAck) {
-          if (actual.from !== from || actual.to !== recipient) throw new Error('ediel_ack_transport_binding_changed')
+          const sameReturnPath = rawAck === null
+            ? actual.mode === 'attachment' && actual.replyTo === (replyTo ?? null)
+            : actual.mode === 'raw' && actual.rawBase64 === rawAck
+          if (!sameReturnPath || actual.from !== from || actual.to !== recipient) {
+            throw new Error('ediel_ack_transport_binding_changed')
+          }
           await recheckAck()
         }
         if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)

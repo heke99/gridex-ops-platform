@@ -919,3 +919,42 @@ it.each(['CONTRL','APERAK'] as const)('checks %s recipient certificate ownership
     })
   }
 })
+
+it.each([['DDQ','Z03'],['DGI','Z13']] as const)('uses the AGT PRODAT certificate environment for %s only on the registered portal route', async (role,code) => {
+  const f = await errGateway(false)
+  const app = '23-' + role + '-PRODAT'
+  const id = ownerId(901)
+  const email = '91100@ediel.se'
+  const runtime = f.rows.ediel_route_runtime_v[0]
+  Object.assign(runtime,{target_system:'ediel_portalen_agt',target_email:email,receiver_subaddress:'PRODAT',
+    message_family:'PRODAT',business_code:code,application_reference:app,certificate_required:true,
+    encryption_mode:'smime',receiver_certificate_id:id,transport_security_mode:'required_encrypted',tls_required:true})
+  // Route projection only. Never invoke a provider or construct a market payload.
+  const message = {id:ownerId(902),company_id:OWNER.company,environment:'test',direction:'outbound',
+    status:'queued',message_standard:'edifact',message_family:'PRODAT',message_code:code,
+    receiver_ediel_id:'91100',receiver_email:email,receiver_sub_address:'PRODAT',application_reference:app,
+    communication_route_id:runtime.communication_route_id,route_profile_id:f.profileId} as EdielMessageRow
+  const cert = {id,company_id:OWNER.company,environment:'production',owner_ediel_id:'91100',
+    owner_subaddress:'PRODAT',status:'active',usage:'outbound_recipient',purpose:'encryption',
+    message_family:'PRODAT',fingerprint_sha256:'a'.repeat(64)}
+  f.rows.ediel_certificates = [cert]
+  const decision = await evaluateEdielRouteContract(message)
+  expect(decision,decision.blocker ?? undefined).toMatchObject({ok:true,certificateId:id})
+  const denied = {ok:false,blocker:'receiver_certificate_environment_mismatch',fingerprint:null}
+  f.rows.ediel_certificates[0] = {...cert,environment:'test'}
+  expect(await evaluateEdielRouteContract(message)).toMatchObject(denied)
+  for (const environment of ['test','production']) {
+    f.rows.ediel_certificates[0] = {...cert,environment}
+    const held = {ok:false,fingerprint:null,certificateFingerprint:null}
+    expect(await evaluateEdielRouteContract({...message,route_profile_id:ownerId(999)})).toMatchObject(held)
+    for (const patch of [{tls_required:false},{transport_security_mode:'unencrypted'},
+      {encryption_mode:'none',certificate_required:false},{target_email:'other@example.invalid'}]) {
+      const saved = {...runtime}
+      Object.assign(runtime,patch)
+      expect(await evaluateEdielRouteContract({...message,receiver_email:runtime.target_email as string})).toMatchObject(held)
+      Object.assign(runtime,saved)
+    }
+  }
+  runtime.target_system = 'other'
+  expect(await evaluateEdielRouteContract(message)).toMatchObject(denied)
+})

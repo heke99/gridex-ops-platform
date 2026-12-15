@@ -213,6 +213,7 @@ vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOrigina
 }))
 vi.mock('@/lib/ediel/security/crl/crlSendGate', () => ({assertCrlAllowsEncryptedSend:async () => {}}))
 vi.mock('@/lib/ediel/transport/cmsRecipientSet', () => ({inspectCmsRecipientCertificateSet:() => ({expectedReceiverPresent:true})}))
+const mailboxGate = vi.hoisted(() => ({active:true,replyTo:'sender@example.invalid'}))
 const ackRoute = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/ediel/config', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/config')>(), resolveQueuedEdielAckRoute:ackRoute,
@@ -226,12 +227,15 @@ vi.mock('@/lib/ediel/core/sourceRulePackEvidence', () => ({ captureEdielSourceRu
 vi.mock('@/lib/ediel/sources/correctionOutboundDispatch', () => ({ sendCorrectionFencedEmail: av07.fence }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: async () => {}, getEdielRouteProfileByCommunicationRouteId:av07.profile }))
 vi.mock('@/lib/ediel/transport/smtpFromMailbox', () => ({
-  resolveBoundAckSmtpFrom: async () => ({from:'sender@example.invalid',source:'mailbox'}),
+  resolveBoundAckSmtpFrom: async () => {
+    if (!mailboxGate.active) throw Error('ediel_original_mailbox_smtp_custody_required')
+    return {from:'sender@example.invalid',source:'mailbox'}
+  },
   resolveEdielSmtpFrom: async () => ({ from: 'sender@example.invalid', source: 'configured_default' }),
   raiseSmtpFromFallbackAlarm: async () => false,
 }))
 vi.mock('@/lib/ediel/mailReadiness', () => ({
-  assertEdielSmtpReadiness: () => ({ from: 'sender@example.invalid', replyTo: 'sender@example.invalid', provider: 'test' }),
+  assertEdielSmtpReadiness: () => ({ from: 'sender@example.invalid', replyTo: mailboxGate.replyTo, provider: 'test' }),
 }))
 vi.mock('@/lib/ediel/transport/index.part-1', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/transport/index.part-1')>(),
@@ -331,10 +335,17 @@ describe('AV07 at E73 SMTP entry', () => {
 })
 
 describe('bound APERAK at the final SMTP gate', () => {
-  it.each(['unchanged','profile','certificate','tls','to','from','source','sameSet','rotated','removed','replaced'] as const)(
+  afterEach(() => {
+    mailboxGate.active = true
+    mailboxGate.replyTo = 'sender@example.invalid'
+  })
+  it.each(['unchanged','profile','certificate','tls','to','from','source','sameSet','rotated','removed','replaced','revoked','replyChanged','rawReply','attachmentReply','attachmentOk'] as const)(
     'checks the actual envelope and the fresh route after packaging: %s', async fault => {
       attempt.accepted.mockReset().mockResolvedValue(null)
       attempt.route.mockReset().mockResolvedValue({})
+      mailboxGate.active = true
+      mailboxGate.replyTo = 'returns@example.invalid'
+      const attachment = fault==='attachmentReply' || fault==='attachmentOk'
       const encrypted = ['sameSet','rotated','removed','replaced'].includes(fault)
       const leaf = (id:string,hex:string) => ({id,serialNumber:'01',publicCertificatePem:'synthetic',fingerprintSha256:hex.repeat(64)})
       const primary = leaf('cert','a')
@@ -359,16 +370,25 @@ describe('bound APERAK at the final SMTP gate', () => {
         if (fault==='certificate') profile.receiver_certificate_id='new'
         if (fault==='tls') profile.tls_required=false
         if (fault==='source') row.related_message_id='other'
+        if (fault==='revoked') mailboxGate.active=false
+        if (fault==='replyChanged') mailboxGate.replyTo='changed@example.invalid'
+        if (fault==='rawReply') {
+          const raw = input.raw.toString('latin1')
+          expect(raw).toContain('Reply-To: returns@example.invalid')
+          input.raw = Buffer.from(raw.replace('returns@example.invalid','changed@example.invalid'),'latin1')
+        }
         await input.finalProviderGate?.({
+          ...(attachment ? {mode:'attachment',replyTo:fault==='attachmentReply' ? 'changed@example.invalid' : 'returns@example.invalid'}
+            : {mode:'raw',rawBase64:input.raw.toString('base64')}),
           to:fault==='to' ? 'other@example.invalid' : input.to,
           from:fault==='from' ? 'other@example.invalid' : 'sender@example.invalid',
         })
         provider()
         throw Error('synthetic provider boundary')
       })
-      const allowed = fault==='unchanged' || fault==='sameSet'
-      await expect(sendEdielMessageViaSmtp(row,{actorUserId:'staff'})).rejects.toThrow(
-        allowed ? 'synthetic provider boundary' : 'ediel_ack_transport_binding_changed')
+      const allowed = fault==='unchanged' || fault==='sameSet' || fault==='attachmentOk'
+      await expect(sendEdielMessageViaSmtp(row,{actorUserId:'staff',smtpMimeMode:attachment ? 'nodemailer-attachment' : undefined})).rejects.toThrow(
+        fault==='revoked' ? 'ediel_original_mailbox_smtp_custody_required' : allowed ? 'synthetic provider boundary' : 'ediel_ack_transport_binding_changed')
       expect(av07.fence).toHaveBeenCalledOnce()
       expect(provider).toHaveBeenCalledTimes(allowed ? 1 : 0)
       expect(selectRecipient).toHaveBeenCalledTimes(encrypted ? 3 : 0)

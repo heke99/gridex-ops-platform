@@ -1,3 +1,4 @@
+import { EDIEL_SYSTEM_TEST_PACKAGES } from '@/lib/ediel/systemTestPackages'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import {
   evaluateProductionTransportSecurity,
@@ -76,7 +77,27 @@ function certificateRequired(runtime: EdielRouteRuntimeRow, message: EdielMessag
   return runtime.certificate_required === true || smime || security.issues.some((issue) => issue.key === 'certificate_missing')
 }
 
-function certificateUsable(row: CertificateRow, message: EdielMessageRow, runtime: EdielRouteRuntimeRow): string | null {
+// A logical AGT test uses the certificate environment of its registered
+// portal package. Do not infer this from an address or a test flag alone.
+function recipientCertificateEnvironment(message: EdielMessageRow, runtime: EdielRouteRuntimeRow) {
+  if (message.environment !== 'test' || message.message_family !== 'PRODAT' ||
+      !same(runtime.target_system, 'ediel_portalen_agt')) return message.environment
+  if (runtime.environment !== 'test' || runtime.message_family !== 'PRODAT' ||
+      !message.company_id || runtime.company_id !== message.company_id ||
+      !message.route_profile_id || runtime.route_profile_id !== message.route_profile_id ||
+      runtime.encryption_mode !== 'smime' || runtime.tls_required !== true ||
+      !['required_encrypted','encrypted'].includes(runtime.transport_security_mode ?? '')) return null
+  const registered = EDIEL_SYSTEM_TEST_PACKAGES.find(pkg =>
+    pkg.testSuiteType === 'AGT' && pkg.messageFamily === 'PRODAT' &&
+    pkg.targetSystem === runtime.target_system && pkg.encryptionMode === runtime.encryption_mode &&
+    pkg.portalEdielId === runtime.receiver_ediel_id && pkg.portalEdielId === message.receiver_ediel_id &&
+    pkg.receiverSubaddress === effectiveRuntimeSubaddress(runtime) && pkg.receiverSubaddress === message.receiver_sub_address &&
+    pkg.applicationReference === runtime.application_reference && pkg.applicationReference === message.application_reference &&
+    same(pkg.portalEmail, runtime.target_email) && same(pkg.portalEmail, message.receiver_email))
+  return registered?.certificateEnvironment ?? null
+}
+
+function certificateUsable(row: CertificateRow, message: EdielMessageRow, runtime: EdielRouteRuntimeRow, certificateEnvironment: string): string | null {
   const now = Date.now()
   const status = clean(row.status)?.toLowerCase()
   if (status && !['valid', 'active', 'renewal_available'].includes(status)) return `receiver_certificate_status_${status}`
@@ -90,7 +111,7 @@ function certificateUsable(row: CertificateRow, message: EdielMessageRow, runtim
     receiverSubaddress: effectiveRuntimeSubaddress(runtime),
     messageFamily: message.message_family,
     businessCode: message.message_code,
-    certificateEnvironment: message.environment,
+    certificateEnvironment,
   })
 }
 
@@ -195,11 +216,16 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
 
   const certId = clean(runtime.receiver_certificate_id) ?? clean(runtime.certificate_id)
   let certificateFingerprint: string | null = null
+  const certificateEnvironment = recipientCertificateEnvironment(message, runtime)
+  if (!certificateEnvironment) {
+    return { ok:false, blocker:'route_certificate_environment_unresolved', fingerprint:null, routeId,
+      receiverEdielId, receiverSubaddress, receiverEmail:null, certificateId:null, certificateFingerprint:null, checks:[] }
+  }
   if (certificateRequired(runtime, message)) {
     if (!certId) return { ok: false, blocker: 'receiver_certificate_missing', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
     const cert = await loadCertificate(certId, clean(message.company_id))
     if (!cert) return { ok: false, blocker: 'receiver_certificate_not_found', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
-    const certificateBlocker = certificateUsable(cert, message, runtime)
+    const certificateBlocker = certificateUsable(cert, message, runtime, certificateEnvironment)
     if (certificateBlocker) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     certificateFingerprint = clean(cert.fingerprint_sha256) ?? clean(cert.certificate_fingerprint)
   }
