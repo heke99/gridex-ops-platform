@@ -250,17 +250,17 @@ export default async function EdielCertificatesPage({
             action={importEdielP12CertificateAction}
             className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4"
           >
-            <input
+            <input aria-label="Certificate name"
               name="displayName"
               placeholder="Certificate name"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <input
+            <input aria-label="Mailbox/e-post"
               name="mailboxEmail"
               placeholder="Mailbox/e-post"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <select
+            <select aria-label="Omfattning"
               name="scope"
               defaultValue="platform_shared"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -269,7 +269,7 @@ export default async function EdielCertificatesPage({
               <option value="tenant_owned">tenant_owned</option>
               <option value="route_specific">route_specific</option>
             </select>
-            <select
+            <select aria-label="Miljö"
               name="environment"
               defaultValue="test"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -277,7 +277,7 @@ export default async function EdielCertificatesPage({
               <option value="test">test</option>
               <option value="production">production</option>
             </select>
-            <select
+            <select aria-label="Certifikatets användning"
               name="certificateUsage"
               defaultValue="inbound_private"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -292,7 +292,7 @@ export default async function EdielCertificatesPage({
                 Mottagarens publika certifikat: outbound_recipient
               </option>
             </select>
-            <select
+            <select aria-label="Certifikatets syfte"
               name="certificatePurpose"
               defaultValue="both"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -301,22 +301,22 @@ export default async function EdielCertificatesPage({
               <option value="encryption">encryption</option>
               <option value="signing">signing</option>
             </select>
-            <input
+            <input aria-label="Certifikatets ägare Ediel-ID, t.ex. 21660 eller 91100"
               name="ownerEdielId"
               placeholder="Certifikatets ägare Ediel-ID, t.ex. 21660 eller 91100"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <input
+            <input aria-label="Ägarens subadress, t.ex. PRODAT"
               name="ownerSubaddress"
               placeholder="Ägarens subadress, t.ex. PRODAT"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <input
+            <input aria-label="Ombud/transport Ediel-ID (tomt = ägarens ombudsrelation)"
               name="ombudEdielId"
               placeholder="Ombud/transport Ediel-ID (tomt = ägarens ombudsrelation)"
               className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-sm"
             />
-            <select
+            <select aria-label="Meddelandetyp"
               name="messageType"
               defaultValue="PRODAT"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -327,42 +327,42 @@ export default async function EdielCertificatesPage({
               <option value="CONTRL">CONTRL</option>
               <option value="">Generellt</option>
             </select>
-            <input
+            <input aria-label="PIN/lösenord endast om du laddar upp/klistrar in P12"
               name="password"
               type="password"
               placeholder="PIN/lösenord endast om du laddar upp/klistrar in P12"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <input
+            <input aria-label="P12 secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
               name="p12SecretReference"
               defaultValue="env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
               placeholder="P12 secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
               className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-sm"
             />
-            <input
+            <input aria-label="Password secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"
               name="passwordSecretReference"
               defaultValue="env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"
               placeholder="Password secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"
               className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-sm"
             />
-            <input
+            <input aria-label="Valfritt private key env-ref om separat nyckel används"
               name="privateKeySecretReference"
               placeholder="Valfritt private key env-ref om separat nyckel används"
               className="rounded-xl border border-blue-200 px-3 py-2 text-sm"
             />
-            <input
+            <input aria-label="Certifikatfil"
               name="certificateFile"
               type="file"
               accept=".p12,.pfx,.pem,.cer,.crt"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2"
             />
-            <textarea
+            <textarea aria-label="Klistra in PEM-certifikat (-----BEGIN CERTIFICATE-----...) eller base64-kodad .p12/.pfx"
               name="certificateText"
               rows={8}
               placeholder="Klistra in PEM-certifikat (-----BEGIN CERTIFICATE-----...) eller base64-kodad .p12/.pfx"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2 xl:col-span-4"
             />
-            <textarea
+            <textarea aria-label="Eller klistra bara in Unika identifieraren här (ingen PDF behövs). Den sparas som väntande identifierare tills certifikatet finns."
               name="uniqueIdentifier"
               rows={3}
               placeholder="Eller klistra bara in Unika identifieraren här (ingen PDF behövs). Den sparas som väntande identifierare tills certifikatet finns."

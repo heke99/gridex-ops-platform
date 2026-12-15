@@ -376,7 +376,7 @@ export default async function CompanyUsersPage({
                           <form action={removeUserFromCompanyFormAction} className="mt-2 flex flex-wrap items-center gap-2">
                             <input type="hidden" name="company_id" value={company.id} />
                             <input type="hidden" name="user_id" value={user.userId} />
-                            <input name="reason" required placeholder="Anledning" className="min-w-[190px] rounded-xl border border-red-200 bg-white px-3 py-2 text-xs" />
+                            <input aria-label="Anledning" name="reason" required placeholder="Anledning" className="min-w-[190px] rounded-xl border border-red-200 bg-white px-3 py-2 text-xs" />
                             <button className="rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-100">
                               Bekräfta
                             </button>

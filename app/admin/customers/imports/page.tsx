@@ -442,7 +442,7 @@ export default async function CustomerImportQueuePage() {
                                     name="importRowId"
                                     value={row.id}
                                   />
-                                  <select
+                                  <select aria-label="Befintlig kund"
                                     name="existingCustomerId"
                                     className="w-full rounded-xl border border-amber-300 px-3 py-2 text-xs"
                                     defaultValue=""
@@ -458,7 +458,7 @@ export default async function CustomerImportQueuePage() {
                                       );
                                     })}
                                   </select>
-                                  <select
+                                  <select aria-label="Åtgärd för dubblett"
                                     name="duplicateResolution"
                                     defaultValue="add_site_to_existing"
                                     className="w-full rounded-xl border border-amber-300 px-3 py-2 text-xs"
@@ -480,7 +480,7 @@ export default async function CustomerImportQueuePage() {
                                     name="importRowId"
                                     value={row.id}
                                   />
-                                  <input
+                                  <input aria-label="Orsak vid avvisning"
                                     name="reason"
                                     placeholder="Orsak vid avvisning"
                                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"

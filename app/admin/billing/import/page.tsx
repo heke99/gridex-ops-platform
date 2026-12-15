@@ -51,8 +51,8 @@ export default async function BillingImportPage({ searchParams }: { searchParams
             <h2 className="text-lg font-semibold text-slate-950">Ny import</h2>
             <p className="mt-2 text-sm leading-6 text-slate-700">Filen behöver identifiera kund och period. Använd anläggningens eller mätpunktens referens när den finns. Saknade kopplingar behöver granskas efter importen.</p>
             <div className="mt-5 space-y-4">
-              <input name="billing_file" type="file" accept=".csv,.txt" className="block w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm" disabled={!companyId} />
-              <textarea name="billing_text" rows={8} placeholder={example} className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm" disabled={!companyId} />
+              <input aria-label="Fil med underlag (CSV)" name="billing_file" type="file" accept=".csv,.txt" className="block w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm" disabled={!companyId} />
+              <textarea aria-label="Klistra in underlag som text" name="billing_text" rows={8} placeholder={example} className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm" disabled={!companyId} />
               <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50" disabled={!companyId}>Importera underlag</button>
             </div>
           </form>

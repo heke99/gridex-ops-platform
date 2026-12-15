@@ -145,7 +145,7 @@ export default async function AdminUserDetailPage({
  {canManageRoles ? (
  <form action={assignUserRoleAction} className="flex w-full max-w-xl flex-col gap-3 md:flex-row">
  <input type="hidden" name="userId" value={id} />
- <select
+ <select aria-label="Roll"
  name="roleId"
  className="min-w-0 flex-1 rounded-2xl border border-slate-300 px-4 py-3 text-sm"
  defaultValue=""
@@ -281,7 +281,7 @@ export default async function AdminUserDetailPage({
  <form action={addUserPermissionOverrideAction} className="mt-6 grid gap-3 md:grid-cols-4">
  <input type="hidden" name="userId" value={id} />
 
- <select
+ <select aria-label="Behörighet"
  name="permissionId"
  className="rounded-lg border px-3 py-2"
  defaultValue=""
@@ -304,7 +304,7 @@ export default async function AdminUserDetailPage({
  <option value="deny">Neka i alla bolag (deny)</option>
  </select>
 
- <input
+ <input aria-label="Anledning"
  name="reason"
  placeholder="Anledning"
  className="rounded-lg border px-3 py-2"

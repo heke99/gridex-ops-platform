@@ -407,13 +407,13 @@ export default async function AdminEdielRoutesPage() {
  <div className="rounded-2xl border border-white/70 bg-white p-4">
  <div className="mb-3 text-sm font-semibold text-slate-900">Kommunikationsroute</div>
  <div className="grid gap-3 md:grid-cols-2">
- <input
+ <input aria-label="Route name"
  name="route_name"
  defaultValue="EDIEL mätvärden"
  className={textInputClassName()}
  placeholder="Route name"
  />
- <select
+ <select aria-label="Omfattning"
  name="route_scope"
  defaultValue="meter_values"
  className={selectClassName()}
@@ -423,7 +423,7 @@ export default async function AdminEdielRoutesPage() {
  <option value="supplier_switch">Leverantörsbyte</option>
  <option value="billing_underlay">Faktureringsunderlag</option>
  </select>
- <select
+ <select aria-label="Miljö"
  name="environment"
  defaultValue="test"
  className={selectClassName()}
@@ -431,29 +431,29 @@ export default async function AdminEdielRoutesPage() {
  <option value="test">test</option>
  <option value="production">production</option>
  </select>
- <select name="environmentType" defaultValue="agt_test" className={selectClassName()}>
+ <select aria-label="Miljötyp" name="environmentType" defaultValue="agt_test" className={selectClassName()}>
  <option value="tgt_test">tgt_test</option>
  <option value="agt_test">agt_test</option>
  <option value="bilateral_test">bilateral_test</option>
  <option value="production">production</option>
  </select>
- <input
+ <input aria-label="Mottagande system"
  name="target_system"
  defaultValue="ediel"
  className={textInputClassName()}
  placeholder="Mottagande system"
  />
- <input
+ <input aria-label="Mottagande e-post"
  name="target_email"
  className={textInputClassName()}
  placeholder="Mottagande e-post"
  />
- <input
+ <input aria-label="Endpoint / URL"
  name="endpoint"
  className={textInputClassName()}
  placeholder="Endpoint / URL"
  />
- <select
+ <select aria-label="Nätägare"
  name="grid_owner_id"
  defaultValue=""
  className={selectClassName()}
@@ -465,7 +465,7 @@ export default async function AdminEdielRoutesPage() {
  </option>
  ))}
  </select>
- <input
+ <input aria-label="Stödd payload-version"
  name="supported_payload_version"
  className={textInputClassName()}
  placeholder="Stödd payload-version"
@@ -476,42 +476,42 @@ export default async function AdminEdielRoutesPage() {
  <div className="rounded-2xl border border-white/70 bg-white p-4">
  <div className="mb-3 text-sm font-semibold text-slate-900">Ediel route profile</div>
  <div className="grid gap-3 md:grid-cols-2">
- <input
+ <input aria-label="Mottagare Ediel-id"
  name="receiverEdielId"
  className={textInputClassName()}
  placeholder="Mottagare Ediel-id"
  />
- <input
+ <input aria-label="Mottagarens namn"
  name="receiverName"
  className={textInputClassName()}
  placeholder="Mottagarens namn"
  />
- <input
+ <input aria-label="Mottagarens subadress (optional)"
  name="receiverSubAddress"
  className={textInputClassName()}
 placeholder="Mottagarens subadress (optional)"
  />
-<input
+<input aria-label="Message-subadress, t.ex. PRODAT"
 name="receiverMessageSubAddress"
 className={textInputClassName()}
 placeholder="Message-subadress, t.ex. PRODAT"
 />
- <input
+ <input aria-label="Mailbox (tomt = aktörens standard)"
  name="mailbox"
  className={textInputClassName()}
  placeholder="Mailbox (tomt = aktörens standard)"
  />
- <input
+ <input aria-label="Application Reference (tomt = aktörens standard)"
  name="applicationReference"
  className={textInputClassName()}
  placeholder="Application Reference (tomt = aktörens standard)"
  />
- <input
+ <input aria-label="Standardversion"
  name="defaultMessageVersion"
  className={textInputClassName()}
  placeholder="Standardversion"
  />
- <select
+ <select aria-label="Kvittensläge"
  name="ackMode"
  defaultValue="default"
  className={selectClassName()}
@@ -521,7 +521,7 @@ placeholder="Message-subadress, t.ex. PRODAT"
  <option value="contrl_only">contrl_only</option>
  <option value="contrl_and_aperak">contrl_and_aperak</option>
  </select>
- <select
+ <select aria-label="Meddelandestandard"
  name="messageStandard"
  defaultValue="edifact"
  className={selectClassName()}
@@ -661,20 +661,20 @@ Subadress krävs för denna route
  </div>
 
  <div className="grid gap-3 md:grid-cols-2">
- <input name="route_name" defaultValue={route.route_name} className={textInputClassName()} />
- <select name="route_scope" defaultValue={route.route_scope} className={selectClassName()}>
+ <input aria-label="Routens namn" name="route_name" defaultValue={route.route_name} className={textInputClassName()} />
+ <select aria-label="Omfattning" name="route_scope" defaultValue={route.route_scope} className={selectClassName()}>
  <option value="supplier_switch">Leverantörsbyte</option>
  <option value="customer_masterdata">Kund- och anläggningskontroll</option>
  <option value="meter_values">Mätvärden</option>
  <option value="billing_underlay">Faktureringsunderlag</option>
  </select>
- <select name="route_type" defaultValue={route.route_type} className={selectClassName()}>
+ <select aria-label="Routtyp" name="route_type" defaultValue={route.route_type} className={selectClassName()}>
  <option value="ediel_partner">ediel_partner</option>
  <option value="partner_api">partner_api</option>
  <option value="file_export">file_export</option>
  <option value="email_manual">email_manual</option>
  </select>
- <select name="grid_owner_id" defaultValue={route.grid_owner_id ?? ''} className={selectClassName()}>
+ <select aria-label="Nätägare" name="grid_owner_id" defaultValue={route.grid_owner_id ?? ''} className={selectClassName()}>
  <option value="">—</option>
  {gridOwners.map((row) => (
  <option key={row.id} value={row.id}>
@@ -682,11 +682,11 @@ Subadress krävs för denna route
  </option>
  ))}
  </select>
- <input name="target_system" defaultValue={route.target_system} className={textInputClassName()} />
- <input name="target_email" defaultValue={route.target_email ?? ''} className={textInputClassName()} />
- <input name="endpoint" defaultValue={route.endpoint ?? ''} className={textInputClassName()} />
- <input name="supported_payload_version" defaultValue={route.supported_payload_version ?? ''} className={textInputClassName()} />
- <input name="route_notes" defaultValue={route.notes ?? ''} className={`${textInputClassName()} md:col-span-2`} />
+ <input aria-label="Mottagarsystem" name="target_system" defaultValue={route.target_system} className={textInputClassName()} />
+ <input aria-label="Mottagarens e-post" name="target_email" defaultValue={route.target_email ?? ''} className={textInputClassName()} />
+ <input aria-label="Adress (endpoint)" name="endpoint" defaultValue={route.endpoint ?? ''} className={textInputClassName()} />
+ <input aria-label="Stödd innehållsversion" name="supported_payload_version" defaultValue={route.supported_payload_version ?? ''} className={textInputClassName()} />
+ <input aria-label="Anteckning om routen" name="route_notes" defaultValue={route.notes ?? ''} className={`${textInputClassName()} md:col-span-2`} />
  </div>
 
  <label className="mt-3 inline-flex items-center gap-2 text-sm text-slate-700">
@@ -714,79 +714,79 @@ Lämna sender/application reference/mailbox tomt endast om aktiv aktörsidentite
  </p>
 
  <div className="grid gap-3 md:grid-cols-2">
- <input name="messageFamily" defaultValue={runtime?.message_family ?? 'PRODAT'} placeholder="Message family, t.ex. PRODAT" className={textInputClassName()} />
- <input name="businessCode" defaultValue={runtime?.business_code ?? ''} placeholder="Business code, tomt/* = hela familjen" className={textInputClassName()} />
- <input name="senderEdielId" defaultValue={runtime?.sender_ediel_id ?? ''} placeholder="Sender Ediel-id" className={textInputClassName()} />
- <input name="receiverEdielId" defaultValue={runtime?.receiver_ediel_id ?? ''} placeholder="Mottagare Ediel-id" className={textInputClassName()} />
- <input name="senderName" defaultValue={runtime?.sender_name ?? ''} placeholder="Sender name" className={textInputClassName()} />
- <input name="receiverName" defaultValue={runtime?.receiver_name ?? ''} placeholder="Mottagarens namn" className={textInputClassName()} />
- <input name="senderSubAddress" defaultValue={runtime?.sender_sub_address ?? ''} placeholder="Sender subaddress" className={textInputClassName()} />
-<input name="receiverSubAddress" defaultValue={runtime?.receiver_subaddress ?? runtime?.receiver_sub_address ?? ''} placeholder="Mottagarens subadress (optional)" className={textInputClassName()} />
-<input name="receiverMessageSubAddress" defaultValue={runtime?.receiver_message_subaddress ?? ''} placeholder="Message-subadress, t.ex. PRODAT" className={textInputClassName()} />
- <input name="mailbox" defaultValue={runtime?.mailbox ?? ''} placeholder="Mailbox" className={textInputClassName()} />
- <input name="applicationReference" defaultValue={runtime?.application_reference ?? ''} placeholder="Application reference" className={textInputClassName()} />
- <input name="defaultMessageVersion" defaultValue={runtime?.default_message_version ?? ''} placeholder="Standardversion" className={textInputClassName()} />
- <select name="ackMode" defaultValue={runtime?.ack_mode ?? 'default'} className={selectClassName()}>
+ <input aria-label="Message family, t.ex. PRODAT" name="messageFamily" defaultValue={runtime?.message_family ?? 'PRODAT'} placeholder="Message family, t.ex. PRODAT" className={textInputClassName()} />
+ <input aria-label="Business code, tomt/* = hela familjen" name="businessCode" defaultValue={runtime?.business_code ?? ''} placeholder="Business code, tomt/* = hela familjen" className={textInputClassName()} />
+ <input aria-label="Sender Ediel-id" name="senderEdielId" defaultValue={runtime?.sender_ediel_id ?? ''} placeholder="Sender Ediel-id" className={textInputClassName()} />
+ <input aria-label="Mottagare Ediel-id" name="receiverEdielId" defaultValue={runtime?.receiver_ediel_id ?? ''} placeholder="Mottagare Ediel-id" className={textInputClassName()} />
+ <input aria-label="Sender name" name="senderName" defaultValue={runtime?.sender_name ?? ''} placeholder="Sender name" className={textInputClassName()} />
+ <input aria-label="Mottagarens namn" name="receiverName" defaultValue={runtime?.receiver_name ?? ''} placeholder="Mottagarens namn" className={textInputClassName()} />
+ <input aria-label="Sender subaddress" name="senderSubAddress" defaultValue={runtime?.sender_sub_address ?? ''} placeholder="Sender subaddress" className={textInputClassName()} />
+<input aria-label="Mottagarens subadress (optional)" name="receiverSubAddress" defaultValue={runtime?.receiver_subaddress ?? runtime?.receiver_sub_address ?? ''} placeholder="Mottagarens subadress (optional)" className={textInputClassName()} />
+<input aria-label="Message-subadress, t.ex. PRODAT" name="receiverMessageSubAddress" defaultValue={runtime?.receiver_message_subaddress ?? ''} placeholder="Message-subadress, t.ex. PRODAT" className={textInputClassName()} />
+ <input aria-label="Mailbox" name="mailbox" defaultValue={runtime?.mailbox ?? ''} placeholder="Mailbox" className={textInputClassName()} />
+ <input aria-label="Application reference" name="applicationReference" defaultValue={runtime?.application_reference ?? ''} placeholder="Application reference" className={textInputClassName()} />
+ <input aria-label="Standardversion" name="defaultMessageVersion" defaultValue={runtime?.default_message_version ?? ''} placeholder="Standardversion" className={textInputClassName()} />
+ <select aria-label="Kvittensläge" name="ackMode" defaultValue={runtime?.ack_mode ?? 'default'} className={selectClassName()}>
  <option value="default">default</option>
  <option value="none">none</option>
  <option value="contrl_only">contrl_only</option>
  <option value="contrl_and_aperak">contrl_and_aperak</option>
  </select>
- <select name="messageStandard" defaultValue={runtime?.message_standard ?? 'edifact'} className={selectClassName()}>
+ <select aria-label="Meddelandestandard" name="messageStandard" defaultValue={runtime?.message_standard ?? 'edifact'} className={selectClassName()}>
  <option value="edifact">edifact</option>
  <option value="xml">xml</option>
  <option value="ai_list">ai_list</option>
  </select>
- <select name="payloadFormat" defaultValue={runtime?.payload_format ?? 'edifact'} className={selectClassName()}>
+ <select aria-label="Innehållsformat" name="payloadFormat" defaultValue={runtime?.payload_format ?? 'edifact'} className={selectClassName()}>
  <option value="edifact">edifact</option>
  <option value="xml">xml</option>
  <option value="raw">raw</option>
  </select>
- <select name="encryptionMode" defaultValue={runtime?.encryption_mode ?? ''} className={selectClassName()}>
+ <select aria-label="Kryptering" name="encryptionMode" defaultValue={runtime?.encryption_mode ?? ''} className={selectClassName()}>
  <option value="">—</option>
  <option value="none">none</option>
  <option value="smime">smime</option>
  <option value="pgp">pgp</option>
  </select>
-<select name="signingMode" defaultValue={runtime?.signing_mode ?? 'none'} className={selectClassName()}>
+<select aria-label="Signering" name="signingMode" defaultValue={runtime?.signing_mode ?? 'none'} className={selectClassName()}>
 <option value="none">signering: none</option>
 <option value="smime">signering: smime</option>
 </select>
-<select name="transportSecurityMode" defaultValue={runtime?.transport_security_mode ?? ''} className={selectClassName()}>
+<select aria-label="Transportsäkerhet" name="transportSecurityMode" defaultValue={runtime?.transport_security_mode ?? ''} className={selectClassName()}>
 <option value="">Transport security: auto</option>
 <option value="required_encrypted">required_encrypted</option>
 <option value="encrypted">encrypted</option>
 <option value="unencrypted">unencrypted</option>
 <option value="needs_verification">needs_verification</option>
 </select>
-<input name="receiverCertificateId" defaultValue={runtime?.receiver_certificate_id ?? runtime?.certificate_id ?? ''} placeholder="Receiver public certificate id" className={textInputClassName()} />
-<input name="certificateId" defaultValue={runtime?.certificate_id ?? ''} placeholder="Legacy certificate id (receiver only)" className={textInputClassName()} />
+<input aria-label="Receiver public certificate id" name="receiverCertificateId" defaultValue={runtime?.receiver_certificate_id ?? runtime?.certificate_id ?? ''} placeholder="Receiver public certificate id" className={textInputClassName()} />
+<input aria-label="Legacy certificate id (receiver only)" name="certificateId" defaultValue={runtime?.certificate_id ?? ''} placeholder="Legacy certificate id (receiver only)" className={textInputClassName()} />
 <label className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
 <input type="checkbox" name="allowUnencryptedProduction" value="true" defaultChecked={runtime?.allow_unencrypted_production === true} className="h-4 w-4 rounded border-red-300" />
 Nöd-override: tillåt okrypterad production PRODAT
 </label>
-<input name="allowUnencryptedProductionExpiresAt" type="datetime-local" defaultValue={runtime?.allow_unencrypted_production_expires_at ? runtime.allow_unencrypted_production_expires_at.slice(0, 16) : ''} placeholder="Override expires" className={textInputClassName()} />
-<input name="allowUnencryptedProductionReason" defaultValue={runtime?.allow_unencrypted_production_reason ?? ''} placeholder="Orsak krävs för nöd-override" className={`${textInputClassName()} md:col-span-2`} />
- <select name="environment" defaultValue={runtime?.environment ?? 'test'} className={selectClassName()}>
+<input aria-label="Override expires" name="allowUnencryptedProductionExpiresAt" type="datetime-local" defaultValue={runtime?.allow_unencrypted_production_expires_at ? runtime.allow_unencrypted_production_expires_at.slice(0, 16) : ''} placeholder="Override expires" className={textInputClassName()} />
+<input aria-label="Orsak krävs för nöd-override" name="allowUnencryptedProductionReason" defaultValue={runtime?.allow_unencrypted_production_reason ?? ''} placeholder="Orsak krävs för nöd-override" className={`${textInputClassName()} md:col-span-2`} />
+ <select aria-label="Miljö" name="environment" defaultValue={runtime?.environment ?? 'test'} className={selectClassName()}>
  <option value="test">test</option>
  <option value="production">production</option>
  </select>
- <select name="environmentType" defaultValue={(runtime as Record<string, unknown> | null)?.environment_type as string ?? (runtime?.environment === 'production' ? 'production' : 'agt_test')} className={selectClassName()}>
+ <select aria-label="Miljötyp" name="environmentType" defaultValue={(runtime as Record<string, unknown> | null)?.environment_type as string ?? (runtime?.environment === 'production' ? 'production' : 'agt_test')} className={selectClassName()}>
  <option value="tgt_test">tgt_test</option>
  <option value="agt_test">agt_test</option>
  <option value="bilateral_test">bilateral_test</option>
  <option value="production">production</option>
  </select>
- <select name="defaultTestFlag" defaultValue={runtime?.default_test_flag ?? 1} className={selectClassName()}>
+ <select aria-label="Testflagga som standard" name="defaultTestFlag" defaultValue={runtime?.default_test_flag ?? 1} className={selectClassName()}>
  <option value="1">1</option>
  <option value="0">0</option>
  </select>
- <input name="defaultTimezone" type="number" defaultValue={runtime?.default_timezone ?? 1} className={textInputClassName()} />
- <input name="smtpHost" defaultValue={runtime?.smtp_host ?? ''} placeholder="SMTP host" className={textInputClassName()} />
- <input name="smtpPort" type="number" defaultValue={runtime?.smtp_port ?? ''} placeholder="SMTP port" className={textInputClassName()} />
- <input name="imapHost" defaultValue={runtime?.imap_host ?? ''} placeholder="IMAP host" className={textInputClassName()} />
- <input name="imapPort" type="number" defaultValue={runtime?.imap_port ?? ''} placeholder="IMAP port" className={textInputClassName()} />
- <input name="notes" defaultValue={runtime?.route_profile_notes ?? ''} placeholder="Notes" className={`${textInputClassName()} md:col-span-2`} />
+ <input aria-label="Standardtidszon" name="defaultTimezone" type="number" defaultValue={runtime?.default_timezone ?? 1} className={textInputClassName()} />
+ <input aria-label="SMTP host" name="smtpHost" defaultValue={runtime?.smtp_host ?? ''} placeholder="SMTP host" className={textInputClassName()} />
+ <input aria-label="SMTP port" name="smtpPort" type="number" defaultValue={runtime?.smtp_port ?? ''} placeholder="SMTP port" className={textInputClassName()} />
+ <input aria-label="IMAP host" name="imapHost" defaultValue={runtime?.imap_host ?? ''} placeholder="IMAP host" className={textInputClassName()} />
+ <input aria-label="IMAP port" name="imapPort" type="number" defaultValue={runtime?.imap_port ?? ''} placeholder="IMAP port" className={textInputClassName()} />
+ <input aria-label="Notes" name="notes" defaultValue={runtime?.route_profile_notes ?? ''} placeholder="Notes" className={`${textInputClassName()} md:col-span-2`} />
  </div>
 
  <label className="mt-3 inline-flex items-center gap-2 text-sm text-slate-700">
@@ -814,7 +814,7 @@ Mottagarcertifikat krävs
  <form action={quickFixEdielTargetEmailAction} className="rounded-2xl border border-slate-200 p-4">
  <input type="hidden" name="routeId" value={route.id} />
  <div className="mb-2 text-sm font-semibold text-slate-900">Snabb komplettering: mottagaradress</div>
- <input
+ <input aria-label="target_email"
  name="targetEmail"
  defaultValue={route.target_email ?? ''}
  placeholder="target_email"
@@ -828,9 +828,9 @@ Mottagarcertifikat krävs
  <form action={quickFixEdielProfileBasicsAction} className="rounded-2xl border border-slate-200 p-4">
  <input type="hidden" name="routeId" value={route.id} />
  <div className="mb-2 text-sm font-semibold text-slate-900">Snabb komplettering: profilbas</div>
- <input name="senderEdielId" defaultValue={runtime?.sender_ediel_id ?? ''} placeholder="senderEdielId" className={`${textInputClassName()} mb-2`} />
- <input name="receiverEdielId" defaultValue={runtime?.receiver_ediel_id ?? ''} placeholder="receiverEdielId" className={`${textInputClassName()} mb-2`} />
- <input name="mailbox" defaultValue={runtime?.mailbox ?? ''} placeholder="mailbox" className={textInputClassName()} />
+ <input aria-label="senderEdielId" name="senderEdielId" defaultValue={runtime?.sender_ediel_id ?? ''} placeholder="senderEdielId" className={`${textInputClassName()} mb-2`} />
+ <input aria-label="receiverEdielId" name="receiverEdielId" defaultValue={runtime?.receiver_ediel_id ?? ''} placeholder="receiverEdielId" className={`${textInputClassName()} mb-2`} />
+ <input aria-label="mailbox" name="mailbox" defaultValue={runtime?.mailbox ?? ''} placeholder="mailbox" className={textInputClassName()} />
  <label className="mt-3 inline-flex items-center gap-2 text-sm text-slate-700">
  <input type="checkbox" name="enableEdiel" value="true" defaultChecked={runtime?.is_enabled ?? false} className="h-4 w-4 rounded border-slate-300" />
  Aktivera profil
@@ -859,7 +859,7 @@ Mottagarcertifikat krävs
  <form action={quickFixGridOwnerEdielIdAction} className="rounded-2xl border border-slate-200 p-4">
  <input type="hidden" name="gridOwnerId" value={gridOwner?.id ?? ''} />
  <div className="mb-2 text-sm font-semibold text-slate-900">Snabb komplettering: nätägarens Ediel-id</div>
- <input
+ <input aria-label="nätägarens Ediel-id"
  name="edielId"
  defaultValue={gridOwner?.ediel_id ?? ''}
  placeholder="nätägarens Ediel-id"
