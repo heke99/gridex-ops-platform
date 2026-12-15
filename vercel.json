@@ -8,6 +8,15 @@
   },
   "buildCommand": "npm run build && node scripts/verify-manual-mail-ai-deployment.cjs && node scripts/check-openssl-runtime.cjs",
   "regions": ["arn1"],
+  "headers": [
+    {
+      "source": "/api/v1/openapi/release-manifest.json",
+      "headers": [
+        { "key": "Link", "value": "</api/v1/openapi/legacy-compatibility.json>; rel=\"related\"; type=\"application/json\"" },
+        { "key": "Access-Control-Expose-Headers", "value": "Link" }
+      ]
+    }
+  ],
   "crons": [
     {
       "path": "/api/internal/inbound-mail/cron?environment=production",
