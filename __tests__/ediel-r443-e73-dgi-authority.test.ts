@@ -136,6 +136,67 @@ async function installReadiness() {
   await db.exec(part('20261001092522_ediel_ai_legal_technical_party_composition', 'DO $readiness$', 'END$readiness$;'))
   await db.exec(sql('20261216000721_ediel_e73_readiness_scope'))
 }
+// The dependency capture is synthetic. The send gate, source_scope and
+// certification re-read run from migrations against the persisted message.
+async function installSendGate(){
+  await db.exec(`
+    CREATE TABLE platform_release_receipts(id uuid,environment text,status text,capability_fingerprint text,
+      verified_at timestamptz,recorded_at timestamptz);
+    CREATE TABLE ediel_certification_evidence(id uuid,company_id uuid,status text,valid_until timestamptz);
+    CREATE TABLE gridex_ediel_readiness.evidence(id uuid,company_id uuid,scope jsonb,dependencies jsonb,
+      dependency_hash text,certification_records jsonb,expires_at timestamptz,verified_at timestamptz);
+    CREATE FUNCTION gridex_ediel_readiness.capture(uuid,uuid,uuid,text,text,text,text,uuid,text,text)
+    RETURNS jsonb LANGUAGE sql AS $$
+      SELECT jsonb_build_object('scope',jsonb_build_object(
+        'actorId',$3,'actorRole',$4,'family',$5,'code',$6,'subtype',$7,'assignmentId',$8),
+        'dependencyHash',$9 || $10)
+      WHERE $1='${id(2)}' AND $2='${id(7)}'
+    $$;
+  `)
+  await db.exec(part('20260930145202_ediel_scoped_capability_readiness',
+    'CREATE FUNCTION public.ediel_scoped_capability_readiness_v1(',
+    'GRANT EXECUTE ON FUNCTION public.ediel_scoped_capability_readiness_v1(uuid,uuid,uuid,text,text,text,text,uuid,text,text) TO service_role;'))
+  await db.exec(part('20261208800000_ediel_capability_fingerprint_gates',
+    'CREATE OR REPLACE FUNCTION public.ediel_require_scoped_capability_for_message_v1(',
+    'GRANT EXECUTE ON FUNCTION public.ediel_require_scoped_capability_for_message_v1(uuid,uuid) TO service_role;'))
+}
+
+async function assertQueuedGate(role:'DDQ'|'DGI'){
+  const supplier = role==='DDQ'
+  const actor = supplier ? 'electricity_supplier' : 'energy_service_company'
+  const wrongRole = supplier ? 'energy_service_company' : 'electricity_supplier'
+  const gate = (company=id(2)) => db.query('SELECT public.ediel_require_scoped_capability_for_message_v1($1,$2)',[company,id(7)])
+  const blocked = async (change:string,company=id(2)) => {
+    await db.exec('RESET ROLE; SAVEPOINT mutation')
+    if(change) await db.exec(change)
+    await db.exec('SET LOCAL ROLE service_role')
+    await expect(gate(company)).rejects.toThrow('ediel_scoped_capability_evidence_required')
+    await db.exec('ROLLBACK TO SAVEPOINT mutation; RELEASE SAVEPOINT mutation; SET LOCAL ROLE service_role')
+  }
+  await blocked('')
+  await db.exec(`
+    RESET ROLE;
+    INSERT INTO platform_release_receipts VALUES ('${id(41)}','production','verified','release',now(),now());
+    INSERT INTO ediel_certification_evidence VALUES ('${id(42)}','${id(2)}','passed',now()+interval '1 hour');
+    INSERT INTO gridex_ediel_readiness.evidence
+      SELECT '${id(43)}','${id(2)}',jsonb_build_object('actorId','${id(10)}','actorRole','${actor}',
+        'family','UTILTS','code','E73','subtype',null,'assignmentId',${supplier?'NULL':`'${id(16)}'`}),'{}','releasepack',
+        jsonb_build_array(to_jsonb(c)),now()+interval '1 hour',now() FROM ediel_certification_evidence c;
+    SET LOCAL ROLE service_role;
+  `)
+  await gate()
+  await blocked('',id(44))
+  await blocked(`UPDATE tenant_counterparty_relations SET mandate_roles=ARRAY['${wrongRole}']`)
+  await blocked(`UPDATE gridex_ediel_readiness.evidence SET scope=scope || jsonb_build_object('assignmentId','${id(44)}')`)
+  if (!supplier) await blocked('UPDATE tenant_bilateral_agreements SET valid_to=now()')
+  await blocked('UPDATE tenant_counterparty_relations SET svk_approved_on=null')
+  await blocked('UPDATE platform_actor_identifiers SET is_verified=false')
+  await blocked("UPDATE ediel_certification_evidence SET status='revoked'")
+  await blocked('UPDATE gridex_ediel_readiness.evidence SET expires_at=now()')
+  await blocked("UPDATE platform_release_receipts SET capability_fingerprint='different'")
+  await gate()
+}
+
 beforeAll(async()=>{
   await db.exec('CREATE ROLE service_role;CREATE ROLE anon;CREATE ROLE authenticated;'+tableNames.map(table).join('\n'))
   await db.exec("CREATE FUNCTION public.ediel_is_qualified_retention_transition_v1(ediel_messages,ediel_messages) RETURNS boolean LANGUAGE sql AS 'SELECT false';")
@@ -169,6 +230,7 @@ beforeAll(async()=>{
   `)
   await db.exec(sql('20261216000720_ediel_e73_dgi_authority'))
   await installReadiness()
+  await installSendGate()
   await db.exec(sql('20261216000722_ediel_e73_transport_expiry'))
 },60000)
 afterAll(async()=>{await db.close()})
@@ -408,7 +470,7 @@ it.each(['V','VH'] as const)('binds production-format E73 to the same AV07 manda
                ('${id(34)}','${id(31)}','EdielId','22222',true,current_date,null);
       UPDATE ediel_route_profiles SET sender_ediel_id='22222';
     `)
-    const delegated = {...row,sender_ediel_id:'22222',raw_payload:row.raw_payload.replace('12345:ZZ','22222:ZZ')}
+    const delegated = {...row,rule_pack_checksum:'pack',sender_ediel_id:'22222',raw_payload:row.raw_payload.replace('12345:ZZ','22222:ZZ')}
     const scope = await db.query('SELECT gridex_ediel_readiness.source_scope(jsonb_populate_record(null::ediel_messages,$1::jsonb)) AS proof',
       [JSON.stringify(delegated)])
     expect(scope.rows).toMatchObject([{proof:{actorId:id(10),actorRole:'energy_service_company',assignmentId:id(16),transportEdielId:'22222'}}])
@@ -416,6 +478,7 @@ it.each(['V','VH'] as const)('binds production-format E73 to the same AV07 manda
     await insert('ediel_messages',delegated)
     const result = await db.query("UPDATE ediel_messages SET status='queued' WHERE message_code='E73' RETURNING id, sender_ediel_id")
     expect(result.rows).toEqual([{id:id(7),sender_ediel_id:'22222'}])
+    await assertQueuedGate('DGI')
     await db.exec("RESET ROLE; UPDATE tenant_bilateral_agreements SET valid_to=now()")
     await db.exec('SAVEPOINT expired')
     await expect(db.query('SELECT gridex_ediel_readiness.source_scope(jsonb_populate_record(null::ediel_messages,$1::jsonb))',
@@ -469,7 +532,7 @@ it.each([
     'MKS+23+'+phase+'::260','NAD+MS+12345:SVK:260','NAD+MR+54321:SVK:260','NAD+DDQ',
     'IDE+24+'+msg.transaction_reference,'STS+7++'+reason,'RFF+'+target,
   ])
-  const row = {...msg,environment:draft.environment,sender_ediel_id:draft.senderEdielId,
+  const row = {...msg,rule_pack_checksum:'pack',environment:draft.environment,sender_ediel_id:draft.senderEdielId,
     application_reference:draft.applicationReference,message_version:draft.messageVersion,
     raw_payload:draft.rawPayload,parsed_payload:draft.parsedPayload}
   await db.exec('BEGIN')
@@ -492,6 +555,7 @@ it.each([
     await insert('ediel_messages',row)
     const result = await db.query("UPDATE ediel_messages SET status='queued' WHERE message_code='E73' RETURNING id,application_reference")
     expect(result.rows).toEqual([{id:id(7),application_reference:app}])
+    await assertQueuedGate('DDQ')
     await db.exec("RESET ROLE; SAVEPOINT changed; UPDATE tenant_counterparty_relations SET mandate_roles=ARRAY['energy_service_company']")
     await expect(scope()).rejects.toThrow('ediel_scoped_capability_evidence_required')
     await db.exec('ROLLBACK TO SAVEPOINT changed')
