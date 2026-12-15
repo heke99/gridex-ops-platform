@@ -23,3 +23,13 @@ export function productionTransportMode(companyId: string, rows: readonly Record
   }
   return owned ? 'company_specific_mailbox' : 'missing'
 }
+
+/** Older production profiles can lack explicit flags, never override a contradictory declaration. */
+export function activeProductionProfile(companyId: string, row: Record<string, unknown>) {
+  return row.company_id === companyId && row.environment === 'production' &&
+    row.is_active !== false && row.is_enabled === true &&
+    row.is_production_route !== false && row.is_test_route !== true &&
+    [row.environment_type, row.transport_environment, row.certificate_environment].every(
+      value => value == null || value === 'production',
+    )
+}

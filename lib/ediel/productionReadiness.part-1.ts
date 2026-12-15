@@ -270,7 +270,7 @@ export function productionMailboxForRoute(
   mailboxes: readonly MailboxRow[],
   actors: readonly ActorSettingRow[],
 ): MailboxRow | null {
-  if (route && (route.company_id !== company.id || route.environment !== "production"))
+  if (!route || route.company_id !== company.id || route.environment !== "production")
     return null;
   const eligible = mailboxes.filter((row) => productionMailboxOwner(company.id, row));
   const id = text(route?.mailbox_id);

@@ -1,4 +1,4 @@
-import { productionMailboxFilter, productionTransportMode } from "./productionMailboxScope";
+import { activeProductionProfile, productionMailboxFilter, productionTransportMode } from "./productionMailboxScope";
 import { supabaseService } from "@/lib/supabase/service";
 import { evaluateCustomerApplicationAutomationReadiness } from "@/lib/website/customerApplicationAutomationReadiness";
 import {
@@ -494,7 +494,7 @@ export async function getCompanyGoLiveSetupSummary(
       supabaseService
         .from("ediel_route_profiles")
         .select(
-          "id,company_id,environment,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at",
+          "id,company_id,environment,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,is_test_route,environment_type,certificate_environment,transport_environment,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at",
         )
         .eq("company_id", companyId)
         .eq("environment", "production")
@@ -548,9 +548,7 @@ export async function getCompanyGoLiveSetupSummary(
   );
   const actor = first(activeActors) ?? first(actors);
   const brp = brps.find((row) => boolish(row.is_default)) ?? first(brps);
-  const activeRoutes = routes.filter(
-    (row) => row.is_enabled !== false && row.is_active !== false,
-  );
+  const activeRoutes = routes.filter((row) => activeProductionProfile(companyId, row));
   const hasProdatRoute = activeRoutes.some((route) =>
     routeMatchesFamily(route, "PRODAT"),
   );

@@ -24,6 +24,7 @@ const box: MailboxRow = {
 }
 const shared: MailboxRow = { ...box, id: 'shared', company_id: null, is_shared_platform_mailbox: true }
 const profile: RouteProfileRow = {
+  is_enabled: true,
   id: 'route', company_id: owner, environment: 'production', is_active: true, message_family: 'PRODAT',
   receiver_source: 'selected_metering_point_grid_owner', mailbox_id: box.id, mailbox: box.mailbox_name,
 }
@@ -131,5 +132,32 @@ describe('Actor, family and recipient certificate on the production route', () =
       messageFamily: 'PRODAT', smtpTo: 'network@example.invalid',
     }))
     expect(result.passedChecks).toContainEqual(expect.objectContaining({ code: 'production_certificate_active' }))
+  })
+})
+
+describe('production route declarations', () => {
+  const fixed = { sender_ediel_id: '11000', receiver_source: 'fixed_counterparty', receiver_ediel_id: '22000',
+    receiver_certificate_id: 'recipient', receiver_email: 'recipient@example.invalid', encryption_mode: 'smime' }
+  it.each([
+    { is_test_route: true }, { is_production_route: false }, { environment_type: 'agt_test' },
+    { transport_environment: 'test' }, { certificate_environment: 'test' },
+  ])('rejects a contradictory profile before checking its certificate %j', async changes => {
+    db.recipient.mockResolvedValue({ id: 'recipient' })
+    const result = await readiness([box], { ...fixed, ...changes })
+    expect(result.summary.hasProductionProdatRoute).toBe(false)
+    expect(result.summary.productionMailboxId).toBeNull()
+    expect(db.recipient).not.toHaveBeenCalled()
+  })
+  it('does not treat an unknown receiver source as dynamic', async () => {
+    const result = await readiness([box], { receiver_source: 'manual_superadmin_only' })
+    expect(result.passedChecks.some(check => check.code === 'production_recipient_certificate_resolved_at_send')).toBe(false)
+  })
+  it('resolves a fixed registered address but never silently chooses between contradictory addresses', async () => {
+    db.recipient.mockResolvedValue({ id: 'recipient' })
+    await readiness([box], fixed)
+    expect(db.recipient).toHaveBeenCalledWith(expect.objectContaining({ smtpTo: fixed.receiver_email }))
+    const result = await readiness([box], { ...fixed, smtp_to: 'different@example.invalid' })
+    expect(db.recipient).not.toHaveBeenCalled()
+    expect(result.blockingIssues).toContainEqual(expect.objectContaining({ code: 'production_recipient_certificate_missing' }))
   })
 })

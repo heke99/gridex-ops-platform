@@ -95,16 +95,16 @@ function selectedMessageFamilies(formData: FormData): MessageFamily[] {
   );
 }
 
-async function getSupplierProductionMailbox(companyId: string): Promise<string | null> {
+async function getProductionSettings(companyId: string) {
   const { data, error } = await supabaseService
     .from("companies")
-    .select("id,production_mailbox")
+    .select("id,production_mailbox,ediel_primary_production_route_profile_id")
     .eq("id", companyId)
     .maybeSingle();
 
   if (error) throw error;
   if (!data || data.id !== companyId) throw new Error("Bolaget hittades inte eller är inte åtkomligt.");
-  return data.production_mailbox?.trim() || null;
+  return { supplierMailbox: data.production_mailbox?.trim() || null, primaryId: data.ediel_primary_production_route_profile_id };
 }
 
 async function getProductionActorSetting(companyId: string): Promise<{
@@ -133,8 +133,15 @@ async function getProductionActorSetting(companyId: string): Promise<{
     .trim()
     .toUpperCase();
   if (!row || !edielId) return null;
-  const actorRole = String(row.actor_role ?? row.role ?? "").trim();
-  if (!actorRole) throw new Error("Production-aktörens roll saknas och kan inte antas.");
+  // Match canonical_save_ediel_actor_profile before any mutation.
+  const storedRole = String(row.role ?? "").trim().toLowerCase();
+  const declaredRole = String(row.actor_role ?? "").trim().toLowerCase();
+  const actorRole = storedRole || declaredRole;
+  if ((row.role != null && (!storedRole || (declaredRole && storedRole !== declaredRole))) ||
+      !["supplier", "electricity_supplier", "grid_owner", "energy_service_company",
+        "balance_responsible_party", "brp", "system_supplier", "metering_point_operator",
+        "metering_data_responsible"].includes(actorRole))
+    throw new Error("Aktörens produktionsroll saknas, är motstridig eller kan inte sparas.");
 
   return {
     edielId,
@@ -226,19 +233,19 @@ function routeMatchesFamily(
   );
 }
 
-async function deactivateExistingProductionFamily(
+async function planWizardReplacement(
   companyId: string,
-  family: MessageFamily,
-  actorUserId: string,
+  families: MessageFamily[],
+  actorSettingId: string,
+  primaryId: string | null,
 ) {
   const { data, error, count } = await supabaseService
     .from("ediel_route_profiles")
     .select(
-      "id,communication_route_id,message_family,application_reference,metadata,production_mode",
+      "id,actor_setting_id,environment,communication_route_id,message_family,application_reference,metadata,production_mode",
       { count: "exact" },
     )
-    .eq("company_id", companyId)
-    .eq("environment", "production");
+    .eq("company_id", companyId);
 
   if (error) throw error;
   if (!Array.isArray(data) || count !== data.length)
@@ -247,8 +254,9 @@ async function deactivateExistingProductionFamily(
   // The wizard owns its shadow templates only, never live or registry routes.
   const existing = rows.filter((row) => {
     const metadata = row.metadata as Record<string, unknown> | null;
-    return row.production_mode === "shadow" && metadata?.source === "platform_go_live_route_wizard" &&
-      metadata.platform_actor_route_id == null && routeMatchesFamily(row, family);
+    return row.environment === "production" && row.actor_setting_id === actorSettingId &&
+      row.production_mode === "shadow" && metadata?.source === "platform_go_live_route_wizard" &&
+      metadata.platform_actor_route_id == null && families.some(family => routeMatchesFamily(row, family));
   });
   const profileIds = existing
     .map((row) => String(row.id ?? "").trim())
@@ -260,6 +268,33 @@ async function deactivateExistingProductionFamily(
     .map((row) => String(row.communication_route_id ?? "").trim())
     .filter(Boolean)));
 
+  // The route resolver treats multiple active generic routes in the same scope
+  // as ambiguous. Check every requested family before touching the first one.
+  const scopes = families.map(family => FAMILY_CONFIG[family].routeScope);
+  const routes = await supabaseService.from("communication_routes")
+    .select("id,route_scope,target_system,auth_config", { count: "exact" })
+    .eq("company_id", companyId).eq("is_active", true).is("grid_owner_id", null)
+    .in("route_scope", scopes);
+  if (routes.error) throw routes.error;
+  if (!routes.data || routes.count !== routes.data.length || routes.data.some(row =>
+    !routeIds.includes(row.id) || row.target_system !== "production_ediel" ||
+    (row.auth_config as Record<string, unknown> | null)?.platform_actor_route_id != null
+  )) throw new Error("En befintlig rutt måste granskas före ändringen.");
+  const previous = existing.find(row => row.id === primaryId);
+  const primaryFamilies = previous ? families.filter(family => routeMatchesFamily(previous, family)) : [];
+  if (previous && primaryFamilies.length !== 1)
+    throw new Error("Primärruttens meddelandefamilj är tvetydig.");
+  return {
+    profileIds, routeIds, scopes,
+    replacePrimary: !primaryId || !!previous,
+    preferredFamily: primaryFamilies[0] ?? "PRODAT",
+  };
+}
+
+async function applyWizardReplacement(
+  companyId: string, actorUserId: string, actorSettingId: string,
+  { profileIds, routeIds, scopes }: Awaited<ReturnType<typeof planWizardReplacement>>,
+) {
   if (profileIds.length > 0) {
     const { error: updateError, count: updatedCount } = await supabaseService
       .from("ediel_route_profiles")
@@ -272,6 +307,7 @@ async function deactivateExistingProductionFamily(
       }, { count: "exact" })
       .eq("company_id", companyId)
       .eq("environment", "production")
+      .eq("actor_setting_id", actorSettingId)
       .eq("production_mode", "shadow")
       .eq("metadata->>source", "platform_go_live_route_wizard")
       .is("metadata->>platform_actor_route_id", null)
@@ -290,7 +326,9 @@ async function deactivateExistingProductionFamily(
       })
       .eq("company_id", companyId)
       .eq("target_system", "production_ediel")
+      .is("auth_config->>platform_actor_route_id", null)
       .is("grid_owner_id", null)
+      .in("route_scope", scopes)
       .in("id", routeIds);
     if (updateError) throw updateError;
   }
@@ -376,7 +414,7 @@ export async function createProductionRouteFromWizardAction(
   let outcome: { status: "created" | "blocked" | "failed"; message: string } | null = null;
 
   try {
-    const supplierMailbox = await getSupplierProductionMailbox(companyId);
+    const { supplierMailbox, primaryId } = await getProductionSettings(companyId);
 
     const selectedFamilies = selectedMessageFamilies(formData);
     if (selectedFamilies.length === 0) {
@@ -418,6 +456,7 @@ export async function createProductionRouteFromWizardAction(
             profileId: string;
           }> = [];
 
+          let replacement: Awaited<ReturnType<typeof planWizardReplacement>> | null = null;
           for (const family of selectedFamilies) {
             const config = FAMILY_CONFIG[family];
             const receiverSource = config.receiverSource;
@@ -469,7 +508,10 @@ export async function createProductionRouteFromWizardAction(
               break;
             }
 
-            await deactivateExistingProductionFamily(companyId, family, admin.userId);
+            if (!replacement) {
+              replacement = await planWizardReplacement(companyId, selectedFamilies, actorSetting.actorSettingId, primaryId);
+              await applyWizardReplacement(companyId, admin.userId, actorSetting.actorSettingId, replacement);
+            }
 
             const { data: route, error: routeError } = await supabaseService
               .from("communication_routes")
@@ -559,15 +601,9 @@ export async function createProductionRouteFromWizardAction(
           }
 
           if (!outcome) {
-            const primaryProfileId =
-              created.find((item) => item.family === "PRODAT")?.profileId ??
-              created[0]?.profileId ??
-              null;
-
-            const primaryFamily =
-              created.find((item) => item.family === "PRODAT")?.family ??
-              created[0]?.family ??
-              "PRODAT";
+            const primary = created.find(item => item.family === replacement?.preferredFamily) ?? created[0];
+            const primaryProfileId = primary.profileId;
+            const primaryFamily = primary.family;
             const { error: updateError } = await supabaseService.rpc(
               "canonical_save_ediel_actor_profile",
               {
@@ -578,9 +614,11 @@ export async function createProductionRouteFromWizardAction(
                   production_ediel_id: senderEdielId,
                   production_sender_sub_address: senderSubAddress,
                   production_mailbox: targetEmail,
-                  production_application_reference: FAMILY_CONFIG[primaryFamily].applicationReference,
-                  production_counterparty_ediel_id: null,
-                  production_primary_route_id: primaryProfileId,
+                  ...(replacement?.replacePrimary ? {
+                    production_application_reference: FAMILY_CONFIG[primaryFamily].applicationReference,
+                    production_counterparty_ediel_id: null,
+                    production_primary_route_id: primaryProfileId,
+                  } : {}),
                   actor_user_id: admin.userId,
                   idempotency_key: `route-wizard-profile:${companyId}:${crypto.randomUUID()}`,
                 },

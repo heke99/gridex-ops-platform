@@ -11,7 +11,8 @@ import { readEdielRuleEditionReadiness } from "@/lib/ediel/ruleEditionReadiness"
 
 
 import type { ActorSettingRow, BrpSettingRow, ProductionReadinessIssue, ProductionReadinessResult, RouteProfileRow, SendLockRow } from './productionReadiness.part-1'
-import { addIssue, bool, deriveProductionReadinessStatus, getCompany, getLatestGoLiveEvents, getLatestMessage, isActiveCompanyStatus, isDynamicReceiverRoute, isEnabled, isFixedReceiverRoute, isKnownTestEdielId, pickPrimary, productionMailboxForRoute, readProductionMailboxes, routeMatchesMessageFamily, safeCount, safeSelect, text, upper } from './productionReadiness.part-1'
+import { activeProductionProfile } from "./productionMailboxScope"
+import { DYNAMIC_RECEIVER_SOURCES, addIssue, bool, deriveProductionReadinessStatus, getCompany, getLatestGoLiveEvents, getLatestMessage, isActiveCompanyStatus, isDynamicReceiverRoute, isEnabled, isFixedReceiverRoute, isKnownTestEdielId, pickPrimary, productionMailboxForRoute, readProductionMailboxes, routeMatchesMessageFamily, safeCount, safeSelect, text, upper } from './productionReadiness.part-1'
 
 /** Aggregate operations dashboard only. Sending authority is the independently
  * versioned tenant/actor/role/capability evidence in scopedCapabilityReadiness. */
@@ -173,7 +174,7 @@ export async function getCompanyProductionReadiness(
     text(company.ediel_primary_test_route_profile_id),
   );
   const activeProductionRoutes = routes.filter(
-    (row) => row.environment === "production" && isEnabled(row),
+    (row) => activeProductionProfile(companyId, row),
   );
   const productionProdatRoute = pickPrimary(
     activeProductionRoutes.filter((row) =>
@@ -381,22 +382,35 @@ export async function getCompanyProductionReadiness(
 
   const prodatEncryptionMode = text(productionProdatRoute?.encryption_mode) ?? text(productionRoute?.encryption_mode);
   const prodatHasDynamicReceiver =
-    text(productionProdatRoute?.receiver_source) !== "fixed_counterparty" &&
+    DYNAMIC_RECEIVER_SOURCES.has(text(productionProdatRoute?.receiver_source) ?? "") &&
     !text(productionProdatRoute?.receiver_ediel_id);
   const prodatReceiverCertificateId =
     text(productionProdatRoute?.receiver_certificate_id) ?? text(productionProdatRoute?.certificate_id);
   const receiverId = text(productionProdatRoute?.receiver_ediel_id);
   const senderId = text(productionProdatRoute?.own_ediel_id) ?? text(productionProdatRoute?.sender_ediel_id);
+  const fixedRecipient = productionProdatRoute && text(productionProdatRoute.receiver_source) === "fixed_counterparty";
+  const routeId = text(productionProdatRoute?.communication_route_id);
+  const channel = fixedRecipient && routeId
+    ? await supabaseService.from("communication_routes")
+        .select("id,company_id,environment_type,is_active,target_email")
+        .eq("company_id", companyId).eq("id", routeId).eq("environment_type", "production").eq("is_active", true)
+        .maybeSingle()
+    : null;
+  const addresses = new Set([productionProdatRoute?.smtp_to, productionProdatRoute?.receiver_email,
+    channel?.data?.target_email].map(value => text(value)?.toLowerCase()).filter(Boolean));
+  const recipientAddress = addresses.size === 1 && (!channel || (!channel.error && channel.data?.id === routeId &&
+    channel.data.company_id === companyId && channel.data.environment_type === "production" && channel.data.is_active === true))
+    ? [...addresses][0] : null;
   // A mailbox certificate is for the local endpoint. Only the outbound
   // verifier can establish trust in a fixed counterparty's certificate.
-  const verifiedRecipient = productionProdatRoute && productionMailbox && !prodatHasDynamicReceiver &&
+  const verifiedRecipient = productionProdatRoute && productionMailbox && fixedRecipient && recipientAddress &&
     prodatReceiverCertificateId && receiverId && senderId && prodatEncryptionMode === "smime"
     ? await resolveOutboundRecipientCertificate({
         companyId, certificateId: prodatReceiverCertificateId, routeProfileId: productionProdatRoute.id,
         receiverEdielId: receiverId, ownEdielId: senderId, receiverSubaddress: routeReceiverSubaddress(productionProdatRoute),
         environment: "production", certificateEnvironment: "production", messageFamily: "PRODAT",
         businessCode: text(productionProdatRoute.business_code) ?? text(productionProdatRoute.message_code),
-        smtpTo: text(productionProdatRoute.smtp_to),
+        smtpTo: recipientAddress,
       }).catch(() => null)
     : null;
 

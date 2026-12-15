@@ -14,7 +14,7 @@ import { createProductionRouteFromWizardAction } from '@/app/admin/platform/go-l
 
 type Row = Record<string, unknown>
 type Scenario = {
-  rows: Row[]; address?: string; actorAddress?: string; role?: string
+  rows: Row[]; address?: string; actorAddress?: string; role?: string; storedRole?: string; primary?: string; routes?: Row[]
   truncate?: boolean; incomplete?: boolean; unfiltered?: boolean; profiles?: Row[]; profileCount?: number; updatedCount?: number
 }
 const companyId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
@@ -36,10 +36,14 @@ function arrange(input: Scenario) {
     const prefer = new Headers(init.headers).get('prefer')
     calls.push({ table, method, query, body, prefer })
     if (method === 'GET') {
-      if (table === 'companies') return Response.json([{ id: companyId, production_mailbox: input.address ?? null }])
+      if (table === 'companies') return Response.json([{ id: companyId, production_mailbox: input.address ?? null, ediel_primary_production_route_profile_id: input.primary ?? null }])
       if (table === 'ediel_actor_settings') return Response.json([{
-        id: 'actor', ediel_id: 'SYNTH', actor_role: input.role ?? 'supplier', mailbox: input.actorAddress ?? null,
+        id: 'actor', ediel_id: 'SYNTH', role: input.storedRole ?? null, actor_role: input.role ?? 'supplier', mailbox: input.actorAddress ?? null,
       }])
+      if (table === 'communication_routes') {
+        const rows = input.routes ?? []
+        return Response.json(rows, { headers: { 'content-range': '*/' + rows.length } })
+      }
       if (table === 'ediel_route_profiles') {
         const rows = input.profiles ?? []
         const headers = new Headers()
@@ -148,14 +152,15 @@ describe('Production route wizard replacement', () => {
 
   it('only replaces shadow profiles belonging to this wizard and tenant', async () => {
     const profile = {
-      id: 'wizard', communication_route_id: 'wizard-route', message_family: 'PRODAT',
+      id: 'wizard', actor_setting_id: 'actor', environment: 'production', communication_route_id: 'wizard-route', message_family: 'PRODAT',
       production_mode: 'shadow', metadata: { source: 'platform_go_live_route_wizard' },
     }
     const { calls, form } = arrange({ rows: [own], profiles: [
       profile,
+      { ...profile, id: 'old-actor', actor_setting_id: 'retired', communication_route_id: 'old-route' },
       { ...profile, id: 'live', communication_route_id: 'live-route', production_mode: 'live' },
       { ...profile, id: 'registry', communication_route_id: 'registry-route', metadata: { platform_actor_route_id: 'existing' } },
-      { ...profile, id: 'other', communication_route_id: 'shared-route', metadata: {} },
+      { ...profile, id: 'other', environment: 'test', communication_route_id: 'shared-route', metadata: {} },
       { ...profile, id: 'reused', communication_route_id: 'shared-route' },
     ] })
     await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=created')
@@ -166,6 +171,7 @@ describe('Production route wizard replacement', () => {
     expect(update.query.get('id')).toBe('in.(wizard,reused)')
     expect(update.query.get('environment')).toBe('eq.production')
     expect(update.query.get('production_mode')).toBe('eq.shadow')
+    expect(update.query.get('actor_setting_id')).toBe('eq.actor')
     expect(update.query.get('company_id')).toBe('eq.' + companyId)
     const route = patches.find(call => call.table === 'communication_routes')!
     expect(route.query.get('company_id')).toBe('eq.' + companyId)
@@ -179,14 +185,58 @@ describe('Production route wizard replacement', () => {
   ])('stops before changing communication routes on $name', async scenario => {
     const { calls, form } = arrange({
       ...scenario, rows: [own], profiles: [{
-        id: 'wizard', communication_route_id: 'wizard-route', message_family: 'PRODAT',
+        id: 'wizard', actor_setting_id: 'actor', environment: 'production', communication_route_id: 'wizard-route', message_family: 'PRODAT',
         production_mode: 'shadow', metadata: { source: 'platform_go_live_route_wizard' },
       }],
     })
     await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=failed')
     expect(calls.filter(call => call.method === 'PATCH' && call.table === 'ediel_route_profiles')).toHaveLength(scenario.expectedUpdates)
-    expect(calls.some(call => call.table === 'communication_routes')).toBe(false)
+    expect(calls.some(call => call.table === 'communication_routes' && call.method !== 'GET')).toBe(false)
     expect(calls.some(call => call.table === 'canonical_save_ediel_actor_profile')).toBe(false)
     expect(io.revalidate).not.toHaveBeenCalled()
+  })
+})
+
+describe('route wizard checks across every requested family', () => {
+  it.each([
+    { name: 'unsupported role', role: 'esco' },
+    { name: 'conflicting actor roles', role: 'supplier', storedRole: 'energy_service_company' },
+    { name: 'active generic route for the second family', routes: [
+      { id: 'existing', route_scope: 'meter_values', target_system: 'production_ediel', is_active: true, grid_owner_id: null },
+    ] },
+  ])('does not change any route with $name', async scenario => {
+    const { calls, form } = arrange({ ...scenario, rows: [own] })
+    await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow(/status=(blocked|failed)/)
+    expect(calls.filter(call => call.method !== 'GET' && call.table !== 'production_route_wizard_runs')).toEqual([])
+  })
+
+  it('keeps an existing PRODAT primary when adding a UTILTS template', async () => {
+    const { calls, form } = arrange({ rows: [own], primary: 'live-prodat',
+      profiles: [{ id: 'live-prodat', message_family: 'PRODAT', environment: 'production', production_mode: 'live' }] })
+    form.set('message_family', 'UTILTS')
+    await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=created')
+    expect(calls.filter(c => c.table === 'ediel_route_profiles' && c.method === 'POST')).toHaveLength(1)
+    const rpc = calls.find(c => c.table === 'canonical_save_ediel_actor_profile')
+    expect(rpc).toBeDefined()
+    if (rpc) {
+      expect(rpc.body.p_command).not.toHaveProperty('production_primary_route_id')
+      expect(rpc.body.p_command).not.toHaveProperty('production_application_reference')
+      expect(rpc.body.p_command).not.toHaveProperty('production_counterparty_ediel_id')
+    }
+  })
+})
+
+describe('replacement of the current primary template', () => {
+  it('retains the UTILTS primary family when refreshing both templates', async () => {
+    const { calls, form } = arrange({
+      rows: [own], primary: 'previous', profiles: [{
+        id: 'previous', actor_setting_id: 'actor', environment: 'production',
+        message_family: 'UTILTS', production_mode: 'shadow',
+        metadata: { source: 'platform_go_live_route_wizard' },
+      }],
+    })
+    await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=created')
+    expect(calls.find(c => c.table === 'canonical_save_ediel_actor_profile')?.body.p_command)
+      .toMatchObject({ production_application_reference: 'UTILTS', production_primary_route_id: 'new-ediel_route_profiles' })
   })
 })
