@@ -16,7 +16,16 @@ export type SmtpFromDecision = {
   source: 'message_mailbox' | 'company_mailbox' | 'shared_mailbox' | 'configured_default'
 }
 
-type MailboxRow = { company_id: string | null; email_address: string | null }
+type MailboxRow = {
+  company_id: string | null
+  email_address: string | null
+  is_shared_platform_mailbox?: boolean | null
+}
+
+function eligibleMailbox(row: MailboxRow, companyId: string | null | undefined): boolean {
+  return Boolean(companyId) && (row.company_id === companyId ||
+    (row.company_id === null && row.is_shared_platform_mailbox === true))
+}
 
 function normalized(value: string | null | undefined): string | null {
   const trimmed = typeof value === 'string' ? value.trim().toLowerCase() : ''
@@ -26,7 +35,7 @@ function normalized(value: string | null | undefined): string | null {
 /** Pure decision over the already tenant-scoped mailbox rows. */
 export function chooseEdielSmtpFrom(message: SmtpFromMessage, mailboxes: readonly MailboxRow[], configuredFrom: string): SmtpFromDecision {
   const owned = mailboxes.filter(row => normalized(row.email_address) &&
-    (row.company_id === null || (Boolean(message.company_id) && row.company_id === message.company_id)))
+    eligibleMailbox(row, message.company_id))
   const wanted = normalized(message.sender_email)
   if (wanted) {
     const hit = owned.find(row => normalized(row.email_address) === wanted)
@@ -70,7 +79,7 @@ export async function resolveBoundAckSmtpFrom(
     .or(`company_id.eq.${message.company_id},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`)
   const row = data?.[0]
   if (error || data?.length !== 1 || !row || row.email_address?.toLowerCase() !== original
-    || !(row.company_id === message.company_id || (row.company_id === null && row.is_shared_platform_mailbox === true))) {
+    || !eligibleMailbox(row, message.company_id)) {
     throw new Error(scopeError)
   }
   return { from: original, source: 'message_mailbox' }
@@ -81,10 +90,10 @@ export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredF
     return { from: configuredFrom, source: 'configured_default' }
   }
   const { data, error } = await supabaseService.from('ediel_mailboxes')
-    .select('company_id,email_address')
+    .select('company_id,email_address,is_shared_platform_mailbox')
     .eq('environment', message.environment)
     .eq('is_active', true)
-    .or(`company_id.eq.${message.company_id},company_id.is.null`)
+    .or(`company_id.eq.${message.company_id},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`)
   if (error) throw error
   return restrictSmtpFromToAuthenticatedSender(chooseEdielSmtpFrom(message, (data ?? []) as MailboxRow[], configuredFrom), configuredFrom, authenticatedSender)
 }

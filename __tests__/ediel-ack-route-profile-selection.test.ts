@@ -265,8 +265,13 @@ describe('bound ACK SMTP From is the original receiving address',()=>{
     await expect(resolveTransportSmtpFrom({...queued(),sender_email:email,mailbox:'logical-A'},{from:address,user:email}))
       .resolves.toEqual({from:email,source:'message_mailbox'})
   })
-  it('preserves ordinary sender selection without the strict ACK predicate',async()=>{
+  it('keeps the configured ordinary fallback separate from unowned registrations',async()=>{
     io.mailboxes=[{...registered,company_id:null}]
+    await expect(resolveTransportSmtpFrom({...queued('PRODAT',app,'Z03'),sender_email:address},{from:other,user:address}))
+      .resolves.toEqual({from:other,source:'configured_default'})
+  })
+  it('preserves ordinary sender selection with an explicitly shared registration',async()=>{
+    io.mailboxes=[{...registered,company_id:null,is_shared_platform_mailbox:true}]
     await expect(resolveTransportSmtpFrom({...queued('PRODAT',app,'Z03'),sender_email:address},smtp))
       .resolves.toEqual({from:address,source:'message_mailbox'})
   })
