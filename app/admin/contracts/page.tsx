@@ -272,9 +272,9 @@ async function TenantCustomerContracts({
         .order("id", { ascending: false })
         .range(offset, offset + TENANT_CONTRACT_PAGE_SIZE - 1),
       // updateTenantContractChannelAction requires a pricing/contract manager role and the exact channel permission.
-      hasContractChannelRole ? canPresentAdminAction(["contracts.pause"], { companyId }) : false,
-      hasContractChannelRole ? canPresentOperationalAction(["contracts.publish.internal"], companyId) : false,
-      hasContractChannelRole ? canPresentOperationalAction(["contracts.publish.website"], companyId) : false,
+      hasContractChannelRole ? canPresentAdminAction(["contracts.pause"]) : false,
+      hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.publish.internal", "pricing.publish"] }, companyId) : false,
+      hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.publish.website", "pricing.publish"] }, companyId) : false,
     ]);
   if (contractResult.error) throw contractResult.error;
   const contracts = (contractResult.data ?? []) as CustomerContractRow[];

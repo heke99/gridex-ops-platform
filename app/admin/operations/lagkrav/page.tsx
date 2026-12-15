@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
-import { CUSTOMER_DETAIL_PAGE_READ, hasPermissionRequirement } from '@/lib/admin/accessModel'
+import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { GRID_TERMINATION_NOTICE_TASK_TYPE } from '@/lib/customer-contracts/terminationGridNotice'
@@ -30,7 +30,7 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
   const params = await searchParams
   // Both actions require masterdata.write; other roles follow the tasks read-only.
   const canWrite = await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE])
-  const canOpenCustomer = access.isPlatformAdmin || hasPermissionRequirement(access.permissions, CUSTOMER_DETAIL_PAGE_READ)
+  const canOpenCustomer = access.isPlatformAdmin || canOpenCustomerDetail(access.permissions)
   if (!access.companyId) {
     return <main className="p-6"><h1 className="text-xl font-semibold">Lagkrav mot kund och nät</h1><p>Välj ett bolag för att se och utföra uppgifterna.</p></main>
   }

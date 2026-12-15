@@ -23,12 +23,21 @@ function text(formData: FormData, key: string): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-/** Shows our own Swedish messages; guard denials and database errors get a plain explanation. */
+// Only messages written for this page (and the guards' own Swedish denials) are
+// shown as they are; everything else, including database errors, gets the fallback.
+const DISPLAYABLE_MESSAGES = new Set([
+  'Uppgiften saknas.',
+  'Uppgiften kan inte ändras i det här bolaget.',
+  'Ange kanal och kvittoreferens.',
+  'Uppgiften saknar kund.',
+  'Bolaget är pausat eller inte operativt. Ändringar är blockerade tills bolaget återaktiveras.',
+  'Du saknar aktiv ändringsbehörighet för valt bolag.',
+])
+
 function safeMessage(error: unknown, fallback: string): string {
-  if (!(error instanceof Error)) return fallback
+  if (!(error instanceof Error) || 'code' in error) return fallback
   if (error.message === 'Forbidden' || error.message === 'Unauthorized') return 'Du saknar behörighet att utföra åtgärden.'
-  if ('code' in error || !/[åäöÅÄÖ]|^[A-ZÅÄÖ][a-zåäö]+ [a-zåäö]/.test(error.message)) return fallback
-  return error.message
+  return DISPLAYABLE_MESSAGES.has(error.message) ? error.message : fallback
 }
 
 function done(status: 'ok' | 'error', message: string): never {

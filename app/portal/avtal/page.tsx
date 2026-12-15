@@ -1,3 +1,4 @@
+import { readPortalWithdrawalReceipt } from "@/lib/customer-legal/portalWithdrawal";
 import Link from "next/link";
 import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
 import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
@@ -42,29 +43,35 @@ function siteLabel(site: CustomerPortalSiteRow) {
     || site.site_name || site.facility_id || "Anläggning";
 }
 
-const WITHDRAWAL_RECEIPT = /^ANGER-[0-9A-F]{8}$/;
+type WithdrawalNotice = { tone: "success" | "warning" | "error"; message: string };
 
-/** G2-ANGERFUNKTION: the receipt the withdrawal action passes back, shown to the customer. */
-function withdrawalNotice(
+/**
+ * G2-ANGERFUNKTION: the outcome after the withdrawal action. A receipt is shown
+ * only when it is stored for this customer; the URL alone never proves one.
+ */
+async function withdrawalNotice(
+  context: Awaited<ReturnType<typeof getCustomerPortalContext>>,
   outcome: string | string[] | undefined,
   receipt: string | string[] | undefined,
-): { tone: "success" | "warning" | "error"; message: string } | null {
-  if (typeof outcome !== "string") return null;
-  const reference = typeof receipt === "string" && WITHDRAWAL_RECEIPT.test(receipt) ? receipt : null;
-  const receiptText = reference ? ` Ditt kvittonummer är ${reference}. Spara det om du behöver kontakta oss.` : "";
-  if (outcome === "mottagen") {
-    return { tone: "success", message: `Vi har tagit emot din begäran om att ångra avtalet.${receiptText}` };
-  }
-  if (outcome === "sen") {
-    return {
-      tone: "warning",
-      message: `Vi har tagit emot din begäran, men den kom in efter sista dagen för att ångra avtalet. Vi kontaktar dig om vad som gäller.${receiptText}`,
-    };
-  }
+): Promise<WithdrawalNotice | null> {
   if (outcome === "fel") {
     return { tone: "error", message: "Vi kunde inte registrera din begäran om att ångra avtalet. Försök igen eller kontakta kundtjänst." };
   }
-  return null;
+  if ((outcome !== "mottagen" && outcome !== "sen") || typeof receipt !== "string") return null;
+  let stored: Awaited<ReturnType<typeof readPortalWithdrawalReceipt>> = null;
+  try {
+    stored = await readPortalWithdrawalReceipt({ companyId: context.companyId, customerIds: context.customerIds, reference: receipt });
+  } catch {
+    return { tone: "warning", message: "Kvittot för din begäran kunde inte visas just nu. Kontakta kundtjänst om du är osäker på om begäran kom fram." };
+  }
+  if (!stored) return null;
+  const receiptText = ` Ditt kvittonummer är ${stored.reference}. Spara det om du behöver kontakta oss.`;
+  return stored.withinDeadline
+    ? { tone: "success", message: `Vi har tagit emot din begäran om att ångra avtalet.${receiptText}` }
+    : {
+        tone: "warning",
+        message: `Vi har tagit emot din begäran, men den kom in efter sista dagen för att ångra avtalet. Vi kontaktar dig om vad som gäller.${receiptText}`,
+      };
 }
 
 export default async function PortalContractsPage({
@@ -74,7 +81,7 @@ export default async function PortalContractsPage({
 } = {}) {
   const context = await getCustomerPortalContext();
   const { site_id: selection, cursor, anger, kvitto } = await searchParams ?? {};
-  const withdrawal = withdrawalNotice(anger, kvitto);
+  const withdrawal = await withdrawalNotice(context, anger, kvitto);
   const selectedSite = await getPortalSelectedSite(context, selection);
   const invalidSite = selection !== undefined && !selectedSite;
   let invalidCursor = cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > 1024);
