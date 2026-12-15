@@ -111,7 +111,13 @@ export function stripQuotedManualReplyHtml(html: string): { html: string; requir
 export function assessManualReply(text: string, subject?: string | null): ManualReplyAssessment | null {
   const body = authoredManualReply(text)
   const explicitAcceptance = /fullmakt\w*[^\n.!?]*(?:är godkänd|är accepterad)|(?:vi )?godkänner (?:er |din )?fullmakt/i.test(body)
-  const authored = [!explicitAcceptance ? subject : null, body].filter(Boolean).join('\n')
+  // IN.05. Only an explicit authored statement triggers this review. A
+  // counterparty report cannot itself revoke a mandate or establish a Z15.
+  const statement = body
+    .replace(/^hej[,!]?[ \t]*\n+/iu, '')
+    .replace(/\n+(?:mvh[.!]?|kontakta oss[.!])$/iu, '')
+  const declaration = /^fullmakten (?:är |har blivit )?(återkallad|ofullständig)[.!]?$/iu.exec(statement)
+  const authored = [!explicitAcceptance && !declaration ? subject : null, body].filter(Boolean).join('\n')
   if (!/fullmakt/i.test(authored)) return null
   const evidence: ManualReplyAssessment['evidence'] = []
   const add = (code: string, pattern: RegExp) => {
@@ -126,12 +132,6 @@ export function assessManualReply(text: string, subject?: string | null): Manual
   add('tenant_organization_number_missing', /[^\n.!?]*(?:(?:sakna[rs]|inte|ej)[^\n.!?]*organisationsnummer|organisationsnummer[^\n.!?]*(?:sakna[rs]|inte|ej))[^\n.!?]*/i)
   add('poa_verification_missing', /[^\n.!?]*(?:(?:sakna[rs]|inte|ej)[^\n.!?]*(?:verifikationsnummer|verikafikationsnummer|verifikat|transaktionsnummer)|(?:verifikationsnummer|verikafikationsnummer|verifikat|transaktionsnummer)[^\n.!?]*(?:sakna[rs]|inte|ej))[^\n.!?]*/i)
   add('recipient_correction_requested', /[^\n.!?]*(?:inte till (?:vår |er )?leverantörsbytesgrupp|(?:fel|rätt) (?:adress|mottagare)|till (?:ovan|denna|följande) adress[^\n.!?]*(?:sänd|skick))[^\n.!?]*/i)
-  // IN.05. Only an explicit authored statement triggers this review. A
-  // counterparty report cannot itself revoke a mandate or establish a Z15.
-  const statement = body
-    .replace(/^hej[,!]?[ \t]*\n+/iu, '')
-    .replace(/\n+(?:mvh[.!]?|kontakta oss[.!])$/iu, '')
-  const declaration = /^fullmakten (?:är |har blivit )?(återkallad|ofullständig)[.!]?$/iu.exec(statement)
   if (declaration) evidence.push({
     code: declaration[1].toLowerCase() === 'återkallad' ? 'poa_rejected' : 'poa_completion_required',
     excerpt: statement,

@@ -423,6 +423,13 @@ it.each([
   expect(assessManualReply(body, 'Fullmakten är återkallad.')).toBeNull()
 })
 
+it.each([
+  ['Fullmakten är ofullständig.', 'Fullmakten är inte godkänd', 'completion_requested', 'poa_completion_required'],
+  ['Fullmakten är återkallad.', 'Fullmakten saknar verifikatsnummer.', 'rejected', 'poa_rejected'],
+])('uses the new declaration over an older subject: %s', (body, subject, outcome, code) => {
+  expect(assessManualReply(body, subject)).toMatchObject({ outcome, evidence: [{ code, excerpt: body }] })
+})
+
 it('keeps only the declaration as evidence', () => {
   expect(assessManualReply('Hej,\nFullmakten är ofullständig.\nMvh')?.evidence).toEqual([
     { code: 'poa_completion_required', excerpt: 'Fullmakten är ofullständig.' },
