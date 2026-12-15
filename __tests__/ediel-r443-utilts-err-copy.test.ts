@@ -19,6 +19,7 @@ import { ACTOR_PROFILE_LIMIT } from '@/lib/ediel/core/marketRole'
 import { readPeriodicReasonAuthority } from '@/lib/ediel/utilts/periodicReasonAuthority'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { createUtiltsRuntimeAcks } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
+import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 
 const ports = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
@@ -608,7 +609,7 @@ for (const role of ['DDQ', 'DGI']) {
 
 it.each([
   ['CONTRL', false], ['CONTRL', true], ['APERAK', false], ['APERAK', true],
-] as const)('%s checks the registered recipient against a queued snapshot, agent=%s', async (family,agent) => {
+] as const)('%s queues once and checks the registered recipient, agent=%s', async (family,agent) => {
   const f = await errGateway(agent, undefined, 'inbound-only@example.invalid')
   const sourceMessage = f.source
   const draft = family === 'CONTRL' ? buildContrlDraft({sourceMessage})
@@ -624,12 +625,24 @@ it.each([
   })
   expect(route.receiverEmail).toBe('network@example.invalid')
   expect(route.routeRuntime?.route_profile_id).toBe(f.profileId)
-  // Model the saved queue row. No persistence or delivery is claimed here.
-  const queued = {...f.contrl,status:'queued',message_family:family,message_code:draft.messageCode,
+  // Simulate the saved ACK draft and database. Exercise the application outbox writer.
+  const queued = {...f.contrl,status:'draft',message_family:family,message_code:draft.messageCode,
     raw_payload:edielDraftWire(draft), application_reference:sourceMessage.application_reference,
     sender_ediel_id:draft.senderEdielId,receiver_ediel_id:draft.receiverEdielId,
     sender_email:draft.senderEmail,mailbox:route.mailbox,
     receiver_email:route.receiverEmail,communication_route_id:route.route.id,route_profile_id:f.profileId} as EdielMessageRow
+  Object.assign(f.contrl, queued)
+  const enqueue = () => createOutboxItem({
+    actorUserId:errActor, message:queued, sourceMessageId:sourceMessage.id,
+    status:'queued', queueOnlyIfInserted:true,
+  })
+  await enqueue()
+  expect(f.rows.ediel_outbox).toMatchObject([{
+    company_id:OWNER.company, environment:'test', ediel_message_id:queued.id,
+    source_message_id:sourceMessage.id, route_profile_id:f.profileId,
+    message_family:family, message_code:draft.messageCode, status:'queued',
+  }])
+  expect(f.rows.ediel_message_events).toHaveLength(1)
   const decision = await evaluateEdielRouteContract(queued)
   expect(decision,decision.blocker ?? undefined).toMatchObject({ok:true,receiverEmail:'network@example.invalid'})
   expect(await evaluateEdielRouteContract({...queued,sender_email:null,mailbox:null})).toMatchObject({
@@ -640,4 +653,10 @@ it.each([
   })
   f.rows.ediel_route_profiles[0].smtp_to = 'changed@example.invalid'
   expect(await evaluateEdielRouteContract(queued)).toMatchObject({ok:false,blocker:'ediel_ack_route_profile_scope_mismatch'})
+  // Simulate a completed transport before replay. No SMTP connection is made.
+  f.rows.ediel_outbox[0].status = 'sent'
+  const sent = structuredClone(f.rows.ediel_outbox)
+  await enqueue()
+  expect(f.rows.ediel_outbox).toEqual(sent)
+  expect(f.rows.ediel_message_events).toHaveLength(1)
 })
