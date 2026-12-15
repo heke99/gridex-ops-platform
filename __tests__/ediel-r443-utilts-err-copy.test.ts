@@ -172,7 +172,7 @@ const errReference = 'OWN-PERIOD'
 
 type DgiScope = 'object_not_assigned' | 'object_period_not_assigned' | 'assignment_pending_approval' | 'unavailable' | 'otherTenant'
 
-async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid', mode: 'ERR' | 'CONTRL' | 'APERAK' = 'ERR', scenario?: 'rejected' | 'subaddress') {
+async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid', mode: 'ERR' | 'CONTRL' | 'APERAK' = 'ERR', scenario?: 'rejected' | 'subaddress' | 'guide_rejected') {
   const syntax = mode === 'CONTRL'
   const positive = mode === 'APERAK'
   const tenant = { company_id: OWNER.company, environment: 'test' as const }
@@ -180,7 +180,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
   const technical = agent ? '82150' : '54321'
   const app = dgi ? '23-DGI-E66-T' : application
   const original = utiltsErrGatewayFixture({
-    company: OWNER.company, receiver: '54321', transactions: [{ reference: errReference, outcome: dgi || positive ? 'accepted' : 'processability_rejected' }],
+    company: OWNER.company, receiver: '54321', transactions: [{ reference: errReference, outcome: scenario === 'guide_rejected' ? scenario : dgi || positive ? 'accepted' : 'processability_rejected' }],
   })
   // Only interchange transport changes under delegation. NAD+MR remains legal.
   const source = {
@@ -347,7 +347,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
       p_sequence_field: syntax ? null : 'relatedTransactionReference', p_sequence_value: syntax ? null : errReference })
     if (name === 'ediel_read_outbound_ack_replay_v1' && !stored.length) return result(null)
     if (name !== 'ediel_create_outbound_ack_atomic_v1') throw Error('undeclared RPC ' + name)
-    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: mode !== 'ERR' && scenario !== 'rejected' ? 'positive' : 'negative' })
+    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: mode !== 'ERR' && scenario !== 'rejected' && scenario !== 'guide_rejected' ? 'positive' : 'negative' })
     if (syntax) expect(args.p_common_smtp).toEqual({from:mailbox,host:'smtp.example.invalid',port:587})
     const draft = args.p_draft as Row
     expect(draft).toMatchObject({ senderEdielId: technical, receiverEdielId: '91100', senderEmail: mailbox,
@@ -718,8 +718,9 @@ it.each([
     expect(calls).toContain('ediel_read_technical_syntax_ack_route_v1')
     expect(calls).not.toContain('gridex_require_utilts_positive_ack_authority_v1')
     expect(ack.raw_payload).toContain('+' + f.technical + ':ZZ+91100:ZZ+')
-    checkContrlFields(ack.raw_payload!,f.source.raw_payload!)
+    checkAckFields(ack.raw_payload!,f.source.raw_payload!)
   } else {
+    checkAckFields(ack.raw_payload!,f.source.raw_payload!,'positive')
     expect(calls).toContain('gridex_require_utilts_positive_ack_authority_v1')
   }
   expect(ack).toMatchObject({message_family:family,receiver_email:'network@example.invalid',
@@ -768,18 +769,23 @@ it.each(['transaction','source','company','environment','hash','unavailable'] as
   })
 
 // Swedish base profile, without bilateral error details.
-// Each entry corresponds to FK-CONTRL-<key> in the R44.3 field log.
-function checkContrlFields(raw:string, original:string, action:'1'|'4' = '1') {
+// R44.3 FK-CONTRL or FK-ENV plus the UTILTS APERAK field codes on pages 108–109.
+function checkAckFields(raw:string, original:string, action:'1'|'4'|'positive'|'negative' = '1') {
   const {segments,una} = tokenizeEdifact(raw)
-  expect(segments.map(s=>s.tag)).toEqual(['UNB','UNH','UCI','UNT','UNZ'])
-  const [unb,unh,uci,unt,unz] = segments
+  const aperak = action === 'positive' || action === 'negative'
+  const negative = action === 'negative'
+  expect(segments.map(s=>s.tag)).toEqual(aperak
+    ? ['UNB','UNH','BGM','DTM','DTM','DOC','NAD','NAD','NAD','ERC','FTX','RFF','RFF','UNT','UNZ']
+    : ['UNB','UNH','UCI','UNT','UNZ'])
+  const [unb,unh,uci] = segments
+  const [unt,unz] = segments.slice(-2)
   const source = tokenizeEdifact(original)
   const input = source.segments[0]
   expect(input.tag).toBe('UNB')
   const sender = segmentComposite(input,2,source.una)
   const receiver = segmentComposite(input,3,source.una)
   const fields: Record<string, [string | undefined, string | RegExp]> = {
-    'UNA':[raw.slice(0,9),"UNA:+.? '"],
+
     'UNB-S001-0001':[segmentComposite(unb,1,una)[0],'UNOC'],
     'UNB-S001-0002':[segmentComposite(unb,1,una)[1],'3'],
     'UNB-S002-0004':[segmentComposite(unb,2,una)[0],receiver[0]],
@@ -795,38 +801,76 @@ function checkContrlFields(raw:string, original:string, action:'1'|'4' = '1') {
     'UNB-S005-0025':[segmentComposite(unb,6,una)[1],''],
     'UNB-0026':[unb.elements[7],input.elements[7]],
     'UNB-0029':[unb.elements[8],''],
-    'UNB-0031':[unb.elements[9],''],
+    'UNB-0031':[unb.elements[9],aperak ? '1' : ''],
     'UNB-0032':[unb.elements[10],''],
     'UNB-0035':[unb.elements[11],'1'],
     'UNH-0062':[unh.elements[1],/\S/],
-    'UNH-S009-0065':[segmentComposite(unh,2,una)[0],'CONTRL'],
-    'UNH-S009-0052':[segmentComposite(unh,2,una)[1],'2'],
-    'UNH-S009-0054':[segmentComposite(unh,2,una)[2],'2'],
+    'UNH-S009-0065':[segmentComposite(unh,2,una)[0],aperak ? 'APERAK' : 'CONTRL'],
+    'UNH-S009-0052':[segmentComposite(unh,2,una)[1],aperak ? 'D' : '2'],
+    'UNH-S009-0054':[segmentComposite(unh,2,una)[2],aperak ? '04A' : '2'],
     'UNH-S009-0051':[segmentComposite(unh,2,una)[3],'UN'],
-    'UNH-S009-0057':[segmentComposite(unh,2,una)[4],'EDIEL2'],
+    'UNH-S009-0057':[segmentComposite(unh,2,una)[4],aperak ? 'E5SE5A' : 'EDIEL2'],
     'UNH-0068':[unh.elements[3],''],
     'UNH-S010-0070':[segmentComposite(unh,4,una)[0],''],
     'UNH-S010-0073':[segmentComposite(unh,4,una)[1],''],
-    'UCI-0020':[uci.elements[1],input.elements[5].slice(0,14)],
-    'UCI-S002-0004':[segmentComposite(uci,2,una)[0],sender[0]],
-    'UCI-S002-0007':[segmentComposite(uci,2,una)[1],sender[1]],
-    'UCI-S002-0008':[segmentComposite(uci,2,una)[2],sender[2] ?? ''],
-    'UCI-S003-0010':[segmentComposite(uci,3,una)[0],receiver[0]],
-    'UCI-S003-0007':[segmentComposite(uci,3,una)[1],receiver[1]],
-    'UCI-S003-0014':[segmentComposite(uci,3,una)[2],receiver[2] ?? ''],
-    'UCI-0083':[uci.elements[4],action],
-    'UCI-0085':[uci.elements[5],''],
-    'UCI-0013':[uci.elements[6],''],
-    'UCI-S011-0098':[segmentComposite(uci,7,una)[0],''],
-    'UCI-S011-0104':[segmentComposite(uci,7,una)[1],''],
     'UNT-0074':[unt.elements[1],String(segments.length-2)],
     'UNT-0062':[unt.elements[2],unh.elements[1]],
     'UNZ-0036':[unz.elements[1],'1'],
     'UNZ-0020':[unz.elements[2],unb.elements[5]],
   }
-  expect(Object.keys(fields)).toHaveLength(44)
+  if (aperak) {
+    expect(raw.slice(0,3)).toBe('UNA')
+    Array.from(":+.? '").forEach((character,index)=>{ fields['UNA-'+(index+1)] = [raw[index+3],character] })
+    expect(Object.keys(fields)).toHaveLength(37)
+    const [bgm,date,zone,doc,ms,mr,role,erc,ftx,dm,acw] = segments.slice(2)
+    const sourceBgm = source.segments.find(s=>s.tag==='BGM')!
+    expect([date,zone,ms,mr,ftx,dm,acw].map(s=>segmentComposite(s,1,una)[0]))
+      .toEqual(['137','735','MS','MR','AAO','DM','ACW'])
+    expect(bgm.elements[2]).not.toBe(sourceBgm.elements[2])
+    expect(segmentComposite(dm,1,una)[1]).not.toBe(bgm.elements[2])
+    const body: typeof fields = {
+      A311:[unb.elements[7],'23-DDQ-E66-T'],
+      A312:[segmentComposite(unh,2,una)[4],'E5SE5A'],
+      A202:[bgm.elements[1],negative ? '313' : '312'],
+      A203:[bgm.elements[2],/^\S{1,35}$/],
+      A204:[bgm.elements[3],'9'],
+      A205:[segmentComposite(date,1,una)[1],/^\d{12}$/],
+      A206:[segmentComposite(zone,1,una).join(':'),'735:+0100:406'],
+      A503:[doc.elements[1],sourceBgm.elements[1]],
+      A504:[doc.elements[2],sourceBgm.elements[2]],
+      A207:[ms.elements[2],'54321:SVK:260'],
+      A208:[mr.elements[2],'91100:SVK:260'],
+      A509:[role.elements[1],'DDQ'],
+      A902:[erc.elements[1],negative ? '42::260' : '100::260'],
+      A904:[ftx.elements[3],negative ? '209::260' : ''],
+      A905:[ftx.elements[4],negative ? 'INCORRECT DATA 260' : 'OK'],
+      A906:[segmentComposite(dm,1,una)[1],/^\S{1,70}$/],
+      A505:[segmentComposite(acw,1,una)[1],errReference],
+    }
+    expect(Object.keys(body)).toHaveLength(17)
+    Object.assign(fields,body)
+  } else {
+    const control: typeof fields = {
+      'UNA':[raw.slice(0,9),"UNA:+.? '"],
+      'UCI-0020':[uci.elements[1],input.elements[5].slice(0,14)],
+      'UCI-S002-0004':[segmentComposite(uci,2,una)[0],sender[0]],
+      'UCI-S002-0007':[segmentComposite(uci,2,una)[1],sender[1]],
+      'UCI-S002-0008':[segmentComposite(uci,2,una)[2],sender[2] ?? ''],
+      'UCI-S003-0010':[segmentComposite(uci,3,una)[0],receiver[0]],
+      'UCI-S003-0007':[segmentComposite(uci,3,una)[1],receiver[1]],
+      'UCI-S003-0014':[segmentComposite(uci,3,una)[2],receiver[2] ?? ''],
+      'UCI-0083':[uci.elements[4],action],
+      'UCI-0085':[uci.elements[5],''],
+      'UCI-0013':[uci.elements[6],''],
+      'UCI-S011-0098':[segmentComposite(uci,7,una)[0],''],
+      'UCI-S011-0104':[segmentComposite(uci,7,una)[1],''],
+    }
+    Object.assign(fields,control)
+    expect(Object.keys(fields)).toHaveLength(44)
+  }
   for (const [key,[value,expected]] of Object.entries(fields)) {
-    const field = expect(value ?? '', 'FK-CONTRL-' + key)
+    const prefix = aperak ? (key.startsWith('A') ? 'UTILTS APERAK ' : 'FK-ENV-') : 'FK-CONTRL-'
+    const field = expect(value ?? '', prefix + key)
     if (typeof expected === 'string') field.toBe(expected)
     else field.toMatch(expected)
   }
@@ -848,7 +892,7 @@ it.each([
   }
   const outcome = rejected ? 'negative' : 'positive'
   const ack = await createAckIfMissing({actorUserId:errActor,sourceMessage:f.source,ackFamily:'CONTRL',outcome})
-  checkContrlFields(ack.raw_payload!,f.source.raw_payload!,rejected ? '4' : '1')
+  checkAckFields(ack.raw_payload!,f.source.raw_payload!,rejected ? '4' : '1')
   expect(f.rows.ediel_outbox).toMatchObject([{ediel_message_id:ack.id,source_message_id:f.source.id,
     company_id:OWNER.company,message_family:'CONTRL',ack_outcome:outcome,status:'queued'}])
   expect(f.finalizations).toEqual([])
@@ -957,4 +1001,25 @@ it.each([['DDQ','Z03'],['DGI','Z13']] as const)('uses the AGT PRODAT certificate
   }
   runtime.target_system = 'other'
   expect(await evaluateEdielRouteContract(message)).toMatchObject(denied)
+})
+
+it.each([false,true])('queues a rejected DDQ APERAK once, agent=%s', async agent => {
+  const f = await errGateway(agent, undefined, 'inbound-only@example.invalid', 'APERAK','guide_rejected')
+  for (const profile of [f.rows.ediel_route_profiles[0], f.rows.ediel_route_runtime_v[0]]) {
+    Object.assign(profile,{message_family:'APERAK',business_code:'APERAK'})
+  }
+  const plan = f.runtime.ackPlan
+  const submit = () => createAckIfMissing({actorUserId:errActor, sourceMessage:f.source,
+    ackFamily:'APERAK', outcome:'negative', messageText:plan.reason, applicationErrors:plan.aperakApplicationErrors,
+    ackScope:'transaction', relatedTransactionReference:errReference})
+  const ack = await submit()
+  expect(plan.aperakApplicationErrors).toMatchObject([{ercCode:'42',fieldCode:'209',referenceNumber:errReference}])
+  expect(ports.rpc.mock.calls.map(([name])=>name)).not.toContain('gridex_require_utilts_positive_ack_authority_v1')
+  expect(ack).toMatchObject({ack_outcome:'negative',receiver_email:'network@example.invalid',related_message_id:f.source.id})
+  expect(f.rows.ediel_outbox).toMatchObject([{ediel_message_id:ack.id,status:'queued',company_id:OWNER.company}])
+  checkAckFields(ack.raw_payload!,f.source.raw_payload!,'negative')
+  const snapshot = structuredClone([f.rows.ediel_outbox,f.rows.ediel_message_events])
+  expect((await submit()).id).toBe(ack.id)
+  expect(f.stored).toHaveLength(1)
+  expect([f.rows.ediel_outbox,f.rows.ediel_message_events]).toEqual(snapshot)
 })
