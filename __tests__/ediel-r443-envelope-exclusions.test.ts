@@ -65,3 +65,25 @@ it.each(['1', '4'])('uses physical UNA, preserves spaces and distinguishes UCS f
   expect(guide(';;;* ').map(i => i.fieldPath)).toEqual(['UCI/S011/0104'])
   expect(guide(';!;;UNB;1*2').map(i => i.fieldPath)).toEqual(['UCI/0085', 'UCI/0013', 'UCI/S011/0098', 'UCI/S011/0104'])
 })
+
+it.each([contrl, 'UTILTS:D:02B:UN:E5SE5A', 'APERAK:D:04A:UN:E5SE5A', 'PRODAT:D:97A:UN:E2SE6A'])(
+  'a trailing S009 component does not disable X checks for %s', token => {
+    const ack = token === contrl
+    const original = encode(token, ack ? uci : 'BGM+X')
+    const mutated = original.replace(token + "'", token + ":+A'").replace(uci, uci + '+++:1')
+    const guide = validateEdifactHeaderGuide({ direction: 'outbound', rawPayload: mutated })
+    expect(guide.map(i => i.fieldPath)).toContain('UNH/0068')
+    if (ack) {
+      expect(guide.map(i => i.fieldPath)).toContain('UCI/S011/0104')
+      expect(() => encode(token + ':', uci + '+++:1')).toThrow('UCI/S011/0104')
+      expect(() => encode(token + ':', uci, true)).toThrow('UNB/0031')
+      const sourceMessage = energyHandoffMessage()
+      const result = validateAckPreflight({ sourceMessage, ackMessage: {
+        ...sourceMessage, id: 'ack', direction: 'outbound', message_family: 'CONTRL', related_message_id: sourceMessage.id,
+        parsed_payload: { ackOutcome: 'positive' }, raw_payload: mutated,
+      } })
+      expect(result.ok).toBe(false)
+      expect(result.issues.some(item => item.message.includes('UCI/S011/0104'))).toBe(true)
+    }
+  },
+)

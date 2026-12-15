@@ -25,7 +25,7 @@ export function outboundEnvelopeExclusions(raw: string): string[] {
     }
     if (segment.tag === 'UNH') {
       const components = parts(2)
-      type = components.length === 5 ? components.join(':') : ''
+      type = components.slice(0, 5).join(':')
       if (type !== contrl && !envelopeTypes.has(type)) continue
       hasEnvelope = true
       if (type === contrl) hasContrl = true
