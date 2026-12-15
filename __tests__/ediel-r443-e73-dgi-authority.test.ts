@@ -2,12 +2,15 @@ import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { renderProdat } from '@/lib/ediel/prodatEngine'
 import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
 
-async function wires(variant: 'V' | 'VH' = 'V'): Promise<{ e73: string; z14: string }> {
+// Pin only version selection. No registry RPCs from synthetic production envelopes.
+vi.mock('@/lib/ediel/core/versionRegistry', () => ({ resolveCanonicalOutboundVersion: async () => 'E5SE5A' }))
+type Environment = 'test' | 'production'
+async function wires(variant: 'V' | 'VH' = 'V', environment: Environment = 'test'): Promise<{ e73: string; z14: string }> {
   const requestId = id(1), suffix = requestId.replaceAll('-', '')
   const meterPointId = '735999260731000007', gridAreaId = 'TES', product = '8716867000030'
   const periodStart = '2026-11-01T00:00:00+01:00', periodEnd = '2026-11-02T00:00:00+01:00'
   const draft = await buildUtiltsOutboundDraft({
-    code: 'E73', environment: 'test', applicationReference: '23-DGI-E66-T',
+    code: 'E73', environment, applicationReference: '23-DGI-E66-T',
     senderEdielId: '12345', receiverEdielId: '54321', gridOwnerDataRequestId: requestId,
     externalReference: 'E73' + suffix, transactionReference: 'T73' + suffix,
     payload: {
@@ -39,7 +42,7 @@ async function wires(variant: 'V' | 'VH' = 'V'): Promise<{ e73: string; z14: str
   if (errors.length) throw new Error('Z14 test draft rejected by ' + errors.map(issue => issue.code).join(', '))
   const z14 = EdifactEnvelopeCodec.encode({
     sender: '54321', receiver: '12345', applicationReference, interchangeReference: 'SYN74',
-    environment: 'test', acknowledgementRequest: true,
+    environment, acknowledgementRequest: true,
     messages: [{ messageReference: '1', messageTypeToken, businessSegments: rendered.segments }],
   })
   return { e73: draft.rawPayload, z14 }
@@ -80,7 +83,7 @@ async function installWire(db: PGlite) {
 }
 import { PGlite } from '@electric-sql/pglite'
 import { readFileSync } from 'node:fs'
-import { afterAll, beforeAll, it, expect } from 'vitest'
+import { afterAll, beforeAll, it, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 
 const db=new PGlite()
@@ -105,6 +108,28 @@ const msg={...tenant,...subject,id:id(7),grid_owner_data_request_id:id(1),direct
  application_reference:'23-DGI-E66-T',communication_route_id:id(26),route_profile_id:id(27)}
 const candidate={...msg,parsed_payload:{requestedMessageCode:'E66',bilateralCapabilityId:id(9),bilateralCapabilityVerified:true,resolution:'15'}}
 const insert=async(name:string,row:unknown)=>db.query('INSERT INTO public.'+name+' SELECT * FROM jsonb_populate_record(null::public.'+name+',$1::jsonb)',[JSON.stringify(row)])
+function part(name: string, start: string, end: string) {
+  const script = sql(name)
+  const a = script.indexOf(start), b = script.indexOf(end, a)
+  if (a < 0 || b < 0) throw new Error('Missing source definition ' + name)
+  return script.slice(a, b + end.length)
+}
+async function installReadiness() {
+  await db.exec(`CREATE SCHEMA gridex_ediel_readiness;
+    CREATE SCHEMA extensions;
+    CREATE FUNCTION extensions.digest(bytea,text) RETURNS bytea LANGUAGE sql AS
+      $$ SELECT CASE WHEN $2='sha256' THEN sha256($1) END $$;
+    CREATE TABLE gridex_ediel_readiness.source_editions(source_version text,input_manifest jsonb,catalog jsonb,recorded_at timestamptz DEFAULT now());
+    CREATE TABLE tenant_actor_identifiers(company_id uuid,environment text,actor_id uuid,identifier_type text,
+      identifier_value text,valid_from timestamptz,valid_to timestamptz,is_verified boolean DEFAULT true);
+    CREATE TABLE tenant_actor_roles(company_id uuid,environment text,actor_id uuid,role_code text,valid_from timestamptz,valid_to timestamptz);`)
+  const predecessor = '20260930161907_ediel_readiness_current_source_scope'
+  await db.exec(part(predecessor, '-- BEGIN CANONICAL SOURCE PROJECTION', '-- END CANONICAL SOURCE PROJECTION'))
+  await db.exec(readFileSync('scripts/fixtures/ediel-ai-current-readiness-source-scope.sql', 'utf8'))
+  await db.exec('REVOKE ALL ON FUNCTION gridex_ediel_readiness.source_scope(public.ediel_messages) FROM PUBLIC,anon,authenticated,service_role')
+  await db.exec(part('20261001092522_ediel_ai_legal_technical_party_composition', 'DO $readiness$', 'END$readiness$;'))
+  await db.exec(sql('20261216000721_ediel_e73_readiness_scope'))
+}
 beforeAll(async()=>{
   await db.exec('CREATE ROLE service_role;CREATE ROLE anon;CREATE ROLE authenticated;'+tableNames.map(table).join('\n'))
   await db.exec("CREATE FUNCTION public.ediel_is_qualified_retention_transition_v1(ediel_messages,ediel_messages) RETURNS boolean LANGUAGE sql AS 'SELECT false';")
@@ -129,7 +154,7 @@ beforeAll(async()=>{
       $$SELECT jsonb_build_object('status',CASE WHEN authorized THEN 'authorized' ELSE 'held' END,
       'assignmentId',$2,'assignmentVersion',2,'providerCompanyId',$1,'customerId','${id(3)}',
       'providerActorId','${id(10)}','beneficiaryCompanyId','${id(11)}','dsoActorId','${id(12)}',
-      'mode',a.mode,'purpose','metering','environment','test') FROM public.decisions,public.ediel_service_assignments a WHERE a.id=$2$$;
+      'mode',a.mode,'purpose','metering','environment',a.environment) FROM public.decisions,public.ediel_service_assignments a WHERE a.id=$2$$;
     CREATE FUNCTION gridex_service_administration.permission_matches_assignment_v1(ediel_service_assignments,metering_permissions)
       RETURNS boolean LANGUAGE sql AS $$SELECT current_source FROM public.decisions$$;
     CREATE FUNCTION public.gridex_ediel_received_z14_reporting_source_basis_v1(uuid,uuid) RETURNS jsonb LANGUAGE sql AS
@@ -137,14 +162,17 @@ beforeAll(async()=>{
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO service_role;
   `)
   await db.exec(sql('20261216000720_ediel_e73_dgi_authority'))
+  await installReadiness()
   await db.exec(sql('20261216000722_ediel_e73_transport_expiry'))
 },60000)
 afterAll(async()=>{await db.close()})
 
 const point='735999260731000007',product='8716867000030'
 const periodStart='2026-10-31T23:00:00Z',periodEnd='2026-11-01T23:00:00Z'
-async function seed(variant:'V'|'VH'='V'){
-  const {e73,z14}=await wires(variant)
+async function seed(variant:'V'|'VH'='V',environment:Environment='test'){
+  const tenant={...common,environment}
+  const active={...tenant,is_enabled:true,valid_from:'2020-01-01T00:00:00Z'}
+  const {e73,z14}=await wires(variant,environment)
   const mode=variant==='V'?'S17':'S18'
   const sourceHash=createHash('sha256').update(z14).digest('hex')
   const originHash='a'.repeat(64),received='2026-10-25T01:00:00Z'
@@ -155,7 +183,7 @@ async function seed(variant:'V'|'VH'='V'){
   await insert('metering_points',{...subject,id:id(5),meter_point_id:point,normalized_metering_point_id:point,grid_area_code:'TES'})
   await insert('grid_owners',{...tenant,id:id(6),ediel_id:'54321',is_active:true,platform_market_actor_id:id(12)})
   await insert('ediel_certificates',{...tenant,id:id(28),status:'active',owner_ediel_id:'54321',valid_from:active.valid_from,valid_to:'2099-01-01T00:00:00Z'})
-  await insert('communication_routes',{...common,id:id(26),grid_owner_id:id(6),is_active:true,environment_type:'tgt_test',target_email:msg.receiver_email})
+  await insert('communication_routes',{...common,id:id(26),grid_owner_id:id(6),is_active:true,environment_type:environment==='production'?'production':'tgt_test',target_email:msg.receiver_email})
   await insert('ediel_route_profiles',{...active,id:id(27),communication_route_id:id(26),is_active:true,sender_ediel_id:'12345',
     receiver_ediel_id:'54321',receiver_email:msg.receiver_email,receiver_certificate_id:id(28)})
   await insert('tenant_bilateral_agreements',{...active,id:id(15),source_reference:'signed',capability_code:'utilts_e73',
@@ -182,10 +210,10 @@ async function seed(variant:'V'|'VH'='V'){
     acceptedObservedAt:received,sealedAt:received,originCreatedAt:received,evidenceReviewedAt:received,evidenceArchivedAt:received}
   const scope={lineIndex:0,objectId:point,identityAgency:'9',lineItemReference:'REQ74',reason:mode,
     customer:{id:'199001011234',qualifier:'SE2',agency:'260'}}
-  await db.query('UPDATE decisions SET proof=$1::jsonb',[JSON.stringify({status:'qualified',companyId:id(2),environment:'test',
+  await db.query('UPDATE decisions SET proof=$1::jsonb',[JSON.stringify({status:'qualified',companyId:id(2),environment,
     sourceMessageId:id(14),sourcePayloadHash:sourceHash,sourceReceivedAt:received,actorUserId:id(8),heldObjects:[],
     objects:[{scope,original,purpose:{kind:'present',code:'B72'},classification:'private',term:{kind:'bounded',endMinute:'202611020000'}}]})])
-  return {...msg,raw_payload:e73,parsed_payload:{...candidate.parsed_payload,measurementMethod:'Z04',readingFrequency:'D',
+  return {...msg,environment,raw_payload:e73,parsed_payload:{...candidate.parsed_payload,measurementMethod:'Z04',readingFrequency:'D',
     timeSeriesProduct:product,structuralSource:{kind:'z14',sourceMessageId:id(14),sourceHash,originMessageId:id(13),
     originHash,assignmentId:id(16),assignmentVersion:2,permissionId:id(19),grantId:id(17),scopeBasisVersion:1,lineIndex:0}}}
 }
@@ -250,8 +278,8 @@ it('preserves the DDQ path',()=>trial(async row=>{
     raw_payload:row.raw_payload.replace('DGI','DDQ').replace('NAD+DGI','NAD+DDQ').replace('E23::260','E88::260'),
     parsed_payload:candidate.parsed_payload})
 }))
-async function reviewedTransportMandate(){
-  await insert('tenant_counterparty_relations',{...active,id:id(30),relation_type:'ediel_transport_agent',counterparty_actor_id:id(31),
+async function reviewedTransportMandate(environment:Environment='test'){
+  await insert('tenant_counterparty_relations',{...active,environment,id:id(30),relation_type:'ediel_transport_agent',counterparty_actor_id:id(31),
     edi_agreement_reference:'signed',edi_agreement_signed_on:'2020-01-01',svk_approved_on:'2020-01-02',mandate_roles:['energy_service_company']})
   await insert('ediel_service_evidence',{...common,id:id(33),assignment_id:id(16),kind:'transport_mandate',
     transport_relation_id:id(30),transport_actor_id:id(31),status:'verified'})
@@ -356,3 +384,37 @@ for(const [field,from,to] of [
   expect(row.raw_payload).toContain(from)
   await expect(insert('ediel_messages',{...row,raw_payload:row.raw_payload.replace(from,to)})).rejects.toThrow(denied)
 }))
+
+it.each(['V','VH'] as const)('binds production-format E73 to the same AV07 mandate at readiness and queue %s', async variant => {
+  await db.exec('BEGIN')
+  try {
+    const row = await seed(variant,'production')
+    await reviewedTransportMandate('production')
+    await db.exec(`
+      SET LOCAL TIME ZONE 'Europe/Stockholm';
+      UPDATE tenant_message_capabilities SET environment='production';
+      INSERT INTO tenant_actor_identifiers VALUES ('${id(2)}','production','${id(10)}','EdielId','12345',now(),null,true);
+      INSERT INTO tenant_actor_roles VALUES
+        ('${id(2)}','production','${id(10)}','electricity_supplier',now(),null),
+        ('${id(2)}','production','${id(10)}','energy_service_company',now(),null);
+      INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to)
+        VALUES ('${id(32)}','${id(31)}','EdielId','11111',true,current_date-1,current_date),
+               ('${id(34)}','${id(31)}','EdielId','22222',true,current_date,null);
+      UPDATE ediel_route_profiles SET sender_ediel_id='22222';
+    `)
+    const delegated = {...row,sender_ediel_id:'22222',raw_payload:row.raw_payload.replace('12345:ZZ','22222:ZZ')}
+    const scope = await db.query('SELECT gridex_ediel_readiness.source_scope(jsonb_populate_record(null::ediel_messages,$1::jsonb)) AS proof',
+      [JSON.stringify(delegated)])
+    expect(scope.rows).toMatchObject([{proof:{actorId:id(10),actorRole:'energy_service_company',assignmentId:id(16),transportEdielId:'22222'}}])
+    await db.exec('SET LOCAL ROLE service_role')
+    await insert('ediel_messages',delegated)
+    const result = await db.query("UPDATE ediel_messages SET status='queued' WHERE message_code='E73' RETURNING id, sender_ediel_id")
+    expect(result.rows).toEqual([{id:id(7),sender_ediel_id:'22222'}])
+    await db.exec("RESET ROLE; UPDATE tenant_bilateral_agreements SET valid_to=now()")
+    await db.exec('SAVEPOINT expired')
+    await expect(db.query('SELECT gridex_ediel_readiness.source_scope(jsonb_populate_record(null::ediel_messages,$1::jsonb))',
+      [JSON.stringify(delegated)])).rejects.toThrow('ediel_scoped_capability_evidence_required')
+    await db.exec('ROLLBACK TO SAVEPOINT expired; SET LOCAL ROLE service_role')
+    await expect(db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")).rejects.toThrow(denied)
+  } finally { await db.exec('ROLLBACK') }
+})
