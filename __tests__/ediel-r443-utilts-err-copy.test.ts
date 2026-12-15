@@ -2,7 +2,7 @@ import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernelLegacy'
 import { expect, it, vi } from 'vitest'
 import { buildAperakDraft, buildContrlDraft, buildUtiltsErrDraft } from '@/lib/ediel/ack'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
-import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { validateCanonicalAckGuide } from '@/lib/ediel/rulebook/ackGuidePolicy'
 import { utiltsErrSourceCopyViolations } from '@/lib/ediel/utilts/errSourceCopy'
@@ -21,6 +21,8 @@ import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { createAckIfMissing, createUtiltsRuntimeAcks } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
+
+vi.mock('@/lib/ediel/mailReadiness',()=>({assertEdielSmtpReadiness:()=>({from:'gridex@example.invalid',host:'smtp.example.invalid',port:587})}))
 
 const ports = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: ports }))
@@ -169,7 +171,9 @@ const errReference = 'OWN-PERIOD'
 
 type DgiScope = 'object_not_assigned' | 'object_period_not_assigned' | 'assignment_pending_approval' | 'unavailable' | 'otherTenant'
 
-async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid', positive = false) {
+async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid', mode: 'ERR' | 'CONTRL' | 'APERAK' = 'ERR') {
+  const syntax = mode === 'CONTRL'
+  const positive = mode === 'APERAK'
   const tenant = { company_id: OWNER.company, environment: 'test' as const }
   const mailbox = 'gridex@example.invalid', destination = 'network@example.invalid'
   const technical = agent ? '82150' : '54321'
@@ -229,7 +233,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
     ...tenant, id: profileId, communication_route_id: routeId, is_active: true, is_enabled: true,
     message_family: 'UTILTS_ERR', business_code: 'ERR', application_reference: app,
     sender_ediel_id: technical, receiver_ediel_id: '91100', message_standard: 'edifact', payload_format: 'edifact',
-    smtp_from: mailbox, smtp_to: destination, mailbox,
+    smtp_from: mailbox, smtp_to: destination, smtp_host:'smtp.example.invalid', smtp_port:587, mailbox,
   }
   rows.ediel_route_profiles = [profile]
   rows.ediel_route_runtime_v = [{ ...profile, route_profile_id: profileId, target_email: destination, communication_route_active: true }]
@@ -239,7 +243,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
     ...tenant, id: ownerId(218), direction: 'outbound', message_standard: 'edifact', message_family: 'CONTRL',
     status: 'sent', related_message_id: source.id, raw_payload: edielDraftWire(buildContrlDraft({ sourceMessage: source })),
   }
-  rows.ediel_messages = [source, contrl]
+  rows.ediel_messages = syntax ? [source] : [source, contrl]
   rows.ediel_outbox = []
   rows.ediel_message_events = []
   const db = createFakeSupabase({ tables: rows })
@@ -270,6 +274,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
   const sourcePayloadHash = digest(source.raw_payload)
   const stored: EdielMessageRow[] = []
   const finalizations: string[] = []
+  ports.rpc.mockClear()
   ports.rpc.mockImplementation(async (name: string, args: Row) => {
     if (name === 'gridex_read_periodic_dgi_e66_reason_v1' && dgi) {
       expect(args).toEqual({ p_message_id: source.id, p_company_id: OWNER.company })
@@ -284,14 +289,35 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
     )
     if (name === 'gridex_read_outbound_acks_for_source_v2') {
       expect([positive ? 'APERAK' : 'UTILTS_ERR', 'CONTRL']).toContain(args.p_ack_family)
-      const originals = args.p_ack_family === 'CONTRL' ? [contrl] : stored
+      const originals = args.p_ack_family === 'CONTRL' && !syntax ? [contrl] : stored
       expect(args).toMatchObject({ p_source_message_id: source.id, p_actor_user_id: errActor, p_phase: 'prepare' })
       return result({ version: 2, executionActorUserId: errActor, executionPhase: 'prepare', sourceMessageId: source.id,
         sourcePayloadHash, companyId: OWNER.company, environment: 'test',
         originals: originals.map(message => ({ message, status: 'qualified', payloadHash: digest(String(message.raw_payload)) })) })
     }
     expect(args.p_company_id).toBe(OWNER.company)
+    if (syntax && (name === 'ediel_require_technical_syntax_ack_basis_v2' || name === 'ediel_read_technical_syntax_ack_route_v1')) {
+      expect(args.p_message_id ?? args.p_source_message_id).toBe(source.id)
+      const parsed = tokenizeEdifact(source.raw_payload)
+      const unb = parsed.segments.find(row => row.tag === 'UNB')!
+      const sender = segmentComposite(unb,2,parsed.una), receiver = segmentComposite(unb,3,parsed.una)
+      const base = {companyId:OWNER.company, environment:'test', sourceMessageId:source.id, sourceHash:sourcePayloadHash}
+      if (name === 'ediel_require_technical_syntax_ack_basis_v2') {
+        return result({...base, kind:'technical_syntax_ack', version:1, observedAt:source.message_received_at,
+          syntaxAssessmentId:ownerId(225), syntaxDecision:'accepted', transportActorId:agent ? ownerId(215) : OWNER.actor,
+          transportEdielId:receiver[0], originalUNB:{sender,receiver,interchangeReference:unb.elements[5],
+            uciReference:unb.elements[5].slice(0,14), applicationReference:unb.elements[7]??'', testIndicator:unb.elements[11]??''}})
+      }
+      expect(args).toMatchObject({p_actor_user_id:errActor,p_smtp_from:mailbox,p_smtp_host:'smtp.example.invalid',p_smtp_port:587})
+      return result({...base,kind:'technical_syntax_ack_route',route:rows.communication_routes[0],
+        routeRuntime:rows.ediel_route_runtime_v[0], senderEdielId:receiver[0],senderQualifier:receiver[1],senderSubAddress:null,
+        receiverEdielId:sender[0],receiverQualifier:sender[1],receiverSubAddress:null,receiverMessageSubAddress:null,
+        applicationReference:app,smtpHost:'smtp.example.invalid',smtpPort:587,senderEmail:mailbox,mailbox,
+        receiverEmail:destination,routeKey:'synthetic-own-route',authorizesBusinessEffect:false})
+    }
     if (positive && name === 'gridex_require_utilts_positive_ack_authority_v1') {
+      expect(args).toEqual({p_company_id:OWNER.company,p_environment:'test',p_source_message_id:source.id,
+        p_transaction_id:errReference,p_ack_message_id:null,p_ack_raw_payload:null})
       return result({authorityVersion:1, companyId:OWNER.company, environment:'test',
         sourceMessageId:source.id, transactionId:errReference, sourceRawHash:sourcePayloadHash,
         ackMessageId:null, ackRawHash:null})
@@ -311,17 +337,18 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
       finalizations.push(id)
       return result({ status: finalizations.length === 1 ? 'finalized' : 'already_finalized', responseMessageId: id })
     }
-    expect(args).toMatchObject({ p_actor_user_id: errActor, p_environment: 'test', p_ack_family: positive ? 'APERAK' : 'UTILTS_ERR',
-      p_sequence_field: 'relatedTransactionReference', p_sequence_value: errReference })
+    expect(args).toMatchObject({ p_actor_user_id: errActor, p_environment: 'test', p_ack_family: mode === 'ERR' ? 'UTILTS_ERR' : mode,
+      p_sequence_field: syntax ? null : 'relatedTransactionReference', p_sequence_value: syntax ? null : errReference })
     if (name === 'ediel_read_outbound_ack_replay_v1' && !stored.length) return result(null)
     if (name !== 'ediel_create_outbound_ack_atomic_v1') throw Error('undeclared RPC ' + name)
-    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: positive ? 'positive' : 'negative' })
+    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: mode !== 'ERR' ? 'positive' : 'negative' })
+    if (syntax) expect(args.p_common_smtp).toEqual({from:mailbox,host:'smtp.example.invalid',port:587})
     const draft = args.p_draft as Row
     expect(draft).toMatchObject({ senderEdielId: technical, receiverEdielId: '91100', senderEmail: mailbox,
       receiverEmail: destination, mailbox, communicationRouteId: routeId, routeProfileId: profileId, applicationReference: app })
     const ack = {
       ...tenant, id: ownerId(217), direction: 'outbound', status: 'draft', message_standard: 'edifact',
-      message_family: args.p_ack_family, message_code: positive ? 'APERAK' : 'ERR', ack_outcome: args.p_outcome,
+      message_family: args.p_ack_family, message_code: mode, ack_outcome: args.p_outcome,
       related_message_id: source.id, raw_payload: draft.rawPayload, parsed_payload: draft.parsedPayload,
       sender_ediel_id: draft.senderEdielId, receiver_ediel_id: draft.receiverEdielId,
       sender_email: draft.senderEmail, receiver_email: draft.receiverEmail, mailbox: draft.mailbox,
@@ -666,15 +693,28 @@ it.each([
   expect(f.rows.ediel_message_events).toHaveLength(1)
 })
 
-it.each([false,true])('queues a canonical positive APERAK for the original transaction once, agent=%s', async agent => {
-  const f = await errGateway(agent, undefined, 'inbound-only@example.invalid', true)
+it.each([
+  ['CONTRL', false, 'DDQ'], ['CONTRL', true, 'DDQ'], ['CONTRL', false, 'DGI'], ['CONTRL', true, 'DGI'],
+  ['APERAK', false, 'DDQ'], ['APERAK', true, 'DDQ'],
+] as const)(
+  'queues a canonical positive %s once, agent=%s, role=%s', async (family,agent,role) => {
+  const f = await errGateway(agent, role === 'DGI' ? 'object_not_assigned' : undefined, 'inbound-only@example.invalid', family)
   for (const profile of [f.rows.ediel_route_profiles[0], f.rows.ediel_route_runtime_v[0]]) {
-    Object.assign(profile,{message_family:'APERAK',business_code:'APERAK'})
+    Object.assign(profile,{message_family:family,business_code:family})
   }
   const submit = () => createAckIfMissing({actorUserId:errActor, sourceMessage:f.source,
-    ackFamily:'APERAK', outcome:'positive', ackScope:'transaction', relatedTransactionReference:errReference})
+    ackFamily:family, outcome:'positive', ...(family==='APERAK' ? {ackScope:'transaction' as const, relatedTransactionReference:errReference} : {})})
   const ack = await submit()
-  expect(ack).toMatchObject({message_family:'APERAK',receiver_email:'network@example.invalid',
+  const calls = ports.rpc.mock.calls.map(([name])=>name)
+  if (family === 'CONTRL') {
+    expect(calls).toContain('ediel_require_technical_syntax_ack_basis_v2')
+    expect(calls).toContain('ediel_read_technical_syntax_ack_route_v1')
+    expect(calls).not.toContain('gridex_require_utilts_positive_ack_authority_v1')
+    expect(ack.raw_payload).toContain('+' + f.technical + ':ZZ+91100:ZZ+')
+  } else {
+    expect(calls).toContain('gridex_require_utilts_positive_ack_authority_v1')
+  }
+  expect(ack).toMatchObject({message_family:family,receiver_email:'network@example.invalid',
     related_message_id:f.source.id,route_profile_id:f.profileId,ack_outcome:'positive'})
   const decision = await evaluateEdielRouteContract(ack)
   expect(decision,decision.blocker ?? undefined).toMatchObject({ok:true,receiverEmail:'network@example.invalid'})
@@ -688,3 +728,33 @@ it.each([false,true])('queues a canonical positive APERAK for the original trans
   expect(f.stored).toHaveLength(1)
   expect([f.rows.ediel_outbox,f.rows.ediel_message_events]).toEqual(snapshot)
 })
+
+it.each(['transaction','source','company','environment','hash','unavailable'] as const)(
+  'stops positive APERAK before persistence on invalid authority: %s', async fault => {
+    const f = await errGateway(true, undefined, 'inbound-only@example.invalid', 'APERAK')
+    for (const profile of [f.rows.ediel_route_profiles[0], f.rows.ediel_route_runtime_v[0]]) {
+      Object.assign(profile,{message_family:'APERAK',business_code:'APERAK'})
+    }
+    const original = ports.rpc.getMockImplementation()!
+    const changes = {
+      transaction:{transactionId:'OTHER'}, source:{sourceMessageId:ownerId(999)},
+      company:{companyId:ownerId(999)}, environment:{environment:'production'},
+      hash:{sourceRawHash:digest('different')}, unavailable:{},
+    }
+    ports.rpc.mockImplementation(async (name:string, args:Row) => {
+      const response = await original(name,args)
+      if (name !== 'gridex_require_utilts_positive_ack_authority_v1') return response
+      if (fault === 'unavailable') return {data:null,error:{message:'unavailable'}}
+      return {...response,data:{...response.data,...changes[fault]}}
+    })
+    await expect(createAckIfMissing({actorUserId:errActor,sourceMessage:f.source,ackFamily:'APERAK',
+      outcome:'positive',ackScope:'transaction',relatedTransactionReference:errReference}))
+      .rejects.toThrow('utilts_positive_ack_storage_unavailable')
+    const calls = ports.rpc.mock.calls.map(([name])=>name)
+    expect(calls).toContain('gridex_require_utilts_positive_ack_authority_v1')
+    expect(calls).not.toContain('ediel_create_outbound_ack_atomic_v1')
+    expect(f.stored).toEqual([])
+    expect(f.rows.ediel_outbox).toEqual([])
+    expect(f.rows.ediel_message_events).toEqual([])
+    expect(f.finalizations).toEqual([])
+  })
