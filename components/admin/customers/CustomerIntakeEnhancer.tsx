@@ -2,7 +2,7 @@
 
 import { IntakeCompanyField } from './IntakeCompanyBinding'
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type IntakeOffer = {
   id: string;
@@ -34,25 +34,6 @@ type Props = {
   values?: Record<string, string | undefined>;
 };
 
-function formatContractTypeLabel(value: IntakeOffer["contract_type"]): string {
-  switch (value) {
-    case "fixed":
-      return "Fast";
-    case "variable_monthly":
-      return "Rörlig månad";
-    case "variable_hourly":
-      return "Rörlig tim";
-    case "variable_quarterly":
-      return "Rörlig kvart";
-    case "portfolio":
-      return "Portfölj";
-    case "mixed":
-      return "Mix";
-    default:
-      return value;
-  }
-}
-
 function formatOptionalFeeLines(
   lines: Array<Record<string, unknown>> | null,
 ): string {
@@ -77,11 +58,42 @@ function setFieldValue(name: string, value: string) {
   >(`[name="${name}"]`);
 
   if (!field || field.disabled) return;
+  if (field instanceof HTMLInputElement) {
+    // Never rewrite a radio's or checkbox's own value, and file inputs cannot be set.
+    if (field.type === "file") return;
+    if (field.type === "radio" || field.type === "checkbox") {
+      const options = document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`);
+      options.forEach((option) => {
+        const checked = option.type === "radio" ? option.value === value : value === "on" || value === "true";
+        if (option.checked === checked) return;
+        option.checked = checked;
+        option.dispatchEvent(new Event("click", { bubbles: true }));
+      });
+      return;
+    }
+  }
 
   field.value = value;
   field.dispatchEvent(new Event("input", { bubbles: true }));
   field.dispatchEvent(new Event("change", { bubbles: true }));
 }
+
+const OFFER_PREFILL_FIELDS = [
+  "contractTypeOverride",
+  "greenFeeMode",
+  "fixedPriceOrePerKwh",
+  "spotMarkupOrePerKwh",
+  "variableFeeOrePerKwh",
+  "monthlyFeeSek",
+  "invoiceFeeSek",
+  "startFeeSek",
+  "adminFeeSek",
+  "breakFeeSek",
+  "greenFeeValue",
+  "bindingMonths",
+  "noticeMonths",
+  "optionalFeeLines",
+] as const;
 
 function tokenizeRules(value: string | null): string[] {
   return (value ?? "")
@@ -207,10 +219,14 @@ function syncDynamicForm(customerType: string, flowType: string) {
 
 export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
   const [selectedOfferId, setSelectedOfferId] = useState("");
-  const [flowType, setFlowType] = useState("switch");
 
+  // Values returned by the server action are restored once. Restoring the offer
+  // select triggers the template prefill, so the restore is re-applied after
+  // that prefill; later offer changes by the user are left alone.
+  const pendingRestore = useRef<Props["values"] | null>(null);
   useEffect(() => {
     if (Object.keys(values).length === 0) return;
+    pendingRestore.current = values;
 
     for (const [name, value] of Object.entries(values)) {
       if (typeof value !== "string") continue;
@@ -235,7 +251,6 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
 
     const syncState = () => {
       setSelectedOfferId(contractSelect.value);
-      setFlowType(flowSelect.value);
       syncDynamicForm(customerTypeSelect.value, flowSelect.value);
     };
 
@@ -289,8 +304,16 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
     [offers, selectedOfferId],
   );
 
+  const previousOfferId = useRef("");
   useEffect(() => {
-    if (!selectedOffer) return;
+    const hadOffer = previousOfferId.current !== "";
+    previousOfferId.current = selectedOffer?.id ?? "";
+    if (!selectedOffer) {
+      // Deselecting a template must not leave its prefilled terms behind: a
+      // remaining contract type would otherwise create a one-off contract.
+      if (hadOffer) OFFER_PREFILL_FIELDS.forEach((name) => setFieldValue(name, ""));
+      return;
+    }
 
     setFieldValue("contractTypeOverride", selectedOffer.contract_type);
     setFieldValue("greenFeeMode", selectedOffer.green_fee_mode);
@@ -367,99 +390,16 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
   }, [selectedOffer]);
 
   useEffect(() => {
-    if (Object.keys(values).length === 0) return;
+    if (Object.keys(values).length === 0 || pendingRestore.current !== values) return;
 
     for (const [name, value] of Object.entries(values)) {
       if (typeof value !== "string") continue;
       setFieldValue(name, value);
     }
+    if (selectedOfferId === (values.contractOfferId ?? "")) pendingRestore.current = null;
   }, [selectedOfferId, values]);
 
-  const intakeSummary = flowType === "move_in"
-    ? "Ange den nya adressen och inflyttningsdatum."
-    : flowType === "move_out_takeover"
-      ? "Ange anläggningen och datumet då kunden tar över."
-      : "Ange anläggningen och önskat startdatum för leverantörsbytet.";
-
-  return (
-    <div className="space-y-3">
-      <IntakeCompanyField />
-      <p className="text-sm text-slate-600">{intakeSummary}</p>
-
-      {selectedOffer ? (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 ">
-          <div className="font-semibold">
-            Vald avtalsmall: {selectedOffer.name}
-          </div>
-          <div className="mt-2 grid gap-2 md:grid-cols-2">
-            <div>
-              Avtalstyp: {formatContractTypeLabel(selectedOffer.contract_type)}
-            </div>
-            <div>
-              Månadsavgift:{" "}
-              {selectedOffer.monthly_fee_sek !== null
-                ? `${selectedOffer.monthly_fee_sek} kr`
-                : "—"}
-            </div>
-            <div>
-              Fakturaavgift:{" "}
-              {selectedOffer.invoice_fee_sek !== null
-                ? `${selectedOffer.invoice_fee_sek} kr/faktura`
-                : "—"}
-            </div>
-            <div>
-              Startavgift:{" "}
-              {selectedOffer.start_fee_sek !== null
-                ? `${selectedOffer.start_fee_sek} kr`
-                : "—"}
-            </div>
-            <div>
-              Administrationsavgift:{" "}
-              {selectedOffer.admin_fee_sek !== null
-                ? `${selectedOffer.admin_fee_sek} kr`
-                : "—"}
-            </div>
-            <div>
-              Brytavgift:{" "}
-              {selectedOffer.break_fee_sek !== null
-                ? `${selectedOffer.break_fee_sek} kr`
-                : "—"}
-            </div>
-            <div>
-              Fast pris:{" "}
-              {selectedOffer.fixed_price_ore_per_kwh !== null
-                ? `${selectedOffer.fixed_price_ore_per_kwh} öre/kWh`
-                : "—"}
-            </div>
-            <div>
-              Påslag:{" "}
-              {selectedOffer.spot_markup_ore_per_kwh !== null
-                ? `${selectedOffer.spot_markup_ore_per_kwh} öre/kWh`
-                : "—"}
-            </div>
-            <div>
-              Rörlig avgift:{" "}
-              {selectedOffer.variable_fee_ore_per_kwh !== null
-                ? `${selectedOffer.variable_fee_ore_per_kwh} öre/kWh`
-                : "—"}
-            </div>
-            <div>
-              Bindning / uppsägning:{" "}
-              {selectedOffer.default_binding_months ?? "—"} /{" "}
-              {selectedOffer.default_notice_months ?? "—"} mån
-            </div>
-          </div>
-          <div className="mt-2 text-xs text-emerald-700 ">
-            Fälten nedan fylls nu automatiskt med mallvärdena men kan
-            fortfarande justeras manuellt innan kunden skapas.
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 ">
-          Välj en avtalsmall så fylls avgifter, påslag, månadsavgift,
-          bindningstid och uppsägningstid i direkt.
-        </div>
-      )}
-    </div>
-  );
+  // The selected offer's terms are summarised next to the offer select in the
+  // form itself; this component only keeps the hidden company binding.
+  return <IntakeCompanyField />;
 }

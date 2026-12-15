@@ -93,27 +93,70 @@ function inputClassName(
   }${span === "full" ? " md:col-span-2" : ""}`;
 }
 
-function ContractSigningMethodFields({ state, offerTypes }: { state: IntakeActionState; offerTypes: Record<string, string> }) {
+const SIGNING_METHOD_ORDER = ["send_for_signing", "uploaded_signed", "draft"] as const;
+
+const SIGNING_METHOD_HINTS: Record<(typeof SIGNING_METHOD_ORDER)[number], string> = {
+  send_for_signing: "Kunden får en länk via e-post och signerar digitalt.",
+  uploaded_signed: "Ladda upp avtalet som kunden redan har signerat (PDF).",
+  draft: "Avtalet sparas och kan skickas senare från kundkortet.",
+};
+
+function ContractSigningMethodFields({
+  state,
+  offerTypes,
+  customerEmail,
+}: {
+  state: IntakeActionState;
+  offerTypes: Record<string, string>;
+  customerEmail: string;
+}) {
   const [method, setMethod] = useState<string>(
     parseContractSigningMethod(state.values.contractSigningMethod) ?? "",
   );
+  const [syncedValues, setSyncedValues] = useState(state.values);
+  if (syncedValues !== state.values) {
+    setSyncedValues(state.values);
+    setMethod(parseContractSigningMethod(state.values.contractSigningMethod) ?? "");
+  }
+  const email = customerEmail.trim();
   return (
     <fieldset className="grid min-w-0 grid-cols-1 gap-2 text-sm md:col-span-2">
-      <legend className="text-slate-700">Hur signeras avtalet? (krävs när avtal väljs)</legend>
-      {(["uploaded_signed", "send_for_signing", "draft"] as const).map((value) => (
-        <label key={value} className="flex items-start gap-2">
-          <input
-            type="radio"
-            name="contractSigningMethod"
-            value={value}
-            checked={method === value}
-            onChange={() => setMethod(value)}
-            className="mt-1"
-          />
-          <span>{CONTRACT_SIGNING_METHOD_LABELS[value]}</span>
-        </label>
-      ))}
+      <legend className="mb-2 font-semibold text-slate-900">Hur ska kunden signera avtalet?</legend>
+      <div className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-3">
+        {SIGNING_METHOD_ORDER.map((value) => (
+          <label
+            key={value}
+            className={`flex min-w-0 cursor-pointer items-start gap-2 rounded-2xl border p-3 ${
+              method === value ? "border-emerald-600 bg-emerald-50" : "border-slate-200 bg-white hover:border-slate-300"
+            }`}
+          >
+            <input
+              type="radio"
+              name="contractSigningMethod"
+              value={value}
+              defaultChecked={state.values.contractSigningMethod === value}
+              onChange={() => setMethod(value)}
+              className="mt-1"
+            />
+            <span className="min-w-0">
+              <span className="block font-medium text-slate-950">{CONTRACT_SIGNING_METHOD_LABELS[value]}</span>
+              <span className="mt-1 block text-xs leading-5 text-slate-600">{SIGNING_METHOD_HINTS[value]}</span>
+            </span>
+          </label>
+        ))}
+      </div>
       <FieldError state={state} name="contractSigningMethod" />
+      {method === "send_for_signing" ? (
+        email ? (
+          <p className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+            Avtalet sparas som Väntar signering och signeringslänken skickas till <span className="font-semibold">{email}</span> när kunden skapas.
+          </p>
+        ) : (
+          <p className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+            Fyll i kundens e-post under 1. Kund – signeringslänken skickas dit när kunden skapas.
+          </p>
+        )
+      ) : null}
       {method === "uploaded_signed" ? (
         <div className="grid min-w-0 grid-cols-1 gap-3 rounded-2xl border border-slate-200 p-3 md:grid-cols-2">
           <label className="grid min-w-0 grid-cols-1 gap-1">
@@ -127,14 +170,6 @@ function ContractSigningMethodFields({ state, offerTypes }: { state: IntakeActio
             />
             <FieldError state={state} name="signedAgreementFile" />
           </label>
-          <DynamicPriceConsentField
-            name="dynamicPriceConsent"
-            value="true"
-            typeFieldNames={["contractTypeOverride"]}
-            offerFieldName="contractOfferId"
-            offerTypes={offerTypes}
-            error={state.fieldErrors.dynamicPriceConsent ?? null}
-          />
           <label className="grid min-w-0 grid-cols-1 gap-1">
             <span className="text-slate-700">Signeringsdatum</span>
             <input
@@ -147,14 +182,67 @@ function ContractSigningMethodFields({ state, offerTypes }: { state: IntakeActio
             />
             <FieldError state={state} name="contractSignedDate" />
           </label>
+          <DynamicPriceConsentField
+            name="dynamicPriceConsent"
+            value="true"
+            typeFieldNames={["contractTypeOverride"]}
+            offerFieldName="contractOfferId"
+            offerTypes={offerTypes}
+            error={state.fieldErrors.dynamicPriceConsent ?? null}
+          />
         </div>
       ) : null}
-      {method === "send_for_signing" ? (
-        <span className="text-xs text-slate-600">
-          Avtalet sparas som Väntar signering och signeringslänken skickas automatiskt till kundens e-post.
-        </span>
-      ) : null}
     </fieldset>
+  );
+}
+
+function formatAmount(value: number | null, unit: string): string {
+  return value !== null ? `${value.toLocaleString("sv-SE")} ${unit}` : "–";
+}
+
+const CONTRACT_TYPE_LABELS: Record<ContractOfferOption["contract_type"], string> = {
+  fixed: "Fast pris",
+  variable_monthly: "Rörligt, månad",
+  variable_hourly: "Rörligt, timme",
+  variable_quarterly: "Rörligt, kvart",
+  portfolio: "Portfölj",
+  mixed: "Mix",
+};
+
+function ContractOfferSummary({ offer }: { offer: ContractOfferOption }) {
+  const rows: Array<[string, string]> = [
+    ["Avtalstyp", CONTRACT_TYPE_LABELS[offer.contract_type] ?? "Avtal"],
+    ...(offer.fixed_price_ore_per_kwh !== null ? [["Fast pris", formatAmount(offer.fixed_price_ore_per_kwh, "öre/kWh")] as [string, string]] : []),
+    ...(offer.spot_markup_ore_per_kwh !== null ? [["Påslag", formatAmount(offer.spot_markup_ore_per_kwh, "öre/kWh")] as [string, string]] : []),
+    ...(offer.variable_fee_ore_per_kwh !== null ? [["Rörlig avgift", formatAmount(offer.variable_fee_ore_per_kwh, "öre/kWh")] as [string, string]] : []),
+    ["Månadsavgift", formatAmount(offer.monthly_fee_sek, "kr")],
+    ["Fakturaavgift", formatAmount(offer.invoice_fee_sek, "kr/faktura")],
+    ["Bindningstid", offer.default_binding_months !== null ? `${offer.default_binding_months} mån` : "Ingen"],
+    ["Uppsägningstid", offer.default_notice_months !== null ? `${offer.default_notice_months} mån` : "–"],
+  ];
+  const oneOff: Array<[string, number | null]> = [
+    ["Startavgift", offer.start_fee_sek],
+    ["Administrationsavgift", offer.admin_fee_sek],
+    ["Brytavgift", offer.break_fee_sek],
+  ];
+  for (const [label, amount] of oneOff) {
+    if (amount !== null && amount > 0) rows.push([label, formatAmount(amount, "kr")]);
+  }
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950 md:col-span-2" data-offer-summary>
+      <p className="font-semibold">{offer.name}</p>
+      <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex min-w-0 justify-between gap-3 border-b border-emerald-100 py-1 last:border-b-0">
+            <dt className="text-emerald-900">{label}</dt>
+            <dd className="font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-xs text-emerald-800">
+        Mallens villkor används. Behöver kunden ett annat pris eller andra villkor, öppna Ändra pris och villkor nedan.
+      </p>
+    </div>
   );
 }
 
@@ -197,6 +285,31 @@ function requestTargetLabel(
   }
 }
 
+const SIGNING_STATUS_STYLES: Record<NonNullable<IntakeActionState["signingLinkStatus"]>, { label: string; className: string }> = {
+  sent: { label: "Avtalet är skickat för signering", className: "border-emerald-200 bg-emerald-50 text-emerald-950" },
+  queued: { label: "Avtalet skickas för signering", className: "border-emerald-200 bg-emerald-50 text-emerald-950" },
+  needs_review: { label: "Signeringslänken behöver kontrolleras", className: "border-amber-200 bg-amber-50 text-amber-950" },
+  skipped: { label: "Avtalet är inte skickat för signering", className: "border-amber-200 bg-amber-50 text-amber-950" },
+  failed: { label: "Signeringslänken kunde inte skickas", className: "border-red-200 bg-red-50 text-red-950" },
+};
+
+function CreatedContractStatus({ state, access }: { state: IntakeActionState; access: NextStepAccess }) {
+  if (!state.createdCustomerId || !state.createdContractId) return null;
+  const status = state.signingLinkStatus ? SIGNING_STATUS_STYLES[state.signingLinkStatus] : null;
+  const contractHref = `/admin/customers/${encodeURIComponent(state.createdCustomerId)}/contracts/${encodeURIComponent(state.createdContractId)}/signature`;
+  return (
+    <div className={`mt-4 rounded-2xl border p-4 ${status?.className ?? "border-slate-200 bg-slate-50 text-slate-900"}`} data-created-contract>
+      <p className="font-semibold">{status?.label ?? "Avtal skapat"}</p>
+      {state.signingLinkMessage ? <p className="mt-1">{state.signingLinkMessage}</p> : null}
+      {access.canReadContracts ? (
+        <Link href={contractHref} className="mt-2 inline-flex font-semibold underline">
+          {state.signingLinkStatus === "sent" || state.signingLinkStatus === "queued" ? "Följ signeringen" : "Öppna avtalet och skicka för signering"}
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
 function CreatedCustomerNextSteps({ state, access }: { state: IntakeActionState; access: NextStepAccess }) {
   if (!state.createdCustomerId) return null;
 
@@ -221,6 +334,8 @@ function CreatedCustomerNextSteps({ state, access }: { state: IntakeActionState;
           Kund skapad
         </span>
       </div>
+
+      <CreatedContractStatus state={state} access={access} />
 
       <div className="mt-4 flex flex-wrap gap-2">
         {access.canReadCustomer ? <Link
@@ -333,6 +448,40 @@ function CreatedCustomerNextSteps({ state, access }: { state: IntakeActionState;
   );
 }
 
+function LabeledInput({
+  state,
+  name,
+  label,
+  placeholder,
+  type = "text",
+  inputMode,
+  span,
+}: {
+  state: IntakeActionState;
+  name: keyof IntakeActionState["values"] & string;
+  label: string;
+  placeholder?: string;
+  type?: "text" | "email" | "number";
+  inputMode?: "decimal" | "numeric";
+  span?: "full";
+}) {
+  return (
+    <label className={`grid min-w-0 grid-cols-1 gap-1 text-sm${span === "full" ? " md:col-span-2" : ""}`}>
+      <span className="text-slate-700">{label}</span>
+      <input
+        type={type}
+        name={name}
+        inputMode={inputMode}
+        {...(type === "number" ? { min: "0", step: "0.01" } : {})}
+        defaultValue={state.values[name] ?? ""}
+        placeholder={placeholder}
+        className={inputClassName(state, name)}
+      />
+      <FieldError state={state} name={name} />
+    </label>
+  );
+}
+
 function openFieldSections(field: HTMLElement) {
   let details = field.closest("details");
   while (details) {
@@ -344,14 +493,16 @@ function openFieldSections(field: HTMLElement) {
 function Section({
   title,
   description,
+  defaultOpen = false,
   children,
 }: {
   title: string;
   description?: string;
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
   return (
-    <details open={title.startsWith("1.") || title.startsWith("7.")} className="group min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
+    <details open={defaultOpen} className="group min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
       <summary className="cursor-pointer text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
         {title}
       </summary>
@@ -376,6 +527,19 @@ export default function CustomerIntakeForm({
   );
 
   const formRef = useRef<HTMLFormElement>(null);
+  const [selectedOfferId, setSelectedOfferId] = useState(state.values.contractOfferId ?? "");
+  const [contractTypeOverride, setContractTypeOverride] = useState(state.values.contractTypeOverride ?? "");
+  const [customerEmail, setCustomerEmail] = useState(state.values.email ?? "");
+  // React resets the form after each submit; follow the values the action returned.
+  const [syncedValues, setSyncedValues] = useState(state.values);
+  if (syncedValues !== state.values) {
+    setSyncedValues(state.values);
+    setSelectedOfferId(state.values.contractOfferId ?? "");
+    setContractTypeOverride(state.values.contractTypeOverride ?? "");
+    setCustomerEmail(state.values.email ?? "");
+  }
+  const selectedOffer = contractOffers.find((offer) => offer.id === selectedOfferId) ?? null;
+  const hasContract = Boolean(selectedOfferId || contractTypeOverride);
   const fieldErrors = state.fieldErrors;
   const needsCommittedReview = state.status === "committed_review";
   useEffect(() => {
@@ -450,17 +614,9 @@ export default function CustomerIntakeForm({
           </div>
         ) : null}
 
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <p className="font-semibold">Operativt intag</p>
-          <p className="mt-1">
-            Ofullständiga kunder, avtal och dokument får sparas. Blockerare
-            stoppar senare utskick, leverantörsbyte eller export när kritisk
-            data saknas.
-          </p>
-        </div>
-
         <Section
           title="1. Kund"
+          defaultOpen
           description="Fyll i det du har. Saknade uppgifter kan kompletteras senare på kundkortet."
         >
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
@@ -612,6 +768,7 @@ export default function CustomerIntakeForm({
               type="email"
               name="email"
               defaultValue={state.values.email ?? ""}
+              onChange={(event) => setCustomerEmail(event.currentTarget.value)}
               placeholder="kund@exempel.se"
               className={inputClassName(state, "email")}
             />
@@ -844,25 +1001,12 @@ export default function CustomerIntakeForm({
                 </option>
               ))}
             </select>
+            <span className="text-xs text-slate-600">
+              Okänd leverantör stoppar inte registreringen, men kontrollen inför bytet påminner om uppgiften.
+            </span>
             <FieldError state={state} name="currentSupplierId" />
           </label>
 
-          <label className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            <input
-              type="checkbox"
-              name="currentSupplierUnknown"
-              className="mt-1"
-            />
-            <span>
-              <span className="font-semibold">
-                Nuvarande leverantör är okänd
-              </span>
-              <span className="mt-1 block text-xs leading-5">
-                Det stoppar inte kundskapandet, men kontrollen inför
-                leverantörsbytet varnar om uppgiften saknas.
-              </span>
-            </span>
-          </label>
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             <span className="text-slate-700">
@@ -906,45 +1050,27 @@ export default function CustomerIntakeForm({
             <p className="text-sm font-semibold text-slate-900 md:col-span-2">
               Flyttar från
             </p>
-            <input
-              name="movedFromStreet"
-              defaultValue={state.values.movedFromStreet ?? ""}
-              placeholder="Flyttar från adress"
-              className={inputClassName(state, "movedFromStreet", "full")}
-            />
-            <input
-              name="movedFromPostalCode"
-              defaultValue={state.values.movedFromPostalCode ?? ""}
-              placeholder="Flyttar från postnummer"
-              className={inputClassName(state, "movedFromPostalCode")}
-            />
-            <input
-              name="movedFromCity"
-              defaultValue={state.values.movedFromCity ?? ""}
-              placeholder="Flyttar från ort"
-              className={inputClassName(state, "movedFromCity")}
-            />
-            <input
-              name="movedFromSupplierName"
-              defaultValue={state.values.movedFromSupplierName ?? ""}
-              placeholder="Flyttar från leverantör"
-              className={inputClassName(state, "movedFromSupplierName", "full")}
-            />
+            <LabeledInput state={state} name="movedFromStreet" label="Tidigare adress" span="full" />
+            <LabeledInput state={state} name="movedFromPostalCode" label="Postnummer" placeholder="123 45" />
+            <LabeledInput state={state} name="movedFromCity" label="Ort" />
+            <LabeledInput state={state} name="movedFromSupplierName" label="Elhandlare på tidigare adress" span="full" />
           </div>
         </Section>
 
         <Section
           title="3. Avtal"
-          description="Avtal får sparas även om kunden inte är redo för leverantörsbyte."
+          defaultOpen
+          description="Välj avtal och hur kunden ska signera. Utan avtal sparas bara kunden – avtal kan läggas till senare på kundkortet."
         >
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">
             <span className="text-slate-700">Avtalsmall</span>
             <select
               name="contractOfferId"
               defaultValue={state.values.contractOfferId ?? ""}
+              onChange={(event) => setSelectedOfferId(event.currentTarget.value)}
               className={inputClassName(state, "contractOfferId", "full")}
             >
-              <option value="">Välj avtal eller kampanj</option>
+              <option value="">Inget avtal just nu</option>
               {contractOffers.map((offer) => (
                 <option key={offer.id} value={offer.id}>
                   {offer.name}
@@ -952,231 +1078,163 @@ export default function CustomerIntakeForm({
               ))}
             </select>
             <FieldError state={state} name="contractOfferId" />
+            {contractOffers.length === 0 ? (
+              <span className="text-xs text-slate-600">Det finns inga aktiva avtalsmallar för bolaget ännu.</span>
+            ) : null}
           </label>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Avtalsstart</span>
-            <input
-              type="date"
-              name="contractStartDate"
-              defaultValue={state.values.contractStartDate ?? ""}
-              className={inputClassName(state, "contractStartDate")}
-            />
-            <FieldError state={state} name="contractStartDate" />
-          </label>
+          {selectedOffer ? <ContractOfferSummary offer={selectedOffer} /> : null}
 
-          <ContractSigningMethodFields state={state} offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.contract_type]))} />
+          {hasContract ? (
+            <>
+              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                <span className="text-slate-700">Avtalsstart</span>
+                <input
+                  type="date"
+                  name="contractStartDate"
+                  defaultValue={state.values.contractStartDate ?? ""}
+                  className={inputClassName(state, "contractStartDate")}
+                />
+                <FieldError state={state} name="contractStartDate" />
+              </label>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Förväntat startdatum</span>
-            <input
-              type="date"
-              name="expectedStartDate"
-              defaultValue={state.values.expectedStartDate ?? ""}
-              className={inputClassName(state, "expectedStartDate")}
-            />
-            <FieldError state={state} name="expectedStartDate" />
-          </label>
+              <ContractSigningMethodFields
+                state={state}
+                customerEmail={customerEmail}
+                offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.contract_type]))}
+              />
+            </>
+          ) : null}
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Bekräftat startdatum</span>
-            <input
-              type="date"
-              name="confirmedStartDate"
-              defaultValue={state.values.confirmedStartDate ?? ""}
-              className={inputClassName(state, "confirmedStartDate")}
-            />
-            <FieldError state={state} name="confirmedStartDate" />
-          </label>
+          <details className="min-w-0 rounded-2xl border border-slate-200 p-3 md:col-span-2">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
+              Startdatum från nätägare eller leverantör
+            </summary>
+            <p className="mt-2 text-xs leading-5 text-slate-600">Fylls normalt i automatiskt när svar kommer. Ange bara om du redan har ett besked.</p>
+            <div className="mt-3 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                <span className="text-slate-700">Förväntat startdatum</span>
+                <input
+                  type="date"
+                  name="expectedStartDate"
+                  defaultValue={state.values.expectedStartDate ?? ""}
+                  className={inputClassName(state, "expectedStartDate")}
+                />
+                <FieldError state={state} name="expectedStartDate" />
+              </label>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Faktiskt startdatum</span>
-            <input
-              type="date"
-              name="actualStartDate"
-              defaultValue={state.values.actualStartDate ?? ""}
-              className={inputClassName(state, "actualStartDate")}
-            />
-            <FieldError state={state} name="actualStartDate" />
-          </label>
+              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                <span className="text-slate-700">Bekräftat startdatum</span>
+                <input
+                  type="date"
+                  name="confirmedStartDate"
+                  defaultValue={state.values.confirmedStartDate ?? ""}
+                  className={inputClassName(state, "confirmedStartDate")}
+                />
+                <FieldError state={state} name="confirmedStartDate" />
+              </label>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Källa för startdatum</span>
-            <select
-              name="startDateSource"
-              defaultValue={state.values.startDateSource ?? "customer_expected"}
-              className={inputClassName(state, "startDateSource")}
-            >
-              <option value="customer_expected">
-                Kundens önskemål/preliminärt
-              </option>
-              <option value="current_supplier_response">
-                Svar från gammal leverantör
-              </option>
-              <option value="grid_owner_response">Svar från nätägare</option>
-              <option value="ediel_prodat">Bekräftat via Ediel (PRODAT)</option>
-              <option value="manual_override">Manuell justering</option>
-            </select>
-            <FieldError state={state} name="startDateSource" />
-          </label>
+              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                <span className="text-slate-700">Faktiskt startdatum</span>
+                <input
+                  type="date"
+                  name="actualStartDate"
+                  defaultValue={state.values.actualStartDate ?? ""}
+                  className={inputClassName(state, "actualStartDate")}
+                />
+                <FieldError state={state} name="actualStartDate" />
+              </label>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Kundspecifik avtalstyp</span>
-            <select
-              name="contractTypeOverride"
-              defaultValue={state.values.contractTypeOverride ?? ""}
-              className={inputClassName(state, "contractTypeOverride")}
-            >
-              <option value="">Behåll katalogens avtalstyp</option>
-              <option value="fixed">Fast</option>
-              <option value="variable_monthly">Rörlig månad</option>
-              <option value="variable_hourly">Rörlig tim</option>
-              <option value="variable_quarterly">Rörlig kvart</option>
-              <option value="portfolio">Portfölj</option>
-            </select>
-            <FieldError state={state} name="contractTypeOverride" />
-          </label>
+              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                <span className="text-slate-700">Källa för startdatum</span>
+                <select
+                  name="startDateSource"
+                  defaultValue={state.values.startDateSource ?? "customer_expected"}
+                  className={inputClassName(state, "startDateSource")}
+                >
+                  <option value="customer_expected">
+                    Kundens önskemål/preliminärt
+                  </option>
+                  <option value="current_supplier_response">
+                    Svar från gammal leverantör
+                  </option>
+                  <option value="grid_owner_response">Svar från nätägare</option>
+                  <option value="ediel_prodat">Bekräftat av nätägaren</option>
+                  <option value="manual_override">Manuell justering</option>
+                </select>
+                <FieldError state={state} name="startDateSource" />
+              </label>
+            </div>
+          </details>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">
-            <span className="text-slate-700">
-              Orsak till kundspecifik justering
-            </span>
-            <input
-              name="overrideReason"
-              defaultValue={state.values.overrideReason ?? ""}
-              placeholder="Orsak till kundspecifik justering"
-              className={inputClassName(state, "overrideReason", "full")}
-            />
-            <FieldError state={state} name="overrideReason" />
-          </label>
+          <details className="min-w-0 rounded-2xl border border-slate-200 p-3 md:col-span-2" data-contract-overrides>
+            <summary className="cursor-pointer text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
+              Ändra pris och villkor för den här kunden
+            </summary>
+            <p className="mt-2 text-xs leading-5 text-slate-600">
+              Fälten fylls i från vald avtalsmall. Ändra bara det som ska avvika för just den här kunden och ange orsaken.
+            </p>
+            <div className="mt-3 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
+              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                <span className="text-slate-700">Avtalstyp</span>
+                <select
+                  name="contractTypeOverride"
+                  defaultValue={state.values.contractTypeOverride ?? ""}
+                  onChange={(event) => setContractTypeOverride(event.currentTarget.value)}
+                  className={inputClassName(state, "contractTypeOverride")}
+                >
+                  <option value="">Samma som avtalsmallen</option>
+                  <option value="fixed">Fast</option>
+                  <option value="variable_monthly">Rörlig månad</option>
+                  <option value="variable_hourly">Rörlig tim</option>
+                  <option value="variable_quarterly">Rörlig kvart</option>
+                  <option value="portfolio">Portfölj</option>
+                </select>
+                <FieldError state={state} name="contractTypeOverride" />
+              </label>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Grön el-avgift</span>
-            <select
-              name="greenFeeMode"
-              defaultValue={state.values.greenFeeMode ?? ""}
-              className={inputClassName(state, "greenFeeMode")}
-            >
-              <option value="">Behåll katalogens grön el-avgift</option>
-              <option value="none">Ingen</option>
-              <option value="sek_month">kr/mån</option>
-              <option value="ore_per_kwh">öre/kWh</option>
-            </select>
-            <FieldError state={state} name="greenFeeMode" />
-          </label>
+              <LabeledInput state={state} name="overrideReason" label="Orsak till avvikelse" placeholder="Ex. Kampanjpris enligt offert" />
+              <LabeledInput state={state} name="fixedPriceOrePerKwh" label="Fast pris (öre/kWh)" inputMode="decimal" />
+              <LabeledInput state={state} name="spotMarkupOrePerKwh" label="Påslag på spotpris (öre/kWh)" inputMode="decimal" />
+              <LabeledInput state={state} name="variableFeeOrePerKwh" label="Rörlig avgift (öre/kWh)" inputMode="decimal" />
+              <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr)" inputMode="decimal" />
+              <LabeledInput state={state} name="invoiceFeeSek" label="Fakturaavgift (kr/faktura)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr)" type="number" placeholder="0" />
 
-          <input
-            name="fixedPriceOrePerKwh"
-            defaultValue={state.values.fixedPriceOrePerKwh ?? ""}
-            placeholder="Fast pris öre/kWh"
-            aria-label="Fast pris öre/kWh"
-            className={inputClassName(state, "fixedPriceOrePerKwh")}
-          />
-          <input
-            name="spotMarkupOrePerKwh"
-            defaultValue={state.values.spotMarkupOrePerKwh ?? ""}
-            placeholder="Spotpåslag öre/kWh"
-            aria-label="Spotpåslag öre/kWh"
-            className={inputClassName(state, "spotMarkupOrePerKwh")}
-          />
-          <input
-            name="variableFeeOrePerKwh"
-            defaultValue={state.values.variableFeeOrePerKwh ?? ""}
-            placeholder="Rörlig avgift öre/kWh"
-            aria-label="Rörlig avgift öre/kWh"
-            className={inputClassName(state, "variableFeeOrePerKwh")}
-          />
-          <input
-            name="monthlyFeeSek"
-            defaultValue={state.values.monthlyFeeSek ?? ""}
-            placeholder="Månadsavgift kr"
-            aria-label="Månadsavgift kr"
-            className={inputClassName(state, "monthlyFeeSek")}
-          />
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Fakturaavgift kr/faktura</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              name="invoiceFeeSek"
-              defaultValue={state.values.invoiceFeeSek ?? ""}
-              placeholder="0"
-              className={inputClassName(state, "invoiceFeeSek")}
-            />
-            <FieldError state={state} name="invoiceFeeSek" />
-          </label>
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Startavgift kr</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              name="startFeeSek"
-              defaultValue={state.values.startFeeSek ?? ""}
-              placeholder="0"
-              className={inputClassName(state, "startFeeSek")}
-            />
-            <FieldError state={state} name="startFeeSek" />
-          </label>
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Administrationsavgift kr</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              name="adminFeeSek"
-              defaultValue={state.values.adminFeeSek ?? ""}
-              placeholder="0"
-              className={inputClassName(state, "adminFeeSek")}
-            />
-            <FieldError state={state} name="adminFeeSek" />
-          </label>
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Brytavgift kr</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              name="breakFeeSek"
-              defaultValue={state.values.breakFeeSek ?? ""}
-              placeholder="0"
-              className={inputClassName(state, "breakFeeSek")}
-            />
-            <FieldError state={state} name="breakFeeSek" />
-          </label>
-          <input
-            name="greenFeeValue"
-            defaultValue={state.values.greenFeeValue ?? ""}
-            placeholder="Värde för grön el"
-            className={inputClassName(state, "greenFeeValue")}
-          />
-          <input
-            name="bindingMonths"
-            defaultValue={state.values.bindingMonths ?? ""}
-            placeholder="Bindningstid månader"
-            className={inputClassName(state, "bindingMonths")}
-          />
-          <input
-            name="noticeMonths"
-            defaultValue={state.values.noticeMonths ?? ""}
-            placeholder="Uppsägningstid månader"
-            className={inputClassName(state, "noticeMonths")}
-          />
+              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                <span className="text-slate-700">Grön el-avgift</span>
+                <select
+                  name="greenFeeMode"
+                  defaultValue={state.values.greenFeeMode ?? ""}
+                  className={inputClassName(state, "greenFeeMode")}
+                >
+                  <option value="">Samma som avtalsmallen</option>
+                  <option value="none">Ingen</option>
+                  <option value="sek_month">kr/mån</option>
+                  <option value="ore_per_kwh">öre/kWh</option>
+                </select>
+                <FieldError state={state} name="greenFeeMode" />
+              </label>
+              <LabeledInput state={state} name="greenFeeValue" label="Grön el-avgift (belopp)" inputMode="decimal" />
+              <LabeledInput state={state} name="bindingMonths" label="Bindningstid (månader)" inputMode="numeric" />
+              <LabeledInput state={state} name="noticeMonths" label="Uppsägningstid (månader)" inputMode="numeric" />
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">
-            <span className="text-slate-700">Extra avgifter</span>
-            <textarea
-              name="optionalFeeLines"
-              defaultValue={state.values.optionalFeeLines ?? ""}
-              rows={4}
-              placeholder={
-                "Etablering | 395 | sek"
-              }
-              className={inputClassName(state, "optionalFeeLines", "full")}
-            />
-            <FieldError state={state} name="optionalFeeLines" />
-          </label>
+              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm md:col-span-2">
+                <span className="text-slate-700">Extra avgifter</span>
+                <textarea
+                  name="optionalFeeLines"
+                  defaultValue={state.values.optionalFeeLines ?? ""}
+                  rows={3}
+                  placeholder={"Etablering | 395 | sek"}
+                  className={inputClassName(state, "optionalFeeLines", "full")}
+                />
+                <span className="text-xs text-slate-600">En avgift per rad: namn | belopp | enhet.</span>
+                <FieldError state={state} name="optionalFeeLines" />
+              </label>
+            </div>
+          </details>
         </Section>
 
         <Section
@@ -1204,43 +1262,12 @@ export default function CustomerIntakeForm({
             </span>
           </label>
 
-          <input
-            name="invoiceRecipient"
-            defaultValue={state.values.invoiceRecipient ?? ""}
-            placeholder="Fakturamottagare"
-            className={inputClassName(state, "invoiceRecipient")}
-          />
-          <input
-            type="email"
-            name="invoiceEmail"
-            defaultValue={state.values.invoiceEmail ?? ""}
-            placeholder="faktura@kund.se"
-            className={inputClassName(state, "invoiceEmail")}
-          />
-          <input
-            name="invoiceReference"
-            defaultValue={state.values.invoiceReference ?? ""}
-            placeholder="Fakturareferens"
-            className={inputClassName(state, "invoiceReference", "full")}
-          />
-          <input
-            name="billingStreet"
-            defaultValue={state.values.billingStreet ?? ""}
-            placeholder="Fakturaadress"
-            className={inputClassName(state, "billingStreet", "full")}
-          />
-          <input
-            name="billingPostalCode"
-            defaultValue={state.values.billingPostalCode ?? ""}
-            placeholder="Postnummer faktura"
-            className={inputClassName(state, "billingPostalCode")}
-          />
-          <input
-            name="billingCity"
-            defaultValue={state.values.billingCity ?? ""}
-            placeholder="Ort faktura"
-            className={inputClassName(state, "billingCity")}
-          />
+          <LabeledInput state={state} name="invoiceRecipient" label="Fakturamottagare" placeholder="Om annan än kunden" />
+          <LabeledInput state={state} name="invoiceEmail" label="E-post för faktura" type="email" placeholder="faktura@kund.se" />
+          <LabeledInput state={state} name="invoiceReference" label="Fakturareferens" span="full" />
+          <LabeledInput state={state} name="billingStreet" label="Fakturaadress" span="full" />
+          <LabeledInput state={state} name="billingPostalCode" label="Postnummer" placeholder="123 45" />
+          <LabeledInput state={state} name="billingCity" label="Ort" />
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             <span className="text-slate-700">Land faktura</span>
@@ -1463,6 +1490,7 @@ export default function CustomerIntakeForm({
 
         <Section
           title="7. Nästa steg"
+          defaultOpen
           description="Välj vad handläggaren ska göra direkt efter att kunden sparats. Det här ändrar bara arbetsflödet efter skapande, inte själva kundsparningen."
         >
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
