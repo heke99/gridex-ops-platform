@@ -14,6 +14,8 @@ Så här är dokumentet ordnat:
 
 Huvudtexten är skriven utan tekniska ord. Där ett tekniskt namn ändå behövs står det i bilagan.
 
+Fördjupning roll för roll: `rollgenomgang.md` (vad varje roll ser och kan göra, sida för sida, och besluten B11–B20) och `rollmatris.md` (vilka sidor varje roll kan öppna).
+
 Hur översynen gjordes: sex granskare läste var sitt område (menyer och roller, kundresan, daglig drift, fakturering och avtal, plattform och kundportal, kodens ordning). Varje påstående kontrollerades sedan med stickprov i koden. Ingen har loggat in och klickat runt som varje roll, eftersom testmiljön för det saknas här. Det som står är alltså vad koden säger, inte vad en användare upplevt.
 
 ---

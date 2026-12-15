@@ -51,3 +51,9 @@ Uppdrag från användaren: "Inget rättande utan vi ska granska och skriva ner a
 Klart: sex granskare levererade, stickprov kontrollerade i koden (bl.a. kund "Aktiv" direkt, leverans "aktiv" vid bekräftat byte, fel juridiklänk, tre identiska white-label-sidor, lib/errors.ts visar databastext, 105 rotfiler). Dokument: `quality/customer-intake-ui-20261215/oversyn-enkelhet.md` (sammanfattning, fel per område, nuläge, målbild, 35 steg i 7 etapper, 10 beslut B1–B10, bilaga med belägg). Ingen produktkod ändrad.
 
 Nästa åtgärd: användaren läser och tar ställning till besluten B1–B10 och vilken etapp som ska börja; inget genomförs utan uttryckligt besked.
+
+## Del 4 — roll för roll, sida för sida (2026-12-15)
+
+Användaren upprepade "Fortsätt granska alla sidor för alla olika typer av roller" (efter beskedet "inget rättande"). Rollmatris framtagen ur sidornas skydd mot rollprofilerna (skript i scratchpad, `quality/customer-intake-ui-20261215/rollmatris.md`). Fyra läsande granskare gick igenom alla 16 roller; stickprov kontrollerade i koden (fakturafliken utan läsrättskontroll, ärendestatus nekas för drift, arbetsköns länk till plattformssida, integritetssidan visar kundkontakt, prisgodkännaren saknas i avtalsrollerna, villkorsändring utan kontroll). Sammanställt i `rollgenomgang.md` med beslut B11–B20. Ingen produktkod ändrad.
+
+Nästa åtgärd: användaren tar ställning till B1–B20 och vilken etapp som ska börja; inget genomförs utan uttryckligt besked.

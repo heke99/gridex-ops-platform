@@ -1,10 +1,10 @@
 # Rollmatris: vilka sidor varje roll kan öppna
 
-Framtagen 2026-12-15 ur koden (sidornas skydd och rollprofilerna i `lib/admin/accessModel.ts`). Ingen inloggad körning. Om en roll har fått andra behörigheter i databasen än profilen i koden gäller databasen.
+Framtagen 2026-12-15 ur koden (sidornas skydd och rollprofilerna i `lib/admin/accessModel.ts`). Ingen inloggad körning. Om en roll har fått andra behörigheter i databasen än profilen i koden gäller databasen. Att en roll kan öppna en sida betyder inte att knapparna där fungerar för rollen; det beskrivs i `rollgenomgang.md`.
 
-Tecken: ● = rollen kan öppna sidan och hittar den i sin meny · ○ = rollen kan öppna sidan men den finns inte i menyn (nås via länk eller adress) · tomt = rollen skickas tillbaka till startsidan · → = sidan leder bara vidare · db = databasen avgör (gallringssidor).
+Tecken: ● = rollen kan öppna sidan och hittar den i sin meny · ○ = rollen kan öppna sidan men den finns inte i menyn (nås via länk eller adress) · tomt = rollen skickas tillbaka · → = sidan leder bara vidare · db = databasen avgör (gallringssidor).
 
-Plattformsägaren (PA) räknas i plattformsläge; i bolagsläge visas en annan meny.
+Plattformsägaren (PA) räknas i plattformsläge; i bolagsläge visas bolagsmenyn.
 
 ## Förkortningar
 
@@ -31,20 +31,20 @@ Plattformsägaren (PA) räknas i plattformsläge; i bolagsläge visas en annan m
 
 | Roll | Sidor rollen kan öppna | varav i menyn | varav utanför menyn | varav detaljsidor |
 |---|---|---|---|---|
-| Bolagsansvarig | 84 | 28 | 45 | 11 |
-| Admin | 84 | 28 | 45 | 11 |
-| Driftchef | 66 | 23 | 34 | 9 |
-| Handläggare drift | 65 | 22 | 34 | 9 |
-| Kundtjänstchef | 80 | 26 | 44 | 10 |
-| Kundtjänst | 73 | 21 | 43 | 9 |
-| Sälj | 56 | 19 | 31 | 6 |
-| Partneransvarig | 60 | 20 | 33 | 7 |
+| Bolagsansvarig | 83 | 28 | 44 | 11 |
+| Admin | 83 | 28 | 44 | 11 |
+| Driftchef | 65 | 23 | 33 | 9 |
+| Handläggare drift | 64 | 22 | 33 | 9 |
+| Kundtjänstchef | 79 | 26 | 43 | 10 |
+| Kundtjänst | 72 | 21 | 42 | 9 |
+| Sälj | 55 | 19 | 30 | 6 |
+| Partneransvarig | 59 | 20 | 32 | 7 |
 | Prisansvarig | 23 | 10 | 10 | 3 |
 | Prisgodkännare | 14 | 6 | 7 | 1 |
-| Efterlevnad | 75 | 24 | 42 | 9 |
+| Efterlevnad | 74 | 24 | 41 | 9 |
 | Ekonomi (läsa) | 47 | 19 | 21 | 7 |
-| Ledning (läsa) | 72 | 23 | 41 | 8 |
-| Partnerplattform | 28 | 11 | 15 | 2 |
+| Ledning (läsa) | 71 | 23 | 40 | 8 |
+| Partnerplattform | 27 | 11 | 14 | 2 |
 | Teknisk integration | 8 | 3 | 5 | 0 |
 | Plattformsägare | 188 | 31 | 128 | 29 |
 
@@ -70,7 +70,7 @@ Plattformsägaren (PA) räknas i plattformsläge; i bolagsläge visas en annan m
 | `/admin/billing/settings` | ● | ● | ● | ● | ● | ● |  | ● |  |  | ● | ● | ● |  |  | ● |
 | `/admin/billing/underlays` | ○ | ○ | ○ | ○ | ○ | ○ |  | ○ |  |  | ○ | ○ | ○ |  |  | ○ |
 | `/admin/companies` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ○ |
-| `/admin/company-actor-status` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |  |  | ○ |  | ○ | ○ |  | ○ |
+| `/admin/company-actor-status` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ○ |
 | `/admin/company-settings` | ● | ● |  |  | ● |  | ● |  |  |  | ● |  | ● | ● |  | ● |
 | `/admin/contracts` | ● | ● |  |  | ● | ● | ● |  | ● | ● | ● | ● | ● |  |  | ● |
 | `/admin/contracts/villkorsandring` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
