@@ -1,3 +1,4 @@
+import { checkUtiltsErrHeader, matchesAckRoute } from '@/lib/ediel/rulebook/ackGuidePolicy'
 import { outboundEnvelopeExclusions } from '@/lib/ediel/core/outboundEnvelopeExclusions'
 // lib/ediel/core/ackPreflight.ts
 
@@ -326,6 +327,13 @@ function validateUtiltsErrPreflight(params: {
 
   if (!hasComposite(rawPayload, 'UNH', 2, ['UTILTS', 'D', '02B', 'UN', 'E5SE5A'])) {
     issues.push(issue('error', 'utilts_err_wrong_unh', 'UTILTS-ERR ska använda UNH+1+UTILTS:D:02B:UN:E5SE5A.'))
+  }
+
+  const reply = tokenizeEdifact(rawPayload)
+  const source = tokenizeEdifact(sourceMessage.raw_payload)
+  checkUtiltsErrHeader(reply, source, (code, description) => issues.push(issue('error', code, description)))
+  if (!matchesAckRoute(reply, source)) {
+    issues.push(issue('error', 'ACK_ORIGINAL_TECHNICAL_ROUTE_MISMATCH', 'ERR ska spegla originalets tekniska parter, applikation och miljö.'))
   }
 
   if (!hasUtiltsErrDocument(rawPayload)) {

@@ -66,6 +66,67 @@ function dateTime(value:string){
  const year=Number(value.slice(0,4)),month=Number(value.slice(4,6)),day=Number(value.slice(6,8)),hour=Number(value.slice(8,10)),minute=Number(value.slice(10,12)),d=new Date(Date.UTC(year,month-1,day,hour,minute))
  return year>0&&d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day&&d.getUTCHours()===hour&&d.getUTCMinutes()===minute
 }
+export function matchesAckRoute(wire: Wire, source: Wire, expectedApplication?: string[]) {
+  const originals = source.segments.filter(t => t.tag === 'UNB')
+  const replies = wire.segments.filter(t => t.tag === 'UNB')
+  if (originals.length !== 1 || replies.length !== 1) return false
+  const original = (i: number) => segmentComposite(originals[0], i, source.una)
+  const reply = (i: number) => segmentComposite(replies[0], i, wire.una)
+  return equal(reply(2), original(3)) && equal(reply(3), original(2))
+    && equal(reply(7), expectedApplication ?? original(7)) && equal(reply(11), original(11))
+}
+
+/** U 66. Both admission and the final ACK preview must read the physical
+ * header, independently of transaction fields or cached routing metadata. */
+export function checkUtiltsErrHeader(
+  wire: Wire,
+  source: Wire | undefined,
+  add: (code: string, description: string, path: string) => void,
+  admittedAt?: string | null,
+) {
+  const cfg = CANONICAL_UTILTS_ERR_GUIDE_CONSTRAINTS
+  const segments = wire.segments
+  const all = (tag: string) => segments.filter(t => t.tag === tag)
+  const type = segmentComposite(all('UNH')[0], 2, wire.una)
+  const applications = all('UNB')
+  const application = segmentComposite(applications[0], 7, wire.una)
+  if (applications.length !== 1 || application.length !== 1 || !application[0].trim() || application[0].length > 14) {
+    add('ACK_ORIGINAL_TECHNICAL_ROUTE_MISMATCH', 'ERR kräver en entydig applikationsreferens från originalet.', 'UNB')
+  }
+  const firstIde=segments.findIndex(t=>t.tag==='IDE'),header=firstIde<0?segments:segments.slice(0,firstIde),markets=header.filter(t=>t.tag==='MKS'),market=markets[0]
+  const bgms=all('BGM'),bgm=bgms[0],name=segmentComposite(bgm,1,wire.una),id=segmentComposite(bgm,2,wire.una)
+  if(bgms.length!==1||!header.includes(bgm)||name[0]!==cfg.documentCode||name[2]!==cfg.documentAgency||!cfg.optionalDocumentCodeLists.includes(name[1]??'')||name.slice(3).some(Boolean))add('ACK_UTILTS_ERR_DOCUMENT_CODE_INVALID','UTILTS-ERR ska ha dokumentnamn ERR och kodlistansvarig260.','BGM/202')
+  if(!id[0]||id[0].length>cfg.documentIdMax||id.length!==1)add('ACK_UTILTS_ERR_DOCUMENT_ID_INVALID','UTILTS-ERR ska ha ett eget entydigt dokument-id.','BGM/203')
+  if(!cfg.allowedFunctions.includes(value(wire,bgm,3))||!cfg.allowedAcknowledgementRequests.includes(value(wire,bgm,4))||[3,4].some(index=>segmentComposite(bgm,index,wire.una).length!==1)||(bgm?.elements.length??0)>5)add('ACK_UTILTS_ERR_FUNCTION_REQUEST_INVALID','UTILTS-ERR ska ange meddelandefunktion5eller9 och kvittensbegäranABellerNA.','BGM/204/313')
+  const dates=all('DTM').filter(t=>value(wire,t,1)===cfg.documentDate.qualifier),date=segmentComposite(dates[0],1,wire.una),offsets=all('DTM').filter(t=>value(wire,t,1)==='735')
+  if(dates.length!==1||!header.includes(dates[0])||date.length!==3||date[2]!==cfg.documentDate.format||!dateTime(date[1]??''))add('ACK_UTILTS_ERR_DOCUMENT_DATE_INVALID','UTILTS-ERR ska ha ett giltigt eget meddelandedatum.','DTM/205')
+  if(dateTime(date[1]??'')&&admittedAt&&Number.isFinite(Date.parse(admittedAt))){const stamp=date[1],documentUtc=Date.UTC(Number(stamp.slice(0,4)),Number(stamp.slice(4,6))-1,Number(stamp.slice(6,8)),Number(stamp.slice(8,10)),Number(stamp.slice(10,12)))-60*60*1000;if(documentUtc>Date.parse(admittedAt))add('ACK_UTILTS_ERR_DOCUMENT_DATE_FUTURE','UTILTS-ERR datum får inte ligga efter den verkliga kontrollklockan i svensk normaltid.','DTM/205')}
+  if(offsets.length!==1||!header.includes(offsets[0])||!equal(segmentComposite(offsets[0],1,wire.una),cfg.fixedOffset))add('ACK_UTILTS_ERR_OFFSET_INVALID','UTILTS-ERR ska ange svensk fast tidszon.','DTM/206')
+  for(const tag of cfg.forbiddenSegments)if(all(tag).length)add('ACK_UTILTS_ERR_SEGMENT_FORBIDDEN',`UTILTS-ERR får inte innehålla ${tag} från data- eller APERAK-meddelandet.`,tag)
+  if(markets.length!==1||!cfg.marketCodes.includes(value(wire,market,1))||!cfg.phaseCodes.includes(value(wire,market,2))||segmentComposite(market,2,wire.una)[2]!==cfg.agency)add('ACK_UTILTS_ERR_MARKET_PHASE_INVALID','UTILTS-ERR ska kopiera originalets marknad och skede.','MKS/501/502')
+  for(const qualifier of ['MS','MR']){
+   const parties=header.filter(t=>t.tag==='NAD'&&value(wire,t,1)===qualifier),party=segmentComposite(parties[0],2,wire.una)
+   if(parties.length!==1||!party[0]||party[0].length>35||!validUtiltsLegalIdentity({id:party[0],qualifier:party[1]??'',agency:party[2]??''}))add('ACK_UTILTS_ERR_LEGAL_PARTY_INVALID','UTILTS-ERR ska ange egna juridiska kvittensparter och rätt kvalifikatorer.','NAD/207/208')
+  }
+  const subordinate=header.filter(t=>t.tag==='NAD'&&!['MS','MR'].includes(value(wire,t,1)))
+  if(subordinate.length!==1||!cfg.subordinateRoles.includes(value(wire,subordinate[0],1))||segmentComposite(subordinate[0],1,wire.una).length!==1
+    ||subordinate[0].elements.slice(2).some((_,i)=>segmentComposite(subordinate[0],i+2,wire.una).some(Boolean)))add('ACK_UTILTS_ERR_SUBORDINATE_ROLE_INVALID','UTILTS-ERR ska ange originalets underordnade avsändarroll.','NAD/509')
+  if (source) {
+    const sameSegment = (original: EdifactTokenizedSegment, reply: EdifactTokenizedSegment) =>
+      original.elements.length === reply.elements.length && original.elements.every((_, index) =>
+        equal(segmentComposite(original, index, source.una), segmentComposite(reply, index, wire.una)))
+   const sourceHeaders=source.segments.filter(t=>t.tag==='UNH'),originalType=segmentComposite(sourceHeaders[0],2,source.una),sourceBgm=source.segments.filter(t=>t.tag==='BGM'),sourceFirstIde=source.segments.findIndex(t=>t.tag==='IDE'),originalHeader=sourceFirstIde<0?source.segments:source.segments.slice(0,sourceFirstIde)
+   if(sourceHeaders.length!==1||!equal(type,originalType)||sourceBgm.length!==1||!cfg.originalMessageCodes.includes(value(source,sourceBgm[0],1)))add('ACK_UTILTS_ERR_ORIGINAL_PROFILE_MISMATCH','ERR ska ärva det faktiska originalets tekniska profil och dokumenttyp.','UNH/BGM')
+   const originalMarkets=originalHeader.filter(t=>t.tag==='MKS'),originalSubordinate=originalHeader.filter(t=>t.tag==='NAD'&&!['MS','MR'].includes(value(source,t,1)))
+   if(originalMarkets.length!==1||markets.length!==1||!sameSegment(originalMarkets[0],market))add('ACK_UTILTS_ERR_ORIGINAL_MARKET_MISMATCH','ERR får inte byta originalets marknad eller skede.','MKS/501/502')
+   if(originalSubordinate.length!==1||subordinate.length!==1||!sameSegment(originalSubordinate[0],subordinate[0]))add('ACK_UTILTS_ERR_ORIGINAL_ROLE_MISMATCH','ERR ska behålla den faktiska underordnade rollen från originalet.','NAD/509')
+   for(const [own,opposite] of [['MS','MR'],['MR','MS']]){
+    const original=originalHeader.filter(t=>t.tag==='NAD'&&value(source,t,1)===opposite),actual=header.filter(t=>t.tag==='NAD'&&value(wire,t,1)===own)
+    if(original.length!==1||actual.length!==1||!equal(segmentComposite(original[0],2,source.una),segmentComposite(actual[0],2,wire.una)))add('ACK_UTILTS_ERR_ORIGINAL_LEGAL_PARTY_MISMATCH','Juridiska ERR-parter ska spegla originalets egna parter och kvalifikatorer.','NAD/207/208')
+   }
+  }
+}
+
 /** National ACK constraints only: P26.A §§3.3–3.5 pp89–105 (authenticated
  * original excerpt), U §§5.3–5.5 pp108–119 (original SHA0524c18f…), and T§2.1
  * literal CONTRL contract. The selected immutable policy is the sole guide
@@ -74,13 +135,16 @@ function dateTime(value:string){
  * or a sibling ERC can never supply an own-object/transaction reference. */
 export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;rawSegments?:readonly string[]|null;rawPayload?:string|null;una?:EdifactServiceStringAdvice;sourceRawPayload?:string|null;technicalOriginal?:TechnicalSyntaxAckEvidence;commonHeaderOriginal?:ProdatCommonHeaderRejectionEvidence}):EdielRulebookIssue[]{
  if(!['CONTRL','APERAK','UTILTS_ERR'].includes(input.policy.family))return []
- const una=input.una??parseUna(null),wire=tokenizeEdifact(`${una.raw}${(input.rawSegments??[]).join(una.segmentTerminator)}${una.segmentTerminator}`),issues:EdielRulebookIssue[]=[]
+ const una=input.una??parseUna(null)
+ const errPayload = input.policy.family === 'UTILTS_ERR' ? input.rawPayload : undefined
+ const wire = tokenizeEdifact(errPayload ?? `${una.raw}${(input.rawSegments??[]).join(una.segmentTerminator)}${una.segmentTerminator}`)
+ const issues: EdielRulebookIssue[]=[]
  issues.push(...validateEdifactHeaderGuide({direction:input.policy.direction as 'inbound'|'outbound',rawPayload:input.rawPayload,rawSegments:input.rawSegments,una}))
  const add=(code:string,description:string,fieldPath?:string)=>issues.push({code,severity:'error',blocking:true,title:'Nationell kvittensanvisning',description,fieldPath})
  const segments=wire.segments,all=(tag:string)=>segments.filter(t=>t.tag===tag),type=segmentComposite(all('UNH')[0],2,wire.una)
  if(all('UNH').length!==1)add('ACK_GUIDE_ONE_MESSAGE_REQUIRED','Kvittensen ska avse ett eget fysiskt meddelande.','UNH')
  if(input.sourceRawPayload){
-  const source=input.policy.family==='CONTRL'?observeCompletedEdifactSegments(input.sourceRawPayload):tokenizeEdifact(input.sourceRawPayload),originals=source.segments.filter(t=>t.tag==='UNB'),original=originals[0],outgoing=all('UNB')[0]
+  const source=input.policy.family==='CONTRL'?observeCompletedEdifactSegments(input.sourceRawPayload):tokenizeEdifact(input.sourceRawPayload),original=source.segments.find(t=>t.tag==='UNB')
   const supplied=input.commonHeaderOriginal
   const evidence=supplied?prodatCommonHeaderRejectionQualification({evidence:supplied,companyId:supplied.companyId,environment:supplied.environment}):null
   const field=evidence?commonHeaderRejectionField(evidence):null
@@ -91,11 +155,7 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
     &&equal(segmentComposite(all('FTX')[0],3,wire.una),['311','','260'])
     &&equal(segmentComposite(all('FTX')[0],4,wire.una),[field.text]))
   const expectedApplication=corrected?[commonHeaderReplyApplicationReference(evidence!)??'']:segmentComposite(original,7,source.una)
-  if(originals.length!==1||all('UNB').length!==1
-   ||!equal(segmentComposite(outgoing,2,wire.una),segmentComposite(original,3,source.una))
-   ||!equal(segmentComposite(outgoing,3,wire.una),segmentComposite(original,2,source.una))
-   ||!equal(segmentComposite(outgoing,7,wire.una),expectedApplication)
-   ||!equal(segmentComposite(outgoing,11,wire.una),segmentComposite(original,11,source.una)))add('ACK_ORIGINAL_TECHNICAL_ROUTE_MISMATCH','Kvittensens tekniska UNB-parter, application reference och miljö ska spegla det faktiska originalet.','UNB')
+  if(!matchesAckRoute(wire,source,expectedApplication))add('ACK_ORIGINAL_TECHNICAL_ROUTE_MISMATCH','Kvittensens tekniska UNB-parter, application reference och miljö ska spegla det faktiska originalet.','UNB')
   if(input.policy.family==='UTILTS_ERR'&&value(source,source.segments.find(t=>t.tag==='UNH'),2)!=='UTILTS')add('ACK_SOURCE_FAMILY_MISMATCH','UTILTS-ERR måste tillhöra ett verkligt UTILTS-ursprung.','UNH')
  }
  if(input.policy.family==='UTILTS_ERR'){
@@ -103,24 +163,8 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
   const allowedReasons=canonicalUtiltsErrReasonsForPolicy(input.policy)
   if(!allowedReasons)add('ACK_UTILTS_ERR_ORIGINAL_GUIDE_UNQUALIFIED','ERR ska använda en styrkt originalanvisnings avvisningsorsaker.','STS/531')
   if(!equal(type,[...cfg.technicalProfile.slice(0,4),input.policy.associationAssignedCode??'']))add('ACK_UTILTS_ERR_PROFILE_INVALID','UTILTS-ERR ska använda det faktiska originalets tekniska UTILTS-version.','UNH/S009')
-  const bgms=all('BGM'),bgm=bgms[0],name=segmentComposite(bgm,1,wire.una),id=segmentComposite(bgm,2,wire.una)
-  if(bgms.length!==1||name[0]!==cfg.documentCode||name[2]!==cfg.documentAgency||!cfg.optionalDocumentCodeLists.includes(name[1]??'')||name.slice(3).some(Boolean))add('ACK_UTILTS_ERR_DOCUMENT_CODE_INVALID','UTILTS-ERR ska ha dokumentnamn ERR och kodlistansvarig260.','BGM/202')
-  if(!id[0]||id[0].length>cfg.documentIdMax||id.slice(1).some(Boolean))add('ACK_UTILTS_ERR_DOCUMENT_ID_INVALID','UTILTS-ERR ska ha ett eget entydigt dokument-id.','BGM/203')
-  if(!cfg.allowedFunctions.includes(value(wire,bgm,3))||!cfg.allowedAcknowledgementRequests.includes(value(wire,bgm,4))||[3,4].some(index=>segmentComposite(bgm,index,wire.una).length!==1)||bgm?.elements.slice(5).some(Boolean))add('ACK_UTILTS_ERR_FUNCTION_REQUEST_INVALID','UTILTS-ERR ska ange meddelandefunktion5eller9 och kvittensbegäranABellerNA.','BGM/204/313')
-  const dates=all('DTM').filter(t=>value(wire,t,1)===cfg.documentDate.qualifier),date=segmentComposite(dates[0],1,wire.una),offsets=all('DTM').filter(t=>value(wire,t,1)==='735')
-  if(dates.length!==1||date.length!==3||date[2]!==cfg.documentDate.format||!dateTime(date[1]??''))add('ACK_UTILTS_ERR_DOCUMENT_DATE_INVALID','UTILTS-ERR ska ha ett giltigt eget meddelandedatum.','DTM/205')
-  const admittedAt=input.policy.timeAnchors?.admissionAt
-  if(dateTime(date[1]??'')&&admittedAt&&Number.isFinite(Date.parse(admittedAt))){const stamp=date[1],documentUtc=Date.UTC(Number(stamp.slice(0,4)),Number(stamp.slice(4,6))-1,Number(stamp.slice(6,8)),Number(stamp.slice(8,10)),Number(stamp.slice(10,12)))-60*60*1000;if(documentUtc>Date.parse(admittedAt))add('ACK_UTILTS_ERR_DOCUMENT_DATE_FUTURE','UTILTS-ERR datum får inte ligga efter den verkliga kontrollklockan i svensk normaltid.','DTM/205')}
-  if(offsets.length!==1||!equal(segmentComposite(offsets[0],1,wire.una),cfg.fixedOffset))add('ACK_UTILTS_ERR_OFFSET_INVALID','UTILTS-ERR ska ange svensk fast tidszon.','DTM/206')
-  for(const tag of cfg.forbiddenSegments)if(all(tag).length)add('ACK_UTILTS_ERR_SEGMENT_FORBIDDEN',`UTILTS-ERR får inte innehålla ${tag} från data- eller APERAK-meddelandet.`,tag)
-  const firstIde=segments.findIndex(t=>t.tag==='IDE'),header=firstIde<0?segments:segments.slice(0,firstIde),markets=header.filter(t=>t.tag==='MKS'),market=markets[0]
-  if(markets.length!==1||!cfg.marketCodes.includes(value(wire,market,1))||!cfg.phaseCodes.includes(value(wire,market,2))||segmentComposite(market,2,wire.una)[2]!==cfg.agency)add('ACK_UTILTS_ERR_MARKET_PHASE_INVALID','UTILTS-ERR ska kopiera originalets marknad och skede.','MKS/501/502')
-  for(const qualifier of ['MS','MR']){
-   const parties=header.filter(t=>t.tag==='NAD'&&value(wire,t,1)===qualifier),party=segmentComposite(parties[0],2,wire.una)
-   if(parties.length!==1||!party[0]||party[0].length>35||!validUtiltsLegalIdentity({id:party[0],qualifier:party[1]??'',agency:party[2]??''}))add('ACK_UTILTS_ERR_LEGAL_PARTY_INVALID','UTILTS-ERR ska ange egna juridiska kvittensparter och rätt kvalifikatorer.','NAD/207/208')
-  }
-  const subordinate=header.filter(t=>t.tag==='NAD'&&!['MS','MR'].includes(value(wire,t,1)))
-  if(subordinate.length!==1||!cfg.subordinateRoles.includes(value(wire,subordinate[0],1))||segmentComposite(subordinate[0],2,wire.una).some(Boolean))add('ACK_UTILTS_ERR_SUBORDINATE_ROLE_INVALID','UTILTS-ERR ska ange originalets underordnade avsändarroll.','NAD/509')
+  const source=input.sourceRawPayload ? tokenizeEdifact(input.sourceRawPayload) : undefined
+  checkUtiltsErrHeader(wire,source,add,input.policy.timeAnchors?.admissionAt)
   const groups=segments.flatMap((t,index)=>t.tag==='IDE'?[segments.slice(index,segments.findIndex((next,nextIndex)=>nextIndex>index&&['IDE','UNT','UNZ'].includes(next.tag))<0?segments.length:segments.findIndex((next,nextIndex)=>nextIndex>index&&['IDE','UNT','UNZ'].includes(next.tag)))]:[]),ids:string[]=[],scopes:string[]=[]
   if(!groups.length)add('ACK_UTILTS_ERR_TRANSACTION_MISSING','UTILTS-ERR ska innehålla egna avvisningstransaktioner.','IDE/505')
   for(const group of groups){
@@ -135,18 +179,10 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
    if(group.some(t=>t.tag==='RFF'&&!cfg.originalMessageCodes.includes(value(wire,t,1))&&value(wire,t,1)!==cfg.referenceQualifier))add('ACK_UTILTS_ERR_REFERENCE_QUALIFIER_INVALID','ERR får bara innehålla sina föreskrivna egna originalreferenser.','RFF/503/529')
    if(docs.length!==1||!segmentComposite(docs[0],1,wire.una)[1]||segmentComposite(docs[0],1,wire.una).length!==2)add('ACK_UTILTS_ERR_ORIGINAL_DOCUMENT_INVALID','ERR ska kopiera ursprungsmeddelandets typ och dokument-id.','RFF/503/504')
   }
-  if(input.sourceRawPayload){
-   const source=tokenizeEdifact(input.sourceRawPayload),sourceHeaders=source.segments.filter(t=>t.tag==='UNH'),originalType=segmentComposite(sourceHeaders[0],2,source.una),sourceBgm=source.segments.filter(t=>t.tag==='BGM'),sourceFirstIde=source.segments.findIndex(t=>t.tag==='IDE'),originalHeader=sourceFirstIde<0?source.segments:source.segments.slice(0,sourceFirstIde)
-   if(sourceHeaders.length!==1||!equal(type,originalType)||sourceBgm.length!==1||!cfg.originalMessageCodes.includes(value(source,sourceBgm[0],1)))add('ACK_UTILTS_ERR_ORIGINAL_PROFILE_MISMATCH','ERR ska ärva det faktiska originalets tekniska profil och dokumenttyp.','UNH/BGM')
-   const originalMarkets=originalHeader.filter(t=>t.tag==='MKS'),originalSubordinate=originalHeader.filter(t=>t.tag==='NAD'&&!['MS','MR'].includes(value(source,t,1)))
-   if(originalMarkets.length!==1||markets.length!==1||!equal(segmentComposite(originalMarkets[0],1,source.una),segmentComposite(market,1,wire.una))||!equal(segmentComposite(originalMarkets[0],2,source.una),segmentComposite(market,2,wire.una)))add('ACK_UTILTS_ERR_ORIGINAL_MARKET_MISMATCH','ERR får inte byta originalets marknad eller skede.','MKS/501/502')
-   if(originalSubordinate.length!==1||subordinate.length!==1||value(source,originalSubordinate[0],1)!==value(wire,subordinate[0],1))add('ACK_UTILTS_ERR_ORIGINAL_ROLE_MISMATCH','ERR ska behålla den faktiska underordnade rollen från originalet.','NAD/509')
-   for(const [own,opposite] of [['MS','MR'],['MR','MS']]){
-    const original=originalHeader.filter(t=>t.tag==='NAD'&&value(source,t,1)===opposite),actual=header.filter(t=>t.tag==='NAD'&&value(wire,t,1)===own)
-    if(original.length!==1||actual.length!==1||!equal(segmentComposite(original[0],2,source.una),segmentComposite(actual[0],2,wire.una)))add('ACK_UTILTS_ERR_ORIGINAL_LEGAL_PARTY_MISMATCH','Juridiska ERR-parter ska spegla originalets egna parter och kvalifikatorer.','NAD/207/208')
-   }
+  if(input.sourceRawPayload && source){
+   const sourceBgm=source.segments.filter(t=>t.tag==='BGM')
    for(const group of groups){const refs=group.filter(t=>t.tag==='RFF'&&cfg.originalMessageCodes.includes(value(wire,t,1)));if(refs.length!==1||value(wire,refs[0],1)!==value(source,sourceBgm[0],1)||segmentComposite(refs[0],1,wire.una)[1]!==value(source,sourceBgm[0],2))add('ACK_UTILTS_ERR_ORIGINAL_DOCUMENT_MISMATCH','ERR ska kopiera känt ursprungligt dokument-id och dokumenttyp.','RFF/503/504')}
-   for(const field of utiltsErrSourceCopyViolations(input.sourceRawPayload,`${wire.una.raw}${segments.map(t=>t.raw).join(wire.una.segmentTerminator)}${wire.una.segmentTerminator}`))add('ACK_UTILTS_ERR_ORIGINAL_COPY_MISMATCH',`ERR ska kopiera den egna ursprungstransaktionens tillgängliga fält${field}.`,`UTILTS/${field}`)
+   for(const field of utiltsErrSourceCopyViolations(input.sourceRawPayload,errPayload ?? `${wire.una.raw}${segments.map(t=>t.raw).join(wire.una.segmentTerminator)}${wire.una.segmentTerminator}`))add('ACK_UTILTS_ERR_ORIGINAL_COPY_MISMATCH',`ERR ska kopiera den egna ursprungstransaktionens tillgängliga fält${field}.`,`UTILTS/${field}`)
   }
   return issues
  }

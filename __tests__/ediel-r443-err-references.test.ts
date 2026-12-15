@@ -1,3 +1,5 @@
+import { validateAckPreflight } from '@/lib/ediel/core/ackPreflight'
+import { fieldDecision } from '@/lib/ediel/rulebook/r443'
 import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { validateCanonicalAckGuide } from '@/lib/ediel/rulebook/ackGuidePolicy'
@@ -382,4 +384,123 @@ it.each(['positive', 'negative'] as const)('A505 never defaults a %s response to
   })).toThrow('utilts_aperak_transaction_reference_required')
   const scoped = buildAperakDraft({ sourceMessage, ackScope: 'transaction', relatedTransactionReference: 'ERRTX' })
   expect(edielDraftWire(scoped)).toContain("RFF+ACW:ERRTX'")
+})
+
+// U 66–67. Separate legal parties from the technical envelope and validate
+// the stored physical reply a second time before any delivery attempt.
+function errChecks(role: 'DDQ' | 'DGI', statuses: string[] = [own]) {
+  const sourceMessage = inboundE66(['NAD+' + role], statuses)
+  sourceMessage.raw_payload = sourceMessage.raw_payload!.replace('91100:ZZ+21660:ZZ', '12345:ZZ+54321:ZZ')
+  const response = edielDraftWire(buildUtiltsErrDraft({ sourceMessage, messageText: 'E51', relatedTransactionReference: 'OWN' }))
+  const policy = resolveCanonicalEdielPolicy({
+    family: 'UTILTS_ERR', messageCode: 'ERR', direction: 'outbound', referenceDate: '2026-10-01',
+    associationAssignedCode: 'E5SE5A', applicationReference: '23-' + role + '-E66-T',
+  })
+  const check = (rawPayload: string, sourceRawPayload = sourceMessage.raw_payload!) => {
+    const wire = tokenizeEdifact(rawPayload)
+    return validateCanonicalAckGuide({
+      policy, rawPayload, rawSegments: wire.segments.map(s => s.raw), una: wire.una, sourceRawPayload,
+    })
+  }
+  const preflight = (raw_payload: string) => validateAckPreflight({
+    sourceMessage,
+    ackMessage: { ...sourceMessage, id: 'reply', direction: 'outbound', message_family: 'UTILTS_ERR',
+      message_code: 'ERR', related_message_id: sourceMessage.id, raw_payload },
+  })
+  return { response, check, preflight, source: sourceMessage.raw_payload }
+}
+
+function moveAfterIde(raw: string, pattern: RegExp) {
+  const [segment] = raw.match(pattern)!
+  return raw.replace(segment, '').replace(/IDE[^']+'/, match => match + segment)
+}
+
+const alteredHeaders = [
+  ['04', '311', 'UNB', (s: string) => s.replace(/23-(DDQ|DGI)-E66-T/, '23-$1-E66-S')],
+  ['05', '312', 'UNH/S009', (s: string) => s.replace('E5SE5A', 'OTHER')],
+  ['06', '202', 'BGM/202', (s: string) => s.replace('ERR::260', 'E66::260')],
+  ['07', '203', 'BGM/203', (s: string) => s.replace(/(BGM\+ERR::260\+[^+]+)/, '$1:')],
+  ['08', '204', 'BGM/204/313', (s: string) => s.replace('+9+AB', '+0+AB')],
+  ['09', '313', 'BGM/204/313', (s: string) => s.replace('+9+AB', '+9+XX')],
+  ['10', '205', 'DTM/205', (s: string) => moveAfterIde(s, /DTM\+137[^']+'/)],
+  ['11', '206', 'DTM/206', (s: string) => moveAfterIde(s, /DTM\+735[^']+'/)],
+  ['12', '501', 'MKS/501/502', (s: string) => s.replace('MKS+23', 'MKS+27')],
+  ['13', '502', 'MKS/501/502', (s: string) => s.replace('E02::260', 'E02::260+X')],
+  ['14', '207', 'NAD/207/208', (s: string) => s.replace('MS+21660', 'MS+54321')],
+  ['15', '208', 'NAD/207/208', (s: string) => s.replace('MR+91100', 'MR+12345')],
+  ['16', '509', 'NAD/509', (s: string) => s.replace(/NAD\+(DDQ|DGI)'/, "NAD+$1++OTHER'")],
+] as const
+
+for (const role of ['DDQ', 'DGI'] as const) {
+  it.each(alteredHeaders)('FK-U-F-066-1-%s/ERR F%s ' + role, (_key, _field, fieldPath, change) => {
+    const { response, check, preflight } = errChecks(role)
+    expect(response).toContain('54321:ZZ+12345:ZZ')
+    expect(response).toContain("NAD+MS+21660:SVK:260'NAD+MR+91100:SVK:260'NAD+" + role + "'")
+    expect(check(response)).toEqual([])
+    expect(preflight(response).issues).toEqual([])
+    const altered = change(response)
+    expect(altered).not.toBe(response)
+    expect.soft(check(altered)).toContainEqual(expect.objectContaining({ fieldPath, blocking: true }))
+    expect(preflight(altered).ok).toBe(false)
+  })
+}
+
+it('FK-U-F-066-1-04/ERR matching missing applications do not establish an original', () => {
+  const { response, source, check } = errChecks('DDQ')
+  expect(check(response.replace('23-DDQ-E66-T', ''), source.replace('23-DDQ-E66-T', '')))
+    .toContainEqual(expect.objectContaining({ fieldPath: 'UNB', blocking: true }))
+})
+
+it.each([
+  ['FK-U-F-066-1-16/ERR-LUCKA', 'PR-9fcdd09306c1', 'R', 'DDQ'],
+  ['FK-U-F-066-1-16/ERR-SVAR', 'PR-9fcdd09306c1', 'R', 'DGI'],
+  ['FK-U-F-067-1-11/ERR-SVAR', 'PR-0a7b71b8c0f7', 'D', 'DGI'],
+] as const)('%s delegates to the primary field without adding a segment', (id, profile, requirement, role) => {
+  const { response, check } = errChecks(role)
+  const segment = requirement === 'R' ? 'NAD+' + role : own
+  expect(fieldDecision({ id, profile, requirement, handling: 'Endast hänvisning', format: 'an..3', limits: [1] },
+    { active: true, ordinal: [1], value: requirement === 'R' ? role : 'E88', direction: 'outbound' })).toBe('reference')
+  const parts = tokenizeEdifact(response).segments.map(s => s.raw)
+  expect(parts.filter(s => s === segment)).toHaveLength(1)
+  expect(check(response)).toEqual([])
+  const duplicated = response.replace(segment + "'", segment + "'" + segment + "'")
+  expect(check(duplicated)).toContainEqual(expect.objectContaining({
+    blocking: true, fieldPath: requirement === 'R' ? 'NAD/509' : 'UTILTS/223',
+  }))
+  if (requirement === 'D') {
+    const absent = errChecks(role, [])
+    expect(absent.response).not.toContain('STS+7+')
+    expect(absent.check(absent.response)).toEqual([])
+  }
+})
+
+it('FK-U-F-067-1-11/ERR does not forward an unreadable reason as a transaction value', () => {
+  expect(() => errChecks('DDQ', ['STS+7++::260'])).toThrow(/223/)
+})
+
+it('FK-U-F-067-1-11/ERR holds matching blank F223 and never substitutes the sibling value', () => {
+  const { response, source, check } = errChecks('DDQ')
+  const unreadable = 'STS+7++::260'
+  expect(check(response.replace(own, unreadable), source.replace(own, unreadable)))
+    .toContainEqual(expect.objectContaining({ fieldPath: 'UTILTS/223', blocking: true }))
+})
+
+it('FK-U-F-066-1-16/ERR rejects an altered role even when its first component matches', () => {
+  const { response, check, preflight } = errChecks('DDQ')
+  const altered = response.replace("NAD+DDQ'", "NAD+DDQ:DGI'")
+  expect(check(altered)).toContainEqual(expect.objectContaining({ fieldPath: 'NAD/509', blocking: true }))
+  expect(preflight(altered).ok).toBe(false)
+})
+
+it('FK-U-F-066-1-10/ERR checks actual ERR bytes even with a stale segment projection', () => {
+  const { response, source } = errChecks('DDQ')
+  const policy = resolveCanonicalEdielPolicy({
+    family: 'UTILTS_ERR', messageCode: 'ERR', direction: 'outbound', referenceDate: '2026-10-01',
+    associationAssignedCode: 'E5SE5A', applicationReference: '23-DDQ-E66-T',
+  })
+  const wire = tokenizeEdifact(response)
+  expect(validateCanonicalAckGuide({
+    policy, rawPayload: moveAfterIde(response, /DTM\+137[^']+'/),
+    rawSegments: wire.segments.map(s => s.raw), una: wire.una, sourceRawPayload: source,
+  })).toContainEqual(expect.objectContaining({ fieldPath: 'DTM/205', blocking: true }))
 })
