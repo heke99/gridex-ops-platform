@@ -10,6 +10,7 @@ import type { SupplierSwitchRequestRow } from "@/lib/operations/types";
 import {
   contractTypeLabel,
   formatDateOnly,
+  greenFeeLabel,
   formatNumber,
   getContractEditQuickActions,
   getContractMiniGlossary,
@@ -18,6 +19,19 @@ import {
   type ContractOpsContext,
 } from "./helpers";
 import { commercialModelFromSnapshot } from "@/lib/pricing/commercialModel";
+import { displayPricingUnit, normalizePricingUnit } from "@/lib/pricing/unitConversion";
+
+const INVOICE_DELIVERY_METHOD_LABELS: Record<string, string> = {
+  email: "E-post",
+  e_invoice: "E-faktura",
+  paper: "Papper",
+  direct_debit: "Autogiro",
+};
+
+const COMPONENT_SELECTION_LABELS: Record<string, string> = {
+  customer_optional: "Kunden väljer",
+  admin_optional: "Väljs av handläggare",
+};
 import { SWEDISH_STANDARD_VAT_PERCENT } from "@/lib/pricing/vat";
 import {
   CONTRACT_SIGNING_METHOD_LABELS,
@@ -892,11 +906,12 @@ export function EditContractForm({
         />
 
         <SectionCard
-          title="Manuell kommentar / override"
+          title="Manuell kommentar"
           description="Ange en tydlig orsak till manuella avvikelser. Signerade avtal behåller alltid sitt ursprungliga underlag."
         >
           <textarea
             name="override_reason"
+            aria-label="Manuell kommentar"
             rows={3}
             defaultValue={contract.override_reason ?? ""}
             className={inputClassName()}
@@ -1008,10 +1023,7 @@ export function CreateFromOfferForm({
           Rörlig avgift: {offer.variable_fee_ore_per_kwh ?? "—"} öre/kWh
         </div>
         <div>Bindning: {offer.default_binding_months ?? "—"} mån</div>
-        <div>
-          Grön avgift: {formatNumber(offer.green_fee_value)}{" "}
-          {offer.green_fee_value !== null ? offer.green_fee_mode : ""}
-        </div>
+        <div>{greenFeeLabel(offer.green_fee_mode, offer.green_fee_value)}</div>
       </div>
 
       <ContractEditFeedbackForm action={createContractFromOfferAction}>
@@ -1060,7 +1072,7 @@ export function CreateFromOfferForm({
                 >
                   {commercialModel.invoice_delivery_methods.map((method) => (
                     <option key={method} value={method}>
-                      {method}
+                      {INVOICE_DELIVERY_METHOD_LABELS[method] ?? method}
                     </option>
                   ))}
                 </select>
@@ -1091,8 +1103,9 @@ export function CreateFromOfferForm({
                     <span>
                       <strong>{component.customer_name}</strong>
                       <span className="block text-xs text-slate-600">
-                        {component.amount} {component.unit} ·{" "}
-                        {component.selection_policy}
+                        {formatNumber(component.amount)}{" "}
+                        {displayPricingUnit(normalizePricingUnit({ unit: component.unit }))} ·{" "}
+                        {COMPONENT_SELECTION_LABELS[component.selection_policy] ?? component.selection_policy}
                       </span>
                     </span>
                   </label>
@@ -1157,11 +1170,12 @@ export function CreateFromOfferForm({
         />
 
         <SectionCard
-          title="Kommentar / override"
+          title="Kommentar"
           description="Frivillig kommentar om varför denna avtalsmall valdes för kunden."
         >
           <textarea
             name="override_reason"
+            aria-label="Kommentar"
             rows={3}
             placeholder="Frivillig kommentar om varför denna avtalsmall valdes för kunden"
             className={inputClassName()}
@@ -1205,11 +1219,12 @@ export function CreateManualContractForm({
         <AutoRenewFields />
 
         <SectionCard
-          title="Manuell kommentar / override"
+          title="Manuell kommentar"
           description="Ange varför avtalet skapas manuellt eller avviker från katalogen."
         >
           <textarea
             name="override_reason"
+            aria-label="Manuell kommentar"
             rows={3}
             placeholder="Ange varför avtalet skapas manuellt eller avviker från katalogen"
             className={inputClassName()}

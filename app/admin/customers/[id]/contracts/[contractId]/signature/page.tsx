@@ -278,7 +278,7 @@ export default async function ContractSignatureAdminPage({
         </section>
       ) : !canPrepare ? (
         <section className="rounded-3xl border border-slate-200 bg-slate-50 p-6">
-          <h2 className="font-semibold">Ingen manuell signering är möjlig</h2>
+          <h2 className="font-semibold">{contract.signed_at ? 'Avtalet är signerat' : 'Signeringslänken kan inte skickas härifrån'}</h2>
           <p className="mt-2 text-sm text-slate-700">
             {!canWrite
               ? 'En behörig handläggare behöver skicka signeringslänken. Du kan följa avtalet och signeringshistoriken här.'

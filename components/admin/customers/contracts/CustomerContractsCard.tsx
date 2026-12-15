@@ -1,5 +1,15 @@
 //components/admin/customers/contracts/CustomerContractsCard.tsx
 import Link from 'next/link'
+
+const CONTRACT_EVENT_LABELS: Record<string, string> = {
+ note: 'Notering',
+ signature_requested: 'Signering skickad',
+ signed: 'Signerat',
+ activated: 'Aktiverat',
+ termination_notice_received: 'Uppsägning mottagen',
+ terminated: 'Avslutat',
+ cancelled: 'Avbrutet',
+}
 import CustomerContractCreatePanel from '../CustomerContractCreatePanel'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { listOutboundRequestsByCustomerId } from '@/lib/cis/db'
@@ -386,7 +396,7 @@ export default async function CustomerContractsCard({
 
  {contract.override_reason ? (
  <div className="mt-2 text-xs text-amber-700 ">
- Override: {contract.override_reason}
+ Kommentar: {contract.override_reason}
  </div>
  ) : null}
  </div>
@@ -403,10 +413,10 @@ export default async function CustomerContractsCard({
 
  <div className="mt-4 grid gap-3 text-sm text-slate-700 md:grid-cols-2 xl:grid-cols-4">
  <div className="rounded-2xl bg-slate-50 px-4 py-3 ">
- <div>Fast: {formatNumber(contract.fixed_price_ore_per_kwh)}</div>
- <div>Påslag: {formatNumber(contract.spot_markup_ore_per_kwh)}</div>
- <div>Rörlig: {formatNumber(contract.variable_fee_ore_per_kwh)}</div>
- <div>Mån: {formatNumber(contract.monthly_fee_sek)}</div>
+ <div>Fast pris: {formatNumber(contract.fixed_price_ore_per_kwh)} öre/kWh</div>
+ <div>Påslag: {formatNumber(contract.spot_markup_ore_per_kwh)} öre/kWh</div>
+ <div>Rörlig avgift: {formatNumber(contract.variable_fee_ore_per_kwh)} öre/kWh</div>
+ <div>Månadsavgift: {formatNumber(contract.monthly_fee_sek)} kr</div>
  <div>Faktura: {formatNumber(contract.invoice_fee_sek)} kr/faktura</div>
  </div>
 
@@ -439,7 +449,7 @@ export default async function CustomerContractsCard({
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 ">
- <div>Auto renew: {contract.auto_renew_enabled ? 'Ja' : 'Nej'}</div>
+ <div>Automatisk förlängning: {contract.auto_renew_enabled ? 'Ja' : 'Nej'}</div>
  <div>Förlängningstid: {contract.auto_renew_term_months ?? '—'} mån</div>
  <div>
  Aktuellt slutdatum: {formatDateTime(lifecycle.effectiveEndDate)}
@@ -520,7 +530,7 @@ export default async function CustomerContractsCard({
  {contractEvents.map((event) => (
  <div key={event.id}>
  <span className="font-medium text-slate-700 ">
- {event.event_type}
+ {CONTRACT_EVENT_LABELS[event.event_type] ?? 'Avtalshändelse'}
  </span>{' '}
  • {formatDateTime(event.happened_at)}
  {event.note ? <span> • {event.note}</span> : null}

@@ -102,6 +102,9 @@ export type IntakeActionState = {
   values: IntakeFormValues
   createdCustomerId: string | null
   createdContractId?: string | null
+  /** Outcome of the automatic signing-link send after a successful create. */
+  signingLinkStatus?: 'sent' | 'queued' | 'needs_review' | 'skipped' | 'failed' | null
+  signingLinkMessage?: string | null
   correlationId?: string | null
   createdSiteId?: string | null
   createdMeteringPointId?: string | null
