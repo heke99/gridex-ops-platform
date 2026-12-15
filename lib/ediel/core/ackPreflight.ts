@@ -1,3 +1,4 @@
+import { outboundEnvelopeExclusions } from '@/lib/ediel/core/outboundEnvelopeExclusions'
 // lib/ediel/core/ackPreflight.ts
 
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -373,6 +374,12 @@ function validateParsedAckPreflight(params: {
 
   if (ackMessage.direction !== 'outbound') {
     issues.push(issue('error', 'ack_not_outbound', 'Endast outbound-kvittenser kan skickas.'))
+  }
+
+  if (ackMessage.direction === 'outbound') {
+    for (const field of outboundEnvelopeExclusions(ackMessage.raw_payload ?? '')) {
+      issues.push(issue('error', 'outbound_excluded_field', `Fält ${field} får inte skickas.`))
+    }
   }
 
   if (ackMessage.related_message_id !== sourceMessage.id) {
