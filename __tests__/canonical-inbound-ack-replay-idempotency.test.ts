@@ -57,7 +57,9 @@ vi.mock('@/lib/supabase/service', () => ({
           // Supports the null-safe guard form `col.is.null,col.neq.value`.
           const clauses = expr.split(',').map((clause) => clause.split('.'))
           filters.push((row) => clauses.some(([key, op, value]) =>
-            op === 'is' ? (row[key] ?? null) === null : op === 'neq' ? row[key] !== null && row[key] !== undefined && row[key] !== value : false))
+            op === 'is' ? (row[key] ?? null) === null
+              : op === 'eq' ? row[key] === value
+              : op === 'neq' && row[key] !== null && row[key] !== undefined && row[key] !== value))
           return q
         },
         in: (key: string, list: unknown[]) => { filters.push((row) => list.includes(row[key])); return q },
@@ -422,6 +424,41 @@ describe('canonical inbound ACK replay idempotency', () => {
       expect(request()).toMatchObject({ status: 'application_rejected', failed_at: first })
       expect(db.tables.ediel_messages).toHaveLength(2)
       expect(db.tables.ediel_messages[0]).toMatchObject({ related_message_id: 'winner', failed_at: first })
+    })
+
+    it.each([
+      { family: 'positive CONTRL', ack: parsed },
+      { family: 'negative APERAK', ack: negativeAperak },
+    ])('repairs the missing superseded-send warning on a same-mail $family retry', async ({ ack }) => {
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z'), sendRow('send-2', '2026-11-02T10:00:00.000Z')]
+      const retry = () => runAck(ack, 'mail-A', correlatedMatch('send-1'))
+      db.failNext['outbound_requests:update'] = 'transient'
+      await expect(retry()).rejects.toThrow('canonical_inbound_ack_request_update_required')
+      await expect(retry()).resolves.toMatchObject({ status: 'manual_review', matchStatus: 'ack_superseded_send' })
+      await retry()
+      expect(events().filter((event) => (event.payload as Row)?.supersededOutboundSend)).toHaveLength(1)
+      expect(db.tasks).toHaveLength(0)
+      expect(request().status).toBe('sent')
+      expect(db.tables.ediel_messages[0]!.ack_outcome).toBeNull()
+      expect(db.tables.ediel_messages[1]!.ack_outcome).toBeNull()
+    })
+
+    it.each([
+      ['supplier_switch_request', 'supplier_switch_requests', 'submitted', 'rejected'],
+      ['grid_owner_data_request', 'grid_owner_data_requests', 'sent', 'failed'],
+    ])('keeps the first ACK failure time on %s and isolates the other company', async (sourceType, table, initial, failed) => {
+      const match = {
+        status: 'matched', entityType: 'outbound_request', entityId: 'outbound-1',
+        candidates: [{ source_type: sourceType, source_id: 'source' }],
+      } as never
+      db.tables[table] = [{ id: 'source', company_id: 'company', status: initial }, { id: 'source', company_id: 'other', status: initial }]
+      await runAck(negativeAperak, 'mail-A', match)
+      await applyCanonicalInboundAckStatusUpdate({
+        companyId: 'company', environment: 'test', parsed: negativeAperak, outboundMatch: match,
+        meteringPointMatch: noPoint, inboundEmailMessageId: 'mail-A', receivedAt: '2026-12-01T00:00:00.000Z',
+      })
+      expect(db.tables[table]![0]).toMatchObject({ status: failed, failed_at: '2026-11-30T10:00:00.000Z' })
+      expect(db.tables[table]![1]).toEqual({ id: 'source', company_id: 'other', status: initial })
     })
 
     it('an old negative replay referencing the first send changes nothing after a resend back to sent', async () => {

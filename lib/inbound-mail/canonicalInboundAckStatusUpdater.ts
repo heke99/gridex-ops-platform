@@ -370,8 +370,8 @@ async function updateOutboundAck(input: {
         p_failed_at: input.receivedAt,
       })
       if (error) throw new Error('canonical_inbound_ack_request_update_required', { cause: error })
-      // A replay that no longer applies is a pure duplicate and a no-op.
-      if (data === 'superseded_send') return negativeReplay ? 'stale_replay' : 'superseded_send'
+      // Same-mail recovery must still record a missing warning for a superseded send.
+      if (data === 'superseded_send') return 'superseded_send'
       if (data === 'status_mismatch' && negativeReplay) return 'stale_replay'
       if (data !== 'applied') throw new Error('canonical_inbound_ack_request_update_required', { cause: { result: data } })
     } else if (correlatedSendId) {
@@ -393,7 +393,7 @@ async function updateOutboundAck(input: {
         p_acknowledged_at: input.receivedAt,
       })
       if (error) throw new Error('canonical_inbound_ack_request_update_required', { cause: error })
-      if (data === 'superseded_send') return input.replay ? 'applied' : 'superseded_send'
+      if (data === 'superseded_send') return 'superseded_send'
       if (data === 'rejected') return 'outcome_conflict'
       if (data !== 'applied' && data !== 'business_response') {
         throw new Error('canonical_inbound_ack_request_update_required', { cause: { result: data } })
@@ -502,14 +502,14 @@ async function updateOutboundAck(input: {
 
   if (sourceType === 'supplier_switch_request') {
     const source = supabaseService.from('supplier_switch_requests').update({
-      status: 'rejected', failed_at: nowIso(), failure_reason: `${ackLabel(input.parsed)} avvisade Ediel-meddelandet.`, updated_at: nowIso(),
+      status: 'rejected', failed_at: input.receivedAt, failure_reason: `${ackLabel(input.parsed)} avvisade Ediel-meddelandet.`, updated_at: nowIso(),
     }).eq('company_id', input.companyId).eq('id', sourceId)
     const { error } = await (negativeReplay ? source.in('status', negativeReplaySwitchStatuses) : source)
     if (error) throw error
   }
   if (sourceType === 'grid_owner_data_request') {
     const source = supabaseService.from('grid_owner_data_requests').update({
-      status: 'failed', failed_at: nowIso(), failure_reason: `${ackLabel(input.parsed)} avvisade Ediel-meddelandet.`, updated_at: nowIso(),
+      status: 'failed', failed_at: input.receivedAt, failure_reason: `${ackLabel(input.parsed)} avvisade Ediel-meddelandet.`, updated_at: nowIso(),
     }).eq('company_id', input.companyId).eq('id', sourceId)
     const { error } = await (negativeReplay ? source.in('status', negativeReplayDataRequestStatuses) : source)
     if (error) throw error
@@ -517,7 +517,7 @@ async function updateOutboundAck(input: {
   return 'applied'
 }
 
-// A negative ACK for an earlier send of a since-resent request changes no state; it is
+// An ACK for an earlier send of a since-resent request changes no state; it is
 // recorded once on the inbound ACK so the audit trail shows why nothing was rejected.
 async function recordSupersededSendAck(input: {
   companyId: string
