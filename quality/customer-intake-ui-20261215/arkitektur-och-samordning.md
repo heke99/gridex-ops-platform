@@ -166,7 +166,20 @@ Obs: vår revisionsloggsändring (commit 71b6f68a) innehåller en ny migration. 
 | 4 | **#1174 eller B11** för signeringsgenvägen på kundkortet | Se 5.3 |
 | 5 | **Punkt 31:** får oanvända databasdelar med data tas bort? | Först efter kontroll i alla miljöer (punkt 36) |
 
-### 6.6 Nästa steg i samarbetet
+### 6.6 API-agentens direkta svar (2026-12-15)
+
+API-agenten svarade också direkt till den här sessionen. Det bekräftar listan ovan och tillför:
+
+- **Status:** #1468–#1470 har röda kontroller som beror på testmiljön; #1471, som innehåller allt, är helt grön. Ägaren har bett API-agenten vänta med omkörning. Ingen av de fyra är granskad än.
+- **Inga databasändringar och inga personalroller ändrade** i #1468–#1471. API-agenten har inte rört `lib/admin/accessModel.ts` eller rollprofilen i databasen.
+- **Partnerroller:** partnerkopplingen använder en nyckel med egna rättigheter, inte en personalroll. Att skapa nycklar och slå på moduler kräver i dag plattformsadmin. Om partneransvarig (B10) ska få göra det måste det byggas – det blir en del av vårt spår B efter #1470.
+- **Ensam skrivrätt för API-agenten tills #1468–#1471 är inne:** `lib/partner-api/**`, `app/api/partner/v1/[[...path]]/route.ts`, sju filer i `lib/integrations/` (`apiAuth.ts`, `apiClientScopes.ts`, `apiModules.ts`, `apiModuleGate.ts`, `legacyApiCompatibility.json`, `legacyCompatibilityStatus.ts`, `openApiReleaseManifest.ts`), `lib/customer-portal/apiData.ts`, `lib/customer-portal/customerEvents.ts`, `app/admin/companies/[id]/TenantPlatformControls.tsx`, `app/admin/companies/[id]/CompanyApiModulesPanel.tsx`, `app/admin/platform/api-clients/CreateApiClientForm.tsx`, `app/admin/platform/api-clients/moduleActions.ts`, de ändrade vägarna under `app/api/v1/**`, `app/developers/page.tsx`, `app/developers/customer-portal-api/page.tsx`, `scripts/security-audit-rbac.mjs`, `scripts/check-api-documentation-version.cjs`.
+- **Fritt för oss:** övriga filer i `lib/customer-portal/**` och `app/admin/companies/[id]/**` (bland annat bolagskortets `page.tsx` och `layout.tsx`).
+- **Om vi behöver en av dess filer före merge:** vi säger till och avgränsar exakta rader. Nya rader i listan över granskade filer i behörighetskontrollen krockar sällan om de står på egna rader.
+
+Detta stämmer med turordningen i 6.3 och kräver ingen ändring av den.
+
+### 6.7 Nästa steg i samarbetet
 
 1. Ägaren godkänner den sammanslagna planen och tar besluten i 6.5.
 2. API-agenten får tillbaka 6.3 och 6.4 så att vi är överens om turordningen.
