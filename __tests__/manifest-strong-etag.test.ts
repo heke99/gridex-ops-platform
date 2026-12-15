@@ -18,6 +18,7 @@ it.each([
   expect(match.status).toBe(304)
   for (const result of [response, match]) {
     expect(result.headers.get('etag')).toBe(etag)
-    expect(result.headers.get('cache-control')).toBe('no-store, max-age=0, must-revalidate, no-transform')
+    expect(result.headers.get('content-encoding')).toBe('identity')
+    expect(result.headers.get('cache-control')).toBe('no-store, max-age=0, must-revalidate')
   }
 })
