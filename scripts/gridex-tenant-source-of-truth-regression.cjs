@@ -8,7 +8,7 @@
 // 4. No code relies on a non-existing bare `subaddress` column on ediel_actor_settings.
 // 5. Production/test profile resolution is environment-scoped.
 // 6. Duplicate active actor settings are detected and surfaced.
-// 7. Shared mailbox is transport only (company_id null + platform_shared scope),
+// 7. Shared mailbox is transport only (active, production, company_id null, explicit sharing),
 //    never tenant identity.
 
 const fs = require('fs')
@@ -94,9 +94,20 @@ assert(
 )
 
 // ---- 7. Shared mailbox is transport only ----
+// Keep all constraints on the same count query. A different tenant, a test
+// mailbox or an unrelated query elsewhere in the module cannot satisfy it.
+const sharedCountQuery = actorConfig.match(
+  /\.from\('ediel_mailboxes'\)(?:\s*\.(?:select|is|eq)\([^)]*\))+/g,
+) ?? []
 assert(
-  /\.is\('company_id', null\)/.test(actorConfig) && /platform_shared/.test(actorConfig),
-  'companyActorConfiguration.ts: shared mailbox = company_id null + platform_shared scope (transport only)',
+  sharedCountQuery.some((query) =>
+    /\.select\('id',\s*\{\s*count:\s*'exact',\s*head:\s*true\s*\}\)/.test(query) &&
+    /\.is\('company_id',\s*null\)/.test(query) &&
+    /\.eq\('is_shared_platform_mailbox',\s*true\)/.test(query) &&
+    /\.eq\('environment',\s*'production'\)/.test(query) &&
+    /\.eq\('is_active',\s*true\)/.test(query)
+  ),
+  'companyActorConfiguration.ts: counts only active production mailboxes with no company and explicit platform sharing',
 )
 assert(
   /delad brevlåda är bara transport|Delad brevlåda|transport/i.test(companyPage),
