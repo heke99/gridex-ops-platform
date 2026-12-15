@@ -1,7 +1,7 @@
 // R44.3 internal review of already qualified events. Results are not
 // authorizations, dispatch instructions, registry writes or external errors.
 import { evaluateRule } from '@/lib/ediel/rules/registry'
-import { UTILTS_TIME_SERIES_PRODUCTS } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+export { reviewE66Product } from '@/lib/ediel/utilts/e66OutboundProfile'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 import { stockholmDatum } from '@/lib/ediel/rules/tid'
 import { boundDay, boundTime, present, type ReviewEvent, type ReviewScope } from './statutoryReview'
@@ -80,15 +80,6 @@ export function reviewRenewal(scope:ReviewScope,input:Renewal) {
     return { status, certificate, handler, edition, issuedAt:issued.at, expiresAt, lastOrderDay, openedOn, orderedOn,
       addressChange:address !== nextAddress }
   } catch { return held }
-}
-
-// E51 • U 53–56, 130. Inspect each product independently across all value fields.
-export function reviewE66Product(product:string,direction:'inbound' | 'outbound') {
-  const rows = UTILTS_TIME_SERIES_PRODUCTS.filter(row => row.messageCode === 'E66' && row.productCode === product)
-  if (!rows.length || (direction !== 'inbound' && direction !== 'outbound')) return { status:'held' }
-  const fields = ['262','510'].filter(field => rows.some(row => row.identityFields.includes(field)))
-  if (!fields.length) return { status:'continue_checks' }
-  return { status:direction === 'outbound' ? 'blocked' : 'review_keep_ack', fields }
 }
 
 // G24 • compare a manual proposal with the exact original question and profile.

@@ -1,3 +1,4 @@
+import { e66OutboundProfileConflict } from '@/lib/ediel/utilts/e66OutboundProfile'
 import {isRequestedChangeBasisQualified,requestedChangeRegisterFacts,requestedChangeWireDeathSelection,type RequestedChangeBasis} from '@/lib/ediel/production/requestedChangeSource'
 import type {SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
@@ -785,6 +786,11 @@ function validateEdifactPayload(params: {
 
   if (params.mode === 'send') {
     issues.unshift(...outgoingE66Issues(segments, una, rulebookValidation.canonicalPolicy, params.validationPurpose === 'render'))
+    const conflict = e66OutboundProfileConflict(rawPayload)
+    if (conflict) issues.unshift(issue({
+      severity: 'error', code: 'UTILTS_OUTBOUND_E66_PRODUCT_INVALID',
+      title: 'Kontrollera E66-profilen före sändning', description: conflict,
+    }))
   }
   for (const rulebookIssue of rulebookValidation.issues) {
     const duplicate = issues.some((existing) => existing.code === rulebookIssue.code && existing.description === rulebookIssue.description)
