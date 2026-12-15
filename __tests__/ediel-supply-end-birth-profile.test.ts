@@ -69,6 +69,12 @@ describe('physical Z05 supply-end catalog selection', () => {
     const rawPayload = wire(object('1', name === 'escaped identity' ? '73599?+000' : undefined), { una })
     expect(await resolveSupplyEndBirthProfile({ rawPayload, receivedAt })).not.toBeNull()
   })
+  it('ignores a well-formed extra C829 on a single incoming Z05 object for profile selection', async () => {
+    const expected = await resolveSupplyEndBirthProfile({ rawPayload: wire(), receivedAt })
+    expect(expected).not.toBeNull()
+    const rawPayload = wire(object().map(s => s.startsWith('LIN') ? s + '+1:1' : s))
+    expect(await resolveSupplyEndBirthProfile({ rawPayload, receivedAt })).toEqual(expected)
+  })
   const refusals: [string, () => string][] = [
     ['no object', () => wire([])],
     ['missing own reason', () => wire(object().filter(s => s !== 'CCI++Z13' && s !== 'CAV+Z25'))],
@@ -91,7 +97,7 @@ describe('physical Z05 supply-end catalog selection', () => {
     ['trailing identity component', () => wire(object().map(s => s.startsWith('LIN') ? 'LIN+1++735999000000000001:::9:EXTRA' : s))],
     ['missing own sequence', () => wire(object().map(s => s.startsWith('LIN') ? 'LIN+++735999000000000001:::9' : s))],
     ['wrong global sequence', () => wire(object('2'))],
-    ['unsupported Z05 register index', () => wire(object().map(s => s.startsWith('LIN') ? s + '+1:1' : s))],
+    ['malformed Z05 register index', () => wire(object().map(s => s.startsWith('LIN') ? s + '+1:X' : s))],
     ['duplicate BGM', () => wire(['BGM+Z05+SECOND-DOC+9+AB', ...object()])],
     ['BGM moved after its object', () => {
       const raw = wire(); return raw.replace("BGM+Z05+END-DOC+9+AB'", '').replace("UNZ+1+ENDTEST1'", "BGM+Z05+END-DOC+9+AB'UNZ+1+ENDTEST1'")

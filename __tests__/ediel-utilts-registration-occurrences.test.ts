@@ -129,9 +129,9 @@ it.each([
   })
 })
 
-it('holds adjacent extra product lines before creating consumption contracts', async () => {
+it.each([lin, "LIN+++8716867000047:::9'"])('holds adjacent extra product %s before creating consumption contracts', async extra => {
   const message = energyHandoffMessage()
-  message.raw_payload = recountEdifactUnt(message.raw_payload!.replace(lin, lin + '\n' + lin))
+  message.raw_payload = recountEdifactUnt(message.raw_payload!.replace(lin, lin + '\n' + extra))
   const runtime = runUtiltsRuntimeForMessage(message)
   const policy = resolveCanonicalMessagePolicy(message)!
 
@@ -145,4 +145,26 @@ it('holds adjacent extra product lines before creating consumption contracts', a
     }],
     fallback: { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'owner' },
   })).rejects.toThrow('physical_product_ambiguous')
+})
+
+it.each([true, false])('keeps duplicate LIN isolated from valid siblings, consumption=%s', async allowConsumption => {
+  const message = energyHandoffMessage()
+  const raw = message.raw_payload!
+  const start = raw.indexOf('IDE+24')
+  const broken = raw.slice(start, raw.indexOf('UNT+')).replace('GRIDEX2607E66001', 'BROKEN').replace(lin, lin + '\n' + lin)
+  message.raw_payload = recountEdifactUnt(raw.slice(0, start) + broken + raw.slice(start))
+  const runtime = runUtiltsRuntimeForMessage(message)
+  expect(runtime.transactionDispositions.map(d => d.disposition)).toEqual(['accepted', 'accepted'])
+  const contracts = await prepareUtiltsConsumptionContracts({
+    message, runtime, policy: resolveCanonicalMessagePolicy(message)!, dataRequest: null, allowConsumption,
+    matches: [{
+      transactionReference: 'GRIDEX2607E66001', externalMeteringPointId: '735999260731000007',
+      externalGridAreaId: 'TES', meteringPointId: 'point', customerId: 'customer',
+      siteId: 'site', gridOwnerId: 'owner', matchStatus: 'matched',
+    }],
+    fallback: { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'owner' },
+  })
+  expect(contracts.map(c => c.observations.length)).toEqual([0, allowConsumption ? 1 : 0])
+  expect(contracts.map(c => c.metering.capability)).toEqual(['skip', allowConsumption ? 'write' : 'skip'])
+  expect(contracts.map(c => c.billing.capability)).toEqual(['skip', 'skip'])
 })

@@ -85,6 +85,24 @@ beforeEach(() => {
     : canonical(name, args) ?? Promise.resolve({ data: null, error: { message: `undeclared_sc068_port:${name}` } }))
   io.from.mockImplementation((table: string) => {
     const actor = currentUtiltsActorQuery(table); if (actor) return actor
+    if (table === 'ediel_test_runs') {
+      const filters: Array<[string, unknown]> = []
+      const q = {
+        select: (columns: string, options: unknown) => {
+          expect(columns).toBe('company_id,environment,test_suite,status,test_case_code')
+          expect(options).toEqual({ count: 'exact' })
+          return q
+        },
+        eq: (key: string, value: unknown) => { filters.push([key, value]); return q },
+        in: async (key: string, values: string[]) => {
+          expect([...filters, [key, values]]).toEqual([
+            ['company_id', utiltsOwnerCompany], ['environment', 'test'], ['test_suite', 'UTILTS'], ['status', ['draft', 'running']],
+          ])
+          return { data: [], count: 0, error: null }
+        },
+      }
+      return q
+    }
     if (table === 'grid_owner_data_requests') return declaredNoOpenE73(utiltsOwnerCompany)
     if (['metering_permission_sites', 'metering_permissions'].includes(table)) return declaredNoActivePermission(table, utiltsOwnerCompany)
     if (table !== 'ediel_counterparties') throw new Error(`undeclared_sc068_table:${table}`)

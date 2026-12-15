@@ -127,6 +127,13 @@ export async function prepareUtiltsConsumptionContracts(input: {
     const physical = sourceTransactionsPhysical[index]
     if (!physical || physical.transactionId !== transactionId) consumptionConflict('physical_quantity_membership')
     const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
+    const headerEnd = physical.observations[0]?.segmentIndex ?? Infinity
+    const product = physical.segments.filter(segment => segment.index < headerEnd && segment.tag === 'LIN')
+    // E66 sibling filtering can remove ambiguous products before items.map.
+    // Keep an eligible sibling, but never silently accept an entirely ambiguous delivery.
+    const filteredEnergy = consume && policy.code === 'E66' && !series.length && physicalQuantities.some(q => q.qualifier === '136')
+    if (product.length > 1 && (items.length || filteredEnergy)) consumptionConflict('physical_product_ambiguous')
+    const productCode = product.length ? segmentComposite(product[0], 3, wire.una)[0] || null : null
     let sourceCursor = 0
     const observations = items.map((item, ordinal) => {
       const tx = item.rawItem.transaction as Record<string, unknown>
@@ -139,10 +146,6 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const observation = physical.observations.find(observation=>observation.quantities.includes(original)) ?? null
       const quality = utiltsPhysicalQuantityQuality(observation, original, wire.una)
       if (quality === '56') readingType = 'estimated'
-      const headerEnd = physical.observations[0]?.segmentIndex ?? Infinity
-      const product = physical.segments.filter(segment => segment.index < headerEnd && segment.tag === 'LIN')
-      if (product.length > 1) consumptionConflict('physical_product_ambiguous')
-      const productCode = product.length ? segmentComposite(product[0], 3, wire.una)[0] || null : null
       const unit = policy.code==='E30' ? utiltsE30StandardEnergyUnit(physical,original,wire.una) : utiltsPhysicalQuantityUnit(physical,observation,original,wire.una)
       if (!unit) consumptionConflict('physical_quantity_unit')
       const quantity = utiltsEnergyQuantityKwh(canonicalUtiltsDecimal(original.value!,wire.una.decimalMark),unit)

@@ -184,8 +184,8 @@ function original(family: Family): EdielMessageRow {
   const specs = {
     PRODAT: { code: 'Z03', token: 'PRODAT:D:97A:UN:E2SE6A', application: '23-DDQ-PRODAT',
       body: ['BGM+Z03+DOC+9+NA', 'DTM+137:202609301200:203', 'DTM+ZZZ:1:805', 'NAD+FR+11111:160:SVK+++++++SE', 'NAD+DO+22222:160:SVK+++++++SE', 'LIN+1'] },
-    UTILTS: { code: 'E73', token: 'UTILTS:D:02B:UN:E5SE5A', application: '23-DDQ-E66-S',
-      body: ['BGM+E73::260+DOC+9', 'DTM+137:202609301200:203', 'NAD+MS+11111:SVK:260', 'NAD+MR+22222:SVK:260', 'IDE+24+OBJECT'] },
+    UTILTS: { code: 'E66', token: 'UTILTS:D:02B:UN:E5SE5A', application: '23-DDQ-E66-S',
+      body: ['BGM+E66::260+DOC+9+AB', 'DTM+137:202609301200:203', 'NAD+MS+11111:SVK:260', 'NAD+MR+22222:SVK:260', 'IDE+24+OBJECT'] },
     CONTRL: { code: 'CONTRL', token: 'CONTRL:2:2:UN:EDIEL2', application: '23-DDQ-PRODAT', body: ['UCI+SOURCE+22222:14+11111:14+7'] },
   } satisfies Record<Family, { code: string; token: string; application: string; body: string[] }>
   const spec = specs[family]
