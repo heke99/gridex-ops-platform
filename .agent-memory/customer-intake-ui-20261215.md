@@ -65,3 +65,13 @@ Användaren skrev "gör det du anser är bäst enligt besluten … granska igen"
 Fem läsande undersökningar (signering, kundtjänst, priser, drift, användare/revisionslogg) och två textgenomgångar gjordes. Allt samlat i `quality/customer-intake-ui-20261215/plan-rattning.md`: förslag B1–B20, vad undersökningarna visade (bl.a. säkerhetsfynd: avtalskanalens behörighet hämtas från valt bolag men handlingen gäller formulärets bolag), plan i fyra etapper och frågor till användaren. Textlistor: `textlista-personal.md` (260), `textlista-kund-och-plattform.md` (339).
 
 Nästa åtgärd: användaren avgör (1) behålla eller backa de tre ändringarna, (2) B1–B20, (3) ordning och osäkra punkter. Ingen rättning utan uttryckligt besked.
+
+## Del 6 — ägarbesked och arkitekturplan (2026-12-15)
+
+Ägarbesked: behåll de tre ändringarna; kundtjänst ändrar adress på begäran (B12); driften svarar i supportärenden (B14); handläggare, driftchef och bolagsansvarig skickar fakturor (B17). Införda i `plan-rattning.md`.
+
+Skrivet: `quality/customer-intake-ui-20261215/arkitektur-och-samordning.md` — fem "en källa"-register (sidor, roller, behörighetskontroll bunden till bolag, ordlista, felregel), fem lager, elva verksamhetsområden, samordningsregler (en skrivare per fil, heta filer i ett spår, tidsintervall för migreringar, flytt sist med vägvisare, spår A–D), konkreta krockar med PR #1468–#1471 (API-agenten), #1174, #1427, #1430, och ordning steg 0–7.
+
+Förfrågan skickad till API-agenten (session "Ops development API dokumentation granskning") om hela API-planen, PR-status, filer, roller/scopes, fynd, frågor och önskad filcustody; svar väntas som meddelande till denna session.
+
+Nästa åtgärd: lägg in API-agentens svar i avsnitt 6 och stäm av roller/moduler; ägaren godkänner sammanslagen plan och steg 0 (dela grenen i små PR). Ingen rättning utan uttryckligt besked.

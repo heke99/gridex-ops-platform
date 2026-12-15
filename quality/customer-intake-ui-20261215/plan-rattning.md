@@ -20,9 +20,9 @@ Jag tolkade ditt förra meddelande som att jag skulle börja rätta. Det var fel
 | `5e965121` Stänga av användare | Bolagsansvarig kan stänga av och återaktivera en kollega i det egna bolaget. Den befintliga funktionen används, med skydd för sista administratören. | Ja: förslag B15 |
 | `71b6f68a` Revisionsloggen | Loggen visar "Vem" och "Kund". Namn visas bara för personer i det egna bolaget. | Nej, men den lägger till en databasändring |
 
-Allt är testat: typkontroll, kodgranskning med verktyg, behörighetskontroll och berörda tester gick igenom. Men det är gjort utan ditt ja, och ingen oberoende granskning har gjorts. Du väljer:
-- **Behålla** dem som en del av etapp 1–2 nedan. De granskas då oberoende som allt annat.
-- **Backa** dem. Det görs med en ny ändring som tar bort dem; historiken finns kvar.
+Allt är testat: typkontroll, kodgranskning med verktyg, behörighetskontroll och berörda tester gick igenom. Men det är gjort utan ditt ja, och ingen oberoende granskning har gjorts.
+
+**Ägarens besked 2026-12-15: behåll ändringarna.** De granskas oberoende tillsammans med etapp 1.
 
 En agent hann också börja skriva om texter i kundportalen. Den är stoppad. Det den hann ändra är sparat vid sidan av och **inte** inlagt i koden.
 
@@ -64,12 +64,12 @@ Två principer gäller överallt:
 | B9 | Bevisarkivet (447 MB) | **Flytta ut, men först efter samråd** med dem som äger kontrollerna. | Andra kontroller läser därifrån. |
 | B10 | Teknisk integration i personaldelen | **Stäng ute.** Rollen är ett systemkonto och ska bara använda kopplingen, inte skärmarna. | I dag ser den kunders namn, e-post och telefon. |
 | B11 | Vem skickar avtal för signering? | **Kundtjänst, kundtjänstchef, sälj och drift** – med en ny, smal rätt "skicka för signering". | Den rätt som krävs i dag öppnar också för egna priser och engångsavtal. Den smala rätten ger bara själva utskicket. |
-| B12 | Kundtjänst: ändra uppgifter, anteckna, ta emot ånger? | **Ja, för kontaktuppgifter, anteckningar och ånger** – med en ny, smal rätt. **Personnummer och fullmakter stannar hos drift och bolagsansvarig.** | Det är kundtjänstens kärnjobb. Den rätt som krävs i dag ger nästan hela driftens makt. |
+| B12 | Kundtjänst: ändra uppgifter, anteckna, ta emot ånger? | **Beslutat: ja – e-post, telefon och adress (på kundens begäran), anteckningar och ånger** – med en ny, smal rätt. **Personnummer och fullmakter stannar hos drift och bolagsansvarig.** | Det är kundtjänstens kärnjobb. Den rätt som krävs i dag ger nästan hela driftens makt. |
 | B13 | Vad godkänner prisgodkännaren? | **Publiceringen av avtal och pris i säljkanal** (se B1). Systemet nekar om samma person förberedde avtalet. | Ger rollen en verklig uppgift och skapar fyra ögon. |
-| B14 | Drift: status på nätbolagsärenden och bortfall av balansansvar | **Ja.** Drift får sätta status och registrera bortfall. **Först stängs två luckor** så att rätten inte öppnar plattformens verktyg (se 3.4). | Driftens jobb och lagkrav från 2027-01-01. |
+| B14 | Drift: status på nätbolagsärenden och bortfall av balansansvar | **Beslutat: ja. Driften får också svara kunder i supportärenden.** Drift får sätta status och registrera bortfall. **Först stängs två luckor** så att rätten inte öppnar plattformens verktyg (se 3.4). | Driftens jobb och lagkrav från 2027-01-01. |
 | B15 | Bolagsansvarig stänger av användare | **Ja** (redan gjort, se avsnitt 0). | En som slutar måste kunna stängas av utan att Gridex kontaktas. |
 | B16 | Fliken Fakturor på kundkortet | **Ja, kräver läsrätt för fakturor eller mätvärden.** Sidan med kundkontaktuppgifter kräver läsrätt för kunder. | Sälj ska inte se fakturor. Kundtjänst har redan läsrätt och ser dem fortsatt, vilket behövs för fakturafrågor. |
-| B17 | Driftchef mot handläggare | **Driftchefen godkänner det riskabla:** radering enligt GDPR, byte av fakturaleverantör och att stänga av alla fakturautskick. Driftchefen ser också teamet och revisionsloggen. Handläggaren gör det dagliga. | I dag kan handläggaren allt riskabelt, och skillnaden ser ut att vara en slump. |
+| B17 | Driftchef mot handläggare | **Beslutat för fakturor: handläggare, driftchef och bolagsansvarig får alla skicka fakturor.** Förslag för resten: driftchefen godkänner radering enligt GDPR, byte av fakturaleverantör och att stänga av alla fakturautskick, och ser teamet och revisionsloggen. Handläggaren gör det dagliga. | I dag kan handläggaren allt riskabelt, och skillnaden ser ut att vara en slump. |
 | B18 | Sälj och partneransvarig | **Sälj:** registrera kunder, skicka för signering, se byten och priser, inga fakturor. **Partneransvarig:** exporter och anslutningar i menyn, och får testa anslutningar. | Rollerna ska göra det namnet säger. |
 | B19 | Revisionsloggen visar vem och kund | **Ja** (redan gjort, se avsnitt 0). | Efterlevnad måste kunna följa upp. |
 | B20 | Plattformsägarens bolagsvy styr alla sidor | **Ja, men i en senare etapp.** | Stor ändring som berör 33 sidor; påverkar inte bolagen själva. |
@@ -157,10 +157,8 @@ Varje punkt ger en ny rättighet i databasen och i appen, ett test som visar att
 1. **Avsnitt 0:** behålla eller backa de tre ändringarna?
 2. **Beslut B1–B20:** ja till mina förslag, eller vilka du vill ändra?
 3. **Ordningen:** börja med etapp 1 och 2 (inga ändrade behörigheter) och ta etapp 3 punkt för punkt efter ditt ja?
-4. **Osäkra punkter där din verksamhetskunskap behövs:**
-   - B12: ska kundtjänst också kunna ändra adress, eller bara e-post och telefon?
-   - B14: med ärenderätten kan driften också svara kunder i supportärenden. Är det rätt?
-   - B17: ska handläggaren få skicka och godkänna fakturor, eller bara driftchefen?
+4. **Besvarat 2026-12-15:** kundtjänst ändrar adress på begäran; driften svarar i supportärenden; handläggare, driftchef och bolagsansvarig skickar fakturor. De tre ändringarna i avsnitt 0 behålls.
+5. Strukturen, arkitekturen och samordningen med andra arbeten beskrivs i `arkitektur-och-samordning.md`.
 
 ---
 
