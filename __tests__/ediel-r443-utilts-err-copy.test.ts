@@ -1,3 +1,4 @@
+import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernelLegacy'
 import { expect, it, vi } from 'vitest'
 import { buildAperakDraft, buildContrlDraft, buildUtiltsErrDraft } from '@/lib/ediel/ack'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -604,3 +605,39 @@ for (const role of ['DDQ', 'DGI']) {
     )
   }
 }
+
+it.each([
+  ['CONTRL', false], ['CONTRL', true], ['APERAK', false], ['APERAK', true],
+] as const)('%s checks the registered recipient against a queued snapshot, agent=%s', async (family,agent) => {
+  const f = await errGateway(agent, undefined, 'inbound-only@example.invalid')
+  const sourceMessage = f.source
+  const draft = family === 'CONTRL' ? buildContrlDraft({sourceMessage})
+    : buildAperakDraft({sourceMessage,relatedTransactionReference:errReference})
+  expect(draft).toMatchObject({receiverEmail:'inbound-only@example.invalid',receiverEdielId:'91100',senderEdielId:f.technical})
+  for (const profile of [f.rows.ediel_route_profiles[0], f.rows.ediel_route_runtime_v[0]]) {
+    Object.assign(profile,{message_family:family,business_code:family})
+  }
+  const route = await resolveCanonicalOutboundContext({
+    requestType:'ediel_ack', companyId:OWNER.company, environment:'test', messageStandard:'edifact',
+    receiverEdielId:draft.receiverEdielId,applicationReference:sourceMessage.application_reference,
+    ackProfile:{family,code:draft.messageCode},
+  })
+  expect(route.receiverEmail).toBe('network@example.invalid')
+  expect(route.routeRuntime?.route_profile_id).toBe(f.profileId)
+  // Model the saved queue row. No persistence or delivery is claimed here.
+  const queued = {...f.contrl,status:'queued',message_family:family,message_code:draft.messageCode,
+    raw_payload:edielDraftWire(draft), application_reference:sourceMessage.application_reference,
+    sender_ediel_id:draft.senderEdielId,receiver_ediel_id:draft.receiverEdielId,
+    sender_email:draft.senderEmail,mailbox:route.mailbox,
+    receiver_email:route.receiverEmail,communication_route_id:route.route.id,route_profile_id:f.profileId} as EdielMessageRow
+  const decision = await evaluateEdielRouteContract(queued)
+  expect(decision,decision.blocker ?? undefined).toMatchObject({ok:true,receiverEmail:'network@example.invalid'})
+  expect(await evaluateEdielRouteContract({...queued,sender_email:null,mailbox:null})).toMatchObject({
+    ok:false,blocker:'ediel_original_mailbox_smtp_custody_required',
+  })
+  expect(await evaluateEdielRouteContract({...queued,receiver_email:sourceMessage.sender_email})).toMatchObject({
+    ok:false,blocker:'ediel_ack_route_profile_scope_mismatch',
+  })
+  f.rows.ediel_route_profiles[0].smtp_to = 'changed@example.invalid'
+  expect(await evaluateEdielRouteContract(queued)).toMatchObject({ok:false,blocker:'ediel_ack_route_profile_scope_mismatch'})
+})
