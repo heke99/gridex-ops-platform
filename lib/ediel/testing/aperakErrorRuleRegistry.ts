@@ -1,4 +1,5 @@
-import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
+import {prodatDateState} from '@/lib/ediel/prodat/prodatDateFields'
+import {segmentComposite,segmentElementCount,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatRegisterGroups,prodatRegisterMessageSegments} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {prodatFieldDiagnostic} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import {projectProdatDiagnostics} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
@@ -955,18 +956,35 @@ function deriveTgtScenarioExpectedIssues(params: {
   }
 
   if (testCaseCode === "8.2.1") {
-    return [
-      issueForTgtScenario({
-        ruleKey: "facility_not_identified",
-        fieldPath: "TGT/FIELD/105",
-        fieldValue: meteringPointId,
-        expectedValue: expectedFacilityIds.join(",") || null,
-        meteringPointId,
-        transactionReference,
-        sourceOrder: sourceOrder++,
-        fallbackText: "The object could not be identified",
-      }),
-    ];
+    // T.05: a scenario label cannot establish a national error. Only a
+    // supplied, impossible calendar minute on the single Z14V object qualifies.
+    const hold = (): never => { throw new Error('PRODAT_F302_REVIEW_REQUIRED'); };
+    if (messageFamily !== 'PRODAT' || messageCode !== 'Z14' || message.direction !== 'inbound' ||
+        message.environment !== 'test' || !message.raw_payload || testData.suite !== 'PRODAT' || testData.roleCode !== 'esco') return hold();
+    const wire = tokenizeEdifact(message.raw_payload);
+    const rawSegments = wire.segments.map(t => t.raw);
+    const groups = prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments, wire.una), wire.una, messageCode).groups;
+    const own = groups[0];
+    const parsed = parseProdatMessage(message);
+    if (groups.length !== 1 || !own?.itemId || !expectedFacilityIds.includes(own.itemId) ||
+        parsed.messageCode !== 'Z14' || parsed.lineItems[0]?.reasonForTransaction !== 'S17' ||
+        wire.segments.filter(t => t.tag === 'UNH').length !== 1) return hold();
+    const dates = own.segments.filter(t => t.tag === 'DTM' && segmentComposite(t, 1, wire.una)[0] === '90');
+    if (dates.length !== 1 || segmentElementCount(dates[0], wire.una) !== 1) return hold();
+    const parts = segmentComposite(dates[0], 1, wire.una);
+    const state = prodatDateState('302', own.segments, wire.una);
+    if (!state.malformed || parts.length !== 3 || parts[2] !== '203' || !/^\d{12}$/.test(parts[1])) return hold();
+    const diagnostic = prodatFieldDiagnostic('302', 'invalid', { rawSegments, una: wire.una, code: messageCode },
+      own.segments.map(t => t.raw), 'TGT:8.2.1:T.05', own.lineIndex, 'object', state.failureEvidence);
+    const result = projectProdatDiagnostics([{ code: 'PRODAT_REPORT_START_DATE_INVALID', severity: 'error', blocking: true,
+      title: 'Felaktigt rapportstartdatum', description: 'TGT 8.2.1', prodatDiagnostic: diagnostic }]);
+    const error = result.applicationErrors[0];
+    if (result.disposition.kind !== 'continue' || result.applicationErrors.length !== 1 || !error?.lineItemReference) return hold();
+    return [{ ...issueForTgtScenario({
+      ruleKey: 'report_start_date_invalid', fieldPath: 'TGT/FIELD/302', fieldValue: parts[1], expectedValue: null,
+      meteringPointId: own.itemId, transactionReference: error.lineItemReference, sourceOrder: sourceOrder++,
+      fallbackText: 'Felaktigt rapportstartdatum',
+    }), selectedApplicationError: error }];
   }
 
   if (testCaseCode === "9.2.1") {
@@ -1093,6 +1111,16 @@ export function deriveProdatAperakValidationIssues(params: {
 }): EdielAperakValidationIssue[] {
   // Readiness must precede scenario shortcuts and any registry read/write.
   const selectedIssues=selectedProdatAckRegistryIssues(params.message);
+  // T.02: keep both physical LI occurrences in the source for review.
+  const source = params.message;
+  if (source.direction === 'inbound' && source.message_family === 'PRODAT' && source.raw_payload) {
+    const wire = tokenizeEdifact(source.raw_payload);
+    const { groups } = prodatRegisterGroups(prodatRegisterMessageSegments(wire.segments, wire.una), wire.una, source.message_code);
+    for (const group of groups) {
+      const references = group.segments.filter(t => t.tag === 'RFF' && segmentComposite(t, 1, wire.una)[0] === 'LI');
+      if (references.length > 1) throw new Error('PRODAT_LI_REVIEW_REQUIRED');
+    }
+  }
   let permissionIssues:EdielAperakValidationIssue[];
   try { permissionIssues=permissionAckRegistryIssues(params.message); } catch(error) {
     throw Object.assign(error instanceof Error ? error : new Error(String(error)), {selectedApplicationErrors:selectedIssues.map(issue=>issue.selectedApplicationError)});
