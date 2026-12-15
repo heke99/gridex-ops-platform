@@ -1,3 +1,4 @@
+import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 
 type Row = Record<string, unknown>
@@ -22,6 +23,18 @@ export type IdentityEvaluation = {
   active: (row: Row, dateBounds?: boolean) => boolean
 }
 
+// Platform identifier dates are half-open Swedish calendar days. Leave
+// timestamp columns (including mandate instants) at their original precision.
+function transportBound(value: unknown): unknown {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const [year, month, day] = value.split('-').map(Number)
+  try {
+    return stockholmLocalToUtc({year, month, day}).toISOString()
+  } catch {
+    throw new Error('tenant_ediel_evidence_validity_invalid')
+  }
+}
+
 /** One instant for every read. Half-open validity follows the existing tenant
  * identity and priorPermissionScope owners. No historical knowledge is inferred. */
 export function createIdentityEvaluation(asOf: string | undefined, collect: boolean, exactCounts = false): IdentityEvaluation {
@@ -33,15 +46,15 @@ export function createIdentityEvaluation(asOf: string | undefined, collect: bool
     historicalKnowledge:'not_established',sourceDisposition:'not_established',consistency:'independent_reads',
     records:{profiles:[],identifiers:[],roles:[],relations:[],transportIdentifiers:[]}}
   return {explicit:asOf !== undefined,collect,exactCounts,evidence,active(row, dateBounds = false) {
+    if (dateBounds) row = {valid_from:transportBound(row.valid_from), valid_to:transportBound(row.valid_to)}
     // Default legacy calls retain Date.parse tolerance and nullable starts.
     if (asOf === undefined && !collect) {
       const from = row.valid_from ? Date.parse(String(row.valid_from)) : Number.NEGATIVE_INFINITY
       const to = row.valid_to ? Date.parse(String(row.valid_to)) : Number.POSITIVE_INFINITY
       return !Number.isNaN(from) && !Number.isNaN(to) && from <= Date.parse(evaluatedAt) && to > Date.parse(evaluatedAt)
     }
-    const bound = (value: unknown) => parseSourceReceiptInstant(dateBounds && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value)
-    const from = row.valid_from == null && dateBounds ? null : bound(row.valid_from)
-    const to = row.valid_to == null ? null : bound(row.valid_to)
+    const from = row.valid_from == null && dateBounds ? null : parseSourceReceiptInstant(row.valid_from)
+    const to = row.valid_to == null ? null : parseSourceReceiptInstant(row.valid_to)
     if ((from === null && !(dateBounds && row.valid_from == null)) || (row.valid_to != null && to === null)
       || (from !== null && to !== null && to < from)) throw new Error('tenant_ediel_evidence_validity_invalid')
     return (from === null || from <= instant) && (to === null || instant < to)

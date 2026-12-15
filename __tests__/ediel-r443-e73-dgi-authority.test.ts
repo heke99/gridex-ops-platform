@@ -137,6 +137,7 @@ beforeAll(async()=>{
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO service_role;
   `)
   await db.exec(sql('20261216000720_ediel_e73_dgi_authority'))
+  await db.exec(sql('20261216000722_ediel_e73_transport_expiry'))
 },60000)
 afterAll(async()=>{await db.close()})
 
@@ -249,12 +250,38 @@ it('preserves the DDQ path',()=>trial(async row=>{
     raw_payload:row.raw_payload.replace('DGI','DDQ').replace('NAD+DGI','NAD+DDQ').replace('E23::260','E88::260'),
     parsed_payload:candidate.parsed_payload})
 }))
-it('binds a separate transport identity to the reviewed transport mandate and rechecks it on retry',()=>trial(async row=>{
+async function reviewedTransportMandate(){
   await insert('tenant_counterparty_relations',{...active,id:id(30),relation_type:'ediel_transport_agent',counterparty_actor_id:id(31),
     edi_agreement_reference:'signed',edi_agreement_signed_on:'2020-01-01',svk_approved_on:'2020-01-02',mandate_roles:['energy_service_company']})
-  await insert('platform_actor_identifiers',{id:id(32),actor_id:id(31),identifier_type:'EdielId',identifier_value:'11111',is_verified:true})
   await insert('ediel_service_evidence',{...common,id:id(33),assignment_id:id(16),kind:'transport_mandate',
     transport_relation_id:id(30),transport_actor_id:id(31),status:'verified'})
+}
+it('accepts a verified replacement ID on the Stockholm expiry date of the former DGI transport ID',()=>trial(async row=>{
+  await reviewedTransportMandate()
+  await db.exec(`
+    SET LOCAL TIME ZONE 'Europe/Stockholm';
+    INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to)
+      VALUES ('${id(32)}','${id(31)}','EdielId','11111',true,current_date-1,current_date),
+             ('${id(34)}','${id(31)}','EdielId','22222',true,current_date,null);
+    UPDATE ediel_route_profiles SET sender_ediel_id='22222';
+  `)
+  await insert('ediel_messages',{...row,sender_ediel_id:'22222',raw_payload:row.raw_payload.replace('12345:ZZ','22222:ZZ')})
+  await db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")
+}))
+it('rejects the sole DGI transport ID on its Stockholm expiry date',()=>trial(async row=>{
+  await reviewedTransportMandate()
+  await db.exec(`
+    SET LOCAL TIME ZONE 'Europe/Stockholm';
+    INSERT INTO platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to)
+      VALUES ('${id(32)}','${id(31)}','EdielId','11111',true,current_date-1,current_date);
+    UPDATE ediel_route_profiles SET sender_ediel_id='11111';
+  `)
+  await expect(insert('ediel_messages',{...row,sender_ediel_id:'11111',
+    raw_payload:row.raw_payload.replace('12345:ZZ','11111:ZZ')})).rejects.toThrow(denied)
+}))
+it('binds a separate transport identity to the reviewed transport mandate and rechecks it on retry',()=>trial(async row=>{
+  await reviewedTransportMandate()
+  await insert('platform_actor_identifiers',{id:id(32),actor_id:id(31),identifier_type:'EdielId',identifier_value:'11111',is_verified:true})
   await db.exec("UPDATE ediel_route_profiles SET sender_ediel_id='11111'")
   await insert('ediel_messages',{...row,sender_ediel_id:'11111',raw_payload:row.raw_payload.replace('12345:ZZ','11111:ZZ')})
   await db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")
