@@ -885,3 +885,37 @@ it.each([
   const wire = tokenizeEdifact(envelope.raw)
   expect(segmentComposite(wire.segments[0],4,wire.una)).toEqual([date,time])
 })
+
+it.each(['CONTRL','APERAK'] as const)('checks %s recipient certificate ownership again after queueing', async family => {
+  const f = await errGateway(true,undefined,'inbound-only@example.invalid',family)
+  const id = ownerId(900)
+  for (const profile of [f.rows.ediel_route_profiles[0], f.rows.ediel_route_runtime_v[0]]) {
+    Object.assign(profile,{message_family:family,business_code:family,certificate_required:true,receiver_certificate_id:id})
+  }
+  const ack = await createAckIfMissing({actorUserId:errActor,sourceMessage:f.source,ackFamily:family,
+    outcome:'positive',...(family==='APERAK' ? {ackScope:'transaction' as const,relatedTransactionReference:errReference} : {})})
+  expect(f.rows.ediel_outbox).toMatchObject([{ediel_message_id:ack.id,status:'queued'}])
+  const cert = {id,company_id:OWNER.company,scope:'tenant',environment:'test',owner_ediel_id:'91100',
+    status:'active',usage:'outbound_recipient',purpose:'encryption',message_family:family,fingerprint_sha256:'a'.repeat(64)}
+  f.rows.ediel_certificates = [cert]
+  const allowed = {ok:true,certificateId:id,certificateFingerprint:cert.fingerprint_sha256}
+  expect(await evaluateEdielRouteContract(ack)).toMatchObject(allowed)
+  f.rows.ediel_certificates[0] = {...cert,company_id:null,scope:'platform_shared'}
+  expect(await evaluateEdielRouteContract(ack)).toMatchObject(allowed)
+  for (const [change,blocker] of [
+    [{company_id:ownerId(999)},'receiver_certificate_not_found'],
+    [{company_id:ownerId(999),scope:'platform_shared'},'receiver_certificate_not_found'],
+    [{company_id:null},'receiver_certificate_not_found'],
+    [{owner_subaddress:'NET'},'receiver_certificate_subaddress_mismatch'],
+    [{usage:'inbound_sender'},'receiver_certificate_usage_mismatch'],
+    [{purpose:'signing'},'receiver_certificate_purpose_mismatch'],
+    [{owner_ediel_id:'91101'},'receiver_certificate_owner_mismatch'],
+    [{environment:'production'},'receiver_certificate_environment_mismatch'],
+    [{valid_to:'2020-01-01T00:00:00Z'},'receiver_certificate_expired'],
+  ] as const) {
+    f.rows.ediel_certificates[0] = {...cert,...change}
+    expect(await evaluateEdielRouteContract(ack),JSON.stringify(change)).toMatchObject({
+      ok:false,blocker,fingerprint:null,certificateFingerprint:null,
+    })
+  }
+})

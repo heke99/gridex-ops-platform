@@ -7,7 +7,7 @@ import {
   getEdielRouteRuntimeByCommunicationRouteId,
   type EdielRouteRuntimeRow,
 } from '@/lib/ediel/config'
-import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
+import { outboundRecipientCertificateScopeBlocker } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { supabaseService } from '@/lib/supabase/service'
 import { expectedApplicationReference } from '@/lib/routes/routeReadiness'
 
@@ -84,23 +84,29 @@ function certificateUsable(row: CertificateRow, message: EdielMessageRow, runtim
   if (validFrom && new Date(validFrom).getTime() > now) return 'receiver_certificate_not_yet_valid'
   const validTo = clean(row.valid_to)
   if (validTo && new Date(validTo).getTime() <= now) return 'receiver_certificate_expired'
-  if (clean(row.environment) && clean(row.environment) !== message.environment) return 'receiver_certificate_environment_mismatch'
-  if (clean(row.owner_ediel_id) && !same(row.owner_ediel_id, runtime.receiver_ediel_id)) return 'receiver_certificate_owner_mismatch'
-  const runtimeSubaddress = effectiveRuntimeSubaddress(runtime)
-  if (clean(row.owner_subaddress) && runtimeSubaddress && !same(row.owner_subaddress, runtimeSubaddress)) return 'receiver_certificate_subaddress_mismatch'
-  const messageScopeBlocker = certificateMessageScopeBlocker(row, message)
-  if (messageScopeBlocker) return messageScopeBlocker
-  return null
+  return outboundRecipientCertificateScopeBlocker(row, {
+    companyId: clean(message.company_id) ?? '',
+    receiverEdielId: clean(runtime.receiver_ediel_id) ?? '',
+    receiverSubaddress: effectiveRuntimeSubaddress(runtime),
+    messageFamily: message.message_family,
+    businessCode: message.message_code,
+    certificateEnvironment: message.environment,
+  })
 }
 
-async function loadCertificate(id: string): Promise<CertificateRow | null> {
-  const { data, error } = await supabaseService
+async function loadCertificate(id: string, companyId: string | null): Promise<CertificateRow | null> {
+  if (!companyId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId)) return null
+  const byId = () => supabaseService
     .from('ediel_certificates')
-    .select('id,environment,owner_ediel_id,owner_subaddress,message_family,message_type,usage,purpose,status,valid_from,valid_to,fingerprint_sha256,certificate_fingerprint')
+    .select('id,company_id,scope,environment,owner_ediel_id,owner_subaddress,message_family,message_type,usage,purpose,subject,metadata,status,valid_from,valid_to,fingerprint_sha256,certificate_fingerprint')
     .eq('id', id)
-    .maybeSingle()
-  if (error) throw error
-  return (data as CertificateRow | null) ?? null
+  const own = await byId().eq('company_id', companyId).maybeSingle()
+  if (own.error) throw own.error
+  if (own.data) return own.data
+  // Only an explicitly shared platform certificate may serve another company.
+  const shared = await byId().is('company_id', null).eq('scope', 'platform_shared').maybeSingle()
+  if (shared.error) throw shared.error
+  return shared.data
 }
 
 // Controlled route-profile configuration errors from the runtime lookup
@@ -191,7 +197,7 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
   let certificateFingerprint: string | null = null
   if (certificateRequired(runtime, message)) {
     if (!certId) return { ok: false, blocker: 'receiver_certificate_missing', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
-    const cert = await loadCertificate(certId)
+    const cert = await loadCertificate(certId, clean(message.company_id))
     if (!cert) return { ok: false, blocker: 'receiver_certificate_not_found', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
     const certificateBlocker = certificateUsable(cert, message, runtime)
     if (certificateBlocker) return { ok: false, blocker: certificateBlocker, fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: certId, certificateFingerprint: null, checks: [] }
