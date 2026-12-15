@@ -134,9 +134,24 @@ it('shows an uncertain file path when the reservation check could not be read', 
 it('keeps the fourth billing blocker accessible', async () => { io.tables.customers = [{ id: 'customer', company_id: 'A', full_name: 'Syntetisk kund' }]; io.blockers = Array.from({ length: 4 }, (_, i) => ({ code: `blocker-${i}`, title: `Orsak ${i}` })); const { default: Page } = await import('@/app/admin/billing/quality/page'); expect(captureRender(await Page())).toContain('Orsak 3'); });
 it('keeps audit raw codes and IDs in the platform view only', async () => {
     io.tables.audit_logs = [{ id: 'audit', company_id: 'A', action: 'customer.updated', entity_type: 'customer', entity_id: 'raw-internal-identity', new_values: { provider: 'raw-technical-diagnostic' }, created_at: '2026-10-01' }];
-    io.tables.gridex_audit_business_v = [{ id: 'audit', company_id: 'A', action_label: 'Kunduppgifter uppdaterade', entity_label: 'Kund', created_at: '2026-10-01' }];
+    io.tables.gridex_audit_business_v = [
+        { id: 'audit', company_id: 'A', action_label: 'Kunduppgifter uppdaterade', entity_label: 'Kund', created_at: '2026-10-01', actor_label: 'Anna Andersson', customer_id: '00000000-0000-4000-8000-0000000000c1', customer_number: 'K-1001', customer_label: 'Syntetisk kund' },
+        { id: 'system', company_id: 'A', action_label: 'Kund arkiverad', entity_label: 'Kund', created_at: '2026-09-30', actor_label: null, customer_id: null, customer_number: null, customer_label: null },
+        { id: 'foreign', company_id: 'B', action_label: 'Kunduppgifter uppdaterade', entity_label: 'Kund', created_at: '2026-10-02', actor_label: 'Främmande person', customer_id: '00000000-0000-4000-8000-0000000000b9', customer_number: 'K-B-9', customer_label: 'Främmande kund' },
+    ];
     const { default: Page } = await import('@/app/admin/audit/page');
     const html = captureRender(await Page({}));
+    // Vem + Kund for company users, with the customer card link and Systemet fallback.
+    expect(html).toMatch(/<td[^>]*>Anna Andersson<\/td>/);
+    expect(html).toMatch(/<td[^>]*>Systemet<\/td>/);
+    expect(html).toContain('href="/admin/customers/00000000-0000-4000-8000-0000000000c1"');
+    expect(html).toContain('K-1001 · Syntetisk kund');
+    expect(html).not.toContain('Främmande');
+    expect(html).not.toContain('K-B-9');
+    expect(captureRender(await Page({ searchParams: Promise.resolve({ q: 'anna' }) }))).toContain('Kunduppgifter uppdaterade');
+    expect(captureRender(await Page({ searchParams: Promise.resolve({ q: 'k-1001' }) }))).toContain('Kunduppgifter uppdaterade');
+    expect(captureRender(await Page({ searchParams: Promise.resolve({ q: 'systemet' }) }))).toContain('Kund arkiverad');
+    expect(captureRender(await Page({ searchParams: Promise.resolve({ q: 'främmande' }) }))).toContain('Inga ändringar hittades');
     expect(html).not.toContain('raw-inte');
     expect(html).not.toContain('raw-technical-diagnostic');
     expect(html).not.toContain('Entity ID');
