@@ -249,13 +249,6 @@ async function authProxy(request: NextRequest, requestHeaders: Headers) {
 // The response CSP is the only CSP of the page; next.config.ts sends none for
 // these paths (lib/security/securityHeaders.ts).
 export async function proxy(request: NextRequest) {
-  // Serve revalidation directly so discovery and ETag come from one response.
-  if (request.nextUrl.pathname === '/api/v1/openapi/release-manifest.json' &&
-      (request.method === 'GET' || request.method === 'HEAD') && request.headers.has('if-none-match')) {
-    const { GET } = await import('@/app/api/v1/openapi/release-manifest.json/route')
-    return GET(request)
-  }
-
   const nonce = createCspNonce()
   const policy = contentSecurityPolicy({ development: process.env.NODE_ENV === 'development', nonce })
   const requestHeaders = new Headers(request.headers)
@@ -281,10 +274,6 @@ export const config = {
     '/dashboard/:path*',
     '/portal/:path*',
     '/login',
-    {
-      source: '/api/v1/openapi/release-manifest.json',
-      has: [{ type: 'header', key: 'if-none-match' }],
-    },
     // Every other page for the CSP nonce, except /api (own API policy in
     // next.config.ts), Next's static/image assets, the favicon and Next's own
     // RSC router prefetches. Browser document prefetches (`Purpose: prefetch`)
