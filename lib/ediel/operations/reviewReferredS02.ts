@@ -1,3 +1,5 @@
+import { resolveCanonicalTenantEdielIdentityWithEvidence, tenantHasMarketRole } from '@/lib/ediel/tenant/tenantEdielIdentity'
+import { createIdentityEvaluation } from '@/lib/ediel/tenant/tenantEdielIdentityEvidence'
 import { createHash } from 'node:crypto'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
@@ -54,7 +56,33 @@ export async function reviewReferredS02(message: Receipt[0], dispositions: Recei
     const time = (offset: number) => localEdifactDateTimeToUtc(period.value.slice(offset, offset + 12)
       .replace(/^(....)(..)(..)(..)(..)$/, '$1-$2-$3T$4:$5'), timezone)
     if (!tx.periodStart || !tx.periodEnd || time(0) !== tx.periodStart || time(12) !== tx.periodEnd) return held
+    const received = message.message_received_at
+    const receiver = segmentComposite(segments[0], 3, una)[0]
+    if (!received || !receiver || receiver !== message.receiver_ediel_id) return held
     await assertEdielTenantActor({ companyId: scope.companyId, actorUserId: scope.actorUserId, permission: 'metering.write' })
+    // Re-evaluate the selected transport actor at receipt and at review.
+    // These are current registry reads, not proof of historical knowledge.
+    let legalActor: string | undefined
+    for (const asOf of [received, new Date().toISOString()]) {
+      const { identity, evidence } = await resolveCanonicalTenantEdielIdentityWithEvidence({
+        companyId: scope.companyId, environment: scope.environment, asOf, requireExactCounts: true,
+      })
+      if (evidence.completeness !== 'exact_count' || identity.companyId !== scope.companyId ||
+        identity.environment !== scope.environment || identity.legalEdielId !== scope.legalPartyId ||
+        !identity.legalActorId || (legalActor && legalActor !== identity.legalActorId) ||
+        !tenantHasMarketRole(identity, 'electricity_supplier') || identity.transportEdielId !== receiver) return held
+      legalActor = identity.legalActorId
+      if (identity.representedByTransportAgent === false) {
+        if (identity.transportRelationId !== null || identity.transportActorId !== legalActor ||
+          receiver !== identity.legalEdielId) return held
+      } else {
+        if (identity.representedByTransportAgent !== true || !identity.transportRelationId ||
+          !identity.transportActorId || identity.transportActorId === legalActor || receiver === identity.legalEdielId) return held
+        const at = createIdentityEvaluation(asOf, true, true)
+        const active = evidence.records.transportIdentifiers.filter(record => at.active(record, true))
+        if (active.length !== 1 || active[0].is_verified !== true || active[0].identifier_value !== receiver) return held
+      }
+    }
     return await reviewS02Settlement(scope, tx, agreements)
   } catch { return held }
 }

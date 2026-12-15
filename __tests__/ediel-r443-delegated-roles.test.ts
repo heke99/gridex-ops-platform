@@ -55,14 +55,16 @@ it.each([null, [supplier, service]].map(mandates => ({ mandates })))('preserves 
 })
 
 it.each([
-  { role: supplier, messageCode: 'Z04', allowed: true },
-  { role: service, messageCode: 'Z04', allowed: false },
-  { role: supplier, messageCode: 'Z14', allowed: false },
-  { role: service, messageCode: 'Z14', allowed: true },
-])('resolves $messageCode with only $role mandate iff authorized', async ({ role, messageCode, allowed }) => {
+  { messageFamily: 'PRODAT', role: supplier, messageCode: 'Z04', allowed: true },
+  { messageFamily: 'PRODAT', role: service, messageCode: 'Z04', allowed: false },
+  { messageFamily: 'PRODAT', role: supplier, messageCode: 'Z14', allowed: false },
+  { messageFamily: 'PRODAT', role: service, messageCode: 'Z14', allowed: true },
+  { messageFamily: 'UTILTS', role: supplier, messageCode: 'S02', allowed: true },
+  { messageFamily: 'UTILTS', role: service, messageCode: 'S02', allowed: false },
+])('resolves $messageCode with only $role mandate iff authorized', async ({ messageFamily, role, messageCode, allowed }) => {
   seed([role])
   const result = await resolveInboundTenantFromIdentifiers({ environment: 'test', receiverEdielId: '82150',
-    marketActorEdielId: '62110', messageFamily: 'PRODAT', messageCode })
+    marketActorEdielId: '62110', messageFamily, messageCode })
   expect(result.status).toBe(allowed ? 'resolved' : 'unresolved')
   expect(result.companyId).toBe(allowed ? input.companyId : null)
   if (!allowed) expect(result.evidence.filter(row => row.source === 'verified_legal_identity')).toEqual([])
