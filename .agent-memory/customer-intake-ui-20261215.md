@@ -48,4 +48,6 @@ Nästa åtgärd: användaren avgör PR; därefter andra oberoende slutgranskning
 
 Uppdrag från användaren: "Inget rättande utan vi ska granska och skriva ner allting och sedan kollar vi struktur, arkitekturen och det som är fel och hur gör vi allt simpelt, utan en massa tekniska ord". Ingen produktkod ändras. Sex läsande granskare: menyer/roller, kundresan, drift/Ediel, fakturering/pris/avtal, plattform/portal/publikt, kodstruktur. Resultat sammanställs i `quality/customer-intake-ui-20261215/oversyn-enkelhet.md` med vanliga ord och en bilaga med belägg.
 
-Nästa åtgärd: vänta in granskarna, kontrollera stickprov i koden, skriv dokumentet, commit + push.
+Klart: sex granskare levererade, stickprov kontrollerade i koden (bl.a. kund "Aktiv" direkt, leverans "aktiv" vid bekräftat byte, fel juridiklänk, tre identiska white-label-sidor, lib/errors.ts visar databastext, 105 rotfiler). Dokument: `quality/customer-intake-ui-20261215/oversyn-enkelhet.md` (sammanfattning, fel per område, nuläge, målbild, 35 steg i 7 etapper, 10 beslut B1–B10, bilaga med belägg). Ingen produktkod ändrad.
+
+Nästa åtgärd: användaren läser och tar ställning till besluten B1–B10 och vilken etapp som ska börja; inget genomförs utan uttryckligt besked.
