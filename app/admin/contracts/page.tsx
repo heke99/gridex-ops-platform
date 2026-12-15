@@ -322,9 +322,9 @@ async function TenantCustomerContracts({
             Tilldelade avtalsversioner
           </h2>
           <p className="mt-2 text-sm text-slate-600">
-            Du kan bara styra tillåtna försäljningskanaler och
-            publiceringsperiod. Pris, juridiska grundkrav och avtalsversion är
-            låsta av superadmin.
+            {canPauseChannel || canActivateInternal || canActivateWebsite
+              ? "Här väljer du i vilka säljkanaler avtalen erbjuds och under vilken period. Pris, lagkrav och avtalsversion sätts av Gridex."
+              : "Här ser du vilka avtalsversioner bolaget har. Pris, lagkrav och avtalsversion sätts av Gridex."}
           </p>
           <div className="mt-6 grid gap-4">
             {catalog.length === 0 ? (
