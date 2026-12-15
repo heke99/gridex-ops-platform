@@ -94,7 +94,7 @@ vi.mock('@/lib/supabase/service', () => ({
 vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: async (task: Row) => { db.tasks.push(task); return 'task' } }))
 
 import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
-import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
+import { parseEdifactPayload, type ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 
 const parsed = {
   messageFamily: 'CONTRL', messageCode: 'CONTRL', references: { UCI_ACTION: ['1'] },
@@ -119,6 +119,79 @@ beforeEach(() => {
   db.tables = {
     outbound_requests: [{ id: 'outbound-1', company_id: 'company', status: 'sent' }],
   }
+})
+
+describe('ACK reception time and PRODAT version evidence', () => {
+  const prodat = (positive: boolean, version = 'E2SE6A') => parseEdifactPayload(
+    "UNA:+.? 'UNB+UNOC:3+54321:14+12345:14+260927:1200+I++23-DDQ-PRODAT'" +
+    `UNH+1+APERAK:D:96A:UN:${version}'BGM+++${positive ? '34' : '27'}'RFF+ACW:D'` +
+    (positive ? "ERC+100::260'FTX+AAO+++OK'" : "ERC+42::260'FTX+AAO++314::260+Felaktigt Sekvensnummer 4'") +
+    "UNT+6+1'UNZ+1+I'",
+  )
+  const utilts = parseEdifactPayload(
+    "UNA:+.? 'UNB+UNOC:3+54321:ZZ+12345:ZZ+270414:2359+I++23-DDQ-E66-T++1++1'" +
+    "UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+APEDOC+9'DTM+137:202704142359:203'DTM+735:?+0100:406'" +
+    "DOC+E66::260+D'NAD+MS+54321:SVK:260'NAD+MR+12345:SVK:260'NAD+DDQ'ERC+100::260'FTX+AAO+++OK'" +
+    "RFF+DM:DM1'RFF+ACW:ORIG'UNT+13+1'UNZ+1+I'",
+  )
+  const receive = (ack: ParsedEdifactEnvelope, receivedAt: string | null, mail = 'mail-A') =>
+    applyCanonicalInboundAckStatusUpdate({
+      companyId: 'company', environment: 'test', parsed: ack, meteringPointMatch: noPoint,
+      outboundMatch: {
+        status: 'matched', entityType: 'ediel_message', entityId: 'out-msg',
+        candidates: [{ id: 'out-msg' }], confidence: 1, reasons: [],
+      },
+      inboundEmailMessageId: mail, receivedAt,
+    })
+  const inbound = () => db.tables.ediel_messages!.find((row) => row.direction === 'inbound')!
+  const outbound = () => db.tables.ediel_messages!.find((row) => row.id === 'out-msg')!
+  beforeEach(() => {
+    db.tables.ediel_messages = [{ id: 'out-msg', company_id: 'company', direction: 'outbound', ack_outcome: null }]
+  })
+
+  it.each([
+    ['2026-03-31T22:00:00.000Z', '2026-04-01', 'E2SE6A', 'pass'],
+    ['2027-03-31T21:59:59.999Z', '2027-03-31', 'E2SE7A', 'fail'],
+    ['2027-03-31T22:00:00.000Z', '2027-04-01', 'E2SE7A', 'pass'],
+    ['2027-04-14T21:59:59.999Z', '2027-04-14', 'E2SE6A', 'pass'],
+    ['2027-04-14T22:00:00.000Z', '2027-04-15', 'E2SE6A', 'fail'],
+  ])('logs the rule at Stockholm receipt %s without changing a positive ACK', async (time, referenceDate, version, status) => {
+    await expect(receive(prodat(true, version), time)).resolves.toMatchObject({ status: 'processed' })
+    expect(inbound().validation_report).toMatchObject({
+      prodatInboundVersion: { ruleId: 'PRODAT-VERSION-MOTTAG', referenceDate, version, status },
+    })
+    expect(outbound()).toMatchObject({ ack_outcome: 'positive', acknowledged_at: time })
+    expect(db.tasks).toHaveLength(0)
+  })
+
+  it('keeps historical receipts outside the rule periods processable without a version verdict', async () => {
+    const time = '2026-03-31T21:59:59.999Z'
+    await expect(receive(prodat(true), time)).resolves.toMatchObject({ status: 'processed' })
+    expect(inbound().validation_report).not.toHaveProperty('prodatInboundVersion')
+    expect(outbound()).toMatchObject({ acknowledged_at: time })
+  })
+
+  it.each([
+    { family: 'PRODAT positive', ack: prodat(true), retry: '2027-04-15T00:00:00Z', negative: false },
+    { family: 'PRODAT negative', ack: prodat(false), retry: '2027-04-15T00:00:00Z', negative: true },
+    { family: 'UTILTS', ack: utilts, retry: null, negative: false },
+    { family: 'CONTRL', ack: parsed, retry: 'invalid', negative: false },
+  ])('retains the original inbound and outbound timestamps for $family', async ({ family, ack, retry, negative }) => {
+    const first = '2027-04-14T21:59:59.999Z'
+    await receive(ack, first)
+    await receive(ack, retry)
+    const stamp = negative ? { failed_at: first } : { acknowledged_at: first }
+    expect(inbound()).toMatchObject({ message_received_at: first, ...stamp })
+    expect(outbound()).toMatchObject(stamp)
+    if (family.startsWith('PRODAT')) {
+      expect(inbound().validation_report).toMatchObject({
+        prodatInboundVersion: { referenceDate: '2027-04-14', status: 'pass' },
+      })
+    } else {
+      expect(inbound().validation_report).not.toHaveProperty('prodatInboundVersion')
+    }
+    expect(events()).toHaveLength(1)
+  })
 })
 
 describe('canonical inbound ACK replay idempotency', () => {
