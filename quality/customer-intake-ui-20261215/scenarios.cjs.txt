@@ -91,6 +91,32 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); }
   await page.screenshot({ path: dir + '/s5-success.png', fullPage: false });
   await page.close();
 
+  // 5b. uploaded signed agreement: no "send for signing" prompt; later edits not reverted
+  page = await open();
+  await page.evaluate(() => {
+    window.__nextState = (prev) => ({ ...prev, status: 'success', message: 'Kunden 100235 skapades.', fieldErrors: {}, values: { country: 'SE', postCreateAction: 'open_customer', postCreateRequestTarget: 'both' }, createdCustomerId: 'cust-2', createdContractId: 'contract-10', createdContractSigningMethod: 'uploaded_signed', signingLinkStatus: null, signingLinkMessage: null, postCreateAction: 'open_customer', postCreateRequestTarget: 'both' });
+  });
+  await page.getByRole('button', { name: 'Skapa kund' }).click();
+  await page.waitForTimeout(300);
+  const upBox = page.locator('[data-created-contract]');
+  check('uploaded: heading', await upBox.getByText('Signerat avtal uppladdat').isVisible());
+  check('uploaded: no send prompt', (await upBox.getByText('skicka för signering').count()) === 0);
+  await page.selectOption('[name=postCreateAction]', 'create_new');
+  await page.selectOption('[name=contractOfferId]', 'offer-fast');
+  await page.waitForTimeout(300);
+  check('post-success edits not reverted by offer change', (await page.inputValue('[name=postCreateAction]')) === 'create_new');
+  await page.close();
+
+  // 5c. active link already exists
+  page = await open();
+  await page.evaluate(() => {
+    window.__nextState = (prev) => ({ ...prev, status: 'success', message: 'Kunden skapades.', fieldErrors: {}, values: { country: 'SE' }, createdCustomerId: 'cust-3', createdContractId: 'contract-11', createdContractSigningMethod: 'send_for_signing', signingLinkStatus: 'skipped', signingLinkSkipReason: 'active_request_exists', signingLinkMessage: null });
+  });
+  await page.getByRole('button', { name: 'Skapa kund' }).click();
+  await page.waitForTimeout(300);
+  check('active link: follow label', await page.locator('[data-created-contract] a', { hasText: 'Följ signeringen' }).isVisible());
+  await page.close();
+
   // 6. mobile overflow
   page = await open({ width: 390, height: 844 });
   await page.selectOption('[name=contractOfferId]', 'offer-rorligt');

@@ -2,7 +2,11 @@
 import Link from 'next/link'
 
 const CONTRACT_EVENT_LABELS: Record<string, string> = {
+ created: 'Avtal skapat',
+ updated: 'Avtal ändrat',
  note: 'Notering',
+ signature_failed: 'Signeringen misslyckades',
+ signature_retry_requested: 'Ny signeringslänk begärd',
  signature_requested: 'Signering skickad',
  signed: 'Signerat',
  activated: 'Aktiverat',

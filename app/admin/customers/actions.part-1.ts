@@ -695,7 +695,7 @@ export function resolveIntakeSigningChoice(
 }
 
 export const SIGNING_EMAIL_REQUIRED_MESSAGE =
-  "Ange kundens e-post så att signeringslänken kan skickas, eller välj att spara avtalet som utkast.";
+  "Ange kundens e-post så att signeringslänken kan skickas, välj att spara avtalet som utkast, eller koppla avtalet till befintlig kund under Dubblett och granskning.";
 
 const EXISTING_CUSTOMER_RESOLUTIONS: ReadonlySet<DuplicateResolution> = new Set<DuplicateResolution>([
   "add_site_to_existing",

@@ -105,6 +105,9 @@ export type IntakeActionState = {
   /** Outcome of the automatic signing-link send after a successful create. */
   signingLinkStatus?: 'sent' | 'queued' | 'needs_review' | 'skipped' | 'failed' | null
   signingLinkMessage?: string | null
+  signingLinkSkipReason?: 'not_pending' | 'no_email' | 'active_request_exists' | 'not_permitted' | 'contract_not_found' | null
+  /** Staff choice for the created contract: send link, uploaded signed PDF or draft. */
+  createdContractSigningMethod?: 'send_for_signing' | 'uploaded_signed' | 'draft' | null
   correlationId?: string | null
   createdSiteId?: string | null
   createdMeteringPointId?: string | null

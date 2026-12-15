@@ -181,6 +181,22 @@
   "ok": true
  },
  {
+  "name": "uploaded: heading",
+  "ok": true
+ },
+ {
+  "name": "uploaded: no send prompt",
+  "ok": true
+ },
+ {
+  "name": "post-success edits not reverted by offer change",
+  "ok": true
+ },
+ {
+  "name": "active link: follow label",
+  "ok": true
+ },
+ {
   "name": "no horizontal overflow at 390px",
   "ok": true,
   "detail": 0
