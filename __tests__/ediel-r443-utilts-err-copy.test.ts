@@ -7,6 +7,7 @@ import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdiel
 import { validateCanonicalAckGuide } from '@/lib/ediel/rulebook/ackGuidePolicy'
 import { utiltsErrSourceCopyViolations } from '@/lib/ediel/utilts/errSourceCopy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { buildEdifactEnvelope } from '@/lib/ediel/messages'
 import { edielDraftWire } from './helpers/edielDraftWire'
 import { createHash } from 'node:crypto'
 import { utiltsErrGatewayFixture } from './helpers/utiltsErrGatewayFixture'
@@ -171,7 +172,7 @@ const errReference = 'OWN-PERIOD'
 
 type DgiScope = 'object_not_assigned' | 'object_period_not_assigned' | 'assignment_pending_approval' | 'unavailable' | 'otherTenant'
 
-async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid', mode: 'ERR' | 'CONTRL' | 'APERAK' = 'ERR') {
+async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid', mode: 'ERR' | 'CONTRL' | 'APERAK' = 'ERR', scenario?: 'rejected' | 'subaddress') {
   const syntax = mode === 'CONTRL'
   const positive = mode === 'APERAK'
   const tenant = { company_id: OWNER.company, environment: 'test' as const }
@@ -188,6 +189,11 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
     raw_payload: original.raw_payload!.replace('+54321:ZZ+', '+' + technical + ':ZZ+')
       .replace(application, app).replace('NAD+DDQ', dgi ? 'NAD+DGI' : 'NAD+DDQ')
       .replace('STS+7++E88::260', dgi ? 'STS+7++E23::260' : 'STS+7++E88::260'),
+  }
+  if (scenario === 'rejected') source.raw_payload = source.raw_payload.replace(/UNT\+\d+\+1'/,"UNT+999+1'")
+  if (scenario === 'subaddress') {
+    source.raw_payload = source.raw_payload.replace('+91100:ZZ+' + technical + ':ZZ+', '+91100:ZZ:NET+' + technical + ':ZZ:OPS+')
+    Object.assign(source,{sender_sub_address:'NET', receiver_sub_address:'OPS'})
   }
   const canonicalPolicy = resolveCanonicalEdielPolicy({
     family: 'UTILTS', messageCode: 'E66', direction: 'inbound', referenceDate: '2026-10-01',
@@ -304,14 +310,14 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
       const base = {companyId:OWNER.company, environment:'test', sourceMessageId:source.id, sourceHash:sourcePayloadHash}
       if (name === 'ediel_require_technical_syntax_ack_basis_v2') {
         return result({...base, kind:'technical_syntax_ack', version:1, observedAt:source.message_received_at,
-          syntaxAssessmentId:ownerId(225), syntaxDecision:'accepted', transportActorId:agent ? ownerId(215) : OWNER.actor,
+          syntaxAssessmentId:ownerId(225), syntaxDecision:scenario === 'rejected' ? 'rejected' : 'accepted', transportActorId:agent ? ownerId(215) : OWNER.actor,
           transportEdielId:receiver[0], originalUNB:{sender,receiver,interchangeReference:unb.elements[5],
             uciReference:unb.elements[5].slice(0,14), applicationReference:unb.elements[7]??'', testIndicator:unb.elements[11]??''}})
       }
       expect(args).toMatchObject({p_actor_user_id:errActor,p_smtp_from:mailbox,p_smtp_host:'smtp.example.invalid',p_smtp_port:587})
       return result({...base,kind:'technical_syntax_ack_route',route:rows.communication_routes[0],
-        routeRuntime:rows.ediel_route_runtime_v[0], senderEdielId:receiver[0],senderQualifier:receiver[1],senderSubAddress:null,
-        receiverEdielId:sender[0],receiverQualifier:sender[1],receiverSubAddress:null,receiverMessageSubAddress:null,
+        routeRuntime:rows.ediel_route_runtime_v[0], senderEdielId:receiver[0],senderQualifier:receiver[1],senderSubAddress:receiver[2] || null,
+        receiverEdielId:sender[0],receiverQualifier:sender[1],receiverSubAddress:sender[2] || null,receiverMessageSubAddress:sender[2] || null,
         applicationReference:app,smtpHost:'smtp.example.invalid',smtpPort:587,senderEmail:mailbox,mailbox,
         receiverEmail:destination,routeKey:'synthetic-own-route',authorizesBusinessEffect:false})
     }
@@ -341,7 +347,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
       p_sequence_field: syntax ? null : 'relatedTransactionReference', p_sequence_value: syntax ? null : errReference })
     if (name === 'ediel_read_outbound_ack_replay_v1' && !stored.length) return result(null)
     if (name !== 'ediel_create_outbound_ack_atomic_v1') throw Error('undeclared RPC ' + name)
-    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: mode !== 'ERR' ? 'positive' : 'negative' })
+    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: mode !== 'ERR' && scenario !== 'rejected' ? 'positive' : 'negative' })
     if (syntax) expect(args.p_common_smtp).toEqual({from:mailbox,host:'smtp.example.invalid',port:587})
     const draft = args.p_draft as Row
     expect(draft).toMatchObject({ senderEdielId: technical, receiverEdielId: '91100', senderEmail: mailbox,
@@ -351,6 +357,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
       message_family: args.p_ack_family, message_code: mode, ack_outcome: args.p_outcome,
       related_message_id: source.id, raw_payload: draft.rawPayload, parsed_payload: draft.parsedPayload,
       sender_ediel_id: draft.senderEdielId, receiver_ediel_id: draft.receiverEdielId,
+      sender_sub_address:draft.senderSubAddress, receiver_sub_address:draft.receiverSubAddress,
       sender_email: draft.senderEmail, receiver_email: draft.receiverEmail, mailbox: draft.mailbox,
       communication_route_id: draft.communicationRouteId, route_profile_id: draft.routeProfileId,
       application_reference: draft.applicationReference,
@@ -711,7 +718,7 @@ it.each([
     expect(calls).toContain('ediel_read_technical_syntax_ack_route_v1')
     expect(calls).not.toContain('gridex_require_utilts_positive_ack_authority_v1')
     expect(ack.raw_payload).toContain('+' + f.technical + ':ZZ+91100:ZZ+')
-    checkPositiveContrlFields(ack.raw_payload!,f.source.raw_payload!)
+    checkContrlFields(ack.raw_payload!,f.source.raw_payload!)
   } else {
     expect(calls).toContain('gridex_require_utilts_positive_ack_authority_v1')
   }
@@ -760,9 +767,9 @@ it.each(['transaction','source','company','environment','hash','unavailable'] as
     expect(f.finalizations).toEqual([])
   })
 
-// Positive syntax receipt for the test interchange without subaddresses.
+// Swedish base profile, without bilateral error details.
 // Each entry corresponds to FK-CONTRL-<key> in the R44.3 field log.
-function checkPositiveContrlFields(raw:string, original:string) {
+function checkContrlFields(raw:string, original:string, action:'1'|'4' = '1') {
   const {segments,una} = tokenizeEdifact(raw)
   expect(segments.map(s=>s.tag)).toEqual(['UNB','UNH','UCI','UNT','UNZ'])
   const [unb,unh,uci,unt,unz] = segments
@@ -777,10 +784,10 @@ function checkPositiveContrlFields(raw:string, original:string) {
     'UNB-S001-0002':[segmentComposite(unb,1,una)[1],'3'],
     'UNB-S002-0004':[segmentComposite(unb,2,una)[0],receiver[0]],
     'UNB-S002-0007':[segmentComposite(unb,2,una)[1],receiver[1]],
-    'UNB-S002-0008':[segmentComposite(unb,2,una)[2],''],
+    'UNB-S002-0008':[segmentComposite(unb,2,una)[2],receiver[2] ?? ''],
     'UNB-S003-0010':[segmentComposite(unb,3,una)[0],sender[0]],
     'UNB-S003-0007':[segmentComposite(unb,3,una)[1],sender[1]],
-    'UNB-S003-0014':[segmentComposite(unb,3,una)[2],''],
+    'UNB-S003-0014':[segmentComposite(unb,3,una)[2],sender[2] ?? ''],
     'UNB-S004-0017':[segmentComposite(unb,4,una)[0],/^\d{6}$/],
     'UNB-S004-0019':[segmentComposite(unb,4,una)[1],/^([01]\d|2[0-3])[0-5]\d$/],
     'UNB-0020':[unb.elements[5],/\S/],
@@ -803,11 +810,11 @@ function checkPositiveContrlFields(raw:string, original:string) {
     'UCI-0020':[uci.elements[1],input.elements[5].slice(0,14)],
     'UCI-S002-0004':[segmentComposite(uci,2,una)[0],sender[0]],
     'UCI-S002-0007':[segmentComposite(uci,2,una)[1],sender[1]],
-    'UCI-S002-0008':[segmentComposite(uci,2,una)[2],''],
+    'UCI-S002-0008':[segmentComposite(uci,2,una)[2],sender[2] ?? ''],
     'UCI-S003-0010':[segmentComposite(uci,3,una)[0],receiver[0]],
     'UCI-S003-0007':[segmentComposite(uci,3,una)[1],receiver[1]],
-    'UCI-S003-0014':[segmentComposite(uci,3,una)[2],''],
-    'UCI-0083':[uci.elements[4],'1'],
+    'UCI-S003-0014':[segmentComposite(uci,3,una)[2],receiver[2] ?? ''],
+    'UCI-0083':[uci.elements[4],action],
     'UCI-0085':[uci.elements[5],''],
     'UCI-0013':[uci.elements[6],''],
     'UCI-S011-0098':[segmentComposite(uci,7,una)[0],''],
@@ -824,3 +831,57 @@ function checkPositiveContrlFields(raw:string, original:string) {
     else field.toMatch(expected)
   }
 }
+
+it.each([
+  [false,'DDQ','rejected'], [true,'DDQ','rejected'], [false,'DGI','rejected'], [true,'DGI','rejected'],
+  [false,'DDQ','subaddress'], [true,'DDQ','subaddress'], [false,'DGI','subaddress'], [true,'DGI','subaddress'],
+] as const)('CONTRL agent=%s role=%s scenario=%s', async (agent,role,scenario) => {
+  const f = await errGateway(agent,role==='DGI' ? 'object_not_assigned' : undefined,'inbound-only@example.invalid','CONTRL',scenario)
+  const rejected = scenario === 'rejected'
+  for (const profile of [f.rows.ediel_route_profiles[0], f.rows.ediel_route_runtime_v[0]]) {
+    Object.assign(profile,{message_family:'CONTRL',business_code:'CONTRL'},
+      rejected ? {} : {sender_subaddress:'OPS',receiver_subaddress:'NET',receiver_message_subaddress:'NET'})
+  }
+  if (rejected) {
+    expect(f.source.raw_payload).toContain("UNT+999+1'")
+    expect(f.runtime.ackPlan.contrlOutcome).toBe('negative')
+  }
+  const outcome = rejected ? 'negative' : 'positive'
+  const ack = await createAckIfMissing({actorUserId:errActor,sourceMessage:f.source,ackFamily:'CONTRL',outcome})
+  checkContrlFields(ack.raw_payload!,f.source.raw_payload!,rejected ? '4' : '1')
+  expect(f.rows.ediel_outbox).toMatchObject([{ediel_message_id:ack.id,source_message_id:f.source.id,
+    company_id:OWNER.company,message_family:'CONTRL',ack_outcome:outcome,status:'queued'}])
+  expect(f.finalizations).toEqual([])
+  expect(await evaluateEdielRouteContract(ack)).toMatchObject({ok:true,receiverEmail:'network@example.invalid'})
+  if (!rejected) {
+    expect(ack).toMatchObject({sender_sub_address:'OPS',receiver_sub_address:'NET'})
+    f.rows.ediel_route_profiles[0].receiver_subaddress = 'OTHER'
+    expect(await evaluateEdielRouteContract(ack)).toMatchObject({ok:false,blocker:'ediel_ack_route_profile_scope_mismatch'})
+  }
+})
+
+it.each([true,false])('blocks CONTRL contrary to protected syntax decision, rejected=%s', async rejected => {
+  const f = await errGateway(true,undefined,'network@example.invalid','CONTRL',rejected ? 'rejected' : undefined)
+  for (const profile of [f.rows.ediel_route_profiles[0], f.rows.ediel_route_runtime_v[0]]) {
+    Object.assign(profile,{message_family:'CONTRL',business_code:'CONTRL'})
+  }
+  await expect(createAckIfMissing({actorUserId:errActor,sourceMessage:f.source,ackFamily:'CONTRL',
+    outcome:rejected ? 'positive' : 'negative'})).rejects.toThrow('canonical_technical_ack_validation_required')
+  expect(ports.rpc.mock.calls.map(([name])=>name)).not.toContain('ediel_create_outbound_ack_atomic_v1')
+  expect(f.rows.ediel_outbox).toEqual([])
+  expect(f.stored).toEqual([])
+})
+
+it.each([
+  ['2027-03-28T00:59:00Z','270328','0159'], ['2027-03-28T01:00:00Z','270328','0300'],
+  ['2027-10-31T00:59:00Z','271031','0259'], ['2027-10-31T01:00:00Z','271031','0200'],
+  ['2027-06-30T22:00:00Z','270701','0000'],
+])('encodes Stockholm CONTRL UNB S004 at %s', async (iso,date,time) => {
+  const f = await errGateway(false)
+  const uci = tokenizeEdifact(f.contrl.raw_payload).segments.find(s=>s.tag==='UCI')!
+  const envelope = buildEdifactEnvelope({senderEdielId:f.technical,receiverEdielId:'91100',
+    applicationReference:f.source.application_reference,acknowledgementRequest:false,testFlag:1,
+    createdAt:new Date(iso),messageTypeToken:'CONTRL:2:2:UN:EDIEL2',segments:[uci.raw]})
+  const wire = tokenizeEdifact(envelope.raw)
+  expect(segmentComposite(wire.segments[0],4,wire.una)).toEqual([date,time])
+})
