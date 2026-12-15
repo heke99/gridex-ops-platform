@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { logoutAction } from "@/lib/auth/logoutAction";
+import { portalLogoutAction } from "@/lib/auth/logoutAction";
 import { getCustomerPortalContext } from "@/lib/customer-portal/db";
 import { PortalSupportContact } from "./supportContact";
 
@@ -96,7 +96,7 @@ export default async function PortalLayout({
               {context.userEmail ?? "Inloggad kund"}
             </div>
 
-            <form action={logoutAction}>
+            <form action={portalLogoutAction}>
               <button className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
                 Logga ut
               </button>

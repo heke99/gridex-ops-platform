@@ -85,3 +85,15 @@ it('does not offer a response link to a customer without response rights', async
   const html = renderToStaticMarkup(await PortalStatusPage())
   expect(html).not.toContain('/portal/komplettera/')
 })
+
+it('never shows staff notes on a request to the customer', async () => {
+  io.responders = []
+  const staffNote = 'Granska och skicka när fullmakt/rutt är klar.'
+  stored[1] = { ...request(2, 'draft'), request_type: 'grid_owner_data_request', notes: staffNote as never }
+  try {
+    const html = renderToStaticMarkup(await PortalStatusPage())
+    expect(html).not.toContain(staffNote)
+  } finally {
+    stored[1] = request(2, 'draft')
+  }
+})

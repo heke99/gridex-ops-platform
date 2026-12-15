@@ -12,6 +12,8 @@ import { isRejectedSignatureLink } from '@/lib/customer-contracts/signatureRecei
 import { loadVerifiedCompanySupportMailto } from './companyContact'
 import { signContractAction } from './actions'
 import SignSubmitButton from './SignSubmitButton'
+import { portalContractTypeLabel } from '@/lib/customer-portal/labels'
+import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
 
 const CONFIRMATION_TEXT = {
   queued: 'Avtalsbekräftelsen är köad för utskick till din e-postadress.',
@@ -149,7 +151,7 @@ export default async function ContractSigningPage({
             </div>
             <div>
               <dt className="text-slate-500">Avtalstyp</dt>
-              <dd className="mt-1 font-medium">{CONTRACT_TYPE_LABELS[receipt.contract_type] ?? receipt.contract_type}</dd>
+              <dd className="mt-1 font-medium">{CONTRACT_TYPE_LABELS[receipt.contract_type] ?? portalContractTypeLabel(receipt.contract_type)}</dd>
             </div>
             <div>
               <dt className="text-slate-500">Elområde</dt>
@@ -183,7 +185,8 @@ export default async function ContractSigningPage({
               const id = stringValue(
                 version.id ?? version.legal_bundle_version_document_id,
               )
-              const title = stringValue(version.title ?? version.module_key) || `Dokument ${index + 1}`
+              const moduleKey = stringValue(version.module_key)
+              const title = stringValue(version.title) || (isCanonicalLegalModule(moduleKey) ? canonicalLegalModuleLabel(moduleKey) : '') || `Dokument ${index + 1}`
               const body = stringValue(version.body ?? version.rendered_body)
               const hash = stringValue(version.document_sha256 ?? version.body_sha256)
               return (
