@@ -84,7 +84,7 @@ beforeEach(() => {
   })
 })
 
-async function render(params: { site_id?: string | string[]; cursor?: string | string[] } = {}) {
+async function render(params: { site_id?: string | string[]; cursor?: string | string[]; anger?: string; kvitto?: string } = {}) {
   return renderToStaticMarkup(await PortalContractsPage({ searchParams: Promise.resolve(params) }))
 }
 
@@ -129,4 +129,15 @@ it('keeps an unavailable site scoped and retains the bounded dashboard and statu
   expect(summary).toHaveLength(100)
   expect(summary.find(item => item.contract_name === oldName)).toBeUndefined()
   expect(reads.map(url => url.searchParams.get('order'))).toEqual(['created_at.desc'])
+})
+
+it('shows the withdrawal receipt the portal action passes back, and never an unexpected reference', async () => {
+  const received = await render({ anger: 'mottagen', kvitto: 'ANGER-1A2B3C4D' })
+  expect(received).toMatch(/role="status"[^>]*>Vi har tagit emot din begäran om att ångra avtalet\. Ditt kvittonummer är ANGER-1A2B3C4D/)
+  const late = await render({ anger: 'sen', kvitto: 'ANGER-1A2B3C4D' })
+  expect(late).toContain('efter sista dagen för att ångra avtalet')
+  expect(await render({ anger: 'fel' })).toMatch(/role="alert"[^>]*>Vi kunde inte registrera din begäran/)
+  const injected = await render({ anger: 'mottagen', kvitto: '<script>x</script>' })
+  expect(injected).toContain('Vi har tagit emot din begäran om att ångra avtalet.')
+  expect(injected).not.toContain('kvittonummer')
 })

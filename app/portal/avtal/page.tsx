@@ -42,13 +42,39 @@ function siteLabel(site: CustomerPortalSiteRow) {
     || site.site_name || site.facility_id || "Anläggning";
 }
 
+const WITHDRAWAL_RECEIPT = /^ANGER-[0-9A-F]{8}$/;
+
+/** G2-ANGERFUNKTION: the receipt the withdrawal action passes back, shown to the customer. */
+function withdrawalNotice(
+  outcome: string | string[] | undefined,
+  receipt: string | string[] | undefined,
+): { tone: "success" | "warning" | "error"; message: string } | null {
+  if (typeof outcome !== "string") return null;
+  const reference = typeof receipt === "string" && WITHDRAWAL_RECEIPT.test(receipt) ? receipt : null;
+  const receiptText = reference ? ` Ditt kvittonummer är ${reference}. Spara det om du behöver kontakta oss.` : "";
+  if (outcome === "mottagen") {
+    return { tone: "success", message: `Vi har tagit emot din begäran om att ångra avtalet.${receiptText}` };
+  }
+  if (outcome === "sen") {
+    return {
+      tone: "warning",
+      message: `Vi har tagit emot din begäran, men den kom in efter sista dagen för att ångra avtalet. Vi kontaktar dig om vad som gäller.${receiptText}`,
+    };
+  }
+  if (outcome === "fel") {
+    return { tone: "error", message: "Vi kunde inte registrera din begäran om att ångra avtalet. Försök igen eller kontakta kundtjänst." };
+  }
+  return null;
+}
+
 export default async function PortalContractsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[] }>;
+  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[]; anger?: string | string[]; kvitto?: string | string[] }>;
 } = {}) {
   const context = await getCustomerPortalContext();
-  const { site_id: selection, cursor } = await searchParams ?? {};
+  const { site_id: selection, cursor, anger, kvitto } = await searchParams ?? {};
+  const withdrawal = withdrawalNotice(anger, kvitto);
   const selectedSite = await getPortalSelectedSite(context, selection);
   const invalidSite = selection !== undefined && !selectedSite;
   let invalidCursor = cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > 1024);
@@ -105,6 +131,15 @@ export default async function PortalContractsPage({
           </Link>
         ) : null}
       </section>
+
+      {withdrawal ? (
+        <p
+          role={withdrawal.tone === "error" ? "alert" : "status"}
+          className={`rounded-2xl border p-4 text-sm leading-6 ${withdrawal.tone === "error" ? "border-red-200 bg-red-50 text-red-900" : withdrawal.tone === "warning" ? "border-amber-200 bg-amber-50 text-amber-950" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}
+        >
+          {withdrawal.message}
+        </p>
+      ) : null}
 
       <section className="space-y-4">
         {noticeDates === null ? (

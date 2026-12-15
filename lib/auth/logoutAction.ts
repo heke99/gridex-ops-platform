@@ -8,3 +8,10 @@ export async function logoutAction() {
   await supabase.auth.signOut()
   redirect('/login')
 }
+
+/** Customers leave Mina sidor for the customer login, not the internal staff login. */
+export async function portalLogoutAction() {
+  const supabase = await createSupabaseServerClient()
+  await supabase.auth.signOut()
+  redirect('/login?next=%2Fportal')
+}
