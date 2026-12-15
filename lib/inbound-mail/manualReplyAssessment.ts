@@ -126,7 +126,17 @@ export function assessManualReply(text: string, subject?: string | null): Manual
   add('tenant_organization_number_missing', /[^\n.!?]*(?:(?:sakna[rs]|inte|ej)[^\n.!?]*organisationsnummer|organisationsnummer[^\n.!?]*(?:sakna[rs]|inte|ej))[^\n.!?]*/i)
   add('poa_verification_missing', /[^\n.!?]*(?:(?:sakna[rs]|inte|ej)[^\n.!?]*(?:verifikationsnummer|verikafikationsnummer|verifikat|transaktionsnummer)|(?:verifikationsnummer|verikafikationsnummer|verifikat|transaktionsnummer)[^\n.!?]*(?:sakna[rs]|inte|ej))[^\n.!?]*/i)
   add('recipient_correction_requested', /[^\n.!?]*(?:inte till (?:vår |er )?leverantörsbytesgrupp|(?:fel|rätt) (?:adress|mottagare)|till (?:ovan|denna|följande) adress[^\n.!?]*(?:sänd|skick))[^\n.!?]*/i)
-  const rejected = /(?:nekar|avvisar|underkänner)\s+(?:vi\s+)?(?:din|er|denna|bifogad|fullmakten|fullmakt)|fullmakt[^\n.!?]*(?:nekad|avvisad|underkänd|inte godkänd)|(?:kan (?:vi )?inte|inte kan) godkänna/i.test(authored)
+  // IN.05. Only an explicit authored statement triggers this review. A
+  // counterparty report cannot itself revoke a mandate or establish a Z15.
+  const statement = body
+    .replace(/^hej[,!]?[ \t]*\n+/iu, '')
+    .replace(/\n+(?:mvh[.!]?|kontakta oss[.!])$/iu, '')
+  const declaration = /^fullmakten (?:är |har blivit )?(återkallad|ofullständig)[.!]?$/iu.exec(statement)
+  if (declaration) evidence.push({
+    code: declaration[1].toLowerCase() === 'återkallad' ? 'poa_rejected' : 'poa_completion_required',
+    excerpt: statement,
+  })
+  const rejected = declaration?.[1].toLowerCase() === 'återkallad' || /(?:nekar|avvisar|underkänner)\s+(?:vi\s+)?(?:din|er|denna|bifogad|fullmakten|fullmakt)|fullmakt[^\n.!?]*(?:nekad|avvisad|underkänd|inte godkänd)|(?:kan (?:vi )?inte|inte kan) godkänna/i.test(authored)
   if (!rejected && evidence.length === 0 && !/(?:ni behöver|återkom|inkom|komplettera)[^\n.!?]*(?:korrekt|ny|komplett|fullmakt)/i.test(authored)) return null
   if (evidence.length === 0) evidence.push({ code: rejected ? 'poa_rejected' : 'poa_completion_required', excerpt: authored.slice(0, 500) })
   const reasonMessages: Record<string, string> = {
