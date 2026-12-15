@@ -23,8 +23,21 @@ Verifiering (lokalt, Node 22, `xlsx` ej installerat – blockerad värd):
 - Statiska regressionsskript: oförändrat utfall mot main (5 redan röda med identisk utskrift), RBAC-audit 0.
 - Syntetisk webbläsare (Vite-fixtur med stubbade actions, ej live): 28/28 scenarier, 390 px utan overflow, alla kontroller etiketterade, axe WCAG A/AA 0 produktfynd.
 
-Kvar (ej rättat, separat scope): döda `#switch-operations`-länkar (rollberoende mål), ca 25 oetiketterade fält i drift-/plattformssidor, `/admin/outbound/${id}` 404 (plattform), gdpr-tabeller utan overflow.
+Kvar efter första delen: se rollgenomgången nedan (döda `#switch-operations` och oetiketterade fält är nu rättade).
 
 Oberoende granskning (general-purpose-agent, ej medförfattare): inga blockerare. Rättat: avtalsrutan efter skapande skiljer nu på uppladdat/utkast/aktiv länk (ingen felaktig "skicka för signering"); händelseetiketter för created/updated/signature_failed/signature_retry_requested; återställning efter lyckat sparande påverkar inte senare val; e-posthint/felmeddelande nämner befintlig kund; signeringssidans rubrik för läsbehöriga. Om-verifiering: 601 tester, app-typer, lint, 28/28 webbläsarscenarier, axe.
 
 Leverans: gren `claude/happy-albattani-uq13mu` pushad. Ingen PR (ej begärd), ingen merge. Nästa åtgärd: användaren avgör PR; därefter normal seriell leverans med två oberoende slutgranskare enligt AGENTS.md.
+
+
+## Del 2 — alla sidor per roll (2026-12-15)
+
+Uppdrag: "Fortsätt granska alla sidor för alla olika typer av roller". Statisk granskning av sju läsande granskningsagenter (kund, drift, fakturering/pris/avtal, inställningar/navigering, Ediel, portal/publikt, plattform) mot `lib/admin/accessModel.ts` (16 roller), sidvakter och serveractioner. Varje fynd kontrollerades i koden före rättning; inga vakter, RLS eller actions försvagades. Fullständig fyndlista: `quality/customer-intake-ui-20261215/role-review.md`.
+
+Commits (pushade): `56ee6152` tillgängliga namn på ~250 formulärfält; `26b04982` länkar/formulär endast för roller som sidan/actionen godtar; `6ac6f56d` kundportal/publika fel.
+
+Verifiering: app-typkontroll 0; eslint 0 fel (varningar fanns före); RBAC-audit 24/0; relaterade vitest 33+47+54 filer gröna (418 + 784 + 547 tester); nya tester: kanal-roll (pricing_approver), ångerkvitto, interna anteckningar dolda (röd mot gammal kod), faktureringsinställningslänk. Ingen inloggad livekörning (docker saknas).
+
+Kvar (ej rättat): se "Öppna fynd" i role-review.md — bl.a. communication.write/billing_underlay.write finns inte i någon rollprofil (produktbeslut), villkorsändringssidan saknar ingång för bolag, många råa UUID/enum i drift- och Edielvyer, engelska utvecklarguider.
+
+Nästa åtgärd: oberoende granskning av `26b04982`/`6ac6f56d`, därefter användaren avgör PR.
