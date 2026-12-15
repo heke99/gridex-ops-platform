@@ -1,3 +1,4 @@
+import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import * as versions from '@/lib/ediel/rulebook/versionSelector'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { renderProdat } from '@/lib/ediel/prodatEngine'
@@ -442,4 +443,60 @@ it.each([
     vi.useRealTimers()
     selector.mockRestore()
   }
+})
+
+it.each([
+  ['23-DDQ-E66-T','E66','15','E02','E88::260'],
+  ['23-DDQ-E66-S','E66','60','E02','E88::260'],
+  ['23-DDQ-S02-S','S02','60','E04','Z01:SVK:260'],
+] as const)('checks supplier DDQ %s from production-format builder through scope and queue', async (app,target,resolution,phase,reason) => {
+  const draft = await buildUtiltsOutboundDraft({
+    code:'E73',environment:'production',applicationReference:app,routeDefaultMessageVersion:'E2SE6A',
+    senderEdielId:'22222',receiverEdielId:'54321',gridOwnerDataRequestId:id(1),
+    externalReference:'E73'+id(1).replaceAll('-',''),transactionReference:msg.transaction_reference,
+    payload:{
+      requestedMessageCode:target,legalSenderEdielId:'12345',legalReceiverEdielId:'54321',
+      meterPointId:point,gridAreaId:'TES',periodStart,periodEnd,siteType:'consumption',
+      resolution,bilateralCapabilityVerified:true,bilateralCapabilityId:id(9),
+    },
+  })
+  expect(draft.messageVersion).toBe('E5SE5A')
+  const {segments:tokens,una} = tokenizeEdifact(draft.rawPayload!)
+  const segments = tokens.map(segment=>segmentUntrimmedRaw(segment))
+  expect(segmentComposite(tokens[0],7,una)).toEqual([app])
+  expect(segments[1]).toMatch(/^UNH\+[^+]+\+UTILTS:D:02B:UN:E5SE5A$/)
+  expect(segments.filter(segment=>/^(MKS|NAD|IDE|STS|RFF)\+/.test(segment))).toEqual([
+    'MKS+23+'+phase+'::260','NAD+MS+12345:SVK:260','NAD+MR+54321:SVK:260','NAD+DDQ',
+    'IDE+24+'+msg.transaction_reference,'STS+7++'+reason,'RFF+'+target,
+  ])
+  const row = {...msg,environment:draft.environment,sender_ediel_id:draft.senderEdielId,
+    application_reference:draft.applicationReference,message_version:draft.messageVersion,
+    raw_payload:draft.rawPayload,parsed_payload:draft.parsedPayload}
+  await db.exec('BEGIN')
+  try {
+    await db.exec(`
+      UPDATE tenant_message_capabilities SET environment='production';
+      INSERT INTO tenant_actor_identifiers VALUES ('${id(2)}','production','${id(10)}','EdielId','12345',now(),null,true);
+      INSERT INTO tenant_actor_roles VALUES
+        ('${id(2)}','production','${id(10)}','electricity_supplier',now(),null),
+        ('${id(2)}','production','${id(10)}','energy_service_company',now(),null);
+    `)
+    await insert('tenant_counterparty_relations',{...active,environment:'production',id:id(30),relation_type:'ediel_transport_agent',
+      counterparty_actor_id:id(31),edi_agreement_reference:'signed',edi_agreement_signed_on:'2020-01-01',
+      svk_approved_on:'2020-01-02',mandate_roles:['electricity_supplier']})
+    await insert('platform_actor_identifiers',{id:id(32),actor_id:id(31),identifier_type:'EdielId',identifier_value:'22222',is_verified:true})
+    const scope = () => db.query('SELECT gridex_ediel_readiness.source_scope(jsonb_populate_record(null::ediel_messages,$1::jsonb)) AS proof',
+      [JSON.stringify(row)])
+    expect((await scope()).rows).toMatchObject([{proof:{actorId:id(10),actorRole:'electricity_supplier',assignmentId:null,transportEdielId:'22222'}}])
+    await db.exec('SET LOCAL ROLE service_role')
+    await insert('ediel_messages',row)
+    const result = await db.query("UPDATE ediel_messages SET status='queued' WHERE message_code='E73' RETURNING id,application_reference")
+    expect(result.rows).toEqual([{id:id(7),application_reference:app}])
+    await db.exec("RESET ROLE; SAVEPOINT changed; UPDATE tenant_counterparty_relations SET mandate_roles=ARRAY['energy_service_company']")
+    await expect(scope()).rejects.toThrow('ediel_scoped_capability_evidence_required')
+    await db.exec('ROLLBACK TO SAVEPOINT changed')
+    expect((await scope()).rows).toMatchObject([{proof:{actorRole:'electricity_supplier',assignmentId:null}}])
+    await db.exec('UPDATE tenant_message_capabilities SET is_enabled=false; SET LOCAL ROLE service_role')
+    await expect(db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")).rejects.toThrow('utilts_e73_bilateral_capability_invalid')
+  } finally { await db.exec('ROLLBACK') }
 })
