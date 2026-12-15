@@ -177,6 +177,19 @@ function manualS07(message: EdielMessageRow, projectedCode?: unknown): boolean {
   return [message.message_code, projectedCode].some(code => stringOrNull(code)?.toUpperCase() === 'S07')
 }
 
+// AV11. A forecast remains a forecast even with a bilateral agreement.
+// Apply the ingestion code boundary before projecting any reading, including
+// legacy scalar payloads. Normalized metadata cannot override the source.
+function canProjectReadings(message: EdielMessageRow, projectedCode: unknown): boolean {
+  if (!shouldIngestMeteringValue(message)) return false
+  const code = message.message_code?.toUpperCase()
+  if (projectedCode != null && stringOrNull(projectedCode)?.toUpperCase() !== code) return false
+  if (message.raw_payload == null) return true
+  const { segments, una } = tokenizeEdifact(message.raw_payload)
+  const headers = segments.filter(segment => segment.tag === 'BGM')
+  return headers.length === 1 && segmentComposite(headers[0], 1, una)[0]?.trim().toUpperCase() === code
+}
+
 function isE66Projection(message: EdielMessageRow, projectedCode: unknown) {
   return [message.message_code, projectedCode].some(code => stringOrNull(code)?.toUpperCase() === 'E66')
 }
@@ -223,7 +236,7 @@ export function itemToUtiltsSeriesItem(params: {
   fallback: Record<string, unknown>
   message: EdielMessageRow
 }): UtiltsMeteringSeriesItem | null {
-  if (manualS07(params.message, params.fallback.messageCode) || e66PermittedSiblings(params.message, params.fallback.messageCode)) return null
+  if (!canProjectReadings(params.message, params.fallback.messageCode) || e66PermittedSiblings(params.message, params.fallback.messageCode)) return null
   return projectSeriesItem(params, hasProjectedPeak(params.fallback, params.message))
 }
 
@@ -373,7 +386,7 @@ function eligibleUtiltsTransactionIds(payload: Record<string, unknown>): Set<str
  * extractUtiltsMeteringSeries entry point below.
  */
 export function flattenUtiltsTransactionSeries(payload: Record<string, unknown>, message: EdielMessageRow): UtiltsMeteringSeriesItem[] {
-  if (manualS07(message, payload.messageCode)) return []
+  if (!canProjectReadings(message, payload.messageCode)) return []
   return flattenTransactionSeries(payload, message, null)
 }
 
@@ -452,7 +465,7 @@ export function extractUtiltsMeteringSeries(
   normalizedPayload: Record<string, unknown>,
   message: EdielMessageRow
 ): UtiltsMeteringSeriesItem[] {
-  if (manualS07(message, normalizedPayload.messageCode)) return []
+  if (!canProjectReadings(message, normalizedPayload.messageCode)) return []
   const siblings = e66PermittedSiblings(message, normalizedPayload.messageCode)
   const transactionSeries = flattenTransactionSeries(
     normalizedPayload,
@@ -495,7 +508,7 @@ export function extractUtiltsMeteringSeries(
 }
 
 export function totalQuantityFromMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow): number | null {
-  if (manualS07(message, normalizedPayload.messageCode)) return null
+  if (!canProjectReadings(message, normalizedPayload.messageCode)) return null
   const series = extractUtiltsMeteringSeries(normalizedPayload, message)
   if (series.length === 0) return hasUtiltsTransactionDecisionContract(normalizedPayload) ||
     hasProjectedPeak(normalizedPayload, message) || e66PermittedSiblings(message, normalizedPayload.messageCode)
