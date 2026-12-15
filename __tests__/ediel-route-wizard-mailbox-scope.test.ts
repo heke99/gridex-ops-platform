@@ -66,7 +66,7 @@ function arrange(input: Scenario) {
     if (method === 'POST' && table === 'canonical_save_ediel_actor_profile') return Response.json({})
     if (method === 'POST' && table === 'production_route_wizard_runs') return new Response(null, { status: 201 })
     if (['ediel_route_profiles', 'communication_routes'].includes(table)) {
-      if (method === 'POST') return Response.json({ id: 'new-' + table })
+      if (method === 'POST') return Response.json({ id: 'new-' + table + '-' + String(body.message_family ?? body.route_scope) })
       if (method === 'PATCH') {
         const headers = new Headers()
         const ids = query.get('id')?.split(',').length ?? 0
@@ -200,6 +200,8 @@ describe('Production route wizard replacement', () => {
 describe('route wizard checks across every requested family', () => {
   it.each([
     { name: 'unsupported role', role: 'esco' },
+    { name: 'whitespace in role used for canonical lookup', storedRole: ' supplier ' },
+    { name: 'whitespace in fallback role used for canonical lookup', role: ' supplier ' },
     { name: 'conflicting actor roles', role: 'supplier', storedRole: 'energy_service_company' },
     { name: 'active generic route for the second family', routes: [
       { id: 'existing', route_scope: 'meter_values', target_system: 'production_ediel', is_active: true, grid_owner_id: null },
@@ -237,6 +239,8 @@ describe('replacement of the current primary template', () => {
     })
     await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=created')
     expect(calls.find(c => c.table === 'canonical_save_ediel_actor_profile')?.body.p_command)
-      .toMatchObject({ production_application_reference: 'UTILTS', production_primary_route_id: 'new-ediel_route_profiles' })
+      .toMatchObject({ production_application_reference: 'UTILTS', production_primary_route_id: 'new-ediel_route_profiles-UTILTS' })
+    expect(calls.find(c => c.table === 'production_route_wizard_runs')?.body)
+      .toMatchObject({ communication_route_id: 'new-communication_routes-meter_values', ediel_route_profile_id: 'new-ediel_route_profiles-UTILTS' })
   })
 })

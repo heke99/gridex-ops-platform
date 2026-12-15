@@ -388,7 +388,8 @@ export async function getCompanyProductionReadiness(
     text(productionProdatRoute?.receiver_certificate_id) ?? text(productionProdatRoute?.certificate_id);
   const receiverId = text(productionProdatRoute?.receiver_ediel_id);
   const senderId = text(productionProdatRoute?.own_ediel_id) ?? text(productionProdatRoute?.sender_ediel_id);
-  const fixedRecipient = productionProdatRoute && text(productionProdatRoute.receiver_source) === "fixed_counterparty";
+  const receiverSource = text(productionProdatRoute?.receiver_source);
+  const fixedRecipient = receiverId && (receiverSource === "fixed_counterparty" || receiverSource === "manual_superadmin_only");
   const routeId = text(productionProdatRoute?.communication_route_id);
   const channel = fixedRecipient && routeId
     ? await supabaseService.from("communication_routes")

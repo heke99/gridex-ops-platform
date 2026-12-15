@@ -137,7 +137,8 @@ async function getProductionActorSetting(companyId: string): Promise<{
   const storedRole = String(row.role ?? "").trim().toLowerCase();
   const declaredRole = String(row.actor_role ?? "").trim().toLowerCase();
   const actorRole = storedRole || declaredRole;
-  if ((row.role != null && (!storedRole || (declaredRole && storedRole !== declaredRole))) ||
+  if (String(row.role ?? row.actor_role ?? "").toLowerCase() !== actorRole ||
+      (declaredRole && actorRole !== declaredRole) ||
       !["supplier", "electricity_supplier", "grid_owner", "energy_service_company",
         "balance_responsible_party", "brp", "system_supplier", "metering_point_operator",
         "metering_data_responsible"].includes(actorRole))
@@ -630,7 +631,7 @@ export async function createProductionRouteFromWizardAction(
               await supabaseService.from("production_route_wizard_runs").insert({
                 company_id: companyId,
                 status: "created",
-                communication_route_id: created[0]?.routeId ?? null,
+                communication_route_id: primary.routeId,
                 ediel_route_profile_id: primaryProfileId,
                 blocker_summary: [],
                 payload: {

@@ -148,7 +148,17 @@ describe('production route declarations', () => {
     expect(result.summary.productionMailboxId).toBeNull()
     expect(db.recipient).not.toHaveBeenCalled()
   })
-  it('does not treat an unknown receiver source as dynamic', async () => {
+  it('verifies a registered manual receiver without making it a dynamic recipient', async () => {
+    db.recipient.mockResolvedValue({ id: 'recipient' })
+    const result = await readiness([box], { ...fixed, receiver_source: 'manual_superadmin_only' })
+    expect(db.recipient).toHaveBeenCalledWith(expect.objectContaining({
+      companyId: owner, receiverEdielId: fixed.receiver_ediel_id, smtpTo: fixed.receiver_email,
+      certificateId: fixed.receiver_certificate_id, environment: 'production',
+    }))
+    expect(result.passedChecks).toContainEqual(expect.objectContaining({ code: 'production_certificate_active' }))
+    expect(result.passedChecks.some(check => check.code === 'production_recipient_certificate_resolved_at_send')).toBe(false)
+  })
+  it('does not treat a manual receiver without an ID as dynamic', async () => {
     const result = await readiness([box], { receiver_source: 'manual_superadmin_only' })
     expect(result.passedChecks.some(check => check.code === 'production_recipient_certificate_resolved_at_send')).toBe(false)
   })
