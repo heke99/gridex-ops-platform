@@ -77,13 +77,25 @@ export type UtiltsBoundPersistenceInput = {
 // Only the trusted persistence adapter registers write authority. JSON loaded
 // from parsed_payload (or a caller's status/hash marker) cannot enter this map.
 type StoredUtiltsVersionState = 'current' | 'late_older_history' | 'legacy_unspecified'
-type ReturnedUtiltsAuthority = { sourceMessageId: string; contract: UtiltsConsumptionContract; versionState: StoredUtiltsVersionState }
+type ReturnedUtiltsAuthority = { sourceMessageId: string; contract: UtiltsConsumptionContract; versionState: StoredUtiltsVersionState
+  forecast?: { rawHash: string; index: number; transaction: UtiltsTransactionPersistenceItem }
+}
 const returnedAuthority = new WeakMap<UtiltsTransactionPersistenceResult, ReturnedUtiltsAuthority>()
 
 export function storedUtiltsConsumption(result: UtiltsTransactionPersistenceResult, sourceMessageId: string): UtiltsConsumptionContract | null {
   const authority = returnedAuthority.get(result)
   if (!authority || authority.sourceMessageId !== sourceMessageId) return null
   return structuredClone(authority.contract)
+}
+
+// Keep the verified original binding independent of mutable RPC response
+// properties. A copied JSON row does not carry the adapter's evidence.
+export function storedS02Forecast(result: UtiltsTransactionPersistenceResult, sourceMessageId: string, rawHash: string, index: number) {
+  const authority = returnedAuthority.get(result)
+  const forecast = authority?.forecast
+  if (!forecast || authority?.sourceMessageId !== sourceMessageId ||
+    forecast.rawHash !== rawHash || forecast.index !== index) return null
+  return structuredClone(forecast.transaction)
 }
 
 /** Classification captured at the validated service boundary, never a later
@@ -130,7 +142,10 @@ export function validateUtiltsPersistenceResults(input: UtiltsBoundPersistenceIn
       if (row.versionState !== 'current' && row.versionState !== 'late_older_history') consumptionConflict('version_state')
       versionState = row.versionState
     }
-    staged.push({ row, authority: { sourceMessageId: input.sourceMessageId, contract: structuredClone(contract), versionState } })
+    staged.push({ row, authority: { sourceMessageId: input.sourceMessageId, contract: structuredClone(contract), versionState,
+      ...(input.messageCode === 'S02' && item.seriesKind === 'forecast'
+        ? { forecast: { rawHash, index, transaction: structuredClone({ ...item, quantities: [] }) } } : {}),
+    } })
   }
   // A later refused sibling (or clone failure) must not publish new authority
   // for earlier originals. Prior separately successful calls remain intact.
@@ -370,10 +385,12 @@ export async function persistUtiltsTransactionResults(input: UtiltsBoundPersiste
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_persist_utilts_consumption_v1', args: {
     p_company_id: string; p_environment: string; p_source_message_id: string; p_message_code: string; p_raw_payload: string; p_transactions: unknown; p_actor_user_id:string
   }) => PromiseLike<{ data: unknown; error: { message: string } | null }>
-  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', prepareUtiltsPersistenceRpcArguments(input))
+  // The RPC and its validation must observe the same forecast across await.
+  const snapshot = input.messageCode === 'S02' ? structuredClone(input) : input
+  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', prepareUtiltsPersistenceRpcArguments(snapshot))
 
   if (error) throw new Error(`utilts_transaction_persistence_failed:${error.message}`)
-  try { return validateUtiltsPersistenceResults(input, data) } catch (cause) {
+  try { return validateUtiltsPersistenceResults(snapshot, data) } catch (cause) {
     throw new Error(`utilts_transaction_persistence_invalid_result:${cause instanceof Error ? cause.message : 'unknown'}`, { cause })
   }
 }

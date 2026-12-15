@@ -1,0 +1,60 @@
+import { createHash } from 'node:crypto'
+import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
+import { supportedUtiltsConsumptionIdentity } from '@/lib/ediel/utilts/consumptionIdentity'
+import { legalParty, singleMessage } from '@/lib/ediel/utilts/receivedStructuralSources'
+import { canonicalUtiltsTransactions, inUtiltsHeaderSlot, isUtiltsE5SE5A, observationTimezone, utiltsHeaderDtm } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { localEdifactDateTimeToUtc } from '@/lib/ediel/utilts/timezone'
+import { storedS02Forecast, storedUtiltsConsumptionVersionState } from '@/lib/ediel/utilts/transactionPersistence'
+import { s02ReceiptReview } from './s02ReceiptReview'
+import { reviewS02Settlement } from './s02SettlementReview'
+
+type Receipt = Parameters<typeof s02ReceiptReview>
+type Settlement = Parameters<typeof reviewS02Settlement>
+
+// Internal, same-execution comparison only. The caller must supply reviewed
+// mandate and terms. Neither a saved report nor transport IDs grant authority.
+export async function reviewReferredS02(message: Receipt[0], dispositions: Receipt[1], results: Receipt[2],
+  index: number, context: Settlement[0], terms: Settlement[2]) {
+  const held = { status: 'held', importAllowed: false, externalCode: null } as const
+  if (context.companyId !== message.company_id || context.environment !== message.environment ||
+    context.caseId !== message.id || context.identityAgency !== '9' || context.role !== 'DDQ' ||
+    !message.raw_payload || !s02ReceiptReview(message, dispositions, results)?.transactions.some(t => t.transactionIndex === index)) return held
+  const raw = message.raw_payload
+  const row = results.find(item => item.transactionId === dispositions[index].transactionId)
+  if (!row || storedUtiltsConsumptionVersionState(row, message.id) !== 'current') return held
+  const tx = storedS02Forecast(row, message.id, createHash('sha256').update(raw).digest('hex'), index)
+  if (!tx || !Array.isArray(terms)) return held
+  const scope = { ...context }
+  const agreements = terms.map(term => ({ ...term }))
+  try {
+    const ast = singleMessage(raw, 'UTILTS')
+    const point = supportedUtiltsConsumptionIdentity(raw, index)
+    if (!ast || !point || point.point !== tx.externalMeteringPointId || point.transactionId !== tx.transactionId ||
+      legalParty(ast, 'MS', 'IDE', ['SVK', '260']) !== scope.actor ||
+      legalParty(ast, 'MR', 'IDE', ['SVK', '260']) !== scope.legalPartyId) return held
+    const wire = tokenizeEdifact(raw)
+    const { segments, una } = wire
+    const application = segmentComposite(segments[0], 7, una)
+    if (application.length !== 1 || application[0] !== '23-DDQ-S02-S' || !isUtiltsE5SE5A(segments[1], una)) return held
+    const header = segments.slice(0, segments.findIndex(s => s.tag === 'IDE'))
+    const roles = header.filter(s => s.tag === 'NAD' && !['MS','MR'].includes(segmentComposite(s, 1, una)[0]))
+    if (roles.length !== 1 || roles[0].elements.length !== 2 || roles[0].elements[1] !== 'DDQ') return held
+    const physical = canonicalUtiltsTransactions(segments.slice(1), una, 0)[index]
+    const timezone = observationTimezone(wire)
+    if (!physical || physical.transactionId !== tx.transactionId || !timezone) return held
+    const lines = physical.segments.filter(segment => segment.tag === 'LIN')
+    if (lines.length !== 1 || !inUtiltsHeaderSlot(physical, lines[0])) return held
+    const product = segmentComposite(lines[0], 3, una)
+    if (product.length !== 4 || !product[0] || product[0] !== tx.productId ||
+      product[1] !== '' || product[2] !== '' || product[3] !== '9') return held
+    const period = utiltsHeaderDtm(physical, '324', una)
+    const resolution = utiltsHeaderDtm(physical, '354', una)
+    if (resolution?.value !== '1' || resolution.format !== '802' || period?.format !== '719' || !/^\d{24}$/.test(period.value)) return held
+    const time = (offset: number) => localEdifactDateTimeToUtc(period.value.slice(offset, offset + 12)
+      .replace(/^(....)(..)(..)(..)(..)$/, '$1-$2-$3T$4:$5'), timezone)
+    if (!tx.periodStart || !tx.periodEnd || time(0) !== tx.periodStart || time(12) !== tx.periodEnd) return held
+    await assertEdielTenantActor({ companyId: scope.companyId, actorUserId: scope.actorUserId, permission: 'metering.write' })
+    return await reviewS02Settlement(scope, tx, agreements)
+  } catch { return held }
+}

@@ -2,7 +2,7 @@ import { singleMessage } from '@/lib/ediel/utilts/receivedStructuralSources'
 import { createHash } from 'node:crypto'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { UtiltsTransactionDisposition } from '@/lib/ediel/utiltsEngine'
-import { storedUtiltsConsumption, storedUtiltsConsumptionVersionState,
+import { storedS02Forecast, storedUtiltsConsumption, storedUtiltsConsumptionVersionState,
   type UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
 
 // R11. Receipt is not an AV11 agreement or evidence of F254. Refer the
@@ -29,6 +29,7 @@ export function s02ReceiptReview(message: EdielMessageRow, dispositions: readonl
     const row = rows.get(transactionId)
     if (!row || row.persistenceStatus !== 'persisted' || row.disposition !== 'accepted'
       || row.sourceBinding?.sourceMessageId !== message.id || row.sourceBinding.rawHash !== hash
+      || !storedS02Forecast(row, message.id, hash, transactionIndex)
       || storedUtiltsConsumptionVersionState(row, message.id) === 'late_older_history') return []
     const contract = storedUtiltsConsumption(row, message.id)
     if (!contract || contract.messageCode !== 'S02' || contract.seriesKind !== 'forecast'
