@@ -53,10 +53,12 @@ const siteRows = [
   { id: inaccessibleSiteId, company_id: companyId, customer_id: anotherCustomerId, site_name: 'Främmande anläggning' },
 ]
 const reads: URL[] = []
+const legalRecords: Array<{ company_id: string; customer_id: string; kind: string; details: Record<string, unknown> }> = []
 const membership = (value: string | null) => value?.slice(4, -1).split(',') ?? []
 
 beforeEach(() => {
   reads.length = 0
+  legalRecords.length = 0
   io.fetch.mockReset()
   io.notice.mockReset().mockResolvedValue(new Map())
   io.delivery.mockReset().mockResolvedValue(new Map())
@@ -69,6 +71,12 @@ beforeEach(() => {
     if (url.pathname.endsWith('/customer_sites')) {
       const ids = membership(url.searchParams.get('id'))
       return Response.json(siteRows.filter(site => ids.includes(site.id) && site.customer_id === customerId))
+    }
+    if (url.pathname.endsWith('/customer_legal_records')) {
+      expect(url.searchParams.get('kind')).toBe('eq.withdrawal_request')
+      const reference = url.searchParams.get('details->>receiptReference')?.slice(3)
+      return Response.json(legalRecords.filter(row => row.company_id === companyId && row.customer_id === customerId
+        && row.kind === 'withdrawal_request' && row.details.receiptReference === reference))
     }
     expect(url.pathname).toBe('/rest/v1/customer_contracts')
     reads.push(url)
@@ -131,13 +139,27 @@ it('keeps an unavailable site scoped and retains the bounded dashboard and statu
   expect(reads.map(url => url.searchParams.get('order'))).toEqual(['created_at.desc'])
 })
 
-it('shows the withdrawal receipt the portal action passes back, and never an unexpected reference', async () => {
+it('shows a withdrawal receipt only when it is stored for the signed-in customer', async () => {
+  const stored = (reference: string, withinDeadline: boolean, owner = customerId, company = companyId) => legalRecords.push({
+    company_id: company, customer_id: owner, kind: 'withdrawal_request',
+    details: { receiptReference: reference, channel: 'portal', withinDeadline },
+  })
+  stored('ANGER-1A2B3C4D', true)
+  stored('ANGER-5E6F7A8B', false)
+  stored('ANGER-99999999', true, anotherCustomerId)
+  stored('ANGER-88888888', true, customerId, id(9))
+
   const received = await render({ anger: 'mottagen', kvitto: 'ANGER-1A2B3C4D' })
   expect(received).toMatch(/role="status"[^>]*>Vi har tagit emot din begäran om att ångra avtalet\. Ditt kvittonummer är ANGER-1A2B3C4D/)
-  const late = await render({ anger: 'sen', kvitto: 'ANGER-1A2B3C4D' })
+  // The stored record decides the outcome, not the link.
+  const late = await render({ anger: 'mottagen', kvitto: 'ANGER-5E6F7A8B' })
   expect(late).toContain('efter sista dagen för att ångra avtalet')
+  expect(await render({ anger: 'sen', kvitto: 'ANGER-1A2B3C4D' })).not.toContain('efter sista dagen')
   expect(await render({ anger: 'fel' })).toMatch(/role="alert"[^>]*>Vi kunde inte registrera din begäran/)
-  const injected = await render({ anger: 'mottagen', kvitto: '<script>x</script>' })
-  expect(injected).toContain('Vi har tagit emot din begäran om att ångra avtalet.')
-  expect(injected).not.toContain('kvittonummer')
+  // A crafted, unknown or foreign reference never shows a receipt.
+  for (const kvitto of ['ANGER-00000000', 'ANGER-99999999', 'ANGER-88888888', '<script>x</script>']) {
+    const page = await render({ anger: 'mottagen', kvitto })
+    expect(page).not.toContain('Vi har tagit emot din begäran')
+    expect(page).not.toContain('kvittonummer')
+  }
 })

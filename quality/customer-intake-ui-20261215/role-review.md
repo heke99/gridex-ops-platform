@@ -20,6 +20,21 @@ Felklasser: R1 skrivkontroll som rollen inte får använda · R2 länk till sida
 | 6ac6f56d | Mina sidor | R7: kvitto efter "Ångra avtalet". R3: interna anteckningar visas inte för kunden. Utloggning till kundinloggningen. Kompletteringsstatus på svenska. Felaktig fakturalänk ger "hittades inte". kWh med svensk formatering, interna källreferenser borttagna, "Pris per enhet". |
 | 6ac6f56d | Signering, felsidor, övrigt | Avtalstyper och villkorsmoduler på svenska vid signering. Felsidor alltid på svenska med felkod och `retry()`. Inbjudans roll/status, revisionsloggens namn, energidelningens felkoder och datum, "Till översikten". |
 
+## Oberoende granskning av 26b04982/6ac6f56d
+
+En separat granskningsagent (ej medförfattare) läste ändringarna mot actionerna. Inga vakter, RLS eller actions hade försvagats. Sex fynd bekräftades i koden och rättades:
+
+| Allvar | Fynd | Rättning |
+|---|---|---|
+| Medel | Avtalskanalens "Aktiv" visades för roller med `contracts.publish.<kanal>` men utan `pricing.publish`, som actionen också kräver. | Kräver `{ allOf: [contracts.publish.<kanal>, pricing.publish] }`. |
+| Låg–medel | "Pausa" krävde adminmedlemskap i bolaget, men actionen kräver bara `contracts.pause` och att bolaget går att hantera. | Kontrollen utan bolagsadminkrav. |
+| Låg | White-label aktörstest var alltid skrivskyddat, även för bolagsadmin/plattform som actionen godtar. | Formulären visas efter samma bolagsbundna kontroll som actionerna (`ediel_testing.write`/`communication.write` resp. `ediel.profile.write`). |
+| Låg | Ångerkvittot kunde förfalskas med en egen länk. | Kvittot slås upp i `customer_legal_records` för inloggad kunds egna kunder i bolaget; utfallet (inom/efter fristen) kommer från posten, inte länken. |
+| Låg | Energidelningens databaskoder (t.ex. andelar över 1, avslutat ärende, otillåten statusändring) gav generisk text. | Svenska texter för alla koder som funktionerna kan ge. |
+| Låg | Lagkravssidans kundlänk krävde inte kundkortets layoutläsrätt; felmeddelanden släpptes igenom efter en heuristik. | `canOpenCustomerDetail`; endast en fast lista egna meddelanden visas. |
+
+Verifiering efter rättning: app-typkontroll 0; eslint 0 fel; RBAC-audit 24/0; `git diff --check` rent; 20 berörda testfiler/243 tester gröna. Testet för ångerkvittot täcker okänd, främmande kund, främmande bolag och injicerad referens.
+
 ## Öppna fynd (ej rättade)
 
 - **Behörighetsmodell (produktbeslut):** ingen rollprofil har `communication.write` eller `billing_underlay.write`, men flera actioner och menyposter kräver dem. Massköer för mätvärden/fakturaunderlag och certifikat-/larmsidor fungerar därför bara för plattform eller personliga tillägg. Knapparna är nu dolda i stället för att misslyckas.

@@ -28,9 +28,14 @@ vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: async () => ({
   userId: 'reader', email: 'reader@example.invalid', isPlatformAdmin: false, companyId: COMPANY, permissions: ['contracts.read'], roles: io.roles,
 }) }))
 vi.mock('@/lib/admin/actionPresentation', () => ({
-  canPresentOperationalAction: async (requirement: string[]) => requirement.some(key => key.startsWith('contracts.publish.')) ? io.canActivate : false,
+  // Activating a channel needs both the channel publish permission and pricing.publish,
+  // exactly as updateTenantContractChannelAction requires them.
+  canPresentOperationalAction: async (requirement: { allOf?: string[] }, companyId: string) =>
+    companyId === COMPANY && requirement.allOf?.length === 2 && requirement.allOf.includes('pricing.publish')
+      && requirement.allOf.some(key => key.startsWith('contracts.publish.')) ? io.canActivate : false,
+  // Pausing needs contracts.pause and an operable company, not an admin membership.
   canPresentAdminAction: async (requirement: string[], options?: { companyId: string }) =>
-    requirement.includes('contracts.pause') && options?.companyId === COMPANY ? io.canPause : false,
+    requirement.includes('contracts.pause') && options === undefined ? io.canPause : false,
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: COMPANY, companyName: 'Bolag C' }) }))
 vi.mock('@/lib/tenant/scope', () => ({ listPlatformCompanies: async () => [] }))

@@ -23,6 +23,16 @@ const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
   energy_sharing_start_date_invalid: 'Startdatumet är inte giltigt.',
   energy_sharing_validity_invalid: 'Ange ett giltigt från-datum och ett till-datum som inte är före från-datumet.',
   energy_sharing_invalid_command: 'Ärendet kunde inte ändras. Ladda om sidan och försök igen.',
+  energy_sharing_share_total_exceeded: 'Andelarna för ärendets punkter får tillsammans vara högst 1.',
+  energy_sharing_case_closed: 'Ärendet är avslutat och kan inte ändras.',
+  energy_sharing_case_not_found: 'Ärendet hittades inte i valt bolag. Ladda om sidan.',
+  energy_sharing_transition_invalid: 'Ärendet kan inte flyttas till den statusen från sin nuvarande status. Ladda om sidan.',
+  energy_sharing_cases_one_open_per_point: 'Det finns redan ett öppet ärende för anläggningen.',
+  energy_sharing_customer_not_in_company: 'Kunden tillhör inte valt bolag.',
+  energy_sharing_point_not_in_company: 'Anläggningen tillhör inte valt bolag.',
+  energy_sharing_forbidden: 'Du saknar behörighet att ändra energidelning i valt bolag.',
+  energy_sharing_retention_invalid_command: 'Åtgärden kunde inte genomföras. Ladda om sidan och försök igen.',
+  energy_sharing_failed: 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.',
 }
 
 function energySharingErrorLabel(code: string): string {

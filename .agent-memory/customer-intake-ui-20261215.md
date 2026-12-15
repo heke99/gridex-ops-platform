@@ -40,4 +40,6 @@ Verifiering: app-typkontroll 0; eslint 0 fel (varningar fanns före); RBAC-audit
 
 Kvar (ej rättat): se "Öppna fynd" i role-review.md — bl.a. communication.write/billing_underlay.write finns inte i någon rollprofil (produktbeslut), villkorsändringssidan saknar ingång för bolag, många råa UUID/enum i drift- och Edielvyer, engelska utvecklarguider.
 
-Nästa åtgärd: oberoende granskning av `26b04982`/`6ac6f56d`, därefter användaren avgör PR.
+Oberoende granskning genomförd: inga vakter försvagade; sex bekräftade fynd rättade (kanalaktivering kräver även pricing.publish, paus utan bolagsadminkrav, white-label aktörstest efter actionernas kontroll, ångerkvitto verifieras mot sparad post, energidelningskoder, lagkrav kundlänk/meddelanden). Typkontroll 0, eslint 0, RBAC 24/0, 20 filer/243 tester gröna.
+
+Nästa åtgärd: användaren avgör PR; därefter andra oberoende slutgranskning enligt AGENTS.md före merge.
