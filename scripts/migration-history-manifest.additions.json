@@ -530,6 +530,7 @@
     "20261215000000_avtalslank_preparation_command.sql": "782eb827cb45ac8153083b2a3a84d3a6d87b4f058f552d86bd1213839f0abe3e",
     "20261215200000_contract_termination_first_notice_wins.sql": "155b038dff6bba931ddf5c3851ba2d1da067b4870c6453ec8dd807d3b865cba5",
     "20261215402000_contract_notice_calendar_days.sql": "04e110b7a8f06292e7abd51b109f458af6272f53825c484757d29fca5e0d4487",
-    "20261215403000_initial_invite_claim.sql": "342552888f453b95765b597020c5d2655e6a074ffefcd76a2a58316c972fa526"
+    "20261215403000_initial_invite_claim.sql": "342552888f453b95765b597020c5d2655e6a074ffefcd76a2a58316c972fa526",
+    "20261215500000_audit_business_actor_customer.sql": "1d897756e41b9c1fa7f4559891c3548687ebe4d5ece455fa2c81f4d7be9d652f"
   }
 }
