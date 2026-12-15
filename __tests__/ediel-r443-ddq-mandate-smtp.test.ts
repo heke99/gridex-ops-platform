@@ -31,7 +31,11 @@ vi.mock('@/lib/ediel/security/outboundRecipientCertificate', () => ({ resolveOut
 const binding = {periodStart:'2026-11-01T00:00:00Z',periodEnd:'2026-11-02T00:00:00Z'}
 const source = {objectId:'735999260731000007'}
 const scope = {now:new Date('2026-11-10T00:00:00Z')}
-describe('DDQ transport authority', () => {
+describe.each([
+  ['23-DDQ-E66-S','E66','60'],
+  ['23-DDQ-E66-T','E66','15'],
+  ['23-DDQ-S02-S','S02','60'],
+] as const)('DDQ transport authority %s', (app, requested, resolution) => {
   const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
   const companyId = id(1), actorUserId = id(2), requestId = id(3), routeId = id(4), environment = 'test'
   const own = { company_id: companyId }, tenant = { ...own, environment }
@@ -40,19 +44,18 @@ describe('DDQ transport authority', () => {
   const subject = { ...site, metering_point_id: id(8) }
   const times = { valid_from: '2026-10-01T00:00:00Z', valid_to: '2027-01-01T00:00:00Z' }
   const active = { ...tenant, ...times, is_enabled: true }
-  const app = '23-DDQ-E66-S'
-  const request = { ...subject, id: requestId, request_scope: 'meter_values', status: 'pending', request_payload: {},
+  const request = { ...subject, id: requestId, request_scope: 'meter_values', status: 'pending', request_payload: {requestedMessageCode:requested,requested_resolution:resolution},
     requested_period_start: binding.periodStart, requested_period_end: binding.periodEnd, authorization_document_id: id(9) }
   const transactionId = 'T73' + requestId.replaceAll('-', '')
   const expected = { customerId: id(5), siteId: id(6), pointId: id(8), ownerId: id(7),
-    requestedMessageCode: 'E66' as const, transactionReference: transactionId, applicationReference: app,
+    requestedMessageCode: requested, transactionReference: transactionId, applicationReference: app,
     start: binding.periodStart, end: binding.periodEnd, routeProfileId: id(10), bilateralCapabilityId: id(11),
     meterIdentifier: source.objectId, sender: '12345', receiver: '54321' }
   const input = { companyId, actorUserId, environment, requestId, routeId, expected } as const
   const agreement = { ...active, id: id(12), capability_code: 'utilts_e73', counterparty_actor_id: id(13),
     source_reference: 'signed', terms: {
       agreementId: id(12), mandateId: id(14), seriesId: id(8), legalEdielId: '12345', networkEdielId: '54321',
-      senderRole: 'DDQ', receiverRole: 'MDR', requestedType: 'E66', queryRight: true, receiveRight: true,
+      senderRole: 'DDQ', receiverRole: 'MDR', requestedType: requested, queryRight: true, receiveRight: true,
       series: { objectKind: 'point', objectId: source.objectId, agency: '9', installation: 'E17',
         area: 'TES', areaIn: null, areaOut: null, periodStart: binding.periodStart, periodEnd: binding.periodEnd },
     } }
@@ -76,9 +79,9 @@ describe('DDQ transport authority', () => {
       identityAgency: '9', periodStart: binding.periodStart, periodEnd: binding.periodEnd, fields: { productCode: '8716867000030' } })
     ports.certificate.mockReset().mockResolvedValue({ id: id(17), fingerprintSha256:'a'.repeat(64), recipientCertificates:[{id:id(17),fingerprintSha256:'a'.repeat(64)}] })
     raw = (await buildUtiltsOutboundDraft({
-      code: 'E73', environment, senderEdielId: '12345', receiverEdielId: '54321',
+      code: 'E73', environment, senderEdielId: '11111', receiverEdielId: '54321',
       externalReference: 'E73' + requestId.replaceAll('-', ''), transactionReference: transactionId, applicationReference: app,
-      payload: { requestedMessageCode: 'E66', legalSenderEdielId: '12345', legalReceiverEdielId: '54321',
+      payload: { requestedMessageCode: requested, resolution, legalSenderEdielId: '12345', legalReceiverEdielId: '54321',
         meterPointId: source.objectId, gridAreaId: 'TES', periodStart: binding.periodStart, periodEnd: binding.periodEnd },
     })).rawPayload!
     rows = structuredClone({
@@ -122,7 +125,19 @@ describe('DDQ transport authority', () => {
     })
   })
   afterEach(() => { vi.useRealTimers() })
-  it('stops queued DDQ E73 before SMTP when the transport mandate no longer covers suppliers', async () => {
+  it.each([
+    ['mandate','tenant_counterparty_relations','mandate_roles',['energy_service_company']],
+    ['receiver','ediel_route_profiles','receiver_email','changed@example.invalid'],
+    ['SMTP recipient','ediel_route_profiles','smtp_to','other@example.invalid'],
+    ['route address','communication_routes','target_email','other@example.invalid'],
+    ['network identity','communication_routes','counterparty_ediel_id','33333'],
+    ['route environment','communication_routes','environment_type','production'],
+    ['sender identity','ediel_route_profiles','sender_ediel_id','33333'],
+    ['recipient identity','ediel_route_profiles','receiver_ediel_id','33333'],
+    ['application reference','ediel_route_profiles','application_reference','23-DGI-E66-T'],
+    ['certificate','ediel_route_profiles','receiver_certificate_id',id(91)],
+    ['power of attorney','powers_of_attorney','revoked_at',scope.now.toISOString()],
+  ] as const)('stops queued DDQ E73 before SMTP after a change to %s', async (_change,table,column,value) => {
     ports.identity.mockImplementation(async ({asOf}) => ({
       identity: { ...identity, transportActorId:id(61), transportEdielId:'11111', transportRelationId:id(62), representedByTransportAgent:true },
       evidence: { evaluatedAt:asOf, completeness:'exact_count', records:{ transportIdentifiers:[
@@ -133,20 +148,22 @@ describe('DDQ transport authority', () => {
       mandate_roles:['electricity_supplier'], edi_agreement_reference:'signed', edi_agreement_signed_on:'2026-10-01', svk_approved_on:'2026-10-01' }
     rows.tenant_counterparty_relations = [relation]
     rows.ediel_route_profiles[0].sender_ediel_id = '11111'
-    raw = raw.replace('12345','11111')
+    expect(raw).toContain('NAD+MS+12345:SVK:260')
     const row = rows.ediel_messages[0]
-    Object.assign(row,{parsed_payload:{},validation_report:{},raw_payload:raw,sender_ediel_id:'11111',mime_type:'application/edifact',message_version:'E5SE5A'})
+    Object.assign(row,{parsed_payload:{requestedMessageCode:requested,resolution},validation_report:{},raw_payload:raw,sender_ediel_id:'11111',mime_type:'application/edifact',message_version:'E5SE5A'})
     await assertE73RequestAgreement({...input,expected:{...expected,sender:'11111'},stage:'queue',raw,messageId:common.id})
     row.status='queued'
     const sending = structuredClone(row) as unknown as EdielMessageRow
     await assertSealedE73Agreement(sending,actorUserId)
-    relation.mandate_roles=['energy_service_company']
+    const record = rows[table][0]
+    const original = record[column]
+    record[column] = value
     db.from.mockClear()
     await expect(sendEdielMessageViaSmtp(sending,{actorUserId})).rejects.toThrow('utilts_e73_agreement_required')
-    expect(db.from).toHaveBeenCalledWith('tenant_counterparty_relations')
+    expect(db.from).toHaveBeenCalledWith(table)
     expect(provider).not.toHaveBeenCalled()
     expect(fenced).not.toHaveBeenCalled()
-    relation.mandate_roles=['electricity_supplier']
+    record[column] = original
     await assertSealedE73Agreement(sending,actorUserId)
   })
 })
