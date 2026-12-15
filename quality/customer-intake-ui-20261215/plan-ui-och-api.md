@@ -119,19 +119,40 @@ Samma filer finns på vår gren och i dessa öppna PR:
 | #1044 (beredskap) | 2026-11-10 | kontrollsummelistan |
 | #1430 (aktiveringsläge) | 2026-12-12 | `app/admin/companies/page.tsx` |
 
-PR:erna från oktober och november har inte ändrats på 3–8 veckor. **Ägaren behöver avgöra** om de lever. Lever de gäller två regler:
-- den som läggs in sist anpassar sig;
-- vi rör inte filerna igen förrän de är avgjorda.
+**Genomgång 2026-12-15 (beslut 6: "kolla igenom"):**
+
+| PR | Läge | Slutsats |
+|---|---|---|
+| #913 | Utkast, ingen granskning, krockar med huvudgrenen. Byggd på grenen `claude/gifted-hamilton-vss1hj`, som saknar gemensam historik med dagens huvudgren. 64 av 92 filer finns inte längre i huvudgrenen | **Inaktuell.** Kan inte läggas in utan att byggas om |
+| #1044 | Utkast, ingen granskning. Staplad på grenen `fix/local047-…`, vars egen PR #1039 stängdes utan att läggas in. Saknar gemensam historik med huvudgrenen | **Inaktuell** |
+| #1048 | Utkast (Elklart-demo), ingen granskning. Saknar gemensam historik med huvudgrenen. 73 av 85 filer finns inte i huvudgrenen | **Inaktuell** som PR. Innehållet kan vara värt att spara som underlag |
+| #1049 | Utkast, staplad på samma stängda gren som #1044. Saknar gemensam historik med huvudgrenen. Senaste samordning i #840 var 2026-11-13 | **Inaktuell** |
+| #1269 | Utkast, samlad verifieringskandidat från 2026-11-24, 781 filer. 852 ändringar efter i huvudgrenen och krockar. 416 av filerna är redan identiska med huvudgrenen | **Inaktuell.** Mer än hälften är redan levererat på annat sätt |
+| #1430 | Utkast från 2026-12-12, 3 filer | **Lever.** Vi rör inte `app/admin/companies/page.tsx` igen förrän den är avgjord |
+| #1174 | Utkast från 2026-11-19, 2 filer, krockar | Lever tills ägaren avgör beslut 4 (#1174 eller B11) |
+
+Ingen av de fem gamla har granskats eller rörts på 3–8 veckor, och fyra av dem kan inte ens läggas in eftersom de saknar gemensam historik med huvudgrenen.
+
+**Förslag:** ägaren stänger #913, #1044, #1048, #1049 och #1269 med en kort notering om att grenarna sparas som underlag. Grenarna raderas inte, så inget arbete går förlorat. Vi stänger dem inte själva. Tills de är stängda läggs våra filer som de rör in sist och anpassas efter dem om de skulle väckas.
 
 ### 4.4 Vår databasändring krockar med elmarknadens kö
 
 Vår ändring av revisionsloggen `20261215500000_audit_business_actor_customer.sql` hamnar *före* elmarknadens väntande `20261216000709`–`722` i ordningen. Den skulle därför ändra det låsta underlaget för deras kandidat DB176 om den lades in nu.
 
-Förslag till rättning, som kräver ägarens ja:
-- ge den ett senare tidsnummer, efter elmarknadens;
-- lägg den i producentens kö efter DB176.
+**Beslut 7 (ägaren, 2026-12-15): ja.** Steget är färdigplanerat men inte utfört, eftersom ägaren sedan sa "börja inte rätta ännu":
+- filen byter namn till `20261216500000_audit_business_actor_customer.sql`, så att den hamnar efter elmarknadens `…0007xx`;
+- raden i kontrollsummelistan och testet `__tests__/audit-business-actor-customer-sql.test.ts` får det nya namnet;
+- kontrollsumman ändras inte (`1d897756…`), eftersom innehållet är detsamma.
 
-Det går, eftersom den inte är införd någonstans.
+Steget provades lokalt: berörda tester (128 av 128) gick igenom. Sedan backades det.
+
+När ägaren säger start görs steget först. Därefter anmäls ändringen i #840 och läggs i producentens kö efter DB176. Om elmarknaden då har fler ändringar med senare tidsnummer byts numret igen, så att vår alltid kommer sist.
+
+### 4.5 En rad i en av API-agentens filer
+
+Vår gren ändrar en enda rad i `app/admin/companies/[id]/TenantPlatformControls.tsx`: ett tillgängligt namn på rutan för tillåtna webbadresser. Det står i ändringen "Give every admin and portal form control an accessible name". API-agenten har ensam skrivrätt till filen tills #1470 är inne.
+
+**Förslag:** raden tas ut ur vår PR. Vi lägger tillbaka den när #1470 är inne, eller ber API-agenten ta med den. Vi ändrar inte `scripts/security-audit-rbac.mjs` på vår gren.
 
 ---
 
@@ -162,7 +183,23 @@ Det går, eftersom den inte är införd någonstans.
 3. Varje ändring får ett tidsnummer efter den senaste i huvudgrenen när den skrivs, inte ett fast intervall. Det ersätter förslaget med fasta intervall i `arkitektur-och-samordning.md` 5.2 regel 4.
 4. Innan en ändring lämnas till producenten kontrolleras #840. Väntar ett nytt elmarknadsunderlag, väntar vi.
 
-### 5.3 Före varje steg (fem minuter)
+### 5.3 Svar på API-agentens två krockpunkter
+
+**1. Partnerroller och nycklar.** I dag krävs plattformsadmin för att skapa nycklar med partnerrättigheter och för att slå på partnermodulen. Våra roller styr inte det.
+- **Förslag, tänkt som ett elbolag:**
+  - Nycklar till kopplingar ger åtkomst till många kunders uppgifter på en gång. Därför stannar skapandet hos Gridex (plattformsadmin).
+  - Partneransvarig (B18) får *se* bolagets kopplingar och *testa* dem, men inte skapa eller ändra nycklar.
+  - Teknisk integration (B10, `partner_api_user`) är ett systemkonto och stängs ute från personalens sidor helt.
+- Det betyder att **inget behöver byggas nu**, och att det inte krockar med #1468–#1471.
+- Vill ägaren senare att bolagen ska skapa egna nycklar, byggs det ovanpå #1470:
+  - bara för det egna bolaget;
+  - bara för moduler som bolaget har;
+  - med två personers godkännande;
+  - som en egen punkt i spår B och D tillsammans.
+
+**2. Delade filer före merge.** Vi behöver inte ändra `TenantPlatformControls.tsx` eller `scripts/security-audit-rbac.mjs` före #1470. Den enda raden vi har i den första filen tas ut (4.5). Därför behövs ingen radavgränsning nu. Om ett steg i våg 1 skulle behöva någon av filerna före merge, använder vi API-agentens erbjudande och avgränsar exakta rader först.
+
+### 5.4 Före varje steg (fem minuter)
 
 1. Hämta huvudgrenen och utgå från den.
 2. Lista stegets filer. Ingen får ligga i röd zon.
@@ -187,8 +224,20 @@ Ingen databasändring, ingen röd zon.
 | Steg | Vad | Spår | Krav |
 |---|---|---|---|
 | 0.1 | API-agentens #1468 → #1469 → #1470 → #1471 | D | Ägarens besked om omkörning av kontrollerna, två granskare per PR, engångsrättningen efter #1468 |
-| 0.2 | Vår gren delad i små PR: (a) granskningsdokument, (b) dölj nekade knappar och döda länkar, (c) bolagsansvarig stänger av användare | A, B | Ägarens besked om de gamla Codex-PR:erna i 4.3. Två granskare |
-| 0.3 | Revisionsloggen | B | Väntar på kön (5.2). Byter tidsnummer först |
+| 0.2 | Vår gren delad i sju små PR (tabellen nedan) | A, B | Två granskare per PR. Gul zon enligt 3.2 |
+| 0.3 | Revisionsloggen | B | Väntar på kön (5.2). Byter tidsnummer först (4.4) |
+
+**Vår gren i sju PR**, i den här ordningen. Varje PR utgår från aktuell huvudgren och bara från sina egna ändringar.
+
+| PR | Innehåll (ändringar på grenen) | Gul zon | Att tänka på |
+|---|---|---|---|
+| a | Granskningsdokument och planer (`quality/customer-intake-ui-20261215/**` och egen minnesfil) | – | Ingen kod. Kan gå först |
+| b | Kundregistrering och avtalsutskick (`c0df6a4a`, `5d639184`) | 0 filer | Rör filer i den inaktuella #1048 |
+| c | Rollstyrda länkar och formulär (`26b04982`, `6b63e641`, `bc20a56b`) | 7 filer | Elmarknadens gränssnittskontroller före och efter |
+| d | Kundportal och publika fel (`6ac6f56d`) | 1 fil | – |
+| e | Tillgängliga namn på formulär (`56ee6152`) | 15 filer | Raden i `TenantPlatformControls.tsx` tas ut (4.5). `app/admin/inbound-mail/page.tsx` ligger i den inaktuella #1049 |
+| f | Bolagsansvarig stänger av och återaktiverar användare (`5e965121`) | 0 filer | – |
+| g | Revisionsloggen, vem och vilken kund (`71b6f68a`) | 0 filer | Steg 0.3. Kontrollsummelistan bara efter DB176 |
 
 ### Våg 1 – kod och gränssnitt utan databasändring
 
@@ -237,15 +286,21 @@ Nya beslut:
 
 | # | Fråga | Förslag |
 |---|---|---|
-| 6 | Lever de gamla Codex-PR:erna #913, #1044, #1048, #1049 och #1269? | Stäng eller vila dem om de är inaktuella. Annars väntar vi med de gemensamma filerna |
-| 7 | Får revisionsloggens databasändring byta tidsnummer och ställas i kö efter elmarknadens DB176? | Ja |
-| 8 | Ska vi skriva korta meddelanden i #840 när vi tar en fil i gul zon, så att Codex-agenten ser det? | Ja, i samma korta form som Codex-agenten använder. Inga meddelanden utan ditt ja |
-| 9 | Får API-agenten köra om sina röda kontroller nu? | Ägarens sak. Det behövs för våg 0 |
+| 6 | Lever de gamla Codex-PR:erna #913, #1044, #1048, #1049 och #1269? | **Genomgånget (4.3):** alla fem är inaktuella. Förslag: ägaren stänger dem och grenarna sparas. **Väntar på ägaren** |
+| 7 | Får revisionsloggens databasändring byta tidsnummer och ställas i kö efter elmarknadens DB176? | **Ja (ägaren 2026-12-15).** Färdigplanerat, utförs vid start (4.4) |
+| 8 | Får vi skriva korta meddelanden i #840 när vi tar en fil i gul zon eller ställer en databasändring i kö? | **Ja (ägaren 2026-12-15).** Det första meddelandet skrivs när arbetet startar, inte förut |
+| 9 | Får API-agenten köra om sina röda kontroller? | **Ja (ägaren 2026-12-15).** Beskedet har skickats till API-agenten |
+| 10 | Ska bolagen själva få skapa nycklar för partnerkopplingar? | Förslag: nej, det stannar hos Gridex. Partneransvarig ser och testar (5.3). **Väntar på ägaren** |
 
 ---
 
 ## 8. Nästa steg
 
-1. Ägaren läser planen och tar besluten 1–9.
-2. API-agenten får avsnitt 3 och 5, så att båda arbetar med samma zoner och samma databaskö.
-3. Därefter våg 0. Ingenting rättas innan ägaren säger till.
+1. Ägaren tar de beslut som återstår: 1–5, 6 (stänga de gamla PR:erna) och 10.
+2. API-agenten har fått beslut 9, zonerna, databaskön och svaren i 5.3.
+3. När ägaren säger start:
+   1. tidsnumret byts (4.4);
+   2. våg 0 börjar med PR a–f;
+   3. revisionsloggen (g) går i kön efter DB176.
+
+   Ingenting rättas innan dess.
