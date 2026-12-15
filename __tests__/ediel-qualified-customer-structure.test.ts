@@ -167,3 +167,23 @@ describe('exact physical instants at the dated structure read boundary',()=>{
   expect(mocks.rpc).not.toHaveBeenCalled()
  })
 })
+
+it('F254 binds the point and actor at entry even if the request is reused during snapshot capture',async()=>{
+ const request={...input}
+ const pending=readQualifiedCustomerStructure(request)
+ request.meteringPointId=id(20)
+ request.actorUserId=id(21)
+ expect(await pending).toMatchObject({status:'selected',fields:{settlementMethod:'Z32'}})
+ expect(mocks.rpc).toHaveBeenCalledWith('ediel_read_source_supply_basis_v1',expect.objectContaining({p_actor_user_id:input.actorUserId}))
+})
+
+it('F254 does not join a different point selected by mutation after the request started',async()=>{
+ const request={...input}
+ const other={...input,meteringPointId:id(20)}
+ mocks.owned.mockReturnValue(other)
+ mocks.rpc.mockResolvedValue({data:{qualified:true,...other,initialSourceMessageId:id(6)},error:null})
+ const pending=readQualifiedCustomerStructure(request)
+ request.meteringPointId=other.meteringPointId
+ expect(await pending).toMatchObject({status:'unavailable'})
+ expect(mocks.rpc).not.toHaveBeenCalled()
+})

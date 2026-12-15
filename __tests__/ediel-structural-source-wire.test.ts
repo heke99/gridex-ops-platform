@@ -70,3 +70,38 @@ describe('original-wire structural source scope',()=>{
     const {wire,scope}=fixture('Z06','E64');expect(readStructuralSourceWire(wire.replace('157:202610010000:203','157:202602300000:203'),scope)).toBeNull()
   })
 })
+
+describe('R44.3 AV11 structural settlement source F254 (P26 p.69)',()=>{
+  function project(pairs:string, later='',afterParent='') {
+    const {wire}=fixture('Z06','E64')
+    const source=wire.replace("CAV+Z03'", "CAV+Z03'"+pairs)
+      .replace("RFF+LI:CASE-1'", "RFF+LI:CASE-1'"+afterParent)
+      .replace("CAV+:::LT'", "CAV+:::LT'"+later)
+    expect(source).toContain(pairs)
+    if(later)expect(source).toContain(later)
+    if(afterParent)expect(source).toContain(afterParent)
+    const scope=timelineFacts(source).objects[0].object as SourceObjectScope
+    return readStructuralMeasurementProjection(source,scope,[])
+  }
+  const month="CCI++Z15'CAV+Z31'",day="CCI++Z15'CAV+Z32'"
+  it.each([month+day,day+month,month+month,"CCI++Z15'"+day,"CCI++Z15'CAV+'"+month,
+    "CCI++Z15'CAV+SCH'",day+"CAV+Z31'"])('holds ambiguous or invalid F254 before prior values can be inherited %s',pairs=>{
+    expect(project(pairs)).toBeNull()
+  })
+  it('preserves canonical exclusion of an unused first-register F254',()=>{
+    const source=fixture('Z06','E34').wire.replace("CAV+Z03'", "CAV+Z03'CCI++Z15'CAV+XXX'")
+    const scope=timelineFacts(source).objects[0].object as SourceObjectScope
+    const ast=tokenizeEdifact(source),rawSegments=ast.segments.map(s=>s.raw)
+    const group=prodatRegisterGroups(ast.segments,ast.una,'Z06').groups[0]
+    const occurrence=prodatErrorOccurrence({code:'Z06',rawSegments,una:ast.una},group.segments.map(s=>s.raw),'object',group.lineIndex)!
+    expect(readStructuralMeasurementProjection(source,scope,[{fieldNumber:'254',sourceRule:'PRODAT26A:P119',occurrence}]))
+      .toMatchObject({measurementMethod:'Z03',settlementMethod:null})
+  })
+  it('uses only SG14 in register one, never an inherited or post-parent F254',()=>{
+    expect(project(month,day)?.settlementMethod).toBe('Z31')
+    expect(project(day,month)?.settlementMethod).toBe('Z32')
+    expect(project('',day)?.settlementMethod).toBeNull()
+    expect(project('','',day)).toBeNull()
+    expect(project(month,'',day)).toBeNull()
+  })
+})

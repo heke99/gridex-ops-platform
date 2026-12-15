@@ -7,7 +7,6 @@ import {prodatMarketMinuteToUtc} from '@/lib/ediel/prodat/render/dates'
 import type {SourceObjectScope} from './sourceOwnerWire'
 import type {ProdatIgnoredField} from '@/lib/ediel/rulebook/fieldMatrix'
 import {bindReceivedProdatIgnoredFields} from '@/lib/ediel/core/receivedProdatIgnoredFieldBinding'
-import {prodatCharacteristicValue} from '@/lib/ediel/prodat/prodatCharacteristicFields'
 
 export type StructuralSourceWire = {
   object: SourceObjectScope
@@ -43,10 +42,25 @@ export function readStructuralMeasurementProjection(raw:string,scope:SourceObjec
   const first=object.registers[0]
   const group=prodatRegisterGroups(ast.segments,ast.una).groups.find(item=>item.itemId===scope.objectId&&item.identityAgency===scope.identityAgency)
   if(!group)return null
-  const usable=(field:string,value:string|null)=>ignoredFields.some(item=>item.fieldNumber===field&&item.occurrence.objectId===scope.objectId&&item.occurrence.identityAgency===scope.identityAgency
-    &&item.occurrence.messageReference===scope.messageReference&&item.occurrence.lineIndex===group.lineIndex)?null:value
+  const ignored=(field:string)=>ignoredFields.some(item=>item.fieldNumber===field&&item.occurrence.objectId===scope.objectId&&item.occurrence.identityAgency===scope.identityAgency
+    &&item.occurrence.messageReference===scope.messageReference&&item.occurrence.lineIndex===group.lineIndex)
+  const usable=(field:string,value:string|null)=>ignored(field)?null:value
+  // P26 p.69 / PRODAT-MOTT-254-EN-CAV. Read only the first physical
+  // register. A null scalar inherits the preceding structural version, so
+  // a contradictory supplied method must hold the whole projection instead.
+  const segments=ignored('254')?[]:group.segments
+  const parent=segments.findIndex(s=>s.tag==='RFF'||s.tag==='NAD')
+  let settlement:string|null=null
+  for(const [index,segment] of segments.entries()){
+    if(segment.tag!=='CCI'||segmentComposite(segment,2,ast.una)[0]?.trim().toUpperCase()!=='Z15')continue
+    const cav=segments[index+1]
+    if(settlement!==null||(parent>=0&&index>=parent)||cav?.tag!=='CAV'||segments[index+2]?.tag==='CAV')return null
+    const value=segmentComposite(cav,1,ast.una)[0]
+    if(value!=='Z31'&&value!=='Z32')return null
+    settlement=value
+  }
   return Object.freeze({productCode:usable('242',first.timeSeriesProduct),measurementMethod:usable('217',first.measuringMethod),reportingFrequency:usable('222',first.reportingFrequency),
-    settlementMethod:usable('254',prodatCharacteristicValue('254',group.effectiveSegments,ast.una)),balanceResponsibleId:usable('262',first.balanceResponsibleId)})
+    settlementMethod:usable('254',settlement),balanceResponsibleId:usable('262',first.balanceResponsibleId)})
 }
 
 /** Original-wire structure only, never an approval or a completeness claim. */
