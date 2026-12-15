@@ -170,6 +170,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Calendar capture 49390570238 must preserve the reviewed reader catalog.
     '9b1839478838f131dc91671f1e193456f1cd28383e6c4115e96c36d34e27e66a':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Initial invitation capture 49529315474 preserves the reader catalog.
+    '7ee83e7f7f692930114950b87918d567654f81c9d97c6c95754cabcbba2dc01f':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
