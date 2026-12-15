@@ -19,6 +19,8 @@ const siteB = '12120000-0000-4000-8000-0000000000b2'
 const pointA = '12120000-0000-4000-8000-0000000000a3'
 const pointB = '12120000-0000-4000-8000-0000000000b3'
 const facility = '735999000000000017'
+// Keep random UUID digits from matching the forbidden quantities in the raw response.
+const requestId = '12120000-0000-4000-8000-0000000000b4'
 
 const sites = [
   { id: siteA, company_id: companyA, customer_id: customerA, facility_id: facility, created_at: '2026-01-01T00:00:00+00:00' },
@@ -69,7 +71,7 @@ vi.mock('@/lib/ediel/retention/customerRecordClasses', () => ({ requirePortalRet
 vi.mock('@/lib/integrations/apiAuth', async original => ({
   ...await original<typeof import('@/lib/integrations/apiAuth')>(),
   logIntegrationApiRequest: vi.fn(),
-  currentIntegrationApiResponseContext: () => null,
+  currentIntegrationApiResponseContext: () => ({ requestId }),
 }))
 vi.mock('@/lib/customer-portal/externalApi', async original => ({
   ...await original<typeof import('@/lib/customer-portal/externalApi')>(),
@@ -120,6 +122,7 @@ describe('CUS-12 customer metering-values', () => {
     expect(response.status).toBe(200)
     const raw = await response.text()
     const body = JSON.parse(raw)
+    expect(body.request_id).toBe(requestId)
     expect(body.data.map((row: Row) => row.quantity_kwh)).toEqual([42])
     expect(raw).not.toMatch(new RegExp([companyA, customerA, siteA, pointA, '777', '888'].join('|')))
     for (const query of io.valueQueries) {
