@@ -75,3 +75,9 @@ Skrivet: `quality/customer-intake-ui-20261215/arkitektur-och-samordning.md` — 
 Förfrågan skickad till API-agenten (session "Ops development API dokumentation granskning") om hela API-planen, PR-status, filer, roller/scopes, fynd, frågor och önskad filcustody; svar väntas som meddelande till denna session.
 
 Nästa åtgärd: lägg in API-agentens svar i avsnitt 6 och stäm av roller/moduler; ägaren godkänner sammanslagen plan och steg 0 (dela grenen i små PR). Ingen rättning utan uttryckligt besked.
+
+## Del 7 — API-agentens svar inlagt (2026-12-15)
+
+API-agenten lämnade 38 punkter i `quality/audits/api-yta-granskning-2026-12-14/ATGARDSLISTA.md` (gren `claude/adoring-goldberg-t8f65q`). Inlagt i `arkitektur-och-samordning.md` avsnitt 6: sammanfattning per grupp, två lager (moduler per bolag + rättigheter per roll), tre gemensamma filer med turordning (TenantPlatformControls.tsx, CreateApiClientForm.tsx, companies/[id]/page.tsx), API-agentens regler övertagna som regel 8, samlade ägarbeslut (API 12, 16, 26, 31 och #1174/B11). Ordningen i avsnitt 7 utökad med 0b, 1b, 3b och 8. Noterat: vår migrering 20261215500000 ska gå via databasägaren före merge. Ingen produktkod ändrad.
+
+Nästa åtgärd: ägaren godkänner sammanslagen plan och tar besluten i 6.5; därefter skickas 6.3/6.4 till API-agenten. Ingen rättning utan uttryckligt besked.

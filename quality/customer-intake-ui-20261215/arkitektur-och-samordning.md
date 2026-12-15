@@ -94,6 +94,7 @@ Elmarknadens låda är i dag nästan hälften av all kod (143 000 rader, 909 fil
    - **C, struktur och flytt:** sist, ett område i taget.
    - **D, API:** API-agentens; vi rör inte dess filer.
 7. **Två oberoende granskare** innan något läggs in i huvudgrenen. Den som har skrivit ändringen granskar den inte.
+8. **API-agentens regler gäller också oss:** se 6.4 (rör inte elmarknadsarbetet, kontrollera öppna PR och #840, ny databasändring via databasägaren, bevisrader högst tre rader bort, granskade filer i behörighetskontrollen).
 
 ### 5.3 Konkreta krockar att lösa först
 
@@ -109,17 +110,67 @@ Elmarknadens låda är i dag nästan hälften av all kod (143 000 rader, 909 fil
 
 ## 6. Bygga tillsammans med API-agenten
 
-En förfrågan har skickats till API-agenten (2026-12-15). Den ombads redovisa:
-- hela API-planen och status per PR;
-- exakt vilka filer, databasändringar, rättigheter och roller den ändrar;
-- sina beslut om partneransvarig, teknisk integration, support och kundportalen;
-- fynd som berör oss, öppna frågor och vilka filer den vill ha ensam rätt till.
+API-agenten svarade 2026-12-15 med en lista på 38 punkter: `quality/audits/api-yta-granskning-2026-12-14/ATGARDSLISTA.md` på grenen `claude/adoring-goldberg-t8f65q`. Den listan är källan; här står bara hur den passar ihop med vår plan. Inget av detta är påbörjat av oss.
 
-När svaret kommer:
-1. Det läggs in här som ett eget avsnitt.
-2. Vi stämmer av rollerna: API-agentens **moduler per bolag** (vad bolaget har köpt) och våra **rättigheter per roll** (vad personen får göra) ska vara två lager i samma modell. En åtgärd kräver båda.
-3. Vi gör en gemensam ordning för de heta filerna (regel 2).
-4. Ägaren godkänner den sammanslagna planen.
+### 6.1 API-agentens lista i korthet
+
+| Grupp | Punkter | Vad det handlar om | Vem gör det |
+|---|---|---|---|
+| Få in det som redan är gjort | 1–4 | Fyra färdiga ändringar (#1468–#1471) ska granskas och läggas in i ordning. Efter #1468 måste databasägaren köra en engångsrättning så att befintliga partnernycklar fungerar igen | API-agenten, databasägaren |
+| Säkerhet | 5–9 | **5:** alla inloggade kan i dag läsa alla bolags inställningar för kopplingar (bekräftat, medelallvarligt). **6:** nya bolag ska som standard kräva att kundportalen styrker vem kunden är. **7:** regel som hindrar att nya kopplingar går förbi bolagsspärren. **8:** kundportalens åtkomstlogg är tom. **9:** kontroll att en kundreferens inte kan användas för att slå upp fel kund | 5: databasägaren. 6–9: API-agenten |
+| Moduler per bolag | 10–15 | Varje funktion i kopplingarna hör till en modul. Formuläret för nycklar och bolagskortet ska visa vilka moduler bolaget har, och utvecklarsidan ska förklara felet "modulen är avstängd". **12 kräver beslut** om vad ett nytt bolag får från start | 10, 14: API-agenten. 11, 13: gränssnitt (se 6.3). 15: databasägaren |
+| Utvecklarsidan | 16–22 | Ett språk (**16 kräver beslut**), en sida per modul, länkar till alla beskrivningar, lista över det som avvecklas. 20–22 kräver en ny utgåva och samordning med den som släpper utgåvor och med elmarknadsarbetet | 16–19: API-agenten. 20–22: utgåveansvarig och elmarknadsarbetet |
+| Avveckling efter 2027-03-31 | 23–26 | Kontakta de få som fortfarande använder gamla vägar, ta bort dem efter slutdatum. **26 kräver beslut:** kundnotiser har ingen avsändare och är tomma – ta bort, eller bygg dem och ge Mina sidor en notisvy | API-agenten, efter slutdatum |
+| Förenkling inuti | 27–35 | En gemensam väg för varje koppling, en enda källa för behörigheter, en gemensam tabell mot dubbla skrivningar, rensning av oanvända databasdelar, ett partnerlager i stället för fyra | API-agenten. 28, 29, 31: databasägaren. 33: blockerad av elmarknadsarbetet |
+| Inte kontrollerat än | 36–38 | Användningssiffrorna kommer bara från en testmiljö. Antal personalnycklar okänt. Elmarknadens och interna vägar är bara listade, inte granskade | Kontrolleras innan något tas bort |
+
+### 6.2 Så passar de två planerna ihop
+
+**Två lager, en modell.** API-agentens moduler säger *vad bolaget har köpt*. Våra roller säger *vad personen får göra*. En åtgärd kräver båda. Det betyder:
+- Våra fem register (avsnitt 2) får en sjätte rad: **modulregistret**, som API-agenten äger (`lib/integrations/apiModules.ts`). Sidregistret ska kunna säga "sidan kräver modul X och rättighet Y".
+- Rollerna partneransvarig och teknisk integration (B10, B18) byggs ovanpå API-agentens nya partnerrättigheter i #1468 och modulerna i #1470, inte bredvid.
+- Felregeln (avsnitt 2) får en känd svensk text för "modulen är avstängd för bolaget", samma ord i personalens gränssnitt som på utvecklarsidan.
+
+**Samma fel hittat av båda.** API-agentens punkt 5 (alla ser alla bolags inställningar) är samma typ av fel som vårt prisfynd (rättigheter hämtas från ett bolag men åtgärden gäller ett annat). Båda hamnar under *bolagsbunden behörighetskontroll* i avsnitt 2, och rättas först.
+
+**Inga krockar i spår A och B så länge vi följer turordningen nedan.** Vår plan rör inte utvecklarsidan (`app/developers/**`) eller kopplingarnas kod. API-agentens plan rör inte våra personalsidor, utom tre filer (6.3).
+
+### 6.3 Filer som båda vill ändra – turordning
+
+| Fil | API-agenten vill | Vi vill | Turordning |
+|---|---|---|---|
+| `app/admin/companies/[id]/TenantPlatformControls.tsx` | Visa "styrk kunden" som standard (6) och avstängda moduler (11) | Byta tekniska ord (textlistan, del 2) | API-agenten först (6, 11), sedan våra texter i samma fil |
+| `app/admin/platform/api-clients/CreateApiClientForm.tsx` | Grå ut avstängda moduler (11) | Samma namn på sidan i menyn och rubriken | API-agenten först, sedan våra texter |
+| `app/admin/companies/[id]/page.tsx` (bolagskortet) | Märke per modul (13) | Fel länk, dubbel redigering av bolagsuppgifter, texter | Vi först (rättning av länk och texter är små), sedan märket. Kan också göras som en gemensam ändring av en av oss efter överenskommelse |
+| `lib/admin/accessModel.ts`, `lib/admin/navigation.ts`, `scripts/security-audit-rbac.mjs` | Påverkas av 7 och om nya sidor kräver rättigheter | Rollernas rättigheter (etapp 3) | Regel 2: ett spår i taget. API-agentens #1470 först, sedan vårt spår B |
+| Mina sidor (kundportalen) | Bara om ägaren väljer att bygga kundnotiser (26) | Kundtexter (textlistan, del 1) | Våra texter först; en eventuell notisvy byggs efter beslutet |
+
+### 6.4 Regler vi tar över från API-agenten
+
+Dessa gäller nu även våra steg (läggs till som regel 8 i 5.2):
+1. **Rör inte elmarknadsarbetet:** `docs/ediel/**`, `quality/audits/ediel-masterplan-v2/**`, `app/api/ediel/**`, `app/api/{admin,internal,cron}/ediel/**`, `lib/ediel/**`, `scripts/*ediel*`, `scripts/helpers/ediel*`, `__tests__/ediel*`. Inte heller `.github/workflows/**` eller `.agent-memory/masterplan-*`.
+2. **Öppna PR från andra:** kontrollera filerna med `gh api repos/heke99/gridex-ops-platform/pulls/<n>/files` och läs senaste kommentarerna i #840 före varje steg. Känt exempel: `quality/assurance/two-tenant-fixtures.json` (#1427).
+3. **Ny databasändring kräver databasägaren.** En ny migrationsfil kräver en ny typfångst som skriver i elmarknadens filer. Våra steg som behöver databasändring (signering B11, kundtjänst B12, priser B13, drift B14) görs därför tillsammans med databasägaren, eller lämnas som färdig körbok.
+4. **Bevisrader i tvåbolagstestet** får inte flyttas mer än tre rader. Nya hjälpfunktioner läggs sist i filer som citeras, t.ex. `lib/integrations/apiAuth.ts` och `lib/customer-portal/apiData.ts`.
+5. **Den automatiska behörighetskontrollen:** varje personalsida som använder den breda databasnyckeln ska stå i listan över granskade filer i `scripts/security-audit-rbac.mjs`, med en kommentar.
+
+Obs: vår revisionsloggsändring (commit 71b6f68a) innehåller en ny migration. Enligt regel 3 ska den gå via databasägaren innan den läggs in i huvudgrenen.
+
+### 6.5 Beslut som ägaren behöver ta (samlat)
+
+| # | Fråga | API-agentens eller vårt förslag |
+|---|---|---|
+| 1 | **Punkt 12:** vilka moduler får ett nytt bolag från start? | Webbplats, Mina sidor och Händelser på, övriga av. Gäller bara nya bolag |
+| 2 | **Punkt 16:** vilket språk på utvecklarsidan? | Vårt förslag: svenska för förklaringar, engelska bara för tekniska namn som utvecklare skriver i kod. Ägaren avgör |
+| 3 | **Punkt 26:** kundnotiser – ta bort eller bygga? | Vårt förslag: ta bort nu (ingen avsändare, inga rader); bygg senare om ett elbolag behöver det, då med en notisvy i Mina sidor |
+| 4 | **#1174 eller B11** för signeringsgenvägen på kundkortet | Se 5.3 |
+| 5 | **Punkt 31:** får oanvända databasdelar med data tas bort? | Först efter kontroll i alla miljöer (punkt 36) |
+
+### 6.6 Nästa steg i samarbetet
+
+1. Ägaren godkänner den sammanslagna planen och tar besluten i 6.5.
+2. API-agenten får tillbaka 6.3 och 6.4 så att vi är överens om turordningen.
+3. Ingen av oss börjar på en fil i 6.3 utan att den andra har lämnat över den.
 
 ---
 
@@ -127,14 +178,18 @@ När svaret kommer:
 
 | Steg | Vad | Spår | Förutsättning |
 |---|---|---|---|
-| 0 | Lägg in vår gren i huvudgrenen i några små PR | – | Ägarens ja, två granskare |
+| 0 | Lägg in vår gren i huvudgrenen i några små PR. API-agenten lägger in #1468–#1471 i ordning | – och D | Ägarens ja, två granskare. Revisionsloggens databasändring via databasägaren |
+| 0b | Säkerhetsfel först: API-punkt 5 (alla ser alla bolags inställningar) och vårt prisfynd (fel bolag) | D + B, databasägaren | Steg 0 |
 | 1 | Etapp 1 i `plan-rattning.md`: fakturafliken, teknisk integration ute, tekniska sidor stängs, bolagskontroll för avtalskanaler | A + B | Steg 0. B10 efter #1468 |
+| 1b | API-agentens kodpunkter utan databasändring: 7, 8, 10, 11, 13, 14, 17–19 | D | Turordningen i 6.3 för de tre gemensamma filerna |
 | 2 | Texter: personal, kundportal, "Ansök om avtal" | A | Kan gå parallellt med steg 3 |
-| 3 | Rollerna gör sitt jobb: signering, kundtjänst, priser med fyra ögon, drift, fakturor | B, en i taget | API-agentens svar; #1174 avgjord |
-| 4 | Bygg de fem registren (avsnitt 2), ett i taget, med test | B, sedan A | Steg 3 klart, så att rollerna inte ändras samtidigt |
+| 3 | Rollerna gör sitt jobb: signering, kundtjänst, priser med fyra ögon, drift, fakturor | B, en i taget, databasägaren för rättigheterna | #1174 avgjord; #1470 inne (gemensamma heta filer) |
+| 3b | API-punkter med databasändring: 15, 28, 29, 31 | D, databasägaren | Beslut 12 och 31 tagna |
+| 4 | Bygg de fem registren (avsnitt 2) plus koppling till API-agentens modulregister, ett i taget, med test | B, sedan A | Steg 3 klart, så att rollerna inte ändras samtidigt |
 | 5 | Menyer per rolltyp och sammanslagna sidor (etapp 3 och 5 i `oversyn-enkelhet.md`) | A | Sidregistret finns |
 | 6 | Flytt till elva områden, ett i taget, med vägvisare | C | Inga öppna PR i området |
 | 7 | 16 roller blir 8 | B | Allt ovan klart |
+| 8 | Ny utgåva av gränssnittsbeskrivningarna (API 20–22) och borttag av gamla vägar efter 2027-03-31 (API 23–25, 32) | D, utgåveansvarig, elmarknadsarbetet | Slutdatum passerat, kontroll i alla miljöer (API 36) |
 
 ---
 
