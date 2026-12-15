@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
   const manifest = buildOpenApiReleaseManifest()
-  const response = openApiDocumentResponse(
+  return openApiDocumentResponse(
     request,
     {
       build_commit: manifest.build_commit,
@@ -19,7 +19,4 @@ export async function GET(request: NextRequest) {
     'gridex-openapi-legacy-compatibility.json',
     { cacheControl: 'no-store, max-age=0, must-revalidate' },
   )
-  // The release proof compares the strong ETag with the exact JSON bytes.
-  response.headers.set('Content-Encoding', 'identity')
-  return response
 }

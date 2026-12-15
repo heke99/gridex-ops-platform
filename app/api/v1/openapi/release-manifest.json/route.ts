@@ -16,7 +16,5 @@ export async function GET(request: NextRequest) {
   )
   response.headers.append('Link', `<${LEGACY_COMPATIBILITY_PATH}>; rel="related"; type="application/json"`)
   response.headers.append('Access-Control-Expose-Headers', 'Link')
-  // The release proof compares the strong ETag with the exact JSON bytes.
-  response.headers.set('Content-Encoding', 'identity')
   return response
 }
