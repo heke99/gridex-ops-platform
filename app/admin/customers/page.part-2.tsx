@@ -3,6 +3,7 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import CustomerActionsMenu from '@/components/admin/customers/CustomerActionsMenu'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { resolveAdminWorkspaceReadScope } from '@/lib/tenant/adminWorkspaceScope'
 import { listCustomersPage } from '@/lib/customers/getCustomers'
@@ -43,6 +44,12 @@ async function readRegistryCompanyNames(companyIds: string[]): Promise<Map<strin
  return names
 }
 
+function duplicateReviewLabel(status: string | null | undefined): string {
+ if (status === 'merged') return 'sammanslagen'
+ if (status === 'not_duplicate' || status === 'confirmed_unique') return 'inte dubblett'
+ return 'granskning krävs'
+}
+
 export async function AdminCustomersPage({
  searchParams,
 }: CustomersPageProps) {
@@ -63,6 +70,10 @@ export async function AdminCustomersPage({
  const page = normalizePage(resolvedSearchParams.page)
 
  const scopedCompanyId = tenantScope.companyId
+ const canOpen = (requirement: Parameters<typeof hasPermissionRequirement>[1]) =>
+   tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, requirement)
+ const canCreateCustomer = canOpen({ anyOf: ['customers.write', 'masterdata.read'] })
+ const canOpenSwitchWorkspace = canOpen(getAdminPageRequirement('operations.switches'))
  const canReadContracts =
    tenantScope.isPlatformAdmin ||
    context.permissions.includes('contracts.read') ||
@@ -84,9 +95,11 @@ export async function AdminCustomersPage({
  <p className="mt-2 text-sm leading-6">
  Kontot har kundbehörighet men saknar aktiv koppling till ett elhandelsbolag. Koppla användaren till rätt bolag innan kundregistret visas.
  </p>
+ {canOpen(getAdminPageRequirement('company.settings')) ? (
  <Link href="/admin/company-settings" className="mt-4 inline-flex rounded-2xl bg-amber-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-800">
  Öppna bolagsinställningar
  </Link>
+ ) : null}
  </section>
  </div>
  </div>
@@ -273,7 +286,7 @@ export async function AdminCustomersPage({
        <span className="ml-2">{pageResult.total} matchande kunder</span>
      </div>
      <div className="flex items-center gap-2">
-       <Link href="/admin/customers/intake" className="inline-flex min-h-10 items-center rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">Ny kund</Link>
+       {canCreateCustomer ? <Link href="/admin/customers/intake" className="inline-flex min-h-10 items-center rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">Ny kund</Link> : null}
        {canReadContracts ? <CustomerActionsMenu ariaLabel="Fler kundvyer"><Link href="/admin/contracts">{tenantScope.isPlatformAdmin ? 'Avtalskatalog' : 'Tecknade avtal'}</Link></CustomerActionsMenu> : null}
      </div>
    </div>
@@ -357,11 +370,11 @@ export async function AdminCustomersPage({
                  {isGlobalRegistry ? <p className="mt-1 break-words text-xs text-slate-600">{customer.company_id
                    ? `Bolag: ${companyNames.get(customer.company_id) ?? 'Bolagsnamn saknas'}`
                    : 'Bolagskoppling saknas'}</p> : null}
-                 {customer.possible_duplicate ? <p className="mt-1 text-xs font-medium text-amber-800">Möjlig dubblett · {customer.duplicate_review_status ?? 'granskning krävs'}</p> : null}
+                 {customer.possible_duplicate ? <p className="mt-1 text-xs font-medium text-amber-800">Möjlig dubblett · {duplicateReviewLabel(customer.duplicate_review_status)}</p> : null}
                  <p className="mt-1 text-xs text-slate-600">{contractBillingSummaryLabel(customer.contract_billing_summary)}</p>
                  <details className="mt-2 text-xs text-slate-600">
                    <summary className="cursor-pointer font-medium hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Kontakt och identitet</summary>
-                   <dl className="mt-2 space-y-1 break-words"><div><dt className="inline font-medium">E-post: </dt><dd className="inline">{customer.email || '—'}</dd></div><div><dt className="inline font-medium">Telefon: </dt><dd className="inline">{customer.phone || '—'}</dd></div><div><dt className="inline font-medium">Personnummer: </dt><dd className="inline">{customer.personal_number || '—'}</dd></div><div><dt className="inline font-medium">Kund-ID: </dt><dd className="inline break-all">{customer.id}</dd></div></dl>
+                   <dl className="mt-2 space-y-1 break-words"><div><dt className="inline font-medium">E-post: </dt><dd className="inline">{customer.email || '—'}</dd></div><div><dt className="inline font-medium">Telefon: </dt><dd className="inline">{customer.phone || '—'}</dd></div><div><dt className="inline font-medium">Personnummer: </dt><dd className="inline">{customer.personal_number || '—'}</dd></div>{tenantScope.isPlatformAdmin ? <div><dt className="inline font-medium">Kund-ID: </dt><dd className="inline break-all">{customer.id}</dd></div> : null}</dl>
                  </details>
                </td>
                <td className="min-w-0 px-2 py-2 align-top text-xs text-slate-600 md:px-4 md:py-4">
@@ -383,7 +396,7 @@ export async function AdminCustomersPage({
                  <CustomerActionsMenu ariaLabel={`Åtgärder för ${customerDisplayName(customer)}`}>
                    <Link href={`/admin/customers/${customer.id}`}>Öppna kundkort</Link>
                    {canReadContracts ? <Link href={`/admin/customers/${customer.id}?tab=contracts#contracts`}>Avtal</Link> : null}
-                   <Link href={operations.primaryHref}>Rätt arbetsyta</Link>
+                   {operations.primaryHref.startsWith('/admin/operations') && !canOpenSwitchWorkspace ? null : <Link href={operations.primaryHref}>Rätt arbetsyta</Link>}
                  </CustomerActionsMenu>
                </td>
              </tr>

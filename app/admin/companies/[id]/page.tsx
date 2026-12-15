@@ -1406,7 +1406,7 @@ export default async function CompanyDetailPage({
 
   return (
     <div className="min-h-screen">
-      <AdminHeader
+      <AdminHeader workspaceMode="platform"
         title={`Bolagsöversikt · ${company.name}`}
         subtitle="Platform-only statistik för drift, volymer och framtida faktureringsunderlag."
         userEmail={admin.email}

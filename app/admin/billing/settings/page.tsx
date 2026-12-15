@@ -2,6 +2,7 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAnyPermissionServer } from '@/lib/auth/requirePermissionServer'
 import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { getCompanyById } from '@/lib/tenant/governance'
 import { loadCompanyBillingSettings } from '@/lib/billing/billingSettings'
@@ -119,8 +120,10 @@ export default async function BillingSettingsPage({ searchParams }: {
             <section aria-labelledby="billing-issuer-heading" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
               <h2 id="billing-issuer-heading" className="text-base font-semibold text-slate-950">Fakturautställare</h2>
               <p className="mt-1 text-slate-600">
-                Utställaren hämtas från bolagsuppgifterna, som också styr juridikprofilen. Ändra dem under{' '}
-                <Link href="/admin/company-settings#company-details" className="font-semibold underline">Bolagsinställningar</Link>.
+                Utställaren hämtas från bolagsuppgifterna, som också styr juridikprofilen.{' '}
+                {admin.isPlatformAdmin || hasPermissionRequirement(admin.permissions, getAdminPageRequirement('company.settings')) ? (
+                  <>Ändra dem under <Link href="/admin/company-settings#company-details" className="font-semibold underline">Bolagsinställningar</Link>.</>
+                ) : 'Kontakta bolagets administratör för att ändra dem.'}
               </p>
               <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-[max-content_1fr]">
                 {issuer.map(([label, value]) => (

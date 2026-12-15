@@ -78,7 +78,7 @@ const tenant = (suffix: 'A' | 'B', companyId: string, ids: { customer: string; c
   }],
   tenant_legal_profiles: [{ id: ids.profile, company_id: companyId, legal_name: `Synthetic Legal ${suffix}` }],
   tenant_legal_overrides: [{ id: ids.override, company_id: companyId, module_key: 'terms', legal_mode: 'tenant_override', title: `Synthetic Override ${suffix}`, status: 'submitted', created_at: '2026-11-01T00:00:00Z' }],
-  contract_publication_readiness_v: [{ id: `${ids.assignment}-r`, company_id: companyId, assignment_id: ids.assignment, blockers: [`SYNTHETIC_BLOCKER_${suffix}`] }],
+  contract_publication_readiness_v: [{ id: `${ids.assignment}-r`, company_id: companyId, assignment_id: ids.assignment, blockers: [suffix === 'A' ? 'price_book_not_locked' : 'tenant_legal_profile_missing'] }],
 })
 const merge = (...parts: Array<Record<string, Row[]>>) => parts.reduce<Record<string, Row[]>>((all, part) => {
   for (const [table, rows] of Object.entries(part)) all[table] = [...(all[table] ?? []), ...rows]
@@ -111,8 +111,8 @@ describe('CON-01 admin contracts register', () => {
   it('renders only company B rows to the admin of company B; no company A row is read', async () => {
     actAs(adminB, companyB)
     const html = await render()
-    for (const text of ['Synthetic Contract B', 'Synthetic Customer B', 'Synthetic Product B', 'SYNTHETIC_BLOCKER_B']) expect(html).toContain(text)
-    for (const text of ['Synthetic Contract A', 'Synthetic Customer A', 'Synthetic Product A', 'SYNTHETIC_BLOCKER_A']) expect(html).not.toContain(text)
+    for (const text of ['Synthetic Contract B', 'Synthetic Customer B', 'Synthetic Product B', 'Bolagets juridiska profil saknas']) expect(html).toContain(text)
+    for (const text of ['Synthetic Contract A', 'Synthetic Customer A', 'Synthetic Product A', 'Prislistan är inte låst']) expect(html).not.toContain(text)
     const tables = new Set(io.reads.map(read => read.table))
     expect([...tables].sort()).toEqual(['contract_publication_readiness_v', 'customer_contracts', 'customers', 'tenant_contract_assignments', 'tenant_legal_overrides', 'tenant_legal_profiles'])
     for (const read of io.reads) expect(read.filters).toContainEqual(['eq', 'company_id', companyB])

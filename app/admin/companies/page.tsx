@@ -160,7 +160,7 @@ export default async function CompaniesPage({
 
   return (
     <div className="min-h-screen">
-      <AdminHeader
+      <AdminHeader workspaceMode="platform"
         title="Bolag på plattformen"
         subtitle="Endast superadmin. En bolagsstatus är plattformens gemensamma source of truth för tenantåtkomst, API, försäljning, automation och outbound."
         userEmail={auth.user?.email ?? admin.email ?? null}

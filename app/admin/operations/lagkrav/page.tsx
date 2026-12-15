@@ -1,4 +1,8 @@
+import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
+import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
+import { CUSTOMER_DETAIL_PAGE_READ, hasPermissionRequirement } from '@/lib/admin/accessModel'
+import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { GRID_TERMINATION_NOTICE_TASK_TYPE } from '@/lib/customer-contracts/terminationGridNotice'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -24,6 +28,9 @@ const OPEN = ['open', 'in_progress', 'blocked']
 export default async function LagkravPage({ searchParams }: { searchParams: Promise<{ status?: string; message?: string }> }) {
   const access = await requireAdminPageKeyAccess('operations.tasks')
   const params = await searchParams
+  // Both actions require masterdata.write; other roles follow the tasks read-only.
+  const canWrite = await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE])
+  const canOpenCustomer = access.isPlatformAdmin || hasPermissionRequirement(access.permissions, CUSTOMER_DETAIL_PAGE_READ)
   if (!access.companyId) {
     return <main className="p-6"><h1 className="text-xl font-semibold">Lagkrav mot kund och nät</h1><p>Välj ett bolag för att se och utföra uppgifterna.</p></main>
   }
@@ -56,8 +63,8 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
         {terminations.map((task) => (
           <article key={task.id} className="rounded border border-slate-300 p-4">
             <h3 className="font-medium">{task.title}</h3>
-            <p className="text-sm">Avtal {String(task.metadata?.contractId ?? '')} · registrerad {formatAdminDateTime(String(task.metadata?.registeredAt ?? ''))} · frist {task.due_at ? formatAdminDateTime(task.due_at) : 'saknas'}{task.priority === 'urgent' ? ' · fristen har passerat' : ''}</p>
-            <form action={registerGridTerminationNoticeReceiptAction} className="mt-3 grid gap-3 sm:grid-cols-2">
+            <p className="text-sm">Uppsägning registrerad {formatAdminDateTime(String(task.metadata?.registeredAt ?? ''))} · frist {task.due_at ? formatAdminDateTime(task.due_at) : 'saknas'}{task.priority === 'urgent' ? ' · fristen har passerat' : ''}</p>
+            {canWrite ? <form action={registerGridTerminationNoticeReceiptAction} className="mt-3 grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="task_id" value={task.id} />
               <label className="text-sm">Anmäld (svensk tid)
                 <input required type="datetime-local" name="notified_at" className="mt-1 block w-full rounded border border-slate-400 p-2" />
@@ -69,7 +76,8 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                 <input required name="receipt_reference" maxLength={500} className="mt-1 block w-full rounded border border-slate-400 p-2" />
               </label>
               <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Registrera anmälan</button></div>
-            </form>
+            </form> : null}
+            {task.customer_id && canOpenCustomer ? <Link href={`/admin/customers/${task.customer_id}`} className="mt-2 inline-flex text-sm font-semibold text-emerald-800 underline">Öppna kundkortet</Link> : null}
           </article>
         ))}
       </section>
@@ -81,8 +89,8 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
         {assigned.map((task) => (
           <article key={task.id} className="rounded border border-slate-300 p-4">
             <h3 className="font-medium">{task.title}</h3>
-            <p className="text-sm">Kund {task.customer_id ?? ''} · anvisad {formatAdminDateTime(String(task.metadata?.assignedAt ?? ''))} · senast {task.due_at ? formatAdminDateTime(task.due_at) : 'saknas'}</p>
-            <form action={sendAssignedSupplyQuarterlyInformationAction} className="mt-3 flex flex-wrap items-end gap-3">
+            <p className="text-sm">Anvisad {formatAdminDateTime(String(task.metadata?.assignedAt ?? ''))} · senast {task.due_at ? formatAdminDateTime(task.due_at) : 'saknas'}</p>
+            {canWrite ? <form action={sendAssignedSupplyQuarterlyInformationAction} className="mt-3 flex flex-wrap items-end gap-3">
               <input type="hidden" name="task_id" value={task.id} />
               <label className="text-sm">Har kunden fortfarande anvisat avtal?
                 <select name="still_assigned" defaultValue="yes" className="mt-1 block rounded border border-slate-400 p-2">
@@ -91,7 +99,8 @@ export default async function LagkravPage({ searchParams }: { searchParams: Prom
                 </select>
               </label>
               <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Skicka kvartalsinformation</button>
-            </form>
+            </form> : null}
+            {task.customer_id && canOpenCustomer ? <Link href={`/admin/customers/${task.customer_id}`} className="mt-2 inline-flex text-sm font-semibold text-emerald-800 underline">Öppna kundkortet</Link> : null}
           </article>
         ))}
       </section>
