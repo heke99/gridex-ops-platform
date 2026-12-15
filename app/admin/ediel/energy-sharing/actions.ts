@@ -6,25 +6,16 @@ import { redirect } from 'next/navigation'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
-import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import {
   ENERGY_SHARING_PERMISSION,
   energySharingNoteRequired,
   isEnergySharingStatus,
+  stockholmFormTimeToUtc,
   validateEnergySharingPoint,
   validateEnergySharingRegistration,
 } from '@/lib/ediel/energySharing/manualCases'
 
 const PATH = '/admin/ediel/energy-sharing'
-const LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
-
-/** Formulärets tid är svensk lokal tid (Europe/Stockholm); databasen får UTC. */
-function stockholmFormTimeToUtc(value: string | null): string {
-  const local = LOCAL.exec(value ?? '')
-  if (!local) return ''
-  const [year, month, day, hour, minute] = local.slice(1, 6).map(Number)
-  return stockholmLocalToUtc({ year, month, day, hour, minute }).toISOString()
-}
 
 function text(formData: FormData, key: string): string | null {
   const value = String(formData.get(key) ?? '').trim()

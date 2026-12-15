@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { promises as dns } from 'dns'
 import net from 'net'
 
@@ -49,9 +50,11 @@ function envBool(name: string, fallback = false): boolean {
   return raw === 'true' || raw === '1' || raw === 'yes' || raw === 'on'
 }
 
-function envNumber(name: string, fallback: number): number {
-  const parsed = Number(process.env[name])
-  return Number.isFinite(parsed) ? parsed : fallback
+function smtpPort(): number {
+  const raw = process.env.EDIEL_SMTP_PORT?.trim()
+  if (raw === undefined) return 465
+  const port = Number(raw)
+  return /^\d+$/.test(raw) && port > 0 && port <= 65535 ? port : 0
 }
 
 function firstNonBlank(...values: Array<string | undefined | null>): string | null {
@@ -109,7 +112,7 @@ export function edielSmtpConfig() {
   return {
     provider: firstNonBlank(process.env.EDIEL_EMAIL_PROVIDER, 'strato') ?? 'strato',
     host: firstNonBlank(process.env.EDIEL_SMTP_HOST, 'smtp.strato.de') ?? 'smtp.strato.de',
-    port: envNumber('EDIEL_SMTP_PORT', 465),
+    port: smtpPort(),
     secure: envBool('EDIEL_SMTP_SECURE', true),
     user: firstNonBlank(process.env.EDIEL_SMTP_USER, from),
     password: firstNonBlank(process.env.EDIEL_SMTP_PASS, process.env.EDIEL_SMTP_PASSWORD) ?? '',
@@ -119,8 +122,15 @@ export function edielSmtpConfig() {
   }
 }
 
-export function assertEdielSmtpReadiness() {
-  const config = edielSmtpConfig()
+// SMTP configuration supplies a single envelope mailbox per setting.
+const mailbox = z.email()
+function invalidMailbox(config: ReturnType<typeof edielSmtpConfig>) {
+  if (!mailbox.safeParse(config.from).success) return 'EDIEL_SMTP_FROM'
+  if (!mailbox.safeParse(config.replyTo).success) return 'EDIEL_SMTP_REPLY_TO'
+  return null
+}
+
+function missingSettings(config: ReturnType<typeof edielSmtpConfig>) {
   const missing: string[] = []
   if (!config.provider) missing.push('EDIEL_EMAIL_PROVIDER')
   if (!config.host) missing.push('EDIEL_SMTP_HOST')
@@ -129,7 +139,22 @@ export function assertEdielSmtpReadiness() {
   if (!config.password) missing.push('EDIEL_SMTP_PASS eller EDIEL_SMTP_PASSWORD')
   if (!config.from) missing.push('EDIEL_SMTP_FROM')
 
-  if (String(process.env.EMAIL_PROVIDER ?? '').toLowerCase() === 'strato') {
+  return missing
+}
+
+function sharedMailboxMismatch(config: ReturnType<typeof edielSmtpConfig>) {
+  const expected = firstNonBlank(process.env.EDIEL_SHARED_MAILBOX_ADDRESS)?.toLowerCase()
+  return Boolean(expected && (config.from.toLowerCase() !== expected || config.user?.toLowerCase() !== expected))
+}
+
+function globalProvider() {
+  return String(process.env.EMAIL_PROVIDER ?? 'resend').trim().toLowerCase()
+}
+
+export function assertEdielSmtpReadiness() {
+  const config = edielSmtpConfig()
+  const missing = missingSettings(config)
+  if (globalProvider() === 'strato') {
     throw new Error('Ediel mail readiness stoppad: EMAIL_PROVIDER får inte sättas till strato globalt. Resend ska vara default för applikationsmail; använd EDIEL_EMAIL_PROVIDER=strato för Ediel.')
   }
 
@@ -145,8 +170,10 @@ export function assertEdielSmtpReadiness() {
     throw new Error(`Ediel SMTP saknar miljövariabler: ${missing.join(', ')}`)
   }
 
-  const expectedMailbox = firstNonBlank(process.env.EDIEL_SHARED_MAILBOX_ADDRESS)
-  if (expectedMailbox && (config.from.toLowerCase() !== expectedMailbox.toLowerCase() || String(config.user ?? '').toLowerCase() !== expectedMailbox.toLowerCase())) {
+  const invalid = invalidMailbox(config)
+  if (invalid) throw new Error(`Ediel SMTP kräver en enskild e-postadress i ${invalid}.`)
+
+  if (sharedMailboxMismatch(config)) {
     throw new Error('Ediel SMTP måste använda den konfigurerade shared mailbox-adressen som user/from.')
   }
 
@@ -188,8 +215,12 @@ export async function getMailReadiness(): Promise<{ ediel: MailLaneReadiness; ev
   const checkedAt = new Date().toISOString()
   const edielConfig = edielSmtpConfig()
   const resendConfig = resendEventsConfig()
-  const edielDomain = firstNonBlank(process.env.EDIEL_MAIL_DOMAIN, domainFromEmail(edielConfig.from))
+  const addressError = invalidMailbox(edielConfig)
+  const edielDomain = firstNonBlank(process.env.EDIEL_MAIL_DOMAIN, addressError ? null : domainFromEmail(edielConfig.from))
   const eventDomain = domainFromEmail(resendConfig.from)
+  const senderReady = Boolean(edielDomain && !addressError && !sharedMailboxMismatch(edielConfig)
+    && !missingSettings(edielConfig).length)
+  const providersReady = globalProvider() === 'resend' && edielConfig.provider.toLowerCase() === 'strato'
 
   const [mx, rootTxt, dmarcTxt, dkim2, dkim3, tcp] = await Promise.all([
     edielDomain ? dns.resolveMx(edielDomain).catch((error) => ({ error })) : Promise.resolve({ error: new Error('EDIEL_MAIL_DOMAIN/EDIEL_SMTP_FROM saknas') }),
@@ -197,7 +228,8 @@ export async function getMailReadiness(): Promise<{ ediel: MailLaneReadiness; ev
     edielDomain ? dns.resolveTxt(`_dmarc.${edielDomain}`).then(flattenTxt).catch((error) => ({ error })) : Promise.resolve({ error: new Error('EDIEL_MAIL_DOMAIN/EDIEL_SMTP_FROM saknas') }),
     edielDomain ? dns.resolveCname(`strato-dkim-0002._domainkey.${edielDomain}`).catch((error) => ({ error })) : Promise.resolve({ error: new Error('EDIEL_MAIL_DOMAIN/EDIEL_SMTP_FROM saknas') }),
     edielDomain ? dns.resolveCname(`strato-dkim-0003._domainkey.${edielDomain}`).catch((error) => ({ error })) : Promise.resolve({ error: new Error('EDIEL_MAIL_DOMAIN/EDIEL_SMTP_FROM saknas') }),
-    checkTcp(edielConfig.host, edielConfig.port),
+    edielConfig.port ? checkTcp(edielConfig.host, edielConfig.port)
+      : Promise.resolve({ ok: false, error: 'Ogiltig EDIEL_SMTP_PORT' }),
   ])
 
   const mxValues = Array.isArray(mx) ? mx.map((item) => item.exchange.toLowerCase()) : []
@@ -215,10 +247,10 @@ export async function getMailReadiness(): Promise<{ ediel: MailLaneReadiness; ev
     status('dmarc', dmarcValues.some((value) => value.toLowerCase().startsWith('v=dmarc1')), 'DMARC finns.', 'DMARC saknas.', dmarcTxt),
     {
       key: 'ediel_sender_configured',
-      status: edielConfig.from && edielDomain ? 'ok' : 'error',
-      message: edielConfig.from && edielDomain
+      status: senderReady ? 'ok' : 'error',
+      message: senderReady
         ? 'Ediel shared mailbox-avsändare är konfigurerad via miljövariabler.'
-        : 'EDIEL_SMTP_FROM eller EDIEL_MAIL_DOMAIN saknas. Shared mailbox måste konfigureras per miljö.',
+        : 'Kontrollera SMTP-inställningarna, den gemensamma brevlådan, avsändaren och svarsadressen.',
     },
     {
       key: 'app_level_dkim',
@@ -229,12 +261,10 @@ export async function getMailReadiness(): Promise<{ ediel: MailLaneReadiness; ev
     },
     {
       key: 'provider_separation',
-      status: String(process.env.EMAIL_PROVIDER ?? 'resend').toLowerCase() === 'strato' || edielConfig.provider.toLowerCase() === 'resend' ? 'error' : 'ok',
-      message: String(process.env.EMAIL_PROVIDER ?? 'resend').toLowerCase() === 'strato'
-        ? 'EMAIL_PROVIDER=strato får inte användas globalt; appmail ska fortsatt gå via Resend.'
-        : edielConfig.provider.toLowerCase() === 'resend'
-          ? 'EDIEL_EMAIL_PROVIDER får inte vara resend.'
-          : 'Resend och Ediel/Strato är separerade.',
+      status: providersReady ? 'ok' : 'error',
+      message: providersReady
+        ? 'Resend och Ediel/Strato är separerade.'
+        : 'Använd Resend för applikationspost och Strato för Ediel.',
     },
     {
       key: 'smtp_tcp',
@@ -252,7 +282,7 @@ export async function getMailReadiness(): Promise<{ ediel: MailLaneReadiness; ev
       sender: edielConfig.from,
       domain: edielDomain ?? 'saknas',
       smtpHost: edielConfig.host,
-      smtpPort: edielConfig.port,
+      smtpPort: edielConfig.port || null,
       smtpSecure: edielConfig.secure,
       appLevelDkimEnabled: edielConfig.appLevelDkimEnabled,
       statuses: edielStatuses,

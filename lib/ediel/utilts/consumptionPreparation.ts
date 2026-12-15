@@ -74,6 +74,11 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const physical = physicalFor(tx, index)
       if (!physical) consumptionConflict('physical_quantity_membership')
       const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
+      // U 25-A-5 pp.47–48, 82, 131. One calendar volume spans this IDE's
+      // declared interval, even for a shortened month or an irregular year.
+      const calendar = policy.code === 'E66' && (resolution === 'P1M' || resolution === 'P1Y')
+      if (calendar && quantities.length && physicalQuantities.filter(q => q.qualifier === '136').length !== 1)
+        consumptionConflict('observation_interval_unresolved')
       const seriesOrdinals = new Map<string | null, number>()
       return quantities.map(quantity => {
         const source = quantity as Record<string, unknown>, cursor = physicalCursors.get(physical) ?? 0
@@ -88,7 +93,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
         // day 23:00Z for a local midnight), where calendar months drift.
         const localPeriodStart = edifactInstantInDeclaredOffset(stringOrNull(tx.deliveryPeriodStart), timezone)
         const start = resolution ? addNormalizedResolution(localPeriodStart, resolution, ordinal) : stringOrNull(tx.deliveryPeriodStart)
-        const end = resolution ? addNormalizedResolution(start, resolution) : stringOrNull(tx.deliveryPeriodEnd)
+        const end = resolution && !calendar ? addNormalizedResolution(start, resolution) : stringOrNull(tx.deliveryPeriodEnd)
         if ((!resolution && quantities.length > 1) || !start || !end || absolute(end) > absolute(tx.deliveryPeriodEnd)) consumptionConflict('observation_interval_unresolved')
         return { ...tx, deliveryPeriodStart: absolute(start), deliveryPeriodEnd: absolute(end), resolution, quantities: [quantity] }
       })

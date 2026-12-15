@@ -79,7 +79,8 @@ describe('UTILTS E66 monthly billing resolution', () => {
     expect(observations).toHaveLength(1)
     expect(observations[0]).toMatchObject({
       quantity: 1000,
-      qualityStatus: '136',
+      quantityQualifier: '136',
+      qualityStatus: null,
       measurementResolution: 'P1M',
       meteringPointExternalId: '735999260731000007',
       gridAreaId: 'TES',

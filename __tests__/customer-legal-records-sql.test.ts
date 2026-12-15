@@ -60,10 +60,13 @@ describe('registret för kund- och lagkrav', () => {
     expect(breaches).toEqual([])
   })
 
-  it('registrerar med rättslig grund och revisionslogg utan detaljfält', async () => {
-    const id = await recordCustomerLegalEvent(social())
+  it.each([
+    ['2026-12-31', 'ellagen (1997:857) 11 kap. 3 §'],
+    ['2027-01-01', 'SFS 2026:1281 16 kap. 3 §'],
+  ])('registrerar rättslig grund på händelsedagen %s och revisionslogg utan detaljfält', async (occurredOn, basis) => {
+    const id = await recordCustomerLegalEvent(social({ occurredOn }))
     const row = (await db().query<Row>(`SELECT company_id, kind, legal_basis FROM customer_legal_records WHERE id = $1`, [id])).rows[0]
-    expect(row).toEqual({ company_id: A, kind: 'social_services_notice', legal_basis: 'SFS 2026:1281 16 kap. 3 §' })
+    expect(row).toEqual({ company_id: A, kind: 'social_services_notice', legal_basis: basis })
     const audit = (await db().query<{ new_values: Row }>(`SELECT new_values FROM audit_logs WHERE entity_id = $1`, [id])).rows[0]
     expect(audit.new_values).not.toHaveProperty('municipalityCode')
     expect(await closeCustomerLegalRecord({ companyId: B, recordId: id, actorUserId: actor })).toBe(false)

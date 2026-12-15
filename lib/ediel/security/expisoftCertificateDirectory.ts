@@ -208,15 +208,38 @@ function extractCertificateValuesFromLdapEntry(entry: Record<string, unknown>): 
   })
 }
 
-async function cachedLookup(email: string): Promise<Record<string, unknown> | null> {
-  const { data, error } = await supabaseService
+type DirectoryScope = {
+  partyId?: string | null
+  companyId?: string | null
+  edielId?: string | null
+  subaddress?: string | null
+  platformMarketActorId?: string | null
+}
+
+function cacheIdentity(input: DirectoryScope) {
+  return {
+    party_id: uuidOrNull(input.partyId),
+    ediel_id: clean(input.edielId),
+    platform_market_actor_id: clean(input.platformMarketActorId),
+    subaddress: clean(input.subaddress),
+  }
+}
+
+async function cachedLookup(email: string, input: DirectoryScope): Promise<Record<string, unknown> | null> {
+  let query = supabaseService
     .from('ediel_certificate_directory_cache')
-    .select('*')
+    .select('fetched_at,certificate_id,sha256_fingerprint,public_certificate_pem,subject,issuer,serial_number,not_before,not_after,status,subject_alt_names,crl_distribution_points')
     .eq('smtp_email', email)
-    .neq('lookup_status', 'not_found')
-    .order('fetched_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .eq('environment', 'production')
+    .eq('purpose', 'encryption')
+    .eq('source', 'expisoft_ldap')
+    .eq('lookup_status', 'found')
+  const companyId = clean(input.companyId)
+  query = companyId === null ? query.is('company_id', null) : query.eq('company_id', companyId)
+  for (const [column, value] of Object.entries(cacheIdentity(input))) {
+    query = value === null ? query.is(column, null) : query.eq(column, value)
+  }
+  const { data, error } = await query.order('fetched_at', { ascending: false }).limit(1).maybeSingle()
   if (error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(error.code ?? '')) throw error
   return (data as Record<string, unknown> | null) ?? null
 }
@@ -235,7 +258,7 @@ async function upsertCacheRow(input: {
   status: string
   diagnostics: Record<string, unknown>
 }) {
-  await supabaseService.from('ediel_certificate_directory_cache').upsert({
+  const payload = {
     party_id: uuidOrNull(input.partyId),
     company_id: clean(input.companyId),
     platform_market_actor_id: clean(input.platformMarketActorId),
@@ -270,10 +293,94 @@ async function upsertCacheRow(input: {
     status: input.status,
     metadata: { source: 'expisoft_ldap', diagnostics: input.diagnostics },
     diagnostics: { ...input.diagnostics, edifactPartyId: clean(input.partyId) },
-  }, { onConflict: 'smtp_email,sha256_fingerprint' }).then((result: { error?: { code?: string; message?: string } | null }) => {
-    const error = result.error
-    if (error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(error.code ?? '')) throw error
-  })
+  }
+  // The legacy unique key spans all customers. Refresh a matching row only.
+  // Concurrent or foreign reservations may prevent caching, never reassign them.
+  let update = supabaseService.from('ediel_certificate_directory_cache').update(payload)
+    .eq('smtp_email', input.smtpEmail)
+    .eq('sha256_fingerprint', payload.sha256_fingerprint)
+    .eq('environment', payload.environment)
+    .eq('purpose', payload.purpose)
+    .eq('source', payload.source)
+    .eq('lookup_status', 'found')
+    .in('status', ['valid', 'not_yet_valid'])
+  update = payload.company_id === null ? update.is('company_id', null) : update.eq('company_id', payload.company_id)
+  for (const [column, value] of Object.entries(cacheIdentity(input))) {
+    update = value === null ? update.is(column, null) : update.eq(column, value)
+  }
+  const refreshed = await update.select('id')
+  const result = refreshed.error || refreshed.data?.length ? refreshed :
+    await supabaseService.from('ediel_certificate_directory_cache').upsert(payload, {
+      onConflict: 'smtp_email,sha256_fingerprint', ignoreDuplicates: true,
+    })
+  if (result.error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(result.error.code ?? '')) throw result.error
+}
+
+function certificateIdentity(input: DirectoryScope) {
+  return {
+    company_id: clean(input.companyId),
+    owner_party_id: uuidOrNull(input.partyId),
+    owner_ediel_id: clean(input.edielId),
+    owner_subaddress: clean(input.subaddress),
+    environment: 'production',
+    usage: 'outbound_recipient',
+    purpose: 'encryption',
+    message_family: 'PRODAT',
+    message_type: 'PRODAT',
+    source: 'expisoft_ldap',
+  }
+}
+
+// UUIDv5 in the URL namespace. The primary key arbitrates concurrent inserts,
+// without overwriting an earlier registration or any retained restrictions.
+function directoryCertificateId(identity: ReturnType<typeof certificateIdentity>, fingerprint: string) {
+  const name = JSON.stringify(['gridex/ediel/expisoft/recipient/v1', identity, fingerprint])
+  const hash = createHash('sha1').update(Buffer.from('6ba7b8119dad11d180b400c04fd430c8', 'hex')).update(name).digest()
+  hash[6] = (hash[6] & 15) | 0x50
+  hash[8] = (hash[8] & 63) | 0x80
+  const hex = hash.subarray(0, 16).toString('hex')
+  return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-')
+}
+
+async function registeredRecipientId(input: DirectoryScope, smtpEmail: string, fingerprint: string): Promise<string | null> {
+  const payload = certificateIdentity(input)
+  // The same public key material may be registered for several actors.
+  // A directory refresh cannot transfer ownership or clear retained restrictions.
+  let query = supabaseService.from('ediel_certificates')
+    .select('id,status,encryption_status,needs_verification,metadata')
+    .eq('fingerprint_sha256', fingerprint)
+    .eq('environment', payload.environment)
+    .eq('source', payload.source)
+    .eq('purpose', payload.purpose)
+    .eq('usage', payload.usage)
+    .eq('message_family', payload.message_family)
+    .eq('message_type', payload.message_type)
+    .eq('is_private_material_available', false)
+    .eq('has_private_material', false)
+  query = payload.company_id === null
+    ? query.is('company_id', null).eq('scope', 'platform_shared')
+    : query.eq('company_id', payload.company_id)
+  for (const key of ['owner_ediel_id', 'owner_party_id', 'owner_subaddress'] as const) {
+    const value = payload[key]
+    query = value === null ? query.is(key, null) : query.eq(key, value)
+  }
+  const existing = await query.limit(2)
+  if (existing.error) {
+    if (['42P01', '42703', 'PGRST204', 'PGRST205'].includes(existing.error.code ?? '')) return null
+    throw existing.error
+  }
+  if (existing.data?.length) {
+    const row = existing.data[0]
+    const metadata = row.metadata as Record<string, unknown> | null
+    if (existing.data.length !== 1 || !row.id || row.needs_verification !== false ||
+      !['valid', 'active'].includes(row.status) || row.encryption_status !== 'valid' ||
+      [metadata?.crl_status, metadata?.crlStatus].some(v => text(v)?.toLowerCase() === 'revoked') ||
+      text(metadata?.lookupMail)?.toLowerCase() !== smtpEmail) {
+      throw new Error('Befintligt mottagarcertifikat behöver granskas före återanvändning.')
+    }
+    return row.id
+  }
+  return null
 }
 
 async function upsertOutboundRecipientCertificate(input: {
@@ -290,19 +397,12 @@ async function upsertOutboundRecipientCertificate(input: {
   const fingerprint = createHash('sha256').update(input.rawDer).digest('hex').toUpperCase()
   const publicSecretReference = `public://ediel-certificates/expisoft_ldap/${encodeURIComponent(input.smtpEmail)}/${fingerprint}`
   const now = new Date().toISOString()
+  const identity = certificateIdentity(input)
   const payload = {
-    company_id: clean(input.companyId),
-    owner_party_id: uuidOrNull(input.partyId),
-    owner_ediel_id: clean(input.edielId),
-    owner_subaddress: clean(input.subaddress),
-    environment: 'production',
-    usage: 'outbound_recipient',
-    purpose: 'encryption',
+    ...identity,
+    id: directoryCertificateId(identity, fingerprint),
     certificate_type: 'smime',
     display_name: `Expisoft ${input.edielId ?? input.smtpEmail}${input.subaddress ? `:${input.subaddress}` : ''}`,
-    message_family: 'PRODAT',
-    message_type: 'PRODAT',
-    source: 'expisoft_ldap',
     public_certificate_pem: input.pem,
     subject: input.cert.subject,
     issuer: input.cert.issuer,
@@ -349,31 +449,18 @@ async function upsertOutboundRecipientCertificate(input: {
     },
   }
 
-  const existing = await supabaseService
-    .from('ediel_certificates')
-    .select('id')
-    .eq('fingerprint_sha256', fingerprint)
-    .limit(1)
-    .maybeSingle()
-  if (existing.error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(existing.error.code ?? '')) throw existing.error
-
-  const { data, error } = existing.data?.id
-    ? await supabaseService
-        .from('ediel_certificates')
-        .update(payload)
-        .eq('id', existing.data.id)
-        .select('id')
-        .maybeSingle()
-    : await supabaseService
-        .from('ediel_certificates')
-        .insert(payload)
-        .select('id')
-        .maybeSingle()
+  const existing = await registeredRecipientId(input, input.smtpEmail, fingerprint)
+  if (existing) return existing
+  const { data, error } = await supabaseService.from('ediel_certificates')
+    .upsert(payload, { onConflict: 'id', ignoreDuplicates: true }).select('id').maybeSingle()
   if (error) {
     if (['42P01', '42703', 'PGRST204', 'PGRST205'].includes(error.code ?? '')) return null
     throw error
   }
-  return clean((data as { id?: string } | null)?.id)
+  if (data?.id === payload.id) return data.id
+  const raced = await registeredRecipientId(input, input.smtpEmail, fingerprint)
+  if (raced !== payload.id) throw new Error('Certifikatets registrering kunde inte bekräftas.')
+  return raced
 }
 
 export async function fetchReceiverCertificatesFromExpisoft(input: {
@@ -390,15 +477,20 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
   const lookupEmails = candidateLookupEmails({ smtpEmail, edielId: input.edielId, subaddress: input.subaddress })
   const primaryLookupEmail = lookupEmails[0] ?? smtpEmail
   const ldapUrl = expisoftLdapUrlForMail(primaryLookupEmail)
-  const previous = await cachedLookup(primaryLookupEmail)
+  const previous = input.forceRefresh ? null : await cachedLookup(primaryLookupEmail, input)
   const fetchedAt = text(previous?.fetched_at)
-  const throttled = Boolean(
-    !input.forceRefresh &&
-      fetchedAt &&
-      Date.now() - Date.parse(fetchedAt) < 60 * 60 * 1000,
-  )
+  const now = Date.now()
+  const age = now - Date.parse(fetchedAt ?? '')
+  const throttled = previous?.status === 'valid' &&
+    age >= 0 && age < 60 * 60 * 1000 &&
+    Date.parse(text(previous.not_before) ?? '') <= now &&
+    now < Date.parse(text(previous.not_after) ?? '')
 
-  if (throttled && previous) {
+  // Legacy cache rows may outlive their certificate's ownership or validity.
+  const cachedId = text(previous?.certificate_id)
+  const cachedHash = text(previous?.sha256_fingerprint)
+  if (throttled && previous && cachedId && cachedHash &&
+    await registeredRecipientId(input, primaryLookupEmail, cachedHash) === cachedId) {
     return {
       lookupEmail: primaryLookupEmail,
       ldapUrl,
@@ -476,36 +568,41 @@ export async function fetchReceiverCertificatesFromExpisoft(input: {
       const cert = new X509Certificate(rawDer)
       const pem = derToPem(rawDer)
       const status = certStatus(cert)
-      const certificateId = await upsertOutboundRecipientCertificate({
-        partyId: input.partyId,
-        companyId: input.companyId,
-        smtpEmail,
-        edielId: input.edielId,
-        subaddress: input.subaddress,
-        pem,
-        rawDer,
-        cert,
-        status,
-      })
-      await upsertCacheRow({
-        partyId: input.partyId,
-        companyId: input.companyId,
-        smtpEmail,
-        edielId: input.edielId,
-        subaddress: input.subaddress,
-        platformMarketActorId: input.platformMarketActorId,
-        certificateId,
-        pem,
-        rawDer,
-        cert,
-        status,
-        diagnostics: {
-          ldapUrl,
-          ldapTimeoutMs: timeoutMs,
-          crlStatus: 'not_checked',
-          note: 'CRL URL extraction is stored for admin diagnostics; revoked status requires CRL fetch support in deployment.',
-        },
-      })
+      // A directory may publish overlapping rotations. Show all validity
+      // states to inventory, but register and cache only current candidates.
+      let certificateId: string | null = null
+      if (status === 'valid') {
+        certificateId = await upsertOutboundRecipientCertificate({
+          partyId: input.partyId,
+          companyId: input.companyId,
+          smtpEmail,
+          edielId: input.edielId,
+          subaddress: input.subaddress,
+          pem,
+          rawDer,
+          cert,
+          status,
+        })
+        await upsertCacheRow({
+          partyId: input.partyId,
+          companyId: input.companyId,
+          smtpEmail,
+          edielId: input.edielId,
+          subaddress: input.subaddress,
+          platformMarketActorId: input.platformMarketActorId,
+          certificateId,
+          pem,
+          rawDer,
+          cert,
+          status,
+          diagnostics: {
+            ldapUrl,
+            ldapTimeoutMs: timeoutMs,
+            crlStatus: 'not_checked',
+            note: 'CRL URL extraction is stored for admin diagnostics; revoked status requires CRL fetch support in deployment.',
+          },
+        })
+      }
       certs.push({
         certificateId,
         fingerprintSha256: createHash('sha256').update(rawDer).digest('hex').toUpperCase(),

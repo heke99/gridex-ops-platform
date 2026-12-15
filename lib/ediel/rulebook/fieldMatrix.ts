@@ -1,3 +1,5 @@
+import { parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
+import { UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS } from '@/lib/ediel/utilts/headerIdentityGuide'
 import {prodatSourceSubtypeRule, resolveProdatSourceSubtypeRequirement} from '@/lib/ediel/prodat/prodatSubtypeRequirement'
 import {isProdatFieldInInapplicableParent} from '@/lib/ediel/prodat/prodatParentApplicability'
 import {prodatEndUserWireSubtype} from '@/lib/ediel/rulebook/prodatEndUserPolicy'
@@ -213,7 +215,49 @@ function firstValueForPath(rawSegments: readonly string[] | null | undefined, pa
   return components(element(segment, 1))[0]?.toUpperCase() ?? null
 }
 
+// U25 pp50–54,62. Empty components retain their position. SG2 ends
+// before IDE, so a transaction party cannot satisfy a header requirement.
+function utiltsHeaderValue(rule: RulebookFieldRule, input: FieldMatrixEvaluationInput): string | undefined {
+  if (rule.family !== 'UTILTS' || rule.scope !== 'header') return undefined
+  const una = input.una ?? parseUna(null)
+  const field = rule.fieldNumber
+  let started = false
+  for (const raw of input.rawSegments ?? []) {
+    const tag = raw.split(una.dataElementSeparator, 1)[0].trim().toUpperCase()
+    if (tag === 'IDE' || tag === 'UNT' || tag === 'UNZ' || (started && tag === 'UNH')) break
+    if (tag === 'UNH') started = true
+    const part = (element: number, component = 0) =>
+      segmentComposite({ tag, raw, elements: [], index: 0 }, element, una)[component]?.trim() ?? ''
+    if (tag === 'UNB' && field === '311') return part(7)
+    if (tag === 'UNH' && field === '312') return part(2, 4)
+    if (tag === 'BGM') {
+      if (field === '202') return part(1)
+      if (field === '203') return part(2)
+      if (field === '204') return part(3)
+      if (field === '313') return part(4)
+    }
+    if (tag === 'MKS' && field === '501') return part(1)
+    if (tag === 'MKS' && field === '502') return part(2)
+    if (tag === 'DTM' && field === '205' && part(1) === '137') return part(1, 1)
+    if (tag === 'DTM' && field === '206' && part(1) === '735') {
+      // Legacy segment arrays without UNA may already have decoded the positive sign.
+      if (!input.una && raw.startsWith('DTM+735:+')) return parseEdifactTimezoneOffsetFromSegments([raw])?.raw ?? ''
+      return part(1, 1)
+    }
+    if (tag === 'NAD') {
+      const role = part(1)
+      if ((field === '207' && role === 'MS') || (field === '208' && role === 'MR')) return part(2)
+      if (field === '509' && UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS.ancillaryRoles.includes(role)) return role
+    }
+  }
+  // Message fragments can be supplied separately from the decoded envelope.
+  if (field === '311') return input.applicationReference?.trim() ?? ''
+  return UTILTS_COMMON.some(row => row.fieldNumber === field) ? '' : undefined
+}
+
 function fieldValuesForRule(rule: RulebookFieldRule, input: FieldMatrixEvaluationInput): string[] {
+  const header = utiltsHeaderValue(rule, input)
+  if (header !== undefined) return header ? [normalize(header)] : []
   const rawSegments = input.rawSegments ?? []
   const date = normalize(rule.family) === 'PRODAT' ? prodatDateField(rule.fieldNumber ?? rule.fieldKey) : null
   if (date) { const value = prodatDateValue(date.fieldNumber, rawSegments, input.una); return value ? [value] : [] }
@@ -449,6 +493,8 @@ export function fieldRulePresent(rule: RulebookFieldRule, input: FieldMatrixEval
 }
 
 function fieldRulePresentInScope(rule: RulebookFieldRule, input: FieldMatrixEvaluationInput): boolean {
+  const header = utiltsHeaderValue(rule, input)
+  if (header !== undefined) return Boolean(header)
   const rawSegments = input.rawSegments ?? []
   const applicationReference = input.applicationReference ?? null
   const freeText = normalize(rule.family) === 'PRODAT' ? prodatFreeTextField(rule.fieldNumber ?? rule.fieldKey) : null
@@ -608,7 +654,32 @@ export function validateFieldMatrixPayload(
   }
 
   if (family === 'PRODAT') {
-    for (const problem of prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments, input.una), input.una, code).problems) {
+    const { groups, problems } = prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments, input.una), input.una, code)
+    // R44.3 P121: an extra X field alone cannot trigger a negative APERAK.
+    // Preserve malformed values, missing identities, repeated registers and the independent 323 hold.
+    const unusedSequence = input.direction === 'inbound' && ['Z02', 'Z14', 'Z15'].includes(code) &&
+      rules.some(rule => rule.fieldNumber === '258' && (rule.requirement === 'forbidden' || rule.requirement === 'not_used'))
+    // Z14N excludes both 209 and 258. Only the extra C829 creates the derivative
+    // identity requirement here. Never infer N from another LIN or a missing reason.
+    const extraSequence = 'single_register_must_omit_C829'
+    const identityRequired = 'register_requires_explicit_object_identity'
+    const derivative = new Set<number>()
+    const invalidLines = new Set<number>()
+    for (const problem of problems) {
+      if (problem.reason === extraSequence) continue
+      const group = groups[problem.lineIndex]
+      if (unusedSequence && code === 'Z14' && problem.reason === identityRequired &&
+          group?.registerCount === 1 && segmentComposite(group.segments[0], 3, input.una).length === 1 && group.itemId === null &&
+          prodatEndUserWireSubtype(code, group.segments, input.una ?? parseUna(null)) === 'N') {
+        derivative.add(problem.lineIndex)
+      } else invalidLines.add(problem.lineIndex)
+    }
+    for (const problem of problems) {
+      if (unusedSequence && !invalidLines.has(problem.lineIndex) &&
+          (problem.reason === extraSequence || (problem.reason === identityRequired && derivative.has(problem.lineIndex)))) {
+        // The normal forbidden-field branch below records the exact ignored occurrence.
+        continue
+      }
       // Ett medskickat C829 i ett meddelande där 258 inte används ignoreras vid mottagning (registerregel, T 24.A r7 §7.5).
       if (input.direction === 'inbound' && problem.reason === 'single_register_must_omit_C829' && input.ignoreradeExtraFalt?.includes(problem.fieldNumber)) {
         recordIgnoredProdatField(input, problem.fieldNumber, [], 'register', problem.lineIndex)

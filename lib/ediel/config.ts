@@ -1,11 +1,15 @@
-import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
+import { ACTOR_PROFILE_LIMIT, currentActorProfiles, storedProfileRole, type EdielActorRole } from '@/lib/ediel/core/marketRole'
 // lib/ediel/config.ts
 
+import { z } from 'zod'
+import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import { supabaseService } from '@/lib/supabase/service'
 import type {
   EdielActorSettingsRow,
   EdielEnvironment,
   EdielMessageStandard,
+  EdielMessageRow,
+  EdielRouteProfileRow,
   EdielRouteProfileAckMode,
 } from '@/lib/ediel/types'
 import {
@@ -259,23 +263,29 @@ export async function getActiveEdielActorSettings(
   const scopedCompanyId = sanitize(companyId)
 
   if (scopedCompanyId) {
-    let scopedQuery = supabaseService
+    // Read one tenant snapshot. Applying a two-row limit before matching
+    // aliases and date windows could hide a second current supplier profile.
+    const scoped = await supabaseService
       .from('ediel_actor_settings')
-      .select('*')
+      .select('*', { count: 'exact' })
       .eq('environment', environment)
       .eq('company_id', scopedCompanyId)
       .eq('is_active', true)
-    if (actorRole) scopedQuery = scopedQuery.eq('actor_role', actorRole)
-    const scoped = await scopedQuery
       .order('id', { ascending: true })
-      .limit(2)
+      .limit(ACTOR_PROFILE_LIMIT)
 
     if (scoped.error) throw scoped.error
-    const scopedRows = (scoped.data ?? []) as EdielActorSettingsRow[]
+    const profiles = (scoped.data ?? []) as EdielActorSettingsRow[]
+    const scopedRows = currentActorProfiles(profiles, scoped.count, scopedCompanyId).filter(row =>
+      row.environment === environment && (actorRole == null || storedProfileRole(row.actor_role) === actorRole),
+    )
     if (scopedRows.length > 1) throw new Error('ambiguous_active_tenant_ediel_actor_setting')
 
     // SaaS rule: tenant runtime must never silently borrow a global/other-company actor profile.
-    return scopedRows[0] ?? null
+    const selected = scopedRows[0]
+    if (!selected) return null
+    const role = storedProfileRole(selected.actor_role)
+    return role ? { ...selected, actor_role: role } : selected
   }
 
   const { data, error } = await supabaseService
@@ -397,44 +407,160 @@ export type EdielAckRouteProfileSelection = {
   applicationReference: string
 }
 
+type AckRouteSelection = EdielAckRouteProfileSelection | {
+  family: 'UTILTS'
+  code: 'ERR'
+  environment: EdielEnvironment
+  applicationReference: string
+}
+
+// The canonical gateway names the draft UTILTS_ERR. Native persistence
+// retains the wire BGM code ERR. Both selectors compete for the same reply.
+function ackBusinessCodes(family: string, code: string): string[] {
+  return family === 'UTILTS_ERR' && (code === 'ERR' || code === 'UTILTS_ERR') ? ['ERR', 'UTILTS_ERR'] : [code]
+}
+
+export function matchesAckBusinessCode(family: string, code: string, profileCode: string | null | undefined) {
+  return profileCode === null || (profileCode !== undefined && ackBusinessCodes(family, code).includes(profileCode))
+}
+
+async function resolveAckRoute(
+  communicationRouteId: string,
+  scopedCompanyId: string | null,
+  selection: AckRouteSelection,
+  allowEmptyTechnicalReference = false,
+): Promise<{ profile: EdielRouteProfileRow; runtime: EdielRouteRuntimeRow }> {
+  if (!sanitize(scopedCompanyId) || (!['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(selection.family)
+    && !(selection.family === 'UTILTS' && selection.code === 'ERR'))
+    || !/^[A-Z][A-Z0-9_]{0,47}$/.test(selection.code)
+    || !['test', 'production'].includes(selection.environment)
+    || (!sanitize(selection.applicationReference) && !(allowEmptyTechnicalReference
+      && selection.family === 'CONTRL' && selection.code === 'CONTRL' && selection.applicationReference === ''))) {
+    throw new Error('ediel_ack_route_profile_basis_required')
+  }
+  // The route can legitimately carry several processes and reply families.
+  // Select the complete configured candidate universe, retaining compatible
+  // NULL family/code rows as competitors; maybeSingle refuses ambiguity.
+  // Legacy NULL-active profiles remain eligible alongside explicit true;
+  // explicit false is disabled and every compatible row competes.
+  const { data: profile, error: profileError } = await supabaseService
+    .from('ediel_route_profiles').select('*')
+    .eq('company_id', scopedCompanyId).eq('communication_route_id', communicationRouteId)
+    .eq('environment', selection.environment).eq('application_reference', selection.applicationReference)
+    .eq('is_enabled', true).or('is_active.is.null,is_active.eq.true')
+    .or(`message_family.is.null,message_family.eq.${selection.family}`)
+    .or(['business_code.is.null', ...ackBusinessCodes(selection.family, selection.code).map(code => `business_code.eq.${code}`)].join(','))
+    .maybeSingle()
+  if (profileError) throw profileError
+  if (!profile) throw new Error('ediel_ack_route_profile_required')
+  if (typeof profile.id !== 'string' || !profile.id || profile.company_id !== scopedCompanyId
+    || profile.communication_route_id !== communicationRouteId || profile.environment !== selection.environment
+    || profile.application_reference !== selection.applicationReference || profile.is_enabled !== true
+    || !(profile.is_active === null || profile.is_active === true)
+    || !(profile.message_family === null || profile.message_family === selection.family)
+    || !matchesAckBusinessCode(selection.family, selection.code, profile.business_code)) {
+    throw new Error('ediel_ack_route_profile_scope_mismatch')
+  }
+
+  const { data, error } = await supabaseService
+    .from('ediel_route_runtime_v').select('*')
+    .eq('communication_route_id', communicationRouteId).eq('company_id', scopedCompanyId)
+    .eq('route_profile_id', profile.id).eq('environment', selection.environment)
+    .maybeSingle()
+  if (error) throw error
+  if (!data || data.route_profile_id !== profile.id || data.company_id !== scopedCompanyId
+    || data.communication_route_id !== communicationRouteId || data.environment !== selection.environment
+    || data.application_reference !== selection.applicationReference || data.is_enabled !== true
+    || !(data.message_family === null || data.message_family === selection.family)
+    || !matchesAckBusinessCode(selection.family, selection.code, data.business_code)) {
+    throw new Error('ediel_ack_route_profile_scope_mismatch')
+  }
+  return { profile: profile as EdielRouteProfileRow, runtime: data as EdielRouteRuntimeRow }
+}
+
+function sameTechnicalSubaddress(expected: string | null | undefined, ...aliases: (string | null | undefined)[]) {
+  const values = aliases.map(sanitize).filter(value => value !== null)
+  return values.length === 0 ? !sanitize(expected) : values.every(value => value === sanitize(expected))
+}
+
+export function isBoundEdielAck(message: EdielMessageRow): boolean {
+  return isPrescribedEdielResponse(message)
+    && (message.route_profile_id != null || message.source_operation_id?.startsWith('ediel_ack:') === true)
+}
+
+const smtpAddress = z.email()
+
+// sourceParties stores the address the original was delivered to as sender_email.
+// mailbox can be a logical label. A second real address must corroborate it.
+export function originalEdielAckSmtpFrom(message: EdielMessageRow): string {
+  const mailbox = sanitize(message.mailbox)?.toLowerCase()
+  const original = sanitize(message.sender_email)?.toLowerCase() ?? mailbox
+  if (!original || !smtpAddress.safeParse(original).success
+    || (smtpAddress.safeParse(mailbox).success && mailbox !== original)) {
+    throw new Error('ediel_original_mailbox_smtp_custody_required')
+  }
+  return original
+}
+
+// A queued response keeps its original technical UNB parties. Re-evaluate the
+// complete profile set before comparing the saved ID. Filtering by ID up front
+// would hide a newly active competitor. Never substitute a legal NAD identity.
+export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
+  const family = message.message_family
+  const code = message.message_code
+  const environment = message.environment
+  const applicationReference = message.application_reference
+  if (message.direction !== 'outbound' || !message.company_id || !message.communication_route_id
+    || !message.route_profile_id || typeof applicationReference !== 'string' || !sanitize(message.sender_ediel_id)
+    || !sanitize(message.receiver_ediel_id) || !sanitize(message.receiver_email) || message.message_standard !== 'edifact'
+    || !(family === 'CONTRL' || family === 'APERAK' || family === 'UTILTS_ERR' || (family === 'UTILTS' && code === 'ERR'))) {
+    throw new Error('ediel_ack_route_profile_basis_required')
+  }
+  const selection: AckRouteSelection = family === 'UTILTS'
+    ? { family, code: 'ERR', environment, applicationReference }
+    : { family, code, environment, applicationReference }
+  // Only an already committed technical reply may mirror an explicit empty
+  // UNB 0026. Native technical source validation still runs before delivery.
+  const sourcePrefix = `ediel_ack:${message.related_message_id}:CONTRL:`
+  const sourceBound = !!sanitize(message.related_message_id) && !!message.source_operation_id?.startsWith(sourcePrefix)
+    && message.source_operation_id.length > sourcePrefix.length
+  const { profile, runtime } = await resolveAckRoute(message.communication_route_id, message.company_id, selection, sourceBound)
+  const originalFrom = originalEdielAckSmtpFrom(message)
+  if (sanitize(profile.smtp_from) && sanitize(profile.smtp_from)?.toLowerCase() !== originalFrom) {
+    throw new Error('ediel_original_mailbox_smtp_custody_required')
+  }
+  if (profile.id !== message.route_profile_id || runtime.communication_route_active !== true
+    || (profile.smtp_to != null && sanitize(profile.smtp_to)?.toLowerCase() !== sanitize(message.receiver_email)?.toLowerCase())
+    || (profile.receiver_certificate_id ?? profile.certificate_id) !== (runtime.receiver_certificate_id ?? runtime.certificate_id)
+    || profile.tls_required !== runtime.tls_required
+    || profile.transport_security_mode !== runtime.transport_security_mode
+    || profile.encryption_mode !== runtime.encryption_mode
+    || sanitize(runtime.target_email)?.toLowerCase() !== sanitize(message.receiver_email)?.toLowerCase()
+    || [profile, runtime].some(row =>
+      row.message_standard !== 'edifact' || row.payload_format !== 'edifact'
+      || row.sender_ediel_id !== message.sender_ediel_id || row.receiver_ediel_id !== message.receiver_ediel_id
+      || sanitize(row.mailbox) !== sanitize(message.mailbox)
+      || !sameTechnicalSubaddress(message.sender_sub_address, row.sender_subaddress, row.sender_sub_address)
+      || !sameTechnicalSubaddress(message.receiver_sub_address, row.receiver_message_subaddress,
+        row.receiver_subaddress, row.receiver_sub_address)
+      || (row.subaddress_required === true && !sanitize(message.receiver_sub_address)))) {
+    throw new Error('ediel_ack_route_profile_scope_mismatch')
+  }
+  return { profile, runtime }
+}
+
 export async function getEdielRouteRuntimeByCommunicationRouteId(
   communicationRouteId: string,
   options?: { companyId?: string | null; ackProfile?: EdielAckRouteProfileSelection }
 ): Promise<EdielRouteRuntimeRow | null> {
   const scopedCompanyId = sanitize(options?.companyId)
   const selection = options?.ackProfile
-  let selectedProfileId: string | null = null
   if (selection !== undefined) {
-    if (!scopedCompanyId || !selection || !['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(selection.family)
-      || !/^[A-Z][A-Z0-9_]{0,47}$/.test(selection.code)
-      || !['test', 'production'].includes(selection.environment)
-      || !sanitize(selection.applicationReference)) {
+    // The alternate UTILTS/ERR representation applies only to persisted rows.
+    if (!selection || !['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(selection.family)) {
       throw new Error('ediel_ack_route_profile_basis_required')
     }
-    // The route can legitimately carry several processes and reply families.
-    // Select the complete configured candidate universe, retaining compatible
-    // NULL family/code rows as competitors; maybeSingle refuses ambiguity.
-    // Legacy NULL-active profiles remain eligible alongside explicit true;
-    // explicit false is disabled and every compatible row competes.
-    const { data: profile, error: profileError } = await supabaseService
-      .from('ediel_route_profiles').select('*')
-      .eq('company_id', scopedCompanyId).eq('communication_route_id', communicationRouteId)
-      .eq('environment', selection.environment).eq('application_reference', selection.applicationReference)
-      .eq('is_enabled', true).or('is_active.is.null,is_active.eq.true')
-      .or(`message_family.is.null,message_family.eq.${selection.family}`)
-      .or(`business_code.is.null,business_code.eq.${selection.code}`)
-      .maybeSingle()
-    if (profileError) throw profileError
-    if (!profile) throw new Error('ediel_ack_route_profile_required')
-    if (typeof profile.id !== 'string' || !profile.id || profile.company_id !== scopedCompanyId
-      || profile.communication_route_id !== communicationRouteId || profile.environment !== selection.environment
-      || profile.application_reference !== selection.applicationReference || profile.is_enabled !== true
-      || !(profile.is_active === null || profile.is_active === true)
-      || !(profile.message_family === null || profile.message_family === selection.family)
-      || !(profile.business_code === null || profile.business_code === selection.code)) {
-      throw new Error('ediel_ack_route_profile_scope_mismatch')
-    }
-    selectedProfileId = profile.id
+    return (await resolveAckRoute(communicationRouteId, scopedCompanyId, selection)).runtime
   }
   let query = supabaseService
     .from('ediel_route_runtime_v')
@@ -444,19 +570,15 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
   if (scopedCompanyId) {
     query = query.eq('company_id', scopedCompanyId)
   }
-  if (selection && selectedProfileId) {
-    query = query.eq('route_profile_id', selectedProfileId).eq('environment', selection.environment)
-  }
-
   const { data, error } = await query.maybeSingle()
 
   // Active-profile resolution requires a company scope so the extra profile
   // reads never run cross-tenant; unscoped callers keep the legacy behaviour.
-  if (error && !selection && scopedCompanyId && error.code === 'PGRST116') {
+  if (error && scopedCompanyId && error.code === 'PGRST116') {
     return resolveActiveRouteRuntime(communicationRouteId, scopedCompanyId)
   }
   if (error) throw error
-  if (!selection && scopedCompanyId && data) {
+  if (scopedCompanyId && data) {
     // Never route through an inactive profile, even when it is the only row.
     const activeQuery = supabaseService
       .from('ediel_route_profiles')
@@ -470,13 +592,6 @@ export async function getEdielRouteRuntimeByCommunicationRouteId(
       || owner.company_id !== data.company_id || !(owner.is_active === true || owner.is_active === null)) {
       throw routeProfileConfigError('ediel_route_profile_inactive')
     }
-  }
-  if (selection && (!data || data.route_profile_id !== selectedProfileId || data.company_id !== scopedCompanyId
-    || data.communication_route_id !== communicationRouteId || data.environment !== selection.environment
-    || data.application_reference !== selection.applicationReference || data.is_enabled !== true
-    || !(data.message_family === null || data.message_family === selection.family)
-    || !(data.business_code === null || data.business_code === selection.code))) {
-    throw new Error('ediel_ack_route_profile_scope_mismatch')
   }
   return (data as EdielRouteRuntimeRow | null) ?? null
 }

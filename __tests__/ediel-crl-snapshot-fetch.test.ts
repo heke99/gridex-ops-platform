@@ -51,7 +51,22 @@ describe('DER CRL parsing and CA signature', () => {
 
 describe('fetchVerifiedCrl', () => {
   const base = { url, allowedHosts: allow, caPems: [] as string[], maxBytes: 1_048_576, timeoutMs: 1000, now: new Date() }
-  beforeAll(() => { base.caPems = [caPem] })
+  beforeAll(() => { base.caPems = [caPem]; base.now = parseCrl(crlDer).thisUpdate })
+  it('C05 accepts thisUpdate but rejects one millisecond before, nextUpdate and an unknown clock', async () => {
+    const { thisUpdate, nextUpdate } = parseCrl(crlDer)
+    for (const now of [new Date(thisUpdate.getTime() - 1), nextUpdate!, new Date(NaN)]) {
+      expect(await fetchVerifiedCrl({ ...base, now, fetch: body(crlDer) })).toMatchObject({ ok: false, code: 'crl_not_current' })
+    }
+    expect((await fetchVerifiedCrl({ ...base, now: thisUpdate, fetch: body(crlDer) })).ok).toBe(true)
+  })
+  it('C04 does not normalize impossible calendar dates in a synthetic list', () => {
+    const sample = Buffer.from(crlDer)
+    const stamp = parseCrl(sample).thisUpdate.toISOString().replace(/\D/g, '').slice(2, 14) + 'Z'
+    const offset = sample.indexOf(stamp)
+    expect(offset).toBeGreaterThan(0)
+    sample.write('0230', offset + 2, 'ascii')
+    expect(() => parseCrl(sample)).toThrow('crl_der_time_invalid')
+  })
   it('accepts DER and PEM bodies signed by the CA and returns a PEM snapshot', async () => {
     for (const bytes of [crlDer, Buffer.from(crlPem)]) {
       const r = await fetchVerifiedCrl({ ...base, fetch: body(bytes) })
@@ -103,7 +118,8 @@ describe('refreshCrlSources and transport decision', () => {
   })
   it('stops encrypted sending after the time limit but lets acknowledgements go over TLS (TR-09)', () => {
     const now = new Date('2026-12-08T12:00:00Z')
-    const fresh = { nextUpdate: new Date('2026-12-09T00:00:00Z') }, expired = { nextUpdate: new Date('2026-12-08T11:00:00Z') }
+    const thisUpdate = new Date('2026-12-08T00:00:00Z')
+    const fresh = { thisUpdate, nextUpdate: new Date('2026-12-09T00:00:00Z') }, expired = { thisUpdate, nextUpdate: new Date('2026-12-08T11:00:00Z') }
     expect(crlTransportDecision({ snapshot: fresh, now, family: 'PRODAT' })).toEqual({ action: 'encrypt' })
     expect(crlTransportDecision({ snapshot: expired, now, family: 'PRODAT' })).toEqual({ action: 'hold', code: 'crl_stale_encrypted_send_stopped' })
     expect(crlTransportDecision({ snapshot: null, now, family: 'PRODAT' })).toEqual({ action: 'hold', code: 'crl_missing_encrypted_send_stopped' })
@@ -153,7 +169,7 @@ describe('CDP URL validation (https and ldap)', () => {
 
 describe('fetchVerifiedCrl over LDAP', () => {
   const base = { url: ldapUrl, allowedHosts: ldapAllow, caPems: [] as string[], fetch: neverFetch, maxBytes: 1_048_576, timeoutMs: 1000, now: new Date() }
-  beforeAll(() => { base.caPems = [edielCaPem, caPem] })
+  beforeAll(() => { base.caPems = [edielCaPem, caPem]; base.now = parseCrl(edielCrlDer).thisUpdate })
   it('binds anonymously via the port, searches the exact DN for the binary CRL attribute and stores the verified snapshot', async () => {
     const s = ldapStub(() => [edielCrlDer])
     const r = await fetchVerifiedCrl({ ...base, ldap: s.port })

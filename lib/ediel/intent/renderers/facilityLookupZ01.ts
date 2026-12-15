@@ -6,7 +6,7 @@ import {createCustomerMasterdataAddressFacts} from '@/lib/ediel/prodat/customerM
 //
 // Sanctioned PRODAT Z01 renderer for facility lookup. This is the ONLY place that
 // turns a facility-lookup intent into EDIFACT; customer-operation modules must not
-// call renderProdat26A/buildEdifactEnvelope directly.
+// call renderProdat/buildEdifactEnvelope directly.
 //
 // P26.A requires a real object identity and a mandatory LIN for Z01.
 // An unresolved facility stays held; no synthetic identity is constructed.
@@ -14,7 +14,8 @@ import {createCustomerMasterdataAddressFacts} from '@/lib/ediel/prodat/customerM
 import { resolveSwedishProdatEndUserExport, prodatAddressFactsFromExportContext } from '@/lib/ediel/prodat/customerIdentity'
 import { getCustomerExportContext, requireContextCompanyId } from '@/lib/cis/db-shared'
 import { buildEdifactEnvelope } from '@/lib/ediel/messages'
-import { renderProdat26A } from '@/lib/ediel/prodatEngine'
+import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
+import { renderProdat } from '@/lib/ediel/prodatEngine'
 import { inferEdielFileName } from '@/lib/ediel/classify'
 import { computeOutboundAckDueAt, deriveEdielAckDefaults } from '@/lib/ediel/references'
 import { resolveCanonicalOutboundVersion } from '@/lib/ediel/core/versionRegistry'
@@ -114,7 +115,17 @@ export async function buildFacilityLookupZ01Draft(input: {
   const addressObjects=context.customerMasterdata?createCustomerMasterdataAddressFacts({projection:context.customerMasterdata,meteringPointId:resolvedFacilityIdentifier,identityAgency:'9'}):prodatAddressFactsFromExportContext({companyId,reference:`customer-export-context:${input.request.customer_id}/${input.request.customer_site_id}`,
     meterPointId:resolvedFacilityIdentifier,identityAgency:'9',customer:identity,addressLines})
 
-  const rendered = renderProdat26A({
+  const messageTypeToken = prodatMessageTypeToken(messageVersion)
+  const rendered = renderProdat({
+    code: 'Z01',
+    mode: 'production',
+    actor: { senderEdielId: input.routeContext.senderEdielId, receiverEdielId: input.routeContext.receiverEdielId },
+    route: { applicationReference: FACILITY_LOOKUP_APPLICATION_REFERENCE },
+    version: {
+      selectedVersion: messageVersion,
+      messageTypeToken,
+      acceptedVersions: [messageVersion, messageTypeToken.split(':').at(-1)!],
+    },
     context: {
       code: 'Z01',
       legalSenderId,
@@ -138,7 +149,7 @@ export async function buildFacilityLookupZ01Draft(input: {
       siteAddress: clean(site?.street),
       sitePostalCode: clean(site?.postal_code),
       siteCity: clean(site?.city),
-      siteCountry: clean(site?.country) ?? 'SE',
+      siteCountry: clean(site?.country) ?? null,
       reasonForTransaction: 'Z22',
       powerOfAttorneyReference: externalReference,
       dependentConditionFacts:{endUserAddressAvailable:addressObjects[0].availability==='available',endUserAddressObjects:addressObjects,byCell:{'Z01:233':true,'Z01:234':Boolean(clean(site?.street))}},
@@ -157,7 +168,7 @@ export async function buildFacilityLookupZ01Draft(input: {
     receiverSubAddress: input.routeContext.receiverMessageSubAddress ?? input.routeContext.receiverSubAddress,
     applicationReference: FACILITY_LOOKUP_APPLICATION_REFERENCE,
     testFlag: input.routeContext.environment === 'production' ? 0 : 1,
-    messageTypeToken: `PRODAT:D:${canonicalProfile.edifactDirectory.slice(1)}:UN:${canonicalProfile.associationAssignedCode}`,
+    messageTypeToken,
     segments: rendered.segments,
     companyId,customerMasterdataProjection:context.customerMasterdata??undefined,
     parsedPayload:{prodatEngine:rendered.diagnostics},

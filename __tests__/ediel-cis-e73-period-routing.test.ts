@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation'
 import { runMeteringMarketDataAutopilot } from '@/lib/metering/monthlyAutopilot'
+import { instantMicros } from '@/lib/time/instantMicros'
 import { preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
 
 const io = vi.hoisted(() => {
   const companyId = 'c0200000-0000-4000-8000-000000000001'
   const otherCompanyId = 'c0200000-0000-4000-8000-000000000002'
   const state = {
+    capabilities: [] as { message_family?: string; message_code?: string; id: string; valid_from: string; valid_to: string | null }[],
+    omitCount: false,
     start: '2026-03-01', end: '2026-04-01',
     monthlyEnvironment: false, bilateral: true, legalCompany: companyId,
     existing: null as { id: string; company_id: string; communication_route_id: string } | null,
@@ -19,6 +22,7 @@ const io = vi.hoisted(() => {
   })
   return {
     state, request, point, companyId, otherCompanyId,
+    agreement: vi.fn<(_input: { stage: string }) => Promise<void>>(),
     task: vi.fn(async () => ({})),
     createRequest: vi.fn(async () => request()),
     createOutbound: vi.fn(async ({ communicationRouteId }: { communicationRouteId?: string | null }) => {
@@ -56,10 +60,54 @@ const io = vi.hoisted(() => {
 })
 const { state, companyId, otherCompanyId } = io
 
+vi.mock('@/lib/ediel/utilts/e73LocationReview', () => ({ assertE73RequestAgreement: io.agreement }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     rpc: io.queue,
     from(table: string) {
+      if (table === 'tenant_message_capabilities') {
+        // Preserve the actual query order. Exact count is over filtered rows,
+        // even when the response contains only the first matching ID.
+        const filters: Record<string, unknown> = {}
+        let rows = io.state.bilateral ? io.state.capabilities : []
+        let exact = false
+        const capabilities = {
+          select: (_fields: string, options?: { count: string }) => {
+            exact = options?.count === 'exact'
+            return capabilities
+          },
+          eq: (field: string, value: unknown) => {
+            filters[field] = value
+            if (field === 'message_family' || field === 'message_code') {
+              rows = rows.filter(row => (row[field] ?? value) === value)
+            }
+            return capabilities
+          },
+          ilike: (field: 'message_family' | 'message_code', value: string) => {
+            filters[field] = value
+            rows = rows.filter(row => (row[field] ?? value).toUpperCase() === value)
+            return capabilities
+          },
+          lte: (field: string, value: string) => {
+            expect(field).toBe('valid_from')
+            expect(value).toBe('2026-11-19T12:00:00.000Z')
+            rows = rows.filter(row => instantMicros(row.valid_from)! <= instantMicros(value)!)
+            return capabilities
+          },
+          or: (filter: string) => {
+            const now = '2026-11-19T12:00:00.000Z'
+            expect(filter).toBe('valid_to.is.null,valid_to.gt.' + now)
+            rows = rows.filter(row => row.valid_to === null || instantMicros(row.valid_to)! > instantMicros(now)!)
+            return capabilities
+          },
+          limit: async (n: number) => {
+            expect(filters).toEqual({ company_id: companyId, environment: 'test', message_family: 'UTILTS',
+              message_code: 'E73', direction: 'outbound', is_enabled: true, bilateral: true })
+            return { data: rows.slice(0, n), count: exact && !io.state.omitCount ? rows.length : null, error: null }
+          },
+        }
+        return capabilities
+      }
       const query = {
         select: () => query, eq: () => query, in: () => query, order: () => query,
         or: (filter: string) => {
@@ -68,13 +116,13 @@ vi.mock('@/lib/supabase/service', () => ({
           return query
         },
         range: async () => ({ data: [io.point], error: null }),
-        limit: async () => ({ data: io.state.bilateral ? [{ id: 'bilateral-e73' }] : [], error: null }),
+        limit: async () => { throw new Error('Unexpected synthetic pagination on ' + table) },
         maybeSingle: async () => ({
           data: table === 'grid_owner_data_requests' ? io.request() : { company_id: companyId, is_active: true, target_system: 'TGT' },
           error: null,
         }),
       }
-      if (!['grid_owner_data_requests', 'metering_points', 'communication_routes', 'tenant_message_capabilities'].includes(table)) {
+      if (!['grid_owner_data_requests', 'metering_points', 'communication_routes'].includes(table)) {
         throw new Error('Unexpected synthetic read of ' + table)
       }
       return query
@@ -137,7 +185,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-19T12:00:00Z'))
   vi.clearAllMocks()
+  io.agreement.mockReset().mockResolvedValue(undefined)
   Object.assign(state, { start: '2026-03-01', end: '2026-04-01', monthlyEnvironment: false,
+    capabilities: [{ id: 'bilateral-e73', valid_from: '2026-11-18T00:00:00Z', valid_to: null }], omitCount: false,
     bilateral: true, legalCompany: companyId, existing: null })
   vi.stubGlobal('fetch', async () => { throw new Error('Network access is outside this synthetic fixture') })
 })
@@ -206,6 +256,71 @@ it('uses the same qualified route for the monthly candidate and its outbound row
   })
 })
 
+function expiredCapabilities(count: number) {
+  return Array.from({ length: count }, (_, day) => ({
+    id: 'old-' + day, valid_from: new Date(Date.UTC(2026, 9, day + 1)).toISOString(),
+    valid_to: '2026-11-19T12:00:00.000Z',
+  }))
+}
+
+it('uses the same case-insensitive family and code as the E73 database check', async () => {
+  const grant = state.capabilities[0]
+  state.capabilities = [
+    { ...grant, message_family: 'Utilts', message_code: 'e73' },
+    { ...grant, id: 'other-code', message_code: 'E730' },
+    { ...grant, id: 'other-family', message_family: 'UTILTSX' },
+  ]
+  await expect(direct()).resolves.toMatchObject({ id: 'e73-message' })
+})
+
+it.each([{ message_family: 'utilts' }, { message_code: 'e73' }])(
+  'blocks an E73 duplicate differing in case %j before routing', async variant => {
+    state.capabilities.push({ ...state.capabilities[0], id: 'duplicate', ...variant })
+    await expect(direct()).rejects.toThrow('utilts_e73_bilateral_capability_ambiguous:2')
+    expect(io.route).not.toHaveBeenCalled()
+    expectNoOutbound()
+  },
+)
+
+it('selects the sole current E73 capability after 20 expired rows', async () => {
+  state.capabilities.unshift(...expiredCapabilities(20))
+  await expect(direct()).resolves.toMatchObject({ id: 'e73-message' })
+  expect(io.route).toHaveBeenCalledWith(expect.objectContaining({
+    payload: expect.objectContaining({ bilateralCapabilityId: 'bilateral-e73' }),
+  }))
+})
+
+it('rejects two current E73 capabilities separated by 19 expired rows before draft creation', async () => {
+  state.capabilities.push(...expiredCapabilities(19), {
+    id: 'also-current', valid_from: '2026-11-01T00:00:00Z', valid_to: '2026-12-01T00:00:00Z',
+  })
+  await expect(direct()).rejects.toThrow('utilts_e73_bilateral_capability_ambiguous:2')
+  expect(io.route).not.toHaveBeenCalled()
+  expectNoOutbound()
+})
+
+it('requires the exact count even with one returned E73 capability', async () => {
+  state.omitCount = true
+  await expect(direct()).rejects.toThrow('utilts_e73_bilateral_capability_incomplete')
+  expect(io.route).not.toHaveBeenCalled()
+  expectNoOutbound()
+})
+
+it.each([
+  ['future start', '2026-11-19T12:00:00.000001+00:00', null],
+  ['exclusive end', '2026-11-19T10:00:00Z', '2026-11-19T13:00:00+01:00'],
+] as const)('rejects an inactive E73 capability with %s', async (_label, start, end) => {
+  state.capabilities = [{ id: 'inactive', valid_from: start, valid_to: end }]
+  await expect(direct()).rejects.toThrow('utilts_e73_bilateral_capability_missing:test')
+  expect(io.route).not.toHaveBeenCalled()
+  expectNoOutbound()
+})
+
+it('allows the exact inclusive E73 start and a one-microsecond remaining period', async () => {
+  state.capabilities = [{ id: 'current', valid_from: '2026-11-19T13:00:00+01:00', valid_to: '2026-11-19T12:00:00.000001Z' }]
+  await expect(direct()).resolves.toMatchObject({ id: 'e73-message' })
+})
+
 it('keeps a missing capability and a cross-company legal route ahead of an invalid period', async () => {
   state.end = state.start
   state.bilateral = false
@@ -242,5 +357,27 @@ it.each(['new', 'reuse', 'foreign'] as const)('preserves an explicitly routed va
 it('keeps the supplier E66 refusal and neither prepares nor allocates an outbound', async () => {
   await expect(direct('E66')).rejects.toThrow('E66 är en mätvärdesleverans')
   expect(io.governance).not.toHaveBeenCalled()
+  expectNoOutbound()
+})
+
+it('AV07 checks the routed E73 before intent, finalization and enqueue in that order', async () => {
+  await expect(direct()).resolves.toMatchObject({ id: 'e73-message' })
+  expect(io.agreement.mock.calls.map(([input]) => input.stage)).toEqual(['prepare', 'draft', 'queue'])
+  const [prepare, draft, queue] = io.agreement.mock.invocationCallOrder
+  expect(prepare).toBeLessThan(io.intent.mock.invocationCallOrder[0])
+  expect(io.intent.mock.invocationCallOrder[0]).toBeLessThan(io.createOutbound.mock.invocationCallOrder[0])
+  expect(io.createOutbound.mock.invocationCallOrder[0]).toBeLessThan(draft)
+  expect(draft).toBeLessThan(io.finalize.mock.invocationCallOrder[0])
+  expect(io.finalize.mock.invocationCallOrder[0]).toBeLessThan(queue)
+  expect(queue).toBeLessThan(io.queue.mock.invocationCallOrder[0])
+})
+
+it('AV07 keeps an automated request in review if its qualified test route lacks an agreement', async () => {
+  state.monthlyEnvironment = true
+  io.agreement.mockRejectedValueOnce(new Error('fixture monthly agreement denied'))
+  const result = await monthly()
+  expect(result.decisions).toMatchObject([{ decision: 'REVIEW', error: 'fixture monthly agreement denied' }])
+  expect(io.agreement.mock.calls.map(([input]) => input.stage)).toEqual(['prepare'])
+  expect(io.task).toHaveBeenCalledOnce()
   expectNoOutbound()
 })

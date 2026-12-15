@@ -80,3 +80,68 @@ it('TR-01 rejects a global SMTP application provider without changing channels',
   expect(io.smtp).not.toHaveBeenCalled()
   expect(io.resend).not.toHaveBeenCalled()
 })
+
+it.each([
+  ['EDIEL_SMTP_FROM', 'a@example.invalid,b@example.invalid'],
+  ['EDIEL_SMTP_REPLY_TO', 'reply@example.invalid;other@example.invalid'],
+  ['EDIEL_SMTP_REPLY_TO', 'reply@example.invalid\r\nBcc: other@example.invalid'],
+  ['EDIEL_SMTP_REPLY_TO', 'missing-domain'],
+])('rejects ambiguous or malformed %s before archive and transport', async (key, address) => {
+  vi.stubEnv(key, address)
+  await expect(sendEdielEmail(ediel, entry)).rejects.toThrow(key)
+  expect(io.archive).not.toHaveBeenCalled()
+  expect(io.entry).not.toHaveBeenCalled()
+  expect(io.transport).not.toHaveBeenCalled()
+  expect(io.smtp).not.toHaveBeenCalled()
+})
+
+it('uses the single shared sender as reply address when no separate route is configured', async () => {
+  vi.stubEnv('EDIEL_SMTP_REPLY_TO', ' ')
+  vi.stubEnv('EDIEL_SHARED_MAILBOX_ADDRESS', 'esco@example.invalid')
+  vi.stubEnv('EDIEL_SMTP_USER', 'esco@example.invalid')
+  await sendEdielEmail(ediel, entry)
+  expect(io.entry.mock.calls[0][0]).toMatchObject({ replyTo: 'esco@example.invalid' })
+  vi.stubEnv('EDIEL_SMTP_USER', 'other@example.invalid')
+  await expect(sendEdielEmail(ediel, entry)).rejects.toThrow(/shared mailbox/)
+  expect(io.smtp).toHaveBeenCalledTimes(1)
+})
+
+import { assertEdielSmtpReadiness, getMailReadiness } from '@/lib/ediel/mailReadiness'
+
+const tcp = vi.hoisted(() => vi.fn(() => ({
+  once(event: string, callback: () => void) { if (event === 'connect') callback() },
+  end() {},
+})))
+vi.mock('net', () => ({default: { createConnection: tcp }}))
+vi.mock('dns', () => ({ promises: {
+  resolveMx: async () => [], resolveTxt: async () => [], resolveCname: async () => [],
+} }))
+
+it.each([
+  ['EDIEL_EMAIL_PROVIDER', 'unknown', 'provider_separation'],
+  ['EMAIL_PROVIDER', ' strato ', 'provider_separation'],
+  ['EDIEL_SHARED_MAILBOX_ADDRESS', 'esco@example.invalid', 'ediel_sender_configured'],
+  ['EDIEL_SMTP_PASS', '', 'ediel_sender_configured'],
+  ['EDIEL_SMTP_PORT', '-2', 'ediel_sender_configured'],
+  ['EDIEL_SMTP_PORT', '25.5', 'ediel_sender_configured'],
+  ['EDIEL_SMTP_PORT', '65536', 'ediel_sender_configured'],
+  ['EDIEL_SMTP_PORT', 'bad', 'ediel_sender_configured'],
+])('reports blocked SMTP configuration for %s=%s before any submission', async (key, value, check) => {
+  vi.stubEnv(key, value)
+  vi.stubEnv('EDIEL_SMTP_PASSWORD', '')
+  const {ediel: lane} = await getMailReadiness()
+  expect(lane.statuses.find(s => s.key === check)?.status).toBe('error')
+  expect(() => assertEdielSmtpReadiness()).toThrow()
+  if (key === 'EDIEL_SMTP_PORT') expect(tcp).not.toHaveBeenCalled()
+  expect(JSON.stringify(lane)).not.toContain('synthetic-local-only')
+  expect(io.smtp).not.toHaveBeenCalled()
+})
+
+it('reports a configured mailbox when authenticated From and Ediel provider agree', async () => {
+  vi.stubEnv('EDIEL_SHARED_MAILBOX_ADDRESS', 'ESCO@example.invalid')
+  vi.stubEnv('EDIEL_SMTP_USER', 'esco@example.invalid')
+  const { ediel: lane } = await getMailReadiness()
+  for (const key of ['ediel_sender_configured', 'provider_separation', 'smtp_tcp'])
+    expect(lane.statuses.find(s => s.key === key)?.status).toBe('ok')
+  expect(assertEdielSmtpReadiness().port).toBe(587)
+})

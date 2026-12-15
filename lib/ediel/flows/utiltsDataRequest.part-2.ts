@@ -1,5 +1,11 @@
+import { createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
 import { prepareMixedDurableE66 } from '@/lib/inbound-mail/prepareMixedDurableE66'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
+import { MISSING_PEAK_REVIEW } from '@/lib/ediel/utilts/quantityPrecision'
+import { segmentComposite, segmentElementCount, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { observationTimezone } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { reviewTransactionReadings } from '@/lib/ediel/utilts/e66ReadingReview'
+import { canonicalUtiltsDecimal } from '@/lib/ediel/utilts/exactDecimal'
 import { supabaseService } from '@/lib/supabase/service'
 import { E66RequestDeferred, submitPolledE66Request, type PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
@@ -103,6 +109,75 @@ async function holdE66Sg11FormatReview(input: {
     outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
 }
 
+/** Keep the two physical SG8s independent. In particular a time on the
+ * energy quantity cannot establish the time of the missing peak. */
+function hasSeparatePeakAndEnergy(
+  facts: ReturnType<typeof runUtiltsRuntimeForMessage>['facts'],
+  raw: string | null,
+): boolean {
+  const [tx] = facts.utiltsObservedTransactions ?? []
+  if (!raw || !/^23-(DDQ|DGI)-E66-(S|T)$/.test(facts.applicationReference ?? '') ||
+      facts.utiltsObservedTransactions?.length !== 1 || tx.transactionId !== facts.transactions[0].transactionId ||
+      tx.observations.length !== 2 || facts.quantities.length !== 2 || facts.transactions[0].quantities.length !== 2) return false
+  const wire = tokenizeEdifact(raw)
+  const { una } = wire
+  const sequences = new Set<string>()
+  let peak = false
+  let energy = false
+  for (const obs of tx.observations) {
+    if (!obs.observationId?.trim() || sequences.has(obs.observationId) || obs.quantities.length !== 1) return false
+    sequences.add(obs.observationId)
+    const [qty] = obs.quantities
+    if (qty.components.length !== 2 || segmentElementCount(qty, una) !== 1) return false
+    const dates = obs.segments.filter(segment => segment.tag === 'DTM' &&
+      (segment.index > qty.segmentIndex || segmentComposite(segment, 1, una)[0] === '597'))
+    if (dates.length > 1 || dates.some(date => date.index !== qty.segmentIndex + 1 ||
+        segmentComposite(date, 1, una)[0] !== '597')) return false
+    if (qty.qualifier === '42' && qty.value === 'NULL') {
+      if (dates.length && !reviewTransactionReadings(tx, una, observationTimezone(wire))[0]?.instant) return false
+      peak = true
+    } else if (qty.qualifier === '136' && qty.value && qty.value.length <= 35) {
+      try { canonicalUtiltsDecimal(qty.value, una.decimalMark) } catch { return false }
+      energy = true
+    }
+  }
+  return peak && energy
+}
+
+/** Both queue holds cover the whole source. Only the final owner of a
+ * single physical IDE with no other rejection or hold may select one. */
+function singleMissingPeakReview(
+  runtime: ReturnType<typeof runUtiltsRuntimeForMessage>,
+  decision: CanonicalRuntimeDecision,
+  raw: string | null,
+): { transactionId: string; kind: 'peak' | 'peak_energy' } | null {
+  const { facts, validation, transactionDispositions, ackPlan } = runtime
+  const members = decision.utiltsTransactionValidation?.transactions
+  if (facts.messageCode !== 'E66' || facts.transactions.length !== 1 ||
+      transactionDispositions.length !== 1 || members?.length !== 1) return null
+  const [tx] = facts.transactions
+  const [item] = transactionDispositions
+  const [member] = members
+  if (!tx.transactionId || member.transactionIndex !== 0 ||
+      ![item, member].every(row => row.transactionId === tx.transactionId &&
+        row.disposition === 'internal_review' && row.responseType === 'none' &&
+        row.issueCodes.length === 1 && row.issueCodes[0] === MISSING_PEAK_REVIEW)) return null
+  if (!validation.syntaxOk || validation.classification !== 'internal_review' ||
+      validation.issues.some(issue => issue.severity === 'error') ||
+      !validation.issues.some(issue => issue.code === MISSING_PEAK_REVIEW &&
+        issue.severity === 'warning' && issue.referenceNumber === tx.transactionId)) return null
+  if (!decision.validationReport.rulePackEvidence || decision.validationReport.failureDisposition ||
+      decision.syntaxDecision !== 'accepted' || decision.applicationDecision !== 'manual_review' ||
+      decision.functionalDecision !== 'manual_review' || decision.issues.some(issue => issue.severity === 'error') ||
+      decision.responsePlan.some(reply => reply.family !== 'CONTRL' || reply.outcome !== 'positive')) return null
+  if (ackPlan.contrlOutcome === 'negative' || ackPlan.shouldSendAperak || ackPlan.aperakOutcome !== null ||
+      ackPlan.aperakApplicationErrors.length || ackPlan.aperakSourceTextUnavailable || ackPlan.utiltsHeaderRejection ||
+      ackPlan.shouldSendUtiltsErr || ackPlan.utiltsErrCodes.length || ackPlan.utiltsErrDetails.length) return null
+  if (facts.quantities.length === 1 && tx.quantities.length === 1 && tx.quantities[0].qualifier === '42' &&
+      tx.quantities[0].value === null) return { transactionId: tx.transactionId, kind: 'peak' }
+  return hasSeparatePeakAndEnergy(facts, raw) ? { transactionId: tx.transactionId, kind: 'peak_energy' } : null
+}
+
 type FinalDecisionSink = { decision?: CanonicalRuntimeDecision; companyId?: string | null; messageId?: string }
 type ProcessInboundUtiltsParams = Parameters<typeof processInboundUtiltsMessageOnce>[0]
 
@@ -122,6 +197,8 @@ async function processInboundUtiltsMessageOnce(params: {
   canonicalDecision?: CanonicalRuntimeDecision | null
   polledE66RequestScope?: PolledE66RequestScope
   holdDurableE66Sg11FormatReview?: () => Promise<void>
+  holdDurableE66MissingPeakReview?: (assessmentId: string, transactionId: string) => Promise<void>
+  holdDurableE66PeakEnergyReview?: (assessmentId: string, transactionId: string) => Promise<void>
   commitDurableE66MixedQualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
   ) => Promise<void>
@@ -142,6 +219,19 @@ async function processInboundUtiltsMessageOnce(params: {
   }
 
   if(!message.company_id) throw new Error('UTILTS-meddelandet saknar tenantkoppling.')
+  // Internal callers can reach this entry directly. Keep S07 on the same
+  // non-billing path as the public dispatcher, including genuine rejections.
+  // Never run an E66 callback, match a permission or link a request for S07.
+  if (message.message_code === 'S07') {
+    const expectedS07Source = {
+      id: message.id, company_id: message.company_id, environment: message.environment, raw_payload: message.raw_payload,
+    }
+    const { processInboundUtiltsMessageByCanonicalPolicy } = await import('./utiltsInboundPolicyProcessor')
+    return processInboundUtiltsMessageByCanonicalPolicy({
+      actorUserId, edielMessageId: params.edielMessageId, testCaseCode: params.testCaseCode,
+      canonicalPolicy: params.canonicalPolicy, canonicalDecision: params.canonicalDecision, expectedS07Source,
+    })
+  }
   const technicalAckId = await params.tryDurableE66TechnicalRejection?.(message)
   if (technicalAckId) {
     return {
@@ -374,6 +464,24 @@ async function processInboundUtiltsMessageOnce(params: {
     }
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,
       outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
+  }
+  if (params.commitDurableE66Qualification && (params.holdDurableE66MissingPeakReview || params.holdDurableE66PeakEnergyReview) && companyId &&
+      messageCode === 'E66' && structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch) {
+    const review = singleMissingPeakReview(runtime, finalDecision.decision, message.raw_payload)
+    const hold = review?.kind === 'peak_energy' ? params.holdDurableE66PeakEnergyReview : params.holdDurableE66MissingPeakReview
+    if (review && hold) {
+      if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
+        await captureOwnedE66TechnicalSyntax(message, actorUserId)
+      }
+      // Durable sources bypass the mail pipeline. Establish the clocks
+      // before releasing the claim, anchored to the original ingress.
+      if (!message.message_received_at) throw new Error('e66_peak_review_ingress_required')
+      const timers = await createAckTimersForMessage({ actorUserId, message })
+      if (!timers || timers.anchorCertainty !== 'observed') throw new Error('e66_peak_review_ingress_required')
+      await hold(canonicalAssessmentId, review.transactionId)
+      return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true,
+        outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
+    }
   }
   if (params.commitDurableE66Qualification && !persistRegistrationRejection && (
     !companyId || messageCode !== 'E66' || structuralDecisionRequired || !runtime.validation.ok ||

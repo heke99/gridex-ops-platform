@@ -86,6 +86,22 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
     expect(customerMasterdataSendIssue(row,context)).toBeNull()
     await expect(qualifiedMasterdata({customerIdentity:{id:'196408233234',qualifier:'SE2',agency:'260'},endUserMasterdata:{nameParts:['A'.repeat(36)],streetParts:street,postalCode:'12345',city:'City',country:'FI'}})).rejects.toThrow('customer_masterdata_source_result_invalid')
   })
+  it('uses the selected 27A guide in the facility lookup UNH',async()=>{
+    state.realEnvelope=true
+    state.customer={personal_number:'198112189876',full_name:'TODAY'}
+    state.customerMasterdata=await qualifiedMasterdata({customerIdentity:{id:'196408233234',qualifier:'SE2',agency:'260'},endUserMasterdata:{nameParts:['Actual name'],streetParts:['Street'],postalCode:'12345',city:'City',country:'FI'}})
+    const {resolveCanonicalOutboundVersion}=await import('@/lib/ediel/core/versionRegistry')
+    vi.mocked(resolveCanonicalOutboundVersion).mockResolvedValueOnce('27A')
+    const {draft}=await buildFacilityLookupZ01Draft(input)
+    expect(draft.messageVersion).toBe('27A')
+    expect(draft.rawPayload).toContain('+PRODAT:D:97A:UN:E2SE7A')
+  })
+  it.each(['facility','masterdata'] as const)('does not replace protected identity with ordinary masterdata for %s Z01',async kind=>{
+    state.customer={personal_number:'198112189876',protected_identity:{grid_owner_customer_id:'GRID-77',birth_date:null}}
+    state.customerMasterdata=await qualifiedMasterdata({customerIdentity:{id:'196408233234',qualifier:'SE2',agency:'260'},endUserMasterdata:{nameParts:[' Actual name ','Second'],streetParts:['','Own Street ',''],postalCode:'12345',city:' City ',country:'FI'}})
+    await expect(kind==='facility'?buildFacilityLookupZ01Draft(input):buildCustomerMasterdataZ01Draft(masterdataInput))
+      .rejects.toThrow('prodat_protected_identity_source_required')
+  })
   it.each(['facility','masterdata'] as const)('carries own source facts through the actual encoded envelope and preflight for %s Z01',async kind=>{
     state.realEnvelope=true
     state.customer={personal_number:'198112189876',full_name:'TODAY'}

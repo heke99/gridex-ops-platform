@@ -1,0 +1,592 @@
+import { expect, it, vi } from 'vitest'
+import { buildAperakDraft, buildContrlDraft, buildUtiltsErrDraft } from '@/lib/ediel/ack'
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
+import { validateCanonicalAckGuide } from '@/lib/ediel/rulebook/ackGuidePolicy'
+import { utiltsErrSourceCopyViolations } from '@/lib/ediel/utilts/errSourceCopy'
+import type { EdielMessageRow } from '@/lib/ediel/types'
+import { edielDraftWire } from './helpers/edielDraftWire'
+import { createHash } from 'node:crypto'
+import { utiltsErrGatewayFixture } from './helpers/utiltsErrGatewayFixture'
+import { utiltsNamedOwnerWitness } from './helpers/utiltsCanonicalOwnerIo'
+import { OWNER, ownerId, ownerRows } from './helpers/sourceOwnerFixtures'
+import { createFakeSupabase, type Row } from './helpers/supabaseMock'
+import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
+import { getActiveEdielActorSettings } from '@/lib/ediel/config'
+import { ACTOR_PROFILE_LIMIT } from '@/lib/ediel/core/marketRole'
+import { readPeriodicReasonAuthority } from '@/lib/ediel/utilts/periodicReasonAuthority'
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { createUtiltsRuntimeAcks } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
+import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
+
+const ports = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: ports }))
+
+// U pp66–68. Isolated copy probes, not a claim that every source segment
+// is permitted for E66. The source and response have different IDE scopes.
+const application = '23-DDQ-E66-T'
+const policy = resolveCanonicalEdielPolicy({
+  family: 'UTILTS_ERR',
+  messageCode: 'ERR',
+  direction: 'outbound',
+  referenceDate: '2026-10-01',
+  associationAssignedCode: 'E5SE5A',
+  applicationReference: application,
+})
+function reply(own: string[], other: string[] = [], ref = 'OWN') {
+  const raw = EdifactEnvelopeCodec.encode({
+    sender: '91100',
+    receiver: '21660',
+    interchangeReference: 'I1',
+    environment: 'test',
+    applicationReference: application,
+    acknowledgementRequest: true,
+    messages: [
+      {
+        messageReference: 'M1',
+        messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A',
+        businessSegments: [
+          'BGM+E66::260+DOC+9+AB',
+          'DTM+137:202609301000:203',
+          'DTM+735:?+0100:406',
+          'MKS+23+E02::260',
+          'NAD+MS+91100:SVK:260',
+          'NAD+MR+21660:SVK:260',
+          'NAD+DDQ',
+          'IDE+24+OTHER',
+          ...other,
+          'IDE+24+' + ref,
+          ...own,
+          'SEQ++1',
+          'QTY+136:500',
+          ...other,
+        ],
+      },
+    ],
+  })
+  const sourceMessage = {
+    id: '20000000-0000-4000-8000-000000000001',
+    company_id: '10000000-0000-4000-8000-000000000001',
+    environment: 'test',
+    direction: 'inbound',
+    message_standard: 'edifact',
+    message_family: 'UTILTS',
+    message_code: 'E66',
+    application_reference: application,
+    raw_payload: raw,
+    message_received_at: '2026-09-30T10:00:00Z',
+    created_at: '2026-09-30T10:00:00Z',
+  } as unknown as EdielMessageRow
+  const response = edielDraftWire(
+    buildUtiltsErrDraft({ sourceMessage, messageText: 'E51', relatedTransactionReference: ref }),
+  )
+  function check(rawPayload: string) {
+    const wire = tokenizeEdifact(rawPayload)
+    return validateCanonicalAckGuide({
+      policy,
+      rawPayload,
+      rawSegments: wire.segments.map((s) => s.raw),
+      una: wire.una,
+      sourceRawPayload: raw,
+    }).map((i) => ({ code: i.code, path: i.fieldPath }))
+  }
+  expect(check(response)).toEqual([])
+  const segments = tokenizeEdifact(response).segments.map((s) => s.raw)
+  return { raw, response, check, segments, sourceMessage }
+}
+const copies = [
+  ['066-1-19', '209', 'LOC+172+POINT::9', 'LOC+172+OTHER::9'],
+  ['066-1-20', '533', 'LOC+175+GROUP::9', 'LOC+175+OTHER::9'],
+  ['066-1-21', '260a', 'LOC+239+AAA:SVK:260', 'LOC+239+BBB:SVK:260'],
+  ['066-1-22', '260b', 'LOC+232+AAA:SVK:260', 'LOC+232+BBB:SVK:260'],
+  ['067-1-03', '260c', 'LOC+233+AAA:SVK:260', 'LOC+233+BBB:SVK:260'],
+  ['067-1-04', '262', 'NAD+DDK+21111:SVK:260', 'NAD+DDK+21112:SVK:260'],
+  ['067-1-05', '510', 'NAD+DDQ+21111:SVK:260', 'NAD+DDQ+21112:SVK:260'],
+  ['067-1-06', '524', 'NAD+BY+21111:SVK:260', 'NAD+BY+21112:SVK:260'],
+  ['067-1-07', '525', 'NAD+SE+21111:SVK:260', 'NAD+SE+21112:SVK:260'],
+  ['067-1-08', '526', 'NAD+EZ+21111:SVK:260', 'NAD+EZ+21112:SVK:260'],
+  ['067-1-09', '511', 'PIA+1+Z04:PC:SVK:260', 'PIA+1+Z01:PC:SVK:260'],
+  ['067-1-10', '245', 'DTM+324:202609290000202609300000:719', 'DTM+324:202609280000202609290000:719'],
+  ['067-1-11', '223', 'STS+7++E88::260', 'STS+7++E23::260'],
+]
+it.for(copies.map(([key, field, own, other]) => ({ id: 'FK-U-F-' + key + '/ERR', field, own, other })))(
+  '$id',
+  ({ field, own, other }, { task }) => {
+    const { response, raw, check, segments } = reply([own], [other])
+    expect(segments.filter((s) => s === own || s === other)).toEqual([own])
+    const changed = response.replace(own, other)
+    expect(utiltsErrSourceCopyViolations(raw, changed)).toEqual([field])
+    const errors = check(changed)
+    expect(errors).toContainEqual({ code: 'ACK_UTILTS_ERR_ORIGINAL_COPY_MISMATCH', path: 'UTILTS/' + field })
+    const off = reply([], [other])
+    expect(off.segments).not.toContain(other)
+    const inserted = off.response.replace('RFF+TN:OWN', other + "'RFF+TN:OWN")
+    expect(utiltsErrSourceCopyViolations(off.raw, inserted)).toEqual([field])
+    Object.assign(task.meta, { field, own, other, errors, off: true })
+  },
+)
+const required = [
+  ['066-1-18', '505', 'IDE+24+', 'IDE+24+', 'ACK_UTILTS_ERR_OWN_TRANSACTION_INVALID'],
+  ['067-1-12', '528', 'STS+E01::260+41+E51::260', 'STS+E01::260++E51::260', 'ACK_UTILTS_ERR_NATIONAL_REASON_INVALID'],
+  ['067-1-13', '531', 'STS+E01::260+41+E51::260', 'STS+E01::260+41+::260', 'ACK_UTILTS_ERR_NATIONAL_REASON_INVALID'],
+  ['067-1-14', '503', 'RFF+E66:DOC', 'RFF+E31:DOC', 'ACK_UTILTS_ERR_ORIGINAL_DOCUMENT_MISMATCH'],
+  ['068-1-03', '504', 'RFF+E66:DOC', 'RFF+E66:OTHER', 'ACK_UTILTS_ERR_ORIGINAL_DOCUMENT_MISMATCH'],
+  ['068-1-04', '529', 'RFF+TN:OWN', 'RFF+TN:', 'ACK_UTILTS_ERR_ORIGINAL_TRANSACTION_INVALID'],
+]
+it.for(
+  required.map(([key, field, expected, replacement, error]) => ({
+    id: 'FK-U-F-' + key + '/ERR',
+    field,
+    expected,
+    replacement,
+    error,
+  })),
+)('$id', ({ field, expected, replacement, error }, { task }) => {
+  const { response, segments, check } = reply(['LOC+172+POINT::9'])
+  const matches = segments.filter((s) => (field === '505' ? s.startsWith(expected) : s === expected))
+  expect(matches).toHaveLength(1)
+  if (field === '505') {
+    expect(matches[0]).toMatch(/^IDE\+24\+.+$/)
+    expect(['IDE+24+OWN', 'IDE+24+OTHER']).not.toContain(matches[0])
+  }
+  const errors = check(response.replace(matches[0], replacement))
+  expect(errors.map((i) => i.code)).toContain(error)
+  Object.assign(task.meta, { field, expected, errors })
+})
+it('holds a repeated original IDE instead of selecting the first copy', () => {
+  expect(() => reply(['LOC+172+POINT::9'], ['LOC+172+OTHER::9'], 'OTHER')).toThrow(/tvetydig|ambiguous/)
+})
+
+// U 25-A-5. One physical E66 transaction goes through the real ERR
+// preparation, tenant lookup, kernel, queue and route recheck. The modeled
+// storage ports prove neither native receipts nor external transmission.
+const digest = (raw: string) => createHash('sha256').update(raw).digest('hex')
+const errActor = ownerId(50)
+const errReference = 'OWN-PERIOD'
+
+type DgiScope = 'object_not_assigned' | 'object_period_not_assigned' | 'assignment_pending_approval' | 'unavailable' | 'otherTenant'
+
+async function errGateway(agent: boolean, dgi?: DgiScope) {
+  const tenant = { company_id: OWNER.company, environment: 'test' as const }
+  const mailbox = 'gridex@example.invalid', destination = 'network@example.invalid'
+  const technical = agent ? '82150' : '54321'
+  const app = dgi ? '23-DGI-E66-T' : application
+  const original = utiltsErrGatewayFixture({
+    company: OWNER.company, receiver: '54321', transactions: [{ reference: errReference, outcome: dgi ? 'accepted' : 'processability_rejected' }],
+  })
+  // Only interchange transport changes under delegation. NAD+MR remains legal.
+  const source = {
+    ...original, id: OWNER.source, receiver_ediel_id: technical, receiver_email: mailbox, mailbox,
+    sender_email: destination, application_reference: app,
+    raw_payload: original.raw_payload!.replace('+54321:ZZ+', '+' + technical + ':ZZ+')
+      .replace(application, app).replace('NAD+DDQ', dgi ? 'NAD+DGI' : 'NAD+DDQ')
+      .replace('STS+7++E88::260', dgi ? 'STS+7++E23::260' : 'STS+7++E88::260'),
+  }
+  const canonicalPolicy = resolveCanonicalEdielPolicy({
+    family: 'UTILTS', messageCode: 'E66', direction: 'inbound', referenceDate: '2026-10-01',
+    selectedGuideRevision: '25-A-5', applicationReference: app, mode: 'parse',
+  })
+  const witness = utiltsNamedOwnerWitness({ canonicalPolicy })
+  const { rulePackId, messageProfileId, sourceHash, originalVersion: version, databaseProfileKey: profileKey } = witness
+  Object.assign(source, {
+    canonical_rule_pack_id: rulePackId, rule_profile_version_id: messageProfileId,
+    rule_profile_key: profileKey, rule_profile_version: version, rule_pack_checksum: sourceHash,
+  })
+  const sourceRulePackEvidence = {
+    rulePackId, messageProfileId, sourceHash, version, profileKey,
+    snapshot: { ...witness.originalSnapshot, profileKey, profileVersionId: messageProfileId, version, checksum: sourceHash,
+      rulePack: { ...witness.originalSnapshot.rulePack, family: 'UTILTS' } },
+  }
+  const routeId = ownerId(210), profileId = ownerId(211)
+  const rows = ownerRows()
+  rows.ediel_actor_settings = [{
+    ...tenant, id: ownerId(212), actor_role: 'supplier', is_active: true, ediel_id: '54321', mailbox,
+  }]
+  if (agent || dgi) {
+    // A second profile must not make either process ambiguous.
+    rows.ediel_actor_settings.push({ ...rows.ediel_actor_settings[0], id: ownerId(220), actor_role: 'energy_service_company' })
+    rows.tenant_actor_roles.push({ ...rows.tenant_actor_roles[0], id: ownerId(213), role_code: 'energy_service_company' })
+  }
+  if (agent) {
+    rows.tenant_counterparty_relations = [{
+      ...tenant, id: ownerId(214), relation_type: 'ediel_transport_agent', counterparty_actor_id: ownerId(215),
+      valid_from: '2026-01-01', valid_to: null, edi_agreement_reference: 'SYNTHETIC',
+      edi_agreement_signed_on: '2025-11-01', svk_approved_on: '2025-12-01',
+      is_enabled: true, mandate_roles: [dgi ? 'energy_service_company' : 'electricity_supplier'],
+    }]
+    rows.platform_actor_identifiers = [{
+      id: ownerId(216), actor_id: ownerId(215), identifier_type: 'EdielId', identifier_value: technical, is_verified: true,
+    }]
+  }
+  rows.communication_routes = [{
+    id: routeId, company_id: OWNER.company, route_scope: 'ediel_ack', environment_type: 'bilateral_test',
+    target_email: destination, grid_owner_id: null, is_active: true, route_name: 'Synthetic network',
+  }]
+  const profile = {
+    ...tenant, id: profileId, communication_route_id: routeId, is_active: true, is_enabled: true,
+    message_family: 'UTILTS_ERR', business_code: 'ERR', application_reference: app,
+    sender_ediel_id: technical, receiver_ediel_id: '91100', message_standard: 'edifact', payload_format: 'edifact',
+    smtp_from: mailbox, smtp_to: destination, mailbox,
+  }
+  rows.ediel_route_profiles = [profile]
+  rows.ediel_route_runtime_v = [{ ...profile, route_profile_id: profileId, target_email: destination, communication_route_active: true }]
+  // Resume after the separate technical ACK. Use the actual sender's
+  // physical CONTRL bytes for protected replay, never a caller approval flag.
+  const contrl = {
+    ...tenant, id: ownerId(218), direction: 'outbound', message_standard: 'edifact', message_family: 'CONTRL',
+    status: 'sent', related_message_id: source.id, raw_payload: edielDraftWire(buildContrlDraft({ sourceMessage: source })),
+  }
+  rows.ediel_messages = [source, contrl]
+  rows.ediel_outbox = []
+  rows.ediel_message_events = []
+  const db = createFakeSupabase({ tables: rows })
+  ports.from.mockImplementation((table: string) => {
+    if (!Object.hasOwn(rows, table)) throw Error('undeclared table ' + table)
+    // The exported fake does not implement these PostgREST predicates.
+    // Model only the filters used by this single-route, single-profile fixture.
+    const query = db.client.from(table)
+    return Object.assign(query, {
+      single: () => query.maybeSingle(),
+      not: (field: string, op: string, value: unknown) => {
+        expect([field, op, value]).toEqual(['accepted_at', 'is', null])
+        return query.in(field, rows[table].map(row => row[field]).filter(Boolean))
+      },
+      or: (expr: string) => {
+        const clauses = expr.split(',').map(part => part.split('.'))
+        const field = clauses[0][0]
+        const values = clauses.map(([key, op, value]) => {
+          if (key !== field || !['eq', 'is'].includes(op)) throw Error('unexpected filter ' + expr)
+          return value === 'null' ? null : value === 'true' ? true : value
+        })
+        return query.in(field, values)
+      },
+    })
+  })
+
+  const result = (data: unknown) => ({ data: structuredClone(data), error: null })
+  const sourcePayloadHash = digest(source.raw_payload)
+  const stored: EdielMessageRow[] = []
+  const finalizations: string[] = []
+  ports.rpc.mockImplementation(async (name: string, args: Row) => {
+    if (name === 'gridex_read_periodic_dgi_e66_reason_v1' && dgi) {
+      expect(args).toEqual({ p_message_id: source.id, p_company_id: OWNER.company })
+      if (dgi === 'unavailable') return result(null)
+      // Only a scoped negative projection. Never grant a test assignment.
+      return result({ version: 1, sourceMessageId: source.id, sourcePayloadHash, environment: tenant.environment,
+        companyId: dgi === 'otherTenant' ? ownerId(999) : OWNER.company, status: 'held', expectedReasons: [],
+        holdReason: 'ediel_periodic_reason_' + (dgi === 'otherTenant' ? 'object_not_assigned' : dgi) })
+    }
+    if (name === 'gridex_actor_has_company_permission') return result(
+      args.p_actor_user_id === errActor && args.p_company_id === OWNER.company && args.p_permission === 'communication.write',
+    )
+    if (name === 'gridex_read_outbound_acks_for_source_v2') {
+      expect(['UTILTS_ERR', 'CONTRL']).toContain(args.p_ack_family)
+      const originals = args.p_ack_family === 'CONTRL' ? [contrl] : stored
+      expect(args).toMatchObject({ p_source_message_id: source.id, p_actor_user_id: errActor, p_phase: 'prepare' })
+      return result({ version: 2, executionActorUserId: errActor, executionPhase: 'prepare', sourceMessageId: source.id,
+        sourcePayloadHash, companyId: OWNER.company, environment: 'test',
+        originals: originals.map(message => ({ message, status: 'qualified', payloadHash: digest(String(message.raw_payload)) })) })
+    }
+    expect(args.p_company_id).toBe(OWNER.company)
+    if (name === 'ediel_read_source_rule_pack_basis_v1') {
+      expect(args.p_message_id).toBe(source.id)
+      return result({ version: 1, sourceMessage: source, sourceRulePackEvidence })
+    }
+    expect(args.p_source_message_id).toBe(source.id)
+    if (name === 'ediel_require_source_bytes_available_v1') return result(null)
+    if (name === 'gridex_finalize_utilts_transaction_ack_v1') {
+      expect(args).toMatchObject({ p_environment: 'test', p_transaction_id: errReference, p_response_type: 'utilts_err' })
+      expect(stored).toHaveLength(1)
+      const id = stored[0].id
+      expect(args.p_response_message_id).toBe(id)
+      expect(rows.ediel_outbox).toMatchObject([{ ediel_message_id: id, status: 'queued' }])
+      finalizations.push(id)
+      return result({ status: finalizations.length === 1 ? 'finalized' : 'already_finalized', responseMessageId: id })
+    }
+    expect(args).toMatchObject({ p_actor_user_id: errActor, p_environment: 'test', p_ack_family: 'UTILTS_ERR',
+      p_sequence_field: 'relatedTransactionReference', p_sequence_value: errReference })
+    if (name === 'ediel_read_outbound_ack_replay_v1' && !stored.length) return result(null)
+    if (name !== 'ediel_create_outbound_ack_atomic_v1') throw Error('undeclared RPC ' + name)
+    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: 'negative' })
+    const draft = args.p_draft as Row
+    expect(draft).toMatchObject({ senderEdielId: technical, receiverEdielId: '91100', senderEmail: mailbox,
+      receiverEmail: destination, mailbox, communicationRouteId: routeId, routeProfileId: profileId, applicationReference: app })
+    const ack = {
+      ...tenant, id: ownerId(217), direction: 'outbound', status: 'draft', message_standard: 'edifact',
+      message_family: 'UTILTS_ERR', message_code: 'ERR', ack_outcome: args.p_outcome,
+      related_message_id: source.id, raw_payload: draft.rawPayload, parsed_payload: draft.parsedPayload,
+      sender_ediel_id: draft.senderEdielId, receiver_ediel_id: draft.receiverEdielId,
+      sender_email: draft.senderEmail, receiver_email: draft.receiverEmail, mailbox: draft.mailbox,
+      communication_route_id: draft.communicationRouteId, route_profile_id: draft.routeProfileId,
+      application_reference: draft.applicationReference,
+    }
+    stored.push(structuredClone(ack) as unknown as EdielMessageRow)
+    rows.ediel_messages.push(ack)
+    return result({ version: 1, sourceMessage: source, ackMessage: ack })
+  })
+  const periodicReasonAuthority = await readPeriodicReasonAuthority({ message: source, policy: canonicalPolicy })
+  const runtime = runUtiltsRuntimeForMessage(source, { referenceDate: '2026-10-01', canonicalPolicy, periodicReasonAuthority })
+  const submit = () => createUtiltsRuntimeAcks({
+    actorUserId: errActor, sourceMessage: source, ackPlan: runtime.ackPlan,
+    transactionDispositions: runtime.transactionDispositions,
+  })
+  return { rows, submit, runtime, stored, technical, profileId, source, contrl, finalizations }
+}
+
+async function expectErr(
+  f: Awaited<ReturnType<typeof errGateway>>, role: 'DDQ' | 'DGI', code: 'E87' | 'E10' | 'E50',
+) {
+  expect(f.runtime.ackPlan).toMatchObject({ contrlOutcome: 'positive', shouldSendUtiltsErr: true })
+  expect(f.runtime.ackPlan.utiltsErrDetails.map(issue => issue.code)).toEqual([code])
+  expect(f.runtime.transactionDispositions).toMatchObject([{ transactionId: errReference, disposition: 'processability_rejected' }])
+  const ids = await f.submit()
+  const [ack] = f.stored
+  expect(ids).toEqual([f.contrl.id, ack.id])
+  const tokens = tokenizeEdifact(ack.raw_payload!).segments.map(token => token.raw)
+  const header = tokens.find(segment => segment.startsWith('UNB+'))
+  expect(header).toContain('+' + f.technical + ':ZZ+91100:ZZ+')
+  expect(header).toContain('++23-' + role + '-E66-T+')
+  expect(tokens.filter(segment => segment.startsWith('NAD+'))).toEqual([
+    'NAD+MS+54321:SVK:260', 'NAD+MR+91100:SVK:260', 'NAD+' + role,
+  ])
+  expect(tokens.filter(segment => segment.startsWith('STS+'))).toEqual([
+    role === 'DGI' ? 'STS+7++E23::260' : 'STS+7++E88::260', 'STS+E01::260+41+' + code + '::260',
+  ])
+  expect(tokens).toEqual(expect.arrayContaining(['RFF+TN:' + errReference, 'RFF+E66:GRIDEX2607E66MSG001']))
+  expect(await f.submit()).toEqual(ids)
+  expect(f.finalizations).toEqual([ack.id, ack.id])
+  expect(f.stored).toHaveLength(1)
+  expect(f.rows.ediel_outbox).toMatchObject([{ company_id: OWNER.company, ediel_message_id: ack.id,
+    source_message_id: f.source.id, route_profile_id: f.profileId, status: 'queued' }])
+  expect(await evaluateEdielRouteContract(ack)).toMatchObject({ ok: true, receiverEmail: 'network@example.invalid' })
+  f.rows.ediel_route_profiles[0].smtp_to = 'other@example.invalid'
+  expect(await evaluateEdielRouteContract(ack)).toMatchObject({
+    ok: false, blocker: 'ediel_ack_route_profile_scope_mismatch',
+  })
+}
+
+it.each([false, true])('DDQ ERR retains the legal party and routes once through the actual gateway, agent=%s', async agent => {
+  await expectErr(await errGateway(agent), 'DDQ', 'E87')
+})
+
+it.each(['profile', 'tenant', 'role', 'mandate', 'competing', 'foreignRoute', 'misboundView'] as const)('DDQ ERR refuses %s mismatch before storage', async fault => {
+  const f = await errGateway(true)
+  if (fault === 'profile') f.rows.ediel_actor_settings[0].actor_role = 'energy_service_company'
+  if (fault === 'tenant') f.rows.company_memberships[0].company_id = ownerId(999)
+  if (fault === 'role') f.rows.tenant_actor_roles[0].role_code = 'DDQ'
+  if (fault === 'mandate') f.rows.tenant_counterparty_relations[0].mandate_roles = ['energy_service_company']
+  if (fault === 'competing') f.rows.ediel_actor_settings.push({ ...f.rows.ediel_actor_settings[0], id: ownerId(219) })
+  if (fault === 'foreignRoute') f.rows.ediel_route_profiles[0].company_id = ownerId(999)
+  if (fault === 'misboundView') f.rows.ediel_route_runtime_v[0].application_reference = '23-DGI-E66-T'
+  const error = {
+    competing: 'ambiguous_active_tenant_ediel_actor_setting', foreignRoute: 'ediel_ack_route_profile_required',
+    misboundView: 'ediel_ack_route_profile_scope_mismatch',
+    profile: 'Ingen aktiv ediel_actor_settings', tenant: 'ediel_tenant_actor_forbidden',
+    role: 'tenant_ediel_transport_agent_mandate_role_not_held', mandate: 'canonical_actor_market_role_missing:supplier',
+  }
+  await expect(f.submit()).rejects.toThrow(error[fault])
+  expect(f.finalizations).toEqual([])
+  expect(f.stored).toEqual([])
+  expect(f.rows.ediel_message_events).toEqual([])
+  expect(f.rows.ediel_outbox).toEqual([])
+})
+
+// U 66 field 509 and U 130–131 field 531, AGT UE1/UE2 (E14).
+it.each([
+  [false, 'object_not_assigned', 'E10'],
+  [true, 'object_not_assigned', 'E10'],
+  [false, 'object_period_not_assigned', 'E50'],
+  [true, 'object_period_not_assigned', 'E50'],
+] as const)('DGI ERR retains E23 and the legal role, agent=%s scope=%s code=%s', async (agent, scope, code) => {
+  await expectErr(await errGateway(agent, scope), 'DGI', code)
+})
+
+it.each(['assignment_pending_approval', 'unavailable'] as const)('DGI %s holds without an invented ERR', async scope => {
+  const f = await errGateway(true, scope)
+  expect(f.runtime.transactionDispositions).toMatchObject([{ disposition: 'internal_review', responseType: 'none' }])
+  expect(f.runtime.ackPlan).toMatchObject({ shouldSendUtiltsErr: false, shouldSendAperak: false })
+  const issues = f.runtime.validation.issues
+  if (scope === 'assignment_pending_approval') {
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL' }))
+  } else {
+    expect(issues).toContainEqual(expect.objectContaining({ description: 'ediel_periodic_reason_source_unavailable' }))
+  }
+  expect(await f.submit()).toEqual([f.contrl.id])
+  expect(f.finalizations).toEqual([])
+  expect(f.stored).toEqual([])
+  expect(f.rows.ediel_outbox).toEqual([])
+})
+
+it('rejects a DGI assignment response for another tenant', async () => {
+  await expect(errGateway(false, 'otherTenant')).rejects.toThrow('ediel_periodic_reason_read_scope_invalid')
+})
+
+it.each(['profile', 'mandate', 'misboundView'] as const)('DGI ERR refuses supplier-only %s before storage', async fault => {
+  const f = await errGateway(true, 'object_not_assigned')
+  if (fault === 'profile') f.rows.ediel_actor_settings.pop()
+  if (fault === 'mandate') f.rows.tenant_counterparty_relations[0].mandate_roles = ['electricity_supplier']
+  if (fault === 'misboundView') f.rows.ediel_route_runtime_v[0].application_reference = application
+  const error = {
+    profile: 'Ingen aktiv ediel_actor_settings', mandate: 'canonical_actor_market_role_missing:energy_service_company',
+    misboundView: 'ediel_ack_route_profile_scope_mismatch',
+  }
+  await expect(f.submit()).rejects.toThrow(error[fault])
+  expect(f.finalizations).toEqual([])
+  expect(f.stored).toEqual([])
+  expect(f.rows.ediel_message_events).toEqual([])
+  expect(f.rows.ediel_outbox).toEqual([])
+})
+
+// canonical_save_ediel_actor_profile persists both supplier spellings.
+// ediel_active_actor_settings_v uses inclusive date bounds.
+it.each([false, true])('DDQ ERR accepts the stored supplier alias under the same mandate, agent=%s', async agent => {
+  const f = await errGateway(agent)
+  f.rows.ediel_actor_settings[0].actor_role = 'electricity_supplier'
+  await expectErr(f, 'DDQ', 'E87')
+})
+
+it('rejects simultaneous supplier profile spellings even with the same Ediel ID', async () => {
+  const f = await errGateway(true)
+  f.rows.ediel_actor_settings.push({ ...f.rows.ediel_actor_settings[0], id: ownerId(221), actor_role: 'electricity_supplier' })
+  await expect(f.submit()).rejects.toThrow('ambiguous_active_tenant_ediel_actor_setting')
+  expect(f.stored).toEqual([])
+  expect(f.rows.ediel_outbox).toEqual([])
+})
+
+it.each([
+  ['DDQ', 'valid_from', '2099-01-01'],
+  ['DDQ', 'valid_to', '2000-01-01'],
+  ['DGI', 'valid_from', '2099-01-01'],
+  ['DGI', 'valid_to', '2000-01-01'],
+] as const)('refuses %s ERR outside the operational profile window (%s)', async (role, bound, date) => {
+  const f = await errGateway(true, role === 'DGI' ? 'object_not_assigned' : undefined)
+  f.rows.ediel_actor_settings[role === 'DGI' ? 1 : 0][bound] = date
+  await expect(f.submit()).rejects.toThrow('Ingen aktiv ediel_actor_settings')
+  expect(f.finalizations).toEqual([])
+  expect(f.stored).toEqual([])
+  expect(f.rows.ediel_outbox).toEqual([])
+})
+
+it('keeps the active profile on both boundary dates beside a retired profile', async () => {
+  const f = await errGateway(true)
+  const today = new Date().toISOString().slice(0, 10)
+  const supplier = f.rows.ediel_actor_settings[0]
+  Object.assign(supplier, { valid_from: today, valid_to: today })
+  f.rows.ediel_actor_settings.push({ ...supplier, id: ownerId(221), valid_from: null, valid_to: '2000-01-01' })
+  await expectErr(f, 'DDQ', 'E87')
+})
+
+it('never accepts a supplier alias to cover a DGI-only mandate', async () => {
+  const f = await errGateway(true)
+  f.rows.ediel_actor_settings[0].actor_role = 'electricity_supplier'
+  f.rows.tenant_counterparty_relations[0].mandate_roles = ['energy_service_company']
+  await expect(f.submit()).rejects.toThrow('canonical_actor_market_role_missing:supplier')
+  expect(f.stored).toEqual([])
+  expect(f.rows.ediel_outbox).toEqual([])
+})
+
+it('resolves the sole current supplier without a requested role and never borrows a foreign profile', async () => {
+  const f = await errGateway(false)
+  const [profile] = f.rows.ediel_actor_settings
+  profile.actor_role = 'electricity_supplier'
+  f.rows.ediel_actor_settings.push(
+    { ...profile, id: ownerId(221), company_id: ownerId(999) },
+    { ...profile, id: ownerId(222), environment: 'production' },
+    { ...profile, id: ownerId(223), actor_role: 'energy_service_company', valid_to: '2000-01-01' },
+  )
+  await expect(getActiveEdielActorSettings('test', OWNER.company)).resolves.toMatchObject({
+    id: profile.id, actor_role: 'supplier',
+  })
+  await expect(resolveCanonicalActorContext('test', OWNER.company)).resolves.toMatchObject({
+    actorRole: 'supplier', actor: { id: profile.id, actor_role: 'supplier' },
+  })
+  profile.is_active = false
+  await expect(resolveCanonicalActorContext('test', OWNER.company)).rejects.toThrow('Ingen aktiv ediel_actor_settings')
+})
+
+it.each([undefined, null, 2])('refuses incomplete profile evidence when the exact count is %s', async count => {
+  const f = await errGateway(false)
+  const query = {
+    select: () => query, eq: () => query, order: () => query,
+    limit: () => ({ data: f.rows.ediel_actor_settings, count, error: null }),
+  }
+  ports.from.mockReturnValueOnce(query)
+  await expect(resolveCanonicalActorContext('test', OWNER.company, 'supplier')).rejects.toThrow('incomplete_tenant_ediel_actor_settings')
+})
+
+
+it.each([
+  ['12345', '91100', null, null],
+  ['12345', '91100', '91100@ediel.se', null],
+  ['91100', '12345', 'wrong@example.invalid', null],
+  ['91100', null, null, null],
+  ['91100', '91100', null, '91100@ediel.se'],
+  ['12345', '12345', null, null],
+  ['12345', '12345', 'agent@example.invalid', 'agent@example.invalid'],
+  ['91100', '91100', 'registered@example.invalid', 'registered@example.invalid'],
+] as const)('DDQ ACK return address for UNB %s with recorded %s and mail %s', (sender, recorded, mail, expected) => {
+  const { sourceMessage: original, raw } = reply([])
+  const sourceMessage = {
+    ...original,
+    raw_payload: raw.replace('91100', sender),
+    sender_ediel_id: recorded,
+    receiver_ediel_id: '21660',
+    sender_email: mail,
+    receiver_email: 'gridex@example.invalid',
+  }
+  expect(sourceMessage.raw_payload).toContain('NAD+MS+91100:SVK:260')
+  for (const draft of [
+    buildContrlDraft({ sourceMessage }),
+    buildAperakDraft({ sourceMessage, relatedTransactionReference: 'OWN' }),
+    buildUtiltsErrDraft({ sourceMessage, relatedTransactionReference: 'OWN', messageText: 'E51' }),
+  ]) {
+    expect(draft).toMatchObject({
+      receiverEdielId: sender,
+      receiverEmail: expected,
+      senderEdielId: '21660',
+      senderEmail: 'gridex@example.invalid',
+    })
+    expect(EdifactEnvelopeCodec.decode(edielDraftWire(draft)).receiver).toBe(sender)
+  }
+})
+
+it.each([true, false])('exact profile count includes filtered matches beyond the returned page, head=%s', async head => {
+  const db = createFakeSupabase({ tables: { ediel_actor_settings: [
+    { id: 'B', company_id: OWNER.company }, { id: 'A', company_id: OWNER.company },
+    { id: 'C', company_id: ownerId(333) },
+  ] } })
+  const { data, count } = await db.client.from('ediel_actor_settings')
+    .select('*', { count: 'exact', head }).eq('company_id', OWNER.company).order('id').limit(1)
+  expect(data).toEqual(head ? null : [{ id: 'A', company_id: OWNER.company }])
+  expect(count).toBe(2)
+})
+
+for (const role of ['DDQ', 'DGI']) {
+  for (const agent of [false, true]) {
+    it.each(['missing role', 'truncated profiles'])(
+      role + ' ERR holds before storage for %s, agent=' + agent, async fault => {
+        const f = await errGateway(agent, role === 'DGI' ? 'object_not_assigned' : undefined)
+        const profiles = f.rows.ediel_actor_settings
+        const profile = profiles[role === 'DGI' ? 1 : 0]
+        if (fault === 'missing role') {
+          delete profile.actor_role
+        } else {
+          // A complete first page looks unique after checking the date window.
+          // The next row has a second active profile for the very same role.
+          while (profiles.length < ACTOR_PROFILE_LIMIT) profiles.push({
+            ...profile, id: ownerId(1000 + profiles.length), valid_to: '2000-01-01',
+          })
+          profiles.push({ ...profile, id: ownerId(1000 + profiles.length) })
+        }
+        await expect(f.submit()).rejects.toThrow(fault === 'missing role'
+          ? 'Ingen aktiv ediel_actor_settings'
+          : 'incomplete_tenant_ediel_actor_settings')
+        expect(f.finalizations).toEqual([])
+        expect(f.stored).toEqual([])
+        expect(f.rows.ediel_message_events).toEqual([])
+        expect(f.rows.ediel_outbox).toEqual([])
+      },
+    )
+  }
+}

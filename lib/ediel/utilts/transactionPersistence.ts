@@ -12,6 +12,8 @@ import type { EdielEnvironment } from '@/lib/ediel/types'
 import { createHash } from 'node:crypto'
 import { edifactInstantInDeclaredOffset, localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromComponents, parseEdifactTimezoneOffsetFromSegments } from './timezone'
 import { addNormalizedResolution, normalizeEdifactResolution } from './resolution'
+import { matchesE66Consumption, reviewE66Consumption } from './e66ReadingReview'
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { canonicalAbsoluteInstant, consumptionConflict, consumptionEqual, legacyUtiltsRetryComparison, validateUtiltsConsumptionContract, type UtiltsConsumptionContract } from './consumptionContract'
 
 export { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
@@ -302,6 +304,23 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
   })
   const wire = tokenizeEdifact(input.rawPayload)
   const physical = canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment=>segment.tag==='UNH')),wire.una,0)
+  // Both durable qualification paths use this adapter before the direct
+  // metering guard runs. Bind the calendar volume to its own physical IDE.
+  let review: ReturnType<typeof reviewE66Consumption> | undefined
+  input.contracts.forEach((contract, index) => {
+    const item = input.transactions[index]
+    if (input.messageCode !== 'E66' || item.disposition !== 'accepted' || contract.version !== 2 ||
+      contract.guideRevision !== UTILTS_25_A_5_SOURCE.guideRevision || !contract.observations.length) return
+    const { resolutionFormat } = contract.interpretation
+    if (resolutionFormat !== '801' && resolutionFormat !== '802' &&
+      !contract.observations.some(o => o.resolution === 'P1M' || o.resolution === 'P1Y')) return
+    review ??= reviewE66Consumption(wire)
+    const [volume] = contract.observations
+    if (!review.source || physical[index]?.transactionId !== contract.transactionId ||
+      item.transactionId !== contract.transactionId || item.periodStart !== volume.periodStart ||
+      item.periodEnd !== volume.periodEnd || !matchesE66Consumption(review, contract))
+      consumptionConflict('observation_interval_unresolved')
+  })
   return {
     p_company_id: input.companyId,
     p_environment: input.environment,

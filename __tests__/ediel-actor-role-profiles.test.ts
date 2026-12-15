@@ -3,7 +3,10 @@ import {beforeEach,describe,expect,it,vi} from 'vitest'
 const io=vi.hoisted(()=>({rows:[] as Record<string,unknown>[],filters:[] as [string,unknown][],identity:vi.fn()}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:()=>{const q:Record<string,unknown>={select:()=>q,order:()=>q,
  eq:(column:string,value:unknown)=>{io.filters.push([column,value]);return q},is:(column:string,value:unknown)=>{io.filters.push([column,value]);return q},
- limit:async()=>({data:io.rows.filter(row=>io.filters.every(([column,value])=>row[column]===value)),error:null})};return q}}}))
+ limit:async(cap:number)=>{
+  const rows=io.rows.filter(row=>io.filters.every(([column,value])=>row[column]===value))
+  return {data:rows.slice(0,cap),count:rows.length,error:null}
+ }};return q}}}))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity',async original=>({...await original<Record<string,unknown>>(),resolveCanonicalTenantEdielIdentity:io.identity}))
 import {getActiveEdielActorSettings} from '@/lib/ediel/config'
 import {resolveCanonicalActorContext} from '@/lib/ediel/core/actorRegistry'

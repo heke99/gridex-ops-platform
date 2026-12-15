@@ -1,7 +1,8 @@
 // A-SMTP-FROM (T 24.A r7 s. 16, 30-33): a reply or receipt is sent from the
 // mailbox the original was delivered to. Only an address that is a registered,
 // active Ediel mailbox of the same company (or the platform-shared mailbox) and
-// environment may be used; anything else falls back to the configured sender.
+// environment may be used. Ordinary traffic retains its configured fallback.
+// A bound response requires exactly one eligible registration.
 import { supabaseService } from '@/lib/supabase/service'
 
 export type SmtpFromMessage = {
@@ -48,6 +49,31 @@ export function restrictSmtpFromToAuthenticatedSender(decision: SmtpFromDecision
   const authenticated = normalized(authenticatedSender)
   if (decision.source === 'configured_default' || !authenticated || normalized(decision.from) === authenticated) return decision
   return { from: configuredFrom, source: 'configured_default' }
+}
+
+// Mirror gridex_ediel_transport.dsn_sending_mailbox_v1. Count registrations,
+// not distinct addresses: two active rows make the sending mailbox ambiguous.
+export async function resolveBoundAckSmtpFrom(
+  message: SmtpFromMessage,
+  original: string,
+  authenticatedSender?: string | null,
+): Promise<SmtpFromDecision> {
+  const scopeError = 'ediel_original_mailbox_smtp_custody_required'
+  if (!message.company_id || (message.environment !== 'test' && message.environment !== 'production')
+    || normalized(authenticatedSender) !== original) throw new Error(scopeError)
+  const { data, error } = await supabaseService.from('ediel_mailboxes')
+    .select('company_id,email_address,is_shared_platform_mailbox')
+    .eq('environment', message.environment)
+    .eq('is_active', true)
+    .ilike('email_address', original.replace(/([\\%_])/g, '\\$1'))
+    .limit(2)
+    .or(`company_id.eq.${message.company_id},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`)
+  const row = data?.[0]
+  if (error || data?.length !== 1 || !row || row.email_address?.toLowerCase() !== original
+    || !(row.company_id === message.company_id || (row.company_id === null && row.is_shared_platform_mailbox === true))) {
+    throw new Error(scopeError)
+  }
+  return { from: original, source: 'message_mailbox' }
 }
 
 export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredFrom: string, authenticatedSender?: string | null): Promise<SmtpFromDecision> {

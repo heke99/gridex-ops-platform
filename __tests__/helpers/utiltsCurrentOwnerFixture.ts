@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import { utiltsOwnerCompany } from './utiltsCanonicalOwnerIo'
 import {createUtiltsFinalValidationIo as legacyValidationIo,qualifyUtiltsFixtureSource as insertContext} from './utiltsFinalValidationFixture'
@@ -34,26 +35,31 @@ const fixtureRequestScopeKey = (companyId: unknown, environment: unknown) => JSO
 
 /** Declare the counterpart's original and the outbound E73 wire before any
  * receive decision. This models only the native sent-reference/period ports. */
-export function declareFixtureE66Request(message: EdielMessageRow, requestOverrides: Record<string,unknown> = {}, receivedReference = E73_FIXTURE_REFERENCE) {
+export function declareFixtureE66Request(message: EdielMessageRow, requestOverrides: Record<string,unknown> = {}, receivedReference = E73_FIXTURE_REFERENCE,
+ sentRole: 'DDQ' | 'DGI' = 'DDQ') {
  if (!message.company_id || !message.raw_payload || message.message_code!=='E66') return
  const raw = message.raw_payload
  if (!raw.includes("\nIDE+")) return
  message.raw_payload=raw.replace('\nIDE+', "\nRFF+ACW:"+receivedReference+"'\nIDE+")
    .replace(/UNT\+(\d+)\+/, (_,count)=>'UNT+'+(Number(count)+1)+'+')
+ // The monthly and quarter fixtures use different information suffixes in
+ // both environments. Never copy a receiving role or party into the request.
+ const series = message.application_reference?.endsWith('-S') ? 'S' : 'T'
+ const applicationReference = '23-'+sentRole+'-E66-'+series
  fixtureSentE73.set(fixtureRequestScopeKey(utiltsOwnerCompany,message.environment),{
    request:{id:E73_FIXTURE_REQUEST,company_id:utiltsOwnerCompany,request_scope:'billing_underlay',
      status:'sent',customer_id:'customer-a',site_id:'site-a',metering_point_id:'point-a',grid_owner_id:'owner-a',
      external_reference:E73_FIXTURE_REFERENCE,response_payload:{},...requestOverrides},
    raw: [
      "UNA:+.? '",
-     `UNB+UNOC:3+21660:ZZ+91100:ZZ+260630:2100+FIXTUREE73++23-DDQ-E66-${message.environment==='test'?'T':'S'}+++1${message.environment==='test'?'+1':''}'`,
+     `UNB+UNOC:3+21660:ZZ+91100:ZZ+260630:2100+FIXTUREE73++${applicationReference}++1${message.environment==='test'?'++1':''}'`,
      "UNH+1+UTILTS:D:02B:UN:E5SE5A'",
      `BGM+E73::260+${E73_FIXTURE_REFERENCE}+9+AB'`,
      "DTM+137:202606302100:203'","DTM+735:?+0100:406'","MKS+23+E02::260'",`RFF+TN:${E73_FIXTURE_REFERENCE}'`,
-     "NAD+MS+21660:SVK:260'","NAD+MR+91100:SVK:260'",`IDE+24+${E73_FIXTURE_REFERENCE}'`,
+     "NAD+MS+21660:SVK:260'","NAD+MR+91100:SVK:260'",`NAD+${sentRole}'`,`IDE+24+${E73_FIXTURE_REFERENCE}'`,
      "LOC+172+735999260731000007::9'","LOC+239+TES:SVK:260'","LIN+++8716867000030:::9'",
-     "DTM+324:202606302300202607312300:719'","DTM+597:202606302100:203'","STS+7++E73::260'",
-     "FTX+AAO+++Request missing E66'","FTX+ZZZ+++Consumption'","RFF+E66'","UNT+19+1'","UNZ+1+FIXTUREE73'",
+     "DTM+324:202606302300202607312300:719'",`STS+7++${sentRole==='DDQ'?'E88':'E23'}::260'`,
+     "FTX+AAO+++Request missing E66'","FTX+ZZZ+++Consumption'","RFF+E66'","CCI+++E12::260'","CAV+E17::260'","UNT+21+1'","UNZ+1+FIXTUREE73'",
    ].join(''),
    receivedReference,
    bounds:{requestedFrom:'2026-06-30T22:00:00.000Z',requestedUntil:'2026-07-31T22:00:00.000Z'},
@@ -71,10 +77,51 @@ export function declaredFixtureE73Rpc(name: string, args: Record<string,unknown>
    return Promise.resolve({data:requestMatches?[E73_FIXTURE_REQUEST]:[],error:null})
  }
  if (args.p_request_id!==E73_FIXTURE_REQUEST) throw Error('fixture_sent_e73_request_mismatch')
- return Promise.resolve({data:original.bounds,error:null})
+ const {segments,una}=tokenizeEdifact(original.raw)
+ const applicationReference=segmentComposite(segments[0],7,una)[0]
+ const [ms,mr,subordinate]=segments.filter(segment=>segment.tag==='NAD')
+ const role=segmentComposite(subordinate,1,una)[0]
+ if (role!==applicationReference.split('-')[1]) throw Error('fixture_sent_e73_role_mismatch')
+ return Promise.resolve({data:{...original.bounds,replyBinding:{
+   companyId:args.p_company_id,environment:args.p_environment,requestId:args.p_request_id,
+   sourceId:'11111111-1111-4111-8111-111111111111',sourceHash:hash(original.raw),
+   applicationReference,role,legalSender:segmentComposite(ms,2,una)[0],legalReceiver:segmentComposite(mr,2,una)[0],
+ }},error:null})
+}
+
+/** Read only the immutable fixture clone, independently of the object passed
+ * to persistence. The history port has no older rows in these scenarios. */
+export function declaredUtiltsOriginalQuery(companyId?: string) {
+ const filters=new Map<string,unknown>()
+ if (companyId) filters.set('company_id',companyId)
+ let columns=''
+ let excludedId:unknown
+ const query={
+  select(selection:string){columns=selection;return query},
+  eq(key:string,value:unknown){filters.set(key,value);return query},
+  neq(key:string,value:unknown){if(key!=='id')throw Error('fixture_history_filter');excludedId=value;return query},
+  async limit(){
+   const source=originals.get(String(excludedId))
+   if(columns!=='id,raw_payload'||!source||!filters.get('company_id')||!filters.get('environment')
+    ||filters.get('company_id')!==source.company_id||filters.get('environment')!==source.environment
+    ||filters.get('direction')!=='inbound'||filters.get('message_family')!=='UTILTS'||!filters.get('external_reference'))
+     throw Error('fixture_document_history_scope')
+   return {data:[],error:null}
+  },
+  async maybeSingle(){
+   if(columns!=='immutable_payload_hash'||!filters.get('id')||!filters.get('company_id')||!filters.get('environment')
+     ||filters.get('direction')!=='inbound'||filters.get('message_family')!=='UTILTS'||filters.get('message_code')!=='E66')
+     throw Error('fixture_original_hash_scope')
+   const source=originals.get(String(filters.get('id')))
+   const match=source?.raw_payload&&[...filters].every(([key,value])=>source[key as keyof EdielMessageRow]===value)
+   return {data:match?{immutable_payload_hash:hash(source.raw_payload!)}:null,error:null}
+  },
+ }
+ return query
 }
 
 export function declaredFixtureE73RequestQuery(table: string) {
+ if (table==='ediel_messages') return declaredUtiltsOriginalQuery()
  if (table!=='grid_owner_data_requests') return undefined
  const filters=new Map<string,unknown>()
  const query={

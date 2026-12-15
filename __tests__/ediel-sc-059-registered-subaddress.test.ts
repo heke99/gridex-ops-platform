@@ -49,10 +49,11 @@ function storage(table: string) {
   if (!(table in tables)) throw Error(`SC059 unprovided storage port:${table}`)
   const filters: Array<[string, unknown]> = []
   let payload: Row | undefined, update = false, bound = Infinity
-  let completed: { data: Row | Row[] | null; error: null } | undefined
+  let completed: { data: Row | Row[] | null; count: number; error: null } | undefined
   const execute = (single: boolean) => {
     if (completed) return completed
-    let selected = tables[table].filter(row => filters.every(([key, value]) => row[key] === value)).slice(0, bound)
+    const matches = tables[table].filter(row => filters.every(([key, value]) => row[key] === value))
+    let selected = matches.slice(0, bound)
     if (payload) {
       if (!(table in writeIds)) throw Error(`SC059 forbidden write:${table}`)
       if (update) {
@@ -65,7 +66,7 @@ function storage(table: string) {
       writes.push({ table, row: structuredClone(selected[0]) })
     }
     if (single && selected.length > 1) throw Error('SC059 ambiguous finite row')
-    completed = { data: single ? selected[0] ?? null : selected, error: null }
+    completed = { data: single ? selected[0] ?? null : selected, count: matches.length, error: null }
     return completed
   }
   const query = {

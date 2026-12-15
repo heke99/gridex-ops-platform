@@ -163,3 +163,31 @@ describe('ingående punkter (13 kap. 9 och 11 §§)', () => {
       p_share: '1', p_valid_from: '2027-02-01', p_valid_to: null, p_note: null } }])
   })
 })
+
+describe('R44.3 civil dates and Stockholm clock changes', () => {
+  const base = { meteringPointId: '735999000000000001', customerId: null, sharingStartDate: null,
+    notifiedAt: '2027-01-02T09:00', note: null }
+  const point = { caseId: '10203040-1111-4111-8111-102030405060', meteringPointId: base.meteringPointId,
+    pointType: 'uttag', share: '0.5', validFrom: '2027-01-01', validTo: null, note: null }
+  it.each(['2027-02-29', '2027-06-31', '2027-13-01'])('rejects invalid date %s at every boundary', date => {
+    expect(validateEnergySharingRegistration({ ...base, sharingStartDate: date })).toBe('energy_sharing_start_date_invalid')
+    expect(validateEnergySharingRegistration({ ...base, notifiedAt: date + 'T09:00:00Z' })).toBe('energy_sharing_notified_at_invalid')
+    expect(validateEnergySharingPoint({ ...point, validFrom: date })).toBe('energy_sharing_validity_invalid')
+    expect(validateEnergySharingPoint({ ...point, validTo: date })).toBe('energy_sharing_validity_invalid')
+  })
+  it('accepts a leap day and both explicitly zoned autumn instants', () => {
+    for (const zone of ['+02:00', '+01:00']) {
+      expect(validateEnergySharingRegistration({ ...base, notifiedAt: '2027-10-31T02:30:00' + zone, sharingStartDate: '2028-02-29' })).toBeNull()
+    }
+    expect(validateEnergySharingPoint({ ...point, validFrom: '2028-02-29', validTo: '2028-02-29' })).toBeNull()
+  })
+  it.each(['2027-03-28T02:30', '2027-10-31T02:30', '2027-02-29T10:00'])('stops %s before an RPC', async local => {
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    const form = new FormData()
+    form.set('metering_point_id', base.meteringPointId)
+    form.set('notified_at', local)
+    await expect(registerEnergySharingCaseAction(form)).rejects.toThrow('redirect:/admin/ediel/energy-sharing?error=energy_sharing_notified_at_invalid')
+    expect(io.rpcCalls).toEqual([])
+    expect(validateEnergySharingRegistration({ ...base, notifiedAt: local })).toBe('energy_sharing_notified_at_invalid')
+  })
+})

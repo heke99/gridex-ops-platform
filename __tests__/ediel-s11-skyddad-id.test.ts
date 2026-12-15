@@ -35,3 +35,19 @@ describe('skyddad identitet genom renderingen (G2-SKYDDAD-ID)', () => {
     expect(sql).toMatch(/platform_table_classification/)
   })
 })
+
+describe('F227 med datum som kundidentitet', () => {
+  it.each(['1900-02-29', '2026-02-30', '2026-04-31', '0000-01-01', '2026-13-01'])(
+    'avvisar %s utan att falla tillbaka på ordinarie personnummer', birth_date => {
+      expect(() => resolveSwedishProdatCustomerIdentity({
+        ...kund, protected_identity: { grid_owner_customer_id: null, birth_date },
+      })).toThrow('prodat_protected_identity_source_required')
+    },
+  )
+  it('godtar skottdagen år 2000 och prioriterar nätets identitet även vid ogiltigt reservdatum', () => {
+    const identity = (grid_owner_customer_id: string | null, birth_date: string) =>
+      resolveSwedishProdatCustomerIdentity({ ...kund, protected_identity: { grid_owner_customer_id, birth_date } })
+    expect(identity(null, '2000-02-29')).toMatchObject({ id: '20000229', qualifier: '1', agency: '260' })
+    expect(identity('19000229', '1900-02-29')).toMatchObject({ id: '19000229', qualifier: null, agency: '89' })
+  })
+})

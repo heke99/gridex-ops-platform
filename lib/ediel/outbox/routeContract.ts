@@ -1,6 +1,9 @@
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import {
   evaluateProductionTransportSecurity,
+  isBoundEdielAck,
+  matchesAckBusinessCode,
+  resolveQueuedEdielAckRoute,
   getEdielRouteRuntimeByCommunicationRouteId,
   type EdielRouteRuntimeRow,
 } from '@/lib/ediel/config'
@@ -102,8 +105,13 @@ async function loadCertificate(id: string): Promise<CertificateRow | null> {
 
 // Controlled route-profile configuration errors from the runtime lookup
 // (inactive/ambiguous profile); every other error keeps propagating.
-function routeProfileConfigErrorCode(error: unknown): string | null {
+function routeProfileConfigErrorCode(error: unknown, boundAck: boolean): string | null {
   const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : null
+  if (boundAck) {
+    if (code === 'PGRST116') return 'ediel_route_profile_ambiguous'
+    if (error instanceof Error && ['ediel_ack_route_profile_basis_required', 'ediel_ack_route_profile_required',
+      'ediel_ack_route_profile_scope_mismatch', 'ediel_original_mailbox_smtp_custody_required'].includes(error.message)) return error.message
+  }
   return code === 'ediel_route_profile_inactive' || code === 'ediel_route_profile_ambiguous' ? code : null
 }
 
@@ -114,11 +122,14 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
 
   const routeId = clean(message.communication_route_id)
   if (!routeId) return { ok: false, blocker: 'route_profile_missing', fingerprint: null, routeId: null, receiverEdielId: null, receiverSubaddress: null, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
+  const boundAck = isBoundEdielAck(message)
   let runtime: EdielRouteRuntimeRow | null
   try {
-    runtime = await getEdielRouteRuntimeByCommunicationRouteId(routeId, { companyId: message.company_id ?? null })
+    runtime = boundAck
+      ? (await resolveQueuedEdielAckRoute(message)).runtime
+      : await getEdielRouteRuntimeByCommunicationRouteId(routeId, { companyId: message.company_id ?? null })
   } catch (error) {
-    const blocker = routeProfileConfigErrorCode(error)
+    const blocker = routeProfileConfigErrorCode(error, boundAck)
     if (!blocker) throw error
     return { ok: false, blocker, fingerprint: null, routeId, receiverEdielId: null, receiverSubaddress: null, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
   }
@@ -144,7 +155,8 @@ export async function evaluateEdielRouteContract(message: EdielMessageRow): Prom
   if (clean(runtime.message_family) && !same(runtime.message_family, message.message_family)) {
     return { ok: false, blocker: 'route_message_family_mismatch', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
   }
-  if (clean(runtime.business_code) && !same(runtime.business_code, message.message_code)) {
+  if (clean(runtime.business_code) && !same(runtime.business_code, message.message_code)
+    && !(boundAck && matchesAckBusinessCode(message.message_family, message.message_code, runtime.business_code))) {
     return { ok: false, blocker: 'route_message_code_mismatch', fingerprint: null, routeId, receiverEdielId, receiverSubaddress, receiverEmail: null, certificateId: null, certificateFingerprint: null, checks: [] }
   }
 

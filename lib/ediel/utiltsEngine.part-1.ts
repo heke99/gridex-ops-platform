@@ -4,11 +4,12 @@ import type { EdielAckOutcome, EdielMessageRow } from '@/lib/ediel/types'
 import { parseInboundUtilts, type ParsedUtiltsMessage } from '@/lib/ediel/utilts'
 import { deriveUtiltsSubordinateRole } from '@/lib/ediel/utiltsSubordinateRole'
 import { validateCanonicalUtiltsProfile } from '@/lib/ediel/utilts/profiles'
+import { utiltsMissingQuantityHasOwnQuality } from '@/lib/ediel/utilts/quantityUnitScope'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 import {utiltsRuntimeProjectionSegments} from '@/lib/ediel/utilts/runtimeProjectionSegments'
 import {utiltsApplicationErrorText,locateUtiltsSourceOccurrence} from '@/lib/ediel/utilts/aperakSourceText'
 import {segmentComposite,segmentUntrimmedRaw,splitComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
-import {escapeEdifactData} from '@/lib/ediel/core/una'
+import {escapeEdifactData,parseUna} from '@/lib/ediel/core/una'
 import type {UtiltsRegelMatning} from '@/lib/ediel/utilts/registerKontroll'
 
 export const UTILTS_RUNTIME_ENGINE_VERSION = '2026-06-production-utilts-runtime-v5-object-first-reason-codes'
@@ -823,40 +824,6 @@ function groupHasMeterReadingQuantity(group: UtiltsTransactionGroup): boolean {
   return parseQuantitiesFromGroup(group).some((qty) => ['101', '203', '204'].includes(String(qty.qualifier ?? '').toUpperCase()))
 }
 
-
-function groupCciCharacteristicValues(group: UtiltsTransactionGroup, cciCode: string): string[] {
-  const normalizedCode = cciCode.toUpperCase()
-  const values: string[] = []
-
-  for (let index = 0; index < group.segments.length; index += 1) {
-    const segment = group.segments[index]
-    const upper = String(segment ?? '').toUpperCase()
-    if (!upper.startsWith('CCI+')) continue
-    if (!upper.includes(`+${normalizedCode}`) && !upper.includes(`:${normalizedCode}`)) continue
-
-    const next = group.segments[index + 1]
-    if (!next || !String(next).toUpperCase().startsWith('CAV+')) {
-      values.push('')
-      continue
-    }
-
-    const rawValue = String(next).replace(/^CAV\+/i, '').trim()
-    values.push(rawValue)
-  }
-
-  return values
-}
-
-function groupHasMultipleSettlementShareDimensions(group: UtiltsTransactionGroup): boolean {
-  // UTILTS E31 SCH is processable as one final profile-share dimension per
-  // transaction. Multiple Z01 characteristic blocks in the same transaction mean
-  // the share cannot be safely matched to one settlement basis / business object.
-  // That is a functional/processability fault and must go to UTILTS_ERR, while a
-  // single negative QTY+136 remains a guide/application APERAK error.
-  return groupCciCharacteristicValues(group, 'Z01').length > 1
-}
-
-
 const E66_METER_READING_QUALIFIERS = new Set(['101', '203', '204'])
 const E66_ENERGY_QUANTITY_QUALIFIERS = new Set(['136'])
 
@@ -868,8 +835,8 @@ function e66MeterReadingQuantities(group: UtiltsTransactionGroup): Array<{ quali
   return parseQuantitiesFromGroup(group).filter((qty) => E66_METER_READING_QUALIFIERS.has(quantityQualifier(qty.qualifier)))
 }
 
-function e66EnergyQuantities(group: UtiltsTransactionGroup): Array<{ qualifier: string | null; value: number | null; raw: string }> {
-  return parseQuantitiesFromGroup(group).filter((qty) => E66_ENERGY_QUANTITY_QUALIFIERS.has(quantityQualifier(qty.qualifier)))
+function e66EnergyQuantities(quantities: ReturnType<typeof parseQuantitiesFromGroup>) {
+  return quantities.filter((qty) => E66_ENERGY_QUANTITY_QUALIFIERS.has(quantityQualifier(qty.qualifier)))
 }
 
 function parseCavNumericValue(segment: string | null | undefined): number | null {
@@ -906,7 +873,7 @@ function groupHasMeterReadingEnergyMismatch(group: UtiltsTransactionGroup): bool
   const readings = e66MeterReadingQuantities(group)
     .map((qty) => qty.value)
     .filter((value): value is number => value !== null)
-  const energies = e66EnergyQuantities(group)
+  const energies = e66EnergyQuantities(parseQuantitiesFromGroup(group))
     .map((qty) => qty.value)
     .filter((value): value is number => value !== null)
 
@@ -1232,79 +1199,38 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
     }
   }
 
-  if (code === 'S03' || code === 'E31') {
+  // E31 uses the profile's own SG11 quantity check. The sign of field 516
+  // depends on the product, and SG7/507a and SG12/507b can coexist (U pp.36,57,61).
+  if (code === 'S03') {
     for (const [index, group] of splitTransactionGroups(utiltsRuntimeSegments(facts)).entries()) {
       const transactionReference = synthesizedTransactionIssueReference(group, facts.transactionId, index)
       const groupQuantities = parseQuantitiesFromGroup(group)
-      const label = code === 'E31' ? 'E31' : 'S03'
-
 
       if (groupQuantities.length === 0) {
         issues.push(buildIssue({
           severity: 'error',
           kind: 'application',
-          code: `UTILTS_${label}_MISSING_PROFILE_SHARE`,
+          code: 'UTILTS_S03_MISSING_PROFILE_SHARE',
           title: 'Andelstal saknas',
-          description: code === 'E31'
-            ? 'Slutligt andelstal/kvantitet saknas i UTILTS-E31-transaktionen.'
-            : 'Planerad periodisk kvantitet/andelstal saknas i UTILTS-S03-transaktionen.',
+          description: 'Planerad periodisk kvantitet/andelstal saknas i UTILTS-S03-transaktionen.',
           aperakErcCode: '41',
-          aperakFieldCode: code === 'E31' ? '511a' : '515',
+          aperakFieldCode: '515',
           aperakText: 'MANDATORY FIELD MISSING',
           referenceQualifier: 'ACW',
           referenceNumber: transactionReference,
           lineItemReference: transactionReference,
         }))
       }
-
-      if (code === 'E31') {
-        const negativeFinalShareQuantity = groupQuantities.find(
-          (quantity) => String(quantity.qualifier ?? '').toUpperCase() === '136' && quantity.value !== null && quantity.value < 0,
-        )
-
-        if (negativeFinalShareQuantity) {
-          issues.push(buildIssue({
-            severity: 'error',
-            kind: 'application',
-            code: 'UTILTS_E31_NEGATIVE_FINAL_PROFILE_SHARE',
-            title: 'Negativt slutligt andelstal',
-            description: `UTILTS-E31 SCH innehåller negativt slutligt andelstal (${negativeFinalShareQuantity.value}).`,
-            segment: negativeFinalShareQuantity.raw,
-            aperakErcCode: '41',
-            aperakFieldCode: '511a',
-            aperakText: `INCORRECT DATA ${negativeFinalShareQuantity.value}`,
-            referenceQualifier: 'ACW',
-            referenceNumber: transactionReference,
-            lineItemReference: transactionReference,
-          }))
-
-          if (mayCheckFunction(transactionReference) && groupHasMultipleSettlementShareDimensions(group)) {
-            issues.push(buildIssue({
-              severity: 'error',
-              kind: 'functional',
-              code: 'UTILTS_E31_MULTIPLE_SETTLEMENT_SHARE_DIMENSIONS',
-              title: 'E31 kan inte processas mot en entydig andelstalsdimension',
-              description: 'UTILTS-E31 SCH innehåller negativt slutligt andelstal i en transaktion med flera Z01-andelstalsdimensioner. Meddelandet är syntaktiskt/anvisningsmässigt läsbart men kan inte behandlas som ett entydigt slutligt andelstal.',
-              segment: negativeFinalShareQuantity.raw,
-              // E31-SCH with multiple Z01 settlement-share dimensions cannot be
-              // matched to one final share. The portal expects this functional
-              // rejection as reason E50, not the generic unknown-grid-area E49.
-              utiltsErrCode: 'E50',
-              referenceQualifier: 'TN',
-              referenceNumber: transactionReference,
-              lineItemReference: transactionReference,
-            }))
-          }
-        }
-      }
     }
   }
 
   if (code === 'E66') {
+    const una = parseUna(message?.raw_payload)
     for (const [index, group] of splitTransactionGroups(utiltsRuntimeSegments(facts)).entries()) {
       const transactionReference = synthesizedTransactionIssueReference(group, facts.transactionId, index)
       const groupQuantities = parseQuantitiesFromGroup(group)
       const hasMissingValueStatus = groupHasStatusCode(group, '46')
+      const observations = facts.utiltsObservedTransactions?.[index]?.observations ?? []
       const expectedCount = mayCheckFunction(transactionReference) ? expectedQuantityCountForGroup(group) : null
       const registrationTime = parseRegistrationDateTime(transactionDtmValue(group, 'DTM+597'))
       const resolution = parseDtmComposite(groupSegmentValue(group, 'DTM+354'))
@@ -1318,8 +1244,11 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
       if (mayCheckFunction(transactionReference) && groupRegistrationIsBeforeLatestMeterReadingDate(group)) {
         issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_REGISTRATION_BEFORE_LATEST_READING', title: 'Registreringstidpunkt tidigare än senaste mätarställning', description: 'Registreringstidpunkten är tidigare än datum för senaste mätarställning i E66-transaktionen.', utiltsErrCode: 'E50', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
       }
-      if (mayCheckFunction(transactionReference) && hasMissingValueStatus && groupQuantities.some((qty) => qty.value !== null)) {
-        issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_MISSING_STATUS_WITH_VALUE', title: 'Saknat värde har ändå QTY', description: 'Status 46 anger saknat värde, men transaktionen innehåller QTY-värde.', utiltsErrCode: 'E90', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
+      // U pp.59,95,97. STS+8+46 belongs to its own QTY in this SG8, even
+      // when another observation in the same IDE has a numeric value.
+      if (mayCheckFunction(transactionReference) && observations.some(observation =>
+        observation.quantities.some(qty => numberOrNull(qty.value) !== null && utiltsMissingQuantityHasOwnQuality(observation, qty, una)))) {
+        issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_MISSING_STATUS_WITH_VALUE', title: 'Saknat värde har ändå QTY', description: 'Status 46 anger saknat värde för en kvantitet som innehåller ett tal.', utiltsErrCode: 'E90', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
       }
       if (mayCheckFunction(transactionReference) && groupQuantities.some((qty) => qty.value !== null && qty.value < 0)) {
         issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_NEGATIVE_CONSUMPTION', title: 'Negativ förbrukning', description: 'E66 innehåller negativ förbrukning/mätvärde.', utiltsErrCode: 'E98', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
@@ -1328,14 +1257,16 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
         (resolution.value === '15' || resolution.value === '60') &&
         !groupHasMeterReadingQuantity(group)
 
+      // U pp.59–60,132. A maximum demand (42) is not an interval of energy.
+      const energyCount = isIntervalValueSeries && expectedCount !== null ? e66EnergyQuantities(groupQuantities).length : 0
       if (
         mayCheckFunction(transactionReference) && isIntervalValueSeries &&
         expectedCount !== null &&
-        groupQuantities.length > 0 &&
-        groupQuantities.length !== expectedCount &&
+        energyCount > 0 &&
+        energyCount !== expectedCount &&
         !hasMoreSpecificFunctionalIssueForReference({ issues, referenceNumber: transactionReference, ignoredCode: 'E87' })
       ) {
-        issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_OBSERVATION_COUNT_MISMATCH', title: 'Fel antal observationer', description: `Antal observationer (${groupQuantities.length}) matchar inte period/upplösning (${expectedCount}).`, utiltsErrCode: 'E87', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
+        issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_OBSERVATION_COUNT_MISMATCH', title: 'Fel antal observationer', description: `Antal energiobservationer (${energyCount}) matchar inte period/upplösning (${expectedCount}).`, utiltsErrCode: 'E87', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
       }
       if ((resolution.value === '15' || resolution.value === '60') && !registrationTime) {
         issues.push(buildIssue({ severity: 'error', kind: 'application', code: 'UTILTS_E66_MISSING_REGISTRATION_TIME', title: 'Registreringstidpunkt saknas', description: 'DTM+597 saknas för E66-transaktion med kvart-/timvärden.', aperakErcCode: '41', aperakFieldCode: '512', aperakText: 'MANDATORY FIELD MISSING', referenceQualifier: 'ACW', referenceNumber: transactionReference, lineItemReference: transactionReference }))

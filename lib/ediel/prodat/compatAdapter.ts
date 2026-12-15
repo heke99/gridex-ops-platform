@@ -1,4 +1,7 @@
-import {qualifyBilateralProdatSwitchPreparation,bilateralProdatSwitchPreparationQualified,type QualifiedBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
+import { bilateralSwitchMatches, switchPointIdentifier } from './bilateralSwitchScope'
+import { prodatMessageTypeToken } from './registry'
+import { switchLegalReceiver, switchGridArea } from './legalReceiver'
+import {qualifyBilateralProdatSwitchPreparation,type QualifiedBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
 import {rememberCustomerMasterdataDraft} from '@/lib/ediel/prodat/customerMasterdataDraft'
 import {canonicalProdatSubtypeAlias} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import {resolveProdatEndUserGroupRequirement} from '@/lib/ediel/prodat/prodatParentApplicability'
@@ -147,7 +150,7 @@ function extractDateFromDtm(segment: EdifactTokenizedSegment | null | undefined,
 }
 
 function inferMeterPointIdentifier(meteringPoint: MeteringPointRow): string {
-  return String(meteringPoint.ediel_reference || meteringPoint.meter_point_id || '').trim()
+  return switchPointIdentifier(meteringPoint, false)
 }
 
 
@@ -519,7 +522,10 @@ function renderProdatSegments(params: {
     dependentConditionFacts:{...(objectValue(savedPortalData?.dependentConditionFacts)??{}),endUserAddressObjects},
     ...(params.requestedMethodSource?{meteringMethod:params.requestedMethodSource.requestedMethod,balanceResponsibleId:params.brpSource?.brpEdielId??null,agreementStartDateTime:params.sourceStartDate,testCaseOverrides:{...(objectValue(savedPortalData?.testCaseOverrides)??{}),meteringMethod:undefined,balanceResponsibleId:undefined,agreementStartDateTime:undefined}}:{})}
   const customerName=customer.name
-  const gridAreaId=sourceContext.meteringPoint?.grid_area_code??sourceContext.site?.grid_area_code??null
+  const pointArea = sourceContext.meteringPoint?.grid_area_code
+  const gridAreaId = params.code === 'Z03'
+    ? switchGridArea(params.requestedMethodSource?.gridArea, pointArea)
+    : pointArea ?? sourceContext.site?.grid_area_code ?? null
   const startDate =
     portalPartyText(portalData, 'agreementStartDateTime') ??
     params.switchRequest.requested_start_date ??
@@ -527,20 +533,31 @@ function renderProdatSegments(params: {
 
   const switchSubtype=params.switchRequest as SupplierSwitchRequestRow&{prodat_variant?:string|null;prodat_reason?:string|null}
   const isH=params.code==='Z03'&&(switchSubtype.prodat_variant==='H'||switchSubtype.prodat_reason==='Z25')
-  const bilateralQualified=isH&&switchSubtype.prodat_variant==='H'&&switchSubtype.prodat_reason==='Z25'&&bilateralProdatSwitchPreparationQualified(params.bilateralPreparation,{companyId,actorUserId:params.actorUserId,environment:params.environment,switchId:params.switchRequest.id,pointId:params.meteringPoint.id,customerId:params.switchRequest.customer_id,siteId:params.site.id,contractId:params.switchRequest.customer_contract_id??params.switchRequest.contract_id??'',requestedStartDate:params.switchRequest.requested_start_date??'',senderEdielId:params.senderEdielId,receiverEdielId:params.receiverEdielId})
+  const bilateralQualified = isH && switchSubtype.prodat_variant === 'H' && switchSubtype.prodat_reason === 'Z25'
+    && bilateralSwitchMatches(params.bilateralPreparation, {
+      companyId, actorUserId: params.actorUserId, environment: params.environment, switchId: params.switchRequest.id,
+      pointId: params.meteringPoint.id, customerId: params.switchRequest.customer_id, siteId: params.site.id,
+      contractId: params.switchRequest.customer_contract_id ?? params.switchRequest.contract_id ?? '',
+      requestedStartDate: params.switchRequest.requested_start_date ?? '',
+    }, params.requestedMethodSource, params.selectedVersion)
   if(isH&&!bilateralQualified)throw Error('prodat_switch_current_bilateral_render_source_required')
   const rendered = renderProdat({
     code:params.code,mode:'production',actor:{senderEdielId:params.senderEdielId,receiverEdielId:params.receiverEdielId},
-    route:{applicationReference:params.applicationReference},version:{selectedVersion:params.selectedVersion,messageTypeToken:`PRODAT:D:97A:UN:${params.selectedVersion}`,acceptedVersions:[params.selectedVersion]},
+    route:{applicationReference:params.applicationReference},version:{selectedVersion:params.selectedVersion,messageTypeToken:prodatMessageTypeToken(params.selectedVersion),acceptedVersions:[params.selectedVersion]},
     portalSnapshot: portalData,
     context: {
       code: params.code,
       bgmReference: params.bgmReference,
-      transactionReference: params.transactionReference || params.bgmReference,
+      transactionReference: params.transactionReference,
       senderEdielId: params.senderEdielId,
       receiverEdielId: params.receiverEdielId,
       legalSenderId: params.legalSenderId,
-      legalReceiverId: params.requestedMethodSource?.legalReceiverId,
+      legalReceiverId: switchLegalReceiver({
+        companyId, code: params.code, environment: params.environment, signed: params.requestedMethodSource?.legalReceiverId,
+        transport: params.receiverEdielId, owner: params.gridOwner, switchOwner: params.switchRequest.grid_owner_id,
+        siteOwner: params.site.grid_owner_id, pointOwner: params.meteringPoint.grid_owner_id,
+        storedSiteOwner: sourceContext.site?.grid_owner_id, storedPointOwner: sourceContext.meteringPoint?.grid_owner_id,
+      }),
       customerName,
       customerId: portalPartyText(portalData, 'customerId'),
       customerIdCodeListQualifier: portalPartyText(portalData, 'customerIdCodeListQualifier'),
@@ -647,13 +664,14 @@ function buildProdatSwitchOutboundDraft(
       const basis=await readContractRequestedMethodSource({companyId:sourceCompanyId,contractId,actorUserId:input.actorUserId,environment})
       if(basis.status==='held')throw new Error(`prodat_new_agreement_requested_method_held:${basis.missing.join(',')}`)
       assertContractRequestedMethodSelection(basis,{companyId:sourceCompanyId,contractId,customerId:input.switchRequest.customer_id,siteId:sourceContext.site.id,meteringPointId:sourceContext.meteringPoint.id,environment})
+      switchGridArea(basis.gridArea, input.meteringPoint.grid_area_code)
       requestedMethodSource=basis
       sourceStartDate=input.switchRequest.requested_start_date
       const at=sourceStartAt
       if(!sourceStartDate||!at)throw new Error('prodat_new_agreement_source_start_required')
       const brp=await prepareQualifiedBrpSource({companyId:sourceCompanyId,contractId,actorUserId:input.actorUserId,environment,customerId:input.switchRequest.customer_id,siteId:sourceContext.site.id,meteringPointId:sourceContext.meteringPoint.id,at,supplyPeriodId:null})
       if(brp.status==='held')throw new Error(`prodat_new_agreement_brp_held:${brp.missing.join(',')}`)
-      if(brp.pointId!==basis.pointId||brp.identityAgency!==basis.identityAgency||brp.legalActorId!==basis.legalActorId||brp.legalSenderId!==basis.legalSenderId||brp.legalReceiverId!==basis.legalReceiverId)throw new Error('prodat_new_agreement_brp_source_scope_mismatch')
+      if(brp.pointId!==basis.pointId||brp.identityAgency!==basis.identityAgency||brp.legalActorId!==basis.legalActorId||brp.legalSenderId!==basis.legalSenderId||brp.legalReceiverId!==basis.legalReceiverId||brp.gridArea!==basis.gridArea)throw new Error('prodat_new_agreement_brp_source_scope_mismatch')
       brpSource=brp
     }
 
@@ -730,7 +748,7 @@ function buildProdatSwitchOutboundDraft(
       receiverSubAddress,
       applicationReference,
       testFlag,
-      messageTypeToken: `PRODAT:D:${canonicalProfile.edifactDirectory.slice(1)}:UN:${canonicalProfile.associationAssignedCode}`,
+      messageTypeToken: prodatMessageTypeToken(messageVersion),
       segments: prodatRendered.segments,
       companyId: input.switchRequest.company_id,
       customerMasterdataProjection:sourceContext.customerMasterdata??undefined,

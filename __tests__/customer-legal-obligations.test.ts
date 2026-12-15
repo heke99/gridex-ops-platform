@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   contractEndNoticeStatus, contractEndNoticeWindow, dynamicPriceConsentGap, earliestTermsChangeDate, estateRecipient,
-  finalInvoiceDueDate, finalInvoiceStatus, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment, reducedPreliminaryKwh,
+  finalInvoiceDueDate, finalInvoiceStatus, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment, preliminarySettlementReview,
   rescissionMayProceed, socialServicesNoticeGaps, termsChangeNoticeGaps, withdrawalCompensationOre, withdrawalReceipt,
 } from '@/lib/customer-legal/obligations'
 
@@ -56,10 +56,11 @@ describe('G2-FAKTURAINFO', () => {
 })
 
 describe('G2-PRELFAKT-8M', () => {
-  it('högst 8 månader, sedan 15 % lägre', () => {
+  it('bevakningssignal i nionde månaden kräver separat avtalsprövning', () => {
     expect(preliminaryBillingAdjustment('2027-01-01', '2027-08-01')).toEqual({ consecutiveMonths: 8, reductionPercent: 0, exceeded: false })
     expect(preliminaryBillingAdjustment('2027-01-01', '2027-09-01')).toEqual({ consecutiveMonths: 9, reductionPercent: 15, exceeded: true })
-    expect(reducedPreliminaryKwh(1000, 15)).toBe(850)
+    expect(preliminarySettlementReview({ applicable: false, lastMeasuredInvoiceOn: '2027-01-01', reconciledOn: '2027-10-01',
+      periodsPriced: true, directionVerified: true, finalOre: 1000, preliminaryOre: 500 })).toEqual({ status: 'not_applicable', post: false })
   })
 })
 
@@ -94,7 +95,7 @@ describe('G2-HAVNING-SOCIALNAMND', () => {
   it('konsument kräver samtidig underrättelse före avbrott', () => {
     expect(socialServicesNoticeGaps({ consumer: true, notice: null })).toEqual(['socialnamnd_ej_underrattad'])
     expect(socialServicesNoticeGaps({ consumer: true, notice: { ...notice, notifiedOn: '2027-02-03' } })).toEqual(['underrattelse_ej_samtidig'])
-    expect(rescissionMayProceed({ consumer: true, notice })).toBe(true)
+    expect(rescissionMayProceed({ consumer: true, notice })).toBe(false)
     expect(rescissionMayProceed({ consumer: true, notice: { ...notice, protectedCustomer: true } })).toBe(false)
     expect(rescissionMayProceed({ consumer: true, notice: { ...notice, chosenMeasure: 'betalningsplan' } })).toBe(false)
     expect(rescissionMayProceed({ consumer: false, notice: null })).toBe(true)
@@ -109,4 +110,15 @@ describe('G2-DODSBO-KONKURS', () => {
     expect(estateRecipient({ kind: 'konkursbo', representativeRole: 'konkursforvaltare', representativeVerified: true, contractDecision: null }).nextAction).toBe('begar_besked_om_avtalet')
     expect(estateRecipient({ kind: 'dodsbo', representativeRole: 'dodsbodelagare', representativeVerified: true, contractDecision: 'overtas' }).mayCreateContractForSurvivor).toBe(true)
   })
+})
+
+it('A10 rejects future years and expired disclosures after the July boundary', () => {
+  const input = { dynamicPrice: false, intervalCosts: [], consumptionKwh: 10, sameMonthLastYearKwh: null,
+    energyMix: [{ source: 'vind', percent: 100 }], energyMixYear: 2025, invoiceYear: 2027, history: [] }
+  expect(invoiceInformation({ ...input, invoiceOn: '2027-06-30' }).sections.energyMix).toBe(true)
+  expect(invoiceInformation({ ...input, invoiceOn: '2027-07-02' }).sections.energyMix).toBe(false)
+  expect(invoiceInformation({ ...input, invoiceOn: '2027-07-02', energyMixYear: 2026 }).sections.energyMix).toBe(true)
+  expect(invoiceInformation({ ...input, energyMixYear: 2028 }).sections.energyMix).toBe(false)
+  expect(invoiceInformation({ ...input, invoiceOn: '2026-06-30' }).sections.energyMix).toBe(false)
+  expect(invoiceInformation(input).sections.energyMix).toBe(false)
 })

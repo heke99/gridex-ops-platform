@@ -1,3 +1,4 @@
+import { prodatLegalReceiver, validProdatGridArea } from './legalReceiver'
 import {validateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
 import {projectDeathStatus} from './prodatDeathStatus'
 import {validateProdatDeathStatus} from '@/lib/ediel/rulebook/prodatDeathStatusPolicy'
@@ -22,13 +23,14 @@ import { prodatObjectIdentityAgency, type ProdatMeterRegisterInput } from '@/lib
 import type { ProdatDependentConditionFacts } from '@/lib/ediel/prodat/prodatDependentConditionEngine'
 import { buildProdatDateSegments, resolveProdatDateInputs } from '@/lib/ediel/prodat/render/dateSegments'
 import { isProdatFieldInInapplicableParent } from '@/lib/ediel/prodat/prodatParentApplicability'
-import { prodatPartySegment, prodatInvoiceeNadSegment, prodatCustomerNadSegment, prodatInstallationNadSegment } from '@/lib/ediel/prodat/render/segments'
+import { outboundBirthDate, prodatBalanceResponsibleSegment, prodatPartySegment, prodatInvoiceeNadSegment, prodatCustomerNadSegment, prodatInstallationNadSegment } from '@/lib/ediel/prodat/render/segments'
+import { resolveProdatSourceSubtypeRequirement } from './prodatSubtypeRequirement'
 import { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { renderProdatDocumentHeader } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { serializeEdifact, escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { canonicalAckRequirementsForFamilyCode } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { generateEdielInterchangeReference, generateEdielTransactionReference } from '@/lib/ediel/core/referenceGenerator'
-import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
+import { validateRouteDeclaredApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import { validateProdat } from '@/lib/ediel/prodat/validateProdat'
 import { isSupportedProdatBusinessCode, type SupportedProdatBusinessCode } from '@/lib/ediel/prodat/prodatFieldRules'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
@@ -82,17 +84,56 @@ export type BuiltProdatMessage = {
   businessCode: SupportedProdatBusinessCode
   applicationReference: string
   interchangeReference: string
+  balancePartyEvidence: 'missing' | 'present' | 'not_applicable'
   dateEventReadiness: 'unqualified' | 'not_applicable'
   reportingReadiness: 'unqualified' | 'not_applicable'
   registerEvidence: ProdatRegisterEvidence
   validation: ReturnType<typeof validateProdat>
 }
 
-function referenceSegments(references: BuildProdatMessageInput['references']): string[] {
-  return Object.entries(references ?? {}).flatMap(([qualifier, value]) => {
-    const clean = String(value ?? '').trim()
-    return clean && !['messageReference','documentReference','transactionReference'].includes(qualifier) ? [`RFF+${escapeEdifactValue(qualifier)}:${escapeEdifactValue(clean)}`] : []
-  })
+// P26/P27 F315 belongs to the legal sender in SG4/SG6, before NAD+DO.
+function senderReference(input: BuildProdatMessageInput, code: string): string[] {
+  const values = input.references ?? {}
+  if (Object.keys(values).some(key => key !== 'XA' && key.trim().toUpperCase() === 'XA')
+    || input.objects?.some(object => Object.keys(object.references ?? {}).some(key => key.trim().toUpperCase() === 'XA'))) {
+    throw new Error('RFF+XA ska anges en gång på meddelandenivå.')
+  }
+  const value = values.XA?.trim()
+  if (!value) return []
+  if (code !== 'Z03' || value.length > 35 || /[\u0000-\u001f\u007f-\u009f]/.test(value)) {
+    throw new Error('RFF+XA kräver Z03 och högst 35 tecken på en rad.')
+  }
+  return [`RFF+XA:${escapeEdifactValue(value)}`]
+}
+
+// P26/P27 SG16 C506/1154. Check decoded values before escaping so a
+// release character never changes the length of the business reference.
+function lineReferenceSegment(qualifier: string, value: string): string {
+  const size = Array.from(value).length
+  const max = qualifier === 'Z07' ? 25 : 35
+  if (size > max || /[\u0000-\u001f\u007f-\u009f]/.test(value)) {
+    throw new Error('PRODAT RFF har ogiltig längd eller otillåtna styrtecken.')
+  }
+  if (qualifier === 'Z05' && !validProdatGridArea(value)) {
+    throw new Error('RFF+Z05 kräver ett nätområdes-ID på tre tecken.')
+  }
+  return `RFF+${escapeEdifactValue(qualifier)}:${escapeEdifactValue(value)}`
+}
+
+function referenceSegments(references: BuildProdatMessageInput['references'], gridArea?: string | null): string[] {
+  const segments = gridArea ? [lineReferenceSegment('Z05', gridArea)] : []
+  for (const [qualifier, value] of Object.entries(references ?? {})) {
+    if (['XA', 'messageReference', 'documentReference', 'transactionReference'].includes(qualifier)
+      || value == null || value === '') continue
+    // Readers normalize qualifiers. Reject aliases before they can supply a
+    // second LI or bypass the qualifier-specific length and area checks.
+    if (!qualifier || qualifier !== qualifier.trim().toUpperCase() || value !== value.trim()) {
+      throw new Error('PRODAT RFF kräver entydig kvalificerare och oförändrat värde.')
+    }
+    if (qualifier === 'Z05' && gridArea) throw new Error('RFF+Z05 har två källor på samma objekt.')
+    segments.push(lineReferenceSegment(qualifier, value))
+  }
+  return segments
 }
 
 function codedAttributeSegments(attributes: BuildProdatMessageInput['codedAttributes'], businessCode: string): string[] {
@@ -124,26 +165,45 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     input.references?.transactionReference ??
     generateEdielTransactionReference(businessCode)
   const interchangeReference = generateEdielInterchangeReference('UNB')
-  const applicationReference =
-    input.applicationReference ??
-    resolveApplicationReference({
-      companyRole: input.role,
-      actorRole: input.role === 'energy_service_company' ? 'DGI' : 'DDQ',
-      messageFamily: 'PRODAT',
-      businessCode,
-      transactionSubtype: input.transactionSubtype ?? null,
-      environment: input.environment,
-      sender: input.sender.edielId,
-      receiver: input.receiver.edielId,
-    })
+  if (input.dependentConditionFacts?.market === 'gas') {
+    throw new Error('PRODAT för gas får inte byggas med elprofil.')
+  }
+  const reference = validateRouteDeclaredApplicationReference({
+    companyRole: input.role,
+    actorRole: input.role === 'energy_service_company' ? 'DGI' : 'DDQ',
+    messageFamily: 'PRODAT',
+    businessCode,
+    transactionSubtype: input.transactionSubtype ?? null,
+    environment: input.environment,
+    sender: input.sender.edielId,
+    receiver: input.receiver.edielId,
+    routeProfile: { applicationReference: input.applicationReference },
+  })
+  if (!reference.ok) throw new Error(reference.reason ?? 'Felaktig Application Reference')
+  const applicationReference = reference.policyApplicationReference
+  const senderReferences = senderReference(input, businessCode)
 
-  const dates = buildProdatDateSegments(businessCode, input.transactionSubtype, resolveProdatDateInputs(businessCode, input.transactionSubtype, input.dates ?? {}))
+  const headerDates = resolveProdatDateInputs(businessCode, input.transactionSubtype, input.dates ?? {})
+  const dates = buildProdatDateSegments(businessCode, input.transactionSubtype, { ...headerDates, birthDate: null })
   const codeIndex = PRODAT_26A_MESSAGE_CODES.findIndex(code => code === businessCode)
   const endUserAllowed = codeIndex >= 0 && PRODAT_26A_FIELD_MATRIX.find(row => row.fieldNumber === 'END_USER_GROUP')?.requirements[codeIndex] !== '-'
     && (['Z06', 'Z09', 'Z14'].includes(businessCode) || !isProdatFieldInInapplicableParent({ messageCode: businessCode, subtype: input.transactionSubtype, fieldNumber: 'END_USER_GROUP' }))
 
+  const fields = canonicalProdat26AFieldRules(businessCode, { at: input.referenceDate })
+  const balanceField = fields.find(row => row.fieldNumber === '262')
+  const lineFields = PRODAT_26A_FIELD_MATRIX.filter(row => row.referenceScope === 'line')
+  // F308 belongs to SG16 on one object. No header fallback across agreements.
+  if (input.objects && Object.entries(input.references ?? {}).some(([key, value]) =>
+    key.trim().toUpperCase() === 'VC' && value != null && value !== '')) {
+    throw new Error('F308 ska anges på respektive objekt.')
+  }
+  let balancePartyEvidence: BuiltProdatMessage['balancePartyEvidence'] = 'not_applicable'
   const objects = input.objects ?? [input]
   if (!objects.length) throw new Error('prodat_register_objects_empty')
+  // The generic test renderer also serves isolated segment fixtures. Never
+  // accept a partially populated set of balance parties or qualify a draft.
+  const isolatedDraft = input.environment === 'test' && input.brp === undefined
+    && objects.every(object => object.brp === undefined)
   let nextLineSequence = 1
   const identities = new Set<string>()
   const objectSegments = objects.flatMap(object => {
@@ -157,18 +217,43 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     if(!object.codedAttributes?.Z17)attributes.push(...projectDeathStatus({code:businessCode,reason:object.codedAttributes?.Z13,installation:{id:id??'',agency},selection:input.dependentConditionFacts?.deathStatus}))
     const objectSubtype = ['Z06', 'Z09', 'Z14'].includes(businessCode)
       ? prodatEndUserWireSubtype(businessCode, prodatRegisterTokens(attributes), parseUna(null)) : input.transactionSubtype
+    const references = referenceSegments(object.references, object.meteringPoint?.gridArea)
+    const referenceSubtype = businessCode === 'Z04'
+      ? prodatEndUserWireSubtype(businessCode, prodatRegisterTokens(attributes), parseUna(null)) ?? objectSubtype
+      : objectSubtype
+    for (const { fieldNumber, segmentPath } of lineFields) {
+      const qualifier = segmentPath.slice('RFF+'.length)
+      if (!object.references?.[qualifier] && !(qualifier === 'Z05' && object.meteringPoint?.gridArea)) continue
+      const field = fields.find(row => row.fieldNumber === fieldNumber)
+      const subtypeRule = resolveProdatSourceSubtypeRequirement({
+        messageCode: businessCode, fieldNumber, subtype: referenceSubtype, market: 'electricity',
+      })
+      // Only electricity can reach this renderer. F240 and F320 are gas-only.
+      if (!field || field.requirement === 'forbidden' || subtypeRule === 'forbidden' || fieldNumber === '240' || fieldNumber === '320') {
+        throw new Error(`PRODAT ${businessCode}: F${fieldNumber} är inte tillåtet i denna profil.`)
+      }
+    }
     const objectEndUserAllowed = endUserAllowed && !isProdatFieldInInapplicableParent({
       messageCode:businessCode,subtype:objectSubtype,fieldNumber:'END_USER_GROUP',
     })
     const dateSubtype = ['Z14','Z09'].includes(businessCode) ? objectSubtype : input.transactionSubtype
     const objectDateInputs = resolveProdatDateInputs(businessCode,dateSubtype,object.dates ?? {})
+    objectDateInputs.birthDate = outboundBirthDate(input.environment, businessCode, objectSubtype, objectDateInputs.birthDate)
     const objectDates = buildProdatDateSegments(businessCode,dateSubtype,objectDateInputs)
+    const balanceAllowed = balanceField && balanceField.requirement !== 'forbidden'
+      && !isProdatFieldInInapplicableParent({ messageCode: businessCode, subtype: objectSubtype, fieldNumber: '262' })
+    const balanceId = object.brp?.edielId?.trim()
+    if (balanceAllowed && balanceId) balancePartyEvidence = 'present'
+    if (balanceAllowed && balanceField.requirement === 'required' && !balanceId) {
+      if (!isolatedDraft) throw new Error('Obligatoriskt fält 262 (balance_responsible) saknas för objektet.')
+      balancePartyEvidence = 'missing'
+    }
+    if (balanceAllowed && balanceId && balanceId.length > 35) throw new Error('prodat_balance_responsible_invalid')
     const rows = [
       id ? `LIN+1++${escapeEdifactValue(id)}:::${agency}` : 'LIN+1',
       ...objectDates.line,
       ...attributes,
-      object.meteringPoint?.gridArea ? `RFF+Z05:${escapeEdifactValue(object.meteringPoint.gridArea)}` : null,
-      ...referenceSegments(object.references),
+      ...references,
       objectEndUserAllowed && customerId ? prodatCustomerNadSegment({
         customerId,customerIdCodeListQualifier:object.customer?.identityQualifier,idAgency:object.customer?.idAgency,
         customerName:object.customer?.name ?? '',nameLines:object.customer?.nameLines,country:object.customer?.country,
@@ -179,6 +264,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
       ((['Z01', 'Z03', 'Z08'].includes(businessCode)) || (businessCode === 'Z14' && objectSubtype !== 'N')) && object.installation
         ? prodatInstallationNadSegment({meterPointId:id ?? '',...object.installation,
           ...(['Z01', 'Z03', 'Z08'].includes(businessCode) ? {idAgency:object.installation.idAgency ?? agency} : {})}) : null,
+      balanceAllowed && balanceId ? prodatBalanceResponsibleSegment(balanceId) : null,
     ].filter((segment): segment is string => segment !== null)
     const expanded = renderProdatRegisterObject({code:businessCode,segments:rows,registers:object.registers,firstLineSequence:nextLineSequence})
     nextLineSequence = expanded.nextLineSequence
@@ -188,7 +274,8 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     renderProdatDocumentHeader({ code: businessCode, documentId: documentReference, acknowledgement: input.requestAck === false ? 'NA' : 'AB' }),
     ...dates.header,
     prodatPartySegment('FR', requireLegalSender(input), input.legalSenderCountry ?? 'SE'),
-    prodatPartySegment('DO', input.legalReceiverId ?? input.receiver.edielId, input.legalReceiverCountry ?? 'SE'),
+    ...senderReferences,
+    prodatPartySegment('DO', prodatLegalReceiver(businessCode, input.legalReceiverId, input.environment === 'test' ? input.receiver.edielId : undefined), input.legalReceiverCountry ?? 'SE'),
     ...objectSegments,
   ]
 
@@ -248,6 +335,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
 
   return {
     rawEdifact,
+    balancePartyEvidence,
     reportingReadiness:['Z13','Z14'].includes(businessCode)?'unqualified':'not_applicable',
     dateEventReadiness:['Z06','Z09','Z10'].includes(businessCode)?'unqualified':'not_applicable',
     registerEvidence:createProdatRegisterEvidence({code:businessCode,rawSegments:addressWire.segments.map(s=>s.raw),una:addressWire.una,facts:input.dependentConditionFacts}),

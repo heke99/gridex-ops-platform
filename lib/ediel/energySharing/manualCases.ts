@@ -1,3 +1,6 @@
+import { stockholmLocalToUtc, strictIsoDate } from '@/lib/time/stockholm'
+import { instant } from '@/lib/ediel/rules/tid'
+
 // V2-ED-DDQ (manuell del): register och ärendetyp för energidelning som elhandlare.
 // Livscykeln speglar gridex_energy_sharing_transition_v1 (databasen är auktoritativ).
 // Rutinen är manuell: automatiskt avdrag och DGI är fortsatt spärrade i
@@ -48,12 +51,36 @@ export type EnergySharingRegistration = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
+
+export function stockholmFormTimeToUtc(value: string | null): string {
+  const match = LOCAL.exec(value ?? '')
+  if (!match) return ''
+  const [year, month, day, hour, minute] = match.slice(1).map(Number)
+  try {
+    return stockholmLocalToUtc({ year, month, day, hour, minute }).toISOString()
+  } catch {
+    // Includes the nonexistent and ambiguous clock hours in Stockholm.
+    return ''
+  }
+}
+
+function validDate(value: string): boolean {
+  try { return strictIsoDate(value) === value } catch { return false }
+}
+
+function validNotification(value: string): boolean {
+  if (LOCAL.test(value)) return Boolean(stockholmFormTimeToUtc(value))
+  if (typeof value !== 'string') return false
+  try { instant(value); return true } catch { return false }
+}
+
 /** Validerar en registrering innan den skickas till databasen. Returnerar felkod eller null. */
 export function validateEnergySharingRegistration(input: EnergySharingRegistration): string | null {
   if (!/^[0-9]{18}$/.test(input.meteringPointId)) return 'energy_sharing_metering_point_invalid'
   if (input.customerId !== null && !UUID.test(input.customerId)) return 'energy_sharing_customer_invalid'
-  if (!/^\d{4}-\d{2}-\d{2}/.test(input.notifiedAt) || Number.isNaN(Date.parse(input.notifiedAt))) return 'energy_sharing_notified_at_invalid'
-  if (input.sharingStartDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(input.sharingStartDate)) return 'energy_sharing_start_date_invalid'
+  if (!validNotification(input.notifiedAt)) return 'energy_sharing_notified_at_invalid'
+  if (input.sharingStartDate !== null && !validDate(input.sharingStartDate)) return 'energy_sharing_start_date_invalid'
   if ((input.note ?? '').length > 1000) return 'energy_sharing_note_too_long'
   return null
 }
@@ -79,7 +106,6 @@ export type EnergySharingPointInput = {
   note: string | null
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/
 const SHARE = /^(0(\.\d{1,6})?|1(\.0{1,6})?)$/
 
 /** Validerar en ingående punkt innan den skickas till databasen. Returnerar felkod eller null. */
@@ -88,8 +114,8 @@ export function validateEnergySharingPoint(input: EnergySharingPointInput): stri
   if (!/^[0-9]{18}$/.test(input.meteringPointId)) return 'energy_sharing_metering_point_invalid'
   if (!(ENERGY_SHARING_POINT_TYPES as readonly string[]).includes(input.pointType)) return 'energy_sharing_point_type_invalid'
   if (!SHARE.test(input.share) || Number(input.share) <= 0) return 'energy_sharing_share_invalid'
-  if (!DATE.test(input.validFrom)) return 'energy_sharing_validity_invalid'
-  if (input.validTo !== null && (!DATE.test(input.validTo) || input.validTo < input.validFrom)) return 'energy_sharing_validity_invalid'
+  if (!validDate(input.validFrom)) return 'energy_sharing_validity_invalid'
+  if (input.validTo !== null && (!validDate(input.validTo) || input.validTo < input.validFrom)) return 'energy_sharing_validity_invalid'
   if ((input.note ?? '').length > 1000) return 'energy_sharing_note_too_long'
   return null
 }

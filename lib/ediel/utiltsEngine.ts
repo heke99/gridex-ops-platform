@@ -10,14 +10,14 @@ import { canonicalAdmissionDate, resolveCanonicalMessagePolicy, resolveEdielMess
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { segmentComposite,segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { utiltsQuantityUnitGuideIssues } from '@/lib/ediel/utilts/quantityUnitScope'
-import {utiltsDecimalGuideIssues,utiltsPrecisionFunctionalIssues} from '@/lib/ediel/utilts/quantityPrecision'
+import {MISSING_PEAK_REVIEW,missingPeakReviews,utiltsDecimalGuideIssues,utiltsPrecisionFunctionalIssues} from '@/lib/ediel/utilts/quantityPrecision'
 import {takeQualifiedUtiltsRuntimeOwner} from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import {evidenceHash, isEvidenceRecord, isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuide'
 import { utiltsObservationOrderGuideIssues } from '@/lib/ediel/utilts/observationOrderGuide'
 import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
-import { utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
+import { s05UnitProduct, utiltsRegelKoder, utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { utiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtalCache'
 import { utiltsKvittensPerOriginal } from '@/lib/ediel/utilts/kvittensPerOriginal'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
@@ -30,7 +30,6 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { resolveUtiltsProcessabilityPolicy } from '@/lib/ediel/rulebook/utilts25A4'
 import {
   addNormalizedResolution,
-  expectedObservationCountForResolution,
   normalizeEdifactResolution,
   resolutionFormatNeedsLegacyCountCorrection,
 } from '@/lib/ediel/utilts/resolution'
@@ -38,6 +37,7 @@ import {
   localEdifactDateTimeToUtc,
   parseEdifactTimezoneOffsetFromSegments,
 } from '@/lib/ediel/utilts/timezone'
+import { expectedUtiltsIntervals } from '@/lib/ediel/utilts/profiles'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 import {
   decideUtiltsRuntimeAckPlan,
@@ -151,6 +151,31 @@ function rebuildValidation(issues: UtiltsValidationIssue[]): UtiltsRuntimeValida
   }
 }
 
+function holdMissingPeaks(result: UtiltsRuntimeResult, reviews: ReadonlyMap<number,string>): UtiltsRuntimeResult {
+  if (!reviews.size || !result.validation.syntaxOk) return result
+  const issues = [...result.validation.issues]
+  let changed = false
+  const transactionDispositions = result.transactionDispositions.map((item, index) => {
+    if (item.disposition !== 'accepted' || reviews.get(index) !== item.transactionId) return item
+    changed = true
+    if (!issues.some(issue => issue.code === MISSING_PEAK_REVIEW && issue.referenceNumber === item.transactionId)) {
+      issues.push({ severity: 'warning', kind: 'application', code: MISSING_PEAK_REVIEW,
+        title: 'Saknad maxeffekt', description: 'Kvaliteten för saknad maxeffekt måste granskas.',
+        referenceNumber: item.transactionId, lineItemReference: item.transactionId })
+    }
+    return { ...item, disposition: 'internal_review' as const, responseType: 'none' as const,
+      issueCodes: [...item.issueCodes, MISSING_PEAK_REVIEW] }
+  })
+  if (!changed) return result
+  const noPositive = !transactionDispositions.some(item => item.responseType === 'positive_aperak')
+  return { ...result, transactionDispositions,
+    validation: { ...result.validation, ok: false, issues,
+      classification: result.validation.classification === 'accepted' ? 'internal_review' : result.validation.classification },
+    ackPlan: noPositive && result.ackPlan.aperakOutcome === 'positive'
+      ? { ...result.ackPlan, shouldSendAperak: false, aperakOutcome: null, reason: 'Saknad maxeffekt kräver granskning.' }
+      : result.ackPlan }
+}
+
 export function rebuildUtiltsRuntimeResult(input: {
   message: EdielMessageRow
   result: UtiltsRuntimeResult
@@ -174,7 +199,14 @@ export function rebuildUtiltsRuntimeResult(input: {
   if (validation.syntaxOk && input.result.ackPlan.utiltsHeaderRejection) {
     ackPlan.utiltsHeaderRejection = input.result.ackPlan.utiltsHeaderRejection
   }
-  return { ...input.result, validation, transactionDispositions, ackPlan }
+  // A sibling E61/E62 rebuild derives dispositions from errors alone.
+  const held = new Map<number,string>()
+  input.result.transactionDispositions.forEach((item, index) => {
+    if (item.transactionId && item.disposition === 'internal_review' && item.issueCodes.includes(MISSING_PEAK_REVIEW)) {
+      held.set(index, item.transactionId)
+    }
+  })
+  return holdMissingPeaks({ ...input.result, validation, transactionDispositions, ackPlan }, held)
 }
 
 function qualifier(value: string | null | undefined): string {
@@ -363,7 +395,7 @@ export function applyCanonicalE66QuantityPolicyToRuntimeResult(input: {
       }
     }
 
-    const expected = expectedObservationCountForResolution({
+    const expected = expectedUtiltsIntervals('E66', {
       start: transaction.deliveryPeriodStart,
       end: transaction.deliveryPeriodEnd,
       value: transaction.resolution,
@@ -962,7 +994,8 @@ function canonicalE66PersistenceTransactions(facts: UtiltsRuntimeFacts): Array<R
       const localStart = resolution && transaction.deliveryPeriodStart
         ? addNormalizedResolution(transaction.deliveryPeriodStart, resolution, quantityIndex)
         : transaction.deliveryPeriodStart
-      const localEnd = localStart && resolution
+      const singleCalendarVolume = energyQuantities.length === 1 && (resolution === 'P1M' || resolution === 'P1Y')
+      const localEnd = localStart && resolution && !singleCalendarVolume
         ? addNormalizedResolution(localStart, resolution)
         : transaction.deliveryPeriodEnd
       const declaredEnd = transaction.deliveryPeriodEnd ? Date.parse(transaction.deliveryPeriodEnd) : Number.NaN
@@ -1194,14 +1227,15 @@ function runUtiltsRuntimeForMessageCore(
   }))
   // Regelregistrets transaktionsregler i läge aktiv (huvudreglerna ligger i headerGuide).
   const registerTransaktion = utiltsRegisterKontrollFor(message, guideEffective.facts.messageCode).aktivaTransaktion
-  const ordered = rebuildUtiltsRuntimeResult({message,result:guideEffective,issues:[...guideEffective.validation.issues,...registerTransaktion,...packagingIssues,...utiltsQuantityUnitGuideIssues(message.raw_payload ?? ''),...utiltsDecimalGuideIssues(message.raw_payload ?? ''),...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps)]})
+  const ordered = rebuildUtiltsRuntimeResult({message,result:guideEffective,issues:[...guideEffective.validation.issues,...registerTransaktion,...packagingIssues,...utiltsQuantityUnitGuideIssues(message.raw_payload ?? '', canonicalPolicy, s05UnitProduct, utiltsRegelKoder),...utiltsDecimalGuideIssues(message.raw_payload ?? '', canonicalPolicy),...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps, canonicalPolicy)]})
   let guided = applyUtiltsS02PlanningGuide(message, applyUtiltsSuppliedMeteringPointGuide(message, applyUtiltsSuppliedRegulatingObjectGuide(message, applyUtiltsGridAreaGuide(message, applyUtiltsIdeGuide(message, applyUtiltsHeaderGuide(message, ordered, sourceGuideIssues))), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy)
   // Only S01's current catalogue/technical slice is activated here. Request503
   // and other message conditions retain their existing qualified owners.
   const productConditions = canonicalPolicy?.family === 'UTILTS' && canonicalPolicy.code === 'S01'
     ? resolveUtiltsFieldConditions({ policy: canonicalPolicy, rawPayload: message.raw_payload ?? '' }) : undefined
   guided = applyUtiltsCanonicalFieldGuide(message, guided, canonicalPolicy, productConditions)
-  if (options?.guideOnly) return applyUtiltsProductConditionHolds(guided, productConditions)
+  const peakReviews = missingPeakReviews(packagingWire.segments, packagingWire.una, canonicalPolicy)
+  if (options?.guideOnly) return applyUtiltsProductConditionHolds(holdMissingPeaks(guided, peakReviews), productConditions)
   guided = applyE66RegistrationReceiptGuide(message, guided, canonicalPolicy, Boolean(options?.canonicalPolicy?.timeAnchors))
   if (guided.validation.issues.some(issue => issue.code === E66_REGISTRATION_RECEIPT_UNAVAILABLE)) return guided
   if(canonicalPolicy)guided=applyPeriodicReasonGuide({message,policy:canonicalPolicy,result:guided,authority:options?.periodicReasonAuthority,rebuild:rebuildUtiltsRuntimeResult})
@@ -1230,7 +1264,10 @@ function runUtiltsRuntimeForMessageCore(
     message, result: functionalCorrected, referenceDate, processabilityPolicy: canonicalPolicy?.utiltsProcessability,
   })
   const issues = [...guided.validation.issues, ...functionalEffective.validation.issues.filter(issue => issue.kind === 'functional'),...utiltsPrecisionFunctionalIssues(message.raw_payload ?? '',eligible),...e66PeriodRegistrationIssues(message, guided, canonicalPolicy, eligible)]
-  return applyCanonicalE66PersistencePayload(applyUtiltsProductConditionHolds(rebuildUtiltsRuntimeResult({ message, result: guided, issues }), productConditions))
+  // Hold only otherwise accepted IDEs, after registration, assignment,
+  // issuer, delivery period and any energy checks for the same transaction.
+  const checked = applyUtiltsProductConditionHolds(rebuildUtiltsRuntimeResult({ message, result: guided, issues }), productConditions)
+  return applyCanonicalE66PersistencePayload(holdMissingPeaks(checked, peakReviews))
 }
 
 function e66Sg11FormatReviewDiagnostics(message: EdielMessageRow, runtime: UtiltsRuntimeResult, policy: CanonicalEdielPolicy) {

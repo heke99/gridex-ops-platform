@@ -25,7 +25,7 @@ const input=():Input=>({actorUserId:'actor',senderEdielId:'12345',receiverEdielI
  meteringPoint:{id:'meter',company_id:'company',site_id:'site',customer_id:'customer',meter_point_id:id,grid_owner_id:'owner'},gridOwner:{id:'owner',ediel_id:'54321',owner_code:'TES'},
 // Synthetic partial database rows: fields unused by this adapter are omitted.
 } as unknown as Input)
-beforeEach(()=>{vi.clearAllMocks();io.assertEdielTenantActor.mockResolvedValue(undefined);io.readContractRequestedMethodSource.mockResolvedValue({status:'authorized',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',requestedMethod:'Z04'});io.prepareQualifiedBrpSource.mockResolvedValue({status:'authorized',sourceKind:'signed_contract_brp_declaration',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',brpEdielId:'11111'});const p=input();io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:{status:'authorized',companyId:'company',customerId:'customer',sourceMessageId:'source',customerVersion:1,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{street:['Street'],postCode:'12345',city:'Town',country:'SE'}}})})
+beforeEach(()=>{vi.clearAllMocks();io.assertEdielTenantActor.mockResolvedValue(undefined);io.readContractRequestedMethodSource.mockResolvedValue({status:'authorized',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',gridArea:'TES',requestedMethod:'Z04'});io.prepareQualifiedBrpSource.mockResolvedValue({status:'authorized',sourceKind:'signed_contract_brp_declaration',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',gridArea:'TES',brpEdielId:'11111'});const p=input();io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:{status:'authorized',companyId:'company',customerId:'customer',sourceMessageId:'source',customerVersion:1,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{street:['Street'],postCode:'12345',city:'Town',country:'SE'}}})})
 
 // Saved switch context is a distinct real caller of the shared renderer. Only
 // external database access is disabled; engine, envelope and preflight are real.
@@ -34,8 +34,100 @@ describe('saved switch compatibility respects operational direction',()=>{
   await expect(build(input())).rejects.toThrow(`prodat_outbound_direction_not_allowed:${code}`)
   expect(io.from).not.toHaveBeenCalled()
  })
+ function scopedSwitch(company='company'){
+  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',endUserAddressObjects:[selectedAddressFact(id,company,'9','USER',['Street'])],invoiceeObjects:[{...selectedInvoiceeFact(id,company,'9','198112189876',['Street'],'','12345','Town'),endUser:{identity:{id:'198112189876',qualifier:'SE2',agency:'260'},address:selectedInvoiceeFact(id,company,'9','198112189876',['Street'],'','12345','Town').endUser.address}}]}}}
+  return p
+ }
+ it.each(['2027-03-31','2027-04-01'])('Z03-Z25 signed object and edition on %s', async date => {
+  vi.useFakeTimers({toFake:['Date']})
+  try {
+   vi.setSystemTime(new Date(date+'T12:00:00Z'))
+   const uuid=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
+   const companyId=uuid(1), actorUserId=uuid(2), switchId=uuid(3), meteringPointId=uuid(4)
+   const customerId=uuid(5), siteId=uuid(6), contractId=uuid(7), contractHash='a'.repeat(64)
+   const p=scopedSwitch(companyId)
+   Object.assign(p,{actorUserId,senderEdielId:'45678',receiverEdielId:'98765',wireReferences:{documentReference:'DOC',transactionReference:'CASE66',interchangeReference:'ICR66',messageReference:'1'}})
+   Object.assign(p.switchRequest,{company_id:companyId,id:switchId,customer_id:customerId,site_id:siteId,
+    metering_point_id:meteringPointId,customer_contract_id:contractId,prodat_variant:'H',prodat_reason:'Z25'})
+   Object.assign(p.site,{id:siteId,company_id:companyId,customer_id:customerId})
+   Object.assign(p.meteringPoint,{id:meteringPointId,site_id:siteId,company_id:companyId,customer_id:customerId,ediel_metering_point_id:id})
+   const context=await io.getCustomerExportContext()
+   io.getCustomerExportContext.mockResolvedValueOnce({...context,companyId,
+    customer:{...context.customer,id:customerId,company_id:companyId},site:{...context.site,...p.site},
+    meteringPoint:{...context.meteringPoint,...p.meteringPoint},customerLifeEvent:{...context.customerLifeEvent,companyId,customerId}})
+   const scope={companyId,contractId,customerId,siteId,meteringPointId}
+   io.readContractRequestedMethodSource.mockResolvedValueOnce({...await io.readContractRequestedMethodSource(),...scope,protectedContractHash:contractHash})
+   io.prepareQualifiedBrpSource.mockResolvedValueOnce({...await io.prepareQualifiedBrpSource(),...scope})
+   io.rpc.mockResolvedValueOnce({data:{...scope,actorUserId,switchId,environment:'test',version:1,
+    owner:'immutable-bilateral-prodat-switch-preparation-v1',pointId:meteringPointId,objectId:id,gridAreaCode:'TES',
+    requestedStartDate:p.switchRequest.requested_start_date,contractHash,senderEdielId:'12345',receiverEdielId:'54321',
+    profileVersionId:uuid(10),rulePackId:uuid(11),messageProfileId:uuid(12),sourceVersion:'26.A:r3',
+    sourceHash:'d'.repeat(64),sourceGrammarHash:'e'.repeat(64)}})
+   const pending=buildProdatZ03FromSwitch(p)
+   if(date==='2027-04-01'){
+    await expect(pending).rejects.toThrow('prodat_switch_current_bilateral_render_source_required')
+   }else{
+    const draft=await pending
+    if (!draft.rawPayload) throw new Error('Missing Z03-Z25 payload')
+    const segments = draft.rawPayload.split("'")
+    expect(segments[1]).toContain('UNB+UNOC:3+45678:ZZ:DDQ+98765:ZZ:DDQ+')
+    const selected = segments.filter(segment => /^(NAD\+(FR|DO|Z02)\+|LIN\+|RFF\+(LI|Z05):|CCI\+\+(Z04|Z13)$)/.test(segment))
+    expect(selected).toEqual([
+     'NAD+FR+12345:160:SVK+++++++SE', 'NAD+DO+54321:160:SVK+++++++SE',
+     'LIN+1++'+id+':::9', 'CCI++Z04', 'CCI++Z13', 'RFF+LI:CASE66', 'RFF+Z05:TES', 'NAD+Z02+11111:160:SVK',
+    ])
+    expect(segments[segments.indexOf('CCI++Z04')+1]).toBe('CAV+Z04')
+    expect(segments[segments.indexOf('CCI++Z13')+1]).toBe('CAV+Z25')
+   }
+  } finally {vi.useRealTimers()}
+ })
+ it.each([['2027-03-31','E2SE6A'],['2027-04-01','E2SE7A']])('F312 writes the guide selected on %s',async(date,guide)=>{
+  vi.useFakeTimers({toFake:['Date']})
+  try {
+   vi.setSystemTime(new Date(date+'T12:00:00Z'))
+   const draft=await buildProdatZ03FromSwitch(scopedSwitch())
+   expect(draft.rawPayload).toContain('+PRODAT:D:97A:UN:'+guide)
+  } finally {vi.useRealTimers()}
+ })
+ describe.each(['Z22','Z23'])('%s', reason => {
+ describe.each(['2027-03-31','2027-04-01'])('F213 on %s', date => {
+  it.each([null,0,999999999999999,-1,0.5,1000000000000000])('checks annual kWh %j',async amount=>{
+   vi.useFakeTimers({toFake:['Date']})
+   try {
+    vi.setSystemTime(new Date(date+'T12:00:00Z'))
+    const p=scopedSwitch()
+    const snapshot=p.switchRequest.validation_snapshot as Record<string,unknown>
+    if(reason==='Z23') Object.assign(p.switchRequest,{request_type:'move_in',prodat_variant:'LK',prodat_reason:reason})
+    Object.assign(snapshot.portalData as object,{reasonForTransaction:reason,annualEnergyKwh:amount,annualEnergyUnit:'KWH'})
+    const pending=buildProdatZ03FromSwitch(p)
+    if(amount!==null && (!Number.isInteger(amount)||amount<0||amount>999999999999999)){
+     await expect(pending).rejects.toMatchObject({issues:[expect.objectContaining({code:'FIELD_MATRIX_FIELD_FORMAT_INVALID',title:expect.stringContaining('estimated_annual_volume')})]})
+    }else{
+     const draft=await pending
+     if(!draft.rawPayload) throw new Error("Missing Z03 payload")
+     expect(parseProdatMessage(draft.rawPayload).lineItems[0].reasonForTransaction).toBe(reason)
+     expect(draft.rawPayload.split("'").filter(s=>s.startsWith('QTY+31:'))).toEqual(amount===null?[]:['QTY+31:'+amount+':KWH'])
+    }
+   } finally {vi.useRealTimers()}
+  })
+ })
+ })
+ it.each(['root','portal'] as const)('F249 cannot follow the previous customer from the %s preview',async location=>{
+  const p=scopedSwitch()
+  const snapshot=p.switchRequest.validation_snapshot as Record<string,unknown>
+  Object.assign(location==='root'?snapshot:snapshot.portalData as object,{birthDate:'20000229'})
+  const draft=await buildProdatZ03FromSwitch(p)
+  expect(draft.rawPayload).toContain('NAD+UD+198112189876:SE2:260++Source Customer')
+  expect(draft.rawPayload).not.toContain('DTM+329')
+  expect(parseProdatMessage(draft.rawPayload!).lineItems[0].birthDate).toBeNull()
+ })
+ it('F260 rejects a conflicting BRP grid area even for the same point and recipient',async()=>{
+  const brp=await io.prepareQualifiedBrpSource()
+  io.prepareQualifiedBrpSource.mockResolvedValueOnce({...brp,gridArea:'ERR'})
+  await expect(buildProdatZ03FromSwitch(scopedSwitch())).rejects.toThrow('prodat_new_agreement_brp_source_scope_mismatch')
+ })
  it('retains the supported single-object Z03 flow while the shared renderer handles registers elsewhere',async()=>{
-  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',endUserAddressObjects:[selectedAddressFact(id,'company','9','USER',['Street'])],invoiceeObjects:[{...selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town'),endUser:{identity:{id:'198112189876',qualifier:'SE2',agency:'260'},address:selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town').endUser.address}}]}}}
+  const p=scopedSwitch()
   const draft=await buildProdatZ03FromSwitch(p)
   const parsed=parseProdatMessage(draft.rawPayload!)
   expect(parsed.lineItems.map(line=>[line.meteringPointId,line.lineSequenceNumber,line.registerIndex])).toEqual([[id,'1',null]])
@@ -77,12 +169,21 @@ describe('saved switch compatibility respects operational direction',()=>{
   expect(outcome?.message).not.toContain('prodat_customer_legal_identity_required')
   expect(io.getCustomerExportContext).toHaveBeenLastCalledWith(expect.objectContaining({requireCustomerMasterdata:false}))
  })
- it('passes the selected protected registered customer context into the real ordinary draft',async()=>{
+ async function registeredSwitch(protectedIdentity?: Record<string,unknown>){
   const p=input(),invoicee=selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'SE2','12345','Town','SE')
   p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',invoiceeObjects:[invoicee]}}}
   io.rpc.mockResolvedValueOnce({error:null,data:{status:'authorized',companyId:'company',customerId:'customer',environment:'test',asOf:'2026-10-01T00:00:00Z',sourceKind:'registered_customer_address',sourceReference:'source',sourceDigest:'d'.repeat(64),sourceContextId:'00000000-0000-4000-8000-000000000111',customerIdentity:{id:'198112189876',qualifier:'SE2',agency:'260'},endUserMasterdata:{nameParts:['Registered','Own name'],streetParts:['Street'],postalCode:'12345',city:'Town',country:'SE'}}})
-  io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'MUTABLE',full_name:'Mutable name'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:null,
+  io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',protected_identity:protectedIdentity,personal_number:'MUTABLE',full_name:'Mutable name'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:null,
    customerMasterdata:await prepareCustomerMasterdataSource({companyId:'company',customerId:'customer',actorUserId:'actor',environment:'test',asOf:'2026-10-01T00:00:00Z'})})
+  return p
+ }
+ it.each([{grid_owner_customer_id:'GRID-77',birth_date:null},{grid_owner_customer_id:null,birth_date:'2000-02-29'}])(
+  'does not replace protected identity with ordinary masterdata on Z03',async protectedIdentity=>{
+   const p=await registeredSwitch(protectedIdentity)
+   await expect(buildProdatZ03FromSwitch(p)).rejects.toThrow('prodat_protected_identity_source_required')
+  })
+ it('passes the registered customer context into the ordinary draft',async()=>{
+  const p=await registeredSwitch()
   const draft=await buildProdatZ03FromSwitch(p)
   expect(draft.rawPayload).toContain('NAD+UD+198112189876:SE2:260++Registered:Own name+Street+Town++12345+SE')
   expect(draft.rawPayload).not.toContain('MUTABLE')

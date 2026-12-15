@@ -245,6 +245,29 @@ it.each(['membership','permission'] as const)('public missing A210 stops %s deni
  expect.soft(io.status).toBeNull();expect({source:io.source,graphs:io.rows}).toEqual(before)
  expect(io.writes).toEqual([])
 })
+// Only the date passed to the catalogue is under test. The P26 fixture
+// cannot establish eligibility for a P27 rejection or any actual response.
+it.each([
+ ['2026-09-20T21:59:59.999999Z','2026-09-20'],
+ ['2026-09-20T22:00:00.000000Z','2026-09-21'],
+ ['2026-12-31T22:59:59.999999Z','2026-12-31'],
+ ['2026-12-31T23:00:00.000000Z','2027-01-01'],
+ ['2027-03-31T21:59:59.999999Z','2027-03-31'],
+ ['2027-03-31T22:00:00.000000Z','2027-04-01'],
+])('Z04A catalogue date for receipt %s is %s in Stockholm',async(received,expected)=>{
+ qualified()
+ vi.setSystemTime(new Date(Date.parse(received)+60000))
+ const snapshot=io.source.execution_context_snapshot as {receivedProdatContext:Row}
+ Object.assign(snapshot.receivedProdatContext,{sourceReceivedAt:received,capturedAt:received})
+ Object.assign(io.source,{message_received_at:received,created_at:received})
+ io.rows.ediel_messages=[structuredClone(io.source) as unknown as Row]
+ Object.assign(io.legal!,{sourceReceivedAt:received,observedAt:received})
+ await loadReceivedZ04RequiredStartRejection(io.source,actor)
+ const calls=io.calls.filter(call=>call.name==='resolve_canonical_ediel_rule_pack_with_witness_v1')
+ expect(calls.map(call=>call.args.p_business_date)).toEqual([expected])
+ expect(io.writes).toEqual([])
+})
+
 it('declared protected A source/legal/registry READs pass the actual decoders without granting operational policy',async()=>{
  qualified()
  const basis=await requireEdielInboundLegalContext(company,io.source.id)

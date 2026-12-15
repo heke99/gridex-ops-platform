@@ -140,7 +140,7 @@ class FiniteBoundary {
       senderSubAddress: null, receiverSubAddress: null, senderName: 'Synthetic transport', receiverName: 'Synthetic DSO',
       receiverEmail: 'network@example.invalid', mailbox: 'synthetic', applicationReference: '23-DDQ-PRODAT',
       defaultMessageVersion: 'E2SE6A', routeDecisionReason: 'finite current routing IO',
-      actor: { senderEdielId: '12345', legalActorEdielId: '23456', testFlag: 1,
+      actor: { actorRole: 'supplier', senderEdielId: '12345', legalActorEdielId: '23456', testFlag: 1,
         tenantIdentity: { companyId: n.company, environment: 'test', legalEdielId: '23456', transportEdielId: '12345' } } }
     this.snapshot()
   }
@@ -152,7 +152,7 @@ class FiniteBoundary {
       current_supplier_id: ns.supplier, source_version: 7 })
     this.rows.customer_contacts.push({ ...scope, id: id(Number(ns.customer.slice(-12)) + 70), is_primary: true, created_at: clock })
     this.rows.customer_sites.push({ ...scope, id: ns.site, facility_id: pointId, normalized_facility_id: pointId,
-      grid_owner_id: ns.grid, grid_area_code: ns.gridArea, current_supplier_id: ns.supplier, current_supplier_unknown: false,
+      grid_owner_id: ns.grid, grid_area_code: 'OTH', current_supplier_id: ns.supplier, current_supplier_unknown: false,
       annual_consumption_kwh: annual, move_in_date: '2027-07-03', street: `${ns.label} installation`, postal_code: '12345', city: 'Installation City', country: 'SE' })
     this.rows.metering_points.push({ ...scope, id: ns.point, site_id: ns.site, customer_site_id: ns.site,
       ediel_reference: pointId, ediel_metering_point_id: pointId, meter_point_id: pointId,
@@ -294,6 +294,7 @@ class FiniteBoundary {
     expect(ownLine.slice(ownLine.indexOf('CCI++Z13'), ownLine.indexOf('CCI++Z13') + 2)).toEqual(['CCI++Z13', `CAV+${this.profile.reason}`])
     expect(ownLine.slice(ownLine.indexOf('CCI++Z04'), ownLine.indexOf('CCI++Z04') + 2)).toEqual(['CCI++Z04', 'CAV+Z04'])
     expect(ownLine).toContain(`RFF+LI:${String(intent.transaction_reference)}`)
+    expect(intent.grid_area_code).toBe(n.gridArea)
     expect(ownLine).toContain(`RFF+Z05:${n.gridArea}`)
     expect(ownLine).toContain(`RFF+ANJ:${n.label}-POA`)
     expect(segments).toContain('NAD+FR+23456:160:SVK+++++++SE')
@@ -498,7 +499,7 @@ function setup(profile: Profile) {
   ports.from.mockImplementation(table => boundary.from(table))
   ports.rpc.mockImplementation((name, args) => boundary.rpc(name, args))
   ports.context.mockImplementation(async input => {
-    expect(input).toEqual({ companyId: n.company, environment: 'test', preferredRouteId: n.route,
+    expect(input).toEqual({ companyId: n.company, environment: 'test', preferredRouteId: n.route, applicationReference: '23-DDQ-PRODAT',
       requestType: 'supplier_switch', messageStandard: 'edifact', gridOwner: boundary.rows.grid_owners[0] })
     return copy(boundary.routeContext)
   })

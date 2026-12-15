@@ -73,9 +73,9 @@ beforeEach(() => {
   io.assertEdielTenantActor.mockResolvedValue(undefined)
   io.resolveCanonicalTenantEdielIdentity.mockResolvedValue(ombudIdentity)
   io.readContractRequestedMethodSource.mockResolvedValue({ status: 'authorized', companyId: 'company', environment: 'test', contractId: 'contract', customerId: 'customer', siteId: 'site',
-    meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', requestedMethod: 'Z04' })
+    meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', gridArea: 'TES', requestedMethod: 'Z04' })
   io.prepareQualifiedBrpSource.mockResolvedValue({ status: 'authorized', sourceKind: 'signed_contract_brp_declaration', companyId: 'company', environment: 'test', contractId: 'contract',
-    customerId: 'customer', siteId: 'site', meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', brpEdielId: '11111' })
+    customerId: 'customer', siteId: 'site', meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', gridArea: 'TES', brpEdielId: '11111' })
   const p = input({})
   io.getCustomerExportContext.mockResolvedValue({ companyId: 'company', tenantIssues: [], customer: { id: 'customer', company_id: 'company', personal_number: PERSON, full_name: 'Source Customer' },
     site: { ...p.site, country: 'SE' }, meteringPoint: { ...p.meteringPoint, grid_area_code: 'TES' }, contacts: [], contract: null,

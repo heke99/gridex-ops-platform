@@ -1,3 +1,4 @@
+import { assertE73RequestAgreement } from '@/lib/ediel/utilts/e73LocationReview'
 import {requireDataRequestStructure} from '@/lib/ediel/sources/dataRequestStructure'
 import {dataRequestLegalParties} from '@/lib/ediel/sources/dataRequestLegalParties'
 import { supabaseService } from '@/lib/supabase/service'
@@ -42,12 +43,16 @@ function requestedMessageForDataRequest(input: {
   requestScope: string
   requestPayload: Record<string, unknown>
 }): UtiltsRequestedMessageCode {
-  const explicit = String(
-    input.requestPayload.requestedMessageCode
-      ?? input.requestPayload.requested_message_code
-      ?? input.requestPayload.requestedApplication
-      ?? '',
-  ).trim().toUpperCase()
+  // Check the stored declarations before reducing them to a single route field.
+  // Only an absent target can use the meter_values default.
+  let explicit: string | undefined
+  for (const key of ['requestedMessageCode', 'requested_message_code', 'requestedApplication']) {
+    if (!Object.hasOwn(input.requestPayload, key)) continue
+    const code = text(input.requestPayload[key])?.toUpperCase()
+    if (!code) throw new Error('utilts_e73_requested_message_required')
+    if (explicit && explicit !== code) throw new Error('canonical_route_payload_conflict:requestedMessageCode')
+    explicit = code
+  }
 
   if (explicit === 'S02' || explicit === 'E66') return explicit
   if (explicit) throw new Error(`utilts_e73_requested_message_unsupported:${explicit}`)
@@ -139,6 +144,8 @@ async function readCustomerCalendarOriginal(input: {
     p_expected_route_id: input.routeId,
   })
   if (error?.code === 'PT409' && error.message === 'utilts_e73_original_queue_recovery_required') {
+    await assertE73RequestAgreement({ stage: 'recovery', actorUserId: input.actorUserId, companyId: input.companyId,
+      environment: input.environment, requestId: input.dataRequest.id, routeId: input.routeId })
     return enqueueSealedE73({
       companyId: input.companyId, actorUserId: input.actorUserId, environment: input.environment,
       requestId: input.dataRequest.id,
@@ -169,34 +176,31 @@ async function requireBilateralE73Capability(input: {
   companyId: string
   environment: EdielEnvironment
 }): Promise<string> {
+  // The SQL owner checks [valid_from, valid_to) and exactly one current
+  // capability again when the message is written. Apply the same time
+  // window before pagination here, before creating an intent or outbound.
   const now = new Date().toISOString()
-  const { data, error } = await supabaseService
+  const { data, error, count } = await supabaseService
     .from('tenant_message_capabilities')
-    .select('id,valid_from,valid_to,metadata')
+    .select('id', { count: 'exact' })
     .eq('company_id', input.companyId)
     .eq('environment', input.environment)
-    .eq('message_family', 'UTILTS')
-    .eq('message_code', 'E73')
+    .ilike('message_family', 'UTILTS')
+    .ilike('message_code', 'E73')
     .eq('direction', 'outbound')
     .eq('is_enabled', true)
     .eq('bilateral', true)
-    .limit(20)
+    .lte('valid_from', now)
+    .or(`valid_to.is.null,valid_to.gt.${now}`)
+    .limit(1)
 
   if (error) throw error
-  const active = (data ?? []).filter((row) => {
-    const validFrom = text((row as { valid_from?: string | null }).valid_from)
-    const validTo = text((row as { valid_to?: string | null }).valid_to)
-    return (!validFrom || validFrom <= now) && (!validTo || validTo > now)
-  })
-
-  if (active.length !== 1) {
-    throw new Error(
-      active.length === 0
-        ? `utilts_e73_bilateral_capability_missing:${input.environment}`
-        : `utilts_e73_bilateral_capability_ambiguous:${active.length}`,
-    )
+  if (count === 0) throw new Error(`utilts_e73_bilateral_capability_missing:${input.environment}`)
+  if (count !== null && count > 1) throw new Error(`utilts_e73_bilateral_capability_ambiguous:${count}`)
+  if (count !== 1 || data?.length !== 1 || !text(data[0]?.id)) {
+    throw new Error('utilts_e73_bilateral_capability_incomplete')
   }
-  return String(active[0].id)
+  return data[0].id
 }
 
 export async function prepareAndQueueUtiltsE73(params: {
@@ -220,12 +224,20 @@ export async function prepareAndQueueUtiltsE73(params: {
     preferredRouteId: params.communicationRouteId ?? null,
     explicitEnvironment: params.environment ?? null,
   })
+  const payload = dataRequest.request_payload
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('utilts_e73_requested_message_required')
+  }
+  const requestedMessageCode = requestedMessageForDataRequest({
+    requestScope: dataRequest.request_scope,
+    requestPayload: record(payload),
+  })
   const customerCalendar = dataRequest.automation_origin === CUSTOMER_CALENDAR_E73_ORIGIN
   if (customerCalendar) {
     if (params.environment !== environment || record(dataRequest.request_payload).ediel_environment !== environment) {
       throw new Error('utilts_e73_customer_environment_source_mismatch')
     }
-    const { start, end } = requestedDeliveryPeriod(dataRequest, 'E66')
+    const { start, end } = requestedDeliveryPeriod(dataRequest, requestedMessageCode)
     if (!start || !end) throw new Error('utilts_e73_customer_period_source_mismatch')
     const original = await readCustomerCalendarOriginal({
       companyId, actorUserId, environment, dataRequest, period: { start, end }, routeId: params.communicationRouteId ?? null,
@@ -247,12 +259,19 @@ export async function prepareAndQueueUtiltsE73(params: {
     if (claim.error) throw claim.error
     if (claim.data !== true) throw new Error('utilts_e73_staff_dispatch_claim_required')
   }
+  // Mirror the locked queue's source constraints before acquiring a route or
+  // creating an intent. Preserve the automated sources' specific diagnostics.
+  if (dataRequest.request_scope !== 'meter_values') {
+    if (dataRequest.automation_origin === 'metering_market_data_autopilot_v1'
+      || dataRequest.automation_origin === 'staff_bulk_metering_v1') {
+      throw new Error('utilts_e73_monthly_period_source_mismatch')
+    }
+    throw new Error('supplier_e73_queue_source_mismatch')
+  }
+  if (Object.hasOwn(payload, 'ediel_environment') && record(payload).ediel_environment !== environment) {
+    throw new Error('supplier_e73_queue_source_mismatch')
+  }
   const bilateralCapabilityId = await requireBilateralE73Capability({ companyId, environment })
-  const requestedMessageCode = requestedMessageForDataRequest({
-    requestScope: dataRequest.request_scope,
-    requestPayload: record(dataRequest.request_payload),
-  })
-
   assertCanonicalSupplierUtiltsOutboundAllowed({
     code: 'E73',
     bilateralCapabilityVerified: true,
@@ -319,7 +338,8 @@ export async function prepareAndQueueUtiltsE73(params: {
     throw new Error('utilts_e73_delivery_period_invalid')
   }
 
-  const sourceStructure=await requireDataRequestStructure({companyId,actorUserId,environment,customerId:dataRequest.customer_id,siteId:dataRequest.site_id,meteringPointId:dataRequest.metering_point_id,
+  const isDgi = applicationReference.split('-')[1] === 'DGI'
+  const supplierStructure = isDgi ? null : await requireDataRequestStructure({companyId,actorUserId,environment,customerId:dataRequest.customer_id,siteId:dataRequest.site_id,meteringPointId:dataRequest.metering_point_id,
     periodStart:period.start,periodEnd:period.end,...legalParties})
   const operationId = dataRequest.operation_id ?? dataRequest.id
   const requestReference = `E73${dataRequest.id.replaceAll('-', '').toUpperCase()}`
@@ -332,6 +352,22 @@ export async function prepareAndQueueUtiltsE73(params: {
   if (!routeProfileId || !meterIdentifier || !dataRequest.site_id || !Number.isFinite(createdAt.getTime())) {
     throw new Error('utilts_e73_intent_source_required')
   }
+  const agreement = {
+    actorUserId, companyId, environment, requestId: dataRequest.id, routeId: routeContext.route.id,
+    expected: { applicationReference, requestedMessageCode, transactionReference, meterIdentifier,
+      routeProfileId, sender: routeContext.senderEdielId, receiver: routeContext.receiverEdielId,
+      customerId: dataRequest.customer_id, siteId: dataRequest.site_id, pointId: dataRequest.metering_point_id,
+      ownerId: dataRequest.grid_owner_id, start: period.start, end: period.end, bilateralCapabilityId },
+  }
+  const prepared = await assertE73RequestAgreement({ ...agreement, stage: 'prepare' })
+  const dgi = isDgi ? prepared?.dgi : null
+  if (isDgi && (!dgi || dgi.legalSender !== legalParties.legalSupplier ||
+    dgi.legalNetwork !== legalParties.legalNetwork)) throw new Error('utilts_e73_agreement_required')
+  const sourceStructure = supplierStructure ?? dgi
+  if (!sourceStructure) throw new Error('utilts_e73_agreement_required')
+  const structuralSource = supplierStructure ? {
+    snapshotId:supplierStructure.snapshotId,readsetHash:supplierStructure.readsetHash,selection:supplierStructure.selection,
+  } : dgi!.source
   const intent = await createEdielMessageIntent({
     supplierE73InsertOnly: true,
     actorUserId, companyId, environment, market: 'electricity', messageFamily: 'UTILTS', messageCode: 'E73',
@@ -401,8 +437,8 @@ export async function prepareAndQueueUtiltsE73(params: {
     messageReference: intent.messageReference,
     createdAt,
     payload: {
-      legalSenderEdielId: sourceStructure.legalSupplier,
-      legalReceiverEdielId: sourceStructure.legalNetwork,
+      legalSenderEdielId: legalParties.legalSupplier,
+      legalReceiverEdielId: legalParties.legalNetwork,
       meterPointId: meteringPoint?.meter_point_id ?? null,
       meteringPointId: meteringPoint?.meter_point_id ?? null,
       // G2-E73-260A: anläggningens nätområde (260a), inte nätägarens kod eller Ediel-id.
@@ -422,7 +458,7 @@ export async function prepareAndQueueUtiltsE73(params: {
       readingFrequency: sourceStructure.fields.reportingFrequency,
       measurementMethod:sourceStructure.fields.measurementMethod,
       timeSeriesProduct:sourceStructure.fields.productCode,
-      structuralSource:{snapshotId:sourceStructure.snapshotId,readsetHash:sourceStructure.readsetHash,selection:sourceStructure.selection},
+      structuralSource,
       resolution:sourceStructure.resolution,
       requestedResolution: contractRequestedResolution,
     },
@@ -431,6 +467,7 @@ export async function prepareAndQueueUtiltsE73(params: {
   draft.sourceOperationId = operationId
   draft.intentId = intent.id
 
+  await assertE73RequestAgreement({ ...agreement, stage: 'draft', raw: draft.rawPayload, dgiSource:dgi?.source })
   const message = await finalizeOutboundDraft({
     actorUserId,
     requestType: 'meter_values',
@@ -449,6 +486,7 @@ export async function prepareAndQueueUtiltsE73(params: {
     },
   })
 
+  await assertE73RequestAgreement({ ...agreement, stage: 'queue', messageId: message.id, raw: draft.rawPayload, dgiSource:dgi?.source })
   return enqueueSealedE73({
     actorUserId, companyId, environment, requestId: dataRequest.id, messageId: message.id,
   })
@@ -472,4 +510,32 @@ export async function prepareAndQueueUtiltsE66(
   // role must never originate it from a data-request workflow. The compatibility
   // signature keeps legacy call sites compilable while the runtime remains fail-closed.
   throw new Error('utilts_e66_supplier_outbound_not_allowed')
+}
+
+
+// Re-derive the target from the stored source, never from parsed message hints.
+export async function resolveE73AgreementRequest(request: GridOwnerDataRequestRow, companyId: string, environment: EdielEnvironment) {
+  const payload = request.request_payload
+  if (request.company_id !== companyId || request.request_scope !== 'meter_values' ||
+    !payload || typeof payload !== 'object' || Array.isArray(payload) ||
+    ((Object.hasOwn(payload, 'ediel_environment') || request.automation_origin === CUSTOMER_CALENDAR_E73_ORIGIN ||
+      request.automation_origin === 'staff_bulk_metering_v1') && payload.ediel_environment !== environment)) {
+    throw new Error('supplier_e73_queue_source_mismatch')
+  }
+  const requested = requestedMessageForDataRequest({ requestScope: request.request_scope, requestPayload: payload })
+  const period = requestedDeliveryPeriod(request, requested)
+  const transactionId = e73TransactionReference('E73' + request.id.replaceAll('-', '').toUpperCase())
+  const capabilityId = await requireBilateralE73Capability({ companyId, environment })
+  return { requested, period, transactionId, capabilityId }
+}
+
+export async function assertSealedE73Agreement(message: EdielMessageRow, actorUserId: string) {
+  if (message.message_family !== 'UTILTS' || message.message_code !== 'E73' || message.direction !== 'outbound'
+    || !message.company_id || !message.grid_owner_data_request_id || !message.communication_route_id
+    || !message.raw_payload || !message.id) throw new Error('utilts_e73_agreement_required')
+  return assertE73RequestAgreement({
+    stage: 'send', companyId: message.company_id, environment: message.environment, actorUserId,
+    requestId: message.grid_owner_data_request_id, routeId: message.communication_route_id,
+    messageId: message.id, raw: message.raw_payload, sending: message,
+  })
 }

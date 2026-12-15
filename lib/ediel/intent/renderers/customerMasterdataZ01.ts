@@ -182,7 +182,7 @@ export async function buildCustomerMasterdataZ01Draft(input: {
       siteAddress: context.site?.street ?? null,
       sitePostalCode: context.site?.postal_code ?? null,
       siteCity: context.site?.city ?? null,
-      siteCountry: context.site?.country ?? 'SE',
+      siteCountry: context.site?.country ?? null,
       reasonForTransaction: variant.z01Reason,
       powerOfAttorneyReference: input.dataRequest.external_reference ?? input.externalReference,
       // PRODAT 26-A marks fields 229/233/234 as dependent (D). These facts are

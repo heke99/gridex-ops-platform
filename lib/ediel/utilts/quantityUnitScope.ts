@@ -1,7 +1,8 @@
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {CanonicalUtiltsObservation,CanonicalUtiltsQuantity,CanonicalUtiltsTransaction} from './canonicalObservationScope'
-import {canonicalUtiltsTransactions} from './canonicalObservationScope'
+import {canonicalUtiltsTransactions,inUtiltsHeaderSlot,isUtiltsE5SE5A} from './canonicalObservationScope'
+import {selectUtiltsFieldRules,type UtiltsFieldMatrixPolicy} from './fieldMatrixProjection'
 import type {UtiltsValidationIssue} from '@/lib/ediel/utiltsEngine.part-1'
 import {getUtiltsFieldRequirement} from '@/lib/ediel/utilts/utiltsFaltPlacering'
 
@@ -40,17 +41,50 @@ export function utiltsPhysicalQuantityUnit(transaction:CanonicalUtiltsTransactio
 
 const UTILTS_POWER_UNITS=new Set(['KWT','MAW'])
 
-export function utiltsQuantityUnitGuideIssues(raw:string):UtiltsValidationIssue[] {
+type UnitProduct = typeof import('./registerKontroll').s05UnitProduct
+
+// U 53, 57, 85 and TSP20260928 rows 2 and 58 (process C, product N, exception AR).
+// A price per energy unit needs its own SG5/MEA even alongside an amount.
+// The S05 catalogue exception does not qualify other S01 products.
+function qualifiedS05Product(tx:CanonicalUtiltsTransaction,una:EdifactServiceStringAdvice,product:UnitProduct,application:string) {
+  if(tx.identityQualifier!=='24' || !tx.transactionId?.trim()) return null
+  const lines=tx.segments.filter(s=>s.tag==='LIN')
+  const products=tx.segments.filter(s=>s.tag==='PIA')
+  if(lines.length!==1 || products.length!==1 || !inUtiltsHeaderSlot(tx,lines[0]) || !inUtiltsHeaderSlot(tx,products[0])) return null
+  const [id,,,agency]=segmentComposite(lines[0],3,una)
+  if(id!=='8716867000030' || agency!=='9') return null
+  const code=product(tx,una)
+  if(code==='5031' && (application==='23-DDQ-S05-S' || application==='23-DDQ-S05-A06')) return code
+  if(code==='M346Q' && (application==='23-DDQ-S05-S' || application==='23-DDQ-S05-A05')) return code
+  return null
+}
+
+export function utiltsQuantityUnitGuideIssues(
+  raw:string,policy?:UtiltsFieldMatrixPolicy & {applicationReference?:string|null},s05UnitProduct?:UnitProduct,
+  ruleCodes?:typeof import('./registerKontroll').utiltsRegelKoder,
+):UtiltsValidationIssue[] {
   const wire=tokenizeEdifact(raw),start=wire.segments.findIndex(segment=>segment.tag==='UNH')
   if(start<0) return []
   const bgm=wire.segments.find(segment=>segment.tag==='BGM')
   const code=segmentComposite(bgm,1,wire.una)[0]
   const unitRequirement=getUtiltsFieldRequirement(code,'264','unit')
+  const s05Application=code==='S05' && policy?.code===code && policy.direction==='inbound'
+    && policy.applicationReference && s05UnitProduct
+    && segmentComposite(wire.segments.find(s=>s.tag==='UNB'),7,wire.una)[0]===policy.applicationReference
+    && isUtiltsE5SE5A(wire.segments[start],wire.una)
+    && selectUtiltsFieldRules(policy).some(row=>row.fieldNo==='264' && row.requirement==='D')
+    ? policy.applicationReference : null
+  const allowedUnits=s05Application && policy && ruleCodes
+    ? ruleCodes('UTILTS-MOTT-264-KOD',policy.referenceDate+'T12:00:00Z') : []
   const issues:UtiltsValidationIssue[]=[]
   for(const transaction of canonicalUtiltsTransactions(wire.segments.slice(start),wire.una,0)) {
     const stop=transaction.observations[0]?.segmentIndex ?? Number.POSITIVE_INFINITY
     const headerMea=transaction.segments.filter(segment=>segment.tag==='MEA' && segment.index<stop),hasHeader=headerMea.length>0
-    const required=unitRequirement==='R' || (unitRequirement==='D' && transaction.observations.some(observation=>observation.quantities.length>0))
+    const product=s05Application && s05UnitProduct
+      ? qualifiedS05Product(transaction,wire.una,s05UnitProduct,s05Application) : null
+    const required=unitRequirement==='R' || (unitRequirement==='D' && (
+      transaction.observations.some(observation=>observation.quantities.length>0)
+      || (product==='5031' && transaction.observations.some(o=>o.segments.some(s=>s.tag==='PRI')))))
     const report=(issueCode:string,field:string,description:string,missing=false,occurrence?:UtiltsValidationIssue['aperakInvalidOccurrence'])=>issues.push({severity:'error',kind:'application',code:issueCode,title:'Felaktig kvantitetsscope',description,
       ...(occurrence ? {aperakInvalidOccurrence:occurrence} : {}),
       aperakErcCode:missing ? '41' : '42',aperakFieldCode:field,aperakText:missing ? 'MANDATORY FIELD MISSING' : 'INCORRECT DATA',referenceQualifier:transaction.transactionId ? 'ACW' : null,referenceNumber:transaction.transactionId,lineItemReference:transaction.transactionId})
@@ -76,6 +110,13 @@ export function utiltsQuantityUnitGuideIssues(raw:string):UtiltsValidationIssue[
     const unit=headerMea.length===1 ? segmentComposite(headerMea[0],3,wire.una)[0] : null
     const localMismatch=transaction.observations.flatMap(observation=>observation.segments).find(segment=>segment.tag==='MEA' && (segmentComposite(segment,1,wire.una)[0]!=='AAZ' || segmentComposite(segment,3,wire.una)[0]!==unit))
     const invalid=headerMea.length!==1 || segmentComposite(headerMea[0],1,wire.una)[0]!=='AAZ' || !unit || Boolean(localMismatch)
+    // U p126, 6411. Do not turn the discrepancy for CEL/SEC on p85
+    // into an external rejection. E73 is a separate master-data comparison.
+    if(product && unit && !invalid && !power && inUtiltsHeaderSlot(transaction,headerMea[0])
+      && allowedUnits.length && !allowedUnits.includes(unit) && unit!=='CEL' && unit!=='SEC') {
+      report('UTILTS_QUANTITY_UNIT_SCOPE_INVALID','264','Enheten i egen SG5/MEA finns inte i kodlistan för fält 264.',
+        false,{segmentIndex:headerMea[0].index,elementIndex:3,componentIndex:0})
+    }
     if(!required && !hasHeader) continue
     const missing=!hasHeader || !unit || !segmentComposite(headerMea[0],1,wire.una)[0]
     if(!hasHeader || invalid) issues.push({severity:'error',kind:'application',code:missing ? 'UTILTS_TRANSACTION_UNIT_SCOPE_MISSING' : 'UTILTS_QUANTITY_UNIT_SCOPE_INVALID',

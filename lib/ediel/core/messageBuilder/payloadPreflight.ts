@@ -5,9 +5,11 @@ import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { wireFormatIdentityIssue } from '@/lib/ediel/core/messageWireFormat'
 import { assertEdifactLatin1Representable } from '@/lib/ediel/core/edifactEncoding'
 import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuide'
-import { canonicalUtiltsTransactions } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
+import { energyWithReadingDetails, observationOffset, reviewTransactionReadings, unresolvedE66ReadingMeter } from '@/lib/ediel/utilts/e66ReadingReview'
+import { canonicalUtiltsTransactions, hasUnusedE66HeaderData, invalidE66Reference, outgoingE66Messages, outgoingE66MeasurementHeader, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
 import {isValidUtiltsTransactionReference} from '@/lib/ediel/utilts/physicalReference'
-import { prodatFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
+import { prodatInterchangeFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
 import {gasApplicabilitySendIssue} from '@/lib/ediel/prodat/prodatGasAuthority'
 import {validateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
 import type {GasSerialChangeSelection} from '@/lib/ediel/prodat/prodatGasApplicability'
@@ -42,7 +44,9 @@ import { tokenizeEdifact, segmentComposite, segmentUntrimmedRaw, type EdifactTok
 // lib/ediel/core/messageBuilder/payloadPreflight.ts
 
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
+import { utiltsRegelKoder } from '@/lib/ediel/utilts/registerKontroll'
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
+import { validateRulebookMessage, type RulebookValidationResult } from '@/lib/ediel/rulebook/validator'
 import type {CustomerMasterdataValidationContext} from '@/lib/ediel/production/customerMasterdataSource'
 import type {CustomerMasterdataRenderingSource,CustomerMasterdataSourceRow} from '@/lib/ediel/prodat/customerMasterdataAuthority'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
@@ -90,6 +94,141 @@ type SourceSegment = EdifactTokenizedSegment
 function issue(input: Omit<EdielPayloadPreflightIssue, 'segment'> & { segment?: string | SourceSegment | null }): EdielPayloadPreflightIssue {
   const { segment, ...details } = input
   return { ...details, ...(segment !== undefined ? { segment: typeof segment === 'object' && segment !== null ? segment.raw : segment } : {}) }
+}
+
+// U 25.A-5 pp.70,78,85,91. Sending is stricter than receiving (T §7.5).
+// These are local preflight issues only. Never convert them into a negative ACK.
+function outgoingE66Issues(
+  segments: SourceSegment[], una: EdifactServiceStringAdvice, policy: RulebookValidationResult['canonicalPolicy'], render: boolean,
+): EdielPayloadPreflightIssue[] {
+  const issues: EdielPayloadPreflightIssue[] = []
+  // Use the rulebook's captured Stockholm admission date, never DTM+137
+  // or a new clock read. E5SE5A also occurs on older guides.
+  const current = policy?.family === 'UTILTS' && policy.direction === 'outbound' &&
+    policy.guide.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
+    policy.guide.primarySource?.sha256 === UTILTS_25_A_5_SOURCE.sha256
+  const at = current ? policy.timeAnchors?.admissionAt ?? policy.referenceDate + 'T12:00:00Z' : null
+  const rules = at ? {
+    products: utiltsRegelKoder('UTILTS-MOTT-506-KOD', at),
+    units: utiltsRegelKoder('UTILTS-MOTT-264-KOD', at),
+    render,
+  } : undefined
+  for (const { headerSegments, transactions } of outgoingE66Messages(segments, una)) {
+    const zone = observationOffset(headerSegments, una)
+    for (const tx of transactions) {
+      for (const segment of tx.segments) {
+        if (segment.tag === 'SEQ') break
+        if (hasUnusedE66HeaderData(segment, una)) issues.push(issue({
+          severity: 'error', code: 'UTILTS_OUTBOUND_UNUSED_HEADER_DATA', segment,
+          title: 'Oanvända uppgifter i E66',
+          description: 'Skicka endast svenska dataelement för anläggning, nätområde och enhet i SG5.',
+        }))
+      }
+      const header = outgoingE66MeasurementHeader(tx, una, rules)
+      if (!header.validProduct) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_PRODUCT_INVALID', segment: tx.segments[0],
+        title: 'Kontrollera produkt i E66',
+        description: header.peak ? 'Ange aktiv effekt med LIN+++8716867000016:::9 för maxeffekt i egen SG5.'
+          : header.energy ? 'Kontrollera produkt för aktiv eller reaktiv elenergi i transaktionens egen LIN med GS1-kod 9.'
+          : 'Ange en egen produkt i SG5 med en enda LIN och kodlisteansvarig 9 för GS1.',
+      }))
+      if (!header.validUnit) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_UNIT_INVALID', segment: tx.segments[0],
+        title: 'Kontrollera transaktionens enhet i E66',
+        description: header.peak ? 'Maxeffekt i kW kräver MEA+AAZ++KWT i egen SG5. Ange energi i en separat transaktion.'
+          : header.energy ? 'Kontrollera MEA+AAZ mot energiprodukten. Aktiv energi kräver KWH utan styrkt undantag och reaktiv energi kräver K3.'
+          : 'Ange enheten en gång i transaktionens SG5 med MEA+AAZ.',
+      }))
+      // U p.58. F224 belongs only to a reading. Extra references on
+      // incoming energy or peak observations remain subject to T §7.5.
+      const held = unresolvedE66ReadingMeter(tx) ?? tx.observations.find(obs =>
+        !obs.quantities.some(q => q.qualifier === '220') &&
+        obs.references.some(ref => ref.qualifier === 'MG' || ref.qualifier === 'SE'))
+      if (held) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_READING_METER_UNRESOLVED', segment: held.segments[0],
+        title: 'Kontrollera mätarnummer och register i E66',
+        description: 'Ange register vid varje ställningsobservation och ett verifierbart mätarnummer endast vid den första för varje register.',
+      }))
+      // Shared active-field matrix (25-A-3 base, U4/U5 overlays).
+      // E5SE5A alone does not identify a revision or grant send authority.
+      // U pp.59–60. Bind each date and SG12 characteristic to its own
+      // physical QTY. A period-wide peak does not require an instant.
+      const heldDetails = new Set<number>()
+      const peakQuality = new Map<number, 'invalid' | 'review'>()
+      if (tx.observations.some(obs => obs.quantities.some(q => q.qualifier === '220' || q.qualifier === '42'))) {
+        for (const row of reviewTransactionReadings(tx, una, zone)) {
+          if (row.qualifier === '42') {
+            if (row.issues.includes('520')) peakQuality.set(row.segmentIndex, 'invalid')
+            else if (row.peakQualityReview) peakQuality.set(row.segmentIndex, 'review')
+          }
+          if (row.issues.some(field => ['309', '530a', '259', '530b'].includes(field))) heldDetails.add(row.segmentIndex)
+        }
+      }
+      const heldPrecision = e66PrecisionHolds(tx, una)
+      const quality = reviewOutgoingE66Quality(tx, una)
+      for (const segment of quality.invalid) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_QUALITY_INVALID', segment,
+        title: 'Felaktig kvalitetsmärkning i E66',
+        description: 'Kontrollera status för varje enskilt energivärde. NULL kräver STS+8+46. Status 21 kräver högupplöst dygnsavräkning. Mätarställningar i E66 ska sakna STS.',
+      }))
+      for (const segment of quality.settlementReview) issues.push(issue({
+        // Preserve reviewable drafts. Persisted originals and actual sends
+        // still require sender evidence, independently of any draft warning.
+        severity: render ? 'warning' : 'error', code: 'UTILTS_OUTBOUND_E66_SETTLEMENT_REVIEW', segment,
+        title: 'Kontrollera dygnsavräkning för temporär energi',
+        description: 'E66 med status 21 saknar verifierat underlag från nätägaren för dygnsavräkning på mätpunkten under hela perioden.',
+      }))
+      for (const observation of tx.observations) {
+        for (const index of energyWithReadingDetails(observation, una)) heldDetails.add(index)
+        // U p.95. A populated C186/6411 is unused even if it matches
+        // SG5 MEA. Keep the original SG11 segment for the send diagnostic.
+        for (const segment of observation.segments) {
+          if (segment.tag !== 'QTY') continue
+          const peak = peakQuality.get(segment.index)
+          if (peak === 'invalid') issues.push(issue({
+            severity: 'error', code: 'UTILTS_OUTBOUND_E66_QUALITY_INVALID', segment,
+            title: 'Felaktig kvalitetsmärkning för maxeffekt',
+            description: 'Kontrollera status för detta toppvärde. Ange högst en egen STS+8 efter eventuell tid. Ange ingen status för ett exakt värde.',
+          }))
+          if (peak === 'review') issues.push(issue({
+            severity: 'error', code: 'UTILTS_OUTBOUND_E66_PEAK_QUALITY_REVIEW', segment,
+            title: 'Granska kvaliteten för maxeffekt före sändning',
+            description: 'Saknad maxeffekt eller status 21 för maxeffekt kräver särskild granskning av källunderlaget.',
+          }))
+          const precision = heldPrecision.get(segment.index)
+          if (precision === 'meter_review') issues.push(issue({
+            severity: 'error', code: 'UTILTS_OUTBOUND_E66_READING_PRECISION_REVIEW', segment,
+            title: 'Kontrollera mätartyp före sändning',
+            description: 'En ställning med decimaler vid årsupplösning behöver granskas mot mätarens upplösning och tillämpligt avtal.',
+          }))
+          if (precision === 'excess_scale') issues.push(issue({
+            severity: 'error', code: 'UTILTS_QUANTITY_PRECISION_INVALID', segment,
+            title: 'Kontrollera decimaler i E66',
+            description: 'Kvartsenergi i kWh får ha högst tre decimaler. Ange hela kWh vid månads- och årsupplösning och hela mätarställningar vid månadsupplösning. Kontrollera eventuella avtalade undantag.',
+          }))
+          if (heldDetails.has(segment.index)) issues.push(issue({
+            severity: 'error', code: 'UTILTS_OUTBOUND_E66_READING_DETAIL_INVALID', segment,
+            title: 'Kontrollera tid och ursprung för ställning eller maxeffekt',
+            description: 'Energi ska sakna ställnings- och effektuppgifter. En ställning kräver egen tid och avläsare. Vid NULL används E27. Ange E12 för maxeffekt och tid endast för ett specifikt tillfälle.',
+          }))
+          if (!segmentComposite(segment, 1, una)[2]) continue
+          issues.push(issue({
+            severity: 'error', code: 'UTILTS_QUANTITY_UNIT_NOT_USED', segment,
+            title: 'Enhet i QTY får inte skickas i E66',
+            description: 'Utelämna C186/6411 i QTY. Ange transaktionens enhet i SG5 MEA.',
+          }))
+        }
+        const ref = invalidE66Reference(observation, 'outbound')
+        if (ref) issues.push(issue({
+          severity: 'error', code: 'UTILTS_OUTBOUND_OBSERVATION_REFERENCE_INVALID',
+          segment: observation.segments.find(s => s.index === ref.segmentIndex),
+          title: 'Ogiltig referens i E66',
+          description: 'Ange högst ett mätarnummer (MG eller SE) och ett register-ID (AES) per SG8.',
+        }))
+      }
+    }
+  }
+  return issues
 }
 
 /** Read one flat element; a composite must not masquerade as a reference. */
@@ -412,7 +551,7 @@ function validateEdifactPayload(params: {
   if (params.mode === 'send') for (const failure of prodatInterchangeBatchIssues(tokens)) issues.push(issue({
     severity: 'error', code: failure.code, title: 'PRODAT-batchen måste delas', description: failure.description, segment: failure.segment,
   }))
-  if (params.mode === 'send') for (const failure of prodatFreeTextSendIssues({ raw_payload: rawPayload })) issues.push(issue({ severity: failure.severity, code: failure.code, title: failure.title, description: failure.description, segment: failure.fieldPath }))
+  if (params.mode === 'send') for (const failure of prodatInterchangeFreeTextSendIssues({ raw_payload: rawPayload })) issues.push(issue({ severity: failure.severity, code: failure.code, title: failure.title, description: failure.description, segment: failure.fieldPath }))
   const gasBoundary=params.mode==='send'?gasApplicabilitySendIssue({raw_payload:rawPayload,parsed_payload:params.parsedPayload}):null
   if(gasBoundary)issues.push(issue({severity:'error',code:`PRODAT_DEPENDENT_PREFLIGHT_${gasBoundary.code}`,title:gasBoundary.title,description:gasBoundary.description}))
   const deathBoundary=params.mode==='send'?deathStatusSendIssue(params.deathStatusRow??{...params.dateEventRow,message_family:canonical.family,message_code:canonical.messageCode,raw_payload:rawPayload,parsed_payload:params.parsedPayload},params.deathStatusContext,params.requestedChangeBasis):null
@@ -644,6 +783,9 @@ function validateEdifactPayload(params: {
       ? params.parsedPayload as Record<string, unknown> : null,
   })
 
+  if (params.mode === 'send') {
+    issues.unshift(...outgoingE66Issues(segments, una, rulebookValidation.canonicalPolicy, params.validationPurpose === 'render'))
+  }
   for (const rulebookIssue of rulebookValidation.issues) {
     const duplicate = issues.some((existing) => existing.code === rulebookIssue.code && existing.description === rulebookIssue.description)
     if (duplicate) continue
@@ -852,7 +994,7 @@ export function preflightEdielPayload(params: {
 
   // Actual Z10 must reach its EDIFACT send boundary before caller format hints
   // can select XML/list early returns. Preserve ordinary syntax validation there.
-  if (params.mode === 'send' && (prodatFreeTextSendIssues({ raw_payload: rawPayload }).length > 0 || gasApplicabilitySendIssue({raw_payload:rawPayload,parsed_payload:params.parsedPayload}) || deathStatusSendIssue(params.deathStatusRow??{...params.dateEventRow,raw_payload:rawPayload,parsed_payload:params.parsedPayload},params.deathStatusContext,params.requestedChangeBasis) || meterChangeSendIssue({raw_payload:rawPayload}))) {
+  if (params.mode === 'send' && (prodatInterchangeFreeTextSendIssues({ raw_payload: rawPayload }).length > 0 || gasApplicabilitySendIssue({raw_payload:rawPayload,parsed_payload:params.parsedPayload}) || deathStatusSendIssue(params.deathStatusRow??{...params.dateEventRow,raw_payload:rawPayload,parsed_payload:params.parsedPayload},params.deathStatusContext,params.requestedChangeBasis) || meterChangeSendIssue({raw_payload:rawPayload}))) {
     return validateEdifactPayload({...params,rawPayload,mode:'send'})
   }
   if (params.messageStandard === 'xml' || rawPayload.startsWith('<')) return validateXmlPayload(rawPayload, params.mimeType ?? null)

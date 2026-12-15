@@ -1,6 +1,6 @@
 import { canonicalUtiltsObservationRequirements, getCanonicalUtiltsProfile } from '@/lib/ediel/rulebook/utiltsRulebook'
 import type { UtiltsRuntimeFacts, UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine'
-import { expectedObservationCountForResolution } from '@/lib/ediel/utilts/resolution'
+import { expectedObservationCountForResolution, normalizeEdifactResolution } from '@/lib/ediel/utilts/resolution'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 import {segmentComposite,segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {isValidUtiltsTransactionReference} from './physicalReference'
@@ -117,11 +117,18 @@ export function isSingletonE30Reading(facts: UtiltsRuntimeFacts, index: number):
     &&parsed.getUTCHours()===hour&&parsed.getUTCMinutes()===clockMinute
 }
 
+// U 25-A-5 pp. 47–48, 131. One yearly volume represents the entire
+// declared period, even when it happens to contain two exact years.
+export function expectedUtiltsIntervals(code: string | null | undefined, input: Parameters<typeof expectedObservationCountForResolution>[0]) {
+  const count = expectedObservationCountForResolution(input)
+  return code === 'E66' && count !== null && normalizeEdifactResolution(input) === 'P1Y' ? 1 : count
+}
+
 function intervalQuantities(
   messageCode: string | null | undefined,
   quantities: Array<{ qualifier: string | null; value: number | null; raw: string }>,
 ) {
-  if (!['E30','E66','S07'].includes(String(messageCode ?? '').trim().toUpperCase())) return quantities
+  if (!['E30','E31','E66','S07'].includes(String(messageCode ?? '').trim().toUpperCase())) return quantities
 
   // Field 516 in the Swedish 25-A-3 matrix is QTY+136 (periodic energy).
   // Field 517 is QTY+220 (meter reading). Register readings are evidence for
@@ -160,17 +167,25 @@ export function validateCanonicalUtiltsProfile(facts: UtiltsRuntimeFacts, functi
     const missingPeriod = profile.requiresPeriod && !singletonReading && (!transaction.deliveryPeriodStart || !transaction.deliveryPeriodEnd)
     if (missingPeriod) issues.push(issue(UTILTS_MISSING_DELIVERY_PERIOD_ISSUE, 'Leveransperiod saknas', `${profile.profileKey} kräver både start och slut i DTM+324.`, reference, '245'))
     if (profile.messageCode === 'E66') issues.push(...e66TransactionDateIssues(facts, index, reference, missingPeriod))
-    if (profile.requiresResolution && !singletonReading && !transaction.resolution) issues.push(issue('UTILTS_PROFILE_RESOLUTION_MISSING', 'Upplösning saknas', `${profile.profileKey} kräver DTM+354.`, reference, '508'))
+    // U pp.25 fig.14, 60, 82. DTM+354 describes volume intervals. A series
+    // of peaks is not a volume series. The structure check holds these IDEs
+    // for review, including peaks without a confirmed individual time.
+    const peakOnly = profile.messageCode === 'E66' && transaction.quantities.length > 0
+      && transaction.quantities.every(quantity => quantity.qualifier === '42')
+    if (profile.requiresResolution && !singletonReading && !peakOnly && !transaction.resolution) issues.push(issue('UTILTS_PROFILE_RESOLUTION_MISSING', 'Upplösning saknas', `${profile.profileKey} kräver DTM+354.`, reference, '508'))
     const quantities = transaction.quantities
     const observations=facts.utiltsObservedTransactions?.[index]?.observations ?? []
     const requirement=canonicalUtiltsObservationRequirements(profile.messageCode,{quantityCount:quantities.length,
       hasAmountOrPrice:observations.some(observation=>observation.segments.some(segment=>segment.tag==='MOA' || segment.tag==='PRI'))})
     if (requirement.unitRequired && !transaction.unit) issues.push(issue('UTILTS_PROFILE_UNIT_MISSING', 'Enhet saknas', `${profile.profileKey} kräver MEA-enhet för denna kvantitetsgren.`, reference, '264'))
-    if (requirement.quantitiesRequired && quantities.length === 0) issues.push(issue('UTILTS_PROFILE_QUANTITY_MISSING', 'Mätvärden saknas', `${profile.profileKey} kräver QTY-värden i denna observationsgren.`, reference, ['S02','S03','S04'].includes(profile.messageCode) ? '515' : 'QTY/6060'))
+    const missingQuantity = profile.messageCode === 'E31'
+      ? !observations.length || observations.some(row => !row.quantities.some(q => q.qualifier === '136'))
+      : quantities.length === 0
+    if (requirement.quantitiesRequired && missingQuantity) issues.push(issue('UTILTS_PROFILE_QUANTITY_MISSING', 'Mätvärden saknas', `${profile.profileKey} kräver QTY-värden i denna observationsgren.`, reference, profile.messageCode === 'E31' ? '516' : ['S02','S03','S04'].includes(profile.messageCode) ? '515' : 'QTY/6060'))
 
     const countedQuantities = intervalQuantities(facts.messageCode, quantities)
     if (profile.validatesDst && countedQuantities.length > 0 && (!functionalEligible || functionalEligible.has(reference))) {
-      const expected = expectedObservationCountForResolution({
+      const expected = expectedUtiltsIntervals(profile.messageCode, {
         start: transaction.deliveryPeriodStart,
         end: transaction.deliveryPeriodEnd,
         value: transaction.resolution,

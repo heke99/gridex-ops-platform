@@ -28,12 +28,14 @@ vi.mock('@/lib/supabase/service', () => ({
 
 import { allRuleIds, editionDataHash, editionHash, getRule, param } from '@/lib/ediel/rules/registry'
 import { edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
+import { EDIEL_RULE_EDITION_PUBLISHED as published } from '@/lib/ediel/ruleEditionPublished.generated'
 import { compareEdielRuleEdition, readEdielRuleEditionReadiness } from '@/lib/ediel/ruleEditionReadiness'
 
 const require = createRequire(import.meta.url)
 const root = path.resolve(__dirname, '..')
 const generator = require('../scripts/generate-ediel-rule-edition-sql.cjs') as {
   checkPublished: (root: string) => string[]
+  publishedEditions: (root: string) => Array<{ file: string; edition: { editionHash: string; editionDataHash: string } }>
   buildEdition: (root: string) => { editionHash: string; editionDataHash: string; regler: Record<string, unknown> }
   renderBlock: (edition: unknown) => string
 }
@@ -46,6 +48,7 @@ const MIGRATIONS = [
   '20261212590000_ediel_rule_edition_s7_s13_faltkatalog.sql',
   '20261213290000_ediel_rule_edition_s8_s10_rest.sql',
   '20261213700000_ediel_rule_edition_regelmatris_v57.sql',
+  '20261216000710_ediel_aggregate_sign.sql',
 ]
 // Antal publicerade utgåvor: alla migreringar i listan utom den som skapar schemat.
 const PUBLICERADE = MIGRATIONS.length - 1
@@ -119,9 +122,20 @@ describe('utgåvan i migreringarna', { timeout: 60_000 }, () => {
     expect(generator.buildEdition(root)).toMatchObject({ editionHash: editionHash(), editionDataHash: editionDataHash() })
   })
 
-  it('databasens gällande utgåva har registrets datahash och källhash', async () => {
+  it('databasen har registrets datahash och exakt den publicerade källhashen', async () => {
+    expect(published.dataHash).toBe(editionDataHash())
+    // The generator forbids republishing unchanged data. Bind the only
+    // reviewed source-only delta (S07 citation, 179742573) to both exact
+    // sources and the common data hash. Any further drift must be reviewed.
+    if (published.sourceHash !== editionHash()) {
+      expect({ published: published.sourceHash, code: editionHash(), data: editionDataHash() }).toEqual({
+        published: '0729b379852ef38080a30343d3dce9c2c6956cba0fca216e4ee546651c5d81a2',
+        code: 'ed763f4e355eb081f3d29302ca9193586bb9efdd4fb7e8143deb9b5c68c7d1d7',
+        data: '8dddc773d751cf4d04f77f993801854ef73388b360f55f3c7f1ed195431a88af',
+      })
+    }
     const result = await db.query<{ v: Record<string, unknown> }>('select public.gridex_ediel_rule_edition_status_v1($1) as v', [editionDataHash()])
-    expect(result.rows[0].v).toEqual({ currentDataHash: editionDataHash(), currentSourceHash: editionHash(), currentOrdinal: PUBLICERADE, codeOrdinal: PUBLICERADE })
+    expect(result.rows[0].v).toEqual({ currentDataHash: editionDataHash(), currentSourceHash: published.sourceHash, currentOrdinal: PUBLICERADE, codeOrdinal: PUBLICERADE })
   })
 
   it('datahashen räknas bara på publicerad data, inte på kommentarer', () => {
@@ -135,6 +149,14 @@ describe('utgåvan i migreringarna', { timeout: 60_000 }, () => {
     expect(editionDataHashOf(rules)).toBe(editionDataHash())
     const annanKalltext = sources.map(([file, h]) => [file, file.endsWith('ACK-FRIST-30MIN.ts') ? 'f'.repeat(64) : h] as [string, string])
     expect(editionHashOf(rules, annanKalltext)).not.toBe(editionHash())
+    const citation = rules.map(rule => rule.id !== 'MSG-U-S07' ? rule : {
+      ...rule,
+      perioder: (rule.perioder as { kalla: Record<string, unknown> }[]).map(p => ({
+        ...p, kalla: { ...p.kalla, citat: 'annan källhänvisning' },
+      })),
+    })
+    expect(editionHashOf(citation, sources)).not.toBe(editionHash())
+    expect(editionDataHashOf(citation)).toBe(published.dataHash)
     const merMetadata = rules.map((rule) => ({ ...rule, beskrivning: 'annan text', perioder: (rule.perioder as Array<Record<string, unknown>>).map((p) => ({ ...p, matrisId: ['X'] })) }))
     expect(editionDataHashOf(merMetadata)).toBe(editionDataHash())
     const nyLangd = rules.map((rule) => rule.id !== 'ACK-FRIST-30MIN' ? rule
@@ -260,9 +282,16 @@ describe('utgåvan är oföränderlig och skrivskyddad', () => {
 
   it('service_role kan läsa och anropa men inte skriva', async () => {
     await as('service_role', async () => {
-      const rows = await db.query<{ edition_hash: string }>('select edition_hash from gridex_ediel_rules.editions')
-      expect(rows.rows.map((row) => row.edition_hash).at(-1)).toBe(editionHash())
+      const rows = await db.query<{ edition_hash: string; edition_data_hash: string }>(
+        'select edition_hash, edition_data_hash from gridex_ediel_rules.editions order by ordinal',
+      )
+      const history = generator.publishedEditions(root)
+      expect(history.map(item => path.basename(item.file))).toEqual(MIGRATIONS.slice(1))
       expect(rows.rows).toHaveLength(PUBLICERADE)
+      expect(rows.rows).toEqual(history.map(({ edition }) => ({
+        edition_hash: edition.editionHash, edition_data_hash: edition.editionDataHash,
+      })))
+      expect(rows.rows.at(-1)).toEqual({ edition_hash: published.sourceHash, edition_data_hash: editionDataHash() })
       const value = await db.query<{ v: number }>(`select (gridex_ediel_rules.param('ACK-FRIST-30MIN','langd',now()))::integer as v`)
       expect(value.rows[0].v).toBe(30)
     })

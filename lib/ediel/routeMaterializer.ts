@@ -10,6 +10,8 @@ import {
   type SenderSettingRow,
 } from "@/lib/ediel/senderSettingsResolver";
 import { projectCanonicalAckMode } from "@/lib/ediel/ack/routeAckModeProjection";
+import { resolveCanonicalActorContext } from "@/lib/ediel/core/actorRegistry";
+import { operationalProfileRole, processActorRole, tenantMarketRoleFor, type EdielActorRole } from "@/lib/ediel/core/marketRole";
 import { validateRouteDeclaredApplicationReference } from "@/lib/ediel/core/applicationReferenceResolver";
 import { validateApplicationReferencePolicy } from "@/lib/ediel/intent/applicationReferencePolicy";
 import { canonicalAiListProfile } from "@/lib/ediel/rulebook/canonicalEdielFacade";
@@ -134,7 +136,8 @@ function materializedFamily(sourceFamily: string): string {
   return upper(sourceFamily) === "AI" ? "AI_LIST" : upper(sourceFamily);
 }
 
-/** Roll per bolag ur tenant_actor_roles (steg 12). PRODAT kräver elhandlarroll. */
+/** Steg 12. Kandidatbolag väljs per marknadsroll. Aktören och mandatet
+ * verifieras separat för det valda bolaget före första skrivningen. */
 export type TenantActorRoleRow = {
   company_id: string | null;
   role_code: string | null;
@@ -144,7 +147,8 @@ export type TenantActorRoleRow = {
 
 const SUPPLIER_ROLE_CODES = new Set(["supplier", "electricity_supplier", "ddq"]);
 
-export function tenantRoleMatches(row: TenantActorRoleRow, messageFamily: string): boolean {
+export function tenantRoleMatches(row: TenantActorRoleRow, messageFamily: string, role?: EdielActorRole): boolean {
+  if (role === "energy_service_company") return row.role_code === tenantMarketRoleFor(role);
   if (upper(messageFamily) !== "PRODAT") return true;
   return SUPPLIER_ROLE_CODES.has(lower(row.role_code));
 }
@@ -153,13 +157,14 @@ export function companyIdsFromTenantRoles(
   rows: readonly TenantActorRoleRow[],
   messageFamily: string,
   at: Date = new Date(),
+  role?: EdielActorRole,
 ): string[] {
   const ids = new Set<string>();
   for (const row of rows) {
     if (!row.company_id) continue;
     if (row.valid_from && new Date(row.valid_from) > at) continue;
     if (row.valid_to && new Date(row.valid_to) <= at) continue;
-    if (tenantRoleMatches(row, messageFamily)) ids.add(row.company_id);
+    if (tenantRoleMatches(row, messageFamily, role)) ids.add(row.company_id);
   }
   return [...ids].sort();
 }
@@ -207,20 +212,83 @@ export async function candidateCompanyIdsForTest(params: {
 }
 
 async function candidateCompanyIds(params: {
+  actorRole?: EdielActorRole;
   gridOwnerCompanyId?: string | null;
   environment: string;
   messageFamily: string;
 }): Promise<string[]> {
   if (params.gridOwnerCompanyId) return [params.gridOwnerCompanyId];
   // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: en plattformsaktörs rutt materialiseras till varje bolag med giltig roll; varje rad skrivs sedan per bolag.
-  const { data, error } = await supabaseService
+  const { data, error, count } = await supabaseService
     .from("tenant_actor_roles")
-    .select("company_id,role_code,valid_from,valid_to")
+    .select("company_id,role_code,valid_from,valid_to", { count: "exact" })
     .eq("environment", params.environment)
     .not("company_id", "is", null)
     .limit(2000);
   if (error) throw error;
-  return companyIdsFromTenantRoles((data ?? []) as TenantActorRoleRow[], params.messageFamily);
+  if (!data || count !== data.length) throw new Error("incomplete_tenant_actor_roles");
+  return companyIdsFromTenantRoles((data ?? []) as TenantActorRoleRow[], params.messageFamily, new Date(), params.actorRole);
+}
+
+function routeIdentity(route: PlatformActorRouteRow, family: string, code: string | null, registryApp: string | null) {
+  let applicationReference = text(route.application_reference) ?? text(registryApp);
+  // A family-only registry entry has no field 311. In UTILTS a unique
+  // tenant profile may supply it. Do not invent a DDQ or DGI default.
+  if (family === "UTILTS" && !applicationReference) {
+    return { applicationReference: null, actorRole: undefined, marketRole: undefined };
+  }
+  if (family === "PRODAT" || family === "UTILTS") {
+    const checked = validateRouteDeclaredApplicationReference({
+      messageFamily: family, businessCode: code, routeProfile: { applicationReference },
+    });
+    if (!checked.ok || (text(registryApp) && upper(registryApp) !== upper(checked.policyApplicationReference))) {
+      throw new Error("ediel_application_reference_route_mismatch");
+    }
+    applicationReference = checked.policyApplicationReference;
+  }
+  const actorRole = family === "AI_LIST" ? "supplier" : processActorRole(applicationReference);
+  if (!actorRole) throw new Error("ediel_registry_materialization_scope_mismatch");
+  return { applicationReference, actorRole, marketRole: tenantMarketRoleFor(actorRole) };
+}
+
+// Only explicit actor eligibility decisions are local to one company.
+// Database availability and unexpected errors must still reach the caller.
+const actorRefusals = new Set([
+  "canonical_actor_market_role_missing", "canonical_actor_legacy_identity_mismatch",
+  "ambiguous_active_tenant_ediel_actor_setting", "tenant_market_roles_missing",
+  "tenant_ediel_profile_not_enabled", "tenant_legal_ediel_identity_not_unique",
+  "tenant_ediel_transport_agent_mandate_role_not_held", "tenant_ediel_transport_agent_agreement_incomplete",
+  "tenant_ediel_transport_agent_agreement_unreadable", "tenant_ediel_transport_agent_actor_missing",
+  "tenant_ediel_transport_agent_not_distinct", "tenant_ediel_transport_agent_ambiguous",
+  "transport_actor_ediel_identity_not_unique",
+]);
+
+async function materializationSender(
+  companyId: string, environment: PlatformActorRouteRow["environment"],
+  messageFamily: string, messageCode: string | null, identity: ReturnType<typeof routeIdentity>,
+) {
+  const sender = await resolveSenderSettings({ companyId, environment, messageFamily, messageCode, ...identity });
+  if (sender.status !== "resolved" || messageFamily === "AI_LIST") return sender;
+  const selected = sender.setting;
+  const missing = { status: "missing", blockerCode: "sender_settings_missing", setting: null, matches: [] } as const;
+  const stored = text(selected.application_reference) ?? text(selected.default_application_reference);
+  if (identity.applicationReference && stored && upper(stored) !== upper(identity.applicationReference)) return missing;
+  const declared = identity.applicationReference ?? stored;
+  const role = processActorRole(declared);
+  if (!role || role !== operationalProfileRole(selected) || (!identity.actorRole && sender.matches.length !== 1)) return missing;
+  if (!identity.applicationReference && !validateRouteDeclaredApplicationReference({
+    messageFamily, businessCode: messageCode, routeProfile: { applicationReference: declared },
+  }).ok) return missing;
+  const actor = await resolveCanonicalActorContext(environment, companyId, role).catch((error: unknown) => {
+    if (error instanceof Error && actorRefusals.has(error.message.split(":")[0])) return null;
+    throw error;
+  });
+  if (!actor || selected.company_id !== companyId || actor.actor.id !== selected.id ||
+      actor.actorRole !== role ||
+      actor.legalActorEdielId !== (text(selected.ediel_id) ?? text(selected.actor_ediel_id))) {
+    return missing;
+  }
+  return sender;
 }
 
 async function upsertCommunicationRoute(params: {
@@ -588,7 +656,7 @@ export async function materializeCompanyGridOwnerRoute(params: {
     };
   }
 
-  if (gridOwner.platform_market_actor_id !== route.actor_id) {
+  if (gridOwner.platform_market_actor_id !== route.actor_id || (gridOwner.company_id && gridOwner.company_id !== params.companyId)) {
     return {
       platformActorRouteId: route.id,
       companyId: params.companyId,
@@ -616,15 +684,8 @@ export async function materializeCompanyGridOwnerRoute(params: {
     };
   }
 
-  const sender = await resolveSenderSettings({
-    companyId: params.companyId,
-    environment: route.environment,
-    actorRole: "supplier",
-    marketRole: "electricity_supplier",
-    messageFamily,
-    messageCode,
-    applicationReference: text(route.application_reference),
-  });
+  const identity = routeIdentity(route, messageFamily, messageCode, source.wire.applicationReference);
+  const sender = await materializationSender(params.companyId, route.environment, messageFamily, messageCode, identity);
 
   if (sender.status !== "resolved") {
     const blocker = makeCustomerOperationBlocker(sender.blockerCode, {
@@ -840,11 +901,13 @@ export async function materializePlatformActorRoute(params: {
     ];
   }
 
+  const identity = routeIdentity(route, messageFamily, messageCode, source.wire.applicationReference);
   const gridOwners = await getMappedGridOwners(route.actor_id);
   const results: RouteMaterializationResult[] = [];
   for (const gridOwner of gridOwners) {
     const companies = await candidateCompanyIds({
       gridOwnerCompanyId: gridOwner.company_id,
+      actorRole: identity.actorRole,
       environment: route.environment,
       messageFamily,
     });
@@ -865,15 +928,7 @@ export async function materializePlatformActorRoute(params: {
     }
 
     for (const companyId of companies) {
-      const sender = await resolveSenderSettings({
-        companyId,
-        environment: route.environment,
-        actorRole: "supplier",
-        marketRole: "electricity_supplier",
-        messageFamily,
-        messageCode,
-        applicationReference: text(route.application_reference),
-      });
+      const sender = await materializationSender(companyId, route.environment, messageFamily, messageCode, identity);
       if (sender.status !== "resolved") {
         const blocker = makeCustomerOperationBlocker(sender.blockerCode, {
           blocker_reason:

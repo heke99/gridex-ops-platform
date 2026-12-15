@@ -3,6 +3,7 @@ import { createUtiltsFinalValidationIo, qualifyUtiltsFixtureSource as registerFi
 import { beforeEach, expect, it, vi } from 'vitest'
 import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { energyHandoffMessage, observationHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
 import { e72PointRequestMessage } from './helpers/utiltsE72PointRequest'
@@ -13,7 +14,7 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import {segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import type { UtiltsBoundPersistenceInput } from '@/lib/ediel/utilts/transactionPersistence'
 
-const io = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), bill: vi.fn(), complete: vi.fn(), findOutbound: vi.fn() }))
+const io = vi.hoisted(() => ({ timers: vi.fn(), get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), bill: vi.fn(), complete: vi.fn(), findOutbound: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: async(...args:unknown[])=>{const message=await io.get(...args);if(!message)return message;if(args[0]!==message.id||message.execution_context_snapshot.receivedUtiltsContext.payloadHash!==hash(message.raw_payload))throw Error('fixture_actual_immutable_source_scope_required');return message}, updateEdielMessageStatus: io.update, createEdielMessageEvent: io.event, linkEdielMessage: vi.fn(), listEdielTestRuns: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/lib/ediel/core/kernel', () => ({ createCanonicalAckMessage: io.ack }))
@@ -75,7 +76,9 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: null, error: { message: 'unavailable' } })
   })
+  io.timers.mockResolvedValue({error:null})
   io.from.mockImplementation((table: string) => {
+    if (table === 'ediel_sla_timers') return {upsert:io.timers}
     const actor=currentUtiltsActorQuery(table);if(actor)return actor
     const request=declaredFixtureE73RequestQuery(table); if(request)return request
     const permission=absentFixtureMeteringPermissionQuery(table); if(permission)return permission
@@ -87,7 +90,7 @@ beforeEach(() => {
 /** Declare synthetic TEST original bytes before the modeled database insert.
  * Older wires had ACK-request1 at UNB/0031 but omitted TEST at UNB/0035;
  * row.env is not allowed to reinterpret that physical production original. */
-function declaredTestSource(message:EdielMessageRow, requestOverrides?:Record<string,unknown>, receivedReference?:string):EdielMessageRow{
+function declaredTestSource(message:EdielMessageRow, requestOverrides?:Record<string,unknown>, receivedReference?:string, sentRole: 'DDQ'|'DGI' = 'DDQ'):EdielMessageRow{
  if(declaredSources.has(message))return message
  const missingTenant=message.company_id===null
  if(message.environment==='test'&&message.raw_payload){
@@ -96,7 +99,7 @@ function declaredTestSource(message:EdielMessageRow, requestOverrides?:Record<st
  }
  // Each separate synthetic reception is its own immutable source row, including
  // the agency89/agency9 pair in one case. No hash-changing replay is fabricated.
- declareFixtureE66Request(message,requestOverrides,receivedReference)
+ declareFixtureE66Request(message,requestOverrides,receivedReference,sentRole)
  Object.assign(message,receivedUtiltsOwnerFixture(message))
  message.id='22222222-2222-4222-8222-'+String(++sourceOrdinal).padStart(12,'0')
  const captured=message.execution_context_snapshot as {receivedUtiltsContext:{sourceMessageId:string;companyId:string|null}}
@@ -149,6 +152,62 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
   }))
   expect(io.meter).not.toHaveBeenCalled();expect(io.bill).not.toHaveBeenCalled()
 })
+function directS07() {
+  const message = incoming(false, false, '2026-12-10')
+  message.message_code = 'S07'
+  message.application_reference = '23-DDQ-S07-T'
+  message.metering_point_id = 'point-a'
+  message.grid_owner_data_request_id = 'request-a'
+  message.raw_payload = message.raw_payload!.replace('BGM+E66::260', 'BGM+S07:SVK:260')
+    .replace('23-DDQ-E66-', '23-DDQ-S07-')
+  return declaredTestSource(message)
+}
+
+it('AV09 directs an S07 metering call to manual review without matching a permission or claiming a write', async () => {
+  const message = directS07()
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const technical = vi.fn().mockResolvedValue(null)
+  const result = await processInboundUtiltsMessage({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, tryDurableE66TechnicalRejection: technical,
+  })
+  expect(result).toMatchObject({
+    internalReviewRequired: true, matchedDataRequest: null, outboundRequestId: null,
+    ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null,
+  })
+  expect(io.update.mock.calls.at(-1)?.[0].validationReport).toMatchObject({
+    utiltsRuntime: {
+      internalReviewRequired: true, manualReviewReason: 'AV09',
+      s07Review: { transactions: [{ readingCount: 0, energyCount: 1, readingDates: [] }] },
+    },
+    utiltsSideEffectPolicy: { meteringValueIngestAllowed: false, billingConsumptionAllowed: false },
+  })
+  expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({
+    eventStatus: 'warning', message: expect.stringContaining('bilateral'),
+    payload: { meteringValuesCreated: false, billingUnderlayCreated: false },
+  })
+  expect(io.event.mock.calls.some(([event]) => event.message.includes('mätvärden sparades'))).toBe(false)
+  expect(io.ack.mock.calls.map(([call]) => call.ackFamily)).toEqual(['CONTRL', 'APERAK'])
+  expect(io.from.mock.calls.some(([table]) => ['metering_permission_sites', 'metering_permissions'].includes(table))).toBe(false)
+  expect(technical).not.toHaveBeenCalled()
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+  expect(io.findOutbound).not.toHaveBeenCalled()
+  expect(io.complete).not.toHaveBeenCalled()
+})
+
+it.each(['company_id', 'environment', 'message_code'] as const)(
+  'AV09 refuses a changed %s on the canonical S07 read', async field => {
+    const message = directS07()
+    io.get.mockResolvedValueOnce(message).mockResolvedValue({
+      ...message, [field]: field === 'environment' ? 'production' : field === 'message_code' ? 'E66' : 'other',
+    })
+    await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }))
+      .rejects.toThrow('utilts_inbound_policy_context_mismatch')
+    for (const effect of [io.update, io.ack, io.event, io.meter, io.bill, io.complete]) expect(effect).not.toHaveBeenCalled()
+  },
+)
+
 it('holds an S07 without BGM code-list qualifier SVK before business persistence', async () => {
   const message = observationHandoffMessage('2026-09-30')
   message.message_code = 'S07'; message.application_reference = '23-DDQ-S07-S'
@@ -473,6 +532,147 @@ it('holds a guide-valid E72 agency-89 request before positive point authority, p
   expect(io.ack.mock.calls.some(([call]) => call.ackFamily === 'APERAK' && call.outcome === 'positive')).toBe(true)
   expect(io.meter).not.toHaveBeenCalled(); expect(io.bill).not.toHaveBeenCalled(); expect(io.complete).not.toHaveBeenCalled()
 })
+// R44.3 E16, U 25.A-5 pp.20 n.8,53. SG2 is the recipient role. The DDK
+// and DDQ identities after IDE belong to the product, not to that role.
+function e31Receipt(app: string, role: string, qty?: string) {
+  const tim = app.endsWith('-T')
+  const raw = EdifactEnvelopeCodec.encode({
+    sender: '91100', receiver: '21660', interchangeReference: 'E16TEST', applicationReference: app,
+    acknowledgementRequest: false, environment: 'test', createdAt: new Date('2026-11-07T15:07:00Z'),
+    messages: [{ messageReference: '1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: [
+      'BGM+E31::260+DOC+9+AB', 'DTM+137:202611071603:203', 'DTM+735:?+0100:406', 'MKS+23+E02::260',
+      'NAD+MS+91100:SVK:260', 'NAD+MR+21660:SVK:260', 'NAD+' + role,
+      'IDE+24+OWN', 'LOC+239+TES:SVK:260', 'NAD+DDK+77777:SVK:260', 'NAD+DDQ+21660:SVK:260',
+      'LIN+++8716867000030:::9',
+      tim ? 'PIA+1+Z01:PC:SVK:260+U65:PT:SVK:260+Z06:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'
+        : 'PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z04:BAP:SVK:260',
+      tim ? 'DTM+324:202610010000202610010015:719' : 'DTM+324:202610010000202611010000:719',
+      tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
+      tim ? 'STS+7++E44::260' : 'STS+7++E43::260', 'MEA+AAZ++KWH', 'CCI+++E02::260',
+      tim ? 'CAV+E02::260' : 'CAV+E01::260', 'CCI+++E12::260', tim ? 'CAV+E18::260' : 'CAV+E17::260',
+      'SEQ++1', 'QTY+136:' + (qty ?? (tim ? '2' : '-1204')),
+    ] }],
+  })
+  return registerFixtureSource(receivedUtiltsOwnerFixture({
+    ...observationHandoffMessage('2026-11-07'), message_code: 'E31', application_reference: app,
+    metering_point_id: null, grid_owner_id: '00000000-0000-4000-8000-000000000003',
+    sender_ediel_id: '91100', receiver_ediel_id: '21660', raw_payload: raw,
+  }))
+}
+
+it.each([
+  ['23-DDQ-E31-T', 'DDQ', true],
+  ['23-DDK-E31-T', 'DDK', true],
+  ['23-DDX-E31-T', 'DDQ', true],
+  ['23-DDQ-E31-T', 'DDX', true],
+  ['23-DDX-E31-T', 'DDX', false],
+  ['23-DDQ-E31-S', 'DDQ', false],
+] as const)('E16 routes %s with own SG2 %s before persistence and ACK', async (app, role, held) => {
+  const message = e31Receipt(app, role)
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const rows = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')?.[1].p_transactions
+  const finalized = io.rpc.mock.calls.filter(([name]) => name === 'gridex_finalize_utilts_transaction_ack_v1')
+  const acks = io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])
+  expect(result.internalReviewRequired).toBe(held)
+  if (held) {
+    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', quantities: [] }])
+    expect(acks).toEqual([['CONTRL', 'positive']])
+    expect(finalized).toEqual([])
+    expect(result.manualReviewReason).toBe('E16')
+    expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime).toMatchObject({
+      internalReviewRequired: true, manualReviewReason: 'E16', ackPlan: { aperakApplicationErrors: [], shouldSendAperak: false },
+    })
+    expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({ eventStatus: 'warning', message: expect.stringContaining('mottagarroll') })
+  } else {
+    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'accepted', responseType: 'positive_aperak' }])
+    expect(acks).toEqual([['CONTRL', 'positive'], ['APERAK', 'positive']])
+    expect(finalized.map(([, args]) => args.p_response_type)).toEqual(['positive_aperak'])
+  }
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('E16 routes a proven unknown physical process to a separate field 311 review without an owned APERAK', async () => {
+  const message = e31Receipt('23-DDQ-E31-Z', 'DDQ')
+  io.get.mockResolvedValue(message)
+  const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+  expect(decision.applicationDecision).toBe('manual_review')
+  expect(decision.policy).toBeNull()
+  expect(decision.responsePlan).toEqual([expect.objectContaining({ family: 'CONTRL', outcome: 'positive' })])
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: decision,
+  })
+  expect(result).toMatchObject({ internalReviewRequired: true, manualReviewReason: 'E31_BPI', ackIds: [] })
+  expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({
+    edielMessageId: message.id, eventStatus: 'warning', payload: { reason: 'E31_BPI', field: '311', reviewRequired: true },
+  })
+  expect(io.ack).not.toHaveBeenCalled()
+  expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+  io.get.mockResolvedValue(e31Receipt('23-DDQ-E31-S', 'DDQ'))
+  await expect(processInboundUtiltsMessageByCanonicalPolicy({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: decision,
+  })).rejects.toThrow('utilts_initial_canonical_owner_context_mismatch')
+})
+
+it.each([['23-DDQ-E31-T', 'mottagarroll'], ['23-DDQ-E31-Z', '311']])(
+  'E16 operator sees the held E31 reason for %s instead of a processed billing notice', async (app, reason) => {
+    const message = e31Receipt(app, 'DDQ')
+    io.get.mockResolvedValue(message)
+    results = undefined
+    const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+    const result = await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(result).toMatchObject({ messageId: message.id, kind: 'inbound_utilts', processed: false,
+      summary: expect.stringContaining(reason) })
+    expect(io.ack.mock.calls.some(([a]) => a.ackFamily === 'APERAK')).toBe(false)
+    expect(io.from.mock.calls.some(([table]) => table === 'ediel_inbound_business_decisions')).toBe(false)
+    expect(io.meter).not.toHaveBeenCalled()
+    expect(io.bill).not.toHaveBeenCalled()
+  },
+)
+
+it.each([['23-DDQ-E31-S', false], ['23-DDQ-E31-T', true]] as const)(
+  'E16 resolves %s afresh when given a policy without an initial decision', async (app, held) => {
+    const message = e31Receipt(app, 'DDQ')
+    io.get.mockResolvedValue(message)
+    results = undefined
+    const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
+    const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+    const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+    const canonicalPolicy = resolveCanonicalMessagePolicy(message)
+    expect(canonicalPolicy?.code).toBe('E31')
+    const input = { actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalPolicy }
+    // A real retained decision must still own its exact policy object.
+    const canonicalDecision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+    expect(canonicalDecision.policy).not.toBe(canonicalPolicy)
+    await expect(processInboundUtiltsMessageByCanonicalPolicy({ ...input, canonicalDecision }))
+      .rejects.toThrow('utilts_initial_canonical_owner_context_mismatch')
+    expect(io.ack).not.toHaveBeenCalled()
+    const result = await processInboundUtiltsMessageByCanonicalPolicy(input)
+    expect(result.internalReviewRequired).toBe(held)
+    expect(io.ack.mock.calls.map(([a]) => [a.ackFamily, a.outcome])).toEqual(held
+      ? [['CONTRL', 'positive']] : [['CONTRL', 'positive'], ['APERAK', 'positive']])
+  },
+)
+
+it('E16 preserves a real syntax rejection before considering the TIM recipient', async () => {
+  const message = e31Receipt('23-DDQ-E31-T', 'DDQ', '')
+  // inboundProcessing returns on syntax rejection, before a business policy
+  // exists. The business dispatcher requires an admitted policy.
+  const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+  expect(decision.syntaxDecision).toBe('rejected')
+  expect(decision.policy).toBeNull()
+  expect(decision.responsePlan).toEqual([expect.objectContaining({ family: 'CONTRL', outcome: 'negative' })])
+  expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
+})
+
 it('holds a permitted inbound E72 request with unowned physical agency 89 before a positive ACK', async () => {
   const message = e72PointRequestMessage('tenant-a', '89')
   expect(runUtiltsRuntimeForMessage(message).transactionDispositions).toMatchObject([{ disposition: 'accepted' }])
@@ -888,4 +1088,267 @@ it('steg 8 measurement: the E66 data-request path runs its UTILTS runtime within
   // defers its evaluation (PR-E), so only the final pass on the business-matched
   // message runs. See also ediel-s8-utilts-runtime-budget.test.ts.
   expect(count).toBe(1)
+})
+it.each([false,true])('F521 NULL direct reception, energy sibling %s',async mixed=>{
+ const message=incoming(false,mixed,'2026-10-21')
+ message.raw_payload=recountEdifactUnt(message.raw_payload!.replace('8716867000030','8716867000016')
+   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'","QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"))
+ io.get.mockResolvedValue(declaredTestSource(message))
+ results=[{transactionId:'GRIDEX2607E66001',disposition:'internal_review',responseType:'none',persistenceStatus:'not_applicable'},...(mixed?[accepted('GRIDEX2607E66002')]:[])]
+ const result=await processInboundUtiltsMessage({actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id})
+ expect(result.internalReviewRequired).toBe(true)
+ const persisted=io.rpc.mock.calls.find(([name])=>name==='gridex_persist_utilts_consumption_v1')![1]
+ expect(persisted.p_transactions[0]).toMatchObject({disposition:'internal_review',responseType:'none',quantities:[],issueCodes:expect.arrayContaining(['UTILTS_MISSING_PEAK_REVIEW'])})
+ const aperaks=io.ack.mock.calls.filter(([call])=>call.ackFamily==='APERAK')
+ expect(aperaks).toHaveLength(mixed?1:0)
+ if(mixed){
+  const draft=JSON.stringify(aperaks[0][0].draft)
+  expect(draft).not.toContain('GRIDEX2607E66001')
+  expect(draft).toContain('GRIDEX2607E66002')
+ }
+ if(mixed) expect(persisted.p_transactions[1]).toMatchObject({disposition:'accepted',responseType:'positive_aperak',quantities:[{value:'7'}]})
+ expect(io.ack.mock.calls.filter(([call])=>call.ackFamily==='UTILTS_ERR')).toHaveLength(0)
+ expect(io.meter).not.toHaveBeenCalled();expect(io.bill).not.toHaveBeenCalled()
+})
+
+function missingPeakSource(mixed = false, wrongCompany = false, detail?: string, dgi = false) {
+ const message=incoming(false,mixed,'2026-10-21')
+ message.raw_payload=recountEdifactUnt(message.raw_payload!.replace('8716867000030','8716867000016')
+   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'",detail ?? "QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"))
+ if (dgi) {
+  message.application_reference = '23-DGI-E66-T'
+  message.raw_payload = message.raw_payload!.replace('23-DDQ-', '23-DGI-').replace('NAD+DDQ','NAD+DGI')
+    .replace('STS+7++E88::260','STS+7++E23::260')
+ }
+ io.get.mockResolvedValue(declaredTestSource(message,undefined,undefined,dgi ? 'DGI' : 'DDQ'))
+ const original = io.rpc.getMockImplementation()!
+ const originalUNB = {sender:['91100','ZZ'],receiver:['21660','ZZ'],
+    interchangeReference:'260831181101',uciReference:'260831181101',applicationReference:message.application_reference,testIndicator:'1'}
+ io.rpc.mockImplementation((name,args) => {
+  if (dgi && name === 'gridex_read_periodic_dgi_e66_reason_v1') return {data:{
+   version:1,companyId:message.company_id,environment:message.environment,sourceMessageId:message.id,
+   sourcePayloadHash:hash(message.raw_payload!),status:'qualified',holdReason:null,
+   expectedReasons:[{transactionIndex:0,transactionId:'GRIDEX2607E66001',reasonCode:'E23',receivedReasonCode:'E23',
+    scopeHash:'a'.repeat(64),agreementReviewIds:['33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444']}],
+  }}
+  if (name === 'ediel_read_technical_source_endpoint_v2') return {data:{
+   kind:'technical_endpoint_only',executionActorUserId:UTILTS_FIXTURE_ACTOR,executionPhase:'prepare',
+   companyId:wrongCompany ? 'other' : message.company_id,sourceMessageId:message.id,
+   sourceHash:hash(message.raw_payload!),environment:message.environment,authorizesBusinessEffect:false,
+   transportEdielId:'21660',originalUNB,
+  }}
+  if (name === 'ediel_capture_technical_syntax_ack_basis_v2') return {data:{
+   kind:'technical_syntax_ack',version:1,companyId:message.company_id,sourceMessageId:message.id,
+   sourceHash:hash(message.raw_payload!),environment:message.environment,syntaxDecision:'accepted',
+   syntaxAssessmentId:'recorded',transportActorId:'transport',transportEdielId:'21660',
+   observedAt:message.message_received_at,originalUNB,
+  }}
+  if (name === 'ediel_record_technical_syntax_facet_v2') return {data:'recorded'}
+  return original(name,args)
+ })
+ return message
+}
+
+it('F521 durable review refuses another company’s technical endpoint', async () => {
+ const message = missingPeakSource(false,true)
+ const hold = vi.fn()
+ await expect(processInboundUtiltsMessage({
+  actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id,
+  commitDurableE66Qualification: vi.fn(), holdDurableE66MissingPeakReview: hold,
+ })).rejects.toThrow('technical_source_wire_scope_mismatch')
+ expect(hold).not.toHaveBeenCalled()
+})
+
+it('F521 durable queue holds only the missing peak', async () => {
+ const message = missingPeakSource()
+ const hold=vi.fn(),commit=vi.fn()
+ const result=await processInboundUtiltsMessage({actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+   commitDurableE66Qualification:commit,holdDurableE66MissingPeakReview:hold})
+ expect(hold).toHaveBeenCalledWith(expect.any(String),'GRIDEX2607E66001')
+ expect(result.internalReviewRequired).toBe(true)
+ expect(commit).not.toHaveBeenCalled()
+ expect(io.meter).not.toHaveBeenCalled()
+ expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('F521 durable review cannot consume a separate energy IDE', async () => {
+ const message = missingPeakSource(true)
+ const hold = vi.fn(), commit = vi.fn()
+ await expect(processInboundUtiltsMessage({
+  actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id,
+  commitDurableE66Qualification: commit, holdDurableE66MissingPeakReview: hold,
+ })).rejects.toThrow('e66_durable_qualification_scope_unsupported')
+ expect(hold).not.toHaveBeenCalled()
+ expect(commit).not.toHaveBeenCalled()
+})
+
+const peakDetail = "QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"
+const peakWithEnergy = peakDetail + "SEQ++2'QTY+136:500'"
+const energyWithPeak = "QTY+136:500'SEQ++2'" + peakDetail
+
+for (const combined of [false,true]) {
+ const kind = combined ? 'peak_energy_review' : 'missing_peak_review'
+ it.each(['first', 'replay', 'sourceId', 'assessmentId', 'transactionId', 'kind', 'reason', 'replayed', 'error'])(
+  `F521 ${combined ? 'combined' : 'durable'} receipt %s`, async mode => {
+   const { qualifyNextDurableE66 } = await import('@/lib/inbound-mail/qualifyDurableE66')
+   const detail = mode === 'replay' ? energyWithPeak : peakWithEnergy
+   const message = missingPeakSource(false,false,combined ? detail : undefined)
+   const sourceId = message.id, leaseToken = '77777777-7777-4777-8777-777777777777'
+   const scope = { actorUserId: UTILTS_FIXTURE_ACTOR, companyId: message.company_id!, environment: message.environment,
+     mailboxId: '55555555-5555-4555-8555-555555555555' }
+   const original = io.rpc.getMockImplementation()!
+   io.rpc.mockImplementation((name,args) => {
+    if (name === 'gridex_claim_e66_qualification_v1') return {data:{kind:'claimed',phase:'qualification',sourceId,leaseToken}}
+    if (name !== 'gridex_commit_e66_qualification_v1') return original(name,args)
+    if (mode === 'error') return {error:{message:'conflict'}}
+    const {assessmentId,transactionId} = args.p_transactions
+    return {data:{kind,sourceId,assessmentId,transactionId,
+     reason:'UTILTS_MISSING_PEAK_REVIEW',replayed:mode === 'replay', [mode]:mode === 'kind' ? (combined ? 'missing_peak_review' : 'peak_energy_review') : 'wrong'}}
+   })
+   const run = qualifyNextDurableE66(scope)
+   if (mode === 'first' || mode === 'replay') await expect(run).resolves.toEqual({state:kind,sourceId})
+   else await expect(run).rejects.toThrow(mode === 'error' ? `e66_${kind}_failed` : `e66_${kind}_receipt_invalid`)
+   expect(io.rpc).toHaveBeenCalledWith('gridex_commit_e66_qualification_v1',{
+    p_source:sourceId,p_lease:leaseToken,p_company:scope.companyId,p_environment:scope.environment,
+    p_mailbox:scope.mailboxId,p_actor:scope.actorUserId,
+    p_transactions:{operation:`hold_${kind}`,transactionId:'GRIDEX2607E66001',assessmentId:expect.any(String)},
+   })
+   expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
+   expect(io.ack).not.toHaveBeenCalled()
+   expect(io.meter).not.toHaveBeenCalled()
+   expect(io.bill).not.toHaveBeenCalled()
+  })
+}
+
+it.each([
+ ['same SEQ',peakDetail + "QTY+136:500'"],
+ ['duplicate SEQ',peakDetail + "SEQ++1'QTY+136:500'"],
+ ['three observations',peakWithEnergy + "SEQ++3'QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"],
+ ['two missing peaks',peakDetail + "SEQ++2'" + peakDetail],
+] as const)('F521 combined does not take %s', async (_,detail) => {
+ const message = missingPeakSource(false,false,detail)
+ const hold = vi.fn(), combined = vi.fn(), commit = vi.fn()
+ await expect(processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:commit,holdDurableE66MissingPeakReview:hold,holdDurableE66PeakEnergyReview:combined,
+ })).rejects.toThrow('e66_durable_qualification_scope_unsupported')
+ expect(hold).not.toHaveBeenCalled()
+ expect(combined).not.toHaveBeenCalled()
+ expect(commit).not.toHaveBeenCalled()
+})
+
+function mixedPeakSource(sibling: boolean) {
+ const message = incoming(false,sibling,'2026-10-21')
+ message.raw_payload = recountEdifactUnt(message.raw_payload!.replace('8716867000030','8716867000016')
+   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'",
+     "QTY+42:NULL'CCI+++E07::260'CAV+E12::260'SEQ++2'QTY+136:500'"))
+ io.get.mockResolvedValue(declaredTestSource(message))
+ return message
+}
+
+it.each([false,true])('F521 mixed direct reception never stores the conflicting IDE, sibling %s', async sibling => {
+ const message = mixedPeakSource(sibling)
+ results = [{transactionId:'GRIDEX2607E66001',disposition:'internal_review',responseType:'none',persistenceStatus:'not_applicable'},
+   ...(sibling ? [accepted('GRIDEX2607E66002')] : [])]
+ const result = await processInboundUtiltsMessage({actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id})
+ expect(result.internalReviewRequired).toBe(true)
+ const persisted = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')![1]
+ expect(persisted.p_transactions[0]).toMatchObject({
+  transactionId:'GRIDEX2607E66001',disposition:'internal_review',responseType:'none',quantities:[],
+  issueCodes:expect.arrayContaining(['UTILTS_MISSING_PEAK_REVIEW']),
+  consumptionContract:{observations:[],metering:{capability:'skip'},billing:{capability:'skip'}},
+ })
+ const aperaks = io.ack.mock.calls.filter(([call]) => call.ackFamily === 'APERAK')
+ expect(aperaks).toHaveLength(sibling ? 1 : 0)
+ if (sibling) {
+  expect(persisted.p_transactions[1]).toMatchObject({disposition:'accepted',quantities:[{value:'7'}]})
+  const draft = JSON.stringify(aperaks[0][0].draft)
+  expect(draft).not.toContain('GRIDEX2607E66001')
+  expect(draft).toContain('GRIDEX2607E66002')
+ }
+ expect(io.ack.mock.calls.some(([call]) => call.ackFamily === 'UTILTS_ERR')).toBe(false)
+ expect(io.meter).not.toHaveBeenCalled()
+ expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('F521 mixed cannot claim the durable single-QTY receipt', async () => {
+ const message = mixedPeakSource(false)
+ const hold = vi.fn(), commit = vi.fn()
+ await expect(processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:commit,holdDurableE66MissingPeakReview:hold,
+ })).rejects.toThrow('e66_durable_qualification_scope_unsupported')
+ expect(hold).not.toHaveBeenCalled()
+ expect(commit).not.toHaveBeenCalled()
+})
+
+it.each([peakWithEnergy,energyWithPeak])('F521 combined DGI requires its own assignment for %s', async detail => {
+ const message = missingPeakSource(false,false,detail,true)
+ const hold = vi.fn(), combined = vi.fn(), commit = vi.fn()
+ const result = await processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:commit,holdDurableE66MissingPeakReview:hold,holdDurableE66PeakEnergyReview:combined,
+ })
+ expect(result.internalReviewRequired).toBe(true)
+ expect(io.rpc).toHaveBeenCalledWith('gridex_read_periodic_dgi_e66_reason_v1',
+  {p_company_id:message.company_id,p_message_id:message.id})
+ expect(combined).toHaveBeenCalledWith(expect.any(String),'GRIDEX2607E66001')
+ expect(hold).not.toHaveBeenCalled()
+ expect(commit).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('F521 deadline persists before the queue hold, combined=%s', async combined => {
+ const message = missingPeakSource(false,false,combined ? peakWithEnergy : undefined)
+ const hold = vi.fn()
+ await processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:vi.fn(),holdDurableE66MissingPeakReview:hold,holdDurableE66PeakEnergyReview:hold,
+ })
+ expect(io.timers).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({
+  company_id:message.company_id,ediel_message_id:message.id,created_by:UTILTS_FIXTURE_ACTOR,
+  timer_type:'contrl_normal_due',status:'open',due_at:new Date(Date.parse(message.message_received_at!)+180000).toISOString(),
+  payload:expect.objectContaining({anchorKind:'local_ingress_at',anchorCertainty:'observed'}),
+ })]),{onConflict:'ediel_message_id,timer_type',ignoreDuplicates:true})
+ expect(io.timers).toHaveBeenCalledBefore(hold)
+ expect(hold).toHaveBeenCalledTimes(1)
+})
+
+it('F521 deadline failure leaves the queue claim recoverable', async () => {
+ const message = missingPeakSource(false,false,peakWithEnergy)
+ io.timers.mockResolvedValueOnce({error:new Error('timer unavailable')})
+ const hold = vi.fn()
+ await expect(processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:vi.fn(),holdDurableE66PeakEnergyReview:hold,
+ })).rejects.toThrow('timer unavailable')
+ expect(hold).not.toHaveBeenCalled()
+})
+
+it.each(['company','environment'])('F521 deadline refuses wrong claimed %s', async mismatch => {
+ const { qualifyNextDurableE66 } = await import('@/lib/inbound-mail/qualifyDurableE66')
+ const message = missingPeakSource(false,false,peakWithEnergy)
+ const other = '99999999-9999-4999-8999-999999999999'
+ io.rpc.mockResolvedValueOnce({data:{kind:'claimed',phase:'qualification',
+  sourceId:message.id,leaseToken:'77777777-7777-4777-8777-777777777777'}})
+ await expect(qualifyNextDurableE66({
+  actorUserId:UTILTS_FIXTURE_ACTOR,mailboxId:'55555555-5555-4555-8555-555555555555',
+  companyId:mismatch === 'company' ? other : message.company_id!,
+  environment:mismatch === 'environment' ? 'production' : message.environment,
+ })).rejects.toThrow('e66_technical_rejection_source_scope_changed')
+ expect(io.rpc).toHaveBeenCalledTimes(1)
+ expect(io.timers).not.toHaveBeenCalled()
+ expect(io.ack).not.toHaveBeenCalled()
+})
+
+it('F521 combined keeps the peak timestamp with the second observation', async () => {
+ const detail = energyWithPeak.replace("42:NULL'", "42:NULL'DTM+597:202607010000:203'")
+ const message = missingPeakSource(false,false,detail)
+ const combined = vi.fn()
+ const result = await processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:vi.fn(),holdDurableE66PeakEnergyReview:combined,
+ })
+ expect(result.internalReviewRequired).toBe(true)
+ expect(combined).toHaveBeenCalledWith(expect.any(String),'GRIDEX2607E66001')
+ expect(io.timers).toHaveBeenCalledBefore(combined)
 })

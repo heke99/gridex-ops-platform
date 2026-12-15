@@ -14,16 +14,32 @@ export async function loadPriorPermissionFlow(message:EdielMessageRow,db:Supabas
  if(!message.company_id||!['test','production'].includes(message.environment)||!message.message_received_at||!Number.isFinite(Date.parse(message.message_received_at))||!wire.businessAt||!wire.sender||!wire.receiver||!wire.transportSender||!wire.transportReceiver||!message.created_at)return assessPriorPermissionFlow(message,null,[])
  const records:PriorScopeRecords={profiles:[],identifiers:[],roles:[],relations:[],actors:[]}
  try{
-  const tables=[['profiles','tenant_ediel_profiles','id,company_id,environment,market,is_enabled,valid_from,valid_to'],['identifiers','tenant_actor_identifiers','id,company_id,environment,actor_id,identifier_type,identifier_value,valid_from,valid_to'],['roles','tenant_actor_roles','id,company_id,environment,actor_id,role_code,valid_from,valid_to'],['relations','tenant_counterparty_relations','id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to']] as const
+  const tables=[['profiles','tenant_ediel_profiles','id,company_id,environment,market,is_enabled,valid_from,valid_to'],['identifiers','tenant_actor_identifiers','id,company_id,environment,actor_id,identifier_type,identifier_value,valid_from,valid_to'],['roles','tenant_actor_roles','id,company_id,environment,actor_id,role_code,valid_from,valid_to'],['relations','tenant_counterparty_relations','id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on,agreement_updated_at']] as const
   for(const [key,table,select] of tables){
    const {data,error}=await db.from(table).select(select).eq('company_id',message.company_id).eq('environment',message.environment).limit(101)
    if(error||!data||data.length>100)return assessPriorPermissionFlow(message,null,[])
    records[key]=data as unknown as PriorScopeRow[]
   }
   const values=[wire.transportSender,wire.transportReceiver]
-  const {data,error}=await db.from('platform_actor_identifiers').select('id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to').eq('identifier_type','EdielId').in('identifier_value',values).limit(101)
+  const directoryFields='id,actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to'
+  const {data,error}=await db.from('platform_actor_identifiers').select(directoryFields)
+   .eq('identifier_type','EdielId').in('identifier_value',values).limit(101)
   if(error||!data||data.length>100)return assessPriorPermissionFlow(message,null,[])
   records.actors=data as unknown as PriorScopeRow[]
+  // UNB only identifies the presented ID. For a represented recipient, verify
+  // uniqueness against the agent's complete directory at both event times.
+  const possibleAgents=new Set(records.relations.filter(row=>row.relation_type==='ediel_transport_agent'
+    &&row.is_enabled===true&&row.company_id===message.company_id&&row.environment===message.environment)
+    .map(row=>row.counterparty_actor_id))
+  const agents=[...new Set(records.actors.filter(row=>row.identifier_value===wire.transportReceiver)
+    .map(row=>row.actor_id).filter((id):id is string=>typeof id==='string'&&!!id.trim()&&possibleAgents.has(id)))]
+  if(agents.length){
+   const directory=await db.from('platform_actor_identifiers').select(directoryFields)
+    .eq('identifier_type','EdielId').in('actor_id',agents).limit(101)
+   if(directory.error||!directory.data||directory.data.length>100)return assessPriorPermissionFlow(message,null,[])
+   // Replace overlapping rows. A removed registration must not survive the second read.
+   records.actors=[...records.actors.filter(row=>!agents.includes(String(row.actor_id))),...directory.data]
+  }
  }catch{return assessPriorPermissionFlow(message,null,[])}
  if(!priorPermissionScope(message,wire,records,message.message_received_at))return assessPriorPermissionFlow(message,records,[])
  const candidates:EdielMessageRow[]=[]
@@ -35,7 +51,7 @@ export async function loadPriorPermissionFlow(message:EdielMessageRow,db:Supabas
     const {data,error}=await db.from('ediel_messages').select(columns)
      .eq('company_id',message.company_id).eq('environment',message.environment)
      .eq('direction',same?'inbound':'outbound').eq('message_family','PRODAT').in('message_code',[code])
-     .in('application_reference',['23-DGI-PRODAT','23-DDQ-PRODAT'])
+     .eq('application_reference','23-DGI-PRODAT')
      .eq('sender_ediel_id',same?wire.transportSender:wire.transportReceiver)
      .eq('receiver_ediel_id',same?wire.transportReceiver:wire.transportSender)
      .not('status','in','(cancelled,failed)').lte('created_at',message.created_at)

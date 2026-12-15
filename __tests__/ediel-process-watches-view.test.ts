@@ -38,3 +38,28 @@ describe('OPS02 actual readonly process-watch server consumer',()=>{
   expect(io.read.mock.calls[0][0].access).toEqual({canRead:true,canReview:false,canPrepare:false})
  })
 })
+
+describe('R44.3 KQ5, KQ13 and KQ16 on the selected process', () => {
+  it.each([
+    ['10:24:59', null], ['10:25:00', 'Intern förvarning'], ['10:29:59', 'Intern förvarning'],
+    ['10:30:00', 'Följ upp utebliven kvittens'],
+  ] as const)('uses the accepted send even for Z09 at %s', async (time, label) => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-04T' + time + 'Z'))
+      const d = { ...decision, cause: 'business_response_received', waitingFor: ['APERAK'],
+        timeBasis: { ...decision.timeBasis, remoteReceiptKnown: false, actualAcceptedAt: '2026-12-04T10:00:00Z' } }
+      io.read.mockResolvedValue(new Map([[source, d]]))
+      const html = await render()
+      if (label) expect(html).toContain(label)
+      else expect(html).not.toContain('Intern förvarning')
+      if (time === '10:30:00') {
+        expect(html).toContain('tre vardagar')
+        expect(html).toContain('återkallelse')
+        expect(html).not.toContain('Intern förvarning')
+      } else expect(html).not.toContain('återkallelse')
+      io.contextCompany = 'foreign'
+      expect(await render()).not.toContain('återkallelse')
+    } finally { vi.useRealTimers() }
+  })
+})

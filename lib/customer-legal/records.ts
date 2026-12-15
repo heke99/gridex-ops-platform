@@ -2,6 +2,7 @@
 // SQL-funktionerna i 20261212510000_customer_legal_records.sql, som prövar att
 // kunden hör till bolaget, tillåter bara minsta data per slag och skriver
 // revisionslogg. Rättslig grund: rättslig förpliktelse (GDPR art. 6.1 c).
+import { strictIsoDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
@@ -35,12 +36,17 @@ export async function recordCustomerLegalEvent(input: {
   actorUserId: string | null
 }): Promise<string> {
   if (!input.companyId) throw new Error('customer_legal_company_required')
+  // A01 and C04/C08 follow the event itself, even when the deadline crosses LJAN.
+  const previous = input.kind === 'contract_end_notice' ? 'ellagen (1997:857) 9 kap. 15 §'
+    : input.kind === 'social_services_notice' ? 'ellagen (1997:857) 11 kap. 3 §' : null
+  const legalBasis = previous && strictIsoDate(input.occurredOn, 'occurredOn') < '2027-01-01'
+    ? previous : CUSTOMER_LEGAL_BASIS[input.kind]
   const { data, error } = await rpc('gridex_record_customer_legal_event_v1', {
     p_company_id: input.companyId,
     p_kind: input.kind,
     p_record: {
       customerId: input.customerId, contractId: input.contractId ?? null, meteringPointId: input.meteringPointId ?? null,
-      occurredOn: input.occurredOn, dueBy: input.dueBy ?? null, details: input.details, legalBasis: CUSTOMER_LEGAL_BASIS[input.kind],
+      occurredOn: input.occurredOn, dueBy: input.dueBy ?? null, details: input.details, legalBasis,
     },
     p_actor_user_id: input.actorUserId,
   })

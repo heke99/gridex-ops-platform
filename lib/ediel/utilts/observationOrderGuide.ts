@@ -1,6 +1,7 @@
 import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
-import { canonicalUtiltsTransactions } from './canonicalObservationScope'
+import { canonicalUtiltsTransactions, isUtiltsE5SE5A } from './canonicalObservationScope'
+import { selectUtiltsFieldRules, type UtiltsFieldMatrixPolicy } from './fieldMatrixProjection'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 
 function conflictingRegistration(
@@ -26,7 +27,11 @@ function conflictingRegistration(
 }
 
 /** U §3.6.18: either block order is allowed; never repair physical order. */
-export function utiltsObservationOrderGuideIssues(raw: string, ignoredEnergyTimestamps?: ReadonlySet<number>): UtiltsValidationIssue[] {
+export function utiltsObservationOrderGuideIssues(
+  raw: string,
+  ignoredEnergyTimestamps?: ReadonlySet<number>,
+  policy?: UtiltsFieldMatrixPolicy,
+): UtiltsValidationIssue[] {
   const wire = tokenizeEdifact(raw)
   const start = wire.segments.findIndex(segment => segment.tag === 'UNH')
   if (start < 0) return []
@@ -37,6 +42,8 @@ export function utiltsObservationOrderGuideIssues(raw: string, ignoredEnergyTime
     ? message.find(segment => segment.tag === 'BGM' && segment.index < firstTransaction.segmentIndex)
     : undefined
   const isE66 = segmentComposite(header, 1, wire.una)[0] === 'E66'
+  const checkReferences = isE66 && policy?.code === 'E66' && policy.direction === 'inbound'
+    && isUtiltsE5SE5A(message[0], wire.una) && selectUtiltsFieldRules(policy).length > 0
   const issues: UtiltsValidationIssue[] = []
   for (const transaction of transactions) {
     const conflict = isE66 && transaction.transactionId ? conflictingRegistration(transaction.segments, wire.una) : null
@@ -65,7 +72,14 @@ export function utiltsObservationOrderGuideIssues(raw: string, ignoredEnergyTime
     for (const observation of transaction.observations) {
       for (const reference of observation.references.filter(reference => reference.directReferenceSlot)) {
         if (reference.qualifier === 'AES') register = reference.value
-        if (reference.qualifier === 'MG' || reference.qualifier === 'SE') meter = reference.value
+        else if (reference.qualifier === 'MG' || reference.qualifier === 'SE') meter = reference.value
+        // U 25.A-5 pp.91, 121, 127. An unknown qualifier cannot identify
+        // either F224 or F527. Point to the supplied C506/1153 itself.
+        else if (checkReferences && transaction.transactionId && reference.qualifier?.trim()) {
+          report('UTILTS_E66_OBSERVATION_REFERENCE_QUALIFIER_INVALID',
+            'Kvalificeraren i SG8/RFF ska vara AES, MG eller SE.', 'RFF/1153',
+            { segmentIndex: reference.segmentIndex, elementIndex: 1, componentIndex: 0 })
+        }
       }
       for (const quantity of observation.quantities) {
         const type = quantity.qualifier === '136' ? 'energy' : quantity.qualifier === '220' ? 'reading' : null

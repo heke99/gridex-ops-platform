@@ -171,15 +171,18 @@ class FakeQueryBuilder implements PromiseLike<QueryResult> {
         return ascending ? left.localeCompare(right) : right.localeCompare(left)
       })
     }
+    // PostgREST reports the total after filters, before pagination. Otherwise
+    // a partial page of tenant profiles can look like a complete result.
+    const total = rows.length
     if (this.limitCount !== null) rows = rows.slice(0, this.limitCount)
 
     if (this.countMode && this.headMode) {
-      return { data: null, error: null, count: rows.length }
+      return { data: null, error: null, count: total }
     }
     if (this.singleMode) {
       return { data: rows[0] ?? null, error: null, count: null }
     }
-    return { data: rows, error: null, count: rows.length }
+    return { data: rows, error: null, count: this.countMode ? total : rows.length }
   }
 
   then<TResult1 = QueryResult, TResult2 = never>(

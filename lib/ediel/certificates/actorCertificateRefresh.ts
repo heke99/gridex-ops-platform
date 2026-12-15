@@ -1,3 +1,4 @@
+import { InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 
@@ -46,29 +47,6 @@ type RefreshResult = RefreshCounters & {
   metadata?: Record<string, unknown>
 }
 
-type ExistingEdielCertificateRow = {
-  id: string
-  owner_ediel_id: string | null
-  owner_party_id: string | null
-  environment: string | null
-  purpose: string | null
-  certificate_type: string | null
-  subject: string | null
-  issuer: string | null
-  serial_number: string | null
-  fingerprint_sha256: string | null
-  certificate_fingerprint: string | null
-  valid_from: string | null
-  valid_to: string | null
-  certificate_valid_from: string | null
-  certificate_valid_to: string | null
-  status: string | null
-  encryption_status: string | null
-  source: string | null
-  public_certificate_pem: string | null
-  metadata: Record<string, unknown> | null
-}
-
 type GridOwnerLookupRow = {
   id?: string | null
   company_id?: string | null
@@ -91,18 +69,6 @@ function normalizeEnvironment(value: unknown): 'test' | 'production' {
   const normalized = clean(value)?.toLowerCase()
   if (normalized === 'test' || normalized === 'testing' || normalized === 'tst') return 'test'
   return 'production'
-}
-
-function normalizeCertificateStatus(value: string | null | undefined, validTo?: string | null): 'valid' | 'expires_soon' | 'expired' | 'invalid' | 'unknown' {
-  const parsedValidTo = validTo ? Date.parse(validTo) : NaN
-  if (Number.isFinite(parsedValidTo)) {
-    if (parsedValidTo <= Date.now()) return 'expired'
-    if (parsedValidTo <= Date.now() + 45 * 24 * 60 * 60 * 1000) return 'expires_soon'
-  }
-  if (value === 'valid' || value === 'expires_soon' || value === 'expired' || value === 'invalid') return value
-  if (value === 'active') return 'valid'
-  if (value === 'not_yet_valid' || value === 'revoked' || value === 'mismatch') return 'invalid'
-  return 'unknown'
 }
 
 function isMissingSchema(error: unknown): boolean {
@@ -175,7 +141,7 @@ function refreshErrorMessage(status: RefreshStatus, lookupAddresses: string[], e
 
 function isRouteSearchable(row: Record<string, unknown>): boolean {
   const family = upper(row.message_family)
-  const environment = normalizeEnvironment(row.environment)
+  const environment = clean(row.environment)?.toLowerCase()
   const status = (clean(row.route_status) ?? clean(row.status) ?? 'active').toLowerCase()
   const subaddress = upper(row.subaddress)
 
@@ -333,8 +299,8 @@ async function upsertPlatformActorCertificate(input: {
     issuer: input.issuer,
     serial_number: input.serialNumber,
     fingerprint_sha256: fingerprint,
-    valid_from: input.validFrom,
-    valid_to: input.validTo,
+    valid_from: inventoryDate(input.validFrom),
+    valid_to: inventoryDate(input.validTo),
     status: input.status,
     source: input.source,
     source_url: input.sourceUrl,
@@ -515,7 +481,7 @@ async function listScheduledCandidates(limit: number): Promise<RefreshRoute[]> {
     rows = (fallback.data ?? []) as Array<Record<string, unknown>>
   }
 
-  return rows.map((row) => {
+  return rows.filter(row => row.environment === 'production').map((row) => {
     const edielId = clean(row.ediel_id)
     const smtpEmail = normalizeEmail(row.smtp_email)
     return {
@@ -534,12 +500,11 @@ async function listScheduledCandidates(limit: number): Promise<RefreshRoute[]> {
   }).filter((row) => Boolean(row.actor_id && row.lookup_address)) as RefreshRoute[]
 }
 
-async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[]) {
+async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[], run: InventoryRun) {
   const actorRoutes = routes.filter((route): route is RefreshRoute & { actor_id: string } => Boolean(route.actor_id))
   const edielIds = Array.from(new Set(actorRoutes.map((route) => route.ediel_id).filter((value): value is string => Boolean(value))))
   if (actorRoutes.length === 0 || edielIds.length === 0) return { synced: 0, candidates: 0, inserted: 0, updated: 0, skipped: true, reason: 'no_safe_actor_routes', queryWarnings: [] }
 
-  const selectColumns = 'id,owner_ediel_id,owner_party_id,environment,purpose,certificate_type,subject,issuer,serial_number,fingerprint_sha256,certificate_fingerprint,valid_from,valid_to,certificate_valid_from,certificate_valid_to,status,encryption_status,source,public_certificate_pem,metadata'
   const rowsById = new Map<string, ExistingEdielCertificateRow>()
 
   const queryWarnings: Array<Record<string, unknown>> = []
@@ -548,7 +513,10 @@ async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[]) {
       name: 'owner_ediel_id',
       query: supabaseService
         .from('ediel_certificates')
-        .select(selectColumns)
+        .select(sharedCertificateColumns, { count: 'exact' })
+        .is('company_id', null)
+        .eq('scope', 'platform_shared')
+        .eq('usage', 'outbound_recipient')
         .in('owner_ediel_id', edielIds)
         .eq('purpose', 'encryption')
         .eq('environment', 'production')
@@ -567,21 +535,16 @@ async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[]) {
       }
       throw result.error
     }
-    for (const cert of (result.data ?? []) as ExistingEdielCertificateRow[]) {
+    if (!result.data || result.count !== result.data.length) throw new Error('Ofullständigt underlag för certifikatinventering')
+    for (const cert of result.data as ExistingEdielCertificateRow[]) {
       if (cert.id) rowsById.set(cert.id, cert)
     }
   }
 
   const byEdiel = new Map<string, ExistingEdielCertificateRow[]>()
   for (const cert of rowsById.values()) {
-    const keys = [
-      cert.owner_ediel_id,
-      cert.owner_party_id,
-      cert.metadata?.ownerEdielId as string | undefined,
-      cert.metadata?.owner_ediel_id as string | undefined,
-    ]
-    for (const key of keys) {
-      if (!key || !edielIds.includes(key)) continue
+    const key = cert.owner_ediel_id
+    if (key && edielIds.includes(key)) {
       byEdiel.set(key, [...(byEdiel.get(key) ?? []), cert])
     }
   }
@@ -593,13 +556,15 @@ async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[]) {
 
   for (const route of actorRoutes) {
     const certs = route.ediel_id ? byEdiel.get(route.ediel_id) ?? [] : []
-    candidates += certs.length
     for (const cert of certs) {
+      if (!matchesSharedCertificate(cert, route)) continue
+      candidates += 1
       const fingerprint = clean(cert.fingerprint_sha256) ?? clean(cert.certificate_fingerprint)
       if (!fingerprint) continue
       const validFrom = clean(cert.valid_from) ?? clean(cert.certificate_valid_from)
       const validTo = clean(cert.valid_to) ?? clean(cert.certificate_valid_to)
-      const status = normalizeCertificateStatus(clean(cert.encryption_status) ?? clean(cert.status), validTo)
+      const status = run.observe(route, fingerprint,
+        inventoryStatus(cert.status, validFrom, validTo, cert.encryption_status, cert.metadata))
       const result = await upsertPlatformActorCertificate({
         actorId: route.actor_id,
         edielId: route.ediel_id,
@@ -619,8 +584,7 @@ async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[]) {
           routeId: route.route_id,
           ownerEdielId: cert.owner_ediel_id,
           source: 'existing_ediel_certificates_sync',
-          route,
-          existingCertificateMetadata: cert.metadata ?? {},
+          crlStatus: cert.metadata?.crlStatus ?? cert.metadata?.crl_status ?? null,
         },
       })
       if (result === 'inserted') inserted += 1
@@ -632,7 +596,7 @@ async function syncExistingEdielCertificatesForRoutes(routes: RefreshRoute[]) {
   return { synced, candidates, inserted, updated, queryWarnings }
 }
 
-async function syncDirectoryCacheForRoutes(routes: RefreshRoute[]) {
+async function syncDirectoryCacheForRoutes(routes: RefreshRoute[], run: InventoryRun) {
   const actorRoutes = routes.filter((route): route is RefreshRoute & { actor_id: string } => Boolean(route.actor_id))
   let inserted = 0
   let updated = 0
@@ -640,18 +604,27 @@ async function syncDirectoryCacheForRoutes(routes: RefreshRoute[]) {
 
   for (const route of actorRoutes) {
     const emails = Array.from(new Set([route.communication_address, route.lookup_address].map(normalizeEmail).filter((value): value is string => Boolean(value))))
-    if (emails.length === 0) continue
-    const { data, error } = await supabaseService
+    if (!emails.length || !route.ediel_id || route.environment !== 'production') continue
+    const { data, error, count } = await supabaseService
       .from('ediel_certificate_directory_cache')
-      .select('smtp_email,ediel_id,environment,purpose,certificate_pem,public_certificate_pem,fingerprint_sha256,sha256_fingerprint,subject,issuer,serial_number,valid_from,valid_to,not_before,not_after,status,source,metadata,diagnostics')
+      .select('platform_market_actor_id,company_id,subaddress,smtp_email,ediel_id,environment,purpose,certificate_pem,public_certificate_pem,fingerprint_sha256,sha256_fingerprint,subject,issuer,serial_number,valid_from,valid_to,not_before,not_after,status,source,metadata,diagnostics', { count: 'exact' })
+      .is('company_id', null)
       .in('smtp_email', emails)
-      .limit(20)
+      .eq('platform_market_actor_id', route.actor_id)
+      .eq('ediel_id', route.ediel_id)
+      .eq('environment', route.environment)
+      .eq('purpose', 'encryption')
     if (error) {
       if (isMissingSchema(error)) continue
       throw error
     }
 
+    if (count !== data?.length) throw new Error('Ofullständigt underlag för certifikatinventering')
     for (const cert of (data ?? []) as Array<Record<string, unknown>>) {
+      if (cert.company_id !== null || cert.platform_market_actor_id !== route.actor_id ||
+        !emails.includes(normalizeEmail(cert.smtp_email) ?? '') || clean(cert.subaddress) !== clean(route.subaddress)) continue
+      if (!route.ediel_id || clean(cert.ediel_id) !== route.ediel_id || cert.environment !== route.environment
+        || cert.purpose !== 'encryption') continue
       const fingerprint = clean(cert.fingerprint_sha256) ?? clean(cert.sha256_fingerprint)
       if (!fingerprint) continue
       candidates += 1
@@ -662,7 +635,7 @@ async function syncDirectoryCacheForRoutes(routes: RefreshRoute[]) {
         edielId: clean(cert.ediel_id) ?? route.ediel_id,
         environment: normalizeEnvironment(cert.environment ?? route.environment),
         fingerprintSha256: fingerprint,
-        status: normalizeCertificateStatus(clean(cert.status), validTo),
+        status: run.observe(route, fingerprint, inventoryStatus(cert.status, validFrom, validTo, null, cert.metadata)),
         subject: clean(cert.subject),
         issuer: clean(cert.issuer),
         serialNumber: clean(cert.serial_number),
@@ -673,9 +646,8 @@ async function syncDirectoryCacheForRoutes(routes: RefreshRoute[]) {
         sourceUrl: null,
         metadata: {
           source: 'directory_cache_sync',
-          route,
-          cacheMetadata: cert.metadata ?? {},
-          cacheDiagnostics: cert.diagnostics ?? {},
+          routeId: route.route_id,
+          ownerEdielId: route.ediel_id,
         },
       })
       if (result === 'inserted') inserted += 1
@@ -739,10 +711,12 @@ async function recordLookupMiss(input: {
 }
 
 async function syncLiveLookupForRoutes(input: {
+  run?: InventoryRun
   routes: RefreshRoute[]
   triggeredBy: RefreshTrigger
   requestedBy?: string | null
 }) {
+  const run = input.run ?? new InventoryRun()
   const counters: RefreshCounters = { found: 0, inserted: 0, updated: 0, valid: 0, expired: 0 }
   const errors: Array<Record<string, unknown>> = []
   const lookupResults: Array<Record<string, unknown>> = []
@@ -760,6 +734,8 @@ async function syncLiveLookupForRoutes(input: {
         platformMarketActorId: route.actor_id,
         forceRefresh: input.triggeredBy === 'manual',
       })
+      // Throttled results are keyed only by email, not by actor or environment.
+      if (lookup.throttled || !lookup.fetchedFromLdap) throw new Error('Katalogsvaret saknar kontrollerad aktörskoppling')
       counters.found += lookup.certificatesFound
       lookupResults.push({
         route,
@@ -779,10 +755,8 @@ async function syncLiveLookupForRoutes(input: {
       }
 
       for (const cert of lookup.certificates) {
-        const status = normalizeCertificateStatus(cert.status, cert.validTo)
-        if (status === 'valid' || status === 'expires_soon') counters.valid += 1
-        if (status === 'expired') counters.expired += 1
-
+        const status = run.observe(route, cert.fingerprintSha256,
+          inventoryStatus(cert.status, cert.validFrom, cert.validTo, null, cert), true)
         if (!route.actor_id) continue
         const result = await upsertPlatformActorCertificate({
           actorId: route.actor_id,
@@ -793,21 +767,18 @@ async function syncLiveLookupForRoutes(input: {
           subject: cert.subject,
           issuer: cert.issuer,
           serialNumber: cert.serialNumber,
-          validFrom: cert.validFrom ? new Date(cert.validFrom).toISOString() : null,
-          validTo: cert.validTo ? new Date(cert.validTo).toISOString() : null,
+          validFrom: inventoryDate(cert.validFrom),
+          validTo: inventoryDate(cert.validTo),
           pem: cert.pem,
           source: 'expisoft_ldap',
-          sourceUrl: lookup.ldapUrl,
+          sourceUrl: null,
           metadata: {
             source: 'manual_or_scheduled_expisoft_lookup',
             triggeredBy: input.triggeredBy,
-            lookupEmail: lookup.lookupEmail,
-            requestedLookupAddress: route.lookup_address,
-            routeCommunicationAddress: route.communication_address,
             fetchedFromLdap: lookup.fetchedFromLdap,
             throttled: lookup.throttled,
-            route,
-            diagnostics: lookup.diagnostics,
+            routeId: route.route_id,
+            ownerEdielId: route.ediel_id,
           },
         })
         if (result === 'inserted') counters.inserted += 1
@@ -820,7 +791,7 @@ async function syncLiveLookupForRoutes(input: {
     }
   }
 
-  return { ...counters, errors, lookupResults }
+  return { ...counters, ...run.counts(), errors, lookupResults }
 }
 
 async function recalculateReadiness(actorId?: string | null) {
@@ -868,15 +839,16 @@ export async function refreshCertificatesForActor(input: {
       return { ok: false, skipped: true, reason: 'missing_lookup_address', found: 0, inserted: 0, updated: 0, valid: 0, expired: 0, routes, metadata }
     }
 
-    existingSync = await syncExistingEdielCertificatesForRoutes(routes)
+    const run = new InventoryRun()
+    existingSync = await syncExistingEdielCertificatesForRoutes(routes, run)
     inserted += Number(existingSync.inserted ?? 0)
     updated += Number(existingSync.updated ?? 0)
 
-    cacheSync = await syncDirectoryCacheForRoutes(routes)
+    cacheSync = await syncDirectoryCacheForRoutes(routes, run)
     inserted += Number(cacheSync.inserted ?? 0)
     updated += Number(cacheSync.updated ?? 0)
 
-    live = await syncLiveLookupForRoutes({ routes, triggeredBy: input.triggeredBy, requestedBy: input.requestedBy })
+    live = await syncLiveLookupForRoutes({ run, routes, triggeredBy: input.triggeredBy, requestedBy: input.requestedBy })
     inserted += live.inserted
     updated += live.updated
 

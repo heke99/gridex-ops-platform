@@ -1,3 +1,5 @@
+import { prodatRegisterFieldScope } from '@/lib/ediel/prodat/prodatFaltPlacering'
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { resolveProdatRegisterConditionFacts } from '@/lib/ediel/prodat/prodatRegisterEvidence'
 // lib/ediel/prodat/engine.ts
 
@@ -71,7 +73,7 @@ const BUILDERS = {
 } satisfies Record<ProdatEngineInput['code'], typeof buildZ09Segments>
 
 function policyReferenceDate(input: ProdatEngineInput): string {
-  return (input.generatedAt ?? new Date()).toISOString().slice(0, 10)
+  return currentStockholmCalendarDate(input.generatedAt)
 }
 
 function resolveRenderPolicy(input: ProdatEngineInput): CanonicalEdielPolicy {
@@ -150,12 +152,32 @@ export function renderProdat(input: ProdatEngineInput): ProdatEngineRenderResult
     scope: 'dependent_only',
   })
 
+  // The profile renderer and the dependent pass both validate local registers.
+  // Match copies one for one, preserving repeated errors on separate lines and
+  // the full rulebook evidence in diagnostics.
+  const keyOf = (issue: ProdatEngineRenderResult['issues'][number]) =>
+    JSON.stringify([issue.severity, issue.code, issue.title, issue.description])
+  const displayed = new Map<string, number>()
+  for (const issue of result.issues) {
+    const key = keyOf(issue)
+    displayed.set(key, (displayed.get(key) ?? 0) + 1)
+  }
+  const additionalIssues = policyFieldIssues.filter(issue => {
+    const diagnostic = issue.prodatDiagnostic
+    if (diagnostic?.kind !== 'field' || prodatRegisterFieldScope(diagnostic.fieldNumber) !== 'local') return true
+    const key = keyOf(issue)
+    const copies = displayed.get(key) ?? 0
+    if (!copies) return true
+    displayed.set(key, copies - 1)
+    return false
+  })
+
   const rendered: ProdatEngineRenderResult = {
     ...result,
     ackExpectation: ackExpectationFromPolicy(policy),
     issues: [
       ...result.issues,
-      ...policyFieldIssues.map((issue) => ({
+      ...additionalIssues.map((issue) => ({
         severity: issue.severity,
         code: issue.code,
         title: issue.title,
@@ -211,7 +233,7 @@ export function renderProdat26A(input: {
     messageCode: context.code,
     subtypeOrReasonCode: context.reasonForTransaction ?? context.contractClosureReason ?? null,
     direction: 'outbound',
-    referenceDate: generatedAt.toISOString().slice(0, 10),
+    referenceDate: currentStockholmCalendarDate(generatedAt),
     businessContext: context.businessContext ?? null,
     bilateralCapabilityVerified: context.bilateralCapabilityVerified ?? undefined,
     prodatDependentFacts: {

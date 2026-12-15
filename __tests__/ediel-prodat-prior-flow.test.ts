@@ -30,7 +30,133 @@ it('A8 caller-authored success cannot qualify permission relation',()=>expect(()
 for(const a of alphabets)for(const reason of ['S17','S18','Z96'])it('A3 decoded own LI '+a.join('')+reason,async()=>{const li='CASE'+a.join(''),m=msg('Z14',reason,li,undefined,a),p=prior('Z13',li,{},a);if(reason==='S18')p.raw_payload=p.raw_payload!.replace('S17','S18');const c=await check(m,[p]);expect(c.kind).toBe('correlated');expect(validateProdatPermissionMessage({message:m}).outcome).toBe('positive')})
 for(const patch of [{company_id:'OTHER'},{environment:'production'},{direction:'inbound'},{sender_ediel_id:'OTHER'},{receiver_ediel_id:'OTHER'},{application_reference:'27-DGI-PRODAT'}] as Partial<EdielMessageRow>[])it('A2 query excludes '+JSON.stringify(patch),async()=>{const r=resolver([prior('Z13','CASE-ALPHA',patch)]);expect((await r.run(msg())).kind).toBe('internal_review');expect(r.reads.find(r=>r.table==='ediel_messages')?.returned).toEqual([])})
 for(const kind of ['owner','environment','receipt','identity','role','profile','counterparty','expired','ambiguous'] as const)it('A2 missing historical '+kind+' stops raw read',async()=>{const m=msg(),r=scopeRecords();if(kind==='owner')m.company_id=null;if(kind==='environment')m.environment=null as never;if(kind==='receipt')m.message_received_at=null;if(kind==='identity')r.identifiers=[];if(kind==='role')r.roles=[];if(kind==='profile')r.profiles=[];if(kind==='counterparty')r.actors=[];if(kind==='expired')r.identifiers[0].valid_from='2026-09-21T00:00:00Z';if(kind==='ambiguous')r.identifiers.push({...r.identifiers[0],id:'other'});const loader=resolver([prior()],r);expect(await loader.run(m)).toMatchObject({kind:'internal_review',reason:'scope_unavailable'});expect(loader.reads.filter(r=>r.table==='ediel_messages')).toEqual([])})
-it('A2 historical own transport representation is explicit and preserved',async()=>{const m=msg(),p=prior(),r=scopeRecords();m.raw_payload=m.raw_payload!.replace('54321:ZZ','77777:ZZ');m.receiver_ediel_id='77777';p.raw_payload=p.raw_payload!.replace('54321:ZZ','77777:ZZ');p.sender_ediel_id='77777';r.relations=[{...r.profiles[0],id:'relation',relation_type:'ediel_transport_agent',counterparty_actor_id:'AGENT'}];r.actors.push({...r.actors[0],id:'agent-id',actor_id:'AGENT',identifier_value:'77777'});expect((await check(m,[p],r)).kind).toBe('correlated');r.relations=[];expect(await check(m,[p],r)).toMatchObject({kind:'internal_review',reason:'scope_unavailable'})})
+function represented(code: 'Z14' | 'Z15' = 'Z14') {
+  const historical = code === 'Z15'
+  const m = msg(code, historical ? 'S18' : 'S17')
+  const p = prior(historical ? 'Z18' : 'Z13')
+  if (historical) p.raw_payload = p.raw_payload!.replace('CAV+S17', 'CAV+S18')
+  const r = scopeRecords()
+  m.raw_payload = m.raw_payload!.replace('54321:ZZ', '77777:ZZ')
+  m.receiver_ediel_id = '77777'
+  p.raw_payload = p.raw_payload!.replace('54321:ZZ', '77777:ZZ')
+  p.sender_ediel_id = '77777'
+  r.roles.push({ ...r.roles[0], id: 'also-supplier', role_code: 'electricity_supplier' })
+  r.relations = [{
+    ...r.profiles[0], id: 'relation', relation_type: 'ediel_transport_agent', counterparty_actor_id: 'AGENT',
+    edi_agreement_reference: 'SYNTHETIC-AGREEMENT', edi_agreement_signed_on: '2026-09-16',
+    mandate_roles: ['energy_service_company'], svk_approved_on: '2026-09-17', agreement_updated_at: '2026-09-17T11:00:00Z',
+  }]
+  r.actors.push({ ...r.actors[0], id: 'agent-id', actor_id: 'AGENT', identifier_value: '77777' })
+  return { m, p, r }
+}
+for (const code of ['Z14', 'Z15'] as const) {
+  for (const [label,extra] of [
+    ['verified', {}],
+    ['unverified', { is_verified:false }],
+    ['open start', { valid_from:null }],
+  ] as const) {
+    it(code + ' refuses another active agent Ediel ID absent from UNB before reading history: ' + label, async () => {
+      const { m,p,r }=represented(code)
+      const records: PriorScopeRecords = r
+      records.actors.push({ ...r.actors[1],id:'second-agent-id',identifier_value:'88888',...extra })
+      const loader=resolver([p],r)
+      const result=await loader.run(m)
+      expect(result).toMatchObject({kind:'internal_review',reason:'scope_unavailable'})
+      expect(loader.reads.some(read=>read.table==='ediel_messages')).toBe(false)
+      expect(JSON.stringify(result.provenance)).not.toContain('88888')
+    })
+  }
+  it(code + ' distinguishes future agent IDs and keeps unrelated directory values out of the ACK', async () => {
+    const { m,p,r }=represented(code)
+    r.actors.push({ ...r.actors[1],id:'later-id',identifier_value:'88888',valid_from:'2027-03-01' })
+    r.actors.push({ ...r.actors[1],id:'other-id',actor_id:'OTHER',identifier_value:'99999' })
+    const loader=resolver([p],r)
+    const result=await loader.run(m)
+    expect(result.kind).toBe('correlated')
+    const lookup=loader.reads.find(read=>read.table==='platform_actor_identifiers'&&read.ops.some(op=>op[1]==='actor_id'))
+    expect(lookup?.returned).toEqual(['agent-id','later-id'])
+    expect(JSON.stringify(result.provenance)).not.toMatch(/88888|99999/)
+  })
+  it(code + ' correlates a represented ESCO without disclosing the agreement to the ACK event', async () => {
+    const { m, p, r } = represented(code)
+    const loader = resolver([p], r)
+    const context = await loader.run(m)
+    expect(context.kind).toBe('correlated')
+    expect(() => assertPriorPermissionContext(m,context,null)).not.toThrow()
+    expect(JSON.stringify(context)).not.toContain('SYNTHETIC-AGREEMENT')
+    const relation = loader.reads.find(read => read.table === 'tenant_counterparty_relations')!
+    for (const column of ['edi_agreement_reference','edi_agreement_signed_on','mandate_roles','svk_approved_on'])
+      expect(relation.ops).toContainEqual(['select',expect.stringContaining(column)])
+    r.relations = []
+    expect(await check(m,[p],r)).toMatchObject({kind:'internal_review',reason:'scope_unavailable'})
+  })
+  for (const [label, patch] of [
+    ['wrong role', { mandate_roles: ['electricity_supplier'] }],
+    ['unheld role', { mandate_roles: ['energy_service_company','not-held'] }],
+    ['empty mandate', { mandate_roles: [] }],
+    ['later edit in same millisecond', { agreement_updated_at: '2026-09-17T11:00:00.000001Z' }],
+    ['later mandate edit', { agreement_updated_at: '2026-09-17T11:00:01Z' }],
+    ['missing agreement', { edi_agreement_reference: ' ' }],
+    ['invalid date', { edi_agreement_signed_on: '2026-02-29' }],
+    ['later agreement', { edi_agreement_signed_on: '2026-09-18' }],
+    ['missing approval', { svk_approved_on: null }],
+    ['later approval', { svk_approved_on: '2026-09-18' }],
+    ['wrong company', { company_id: 'OTHER' }],
+    ['wrong environment', { environment: 'production' }],
+  ] as const) it(code + ' holds before raw history for ' + label, async () => {
+    const { m, p, r } = represented(code)
+    Object.assign(r.relations[0],patch)
+    const loader = resolver([p],r)
+    const context = await loader.run(m)
+    expect(context).toMatchObject({kind:'internal_review',reason:'scope_unavailable'})
+    expect(loader.reads.some(read=>read.table==='ediel_messages')).toBe(false)
+    expect(() => assertPriorPermissionContext(m,context,null)).toThrow('PRODAT_PERMISSION_PRIOR_REVIEW_REQUIRED')
+    expect(JSON.stringify(context)).not.toContain('SYNTHETIC-AGREEMENT')
+  })
+  it(code + ' cannot use a second Ediel identifier for the same legal actor as its agent', async () => {
+    const { m,p,r }=represented(code)
+    r.relations[0].counterparty_actor_id = 'ESCO'
+    r.actors[1].actor_id = 'ESCO'
+    const loader = resolver([p], r)
+    expect(await loader.run(m)).toMatchObject({kind:'internal_review',reason:'scope_unavailable'})
+    expect(loader.reads.some(read=>read.table==='ediel_messages')).toBe(false)
+  })
+  for (const group of ['relations','roles','profiles','identifiers','actors'] as const) {
+    it(code + ' checks microsecond bounds of ' + group + ' at creation and receipt', async () => {
+      const { m,p,r }=represented(code)
+      const row = r[group][0]
+      Object.assign(row,{valid_from:'2026-09-17T11:00:00.000001Z'})
+      expect((await check(m,[p],r)).kind).toBe('internal_review')
+      Object.assign(row,{valid_from:'2026-09-17T11:00:00.000000Z',valid_to:'2026-09-20T00:00:00.000001Z'})
+      expect((await check(m,[p],r)).kind).toBe('correlated')
+      Object.assign(row,{valid_to:'2026-09-20T00:00:00.000000Z'})
+      expect((await check(m,[p],r)).kind).toBe('internal_review')
+    })
+  }
+  it(code + ' blocks later dispatch even within the same millisecond', async () => {
+    const { m,p,r }=represented(code)
+    p.message_sent_at = '2026-09-20T00:00:00.000001Z'
+    expect((await check(m,[p],r)).kind).toBe('internal_review')
+    p.message_sent_at = '2026-09-20T00:00:00.000000Z'
+    expect((await check(m,[p],r)).kind).toBe('correlated')
+  })
+  for (const where of ['incoming', 'candidate']) it(code + ' cannot use DDQ on ' + where, async () => {
+    const { m, p, r } = represented(code)
+    const row = where === 'incoming' ? m : p
+    row.application_reference = '23-DDQ-PRODAT'
+    row.raw_payload = row.raw_payload!.replace('23-DGI-PRODAT',row.application_reference)
+    const loader = resolver([p],r)
+    expect((await loader.run(m)).kind).toBe('internal_review')
+    expect(loader.reads.filter(read=>read.table==='ediel_messages').flatMap(read=>read.returned)).toEqual([])
+  })
+  it(code + ' requires mandate at the historical request date even when active now', async () => {
+    const { m, p, r } = represented(code)
+    p.raw_payload = p.raw_payload!.replace('137:202609171200','137:202609161200')
+    const loader = resolver([p],r)
+    expect((await loader.run(m)).kind).toBe('internal_review')
+    expect(loader.reads.find(read=>read.table==='ediel_messages')?.returned).toEqual([p.id])
+  })
+}
 for(const kind of ['source-cache','candidate-cache','wire-party','wire-market','wire-environment','headerless','ftx','later-unh'] as const)it('A3 own wire authority '+kind,async()=>{const m=msg('Z14','Z96'),p=prior();if(kind==='source-cache')m.message_code='Z04';if(kind==='candidate-cache')p.raw_payload=p.raw_payload!.replace('BGM+Z13','BGM+Z18');if(kind==='wire-party')p.raw_payload=p.raw_payload!.replace('NAD+FR+54321','NAD+FR+99999');if(kind==='wire-market')p.raw_payload=p.raw_payload!.replace('23-DGI','27-DGI');if(kind==='wire-environment')p.raw_payload=p.raw_payload!.replace('PRODAT++++1','PRODAT');if(kind==='headerless')p.raw_payload=null;if(kind==='ftx')p.raw_payload=p.raw_payload!.replace('LI:CASE-ALPHA','LI:OTHER')+"FTX+AAI+++CASE-ALPHA'";if(kind==='later-unh')p.raw_payload=p.raw_payload!.replace('LI:CASE-ALPHA','LI:OTHER').replace("UNZ+1+I'",prior().raw_payload!.slice(prior().raw_payload!.indexOf('UNH+'),prior().raw_payload!.indexOf('UNZ+'))+"UNZ+2+I'");const c=await check(m,[p]);expect(c.kind).toBe(kind==='source-cache'?'correlated':'internal_review')})
 for(const which of ['first','second','both','shared'])it('A4 independent physical occurrences '+which,async()=>{const m=msg('Z14','S17','',[...object('Z14','S17','CASE-ALPHA'),...object('Z14','S17',which==='shared'?'CASE-ALPHA':'CASE-B','2')]),rows=which==='first'||which==='shared'?[prior()]:which==='second'?[prior('Z13','CASE-B')]:[prior(),prior('Z13','CASE-B',{id:'B'})];const c=await check(m,rows);expect(c.objects).toHaveLength(2);expect(c.objects.map(o=>o.source.lineIndex)).toEqual([0,1]);expect(c.objects.map(o=>o.kind)).toEqual(which==='first'?['correlated_request','internal_review']:which==='second'?['internal_review','correlated_request']:['correlated_request','correlated_request'])})
 it('A4 duplicate candidate physical LI is ambiguous',async()=>{const p=prior();p.raw_payload=p.raw_payload!.replace('UNT+',"LIN+2'RFF+LI:CASE-ALPHA'UNT+");expect(await check(msg('Z14','Z96'),[p])).toMatchObject({reason:'ambiguous'})})

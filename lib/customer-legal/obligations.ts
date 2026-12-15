@@ -3,6 +3,7 @@
 // (ÅÅÅÅ-MM-DD). Registreringen av utskick, samtycken, socialnämndsmeddelanden
 // och dödsbo/konkursbo sker per bolag via gridex_record_customer_legal_event_v1
 // (lib/customer-legal/records.ts) med revisionslogg och gallring.
+import { disclosureYearMatches } from '@/lib/billing/invoiceCadence'
 import { addMonthsIso } from '@/lib/customer-contracts/commitment'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 
@@ -105,6 +106,7 @@ export type InvoiceInformationInput = {
   energyMix: ReadonlyArray<{ source: string; percent: number }> | null
   energyMixYear: number | null
   invoiceYear: number
+  invoiceOn?: string
   history: ReadonlyArray<{ year: number; kwh: number }>
 }
 
@@ -121,17 +123,18 @@ export function invoiceInformation(input: InvoiceInformationInput): InvoiceInfor
     changePercent: input.sameMonthLastYearKwh > 0 ? Math.round(((input.consumptionKwh - input.sameMonthLastYearKwh) / input.sameMonthLastYearKwh) * 1000) / 10 : null,
   }
   const mixSum = (input.energyMix ?? []).reduce((sum, row) => sum + row.percent, 0)
-  // Energimixen för år N ska finnas senast 1 juli år N+1: före dess godtas år N-2.
-  const mixOk = input.energyMix !== null && Math.abs(mixSum - 100) < 0.5 && input.energyMixYear !== null && input.energyMixYear >= input.invoiceYear - 2
+  // A10. Föregående uppgiftsår krävs från första fakturan efter 1 juli.
+  const mixOk = input.energyMix !== null && Math.abs(mixSum - 100) < 0.5 && input.energyMix.every(row =>
+    typeof row.source === 'string' && row.source.trim().length > 0 && Number.isFinite(row.percent) && row.percent >= 0 && row.percent <= 100)
+    && disclosureYearMatches(input.energyMixYear, input.invoiceYear, input.invoiceOn)
   if (!mixOk) missing.push('energimix')
   const historyYears = [...new Set(input.history.map((row) => row.year))].filter((year) => year >= input.invoiceYear - 3 && year < input.invoiceYear).sort()
   return { sections: { intervalCosts: input.intervalCosts.length > 0, yearComparison, energyMix: mixOk, historyYears }, missing }
 }
 
 // ---------------------------------------------------------------------------
-// G2-PRELFAKT-8M. Elhandel 2025 K (H 26B s. 185): preliminär fakturering högst
-// 8 månader i följd; därefter sänks den preliminära förbrukningen med 15 %.
-// ---------------------------------------------------------------------------
+// G2-PRELFAKT-8M. Internal review signal from the first estimated period.
+// The percentage is conditional. This watch cannot determine entitlement.
 export function preliminaryBillingAdjustment(firstPreliminaryPeriodStart: string, periodStart: string): { consecutiveMonths: number; reductionPercent: 0 | 15; exceeded: boolean } {
   const first = day(firstPreliminaryPeriodStart, 'firstPreliminaryPeriodStart')
   const current = day(periodStart, 'periodStart')
@@ -142,8 +145,39 @@ export function preliminaryBillingAdjustment(firstPreliminaryPeriodStart: string
   return { consecutiveMonths, reductionPercent: exceeded ? 15 : 0, exceeded }
 }
 
-export function reducedPreliminaryKwh(estimatedKwh: number, reductionPercent: 0 | 15): number {
-  return Math.round(estimatedKwh * (100 - reductionPercent)) / 100
+// R44.3 A13 / EK 3.5. Inputs are already priced for the same agreement
+// and scope, with the applicable price of each subperiod. No volume changes,
+// rounding rule or actual posting is inferred here.
+export function preliminarySettlementReview(input: {
+  applicable: boolean | null
+  lastMeasuredInvoiceOn: string | null
+  reconciledOn: string
+  periodsPriced: boolean
+  directionVerified: boolean
+  finalOre: number
+  preliminaryOre: number
+}) {
+  const unknown = { status: 'unknown', post: false } as const
+  if (input.applicable === false) return { ...unknown, status: 'not_applicable' }
+  if (input.applicable !== true || !input.lastMeasuredInvoiceOn) return unknown
+  let start: string
+  let end: string
+  try {
+    start = day(input.lastMeasuredInvoiceOn, 'lastMeasuredInvoiceOn')
+    end = day(input.reconciledOn, 'reconciledOn')
+  } catch {
+    return unknown
+  }
+  if (end < start) return unknown
+  if (end <= addMonthsIso(start, 8)) return { ...unknown, status: 'threshold_not_exceeded' }
+  if (input.periodsPriced !== true || input.directionVerified !== true ||
+      ![input.finalOre, input.preliminaryOre].every(value => Number.isSafeInteger(value) && value >= 0)) return unknown
+  const differenceOre = input.finalOre - input.preliminaryOre
+  if (differenceOre <= 0) return unknown
+  return {
+    status: 'review', differenceOre, reductionHundredthsOfOre: (BigInt(differenceOre) * BigInt(15)).toString(),
+    reviewInterestFreePlan: true, reviewFeeFreePlan: true, post: false,
+  } as const
 }
 
 // ---------------------------------------------------------------------------
@@ -194,7 +228,7 @@ export function gridAgreementGap(evidence: GridAgreementEvidence | null): string
 }
 
 // ---------------------------------------------------------------------------
-// G2-HAVNING-SOCIALNAMND. SFS 2026:1281 16 kap. 3 §; H 26B: när en
+// G2-HAVNING-SOCIALNAMND. EL26 11 kap. 3 §, LJAN 16 kap. 3 §; H 26B: när en
 // konsument uppmanas att betala med risk för avbrott ska socialnämnden
 // underrättas samtidigt. Minsta data: kund, anläggning, kommun, datum och åtgärd.
 // ---------------------------------------------------------------------------
@@ -205,14 +239,22 @@ export function socialServicesNoticeGaps(input: { consumer: boolean; notice: Soc
   if (!input.notice) return ['socialnamnd_ej_underrattad']
   const gaps: string[] = []
   if (!/^\d{4}$/.test(input.notice.municipalityCode)) gaps.push('kommunkod_ogiltig')
-  if (input.notice.notifiedOn > input.notice.paymentDemandSentOn) gaps.push('underrattelse_ej_samtidig')
+  // Both source fields are calendar dates. Matching dates are necessary,
+  // but do not by themselves attest to an exact simultaneous delivery.
+  try {
+    if (day(input.notice.notifiedOn, 'notifiedOn') !== day(input.notice.paymentDemandSentOn, 'paymentDemandSentOn')) {
+      gaps.push('underrattelse_ej_samtidig')
+    }
+  } catch {
+    gaps.push('underrattelse_ej_samtidig')
+  }
   if (input.notice.protectedCustomer && input.notice.chosenMeasure === 'avbrott') gaps.push('avbrott_for_skyddad_kund')
   return gaps
 }
 
-/** Avbrottsbegäran (Z09/hävning) får bara skickas när underrättelsen är gjord. */
+/** Legacy consumer hold only. A notice cannot establish the right to disconnect or rescind. */
 export function rescissionMayProceed(input: { consumer: boolean; notice: SocialServicesNotice | null }): boolean {
-  return socialServicesNoticeGaps(input).length === 0 && (!input.consumer || input.notice?.chosenMeasure === 'avbrott')
+  return input.consumer === false
 }
 
 // ---------------------------------------------------------------------------

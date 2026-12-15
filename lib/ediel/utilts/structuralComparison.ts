@@ -1,6 +1,8 @@
 import {supportedUtiltsConsumptionIdentity} from './consumptionIdentity'
 import {singleMessage,legalParty} from './receivedStructuralSources'
-import {segmentComposite,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
+import {invalidE66Reference,qualifiedE66Extensions,utiltsHeaderDtm} from './canonicalObservationScope'
+import {reviewS07Observations,unresolvedE66ReadingMeter} from './e66ReadingReview'
+import {segmentComposite,tokenizeEdifact,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
 import {localEdifactDateTimeToUtc,type EdifactTimezoneOffset} from './timezone'
 import {selectStructuralSources,type StructuralVersion,type SelectedStructure} from '@/lib/ediel/sources/structuralSourceSelection'
 import {parseSourceReceiptInstant} from './receivedSourceInventory'
@@ -37,17 +39,53 @@ export function compareUtiltsStructure(input:StructuralComparisonInput):Structur
     const highResolution=resolution.length===1&&resolution[0].length===3&&Number(resolution[0][1])>0
       &&(resolution[0][2]==='806'&&Number(resolution[0][1])<=60||resolution[0][2]==='805'&&Number(resolution[0][1])<=1||resolution[0][2]==='807'&&Number(resolution[0][1])<=3600)
     const readings=transaction.observations.filter(observation=>observation.quantities.some(quantity=>quantity.qualifier==='220'))
-    const explicitReferences=transaction.observations.flatMap(observation=>observation.references.filter(reference=>['AES','MG'].includes(reference.qualifier??'')))
+    const code=ast.messages[0].messageCode
+    const s07=code==='S07'
+    const meterQualifier=(q:string|null)=>q==='MG'||((code==='E66'||s07)&&q==='SE')
+    const explicitReferences=transaction.observations.flatMap(observation=>
+      observation.references.filter(reference=>reference.qualifier==='AES'||meterQualifier(reference.qualifier)))
     if(!supportedUtiltsConsumptionIdentity(input.raw,input.transactionIndex))return unavailable('utilts_consumption_identity_unsupported')
+    // D37 cannot establish a register inventory or AV10 from peaks.
+    // U p.25 fig.14 allows several timed maxima. Neither SG8 count nor
+    // resolution proves that a register is missing or that billing is allowed.
+    if(code==='E66') {
+      const quantities=transaction.observations.flatMap(observation=>observation.quantities)
+      if(quantities.length && quantities.every(q=>q.qualifier==='42'))
+        return unavailable('structural_observation_identity_unknown')
+    }
     if(!readings.length&&!explicitReferences.length&&highResolution)return notApplicable()
     const hasRegisterReference=explicitReferences.some(reference=>reference.qualifier==='AES')
-    // High-resolution energy-only E66 can identify a register explicitly in
-    // the energy observation. It does not supply a QTY+220 reading inventory.
-    const compareEnergyRegisters=ast.messages[0].messageCode==='E66'&&highResolution&&!readings.length&&hasRegisterReference
+    const hasGiai=explicitReferences.some(reference=>reference.qualifier==='SE')
+    const interval=s07?utiltsHeaderDtm(transaction,'354',ast.una):null
+    const monthlyS07=s07&&!readings.length&&interval?.value==='1'&&interval.format==='802'
+    // U pp.58,91,127,129,132,134. A GIAI belongs to a physical meter
+    // reading, never to QTY+136 alone. Reuse the receipt's check digit and
+    // first-reading checks. Only the independent structure supplies the expected ID.
+    const inspectReferences=hasGiai||monthlyS07||(s07&&readings.length>0)
+    const qualified=inspectReferences&&explicitReferences.some(ref=>ref.components.length>2)
+      &&qualifiedE66Extensions(tokenizeEdifact(input.raw))
+    if(inspectReferences) {
+      for(const obs of transaction.observations) {
+        if(invalidE66Reference(obs,'inbound',qualified))return unavailable('structural_observation_identity_unknown')
+        if(obs.references.some(ref=>meterQualifier(ref.qualifier))&&!obs.quantities.some(q=>q.qualifier==='220'))
+          return unavailable('structural_observation_meter_unknown')
+      }
+    }
+    const s07Review=s07&&inspectReferences
+      ? reviewS07Observations(transaction.segments,input.transactionIndex,ast.una,qualified) : null
+    if(s07Review
+      ? s07Review.length!==transaction.observations.length||s07Review.some(obs=>obs.meter.status!=='omitted'&&obs.meter.status!=='present')
+      : hasGiai&&unresolvedE66ReadingMeter(transaction,qualified))return unavailable('structural_observation_meter_unknown')
+    // D37: monthly S07 carries its own AES even without a reading.
+    // Energy references never fill a missing register in a reading inventory.
+    const compareEnergyRegisters=((code==='E66'&&highResolution)||monthlyS07)&&!readings.length&&hasRegisterReference
       &&transaction.observations.every(observation=>{
         const registerReferences=observation.references.filter(reference=>reference.qualifier==='AES')
-        return !registerReferences.length||registerReferences.length===1&&observation.quantities.length===1&&observation.quantities[0].qualifier==='136'
+        if(!registerReferences.length)return !monthlyS07
+        return registerReferences.length===1&&observation.quantities.length===1&&observation.quantities[0].qualifier==='136'
       })
+    if(s07&&!readings.length&&hasRegisterReference&&!compareEnergyRegisters)return unavailable('structural_observation_identity_unknown')
+    if(s07&&!utiltsHeaderDtm(transaction,'324',ast.una))return unavailable('structural_period_unknown')
     const sender=legalParty(ast,'MS','IDE',['SVK','260']),receiver=legalParty(ast,'MR','IDE',['SVK','260'])
     const locations=header.filter(segment=>segment.tag==='LOC'&&parts(segment,1)[0]==='172')
     if(!sender||!receiver||locations.length!==1||parts(locations[0],1).length!==1)return unavailable('structural_object_scope_unknown')
@@ -69,22 +107,31 @@ export function compareUtiltsStructure(input:StructuralComparisonInput):Structur
     let currentRegister:string|null=null,currentMeter:string|null=null
     for(const observation of readings){
       const registers=observation.references.filter(reference=>reference.qualifier==='AES')
-      const meters=observation.references.filter(reference=>reference.qualifier==='MG')
-      if(registers.length!==1||meters.length>1||[...registers,...meters].some(reference=>!reference.directReferenceSlot||reference.components.length!==2||reference.value===null)
+      const meters=observation.references.filter(reference=>meterQualifier(reference.qualifier))
+      if(registers.length!==1||meters.length>1||[...registers,...meters].some(reference=>!reference.directReferenceSlot||(!qualified&&reference.components.length!==2)||reference.value===null)
         ||observation.quantities.filter(quantity=>quantity.qualifier==='220').length!==1)return unavailable('structural_observation_identity_unknown')
       const registerId=registers[0].value!
       if(currentRegister!==registerId){currentRegister=registerId;currentMeter=null}
       if(meters.length)currentMeter=meters[0].value
-      if(currentMeter===null)return unavailable('structural_observation_meter_unknown')
-      observedRegisters.add(registerId);observedMeters.add(currentMeter)
+      // U pp.58,91,132. S07 F224 is optional. Only a qualified F527
+      // can be compared on its own. Never fill in a meter from the source.
+      if(currentMeter===null){
+        const review=s07Review?.[observation.observationIndex]
+        if(review?.meter.status!=='omitted'||review.registerStatus!=='present'||review.meter.registerId!==registerId)
+          return unavailable('structural_observation_meter_unknown')
+      }else observedMeters.add(currentMeter)
+      observedRegisters.add(registerId)
+      // V.D44 / B.U530: the disputed S07 SG11 date cannot establish,
+      // veto or replace the independent SG5 delivery period. AV09 remains.
+      if(s07)continue
       const dates=datetimes(observation.segments.filter(segment=>!input.ignoredEnergyTimestamps?.has(segment.index)),'597')
       const at=dates.length===1&&dates[0].length===3?date(dates[0][1],dates[0][2]):null
       if(!at)return unavailable('structural_reading_time_unknown')
       readingTimes.push(at)
     }
     for(const reference of explicitReferences){
-      if(!reference.directReferenceSlot||reference.components.length!==2||reference.value===null)return unavailable('structural_observation_identity_unknown')
-      if(reference.qualifier==='MG')observedMeters.add(reference.value)
+      if(!reference.directReferenceSlot||(!qualified&&reference.components.length!==2)||reference.value===null)return unavailable('structural_observation_identity_unknown')
+      if(meterQualifier(reference.qualifier))observedMeters.add(reference.value)
       if(compareEnergyRegisters&&reference.qualifier==='AES')observedRegisters.add(reference.value)
     }
     const periods=datetimes(header,'324')

@@ -1,3 +1,5 @@
+import { EDIFACT_UNB_POSITIONS as UNB } from '@/lib/ediel/core/edifactEnvelopeCodec'
+import { EDIEL_TGT_TESTSYSTEM_EDIEL_ID } from '@/lib/ediel/fileEngineConstants'
 import {commonHeaderOriginalSource,commonHeaderRejectionField,commonHeaderReplyApplicationReference,prodatCommonHeaderRejectionQualification,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import {sourceQualifiedOutboundAck,type SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
 import type {ProdatAperakText} from '@/lib/ediel/prodat/prodatAperakText'
@@ -14,6 +16,7 @@ import { renderAperakEdiel, usesUtiltsAperakProfile } from '@/lib/ediel/aperakEn
 import { inferEdielFileName } from '@/lib/ediel/classify'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { buildCanonicalAckReferences,buildEdielTransactionReference } from '@/lib/ediel/core/referenceRegistry'
+import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import { readPhysicalUtiltsDocumentIdentity } from '@/lib/ediel/core/physicalDocumentReference'
 import {
   defaultAckStatuses,
@@ -226,6 +229,8 @@ function parseEdifactRefs(sourceMessage: EdielMessageRow): ParsedEdifactRefs {
   return { messageReference, documentReference, interchangeReference, lineItemReference, meteringPointId }
 }
 
+const receivedErrResponseLimit = 'Inkommande UTILTS-ERR får endast besvaras med CONTRL och APERAK.'
+
 function ensureInboundEdifactSource(sourceMessage: EdielMessageRow, ackFamily: AckFamily) {
   if (sourceMessage.direction !== 'inbound') {
     throw new Error(
@@ -252,61 +257,30 @@ function ensureInboundEdifactSource(sourceMessage: EdielMessageRow, ackFamily: A
     ackFamily !== 'CONTRL' &&
     ackFamily !== 'APERAK'
   ) {
-    throw new Error('Inkommande UTILTS-ERR får endast besvaras med CONTRL och APERAK.')
+    throw new Error(receivedErrResponseLimit)
   }
 }
 
-function isProdatAddressedSource(sourceMessage: EdielMessageRow): boolean {
-  const family = String(sourceMessage.message_family ?? '').toUpperCase()
-  const applicationReference = String(sourceMessage.application_reference ?? '').toUpperCase()
-
-  // PRODAT TGT is the only current portal flow where the technical UNB
-  // routing subaddress PRODAT belongs in outbound acknowledgements. UTILTS
-  // cases such as 23-DDQ-S02-S must not inherit PRODAT from old route rows,
-  // imports, or defaults.
-  return family === 'PRODAT' || applicationReference === '23-DDQ-PRODAT'
-}
-
-function ackSubAddressForSource(sourceMessage: EdielMessageRow, value?: string | null): string | null {
-  const subAddress = trimOrNull(value)
-  if (!subAddress) return null
-
-  if (!isProdatAddressedSource(sourceMessage) && subAddress.toUpperCase() === 'PRODAT') {
-    return null
-  }
-
-  return subAddress
-}
-
-function fallbackAckReceiverEmail(sourceMessage: EdielMessageRow): string | null {
-  const senderEmail = trimOrNull(sourceMessage.sender_email)
-  if (senderEmail) return senderEmail
-
-  const senderEdielId = trimOrNull(sourceMessage.sender_ediel_id)
-  if (!senderEdielId) return null
-
-  // Edielportalen/testsystemet sometimes arrives through shared-mail imports
-  // without a preserved envelope sender. ACKs to the portal still need an SMTP
-  // receiver, otherwise the send action creates a draft and then blocks at
-  // transport readiness. Keep this fallback deliberately narrow for the portal.
-  if (senderEdielId === '91100') return '91100@ediel.se'
-
-  return null
-}
-
-function sourceParties(sourceMessage: EdielMessageRow) {
+function sourceParties(sourceMessage: EdielMessageRow, envelope: ReturnType<typeof contrlSourceEnvelope>) {
+  // Reverse the technical route. A represented NAD party is not the SMTP
+  // destination and must never select the test portal's fallback address.
+  const [senderEdielId, , senderSubAddress] = envelope.receiverComponents
+  const [receiverEdielId, , receiverSubAddress] = envelope.senderComponents
+  const recordedSender = trimOrNull(sourceMessage.sender_ediel_id)
+  const conflictingSender = recordedSender !== null && recordedSender !== receiverEdielId
+  const portal = recordedSender === '91100' && receiverEdielId === '91100'
   return {
-    senderEdielId: trimOrNull(sourceMessage.receiver_ediel_id),
+    senderEdielId,
     senderName: trimOrNull(sourceMessage.receiver_name),
-    senderSubAddress: ackSubAddressForSource(sourceMessage, sourceMessage.receiver_sub_address),
-    // For acknowledgements, our outbound SMTP From must be the address the
-    // original message was delivered to. This is critical for both Ediel TGT
-    // and production actors where the counterparty validates sender mailbox.
+    senderSubAddress: senderSubAddress || null,
+    // Preserve the mailbox that actually received the original.
     senderEmail: trimOrNull(sourceMessage.receiver_email) ?? trimOrNull(sourceMessage.mailbox),
-    receiverEdielId: trimOrNull(sourceMessage.sender_ediel_id),
-    receiverName: trimOrNull(sourceMessage.sender_name),
-    receiverSubAddress: ackSubAddressForSource(sourceMessage, sourceMessage.sender_sub_address),
-    receiverEmail: fallbackAckReceiverEmail(sourceMessage),
+    receiverEdielId,
+    receiverName: conflictingSender ? null : trimOrNull(sourceMessage.sender_name),
+    receiverSubAddress: receiverSubAddress || null,
+    receiverEmail: conflictingSender
+      ? null
+      : trimOrNull(sourceMessage.sender_email) ?? (portal ? '91100@ediel.se' : null),
     mailbox: trimOrNull(sourceMessage.mailbox),
   }
 }
@@ -374,6 +348,11 @@ function buildAperakSegments(params: {
   if (usesUtiltsAperakProfile(params.sourceMessage.message_family) && !sourceDocument) {
     throw new Error('aperak_utilts_original_document_scope_unavailable')
   }
+  // A positive receipt for one ERR IDE also accepts its shared physical header.
+  if (params.outcome === 'positive' && sourceDocument?.messageCode === 'ERR'
+    && resolveUtiltsHeaderGuideIssues(params.sourceMessage, 'ERR').some(issue => issue.severity === 'error')) {
+    throw new Error('utilts_header_aperak_scope_invalid')
+  }
   const refs = sourceDocument ? { documentReference: sourceDocument.reference } : parseEdifactRefs(params.sourceMessage)
   const originalParties = originalAckPartyIdentities({ rawPayload: params.sourceMessage.raw_payload, expectedFamily: params.sourceMessage.message_family })
   const rendered = renderAperakEdiel({
@@ -425,18 +404,16 @@ function segmentByPrefix(segments: readonly string[], prefix: string): string | 
   return segments.find((segment) => segment.toUpperCase().startsWith(prefix.toUpperCase())) ?? null
 }
 
-function sourceSg2SubordinateNadSegment(sourceMessage: EdielMessageRow, segments: readonly string[]): string {
-  const selected = resolveUtiltsSubordinateNadSegment({
-    segments,
-    applicationReference: sourceMessage.application_reference,
-  })
-
-  if (!selected) {
-    throw new Error(
-      'Kan inte skapa UTILTS_ERR: inbound UTILTS saknar giltig SG2/NAD-roll och Application Reference kan inte härleda DDQ/DGI/PQ.'
-    )
+function sourceSg2SubordinateNadSegment(segments: readonly string[]): string {
+  // U p66 F509. The role belongs to the original header. Never infer it
+  // from routing metadata or borrow a party from an IDE.
+  const firstIde = segments.findIndex(segment => segment.startsWith('IDE+'))
+  const roles = segments.slice(0, Math.max(firstIde, 0)).filter(segment =>
+    segment.startsWith('NAD+') && !/^NAD\+(MS|MR)(?:\+|$)/.test(segment))
+  const selected = resolveUtiltsSubordinateNadSegment({ segments: roles })
+  if (roles.length !== 1 || !selected || selected !== roles[0] || !/^NAD\+[A-Z]+\+*$/.test(selected)) {
+    throw new Error('Kan inte skapa UTILTS_ERR: F509 kräver en entydig SG2/NAD-roll utan parts-id.')
   }
-
   return selected
 }
 
@@ -498,66 +475,78 @@ export function utiltsTransactionAckReferencesForSource(sourceMessage: EdielMess
   return getUtiltsAckTransactionTargets(sourceMessage).map((target) => target.reference)
 }
 
-function utiltsTgtContextText(message: EdielMessageRow): string {
-  return JSON.stringify({
-    parsedPayload: message.parsed_payload,
-    validationReport: message.validation_report,
-    failureReason: message.failure_reason,
-    subject: message.subject,
-    fileName: message.file_name,
-    applicationReference: message.application_reference,
-    senderEdielId: message.sender_ediel_id,
-    receiverEdielId: message.receiver_ediel_id,
-    senderSubAddress: message.sender_sub_address,
-    receiverSubAddress: message.receiver_sub_address,
-    environment: message.environment,
-    testFlag: message.test_flag,
-    rawPayload: message.raw_payload,
-  }).toUpperCase()
+// TGT 5 pp.83–85,90,92–96. This table selects grouping only.
+// Neither the business outcome nor permission to send comes from a test case.
+const utiltsTgtVariants = {
+  positive_aperak: new Map([['U1.3.1B', '23-DDQ-S03-S'], ['U2.1.4B', '23-DDQ-E66-S'], ['U2.1.8B', '23-DDQ-E66-T']]),
+  negative_aperak: new Map([['U1.2.1B', '23-DDQ-S02-S'], ['U2.2.1B', '23-DDQ-E66-S']]),
+  utilts_err: new Map([['U1.2.2B', '23-DDQ-S02-S'], ['U2.2.3B', '23-DDQ-E66-S'], ['U2.2.4B', '23-DDQ-E66-T']]),
+}
+
+function portalUtiltsApplication(message: EdielMessageRow): string | null {
+  if (message.message_family !== 'UTILTS' || message.message_standard !== 'edifact' ||
+    message.direction !== 'inbound' || !message.company_id?.trim() ||
+    message.environment !== 'test' || message.test_flag !== 1 ||
+    message.sender_ediel_id !== EDIEL_TGT_TESTSYSTEM_EDIEL_ID || !message.receiver_ediel_id) return null
+
+  let wire: ReturnType<typeof tokenizeEdifact>
+  try {
+    wire = tokenizeEdifact(message.raw_payload)
+  } catch {
+    // Invalid wire cannot select test grouping. Syntax handling is upstream.
+    return null
+  }
+  const unbs = wire.segments.filter(segment => segment.tag === 'UNB')
+  const unzs = wire.segments.filter(segment => segment.tag === 'UNZ')
+  if (unbs.length !== 1 || unzs.length !== 1 || unbs[0] !== wire.segments[0] ||
+    unzs[0] !== wire.segments.at(-1)) return null
+  const unb = { ...unbs[0], raw: segmentUntrimmedRaw(unbs[0]) }
+  const read = (index: number) => segmentComposite(unb, index, wire.una)
+  const [app, ...extra] = read(UNB.APPLICATION_REFERENCE)
+  const indicator = read(UNB.TEST_INDICATOR)
+  if (indicator.length !== 1 || indicator[0] !== '1' || extra.length || !app ||
+    app !== message.application_reference || app.split('-')[2] !== message.message_code ||
+    read(UNB.SENDER)[0] !== message.sender_ediel_id || read(UNB.RECEIVER)[0] !== message.receiver_ediel_id ||
+    readPhysicalUtiltsDocumentIdentity(message.raw_payload)?.messageCode !== message.message_code) return null
+  return app
 }
 
 export function isEdielPortalUtiltsE66TgtMessage(message: EdielMessageRow): boolean {
-  if (String(message.message_family ?? '').toUpperCase() !== 'UTILTS') return false
-  if (String(message.message_code ?? '').toUpperCase() !== 'E66') return false
+  return portalUtiltsApplication(message) === '23-DDQ-E66-T'
+}
 
-  const context = utiltsTgtContextText(message)
-  const sender = String(message.sender_ediel_id ?? '').trim()
-  const receiver = String(message.receiver_ediel_id ?? '').trim()
-  const hasEdielPortalParty = sender === '91100' || receiver === '91100' || context.includes('91100')
-  const hasTgtApplicationReference =
-    context.includes('23-DDQ-E66-T') ||
-    context.includes('E66-T') ||
-    context.includes('DDQ-E66-T')
-  const isTestRuntime =
-    String(message.environment ?? '').toLowerCase() === 'test' ||
-    message.test_flag === 1 ||
-    hasTgtApplicationReference
+export function utiltsTgtSelections(...payloads: unknown[]): Set<string> {
+  // Match structured run selections used by utiltsDataRequest. No substring
+  // search in customer data, filenames, diagnostic text or the EDIFACT body.
+  const selected = new Set<string>()
+  for (const payload of payloads) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) continue
+    for (const key of ['testCaseCode', 'test_case_code', 'requestedTestCaseCode', 'requested_test_case_code',
+      'selectedTgtCaseCode', 'selected_tgt_case_code', 'tgtTestCaseCode', 'tgt_test_case_code',
+      'activeTgtCaseCode', 'active_tgt_case_code']) {
+      const value = (payload as Record<string, unknown>)[key]
+      if (typeof value === 'string' && value.trim()) selected.add(value.trim().toUpperCase())
+    }
+  }
+  return selected
+}
 
-  return hasEdielPortalParty && hasTgtApplicationReference && isTestRuntime
+export function utiltsTgtReplyCase(source: EdielMessageRow, reply: keyof typeof utiltsTgtVariants, explicit?: string | null): string | null {
+  const app = portalUtiltsApplication(source)
+  if (!app) return null
+  const selections = utiltsTgtSelections(source.parsed_payload, source.validation_report, { testCaseCode: explicit })
+  if (selections.size !== 1) return null
+  const [selected] = selections
+  if (utiltsTgtVariants[reply].get(selected) !== app) return null
+  const targets = getUtiltsAckTransactionTargets(source)
+  return targets.length === (selected === 'U1.3.1B' ? 3 : 2) ? selected : null
 }
 
 export function shouldUseTransactionScopedPositiveAperak(params: {
   sourceMessage: EdielMessageRow
   testCaseCode?: string | null
 }): boolean {
-  if (String(params.sourceMessage.message_family ?? '').toUpperCase() !== 'UTILTS') return false
-
-  const hasMultipleTransactions = getUtiltsAckTransactionTargets(params.sourceMessage).length > 1
-  if (!hasMultipleTransactions) return false
-
-  const explicitCase = String(params.testCaseCode ?? '').toUpperCase()
-  if (/U\d+\.\d+\.\d+B/.test(explicitCase)) return true
-
-  const storedContext = utiltsTgtContextText(params.sourceMessage)
-  if (/U\d+\.\d+\.\d+B/.test(storedContext)) return true
-
-  // TGT fallback: the Ediel portal does not always include the test case id in
-  // the inbound UTILTS payload. For the portal E66-T flow, multiple UTILTS
-  // transactions are the practical b-test signal and must be answered with one
-  // positive APERAK per transaction. This fallback is deliberately limited to
-  // the Ediel portal/test application reference so production routes keep the
-  // normal one-APERAK-per-message default.
-  return isEdielPortalUtiltsE66TgtMessage(params.sourceMessage)
+  return !!utiltsTgtReplyCase(params.sourceMessage, 'positive_aperak', params.testCaseCode)
 }
 
 function copiedUtiltsSegment(segment: string | null, allowedPrefix: string): string | null {
@@ -685,11 +674,12 @@ function buildUtiltsErrSegments(params: {
   if (documents.length !== 1) throw new Error('utilts_err_source_document_scope_unavailable')
   const document = { ...documents[0], raw: segmentUntrimmedRaw(documents[0]) }
   const sourceCode = segmentComposite(document, 1, wire.una)[0]
+  if (sourceCode?.trim().toUpperCase() === 'ERR') throw new Error(receivedErrResponseLimit)
   const sourceDocumentReference = segmentComposite(document, 2, wire.una)[0]
   if (!sourceCode || !sourceDocumentReference) throw new Error('utilts_err_source_document_reference_unavailable')
   const sourceSegments = edifactSegmentsFromRaw(params.sourceMessage.raw_payload)
   const sourceMks = segmentByPrefix(sourceSegments, 'MKS+')
-  const sourceSubordinateNad = sourceSg2SubordinateNadSegment(params.sourceMessage, sourceSegments)
+  const sourceSubordinateNad = sourceSg2SubordinateNadSegment(sourceSegments)
   const rawCodes = params.messageText || 'E14'
   const codes = rawCodes.split(/[|,;\s]+/).map(token => token.split('@')[0]).map(code => code.toUpperCase())
     .filter(code => /^E[0-9A-Z]+$/.test(code))
@@ -716,6 +706,11 @@ function buildUtiltsErrSegments(params: {
     sourceSubordinateNad,
   ]
 
+  // U p67 allows two STS per IDE including the response status below.
+  const copied = utiltsErrOriginalCopySegments(params.sourceMessage.raw_payload!, sourceGroups[0].transactionId!)
+  if (copied.filter(segment => /^STS\+7(?:[:+]|$)/.test(segment)).length > 1) {
+    throw new Error('Kan inte skapa UTILTS_ERR: F223 har flera STS+7 i vald originaltransaktion.')
+  }
   const usedMeterPointIds = new Set<string>()
 
   uniqueCodes.forEach((rawCode, index) => {
@@ -741,7 +736,7 @@ function buildUtiltsErrSegments(params: {
     // U §3.7.4 pp66–68: copy only the rejected original's own SG5
     // identity fields. Source-qualified groups never borrow another IDE,
     // nested SEQ fields, parsed projections or synthetic TGT identities.
-    segments.push(...utiltsErrOriginalCopySegments(params.sourceMessage.raw_payload!,sourceGroups[0].transactionId!))
+    segments.push(...copied)
 
     segments.push(`STS+E01::260+41+${code}::260`)
 
@@ -804,14 +799,8 @@ function buildAckDraft(params: {
   const ackExternalReference = refs.externalReference
   const ackTransactionReference = refs.transactionReference
 
-  const parties = sourceParties(params.sourceMessage)
-  // Every ACK reverses the original technical UNB route. Legal NAD parties are
-  // projected independently by the family renderer and never replace UNB.
   const originalEnvelope = contrlSourceEnvelope(params.sourceMessage.raw_payload)
-  parties.senderEdielId = originalEnvelope.receiverComponents[0]
-  parties.senderSubAddress = originalEnvelope.receiverComponents[2] || null
-  parties.receiverEdielId = originalEnvelope.senderComponents[0]
-  parties.receiverSubAddress = originalEnvelope.senderComponents[2] || null
+  const parties = sourceParties(params.sourceMessage, originalEnvelope)
 
   const sourceWire = params.ackFamily==='CONTRL'?observeCompletedEdifactSegments(params.sourceMessage.raw_payload):tokenizeEdifact(params.sourceMessage.raw_payload)
   const originalApplication = segmentComposite(sourceWire.segments.find(segment => segment.tag === 'UNB'), 7, sourceWire.una)

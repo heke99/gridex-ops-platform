@@ -6,8 +6,11 @@ import { param } from '@/lib/ediel/rules/registry'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { canonicalAckRequirementsForFamilyCode } from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import { matchesZ01Original, reviewZ01 } from './ackFollowUp'
 
 export type EdielAckTimerPlan = {
+  syntaxAction?: 'Omgående Direkt' | null
+  z01Response?: ReturnType<typeof reviewZ01> | null
   receivedAt: string
   contrlDueAt: string
   aperakDueAt: string
@@ -86,12 +89,27 @@ export async function createAckTimersForMessage(params: {
   actorUserId: string
   message: EdielMessageRow
   testRunStartedAt?: string | null
+  /** Optional independently verified observations for a single transaction. */
+  z01Evidence?: Parameters<typeof reviewZ01>[0]
 }): Promise<EdielAckTimerPlan | null> {
   const shouldCreateTimers = params.message.direction === 'inbound' && params.message.message_standard === 'edifact'
 
   if (!shouldCreateTimers) return null
-  const plan = buildAckTimerPlan(params.message, { testRunStartedAt: params.testRunStartedAt ?? null })
   const requirements = canonicalAckRequirementsForFamilyCode({ family: params.message.message_family, code: params.message.message_code })
+  // The local timer event records a requirement, never proof of a send.
+  // Local ingress is not a verified K02 for the legal recipient.
+  const evidence = params.z01Evidence
+  const original = params.message
+  const matches = evidence && evidence.scope.company === original.company_id
+    && evidence.scope.original === original.id && evidence.scope.environment === original.environment
+    && evidence.scope.transaction === original.transaction_reference
+    && matchesZ01Original(original.raw_payload, evidence.scope, evidence.subtype)
+  const plan: EdielAckTimerPlan = {
+    ...buildAckTimerPlan(params.message, { testRunStartedAt: params.testRunStartedAt }),
+    syntaxAction: requirements.requiresContrl ? 'Omgående Direkt' : null,
+    z01Response: params.message.message_family === 'PRODAT' && params.message.message_code === 'Z01'
+      ? reviewZ01(matches ? evidence : null) : null,
+  }
   const anchor = { receivedAt: plan.receivedAt, anchorKind: plan.anchorKind, anchorCertainty: plan.anchorCertainty }
 
   const rows = [

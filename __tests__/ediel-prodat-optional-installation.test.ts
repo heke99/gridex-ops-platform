@@ -190,7 +190,7 @@ describe('optional installation builders', () => {
   it('generic installation input is the explicit parent choice', () => {
     expect(buildProdatMessage(genericBase).rawEdifact).not.toContain('NAD+IT')
     const built = buildProdatMessage({ ...genericBase, installation: { address: 'Site A', idAgency: '89' } })
-    expect(built.rawEdifact).toContain('NAD+IT+OBJECT-A::89+++Site A++++SE')
+    expect(built.rawEdifact).toContain('NAD+IT+OBJECT-A::89+++Site A++++\'')
     expect(() => buildProdatMessage({ ...genericBase, installation: { idAgency: '89' } })).toThrow(/234|installation/i)
   })
 })

@@ -11,7 +11,13 @@ export type CrlFetchResult = { ok: true; snapshot: CrlSnapshot } | { ok: false; 
 
 export const CRL_DEFAULT_MAX_BYTES = 4 * 1024 * 1024
 export const CRL_DEFAULT_TIMEOUT_MS = 10_000
-const CLOCK_SKEW_MS = 5 * 60_000
+
+/** R44.3 C05. A snapshot is usable only inside its half-open interval. */
+export type CrlInterval = { thisUpdate: Date; nextUpdate: Date }
+export function crlIsCurrent(interval: CrlInterval, now: Date): boolean {
+  const at = now.getTime()
+  return interval.thisUpdate?.getTime() <= at && at < interval.nextUpdate?.getTime()
+}
 
 export const CRL_LDAP_ATTRIBUTE = 'certificateRevocationList;binary'
 /** The only LDAP CDPs accepted: the approved Ediel CAs (Svenska kraftnät, Ediel-anvisning bilaga A.3.4). */
@@ -116,7 +122,7 @@ export async function fetchVerifiedCrl(input: {
   let crl
   try { crl = parseCrl(bytes) } catch { return { ok: false, code: 'crl_parse_failed' } }
   if (!verifyCrlSignature(crl, caPems)) return { ok: false, code: 'crl_signature_invalid' }
-  if (!crl.nextUpdate || crl.thisUpdate.getTime() > now.getTime() + CLOCK_SKEW_MS || crl.nextUpdate.getTime() <= now.getTime()) return { ok: false, code: 'crl_not_current' }
+  if (!crl.nextUpdate || !crlIsCurrent({ thisUpdate: crl.thisUpdate, nextUpdate: crl.nextUpdate }, now)) return { ok: false, code: 'crl_not_current' }
   const pem = crlDerToPem(crl.der)
   return { ok: true, snapshot: { pem, sha256: createHash('sha256').update(pem, 'utf8').digest('hex'), thisUpdate: crl.thisUpdate.toISOString(),
     nextUpdate: crl.nextUpdate.toISOString(), fetchedAt: now.toISOString(), sourceUrl: input.url } }

@@ -1,14 +1,13 @@
-// F-S07 (rättningsplanen steg 11): S07 är en regel med läget manuell. Meddelandet
-// används bara efter bilateral överenskommelse och har inte tagits i bruk; varje
-// fall avgörs manuellt (beslut AP-B6). Ersätter den genererade raden, som i
-// matrisen saknar hanteringen "manuell" (rapporterat som fel i matrisen).
+// F-S07, steg 11. U §3.2.5 anger vem som sänder och kräver bilateral
+// överenskommelse. Fotnot 7 på sidan 19 gäller S06. Gridex hanterar
+// S07 manuellt enligt ägarbeslut 2026-12-07 och R44.3 AV09.
 import { defineRule } from '../defineRule'
 
 export default defineRule({
   id: 'MSG-U-S07',
   namn: 'S07: tidsserier per objekt efter bilateral överenskommelse',
-  beskrivning: 'S07 används bara efter bilateral överenskommelse. Gridex har ingen byggare för S07; varje fall avgörs manuellt.',
-  gor: 'Markerar S07 som manuell: ingen automatisk sändning eller mottagning, och regeln styr ingen kvittens.',
+  beskrivning: 'Leverantören får sända S07 efter bilateral överenskommelse. Gridex prövar varje fall manuellt.',
+  gor: 'Gridex hanterar S07 manuellt i båda riktningarna. Regeln styr ingen kvittens.',
   kategori: 'process',
   steg: 'affarsbeslut',
   scope: {
@@ -27,8 +26,8 @@ export default defineRule({
       sakerhet: 'HÄRLEDD',
       kalla: {
         dokument: 'UTILTS 25.A-5',
-        avsnitt: 'U §3.1.3 s. 19; §3.6.11; §3.9 | citatets läge: 97210ae7-261001_Ediel_UTILTS-APERAK_Anvi PDF-s. 19',
-        citat: 'S07 Från leverantör Leverantör Tidsserier per objekt Producent Enskilda värden per objekt Elanvändare TIM eller SCH Balansansvarig 7 Meddelandet har inte tagits i bruk.',
+        avsnitt: 'U §3.2.5 s. 26 (citat) och §3.1.3 s. 19 (aktörsroller)',
+        citat: 'S07-meddelanden skickas från leverantörer till andra aktörer efter bilateral överenskommelse.',
         matrisId: 'MSG-U-S07',
       },
       matrisId: ['MSG-U-S07'],

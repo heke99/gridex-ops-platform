@@ -9,14 +9,17 @@ import { resolveApplicationReferenceForProcess } from '@/lib/ediel/intent/applic
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGateway'
 import { Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
+import type { EdielEnvironment } from '@/lib/ediel/types'
 
 export type PrepareServicePermissionParams = {
   providerCompanyId: string; assignmentId: string; actorUserId: string; expectedVersion: number;
   permissionId?: string; preferredRouteId?: string | null
 }
 
-/** V2-Z13-21D: tidigare ej godkända Z13 till samma kund och nätföretag spärrar i 21 dagar. */
-export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string; customerId: string; permissionId: string; receiverEdielId: string }, now = new Date()): Promise<string | null> {
+/** V2-Z13-21D: tidigare ej godkända Z13 till samma kund och nätföretag i samma miljö spärrar i 21 dagar. */
+export async function unapprovedZ13RepeatEarliestDate(input: {
+  companyId: string; customerId: string; permissionId: string; receiverEdielId: string; environment: EdielEnvironment
+}, now = new Date()): Promise<string | null> {
   const { data: previous, error } = await supabaseService.from('metering_permissions').select('id,outbound_z13_message_id')
     .eq('company_id', input.companyId).eq('customer_id', input.customerId).neq('id', input.permissionId)
     .in('status', [...Z13_UNAPPROVED_STATUSES]).not('outbound_z13_message_id', 'is', null)
@@ -24,7 +27,9 @@ export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string
   const ids = (previous ?? []).map(row => row.outbound_z13_message_id as string)
   if (!ids.length) return null
   const { data: sent, error: sentError } = await supabaseService.from('ediel_messages').select('id,message_sent_at,receiver_ediel_id')
-    .eq('company_id', input.companyId).in('id', ids)
+    .eq('company_id', input.companyId).eq('environment', input.environment)
+    .eq('direction', 'outbound').eq('message_family', 'PRODAT').eq('message_code', 'Z13')
+    .in('id', ids)
   if (sentError) throw sentError
   const times = (sent ?? []).filter(row => row.receiver_ediel_id === input.receiverEdielId && row.message_sent_at).map(row => String(row.message_sent_at))
   return z13RepeatEarliestDate(times, now)
@@ -50,7 +55,7 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
   if (basis.status === 'held') return basis
   if (code === 'Z13') {
     const repeatFrom = await unapprovedZ13RepeatEarliestDate({ companyId: basis.companyId, customerId: basis.customerId,
-      permissionId: basis.permissionId, receiverEdielId: basis.legalReceiverId })
+      permissionId: basis.permissionId, receiverEdielId: basis.legalReceiverId, environment: basis.environment })
     if (repeatFrom) return { status: 'held' as const, missing: ['z13_repeat_within_21_days'], earliestRepeatDate: repeatFrom }
   }
   const applicationReference = resolveApplicationReferenceForProcess('metering_permission')

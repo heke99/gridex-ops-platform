@@ -39,6 +39,17 @@ export async function buildServicePermissionDraft(input: {
   if (b.code === 'Z13' && !text(b.requestedMethod)) throw new Error('ediel_permission_source_requested_method_required')
   if (b.code === 'Z13' && !text(b.agreementReference)) throw new Error('ediel_permission_source_agreement_reference_required')
   if (!external || !li || !b.objects.length) throw new Error('ediel_permission_persisted_wire_references_required')
+  // Check all objects before rendering the first line. Z13 requests an area,
+  // while Z18 must identify each individual point and its grid area.
+  if (b.code === 'Z13') {
+    if (!text(b.frequency)) throw new Error('ediel_permission_source_frequency_required')
+    if (b.objects.some(object => !text(object.product))) throw new Error('ediel_permission_source_product_required')
+  } else if (b.code === 'Z18') {
+    if (!text(b.terminationReason)) throw new Error('ediel_permission_source_termination_required')
+    if (b.objects.some(object => !text(object.point) || !text(object.gridArea))) {
+      throw new Error('ediel_permission_source_object_required')
+    }
+  }
   const all: string[] = []
   const diagnostics = []
   const reporting=b.code==='Z13'?buildServiceReportingContext(b,i,route,input.actorUserId):undefined

@@ -1,3 +1,4 @@
+import { instantMicros } from '@/lib/time/instantMicros'
 import { messageForRequestType } from '@/lib/ediel/messageSemantics'
 import { evaluateRule, getRule } from '@/lib/ediel/rules/registry'
 import { supabaseService } from '@/lib/supabase/service'
@@ -109,10 +110,13 @@ type Cursor = { sentAt: string | null; id: string }
 // Same order as the database key (coalesce(sent_at, -infinity), id). Lowercase
 // UUID text sorts like the uuid type.
 function cursorAfter(next: Cursor, previous: Cursor | null): boolean {
+  const a = next.sentAt === null ? null : instantMicros(next.sentAt)
+  if (next.sentAt !== null && a === null) return false
   if (!previous) return true
-  const a = next.sentAt === null ? -Infinity : Date.parse(next.sentAt)
-  const b = previous.sentAt === null ? -Infinity : Date.parse(previous.sentAt)
-  return a > b || (a === b && next.id.toLowerCase() > previous.id.toLowerCase())
+  const b = previous.sentAt === null ? null : instantMicros(previous.sentAt)
+  if (previous.sentAt !== null && b === null) return false
+  if (a === b) return next.id.toLowerCase() > previous.id.toLowerCase()
+  return a !== null && (b === null || a > b)
 }
 
 /**

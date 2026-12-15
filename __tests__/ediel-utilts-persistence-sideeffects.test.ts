@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { maybeIngestMeteringValue, maybeCreateBillingUnderlay } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -5,8 +6,8 @@ import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import { boundLegacySinkFixture } from './helpers/utiltsBoundFixture'
 import type { UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
 
-const io = vi.hoisted(() => ({ meter: vi.fn(), bill: vi.fn() }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+const io = vi.hoisted(() => ({ meter: vi.fn(), bill: vi.fn(), from: vi.fn() }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: vi.fn() }))
 vi.mock('@/lib/cis/db', () => ({ ingestBillingUnderlay: io.bill }))
 vi.mock('@/lib/metering/normalizeMeteringValues', () => ({ normalizeAndStoreMeteringValue: io.meter }))
@@ -15,7 +16,9 @@ vi.mock('@/lib/ediel/matching', () => ({
   matchMeteringPointIdByIdentifier: vi.fn().mockResolvedValue('point-a'),
   matchSiteAndCustomerForMeteringPoint: vi.fn().mockResolvedValue({ customerId: 'customer-a', siteId: 'site-a', gridOwnerId: 'owner-a' }),
 }))
-const message = { id: 'message-a', company_id: 'tenant-a', environment: 'test', message_code: 'E66', created_at: '2026-09-01T00:00:00Z' } as EdielMessageRow
+// The legacy fixture binds this exact source independently of the mutable projection.
+const original = 'synthetic-original'
+const message = { raw_payload: original, direction: 'inbound', message_family: 'UTILTS', id: 'message-a', company_id: 'tenant-a', environment: 'test', message_code: 'E66', created_at: '2026-09-01T00:00:00Z' } as EdielMessageRow
 const decision = (transactionId: string, disposition = 'accepted') => ({ transactionId, disposition, responseType: disposition === 'accepted' ? 'positive_aperak' : disposition === 'internal_review' ? 'none' : 'utilts_err', issueCodes: [] })
 const persisted = (transactionId: string, disposition = 'accepted', persistenceStatus = 'persisted') => ({ ...decision(transactionId, disposition), persistenceStatus })
 const transaction = (transactionId: string | null, value: number) => ({ transactionId, meterPointId: 'external-a', quantities: [{ value }], deliveryPeriodStart: '2026-08-01T00:00:00Z', deliveryPeriodEnd: '2026-09-01T00:00:00Z' })
@@ -30,6 +33,12 @@ async function consume(normalizedPayload: Record<string, unknown>, boundOutcomes
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  io.from.mockReturnValue({
+    select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({
+      data: { immutable_payload_hash: createHash('sha256').update(original).digest('hex') }, error: null,
+    }),
+  })
   io.meter.mockImplementation(async () => ({ status: 'stored', meteringValue: { id: 'meter-value' } }))
   io.bill.mockResolvedValue({ id: 'underlay' })
 })

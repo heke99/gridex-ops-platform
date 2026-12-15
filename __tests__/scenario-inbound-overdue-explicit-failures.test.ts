@@ -105,3 +105,16 @@ it('counts failed atomic writes separately from already existing tasks', async (
   const result = await createInboundOverdueTasks({ checkedAt })
   expect(result).toMatchObject({ ackOverdue: 0, z04Overdue: 1, failedWrites: 1 })
 })
+
+it('continues past increasing PostgreSQL microseconds despite decreasing UUIDs', async () => {
+  io.rpc.mockImplementation(async (name: string) => ({ data: answer(name), error: null }))
+  candidates = [
+    [{ ...z03(5), sent_at: '2027-01-01T10:00:00.000001+01:00' }],
+    [{ ...z03(4), sent_at: '2027-01-01T09:00:00.000002Z' }],
+    [{ ...z03(3), sent_at: '2027-01-01T09:00:00.000003Z' }],
+  ]
+  expect(await createInboundOverdueTasks({ checkedAt, limit: 1 })).toMatchObject({ z04Overdue: 3, unavailable: [] })
+  expect(io.rpc).toHaveBeenCalledWith('gridex_z04l_watch_candidates_v1', expect.objectContaining({
+    p_after_sent_at: '2027-01-01T09:00:00.000003Z', p_after_id: id(3),
+  }))
+})
