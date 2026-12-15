@@ -1,3 +1,4 @@
+import { isBoundEdielAck, resolveQueuedEdielAckRoute } from '@/lib/ediel/config'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielMessageRow, EdielRouteProfileRow, EdielTestRunMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
 import {
@@ -70,6 +71,10 @@ async function listLinkedTestRuns(messageId: string): Promise<EdielTestRunRow[]>
 }
 
 async function getRouteProfileForMessage(message: EdielMessageRow, run: EdielTestRunRow | null): Promise<EdielRouteProfileRow | null> {
+  // The manual dispatcher forwards this profile's MIME decision to SMTP.
+  // Never substitute a different process or a linked run for a bound reply.
+  if (isBoundEdielAck(message)) return (await resolveQueuedEdielAckRoute(message)).profile
+
   if (message.communication_route_id) {
     let query = supabaseService
       .from('ediel_route_profiles')
