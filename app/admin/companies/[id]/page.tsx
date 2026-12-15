@@ -91,6 +91,13 @@ function productionRows(rows: EdielConfigRow[]): EdielConfigRow[] {
   return rows.filter((row) => rowText(row, 'environment') === 'production')
 }
 
+function enabledProductionRoutes(config: CompanyActorConfiguration): EdielConfigRow[] {
+  return productionRows(config.routeProfiles).filter((row) =>
+    row.is_enabled === true && row.is_active !== false && row.is_test_route !== true &&
+    (!row.environment_type || row.environment_type === 'production'),
+  )
+}
+
 function primaryProductionActor(config: CompanyActorConfiguration): EdielConfigRow | null {
   return productionRows(config.actors).find(rowEnabled) ?? null
 }
@@ -421,7 +428,7 @@ function CompanySetupControlPanel({
   actorSummary: Awaited<ReturnType<typeof getActorTestingSummary>>
 }) {
   const productionActor = primaryProductionActor(edielConfig)
-  const productionRoutes = edielConfig.routeProfiles.filter((row) => rowText(row, 'environment') === 'production' && rowEnabled(row))
+  const productionRoutes = enabledProductionRoutes(edielConfig)
   const hasProdatProduction = productionRoutes.some((row) => rowFamily(row) === 'PRODAT')
   const hasUtiltsProduction = productionRoutes.some((row) => rowFamily(row) === 'UTILTS')
   const hasEdielId = Boolean(rowText(productionActor, 'ediel_id', 'actor_ediel_id'))
@@ -954,16 +961,14 @@ function CompanyLegalMasterSection({
 function CompanyEdielConfiguration({ company, config }: { company: GovernanceCompany; config: CompanyActorConfiguration }) {
   const actor = primaryProductionActor(config)
   const brp = primaryProductionBrp(config)
-  const sharedMailbox = config.mailboxes.find((row) => {
-    const metadata = row.metadata
-    return metadata && typeof metadata === 'object' && (metadata as Record<string, unknown>).scope === 'platform_shared'
-  })
+  const routes = enabledProductionRoutes(config)
   const readiness = {
     actor: Boolean(rowText(actor, 'ediel_id', 'actor_ediel_id')),
     brp: Boolean(rowText(brp, 'brp_ediel_id')),
-    mailbox: Boolean(sharedMailbox),
-    route: config.routeProfiles.some((row) => rowBool(row, 'is_active') || rowBool(row, 'is_enabled')),
-    rules: config.messageRules.some((row) => rowBool(row, 'is_active')),
+    mailbox: config.sharedProductionMailboxCount > 0,
+    prodat: routes.some((row) => rowFamily(row) === 'PRODAT'),
+    utilts: routes.some((row) => rowFamily(row) === 'UTILTS'),
+    rules: productionRows(config.messageRules).some((row) => row.is_active === true),
   }
 
   return (
@@ -975,9 +980,10 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
         <div className="mt-4 flex flex-wrap gap-2">
           <ReadinessPill ok={readiness.actor} label="Ediel ID" />
           <ReadinessPill ok={readiness.brp} label="BRP" />
-          <ReadinessPill ok={readiness.mailbox} label="Gridex transport" />
-          <ReadinessPill ok={readiness.route} label="PRODAT/UTILTS" />
-          <ReadinessPill ok={readiness.rules} label="Regler" />
+          <ReadinessPill ok={readiness.mailbox} label="Delad brevlåda" />
+          <ReadinessPill ok={readiness.prodat} label="PRODAT-rutt" />
+          <ReadinessPill ok={readiness.utilts} label="UTILTS-rutt" />
+          <ReadinessPill ok={readiness.rules} label="Aktiverade regler" />
         </div>
         <nav className="mt-5 flex flex-wrap gap-2 text-sm font-black">
           {[
@@ -1041,7 +1047,7 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
       </section>
 
       <section id="communication" className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Shared mailboxes" value={config.mailboxes.length} hint="Transportkanaler; company_id får vara null för shared." />
+        <StatCard label="Delade brevlådor" value={config.sharedProductionMailboxCount} hint="Aktiva Gridex-brevlådor för produktion." />
         <StatCard label="Allowed counterparties" value={config.counterparties.length} />
         <StatCard label="Senaste inbound" value={formatDate(config.latestInboundAt)} />
         <StatCard label="Senaste outbound" value={formatDate(config.latestOutboundAt)} />
@@ -1054,8 +1060,8 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
         <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Här ligger EDIFACT-/route-detaljer för felsökning. De ska inte behövas i normal go-live eller kundintag.</p>
         <div className="mt-5 space-y-5">
           <div id="route-profiles"><ConfigTable title="Route profiles" rows={config.routeProfiles} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'route_name', label: 'Route' }, { key: 'sender_ediel_id', label: 'Sender' }, { key: 'receiver_ediel_id', label: 'Receiver' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
-          <div id="message-rules"><ConfigTable title="Message rules" rows={config.messageRules} columns={[{ key: 'message_family', label: 'Familj' }, { key: 'message_code', label: 'Kod' }, { key: 'version_code', label: 'Version' }, { key: 'direction', label: 'Riktning' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
-          <div id="operational-health" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Driftstatus</h2><div className="mt-4 grid gap-3 md:grid-cols-3"><ActionLine label="Omatchad inbound" value={config.unresolvedInboundCount} tone={config.unresolvedInboundCount > 0 ? 'red' : 'emerald'} /><ActionLine label="Aktiva aktörer" value={config.actors.filter((row) => rowBool(row, 'is_active')).length} tone={readiness.actor ? 'emerald' : 'red'} /><ActionLine label="Aktiva routes" value={config.routeProfiles.filter((row) => rowBool(row, 'is_active') || rowBool(row, 'is_enabled')).length} tone={readiness.route ? 'emerald' : 'amber'} /></div></div>
+          <div id="message-rules"><ConfigTable title="Message rules" rows={config.messageRules} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'message_family', label: 'Familj' }, { key: 'message_code', label: 'Kod' }, { key: 'version_code', label: 'Version' }, { key: 'direction', label: 'Riktning' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
+          <div id="operational-health" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Driftstatus</h2><div className="mt-4 grid gap-3 md:grid-cols-3"><ActionLine label="Omatchad inbound" value={config.unresolvedInboundCount} tone={config.unresolvedInboundCount > 0 ? 'red' : 'emerald'} /><ActionLine label="Aktiva aktörer" value={config.actors.filter((row) => rowBool(row, 'is_active')).length} tone={readiness.actor ? 'emerald' : 'red'} /><ActionLine label="Aktiva produktionsrutter" value={routes.length} tone={routes.length ? 'emerald' : 'amber'} /></div></div>
         </div>
       </details>
     </section>
