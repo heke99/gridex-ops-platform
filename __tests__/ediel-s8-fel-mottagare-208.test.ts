@@ -1,20 +1,23 @@
 // ediel-defect: E-FEL-MOTTAGARE-208
 // R44.3 B.Q22 overrides the historical PRODAT draft. UTILTS has a separate policy.
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { periodAt } from '@/lib/ediel/rules/registry'
 
-const io = vi.hoisted(() => ({ raw: '' }))
+const io = vi.hoisted(() => ({ raw: '', extra: {} as Record<string,unknown>, write:vi.fn(), guard:vi.fn(), stale:false }))
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), status: vi.fn(), parse: vi.fn(async () => 'parse1'), task: vi.fn(), link: vi.fn(), unresolved: vi.fn(), safe: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const result = () => table === 'inbound_email_messages'
       ? { data: { id: 'mail1', company_id: null, environment: 'test', mailbox_id: 'mb-shared', received_at: '2026-12-10T09:00:00.000Z', raw_email: null, body_text: 'Ediel', raw_edifact_payload: io.raw,
-        has_attachments: false, ediel_mailboxes: { id: 'mb-shared', company_id: null, environment: 'test', metadata: { scope: 'platform_shared' } } }, error: null }
+        has_attachments: false, ediel_mailboxes: { id: 'mb-shared', company_id: null, environment: 'test', metadata: { scope: 'platform_shared' } }, updated_at:AT, ...io.extra }, error: null }
       : table === 'inbound_email_attachments' ? { data: [], error: null } : { data: null, error: null }
     const query: Record<string, unknown> = {}
     for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or', 'is', 'update', 'insert']) query[method] = () => query
-    query.maybeSingle = async () => result()
+    query.update = (patch:unknown) => { io.write(patch); return query }
+    for (const method of ['eq','is']) query[method] = (...args:unknown[]) => { io.guard(method,...args); return query }
+    query.maybeSingle = async () => io.stale && io.write.mock.calls.length ? {data:null,error:null} : result()
     query.single = async () => result()
     query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve)
     return query
@@ -130,4 +133,44 @@ describe('E-FEL-MOTTAGARE-208 för UTILTS: NAD+MR, BGM 313 på meddelandenivå',
     expect(status(e66(), false)).toBe('not_applicable')
     expect(status(e66().replace("NAD+MR+21661:SVK:260'", ''), true)).toBe('held')
   })
+})
+
+const multiUtilts = "UNA:+.? 'UNB+UNOC:3+7350000000001:14+21660:ZZ:SUB1+261210:1000+ICREF1++23-DDQ-UTILTS'" +
+    [1,2].map(n => `UNH+M${n}+UTILTS:D:99A:UN:E2SE6A'BGM+E66+DOC${n}+9'UNT+3+M${n}'`).join('') + "UNZ+2+ICREF1'"
+it('PROV.A14 keeps one technical plan and holds a multi-UTILTS exchange before attribution', async () => {
+  vi.clearAllMocks()
+  io.raw = multiUtilts
+  expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
+  expect(mocks.tenant).not.toHaveBeenCalled()
+  expect(mocks.link).not.toHaveBeenCalled()
+  expect(io.guard).toHaveBeenCalledWith('is','company_id',null)
+  expect(io.guard).toHaveBeenCalledWith('eq','updated_at',AT)
+  expect(io.write).toHaveBeenCalledOnce()
+  expect(io.write.mock.calls[0][0]).not.toHaveProperty('company_id')
+  expect(io.write).toHaveBeenCalledWith(expect.objectContaining({
+    match_status: 'utilts_packaging_review',
+    match_payload: expect.objectContaining({authorizesBusinessEffect:false,interchangeService:expect.objectContaining({
+      ombudContrl:expect.objectContaining({status:'planned',sent:false})
+    })})
+  }))
+})
+
+it.each(['bound','test','race'])('PROV.A14 protects existing attribution and origin during %s', async mode => {
+  vi.clearAllMocks()
+  io.raw = multiUtilts
+  io.stale = mode === 'race'
+  io.extra = mode === 'bound' ? {company_id:'bound'} : mode === 'test' ? {
+    company_id:'bound', mailbox_id:null, body_text:null, processing_status:'received',match_status:'test_center_raw_import',
+    match_payload:{source:'test_center_raw_edifact_import_v1',test_center_customer_id:'customer',
+      external_side_effects_allowed:false,sha256:createHash('sha256').update(io.raw).digest('hex')}
+  } : {}
+  try {
+    const run = processInboundEmailMessage({inboundEmailMessageId:'mail1',
+      testCenterTenantBinding:mode==='test'?{companyId:'bound',customerId:'customer'}:null})
+    if (mode === 'bound') expect(await run).toMatchObject({status:'manual_review',companyId:null})
+    else await expect(run).rejects.toThrow(mode === 'race' ? 'inbound_packaging_source_changed' : 'Test Center-underlaget väntar')
+    expect(mocks.status).not.toHaveBeenCalled()
+    expect(mocks.tenant).not.toHaveBeenCalled()
+    if (mode !== 'race') expect(io.write).not.toHaveBeenCalled()
+  } finally { io.stale=false; io.extra={} }
 })
