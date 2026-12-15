@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { validateEdielSendContext } from '@/lib/ediel/sendContextConsistency'
+import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 
 type Row = Record<string, unknown>
 const db = vi.hoisted(() => ({ profiles: [] as Row[], runs: [] as Row[] }))
@@ -42,7 +43,7 @@ vi.mock('@/lib/supabase/service', () => ({
                   target_email: row.smtp_to,
                 }))
           const rows = source.filter((row) => predicates.every((f) => f(row))).slice(0, limit)
-          if (rows.length > 1) return { data: null, error: new Error('ambiguous profiles') }
+          if (rows.length > 1) return { data: null, error: Object.assign(new Error('ambiguous profiles'), { code: 'PGRST116' }) }
           return { data: rows[0] ?? null, error: null }
         },
       }
@@ -146,4 +147,25 @@ it('rejects a changed original return address even when the profile ID still mat
 it('rejects a competing legacy profile regardless of ordering', async () => {
   db.profiles.unshift({ ...profile, id: 'legacy', is_active: null, message_family: null, business_code: null })
   await expect(validateEdielSendContext({ message })).rejects.toThrow('ambiguous profiles')
+})
+
+it('requalifies a queued response despite unrelated profiles on the same route', async () => {
+  db.profiles.unshift({ ...profile, id: 'other', message_family: 'CONTRL' })
+  await expect(evaluateEdielRouteContract(message)).resolves.toMatchObject({ ok: true, receiverEmail: profile.smtp_to })
+})
+
+it('blocks competing outbox profiles even with a matching saved ID', async () => {
+  db.profiles.push({ ...profile, id: 'new', business_code: null })
+  await expect(evaluateEdielRouteContract(message)).resolves.toMatchObject({ ok: false, blocker: 'ediel_route_profile_ambiguous' })
+})
+
+it('retains the original mailbox requirement at outbox evaluation', async () => {
+  await expect(evaluateEdielRouteContract({ ...message, sender_email: 'other@example.invalid' }))
+    .resolves.toMatchObject({ ok: false, blocker: 'ediel_original_mailbox_smtp_custody_required' })
+})
+
+it('accepts ERR as the wire code for a queued UTILTS_ERR profile', async () => {
+  db.profiles = [{ ...profile, message_family: 'UTILTS_ERR', business_code: 'UTILTS_ERR' }]
+  await expect(evaluateEdielRouteContract({ ...message, message_family: 'UTILTS_ERR', message_code: 'ERR' }))
+    .resolves.toMatchObject({ ok: true })
 })
