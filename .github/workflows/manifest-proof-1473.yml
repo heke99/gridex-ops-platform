@@ -1,0 +1,43 @@
+name: Public manifest proof for PR 1473
+on:
+  pull_request:
+    types: [synchronize]
+    branches: [main]
+    paths: ['.github/workflows/manifest-proof-1473.yml']
+permissions:
+  contents: read
+jobs:
+  public-proof:
+    if: >-
+      github.repository == 'heke99/gridex-ops-platform' &&
+      github.event.pull_request.number == 1473 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/gridex-manifest-discovery'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      GRIDEX_API_BASE_URL: https://app.gridex.se
+      RELEASE_SHA: 6fdd1e5fb884ff9cc24d84323288892b3e90d481
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 6fdd1e5fb884ff9cc24d84323288892b3e90d481
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Record public response metadata
+        run: |
+          node --input-type=module <<'JS'
+          const url = 'https://app.gridex.se/api/v1/openapi/release-manifest.json'
+          const first = await fetch(url, {redirect:'error'})
+          const etag = first.headers.get('etag')
+          if (!etag) throw new Error('Missing manifest ETag')
+          for (const response of [first, await fetch(url, {redirect:'error',headers:{'If-None-Match':etag}})]) {
+            console.log(JSON.stringify({status:response.status,etag:response.headers.get('etag'),link:response.headers.get('link'),expose:response.headers.get('access-control-expose-headers'),cache:response.headers.get('x-vercel-cache')}))
+            await response.arrayBuffer()
+          }
+          JS
+      - name: Verify the deployed release using the unchanged main verifier
+        run: node scripts/verify-openapi-release.cjs --deploy-proof "$RELEASE_SHA"
