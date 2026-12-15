@@ -10,6 +10,7 @@ const db = vi.hoisted(() => ({
   failNext: {} as Record<string, string | undefined>,
   seq: 0,
   tasks: [] as Row[],
+  concurrentAck: undefined as Row | undefined,
   beforeUpdate: undefined as ((table: string) => void) | undefined,
   rpcCalls: [] as Row[],
 }))
@@ -71,6 +72,11 @@ vi.mock('@/lib/supabase/service', () => ({
             const failure = db.failNext[`${table}:${op}`]
             if (failure) { db.failNext[`${table}:${op}`] = undefined; return { data: null, error: { code: 'XX000', message: failure } } }
             if (op === 'insert') {
+              if (table === 'ediel_messages' && db.concurrentAck) {
+                rows().push({ ...payload, ...db.concurrentAck })
+                db.concurrentAck = undefined
+                return { data: null, error: { code: '23505', message: 'duplicate ACK' } }
+              }
               const row = { id: `${table}-${++db.seq}`, ...payload }
               rows().push(row)
               return { data: { id: row.id }, error: null }
@@ -115,6 +121,7 @@ beforeEach(() => {
   db.failNext = {}
   db.tasks = []
   db.beforeUpdate = undefined
+  db.concurrentAck = undefined
   db.rpcCalls = []
   db.tables = {
     outbound_requests: [{ id: 'outbound-1', company_id: 'company', status: 'sent' }],
@@ -364,6 +371,58 @@ describe('canonical inbound ACK replay idempotency', () => {
       status: 'matched', entityType: 'outbound_request', entityId: 'outbound-1', correlatedOutboundMessageId: sendId,
       candidates: [{ source_type: 'supplier_switch_request', source_id: 'switch-1' }],
     }) as never
+
+    it.each([
+      { family: 'APERAK', ack: negativeAperak, later: 'confirmed', correlated: true },
+      { family: 'APERAK', ack: negativeAperak, later: 'application_accepted', correlated: false },
+      { family: 'CONTRL', ack: negativeContrl, later: 'syntax_accepted', correlated: true },
+      { family: 'CONTRL', ack: negativeContrl, later: 'confirmed', correlated: false },
+    ])('reprocessing the same negative $family mail after $later preserves the later outcome', async ({ ack, correlated, later }) => {
+      const match = correlated ? correlatedMatch('send-1') : switchMatch
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z')]
+      db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+      await runAck(ack, 'mail-A', match)
+      expect(request().status).toMatch(/rejected$/)
+      Object.assign(request(), { status: later, failed_at: null, acknowledged_at: '2026-12-01T00:00:00.000Z' })
+      Object.assign(db.tables.ediel_messages[0]!, { ack_outcome: 'positive' })
+      Object.assign(db.tables.supplier_switch_requests[0]!, { status: 'accepted', failed_at: null })
+      const state = () => [request(), db.tables.ediel_messages![0], db.tables.supplier_switch_requests, db.tasks, events()]
+      const before = structuredClone(state())
+      const result = await runAck(ack, 'mail-A', match)
+      expect(state()).toEqual(before)
+      expect(result.matchStatus).toBe('ack_exact_replay')
+    })
+
+    it('reprocessing the same interrupted mail finishes only the correlated send at the original time', async () => {
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z'), sendRow('send-2', '2026-11-02T10:00:00.000Z')]
+      db.tables.supplier_switch_requests = [{ id: 'switch-1', company_id: 'company', status: 'submitted' }]
+      db.failNext['outbound_requests:update'] = 'transient'
+      await expect(runAck(negativeAperak, 'mail-A', correlatedMatch('send-2'))).rejects.toThrow('canonical_inbound_ack_request_update_required')
+      await applyCanonicalInboundAckStatusUpdate({
+        companyId: 'company', environment: 'test', parsed: negativeAperak, outboundMatch: correlatedMatch('send-2'),
+        meteringPointMatch: noPoint, inboundEmailMessageId: 'mail-A', receivedAt: '2026-12-01T00:00:00.000Z',
+      })
+      expect(request()).toMatchObject({ status: 'application_rejected', failed_at: '2026-11-30T10:00:00.000Z' })
+      expect(db.tables.supplier_switch_requests[0]!.status).toBe('rejected')
+      expect(db.tables.ediel_messages[0]!.ack_outcome).toBeNull()
+      expect(db.tables.ediel_messages[1]!.ack_outcome).toBe('negative')
+      expect(events()).toHaveLength(1)
+      expect(db.tasks).toHaveLength(1)
+    })
+
+    it('uses the winning receipt time and replay guard after a concurrent insert', async () => {
+      const first = '2026-11-29T11:00:00.000Z'
+      db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z')]
+      db.concurrentAck = { id: 'winner', message_received_at: first, failed_at: first }
+      const result = await runAck(negativeAperak, 'mail-A', correlatedMatch('send-1'))
+      expect(result).toMatchObject({ matchStatus: 'ack_exact_replay', inboundEdielMessageId: 'winner' })
+      expect(db.rpcCalls).toEqual([expect.objectContaining({
+        p_failed_at: first, p_allowed_statuses: expect.arrayContaining(['sent', 'application_rejected']),
+      })])
+      expect(request()).toMatchObject({ status: 'application_rejected', failed_at: first })
+      expect(db.tables.ediel_messages).toHaveLength(2)
+      expect(db.tables.ediel_messages[0]).toMatchObject({ related_message_id: 'winner', failed_at: first })
+    })
 
     it('an old negative replay referencing the first send changes nothing after a resend back to sent', async () => {
       db.tables.ediel_messages = [sendRow('send-1', '2026-11-01T10:00:00.000Z')]

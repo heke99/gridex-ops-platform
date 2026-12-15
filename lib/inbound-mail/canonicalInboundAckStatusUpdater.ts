@@ -77,7 +77,7 @@ type ExistingAckDisposition =
   | { status: 'exact_replay'; id: string; receivedAt: string | null }
   | { status: 'identity_conflict'; id: null }
 
-type InboundAckPersistence = { status: 'persisted'; id: string; receivedAt: string } | ExistingAckDisposition
+type InboundAckPersistence = { status: 'persisted'; id: string; receivedAt: string; replay: boolean } | ExistingAckDisposition
 
 function priorAckDisposition(
   prior: ExistingInboundAck,
@@ -260,7 +260,7 @@ async function persistInboundAck(input: {
       .eq('company_id', input.companyId).eq('ediel_message_id', id).eq('event_type', eventType)
       .limit(1).maybeSingle()
     if (prior.error) throw new Error('canonical_inbound_ack_event_required', { cause: prior.error })
-    if (prior.data) return { status: 'persisted', id, receivedAt }
+    if (prior.data) return { status: 'persisted', id, receivedAt, replay: true }
   }
   const event = await supabaseService.from('ediel_message_events').insert({
     company_id: input.companyId,
@@ -273,7 +273,7 @@ async function persistInboundAck(input: {
     payload: input.recovery ? { retainedSmimeRecovery: true, outcome: classification.outcome } : payload,
   })
   if (event.error) throw new Error('canonical_inbound_ack_event_required', { cause: event.error })
-  return { status: 'persisted', id, receivedAt }
+  return { status: 'persisted', id, receivedAt, replay: Boolean(existing) }
 }
 
 const outboundBusinessResponseStatuses: readonly string[] = ['confirmed', 'business_response_received'] satisfies OutboundRequestStatus[]
@@ -284,7 +284,7 @@ const outboundRejectedStatuses = OUTBOUND_REJECTED_ACK_STATUSES
 export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
   `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
 
-type OutboundAckUpdate = 'applied' | 'outcome_conflict' | 'superseded_send'
+type OutboundAckUpdate = 'applied' | 'outcome_conflict' | 'superseded_send' | 'stale_replay'
 
 // Generated types are captured by GEN after the forward migration; until then the
 // RPC is called through a narrow, explicitly typed port.
@@ -371,8 +371,8 @@ async function updateOutboundAck(input: {
       })
       if (error) throw new Error('canonical_inbound_ack_request_update_required', { cause: error })
       // A replay that no longer applies is a pure duplicate and a no-op.
-      if (data === 'superseded_send') return negativeReplay ? 'applied' : 'superseded_send'
-      if (data === 'status_mismatch' && negativeReplay) return 'applied'
+      if (data === 'superseded_send') return negativeReplay ? 'stale_replay' : 'superseded_send'
+      if (data === 'status_mismatch' && negativeReplay) return 'stale_replay'
       if (data !== 'applied') throw new Error('canonical_inbound_ack_request_update_required', { cause: { result: data } })
     } else if (correlatedSendId) {
       // Atomic counterpart for a positive ACK: a superseded send never moves the request;
@@ -427,7 +427,7 @@ async function updateOutboundAck(input: {
         throw new Error('canonical_inbound_ack_request_update_required', { cause: written.error })
       }
       // Request already moved past this ACK: the replay is a pure duplicate.
-      if (negativeReplay && written.data?.id !== outboundRequestId) return 'applied'
+      if (negativeReplay && written.data?.id !== outboundRequestId) return 'stale_replay'
       if (written.data?.id !== outboundRequestId) {
         const current = await supabaseService.from('outbound_requests').select('status')
           .eq('company_id', input.companyId).eq('id', outboundRequestId).maybeSingle()
@@ -677,16 +677,21 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
     return { status: 'manual_review', matchStatus: 'ack_unmatched', inboundEdielMessageId }
   }
 
-  if (!inboundEdielMessageId) throw new Error('canonical_inbound_ack_original_persistence_required')
+  if (!inboundEdielMessageId || !persistence) throw new Error('canonical_inbound_ack_original_persistence_required')
   const applied = await updateOutboundAck({
     companyId: input.companyId,
     inboundEdielMessageId,
-    receivedAt: persistence?.status === 'persisted' ? persistence.receivedAt : receivedAt,
+    receivedAt: persistence.receivedAt,
+    // Same-mail retries can repair missing events, but must respect later outbound outcomes.
+    replay: persistence.replay,
     outboundMessageId: input.outboundMessageId,
     parsed: input.parsed,
     outboundMatch: input.outboundMatch,
     recoveredSmime: Boolean(input.recovery),
   })
+  if (applied === 'stale_replay') {
+    return { status: 'manual_review', matchStatus: 'ack_exact_replay', inboundEdielMessageId }
+  }
   if (applied === 'superseded_send') {
     await recordSupersededSendAck({ companyId: input.companyId, inboundEdielMessageId, parsed: input.parsed, outboundMatch: input.outboundMatch })
     return { status: 'manual_review', matchStatus: 'ack_superseded_send', inboundEdielMessageId }
