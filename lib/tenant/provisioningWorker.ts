@@ -188,3 +188,19 @@ export async function processCompanyProvisioningJobs(input: {
     failed: outcomes.filter((item) => item.outcome === 'failed').length,
   }
 }
+
+/** Races safely with cron through the same job lock and delivery lease. */
+export async function processInitialAdminInvite(companyId: string, key: string) {
+  const { data, error } = await supabaseService.rpc('canonical_claim_initial_admin_invite', {
+    p_company_id: companyId,
+    p_key: key,
+  })
+  if (error) throw error
+  const [job] = (data ?? []) as ClaimedProvisioningJob[]
+  if (!job) return
+  if (job.company_id !== companyId || job.idempotency_key !== key ||
+      job.job_key !== 'auth_invite' || !job.lease_token) {
+    throw new Error('Invalid initial invitation claim')
+  }
+  return processClaimedJob(job)
+}
