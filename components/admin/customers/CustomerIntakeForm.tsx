@@ -153,7 +153,7 @@ function ContractSigningMethodFields({
           </p>
         ) : (
           <p className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-            Fyll i kundens e-post under 1. Kund – signeringslänken skickas dit när kunden skapas.
+            Fyll i kundens e-post under 1. Kund – signeringslänken skickas dit när kunden skapas. Läggs avtalet på en befintlig kund används kundens sparade e-post.
           </p>
         )
       ) : null}
@@ -295,7 +295,21 @@ const SIGNING_STATUS_STYLES: Record<NonNullable<IntakeActionState["signingLinkSt
 
 function CreatedContractStatus({ state, access }: { state: IntakeActionState; access: NextStepAccess }) {
   if (!state.createdCustomerId || !state.createdContractId) return null;
-  const status = state.signingLinkStatus ? SIGNING_STATUS_STYLES[state.signingLinkStatus] : null;
+  const method = state.createdContractSigningMethod ?? null;
+  const linkActive = state.signingLinkStatus === "sent" || state.signingLinkStatus === "queued" ||
+    state.signingLinkSkipReason === "active_request_exists";
+  const status = method === "uploaded_signed"
+    ? { label: "Signerat avtal uppladdat", className: "border-emerald-200 bg-emerald-50 text-emerald-950" }
+    : method === "draft"
+      ? { label: "Avtalet sparat som utkast", className: "border-slate-200 bg-slate-50 text-slate-900" }
+      : state.signingLinkSkipReason === "active_request_exists"
+        ? { label: "En signeringslänk är redan aktiv", className: "border-emerald-200 bg-emerald-50 text-emerald-950" }
+        : state.signingLinkStatus ? SIGNING_STATUS_STYLES[state.signingLinkStatus] : null;
+  const linkLabel = method === "uploaded_signed"
+    ? "Öppna avtalet"
+    : linkActive
+      ? "Följ signeringen"
+      : "Öppna avtalet och skicka för signering";
   const contractHref = `/admin/customers/${encodeURIComponent(state.createdCustomerId)}/contracts/${encodeURIComponent(state.createdContractId)}/signature`;
   return (
     <div className={`mt-4 rounded-2xl border p-4 ${status?.className ?? "border-slate-200 bg-slate-50 text-slate-900"}`} data-created-contract>
@@ -303,7 +317,7 @@ function CreatedContractStatus({ state, access }: { state: IntakeActionState; ac
       {state.signingLinkMessage ? <p className="mt-1">{state.signingLinkMessage}</p> : null}
       {access.canReadContracts ? (
         <Link href={contractHref} className="mt-2 inline-flex font-semibold underline">
-          {state.signingLinkStatus === "sent" || state.signingLinkStatus === "queued" ? "Följ signeringen" : "Öppna avtalet och skicka för signering"}
+          {linkLabel}
         </Link>
       ) : null}
     </div>

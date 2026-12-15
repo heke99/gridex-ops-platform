@@ -226,7 +226,9 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
   const pendingRestore = useRef<Props["values"] | null>(null);
   useEffect(() => {
     if (Object.keys(values).length === 0) return;
-    pendingRestore.current = values;
+    // Only a result that carries the offer selection needs the post-prefill
+    // re-apply; a success result (no offer) must not affect later offer changes.
+    pendingRestore.current = typeof values.contractOfferId === "string" ? values : null;
 
     for (const [name, value] of Object.entries(values)) {
       if (typeof value !== "string") continue;

@@ -21,6 +21,10 @@ Verifiering (lokalt, Node 22, `xlsx` ej installerat – blockerad värd):
 - 30 testfiler / 601 tester gröna (alla som berör ändrade filer), inkl. 2 nya röd→gröna för e-postkravet.
 - App-typkontroll 0; testtypkontroll endast 3 `xlsx`-modulfel (miljö); scoped eslint 0; `git diff --check` 0.
 - Statiska regressionsskript: oförändrat utfall mot main (5 redan röda med identisk utskrift), RBAC-audit 0.
-- Syntetisk webbläsare (Vite-fixtur med stubbade actions, ej live): 24/24 scenarier, 390 px utan overflow, alla kontroller etiketterade, axe WCAG A/AA 0 produktfynd.
+- Syntetisk webbläsare (Vite-fixtur med stubbade actions, ej live): 28/28 scenarier, 390 px utan overflow, alla kontroller etiketterade, axe WCAG A/AA 0 produktfynd.
 
 Kvar (ej rättat, separat scope): döda `#switch-operations`-länkar (rollberoende mål), ca 25 oetiketterade fält i drift-/plattformssidor, `/admin/outbound/${id}` 404 (plattform), gdpr-tabeller utan overflow.
+
+Oberoende granskning (general-purpose-agent, ej medförfattare): inga blockerare. Rättat: avtalsrutan efter skapande skiljer nu på uppladdat/utkast/aktiv länk (ingen felaktig "skicka för signering"); händelseetiketter för created/updated/signature_failed/signature_retry_requested; återställning efter lyckat sparande påverkar inte senare val; e-posthint/felmeddelande nämner befintlig kund; signeringssidans rubrik för läsbehöriga. Om-verifiering: 601 tester, app-typer, lint, 28/28 webbläsarscenarier, axe.
+
+Leverans: gren `claude/happy-albattani-uq13mu` pushad. Ingen PR (ej begärd), ingen merge. Nästa åtgärd: användaren avgör PR; därefter normal seriell leverans med två oberoende slutgranskare enligt AGENTS.md.
