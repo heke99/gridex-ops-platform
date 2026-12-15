@@ -1,3 +1,4 @@
+import { outboundEnvelopeExclusions } from '@/lib/ediel/core/outboundEnvelopeExclusions'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
 import { edifactMessageReferenceMaximum } from '@/lib/ediel/core/edifactReferenceConstraints'
 import { tokenizeEdifact, segmentComposite, segmentUntrimmedRaw, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
@@ -234,6 +235,8 @@ export class EdifactEnvelopeCodec {
     ]
     const payload = `${serializeUna(una)}${segments.map(segment => `${encodeCanonicalSegment(segment, una)}${una.segmentTerminator}`).join('')}`
     assertEdifactUnocText(payload)
+    const excluded = outboundEnvelopeExclusions(payload)
+    if (excluded.length) throw new Error(`Uteslutet Ediel-fält ${excluded.join(', ')}`)
     return payload
   }
 
