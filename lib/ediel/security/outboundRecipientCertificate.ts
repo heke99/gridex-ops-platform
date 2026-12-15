@@ -63,11 +63,10 @@ export function normalizeEdielSubaddress(value?: string | null): string | null {
 
 export function routeReceiverSubaddress(routeProfile: Partial<EdielRouteProfileRow> | Record<string, unknown> | null | undefined): string | null {
   if (!routeProfile) return null
-  return normalizeEdielSubaddress(
-    text((routeProfile as Record<string, unknown>).receiver_subaddress) ??
-      text((routeProfile as Record<string, unknown>).receiver_sub_address) ??
-      text((routeProfile as Record<string, unknown>).receiver_message_subaddress),
-  )
+  // Match the effective profile address used by routeRegistry and the outbox.
+  return text(routeProfile.receiver_message_subaddress) ??
+    text(routeProfile.receiver_subaddress) ??
+    text(routeProfile.receiver_sub_address)
 }
 
 export function fullEdielAddress(edielId?: string | null, qualifier?: string | null, subaddress?: string | null): string | null {
