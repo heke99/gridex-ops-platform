@@ -391,7 +391,8 @@ export default async function AdminWorkQueuePage() {
       actionRequired: event.action_required,
       priority: event.severity === 'critical' ? 'critical' : event.severity === 'error' || event.severity === 'warning' ? 'high' : 'normal',
       createdAt: event.occurred_at,
-      href: event.action_url ?? `/admin/customers/${customer.id}`,
+      // Bolagsroller skickas alltid till kundkortet; plattformslänkar (t.ex. route-inställningar) kan de inte öppna.
+      href: event.action_url && (isPlatformAdmin || event.action_url.startsWith(`/admin/customers/${customer.id}`)) ? event.action_url : `/admin/customers/${customer.id}`,
       actionLabel: 'Öppna kundkort',
     })
   }

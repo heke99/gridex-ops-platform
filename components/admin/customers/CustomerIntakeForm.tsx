@@ -66,6 +66,8 @@ type NextStepAccess = {
   canReadContracts: boolean;
   canReadInfoRequests: boolean;
   canRequestData: boolean;
+  /** Saving an already signed agreement is accepted only for roles that may create contracts. */
+  canUploadSignedContract?: boolean;
 };
 const noNextStepAccess: NextStepAccess = {
   canReadCustomer: false, canReadContracts: false, canReadInfoRequests: false, canRequestData: false,
@@ -105,10 +107,12 @@ function ContractSigningMethodFields({
   state,
   offerTypes,
   customerEmail,
+  canUploadSigned,
 }: {
   state: IntakeActionState;
   offerTypes: Record<string, string>;
   customerEmail: string;
+  canUploadSigned: boolean;
 }) {
   const [method, setMethod] = useState<string>(
     parseContractSigningMethod(state.values.contractSigningMethod) ?? "",
@@ -123,7 +127,7 @@ function ContractSigningMethodFields({
     <fieldset className="grid min-w-0 grid-cols-1 gap-2 text-sm md:col-span-2">
       <legend className="mb-2 font-semibold text-slate-900">Hur ska kunden signera avtalet?</legend>
       <div className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-3">
-        {SIGNING_METHOD_ORDER.map((value) => (
+        {SIGNING_METHOD_ORDER.filter((value) => canUploadSigned || value !== "uploaded_signed").map((value) => (
           <label
             key={value}
             className={`flex min-w-0 cursor-pointer items-start gap-2 rounded-2xl border p-3 ${
@@ -1115,6 +1119,7 @@ export default function CustomerIntakeForm({
               <ContractSigningMethodFields
                 state={state}
                 customerEmail={customerEmail}
+                canUploadSigned={nextStepAccess.canUploadSignedContract === true}
                 offerTypes={Object.fromEntries(contractOffers.map((offer) => [offer.id, offer.contract_type]))}
               />
             </>

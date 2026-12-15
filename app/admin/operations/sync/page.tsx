@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import CustomerSyncBoard from '@/components/admin/operations/CustomerSyncBoard'
-import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { requireAdminPageKeyAccess, isPlatformAdminContext } from '@/lib/admin/guards'
+import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
@@ -25,6 +26,7 @@ function SyncGuideCard({ title, body }: { title: string; body: string }) {
 
 export default async function OperationsSyncPage() {
  const context = await requireAdminPageKeyAccess('operations.sync')
+ const linkContext = { permissions: context.permissions, isPlatformAdmin: isPlatformAdminContext(context) }
  const tenantScope = await resolveAdminTenantReadScope(context)
  const companyId = tenantScope.companyId
 
@@ -130,24 +132,24 @@ export default async function OperationsSyncPage() {
 
  <div className="space-y-8 p-8">
  <div className="flex flex-wrap gap-3">
- <Link
+ {canOpenAdminHref(linkContext, '/admin/operations') ? <Link
  href="/admin/operations"
  className="inline-flex items-center rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 "
  >
  Till operations
- </Link>
- <Link
+ </Link> : null}
+ {canOpenAdminHref(linkContext, '/admin/customers/intake') ? <Link
  href="/admin/customers/intake"
  className="inline-flex items-center rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 "
  >
  Nytt kundintag
- </Link>
- <Link
+ </Link> : null}
+ {canOpenAdminHref(linkContext, '/admin/contracts') ? <Link
  href="/admin/contracts"
  className="inline-flex items-center rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 "
  >
  Avtal/kampanjer
- </Link>
+ </Link> : null}
  </div>
 
  <CustomerSyncBoard result={syncResult} limit={30} />

@@ -228,6 +228,9 @@ export default async function AdminDashboardPage() {
  const contractsHref = linkIf({ anyOf: ['contracts.read'] }, '/admin/contracts')
  const meteringHref = linkIf('metering.workspace', '/admin/metering')
  const workQueueHref = linkIf('operations.tasks', '/admin/work-queue')
+ // Read roles (management, finance, compliance) follow the work but do not carry it out.
+ const canActOnWork = isPlatformAdmin || context.permissions.some((permission) => /\.(write|export|send|execute|publish)$/.test(permission))
+ const canEditCompanyProfile = isPlatformAdmin || context.permissions.some((permission) => permission === 'tenants.invite' || permission === 'users.write')
  const applicationsHref = linkIf({ anyOf: ['customers.read', 'customers.write', 'billing_underlay.read'] }, '/admin/website-applications')
  const supabase = await createSupabaseServerClient()
  // Tenant metrics and actor reads must use the company whose permissions the
@@ -408,11 +411,11 @@ export default async function AdminDashboardPage() {
  </WorkAreaCard>
 ) : (
 <WorkAreaCard
-eyebrow="Dagens åtgärder"
-title="Det som behöver hanteras"
+eyebrow={canActOnWork ? 'Dagens åtgärder' : 'Läget i dag'}
+title={canActOnWork ? 'Det som behöver hanteras' : 'Det som väntar i bolaget'}
 text="Kunder som saknar uppgifter, svar från nätägare som kräver åtgärd och mätvärden som saknas."
 href={workQueueHref}
-cta="Öppna åtgärder"
+cta={canActOnWork ? 'Öppna åtgärder' : 'Visa listan'}
 >
 <ActionLine label="Nya kundansökningar" value={pendingCustomerApplications} tone={isPositiveCount(pendingCustomerApplications) ? 'amber' : 'emerald'} />
 <ActionLine label="Åtgärder" value={pendingTasks} tone={isPositiveCount(pendingTasks) ? 'amber' : 'emerald'} />
@@ -424,7 +427,7 @@ cta="Öppna åtgärder"
  <WorkAreaCard
  eyebrow="Kunder & avtal"
  title="Kunddata som går att lita på"
- text="Kund, avtal, anläggning, mätpunkt och fullmakt ska hänga ihop innan systemet startar operations- eller Ediel-flöden."
+ text="Kund, avtal, anläggning, mätpunkt och fullmakt ska hänga ihop innan ett leverantörsbyte eller utskick startar."
  href={customersHref}
  cta="Öppna kundregister"
  >
@@ -437,7 +440,7 @@ cta="Öppna åtgärder"
  <WorkAreaCard
  eyebrow="Fullmakter & onboarding"
  title="Från signerad fullmakt till begärda uppgifter"
- text="Signerad eller verifierad fullmakt ska trigga rätt begäran till nätägare, och blockeringar ska synas tydligt."
+ text="En signerad fullmakt startar rätt begäran till nätägaren. Det som har stannat visas här."
  href={workQueueHref}
  cta="Öppna arbetskö"
  >
@@ -462,7 +465,7 @@ cta="Öppna åtgärder"
  <WorkAreaCard
  eyebrow="Mätvärden & fakturaunderlag"
  title="Underlag som kan exporteras säkert"
- text="Mätvärden, saknade perioder och faktureringsberedskap ska kontrolleras innan partnerhandoff eller export."
+ text="Kontrollera mätvärden och saknade perioder innan underlaget skickas till fakturering."
  href={linkIf('billing.workspace', '/admin/billing')}
  cta="Öppna faktureringsunderlag"
  >
@@ -486,12 +489,12 @@ cta="Öppna åtgärder"
  <WorkAreaCard
  eyebrow="Bolagsinställningar"
  title="Ditt elbolags profil och team"
- text="Här hanterar du ditt eget bolags kontaktuppgifter och användare. Marknadsidentiteten sköts av Gridex. Du kan inte skapa eller se andra elbolag."
+ text={canEditCompanyProfile ? 'Här ändrar du bolagets kontaktuppgifter och användare. Bolagets id på elmarknaden sköts av Gridex.' : 'Här ser du bolagets kontaktuppgifter och användare. Bolagets id på elmarknaden sköts av Gridex.'}
  href={linkIf('company.settings', '/admin/company-settings')}
  cta="Öppna bolagsinställningar"
  >
  <ActionLine label="Bolagskoppling" value={companyScope.companyName ?? 'Saknas'} tone={companyId ? 'emerald' : 'red'} />
- <ActionLine label="Marknadsidentitet" value={actor?.actor_ediel_id ?? 'Saknas'} tone={actor?.actor_ediel_id ? 'emerald' : 'red'} />
+ <ActionLine label="Id på elmarknaden" value={actor?.actor_ediel_id ?? 'Saknas'} tone={actor?.actor_ediel_id ? 'emerald' : 'red'} />
  </WorkAreaCard>
  )}
  </section>
@@ -504,15 +507,15 @@ cta="Öppna åtgärder"
  {companyScope.companyName ?? 'Bolagskoppling saknas'} · {actor?.actor_name ?? 'Ediel-profil saknas'}
  </h2>
  <p className="mt-2 max-w-4xl text-sm font-bold leading-6 text-slate-700">
- Kontrollera bolagets aktörsprofil och driftmiljö innan liveflöden skickas.
+ {isPlatformAdmin ? 'Kontrollera bolagets aktörsprofil och driftmiljö innan liveflöden skickas.' : 'Bolagets uppgifter på elmarknaden. Gridex sköter dem; kontakta Gridex om något är fel.'}
  </p>
  </div>
 
  <div className="flex flex-wrap gap-2">
  <Pill tone={companyId ? 'emerald' : 'red'}>{companyId ? 'Bolag kopplat' : 'Bolagskoppling saknas'}</Pill>
- <Pill tone={actor?.actor_ediel_id ? 'emerald' : 'red'}>{actor?.actor_ediel_id ? 'Marknadsidentitet finns' : 'Marknadsidentitet saknas'}</Pill>
+ <Pill tone={actor?.actor_ediel_id ? 'emerald' : 'red'}>{actor?.actor_ediel_id ? 'Id på elmarknaden finns' : 'Id på elmarknaden saknas'}</Pill>
  <Pill tone={productionActor ? 'emerald' : testActor ? 'amber' : 'red'}>
- {productionActor ? 'Produktion aktiv' : testActor ? 'Endast testprofil' : 'Ingen aktörsprofil'}
+ {productionActor ? 'Skarp drift' : testActor ? 'Endast test' : 'Inte uppsatt på elmarknaden'}
  </Pill>
  </div>
  </div>
@@ -524,7 +527,7 @@ cta="Öppna åtgärder"
  </Link>
  ) : canOpen('company.settings') ? (
  <Link href="/admin/company-settings" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800">
- Hantera bolagsprofil
+ {canEditCompanyProfile ? 'Hantera bolagsprofil' : 'Visa bolagsprofil'}
  </Link>
  ) : null}
  {canOpen('operations.control_tower') ? (

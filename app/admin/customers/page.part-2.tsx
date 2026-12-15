@@ -72,12 +72,10 @@ export async function AdminCustomersPage({
  const scopedCompanyId = tenantScope.companyId
  const canOpen = (requirement: Parameters<typeof hasPermissionRequirement>[1]) =>
    tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, requirement)
- const canCreateCustomer = canOpen({ anyOf: ['customers.write', 'masterdata.read'] })
+ // Only roles that may register get the button; read roles would land on a page that says no.
+ const canCreateCustomer = canOpen({ anyOf: ['customers.write'] })
  const canOpenSwitchWorkspace = canOpen(getAdminPageRequirement('operations.switches'))
- const canReadContracts =
-   tenantScope.isPlatformAdmin ||
-   context.permissions.includes('contracts.read') ||
-   context.permissions.includes('contracts.write')
+ const canReadContracts = canOpen({ anyOf: ['contracts.read'] })
 
  if (!tenantScope.isPlatformAdmin && !scopedCompanyId) {
  return (
