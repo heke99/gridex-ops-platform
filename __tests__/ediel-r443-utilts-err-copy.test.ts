@@ -711,6 +711,7 @@ it.each([
     expect(calls).toContain('ediel_read_technical_syntax_ack_route_v1')
     expect(calls).not.toContain('gridex_require_utilts_positive_ack_authority_v1')
     expect(ack.raw_payload).toContain('+' + f.technical + ':ZZ+91100:ZZ+')
+    checkPositiveContrlFields(ack.raw_payload!,f.source.raw_payload!)
   } else {
     expect(calls).toContain('gridex_require_utilts_positive_ack_authority_v1')
   }
@@ -758,3 +759,68 @@ it.each(['transaction','source','company','environment','hash','unavailable'] as
     expect(f.rows.ediel_message_events).toEqual([])
     expect(f.finalizations).toEqual([])
   })
+
+// Positive syntax receipt for the test interchange without subaddresses.
+// Each entry corresponds to FK-CONTRL-<key> in the R44.3 field log.
+function checkPositiveContrlFields(raw:string, original:string) {
+  const {segments,una} = tokenizeEdifact(raw)
+  expect(segments.map(s=>s.tag)).toEqual(['UNB','UNH','UCI','UNT','UNZ'])
+  const [unb,unh,uci,unt,unz] = segments
+  const source = tokenizeEdifact(original)
+  const input = source.segments[0]
+  expect(input.tag).toBe('UNB')
+  const sender = segmentComposite(input,2,source.una)
+  const receiver = segmentComposite(input,3,source.una)
+  const fields: Record<string, [string | undefined, string | RegExp]> = {
+    'UNA':[raw.slice(0,9),"UNA:+.? '"],
+    'UNB-S001-0001':[segmentComposite(unb,1,una)[0],'UNOC'],
+    'UNB-S001-0002':[segmentComposite(unb,1,una)[1],'3'],
+    'UNB-S002-0004':[segmentComposite(unb,2,una)[0],receiver[0]],
+    'UNB-S002-0007':[segmentComposite(unb,2,una)[1],receiver[1]],
+    'UNB-S002-0008':[segmentComposite(unb,2,una)[2],''],
+    'UNB-S003-0010':[segmentComposite(unb,3,una)[0],sender[0]],
+    'UNB-S003-0007':[segmentComposite(unb,3,una)[1],sender[1]],
+    'UNB-S003-0014':[segmentComposite(unb,3,una)[2],''],
+    'UNB-S004-0017':[segmentComposite(unb,4,una)[0],/^\d{6}$/],
+    'UNB-S004-0019':[segmentComposite(unb,4,una)[1],/^([01]\d|2[0-3])[0-5]\d$/],
+    'UNB-0020':[unb.elements[5],/\S/],
+    'UNB-S005-0022':[segmentComposite(unb,6,una)[0],''],
+    'UNB-S005-0025':[segmentComposite(unb,6,una)[1],''],
+    'UNB-0026':[unb.elements[7],input.elements[7]],
+    'UNB-0029':[unb.elements[8],''],
+    'UNB-0031':[unb.elements[9],''],
+    'UNB-0032':[unb.elements[10],''],
+    'UNB-0035':[unb.elements[11],'1'],
+    'UNH-0062':[unh.elements[1],/\S/],
+    'UNH-S009-0065':[segmentComposite(unh,2,una)[0],'CONTRL'],
+    'UNH-S009-0052':[segmentComposite(unh,2,una)[1],'2'],
+    'UNH-S009-0054':[segmentComposite(unh,2,una)[2],'2'],
+    'UNH-S009-0051':[segmentComposite(unh,2,una)[3],'UN'],
+    'UNH-S009-0057':[segmentComposite(unh,2,una)[4],'EDIEL2'],
+    'UNH-0068':[unh.elements[3],''],
+    'UNH-S010-0070':[segmentComposite(unh,4,una)[0],''],
+    'UNH-S010-0073':[segmentComposite(unh,4,una)[1],''],
+    'UCI-0020':[uci.elements[1],input.elements[5].slice(0,14)],
+    'UCI-S002-0004':[segmentComposite(uci,2,una)[0],sender[0]],
+    'UCI-S002-0007':[segmentComposite(uci,2,una)[1],sender[1]],
+    'UCI-S002-0008':[segmentComposite(uci,2,una)[2],''],
+    'UCI-S003-0010':[segmentComposite(uci,3,una)[0],receiver[0]],
+    'UCI-S003-0007':[segmentComposite(uci,3,una)[1],receiver[1]],
+    'UCI-S003-0014':[segmentComposite(uci,3,una)[2],''],
+    'UCI-0083':[uci.elements[4],'1'],
+    'UCI-0085':[uci.elements[5],''],
+    'UCI-0013':[uci.elements[6],''],
+    'UCI-S011-0098':[segmentComposite(uci,7,una)[0],''],
+    'UCI-S011-0104':[segmentComposite(uci,7,una)[1],''],
+    'UNT-0074':[unt.elements[1],String(segments.length-2)],
+    'UNT-0062':[unt.elements[2],unh.elements[1]],
+    'UNZ-0036':[unz.elements[1],'1'],
+    'UNZ-0020':[unz.elements[2],unb.elements[5]],
+  }
+  expect(Object.keys(fields)).toHaveLength(44)
+  for (const [key,[value,expected]] of Object.entries(fields)) {
+    const field = expect(value ?? '', 'FK-CONTRL-' + key)
+    if (typeof expected === 'string') field.toBe(expected)
+    else field.toMatch(expected)
+  }
+}
