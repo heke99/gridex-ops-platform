@@ -17,8 +17,8 @@ beforeEach(() => {
     const row = table === 'customers' ? { id: input.customerId, company_id: company }
       : table === 'customer_sites' ? { id: input.siteId, company_id: company, customer_id: input.customerId }
         : table === 'metering_points' ? { id: input.meteringPointId, company_id: company, customer_id: input.customerId, site_id: input.siteId }
-          : table === 'customer_contacts' ? [] : null
-    const chain = { select: vi.fn(() => chain), eq: vi.fn((key: string, value: unknown) => { query.filters.push([key, value]); return chain }), order: vi.fn(() => chain), limit: vi.fn(() => chain), maybeSingle: vi.fn(async () => ({ data: row, error: null })), then: (resolve: (value: unknown) => void) => resolve({ data: row, error: null }) }
+          : table === 'customer_contacts' || table === 'customer_protected_identities' ? [] : null
+    const chain = { is: vi.fn((key: string, value: null) => { query.filters.push([key, value]); return chain }), select: vi.fn(() => chain), eq: vi.fn((key: string, value: unknown) => { query.filters.push([key, value]); return chain }), order: vi.fn(() => chain), limit: vi.fn(() => chain), maybeSingle: vi.fn(async () => ({ data: row, error: null })), then: (resolve: (value: unknown) => void) => resolve({ data: row, error: null }) }
     return chain
   })
 })
@@ -28,7 +28,7 @@ it('reads the first agreement within its authenticated tenant without requiring 
   expect(io.actor).toHaveBeenCalledWith({ companyId: company, actorUserId: actor, permissionAnyOf: ['communication.write', 'ediel_testing.write'] })
   // G2-SKYDDAD-ID: the seventh read is the protected identity of the same customer via tenantDb.
   expect(io.queries).toHaveLength(7)
-  expect(io.queries.find(q => q.table === 'customer_protected_identities')?.filters).toEqual([['company_id', company], ['customer_id', input.customerId]])
+  expect(io.queries.find(q => q.table === 'customer_protected_identities')?.filters).toEqual([['company_id', company], ['customer_id', input.customerId], ['revoked_at', null]])
   for (const query of io.queries) expect(query.filters).toContainEqual(['company_id', company])
   expect(io.structure).not.toHaveBeenCalled()
   expect(io.life).toHaveBeenCalledWith({ companyId: company, customerId: input.customerId, actorUserId: actor, asOf: undefined })

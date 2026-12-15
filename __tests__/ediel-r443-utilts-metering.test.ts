@@ -1,3 +1,6 @@
+import {
+  extractUtiltsMeteringSeries, flattenUtiltsTransactionSeries, itemToUtiltsSeriesItem, totalQuantityFromMeteringSeries,
+} from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import { reviewTransactionReadings } from '@/lib/ediel/utilts/e66ReadingReview'
 import { buildEdifactEnvelope } from '@/lib/ediel/messages'
 import { resolveUtiltsProcessabilityPolicy, utiltsProcessabilityPolicyForRevision } from '@/lib/ediel/rulebook/utilts25A4'
@@ -284,6 +287,69 @@ describe.each(['DDQ', 'DGI'])('E66 %s', (profile) => {
     // U pp.60, 82, 127–128, 132. 42 is a peak for the whole interval.
     const power = halfHour("SEQ++1'QTY+42:7.5'CCI+++E07::260'CAV+E12::260").replace('++KWH', '++KWT').replace('8716867000030', '8716867000016')
     const noStep = (wire: string) => wire.replace("DTM+354:15:806'", '')
+    const peakProjection = { transactionId: tx, quantities: [{ value: 7.5 }] }
+    it.each([false, true])('AV10 excludes numeric power from energy projections and fallbacks, timed %s', timed => {
+      const wire = timed ? power.replace("CCI+++E07", "DTM+597:202607010010:203'CCI+++E07") : power
+      const message = { ...energyHandoffMessage('2026-10-21'), raw_payload: recountEdifactUnt(noStep(wire)) }
+      const fallback = { quantity: 7.5, readAt: '2026-07-01T00:30:00Z' }
+      expect.soft(flattenUtiltsTransactionSeries({ transactions: [peakProjection] }, message)).toEqual([])
+      expect.soft(itemToUtiltsSeriesItem({ message, item: fallback, fallback, index: 0 })).toBeNull()
+      expect.soft(extractUtiltsMeteringSeries({ ...fallback, series: [fallback] }, message)).toEqual([])
+      expect.soft(totalQuantityFromMeteringSeries(fallback, message)).toBeNull()
+    })
+    it.each([false, true])('AV10 preserves the physical 136 sibling and its interval, peak first %s', first => {
+      const energy = body("SEQ++1'QTY+136:9")
+      const sibling = energy.slice(energy.indexOf('IDE+24'), energy.indexOf('UNT+')).replace(tx, 'GOOD')
+        .replace(point, '735999260731000014')
+      const peak = noStep(power)
+      const split = peak.indexOf(first ? 'UNT+' : 'IDE+24')
+      const message = { ...energyHandoffMessage('2026-10-21'),
+        raw_payload: recountEdifactUnt(peak.slice(0, split) + sibling + peak.slice(split)) }
+      const good = { transactionId: 'GOOD', quantities: [{ qualifier: '136', value: 9 }],
+        deliveryPeriodStart: '2026-06-30T22:00:00.000Z', resolution: 'PT15M' }
+      const payload = { transactions: first ? [peakProjection, good] : [good, peakProjection], quantity: 16.5 }
+      expect.soft(extractUtiltsMeteringSeries(payload, message)).toMatchObject([{ transactionReference: 'GOOD',
+        quantity: 9, sourceOrder: first ? 10000 : 0, periodStart: good.deliveryPeriodStart,
+        periodEnd: '2026-06-30T22:15:00.000Z' }])
+      expect.soft(totalQuantityFromMeteringSeries(payload, message)).toBe(9)
+    })
+    it('AV10 excludes explicit projected peaks without shifting 136 or recovering an aggregate', () => {
+      const message = { ...energyHandoffMessage('2026-10-21'), raw_payload: null }
+      const peak = { value: 7.5, qualifier: '42' }
+      const transaction = { transactionId: tx, deliveryPeriodStart: '2026-06-30T22:00:00.000Z', resolution: 'PT15M' }
+      const payload = { quantity: 7.5, transactions: [{ ...transaction, quantities: [peak] }] }
+      expect.soft(totalQuantityFromMeteringSeries(payload, message)).toBeNull()
+      expect.soft(totalQuantityFromMeteringSeries({ ...payload, series: [{ value: 7.5 }] }, message)).toBeNull()
+      expect.soft(totalQuantityFromMeteringSeries({ quantity: 7.5, series: [peak] }, message)).toBeNull()
+      expect.soft(totalQuantityFromMeteringSeries({ series: [peak, { qualifier: "136", value: 9 }] }, message)).toBe(9)
+      expect.soft(totalQuantityFromMeteringSeries({ quantity: 7.5, qualifier: '42' }, message)).toBeNull()
+      const quantities = [peak, { qualifier: '136', value: 9 }]
+      expect.soft(flattenUtiltsTransactionSeries({ transactions: [{ ...transaction, quantities }] }, message))
+        .toMatchObject([{ sourceOrder: 1, quantity: 9, periodStart: transaction.deliveryPeriodStart }])
+    })
+    it.each([true, false])('AV10 requires 136 across projected paths and preserves gaps, peak in transaction %s', inside => {
+      const message = { ...energyHandoffMessage('2026-10-21'), raw_payload: null }
+      const peak = { qualifier: '42', value: 7.5 }
+      const unknown = { value: 7.5 }
+      const quantities = inside ? [peak, unknown] : [unknown]
+      const transaction = { transactionId: tx, deliveryPeriodStart: '2026-06-30T22:00:00.000Z', resolution: 'PT15M' }
+      const payload = { series: inside ? [] : [peak], transactions: [{ ...transaction, quantities }] }
+      expect.soft(flattenUtiltsTransactionSeries(payload, message)).toEqual([])
+      expect.soft(totalQuantityFromMeteringSeries(payload, message)).toBeNull()
+      const extended = { ...payload, transactions: [{ ...transaction, quantities: [...quantities, { qualifier: '136', value: 9 }] }] }
+      expect.soft(extractUtiltsMeteringSeries(extended, message)).toMatchObject([{ quantity: 9,
+        sourceOrder: quantities.length, periodStart: '2026-06-30T22:15:00.000Z', periodEnd: '2026-06-30T22:30:00.000Z' }])
+      expect.soft(totalQuantityFromMeteringSeries(extended, message)).toBe(9)
+    })
+    it('AV10 detects a peak in later aliases and at message level without summing duplicate series', () => {
+      const message = { ...energyHandoffMessage('2026-10-21'), raw_payload: null }
+      const peak = { qualifier: '42', value: 7.5 }
+      const values = [{ value: 7.5 }]
+      expect.soft(totalQuantityFromMeteringSeries({ values, series: [peak] }, message)).toBeNull()
+      expect.soft(totalQuantityFromMeteringSeries({ ...peak, transactions: [{ transactionId: tx, quantities: values }] }, message)).toBeNull()
+      const energy = [{ qualifier: '136', value: 9 }]
+      expect.soft(totalQuantityFromMeteringSeries({ values: energy, readings: energy, series: [peak] }, message)).toBe(9)
+    })
     it('F521 numeric peak with missing status stays out of persistence and has no E90', async () => {
       const { runtime, message } = await receive(noStep(power).replace("QTY+42:7.5'", "QTY+42:7.5'STS+8+46'"))
       expect(runtime.ackPlan).toMatchObject({shouldSendAperak:false, utiltsErrCodes:[]})

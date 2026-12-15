@@ -89,3 +89,49 @@ describe('G2-S02-AVTAL: förhämtad bilateral överenskommelse ur tenant_bilater
     expect(mätt(s02(tolv), 'UTILTS-MOTT-S02-AVTAL', 'S02', null)).toEqual([])
   })
 })
+
+describe('S02 – avtalsunderlag vid faktisk mottagning', () => {
+  const receipt = { id: 'precise', company_id: 'c1', environment: 'test', sender_ediel_id: '91100',
+    message_code: 'S02', message_received_at: '2026-11-02T11:00:00.000005+01:00' }
+  const lookup = (start: string, end: string | null) => klient({
+    platform_actor_identifiers: [{ actor_id: 'a1', identifier_value: '91100' }],
+    tenant_bilateral_agreements: [{company_id: 'c1', environment: 'test', capability_code: 'utilts_s02',
+      is_enabled: true, counterparty_actor_id: 'a1', valid_from: start, valid_to: end}],
+  }).klient
+  const exact = '2026-11-02T10:00:00.000005Z'
+  const later = '2026-11-02T10:00:00.000006Z'
+  it.each([[later, null, false], [exact, later, true], [at, exact, false]] as const)(
+    'prövar start %s och exklusivt slut %s med mikrosekunder', async (start, end, expected) => {
+      expect(await forhamtaUtiltsBilateraltAvtal(receipt, lookup(start,end))).toBe(expected)
+      expect(utiltsBilateraltAvtal(receipt)).toBe(expected)
+    })
+  it('återanvänder inte ett besked för en annan avsändare, kod eller mottagningstid', async () => {
+    await forhamtaUtiltsBilateraltAvtal(receipt, lookup(at,null))
+    for (const change of [{sender_ediel_id:'91101'}, {message_code:'E66'}, {message_received_at:later},
+      {environment:'production'}, {company_id:'c2'}]) expect(utiltsBilateraltAvtal({...receipt,...change})).toBeNull()
+  })
+  it('låter inte ett äldre positivt svar skriva över en senare omläsning', async () => {
+    const slow = forhamtaUtiltsBilateraltAvtal(receipt, lookup(at,null))
+    const current = forhamtaUtiltsBilateraltAvtal(receipt, lookup(later,null))
+    expect(await Promise.all([slow, current])).toEqual([null, false])
+    expect(utiltsBilateraltAvtal(receipt)).toBe(false)
+  })
+  it('väljer inte avtal från en av flera möjliga motparter', async () => {
+    const { klient: ambiguous, lästa } = klient({
+      platform_actor_identifiers: ['a1','a2'].map(actor_id => ({actor_id, identifier_value:'91100'})),
+      tenant_bilateral_agreements: [{company_id: 'c1', environment: 'test', capability_code: 'utilts_s02',
+        is_enabled: true, counterparty_actor_id: 'a1', valid_from: at, valid_to: null}],
+    })
+    expect(await forhamtaUtiltsBilateraltAvtal(receipt, ambiguous)).toBeNull()
+    expect(lästa).toEqual(['platform_actor_identifiers'])
+    expect(utiltsBilateraltAvtal(receipt)).toBeNull()
+  })
+  it('saknar besked efter misslyckad omläsning', async () => {
+    await forhamtaUtiltsBilateraltAvtal(receipt, lookup(at,null))
+    await expect(forhamtaUtiltsBilateraltAvtal(receipt,{from:()=>{throw new Error('offline')}} as never)).rejects.toThrow('offline')
+    expect(utiltsBilateraltAvtal(receipt)).toBeNull()
+  })
+  it.each([null, '2026-02-30T00:00:00Z', '2026-11-02T10:00:00'])('ersätter inte %s med en antagen mottagningstid', async value => {
+    expect(await forhamtaUtiltsBilateraltAvtal({...receipt,message_received_at:value,created_at:at},lookup(at,null))).toBeNull()
+  })
+})

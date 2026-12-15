@@ -28,7 +28,7 @@ import { ingestBoundUtiltsMetering, createBoundUtiltsBilling } from '@/lib/ediel
 import { consumptionConflict, consumptionEqual, type UtiltsBillingContext } from '@/lib/ediel/utilts/consumptionContract'
 import { storedUtiltsConsumption, storedUtiltsConsumptionVersionState, finalizeUtiltsTransactionAck, resolveUtiltsTransactionId, type UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
 import type { UtiltsTransactionDisposition } from '@/lib/ediel/utiltsEngine'
-import { matchesE66Consumption, permittedE66References, reviewE66Consumption } from '@/lib/ediel/utilts/e66ReadingReview'
+import { matchesE66Consumption, reviewE66Consumption } from '@/lib/ediel/utilts/e66ReadingReview'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import {physicalUtiltsReference} from '@/lib/ediel/utilts/physicalReference'
 
@@ -122,21 +122,21 @@ export function arrayFromCandidate(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-export function extractSeriesCandidates(payload: Record<string, unknown>): unknown[] {
-  const keys = [
-    'values',
-    'meteringValues',
-    'metering_values',
-    'readings',
-    'series',
-    'timeSeries',
-    'time_series',
-    'intervals',
-    'intervalValues',
-    'interval_values',
-  ]
+const seriesKeys = [
+  'values',
+  'meteringValues',
+  'metering_values',
+  'readings',
+  'series',
+  'timeSeries',
+  'time_series',
+  'intervals',
+  'intervalValues',
+  'interval_values',
+]
 
-  for (const key of keys) {
+export function extractSeriesCandidates(payload: Record<string, unknown>): unknown[] {
+  for (const key of seriesKeys) {
     const candidate = arrayFromCandidate(payload[key])
     if (candidate.length > 0) return candidate
   }
@@ -177,12 +177,44 @@ function manualS07(message: EdielMessageRow, projectedCode?: unknown): boolean {
   return [message.message_code, projectedCode].some(code => stringOrNull(code)?.toUpperCase() === 'S07')
 }
 
-// Normalized quantities can omit the RFF group entirely. When the wire
-// contains an ambiguous reference, retain only uniquely identified siblings.
-// Several normalized periods may belong to the same physical IDE.
-function e66PermittedSiblings(message: EdielMessageRow, projectedCode: unknown): Set<string> | null {
-  if (!message.raw_payload || ![message.message_code, projectedCode].some(code => stringOrNull(code)?.toUpperCase() === 'E66')) return null
-  return permittedE66References(tokenizeEdifact(message.raw_payload))
+function isE66Projection(message: EdielMessageRow, projectedCode: unknown) {
+  return [message.message_code, projectedCode].some(code => stringOrNull(code)?.toUpperCase() === 'E66')
+}
+
+function isProjectedPeak(item: unknown) {
+  const qualifier = ensureJson(item).qualifier
+  return qualifier === '42' || qualifier === 42
+}
+
+function isProjectedEnergy(item: Record<string, unknown>) {
+  return item.qualifier === '136' || item.qualifier === 136
+}
+
+function hasProjectedPeak(payload: Record<string, unknown>, message: EdielMessageRow) {
+  return isE66Projection(message, payload.messageCode) && (
+    isProjectedPeak(payload) || seriesKeys.some(key => arrayFromCandidate(payload[key]).some(isProjectedPeak)) ||
+    arrayFromCandidate(payload.transactions).some(tx => arrayFromCandidate(ensureJson(tx).quantities).some(isProjectedPeak))
+  )
+}
+
+// Normalization may lose the RFF group or QTY qualifier. AV10 power
+// (42) has a distinct product and unit per IDE. Never recover an anonymous
+// aggregate from a peak message, even when the peak has no DTM+597.
+function e66PermittedSiblings(message: EdielMessageRow, projectedCode: unknown) {
+  if (!message.raw_payload || !isE66Projection(message, projectedCode)) return null
+  const wire = tokenizeEdifact(message.raw_payload)
+  const { permitted, source } = reviewE66Consumption(wire)
+  if (!wire.segments.some(segment => segment.tag === 'QTY' && segmentComposite(segment, 1, wire.una)[0] === '42')) {
+    return permitted ? { ids: permitted, physicalEnergy: false } : null
+  }
+  const energy = new Set<string>()
+  if (!source) return { ids: energy, physicalEnergy: false }
+  for (const [id, scope] of source.byId) {
+    if (permitted && !permitted.has(id)) continue
+    const quantities = scope.observations.flatMap(obs => obs.quantities)
+    if (quantities.some(q => q.qualifier === '136') && !quantities.some(q => q.qualifier === '42')) energy.add(id)
+  }
+  return { ids: energy, physicalEnergy: true }
 }
 
 export function itemToUtiltsSeriesItem(params: {
@@ -192,12 +224,14 @@ export function itemToUtiltsSeriesItem(params: {
   message: EdielMessageRow
 }): UtiltsMeteringSeriesItem | null {
   if (manualS07(params.message, params.fallback.messageCode) || e66PermittedSiblings(params.message, params.fallback.messageCode)) return null
-  return projectSeriesItem(params)
+  return projectSeriesItem(params, hasProjectedPeak(params.fallback, params.message))
 }
 
-function projectSeriesItem(params: Parameters<typeof itemToUtiltsSeriesItem>[0]): UtiltsMeteringSeriesItem | null {
+function projectSeriesItem(params: Parameters<typeof itemToUtiltsSeriesItem>[0], requireEnergy: boolean): UtiltsMeteringSeriesItem | null {
   if (!params.item || typeof params.item !== 'object' || Array.isArray(params.item)) return null
   const rawItem = params.item as Record<string, unknown>
+  if (requireEnergy && !isProjectedEnergy(rawItem)) return null
+  if (isE66Projection(params.message, params.fallback.messageCode) && isProjectedPeak(rawItem)) return null
   const quantity = readSeriesQuantity(rawItem)
   if (quantity === null) return null
 
@@ -352,6 +386,8 @@ function flattenTransactionSeries(
   const transactions = arrayFromCandidate(payload.transactions)
   if (transactions.length === 0) return []
 
+  const e66 = isE66Projection(message, payload.messageCode)
+  const requireEnergy = !siblings?.physicalEnergy && hasProjectedPeak(payload, message)
   const items: UtiltsMeteringSeriesItem[] = []
   for (const [transactionIndex, transaction] of transactions.entries()) {
     if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)) continue
@@ -362,7 +398,7 @@ function flattenTransactionSeries(
       : transactionReferenceFromObject(rawTransaction)
     if (siblings) {
       const physicalId = transactionReferenceFromObject(rawTransaction)
-      if (!physicalId || !siblings.has(physicalId)) continue
+      if (!physicalId || !siblings.ids.has(physicalId)) continue
     }
     if (eligibleIds && (!transactionReference || !eligibleIds.has(transactionReference))) continue
     const externalMeteringPointId = externalMeteringPointFromObject(rawTransaction)
@@ -371,13 +407,21 @@ function flattenTransactionSeries(
     const end = normalizedIso(stringOrNull(rawTransaction.deliveryPeriodEnd) ?? stringOrNull(rawTransaction.periodEnd)) ?? stringOrNull(payload.periodEnd)
     const minutes = resolutionMinutes(rawTransaction.resolution ?? payload.resolution)
 
+    // A peak spans the period and consumes no energy interval. Keep the
+    // original ordinal for traceability and still count missing intervals.
+    let peaks = 0
     for (const [quantityIndex, quantityCandidate] of quantities.entries()) {
+      if (e66 && isProjectedPeak(quantityCandidate)) {
+        peaks++
+        continue
+      }
       if (!quantityCandidate || typeof quantityCandidate !== 'object' || Array.isArray(quantityCandidate)) continue
       const rawQuantity = quantityCandidate as Record<string, unknown>
+      if (requireEnergy && !isProjectedEnergy(rawQuantity)) continue
       const quantity = readSeriesQuantity(rawQuantity)
       if (quantity === null) continue
 
-      const periodStart = minutes && start ? dateAddMinutes(start, quantityIndex * minutes) : start
+      const periodStart = minutes && start ? dateAddMinutes(start, (quantityIndex - peaks) * minutes) : start
       const periodEnd = minutes && periodStart ? dateAddMinutes(periodStart, minutes) : end
       const readAt = periodEnd ?? normalizedIso(stringOrNull(rawTransaction.registrationTime)) ?? stringOrNull(payload.readAt) ?? message.message_received_at ?? message.created_at
       if (!readAt) continue
@@ -421,12 +465,13 @@ export function extractUtiltsMeteringSeries(
   if (siblings || hasUtiltsTransactionDecisionContract(normalizedPayload) || transactionSeries.length > 0) return transactionSeries
 
   const candidates = extractSeriesCandidates(normalizedPayload)
+  const requireEnergy = hasProjectedPeak(normalizedPayload, message)
   const series = candidates
-    .map((item, index) => projectSeriesItem({ item, index, fallback: normalizedPayload, message }))
+    .map((item, index) => projectSeriesItem({ item, index, fallback: normalizedPayload, message }, requireEnergy))
     .filter((item): item is UtiltsMeteringSeriesItem => Boolean(item))
     .sort((a, b) => a.sourceOrder - b.sourceOrder)
 
-  if (series.length > 0) return series
+  if (series.length > 0 || requireEnergy) return series
 
   const quantity = numberOrNull(normalizedPayload.quantity)
   const readAt = stringOrNull(normalizedPayload.readAt) ?? message.message_received_at ?? message.created_at
@@ -452,7 +497,8 @@ export function extractUtiltsMeteringSeries(
 export function totalQuantityFromMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow): number | null {
   if (manualS07(message, normalizedPayload.messageCode)) return null
   const series = extractUtiltsMeteringSeries(normalizedPayload, message)
-  if (series.length === 0) return hasUtiltsTransactionDecisionContract(normalizedPayload) || e66PermittedSiblings(message, normalizedPayload.messageCode)
+  if (series.length === 0) return hasUtiltsTransactionDecisionContract(normalizedPayload) ||
+    hasProjectedPeak(normalizedPayload, message) || e66PermittedSiblings(message, normalizedPayload.messageCode)
     ? null
     : numberOrNull(normalizedPayload.quantity)
   return series.reduce((sum, item) => sum + item.quantity, 0)
