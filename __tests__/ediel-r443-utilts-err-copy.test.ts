@@ -18,7 +18,7 @@ import { getActiveEdielActorSettings } from '@/lib/ediel/config'
 import { ACTOR_PROFILE_LIMIT } from '@/lib/ediel/core/marketRole'
 import { readPeriodicReasonAuthority } from '@/lib/ediel/utilts/periodicReasonAuthority'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
-import { createUtiltsRuntimeAcks } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
+import { createAckIfMissing, createUtiltsRuntimeAcks } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 
@@ -169,13 +169,13 @@ const errReference = 'OWN-PERIOD'
 
 type DgiScope = 'object_not_assigned' | 'object_period_not_assigned' | 'assignment_pending_approval' | 'unavailable' | 'otherTenant'
 
-async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid') {
+async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid', positive = false) {
   const tenant = { company_id: OWNER.company, environment: 'test' as const }
   const mailbox = 'gridex@example.invalid', destination = 'network@example.invalid'
   const technical = agent ? '82150' : '54321'
   const app = dgi ? '23-DGI-E66-T' : application
   const original = utiltsErrGatewayFixture({
-    company: OWNER.company, receiver: '54321', transactions: [{ reference: errReference, outcome: dgi ? 'accepted' : 'processability_rejected' }],
+    company: OWNER.company, receiver: '54321', transactions: [{ reference: errReference, outcome: dgi || positive ? 'accepted' : 'processability_rejected' }],
   })
   // Only interchange transport changes under delegation. NAD+MR remains legal.
   const source = {
@@ -283,7 +283,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
       args.p_actor_user_id === errActor && args.p_company_id === OWNER.company && args.p_permission === 'communication.write',
     )
     if (name === 'gridex_read_outbound_acks_for_source_v2') {
-      expect(['UTILTS_ERR', 'CONTRL']).toContain(args.p_ack_family)
+      expect([positive ? 'APERAK' : 'UTILTS_ERR', 'CONTRL']).toContain(args.p_ack_family)
       const originals = args.p_ack_family === 'CONTRL' ? [contrl] : stored
       expect(args).toMatchObject({ p_source_message_id: source.id, p_actor_user_id: errActor, p_phase: 'prepare' })
       return result({ version: 2, executionActorUserId: errActor, executionPhase: 'prepare', sourceMessageId: source.id,
@@ -291,6 +291,11 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
         originals: originals.map(message => ({ message, status: 'qualified', payloadHash: digest(String(message.raw_payload)) })) })
     }
     expect(args.p_company_id).toBe(OWNER.company)
+    if (positive && name === 'gridex_require_utilts_positive_ack_authority_v1') {
+      return result({authorityVersion:1, companyId:OWNER.company, environment:'test',
+        sourceMessageId:source.id, transactionId:errReference, sourceRawHash:sourcePayloadHash,
+        ackMessageId:null, ackRawHash:null})
+    }
     if (name === 'ediel_read_source_rule_pack_basis_v1') {
       expect(args.p_message_id).toBe(source.id)
       return result({ version: 1, sourceMessage: source, sourceRulePackEvidence })
@@ -306,17 +311,17 @@ async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'networ
       finalizations.push(id)
       return result({ status: finalizations.length === 1 ? 'finalized' : 'already_finalized', responseMessageId: id })
     }
-    expect(args).toMatchObject({ p_actor_user_id: errActor, p_environment: 'test', p_ack_family: 'UTILTS_ERR',
+    expect(args).toMatchObject({ p_actor_user_id: errActor, p_environment: 'test', p_ack_family: positive ? 'APERAK' : 'UTILTS_ERR',
       p_sequence_field: 'relatedTransactionReference', p_sequence_value: errReference })
     if (name === 'ediel_read_outbound_ack_replay_v1' && !stored.length) return result(null)
     if (name !== 'ediel_create_outbound_ack_atomic_v1') throw Error('undeclared RPC ' + name)
-    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: 'negative' })
+    expect(args).toMatchObject({ p_source_payload_hash: sourcePayloadHash, p_outcome: positive ? 'positive' : 'negative' })
     const draft = args.p_draft as Row
     expect(draft).toMatchObject({ senderEdielId: technical, receiverEdielId: '91100', senderEmail: mailbox,
       receiverEmail: destination, mailbox, communicationRouteId: routeId, routeProfileId: profileId, applicationReference: app })
     const ack = {
       ...tenant, id: ownerId(217), direction: 'outbound', status: 'draft', message_standard: 'edifact',
-      message_family: 'UTILTS_ERR', message_code: 'ERR', ack_outcome: args.p_outcome,
+      message_family: args.p_ack_family, message_code: positive ? 'APERAK' : 'ERR', ack_outcome: args.p_outcome,
       related_message_id: source.id, raw_payload: draft.rawPayload, parsed_payload: draft.parsedPayload,
       sender_ediel_id: draft.senderEdielId, receiver_ediel_id: draft.receiverEdielId,
       sender_email: draft.senderEmail, receiver_email: draft.receiverEmail, mailbox: draft.mailbox,
@@ -659,4 +664,27 @@ it.each([
   await enqueue()
   expect(f.rows.ediel_outbox).toEqual(sent)
   expect(f.rows.ediel_message_events).toHaveLength(1)
+})
+
+it.each([false,true])('queues a canonical positive APERAK for the original transaction once, agent=%s', async agent => {
+  const f = await errGateway(agent, undefined, 'inbound-only@example.invalid', true)
+  for (const profile of [f.rows.ediel_route_profiles[0], f.rows.ediel_route_runtime_v[0]]) {
+    Object.assign(profile,{message_family:'APERAK',business_code:'APERAK'})
+  }
+  const submit = () => createAckIfMissing({actorUserId:errActor, sourceMessage:f.source,
+    ackFamily:'APERAK', outcome:'positive', ackScope:'transaction', relatedTransactionReference:errReference})
+  const ack = await submit()
+  expect(ack).toMatchObject({message_family:'APERAK',receiver_email:'network@example.invalid',
+    related_message_id:f.source.id,route_profile_id:f.profileId,ack_outcome:'positive'})
+  const decision = await evaluateEdielRouteContract(ack)
+  expect(decision,decision.blocker ?? undefined).toMatchObject({ok:true,receiverEmail:'network@example.invalid'})
+  expect(f.rows.ediel_outbox).toMatchObject([{ediel_message_id:ack.id,status:'queued',company_id:OWNER.company}])
+  expect(f.rows.ediel_message_events).toMatchObject([{event_type:'queued',ediel_message_id:ack.id,
+    payload:{sourceMessageId:f.source.id,outboxItemId:f.rows.ediel_outbox[0].id}},
+    {event_type:"created",ediel_message_id:f.source.id,payload:{ackMessageId:ack.id,transportState:"not_sent"}}])
+  f.rows.ediel_outbox[0].status = 'failed'
+  const snapshot = structuredClone([f.rows.ediel_outbox,f.rows.ediel_message_events])
+  expect((await submit()).id).toBe(ack.id)
+  expect(f.stored).toHaveLength(1)
+  expect([f.rows.ediel_outbox,f.rows.ediel_message_events]).toEqual(snapshot)
 })
