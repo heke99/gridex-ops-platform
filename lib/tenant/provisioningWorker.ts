@@ -1,5 +1,4 @@
 import { deliverCompanyInvitationIntent } from '@/lib/auth/companyInvitationFlow'
-import { getCompanyProductionReadiness } from '@/lib/ediel/productionReadiness'
 import { supabaseService } from '@/lib/supabase/service'
 
 type ClaimedProvisioningJob = {
@@ -43,7 +42,16 @@ async function complete(input: {
   if (error) throw error
 }
 
-async function processEdielReadinessRevalidation(job: ClaimedProvisioningJob) {
+// Only the scheduled worker needs the Ediel rule graph.
+type ReadinessEvaluator = (
+  companyId: string,
+  options: { checkedBy: null; persist: true },
+) => Promise<{ status: string; configurationSnapshot: { id: string } }>
+
+async function processEdielReadinessRevalidation(
+  job: ClaimedProvisioningJob,
+  getCompanyProductionReadiness: ReadinessEvaluator,
+) {
   try {
     // System revalidation is deliberately readiness-only. The readiness evaluator
     // persists evidence for the current immutable snapshot but does not create a
@@ -81,11 +89,7 @@ async function processEdielReadinessRevalidation(job: ClaimedProvisioningJob) {
   }
 }
 
-async function processClaimedJob(job: ClaimedProvisioningJob) {
-  if (job.job_key === 'ediel_readiness_revalidate') {
-    return processEdielReadinessRevalidation(job)
-  }
-
+async function processInvitationJob(job: ClaimedProvisioningJob) {
   if (job.job_key !== 'auth_invite') {
     await complete({
       job,
@@ -170,6 +174,7 @@ async function processClaimedJob(job: ClaimedProvisioningJob) {
 
 export async function processCompanyProvisioningJobs(input: {
   workerId: string
+  evaluateReadiness: ReadinessEvaluator
   limit?: number
   leaseSeconds?: number
 }) {
@@ -181,10 +186,30 @@ export async function processCompanyProvisioningJobs(input: {
   if (error) throw error
 
   const jobs = (data ?? []) as unknown as ClaimedProvisioningJob[]
-  const outcomes = await Promise.all(jobs.map((job) => processClaimedJob(job)))
+  const outcomes = await Promise.all(jobs.map((job) =>
+    job.job_key === 'ediel_readiness_revalidate'
+      ? processEdielReadinessRevalidation(job, input.evaluateReadiness)
+      : processInvitationJob(job),
+  ))
   return {
     claimed: jobs.length,
     completed: outcomes.filter((item) => item.outcome === 'completed').length,
     failed: outcomes.filter((item) => item.outcome === 'failed').length,
   }
+}
+
+/** Races safely with cron through the same job lock and delivery lease. */
+export async function processInitialAdminInvite(companyId: string, key: string) {
+  const { data, error } = await supabaseService.rpc('canonical_claim_initial_admin_invite', {
+    p_company_id: companyId,
+    p_key: key,
+  })
+  if (error) throw error
+  const [job] = (data ?? []) as ClaimedProvisioningJob[]
+  if (!job) return
+  if (job.company_id !== companyId || job.idempotency_key !== key ||
+      job.job_key !== 'auth_invite' || !job.lease_token) {
+    throw new Error('Invalid initial invitation claim')
+  }
+  return processInvitationJob(job)
 }

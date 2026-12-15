@@ -103733,6 +103733,18 @@ export type Database = {
           max_attempts: number
         }[]
       }
+      canonical_claim_initial_admin_invite: {
+        Args: { p_company_id: string; p_key: string }
+        Returns: {
+          attempt_count: number
+          company_id: string
+          id: string
+          idempotency_key: string
+          job_key: string
+          lease_token: string
+          max_attempts: number
+        }[]
+      }
       canonical_company_capability_enabled: {
         Args: { p_capability_code: string; p_company_id: string }
         Returns: boolean

@@ -1,3 +1,4 @@
+import { getCompanyProductionReadiness } from '@/lib/ediel/productionReadiness'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { processCompanyProvisioningJobs } from '@/lib/tenant/provisioningWorker'
@@ -33,6 +34,7 @@ async function run(request: NextRequest) {
   try {
     const requested = Number(request.nextUrl.searchParams.get('limit') ?? 20)
     const result = await processCompanyProvisioningJobs({
+      evaluateReadiness: getCompanyProductionReadiness,
       workerId: `tenant-provisioning:${randomUUID()}`,
       limit: Number.isFinite(requested) ? requested : 20,
     })

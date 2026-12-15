@@ -1,12 +1,14 @@
 'use server'
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminActionAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 import { inviteStaff, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
+import { after } from 'next/server'
+import { processInitialAdminInvite } from '@/lib/tenant/provisioningWorker'
 import { provisionCompanyInvitation } from '@/lib/auth/companyInvitationFlow'
 import {
   getCompanyById,
@@ -308,9 +310,14 @@ export async function createCompanyAction(
       console.warn('Company onboarding checklist could not be seeded', error),
     )
 
-    if (initialAdminEmail) {
+    const companyId = createdCompanyId
+    const key = initialAdminEmail
+      ? `tenant-invitation:${companyId}:${createHash('sha256').update(`${initialAdminEmail}:company_admin`).digest('hex')}`
+      : null
+    if (initialAdminEmail && key) {
       await provisionCompanyInvitation({
-        companyId: createdCompanyId,
+        companyId,
+        idempotencyKey: key,
         companyName: name,
         email: initialAdminEmail,
         fullName: initialAdminName || null,
@@ -339,6 +346,16 @@ export async function createCompanyAction(
 
     revalidateCompanyLifecycleViews(createdCompanyId)
     revalidatePath('/admin/users')
+    if (key) {
+      // Scheduling and delivery failures leave the durable job for cron.
+      const deferred = () => console.warn('[company-create] Initial invitation deferred to provisioning cron')
+      try {
+        after(async () => { await processInitialAdminInvite(companyId, key).catch(deferred) })
+      } catch {
+        deferred()
+      }
+    }
+
 
     return {
       ok: true,
