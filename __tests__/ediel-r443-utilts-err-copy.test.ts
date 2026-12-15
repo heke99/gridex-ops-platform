@@ -167,7 +167,7 @@ const errReference = 'OWN-PERIOD'
 
 type DgiScope = 'object_not_assigned' | 'object_period_not_assigned' | 'assignment_pending_approval' | 'unavailable' | 'otherTenant'
 
-async function errGateway(agent: boolean, dgi?: DgiScope) {
+async function errGateway(agent: boolean, dgi?: DgiScope, originalMail = 'network@example.invalid') {
   const tenant = { company_id: OWNER.company, environment: 'test' as const }
   const mailbox = 'gridex@example.invalid', destination = 'network@example.invalid'
   const technical = agent ? '82150' : '54321'
@@ -178,7 +178,7 @@ async function errGateway(agent: boolean, dgi?: DgiScope) {
   // Only interchange transport changes under delegation. NAD+MR remains legal.
   const source = {
     ...original, id: OWNER.source, receiver_ediel_id: technical, receiver_email: mailbox, mailbox,
-    sender_email: destination, application_reference: app,
+    sender_email: originalMail, application_reference: app,
     raw_payload: original.raw_payload!.replace('+54321:ZZ+', '+' + technical + ':ZZ+')
       .replace(application, app).replace('NAD+DDQ', dgi ? 'NAD+DGI' : 'NAD+DDQ')
       .replace('STS+7++E88::260', dgi ? 'STS+7++E23::260' : 'STS+7++E88::260'),
@@ -368,6 +368,20 @@ async function expectErr(
 
 it.each([false, true])('DDQ ERR retains the legal party and routes once through the actual gateway, agent=%s', async agent => {
   await expectErr(await errGateway(agent), 'DDQ', 'E87')
+})
+
+it.each([
+  [false, undefined, 'DDQ', 'E87'],
+  [true, undefined, 'DDQ', 'E87'],
+  [false, 'object_not_assigned', 'DGI', 'E10'],
+  [true, 'object_not_assigned', 'DGI', 'E10'],
+  [false, 'object_period_not_assigned', 'DGI', 'E50'],
+  [true, 'object_period_not_assigned', 'DGI', 'E50'],
+] as const)('ERR uses the registered return route despite different inbound mail, agent=%s scope=%s role=%s code=%s', async (agent, scope, role, code) => {
+  const f = await errGateway(agent, scope, 'inbound-only@example.invalid')
+  expect(f.source.sender_email).toBe('inbound-only@example.invalid')
+  await expectErr(f, role, code)
+  expect(f.stored[0].receiver_email).toBe('network@example.invalid')
 })
 
 it.each(['profile', 'tenant', 'role', 'mandate', 'competing', 'foreignRoute', 'misboundView'] as const)('DDQ ERR refuses %s mismatch before storage', async fault => {
