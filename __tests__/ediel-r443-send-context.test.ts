@@ -5,7 +5,7 @@ import { validateEdielSendContext } from '@/lib/ediel/sendContextConsistency'
 import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 
 type Row = Record<string, unknown>
-const db = vi.hoisted(() => ({ profiles: [] as Row[], runs: [] as Row[] }))
+const db = vi.hoisted(() => ({ certificates: [] as Row[], profiles: [] as Row[], runs: [] as Row[] }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from(table: string) {
@@ -17,6 +17,7 @@ vi.mock('@/lib/supabase/service', () => ({
           predicates.push((row) => row[key] === value)
           return query
         },
+        is(key: string, value: null) { return query.eq(key, value) },
         or(expression: string) {
           const conditions = expression.split(',').map((part) => part.split('.'))
           predicates.push((row) =>
@@ -34,6 +35,7 @@ vi.mock('@/lib/supabase/service', () => ({
         in: async () => ({ data: db.runs, error: null }),
         async maybeSingle() {
           const source =
+            table === 'ediel_certificates' ? db.certificates :
             table === 'ediel_route_profiles'
               ? db.profiles
               : db.profiles.map((row) => ({
@@ -168,4 +170,21 @@ it('accepts ERR as the wire code for a queued UTILTS_ERR profile', async () => {
   db.profiles = [{ ...profile, message_family: 'UTILTS_ERR', business_code: 'UTILTS_ERR' }]
   await expect(evaluateEdielRouteContract({ ...message, message_family: 'UTILTS_ERR', message_code: 'ERR' }))
     .resolves.toMatchObject({ ok: true })
+})
+
+const tenant = '11111111-1111-4111-8111-111111111111'
+it.each([
+  [tenant, 'company', true],
+  ['22222222-2222-4222-8222-222222222222', 'company', false],
+  ['22222222-2222-4222-8222-222222222222', 'platform_shared', false],
+  [null, 'company', false],
+  [null, 'platform_shared', true],
+] as const)('checks the receiver certificate owner %s and scope %s', async (owner, scope, allowed) => {
+  db.profiles = [{ ...profile, company_id: tenant, receiver_certificate_id: 'cert', certificate_required: true }]
+  db.certificates = [{ id: 'cert', company_id: owner, scope, environment: 'production',
+    status: 'active', owner_ediel_id: 'PEER', fingerprint_sha256: 'synthetic' }]
+  const result = await evaluateEdielRouteContract({ ...message, company_id: tenant })
+  expect(result).toMatchObject(allowed
+    ? { ok: true, certificateFingerprint: 'synthetic' }
+    : { ok: false, blocker: 'receiver_certificate_not_found', certificateFingerprint: null })
 })
