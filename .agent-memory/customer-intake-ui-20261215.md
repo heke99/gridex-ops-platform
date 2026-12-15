@@ -43,3 +43,9 @@ Kvar (ej rättat): se "Öppna fynd" i role-review.md — bl.a. communication.wri
 Oberoende granskning genomförd: inga vakter försvagade; sex bekräftade fynd rättade (kanalaktivering kräver även pricing.publish, paus utan bolagsadminkrav, white-label aktörstest efter actionernas kontroll, ångerkvitto verifieras mot sparad post, energidelningskoder, lagkrav kundlänk/meddelanden). Typkontroll 0, eslint 0, RBAC 24/0, 20 filer/243 tester gröna.
 
 Nästa åtgärd: användaren avgör PR; därefter andra oberoende slutgranskning enligt AGENTS.md före merge.
+
+## Del 3 — granska och skriv ner allt, sedan struktur och förenkling (2026-12-15)
+
+Uppdrag från användaren: "Inget rättande utan vi ska granska och skriva ner allting och sedan kollar vi struktur, arkitekturen och det som är fel och hur gör vi allt simpelt, utan en massa tekniska ord". Ingen produktkod ändras. Sex läsande granskare: menyer/roller, kundresan, drift/Ediel, fakturering/pris/avtal, plattform/portal/publikt, kodstruktur. Resultat sammanställs i `quality/customer-intake-ui-20261215/oversyn-enkelhet.md` med vanliga ord och en bilaga med belägg.
+
+Nästa åtgärd: vänta in granskarna, kontrollera stickprov i koden, skriv dokumentet, commit + push.
