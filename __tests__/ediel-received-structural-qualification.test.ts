@@ -296,7 +296,7 @@ it('holds an unproved reading while preserving an exempt energy sibling in the s
   "IDE+24+GRIDEX2607E66002'", "LOC+172+735999260731000007::9'", "LOC+239+TES:SVK:260'",
   "LIN+++8716867000030:::9'", "DTM+324:202607010000202607010015:719'",
   "DTM+597:202607010020:203'", "DTM+354:15:806'", "STS+7++E88::260'", "MEA+AAZ++KWH'",
-  "SEQ++1'", "QTY+136:500'", "DTM+597:202607010000:203'", "STS+7++21::260'",
+  "SEQ++1'", "QTY+136:500'", "DTM+597:202607010000:203'", "STS+8+21'",
  ]
  lines.splice(close,0,...second)
  lines[close+second.length]=`UNT+${lines.findIndex(line => line.startsWith('UNT+')) - lines.findIndex(line => line.startsWith('UNH+')) + 1}+1'`

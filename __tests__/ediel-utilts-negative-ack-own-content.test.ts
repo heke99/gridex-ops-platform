@@ -109,7 +109,7 @@ it('missing own6060 fails full syntax before national ERC, while zero and NULL r
     const valid = physicalSource()
     const before = "QTY+136:500'"
     const after = value === 'NULL' ? "QTY+136:NULL'" : "QTY+136:0'"
-    const segments = tokenizeEdifact(valid.raw_payload!.replace(before, after).replace("STS+7++21::260'", value === 'NULL' ? "STS+7++21::260'\nSTS+8+46'" : "STS+7++21::260'")).segments.filter(segment => !['UNB', 'UNH', 'UNT', 'UNZ'].includes(segment.tag)).map(segment => segmentUntrimmedRaw(segment))
+    const segments = tokenizeEdifact(valid.raw_payload!.replace(before, after).replace("IDE+24+SIBLING-IDE'", value === 'NULL' ? "STS+8+46'IDE+24+SIBLING-IDE'" : "IDE+24+SIBLING-IDE'")).segments.filter(segment => !['UNB', 'UNH', 'UNT', 'UNZ'].includes(segment.tag)).map(segment => segmentUntrimmedRaw(segment))
     valid.raw_payload = EdifactEnvelopeCodec.encode({ sender: '91100', receiver: '21660', interchangeReference: 'OWN-VALUE',
       applicationReference: valid.application_reference, acknowledgementRequest: false, environment: 'test',
       createdAt: new Date('2026-10-01T18:11:00Z'), messages: [{ messageReference: '1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: segments }] })

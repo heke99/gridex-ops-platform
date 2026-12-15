@@ -260,8 +260,10 @@ describe.each(['DDQ', 'DGI'])('E66 %s', (profile) => {
     it('F516 F520 LOC+175 does not borrow missing status from the next measurement', async () => {
       const bad = halfHour("SEQ++1'QTY+136:0'STS+8+46'SEQ++2'QTY+136:9").replace('LOC+172', 'LOC+175')
       const { runtime } = await receive(bad)
-      expect(runtime.ackPlan.utiltsErrCodes).toContain('E90')
-      expect(runtime.transactionDispositions).toMatchObject([{ transactionId: tx, disposition: 'processability_rejected' }])
+      expect(runtime.ackPlan.utiltsErrCodes).not.toContain('E90')
+      expect(runtime.transactionDispositions).toMatchObject([{ transactionId: tx, disposition: 'internal_review', responseType:'none',
+        issueCodes:expect.arrayContaining(['UTILTS_E66_MISSING_STATUS_WITH_VALUE']) }])
+      expect(runtime.ackPlan.shouldSendAperak).toBe(false)
     })
     it('F516 F520 keeps numeric 46 out of energy while its sibling stays eligible', async () => {
       const wire = body("SEQ++1'QTY+136:0'STS+8+46")
@@ -269,6 +271,7 @@ describe.each(['DDQ', 'DGI'])('E66 %s', (profile) => {
         .replace(point, '735999260731000014').replace("STS+8+46'", '')
       const { message, runtime } = await receive(wire.replace('UNT+', good + 'UNT+'))
       expect(reviewE66Consumption(tokenizeEdifact(message.raw_payload!)).permitted).toEqual(new Set(['GOOD']))
+      expect(runtime.transactionDispositions[0]).toMatchObject({ transactionId: tx, disposition: 'internal_review', responseType: 'none' })
       expect(runtime.transactionDispositions[1]).toMatchObject({ transactionId: 'GOOD', disposition: 'accepted' })
       expect(runtime.ackPlan.utiltsErrDetails.some(error => error.referenceNumber === 'GOOD')).toBe(false)
     })
@@ -281,6 +284,16 @@ describe.each(['DDQ', 'DGI'])('E66 %s', (profile) => {
     // U pp.60, 82, 127–128, 132. 42 is a peak for the whole interval.
     const power = halfHour("SEQ++1'QTY+42:7.5'CCI+++E07::260'CAV+E12::260").replace('++KWH', '++KWT').replace('8716867000030', '8716867000016')
     const noStep = (wire: string) => wire.replace("DTM+354:15:806'", '')
+    it('F521 numeric peak with missing status stays out of persistence and has no E90', async () => {
+      const { runtime, message } = await receive(noStep(power).replace("QTY+42:7.5'", "QTY+42:7.5'STS+8+46'"))
+      expect(runtime.ackPlan).toMatchObject({shouldSendAperak:false, utiltsErrCodes:[]})
+      expect(runtime.transactionDispositions).toMatchObject([{disposition:'internal_review',responseType:'none'}])
+      const rows = buildUtiltsTransactionPersistencePayload({
+        messageCode:'E66',transactions:runtime.facts.transactions,dispositions:runtime.transactionDispositions,
+        matches:[],rawPayload:message.raw_payload,
+      })
+      expect(rows).toMatchObject([{transactionId:tx,disposition:'internal_review',quantities:[]}])
+    })
     it('F508 F521 requires DTM+354 for energy and permits a standalone peak without it', async () => {
       const energy = await receive(noStep(body("SEQ++1'QTY+136:9")))
       expect(energy.runtime.ackPlan.aperakApplicationErrors).toContainEqual(
@@ -518,13 +531,9 @@ describe.each(['DDQ', 'DGI'])('E66 %s', (profile) => {
         .replace('++KWH','++KWT').replace('8716867000030','8716867000016').replaceAll('20260701','20261002')
         .replace('LOC+172','LOC+' + loc)
       const { runtime } = await receive(raw)
-      if (loc === '175') {
-        expect(runtime.ackPlan.utiltsErrCodes).toContain('E90')
-        expect(runtime.transactionDispositions).toMatchObject([{disposition:'processability_rejected',responseType:'utilts_err'}])
-      } else {
-        expect(runtime.ackPlan.utiltsErrCodes).not.toContain('E90')
-        expect(runtime.transactionDispositions).toMatchObject([{disposition:'internal_review',responseType:'none'}])
-      }
+      expect(runtime.ackPlan.utiltsErrCodes).not.toContain('E90')
+      expect(runtime.transactionDispositions).toMatchObject([{disposition:'internal_review',responseType:'none',
+        issueCodes:expect.arrayContaining(['UTILTS_MISSING_PEAK_REVIEW','UTILTS_E66_MISSING_STATUS_WITH_VALUE'])}])
     })
     it('F521 mixed never persists energy under the peak product', async () => {
       const raw = body("SEQ++1'QTY+42:NULL'CCI+++E07::260'CAV+E12::260'SEQ++2'QTY+136:9")
@@ -1052,7 +1061,7 @@ describe.each(['DDQ', 'DGI'])('E66 %s', (profile) => {
   // T §7.5 and U pp.70,78,85. The receiver can ignore unused UN fields.
   // An outbound E5SE5A message still has to omit them.
   const outbound = recountEdifactUnt(
-    asRole(energyHandoffMessage('2026-10-21', 'tenant-a', 'test', 'outbound').raw_payload!).replace("STS+7++21::260'", ''),
+    asRole(energyHandoffMessage('2026-10-21', 'tenant-a', 'test', 'outbound').raw_payload!),
   )
   const send = (payload: string) =>
     preflightEdielPayload({ rawPayload: payload.replace(/[\r\n]/g, ''), messageStandard: 'edifact', mode: 'send' })

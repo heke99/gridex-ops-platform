@@ -56,7 +56,7 @@ it.each(['202607010000:203', '202602310099:203', '20260701:204'])(
 
 it('does not turn descending unused timestamps into a negative APERAK', () => {
   const two = clean().replace('202607010015:719', '202607010030:719').replace(registration, 'DTM+597:202607010040:203')
-    .replace("STS+7++21::260'", "STS+7++21::260'\nSEQ++2'\nQTY+136:750'\nSTS+7++21::260'")
+    .replace("UNT+", "SEQ++2'\nQTY+136:750'\nUNT+")
   const withUnused = two.replace("QTY+136:500'", "QTY+136:500'\nDTM+597:202607010015:203'")
     .replace("QTY+136:750'", "QTY+136:750'\nDTM+597:202607010000:203'")
   const expected = evaluate(reframe(two))

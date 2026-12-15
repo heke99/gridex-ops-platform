@@ -21,7 +21,7 @@ const day=(skip:(i:number)=>boolean,value:number)=>{
  const obs:string[]=[];let seq=0
  for(let i=0;i<96;i++){if(skip(i))continue;seq++
   const ts=new Date(Date.UTC(2026,0,15)+i*900000).toISOString().slice(0,16).replace(/[-T:]/g,'')
-  obs.push(`SEQ++${seq}'`,`QTY+136:${value}'`,`DTM+597:${ts}:203'`,"STS+7++21::260'")}
+  obs.push(`SEQ++${seq}'`,`QTY+136:${value}'`,`DTM+597:${ts}:203'`,"STS+8+21'")}
  return {...source,raw_payload:recountEdifactUnt([...head,...obs,"UNT+0+1'",lines[lines.length-1]].join('\n'))}
 }
 

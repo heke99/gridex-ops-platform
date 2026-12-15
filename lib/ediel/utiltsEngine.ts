@@ -9,7 +9,7 @@ import {utiltsIssuerIdentityFacts,type UtiltsIssuerIdentityAuthority,type Utilts
 import { canonicalAdmissionDate, resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors } from '@/lib/ediel/core/messagePolicy'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { segmentComposite,segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
-import { utiltsQuantityUnitGuideIssues } from '@/lib/ediel/utilts/quantityUnitScope'
+import { utiltsMissingQuantityHasOwnQuality, utiltsQuantityUnitGuideIssues } from '@/lib/ediel/utilts/quantityUnitScope'
 import {MISSING_PEAK_REVIEW,missingPeakReviews,utiltsDecimalGuideIssues,utiltsPrecisionFunctionalIssues} from '@/lib/ediel/utilts/quantityPrecision'
 import {takeQualifiedUtiltsRuntimeOwner} from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import {evidenceHash, isEvidenceRecord, isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -151,20 +151,28 @@ function rebuildValidation(issues: UtiltsValidationIssue[]): UtiltsRuntimeValida
   }
 }
 
-function holdMissingPeaks(result: UtiltsRuntimeResult, reviews: ReadonlyMap<number,string>): UtiltsRuntimeResult {
+const E66_QUALITY_REVIEW = 'UTILTS_E66_MISSING_STATUS_WITH_VALUE'
+const quantityReview = {
+  [MISSING_PEAK_REVIEW]: { title:'Saknad maxeffekt', description:'Kvaliteten för saknad maxeffekt måste granskas.' },
+  [E66_QUALITY_REVIEW]: { title:'Motstridig mätvärdeskvalitet', description:'Status 46 motsäger mätvärdet i samma SG11. Granska värdet.' },
+}
+
+function holdQuantityReviews(result: UtiltsRuntimeResult, reviews: ReadonlyMap<number,string>, code:keyof typeof quantityReview): UtiltsRuntimeResult {
   if (!reviews.size || !result.validation.syntaxOk) return result
   const issues = [...result.validation.issues]
   let changed = false
   const transactionDispositions = result.transactionDispositions.map((item, index) => {
-    if (item.disposition !== 'accepted' || reviews.get(index) !== item.transactionId) return item
+    const anotherQuantityHold = item.disposition === 'internal_review' &&
+      item.issueCodes.some(existing => existing === MISSING_PEAK_REVIEW || existing === E66_QUALITY_REVIEW)
+    if ((item.disposition !== 'accepted' && !anotherQuantityHold) || reviews.get(index) !== item.transactionId ||
+        item.issueCodes.includes(code)) return item
     changed = true
-    if (!issues.some(issue => issue.code === MISSING_PEAK_REVIEW && issue.referenceNumber === item.transactionId)) {
-      issues.push({ severity: 'warning', kind: 'application', code: MISSING_PEAK_REVIEW,
-        title: 'Saknad maxeffekt', description: 'Kvaliteten för saknad maxeffekt måste granskas.',
+    if (!issues.some(issue => issue.code === code && issue.referenceNumber === item.transactionId)) {
+      issues.push({ severity: 'warning', kind: 'application', code, ...quantityReview[code],
         referenceNumber: item.transactionId, lineItemReference: item.transactionId })
     }
     return { ...item, disposition: 'internal_review' as const, responseType: 'none' as const,
-      issueCodes: [...item.issueCodes, MISSING_PEAK_REVIEW] }
+      issueCodes: [...item.issueCodes, code] }
   })
   if (!changed) return result
   const noPositive = !transactionDispositions.some(item => item.responseType === 'positive_aperak')
@@ -172,7 +180,7 @@ function holdMissingPeaks(result: UtiltsRuntimeResult, reviews: ReadonlyMap<numb
     validation: { ...result.validation, ok: false, issues,
       classification: result.validation.classification === 'accepted' ? 'internal_review' : result.validation.classification },
     ackPlan: noPositive && result.ackPlan.aperakOutcome === 'positive'
-      ? { ...result.ackPlan, shouldSendAperak: false, aperakOutcome: null, reason: 'Saknad maxeffekt kräver granskning.' }
+      ? { ...result.ackPlan, shouldSendAperak: false, aperakOutcome: null, reason: quantityReview[code].description }
       : result.ackPlan }
 }
 
@@ -200,13 +208,17 @@ export function rebuildUtiltsRuntimeResult(input: {
     ackPlan.utiltsHeaderRejection = input.result.ackPlan.utiltsHeaderRejection
   }
   // A sibling E61/E62 rebuild derives dispositions from errors alone.
-  const held = new Map<number,string>()
-  input.result.transactionDispositions.forEach((item, index) => {
-    if (item.transactionId && item.disposition === 'internal_review' && item.issueCodes.includes(MISSING_PEAK_REVIEW)) {
-      held.set(index, item.transactionId)
-    }
-  })
-  return holdMissingPeaks({ ...input.result, validation, transactionDispositions, ackPlan }, held)
+  let rebuilt: UtiltsRuntimeResult = { ...input.result, validation, transactionDispositions, ackPlan }
+  for (const code of [E66_QUALITY_REVIEW, MISSING_PEAK_REVIEW] as const) {
+    const held = new Map<number,string>()
+    input.result.transactionDispositions.forEach((item, index) => {
+      if (item.transactionId && item.disposition === 'internal_review' && item.issueCodes.includes(code)) {
+        held.set(index, item.transactionId)
+      }
+    })
+    rebuilt = holdQuantityReviews(rebuilt, held, code)
+  }
+  return rebuilt
 }
 
 function qualifier(value: string | null | undefined): string {
@@ -1235,7 +1247,21 @@ function runUtiltsRuntimeForMessageCore(
     ? resolveUtiltsFieldConditions({ policy: canonicalPolicy, rawPayload: message.raw_payload ?? '' }) : undefined
   guided = applyUtiltsCanonicalFieldGuide(message, guided, canonicalPolicy, productConditions)
   const peakReviews = missingPeakReviews(packagingWire.segments, packagingWire.una, canonicalPolicy)
-  if (options?.guideOnly) return applyUtiltsProductConditionHolds(holdMissingPeaks(guided, peakReviews), productConditions)
+  // F36 requires a documented product limit. U pp.95,97 define 46 as
+  // missing, not as evidence of an implausible volume (U p.132).
+  const conflicts = new Map<number,string>()
+  if (guided.facts.messageCode === 'E66') {
+    for (const tx of guided.facts.utiltsObservedTransactions ?? []) {
+      if (tx.transactionId && tx.observations.some(obs => obs.quantities.some(q =>
+        (q.qualifier === '136' || q.qualifier === '42' || q.qualifier === '220') && q.value && q.value !== 'NULL' &&
+        utiltsMissingQuantityHasOwnQuality(obs,q,packagingWire.una)))) {
+        conflicts.set(tx.transactionIndex,tx.transactionId)
+      }
+    }
+  }
+  const holdQuantities = (result: UtiltsRuntimeResult) =>
+    holdQuantityReviews(holdQuantityReviews(result, conflicts, E66_QUALITY_REVIEW), peakReviews, MISSING_PEAK_REVIEW)
+  if (options?.guideOnly) return applyUtiltsProductConditionHolds(holdQuantities(guided), productConditions)
   guided = applyE66RegistrationReceiptGuide(message, guided, canonicalPolicy, Boolean(options?.canonicalPolicy?.timeAnchors))
   if (guided.validation.issues.some(issue => issue.code === E66_REGISTRATION_RECEIPT_UNAVAILABLE)) return guided
   if(canonicalPolicy)guided=applyPeriodicReasonGuide({message,policy:canonicalPolicy,result:guided,authority:options?.periodicReasonAuthority,rebuild:rebuildUtiltsRuntimeResult})
@@ -1267,7 +1293,7 @@ function runUtiltsRuntimeForMessageCore(
   // Hold only otherwise accepted IDEs, after registration, assignment,
   // issuer, delivery period and any energy checks for the same transaction.
   const checked = applyUtiltsProductConditionHolds(rebuildUtiltsRuntimeResult({ message, result: guided, issues }), productConditions)
-  return applyCanonicalE66PersistencePayload(holdMissingPeaks(checked, peakReviews))
+  return applyCanonicalE66PersistencePayload(holdQuantities(checked))
 }
 
 function e66Sg11FormatReviewDiagnostics(message: EdielMessageRow, runtime: UtiltsRuntimeResult, policy: CanonicalEdielPolicy) {

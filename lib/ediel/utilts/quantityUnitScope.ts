@@ -76,6 +76,9 @@ export function utiltsQuantityUnitGuideIssues(
     ? policy.applicationReference : null
   const allowedUnits=s05Application && policy && ruleCodes
     ? ruleCodes('UTILTS-MOTT-264-KOD',policy.referenceDate+'T12:00:00Z') : []
+  // U pp.97,121,128. In SG11 C601/9015 is 8. SG5/STS+7 is a separate field.
+  const checkEnergyQuality = code === 'E66' && policy?.code === code && policy.direction === 'inbound'
+    && selectUtiltsFieldRules(policy).some(row=>row.fieldNo==='520')
   const issues:UtiltsValidationIssue[]=[]
   for(const transaction of canonicalUtiltsTransactions(wire.segments.slice(start),wire.una,0)) {
     const stop=transaction.observations[0]?.segmentIndex ?? Number.POSITIVE_INFINITY
@@ -99,9 +102,23 @@ export function utiltsQuantityUnitGuideIssues(
       // repetition). A second STS+8 quality (field520), identical or not, is wrong
       // content; other STS categories are owned by their own field checks.
       const next=observation.quantities.find(candidate=>candidate.segmentIndex>quantity.segmentIndex)?.segmentIndex ?? Number.POSITIVE_INFINITY
-      const statuses=observation.segments.filter(segment=>segment.tag==='STS' && segmentComposite(segment,1,wire.una)[0]==='8' && segment.index>quantity.segmentIndex && segment.index<next)
+      const energyQuality = checkEnergyQuality && quantity.qualifier === '136'
+      const statuses=observation.segments.filter(segment=>segment.tag==='STS' && segment.index>quantity.segmentIndex && segment.index<next
+        && (energyQuality || segmentComposite(segment,1,wire.una)[0]==='8'))
       if(statuses.length>1) report('UTILTS_QUANTITY_STATUS_REPEATED','520','SG11/QTY får ha högst en STS enligt svenska segmentregler (U s97 §3.9).',false,{segmentIndex:statuses[1].index,elementIndex:1,componentIndex:0})
       if(quantity.components[2]) report('UTILTS_QUANTITY_UNIT_NOT_USED','QTY/C186/6411','QTY/C186/6411 används inte enligt U s95; enheten får inte välja eller ändra transaktionens mått.',false,{segmentIndex:quantity.segmentIndex,elementIndex:1,componentIndex:2})
+      if(energyQuality && statuses.length===1) {
+        const [quality] = statuses
+        const category = segmentComposite(quality,1,wire.una)[0]
+        const value = segmentComposite(quality,2,wire.una)[0]
+        if (category !== '8' || !['21','46','56','113','125'].includes(value)) {
+          const elementIndex = category !== '8' ? 1 : 2
+          const missing = elementIndex === 1 ? !category : !value
+          report('UTILTS_QUANTITY_QUALITY_INVALID','520','SG11/STS kräver kod 8 och giltig kvantitetskvalitet enligt U s128.',missing,
+            missing ? undefined : {segmentIndex:quality.index,elementIndex,componentIndex:0})
+          continue
+        }
+      }
       if(quantity.value==='NULL' && (quantity.qualifier==='136' || (quantity.qualifier==='135' && code==='S02') || (quantity.qualifier==='220' && code==='E30')) && !utiltsMissingQuantityHasOwnQuality(observation,quantity,wire.una)) {
         report('UTILTS_MISSING_QUANTITY_QUALITY_REQUIRED','520','Saknad energi eller E30-mätarställning med NULL kräver egen efterföljande STS+8+46 enligt U s95.',true)
       }

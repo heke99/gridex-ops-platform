@@ -26,7 +26,7 @@ describe('Swedish U5 receiving behavior, pure wire/runtime boundary', () => {
   it('keeps the conditional supplied regulating-object check active for a U5 E73 request', () => {
     const message = energyHandoffMessage('2026-10-20', 'synthetic-u5')
     const lines = message.raw_payload!.split('\n').filter(line => !/^(LIN|MEA|SEQ|QTY|CCI|CAV)\+/.test(line)
-      && !line.startsWith('DTM+597') && !line.startsWith('DTM+354') && !line.startsWith('STS+7++21'))
+      && !line.startsWith('DTM+597') && !line.startsWith('DTM+354') && !line.startsWith('STS+8+21'))
     message.raw_payload = recount(lines.map(line => line.replace('BGM+E66', 'BGM+E73')
       .replace('LOC+172+735999260731000007::9', 'LOC+175+735999260731000008::9')))
     message.message_code = 'E73'
@@ -64,7 +64,7 @@ describe('Swedish U5 receiving behavior, pure wire/runtime boundary', () => {
       .replace('DTM+597:202607010020:203', 'DTM+597:202604190000:203'))
     for (let quarter = 0; quarter < 96; quarter++) {
       const stamp = new Date(Date.UTC(2026, 3, 18, 0, quarter * 15)).toISOString().replace(/[-:T]/g, '').slice(0, 12)
-      body.push(`SEQ++${quarter + 1}'`, "QTY+136:0'", `DTM+597:${stamp}:203'`, "STS+7++21::260'")
+      body.push(`SEQ++${quarter + 1}'`, "QTY+136:0'", `DTM+597:${stamp}:203'`, "STS+8+21'")
     }
     body.push("UNT+0+1'", lines[lines.length - 1])
     message.raw_payload = recount(body)

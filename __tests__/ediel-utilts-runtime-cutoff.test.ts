@@ -729,16 +729,13 @@ describe('UTILTS runtime selected-guide effective-date cutoff', () => {
     ).toBe(false)
     expect(afterCutoff.ackPlan.utiltsErrCodes).not.toContain('E19')
   })
-  it.each([
-    ['negative', "QTY+136:500'", "QTY+136:-500'", 'E98'],
-    ['missing-status', "STS+7++21::260'", "STS+7++46::260'", 'E90'],
-  ])('removes October individual E66 %s rejection while preserving the prior rule', (_kind, before, after, error) => {
+  it('removes October individual E66 negative rejection while preserving the prior rule', () => {
     const source = energyHandoffMessage('2026-09-30')
-    const message = {...source, raw_payload:source.raw_payload!.replace(before, after)}
+    const message = {...source, raw_payload:source.raw_payload!.replace("QTY+136:500'", "QTY+136:-500'")}
     const prior = runUtiltsRuntimeForMessage(message, {referenceDate:'2026-09-30'})
     const current = runUtiltsRuntimeForMessage(message, {referenceDate:'2026-10-01'})
-    expect(prior.ackPlan.utiltsErrCodes).toContain(error)
-    expect(current.ackPlan.utiltsErrCodes).not.toContain(error)
+    expect(prior.ackPlan.utiltsErrCodes).toContain('E98')
+    expect(current.ackPlan.utiltsErrCodes).not.toContain('E98')
   })
 
   it('U-11 keeps the October E98 energy-value control for an aggregate (regulating object) while an individual point loses it', () => {
@@ -749,29 +746,45 @@ describe('UTILTS runtime selected-guide effective-date cutoff', () => {
     expect(runUtiltsRuntimeForMessage(negative,{referenceDate:'2026-10-01'}).ackPlan.utiltsErrCodes).not.toContain('E98')
     expect(runUtiltsRuntimeForMessage(aggregate,{referenceDate:'2026-10-01'}).ackPlan.utiltsErrCodes).toContain('E98')
   })
-  it('U-11 effective-date filter: a declared E97 issue is removed for an individual E66 point and kept for an aggregate and under 25-A-3', () => {
-    // No E97 producer exists; the qualified issue input is declared here and
+  it.each(['E97', 'E90'] as const)('U-11 effective-date filter: a declared %s issue is removed for an individual E66 point and kept for an aggregate and under 25-A-3', error => {
+    // F36 requires documented product limits for E90; the qualified issue input is declared here and
     // only the real October filter's preserve/remove decision is asserted.
     const source = energyHandoffMessage('2026-09-30')
     const aggregate = {...source, raw_payload:source.raw_payload!.replace('LOC+172+735999260731000007::9','LOC+175+735999260731000007::9')}
-    const withE97 = (message: EdielMessageRow, referenceDate: string) => {
+    const withIssue = (message: EdielMessageRow, referenceDate: string) => {
       const result = runUtiltsRuntimeForMessage(message, {referenceDate})
       expect(result.facts.transactions).toHaveLength(1)
-      const issue = {kind:'application', severity:'error', code:'DECLARED_E97_ENERGY_VALUE', message:'declared', utiltsErrCode:'E97'}
+      const issue = {kind:'application', severity:'error', code:'DECLARED_' + error + '_ENERGY_VALUE', message:'declared', utiltsErrCode:error}
       const declared = {...result, validation:{...result.validation, issues:[...result.validation.issues, issue]}} as typeof result
       return applyUtiltsEffectiveDatePolicyToRuntimeResult({message, result:declared, referenceDate}).validation.issues
-        .some((entry) => entry.utiltsErrCode === 'E97')
+        .some((entry) => entry.utiltsErrCode === error)
     }
-    expect(withE97(source, '2026-10-01')).toBe(false)
-    expect(withE97(aggregate, '2026-10-01')).toBe(true)
-    expect(withE97(source, '2026-09-30')).toBe(true)
+    expect(withIssue(source, '2026-10-01')).toBe(false)
+    expect(withIssue(aggregate, '2026-10-01')).toBe(true)
+    expect(withIssue(source, '2026-09-30')).toBe(true)
   })
-  it('U-11 keeps the October E90 missing-status control for an aggregate while an individual point loses it', () => {
+  // U pp.95,97,121,128 and R44.3 F36. A quality flag is not a volume limit.
+  it.each(['172','175'])('U-11 does not manufacture E90 from missing quality at LOC+%s', loc => {
     const source = energyHandoffMessage('2026-09-30')
-    const missing = {...source, raw_payload:source.raw_payload!.replace("STS+7++21::260'","STS+7++46::260'")}
-    const aggregate = {...missing, raw_payload:missing.raw_payload!.replace('LOC+172+735999260731000007::9','LOC+175+735999260731000007::9')}
-    expect(runUtiltsRuntimeForMessage(missing,{referenceDate:'2026-10-01'}).ackPlan.utiltsErrCodes).not.toContain('E90')
-    expect(runUtiltsRuntimeForMessage(aggregate,{referenceDate:'2026-10-01'}).ackPlan.utiltsErrCodes).toContain('E90')
+    const raw = recountEdifactUnt(source.raw_payload!.replace('LOC+172+', 'LOC+' + loc + '+').replace('UNT+', "STS+8+21'UNT+"))
+    expect(raw).toContain('LOC+' + loc + '+')
+    expect(raw).toContain("STS+8+21'")
+    const message = {...source, raw_payload:raw.replace("STS+8+21'", "STS+8+46'")}
+    for (const referenceDate of ['2026-09-30','2026-10-01']) {
+      const result = runUtiltsRuntimeForMessage(message,{referenceDate})
+      expect(result.ackPlan.utiltsErrCodes).not.toContain('E90')
+      expect(result.transactionDispositions).toMatchObject([{disposition:'internal_review', responseType:'none'}])
+    }
+    for (const [wrong, ercCode] of [
+      ['7++46::260', '42'], ['7++21::260', '42'], ['9+46','42'],
+      ['+46','41'], ['8','41'], ['8+99','42'], ["8+21'STS+9+46",'42'],
+    ]) {
+      const bad = {...source, raw_payload:recountEdifactUnt(raw.replace("STS+8+21'", "STS+" + wrong + "'"))}
+      const result = runUtiltsRuntimeForMessage(bad,{referenceDate:'2026-10-01'})
+      expect(result.ackPlan.utiltsErrCodes).toEqual([])
+      expect(result.transactionDispositions).toMatchObject([{disposition:'guide_rejected', responseType:'negative_aperak'}])
+      expect(result.ackPlan.aperakApplicationErrors,wrong).toContainEqual(expect.objectContaining({fieldCode:'520',ercCode}))
+    }
   })
   it('U-11 keeps E87 after the E19 cutoff: an incomplete quarter series is still rejected', () => {
     const source = energyHandoffMessage('2026-10-01')

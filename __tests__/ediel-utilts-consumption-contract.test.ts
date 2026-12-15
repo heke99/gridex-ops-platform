@@ -33,9 +33,8 @@ it.each([{ resolution: '15:806', end: '202607010030', second: '202607010015', ut
   const result = await preparedEnergy('E30', raw => {
     const lines = raw.replace('15:806', fixture.resolution).replace('202607010000202607010015:719', `202607010000${fixture.end}:719`).split('\n')
     const at = lines.findIndex(line => line.startsWith('UNT+'))
-    lines.splice(at, 0, "SEQ++2'", "QTY+136:7'", `DTM+597:${fixture.second}:203'`, "STS+7++21::260'")
-    lines[at + 4] = `UNT+${at + 3}+1'`
-    return lines.join('\n')
+    lines.splice(at, 0, "SEQ++2'", "QTY+136:7'", `DTM+597:${fixture.second}:203'`)
+    return recountEdifactUnt(lines.join('\n'))
   })
   expect(result.runtime.validation.ok, JSON.stringify(result.runtime.validation.issues)).toBe(true)
   expect(result.runtime.transactionDispositions[0].disposition).toBe('accepted')
@@ -57,7 +56,7 @@ it.each([
       .replace('202607010000202607010015:719', '202607010000202607010030:719')
       .replace('DTM+597:202607010020:203', 'DTM+597:202607010040:203')
       .replace("DTM+597:202607010000:203'\n", '')
-      .replace("STS+7++21::260'\nUNT", "STS+7++21::260'\nSEQ++2'\nQTY+136:7'\nSTS+7++21::260'\nUNT")
+      .replace("UNT+", "SEQ++2'\nQTY+136:7'\nUNT+")
     if (includeExtraTimes) {
       wire = wire.replace("QTY+136:500'", `QTY+136:500'\nDTM+597:${first}'`)
         .replace("QTY+136:7'", `QTY+136:7'\nDTM+597:${second}'`)
@@ -186,13 +185,13 @@ it('uses standard own E30 energy dimension without fabricating an original unit 
  expect(input.transactions[0].unit).toBeNull()
 })
 it('takes own quality/product/register from physical fields, never QTY qualifier or a sibling',async()=>{
- const result=await preparedEnergy('E66',raw=>raw.replace("STS+7++21::260",'STS+8+56'))
+ const result=await preparedEnergy('E66',raw=>recountEdifactUnt(raw.replace("UNT+","STS+8+56'UNT+")))
  expect(result.contracts[0].observations[0]).toMatchObject({quality:'56',readingType:'estimated',productCode:'8716867000030'})
  const approved=await preparedEnergy('E66')
  expect(approved.contracts[0].observations[0].quality).toBeNull()
 })
 it('retains source missing energy as NULL/ownquality46 without a consumer zero',async()=>{
- const result=await preparedEnergy('E30',raw=>raw.replace('QTY+136:500','QTY+136:NULL').replace('STS+7++21::260','STS+8+46'))
+ const result=await preparedEnergy('E30',raw=>recountEdifactUnt(raw.replace('QTY+136:500','QTY+136:NULL').replace('UNT+', "STS+8+46'UNT+")))
  expect(result.runtime.transactionDispositions[0].disposition).toBe('accepted')
  expect(result.contracts[0].observations).toEqual([])
  expect(result.input.transactions[0].quantities[0]).toMatchObject({value:null,raw:'QTY+136:NULL'})

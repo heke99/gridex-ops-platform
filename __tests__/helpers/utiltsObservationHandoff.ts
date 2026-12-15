@@ -52,7 +52,6 @@ export function energyHandoffMessage(
     "SEQ++1'", "QTY+136:500'",
     // The inbound diagnostic keeps this field. Current outbound energy omits it.
     ...(direction === 'inbound' ? ["DTM+597:202607010000:203'"] : []),
-    "STS+7++21::260'",
   ]
   raw.push(`UNT+${raw.length-1}+1'`, lines[lines.length-1])
   return {...message, direction, application_reference:'23-DDQ-E66-T', raw_payload:raw.join('\n')}

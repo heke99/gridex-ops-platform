@@ -908,7 +908,7 @@ async function temporarySeries(qualities: (string | null)[], overwrite?: string 
   const template = raw.slice(start, raw.indexOf('UNT+'))
   const details = qualities.map((quality, i) => {
     const ide = template.replace('GRIDEX2607E66001', 'GRIDEX2607E6600' + (i + 1))
-      .replace("STS+7++21::260'", quality ? "STS+8+" + quality + "'" : '')
+      .trimEnd() + (quality ? "STS+8+" + quality + "'" : '')
     return hourly ? ide.replace('15:806', '60:806').replace('202607010015:719', '202607010100:719')
       .replace('202607010020:203', '202607010105:203') : ide
   })
@@ -989,7 +989,7 @@ it.each(['first', 'last'])('E66 inbound F520 F508 isolates a low-resolution IDE 
   for (const id of ['BROKEN', 'GRIDEX2607E66001']) {
     const held = temporary.replace('GRIDEX2607E66001', id)
     const quarter = energyHandoffMessage(referenceDate).raw_payload!
-    const good = quarter.slice(quarter.indexOf('IDE+24'), quarter.indexOf('UNT+')).replace('STS+7++21::260', 'STS+8+21')
+    const good = quarter.slice(quarter.indexOf('IDE+24'), quarter.indexOf('UNT+')) + "STS+8+21'"
     const pair = position === 'first' ? held + good : good + held
     message.raw_payload = recountEdifactUnt(raw.slice(0, start) + pair + raw.slice(end))
     const transactions = ['BROKEN', 'GRIDEX2607E66001', 'UNKNOWN', null].map(transactionId => ({

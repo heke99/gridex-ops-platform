@@ -811,11 +811,6 @@ function expectedQuantityCountForGroup(group: UtiltsTransactionGroup): number | 
   return Number.isInteger(expected) && expected > 0 ? expected : null
 }
 
-function groupHasStatusCode(group: UtiltsTransactionGroup, code: string): boolean {
-  const normalized = code.toUpperCase()
-  return group.segments.some((segment) => segment.toUpperCase().startsWith('STS+') && segment.toUpperCase().split(/[+:]/).some((part) => part.trim() === normalized))
-}
-
 function groupHasMeterNumber(group: UtiltsTransactionGroup): boolean {
   return group.segments.some((segment) => /(^|[+:])M-[A-Z0-9-]+($|[+:])/.test(segment.toUpperCase()))
 }
@@ -1229,13 +1224,14 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
     for (const [index, group] of splitTransactionGroups(utiltsRuntimeSegments(facts)).entries()) {
       const transactionReference = synthesizedTransactionIssueReference(group, facts.transactionId, index)
       const groupQuantities = parseQuantitiesFromGroup(group)
-      const hasMissingValueStatus = groupHasStatusCode(group, '46')
       const observations = facts.utiltsObservedTransactions?.[index]?.observations ?? []
+      const hasMissingValueStatus = observations.some(obs => obs.quantities.some(q =>
+        q.value === 'NULL' && utiltsMissingQuantityHasOwnQuality(obs, q, una)))
       const expectedCount = mayCheckFunction(transactionReference) ? expectedQuantityCountForGroup(group) : null
       const registrationTime = parseRegistrationDateTime(transactionDtmValue(group, 'DTM+597'))
       const resolution = parseDtmComposite(groupSegmentValue(group, 'DTM+354'))
 
-      if (mayCheckFunction(transactionReference) && groupQuantities.length === 0 && !hasMissingValueStatus) {
+      if (mayCheckFunction(transactionReference) && groupQuantities.length === 0) {
         issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_MISSING_METER_VALUE', title: 'Mätvärde saknas', description: 'E66-transaktionen saknar QTY-rad och är inte markerad som saknat värde.', utiltsErrCode: 'E10', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
       }
       if (mayCheckFunction(transactionReference) && groupHasMeterReadingEnergyMismatch(group)) {
@@ -1243,12 +1239,6 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
       }
       if (mayCheckFunction(transactionReference) && groupRegistrationIsBeforeLatestMeterReadingDate(group)) {
         issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_REGISTRATION_BEFORE_LATEST_READING', title: 'Registreringstidpunkt tidigare än senaste mätarställning', description: 'Registreringstidpunkten är tidigare än datum för senaste mätarställning i E66-transaktionen.', utiltsErrCode: 'E50', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
-      }
-      // U pp.59,95,97. STS+8+46 belongs to its own QTY in this SG8, even
-      // when another observation in the same IDE has a numeric value.
-      if (mayCheckFunction(transactionReference) && observations.some(observation =>
-        observation.quantities.some(qty => numberOrNull(qty.value) !== null && utiltsMissingQuantityHasOwnQuality(observation, qty, una)))) {
-        issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_MISSING_STATUS_WITH_VALUE', title: 'Saknat värde har ändå QTY', description: 'Status 46 anger saknat värde för en kvantitet som innehåller ett tal.', utiltsErrCode: 'E90', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
       }
       if (mayCheckFunction(transactionReference) && groupQuantities.some((qty) => qty.value !== null && qty.value < 0)) {
         issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_NEGATIVE_CONSUMPTION', title: 'Negativ förbrukning', description: 'E66 innehåller negativ förbrukning/mätvärde.', utiltsErrCode: 'E98', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))

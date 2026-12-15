@@ -1092,7 +1092,7 @@ it('steg 8 measurement: the E66 data-request path runs its UTILTS runtime within
 it.each([false,true])('F521 NULL direct reception, energy sibling %s',async mixed=>{
  const message=incoming(false,mixed,'2026-10-21')
  message.raw_payload=recountEdifactUnt(message.raw_payload!.replace('8716867000030','8716867000016')
-   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'","QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"))
+   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'","QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"))
  io.get.mockResolvedValue(declaredTestSource(message))
  results=[{transactionId:'GRIDEX2607E66001',disposition:'internal_review',responseType:'none',persistenceStatus:'not_applicable'},...(mixed?[accepted('GRIDEX2607E66002')]:[])]
  const result=await processInboundUtiltsMessage({actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id})
@@ -1114,7 +1114,7 @@ it.each([false,true])('F521 NULL direct reception, energy sibling %s',async mixe
 function missingPeakSource(mixed = false, wrongCompany = false, detail?: string, dgi = false) {
  const message=incoming(false,mixed,'2026-10-21')
  message.raw_payload=recountEdifactUnt(message.raw_payload!.replace('8716867000030','8716867000016')
-   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'",detail ?? "QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"))
+   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'",detail ?? "QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"))
  if (dgi) {
   message.application_reference = '23-DGI-E66-T'
   message.raw_payload = message.raw_payload!.replace('23-DDQ-', '23-DGI-').replace('NAD+DDQ','NAD+DGI')
@@ -1240,7 +1240,7 @@ it.each([
 function mixedPeakSource(sibling: boolean) {
  const message = incoming(false,sibling,'2026-10-21')
  message.raw_payload = recountEdifactUnt(message.raw_payload!.replace('8716867000030','8716867000016')
-   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'",
+   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'",
      "QTY+42:NULL'CCI+++E07::260'CAV+E12::260'SEQ++2'QTY+136:500'"))
  io.get.mockResolvedValue(declaredTestSource(message))
  return message
@@ -1351,4 +1351,18 @@ it('F521 combined keeps the peak timestamp with the second observation', async (
  expect(result.internalReviewRequired).toBe(true)
  expect(combined).toHaveBeenCalledWith(expect.any(String),'GRIDEX2607E66001')
  expect(io.timers).toHaveBeenCalledBefore(combined)
+})
+
+it.each(['0', '500'])('F36 and F520 never commit %s with quality 46 as valid energy or a missing peak', async value => {
+ const message = incoming(false,false,'2026-10-21')
+ message.raw_payload = recountEdifactUnt(message.raw_payload!.replace("QTY+136:500'","QTY+136:" + value + "'")
+   .replace('UNT+', "STS+8+46'UNT+"))
+ io.get.mockResolvedValue(declaredTestSource(message))
+ const commit = vi.fn(), peak = vi.fn(), combined = vi.fn()
+ await expect(processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:commit,holdDurableE66MissingPeakReview:peak,holdDurableE66PeakEnergyReview:combined,
+ })).rejects.toThrow('e66_durable_qualification_scope_unsupported')
+ for (const effect of [commit,peak,combined,io.meter,io.bill,io.ack]) expect(effect).not.toHaveBeenCalled()
+ expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
 })

@@ -105,7 +105,7 @@ describe('ENV08 fixed-CET days have 96 quarters across Swedish DST transitions',
         .replace('202607010000202607010015', `${start}0000${end}0000`)
         .replace('202607010020', `${end}0020`).split('\n')
       const first = rows.findIndex(row => row.startsWith('SEQ+')), close = rows.findIndex(row => row.startsWith('UNT+'))
-      const observations = Array.from({ length: count }, (_, index) => [`SEQ++${index + 1}'`, "QTY+136:1'", "STS+7++21::260'"]).flat()
+      const observations = Array.from({ length: count }, (_, index) => [`SEQ++${index + 1}'`, "QTY+136:1'", "STS+8+21'"]).flat()
       const message = { ...source, message_received_at: `${next}T20:00:00Z`, created_at: `${next}T20:00:00Z`,
         raw_payload: recountEdifactUnt([...rows.slice(0, first), ...observations, ...rows.slice(close)].join('\n')) }
       const runtime = runUtiltsRuntimeForMessage(message)
