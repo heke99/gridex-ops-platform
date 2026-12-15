@@ -1,3 +1,4 @@
+import { s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
@@ -193,6 +194,9 @@ async function processExplicitNonBillingOutcome(params: {
     runtime,
     policy,
   })
+  const s02Review = policy.code === 'S02' && runtime.validation.syntaxOk && !runtime.ackPlan.utiltsHeaderRejection
+    && runtime.facts.messageCode === 'S02'
+    ? s02ReceiptReview(params.message, persisted.dispositions, persisted.persistenceResults) : undefined
   const normalizedPayload = {
     ...runtime.normalizedPayload,
     receivedStructureQualification: structuralQualification.evidence,
@@ -237,6 +241,7 @@ async function processExplicitNonBillingOutcome(params: {
         ...(bilateralReview ? { internalReviewRequired: true, manualReviewReason: 'AV09' } : {}),
         ...receiptFields,
         ...(s07Review ? { s07Review } : {}),
+        ...(s02Review ? { s02Review } : {}),
         ackPlan,
         createdAckMessageIds: ackIds,
         businessOutcome: outcome,

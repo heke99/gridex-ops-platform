@@ -1,3 +1,4 @@
+import { s02PlanningFixture, s02PlanningPair } from './helpers/utiltsS02PlanningFixture'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 import { createUtiltsFinalValidationIo, qualifyUtiltsFixtureSource as registerFixtureSource, currentUtiltsActorQuery, declareFixtureE66Request, declaredFixtureE73Rpc, declaredFixtureE73RequestQuery, absentFixtureMeteringPermissionQuery, UTILTS_FIXTURE_ACTOR } from './helpers/utiltsCurrentOwnerFixture'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -1366,3 +1367,31 @@ it.each(['0', '500'])('F36 and F520 never commit %s with quality 46 as valid ene
  for (const effect of [commit,peak,combined,io.meter,io.bill,io.ack]) expect(effect).not.toHaveBeenCalled()
  expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
 })
+
+for (const defect of ['clean', 'missing-point'] as const) {
+  it.each([true, false])('AV11 reviews only persisted S02 forecasts with ' + defect + ' and ownFirst=%s', async ownFirst => {
+    const pair = s02PlanningPair(defect, ownFirst)
+    const message = declaredTestSource(s02PlanningFixture({ company: 'tenant-a', transactions: pair }))
+    io.get.mockResolvedValue(message)
+    results = undefined
+    const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+    const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(result.internalReviewRequired).toBe(false)
+    const update = io.update.mock.calls.at(-1)?.[0]
+    expect(update.status).toBe('validated')
+    const runtime = update.validationReport.utiltsRuntime
+    expect(runtime.internalReviewRequired).toBeUndefined()
+    expect(io.ack.mock.calls.map(([call]) => call.ackFamily)).toEqual(['CONTRL', 'APERAK', 'APERAK'])
+    expect(io.meter).not.toHaveBeenCalled()
+    expect(io.bill).not.toHaveBeenCalled()
+    const persisted = update.parsedPayload.normalizedMeteringPayload.utiltsTransactionPersistenceResults
+    expect(persisted).toMatchObject(pair.map(tx => tx.defect === 'missing-point'
+      ? { transactionId: tx.reference, disposition: 'guide_rejected', responseType: 'negative_aperak', persistenceStatus: 'not_applicable' }
+      : accepted(tx.reference)))
+    expect(runtime.s02Review).toEqual({
+      transactions: pair.flatMap((tx, transactionIndex) => tx.defect === 'missing-point' ? [] : [
+        { transactionIndex, internalReviewRequired: true, reason: 'AV11', importAllowed: false },
+      ]),
+    })
+  })
+}
