@@ -367,6 +367,14 @@ export async function sendEdielMessageViaSmtp(
   await assertNoConfiguredPortalRecipient(message)
   // Only fresh sends reach this point. Preserve portal diagnostics and never
   // reserve an interchange reference for a recipient list or ambiguous address.
+  const ackIdentity = () => JSON.stringify([
+    message.id, message.company_id, message.environment, message.direction, message.related_message_id,
+    message.source_operation_id, message.message_family, message.message_code, message.message_standard,
+    message.communication_route_id, message.route_profile_id, message.application_reference,
+    message.sender_ediel_id, message.receiver_ediel_id, message.sender_sub_address, message.receiver_sub_address,
+    message.sender_email, message.mailbox, message.receiver_email, message.raw_payload,
+  ])
+  const boundAck = isBoundEdielAck(message) ? ackIdentity() : null
   const recipient = message.receiver_email
   if (recipient?.trim() && !recipientMailbox.safeParse(recipient).success) throw new Error('ediel_single_recipient_required')
   // Historical accepted-journal replay above never needs a new exception or
@@ -474,6 +482,7 @@ export async function sendEdielMessageViaSmtp(
   }
 
   const routeProfile = await resolveSmtpRouteProfile(message)
+  const ackProfile = boundAck ? JSON.stringify(routeProfile) : null
   assertGasApplicabilitySendBoundary({...message,routeApplicationReference:routeProfile?.application_reference})
   const overrideEncryptionMode = encryptionModeFromMimeMode(params?.smtpMimeMode)
   const requestedEncryptionMode =
@@ -645,13 +654,59 @@ export async function sendEdielMessageViaSmtp(
       throw new Error('utilts_e73_agreement_required')
     }
   }
+  const receiverSubaddress = mimeMode === 'ediel-smime-enveloped'
+    ? routeReceiverSubaddress(routeProfile) ?? message.receiver_sub_address ?? null : null
+  const resolveEncryptionRecipient = async () => {
+    return withTransportExceptionCertificateScope(transportException,()=>resolveOutboundRecipientCertificate({
+      companyId: message.company_id,
+      certificateId: effectiveCertificateId,
+      receiverEdielId: routeProfile?.receiver_ediel_id ?? message.receiver_ediel_id ?? null,
+      receiverSubaddress,
+      messageFamily: String(message.message_family ?? routeProfile?.message_family ?? ''),
+      businessCode: String(message.message_code ?? routeProfile?.business_code ?? ''),
+      messageType: String(message.message_family ?? routeProfile?.message_family ?? ''),
+      environment: message.environment,
+      certificateEnvironment: routeCertificateEnvironment(routeProfile as Record<string, unknown> | null, message.environment),
+      routeProfileId: routeProfile?.id ?? null,
+      smtpTo: message.receiver_email,
+      ownEdielId:
+        (routeProfile as Record<string, unknown> | null)?.own_ediel_id as string | undefined ??
+        (routeProfile as Record<string, unknown> | null)?.sender_ediel_id as string | undefined ??
+        message.sender_ediel_id ??
+        null,
+    }))
+  }
+  // An ACK can wait in packaging or journal I/O after its route was selected.
+  // Re-read the same company-bound profile and mailbox at both boundaries.
+  const recheckAck = async () => {
+    const changed = 'ediel_ack_transport_binding_changed'
+    if (ackIdentity() !== boundAck) throw new Error(changed)
+    const fresh = await resolveQueuedEdielAckRoute(message)
+    if (JSON.stringify(fresh.profile) !== ackProfile) throw new Error(changed)
+    const currentMail = assertEdielSmtpReadiness()
+    const current = await resolveTransportSmtpFrom(message, currentMail)
+    if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error(changed)
+    if (mimeMode === 'ediel-smime-enveloped') {
+      const selection = await resolveEncryptionRecipient()
+      const fingerprints = selection.recipientCertificates.map(leaf =>
+        leaf.id + ':' + normalizeCertificateFingerprint(leaf.fingerprintSha256 ?? '')).sort()
+      if (selection.id !== usedReceiverCertificateId || !fingerprints.length ||
+        JSON.stringify(fingerprints) !== JSON.stringify(encryptedRecipients)) throw new Error(changed)
+    }
+    if (ackIdentity() !== boundAck) throw new Error(changed)
+  }
   const sendFenced = async (input: SendEdielEmailInput) => {
+    if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(controlledBinding || customerMasterdataContext || checkE73 ? {
+    return sendCorrectionFencedEmail(controlledBinding || customerMasterdataContext || checkE73 || boundAck ? {
       ...input,
       // Protection may change during packaging and provider entry. Keep the
       // controlled-send authority check last and bound to the actual MIME.
       finalProviderGate: async actual => {
+        if (boundAck) {
+          if (actual.from !== from || actual.to !== recipient) throw new Error('ediel_ack_transport_binding_changed')
+          await recheckAck()
+        }
         if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
         if (checkE73 && e73Original) {
           if (actual.from !== from || actual.to !== e73Original.receiver_email ||
@@ -711,28 +766,7 @@ export async function sendEdielMessageViaSmtp(
       throw new Error('S/MIME-läget stöder just nu EDIFACT. Använd ediel-singlepart-base64 för XML/AI-listor tills separat XML-S/MIME är byggt.')
     }
 
-    const receiverSubaddress =
-      routeReceiverSubaddress(routeProfile) ??
-      message.receiver_sub_address ??
-      null
-    const outboundRecipientCertificate = await withTransportExceptionCertificateScope(transportException,()=>resolveOutboundRecipientCertificate({
-      companyId: message.company_id,
-      certificateId: effectiveCertificateId,
-      receiverEdielId: routeProfile?.receiver_ediel_id ?? message.receiver_ediel_id ?? null,
-      receiverSubaddress,
-      messageFamily: String(message.message_family ?? routeProfile?.message_family ?? ''),
-      businessCode: String(message.message_code ?? routeProfile?.business_code ?? ''),
-      messageType: String(message.message_family ?? routeProfile?.message_family ?? ''),
-      environment: message.environment,
-      certificateEnvironment: routeCertificateEnvironment(routeProfile as Record<string, unknown> | null, message.environment),
-      routeProfileId: routeProfile?.id ?? null,
-      smtpTo: message.receiver_email,
-      ownEdielId:
-        (routeProfile as Record<string, unknown> | null)?.own_ediel_id as string | undefined ??
-        (routeProfile as Record<string, unknown> | null)?.sender_ediel_id as string | undefined ??
-        message.sender_ediel_id ??
-        null,
-    }))
+    const outboundRecipientCertificate = await resolveEncryptionRecipient()
     // OPS-04: check the actual resolved object immediately before consuming its PEMs.
     if (controlledBinding && (outboundRecipientCertificate.id !== controlledBinding.certificateId
       || typeof outboundRecipientCertificate.fingerprintSha256 !== 'string'
@@ -741,7 +775,7 @@ export async function sendEdielMessageViaSmtp(
     }
     const recipientCertificatePems = outboundRecipientCertificate.recipientCertificates.map(certificate => certificate.publicCertificatePem)
     usedReceiverCertificateId = outboundRecipientCertificate.id
-    if (checkE73) encryptedRecipients = outboundRecipientCertificate.recipientCertificates.map(leaf =>
+    if (checkE73 || boundAck) encryptedRecipients = outboundRecipientCertificate.recipientCertificates.map(leaf =>
       leaf.id + ':' + normalizeCertificateFingerprint(leaf.fingerprintSha256 ?? '')).sort()
     const recipientCertPath = null
     const innerMime = buildInnerEdifactMimeForSmime({

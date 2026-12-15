@@ -204,6 +204,19 @@ it.each(['first', 'last', 'neither'] as const)(
 
 // AV07. The sealed source and the SMTP boundary are independent doubles.
 // Existing F520 cases still carry a deliberately wrong non-E73 row code.
+vi.mock('@/lib/ediel/utilts/positiveAckAuthority', () => ({assertUtiltsPositiveAckAuthorityForSend:async () => {}}))
+// These tests exercise the transport gates only. No real CMS or SMTP I/O.
+const selectRecipient = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ediel/security/outboundRecipientCertificate')>(),
+  resolveOutboundRecipientCertificate:selectRecipient,
+}))
+vi.mock('@/lib/ediel/security/crl/crlSendGate', () => ({assertCrlAllowsEncryptedSend:async () => {}}))
+vi.mock('@/lib/ediel/transport/cmsRecipientSet', () => ({inspectCmsRecipientCertificateSet:() => ({expectedReceiverPresent:true})}))
+const ackRoute = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/config', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ediel/config')>(), resolveQueuedEdielAckRoute:ackRoute,
+}))
 const av07 = vi.hoisted(() => ({ check: vi.fn(), profile:vi.fn(), fence: vi.fn(), repair: vi.fn() }))
 vi.mock('@/lib/ediel/flows/utiltsSupplierRequest', () => ({ assertSealedE73Agreement: av07.check }))
 vi.mock('@/lib/ediel/transport/acceptedProjectionRepair', () => ({ repairAcceptedEdielMessageProjection: av07.repair }))
@@ -213,6 +226,7 @@ vi.mock('@/lib/ediel/core/sourceRulePackEvidence', () => ({ captureEdielSourceRu
 vi.mock('@/lib/ediel/sources/correctionOutboundDispatch', () => ({ sendCorrectionFencedEmail: av07.fence }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: async () => {}, getEdielRouteProfileByCommunicationRouteId:av07.profile }))
 vi.mock('@/lib/ediel/transport/smtpFromMailbox', () => ({
+  resolveBoundAckSmtpFrom: async () => ({from:'sender@example.invalid',source:'mailbox'}),
   resolveEdielSmtpFrom: async () => ({ from: 'sender@example.invalid', source: 'configured_default' }),
   raiseSmtpFromFallbackAlarm: async () => false,
 }))
@@ -223,6 +237,8 @@ vi.mock('@/lib/ediel/transport/index.part-1', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/transport/index.part-1')>(),
   assertRouteTransportSecurity: async () => {},
   storeTransportPayloadSnapshot: async () => {},
+  encryptSmimeEnvelopedData: async () => Buffer.from('synthetic'),
+  inspectCmsRecipientInfo: async () => ({expectedReceiverPresent:true,serialNumbers:['01']}),
 }))
 
 describe('AV07 at E73 SMTP entry', () => {
@@ -312,4 +328,49 @@ describe('AV07 at E73 SMTP entry', () => {
     expect(av07.fence).not.toHaveBeenCalled()
     expect(attempt.route).not.toHaveBeenCalled()
   })
+})
+
+describe('bound APERAK at the final SMTP gate', () => {
+  it.each(['unchanged','profile','certificate','tls','to','from','source','sameSet','rotated','removed','replaced'] as const)(
+    'checks the actual envelope and the fresh route after packaging: %s', async fault => {
+      attempt.accepted.mockReset().mockResolvedValue(null)
+      attempt.route.mockReset().mockResolvedValue({})
+      const encrypted = ['sameSet','rotated','removed','replaced'].includes(fault)
+      const leaf = (id:string,hex:string) => ({id,serialNumber:'01',publicCertificatePem:'synthetic',fingerprintSha256:hex.repeat(64)})
+      const primary = leaf('cert','a')
+      let recipients = [primary,leaf('second','b')]
+      selectRecipient.mockReset().mockImplementation(async () => ({...primary,raw:{},recipientCertificates:recipients}))
+      const profile = {id:'profile',metadata:{bilateralSmimeException:encrypted},transport_security_mode:encrypted ? 'encrypted' : 'unencrypted',tls_required:true,receiver_certificate_id:'cert'}
+      ackRoute.mockReset().mockImplementation(async () => ({profile:{...profile}}))
+      const row = {
+        id:'m',company_id:'a',environment:'test',direction:'outbound',communication_route_id:'route',
+        route_profile_id:'profile',related_message_id:'source',message_standard:'edifact',
+        message_family:'APERAK',message_code:'APERAK',sender_email:'sender@example.invalid',
+        mailbox:'sender@example.invalid',receiver_email:'one@example.invalid',
+        raw_payload:"UNB+UNOC:3+1+2+261214:1200+I'UNH+1+APERAK:D:04A:UN:E5SE5A'BGM+312+M'UNT+3+1'UNZ+1+I'",
+      } as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0]
+      const provider = vi.fn()
+      av07.fence.mockReset().mockImplementation(async input => {
+        if (fault==='rotated') recipients = [primary,leaf('second','c')]
+        if (fault==='removed') recipients = [primary]
+        if (fault==='replaced') recipients = [primary,leaf('other','b')]
+        if (fault==='sameSet') recipients = [...recipients].reverse()
+        if (fault==='profile') profile.id='other'
+        if (fault==='certificate') profile.receiver_certificate_id='new'
+        if (fault==='tls') profile.tls_required=false
+        if (fault==='source') row.related_message_id='other'
+        await input.finalProviderGate?.({
+          to:fault==='to' ? 'other@example.invalid' : input.to,
+          from:fault==='from' ? 'other@example.invalid' : 'sender@example.invalid',
+        })
+        provider()
+        throw Error('synthetic provider boundary')
+      })
+      const allowed = fault==='unchanged' || fault==='sameSet'
+      await expect(sendEdielMessageViaSmtp(row,{actorUserId:'staff'})).rejects.toThrow(
+        allowed ? 'synthetic provider boundary' : 'ediel_ack_transport_binding_changed')
+      expect(av07.fence).toHaveBeenCalledOnce()
+      expect(provider).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(selectRecipient).toHaveBeenCalledTimes(encrypted ? 3 : 0)
+    })
 })
