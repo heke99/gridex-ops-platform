@@ -115,7 +115,7 @@ describe('migration prerequisite pin', () => {
     }
   })
 
-  it('the fixture is the pinned predecessor and the current capture is the forward result', async () => {
+  it('the fixture is the pinned predecessor and the current capture includes both forward migrations', async () => {
     const prosrc = async (target: PGlite) => (await target.query<{ sha: string }>(`
       select encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') as sha from pg_proc p
       where p.oid='public.gridex_record_customer_contract_event_v1(uuid,uuid,uuid,text,timestamptz,text,jsonb,uuid,timestamptz,text)'::regprocedure`)).rows[0].sha
@@ -127,7 +127,12 @@ describe('migration prerequisite pin', () => {
       expect(await prosrc(predecessor)).toBe('08854710533b55827b39a692c191c3c61fde8b4342e7d3091392d8ee44aa86ed')
       await captured.exec(harness)
       await captured.exec(capturedCommandDdl())
-      expect(await prosrc(captured)).toBe(await prosrc(db))
+      expect(await prosrc(db)).toBe('c825f433e9a1499377f4f85859fdd35853620b61fae7152148cf4e8f64e3c177')
+      await predecessor.exec(fs.readFileSync(forward, 'utf8'))
+      expect(await prosrc(predecessor)).toBe(await prosrc(db))
+      await predecessor.exec(fs.readFileSync('supabase/migrations/20261215402000_contract_notice_calendar_days.sql', 'utf8'))
+      expect(await prosrc(predecessor)).toBe('e7b09b1162ba4ba1b979548d28852c8bf9007ffc38e02c1ef0994cd5741e081f')
+      expect(await prosrc(captured)).toBe(await prosrc(predecessor))
     } finally {
       await captured.close()
       await predecessor.close()
