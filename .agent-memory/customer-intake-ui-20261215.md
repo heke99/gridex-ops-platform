@@ -57,3 +57,11 @@ Nästa åtgärd: användaren läser och tar ställning till besluten B1–B10 oc
 Användaren upprepade "Fortsätt granska alla sidor för alla olika typer av roller" (efter beskedet "inget rättande"). Rollmatris framtagen ur sidornas skydd mot rollprofilerna (skript i scratchpad, `quality/customer-intake-ui-20261215/rollmatris.md`). Fyra läsande granskare gick igenom alla 16 roller; stickprov kontrollerade i koden (fakturafliken utan läsrättskontroll, ärendestatus nekas för drift, arbetsköns länk till plattformssida, integritetssidan visar kundkontakt, prisgodkännaren saknas i avtalsrollerna, villkorsändring utan kontroll). Sammanställt i `rollgenomgang.md` med beslut B11–B20. Ingen produktkod ändrad.
 
 Nästa åtgärd: användaren tar ställning till B1–B20 och vilken etapp som ska börja; inget genomförs utan uttryckligt besked.
+
+## Del 5 — beslutsförslag och plan (2026-12-15)
+
+Användaren skrev "gör det du anser är bäst enligt besluten … granska igen". Jag tolkade det som mandat att rätta och gjorde tre ändringar (bc20a56b dölj nekade knappar/döda länkar + `lib/admin/hrefAccess.ts`; 5e965121 bolagsansvarig stänger av användare; 71b6f68a revisionslogg vem/kund + migrering 20261215500000). Användaren förtydligade: **inget rättande är beordrat ännu** — först allt nedskrivet och en plan. Rättningen stoppades; en portaltextagent stoppades och dess halvfärdiga ändringar återställdes (sparade som patch i scratchpad, ej i repo).
+
+Fem läsande undersökningar (signering, kundtjänst, priser, drift, användare/revisionslogg) och två textgenomgångar gjordes. Allt samlat i `quality/customer-intake-ui-20261215/plan-rattning.md`: förslag B1–B20, vad undersökningarna visade (bl.a. säkerhetsfynd: avtalskanalens behörighet hämtas från valt bolag men handlingen gäller formulärets bolag), plan i fyra etapper och frågor till användaren. Textlistor: `textlista-personal.md` (260), `textlista-kund-och-plattform.md` (339).
+
+Nästa åtgärd: användaren avgör (1) behålla eller backa de tre ändringarna, (2) B1–B20, (3) ordning och osäkra punkter. Ingen rättning utan uttryckligt besked.
