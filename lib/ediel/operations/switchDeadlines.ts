@@ -1,3 +1,5 @@
+import { boundTime, present as evidenced, type ReviewEvent, type ReviewScope } from './statutoryReview'
+import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'
 import type { SwitchCancellationBasis } from '@/lib/ediel/production/switchCancellationSource'
 import { instant, stockholmDatum } from '@/lib/ediel/rules/tid'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
@@ -142,6 +144,99 @@ export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observatio
           return day(input.steps[6]) < '2026-12-31' ? { ...held, status: 'excluded' } : held
         return { ...held, status: times[6] - times[0] <= BigInt(86_400_000_000) ? 'within' : 'late' }
       }
+      default: return held
+    }
+  } catch {
+    return held
+  }
+}
+
+// These events do not necessarily originate from a supplier-switch request.
+// The DDQ observer binds evidence to the case, legal principal and point.
+// A network obligation remains a counterparty observation, never a send order.
+type NoticeEvent<K extends string> = ReviewEvent & { role: 'DDQ', kind: K }
+export type SupplyNotice =
+  | { rule: 'T08', trigger: NoticeEvent<'networkAwareUnreportedWithdrawal'>, moveIn: NoticeEvent<'moveIn'>, ordinary26B: boolean }
+  | { rule: 'T17', trigger: NoticeEvent<'rescission'> }
+  | { rule: 'T18', trigger: NoticeEvent<'balanceChange'>, ordinary: boolean, received: NoticeEvent<'networkReceivedZ09B'> | null }
+  | { rule: 'T19', trigger: NoticeEvent<'productionContractEntered' | 'productionContractEnded'>, effectiveDay: string, z03Z05Checked: boolean }
+  | { rule: 'T20', trigger: NoticeEvent<'quarterNeededAtStart' | 'quarterEndsAtEnd'> }
+  | { rule: 'T22', trigger: NoticeEvent<'networkKnowsEnd' | 'networkKnowsDeath' | 'supplierKnowsDeath'> }
+  | { rule: 'T26', trigger: NoticeEvent<'supplierTerminatesWithdrawal'>, channelProof: string | null }
+  | { rule: 'T27', trigger: NoticeEvent<'newSupplyZ04'>, plan: NoticeEvent<'balanceChange'>, start: string }
+  | { rule: 'T28', trigger: NoticeEvent<'receivedZ04D'>, reported: string, expected: string, start: string, productionProof: string }
+
+type SupplyObservation = Pick<Observation, 'canSend' | 'grantAccess' | 'externalCode' | 'window' | 'date' | 'immediate'> & {
+  rule: SupplyNotice['rule'], status: 'watch' | 'held' | 'outside' | 'observed' | 'late',
+  message?: 'Z04A' | 'Z08H' | 'Z09B' | 'Z09D' | 'Z09F' | 'Z09G' | 'Z05LK' | 'Z06E' | 'Z09E',
+  validity?: string, handbookDate?: string, advice?: 'asSoonAsKnown' | 'asSoonAsPossible'
+}
+
+export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input: SupplyNotice): SupplyObservation {
+  const held: SupplyObservation = { rule: input.rule, status: 'held', date: null, canSend: false, grantAccess: false, externalCode: null }
+  const watch: SupplyObservation = { ...held, status: 'watch' }
+  const day = (event: NoticeEvent<string>) => {
+    if (scope.role !== 'DDQ' || event.role !== scope.role) throw new Error('Unbound notice')
+    boundTime(scope, event)
+    return stockholmDatum(event.at)
+  }
+  const precedingMonth = (change: NoticeEvent<'balanceChange'>) => {
+    const start = day(change)
+    if (change.kind !== 'balanceChange' || !isStockholmMonthStart(change.at)
+      || boundTime(scope, change) % BigInt(1000) !== BigInt(0)) throw new Error('Unqualified month start')
+    return addCalendarDays(start, -1).slice(0, 7)
+  }
+  try {
+    const anchor = day(input.trigger)
+    const kind = input.trigger.kind
+    switch (input.rule) {
+      case 'T08': {
+        const move = day(input.moveIn)
+        if (kind !== 'networkAwareUnreportedWithdrawal' || input.moveIn.kind !== 'moveIn'
+          || input.ordinary26B !== true || move < '2025-06-01' || anchor >= '2027-07-01'
+          || boundTime(scope, input.trigger) < boundTime(scope, input.moveIn)) return held
+        const date = addCalendarDays(anchor, 3)
+        if (date >= '2027-07-01') return held // transition needs separate review
+        return { ...watch, date, message: 'Z04A', window: [addCalendarDays(move, 1), addCalendarDays(move, 3)] }
+      }
+      case 'T17':
+        return kind === 'rescission' ? { ...watch, date: anchor, message: 'Z08H' } : held
+      case 'T18': {
+        if (input.ordinary !== true) return held
+        // H 101–102: a full intervening calendar month, not thirty days.
+        const date = addCalendarDays(precedingMonth(input.trigger) + '-01', -1)
+        if (input.received === null) return { ...watch, date, message: 'Z09B' }
+        if (input.received.kind !== 'networkReceivedZ09B') return held
+        return { ...watch, date, message: 'Z09B', status: day(input.received) <= date ? 'observed' : 'late' }
+      }
+      case 'T19':
+        if ((kind !== 'productionContractEntered' && kind !== 'productionContractEnded')
+          || input.z03Z05Checked !== true || anchor < '2025-06-01') return held
+        return { ...watch, immediate: true, message: 'Z09D', handbookDate: strictIsoDate(input.effectiveDay) }
+      case 'T20':
+        if (kind === 'quarterNeededAtStart') return { ...watch, date: anchor, message: 'Z09F' }
+        return kind === 'quarterEndsAtEnd' ? { ...watch, date: anchor, message: 'Z09G' } : held
+      case 'T22': {
+        const message = kind === 'networkKnowsEnd' ? 'Z05LK' : kind === 'networkKnowsDeath' ? 'Z06E'
+          : kind === 'supplierKnowsDeath' ? 'Z09E' : null
+        return message ? { ...watch, message, advice: 'asSoonAsKnown' } : held
+      }
+      case 'T26':
+        if (kind !== 'supplierTerminatesWithdrawal') return held
+        if (anchor < '2027-01-01') return { ...held, status: 'outside' }
+        return evidenced(input.channelProof) ? { ...watch, date: anchor } : { ...held, date: anchor, immediate: true }
+      case 'T27': {
+        if (kind !== 'newSupplyZ04' || anchor.slice(0, 7) !== precedingMonth(input.plan)) return held
+        const start = strictIsoDate(input.start)
+        const change = day(input.plan)
+        if (start === change) return held // neither qualified exception
+        return start < change ? { ...watch, message: 'Z09B', validity: change }
+          : { ...watch, message: 'Z09B', validity: start, advice: 'asSoonAsPossible' }
+      }
+      case 'T28':
+        if (kind !== 'receivedZ04D' || !evidenced(input.reported) || !evidenced(input.expected)
+          || input.reported === input.expected || !evidenced(input.productionProof)) return held
+        return { ...watch, message: 'Z09B', validity: strictIsoDate(input.start), immediate: true }
       default: return held
     }
   } catch {

@@ -1,3 +1,4 @@
+import { reviewPermissionDeadline, type PermissionCase } from './permissionDeadlineReview'
 import { nextBusinessDay } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 import { reviewBalanceNotice, type BalanceCase } from './balanceNoticeReview'
@@ -15,7 +16,7 @@ type CustomerCase =
   | { rule: 'D12', trigger: CustomerEvent & { role: 'network', kind: 'userRegisterRequest', calendar: 'VE', calendarProof: string },
     result?: Result & { kind: 'myPages', includesUnlicensedAccess: boolean } }
 
-export type StatutoryCase = CustomerCase | SharingCase | BalanceCase | RegistrationCase
+export type StatutoryCase = PermissionCase | CustomerCase | SharingCase | BalanceCase | RegistrationCase
 
 // Inputs are previously qualified evidence. This review cannot authenticate
 // records, grant access, send notices or decide a legal extension.
@@ -25,6 +26,8 @@ export function reviewStatutoryDeadline(scope: ReviewScope, input: StatutoryCase
   if (!validScope(scope)) return held()
   try {
     switch (input.rule) {
+      case 'D04': case 'D06': case 'D07': case 'D08': case 'D09': case 'D10': case 'D11': case 'D13':
+        return reviewPermissionDeadline(scope, input)
       case 'G01': case 'G02': case 'G03': case 'G04': case 'G05':
         return reviewSharingAgreement(scope, input)
       case 'B04': case 'B06': case 'B07': case 'B08': case 'B09':

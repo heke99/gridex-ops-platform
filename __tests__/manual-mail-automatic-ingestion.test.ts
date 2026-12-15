@@ -414,6 +414,8 @@ it('never lets an unsigned rejection pause the real request or trigger a paid re
 
 it.each([
   ['Vi nekar er fullmakt. BankID-signatur saknas.', 'rejected'],
+  ['Fullmakten är återkallad.', 'rejected'],
+  ['Fullmakten är ofullständig.', 'completion_requested'],
   ['Fullmakten saknar verifikatsnummer. Återkom med komplett fullmakt.', 'completion_requested'],
 ])('records the trusted deterministic counterpart hold without reserving or calling AI: %s', async (bodyText, outcome) => {
   vi.stubEnv('MANUAL_MAIL_AI_ENABLED', '1'); vi.stubEnv('OPENAI_API_KEY', 'synthetic')
@@ -699,3 +701,11 @@ it.each(['metering_point_lookup', 'grid_area_confirmation', 'grid_contract_infor
     expect(io.db.tables.grid_owner_information_requests[0]).toEqual(originalRequest)
   },
 )
+
+it('IN.05 keeps negations, quoted reports, questions and old subjects out of the explicit mandate hold', () => {
+  for (const body of ['Fullmakten är inte återkallad.', 'Är fullmakten återkallad?', 'Fullmakten är ofullständig?',
+    '”Fullmakten är återkallad.”', '> Fullmakten är återkallad.', 'Fullmakten är inte ofullständig.',
+    'Om fullmakten är återkallad.', 'Fullmakten är godkänd.']) {
+    expect(assessManualReply(body, 'Fullmakten är återkallad.')).toBeNull()
+  }
+})
