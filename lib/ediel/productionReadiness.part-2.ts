@@ -1,4 +1,6 @@
 // Extracted from productionReadiness.ts; keep public imports on the facade module.
+import type { Tables } from "@/supabase/database.types"
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service"
 import { getEdielCertificationEvidenceReadiness } from '@/lib/ediel/certificationEvidence'
 
@@ -392,10 +394,8 @@ export async function getCompanyProductionReadiness(
   const fixedRecipient = receiverId && (receiverSource === "fixed_counterparty" || receiverSource === "manual_superadmin_only");
   const routeId = text(productionProdatRoute?.communication_route_id);
   const channel = fixedRecipient && routeId
-    ? await supabaseService.from("communication_routes")
-        .select("id,company_id,environment_type,is_active,target_email")
-        .eq("company_id", companyId).eq("id", routeId).eq("environment_type", "production").eq("is_active", true)
-        .maybeSingle()
+    ? await tenantSelect(companyId, "communication_routes", "id,company_id,environment_type,is_active,target_email").eq("id", routeId).eq("environment_type", "production").eq("is_active", true)
+        .maybeSingle<Pick<Tables<"communication_routes">, "id" | "company_id" | "environment_type" | "is_active" | "target_email">>()
     : null;
   const addresses = new Set([productionProdatRoute?.smtp_to, productionProdatRoute?.receiver_email,
     channel?.data?.target_email].map(value => text(value)?.toLowerCase()).filter(Boolean));

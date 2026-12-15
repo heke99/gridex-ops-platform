@@ -1,4 +1,5 @@
-import { activeProductionProfile, productionMailboxFilter, productionTransportMode } from "./productionMailboxScope";
+import { activeProductionProfile, selectProductionMailboxes, productionTransportMode } from "./productionMailboxScope";
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service";
 import { evaluateCustomerApplicationAutomationReadiness } from "@/lib/website/customerApplicationAutomationReadiness";
 import {
@@ -468,46 +469,26 @@ export async function getCompanyGoLiveSetupSummary(
     customerApplicationAutomation,
   ] = await Promise.all([
     safeRows<DbRow>("ediel_actor_settings", async () =>
-      supabaseService
-        .from("ediel_actor_settings")
-        .select(
-          "id,company_id,actor_name,actor_ediel_id,ediel_id,actor_role,role,environment,sender_sub_address,sender_subaddress,receiver_sub_address,receiver_subaddress,application_reference,default_application_reference,is_active,metadata,updated_at",
-        )
-        .eq("company_id", companyId)
+      tenantSelect(companyId, "ediel_actor_settings", "id,company_id,actor_name,actor_ediel_id,ediel_id,actor_role,role,environment,sender_sub_address,sender_subaddress,receiver_sub_address,receiver_subaddress,application_reference,default_application_reference,is_active,metadata,updated_at")
         .eq("environment", "production")
         .order("updated_at", { ascending: false })
         .limit(10),
     readErrors),
     safeRows<DbRow>("ediel_brp_settings", async () =>
-      supabaseService
-        .from("ediel_brp_settings")
-        .select(
-          "id,company_id,environment,brp_ediel_id,brp_name,is_default,valid_from,valid_to",
-        )
-        .eq("company_id", companyId)
+      tenantSelect(companyId, "ediel_brp_settings", "id,company_id,environment,brp_ediel_id,brp_name,is_default,valid_from,valid_to")
         .eq("environment", "production")
         .order("is_default", { ascending: false })
         .order("updated_at", { ascending: false })
         .limit(10),
     readErrors),
     safeRows<DbRow>("ediel_route_profiles", async () =>
-      supabaseService
-        .from("ediel_route_profiles")
-        .select(
-          "id,company_id,environment,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,is_test_route,environment_type,certificate_environment,transport_environment,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at",
-        )
-        .eq("company_id", companyId)
+      tenantSelect(companyId, "ediel_route_profiles", "id,company_id,environment,route_name,message_family,application_reference,receiver_source,dynamic_receiver_strategy,sender_ediel_id,sender_sub_address,sender_subaddress,receiver_ediel_id,receiver_sub_address,receiver_subaddress,receiver_message_subaddress,is_enabled,is_active,is_production_route,is_test_route,environment_type,certificate_environment,transport_environment,encryption_mode,allow_unencrypted_production,certificate_required,receiver_certificate_id,certificate_id,security_policy_status,metadata,updated_at")
         .eq("environment", "production")
         .order("updated_at", { ascending: false })
         .limit(50),
     readErrors),
     safeRows<DbRow>("ediel_mailboxes", async () =>
-      supabaseService
-        .from("ediel_mailboxes")
-        .select("company_id,environment,is_active,is_shared_platform_mailbox")
-        .eq("environment", "production")
-        .eq("is_active", true)
-        .or(productionMailboxFilter(companyId))
+      selectProductionMailboxes(companyId, "company_id,environment,is_active,is_shared_platform_mailbox")
         .order("company_id", { ascending: true, nullsFirst: true })
         .limit(20),
     readErrors),

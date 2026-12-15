@@ -4,8 +4,10 @@ import { unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
+import type { Tables } from "@/supabase/database.types"
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service";
-import { productionMailboxFilter, productionMailboxOwner } from "@/lib/ediel/productionMailboxScope";
+import { selectProductionMailboxes, productionMailboxOwner } from "@/lib/ediel/productionMailboxScope";
 import { z } from "zod";
 
 type MessageFamily = "PRODAT" | "UTILTS";
@@ -114,12 +116,7 @@ async function getProductionActorSetting(companyId: string): Promise<{
   actorRole: string;
   mailbox: string | null;
 } | null> {
-  const { data, error } = await supabaseService
-    .from("ediel_actor_settings")
-    .select(
-      "id,ediel_id,actor_ediel_id,sender_subaddress,sender_sub_address,actor_role,role,is_active,mailbox",
-    )
-    .eq("company_id", companyId)
+  const { data, error } = await tenantSelect(companyId, "ediel_actor_settings", "id,ediel_id,actor_ediel_id,sender_subaddress,sender_sub_address,actor_role,role,is_active,mailbox")
     .eq("environment", "production")
     .eq("is_active", true)
     .order("id", { ascending: true })
@@ -187,12 +184,7 @@ async function getProductionMailbox(
   if (actorAddress && companyAddress && actorAddress !== companyAddress) return missing;
   const configured = actorAddress ?? companyAddress;
 
-  const { data, error, count } = await supabaseService
-    .from("ediel_mailboxes")
-    .select("id,company_id,mailbox_name,email_address,environment,is_active,is_shared_platform_mailbox", { count: "exact" })
-    .eq("environment", "production")
-    .eq("is_active", true)
-    .or(productionMailboxFilter(companyId));
+  const { data, error, count } = await selectProductionMailboxes(companyId, "id,company_id,mailbox_name,email_address,environment,is_active,is_shared_platform_mailbox", { count: "exact" });
 
   // A row cap could conceal a duplicate registration for the same SMTP address.
   if (error || !Array.isArray(data) || data.length !== count) return missing;
@@ -240,13 +232,8 @@ async function planWizardReplacement(
   actorSettingId: string,
   primaryId: string | null,
 ) {
-  const { data, error, count } = await supabaseService
-    .from("ediel_route_profiles")
-    .select(
-      "id,actor_setting_id,environment,communication_route_id,message_family,application_reference,metadata,production_mode",
-      { count: "exact" },
-    )
-    .eq("company_id", companyId);
+  const { data, error, count } = await tenantSelect(companyId, "ediel_route_profiles", "id,actor_setting_id,environment,communication_route_id,message_family,application_reference,metadata,production_mode",
+      { count: "exact" });
 
   if (error) throw error;
   if (!Array.isArray(data) || count !== data.length)
@@ -272,10 +259,9 @@ async function planWizardReplacement(
   // The route resolver treats multiple active generic routes in the same scope
   // as ambiguous. Check every requested family before touching the first one.
   const scopes = families.map(family => FAMILY_CONFIG[family].routeScope);
-  const routes = await supabaseService.from("communication_routes")
-    .select("id,route_scope,target_system,auth_config", { count: "exact" })
-    .eq("company_id", companyId).eq("is_active", true).is("grid_owner_id", null)
-    .in("route_scope", scopes);
+  const routes = await tenantSelect(companyId, "communication_routes", "id,route_scope,target_system,auth_config", { count: "exact" }).eq("is_active", true).is("grid_owner_id", null)
+    .in("route_scope", scopes)
+    .overrideTypes<Pick<Tables<"communication_routes">, "id" | "route_scope" | "target_system" | "auth_config">[], { merge: false }>();
   if (routes.error) throw routes.error;
   if (!routes.data || routes.count !== routes.data.length || routes.data.some(row =>
     !routeIds.includes(row.id) || row.target_system !== "production_ediel" ||

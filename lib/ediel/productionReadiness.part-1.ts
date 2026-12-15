@@ -1,7 +1,7 @@
 // Extracted from productionReadiness.ts; keep public imports on the facade module.
 import { supabaseService } from "@/lib/supabase/service"
 
-import { productionMailboxFilter, productionMailboxOwner } from "./productionMailboxScope"
+import { selectProductionMailboxes, productionMailboxOwner } from "./productionMailboxScope"
 import { isMissingRelationError } from "@/lib/tenant/scope"
 
 
@@ -247,15 +247,8 @@ export type MailboxRow = Record<string, unknown> & {
 
 /** Use the same ownership and address uniqueness as dsn_sending_mailbox_v1. */
 export async function readProductionMailboxes(companyId: string): Promise<MailboxRow[]> {
-  const { data, error, count } = await supabaseService
-    .from("ediel_mailboxes")
-    .select(
-      "id,company_id,environment,is_active,is_shared_platform_mailbox,email_address,mailbox_name,certificate_id,secret_reference,username,last_successful_poll_at,last_polled_at,last_error,locked_at",
-      { count: "exact" },
-    )
-    .eq("environment", "production")
-    .eq("is_active", true)
-    .or(productionMailboxFilter(companyId));
+  const { data, error, count } = await selectProductionMailboxes(companyId, "id,company_id,environment,is_active,is_shared_platform_mailbox,email_address,mailbox_name,certificate_id,secret_reference,username,last_successful_poll_at,last_polled_at,last_error,locked_at",
+      { count: "exact" });
   if (error) {
     if (isMissingRelationError(error)) return [];
     throw error;

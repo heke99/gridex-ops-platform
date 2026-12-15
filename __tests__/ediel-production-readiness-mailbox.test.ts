@@ -83,6 +83,12 @@ describe('production mailbox binding in the readiness dashboard', () => {
     expect(db.from).not.toHaveBeenCalledWith('ediel_certificates')
   })
 
+  it('distinguishes a separate original CONTRL address from an ambiguous second company registration', async () => {
+    const original = { ...box, id: 'original', email_address: 'contrl@example.invalid' }
+    expect((await readiness([original, box])).summary.productionMailboxId).toBe(box.id)
+    expect((await readiness([{ ...original, email_address: address }, box])).summary.productionMailboxId).toBeNull()
+  })
+
   it('does not infer uniqueness from an incomplete result', async () => {
     expect((await readiness([box], {}, address, 2)).summary.productionMailboxId).toBeNull()
   })
