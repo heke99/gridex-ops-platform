@@ -801,6 +801,12 @@ function buildAckDraft(params: {
 
   const originalEnvelope = contrlSourceEnvelope(params.sourceMessage.raw_payload)
   const parties = sourceParties(params.sourceMessage, originalEnvelope)
+  // T 24.A r7 pp. 24–25, §5.2.3. Never silently change the original return
+  // route. CONTRL separately mirrors the physical interchange in its UCI.
+  if (params.ackFamily !== 'CONTRL' && usesUtiltsAperakProfile(params.sourceMessage.message_family)
+    && (parties.senderSubAddress || parties.receiverSubAddress)) {
+    throw new Error('Kontrollera originalets returväg. UTILTS-svar får inte skickas med subadress.')
+  }
 
   const sourceWire = params.ackFamily==='CONTRL'?observeCompletedEdifactSegments(params.sourceMessage.raw_payload):tokenizeEdifact(params.sourceMessage.raw_payload)
   const originalApplication = segmentComposite(sourceWire.segments.find(segment => segment.tag === 'UNB'), 7, sourceWire.una)

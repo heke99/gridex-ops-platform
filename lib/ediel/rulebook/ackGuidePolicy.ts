@@ -1,5 +1,5 @@
 import {commonHeaderOriginalSource,commonHeaderRejectionField,commonHeaderReplyApplicationReference,prodatCommonHeaderRejectionQualification,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
-import {tokenizeEdifact,observeCompletedEdifactSegments,segmentComposite,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
+import {tokenizeEdifact,observeCompletedEdifactSegments,segmentComposite,segmentUntrimmedRaw,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
 import {parseUna,type EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {CanonicalEdielPolicy} from './canonicalEdielPolicy'
 import type {EdielRulebookIssue} from './rulebook'
@@ -66,6 +66,11 @@ function dateTime(value:string){
  const year=Number(value.slice(0,4)),month=Number(value.slice(4,6)),day=Number(value.slice(6,8)),hour=Number(value.slice(8,10)),minute=Number(value.slice(10,12)),d=new Date(Date.UTC(year,month-1,day,hour,minute))
  return year>0&&d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day&&d.getUTCHours()===hour&&d.getUTCMinutes()===minute
 }
+export function hasUtiltsSubaddress(wire: Wire) {
+  return wire.segments.some(segment => segment.tag === 'UNB' &&
+    [2, 3].some(index => segmentComposite(segment, index, wire.una).slice(2).some(Boolean)))
+}
+
 export function matchesAckRoute(wire: Wire, source: Wire, expectedApplication?: string[]) {
   const originals = source.segments.filter(t => t.tag === 'UNB')
   const replies = wire.segments.filter(t => t.tag === 'UNB')
@@ -74,6 +79,13 @@ export function matchesAckRoute(wire: Wire, source: Wire, expectedApplication?: 
   const reply = (i: number) => segmentComposite(replies[0], i, wire.una)
   return equal(reply(2), original(3)) && equal(reply(3), original(2))
     && equal(reply(7), expectedApplication ?? original(7)) && equal(reply(11), original(11))
+}
+
+// The tokenizer retains physical trailing data separately from its legacy
+// trimmed projection. Do not lose that data when checking U 66 against SQL.
+function physicalHeaderSegment(segment: EdifactTokenizedSegment) {
+  const raw = segmentUntrimmedRaw(segment).trimStart()
+  return raw === segment.raw ? segment : { ...segment, raw }
 }
 
 /** U 66. Both admission and the final ACK preview must read the physical
@@ -85,9 +97,12 @@ export function checkUtiltsErrHeader(
   admittedAt?: string | null,
 ) {
   const cfg = CANONICAL_UTILTS_ERR_GUIDE_CONSTRAINTS
-  const segments = wire.segments
+  const segments = wire.segments.map(physicalHeaderSegment)
   const all = (tag: string) => segments.filter(t => t.tag === tag)
   const type = segmentComposite(all('UNH')[0], 2, wire.una)
+  if (hasUtiltsSubaddress(wire)) {
+    add('ACK_UTILTS_PRODAT_SUBADDRESS_FORBIDDEN', 'UTILTS-ERR får inte använda subadress.', 'UNB')
+  }
   const applications = all('UNB')
   const application = segmentComposite(applications[0], 7, wire.una)
   if (applications.length !== 1 || application.length !== 1 || !application[0].trim() || application[0].length > 14) {
@@ -115,7 +130,10 @@ export function checkUtiltsErrHeader(
     const sameSegment = (original: EdifactTokenizedSegment, reply: EdifactTokenizedSegment) =>
       original.elements.length === reply.elements.length && original.elements.every((_, index) =>
         equal(segmentComposite(original, index, source.una), segmentComposite(reply, index, wire.una)))
-   const sourceHeaders=source.segments.filter(t=>t.tag==='UNH'),originalType=segmentComposite(sourceHeaders[0],2,source.una),sourceBgm=source.segments.filter(t=>t.tag==='BGM'),sourceFirstIde=source.segments.findIndex(t=>t.tag==='IDE'),originalHeader=sourceFirstIde<0?source.segments:source.segments.slice(0,sourceFirstIde)
+    const originalSegments = source.segments.map(physicalHeaderSegment)
+    const sourceHeaders=originalSegments.filter(t=>t.tag==='UNH'),originalType=segmentComposite(sourceHeaders[0],2,source.una),sourceBgm=originalSegments.filter(t=>t.tag==='BGM')
+    const sourceFirstIde = originalSegments.findIndex(t => t.tag === 'IDE')
+    const originalHeader = sourceFirstIde < 0 ? originalSegments : originalSegments.slice(0, sourceFirstIde)
    if(sourceHeaders.length!==1||!equal(type,originalType)||sourceBgm.length!==1||!cfg.originalMessageCodes.includes(value(source,sourceBgm[0],1)))add('ACK_UTILTS_ERR_ORIGINAL_PROFILE_MISMATCH','ERR ska ärva det faktiska originalets tekniska profil och dokumenttyp.','UNH/BGM')
    const originalMarkets=originalHeader.filter(t=>t.tag==='MKS'),originalSubordinate=originalHeader.filter(t=>t.tag==='NAD'&&!['MS','MR'].includes(value(source,t,1)))
    if(originalMarkets.length!==1||markets.length!==1||!sameSegment(originalMarkets[0],market))add('ACK_UTILTS_ERR_ORIGINAL_MARKET_MISMATCH','ERR får inte byta originalets marknad eller skede.','MKS/501/502')
@@ -136,8 +154,10 @@ export function checkUtiltsErrHeader(
 export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;rawSegments?:readonly string[]|null;rawPayload?:string|null;una?:EdifactServiceStringAdvice;sourceRawPayload?:string|null;technicalOriginal?:TechnicalSyntaxAckEvidence;commonHeaderOriginal?:ProdatCommonHeaderRejectionEvidence}):EdielRulebookIssue[]{
  if(!['CONTRL','APERAK','UTILTS_ERR'].includes(input.policy.family))return []
  const una=input.una??parseUna(null)
- const errPayload = input.policy.family === 'UTILTS_ERR' ? input.rawPayload : undefined
- const wire = tokenizeEdifact(errPayload ?? `${una.raw}${(input.rawSegments??[]).join(una.segmentTerminator)}${una.segmentTerminator}`)
+ const utiltsAck = input.policy.family === 'UTILTS_ERR'
+   || (input.policy.family === 'APERAK' && input.policy.guide.documentName.includes('UTILTS'))
+ const physicalPayload = utiltsAck ? input.rawPayload : undefined
+ const wire = tokenizeEdifact(physicalPayload ?? `${una.raw}${(input.rawSegments??[]).join(una.segmentTerminator)}${una.segmentTerminator}`)
  const issues: EdielRulebookIssue[]=[]
  issues.push(...validateEdifactHeaderGuide({direction:input.policy.direction as 'inbound'|'outbound',rawPayload:input.rawPayload,rawSegments:input.rawSegments,una}))
  const add=(code:string,description:string,fieldPath?:string)=>issues.push({code,severity:'error',blocking:true,title:'Nationell kvittensanvisning',description,fieldPath})
@@ -182,7 +202,7 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
   if(input.sourceRawPayload && source){
    const sourceBgm=source.segments.filter(t=>t.tag==='BGM')
    for(const group of groups){const refs=group.filter(t=>t.tag==='RFF'&&cfg.originalMessageCodes.includes(value(wire,t,1)));if(refs.length!==1||value(wire,refs[0],1)!==value(source,sourceBgm[0],1)||segmentComposite(refs[0],1,wire.una)[1]!==value(source,sourceBgm[0],2))add('ACK_UTILTS_ERR_ORIGINAL_DOCUMENT_MISMATCH','ERR ska kopiera känt ursprungligt dokument-id och dokumenttyp.','RFF/503/504')}
-   for(const field of utiltsErrSourceCopyViolations(input.sourceRawPayload,errPayload ?? `${wire.una.raw}${segments.map(t=>t.raw).join(wire.una.segmentTerminator)}${wire.una.segmentTerminator}`))add('ACK_UTILTS_ERR_ORIGINAL_COPY_MISMATCH',`ERR ska kopiera den egna ursprungstransaktionens tillgängliga fält${field}.`,`UTILTS/${field}`)
+   for(const field of utiltsErrSourceCopyViolations(input.sourceRawPayload,physicalPayload ?? `${wire.una.raw}${segments.map(t=>t.raw).join(wire.una.segmentTerminator)}${wire.una.segmentTerminator}`))add('ACK_UTILTS_ERR_ORIGINAL_COPY_MISMATCH',`ERR ska kopiera den egna ursprungstransaktionens tillgängliga fält${field}.`,`UTILTS/${field}`)
   }
   return issues
  }
@@ -211,7 +231,7 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
   return issues
  }
  const utilts=input.policy.guide.documentName.includes('UTILTS'),constraints=utilts?CANONICAL_ACK_GUIDE_CONSTRAINTS.UTILTS:CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT
- if(utilts&&[2,3].some(index=>segmentComposite(all('UNB')[0],index,wire.una)[2]==='PRODAT'))add('ACK_UTILTS_PRODAT_SUBADDRESS_FORBIDDEN','UTILTS-APERAK får inte använda PRODAT-subadress.','UNB')
+ if(utilts && hasUtiltsSubaddress(wire))add('ACK_UTILTS_PRODAT_SUBADDRESS_FORBIDDEN','UTILTS-APERAK får inte använda subadress.','UNB')
  if(!equal(type,[...constraints.technicalProfile.slice(0,4),input.policy.associationAssignedCode??'']))add('ACK_APERAK_PROFILE_INVALID','APERAK ska följa den redan valda ursprungsfamiljens tekniska profil.','UNH/S009')
  const bgms=all('BGM'),bgm=bgms[0]
  if(bgms.length!==1)add('ACK_APERAK_BGM_CARDINALITY','APERAK ska ha ett BGM.','BGM')

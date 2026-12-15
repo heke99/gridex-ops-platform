@@ -1,4 +1,4 @@
-import { checkUtiltsErrHeader, matchesAckRoute } from '@/lib/ediel/rulebook/ackGuidePolicy'
+import { checkUtiltsErrHeader, hasUtiltsSubaddress, matchesAckRoute } from '@/lib/ediel/rulebook/ackGuidePolicy'
 import { outboundEnvelopeExclusions } from '@/lib/ediel/core/outboundEnvelopeExclusions'
 // lib/ediel/core/ackPreflight.ts
 
@@ -103,7 +103,7 @@ function isUtiltsContext(ackMessage: EdielMessageRow, sourceMessage: EdielMessag
   )
 }
 
-function validateNoProdatSubaddressForUtilts(params: {
+function validateUtiltsAckRoute(params: {
   ackMessage: EdielMessageRow
   sourceMessage: EdielMessageRow
 }): EdielAckPreflightIssue[] {
@@ -111,16 +111,21 @@ function validateNoProdatSubaddressForUtilts(params: {
 
   const rawPayload = payload(params.ackMessage)
   const wire = tokenizeEdifact(rawPayload)
-  if (!wire.segments.some(segment => segment.tag === 'UNB' && [2, 3].some(index => {
-    const party = segmentComposite(segment, index, wire.una)
-    return party[1] === 'ZZ' && party[2] === 'PRODAT'
-  }))) return []
+  if (params.ackMessage.message_family === 'CONTRL') {
+    // Preserve the existing specific PRODAT check for technical receipts.
+    if (!wire.segments.some(segment => segment.tag === 'UNB' && [2, 3].some(index => {
+      const party = segmentComposite(segment, index, wire.una)
+      return party[1] === 'ZZ' && party[2] === 'PRODAT'
+    }))) return []
+  } else if (!hasUtiltsSubaddress(wire) && !hasUtiltsSubaddress(tokenizeEdifact(params.sourceMessage.raw_payload))) {
+    return []
+  }
 
   return [
     issue(
       'error',
       'utilts_prodat_subaddress_blocked',
-      'UTILTS/UTILTS-APERAK/UTILTS-ERR får inte skickas med PRODAT-subadress i UNB.'
+      'Kontrollera subadress i UNB och originalets returväg för UTILTS.'
     ),
   ]
 }
@@ -217,7 +222,7 @@ function validateContrlPreflight(params: {
     issues.push(issue('warning', 'negative_contrl_on_syntax_ok', 'Källmeddelandet ser syntaktiskt OK ut; kontrollera manuellt innan negativ CONTRL skickas.'))
   }
 
-  issues.push(...validateNoProdatSubaddressForUtilts({ ackMessage, sourceMessage }))
+  issues.push(...validateUtiltsAckRoute({ ackMessage, sourceMessage }))
 
   return issues
 }
@@ -299,7 +304,7 @@ function validateAperakPreflight(params: {
     issues.push(issue('error', 'utilts_aperak_doc_missing_svk', 'UTILTS-APERAK DOC måste ha kodlistekvalificerare SVK:260.'))
   }
 
-  issues.push(...validateNoProdatSubaddressForUtilts({ ackMessage, sourceMessage }))
+  issues.push(...validateUtiltsAckRoute({ ackMessage, sourceMessage }))
 
   return issues
 }
@@ -368,7 +373,7 @@ function validateUtiltsErrPreflight(params: {
     }
   }
 
-  issues.push(...validateNoProdatSubaddressForUtilts({ ackMessage, sourceMessage }))
+  issues.push(...validateUtiltsAckRoute({ ackMessage, sourceMessage }))
 
   return issues
 }

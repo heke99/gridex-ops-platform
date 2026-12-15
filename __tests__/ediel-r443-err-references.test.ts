@@ -504,3 +504,45 @@ it('FK-U-F-066-1-10/ERR checks actual ERR bytes even with a stale segment projec
     rawSegments: wire.segments.map(s => s.raw), una: wire.una, sourceRawPayload: source,
   })).toContainEqual(expect.objectContaining({ fieldPath: 'DTM/205', blocking: true }))
 })
+
+it.each([
+  ['10', '205', /DTM\+137[^']+/],
+  ['11', '206', /DTM\+735[^']+/],
+  ['16', '509', /NAD\+DDQ(?=')/],
+] as const)('FK-U-F-066-1-%s/ERR F%s preserves trailing physical spaces', (_key, _field, pattern) => {
+  const { response, check, preflight } = errChecks('DDQ')
+  const altered = response.replace(pattern, segment => segment + ' ')
+  expect(altered).not.toBe(response)
+  expect.soft(check(altered).some(issue => issue.blocking)).toBe(true)
+  expect(preflight(altered).ok).toBe(false)
+})
+
+it.each(['STS+7++E88::999', 'STS+7+41+E88::260', 'STS+7++Z01::260', 'STS+7++E88:SVK:260',
+  'STS+7++E88::260 ', 'STS+7::260++E88::260', 'STS+7++E88::260+X',
+])('FK-U-F-067-1-11/ERR rejects matching invalid reason composites %s', invalid => {
+  const { response, source, check } = errChecks('DGI')
+  expect.soft(check(response.replace(own, invalid), source.replace(own, invalid)))
+    .toContainEqual(expect.objectContaining({ fieldPath: 'UTILTS/223', blocking: true }))
+  expect(() => errChecks('DGI', [invalid])).toThrow(/223/)
+})
+
+it('FK-U-F-067-1-11/ERR preserves Z01 with its own code list', () => {
+  const planning = 'STS+7++Z01:SVK:260'
+  const { response, check } = errChecks('DDQ', [planning])
+  expect(response).toContain(planning)
+  expect(check(response)).toEqual([])
+})
+
+it('FK-U-F-066-1-16/ERR checks the actual role in the physical original', () => {
+  const { response, source, check } = errChecks('DDQ')
+  expect(check(response, source.replace("NAD+DDQ'", "NAD+DDQ '")))
+    .toContainEqual(expect.objectContaining({ fieldPath: 'NAD/509', blocking: true }))
+})
+
+it.each(['12345', '54321'])('ERR blocks a matching non-PRODAT subaddress on %s', party => {
+  const { response, source, check, preflight } = errChecks('DDQ')
+  const insert = (raw: string) => raw.replace(party + ':ZZ', party + ':ZZ:OTHER')
+  const altered = insert(response)
+  expect.soft(check(altered, insert(source))).toContainEqual(expect.objectContaining({ fieldPath: 'UNB', blocking: true }))
+  expect(preflight(altered).issues.some(i => i.message.includes('subadress'))).toBe(true)
+})

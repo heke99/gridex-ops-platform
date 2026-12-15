@@ -40,8 +40,17 @@ function matchesField(segment:EdifactTokenizedSegment,una:EdifactServiceStringAd
 function readableReason(segments: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice) {
  const reasons = segments.filter(segment => segment.tag === 'STS' && segmentComposite(segment, 1, una)[0] === '7')
  if (!reasons.length) return true
- const reason = segmentComposite(reasons[0], 3, una)[0]
- return reasons.length === 1 && Boolean(reason?.trim()) && reason.length <= 3
+ if (reasons.length !== 1) return false
+ // U 83–84. STS+7 carries the source reason, never the reply status
+ // (C555). Validate its physical shape independently of the E01 response.
+ const segment = { ...reasons[0], raw: segmentUntrimmedRaw(reasons[0]) }
+ const category = segmentComposite(segment, 1, una)
+ const reason = segmentComposite(segment, 3, una)
+ return category.slice(1).every(value => !value)
+   && !segmentComposite(segment, 2, una).some(Boolean)
+   && reason.length === 3 && Boolean(reason[0].trim()) && reason[0].length <= 3
+   && reason[1] === (reason[0] === 'Z01' ? 'SVK' : '') && reason[2] === '260'
+   && !segment.elements.slice(4).some(Boolean)
 }
 export function utiltsErrOriginalCopySegments(sourceRawPayload:string,transactionReference:string):string[] {
  const wire=selectedSource(sourceRawPayload,transactionReference)

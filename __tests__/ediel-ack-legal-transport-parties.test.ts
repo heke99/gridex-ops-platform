@@ -69,8 +69,8 @@ describe('physical legal parties and technical transport stay separate across ac
 })
 
 describe('UTILTS APERAK uses original legal actors through direct and envelope consumers', () => {
-  function utiltsRaw(alternate=false) {
-    return EdifactEnvelopeCodec.encode({sender:'90001',receiver:'90002',senderQualifier:'ZZ',receiverQualifier:'ZZ',senderSubAddress:'ORIGINAL:S',receiverSubAddress:'ORIGINAL:R',interchangeReference:'SOURCEI',environment:'test',applicationReference:'23-DDQ-E66-T',acknowledgementRequest:true,
+  function utiltsRaw(alternate=false, addresses=false) {
+    return EdifactEnvelopeCodec.encode({sender:'90001',receiver:'90002',senderQualifier:'ZZ',receiverQualifier:'ZZ',senderSubAddress:addresses?'ORIGINAL:S':null,receiverSubAddress:addresses?'ORIGINAL:R':null,interchangeReference:'SOURCEI',environment:'test',applicationReference:'23-DDQ-E66-T',acknowledgementRequest:true,
       ...(alternate ? {una:{componentDataElementSeparator:'*',dataElementSeparator:';',releaseCharacter:'!',segmentTerminator:'~'}}:{}),
       messages:[{messageReference:'SOURCEM',messageTypeToken:'UTILTS:D:02B:UN:E5SE5A',businessSegments:['BGM+E66::260+SOURCEDOC+9+AB','DTM+137:202609301200:203','NAD+MS+54321:SVK:260','NAD+MR+12345:SVK:260','NAD+DDQ','IDE+24+OWN','QTY+136:1']} ]})
   }
@@ -78,9 +78,22 @@ describe('UTILTS APERAK uses original legal actors through direct and envelope c
     const message={...source(utiltsRaw(alternate)),message_family:'UTILTS',message_code:'E66',application_reference:'23-DDQ-E66-T'} as EdielMessageRow
     const draft=buildAckDraftForSource({sourceMessage:message,ackFamily:'APERAK',outcome:'positive',ackScope:'transaction',relatedTransactionReference:'OWN'})
     const wire=tokenizeEdifact(draft.rawPayload),unb=wire.segments.find(segment=>segment.tag==='UNB')
-    expect(segmentComposite(unb,2,wire.una)).toEqual(['90002','ZZ','ORIGINAL:R']);expect(segmentComposite(unb,3,wire.una)).toEqual(['90001','ZZ','ORIGINAL:S'])
+    expect(segmentComposite(unb,2,wire.una)).toEqual(['90002','ZZ']);expect(segmentComposite(unb,3,wire.una)).toEqual(['90001','ZZ'])
     const parties=wire.segments.filter(segment=>segment.tag==='NAD' && ['MS','MR'].includes(segmentComposite(segment,1,wire.una)[0]))
     expect(parties.map(segment=>segmentComposite(segment,2,wire.una))).toEqual([['12345','SVK','260'],['54321','SVK','260']])
+  })
+  it.each([false,true])('holds a UTILTS reply instead of reusing or silently dropping a conflicting physical route, alternate=%s', alternate => {
+    const sourceMessage = { ...source(utiltsRaw(alternate, true)), message_family: 'UTILTS', message_code: 'E66',
+      application_reference: '23-DDQ-E66-T' } as EdielMessageRow
+    for (const ackFamily of ['APERAK', 'UTILTS_ERR'] as const) {
+      expect(() => buildAckDraftForSource({ sourceMessage, ackFamily, outcome: 'positive',
+        ackScope: 'transaction', relatedTransactionReference: 'OWN' })).toThrow(/subadress/)
+    }
+    const technical = buildAckDraftForSource({ sourceMessage, ackFamily: 'CONTRL', outcome: 'positive' })
+    const wire = tokenizeEdifact(technical.rawPayload)
+    const unb = wire.segments.find(segment => segment.tag === 'UNB')
+    expect(segmentComposite(unb, 2, wire.una)).toEqual(['90002', 'ZZ', 'ORIGINAL:R'])
+    expect(segmentComposite(unb, 3, wire.una)).toEqual(['90001', 'ZZ', 'ORIGINAL:S'])
   })
   it('holds missing/ambiguous own legal receiver even when technical and object actors exist',()=>{
     for(const raw of [utiltsRaw().replace('NAD+MR+12345:SVK:260','NAD+UD+12345:SVK:260'),utiltsRaw().replace('NAD+MR+12345:SVK:260',"NAD+MR+12345:SVK:260'NAD+MR+11111:SVK:260")]) {
