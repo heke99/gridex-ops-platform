@@ -1,3 +1,4 @@
+import { resolveVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/utiltsApplicationReference'
 import {expect, it, vi} from 'vitest'
 import {processActorRole} from '@/lib/ediel/core/marketRole'
 import { assertOutboundActorIdentity } from '@/lib/ediel/core/outboundExecutionContext'
@@ -54,3 +55,31 @@ it.each([
   expect(ports.identity).toHaveBeenLastCalledWith({companyId: 'company', environment: 'test'})
   await expect(assertOutboundActorIdentity({...draft, senderEdielId: 'legal'})).rejects.toThrow('canonical_outbound_sender_identity_mismatch')
 })
+
+// UTILTS-MOTT-311-BPI, U 25.A-5 §3.7. A receive-only reference is not a sending profile.
+it.each(['A01', 'A05', 'A06', 'A08', 'A17', 'A27', 'A40', 'A47', 'A51', 'A52', 'Z05'])(
+  'E15 accepts S05 %s on receipt only from the Stockholm effective date', async suffix => {
+    const applicationReference = '23-DDQ-S05-' + suffix
+    const input = { messageCode: 'S05', applicationReference }
+    const resolve = (mottagenVid?: string) => resolveVerifiedUtiltsApplicationReference({ ...input, mottagenVid })
+    expect(() => resolve('2026-09-30T21:59:59Z')).toThrow('utilts_application_reference_not_allowed')
+    expect(resolve('2026-09-30T22:00:00Z')).toBe(applicationReference)
+    expect(() => resolve()).toThrow('utilts_application_reference_not_allowed')
+    ports.profile.mockClear()
+    ports.identity.mockClear()
+    await expect(assertOutboundActorIdentity({
+      ...input, actorUserId: 'operator', companyId: 'company', environment: 'test', direction: 'outbound',
+      messageStandard: 'edifact', messageFamily: 'UTILTS', senderEdielId: 'agent',
+    })).rejects.toThrow('canonical_outbound_process_role_unresolved:UTILTS:S05')
+    expect(ports.profile).not.toHaveBeenCalled()
+    expect(ports.identity).not.toHaveBeenCalled()
+  },
+)
+
+it.each(['23-DDQ-S05-Z12', '23-DGI-S05-A01', '23-DDQ-S05-A01-X'])(
+  'E15 rejects unlisted S05 reference %s even in the receiving period', applicationReference => {
+    expect(() => resolveVerifiedUtiltsApplicationReference({
+      messageCode: 'S05', applicationReference, mottagenVid: '2026-10-21T12:00:00Z',
+    })).toThrow('utilts_application_reference_not_allowed')
+  },
+)
