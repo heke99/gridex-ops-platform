@@ -16,6 +16,7 @@ import {
   WEBSITE_INTEGRATION_OPENAPI_URL,
 } from '@/lib/integrations/websiteIntegrationContract'
 import { partnerPublicOpenApi } from '@/lib/partner-api/businessOpenApi'
+import { partnerOperationScopeLabel } from '@/lib/partner-api/operationScopes'
 
 const firstIntegrationContextCall = `export GRIDEX_API_BASE_URL=https://<your-test-environment>
 export GRIDEX_API_KEY=<server-side API key>
@@ -92,7 +93,7 @@ function partnerRows(): Array<readonly [string, string, string, string]> {
       const operation = item[method]
       if (!operation || typeof operation !== 'object' || Array.isArray(operation)) continue
       const summary = String((operation as Record<string, unknown>).summary ?? '')
-      rows.push([method.toUpperCase(), path, 'Bearer API key', summary])
+      rows.push([method.toUpperCase(), path, partnerOperationScopeLabel(`${method.toUpperCase()} ${path}`), summary])
     }
   }
   return rows
@@ -251,7 +252,9 @@ export default function CustomerPortalApiDocumentationPage() {
               customer portal data and signed webhooks. Your integration stays focused on the customer experience.
             </p>
             <p className="max-w-4xl text-base leading-7 text-slate-700">
-              You do not need to match the latest documentation revision exactly to use a supported API version. Documentation updates do not change the business response schema or require an integration upgrade. Earlier supported V1 response profiles remain available; see the compatibility policy and migration guide. Independent Staff onboarding uses its own schema, {STAFF_ONBOARDING_CONTRACT_VERSION}.
+              You do not need to match the latest documentation revision exactly to use a supported API version. Documentation updates do not change the business response schema or require an integration upgrade. Earlier supported V1 response profiles remain available; see the{' '}
+              <a className="underline" href="/api/v1/openapi/legacy-compatibility.json">compatibility status</a> and the{' '}
+              <a className="underline" href="/api/v1/openapi/release-manifest.json">release manifest</a>. Independent Staff onboarding uses its own schema, {STAFF_ONBOARDING_CONTRACT_VERSION}.
             </p>
             <p className="max-w-4xl text-base leading-7 text-slate-700">
               The API is available for integration development. Production use requires the deployed API and database prerequisites plus an active API credential for your organization, the required scopes and customer identity linking. Verify authenticated reads, writes, audit attribution and safe retries for the intended organization before go-live. A published specification or passing source checks do not by themselves qualify that organization&apos;s live business flow.
@@ -454,7 +457,7 @@ export default function CustomerPortalApiDocumentationPage() {
               </div>
               <p>
                 Full schemas, limits and error responses: <a className="underline" href="/api/v1/openapi/poa-archive-v1.json">current POA archive OpenAPI</a>
-                {' '}or <a className="underline" href="/api/v1/openapi/2026-10-19.1/poa-archive-v1.json">pinned release 2026-10-19.1</a>.
+                {' '}or <a className="underline" href={`/api/v1/openapi/${API_DOCUMENTATION_VERSION}/poa-archive-v1.json`}>pinned release {API_DOCUMENTATION_VERSION}</a>.
                 Existing Website and Customer Portal contract releases are unchanged.
               </p>
             </div>

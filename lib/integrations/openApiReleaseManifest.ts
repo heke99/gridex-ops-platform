@@ -17,8 +17,9 @@ import {
 } from '@/lib/integrations/websiteIntegrationContract'
 import { serializeOpenApiDocument } from '@/lib/integrations/openApiResponse'
 
-// Deterministic release preparation instant; publication is verified separately after deployment.
-export const OPENAPI_RELEASED_AT = '2026-12-01T17:00:00.000Z' as const
+// Deterministic release preparation instant (the 2026-12-10.1 release commit, d099d7f1);
+// publication is verified separately after deployment.
+export const OPENAPI_RELEASED_AT = '2026-12-10T14:36:03.000Z' as const
 
 function sha256(document: unknown): string {
   return createHash('sha256')

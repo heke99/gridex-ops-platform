@@ -40,7 +40,7 @@ import { findActiveAuthorization } from '@/lib/ediel/inboundRequestAutomation'
 import { validateCandidate } from '@/lib/ediel/prodatContext'
 import { evaluateCustomerOpsMasterReadiness } from '@/lib/opsMaster/readiness'
 import { verifyAuthorizationScopeCoverage } from '@/lib/legal/authorizationChain'
-import { handleCanonicalPartnerApi } from '@/lib/partner-api/canonical'
+import { handleSimplePartnerApi } from '@/lib/partner-api/simple'
 
 const COMPANY = '11111111-1111-4111-8111-111111111111'
 const OTHER_COMPANY = '99999999-9999-4999-8999-999999999999'
@@ -212,7 +212,7 @@ describe('användningsvägar nekar från samma ögonblick', () => {
   })
 })
 
-describe('läsväg: partner-API (canonical) visar expired från gränsen', () => {
+describe('läsväg: partner-API (simple) visar expired från gränsen', () => {
   beforeEach(() => vi.useFakeTimers())
 
   it.each(moments(CASES[2].boundary))('GET powerofattorney %s gränsen', async (_name, now, expired) => {
@@ -221,11 +221,12 @@ describe('läsväg: partner-API (canonical) visar expired från gränsen', () =>
     db.rows.customer_sites = [{ id: SITE, customer_id: CUSTOMER, facility_reference: 'S-1' }]
     db.rows.powers_of_attorney = [{ ...signedPoa(CASES[2].validTo), power_of_attorney_reference: 'poa_1' }]
     const request = new NextRequest('http://gridex.test/api/partner/v1/customer/C-1/site/S-1/powerofattorney')
-    const response = await handleCanonicalPartnerApi(request, 'GET', ['customer', 'C-1', 'site', 'S-1', 'powerofattorney'])
+    const response = await handleSimplePartnerApi(request, 'GET', ['customer', 'C-1', 'site', 'S-1', 'powerofattorney'])
     expect(response?.status).toBe(200)
-    const body = await response!.json() as { data: { status: string; valid_to: string } }
-    expect(body.data.status).toBe(expired ? 'expired' : 'signed')
-    expect(body.data.valid_to).toBe(CASES[2].validTo)
+    // The public simple handler answers this path; its body is the flat contract shape.
+    const body = await response!.json() as { status: string; valid_to: string }
+    expect(body.status).toBe(expired ? 'expired' : 'signed')
+    expect(body.valid_to).toBe(CASES[2].validTo)
   })
 
   it('återkallad fullmakt visas som revoked även efter gränsen', async () => {
@@ -233,7 +234,7 @@ describe('läsväg: partner-API (canonical) visar expired från gränsen', () =>
     db.rows.customers = [{ id: CUSTOMER, customer_reference: 'C-1', customer_number: '1' }]
     db.rows.customer_sites = [{ id: SITE, customer_id: CUSTOMER, facility_reference: 'S-1' }]
     db.rows.powers_of_attorney = [{ ...signedPoa('2026-12-31', { status: 'revoked', revoked_at: '2026-11-01T10:00:00Z' }), power_of_attorney_reference: 'poa_1' }]
-    const response = await handleCanonicalPartnerApi(new NextRequest('http://gridex.test/x'), 'GET', ['customer', 'C-1', 'site', 'S-1', 'powerofattorney'])
-    expect(((await response!.json()) as { data: { status: string } }).data.status).toBe('revoked')
+    const response = await handleSimplePartnerApi(new NextRequest('http://gridex.test/x'), 'GET', ['customer', 'C-1', 'site', 'S-1', 'powerofattorney'])
+    expect(((await response!.json()) as { status: string }).status).toBe('revoked')
   })
 })
