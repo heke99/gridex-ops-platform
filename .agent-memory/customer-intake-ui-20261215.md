@@ -128,3 +128,12 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - PR-delning byggd lokalt i scratchpad/split: -0-dokument, -1-registrering, -2-tillganglighet, -3-roller, -5-revisionslogg (kedja), -4-avstangning (fristående). Sammanlagt träd = vår gren. Verifiering pågår.
 - Agenter igång: genomgång API/åtgärder, rensningsinventering, UI-genomgång (bara läsning, rapporter i scratchpad), rollkontraktstester (egen worktree, bara nya filer).
 - API-omkörningar: #1470 grön; #1468/#1469 väntar på shard (3).
+
+### Del 13b – Våg 0 framlagd och första rättningen (2026-12-16)
+- PR #1500 (dokument), #1501 → #1502 → #1503 → #1505 (utkast, väntar på DB176/#1499), #1504 (avstängning) och #1507 (rollkontrakt, på #1503). Sammanslagna delar = vår gren, kontrollerat med tom diff.
+- Lokala kontroller per del: tsc 0, lint utan nya varningar (18 finns på main), RBAC 24/24, tester gröna.
+- #1506 rättar F004 (H31): spotprisets import och låsning kräver Gridex.
+- Genomgångar klara: `genomgang-api-och-atgarder.md` (F004–F014), `genomgang-utseende-och-struktur.md` (F015–F019, U01–U63), `genomgang-rensning.md` (F026–F027, N001–N006), rollkontraktet (F020–F025).
+- Två oberoende granskare (läsande) arbetar med #1501–#1505.
+- API: #1468 grön och ren, väntar på granskning. #1469 kör om sista jobbet.
+- Nästa: granskningssvar → rätta; granska #1506/#1507; F005 (H32) läggs ovanpå #1503 eftersom den rör samma filer; H37 länkkontrollen efter #1507.

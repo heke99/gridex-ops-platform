@@ -42,7 +42,24 @@ Hör till `huvudplan.md` del M. Här förs varje nytt fel in som hittas under r�
 
 Fullständiga rapporter: `genomgang-api-och-atgarder.md` (F004–F014) och `genomgang-utseende-och-struktur.md` (U01–U63, F015–F019).
 
+| F020 | 2026-12-16, H200–H203 rollkontrakt | Länkkontrollen | Hög | Bekräftat med test | `lib/admin/hrefAccess.ts` (`canOpenAdminHref`) släpper igenom okända sökvägar: 76 av 93 menysidor öppnas för alla roller i länkkontrollen | Alla bolagsroller ser länkar till sidor som sedan nekar dem. Servern nekar fortfarande | H37: okänd sökväg nekas, sidregistret blir källan. Rollkontraktet (#1507) visar varje rad |
+| F021 | 2026-12-16, rollkontrakt | Länkkontrollen | Medel | Bekräftat med test | En `#` efter sökvägen ändrar svaret för 13 sidor. `/admin/outbound/unresolved#x` bedöms som `/admin/outbound` | Teknisk integration med flera | H37 |
+| F022 | 2026-12-16, rollkontrakt | Kundregistrering | Medel | Bekräftat med test | Menyn kräver skrivrätt för kunder, sidan släpper in den som kan läsa grunddata och använder inte sin sidnyckel | Kundtjänst, partneransvarig och efterlevnad når sidan men ser den inte i menyn | H38 |
+| F023 | 2026-12-16, rollkontrakt och rensning | Meny | Låg | Bekräftat med test | Larm för transportundantag, certifikatförtroende och certifikat/CRL kräver `communication.write`, som ingen bolagsroll har | Ingen bolagsroll ser dem | B14 / H54 (driften får rätten) |
+| F024 | 2026-12-16, rollkontrakt | Elmarknadssidor och webhooklogg | Hög | Planerat | Nio menyval är dolda för bolag men sidorna öppnas med direktlänk | Bolagsroller | H28 (B4, B18). Gul zon |
+| F025 | 2026-12-16, rollkontrakt | Sidregistret | Medel | Bekräftat med test | 21 menyval bara för Gridex vilar på sidnycklar som skulle släppa in bolagsroller. Döljs bara av menyflaggan | Bolagsroller via direktlänk | H39: sidnycklarna kräver Gridex |
+| F026 | 2026-12-16, rensning | Rättigheter utan roll | Medel | Bekräftat | `communication.write`, `billing_underlay.write`, `ediel_testing.write`, `billing_adjustment.full_credit_decide`, `contracts.create` och `operations.write` krävs i koden men ingen standardroll har dem. `whitelabel.read/write` saknas i katalogen | Funktioner som ingen bolagsroll kan använda | Del E, beslut per rättighet i rollkontraktet |
+| F027 | 2026-12-16, rensning | Dubbletter | Låg | Bekräftat | `uploadCustomerAuthorizationDocumentAction` finns i två filer, `formValue` i 12, tre nästan likadana white-label-sidor, två byte-identiska omdirigeringssidor | – | Del N |
+
+Rapport för rensningen: `genomgang-rensning.md`. Rollkontraktet: PR #1507.
+
 ## Kandidater för borttagning (del N)
 
 | Id | Vad | Bevis för att det är oanvänt (kod / länkar / loggar 90 dagar / alla miljöer) | Status | Punkt |
 |---|---|---|---|---|
+| N001 | Fyra filer som inget importerar: `switch-actions.ts`, `email-template-actions.ts`, `tenant-platform-actions.ts`, `CustomerCardLegacyTabRedirect.tsx` | Ingen import. Bundna av hashlistor eller textkontroller i skript | Misstänkt. Rör ej förrän ägaren av hashlistorna godkänner | H180 |
+| N002 | 58 exporter som är helt död kod (575 rader), 478 som bara behöver tappa `export` | Egen importgraf | Misstänkt | H180 |
+| N003 | `/admin/customers/tenant-test`, gammal verifieringssida | Ingen länk, inget i menyn | Misstänkt | H181 |
+| N004 | Fem sidor som bara omdirigerar, ersätts med omdirigering i `next.config.ts`. Två länkar pekas om direkt | Läst i koden | Misstänkt | H183 |
+| N005 | Tio sidnycklar (`AdminPageKey`) som aldrig används | Grep | Misstänkt | H185 |
+| N006 | `/admin/platform/metering-period-attribution` saknas i plattformsmenyn (ska läggas till, inte tas bort) | Ingen länk | Bekräftat | H181 |
