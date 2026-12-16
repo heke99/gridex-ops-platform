@@ -9,7 +9,8 @@ import ts from 'typescript'
 import { invoiceReviewActivePath } from '@/lib/billing/invoiceReviewData'
 import { InvoiceProviderConfigError } from '@/lib/billing/providers/registry'
 import { beforeEach, expect, it } from 'vitest'
-import { canOpenCustomerDetail, getAdminPageRequirement, hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
+import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
+import * as accessModelModule from '@/lib/admin/accessModel'
 
 type Row = Record<string, unknown>
 type Requirement = string[] | PermissionRequirement
@@ -74,7 +75,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '../policy') return load('app/admin/webhooks/policy.ts')
     if (name === '@/lib/admin/actionPresentation') return load('lib/admin/actionPresentation.ts')
     if (name === '@/lib/tenant/lifecycle') return load('lib/tenant/lifecycle.ts')
-    if (name === '@/lib/admin/accessModel') return { canOpenCustomerDetail, hasPermissionRequirement, getAdminPageRequirement }
+    if (name === '@/lib/admin/accessModel') return { ...accessModelModule }
     if (name === '@/lib/admin/guards') return { requireAdminActionAccess: guard, requireCompanyScopedActionAccess: scopedGuard, requireAdminPageKeyAccess: async () => context(), requireAdminPageAccess: async () => context(), isPlatformAdminContext: isPlatform }
     if (name === '@/lib/auth/requirePermissionServer') return { requirePermissionServer: async () => context() }
     if (name === '@/lib/tenant/adminScope') return scopes
@@ -190,6 +191,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/cis/partnerExportHandling') return load('lib/cis/partnerExportHandling.ts')
     if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
     if (name === '@/lib/admin/hrefAccess') return load('lib/admin/hrefAccess.ts')
+    if (name === '@/lib/admin/adminPathAccess') return load('lib/admin/adminPathAccess.ts')
     if (name.endsWith('/actions') || name.endsWith('/control-actions') || name === './actions' || name === '../actions') return actions
     throw new Error(`Unexpected page dependency ${name}`)
   }
