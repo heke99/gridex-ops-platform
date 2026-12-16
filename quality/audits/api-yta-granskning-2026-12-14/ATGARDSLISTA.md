@@ -105,11 +105,12 @@ PR:erna är staplade och mergas i ordningen #1468 → #1469 → #1470 → #1471.
       `app/admin/companies/[id]/TenantPlatformControls.tsx`.
     - När en modul är avstängd för företaget: grå ut den eller visa "avstängd för företaget",
       eftersom nyckeln ändå skulle få `403`.
-12. **Förval av moduler när ett företag skapas.**
-    - Webbplats, Mina sidor och Händelser är på. Övriga moduler är av.
-    - I dag betyder "ingen rad" att modulen är på. Bestäm om nya företag ska få rader med
-      `enabled=false` för tillvalsmodulerna.
-    - **Produktbeslut krävs.** Det ändrar beteendet för nya tenanter.
+12. **Förval av moduler när ett företag skapas.** **Beslut A (2026-12-16):** nya företag får
+    `website`, `customer_portal` och `events` påslagna. `customer_support`, `staff`, `partner` och
+    `diagnostics` är avstängda tills företaget ber om dem. Befintliga företag påverkas inte.
+    - Genomförande: när ett företag skapas skrivs rader med `enabled=false` för de fyra
+      tillvalsmodulerna. Ingen rad betyder fortfarande att modulen är på, så befintliga företag
+      ändras inte.
 13. **Visa modulstatus på företagsöversikten.** Ett märke per modul (på/av) på
     `app/admin/companies/[id]`, så att support ser varför en tenant får `api_module_disabled`.
 14. **Felsidan för `api_module_disabled` i utvecklarportalen.**
@@ -123,8 +124,8 @@ PR:erna är staplade och mergas i ordningen #1468 → #1469 → #1470 → #1471.
 
 ## 4. Utvecklarportal och OpenAPI (UI)
 
-16. **Ett språk i utvecklarportalen.** I dag blandas svenska och engelska. **Produktbeslut krävs**
-    om vilket språk som gäller. Filer: `app/developers/**` och `components/developers/**`.
+16. **Ett språk i utvecklarportalen.** **Beslut A (2026-12-16):** svenska, utom tekniska namn som
+    skrivs i kod. Filer: `app/developers/**` och `components/developers/**`.
 17. **En sida per modul.** Varje modul i `lib/integrations/apiModules.ts` får en egen sida med
     routes, scopes, förval eller tillval, och felkoder.
 18. **Länka alla specar från utvecklarportalen.** Det gäller POA-arkiv, staff-onboarding,
@@ -158,9 +159,12 @@ PR:erna är staplade och mergas i ordningen #1468 → #1469 → #1470 → #1471.
     - Ta också bort deras poster i `lib/integrations/legacyApiCompatibility.json`.
 25. **Gravstenen `app/api/public/energy-area` (svarar 410).** Den refereras av Ediel-bevis och
     regressionsskript. Ta bort den bara i samordning med Ediel-ägaren.
-26. **Kundnotiser.** `customer_notifications` saknar producent och har 0 rader. **Produktbeslut
-    krävs:** ta bort, eller bygg en producent i OPS. Om ni bygger en producent behöver Mina sidor
-    ett UI för notiser.
+26. **Kundnotiser.** **Beslut A (2026-12-16): ta bort.**
+    - Gäller notislistan via API:t: `/api/v1/customer/notifications`, `/notifications/read` och
+      notisdelen i `portal-bundle`. Vägarna tas bort efter sunset (punkt 24).
+    - Tabellen `customer_notifications` tas bort i databaskön.
+    - Berörs inte: e-post- och lagkravsnotiser i `lib/customer-notifications/**`, bland annat
+      information vid anvisat avtal. De ska finnas kvar.
 
 ## 6. Intern förenkling
 
@@ -182,8 +186,9 @@ PR:erna är staplade och mergas i ordningen #1468 → #1469 → #1470 → #1471.
       `website/quote` dit.
 30. **En helper för replay-skydd (jti)** för kund- och staff-tabellerna. Staff-tabellen skrivs från
     4 ställen.
-31. **Städmigration av DB-objekt som ingen kod använder.** **[DB-producent]** Kräver ägarens
-    bekräftelse, eftersom tabellerna innehåller data.
+31. **Städmigration av DB-objekt som ingen kod använder.** **[DB-producent]** **Beslut A
+    (2026-12-16):** objekten får tas bort, men först efter kontroll i alla miljöer (punkt 36), och
+    datan sparas undan först. Punkten ligger sist i databaskön.
     - Tabeller: `integration_api_permission_groups` och `integration_api_client_profiles`.
     - Vyer: `gridex_api_client_permission_summary_v` och `integration_legacy_api_key_sunset_v`.
     - Funktioner: `gridex_consume_api_rate_limit`, `authenticate_provisioning_smoke_request_v1`,
@@ -209,12 +214,39 @@ PR:erna är staplade och mergas i ordningen #1468 → #1469 → #1470 → #1471.
 37. Antalet konfigurerade Staff-klienter i dag (det dokumenterade läget 2026-10-14 var 0).
 38. Ediel-routes och interna OPS-routes är bara inventerade, inte granskade.
 
+## Ägarbeslut och samordning (2026-12-16)
+
+Besluten nedan kom via UI- och rollsessionen (`session_01UHTg8MSscuPNfKUsM4rnB5`). Inget arbete
+startas förrän ägaren säger start.
+
+- Punkt 12, 16, 26 och 31: beslut A, se respektive punkt.
+- Nycklar med partner-scopes och påslag av partnermodulen stannar hos plattformsadmin. Inget byggs
+  för rollerna `partner_manager` eller `partner_api_user`.
+- **Databaskö** hos DB-producenten, efter Codex DB176 (`20261216000709`–`722`), en migration i
+  taget och med tidsnummer efter den senaste i main:
+  1. punkt 5 (RLS på `company_capabilities`)
+  2. UI-spårets revisionslogg (`20261216500000`)
+  3. UI-spårets rollrättigheter
+  4. punkt 15, 28, 29 och 31
+- Kontrollsummelistorna (`scripts/migration-history-manifest*.additions.json`) får nya rader först
+  efter DB176.
+- **Röd zon för både API- och UI-spåret:** Ediel-listan i avsnitt 0, plus:
+  - `lib/inbound-mail/**` och `lib/time/**`
+  - `lib/customer-legal/obligations.ts`
+  - `lib/billing/invoiceApprovedDispatch.ts` och `lib/billing/underlayIntervals.ts`
+  - `app/admin/companies/actions.ts`
+  - `__tests__/helpers/**`
+  - `vercel.json`
+  - databasbilden
+- UI-spårets gemensamma plan finns i `quality/customer-intake-ui-20261215/plan-ui-och-api.md` på
+  grenen `claude/happy-albattani-uq13mu`.
+
 ## Föreslagen ordning
 
 1. Punkt 1–4 (merge och backfill).
 2. Punkt 7, 8, 10, 11, 13, 14, 17, 18 och 19. Dessa är bara kod eller UI och kräver ingen
    migration eller release.
-3. Produktbeslut för punkt 12, 16 och 26.
+3. Punkt 12, 16 och 26 enligt ägarens beslut A (2026-12-16).
 4. Punkt 5, 15, 28, 29 och 31 tillsammans med DB-producenten.
 5. Punkt 20–22 tillsammans med release-producenten, och punkt 25 och 33 med Ediel-ägaren.
 6. Punkt 23–24 och 32 efter 2027-03-31.
