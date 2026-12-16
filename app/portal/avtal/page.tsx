@@ -57,6 +57,9 @@ async function withdrawalNotice(
   if (outcome === "fel") {
     return { tone: "error", message: "Vi kunde inte registrera din begäran om att ångra avtalet. Försök igen eller kontakta kundtjänst." };
   }
+  if (outcome === "finns") {
+    return { tone: "warning", message: "Det finns redan en begäran om att ångra avtalet. Kontakta kundtjänst om du har frågor." };
+  }
   if ((outcome !== "mottagen" && outcome !== "sen") || typeof receipt !== "string") return null;
   let stored: Awaited<ReturnType<typeof readPortalWithdrawalReceipt>> = null;
   try {

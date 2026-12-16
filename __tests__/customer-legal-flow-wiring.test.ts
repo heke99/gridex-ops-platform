@@ -190,6 +190,16 @@ describe('ångerfunktionen i kundportalen', () => {
     expect(rows).toEqual([{ created_by: portalOwner }])
   })
 
+  it('registrerar ingen ny ånger när personalen redan har en öppen ånger för avtalet', async () => {
+    const staffOpen = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, withdrawal_deadline_at)
+      VALUES ($1,$2,'2027-05-14T21:59:59Z') RETURNING id`, [A, biz])).rows[0].id
+    await recordCustomerLegalEvent({ companyId: A, kind: 'withdrawal_request', customerId: biz, contractId: staffOpen, occurredOn: '2027-05-02', details: { channel: 'phone' }, actorUserId: actor })
+    await expect(submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: staffOpen, actorUserId: portalOwner, now: new Date('2027-05-03T10:00:00Z') }))
+      .rejects.toThrow('portal_withdrawal_already_registered')
+    const rows = (await db().query(`SELECT 1 FROM customer_legal_records WHERE kind = 'withdrawal_request' AND contract_id = $1`, [staffOpen])).rows
+    expect(rows).toHaveLength(1)
+  })
+
   it('kräver en inloggad användare som aktör', async () => {
     const pending = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, withdrawal_deadline_at)
       VALUES ($1,$2,'2027-04-14T21:59:59Z') RETURNING id`, [A, biz])).rows[0].id

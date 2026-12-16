@@ -37,12 +37,17 @@ describe('submitPortalWithdrawalAction', () => {
 
   it('sends a signed-out visitor to the login page without registering anything', async () => {
     io.user = null
-    await expect(submitPortalWithdrawalAction(form())).rejects.toThrow('REDIRECT:/login')
+    await expect(submitPortalWithdrawalAction(form())).rejects.toThrow('REDIRECT:/login?next=%2Fportal%2Favtal')
     expect(io.submit).not.toHaveBeenCalled()
   })
 
   it('shows the error notice when the contract is not one the account owns', async () => {
     io.submit.mockRejectedValue(new Error('portal_withdrawal_contract_not_found'))
     await expect(submitPortalWithdrawalAction(form())).rejects.toThrow('REDIRECT:/portal/avtal?anger=fel')
+  })
+
+  it('tells the customer a withdrawal already exists instead of showing an error', async () => {
+    io.submit.mockRejectedValue(new Error('portal_withdrawal_already_registered'))
+    await expect(submitPortalWithdrawalAction(form())).rejects.toThrow('REDIRECT:/portal/avtal?anger=finns')
   })
 })

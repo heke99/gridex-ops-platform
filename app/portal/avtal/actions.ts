@@ -13,7 +13,7 @@ export async function submitPortalWithdrawalAction(formData: FormData): Promise<
   let target: string
   const client = await createSupabaseServerClient()
   const { data: { user }, error: userError } = await client.auth.getUser()
-  if (!user || userError) redirect('/login')
+  if (!user || userError) redirect('/login?next=%2Fportal%2Favtal')
   try {
     const context = await getCustomerPortalContext()
     // Withdrawing is a legal act for the customer: only an active owner
@@ -22,8 +22,10 @@ export async function submitPortalWithdrawalAction(formData: FormData): Promise<
       companyId: context.companyId, customerIds: context.requestResponseCustomerIds ?? [], contractId, actorUserId: user.id,
     })
     target = `/portal/avtal?anger=${receipt.withinDeadline ? 'mottagen' : 'sen'}&kvitto=${encodeURIComponent(receipt.reference)}`
-  } catch {
-    target = '/portal/avtal?anger=fel'
+  } catch (error) {
+    target = error instanceof Error && error.message === 'portal_withdrawal_already_registered'
+      ? '/portal/avtal?anger=finns'
+      : '/portal/avtal?anger=fel'
   }
   redirect(target)
 }
