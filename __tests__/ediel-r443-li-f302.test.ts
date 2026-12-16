@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 import { validateProdatPermissionMessage } from '@/lib/ediel/testing/prodatPermissionEngine'
 import { selectedProdatAckFromPayload } from '@/lib/ediel/prodat/prodatIncomingSelectedAck'
@@ -82,4 +84,51 @@ it('R14 separates LIN groups and records only indices from the affected group', 
   const indices = tokenizeEdifact(wire).segments.filter(t => t.raw.startsWith('RFF+LI:')).slice(1).map(t => t.index)
   expect(reasons(wire)).toEqual([expect.objectContaining({ reason: 'Repeated LI at segment indices ' + indices.join(',') })])
   expect(reasons(prefix + "UNT+7+1'UNH+2+UTILTS:D:96A:UN'LIN+1'RFF+LI:X'RFF+LI:Y'")).toEqual([])
+})
+
+// Exercise the action with prior history and TGT lookup isolated, using the real registry.
+function backend() {
+  const path = 'app/admin/ediel/actions.part-3.ts'
+  const file = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true)
+  const fn = file.statements.find(s => ts.isFunctionDeclaration(s) && s.name?.text === 'resolveBackendAperakDecision')!
+  const js = ts.transpileModule(fn.getText(file).replace(/^export /, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const deps = {
+    validateProdatPermissionMessage, resolveAndStoreProdatAperakErrors,
+    assertIncomingProdatEnergyProductReview: vi.fn(),
+    resolveTgtTestDataForAckAction: async () => ({ testData, selectedRow: null }),
+    resolveProdatPermissionContextForAck: async () => ({}),
+    assertPriorPermissionContext: vi.fn(), createEdielMessageEvent: vi.fn(),
+  }
+  const run = new Function(...Object.keys(deps), js + ';return resolveBackendAperakDecision')(...Object.values(deps))
+  return { run, deps }
+}
+
+it('R16 applies the real 8.2.1 diagnostic after the prior permission check', async () => {
+  const { run, deps } = backend()
+  const result = await run({ sourceMessage: z14(invalid), roleCode: 'esco', actorUserId: 'staff' })
+  expect(deps.assertPriorPermissionContext).toHaveBeenCalledOnce()
+  expect(result).toMatchObject({ outcome: 'negative', backendIssueCount: 1,
+    applicationErrors: [{ ercCode: '42', fieldCode: '302' }] })
+})
+
+it('R16 cannot force a negative response with a valid date and a scenario label', async () => {
+  const { run, deps } = backend()
+  await expect(run({ sourceMessage: z14("DTM+90:202610010000:203'"), roleCode: 'esco' }))
+    .rejects.toThrow(/REVIEW_REQUIRED/)
+  expect(deps.createEdielMessageEvent).not.toHaveBeenCalled()
+})
+
+it('R16 does not use a test scenario to reject production traffic', async () => {
+  const { run } = backend()
+  const sourceMessage = { ...z14("DTM+90:202610010000:203'"), environment: 'production' }
+  await expect(run({ sourceMessage, roleCode: 'esco' })).resolves.toMatchObject({ outcome: 'positive' })
+})
+
+it('R16 cannot bypass missing permission history or store a premature response', async () => {
+  const { run, deps } = backend()
+  writes.length = 0
+  deps.assertPriorPermissionContext.mockImplementation(() => { throw new Error('history unavailable') })
+  await expect(run({ sourceMessage: z14(invalid), roleCode: 'esco' })).rejects.toThrow('history unavailable')
+  expect(deps.createEdielMessageEvent).not.toHaveBeenCalled()
+  expect(writes).toEqual([])
 })

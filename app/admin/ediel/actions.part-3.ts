@@ -503,9 +503,17 @@ export async function resolveBackendAperakDecision(params: {
   }
 
   if (permissionDecision.handled) {
-    if (permissionFields.selectedFieldAssessment?.applicationErrors.length) {
+    // TGT 8.2.1 requires wire evidence even when the ordinary permission fields pass.
+    const checkReportStart = params.sourceMessage.environment === "test" &&
+      params.sourceMessage.direction === "inbound" && params.sourceMessage.message_code === "Z14" &&
+      params.roleCode === "esco" && (params.testSuite ?? "PRODAT") === "PRODAT" &&
+      tgtResolution.testData?.suite === "PRODAT" && tgtResolution.testData.roleCode === "esco" &&
+      permissionDecision.selectedTgtCaseCode === "8.2.1";
+    let backendIssueCount = permissionDecision.issues.length;
+    if (checkReportStart || permissionFields.selectedFieldAssessment?.applicationErrors.length) {
       const selectedResolution = await resolveAndStoreProdatAperakErrors({message:params.sourceMessage,testData:tgtResolution.testData});
-      if (selectedResolution.unmappedIssues.length) throw new Error("PRODAT_SELECTED_ACK_REVIEW_REQUIRED");
+      if (selectedResolution.unmappedIssues.length || (checkReportStart && !selectedResolution.errors.length)) throw new Error("PRODAT_SELECTED_ACK_REVIEW_REQUIRED");
+      if (checkReportStart) backendIssueCount = selectedResolution.issueCount;
       permissionDecision.applicationErrors=selectedResolution.errors;
       permissionDecision.matchedRuleKeys=selectedResolution.matchedRuleKeys;
       permissionDecision.outcome="negative";
@@ -540,7 +548,7 @@ export async function resolveBackendAperakDecision(params: {
           ? permissionDecision.applicationErrors
           : null,
       backendRuleKeys: permissionDecision.matchedRuleKeys,
-      backendIssueCount: permissionDecision.issues.length,
+      backendIssueCount,
       backendUnmappedRuleKeys: [],
       selectedTgtCaseCode:
         permissionDecision.selectedTgtCaseCode ??
