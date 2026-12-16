@@ -1,3 +1,4 @@
+import { s07ReceiptReview } from '@/lib/ediel/utilts/s07ReceiptReview'
 import { s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
@@ -192,6 +193,10 @@ async function processExplicitNonBillingOutcome(params: {
   const failed = runtime.validation.classification === 'syntax_rejected'
   const bilateralReview = policy.code === 'S07' && !failed && (runtime.validation.ok || structuralQualification.hasInternalReview)
   const internalReviewRequired = structuralQualification.hasInternalReview || bilateralReview
+  const s07Review = bilateralReview ? s07ReceiptReview({
+    rawPayload: params.message.raw_payload, at: utiltsRegelTidpunkt(params.message),
+    selectedGuideRevision: policy.guide.guideRevision,
+  }) : undefined
   const updated = await updateEdielMessageStatus({
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
@@ -209,6 +214,7 @@ async function processExplicitNonBillingOutcome(params: {
       utiltsRuntime: {
         validation: runtime.validation,
         ...(bilateralReview ? { internalReviewRequired: true, manualReviewReason: 'AV09' } : {}),
+        ...(s07Review ? { s07Review } : {}),
         ...(s02Review ? { s02Review: compared.length ? { ...s02Review, matchedAgreementIndices: compared } : s02Review } : {}),
         ackPlan,
         createdAckMessageIds: ackIds,

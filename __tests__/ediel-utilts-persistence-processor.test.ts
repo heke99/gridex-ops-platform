@@ -175,6 +175,7 @@ it('AV09 directs an S07 metering call to manual review without matching a permis
   expect(io.update.mock.calls.at(-1)?.[0].validationReport).toMatchObject({
     utiltsRuntime: {
       internalReviewRequired: true, manualReviewReason: 'AV09',
+      s07Review: { transactions: [{ readingCount: 0, energyCount: 1, readingDates: [] }] },
     },
     utiltsSideEffectPolicy: { meteringValueIngestAllowed: false, billingConsumptionAllowed: false },
   })
