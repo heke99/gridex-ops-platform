@@ -538,13 +538,13 @@ function singleCurrentMessage(
   const type = segmentComposite(unh[0], 2, wire.una)
   const date = stockholmDatum(input.at)
   const guides = date >= UTILTS_25_A_5_SOURCE.effectiveFrom
-    ? resolveEdielGuideAcceptance({ family: 'UTILTS', referenceDate: date, associationAssignedCode: 'E5SE5A' })
+    ? resolveEdielGuideAcceptance({ family: 'UTILTS', referenceDate: date })
     : null
   const revision = input.selectedGuideRevision ?? (guides?.previousGuideGraceActive ? null : guides?.current.guideRevision)
   return Boolean(unh.length === 1 && unt.length === 1 && bgm.length === 1 && id?.trim()
-    && type.length === 5 && ['UTILTS', 'D', '02B', 'UN', 'E5SE5A'].every((value, i) => type[i] === value)
+    && type.length === 5 && ['UTILTS', 'D', '02B', 'UN'].every((value, i) => type[i] === value)
     && revision === UTILTS_25_A_5_SOURCE.guideRevision
-    && guides?.acceptedInbound.some(g => g.guideRevision === revision && g.primarySource?.sha256 === UTILTS_25_A_5_SOURCE.sha256)
+    && guides?.acceptedInbound.some(g => g.associationAssignedCode === type[4] && g.guideRevision === revision && g.primarySource?.sha256 === UTILTS_25_A_5_SOURCE.sha256)
     && segmentComposite(unt[0], 2, wire.una)[0] === id
     && segmentComposite(bgm[0], 1, wire.una)[0] === meddelande
     && unh[0].index < bgm[0].index
