@@ -1,3 +1,4 @@
+import { instant } from '@/lib/ediel/rules/tid'
 import { provisionalBrpNotice } from '@/lib/ediel/operations/switchDeadlines'
 import { generateEdielInterchangeReference, generateEdielTransactionReference } from '@/lib/ediel/core/referenceGenerator'
 import { supabaseService } from '@/lib/supabase/service'
@@ -17,6 +18,20 @@ async function brpChangeNoticeExemption(companyId: string, eventId: string) {
   const { data, error } = await rpc('ediel_brp_change_notice_exemption_v1', { p_company_id: companyId, p_event_id: eventId })
   if (error) throw error
   return data === 'brp_loss_restoration' || data === 'late_z04_same_start' ? data : null
+}
+
+// The late-Z04 RPC checks this supply source against the event's company
+// and environment. Neither IMAP nor polling establishes legal receipt.
+async function technicalReceipt(companyId: string, sourceMessageId: string) {
+  const { data, error } = await supabaseService.rpc('gridex_read_ediel_inbound_receipt_clock_v1', {
+    p_company_id: companyId, p_source_message_id: sourceMessageId,
+  })
+  if (error) throw error
+  if (!data || typeof data !== 'object' || !('receivedAt' in data) || !('source' in data)
+    || typeof data.receivedAt !== 'string'
+    || (data.source !== 'imap_internal_date' && data.source !== 'poll_observed_at')) return null
+  instant(data.receivedAt)
+  return { source: data.source, receivedAt: data.receivedAt }
 }
 
 /** Source-approved Z09B preserves each actual supply relation. Company BRP
@@ -58,6 +73,8 @@ export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; ev
   // Z04. This records neither a T27/T28 determination nor dispatch authority.
   const notice = reason ? {
     brpMonthStartException: {
+      ...(!data?.length && reason === 'late_z04_same_start'
+        ? { technicalReceipt: await technicalReceipt(basis.companyId, basis.supplySourceMessageId) } : {}),
       reason, effectiveAt: basis.effectiveAt, supplyPeriodId: basis.supplyPeriodId,
       supplySourceMessageId: basis.supplySourceMessageId, supplyStateVersion: basis.supplyStateVersion,
     },

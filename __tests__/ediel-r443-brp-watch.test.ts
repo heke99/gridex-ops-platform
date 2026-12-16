@@ -56,6 +56,7 @@ it.each(['late_z04_same_start', 'brp_loss_restoration'])('does not assign ordina
   const payload = ports.request.mock.calls[0][0].payload
   expect(payload).not.toHaveProperty('brpNoticeWatch')
   expect(payload.brpMonthStartException).toEqual({
+    ...(exemption === 'late_z04_same_start' ? { technicalReceipt: null } : {}),
     reason: exemption, effectiveAt: '2027-09-03T00:00:00+02:00',
     supplyPeriodId: 'period', supplySourceMessageId: 'source', supplyStateVersion: 7,
   })
@@ -73,4 +74,32 @@ it.each(['companyId', 'eventId'])('rejects inconsistent source %s before route r
   await expect(prepareAndQueueBrpChangeZ09(input)).rejects.toThrow('brp_change_source_result_invalid')
   expect(ports.route).not.toHaveBeenCalled()
   expect(ports.request).not.toHaveBeenCalled()
+})
+
+it.each(['imap_internal_date', 'poll_observed_at'])('preserves technical Z04 time and provenance %s on a new request', async source => {
+  const receivedAt = '2027-08-31T23:00:00.000001+00:00'
+  ports.read.mockResolvedValue({ ...basis, effectiveAt: '2027-09-03T00:00:00+02:00' })
+  ports.rpc.mockResolvedValueOnce({ data: 'late_z04_same_start' })
+    .mockResolvedValueOnce({ data: { source, receivedAt, extra: 'omit' } })
+  await prepareAndQueueBrpChangeZ09(input)
+  expect(ports.rpc).toHaveBeenNthCalledWith(2, 'gridex_read_ediel_inbound_receipt_clock_v1',
+    { p_company_id: 'company', p_source_message_id: 'source' })
+  expect(ports.request.mock.calls[0][0].payload.brpMonthStartException.technicalReceipt)
+    .toEqual({ source, receivedAt })
+})
+
+it('does not replace the receipt on an existing late Z04 request', async () => {
+  ports.read.mockResolvedValue({ ...basis, effectiveAt: '2027-09-03T00:00:00+02:00' })
+  ports.rpc.mockResolvedValueOnce({ data: 'late_z04_same_start' })
+  ports.lookup.mockResolvedValue({ data: [{ id: 'previous' }] })
+  await prepareAndQueueBrpChangeZ09(input)
+  expect(ports.rpc).toHaveBeenCalledTimes(1)
+  expect(ports.request).not.toHaveBeenCalled()
+})
+it('stops before request creation and queue on receipt lookup error', async () => {
+  ports.read.mockResolvedValue({ ...basis, effectiveAt: '2027-09-03T00:00:00+02:00' })
+  ports.rpc.mockResolvedValueOnce({ data: 'late_z04_same_start' }).mockResolvedValueOnce({ error: new Error('clock') })
+  await expect(prepareAndQueueBrpChangeZ09(input)).rejects.toThrow('clock')
+  expect(ports.request).not.toHaveBeenCalled()
+  expect(ports.queue).not.toHaveBeenCalled()
 })
