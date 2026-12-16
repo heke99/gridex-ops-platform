@@ -1,3 +1,4 @@
+import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios166'
 import { createHash } from 'node:crypto'
 import { prepareDuplicate103Response } from '@/lib/ediel/inbound/duplicateResponses'
 import { InboundReceptionHeldError, readUnattributedTechnicalIntake } from '@/lib/ediel/inbound/receptions'
@@ -533,6 +534,33 @@ export async function processInboundEmailMessage(input: {
   const interchangeService = splitParentId
     ? { version: 1, splitParentId, findings: [], ombudContrl: { status: 'held', reason: 'split_child_parent_owns_interchange', sent: false } }
     : await observeInterchangeService({ inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed })
+
+  // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
+  // A packaging conflict cannot authorize a child, a tenant or a business effect.
+  if (requiresUtiltsPackagingReview(parsed.rawPayload)) {
+    if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
+    // An attributed original stays under its existing custody. For an
+    // unassigned original compare the version read before planning the ACK.
+    if (row.company_id === null) {
+      const version = text(row.updated_at)
+      if (!version) throw new Error('inbound_packaging_source_changed')
+      const { data: held, error: holdError } = await supabaseService.from('inbound_email_messages')
+        .update({
+          processing_status: 'manual_review',
+          match_status: 'utilts_packaging_review',
+          error_message: 'Kontrollera meddelandepaketeringen före fördelning av utbytet.',
+          match_payload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false, interchangeService },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', input.inboundEmailMessageId)
+        .is('company_id', null)
+        .eq('updated_at', version)
+        .select('id').maybeSingle()
+      if (holdError) throw holdError
+      if (!held || held.id !== input.inboundEmailMessageId) throw new Error('inbound_packaging_source_changed')
+    }
+    return { status: 'manual_review', companyId: null, parseResultId: null }
+  }
 
   // Steg 8: ett original per UNH. The ombud-level service checks and CONTRL
   // plan above belong to the whole interchange; everything below is per UNH.
