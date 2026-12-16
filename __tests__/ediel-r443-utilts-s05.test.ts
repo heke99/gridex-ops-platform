@@ -1,3 +1,5 @@
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { observeUtiltsFieldScopes, readUtiltsFieldOccurrences } from '@/lib/ediel/utilts/fieldMatrixOccurrences'
 import { getUtiltsFieldRules } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { expect, it } from 'vitest'
@@ -225,4 +227,35 @@ it('requires a single matching SG5 LIN before qualifying the S05 product and fie
     expect(review(wire(bad, group('SECOND', energy)))?.map(r => [r.product, r.fields['264']]))
       .toEqual([[null, 'unknown'], ['M346Q', 'present']])
   }
+})
+
+it('D34 requires an own field 264 for S05 price 5031 even alongside MOA, never for MOA alone', () => {
+  const applicationReference = '23-DDQ-S05-S'
+  const canonicalPolicy = resolveCanonicalEdielPolicy({
+    family: 'UTILTS', messageCode: 'S05', direction: 'inbound', referenceDate,
+    associationAssignedCode: 'E5SE5A', applicationReference, selectedGuideRevision: '25-A-5', mode: 'parse',
+  })
+  const check = (value: string, pia = price, withUnit = false, reference = 'OWN') => {
+    const tx = group(reference, pia, '', value)
+    const raw = wire(group('OTHER', price), withUnit ? tx : tx.replace(unit + "'", ''))
+    const message = { ...energyHandoffMessage(referenceDate), message_code: 'S05', application_reference: applicationReference, raw_payload: raw }
+    const runtime = runUtiltsRuntimeForMessage(message, { canonicalPolicy, guideOnly: true })
+    return runtime.validation.issues.filter(issue => issue.aperakFieldCode === '264')
+  }
+  for (const value of [quote, "MOA+9:10'" + quote]) {
+    expect(check(value)).toMatchObject([{ code: 'UTILTS_TRANSACTION_UNIT_SCOPE_MISSING', aperakErcCode: '41', referenceNumber: 'OWN' }])
+    expect(check(value, price, true)).toEqual([])
+  }
+  for (const reference of [' OWN', 'A'.repeat(35)]) {
+    expect(check(quote, price, false, reference)).toMatchObject([{
+      aperakErcCode: '41', referenceQualifier: 'ACW', referenceNumber: reference, lineItemReference: reference,
+    }])
+  }
+  for (const reference of ['A'.repeat(36), 'OTHER', 'OWN:EXTRA', 'OWN ']) {
+    expect(check(quote, price, false, reference)).toEqual([])
+  }
+  expect(check('MOA+9:10')).toEqual([])
+  expect(check(quote, energy)).toEqual([])
+  const issues = check('QTY+136:2', energy)
+  expect(issues).toMatchObject([{ code: 'UTILTS_PROFILE_UNIT_MISSING', aperakErcCode: '41', referenceNumber: 'OWN' }])
 })

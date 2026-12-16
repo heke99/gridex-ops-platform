@@ -14,6 +14,7 @@ import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
+import { isValidUtiltsTransactionReference } from './physicalReference'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 
@@ -569,6 +570,38 @@ function singleCurrentMessage(
     && omfangTransaktion.every(o => o.segment[0].index > bgm[0].index && o.segment[0].index < unt[0].index))
 }
 
+type S05Source = { at: string; selectedGuideRevision: string; applicationReference: string | null }
+
+function s05Scopes(wire: Wire, input: S05Source) {
+  const headers = wire.segments.filter(s => s.tag === 'UNB')
+  const [reference, ...extra] = segmentComposite(headers[0], 7, wire.una)
+  if (headers.length !== 1 || extra.length || reference !== input.applicationReference
+    || headers[0].index >= (wire.segments.find(s => s.tag === 'UNH')?.index ?? -1)) return undefined
+  const scopes = transaktioner(wire.segments, wire.una)
+  if (!scopes.length || !singleCurrentMessage(wire, 'S05', scopes, input)) return undefined
+  return scopes
+}
+
+// U s. 57, 85 och TSP rad 2. QTY hanteras redan av kvantitetskontrollen.
+// Här krävs pris i egen SG8 och entydig referens till originalets IDE.
+export function s05MissingPriceUnits(wire: Wire, input: S05Source): string[] {
+  if (input.applicationReference !== '23-DDQ-S05-S' && input.applicationReference !== '23-DDQ-S05-A06') return []
+  const scopes = s05Scopes(wire, input)
+  if (!scopes) return []
+  const counts = new Map<string, number>()
+  for (const scope of scopes) {
+    const id = scope.transaktion
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return scopes.flatMap((scope, index) => {
+    const ide = scope.segment[0]
+    const [reference, ...extra] = segmentComposite({ ...ide, raw: segmentUntrimmedRaw(ide) }, 2, wire.una)
+    if (!isValidUtiltsTransactionReference(reference) || extra.length || counts.get(reference) !== 1) return []
+    const { product, fields } = reviewS05Fields(scope, { una: wire.una, meddelande: 'S05' }, index, [])
+    return product === '5031' && fields['264'] === 'missing' ? [reference] : []
+  })
+}
+
 // TSP20260928 rader 2 och 58, kolumn 44. Enbart diagnostik efter
 // kvittensbeslutet. Ett produktfynd styr varken mandat eller fakturering.
 export function s05ReceiptReview(input: {
@@ -585,12 +618,9 @@ export function s05ReceiptReview(input: {
   } catch {
     return undefined
   }
-  const headers = wire.segments.filter(s => s.tag === 'UNB')
-  const [reference, ...extra] = segmentComposite(headers[0], 7, wire.una)
-  if (headers.length !== 1 || extra.length || reference !== applicationReference
-    || headers[0].index >= (wire.segments.find(s => s.tag === 'UNH')?.index ?? -1)) return undefined
-  const scopes = transaktioner(wire.segments, wire.una)
-  if (!scopes.length || !singleCurrentMessage(wire, 'S05', scopes, input)) return undefined
+  const scopes = s05Scopes(wire, input)
+  if (!scopes) return undefined
+  const reference = applicationReference
   const allowedUnits = utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at)
   return scopes.map((scope, transactionIndex) => {
     const { product, fields } = reviewS05Fields(scope, { una: wire.una, meddelande: 'S05' }, transactionIndex, allowedUnits)

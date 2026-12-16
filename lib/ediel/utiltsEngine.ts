@@ -17,13 +17,13 @@ import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInvent
 import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuide'
 import { utiltsObservationOrderGuideIssues } from '@/lib/ediel/utilts/observationOrderGuide'
 import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
-import { utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
+import { s05MissingPriceUnits, utiltsRegelTidpunkt, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { utiltsBilateraltAvtal } from '@/lib/ediel/utilts/bilateralaAvtalCache'
 import { utiltsKvittensPerOriginal } from '@/lib/ediel/utilts/kvittensPerOriginal'
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
 import { hasQualifiedUtiltsOctoberIdentityRules, UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { resolveCanonicalEdielPolicy, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
-import { evaluateUtiltsFieldMatrix } from '@/lib/ediel/utilts/fieldMatrixProjection'
+import { evaluateUtiltsFieldMatrix, selectUtiltsFieldRules } from '@/lib/ediel/utilts/fieldMatrixProjection'
 import { resolveUtiltsFieldConditions, type UtiltsConditionResult } from '@/lib/ediel/utilts/fieldMatrixConditions'
 import type { UtiltsProcessabilityPolicy } from '@/lib/ediel/rulebook/utilts25A4'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -1173,6 +1173,19 @@ function runUtiltsRuntimeForMessageCore(
     message, result: guideCorrected, referenceDate, processabilityPolicy: canonicalPolicy?.utiltsProcessability,
   })
   const packagingWire = tokenizeEdifact(message.raw_payload)
+  const priceUnitIssues: UtiltsValidationIssue[] = canonicalPolicy?.code === 'S05'
+    && canonicalPolicy.direction === 'inbound' && guideEffective.facts.messageCode === 'S05'
+    && selectUtiltsFieldRules(canonicalPolicy).some(row => row.fieldNo === '264' && row.requirement === 'D')
+    ? s05MissingPriceUnits(packagingWire, {
+        at: utiltsRegelTidpunkt(message), selectedGuideRevision: canonicalPolicy.guide.guideRevision,
+        applicationReference: canonicalPolicy.applicationReference,
+      }).map(reference => ({
+        severity: 'error', kind: 'application', code: 'UTILTS_TRANSACTION_UNIT_SCOPE_MISSING',
+        title: 'Enhet saknas', description: 'Pris för produkt 5031 kräver enhet i egen SG5/MEA före SEQ.',
+        aperakErcCode: '41', aperakFieldCode: '264', aperakText: 'MANDATORY FIELD MISSING',
+        referenceQualifier: 'ACW', referenceNumber: reference, lineItemReference: reference,
+      }))
+    : []
   const packagingIssues: UtiltsValidationIssue[] = utiltsPackagingGuideViolations(message.raw_payload ?? '').flatMap(violation => guideEffective.facts.transactions.map((transaction,index) => {
     const observed = guideEffective.facts.utiltsObservedTransactions?.[index]
     const ownHeader = observed?.segments.filter(segment => segment.index < (observed.observations[0]?.segmentIndex ?? Infinity)) ?? []
@@ -1194,7 +1207,20 @@ function runUtiltsRuntimeForMessageCore(
   }))
   // Regelregistrets transaktionsregler i läge aktiv (huvudreglerna ligger i headerGuide).
   const registerTransaktion = utiltsRegisterKontrollFor(message, guideEffective.facts.messageCode).aktivaTransaktion
-  const ordered = rebuildUtiltsRuntimeResult({message,result:guideEffective,issues:[...guideEffective.validation.issues,...registerTransaktion,...packagingIssues,...utiltsQuantityUnitGuideIssues(message.raw_payload ?? ''),...utiltsDecimalGuideIssues(message.raw_payload ?? ''),...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps)]})
+  // The profile and physical reader can both find the same absent MEA.
+  // Keep the profile issue once, retaining distinct invalid occurrences.
+  const profileMissing = new Set(guideEffective.validation.issues
+    .filter(issue => issue.code === 'UTILTS_PROFILE_UNIT_MISSING' && issue.aperakErcCode === '41'
+      && issue.aperakFieldCode === '264' && issue.referenceNumber)
+    .map(issue => issue.referenceNumber))
+  const unitIssues = utiltsQuantityUnitGuideIssues(message.raw_payload ?? '').filter(issue =>
+    issue.code !== 'UTILTS_TRANSACTION_UNIT_SCOPE_MISSING' || issue.aperakInvalidOccurrence
+    || !profileMissing.has(issue.referenceNumber))
+  const ordered = rebuildUtiltsRuntimeResult({ message, result: guideEffective, issues: [
+    ...guideEffective.validation.issues, ...registerTransaktion, ...packagingIssues, ...priceUnitIssues, ...unitIssues,
+    ...utiltsDecimalGuideIssues(message.raw_payload ?? ''),
+    ...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps),
+  ] })
   let guided = applyUtiltsS02PlanningGuide(message, applyUtiltsSuppliedMeteringPointGuide(message, applyUtiltsSuppliedRegulatingObjectGuide(message, applyUtiltsGridAreaGuide(message, applyUtiltsIdeGuide(message, applyUtiltsHeaderGuide(message, ordered, sourceGuideIssues))), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy)
   // Only S01's current catalogue/technical slice is activated here. Request503
   // and other message conditions retain their existing qualified owners.
