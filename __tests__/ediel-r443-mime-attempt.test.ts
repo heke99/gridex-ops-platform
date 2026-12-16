@@ -1,3 +1,6 @@
+import { inferEdielFileName } from '@/lib/ediel/classify'
+import { buildInnerEdifactMimeForSmime, buildSinglePartEdielBase64Mime, sanitizeMimeToken } from '@/lib/ediel/transport/index.part-1'
+
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport/index.part-2'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/supabase/service', () => {
@@ -203,4 +206,106 @@ it.each(['active','activated','unavailable','clear'])('rechecks ordinary custome
     .rejects.toThrow(fault==='clear' ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required')
   expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id','customer','revoked_at',null,1)
   expect(provider).toHaveBeenCalledTimes(fault==='clear'?1:0)
+})
+
+describe('E48 outbound attempt names', () => {
+  afterEach(() => { vi.useRealTimers() })
+  it.each(['edi', 'xml'] as const)('survives MIME sanitisation and retries in the same instant for %s', extension => {
+    vi.useFakeTimers().setSystemTime(new Date('2027-01-03T11:00:00Z'))
+    const names = new Set<string>()
+    for (let i = 0; i < 32; i++) {
+      const filename = inferEdielFileName({ family: 'UTILTS', code: 'E66', direction: 'outbound', extension })
+      expect(filename).toMatch(/^[A-Za-z_-][A-Za-z._-]*$/)
+      expect(filename.endsWith('.' + extension)).toBe(true)
+      expect(sanitizeMimeToken(filename)).toBe(filename)
+      names.add(filename)
+    }
+    expect(names.size).toBe(32)
+  })
+
+  it('distinguishes actual S/MIME names even when the clock only changes by a second', () => {
+    vi.useFakeTimers().setSystemTime(new Date('2027-01-03T11:00:00Z'))
+    const attachment = () => {
+      const filename = inferEdielFileName({ family: 'UTILTS', code: 'E66', direction: 'outbound', extension: 'edi' })
+      const bytes = buildInnerEdifactMimeForSmime({ filename, decodedPayload: "UNB+SYNTHETIC'", encoding: 'latin1' })
+      return /filename=([^\r\n]+)/.exec(bytes.toString('ascii'))?.[1]
+    }
+    const first = attachment()
+    vi.advanceTimersByTime(1000)
+    expect(first).toBeTruthy()
+    expect(attachment()).not.toBe(first)
+  })
+
+  it('leaves inbound fallback naming unchanged', () => {
+    vi.useFakeTimers().setSystemTime(new Date('2027-01-03T11:00:00Z'))
+    expect(inferEdielFileName({ family: 'PRODAT', code: 'Z04', direction: 'inbound', extension: 'edi' }))
+      .toBe('inbound_PRODAT_Z04_20270103T110000.edi')
+  })
+})
+
+it('assigns a fresh name on every retry without modifying the stored draft or AI list name', async () => {
+  const { attachmentNameForAttempt } = await import('@/lib/ediel/transport/index.part-2')
+  const message = { direction: 'outbound', message_family: 'PRODAT', message_code: 'Z03', file_name: 'stored.edi' } as const
+  const a = attachmentNameForAttempt(message, 'edi')
+  const b = attachmentNameForAttempt(message, 'edi')
+  expect(a).not.toBe(b)
+  expect(message.file_name).toBe('stored.edi')
+  expect(sanitizeMimeToken(a)).toBe(a)
+})
+
+it.each(['AI_12345_54321_20270101_20270131_202702011230.csv', 'BI_12345_54321_20270101_202702011230.csv'])(
+  'separates the logical list name %s from the actual MIME attempts', async original => {
+    const { attachmentNameForAttempt } = await import('@/lib/ediel/transport/index.part-2')
+    const message = { direction: 'outbound', message_family: 'AI_LIST', message_code: original.slice(0, 2), file_name: original } as const
+    const names = [0, 1].map(() => {
+      const filename = attachmentNameForAttempt(message, 'csv')
+      const mime = buildSinglePartEdielBase64Mime({
+        from: 'sender@example.invalid', to: 'receiver@example.invalid', subject: 'List',
+        filename, contentType: 'text/csv', decodedPayload: 'synthetic', encoding: 'latin1',
+      })
+      const actual = /filename=([^\r\n]+)/.exec(mime.toString('ascii'))?.[1]
+      expect(actual).toBe(filename)
+      expect(actual).toMatch(/^[A-Za-z_-][A-Za-z._-]*\.csv$/)
+      return actual
+    })
+    expect(names[0]).not.toBe(names[1])
+    expect(message.file_name).toBe(original)
+})
+it.each(['bad', 'one@example.invalid,two@example.invalid', 'one@example.invalid;two@example.invalid',
+  'Name <one@example.invalid>', 'one@example.invalid\r\ntwo@example.invalid', 'one@example.invalid '])(
+  'holds an ambiguous fresh recipient %j before validation source lookup', async receiver_email => {
+    attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+    attempt.accepted.mockReset().mockResolvedValue(null)
+    const message = { id: 'm', company_id: 'a', environment: 'test', receiver_email }
+    await expect(sendEdielMessageViaSmtp(message as Parameters<typeof sendEdielMessageViaSmtp>[0],
+      { actorUserId: 'staff' })).rejects.toThrow(/^ediel_single_recipient_required$/)
+    expect(attempt.accepted).toHaveBeenCalledOnce()
+    expect(attempt.route).not.toHaveBeenCalled()
+  })
+
+it('passes a single fresh recipient to the next independent source check', async () => {
+  attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const message = { id: 'm', company_id: 'a', environment: 'test', receiver_email: 'one+ddq@example.invalid' }
+  await expect(sendEdielMessageViaSmtp(message as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    { actorUserId: 'staff' })).rejects.toThrow('synthetic route boundary')
+  expect(attempt.route).toHaveBeenCalledWith(message, 'staff')
+})
+
+it('stops an ordinary attachment if the mailbox changes during route lookup', async () => {
+  const row = { id: 'm', company_id: 'a', environment: 'test', direction: 'outbound',
+    communication_route_id: 'route', receiver_email: 'one@example.invalid',
+    message_standard: 'edifact', message_family: 'PRODAT', message_code: 'Z03',
+    raw_payload: "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'UNT+3+1'UNZ+1+I'" }
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  attempt.route.mockReset().mockResolvedValue({})
+  av07.profile.mockReset().mockImplementationOnce(async () => {
+    row.receiver_email = 'other@example.invalid'
+    return null
+  })
+  av07.fence.mockReset().mockRejectedValue(new Error('synthetic provider boundary'))
+  await expect(sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    { actorUserId: 'staff', smtpMimeMode: 'nodemailer-attachment' })).rejects.toThrow('ediel_single_recipient_required')
+  expect(av07.profile).toHaveBeenCalledOnce()
+  expect(av07.fence).not.toHaveBeenCalled()
 })

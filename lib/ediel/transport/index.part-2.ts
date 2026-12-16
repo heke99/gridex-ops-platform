@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
 import { isDeepStrictEqual } from 'node:util'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -316,6 +317,20 @@ export async function resolveTransportSmtpFrom(message: EdielMessageRow, smtp: {
     .catch(() => ({ from: smtp.from, source: 'configured_default' as const }))
 }
 
+// Compute once per new attempt, after any accepted-journal replay.
+// The stored filename (including the AI or BI list name) stays with the original.
+export function attachmentNameForAttempt(message: Pick<EdielMessageRow,
+  'message_family' | 'message_code' | 'direction' | 'file_name'>, extension: 'edi' | 'xml' | 'csv'): string {
+  return inferEdielFileName({
+    family: message.message_family,
+    code: String(message.message_code),
+    direction: message.direction,
+    extension,
+  })
+}
+
+const recipientMailbox = z.email()
+
 export async function sendEdielMessageViaSmtp(
   message: EdielMessageRow,
   params?: { actorUserId?: string | null; smtpMimeMode?: EdielSmtpMimeMode | string | null; dispatchOwner?: OutboundDispatchOwner; temporarySecurityExceptionId?: string | null
@@ -355,6 +370,7 @@ export async function sendEdielMessageViaSmtp(
   ])
   const boundAck = isBoundEdielAck(message) ? ackIdentity() : null
   const recipient = message.receiver_email
+  if (recipient?.trim() && !recipientMailbox.safeParse(recipient).success) throw new Error('ediel_single_recipient_required')
   // Historical accepted-journal replay above never needs a new exception or
   // re-enters SMTP. A fresh selector supplies no approval or incident facts.
   let transportException:TransportExceptionAuthorization|null=null
@@ -442,6 +458,11 @@ export async function sendEdielMessageViaSmtp(
   // reference reservation, journal, archive and provider. Server-activated.
   await assertControlledLiveSendPreflight(message, actorUserId, controlledBinding)
   if (qualityIssue) throw new Error(qualityIssue)
+  if (message.receiver_email !== recipient) throw new Error('ediel_single_recipient_required')
+  if (!recipient?.trim()) {
+    throw new Error(`Kan inte skicka Ediel-meddelande ${message.id} utan receiver_email.`)
+  }
+
   const recoveryAuthorization = message.message_family === 'PRODAT' && params?.dispatchOwner?.kind === 'worker'
     ? await readProdatTransportRetryBasis({ companyId: message.company_id, messageId: message.id,
       outboxId: params.dispatchOwner.outboxId, actorUserId })
@@ -453,11 +474,8 @@ export async function sendEdielMessageViaSmtp(
     if (error) throw error
   }
 
-  if (!message.receiver_email?.trim()) {
-    throw new Error(`Kan inte skicka Ediel-meddelande ${message.id} utan receiver_email.`)
-  }
-
   const routeProfile = await resolveSmtpRouteProfile(message)
+  if (message.receiver_email !== recipient) throw new Error('ediel_single_recipient_required')
   const ackProfile = boundAck ? JSON.stringify(routeProfile) : null
   assertGasApplicabilitySendBoundary({...message,routeApplicationReference:routeProfile?.application_reference})
   const overrideEncryptionMode = encryptionModeFromMimeMode(params?.smtpMimeMode)
@@ -527,14 +545,7 @@ export async function sendEdielMessageViaSmtp(
 
   const extension = inferAttachmentExtension(message)
   const bodyText = inferBodyText(message)
-  const fileName =
-    message.file_name ??
-    inferEdielFileName({
-      family: message.message_family,
-      code: String(message.message_code),
-      direction: message.direction,
-      extension,
-    })
+  const fileName = attachmentNameForAttempt(message, extension)
   const routeEncryptionMode = effectiveEncryptionMode
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
   if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext)
@@ -591,9 +602,9 @@ export async function sendEdielMessageViaSmtp(
       contentType,
       contentTransferEncoding,
       envelopeFrom: from,
-      envelopeTo: message.receiver_email,
+      envelopeTo: recipient,
       headerFrom: from,
-      headerTo: message.receiver_email,
+      headerTo: recipient,
       replyTo,
       subject: smtpSubject,
       fileName,
@@ -662,6 +673,7 @@ export async function sendEdielMessageViaSmtp(
     if (ackIdentity() !== boundAck) throw new Error(changed)
   }
   const sendFenced = async (input: SendEdielEmailInput, recheck?: RecipientCheck) => {
+    if (message.receiver_email !== recipient || input.to !== recipient) throw new Error('ediel_single_recipient_required')
     // Freeze the assembled ACK before any asynchronous dispatch work.
     const rawAck = boundAck && 'raw' in input ? input.raw.toString('base64') : null
     const ackAttachments = boundAck && 'attachments' in input
@@ -727,7 +739,7 @@ export async function sendEdielMessageViaSmtp(
   if (mimeMode === 'nodemailer-attachment') {
     result = await sendFenced({
       from,
-      to: message.receiver_email,
+      to: recipient,
       subject: smtpSubject,
       text: '',
       attachments: [
@@ -759,7 +771,7 @@ export async function sendEdielMessageViaSmtp(
       environment: message.environment,
       certificateEnvironment: routeCertificateEnvironment(routeProfile as Record<string, unknown> | null, message.environment),
       routeProfileId: routeProfile?.id ?? null,
-      smtpTo: message.receiver_email,
+      smtpTo: recipient,
       ownEdielId:
         (routeProfile as Record<string, unknown> | null)?.own_ediel_id as string | undefined ??
         (routeProfile as Record<string, unknown> | null)?.sender_ediel_id as string | undefined ??
@@ -835,7 +847,7 @@ export async function sendEdielMessageViaSmtp(
     }
     const rawMime = buildOuterSmimeMime({
       from,
-      to: message.receiver_email,
+      to: recipient,
       replyTo,
       subject: smtpSubject,
       encryptedDer,
@@ -933,7 +945,7 @@ export async function sendEdielMessageViaSmtp(
     })
 
     result = await sendFenced({
-      to: message.receiver_email,
+      to: recipient,
       envelopeFrom: from,
       raw: rawMime,
     }, transportException || isPrescribedEdielResponse(original) ? undefined : verifyEncryptedRecipient)
@@ -944,7 +956,7 @@ export async function sendEdielMessageViaSmtp(
 
     const rawMime = buildMultipartValidationBase64Mime({
       from,
-      to: message.receiver_email,
+      to: recipient,
       replyTo,
       subject: smtpSubject,
       filename: fileName,
@@ -980,14 +992,14 @@ export async function sendEdielMessageViaSmtp(
     })
 
     result = await sendFenced({
-      to: message.receiver_email,
+      to: recipient,
       envelopeFrom: from,
       raw: rawMime,
     })
   } else if (mimeMode === 'ediel-singlepart-base64') {
     const rawMime = buildSinglePartEdielBase64Mime({
       from,
-      to: message.receiver_email,
+      to: recipient,
       replyTo,
       subject: smtpSubject,
       filename: fileName,
@@ -1021,14 +1033,14 @@ export async function sendEdielMessageViaSmtp(
     })
 
     result = await sendFenced({
-      to: message.receiver_email,
+      to: recipient,
       envelopeFrom: from,
       raw: rawMime,
     })
   } else {
     const rawMime = buildSinglePartEdielMime({
       from,
-      to: message.receiver_email,
+      to: recipient,
       replyTo,
       subject: smtpSubject,
       filename: fileName,
@@ -1041,7 +1053,7 @@ export async function sendEdielMessageViaSmtp(
     decodedPayloadPreview = safePreview(normalizedPayload, 900)
 
     result = await sendFenced({
-      to: message.receiver_email,
+      to: recipient,
       envelopeFrom: from,
       raw: rawMime,
     })
