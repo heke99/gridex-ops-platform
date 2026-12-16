@@ -107,3 +107,11 @@ describe('UTILTS APERAK uses original legal actors through direct and envelope c
     expect(()=>renderAperakEdiel({source:{id:'source',rawPayload:utiltsRaw(),messageFamily:'UTILTS',messageCode:'E66',legalSenderEdielId:'90001'},refs:{},externalReference:'ACKDOC',transactionReference:'ACKT',outcome:'positive',utiltsAcknowledgementReference:'OWN'})).toThrow('aperak_original_legal_party_projection_conflict')
   })
 })
+
+it.each([null, 'unrelated@example.invalid'])('does not attach a conflicting recorded sender to the UNB return route (%s)', sender_email => {
+  const sourceMessage = { ...source(sourceRaw()), sender_ediel_id: '91100', sender_name: 'Other', sender_email }
+  const draft = buildAckDraftForSource({ sourceMessage, ackFamily: 'CONTRL', outcome: 'positive' })
+  expect(draft.receiverEdielId).toBe('90001')
+  expect(draft.receiverEmail).toBeNull()
+  expect(draft.receiverName).toBeNull()
+})

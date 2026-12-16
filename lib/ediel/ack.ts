@@ -810,6 +810,11 @@ function buildAckDraft(params: {
   const originalEnvelope = contrlSourceEnvelope(params.sourceMessage.raw_payload)
   parties.senderEdielId = originalEnvelope.receiverComponents[0]
   parties.senderSubAddress = originalEnvelope.receiverComponents[2] || null
+  // A stored address or portal fallback belongs only to its recorded sender.
+  if (parties.receiverEdielId && parties.receiverEdielId !== originalEnvelope.senderComponents[0]) {
+    parties.receiverEmail = null
+    parties.receiverName = null
+  }
   parties.receiverEdielId = originalEnvelope.senderComponents[0]
   parties.receiverSubAddress = originalEnvelope.senderComponents[2] || null
   // T 24.A r7 pp. 24–25, UNB 0008/0014. Do not silently drop a return
