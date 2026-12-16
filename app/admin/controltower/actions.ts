@@ -4,8 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
-import { BATCH2C_AUTOMATION_ACCESS, CONTROL_TOWER_ROW_ACCESS } from '@/lib/operations/automationPermissions'
-import { createCasesForBatch2CQueues, resolveBatch2CQueueItem, runBatch2CPeriodMotor } from '@/lib/operations/batch2cAutomation'
+import { BATCH2C_AUTOMATION_ACCESS, CONTROL_TOWER_ROW_ACCESS, controlTowerQueueTypeAccess } from '@/lib/operations/automationPermissions'
+import { createCasesForBatch2CQueues, readBatch2CQueueItemType, resolveBatch2CQueueItem, runBatch2CPeriodMotor } from '@/lib/operations/batch2cAutomation'
 
 async function resolveCompanyId(admin: Awaited<ReturnType<typeof requireAdminActionAccess>>): Promise<string> {
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
@@ -66,10 +66,16 @@ export async function resolveControlTowerQueueItemAction(formData: FormData): Pr
     // The queue row's own tenant, authorised for the actor; never the session default.
     const companyId = text(formData, 'company_id')
     if (!companyId) throw new Error('Bolag saknas för driftkön.')
-    const admin = await requireCompanyOperationalActionAccess(companyId, CONTROL_TOWER_ROW_ACCESS)
-    const queueType = text(formData, 'queue_type')
+    // Cheap first check: a permission for at least one resolvable queue type in this company.
+    await requireCompanyOperationalActionAccess(companyId, CONTROL_TOWER_ROW_ACCESS)
+    const claimedQueueType = text(formData, 'queue_type')
     const sourceId = text(formData, 'source_id')
-    if (!queueType || !sourceId) throw new Error('Kötyp eller källa saknas.')
+    if (!claimedQueueType || !sourceId) throw new Error('Kötyp eller källa saknas.')
+    // H33: the type that decides the permission is the queue row's own type in this company.
+    const queueType = await readBatch2CQueueItemType({ companyId, sourceId, claimedQueueType })
+    const requirement = controlTowerQueueTypeAccess(queueType)
+    if (!requirement) throw new Error('Kötypen kan inte hanteras från driftöversikten.')
+    const admin = await requireCompanyOperationalActionAccess(companyId, requirement)
     await resolveBatch2CQueueItem({ companyId, actorUserId: admin.userId, queueType, sourceId })
     revalidate()
     done('success', 'Driftkön markerades som hanterad eller redo för nästa steg.')

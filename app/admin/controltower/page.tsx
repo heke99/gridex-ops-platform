@@ -10,7 +10,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { customerCaseTypeLabel } from '@/lib/customer-cases/db'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentCompanyOperationalAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
-import { BATCH2C_AUTOMATION_ACCESS, CONTROL_TOWER_ROW_ACCESS } from '@/lib/operations/automationPermissions'
+import { BATCH2C_AUTOMATION_ACCESS, controlTowerQueueTypeAccess } from '@/lib/operations/automationPermissions'
 import {
   createControlTowerCasesAction,
   resolveControlTowerQueueItemAction,
@@ -121,12 +121,20 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
     safeRows<CustomerCaseRow>('customer_cases', companyId, 'id,title,status,priority,created_at,customer_id,reason_category,source,metadata', [{ column: 'status', op: 'in', value: exceptionCaseStatuses }], 8),
     safeRows<QueueRow>('gridex_batch_2c_drift_queue_v', companyId, 'queue_type,company_id,source_id,title,severity,status,created_at,payload', [], 8),
   ])
-  const rowCompanies = new Set(queueRows.flatMap((row) =>
-    row.company_id && row.source_id && row.queue_type !== 'billing_export_item' ? [row.company_id] : []))
-  const writableRowCompanies = new Set(await Promise.all([...rowCompanies].map(async (id) => {
-    if (!await canPresentCompanyOperationalAction(CONTROL_TOWER_ROW_ACCESS, id)) return null
-    const company = await getCompanyById(id)
-    return company && isCompanyOperationalForWrites(company.status) ? id : null
+  // H33: one requirement per queue type, the same one the action enforces on the stored row type.
+  const rowKey = (companyId: string, queueType: string) => `${companyId}|${queueType}`
+  const rowGrants = [...new Set(queueRows.flatMap((row) =>
+    row.company_id && row.source_id && row.queue_type && controlTowerQueueTypeAccess(row.queue_type) ? [rowKey(row.company_id, row.queue_type)] : []))]
+  const operationalCompanies = new Map<string, Promise<boolean>>()
+  const companyIsOperational = (id: string) => {
+    if (!operationalCompanies.has(id)) operationalCompanies.set(id, getCompanyById(id).then((company) => Boolean(company && isCompanyOperationalForWrites(company.status))))
+    return operationalCompanies.get(id) as Promise<boolean>
+  }
+  const resolvableRows = new Set(await Promise.all(rowGrants.map(async (key) => {
+    const [id, queueType] = key.split('|')
+    const requirement = controlTowerQueueTypeAccess(queueType)
+    if (!requirement || !await canPresentCompanyOperationalAction(requirement, id)) return null
+    return await companyIsOperational(id) ? key : null
   })))
   const exceptionSignals = openTasks + customerCases + switchBlocked + outboundFailed + outboundUnresolved + meteringGaps + blockedBilling
   const workspaceName = tenantScope.isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName ?? 'Bolag saknas'
@@ -188,7 +196,7 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
                     </article>
                   )
                 }
-                if (!row.company_id || !row.source_id || !row.queue_type || !writableRowCompanies.has(row.company_id)) {
+                if (!row.company_id || !row.source_id || !row.queue_type || !resolvableRows.has(rowKey(row.company_id, row.queue_type))) {
                   return <article key={key} className="rounded-2xl border border-slate-200 p-4">{heading}</article>
                 }
                 return (
