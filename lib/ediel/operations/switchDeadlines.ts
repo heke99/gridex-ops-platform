@@ -21,7 +21,8 @@ export type SwitchCase =
   | { rule: 'T12', basis: Basis, withdrawn: SwitchEvent & { kind: 'takeoverWithdrawn' } }
   | { rule: 'T13', trigger: SwitchEvent & { kind: 'completeNotice10_5' | 'userRequest' } }
   | { rule: 'T15', state: 'closed' | 'active', registered: SwitchEvent }
-  | { rule: 'T16', changed: SwitchEvent, change: 'ordinary' | 'meter' | 'method', reading: boolean }
+  | { rule: 'T16', changed: SwitchEvent, change: 'ordinary' | 'meter' | 'method', reading: boolean,
+      dayBasis: 'calendar' | null, calendarProof: string }
   | { rule: 'T23', request: 'Z03L' | 'Z03LK', inquiry: 'Z01L' | 'Z01LK', asked: SwitchEvent, submitted: SwitchEvent }
   | { rule: 'T24', request: 'Z03L' | 'Z03LK', normal: boolean, workingDayVerified: boolean,
       steps: readonly (SwitchEvent & { step: number })[] }
@@ -120,6 +121,8 @@ export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observatio
         return ['closed', 'active'].includes(input.state)
           ? { ...due(day(input.registered), 0), message: 'Z06F' } : held
       case 'T16':
+        // H 194 requires a qualified day type before deriving an end date.
+        if (input.dayBasis !== 'calendar' || !present(input.calendarProof)) return held
         return input.change === 'ordinary' && typeof input.reading === 'boolean'
           ? { ...due(day(input.changed), 10), message: input.reading ? 'Z06F' : 'Z06G' } : held
       case 'T23':

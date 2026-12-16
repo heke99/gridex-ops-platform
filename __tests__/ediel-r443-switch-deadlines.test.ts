@@ -40,7 +40,7 @@ it('T10 needs complete notice and compares actual paired dispatches to microseco
 })
 it('T15 registration day and T16 ordinary changes exclude replacements and method changes', () => {
   expect(observe({ rule: 'T15', state: 'closed', registered: event('2027-06-30T22:30:00Z') })).toMatchObject({ date: '2027-07-01', message: 'Z06F' })
-  const input = { rule: 'T16', changed: event(), change: 'ordinary', reading: false } as const
+  const input = { rule: 'T16', changed: event(), change: 'ordinary', reading: false, dayBasis: 'calendar', calendarProof: 'verified-calendar' } as const
   expect(observe(input)).toMatchObject({ date: '2027-01-14', message: 'Z06G' })
   expect(observe({ ...input, reading: true }).message).toBe('Z06F')
   for (const change of ['meter', 'method'] as const) expect(observe({ ...input, change }).date).toBeNull()
@@ -117,4 +117,10 @@ it('T13 separates immediate action from the 40 calendar day limit, independent o
     expect(observe({ rule: 'T13', trigger: { ...trigger, at: '2025-05-30T00:00:00Z' } }).date).toBeNull()
   }
   expect(observe({ rule: 'T13', trigger: { ...event(), kind: 'Z09Validity' } } as unknown as SwitchCase).date).toBeNull()
+})
+
+it('T16 holds the deadline without a qualified calendar basis for the change', () => {
+  const change = { rule: 'T16', changed: event(), change: 'ordinary', reading: true } as const
+  expect(observe({ ...change, dayBasis: null, calendarProof: 'record' })).toMatchObject({ status: 'investigate', date: null })
+  expect(observe({ ...change, dayBasis: 'calendar', calendarProof: '  ' })).toMatchObject({ status: 'investigate', date: null })
 })
