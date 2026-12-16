@@ -1,3 +1,6 @@
+import { parseMeteringObservations } from '@/lib/ediel/utilts/meteringObservationParser'
+import { parseUtilts } from '@/lib/ediel/utilts/parseUtilts'
+
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality } from '@/lib/ediel/utilts/canonicalObservationScope'
 
@@ -76,4 +79,20 @@ it('rejects orphan quality before the first physical quantity', () => {
   const obs = canonicalUtiltsTransactions(wire.segments, wire.una, 0)[0].observations[0]
   expect(() => utiltsPhysicalQuantityQuality(obs, obs.quantities[0], wire.una))
     .toThrow('utilts_quantity_quality_scope_unavailable')
+})
+
+it.each([
+  ["DTM+735:?+0100:406'", '', true],
+  ['', '', false],
+  ["DTM+735:?+0100:406'DTM+735:?+0200:406'", '', false],
+  ['', "DTM+735:?+0200:406'", false],
+  ["DTM+735:?+1500:406'", '', false],
+] as const)('uses only the E66 header timezone %s / %s', (header, nested, valid) => {
+  const raw = "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'" + header +
+    "IDE+24+T1'DTM+324:202607010000202607010015:719'DTM+354:15:806'SEQ++1'" + nested + "QTY+136:1'UNT+9+1'"
+  const parsed = parseUtilts(raw)
+  expect(parsed.messageCode).toBe('E66')
+  const read = () => parseMeteringObservations(parsed)
+  if (valid) expect(read()[0].periodStart).toBe('2026-06-30T23:00:00.000Z')
+  else expect(read).toThrow('utilts_energy_timezone_scope_unavailable')
 })

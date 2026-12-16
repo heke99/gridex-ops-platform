@@ -47,8 +47,25 @@ function intervalPeriod(params: {
   }
 }
 
+// The runtime projection has already converted UNA separators to the default
+// alphabet and escaped the positive sign. Never borrow a transaction's DTM.
+function e66HeaderOffset(segments: readonly string[]) {
+  const starts = segments.filter(segment => segment.startsWith('UNH+'))
+  const headers = segments.filter(segment => segment.startsWith('BGM+'))
+  const zones = segments.filter(segment => /^DTM\+\s*735\s*(?:[:+]|$)/i.test(segment))
+  if (starts.length !== 1 || headers.length !== 1 || zones.length !== 1) return null
+  const header = segments.indexOf(headers[0])
+  const zone = segments.indexOf(zones[0])
+  if (segments.indexOf(starts[0]) >= header || header >= zone ||
+      segments.slice(header + 1, zone).some(segment => !segment.startsWith('DTM+'))) return null
+  if (!/^DTM\+735:(?:\?\+|-)\d{4}:406$/.test(zones[0])) return null
+  return parseEdifactTimezoneOffsetFromSegments(zones)
+}
+
 export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringObservation[] {
-  const timezone = parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(parsed))
+  const segments = utiltsRuntimeSegments(parsed)
+  const e66 = String(parsed.messageCode ?? '').toUpperCase() === 'E66'
+  const timezone = e66 ? e66HeaderOffset(segments) : parseEdifactTimezoneOffsetFromSegments(segments)
   const transactions = parsed.transactions.length > 0 ? parsed.transactions : [{
     transactionId: parsed.transactionId,
     meterPointId: parsed.meterPointId,
@@ -68,10 +85,11 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
       format: transaction.resolutionFormat,
     })
     const quantities = transaction.quantities.flatMap((quantity, sourceIndex) => {
-      if (String(parsed.messageCode ?? '').toUpperCase() !== 'E66') return [{ quantity, sourceIndex }]
+      if (!e66) return [{ quantity, sourceIndex }]
       return E66_BILLING_ENERGY_QUALIFIERS.has(qualifier(quantity.qualifier)) ? [{ quantity, sourceIndex }] : []
     })
 
+    if (e66 && quantities.length && !timezone) throw new Error('utilts_energy_timezone_scope_unavailable')
     return quantities.map(({ quantity, sourceIndex }, quantityIndex) => {
       // Resolution arithmetic is intentionally done on the Ediel local wall-clock
       // values first. Calendar resolutions such as P1M must advance 1 July ->
