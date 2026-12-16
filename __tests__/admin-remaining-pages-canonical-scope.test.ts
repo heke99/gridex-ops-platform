@@ -10,6 +10,7 @@ vi.mock('server-only', () => ({}))
 
 const io = vi.hoisted(() => ({
   platform: false, companyId: 'guard-A' as string | null,
+  permissions: null as string[] | null,
   reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
   loaders: [] as Array<{ name: string; companyId: unknown }>,
   reviewActors: [] as string[],
@@ -19,7 +20,7 @@ const io = vi.hoisted(() => ({
 const guard = () => ({
   userId: 'operator', email: 'operator@example.invalid', roles: [], isAdmin: true,
   isPlatformAdmin: io.platform, companyId: io.companyId,
-  permissions: ['billing_underlay.read', 'billing_underlay.export', 'metering.read', 'customers.read', 'communication.read', 'users.read', 'audit.read', 'contracts.read', 'pricing.write'],
+  permissions: io.permissions ?? ['billing_underlay.read', 'billing_underlay.export', 'metering.read', 'customers.read', 'communication.read', 'users.read', 'audit.read', 'contracts.read', 'pricing.write'],
 })
 const load = (name: string, input: unknown) => {
   const companyId = typeof input === 'object' && input !== null ? (input as { companyId?: unknown }).companyId : input
@@ -237,7 +238,7 @@ const pages = [
 beforeEach(() => {
   io.reviewActors = []
   io.requalificationCompanies = []
-  io.platform = false; io.companyId = 'guard-A'; io.reads = []; io.loaders = []; io.tables = {}
+  io.platform = false; io.companyId = 'guard-A'; io.reads = []; io.loaders = []; io.tables = {}; io.permissions = null
   vi.stubGlobal('React', React)
 })
 const sharedTables = new Set(['spot_price_sources', 'grid_owners'])
@@ -284,6 +285,28 @@ it('renders only the authorized company underlays despite a different legacy sel
   const Page = (await import('@/app/admin/billing/underlays/page')).default
   const html = renderToStaticMarkup(await Page())
   expect(html).toContain('SE1'); expect(html).not.toContain('SE4')
+})
+
+const auditRows = () => [
+  { id: 'audit-A', company_id: 'guard-A', created_at: '2026-12-01', action_label: 'Kunduppgifter uppdaterade', entity_label: 'Kund',
+    actor_label: 'Person i bolag A', customer_id: 'customer-A', customer_number: 'K-A-1', customer_label: 'Kund i bolag A' },
+  { id: 'audit-B', company_id: 'legacy-B', created_at: '2026-12-02', action_label: 'Händelse i bolag B', entity_label: 'Kundärende',
+    actor_label: 'Person i bolag B', customer_id: 'customer-B', customer_number: 'K-B-1', customer_label: 'Kund i bolag B' },
+]
+it('renders only the canonical company audit events, persons and customers despite a different legacy selection', async () => {
+  io.tables.gridex_audit_business_v = auditRows()
+  const html = renderToStaticMarkup(await (await import('@/app/admin/audit/page')).default({}))
+  for (const text of ['Person i bolag A', 'K-A-1', 'Kund i bolag A', '>Vem</th>', '>Kund</th>']) expect(html).toContain(text)
+  for (const text of ['Person i bolag B', 'K-B-1', 'Kund i bolag B', 'Händelse i bolag B']) expect(html).not.toContain(text)
+  expect(io.reads.map(read => read.table)).toEqual(['gridex_audit_business_v'])
+  expect(io.reads[0].filters).toEqual([['company_id', 'guard-A']])
+})
+it('renders no Kund column or customer text to an audit reader without customers.read', async () => {
+  io.permissions = ['contracts.read', 'pricing.read', 'pricing.publish', 'reports.read', 'audit.read']
+  io.tables.gridex_audit_business_v = auditRows()
+  const html = renderToStaticMarkup(await (await import('@/app/admin/audit/page')).default({}))
+  expect(html).toContain('Person i bolag A')
+  for (const text of ['>Kund</th>', 'K-A-1', 'Kund i bolag A', 'Person i bolag B', 'K-B-1']) expect(html).not.toContain(text)
 })
 
 const downloads = [

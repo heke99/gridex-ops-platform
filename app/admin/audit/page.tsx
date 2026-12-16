@@ -1,5 +1,7 @@
+import Link from 'next/link'
 import CompanySelect from '@/components/admin/CompanySelect'
 import AdminHeader from '@/components/admin/AdminHeader'
+import { hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { isPlatformAdminContext, requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 import { isMissingRelationError } from '@/lib/tenant/scope'
@@ -16,6 +18,10 @@ type AuditRow = {
  created_at?: string | null
  action_label?: string | null
  entity_label?: string | null
+ actor_label?: string | null
+ customer_id?: string | null
+ customer_number?: string | null
+ customer_label?: string | null
 }
 
 type AuditSearchParams = {
@@ -37,6 +43,13 @@ function shortId(value: string | null | undefined) {
  return value.length > 14 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value
 }
 
+const COMPANY_AUDIT_COLUMNS = 'id, created_at, action_label, entity_label, actor_label'
+const COMPANY_AUDIT_CUSTOMER_COLUMNS = `${COMPANY_AUDIT_COLUMNS}, customer_id, customer_number, customer_label`
+
+function customerText(row: AuditRow) {
+ return [row.customer_number, row.customer_label].filter(Boolean).join(' · ')
+}
+
 function cleanParam(value: string | string[] | undefined): string {
  const raw = Array.isArray(value) ? value[0] : value
  return String(raw ?? '').trim()
@@ -55,6 +68,9 @@ export default async function AuditPage({
  const entityFilter = cleanParam(params.entity)
  const companyFilter = isPlatformAdmin ? cleanParam(params.company_id) : ''
  const textFilter = cleanParam(params.q)
+ // pricing_approver har audit.read men inte customers.read: då hämtas och visas ingen kund.
+ const showCustomer = !isPlatformAdmin && hasPermissionRequirement(context.permissions, { allOf: ['customers.read'] })
+ const companyColumnCount = showCustomer ? 5 : 4
 
  let rows: AuditRow[] = []
  let loadError: string | null = null
@@ -62,7 +78,7 @@ export default async function AuditPage({
  try {
  let query = (isPlatformAdmin
   ? supabaseService.from('audit_logs').select('id, company_id, action, entity_type, entity_id, created_at')
-  : supabaseService.from('gridex_audit_business_v').select('id, created_at, action_label, entity_label'))
+  : supabaseService.from('gridex_audit_business_v').select(showCustomer ? COMPANY_AUDIT_CUSTOMER_COLUMNS : COMPANY_AUDIT_COLUMNS))
  .order('created_at', { ascending: false })
  .order('id', { ascending: false })
  .limit(200)
@@ -83,7 +99,11 @@ export default async function AuditPage({
  const { data, error } = await query
  if (error) throw error
  rows = (data ?? []) as AuditRow[]
- if (textFilter && !isPlatformAdmin) rows = rows.filter(row => [row.action_label, row.entity_label].some(value => value?.toLocaleLowerCase('sv-SE').includes(textFilter.toLocaleLowerCase('sv-SE'))))
+ if (textFilter && !isPlatformAdmin) {
+ const needle = textFilter.toLocaleLowerCase('sv-SE')
+ rows = rows.filter(row => [row.action_label, row.entity_label, row.actor_label ?? 'Systemet', showCustomer ? customerText(row) : null]
+  .some(value => value?.toLocaleLowerCase('sv-SE').includes(needle)))
+ }
  } catch (error) {
  if (isMissingRelationError(error) || (error as { code?: string } | null)?.code === '42703') {
  loadError = isPlatformAdmin ? 'Audit-tabellen är inte färdigkonfigurerad i databasen ännu.' : 'Ändringshistoriken kunde inte läsas. Försök igen eller kontakta support.'
@@ -128,7 +148,7 @@ export default async function AuditPage({
  ) : null}
  <label className="grid gap-1 text-sm">
  <span className="font-medium text-slate-700">Fritext</span>
- <input name="q" defaultValue={textFilter} placeholder={isPlatformAdmin ? 'sök action/entity/id' : 'Sök bland inlästa händelser'} className="rounded-2xl border border-slate-300 px-4 py-3" />
+ <input name="q" defaultValue={textFilter} placeholder={isPlatformAdmin ? 'sök action/entity/id' : showCustomer ? 'Sök på händelse, person eller kund' : 'Sök på händelse eller person'} className="rounded-2xl border border-slate-300 px-4 py-3" />
  </label>
  <div className="flex items-end">
  <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">Filtrera</button>
@@ -154,8 +174,10 @@ export default async function AuditPage({
  <thead className="bg-slate-50">
  <tr className="border-b border-slate-200">
  <th className="px-6 py-4 text-left font-semibold text-slate-700">Tid</th>
+ {isPlatformAdmin ? null : <th className="px-6 py-4 text-left font-semibold text-slate-700">Vem</th>}
  <th className="px-6 py-4 text-left font-semibold text-slate-700">{isPlatformAdmin ? 'Action' : 'Händelse'}</th>
  <th className="px-6 py-4 text-left font-semibold text-slate-700">{isPlatformAdmin ? 'Entity' : 'Berörd uppgift'}</th>
+ {showCustomer ? <th className="px-6 py-4 text-left font-semibold text-slate-700">Kund</th> : null}
  {isPlatformAdmin ? <th className="px-6 py-4 text-left font-semibold text-slate-700">Entity ID</th> : null}
  {isPlatformAdmin ? <th className="px-6 py-4 text-left font-semibold text-slate-700">Company</th> : null}
  </tr>
@@ -163,15 +185,21 @@ export default async function AuditPage({
  <tbody>
  {rows.length === 0 ? (
  <tr>
- <td colSpan={isPlatformAdmin ? 5 : 3} className="px-6 py-10 text-center text-slate-700">
+ <td colSpan={isPlatformAdmin ? 5 : companyColumnCount} className="px-6 py-10 text-center text-slate-700">
  {loadError ? 'Händelserna kunde inte läsas.' : 'Inga ändringar hittades i det inlästa urvalet.'}
  </td>
  </tr>
  ) : rows.map((row) => (
  <tr key={row.id} className="border-b border-slate-100 transition hover:bg-slate-50">
  <td className="whitespace-nowrap px-6 py-4 text-slate-700">{formatDate(row.created_at)}</td>
+ {isPlatformAdmin ? null : <td className="px-6 py-4 text-slate-700">{row.actor_label ?? 'Systemet'}</td>}
  <td className="px-6 py-4 font-medium text-slate-900">{isPlatformAdmin ? row.action ?? '–' : row.action_label ?? 'Händelse registrerad'}</td>
  <td className="px-6 py-4 text-slate-700">{isPlatformAdmin ? row.entity_type ?? '–' : row.entity_label ?? 'Verksamhetsuppgift'}</td>
+ {showCustomer ? (
+ <td className="px-6 py-4 text-slate-700">
+ {row.customer_id ? <Link href={`/admin/customers/${row.customer_id}`} className="font-medium text-emerald-800 underline-offset-2 hover:underline">{customerText(row) || 'Kund'}</Link> : '–'}
+ </td>
+ ) : null}
  {isPlatformAdmin ? <td className="px-6 py-4 text-slate-700">{shortId(row.entity_id)}</td> : null}
  {isPlatformAdmin ? <td className="px-6 py-4 text-slate-700">{shortId(row.company_id)}</td> : null}
  </tr>
