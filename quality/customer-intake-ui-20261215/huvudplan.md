@@ -147,6 +147,12 @@ Kolumnen **Klart när** är det test eller den kontroll som avgör att punkten �
 | H28 | B4: ungefär 15 tekniska elmarknadssidor går att öppna med direktlänk för bolagens roller. De stängs så att bara Gridex öppnar dem | Gul | H03 | Test per sida: bolagsroller nekas, Gridex släpps in |
 | H29 | Kontrollera om prisgodkännaren ser kunders e-post på sidan Kundsynk (troligt fynd). Rätta om det stämmer | G | – | Test per roll |
 | H30 | Två hopp utan förklaring när en bolagsroll följer en länk till en plattformssida (`lib/admin/guards.ts:224-226`) | G | H03 | Test: en tydlig nekandesida |
+| H31 | F004: spotprisets import och låsning får bara göras av Gridex | G | – | Test: en bolagsroll med prisrätt får 403, Gridex släpps in |
+| H32 | F005: ånger i Mina sidor kräver ägarkonto, sparar vem som gjorde det och tål dubbla tryck. Knappen döljs för andra konton | G | – | Test per kontoroll och för dubbla tryck |
+| H33 | F006: åtgärder för handläggare och kundtjänst kräver rätten plus skrivbart medlemskap, inte adminmedlemskap | G | H200 | Test per roll för Control Tower, webbansökan, konsoliderad faktura och dubbletter |
+| H34 | F007: partnervägarna får rätt kostnad, och varje anrop räknas en gång | G | #1471 inne | Test: 120 anrop per minut ger inte 429 efter 12 |
+| H35 | F008–F010: inga databas- eller leverantörstexter i svar och meddelanden | G | – | Test: fel id ger svensk text |
+| H36 | F011–F014: utred personnummer, fullmaktsrätten, kompletteringen och öppning av låst period | G | – | Utrett. Rättat med test om fel |
 
 ### Del C – Det som säger fel sak (våg 1)
 
@@ -337,6 +343,18 @@ Felet kontrolleras innan det räknas som bekräftat. Säkerhetsfel och fel där 
 | H174 | Mina sidor och publika sidor | 12 + 21 sidor. Kundens identitet, bolagets gräns och texter |
 | H175 | Bakgrundsjobb och utgående webhooks | Bolagsgräns. Hemligheter bara kontrollerade som "finns/saknas" |
 | H176 | Elmarknadens vägar och sidor | **Bara läsning.** Fel rapporteras till Codex-agenten i #840 och rättas inte av mig |
+
+**Resultat av genomgångarna 2026-12-16:** H171, H173 och H174 (första varvet) gav F004–F014. H172 (utseende) gav F015–F019 och 63 mindre punkter (U01–U63). Rapporterna finns i `genomgang-api-och-atgarder.md` och `genomgang-utseende-och-struktur.md`.
+
+**Nya punkter för utseendet (våg 1 och 3):**
+
+| Id | Vad | Klart när |
+|---|---|---|
+| H210 | Gemensamma stilfilen slutar skriva över sidorna. Tydlig fokusram och läsbar text (steg 1–3) | Skärmbilder före och efter i 390 och 1280. Tillgänglighetskontroll utan kontrastfel |
+| H211 | Svensk tid överallt (steg 4) | Test som underkänner tid utan tidszon |
+| H212 | Mobilt sidhuvud och en h1 per sida (steg 6 och 3b), ihop med H151 | Innehållet börjar högst 160 bildpunkter ner i 390 bredd |
+| H213 | Gemensamma byggstenar och utfällbara delar (steg 5 och 7) | Lokala kopior borttagna mapp för mapp |
+| H214 | Ett sätt att visa besked efter knapptryck (steg 8) | Test: fel visas på sidan, inte felsidan |
 
 ### Del N – Rensa det som inte behövs
 
