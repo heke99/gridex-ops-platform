@@ -415,8 +415,9 @@ export function utiltsRegisterKontroll(input: {
       ;(o.transaktion ? aktivaTransaktion : aktivaHuvud).push(issue)
     }
   }
-  const diagnostics = meddelande === 'S05' && singleCurrentMessage(wire, meddelande, omfangTransaktion, input)
-    ? { s05Fields: omfangTransaktion.map((o, i) => reviewS05Fields(o, las, i)) } : {}
+  const units = meddelande === 'S05' && singleCurrentMessage(wire, meddelande, omfangTransaktion, input)
+    ? utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at) : null
+  const diagnostics = units ? { s05Fields: omfangTransaktion.map((o, i) => reviewS05Fields(o, las, i, units)) } : {}
   return { ...diagnostics, aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
 }
 
@@ -473,12 +474,23 @@ type S05ProductReview = {
 // U25 s. 56–57, 79, 85. D29–31 och D34. TSP20260928 kolumn 44.
 // Tomma aktörsceller ger inget krav och inget stöd för automatiskt avslag.
 // Avstämningen identifierar varken den verkliga parten eller ett mandat.
-function reviewS05Fields(o: Omfang, las: Pick<Las, 'una' | 'meddelande'>, transactionIndex: number): S05ProductReview {
+function reviewS05Fields(o: Omfang, las: Pick<Las, 'una' | 'meddelande'>, transactionIndex: number, allowedUnits: readonly string[]): S05ProductReview {
   const unknown: S05ProductReview = {
     transactionIndex, product: null,
     fields: { '524': 'unknown', '525': 'unknown', '526': 'unknown', '264': 'unknown' },
   }
   const { una } = las
+  // U s. 56, 80–81. F260a och produktens PIA måste tillhöra samma SG5.
+  const lines = o.segment.filter(s => s.tag === 'LIN')
+  const products = o.segment.filter(s => s.tag === 'PIA')
+  if (lines.length !== 1 || products.length !== 1 || lines[0].index >= products[0].index) return unknown
+  const [line] = lines
+  const [product] = products
+  const identity = segmentComposite(line, 3, una)
+  if (line.elements.length !== 4 || identity.length !== 4 || identity[0] !== '8716867000030' || identity[3] !== '9'
+    || segmentComposite(product, 1, una).length !== 1
+    || segmentUntrimmedRaw(line).trimStart() !== line.raw
+    || segmentUntrimmedRaw(product).trimStart() !== product.raw) return unknown
   const rows = produktRaderForMatning(o, las)
   const row = rows[0]
   if (rows.length !== 1 || !((row.row === 2 && row.productCode === '5031') || (row.row === 58 && row.productCode === 'M346Q'))
@@ -513,16 +525,20 @@ function reviewS05Fields(o: Omfang, las: Pick<Las, 'una' | 'meddelande'>, transa
     ? s.tag === 'PRI' : s.tag === 'QTY' && element(s, 1, 0, una) === '136')
   const units = head.filter(s => s.tag === 'MEA')
   // U s.85: 6311 = AAZ, C502 används inte och endast 6411 (an..3)
-  // får anges i C174. Enhetens kodlista prövas separat.
+  // får anges i C174. CEL och SEC finns på s. 85 men saknas på s. 126.
   const [mea] = units
   const purpose = segmentComposite(mea, 1, una)
   const [unit, ...extra] = segmentComposite(mea, 3, una)
   const valid = units.length === 1 && mea.elements.length === 4 && mea.elements[2] === ''
     && purpose.length === 1 && purpose[0] === 'AAZ' && extra.length === 0
     && segmentUntrimmedRaw(mea).trimStart() === mea.raw && unit && unit.length <= 3 && unit.trim() === unit
+  const unitStatus: S05ProductReview['fields']['264'] =
+    !supported ? 'unknown' : !units.length ? 'missing' : !valid ? 'invalid'
+      : allowedUnits.includes(unit) ? 'present'
+      : !allowedUnits.length || unit === 'CEL' || unit === 'SEC' ? 'unknown' : 'invalid'
   return { transactionIndex, product: row.productCode, fields: {
     '524': party(by, true), '525': party(se, true), '526': party(ez, false),
-    '264': !supported ? 'unknown' : !units.length ? 'missing' : valid ? 'present' : 'invalid',
+    '264': unitStatus,
   } }
 }
 
@@ -575,8 +591,9 @@ export function s05ReceiptReview(input: {
     || headers[0].index >= (wire.segments.find(s => s.tag === 'UNH')?.index ?? -1)) return undefined
   const scopes = transaktioner(wire.segments, wire.una)
   if (!scopes.length || !singleCurrentMessage(wire, 'S05', scopes, input)) return undefined
+  const allowedUnits = utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at)
   return scopes.map((scope, transactionIndex) => {
-    const { product, fields } = reviewS05Fields(scope, { una: wire.una, meddelande: 'S05' }, transactionIndex)
+    const { product, fields } = reviewS05Fields(scope, { una: wire.una, meddelande: 'S05' }, transactionIndex, allowedUnits)
     const matches = reference === '23-DDQ-S05-S'
       || (product === '5031' && reference === '23-DDQ-S05-A06')
       || (product === 'M346Q' && reference === '23-DDQ-S05-A05')

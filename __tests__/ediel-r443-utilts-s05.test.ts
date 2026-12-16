@@ -1,7 +1,7 @@
 import { observeUtiltsFieldScopes, readUtiltsFieldOccurrences } from '@/lib/ediel/utilts/fieldMatrixOccurrences'
 import { getUtiltsFieldRules } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { expect, it } from 'vitest'
-import { utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
+import { s05ReceiptReview, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
 
@@ -190,8 +190,7 @@ it.each([
   ['23-DDQ-S05-S', ['5031', 'M346Q']],
   ['23-DDQ-S05-A05', [null, 'M346Q']],
   ['23-DDQ-S05-A06', ['5031', null]],
-])('S05 receipt binds product and field 264 to its own IDE and original %s', async (applicationReference, products) => {
-  const { s05ReceiptReview } = await import('@/lib/ediel/utilts/registerKontroll')
+])('S05 receipt binds product and field 264 to its own IDE and original %s', (applicationReference, products) => {
   const rawPayload = wire(group('ONE', price), group('TWO', energy)).replace('23-DDQ-S05-S', applicationReference)
   const input = { rawPayload, applicationReference, selectedGuideRevision: '25-A-5', at: '2026-10-21T11:00:00Z' }
   expect(s05ReceiptReview(input)).toEqual(products.map((product, transactionIndex) => ({
@@ -201,4 +200,29 @@ it.each([
   expect(s05ReceiptReview({ ...input, applicationReference: '23-DDQ-S05-A01' })).toBeUndefined()
   expect(s05ReceiptReview({ ...input, rawPayload: rawPayload + rawPayload })).toBeUndefined()
   expect(s05ReceiptReview({ ...input, rawPayload: rawPayload.replace(applicationReference, applicationReference + ':extra') })).toBeUndefined()
+})
+
+it.each([price, energy])('D34 validates field 264 against the selected unit list without changing ACKs for %s', pia => {
+  const at = '2026-10-21T11:00:00Z'
+  const first = group('FIRST', pia)
+  for (const [code, status] of [['XYZ', 'invalid'], ['CEL', 'unknown'], ['SEC', 'unknown'], ['MWH', 'present']]) {
+    const rawPayload = wire(first, group('SECOND', pia).replace(unit, 'MEA+AAZ++' + code))
+    const result = utiltsRegisterKontroll({ rawPayload, at, messageCode: 'S05' })
+    expect(result.s05Fields?.map(r => r.fields['264']), code).toEqual(['present', status])
+    expect(result.aktivaTransaktion.filter(r => r.aperakFieldCode === '264')).toEqual([])
+    expect(s05ReceiptReview({ rawPayload, at, applicationReference: '23-DDQ-S05-S', selectedGuideRevision: '25-A-5' })
+      ?.map(r => r.fields['264']), code).toEqual(['present', status])
+  }
+})
+
+it('requires a single matching SG5 LIN before qualifying the S05 product and field 264', () => {
+  const line = 'LIN+++8716867000030:::9'
+  const first = group('FIRST', price)
+  for (const bad of [first.replace(line, 'LIN+++8716867000047:::9'), first.replace(line, line + '0'),
+    first.replace(line, line + ':EXTRA'), first.replace(line, line + '+EXTRA'), first.replace('PIA+1+', 'PIA+1:EXTRA+'),
+    first.replace(line + "'", ''), first.replace(line, line + "'" + line), first + "'" + line,
+    first.replace(line + "'" + price, price + "'" + line), first + "'" + price]) {
+    expect(review(wire(bad, group('SECOND', energy)))?.map(r => [r.product, r.fields['264']]))
+      .toEqual([[null, 'unknown'], ['M346Q', 'present']])
+  }
 })
