@@ -177,3 +177,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 15:50Z: #1501 inlagd → 379525131 (A godkände c118e7b43, B 59238412d; delta efter = 4 etiketter + matrisrad). #1502 bytt bas till main. Övriga: CI pågår (inga röda).
 - 16:30Z: #1512 db01-historical-upgrade-native rött efter 45 s (förarlogg privat, artefakt blockerad av proxyn); PR rör inga supabase/ediel/migrationsfiler, förälderns head grönt → EN omkörning av felade jobb (run 49834299373). Övriga: CI pågår.
 - 16:45Z: #1513 rättning 238916814 (emerald/amber-golv, slate-golv på -100, mörka ytor hoppas över, 16 px fält på mobil); omkontroll begärd av C och D. CI-kön står still (shards queued) på #1509 m.fl.; inga röda utom #1512 db01 (omkörd).
+- #1513 @ 238916814: C och D GODKÄND, kvitto postat. Väntar på CI (11 köade).
