@@ -1,3 +1,4 @@
+import { canonicalProdatApplicationReferenceForProcessGroup } from '@/lib/ediel/rulebook/prodatApplicationReference'
 import { isProdatCalendarMinute, prodatDate203 } from '@/lib/ediel/prodat/render/dates'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -62,7 +63,7 @@ export function decodeE73Z14(raw: string, scope: {
     if (!raw.trimEnd().endsWith(una.segmentTerminator) ||
       segments[0] !== unb || segments[1] !== unh || segments[2] !== bgm ||
       segments.at(-2) !== unt || segments.at(-1) !== unz ||
-      !exact(unb, 1, 'UNOC', '3') || !exact(unb, 7, '23-DGI-PRODAT') ||
+      !exact(unb, 1, 'UNOC', '3') || !exact(unb, 7, canonicalProdatApplicationReferenceForProcessGroup('metering_access')) ||
       !exact(unb, 11, scope.environment === 'test' ? '1' : '') || segmentElementCount(unb, una) > 11 ||
       !text(interchange) || !exact(unb, 5, interchange) || !exact(unz, 1, '1') || !exact(unz, 2, interchange) ||
       !text(message) || !exact(unh, 1, message) || !exact(unt, 2, message) ||

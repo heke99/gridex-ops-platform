@@ -6,6 +6,12 @@ import { e73GridAreaCode, e73RequestCodes } from './e73RequestCodes'
 import { observeUtiltsFieldScopes } from './fieldMatrixOccurrences'
 import { validUtiltsEdielIdentity } from './headerIdentityGuide'
 
+type Tables = import('@/supabase/database.types').Database['public']['Tables']
+type Agreement = Pick<Tables['tenant_bilateral_agreements']['Row'], 'source_reference' | 'valid_from' | 'valid_to' | 'terms'>
+type Relation = Pick<Tables['tenant_counterparty_relations']['Row'],
+  'valid_from' | 'valid_to' | 'edi_agreement_reference' | 'edi_agreement_signed_on' | 'svk_approved_on' | 'mandate_roles'>
+type ScopedSelect = ReturnType<ReturnType<typeof import('@/lib/supabase/service').supabaseService.from>['select']>
+
 const keys = [
   'companyId', 'transactionId', 'legalSender', 'legalReceiver', 'mandateId', 'routeId',
   'certificateId', 'agreementId', 'seriesId', 'periodStart', 'periodEnd',
@@ -144,12 +150,12 @@ export async function reviewE73AgreementTerms(
     const { parseSourceReceiptInstant } = await import('./receivedSourceInventory')
     const { utiltsBilateralKapabilitet } = await import('./bilateralaAvtal')
     const { isDeepStrictEqual } = await import('node:util')
-    const { supabaseService } = await import('@/lib/supabase/service')
-    const { data, error } = await supabaseService.from('tenant_bilateral_agreements')
-      .select('source_reference,valid_from,valid_to,terms')
-      .eq('company_id', scope.companyId).eq('environment', scope.environment)
+    const { tenantDb } = await import('@/lib/supabase/tenantDb')
+    const { data, error } = await (tenantDb(scope.companyId).from('tenant_bilateral_agreements')
+      .select('source_reference,valid_from,valid_to,terms') as ScopedSelect)
+      .eq('environment', scope.environment)
       .eq('counterparty_actor_id', scope.networkActorId).eq('id', scope.agreementRowId)
-      .eq('capability_code', utiltsBilateralKapabilitet('E73')).eq('is_enabled', true).maybeSingle()
+      .eq('capability_code', utiltsBilateralKapabilitet('E73')).eq('is_enabled', true).maybeSingle<Agreement>()
     if (error || !data || data.source_reference !== scope.sourceReference) return verdict(false)
 
     const now = new Date()
@@ -214,12 +220,12 @@ async function checkE73Sender(input: {
     const { createIdentityEvaluation } = await import('@/lib/ediel/tenant/tenantEdielIdentityEvidence')
     const { stockholmDateForInstant } = await import('@/lib/time/stockholm')
     const { parseSourceReceiptInstant } = await import('./receivedSourceInventory')
-    const { supabaseService } = await import('@/lib/supabase/service')
-    const { data: relation, error } = await supabaseService.from('tenant_counterparty_relations')
-      .select('valid_from,valid_to,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on,mandate_roles')
-      .eq('company_id', companyId).eq('environment', environment).eq('id', identity.transportRelationId)
+    const { tenantDb } = await import('@/lib/supabase/tenantDb')
+    const { data: relation, error } = await (tenantDb(companyId).from('tenant_counterparty_relations')
+      .select('valid_from,valid_to,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on,mandate_roles') as ScopedSelect)
+      .eq('environment', environment).eq('id', identity.transportRelationId)
       .eq('counterparty_actor_id', identity.transportActorId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION_TYPE)
-      .eq('is_enabled', true).maybeSingle()
+      .eq('is_enabled', true).maybeSingle<Relation>()
     const at = createIdentityEvaluation(evidence.evaluatedAt, true, true)
     const today = stockholmDateForInstant(now)
     if (error || !relation || !at.active(relation) || typeof relation.edi_agreement_reference !== 'string' || !clean(relation.edi_agreement_reference) ||
@@ -469,7 +475,12 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     return leaf.id + ':' + value
   }).sort()
   if (!fingerprints.includes(certificate.id + ':' + certificate.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase())) throw denied
-  const evidence = {profileId,certificateId:certificate.id,fingerprints,dgi}
+  // Two independently valid approvals need not authorize the same dispatch.
+  const authority = {
+    agreementId:a.id, sourceReference:a.source_reference, actorId, actorUserId, networkActorId, mandateId, role,
+    documentId:role === 'DDQ' ? q.authorization_document_id : null, dgiSource:dgi?.source ?? null,
+  }
+  const evidence = {profileId,certificateId:certificate.id,fingerprints,dgi,authority}
   if (stage === 'prepare') return evidence
   if (!raw) throw denied
   const { segments, una } = tokenizeEdifact(raw)

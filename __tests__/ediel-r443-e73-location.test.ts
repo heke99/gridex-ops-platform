@@ -413,6 +413,19 @@ describe('AV07 live source selection with synthetic database ports', () => {
   })
   afterEach(() => { vi.useRealTimers() })
   const check = () => assertE73RequestAgreement({ ...input, stage: 'draft', raw })
+  it('rejects an otherwise identical bilateral agreement owned by another company at prepare', async () => {
+    const prepare = () => assertE73RequestAgreement({ ...input, stage: 'prepare' })
+    const agreements = rows.tenant_bilateral_agreements
+    const original = agreements[0]
+    expect(original.company_id).toBe(companyId)
+    await expect(prepare()).resolves.toMatchObject({ authority: { agreementId: original.id } })
+    agreements[0] = { ...original, company_id: id(77) }
+    ports.certificate.mockClear()
+    await expect(prepare()).rejects.toThrow('utilts_e73_agreement_required')
+    expect(ports.certificate).not.toHaveBeenCalled()
+    agreements[0] = original
+    await expect(prepare()).resolves.toMatchObject({ authority: { agreementId: original.id } })
+  })
   it('uses the independent request and fresh agreement for the actual draft and queue', async () => {
     await assertE73RequestAgreement({ ...input, stage: 'prepare' })
     await check()
