@@ -175,3 +175,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - #1512 rättning a19007c07: rätt per kötyp (automationPermissions.ts), typ läst ur bolagets kö, dubbletter = customers.write+masterdata.read, finance_readonly utesluten, 2833 tester. Omkontroll begärd. Öppet: B14 kräver cases.write i driftprofilerna; B2 ekonomi-alias; billing/import.
 - #1512 @ a19007c07: båda GODKÄND, kvitto postat.
 - 15:50Z: #1501 inlagd → 379525131 (A godkände c118e7b43, B 59238412d; delta efter = 4 etiketter + matrisrad). #1502 bytt bas till main. Övriga: CI pågår (inga röda).
+- 16:30Z: #1512 db01-historical-upgrade-native rött efter 45 s (förarlogg privat, artefakt blockerad av proxyn); PR rör inga supabase/ediel/migrationsfiler, förälderns head grönt → EN omkörning av felade jobb (run 49834299373). Övriga: CI pågår.
