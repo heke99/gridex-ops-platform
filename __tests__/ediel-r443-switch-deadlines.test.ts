@@ -190,8 +190,8 @@ const original = {
 } as const
 it('T27 requires Z04 in the preceding month and distinguishes starts before and after the change', () => {
   const input = { rule: 'T27', trigger: proof('newSupplyZ04', '2027-08-03T10:00:00Z'), plan, start: '2027-08-24', original } as const
-  expect(notice(input)).toMatchObject({ validity: '2027-09-01', date: null, message: 'Z09B' })
-  expect(notice({ ...input, start: '2027-09-02', original: { ...original, marketStartAt: '2027-09-02T00:00:00+01:00' } })).toMatchObject({ validity: '2027-09-02', advice: 'asSoonAsPossible' })
+  expect(notice(input)).toMatchObject({ validity: '2027-09-01', f216Minute: '202708312300', date: null, message: 'Z09B' })
+  expect(notice({ ...input, start: '2027-09-02', original: { ...original, marketStartAt: '2027-09-02T00:00:00+01:00' } })).toMatchObject({ validity: '2027-09-02', f216Minute: '202709020000', advice: 'asSoonAsPossible' })
   expect(notice({ ...input, start: '2027-09-01', original: { ...original, marketStartAt: '2027-09-01T00:00:00+01:00' } }).status).toBe('held')
   expect(notice({ ...input, trigger: { ...input.trigger, at }, original: { ...original, receivedAt: at } }).status).toBe('held')
   expect(notice({ ...input, original: { ...original, receivedAt: '2027-08-03T10:00:00.000001Z' } }).status).toBe('held')
@@ -209,7 +209,7 @@ it('T28 needs different BRP on Z04D and a separately verified production contrac
   } as const
   const input = { rule: 'T28', trigger: proof('receivedZ04D'), expected: 'B', start: '2027-01-03', productionProof,
     original: { ...original, receivedAt: at, subtype: 'D', reported: 'A', marketStartAt: '2027-01-03T00:00:00+01:00' } } as const
-  expect(notice(input)).toMatchObject({ validity: '2027-01-03', date: null, message: 'Z09B', immediate: true })
+  expect(notice(input)).toMatchObject({ validity: '2027-01-03', f216Minute: '202701030000', date: null, message: 'Z09B', immediate: true })
   for (const patch of [{ reported: 'B' }, { subtype: 'L' }, { initialSourceMessageId: 'later' },
     { qualified: false }, { messageCode: 'Z05' }, { direction: 'outbound' },
     { receivedAt: '2027-01-04T09:00:00.000002Z' }, { marketStartAt: '2027-01-04T00:00:00Z' }]) {
@@ -252,3 +252,12 @@ it('T06 and T12 use the original F210 day in fixed UTC+1 during summer time', ()
   } })).toMatchObject({ date: '2027-03-27', status: 'investigate' })
   expect(observe({ rule: 'T06', basis: { ...basis, startAt: '2027-03-28T22:00:00' } }).date).toBeNull()
 })
+
+it.each(['2027-08-31T22:00:00Z', '2027-09-01T00:00:00+02:00', '2027-08-31T23:00:00+01:00'])(
+  'T27 holds the same instant as the planned switch across offsets %s', marketStartAt => {
+    const result = notice({ rule: 'T27', trigger: proof('newSupplyZ04', original.receivedAt), plan,
+      start: '2027-08-31', original: { ...original, marketStartAt } })
+    expect(result.status).toBe('held')
+    expect(result).not.toHaveProperty('f216Minute')
+  },
+)

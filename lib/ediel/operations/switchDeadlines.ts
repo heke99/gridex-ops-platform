@@ -1,5 +1,5 @@
 import type { ProductionContractBasis } from '@/lib/ediel/production/contractSource'
-import { prodatDateToIsoDate } from '@/lib/ediel/prodat/render/dates'
+import { prodatDate203, prodatDateToIsoDate } from '@/lib/ediel/prodat/render/dates'
 import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'
 import type { SwitchCancellationBasis } from '@/lib/ediel/production/switchCancellationSource'
 import { instant, stockholmDatum } from '@/lib/ediel/rules/tid'
@@ -226,7 +226,7 @@ export type SupplyNotice =
 type SupplyObservation = Pick<Observation, 'canSend' | 'grantAccess' | 'externalCode' | 'window' | 'date' | 'immediate'> & {
   rule: SupplyNotice['rule'], status: 'watch' | 'held' | 'outside' | 'observed' | 'late',
   message?: 'Z04A' | 'Z08H' | 'Z09B' | 'Z09D' | 'Z09F' | 'Z09G' | 'Z05LK' | 'Z06E' | 'Z09E',
-  validity?: string, handbookDate?: string, advice?: 'asSoonAsKnown' | 'asSoonAsPossible'
+  validity?: string, f216Minute?: string, handbookDate?: string, advice?: 'asSoonAsKnown' | 'asSoonAsPossible'
 }
 
 // T18 uses a full intervening calendar month. A nominal date does not
@@ -312,15 +312,22 @@ export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input:
           || anchor.slice(0, 7) !== precedingMonth(input.plan)) return held
         const start = strictIsoDate(input.start)
         const change = day(input.plan)
-        if (start === change) return held // neither qualified exception
-        return start < change ? { ...watch, message: 'Z09B', validity: change }
-          : { ...watch, message: 'Z09B', validity: start, advice: 'asSoonAsPossible' }
+        // Never reconstruct F216 from a calendar date. Stockholm midnight can
+        // still be the preceding date on the fixed UTC+1 wire clock.
+        if (start === change || stockholmDatum(input.original.marketStartAt) === change) return held
+        const f216Minute = prodatDate203(start < change ? input.plan.at : input.original.marketStartAt)
+        if (!f216Minute) return held
+        return start < change ? { ...watch, message: 'Z09B', validity: change, f216Minute }
+          : { ...watch, message: 'Z09B', validity: start, f216Minute, advice: 'asSoonAsPossible' }
       }
-      case 'T28':
+      case 'T28': {
         if (kind !== 'receivedZ04D' || !originalMatches(input.trigger, input.original, input.start)
           || input.original.subtype !== 'D' || !evidenced(input.original.reported) || !evidenced(input.expected)
           || input.original.reported === input.expected || !contractMatches(input.original, input.productionProof, input.expected)) return held
-        return { ...watch, message: 'Z09B', validity: strictIsoDate(input.start), immediate: true }
+        const f216Minute = prodatDate203(input.original.marketStartAt)
+        if (!f216Minute) return held
+        return { ...watch, message: 'Z09B', validity: strictIsoDate(input.start), f216Minute, immediate: true }
+      }
       default: return held
     }
   } catch {
