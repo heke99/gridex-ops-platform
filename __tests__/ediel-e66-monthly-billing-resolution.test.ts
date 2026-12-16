@@ -235,3 +235,24 @@ it.each([
   const raw = recountEdifactUnt(MONTHLY_E66_BILLING_PAYLOAD.replace(source, invalid))
   expect(() => parseE66Observations(raw)).toThrow('utilts_location_scope_ambiguous')
 })
+
+describe('E66 declared calendar volumes', () => {
+  const volume = (period: string, resolution = '1:802') => MONTHLY_E66_BILLING_PAYLOAD
+    .replace('202607010000202608010000', period).replace('DTM+354:1:802', 'DTM+354:' + resolution)
+  it.each(['1:802', '1:801'])('uses declared boundaries for a shortened %s period', resolution => {
+    const raw = volume('202607140000202607200000', resolution)
+    expect(parseE66Observations(raw)).toMatchObject([{
+      periodStart: '2026-07-13T22:00:00.000Z', periodEnd: '2026-07-19T22:00:00.000Z',
+      timestamp: '2026-07-19T22:00:00.000Z', quantity: 1000,
+    }])
+  })
+  it.each([
+    volume('202607140000202608020000'),
+    volume('202607200000202607140000'),
+    volume('202602300000202603010000'),
+    recountEdifactUnt(MONTHLY_E66_BILLING_PAYLOAD.replace("QTY+136:1000'", "QTY+136:1000'QTY+136:2'")),
+    recountEdifactUnt(MONTHLY_E66_BILLING_PAYLOAD.replace("DTM+324:", "DTM+324:202607010000202608010000:719'DTM+324:")),
+  ])('rejects invalid calendar scope %#', raw => {
+    expect(() => parseE66Observations(raw)).toThrow('utilts_energy_period_scope_unavailable')
+  })
+})

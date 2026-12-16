@@ -74,6 +74,37 @@ function ownLocation(scope: CanonicalUtiltsTransaction, qualifier: '172' | '239'
   return value
 }
 
+function matchesCalendarMinute(value: string | null, compact: string) {
+  if (!value || value.replace(/[-:T]/g, '') !== compact + '00') return false
+  const date = new Date(value + 'Z')
+  return Number.isFinite(date.getTime()) && date.toISOString() === value + '.000Z'
+}
+
+function assertEnergyPeriod(parsed: ParsedUtilts, index: number, resolution: string, count: number) {
+  const scope = parsed.utiltsObservedTransactions?.[index]
+  const dtm = scope && utiltsHeaderDtm(scope, '324', parsed.una)
+  const tx = parsed.transactions[index]
+  if (
+    !dtm ||
+    dtm.format !== '719' ||
+    !/^\d{24}$/.test(dtm.value) ||
+    !matchesCalendarMinute(tx.deliveryPeriodStart, dtm.value.slice(0, 12)) ||
+    !matchesCalendarMinute(tx.deliveryPeriodEnd, dtm.value.slice(12)) ||
+    dtm.value.slice(0, 12) >= dtm.value.slice(12)
+  ) {
+    throw new Error('utilts_energy_period_scope_unavailable')
+  }
+  // U pp.47–48,131. A calendar month may be shortened. A yearly
+  // resolution is one volume over the declared, possibly irregular period.
+  const start = tx.deliveryPeriodStart!
+  const end = tx.deliveryPeriodEnd!
+  if (resolution === 'P1M' || resolution === 'P1Y') {
+    const nextMonth = addNormalizedResolution(start.slice(0, 7) + '-01T00:00:00', 'P1M')
+    if (count !== 1 || (resolution === 'P1M' && (!nextMonth || end > nextMonth)))
+      throw new Error('utilts_energy_period_scope_unavailable')
+  }
+}
+
 function intervalPeriod(params: {
   start: string | null
   end: string | null
@@ -176,7 +207,12 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
       if (references.length !== quantities.length) throw new Error('utilts_quantity_scope_unavailable')
       if (quantities.length) {
         if (!measurementResolution) throw new Error('utilts_energy_resolution_scope_unavailable')
-        if (!transaction.deliveryPeriodStart || !transaction.deliveryPeriodEnd) throw new Error('utilts_energy_period_scope_unavailable')
+        const resolution = utiltsHeaderDtm(scope, '354', parsed.una)
+        if (!resolution || utiltsQualityResolution(resolution) === 'unknown' ||
+            resolution.value !== transaction.resolution || resolution.format !== transaction.resolutionFormat) {
+          throw new Error('utilts_energy_resolution_scope_unavailable')
+        }
+        assertEnergyPeriod(parsed, transactionIndex, measurementResolution, quantities.length)
         // Read LIN and MEA only from this IDE's header, before the observation groups.
         const lines = scope.segments.filter(segment => segment.tag === 'LIN')
         const measures = scope.segments.filter(segment => segment.tag === 'MEA')
@@ -200,9 +236,13 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
       const localPeriod = intervalPeriod({
         start: transaction.deliveryPeriodStart ?? fallback?.deliveryPeriodStart ?? null,
         end: transaction.deliveryPeriodEnd ?? fallback?.deliveryPeriodEnd ?? null,
-        resolution: measurementResolution,
+        resolution: e66 && (measurementResolution === 'P1M' || measurementResolution === 'P1Y')
+          ? null : measurementResolution,
         index: quantityIndex,
       })
+      if (e66 && (!localPeriod.periodEnd || !transaction.deliveryPeriodEnd || localPeriod.periodEnd > transaction.deliveryPeriodEnd)) {
+        throw new Error('utilts_energy_period_scope_unavailable')
+      }
       const periodStart = localEdifactDateTimeToUtc(localPeriod.periodStart, timezone) ?? localPeriod.periodStart
       const periodEnd = localEdifactDateTimeToUtc(localPeriod.periodEnd, timezone) ?? localPeriod.periodEnd
       const registrationTime = localEdifactDateTimeToUtc(
