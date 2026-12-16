@@ -15,7 +15,8 @@ import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
-import { findUtiltsTimeSeriesProducts, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+import { parseUtiltsTimeSeriesProduct } from './fieldMatrixConditions'
 
 const UTVARDERARE = 'utiltsfaltkontroll'
 /** Regler på familjenivå (t.ex. dokumentkoden) har meddelandet UTILTS i sitt scope. */
@@ -36,6 +37,13 @@ type Utdrag = {
   readonly namngivet?: string
   /** Fältnumret som ett namngivet utdrag avser (t.ex. 262 eller 510 för produktIdentitet). */
   readonly faltNr?: string
+  readonly katalogSha256?: string
+  readonly energi?: Readonly<Record<string, {
+    readonly falt: string
+    readonly kval: string
+    readonly plus: readonly number[]
+    readonly minus: readonly number[]
+  }>>
 }
 
 export type UtiltsRegelMatning = {
@@ -85,7 +93,9 @@ function delar(segment: readonly EdifactTokenizedSegment[], del: Utdrag['del']):
 
 /** Värden enligt ett generiskt utdrag. Ett element som saknas helt ger inget värde; ett tomt element ger ''. */
 function generiskaVarden(omfang: Omfang, utdrag: Utdrag, una: EdifactServiceStringAdvice): string[] {
-  const segment = delar(omfang.segment, utdrag.del)
+  // SG7 i transaktionens huvud får aldrig fyllas av en CAV i observationens SG12.
+  const sg7 = utdrag.efterCci === 'E02' || utdrag.efterCci === 'E12'
+  const segment = delar(omfang.segment, utdrag.del ?? (sg7 ? 'huvud' : undefined))
   const komponent = utdrag.komponent ?? 0
   const index = utdrag.element === undefined ? [] : Array.isArray(utdrag.element) ? utdrag.element : [utdrag.element as number]
   const varden: string[] = []
@@ -168,6 +178,42 @@ type Las = {
   readonly bilateraltAvtal: boolean | null
 }
 
+function lasProdukt(omfang: Omfang, las: Las) {
+  return parseUtiltsTimeSeriesProduct({
+    kind: 'transaction', messageIndex: 0, referenceNumber: omfang.transaktion,
+    messageCode: las.meddelande, segments: [...delar(omfang.segment, 'huvud')], observations: [],
+  }, las.una)
+}
+
+/** U 25.A-5 s. 36, 132. En fast riktning måste vara belagd för just energiraden. */
+function aggregatTecken(utdrag: Utdrag, omfang: Omfang, las: Las) {
+  const regel = utdrag.energi?.[las.meddelande]
+  if (!regel || utdrag.katalogSha256 !== UTILTS_TSP_SOURCE.sha256) return null
+  const produkt = lasProdukt(omfang, las)
+  // M346Q anges som S01 i kolumn 10, med uttryckligt S05-undantag i kolumn 44.
+  // Detta uppslag gäller endast teckenmätning, aldrig behörighet eller aktivering.
+  const rader = produkt.kind === 'qualified' ? produkt.rows
+    : produkt.kind === 'unqualified' && las.meddelande === 'S05'
+      ? findUtiltsTimeSeriesProducts('S01', produkt.tuple).filter(r => r.row === 58 && r.productCode === 'M346Q')
+      : []
+  const energi = rader.filter(r => r.valueField === regel.falt)
+  if (energi.length !== 1) return null
+  const plus = regel.plus.includes(energi[0].row)
+  const minus = regel.minus.includes(energi[0].row)
+  if (plus === minus) return null
+  const varden: string[] = []
+  for (const s of delar(omfang.segment, 'observation')) {
+    if (s.tag !== 'QTY') continue
+    const [kval, varde] = segmentComposite(s, 1, las.una)
+    if (kval !== regel.kval || !varde || !/^-?\d+(?:[.,]\d+)?$/.test(varde)) continue
+    if ((varde.includes('.') || varde.includes(',')) && !varde.includes(las.una.decimalMark)) continue
+    if (!/[1-9]/.test(varde)) continue
+    const negativ = varde.startsWith('-')
+    varden.push(negativ === minus ? 'RATT_TECKEN' : negativ ? 'NEGATIV' : 'POSITIV')
+  }
+  return varden.length ? { varden } : null
+}
+
 /** Fakta för regeln i ett omfång (huvud eller transaktion), eller null när inget finns att pröva. */
 function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<string, unknown> | null {
   const kontroll = rule.utvardering.kontroll
@@ -215,7 +261,7 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
   }
   if (utdrag.namngivet === 'anlaggningKand') {
     // F-E10: transaktionens anläggning (LOC+172) mot matchningen. Utan matchning prövas inget.
-    const loc = omfang.segment.find((s) => s.tag === 'LOC' && element(s, 1, 0, una) === '172')
+    const loc = delar(omfang.segment, 'huvud').find((s) => s.tag === 'LOC' && element(s, 1, 0, una) === '172')
     const id = loc ? element(loc, 2, 0, una) : null
     if (!id || !las.anlaggningar.has(id)) return null
     return { varden: [las.anlaggningar.get(id) ? 'KAND' : 'OKAND'], typ: las.meddelande }
@@ -234,6 +280,7 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     if (las.bilateraltAvtal === null) return null
     return { varden: [las.bilateraltAvtal ? 'AVTAL' : 'SAKNAS'], typ: las.meddelande }
   }
+  if (utdrag.namngivet === 'aggregatTecken') return aggregatTecken(utdrag, omfang, las)
   if (utdrag.namngivet === 'negativKvantitet') {
     // G2-S02-BILATERAL-DRIFTVAL: negativa värden ska inte förekomma (QTY/C186/6060).
     const varden = omfang.segment.filter((s) => s.tag === 'QTY').map((s) => element(s, 1, 1, una) ?? '')
@@ -265,8 +312,18 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
   if (utdrag.namngivet === 'villkor507b') {
     // F-VILLKOR (del: 507b): observationens antal mätpunkter (CAV efter CCI+++Z01 i SG12)
     // anges bara om transaktionens default 507a finns och skiljer sig.
-    const antal = (segment: readonly EdifactTokenizedSegment[]) => segment.flatMap((s, i) =>
-      s.tag === 'CAV' && segment[i - 1]?.tag === 'CCI' && element(segment[i - 1], 3, 0, una) === 'Z01' ? [element(s, 1, 0, una) ?? ''] : [])
+    const antal = (segment: readonly EdifactTokenizedSegment[]) => segment.flatMap((s, i) => {
+      const cci = segment[i - 1]
+      if (s.tag !== 'CAV' || cci?.tag !== 'CCI') return []
+      const kod = segmentComposite(cci, 3, una)
+      if (kod[0]?.trim() !== 'Z01') return []
+      const cav = segmentComposite(s, 1, una)
+      // C889/7110 är komponent fyra. Behåll kortformen enbart för CCI+++Z01 följt av CAV+antal.
+      const varde = (kod.length === 1 && cav.length === 1 ? cav[0] : cav[3])?.trim()
+      // Jämför heltalsvärden utan precisionsförlust för långa C889/7110.
+      if (!varde || !/^\d+$/.test(varde)) return []
+      return [varde.replace(/^0+(?=\d)/, '')]
+    })
     const a = antal(delar(omfang.segment, 'huvud'))[0] ?? null
     const b = antal(delar(omfang.segment, 'observation'))
     if (!b.length) return null
@@ -277,15 +334,13 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
     // tidsserieprodukten (PIA+1, fem C212) anger det och saknas annars (TSP20260928).
     // Okänd eller ofullständig produkt prövas inte här.
     const nad = utdrag.faltNr === '262' ? 'DDK' : utdrag.faltNr === '510' ? 'DDQ' : null
-    const pia = omfang.segment.find((s) => s.tag === 'PIA' && element(s, 1, 0, una) === '1')
-    if (!nad || !pia) return null
-    const tuple = [2, 3, 4, 5, 6].map((i) => element(pia, i, 0, una) ?? '')
-    if (tuple.some((v) => !v)) return null
-    const rader = findUtiltsTimeSeriesProducts(las.meddelande, tuple as unknown as UtiltsProductTuple)
-    if (!rader.length) return null
-    const kravs = rader.map((r) => r.identityFields.includes(utdrag.faltNr!))
+    if (!nad) return null
+    const huvud = delar(omfang.segment, 'huvud')
+    const produkt = lasProdukt(omfang, las)
+    if (produkt.kind !== 'qualified') return null
+    const kravs = produkt.rows.map((r) => r.identityFields.includes(utdrag.faltNr!))
     if (kravs.some((k) => k !== kravs[0])) return null
-    const finns = omfang.segment.some((s) => s.tag === 'NAD' && element(s, 1, 0, una) === nad && (element(s, 2, 0, una) ?? '') !== '')
+    const finns = huvud.some((s) => s.tag === 'NAD' && element(s, 1, 0, una) === nad && (element(s, 2, 0, una) ?? '') !== '')
     return { par: [[kravs[0] ? 'KRAVS' : 'EJ', finns ? 'KRAVS' : 'EJ']] }
   }
   if (utdrag.namngivet === 'errOriginalReferens') {
@@ -323,12 +378,12 @@ function aperakText(erc: string | null, varde: string): string {
   return varde ? `INCORRECT DATA ${varde}`.slice(0, 70) : 'INCORRECT DATA'
 }
 
-function transaktioner(segment: readonly EdifactTokenizedSegment[]): Omfang[] {
+function transaktioner(segment: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice): Omfang[] {
   const ide = segment.flatMap((s, i) => (s.tag === 'IDE' ? [i] : []))
   return ide.map((start, ordning) => {
     const slut = segment.findIndex((s, i) => i > start && (s.tag === 'IDE' || s.tag === 'UNT'))
     const del = segment.slice(start, slut < 0 ? undefined : slut)
-    const id = segmentComposite(del[0], 2, undefined)[0] || null
+    const id = segmentComposite(del[0], 2, una)[0] || null
     return { segment: del, transaktion: resolveUtiltsTransactionId(id, ordning) }
   })
 }
@@ -369,7 +424,7 @@ export function utiltsRegisterKontroll(input: {
   }
   if (!regler.size) return TOM
   const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map(), anlaggningar: input.anlaggningar ?? new Map(), bilateraltAvtal: input.bilateraltAvtal ?? null }
-  const omfangTransaktion = transaktioner(wire.segments)
+  const omfangTransaktion = transaktioner(wire.segments, wire.una)
   const aktivaHuvud: UtiltsValidationIssue[] = []
   const aktivaTransaktion: UtiltsValidationIssue[] = []
   const loggade: UtiltsRegelMatning[] = []
@@ -377,6 +432,7 @@ export function utiltsRegisterKontroll(input: {
   for (const rule of [...regler.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const period = periodAt(rule.id, input.at)
     const params = period.params as { falt: string; niva: 'huvud' | 'transaktion'; utdrag: Utdrag }
+    const falt = params.utdrag.energi?.[meddelande]?.falt ?? params.falt
     const omfang: readonly Omfang[] = params.niva === 'huvud' ? [{ segment: huvud, transaktion: null }] : omfangTransaktion
     for (const o of omfang) {
       const f = fakta(rule, params.utdrag, o, las)
@@ -388,7 +444,7 @@ export function utiltsRegisterKontroll(input: {
       const varde = resultat.utfall.detalj?.varde ?? ''
       const orsak = resultat.utfall.detalj?.orsak ?? 'fail'
       if (resultat.period.lage !== 'aktiv' || erc === null) {
-        loggade.push({ ruleId: rule.id, editionHash: resultat.editionHash, falt: params.falt, erc,
+        loggade.push({ ruleId: rule.id, editionHash: resultat.editionHash, falt, erc,
           vidFel: [resultat.vidFel.typ, resultat.vidFel.kod].filter(Boolean).join(' '), orsak, varde, transaktion: o.transaktion })
         continue
       }
@@ -399,7 +455,7 @@ export function utiltsRegisterKontroll(input: {
         title: rule.namn,
         description: `${rule.gor} (regel ${rule.id}, utgåva ${resultat.editionHash}).`,
         aperakErcCode: erc,
-        aperakFieldCode: params.falt,
+        aperakFieldCode: falt,
         aperakText: aperakText(erc, varde),
         ...(o.transaktion ? { referenceQualifier: 'ACW', referenceNumber: o.transaktion, lineItemReference: o.transaktion } : {}),
       }

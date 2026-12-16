@@ -22,6 +22,12 @@ REVOKE ALL ON gridex_e66_intake.missing_peak_holds FROM PUBLIC,anon,authenticate
 
 -- Physical scope only. The caller owns the protected original, active guide,
 -- legal party and committed internal_review/none decision for this exact IDE.
+-- Compile the immutable wire constants from the pinned edition once.
+DO $compile$
+DECLARE
+  rules CONSTANT jsonb := gridex_ediel_rules.current_edition();
+  utilts CONSTANT text := rules#>>'{regler,UTILTS-VERSION,perioder,2,params,versioner,0}';
+  definition text := $definition$
 CREATE FUNCTION gridex_e66_intake.is_missing_peak_v1(p_raw text,p_application text,p_tx text)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path TO pg_catalog AS $peak$
 DECLARE
@@ -39,7 +45,7 @@ BEGIN
     OR tokens#>>'{0,tag}' IS DISTINCT FROM 'UNB'
     OR tokens#>'{0,elements,7}' IS DISTINCT FROM jsonb_build_array(p_application)
     OR tokens#>>'{1,tag}' IS DISTINCT FROM 'UNH'
-    OR tokens#>'{1,elements,2}' IS DISTINCT FROM '["UTILTS","D","02B","UN","E5SE5A"]'::jsonb
+    OR tokens#>'{1,elements,2}' IS DISTINCT FROM '["UTILTS","D","02B","UN","@utilts@"]'::jsonb
     OR tokens#>>'{2,tag}' IS DISTINCT FROM 'BGM'
     OR tokens#>>'{2,elements,1,0}' IS DISTINCT FROM 'E66'
     OR tokens#>>'{-2,tag}' IS DISTINCT FROM 'UNT'
@@ -86,6 +92,15 @@ BEGIN
 EXCEPTION WHEN datetime_field_overflow OR invalid_text_representation THEN RETURN false;
 END
 $peak$;
+$definition$;
+BEGIN
+  IF rules->>'editionDataHash' IS DISTINCT FROM '8dddc773d751cf4d04f77f993801854ef73388b360f55f3c7f1ed195431a88af'
+     OR utilts IS NULL OR utilts !~ '^[A-Z0-9]{6}$'
+  THEN RAISE EXCEPTION 'Unexpected Ediel wire profile edition'; END IF;
+  definition := replace(definition, '@utilts@', utilts);
+  EXECUTE definition;
+END
+$compile$;
 REVOKE ALL ON FUNCTION gridex_e66_intake.is_missing_peak_v1(text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION gridex_e66_intake.hold_missing_peak_v1(
@@ -240,4 +255,5 @@ BEGIN
   THEN RAISE EXCEPTION 'e66_missing_peak_adapter_changed'; END IF;
 END
 $adapter$;
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

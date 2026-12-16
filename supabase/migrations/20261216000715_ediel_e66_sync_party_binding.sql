@@ -216,4 +216,5 @@ $new$||anchor);
 $new$||anchor);
 END
 $install$;
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

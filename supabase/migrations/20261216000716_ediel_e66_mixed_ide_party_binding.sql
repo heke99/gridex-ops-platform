@@ -246,4 +246,5 @@ BEGIN
 END
 $direct$;
 
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

@@ -146,8 +146,8 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
 }
 beforeEach(() => {   vi.clearAllMocks()
   effects.readRaw = null
-  effects.status.mockResolvedValue(null); effects.complete.mockResolvedValue(null); effects.outbound.mockResolvedValue(null)
-  effects.ack.mockImplementation(async (call: AckCall) => persistAckRow(call))
+  effects.status.mockReset().mockResolvedValue(null); effects.complete.mockResolvedValue(null); effects.outbound.mockResolvedValue(null)
+  effects.ack.mockReset().mockImplementation(async (call: AckCall) => persistAckRow(call))
   effects.meter.mockResolvedValue({ status: 'stored', meteringValue: { id: 'observed-meter' } })
   effects.bill.mockResolvedValue({ id: 'observed-underlay' }) })
 it.each(['quantity', 'timezone', 'resolution-format'])('full processor persisted interruption rejects actual runtime %s retry before ACK/completion or sinks', async kind => {

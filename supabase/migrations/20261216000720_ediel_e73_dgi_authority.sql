@@ -146,6 +146,12 @@ FROM PUBLIC,anon,authenticated,service_role;
 -- E73 DGI: compare the chosen Z14 object against its reporting basis and
 -- the four structural fields on the sealed request. The caller binds the
 -- receipt, legal parties, environment, assignment, grant and source hashes.
+-- Compile the immutable wire constants from the pinned edition once.
+DO $compile$
+DECLARE
+  rules CONSTANT jsonb := gridex_ediel_rules.current_edition();
+  dgi CONSTANT text := rules#>>'{regler,PRODAT-MOTT-311-KOD,perioder,0,params,tillatna,1}';
+  definition text := $definition$
 CREATE FUNCTION gridex_utilts_binding.dgi_z14_facts_v1(
   raw text, point_id text, area text, installation text, requested tstzrange,
   mode_code text, li text, external_id text, line_no integer, payload jsonb, own jsonb
@@ -211,7 +217,7 @@ BEGIN
   END IF;
 
   tokens := gridex_received_sources.closure_wire_tokens_v2(raw);
-  IF tokens#>>'{0,tag}' IS DISTINCT FROM 'UNB' OR tokens#>'{0,elements,7}' IS DISTINCT FROM '["23-DGI-PRODAT"]'::jsonb
+  IF tokens#>>'{0,tag}' IS DISTINCT FROM 'UNB' OR tokens#>'{0,elements,7}' IS DISTINCT FROM '["@dgi@"]'::jsonb
      OR tokens#>>'{1,tag}' IS DISTINCT FROM 'UNH' OR tokens#>>'{2,tag}' IS DISTINCT FROM 'BGM'
      OR tokens#>>'{-2,tag}' IS DISTINCT FROM 'UNT' OR tokens#>>'{-1,tag}' IS DISTINCT FROM 'UNZ'
      OR (SELECT count(*) FROM jsonb_array_elements(tokens) x WHERE x->>'tag' IN ('UNB','UNH','UNT','UNZ')) <> 4
@@ -265,6 +271,15 @@ BEGIN
 EXCEPTION WHEN data_exception THEN RETURN false;
 END;
 $z14$;
+$definition$;
+BEGIN
+  IF rules->>'editionDataHash' IS DISTINCT FROM '8dddc773d751cf4d04f77f993801854ef73388b360f55f3c7f1ed195431a88af'
+     OR dgi IS NULL OR dgi !~ '^[0-9]{2}-DGI-PRODAT$'
+  THEN RAISE EXCEPTION 'Unexpected Ediel wire profile edition'; END IF;
+  definition := replace(definition, '@dgi@', dgi);
+  EXECUTE definition;
+END
+$compile$;
 REVOKE ALL ON FUNCTION gridex_utilts_binding.dgi_z14_facts_v1(
   text,text,text,text,tstzrange,text,text,text,integer,jsonb,jsonb
 ) FROM PUBLIC, anon, authenticated, service_role;
@@ -501,104 +516,33 @@ REVOKE ALL ON FUNCTION gridex_utilts_binding.dgi_e73_guard_v1() FROM PUBLIC,anon
 CREATE TRIGGER trg_gridex_dgi_e73_guard_v1 AFTER INSERT OR UPDATE ON public.ediel_messages
 FOR EACH ROW EXECUTE FUNCTION gridex_utilts_binding.dgi_e73_guard_v1();
 
-CREATE OR REPLACE FUNCTION public.gridex_enforce_supplier_utilts_outbound_v1() RETURNS trigger
-    LANGUAGE plpgsql
-    SET search_path TO 'public'
-    AS $$
-declare
-  v_code text;
-  v_requested text;
-  v_resolution text;
-  v_expected_appref text;
-  v_capability_count integer;
-  v_operational boolean;
-BEGIN IF TG_OP='UPDATE' AND OLD.raw_payload IS NOT NULL AND NEW.raw_payload IS NULL AND public.ediel_is_qualified_retention_transition_v1(OLD,NEW) THEN RETURN NEW;END IF;
-  if new.direction <> 'outbound' or upper(coalesce(new.message_family,'')) <> 'UTILTS' then
-    return new;
-  end if;
-
-  -- Never reinterpret/mutate already-sent historical market payloads.
-  if tg_op = 'UPDATE' and old.status in ('sent','acknowledged','received','validated') then
-    return new;
-  end if;
-
-  v_code := upper(coalesce(new.message_code,''));
-  v_operational := new.grid_owner_data_request_id is not null
-    or lower(coalesce(new.process_type,'')) = 'meter_values_request';
-
-  if not v_operational then
-    return new;
-  end if;
-
-  if v_code = 'E66' then
-    raise exception 'utilts_e66_supplier_outbound_not_allowed';
-  end if;
-
-  if v_code <> 'E73' then
-    raise exception 'utilts_supplier_operational_outbound_not_allowed:%', v_code;
-  end if;
-
-  -- Accepted journal evidence in the companion trigger remains valid
+-- Retain all other application-reference checks from the exact predecessor.
+DO $supplier$
+DECLARE
+  target CONSTANT oid := 'public.gridex_enforce_supplier_utilts_outbound_v1()'::regprocedure;
+  original text;
+  first_anchor CONSTANT text := $anchor$  v_requested := upper(coalesce($anchor$;
+  second_anchor CONSTANT text := $anchor$  if v_requested = 'S02' then$anchor$;
+BEGIN
+  SELECT prosrc INTO STRICT original FROM pg_catalog.pg_proc WHERE oid=target;
+  IF encode(sha256(convert_to(original,'UTF8')),'hex')
+       IS DISTINCT FROM '5f0ef899fd6b3e0fdf78efc29b312119bcb468aeb0599cf5ea60a741b527554f'
+    OR cardinality(string_to_array(original,first_anchor))<>2
+    OR cardinality(string_to_array(original,second_anchor))<>2
+  THEN RAISE EXCEPTION 'Unexpected supplier UTILTS predecessor'; END IF;
+  original := replace(original,first_anchor,$new$  -- Accepted journal evidence in the companion trigger remains valid
   -- even when the capability was revoked after the provider accepted.
   if tg_op='UPDATE' and old.application_reference='23-DGI-E66-T' and old.direction='outbound'
     and old.message_family='UTILTS' and old.message_code='E73'
     and new.status in ('sent','provider_accepted','delivered','acknowledged') then return new; end if;
-  v_requested := upper(coalesce(
-    new.parsed_payload->>'requestedMessageCode',
-    new.parsed_payload->>'requested_message_code',
-    ''
-  ));
-  if v_requested not in ('S02','E66') then
-    raise exception 'utilts_e73_requested_message_required';
-  end if;
-
-  if coalesce((new.parsed_payload->>'bilateralCapabilityVerified')::boolean,false) is not true then
-    raise exception 'utilts_e73_bilateral_capability_required';
-  end if;
-  if new.company_id is null then
-    raise exception 'utilts_e73_company_required';
-  end if;
-
-  select count(*) into v_capability_count
-  from public.tenant_message_capabilities c
-  where c.company_id = new.company_id
-    and c.environment = new.environment
-    and upper(c.message_family) = 'UTILTS'
-    and upper(c.message_code) = 'E73'
-    and lower(c.direction) = 'outbound'
-    and c.is_enabled = true
-    and c.bilateral = true
-    and (c.valid_from is null or c.valid_from <= now())
-    and (c.valid_to is null or c.valid_to > now());
-
-  if v_capability_count <> 1 then
-    raise exception 'utilts_e73_bilateral_capability_invalid:%', v_capability_count;
-  end if;
-
-  v_resolution := upper(coalesce(
-    new.parsed_payload->>'resolution',
-    new.parsed_payload->>'readingFrequency',
-    ''
-  ));
-  if new.application_reference='23-DGI-E66-T' and v_requested='E66' and v_resolution in ('15','60') then
+  v_requested := upper(coalesce($new$);
+  original := replace(original,second_anchor,$new$  if new.application_reference='23-DGI-E66-T' and v_requested='E66' and v_resolution in ('15','60') then
     -- The companion trigger independently checks DGI authority in this transaction.
     v_expected_appref := '23-DGI-E66-T';
-  elsif v_requested = 'S02' then
-    v_expected_appref := '23-DDQ-S02-S';
-  elsif v_resolution in ('15','PT15M','QUARTER_HOUR','QUARTER-HOURLY','QUARTER_HOURLY','KVART') then
-    v_expected_appref := '23-DDQ-E66-T';
-  else
-    v_expected_appref := '23-DDQ-E66-S';
-  end if;
-
-  if upper(coalesce(new.application_reference,'')) = '23-DDQ-UTILTS' then
-    raise exception 'utilts_generic_application_reference_forbidden';
-  end if;
-  if upper(coalesce(new.application_reference,'')) <> v_expected_appref then
-    raise exception 'utilts_e73_application_reference_mismatch:expected=% actual=%', v_expected_appref, coalesce(new.application_reference,'');
-  end if;
-
-  return new;
-end;
-$$;
+  elsif v_requested = 'S02' then$new$);
+  EXECUTE format('CREATE OR REPLACE FUNCTION public.gridex_enforce_supplier_utilts_outbound_v1()
+    RETURNS trigger LANGUAGE plpgsql SET search_path TO public AS %L',original);
+END
+$supplier$;
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;
