@@ -1,3 +1,4 @@
+import { UTILTS_25_A_3_SHARED_MATRIX_SOURCE } from '@/lib/ediel/rulebook/guideRegistry'
 import { segmentComposite, segmentUntrimmedRaw, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 
@@ -150,4 +151,130 @@ export function canonicalUtiltsTransactions(
   }
 
   return transactions
+}
+
+// U pp.52,95,97. Only QTY [DTM] STS belongs to SG11. Retain all
+// candidates to distinguish misplaced or repeated quality from omission.
+function quantityStatuses(
+  segments: readonly EdifactTokenizedSegment[],
+  start: number,
+  una: EdifactServiceStringAdvice,
+  outboundE66 = false,
+) {
+  const statuses: { segment: EdifactTokenizedSegment; own: boolean; quality: string | null }[] = []
+  for (let i = start + 1; i < segments.length && segments[i].tag !== 'QTY'; i++) {
+    const segment = segments[i]
+    if (segment.tag !== 'STS') continue
+    const category = observedComponents(segment, 1, una)
+    // An outgoing SG11 cannot carry another STS category in place of
+    // quality. Preserve the existing receive-side treatment of unused data.
+    if (category[0] !== '8' && !outboundE66) continue
+    // U p97: C601 contains only 9015, C555 only 4405. A malformed
+    // candidate still counts for ambiguity and must not become omission.
+    const value = observedComponents(segment, 2, una)
+    const quality = category[0] === '8' && segment.elements.length === 3 && category.length === 1 && value.length === 1 ? value[0] : null
+    const own = i === start + 1 || (i === start + 2 && segments[start + 1].tag === 'DTM')
+    statuses.push({ segment, own, quality })
+  }
+  return statuses
+}
+
+export function utiltsQualityResolution(resolution: ReturnType<typeof utiltsHeaderDtm>) {
+  if (resolution?.format === '806' && ['15', '60'].includes(resolution.value)) return 'high'
+  if (resolution?.value === '1' && ['801', '802', '804'].includes(resolution.format)) return 'low'
+  return 'unknown'
+}
+
+// U pp.38,95,97. Physical compatibility only. Status 21 still needs
+// separate evidence of high-resolution daily settlement.
+export function compatibleE66EnergyQuality(value: string | null, quality: string | null, highResolution: boolean): boolean {
+  if (value === 'NULL') return quality === '46'
+  return quality === null || quality === '56' || (quality === '21' && highResolution)
+}
+
+function incompatibleEnergyStatus(
+  quantity: CanonicalUtiltsQuantity, statuses: ReturnType<typeof quantityStatuses>, highResolution: boolean,
+) {
+  const [status] = statuses
+  return statuses.length > 1 || (status && (!status.own || !status.quality)) ||
+    !compatibleE66EnergyQuality(quantity.value, status?.quality ?? null, highResolution)
+}
+
+// The queued row can describe a different code than a physical UNH/BGM.
+// Inspect each original in both preflight and the final transport boundary.
+export function* outgoingE66Messages(segments: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice) {
+  const starts = segments.flatMap((segment, i) => segment.tag === 'UNH' ? [i] : [])
+  for (const [index, start] of starts.entries()) {
+    if (!isUtiltsE5SE5A(segments[start], una)) continue
+    const message = segments.slice(start, starts[index + 1])
+    if (segmentComposite(message.find(s => s.tag === 'BGM'), 1, una)[0] !== 'E66') continue
+    const firstIde = message.findIndex(segment => segment.tag === 'IDE')
+    if (firstIde < 0) continue
+    yield { headerSegments: message.slice(0, firstIde), transactions: canonicalUtiltsTransactions(message, una, index) }
+  }
+}
+
+// U SG11/STS, F520. The network owner's daily settlement basis must cover
+// the point and interval. F254 is absent in E66. A valid F508, MKS phase
+// or receiver-side supplier record cannot establish that authority.
+export function reviewOutgoingE66Quality(tx: CanonicalUtiltsTransaction, una: EdifactServiceStringAdvice) {
+  const high = utiltsQualityResolution(utiltsHeaderDtm(tx, '354', una)) === 'high'
+  const invalid: EdifactTokenizedSegment[] = []
+  const settlementReview: EdifactTokenizedSegment[] = []
+  for (const observation of tx.observations) {
+    let ordinal = 0
+    for (const [start, segment] of observation.segments.entries()) {
+      // A quality before the first QTY cannot qualify a later value or a preceding SEQ.
+      if (ordinal === 0 && segment.tag === 'STS' && observedComponents(segment, 1, una)[0] === '8') {
+        invalid.push(segment)
+      }
+      if (segment.tag !== 'QTY') continue
+      const quantity = observation.quantities[ordinal++]
+      if (quantity.qualifier !== '136' && quantity.qualifier !== '220') continue
+      const statuses = quantityStatuses(observation.segments, start, una, true)
+      if (quantity.qualifier === '220') {
+        // F517 has its own reading origin in SG12, never STS in E66.
+        if (statuses.length) invalid.push(segment)
+      } else if (incompatibleEnergyStatus(quantity, statuses, high)) {
+        invalid.push(segment)
+      } else if (statuses[0]?.quality === '21') {
+        settlementReview.push(segment)
+      }
+    }
+  }
+  return { invalid, settlementReview }
+}
+
+export function isUtiltsE5SE5A(header: EdifactTokenizedSegment, una: EdifactServiceStringAdvice): boolean {
+  const identity = segmentComposite(header, 2, una)
+  return identity.length === 5 && ['UTILTS', 'D', '02B', 'UN', UTILTS_25_A_3_SHARED_MATRIX_SOURCE.associationAssignedCode].every((value, i) => identity[i] === value)
+}
+
+const headerOrder = ['IDE', 'LOC', 'NAD', 'ALI', 'LIN', 'PIA', 'IMD', 'DTM', 'PRC', 'STS', 'AGR', 'MEA', 'FTX']
+
+export function inUtiltsHeaderSlot(tx: CanonicalUtiltsTransaction, target: EdifactTokenizedSegment): boolean {
+  const rank = headerOrder.indexOf(target.tag)
+  if (rank < 0) return false
+  let found = false
+  for (const segment of tx.segments) {
+    if (segment === target) {
+      found = true
+      continue
+    }
+    const position = headerOrder.indexOf(segment.tag)
+    if (position < 0) break
+    if (found ? position < rank : position > rank) return false
+  }
+  return found
+}
+
+export function utiltsHeaderDtm(tx: CanonicalUtiltsTransaction, qualifier: '324' | '354', una: EdifactServiceStringAdvice) {
+  const candidates = tx.segments.filter(segment =>
+    segment.tag === 'DTM' && segmentComposite(segment, 1, una)[0]?.trim() === qualifier)
+  if (candidates.length !== 1) return null
+  const [segment] = candidates
+  if (segment.elements.length !== 2 || !inUtiltsHeaderSlot(tx, segment)) return null
+  const parts = observedComponents(segment, 1, una)
+  if (parts.length !== 3 || parts[0] !== qualifier) return null
+  return { value: parts[1], format: parts[2] }
 }
