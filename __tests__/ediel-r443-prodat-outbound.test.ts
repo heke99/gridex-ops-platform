@@ -63,3 +63,12 @@ it('rejects a missing legal sender independently of a correct reference', () => 
 it('rejects an unsupported code before accepting an explicit reference', () => {
   expect(() => parts({...z18, businessCode:'Z99', applicationReference:'23-DGI-PRODAT'})).toThrow(/Z99/)
 })
+
+it.each([undefined, null, '', '  ', ' 44444'])('requires an explicit legal recipient in production for %j', legalReceiverId => {
+  expect(() => parts({...z18, environment:'production', legalReceiverId})).toThrow('prodat_legal_receiver_required:Z18')
+})
+it('keeps the legal recipient distinct from the production transport endpoint', () => {
+  const segments = parts({...z18, environment:'production'}).segments
+  expect(segments.find(s => s.tag === 'UNB')?.raw.split('+')[3]).toMatch(/^54321(:|$)/)
+  expect(segments.some(s => s.raw.startsWith('NAD+DO+44444:'))).toBe(true)
+})

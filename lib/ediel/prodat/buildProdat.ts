@@ -112,6 +112,16 @@ function requireLegalSender(input: BuildProdatMessageInput): string {
   return legalSenderId
 }
 
+function requireLegalReceiver(input: BuildProdatMessageInput): string {
+  // Retain omitted fixture values only for the test catalogue.
+  const id = input.environment === 'test' && input.legalReceiverId === undefined
+    ? input.receiver.edielId : input.legalReceiverId
+  if (typeof id !== 'string' || !id.trim() || id !== id.trim()) {
+    throw new Error('prodat_legal_receiver_required:' + input.businessCode.toUpperCase())
+  }
+  return id
+}
+
 export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatMessage {
   const businessCode = input.businessCode.toUpperCase()
   if (!isSupportedProdatBusinessCode(businessCode)) {
@@ -189,7 +199,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     renderProdatDocumentHeader({ code: businessCode, documentId: documentReference, acknowledgement: input.requestAck === false ? 'NA' : 'AB' }),
     ...dates.header,
     prodatPartySegment('FR', requireLegalSender(input), input.legalSenderCountry ?? 'SE'),
-    prodatPartySegment('DO', input.legalReceiverId ?? input.receiver.edielId, input.legalReceiverCountry ?? 'SE'),
+    prodatPartySegment('DO', requireLegalReceiver(input), input.legalReceiverCountry ?? 'SE'),
     ...objectSegments,
   ]
 
