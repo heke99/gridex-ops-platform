@@ -8,7 +8,8 @@ import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus 
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
-import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
+import { parseCanonicalMessageRow } from '@/lib/ediel/core/canonicalMessage'
+import {resolveCanonicalRuntimeDecisionWithRegistry,readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {holdCanonicalEvidenceGateBlocked,initialCanonicalUtiltsDecision,recordFinalCanonicalUtiltsDecision} from './utiltsCanonicalValidation'
 import { withUtiltsFinalDecision } from './utiltsFinalDecisionResult'
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
@@ -268,6 +269,26 @@ async function processExplicitNonBillingOutcome(params: {
   }, finalDecision, { companyId: params.message.company_id, messageId: params.message.id })
 }
 
+type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E31_BPI' }
+
+// U pp.53,121 and E16. Only a physical, disallowed UNB/0026 qualifies for
+// this warning. Without a selected policy and an original rule-pack receipt
+// we cannot authorize business ACKs or substitute a different process code.
+function unresolvedE31Process(message: EdielMessageRow, decision: CanonicalRuntimeDecision) {
+  if (message.direction !== 'inbound' || !message.raw_payload || decision.policy !== null ||
+      decision.syntaxDecision !== 'accepted' || decision.applicationDecision !== 'manual_review' ||
+      decision.functionalDecision !== 'not_applicable') return false
+  const source = parseCanonicalMessageRow(message)
+  const app = source.applicationReference
+  if (source.family !== 'UTILTS' || source.messageCode !== 'E31' || !app ||
+      decision.canonical.family !== source.family || decision.canonical.messageCode !== source.messageCode ||
+      decision.canonical.applicationReference !== app || decision.canonical.direction !== source.direction ||
+      decision.canonical.rawSegments.length !== source.rawSegments.length ||
+      !source.rawSegments.every((segment, i) => segment === decision.canonical.rawSegments[i])) return false
+  return decision.issues.some(issue => issue.code === 'CANONICAL_POLICY_RESOLUTION_FAILED' &&
+    issue.description === 'utilts_application_reference_not_allowed:E31:' + app.toUpperCase())
+}
+
 /**
  * Sole public supplier-side inbound UTILTS dispatcher.
  * Actual E30/E66 metering data keeps the characterized ingestion path. Every
@@ -282,7 +303,7 @@ export async function processInboundUtiltsMessageByCanonicalPolicy(params: {
   canonicalDecision?: CanonicalRuntimeDecision | null
   polledE66RequestScope?: PolledE66RequestScope
   expectedS07Source?: Pick<EdielMessageRow, 'id' | 'company_id' | 'environment' | 'raw_payload'>
-}): Promise<UtiltsProcessResult> {
+}): Promise<InboundUtiltsResult> {
   const actorUserId = ensureActorUserId(params.actorUserId)
   const message = await getEdielMessageById(params.edielMessageId)
   if (!message) throw new Error('Ediel-meddelande hittades inte')
@@ -300,7 +321,25 @@ export async function processInboundUtiltsMessageByCanonicalPolicy(params: {
   // Steg 8 (PR-E): a decision resolved here defers its UTILTS runtime; the actual
   // metering or the non-billing path evaluates once and finalizes it in this
   // invocation. A retained decision from the caller's own invocation is used as given.
-  const initialDecision=await initialCanonicalUtiltsDecision(message,params.canonicalDecision,params.canonicalPolicy,{deferRuntime:true})
+  // A decision without a policy carries no issuer binding. Verify against
+  // the authorized row, even when the caller supplied identical segments.
+  const retained = params.canonicalDecision
+  const verifyProcess = message.message_code === 'E31' && !params.canonicalPolicy
+    && (!retained || unresolvedE31Process(message, retained))
+  const candidate = verifyProcess
+    ? await resolveCanonicalRuntimeDecisionWithRegistry(message, {}, { deferInitialUtiltsRuntime: true })
+    : retained
+  if (verifyProcess && candidate && unresolvedE31Process(message, candidate)) {
+    await createEdielMessageEvent({
+      actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
+      message: 'E31 saknar tillåten processkod i fält 311. Kontrollera original och kvittensfrist manuellt.',
+      payload: { reason: 'E31_BPI', field: '311', reviewRequired: true, sideEffectsApplied: false },
+    })
+    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true, manualReviewReason: 'E31_BPI',
+      outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
+  }
+  if (verifyProcess && retained) throw new Error('utilts_initial_canonical_owner_context_mismatch')
+  const initialDecision=await initialCanonicalUtiltsDecision(message,candidate,params.canonicalPolicy,{deferRuntime:true})
   if (await holdCanonicalEvidenceGateBlocked({actorUserId,message,initialDecision})) {
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
   }

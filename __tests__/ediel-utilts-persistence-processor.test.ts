@@ -1,3 +1,4 @@
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 import { createUtiltsFinalValidationIo, qualifyUtiltsFixtureSource as registerFixtureSource, currentUtiltsActorQuery, declareFixtureE66Request, declaredFixtureE73Rpc, declaredFixtureE73RequestQuery, absentFixtureMeteringPermissionQuery, UTILTS_FIXTURE_ACTOR } from './helpers/utiltsCurrentOwnerFixture'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -149,6 +150,99 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
   }))
   expect(io.meter).not.toHaveBeenCalled();expect(io.bill).not.toHaveBeenCalled()
 })
+// R44.3 E16, U 25.A-5 pp.20 n.8,53. SG2 is the recipient role. The DDK
+// and DDQ identities after IDE belong to the product, not to that role.
+function e31Receipt(app: string, role: string, qty?: string) {
+  const tim = app.endsWith('-T')
+  const raw = EdifactEnvelopeCodec.encode({
+    sender: '91100', receiver: '21660', interchangeReference: 'E16TEST', applicationReference: app,
+    acknowledgementRequest: false, environment: 'test', createdAt: new Date('2026-11-07T15:07:00Z'),
+    messages: [{ messageReference: '1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: [
+      'BGM+E31::260+DOC+9+AB', 'DTM+137:202611071603:203', 'DTM+735:?+0100:406', 'MKS+23+E02::260',
+      'NAD+MS+91100:SVK:260', 'NAD+MR+21660:SVK:260', 'NAD+' + role,
+      'IDE+24+OWN', 'LOC+239+TES:SVK:260', 'NAD+DDK+77777:SVK:260', 'NAD+DDQ+21660:SVK:260',
+      'LIN+++8716867000030:::9',
+      tim ? 'PIA+1+Z01:PC:SVK:260+U65:PT:SVK:260+Z06:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'
+        : 'PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z04:BAP:SVK:260',
+      tim ? 'DTM+324:202610010000202610010015:719' : 'DTM+324:202610010000202611010000:719',
+      tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
+      tim ? 'STS+7++E44::260' : 'STS+7++E43::260', 'MEA+AAZ++KWH', 'CCI+++E02::260',
+      tim ? 'CAV+E02::260' : 'CAV+E01::260', 'CCI+++E12::260', tim ? 'CAV+E18::260' : 'CAV+E17::260',
+      'SEQ++1', 'QTY+136:' + (qty ?? (tim ? '2' : '-1204')),
+    ] }],
+  })
+  return registerFixtureSource(receivedUtiltsOwnerFixture({
+    ...observationHandoffMessage('2026-11-07'), message_code: 'E31', application_reference: app,
+    metering_point_id: null, grid_owner_id: '00000000-0000-4000-8000-000000000003',
+    sender_ediel_id: '91100', receiver_ediel_id: '21660', raw_payload: raw,
+  }))
+}
+
+it('E16 routes a proven unknown physical process to a separate field 311 review without an owned APERAK', async () => {
+  const message = e31Receipt('23-DDQ-E31-Z', 'DDQ')
+  io.get.mockResolvedValue(message)
+  const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+  expect(decision.applicationDecision).toBe('manual_review')
+  expect(decision.policy).toBeNull()
+  expect(decision.responsePlan).toEqual([expect.objectContaining({ family: 'CONTRL', outcome: 'positive' })])
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: decision,
+  })
+  expect(result).toMatchObject({ internalReviewRequired: true, manualReviewReason: 'E31_BPI', ackIds: [] })
+  expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({
+    edielMessageId: message.id, eventStatus: 'warning', payload: { reason: 'E31_BPI', field: '311', reviewRequired: true },
+  })
+  expect(io.ack).not.toHaveBeenCalled()
+  expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+  io.get.mockResolvedValue(e31Receipt('23-DDQ-E31-S', 'DDQ'))
+  await expect(processInboundUtiltsMessageByCanonicalPolicy({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: decision,
+  })).rejects.toThrow('utilts_initial_canonical_owner_context_mismatch')
+})
+
+it('rechecks identical E31 content on the current row before routing field 311', async () => {
+  const message = e31Receipt('23-DDQ-E31-Z', 'DDQ')
+  io.get.mockResolvedValue(message)
+  const registry = await import('@/lib/ediel/core/runtimeDecision')
+  const retained = await registry.resolveCanonicalRuntimeDecisionWithRegistry({
+    ...message, id: '22222222-2222-4222-8222-000000000022', company_id: '22222222-2222-4222-8222-000000000023',
+  })
+  expect(retained.policy).toBeNull()
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const resolver = vi.spyOn(registry, 'resolveCanonicalRuntimeDecisionWithRegistry')
+    .mockRejectedValueOnce(new Error('fresh_lookup_failed'))
+  try {
+    await expect(processInboundUtiltsMessageByCanonicalPolicy({
+      actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: retained,
+    })).rejects.toThrow('fresh_lookup_failed')
+    expect(resolver).toHaveBeenCalledWith(message, {}, { deferInitialUtiltsRuntime: true })
+    expect(io.event).not.toHaveBeenCalled()
+    expect(io.ack).not.toHaveBeenCalled()
+  } finally {
+    resolver.mockRestore()
+  }
+})
+
+it.each([['23-DDQ-E31-Z', '311']])(
+  'E16 operator sees the held E31 reason for %s instead of a processed billing notice', async (app, reason) => {
+    const message = e31Receipt(app, 'DDQ')
+    io.get.mockResolvedValue(message)
+    results = undefined
+    const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+    const result = await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(result).toMatchObject({ messageId: message.id, kind: 'inbound_utilts', processed: false,
+      summary: expect.stringContaining(reason) })
+    expect(io.ack.mock.calls.some(([a]) => a.ackFamily === 'APERAK')).toBe(false)
+    expect(io.from.mock.calls.some(([table]) => table === 'ediel_inbound_business_decisions')).toBe(false)
+    expect(io.meter).not.toHaveBeenCalled()
+    expect(io.bill).not.toHaveBeenCalled()
+  },
+)
+
 function directS07() {
   const message = incoming(false, false, '2026-12-10')
   message.message_code = 'S07'
