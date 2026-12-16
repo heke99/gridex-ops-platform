@@ -179,3 +179,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 16:45Z: #1513 rättning 238916814 (emerald/amber-golv, slate-golv på -100, mörka ytor hoppas över, 16 px fält på mobil); omkontroll begärd av C och D. CI-kön står still (shards queued) på #1509 m.fl.; inga röda utom #1512 db01 (omkörd).
 - #1513 @ 238916814: C och D GODKÄND, kvitto postat. Väntar på CI (11 köade).
 - 17:06Z: db01-omkörning på #1512 grön. CI-kön står nästan still (1–21 kvar per PR, inga röda). Pausar nya pushar för att inte fylla kön; nästa kontroll 17:51Z.
+- 18:35Z: #1503 'isolated ediel-classification-copy-retention-native' exit 3 direkt i uppstart utan utdata; testet importerar inget från PR:ns ändringar (retention/actions.ts 1 rad) → EN omkörning (run 49821776545). #1509/#1468/#1502 har 1 kvar (receipt köad).
