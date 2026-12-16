@@ -1,3 +1,5 @@
+import { observeUtiltsFieldScopes, readUtiltsFieldOccurrences } from '@/lib/ediel/utilts/fieldMatrixOccurrences'
+import { getUtiltsFieldRules } from '@/lib/ediel/utilts/utiltsFaltPlacering'
 import { expect, it } from 'vitest'
 import { utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
@@ -154,4 +156,32 @@ it('keeps party diagnostics isolated per transaction without creating an active 
     ['unpaired', 'unpaired', 'notRequired'], ['unpaired', 'unpaired', 'notRequired'],
     ['review', 'review', 'notRequired'], ['notRequired', 'notRequired', 'review'],
   ])
+})
+
+it.each([
+  ['5031', price],
+  ['M346Q', energy],
+])('does not borrow the next S05 transaction’s observation value to qualify field 264 for %s', (product, pia) => {
+  const rows = review(wire(group('FIRST', pia, '', ''), group('SECOND', pia)))
+  expect(rows?.map(row => [row.transactionIndex, row.product, row.fields['264']])).toEqual([
+    [0, product, 'unknown'],
+    [1, product, 'present'],
+  ])
+})
+
+it('isolates SG7 settlement method 254 when only the second S05 transaction supplies CCI and CAV', () => {
+  const first = group('FIRST', energy).replace(method + "'", '')
+  const rawPayload = wire(first, group('SECOND', energy))
+  const { transactions, una } = observeUtiltsFieldScopes(rawPayload)
+  const rule = getUtiltsFieldRules('S05').find(r => r.semanticKey === 'settlement_method')
+  if (!rule) throw new Error('Missing S05 settlement method rule')
+  expect(rule).toMatchObject({ fieldNo: '254', scope: 'transaction' })
+  expect(transactions.map(tx => [tx.referenceNumber, readUtiltsFieldOccurrences(rule, tx, una).map(v => v.value)])).toEqual([
+    ['FIRST', []],
+    ['SECOND', ['E02']],
+  ])
+  // UTILTS-MOTT-254-SAKNAS applies to S03 and E31 only.
+  const result = utiltsRegisterKontroll({ rawPayload, at: '2026-10-21T11:00:00Z', messageCode: 'S05' })
+  expect(result.loggade.filter(row => row.falt === '254')).toEqual([])
+  expect(result.aktivaTransaktion.filter(issue => issue.aperakFieldCode === '254')).toEqual([])
 })
