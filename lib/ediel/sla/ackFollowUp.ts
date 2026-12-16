@@ -1,3 +1,4 @@
+import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import { parseEdifactMessageFacts } from '@/lib/ediel/core/edifactSegments'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
@@ -40,6 +41,7 @@ export function matchesZ01Original(raw: string | null, scope: Scope, subtype: st
         segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, una)[0] === role).length === 1
     }
     const refs = prodatReferenceEntries(segments, una).filter(r => r.qualifier === 'LI')
+    if (evaluateProdatTransactionReason({ rawSegments: segments.map(s => s.raw), una }).issues.length) return false
     const reasons = prodatCharacteristicValues('223', segments, una)
     return refs.length === 1 && refs[0].value === scope.transaction &&
       party('FR', scope.counterparty) && party('DO', scope.principal) && reasons.length === 1 &&

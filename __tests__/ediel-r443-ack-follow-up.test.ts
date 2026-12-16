@@ -60,6 +60,18 @@ it('KQ17 compares the exchange log to verified K02 and binds KQ6 evidence to the
   expect((await compare({ ...log, verified: false }))?.receiptReview).toBeNull()
   expect((await compare({ ...log, at: '2027-01-01T10:00:00Z' }))?.receiptReview).toBeNull()
   expect((await compare({ ...log, scope: { ...scope, company: 'B' } }))?.receiptReview).toBeNull()
+  const reason = "CCI++Z13'CAV+Z22'"
+  const misplaced = raw.replace(reason, '')
+  for (const raw_payload of [
+    misplaced.replace('LIN+1', reason + 'LIN+1'),
+    misplaced.replace("RFF+LI:T'", "RFF+LI:T'" + reason),
+    raw.replace('CAV+Z22', 'CAV+L'),
+  ]) {
+    const result = await createAckTimersForMessage({
+      message: { ...message, raw_payload }, actorUserId: 'actor', z01Evidence: { ...input, exchangeLog: log },
+    })
+    expect(result).toMatchObject({ z01Response: { status: 'unknown', dueAt: null }, receiptReview: null })
+  }
   for (const raw_payload of [null, raw.replace('12345:160', '54321:160'), raw.replace('54321:160', '12345:160'),
     raw.replace('Z22', 'Z23'), raw.replace('LI:T', 'LI:OTHER'), raw.replace('LIN+1', "NAD+FR+12345:160:SVK'LIN+1")]) {
     expect((await run({ ...message, raw_payload }))?.z01Response?.status).toBe('unknown')
