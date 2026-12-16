@@ -1065,8 +1065,8 @@ export default function CustomerIntakeForm({
               Flyttar från
             </p>
             <LabeledInput state={state} name="movedFromStreet" label="Tidigare adress" span="full" />
-            <LabeledInput state={state} name="movedFromPostalCode" label="Postnummer" placeholder="123 45" />
-            <LabeledInput state={state} name="movedFromCity" label="Ort" />
+            <LabeledInput state={state} name="movedFromPostalCode" label="Postnummer, tidigare adress" placeholder="123 45" />
+            <LabeledInput state={state} name="movedFromCity" label="Ort, tidigare adress" />
             <LabeledInput state={state} name="movedFromSupplierName" label="Elhandlare på tidigare adress" span="full" />
           </div>
         </Section>
@@ -1280,8 +1280,8 @@ export default function CustomerIntakeForm({
           <LabeledInput state={state} name="invoiceEmail" label="E-post för faktura" type="email" placeholder="faktura@kund.se" />
           <LabeledInput state={state} name="invoiceReference" label="Fakturareferens" span="full" />
           <LabeledInput state={state} name="billingStreet" label="Fakturaadress" span="full" />
-          <LabeledInput state={state} name="billingPostalCode" label="Postnummer" placeholder="123 45" />
-          <LabeledInput state={state} name="billingCity" label="Ort" />
+          <LabeledInput state={state} name="billingPostalCode" label="Postnummer för faktura" placeholder="123 45" />
+          <LabeledInput state={state} name="billingCity" label="Ort för faktura" />
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             <span className="text-slate-700">Land faktura</span>
