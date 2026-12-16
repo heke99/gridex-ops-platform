@@ -168,3 +168,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 2026-12-16 15:05Z: ÄGAREN godkände att jag lägger in PR som inte krockar. Inlagda: #1504 → ef0c1a718, #1506 → 336ab8e64 (merge, pinnat till granskat head). #1500 (docs) saknade granskningskvitto → snabbgranskning av två startad. Uppföljning kl 15:46Z (trig_01XaaGRjbiyneyWncVT2cS1X) lägger in #1501/#1509/#1468 och stacken när gröna.
 - Startat: H33 (driftroller, gren -h33-driftroller på -h38) hos implementationsagenten; H210 (stilfil/fokus, gren -h210-stil på main) hos ny agent.
 - #1500 inlagd (två GODKÄND, kvitto postat, CI grön).
+- H33 @ 34f651b75 → PR #1512 (bas -h38). Ny vakt requireCompanyOperationalActionAccess; 6 anrop flyttade; 1423 tester. Kvar: billing/import på adminvakt (möjligen samma problem). Två säkerhetsgranskare startade.
