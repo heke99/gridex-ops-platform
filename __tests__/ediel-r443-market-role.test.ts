@@ -83,3 +83,9 @@ it.each(['23-DDQ-S05-Z12', '23-DGI-S05-A01', '23-DDQ-S05-A01-X'])(
     })).toThrow('utilts_application_reference_not_allowed')
   },
 )
+
+it('rejects non-string field 311 without converting it into a listed reference', () => {
+  for (const invalid of [['23-DDQ-E66-S'], { toString: () => '23-DGI-E66-T' }]) {
+    expect(processActorRole(invalid as unknown as string)).toBeNull()
+  }
+})

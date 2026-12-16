@@ -350,8 +350,8 @@ async function TenantCustomerContracts({
                         </h3>
                         <p className="mt-1 text-sm text-slate-600">
                           Version {item.version_number} ·{" "}
-                          {typeLabel(item.contract_type)} · {item.customer_type}{" "}
-                          · juridik: {item.legal_mode}
+                          {typeLabel(item.contract_type)} · {customerTypeLabel(item.customer_type)}{" "}
+                          · juridik: {legalModeLabel(item.legal_mode)}
                         </p>
                       </div>
                       <span
@@ -369,9 +369,8 @@ async function TenantCustomerContracts({
                     ) : null}
                     {item.relation_status !== "ok" ? (
                       <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">
-                        Canonical relation är trasig ({item.relation_status}).
-                        Tilldelningen visas för reparation men kan inte
-                        publiceras.
+                        Kopplingen till avtalsmallen är trasig. Tilldelningen
+                        visas för reparation men kan inte publiceras.
                       </p>
                     ) : null}
                     <p className="mt-3 text-xs text-slate-600">Internt: {formatStatusLabel(internal?.status ?? "paused")} · Hemsida: {formatStatusLabel(website?.status ?? "paused")}</p>
@@ -627,7 +626,7 @@ async function TenantCustomerContracts({
                         <td className="px-6 py-4">
                           {contract.contract_name}
                           <div className="text-xs text-slate-500">
-                            {contract.contract_type}
+                            {typeLabel(contract.contract_type)}
                           </div>
                         </td>
                         <td className="px-6 py-4">
@@ -677,6 +676,21 @@ function formatNumber(value: number | null): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 4,
   }).format(value);
+}
+
+function customerTypeLabel(value: string): string {
+  if (value === "private") return "Privat";
+  if (value === "business") return "Företag";
+  if (value === "association") return "Förening";
+  if (value === "both" || value === "all") return "Alla kundtyper";
+  return value;
+}
+
+function legalModeLabel(value: string): string {
+  if (value === "ops_standard") return "standardvillkor";
+  if (value === "ops_standard_with_addendum") return "standardvillkor med tillägg";
+  if (value === "tenant_legal") return "egna villkor";
+  return value;
 }
 
 function typeLabel(value: string): string {

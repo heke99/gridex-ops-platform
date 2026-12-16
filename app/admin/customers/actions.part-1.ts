@@ -694,6 +694,15 @@ export function resolveIntakeSigningChoice(
   });
 }
 
+export const SIGNING_EMAIL_REQUIRED_MESSAGE =
+  "Ange kundens e-post så att signeringslänken kan skickas, välj att spara avtalet som utkast, eller koppla avtalet till befintlig kund under Dubblett och granskning.";
+
+const EXISTING_CUSTOMER_RESOLUTIONS: ReadonlySet<DuplicateResolution> = new Set<DuplicateResolution>([
+  "add_site_to_existing",
+  "add_contract_to_existing",
+  "update_existing",
+]);
+
 export function validateContractSigningChoice(
   params: CreateCustomerGraphParams,
 ): IntakeFieldErrors {
@@ -704,6 +713,16 @@ export function validateContractSigningChoice(
     if (choice.errors.signedDate) errors.contractSignedDate = choice.errors.signedDate;
     if (choice.errors.signedAgreementFile) errors.signedAgreementFile = choice.errors.signedAgreementFile;
     return errors;
+  }
+  // "Send for signing" on a brand-new customer needs an address to send to.
+  // Without it the customer would be created and the link silently skipped.
+  // Existing-customer resolutions keep the stored email, so the form may be empty.
+  if (
+    choice?.ok && choice.sendSigningLink &&
+    !EXISTING_CUSTOMER_RESOLUTIONS.has(params.duplicateResolution) &&
+    !normalizeOptionalString(params.email)
+  ) {
+    errors.email = SIGNING_EMAIL_REQUIRED_MESSAGE;
   }
   if (params.signedAgreementFile) {
     // The canonical signed-agreement import needs a contract to sign and PDF evidence.

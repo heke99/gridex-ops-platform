@@ -1,4 +1,4 @@
-import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES } from '@/lib/ediel/rulebook/utiltsApplicationReference'
+import { listedUtiltsReference } from '@/lib/ediel/rulebook/operationalGuideProjection'
 
 /** Operational market role of the tenant's own actor profile for one process.
  * The role comes from the business process (its application reference), never
@@ -7,24 +7,17 @@ import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES } from '@/lib/ediel/ruleboo
 export type EdielActorRole = 'supplier' | 'energy_service_company'
 
 export function processActorRole(applicationReference: string | null | undefined): EdielActorRole | null {
-  const reference = (typeof applicationReference === 'string' ? applicationReference : '')
-    .trim()
-    .toUpperCase()
-  // Keep the historic family forms. A four-part reference must be an
-  // exact field 311 entry, never merely a plausible role or S/T suffix.
-  if (
-    !/^23-(DDQ|DGI)-(PRODAT|UTILTS)$/.test(reference) &&
-    !Object.values(UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES).some((values) => values.includes(reference))
-  ) {
+  if (typeof applicationReference !== 'string') return null
+  const reference = applicationReference.trim().toUpperCase()
+  // Keep the legacy family forms. Detailed references must match field 311 exactly.
+  if (!/^23-(DDQ|DGI)-(PRODAT|UTILTS)$/.test(reference) &&
+      !listedUtiltsReference(reference)) {
     return null
   }
   switch (reference.split('-')[1]) {
-    case 'DDQ':
-      return 'supplier'
-    case 'DGI':
-      return 'energy_service_company'
-    default:
-      return null
+    case 'DDQ': return 'supplier'
+    case 'DGI': return 'energy_service_company'
+    default: return null
   }
 }
 
