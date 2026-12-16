@@ -1,3 +1,4 @@
+import { prodatDateToIsoDate } from '@/lib/ediel/prodat/render/dates'
 import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'
 import type { SwitchCancellationBasis } from '@/lib/ediel/production/switchCancellationSource'
 import { instant, stockholmDatum } from '@/lib/ediel/rules/tid'
@@ -66,7 +67,8 @@ export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observatio
       case 'T07': {
         const b = input.basis
         if (!matches(b) || b.status !== 'authorized' || !present(b.startAt)) return held
-        const start = stockholmDatum(b.startAt)
+        const start = prodatDateToIsoDate(instant(b.startAt).iso)
+        if (!start) return held
         if (input.rule === 'T06') return b.originalSubtype === 'L' && start >= '2025-06-01' ? due(start, -1) : held
         const receipt = day(input.received)
         return b.originalSubtype === 'LK' && receipt >= '2025-06-01' ? due(receipt, 3) : held
@@ -105,7 +107,8 @@ export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observatio
         const b = input.basis
         if (!matches(b) || b.status !== 'authorized' || b.originalSubtype !== 'L'
           || !present(b.startAt) || input.withdrawn.kind !== 'takeoverWithdrawn') return held
-        const start = stockholmDatum(b.startAt)
+        const start = prodatDateToIsoDate(instant(b.startAt).iso)
+        if (!start) return held
         const withdrawal = day(input.withdrawn)
         if (start < '2025-06-01' || withdrawal < '2025-06-01') return held
         return { ...due(start, -1), status: withdrawal >= start ? 'investigate' : 'watch',

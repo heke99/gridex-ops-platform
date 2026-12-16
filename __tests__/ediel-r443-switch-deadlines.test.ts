@@ -216,3 +216,12 @@ it('T08 holds a window crossing BRZ and earlier knowledge in the same millisecon
   expect(notice({ ...input, trigger: proof('networkAwareUnreportedWithdrawal', '2027-01-04T09:00:00Z'),
     moveIn: proof('moveIn', at) }).status).toBe('held')
 })
+
+it('T06 and T12 use the original F210 day in fixed UTC+1 during summer time', () => {
+  const original = { ...basis, startAt: '2027-03-28T22:00:00Z' }
+  expect(observe({ rule: 'T06', basis: original }).date).toBe('2027-03-27')
+  expect(observe({ rule: 'T12', basis: original, withdrawn: {
+    ...event('2027-03-28T09:00:00Z'), kind: 'takeoverWithdrawn',
+  } })).toMatchObject({ date: '2027-03-27', status: 'investigate' })
+  expect(observe({ rule: 'T06', basis: { ...basis, startAt: '2027-03-28T22:00:00' } }).date).toBeNull()
+})

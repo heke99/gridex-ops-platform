@@ -19,7 +19,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 const input = { actorUserId: 'operator', switchRequestId: 'case', companyId: 'A', environment: 'test' } as const
 const source = { ...input, status: 'authorized', originalMessageId: 'original', originalSubtype: 'L',
   pointId: 'point', li: 'original-li', legalSenderId: 'supplier', legalReceiverId: 'network',
-  startAt: '2027-03-28T22:00:00Z', deadline: '2027-03-25', operationId: 'operation' }
+  startAt: '2027-03-28T23:00:00Z', deadline: '2027-03-25', operationId: 'operation' }
 beforeEach(() => {
   vi.resetAllMocks()
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -35,7 +35,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 
-it('T06 records only the network confirmation watch from Stockholm start, separate from the supplier deadline', async () => {
+it('T06 records only the network confirmation watch from F210 start, separate from the supplier deadline', async () => {
   await prepareAndQueueSwitchCancellation(input)
   expect(ports.tenant).toHaveBeenCalledWith('A')
   expect(ports.request.mock.calls[0][0].payload.networkConfirmationWatch).toEqual({
