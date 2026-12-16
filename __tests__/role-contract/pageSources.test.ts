@@ -84,12 +84,13 @@ function expectedCall(guard: PageGuard): Call {
   }
 }
 
-// requireAdminPageAccess accepts a bare list (meaning allOf) or a requirement object. A single
-// permission is the same requirement either way, so compare the effective requirement.
+// requireAdminPageAccess accepts a bare list or a requirement object. The real guard reads a bare
+// list as anyOf (normalizeRequirement in lib/admin/guards.ts). A single permission is the same
+// requirement either way, so compare the effective requirement.
 function effective(call: Call): Call {
   if (call.fn !== 'requireAdminPageAccess') return call
   const [arg] = call.args as [string[] | { anyOf?: string[]; allOf?: string[] }]
-  const requirement = Array.isArray(arg) ? { allOf: arg } : arg
+  const requirement = Array.isArray(arg) ? { anyOf: arg } : arg
   const { allOf, anyOf } = requirement
   if (allOf && anyOf) return call
   const list = allOf ?? anyOf ?? []
