@@ -812,6 +812,12 @@ function buildAckDraft(params: {
   parties.senderSubAddress = originalEnvelope.receiverComponents[2] || null
   parties.receiverEdielId = originalEnvelope.senderComponents[0]
   parties.receiverSubAddress = originalEnvelope.senderComponents[2] || null
+  // T 24.A r7 pp. 24–25, UNB 0008/0014. Do not silently drop a return
+  // address to produce a UTILTS reply. CONTRL mirrors the original route.
+  if (params.ackFamily !== 'CONTRL' && usesUtiltsAperakProfile(params.sourceMessage.message_family)
+    && (parties.senderSubAddress || parties.receiverSubAddress)) {
+    throw new Error('Kontrollera originalets returväg. UTILTS-svar får inte skickas med subadress.')
+  }
 
   const sourceWire = params.ackFamily==='CONTRL'?observeCompletedEdifactSegments(params.sourceMessage.raw_payload):tokenizeEdifact(params.sourceMessage.raw_payload)
   const originalApplication = segmentComposite(sourceWire.segments.find(segment => segment.tag === 'UNB'), 7, sourceWire.una)
