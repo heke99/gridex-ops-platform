@@ -1,5 +1,6 @@
+import { parseEdifactTimezoneOffsetFromComponents } from './timezone'
 import { UTILTS_25_A_3_SHARED_MATRIX_SOURCE } from '@/lib/ediel/rulebook/guideRegistry'
-import { segmentComposite, segmentUntrimmedRaw, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import { segmentComposite, segmentUntrimmedRaw, type EdifactTokenizedSegment, type EdifactTokenizeResult } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 
 export type CanonicalUtiltsQuantity = {
@@ -286,4 +287,15 @@ export function utiltsHeaderDtm(tx: CanonicalUtiltsTransaction, qualifier: '324'
   const parts = observedComponents(segment, 1, una)
   if (parts.length !== 3 || parts[0] !== qualifier) return null
   return { value: parts[1], format: parts[2] }
+}
+
+export function observationTimezone({ segments, una }: EdifactTokenizeResult) {
+  const starts = segments.filter((s) => s.tag === 'UNH')
+  const zones = segments.filter((s) => s.tag === 'DTM' && segmentComposite(s, 1, una)[0]?.trim() === '735')
+  const bgm = segments.filter((s) => s.tag === 'BGM')
+  if (starts.length !== 1 || zones.length !== 1 || bgm.length !== 1) return null
+  const [zone] = zones
+  if (zone.elements.length !== 2 || starts[0].index >= bgm[0].index || bgm[0].index >= zone.index) return null
+  if (segments.some((s) => s.index > bgm[0].index && s.index < zone.index && s.tag !== 'DTM')) return null
+  return parseEdifactTimezoneOffsetFromComponents(segmentComposite({ ...zone, raw: segmentUntrimmedRaw(zone) }, 1, una))
 }
