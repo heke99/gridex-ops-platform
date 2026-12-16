@@ -1,6 +1,7 @@
+import { segmentComposite, segmentUntrimmedRaw } from '@/lib/ediel/core/edifactTokenizer'
 import { isValidUtiltsTransactionReference } from './physicalReference'
 import { canonicalUtiltsDecimal, retainedV1NumberDecimal, utiltsEnergyQuantityKwh } from './exactDecimal'
-import { compatibleE66EnergyQuality, inUtiltsHeaderSlot, utiltsHeaderDtm, utiltsPhysicalQuantityQuality, utiltsQualityResolution, type CanonicalUtiltsObservation } from './canonicalObservationScope'
+import { compatibleE66EnergyQuality, inUtiltsHeaderSlot, utiltsHeaderDtm, utiltsPhysicalQuantityQuality, utiltsQualityResolution, type CanonicalUtiltsObservation, type CanonicalUtiltsTransaction } from './canonicalObservationScope'
 import type { ParsedUtilts } from '@/lib/ediel/utilts/parseUtilts'
 import {utiltsRuntimeSegments} from '@/lib/ediel/utiltsEngine.part-1'
 import { addNormalizedResolution, normalizeEdifactResolution } from '@/lib/ediel/utilts/resolution'
@@ -33,13 +34,13 @@ function qualifier(value: string | null | undefined): string {
 }
 
 // U pp.90–91. Only contiguous RFFs in this observation's initial window.
-function observationReferences(observation: CanonicalUtiltsObservation) {
+function observationReferences(observation: CanonicalUtiltsObservation, qualified: boolean) {
   let registerCode: string | null = null
   let meterNumber: string | null = null
   const refs = observation.references
   for (const [index, ref] of refs.entries()) {
     if (refs.length > 2 || (index && ref.segmentIndex !== refs[0].segmentIndex + 1) ||
-        !ref.directReferenceSlot || ref.components.length !== 2 || !ref.value ||
+        !ref.directReferenceSlot || (ref.components.length !== 2 && !(qualified && ref.components.length > 2)) || !ref.value ||
         ref.value !== ref.value.trim() || ref.value.length > 70 ||
         observation.segments.find(segment => segment.index === ref.segmentIndex)?.elements.length !== 2) {
       throw new Error('utilts_observation_reference_ambiguous')
@@ -49,6 +50,28 @@ function observationReferences(observation: CanonicalUtiltsObservation) {
     else throw new Error('utilts_observation_reference_ambiguous')
   }
   return { registerCode, meterNumber }
+}
+
+// U pp.70,78. Keep used identities strict even when the directory permits unused data.
+function ownLocation(scope: CanonicalUtiltsTransaction, qualifier: '172' | '239', parsed: ParsedUtilts) {
+  const { una, qualifiedHeaderExtensions } = parsed
+  const locations = scope.segments.filter(segment =>
+    segment.tag === 'LOC' && segmentComposite(segment, 1, una)[0]?.trim() === qualifier)
+  if (!locations.length) return null
+  const [loc] = locations
+  const identity = segmentComposite(loc, 2, una)
+  const [value, list, agency] = identity
+  const kind = segmentComposite(loc, 1, una)
+  if (locations.length !== 1 || !inUtiltsHeaderSlot(scope, loc) ||
+      segmentUntrimmedRaw(loc).trimStart() !== loc.raw ||
+      (!qualifiedHeaderExtensions && (loc.elements.length > 3 || identity.length > 3)) ||
+      kind.length !== 1 || kind[0] !== qualifier || !value || value.trim() !== value ||
+      (qualifier === '172'
+        ? !!list || !['9', '89'].includes(agency) || value.length > 35 || (agency === '9' && !/^\d{18}$/.test(value))
+        : list !== 'SVK' || agency !== '260' || Array.from(value).length !== 3)) {
+    throw new Error('utilts_location_scope_ambiguous')
+  }
+  return value
 }
 
 function intervalPeriod(params: {
@@ -118,6 +141,8 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
     })
 
     if (e66 && quantities.length && !timezone) throw new Error('utilts_energy_timezone_scope_unavailable')
+    let meteringPointExternalId = transaction.meterPointId ?? fallback?.meterPointId ?? null
+    let gridAreaId = transaction.gridAreaId ?? fallback?.gridAreaId ?? null
     const references: (ReturnType<typeof observationReferences> & { qualityStatus: string | null })[] = []
     if (e66) {
       const scope = physical?.[transactionIndex]
@@ -125,10 +150,12 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
           !isValidUtiltsTransactionReference(scope.transactionId) || seen.has(scope.transactionId) ||
           scope.transactionId !== transaction.transactionId) throw new Error('utilts_transaction_identity_ambiguous')
       seen.add(scope.transactionId)
+      meteringPointExternalId = ownLocation(scope, '172', parsed)
+      gridAreaId = ownLocation(scope, '239', parsed)
       const highResolution = utiltsQualityResolution(utiltsHeaderDtm(scope, '354', parsed.una)) === 'high'
       for (const observation of scope.observations) {
         const energy = observation.quantities.filter(q => q.qualifier === '136')
-        const own = observationReferences(observation)
+        const own = observationReferences(observation, parsed.qualifiedHeaderExtensions)
         for (const q of energy) {
           if (q.components[2]) throw new Error('utilts_quantity_unit_unsupported')
           if (q.raw !== quantities[references.length]?.quantity.raw) throw new Error('utilts_quantity_scope_unavailable')
@@ -154,10 +181,15 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
         const lines = scope.segments.filter(segment => segment.tag === 'LIN')
         const measures = scope.segments.filter(segment => segment.tag === 'MEA')
         if (lines.length !== 1 || !inUtiltsHeaderSlot(scope, lines[0]) ||
-            segments[lines[0].index] !== 'LIN+++8716867000030:::9') throw new Error('utilts_energy_product_unsupported')
+            segmentUntrimmedRaw(lines[0]).trimStart() !== lines[0].raw ||
+            segmentComposite(lines[0], 3, parsed.una)[0] !== '8716867000030' ||
+            segmentComposite(lines[0], 3, parsed.una)[3] !== '9' ||
+            (!parsed.qualifiedHeaderExtensions && segments[lines[0].index] !== 'LIN+++8716867000030:::9')) throw new Error('utilts_energy_product_unsupported')
         if (measures.length !== 1 || !inUtiltsHeaderSlot(scope, measures[0]) ||
             !transaction.unit || utiltsEnergyQuantityKwh('0', transaction.unit) === null ||
-            segments[measures[0].index] !== 'MEA+AAZ++' + transaction.unit) throw new Error('utilts_quantity_unit_unsupported')
+            segmentUntrimmedRaw(measures[0]).trimStart() !== measures[0].raw ||
+            measures[0].elements[1] !== 'AAZ' || segmentComposite(measures[0], 3, parsed.una)[0] !== transaction.unit ||
+            (!parsed.qualifiedHeaderExtensions && segments[measures[0].index] !== 'MEA+AAZ++' + transaction.unit)) throw new Error('utilts_quantity_unit_unsupported')
       }
     }
     return quantities.map(({ quantity, sourceIndex }, quantityIndex) => {
@@ -189,8 +221,8 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
         registerCode: e66 ? references[quantityIndex].registerCode : parsed.references.find((reference) => reference.qualifier === 'AES')?.value ?? null,
         meterNumber: e66 ? references[quantityIndex].meterNumber : parsed.references.find((reference) => reference.qualifier === 'MG')?.value ?? null,
         transactionReference: transaction.transactionId ?? fallback?.transactionId ?? null,
-        meteringPointExternalId: transaction.meterPointId ?? fallback?.meterPointId ?? null,
-        gridAreaId: transaction.gridAreaId ?? fallback?.gridAreaId ?? null,
+        meteringPointExternalId,
+        gridAreaId,
         measurementResolution,
         utiltsSubtype: parsed.utiltsSubtype,
         sourceOrder: transactionIndex * 10000 + sourceIndex,

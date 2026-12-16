@@ -193,3 +193,45 @@ it.each([
   expect(result.normalized.values).toMatchObject([{ quality, quantity }])
   expect(parseE66Observations(rawPayload)[0].qualityStatus).toBe(quality === 'estimated' ? '56' : '46')
 })
+
+describe('qualified E66 inbound extensions', () => {
+  const withRef = recountEdifactUnt(MONTHLY_E66_BILLING_PAYLOAD.replace("SEQ++3'", "SEQ++3'RFF+AES:123:7'"))
+  it.each([
+    withRef,
+    withRef.replace('LIN+++', 'LIN+1++'),
+    withRef.replace('MEA+AAZ++KWH', 'MEA+AAZ++KWH:1'),
+  ])('preserves used fields with directory-valid unused data %#', raw => {
+    expect(parseE66Observations(raw)).toMatchObject([{ registerCode: '123', unit: 'KWH', quantity: 1000 }])
+  })
+  it.each([
+    withRef.replace('E5SE5A', 'OTHER'),
+    withRef.replace('UNOC:3', 'UNOC:4'),
+    withRef.replace('AES:123:7', 'AES:123:7:1:2:3'),
+    withRef.replace('AES:123:7', 'AES::7'),
+    withRef.replace('8716867000030', '8716867000047'),
+    withRef.replace(':::9', ':::8'),
+    withRef.replace('MEA+AAZ', 'MEA+AAA'),
+  ])('does not relax identity, syntax or used data %#', raw => {
+    expect(() => parseE66Observations(raw)).toThrow(/utilts_(observation_reference_ambiguous|energy_product_unsupported|quantity_unit_unsupported)/)
+  })
+})
+
+it.each([
+  ['LOC+239+TES:SVK:260', 'LOC+239+TES:SVK:260:EXTRA'],
+  ['LIN+++', 'LIN+1++'],
+  ['MEA+AAZ++KWH', 'MEA+AAZ++KWH:1'],
+] as const)('qualifies %s independently of RFF and requires the original directory', (source, extended) => {
+  const raw = MONTHLY_E66_BILLING_PAYLOAD.replace(source, extended)
+  expect(parseE66Observations(raw)).toMatchObject([{ gridAreaId: 'TES', quantity: 1000, unit: 'KWH' }])
+  expect(() => parseE66Observations(raw.replace('UNOC:3', 'UNOC:4'))).toThrow(/utilts_.*_(ambiguous|unsupported)/)
+})
+
+it.each([
+  ['LOC+239+TES:SVK:260', 'LOC+239+TES:SVK:261'],
+  ['LOC+239+TES:SVK:260', "LOC+239+TES:SVK:260'LOC+239+ABC:SVK:260"],
+  ['LOC+172+735999260731000007::9', 'LOC+172+735999260731000007::8'],
+  ['LOC+172+735999260731000007::9', 'LOC+172+73599926073100000::9'],
+] as const)('rejects invalid or conflicting E66 location %s', (source, invalid) => {
+  const raw = recountEdifactUnt(MONTHLY_E66_BILLING_PAYLOAD.replace(source, invalid))
+  expect(() => parseE66Observations(raw)).toThrow('utilts_location_scope_ambiguous')
+})

@@ -128,7 +128,7 @@ it.each([
   ["DTM+324:202607010000202607010015:719'DTM+354:15:806'", null],
 ] as const)('never borrows period, resolution or location for second E66 IDE %s', (dates, error) => {
   const prefix = "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'DTM+735:?+0100:406'" +
-    "IDE+24+A'LOC+172+735999999999999999::9'LOC+239+ABC'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'" +
+    "IDE+24+A'LOC+172+735999999999999999::9'LOC+239+ABC:SVK:260'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'" +
     "MEA+AAZ++KWH'SEQ++1'QTY+136:1'" +
     "IDE+24+B'LIN+++8716867000030:::9'" + dates + "MEA+AAZ++KWH'SEQ++1'QTY+136:2'"
   const parsed = parseUtilts(prefix + "UNT+" + prefix.split("'").length + "+1'")
