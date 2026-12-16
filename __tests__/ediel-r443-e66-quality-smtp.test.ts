@@ -163,3 +163,40 @@ it('rejects conflicting meter identities on a reading before filtering for energ
   const parsed = parseUtilts(body + "UNT+" + body.split("'").length + "+1'")
   expect(() => parseMeteringObservations(parsed)).toThrow('utilts_observation_reference_ambiguous')
 })
+
+it.each([
+  ["QTY+136:1'STS+8+56'QTY+136:2'", ['56', null]],
+  ["QTY+136:1'QTY+136:2'STS+8+21'", [null, '21']],
+  ["QTY+136:NULL'STS+8+46'QTY+136:2'", ['46', null]],
+  ["QTY+136:1'STS+8+46'QTY+136:2'", null],
+  ["QTY+136:NULL'QTY+136:2'", null],
+  ["QTY+136:1'STS+8+56'STS+8+21'QTY+136:2'", null],
+  ["STS+8+56'QTY+136:1'QTY+136:2'", null],
+] as const)('projects only the quality belonging to each E66 quantity %s', (values, expected) => {
+  const body = "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'DTM+735:?+0100:406'" +
+    "IDE+24+A'LIN+++8716867000030:::9'DTM+324:202607010000202607010030:719'DTM+354:15:806'MEA+AAZ++KWH'SEQ++1'" + values
+  const raw = body + "UNT+" + body.split("'").length + "+1'"
+  const read = () => parseMeteringObservations(parseUtilts(raw))
+  if (!expected) expect(read).toThrow(/utilts_quantity_quality_/)
+  else {
+    const rows = read()
+    expect(rows.map(row => row.qualityStatus)).toEqual(expected)
+    if (expected[0] === '46') expect(rows[0].quantity).toBeNull()
+  }
+})
+
+it('reads STS with the original service characters and rejects temporary monthly quality', () => {
+  const raw = "UNA*;,! ~UNH;1;UTILTS*D*02B*UN*E5SE5A~BGM;E66;M;9~DTM;735*+0100*406~" +
+    "IDE;24;A~LIN;;;8716867000030***9~DTM;324*202607010000202608010000*719~DTM;354*1*802~" +
+    "MEA;AAZ;;KWH~SEQ;;1~QTY;136*1~STS;8;56~UNT;12;1~"
+  expect(parseMeteringObservations(parseUtilts(raw))[0].qualityStatus).toBe('56')
+  expect(() => parseMeteringObservations(parseUtilts(raw.replace('STS;8;56', 'STS;8;21'))))
+    .toThrow('utilts_quantity_quality_unsupported')
+})
+
+it.each(['ABC', '', '1e2', '0x10', '1,5', '9007199254740993', '1.0000000000000001'])('does not project invalid E66 decimal %s as a missing or exact value', value => {
+  const raw = "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'DTM+735:?+0100:406'" +
+    "IDE+24+A'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'MEA+AAZ++KWH'" +
+    "SEQ++1'QTY+136:" + value + "'UNT+11+1'"
+  expect(() => parseMeteringObservations(parseUtilts(raw))).toThrow('utilts_decimal_invalid')
+})

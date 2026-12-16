@@ -28,7 +28,10 @@ export async function ingestUtiltsE66MeteringValues(input: {
       timestamp: observation.timestamp,
       quantity: observation.quantity,
       unit: observation.unit,
-      quality: observation.qualityStatus,
+      // Preliminary 21 is not an approved measurement. Keep the raw status on the observation.
+      quality: observation.qualityStatus === null ? 'measured'
+        : observation.qualityStatus === '56' ? 'estimated'
+        : observation.qualityStatus === '46' ? 'missing' : 'unknown',
       sourceOrder: observation.sourceOrder,
     })),
   })

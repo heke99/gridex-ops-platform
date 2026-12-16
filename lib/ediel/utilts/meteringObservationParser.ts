@@ -1,6 +1,6 @@
 import { isValidUtiltsTransactionReference } from './physicalReference'
-import { utiltsEnergyQuantityKwh } from './exactDecimal'
-import { inUtiltsHeaderSlot, type CanonicalUtiltsObservation } from './canonicalObservationScope'
+import { canonicalUtiltsDecimal, retainedV1NumberDecimal, utiltsEnergyQuantityKwh } from './exactDecimal'
+import { compatibleE66EnergyQuality, inUtiltsHeaderSlot, utiltsHeaderDtm, utiltsPhysicalQuantityQuality, utiltsQualityResolution, type CanonicalUtiltsObservation } from './canonicalObservationScope'
 import type { ParsedUtilts } from '@/lib/ediel/utilts/parseUtilts'
 import {utiltsRuntimeSegments} from '@/lib/ediel/utiltsEngine.part-1'
 import { addNormalizedResolution, normalizeEdifactResolution } from '@/lib/ediel/utilts/resolution'
@@ -118,20 +118,32 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
     })
 
     if (e66 && quantities.length && !timezone) throw new Error('utilts_energy_timezone_scope_unavailable')
-    const references: ReturnType<typeof observationReferences>[] = []
+    const references: (ReturnType<typeof observationReferences> & { qualityStatus: string | null })[] = []
     if (e66) {
       const scope = physical?.[transactionIndex]
       if (!scope || scope.identityQualifier !== '24' || scope.identityComponents.length !== 1 ||
           !isValidUtiltsTransactionReference(scope.transactionId) || seen.has(scope.transactionId) ||
           scope.transactionId !== transaction.transactionId) throw new Error('utilts_transaction_identity_ambiguous')
       seen.add(scope.transactionId)
+      const highResolution = utiltsQualityResolution(utiltsHeaderDtm(scope, '354', parsed.una)) === 'high'
       for (const observation of scope.observations) {
         const energy = observation.quantities.filter(q => q.qualifier === '136')
         const own = observationReferences(observation)
         for (const q of energy) {
           if (q.components[2]) throw new Error('utilts_quantity_unit_unsupported')
           if (q.raw !== quantities[references.length]?.quantity.raw) throw new Error('utilts_quantity_scope_unavailable')
-          references.push(own)
+          if (q.value !== 'NULL') {
+            const decimal = canonicalUtiltsDecimal(q.value ?? '', parsed.una.decimalMark)
+            const projected = quantities[references.length].quantity.value
+            if (projected === null || retainedV1NumberDecimal(projected) !== decimal) {
+              throw new Error('utilts_decimal_invalid')
+            }
+          }
+          const qualityStatus = utiltsPhysicalQuantityQuality(observation, q, parsed.una)
+          if (!compatibleE66EnergyQuality(q.value, qualityStatus, highResolution)) {
+            throw new Error('utilts_quantity_quality_unsupported')
+          }
+          references.push({ ...own, qualityStatus })
         }
       }
       if (references.length !== quantities.length) throw new Error('utilts_quantity_scope_unavailable')
@@ -173,7 +185,7 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
         periodEnd,
         quantity: quantity.value,
         unit: transaction.unit ?? (e66 ? null : parsed.unit ?? 'KWH'),
-        qualityStatus: quantity.qualifier,
+        qualityStatus: e66 ? references[quantityIndex].qualityStatus : quantity.qualifier,
         registerCode: e66 ? references[quantityIndex].registerCode : parsed.references.find((reference) => reference.qualifier === 'AES')?.value ?? null,
         meterNumber: e66 ? references[quantityIndex].meterNumber : parsed.references.find((reference) => reference.qualifier === 'MG')?.value ?? null,
         transactionReference: transaction.transactionId ?? fallback?.transactionId ?? null,

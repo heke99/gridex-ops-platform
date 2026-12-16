@@ -1,8 +1,10 @@
+import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { parseUtiltsRuntimeFacts, normalizeUtiltsRuntimePayload, type UtiltsRuntimeFacts } from '@/lib/ediel/utiltsEngine'
 
 export type UtiltsSubtype = 'E66-KVART' | 'E66-SCH' | 'E31-SCH' | 'S02' | 'S03' | 'UTILTS-ERR' | 'UNKNOWN'
 
 export type ParsedUtilts = UtiltsRuntimeFacts & {
+  una: EdifactServiceStringAdvice
   utiltsSubtype: UtiltsSubtype
 }
 
@@ -24,6 +26,7 @@ export function parseUtilts(rawPayload: string): ParsedUtilts {
   const facts = parseUtiltsRuntimeFacts(rawPayload)
   return {
     ...facts,
+    una: parseUna(rawPayload),
     utiltsSubtype: resolveUtiltsSubtype(facts),
   }
 }

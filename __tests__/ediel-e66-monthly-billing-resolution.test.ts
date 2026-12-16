@@ -79,7 +79,7 @@ describe('UTILTS E66 monthly billing resolution', () => {
     expect(observations).toHaveLength(1)
     expect(observations[0]).toMatchObject({
       quantity: 1000,
-      qualityStatus: '136',
+      qualityStatus: null,
       measurementResolution: 'P1M',
       meteringPointExternalId: '735999260731000007',
       gridAreaId: 'TES',
@@ -176,4 +176,20 @@ describe('UTILTS E66 monthly billing resolution', () => {
     expect(series).toHaveLength(1)
     expect(series[0]?.quantity).toBe(1001)
   })
+})
+
+it.each([
+  ["QTY+136:1000'STS+8+56'", 'estimated', 1000],
+  ["QTY+136:NULL'STS+8+46'", 'missing', null],
+] as const)('normalizes monthly E66 %s without losing the source status', async (value, quality, quantity) => {
+  const rawPayload = MONTHLY_E66_BILLING_PAYLOAD.replace("QTY+136:1000'", value).replace('UNT+35+', 'UNT+36+')
+  const result = await ingestUtiltsE66MeteringValues({
+    companyId: '11111111-1111-4111-8111-111111111111',
+    meteringPointId: '22222222-2222-4222-8222-222222222222',
+    utiltsMessageId: '33333333-3333-4333-8333-333333333333',
+    rawPayload,
+    persist: false,
+  })
+  expect(result.normalized.values).toMatchObject([{ quality, quantity }])
+  expect(parseE66Observations(rawPayload)[0].qualityStatus).toBe(quality === 'estimated' ? '56' : '46')
 })
