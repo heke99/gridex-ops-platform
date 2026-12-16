@@ -1,6 +1,6 @@
 import { isValidUtiltsTransactionReference } from './physicalReference'
 import { utiltsEnergyQuantityKwh } from './exactDecimal'
-import { inUtiltsHeaderSlot } from './canonicalObservationScope'
+import { inUtiltsHeaderSlot, type CanonicalUtiltsObservation } from './canonicalObservationScope'
 import type { ParsedUtilts } from '@/lib/ediel/utilts/parseUtilts'
 import {utiltsRuntimeSegments} from '@/lib/ediel/utiltsEngine.part-1'
 import { addNormalizedResolution, normalizeEdifactResolution } from '@/lib/ediel/utilts/resolution'
@@ -30,6 +30,25 @@ const E66_BILLING_ENERGY_QUALIFIERS = new Set(['136'])
 
 function qualifier(value: string | null | undefined): string {
   return String(value ?? '').trim().toUpperCase()
+}
+
+// U pp.90–91. Only contiguous RFFs in this observation's initial window.
+function observationReferences(observation: CanonicalUtiltsObservation) {
+  let registerCode: string | null = null
+  let meterNumber: string | null = null
+  const refs = observation.references
+  for (const [index, ref] of refs.entries()) {
+    if (refs.length > 2 || (index && ref.segmentIndex !== refs[0].segmentIndex + 1) ||
+        !ref.directReferenceSlot || ref.components.length !== 2 || !ref.value ||
+        ref.value !== ref.value.trim() || ref.value.length > 70 ||
+        observation.segments.find(segment => segment.index === ref.segmentIndex)?.elements.length !== 2) {
+      throw new Error('utilts_observation_reference_ambiguous')
+    }
+    if (ref.qualifier === 'AES' && !registerCode) registerCode = ref.value
+    else if ((ref.qualifier === 'MG' || ref.qualifier === 'SE') && !meterNumber) meterNumber = ref.value
+    else throw new Error('utilts_observation_reference_ambiguous')
+  }
+  return { registerCode, meterNumber }
 }
 
 function intervalPeriod(params: {
@@ -99,12 +118,23 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
     })
 
     if (e66 && quantities.length && !timezone) throw new Error('utilts_energy_timezone_scope_unavailable')
+    const references: ReturnType<typeof observationReferences>[] = []
     if (e66) {
       const scope = physical?.[transactionIndex]
       if (!scope || scope.identityQualifier !== '24' || scope.identityComponents.length !== 1 ||
           !isValidUtiltsTransactionReference(scope.transactionId) || seen.has(scope.transactionId) ||
           scope.transactionId !== transaction.transactionId) throw new Error('utilts_transaction_identity_ambiguous')
       seen.add(scope.transactionId)
+      for (const observation of scope.observations) {
+        const energy = observation.quantities.filter(q => q.qualifier === '136')
+        const own = observationReferences(observation)
+        for (const q of energy) {
+          if (q.components[2]) throw new Error('utilts_quantity_unit_unsupported')
+          if (q.raw !== quantities[references.length]?.quantity.raw) throw new Error('utilts_quantity_scope_unavailable')
+          references.push(own)
+        }
+      }
+      if (references.length !== quantities.length) throw new Error('utilts_quantity_scope_unavailable')
       if (quantities.length) {
         if (!measurementResolution) throw new Error('utilts_energy_resolution_scope_unavailable')
         if (!transaction.deliveryPeriodStart || !transaction.deliveryPeriodEnd) throw new Error('utilts_energy_period_scope_unavailable')
@@ -113,12 +143,6 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
         const measures = scope.segments.filter(segment => segment.tag === 'MEA')
         if (lines.length !== 1 || !inUtiltsHeaderSlot(scope, lines[0]) ||
             segments[lines[0].index] !== 'LIN+++8716867000030:::9') throw new Error('utilts_energy_product_unsupported')
-        const observedEnergy = scope.observations.flatMap(observation => observation.quantities)
-          .filter(q => q.qualifier === '136')
-        if (observedEnergy.length !== quantities.length) throw new Error('utilts_quantity_scope_unavailable')
-        if (observedEnergy.some(q => q.components[2])) {
-          throw new Error('utilts_quantity_unit_unsupported')
-        }
         if (measures.length !== 1 || !inUtiltsHeaderSlot(scope, measures[0]) ||
             !transaction.unit || utiltsEnergyQuantityKwh('0', transaction.unit) === null ||
             segments[measures[0].index] !== 'MEA+AAZ++' + transaction.unit) throw new Error('utilts_quantity_unit_unsupported')
@@ -150,8 +174,8 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
         quantity: quantity.value,
         unit: transaction.unit ?? (e66 ? null : parsed.unit ?? 'KWH'),
         qualityStatus: quantity.qualifier,
-        registerCode: parsed.references.find((reference) => reference.qualifier === 'AES')?.value ?? null,
-        meterNumber: parsed.references.find((reference) => reference.qualifier === 'MG')?.value ?? null,
+        registerCode: e66 ? references[quantityIndex].registerCode : parsed.references.find((reference) => reference.qualifier === 'AES')?.value ?? null,
+        meterNumber: e66 ? references[quantityIndex].meterNumber : parsed.references.find((reference) => reference.qualifier === 'MG')?.value ?? null,
         transactionReference: transaction.transactionId ?? fallback?.transactionId ?? null,
         meteringPointExternalId: transaction.meterPointId ?? fallback?.meterPointId ?? null,
         gridAreaId: transaction.gridAreaId ?? fallback?.gridAreaId ?? null,

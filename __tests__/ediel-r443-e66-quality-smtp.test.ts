@@ -139,3 +139,27 @@ it.each([
     { meteringPointExternalId: null, gridAreaId: null },
   ])
 })
+
+it.each([
+  ["RFF+SE:M2'RFF+AES:R2'", 'M2', 'R2', false],
+  ["", null, null, false],
+  ["RFF+MG:M2'RFF+SE:M3'", null, null, true],
+  ["RFF+AES:R2'RFF+AES:R3'", null, null, true],
+  ["RFF+MG:M2'DTM+597:202607010000:203'RFF+AES:R2'", null, null, true],
+] as const)('binds E66 register and meter to their own SEQ %s', (refs, meterNumber, registerCode, invalid) => {
+  const body = "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'DTM+735:?+0100:406'" +
+    "IDE+24+A'LIN+++8716867000030:::9'DTM+324:202607010000202607010030:719'DTM+354:15:806'MEA+AAZ++KWH'" +
+    "SEQ++1'RFF+AES:R1'RFF+MG:M1'QTY+136:1'SEQ++2'" + refs + "QTY+136:2'"
+  const parsed = parseUtilts(body + "UNT+" + body.split("'").length + "+1'")
+  const read = () => parseMeteringObservations(parsed)
+  if (invalid) expect(read).toThrow('utilts_observation_reference_ambiguous')
+  else expect(read()).toMatchObject([{ meterNumber: 'M1', registerCode: 'R1' }, { meterNumber, registerCode }])
+})
+
+it('rejects conflicting meter identities on a reading before filtering for energy', () => {
+  const body = "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'DTM+735:?+0100:406'" +
+    "IDE+24+A'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'MEA+AAZ++KWH'" +
+    "SEQ++1'RFF+MG:M1'RFF+SE:M2'QTY+220:1'SEQ++2'QTY+136:2'"
+  const parsed = parseUtilts(body + "UNT+" + body.split("'").length + "+1'")
+  expect(() => parseMeteringObservations(parsed)).toThrow('utilts_observation_reference_ambiguous')
+})
