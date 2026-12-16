@@ -136,3 +136,71 @@ describe('bound APERAK at the final SMTP gate', () => {
       expect(selectRecipient).toHaveBeenCalledTimes(encrypted ? 3 : 0)
     })
 })
+// R44.3 AV05 and R10. A queued original may have been prepared with an old bilateral receipt.
+it.each([
+  ['Z03', 'Z25', true], ['Z04', 'Z25', true], ['Z05', 'Z25', true],
+  ['Z08', 'Z25', false], ['Z03', 'Z22', false], ['Z03', 'Z23', false], ['Z03', 'Z24', false],
+  ['Z03', 'Z22\'LIN+2\'CCI++Z13\'CAV+Z25', true],
+  ['Z08', "Z25'UNT+6+1'UNH+2+PRODAT:D:97A:UN:E2SE7A'BGM+Z05+N'LIN+1'CCI++Z13'CAV+Z25", true],
+  ['Z03', "Z22'UNT+6+1'UNH+2+PRODAT:D:97A:UN:E2SE7A'BGM+Z08+N'LIN+1'CCI++Z13'CAV+Z25", false],
+  ['Z03', "Z22'CCI++Z25'CAV+B79", false],
+] as const)('checks AV05 per physical message for %s / %s', async (code, reason, blocked) => {
+  attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+" +
+    code + "+M'LIN+1'CCI++Z13'CAV+" + reason + "'UNT+6+1'UNZ+1+I'"
+  const message = { id: 'm', company_id: 'a', environment: 'test', receiver_email: 'one@example.invalid',
+    message_standard: 'edifact', message_family: 'PRODAT', message_code: 'Z08', raw_payload }
+  await expect(sendEdielMessageViaSmtp(message as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    { actorUserId: 'staff' })).rejects.toThrow(blocked ? 'AV05' : 'synthetic route boundary')
+  expect(attempt.accepted).toHaveBeenCalledOnce()
+  expect(attempt.route).toHaveBeenCalledTimes(blocked ? 0 : 1)
+})
+
+it.each(['test','production'] as const)('checks queued PRODAT F249 in %s', async environment => {
+  attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'DTM+329:19990101:102'UNT+4+1'UNZ+1+I'"
+  const message = { id:'m',company_id:'a',environment,receiver_email:'one@example.invalid',
+    message_standard:'edifact',message_family:'PRODAT',message_code:'Z03',raw_payload }
+  await expect(sendEdielMessageViaSmtp(message as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    {actorUserId:'staff'})).rejects.toThrow(environment === 'test' ? 'synthetic route boundary' : 'F249')
+})
+
+vi.mock('@/lib/ediel/transport/sendLock', () => ({assertEdielSendLock:vi.fn()}))
+const protection = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase/tenantDb', () => ({
+  tenantDb: (company: string) => ({
+    from: (table: string) => ({
+      select: (column: string) => ({
+        eq: (key: string, customer: string) => ({
+          is: (state: string, value: null) => ({
+            limit: (cap: number) => protection(company,table,column,key,customer,state,value,cap),
+          }),
+        }),
+      }),
+    }),
+  }),
+}))
+
+it.each(['active','activated','unavailable','clear'])('rechecks ordinary customer export before dispatch: %s', async fault => {
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+M'UNT+3+1'UNZ+1+I'"
+  const row = { id:'m',company_id:'a',environment:'test',direction:'outbound',receiver_email:'one@example.invalid',
+    message_standard:'edifact',message_family:'PRODAT',message_code:'Z03',raw_payload }
+  attempt.route.mockReset().mockResolvedValue({customerMasterdataContext:{companyId:'a',customerId:'customer',environment:'test',rawPayload:raw_payload}})
+  protection.mockReset().mockResolvedValue({data:[],error:null})
+  if (fault==='active') protection.mockResolvedValueOnce({data:[{}]})
+  if (fault==='unavailable') protection.mockResolvedValueOnce({data:null,error:{}})
+  const provider = vi.fn()
+  av07.fence.mockReset().mockImplementation(async input => {
+    if (fault==='activated') protection.mockResolvedValue({data:[{}]})
+    await input.finalProviderGate?.({})
+    provider()
+    throw Error('synthetic provider boundary')
+  })
+  await expect(sendEdielMessageViaSmtp(row as Parameters<typeof sendEdielMessageViaSmtp>[0],{actorUserId:'staff'}))
+    .rejects.toThrow(fault==='clear' ? 'synthetic provider boundary' : 'prodat_protected_identity_source_required')
+  expect(protection).toHaveBeenCalledWith('a','customer_protected_identities','revoked_at','customer_id','customer','revoked_at',null,1)
+  expect(provider).toHaveBeenCalledTimes(fault==='clear'?1:0)
+})

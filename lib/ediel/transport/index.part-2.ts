@@ -1,6 +1,9 @@
 import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
 import { isDeepStrictEqual } from 'node:util'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import type { CustomerMasterdataValidationContext } from '@/lib/ediel/production/customerMasterdataSource'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import {captureEdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
@@ -256,6 +259,42 @@ function queuedE66QualityIssue(wire: ReturnType<typeof tokenizeEdifact>): string
   }
   return null
 }
+function assertQueuedProdatExport(message: EdielMessageRow, { segments, una }: ReturnType<typeof tokenizeEdifact>): void {
+  let prodat = message.message_family === 'PRODAT'
+  let restricted = false
+  for (const [index, segment] of segments.entries()) {
+    if (segment.tag === 'UNH') {
+      restricted = false
+      prodat = segmentComposite(segment, 2, una)[0]?.trim().toUpperCase() === 'PRODAT'
+    } else if (segment.tag === 'UNT' || segment.tag === 'UNZ') {
+      prodat = false
+    } else if (prodat && segment.tag === 'BGM') {
+      // AV05 applies to the actual PRODAT message, not Z08H or a Z25 qualifier.
+      restricted = ['Z03', 'Z04', 'Z05'].includes(segmentComposite(segment, 1, una)[0]?.trim().toUpperCase())
+    } else if (prodat && restricted && segment.tag === 'CCI' &&
+      prodatCharacteristicValues('223', segments.slice(index, index + 2), una).some(reason => reason.toUpperCase() === 'Z25')) {
+      throw new Error('AV05 är inte aktiverad för Z03, Z04 eller Z05 med Z25.')
+    } else if (prodat && message.environment !== 'test' && segment.tag === 'DTM' && segmentComposite(segment, 1, una)[0]?.trim() === '329') {
+      throw new Error('PRODAT F249 saknar verifierat underlag för sändning.')
+    }
+  }
+}
+
+// The ordinary SE1/SE2 basis can remain unchanged when protection is
+// activated after queueing. Read only presence, scoped by the bound source.
+async function assertOrdinaryExportStillAllowed(context: CustomerMasterdataValidationContext): Promise<void> {
+  type ProtectionQuery = {
+    eq(column: 'customer_id', value: string): ProtectionQuery
+    is(column: 'revoked_at', value: null): ProtectionQuery
+    limit(count: number): PromiseLike<{ data: unknown; error: unknown }>
+  }
+  const query = tenantDb(context.companyId).from('customer_protected_identities').select('revoked_at') as ProtectionQuery
+  const { data, error } = await query.eq('customer_id', context.customerId).is('revoked_at', null).limit(1)
+  if (error || !Array.isArray(data) || data.length !== 0) {
+    throw new Error('prodat_protected_identity_source_required')
+  }
+}
+
 
 export async function resolveSmtpRouteProfile(message: EdielMessageRow) {
   if (!message.company_id) throw new Error('ediel_transport_company_required')
@@ -330,8 +369,10 @@ export async function sendEdielMessageViaSmtp(
   let qualityIssue: string | null = null
   if (isEdifactMessage(message)) {
     assertEdifactUnocText(message.raw_payload ?? '')
+    const wire = tokenizeEdifact(message.raw_payload ?? '')
+    assertQueuedProdatExport(message, wire)
     if (message.environment === 'production') {
-      qualityIssue = queuedE66QualityIssue(tokenizeEdifact(message.raw_payload ?? ''))
+      qualityIssue = queuedE66QualityIssue(wire)
       // Preserve the established OPS-04 refusal for a controlled attempt.
       // Its independent quality hold remains mandatory below.
       if (qualityIssue && controlledBinding === null) throw new Error(qualityIssue)
@@ -341,6 +382,7 @@ export async function sendEdielMessageViaSmtp(
     }
   }
   const {deathStatusContext,customerMasterdataContext,ackSourceQualification,prodatCommonHeaderRejectionEvidence:commonHeaderEvidence}=await readFreshEdielSendValidationSources(message,actorUserId)
+  if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
   await assertBrpChangeSendSource(message, actorUserId)
   const requestedChangeBasis = isEdifactMessage(message) ? await assertRequestedChangeSendSource(message, actorUserId) : null
   const methodSendBasis = await assertMeteringMethodChangeSendSource(message, actorUserId)
@@ -627,7 +669,7 @@ export async function sendEdielMessageViaSmtp(
       : null
     if (boundAck) await recheckAck()
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(controlledBinding || checkE73 || boundAck || recheck ? {
+    return sendCorrectionFencedEmail(controlledBinding || customerMasterdataContext || checkE73 || boundAck || recheck ? {
       ...input,
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
@@ -654,6 +696,7 @@ export async function sendEdielMessageViaSmtp(
           }
           await recheckE73()
         }
+        if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
         await assertStillCurrent?.()
       },
     } : input, {
