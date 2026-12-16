@@ -159,3 +159,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - #1510: granskare A GODKÄND @ c4205143e; kvitto postat. Uppföljande commit (layoutvakt-lås, avslutande /, statisk-före-dynamisk-test, absoluta href nekas, kommentar) beställd av H37-agenten; därefter omkontroll av båda granskarna.
 - #1510: uppföljning 5057fd6b6 (548 tester, mutationer fångas). Omkontroll begärd av båda granskarna.
 - #1510 @ 5057fd6b6: båda GODKÄND efter omkontroll, kvitto postat. Bärs: alias-vakt i layout, plattformsadmin + externa href, '//' efter förälder. Nästa: H38 + H39 (sidnycklar, kundregistrering) på gren ovanpå -h37.
+- 2026-12-16: H38+H39 @ 7f3355850 → PR #1511 (bas -h37). Beslut: KT förlorar /admin/customers/intake (formuläret kräver customers.write som KT saknar enl. B12; smal rätt = B11/B12 senare). Kvar: 5 Ediel-källsidor (gul zon, B4), users.detail och integrations.routes oanvända nycklar som släpper in bolagsroller. Två granskare startade.
