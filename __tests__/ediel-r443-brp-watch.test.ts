@@ -1,0 +1,68 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { prepareAndQueueBrpChangeZ09 } from '@/lib/ediel/flows/prodatBrpChange'
+
+const ports = vi.hoisted(() => ({
+  read: vi.fn(), rpc: vi.fn(), route: vi.fn(), assertRoute: vi.fn(), intent: vi.fn(),
+  request: vi.fn(), queue: vi.fn(), lookup: vi.fn(), tenant: vi.fn(),
+}))
+vi.mock('@/lib/ediel/production/brpChangeSource', () => ({
+  readBrpChangeSource: ports.read, assertBrpChangeCanonicalRoute: ports.assertRoute,
+}))
+vi.mock('@/lib/ediel/core/kernel', () => ({ resolveCanonicalOutboundContext: ports.route }))
+vi.mock('@/lib/ediel/core/applicationReferenceResolver', () => ({ resolveApplicationReference: () => '23-DDQ-PRODAT' }))
+vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: ports.intent }))
+vi.mock('@/lib/ediel/intent/brpChangeGateway', () => ({ renderAndQueueBrpChange: ports.queue }))
+vi.mock('@/lib/cis/db', () => ({ createOutboundRequest: ports.request }))
+vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: ports.tenant }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: ports.rpc } }))
+
+const input = { companyId: 'company', actorUserId: 'operator', eventId: 'change' }
+const basis = { ...input, status: 'authorized', environment: 'test', effectiveAt: '2027-08-31T22:00:00Z',
+  legalActorId: 'actor', legalSenderId: 'supplier', legalReceiverId: 'network', pointId: 'point',
+  sourceReference: 'verified-change' }
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  ports.read.mockResolvedValue(basis)
+  ports.route.mockResolvedValue({ routeRuntime: { route_profile_id: 'profile' }, route: { id: 'route' } })
+  ports.intent.mockResolvedValue({ id: 'intent' })
+  const query = { from: () => query, select: () => query, eq: () => query, limit: () => query, returns: ports.lookup }
+  ports.tenant.mockReturnValue(query)
+  ports.lookup.mockResolvedValue({ data: [] })
+  ports.request.mockResolvedValue({ id: 'request' })
+  ports.queue.mockResolvedValue({ status: 'queued' })
+})
+
+it.each([
+  ['2027-08-31T22:00:00Z', '2027-07-31'],
+  ['2028-04-01T00:00:00+02:00', '2028-02-29'],
+  ['2028-01-01T00:00:00+01:00', '2027-11-30'],
+])('T18 stores only a provisional calendar date for %s', async (effectiveAt, date) => {
+  ports.read.mockResolvedValue({ ...basis, effectiveAt })
+  await prepareAndQueueBrpChangeZ09(input)
+  expect(ports.request.mock.calls[0][0].payload.brpNoticeWatch).toEqual({
+    rule: 'T18', nominalDate: date, exceptionReviewRequired: true, networkReceiptAt: null,
+  })
+  expect(ports.intent.mock.calls[0][0].payload).not.toHaveProperty('brpNoticeWatch')
+  expect(ports.queue.mock.calls[0][0]).not.toHaveProperty('brpNoticeWatch')
+  expect(ports.rpc).not.toHaveBeenCalled()
+})
+
+it.each(['late_z04_same_start', 'brp_loss_restoration'])('does not assign ordinary dates to mid-month %s', async exemption => {
+  ports.read.mockResolvedValue({ ...basis, effectiveAt: '2027-09-03T00:00:00+02:00' })
+  ports.rpc.mockResolvedValue({ data: exemption, error: null })
+  await prepareAndQueueBrpChangeZ09(input)
+  expect(ports.request.mock.calls[0][0].payload).not.toHaveProperty('brpNoticeWatch')
+})
+it('preserves the previous request on retry', async () => {
+  ports.lookup.mockResolvedValue({ data: [{ id: 'previous' }] })
+  await prepareAndQueueBrpChangeZ09(input)
+  expect(ports.request).not.toHaveBeenCalled()
+  expect(ports.queue).toHaveBeenCalledWith(expect.objectContaining({ outboundRequestId: 'previous' }))
+})
+it.each(['companyId', 'eventId'])('rejects inconsistent source %s before route resolution', async key => {
+  ports.read.mockResolvedValue({ ...basis, [key]: 'other' })
+  await expect(prepareAndQueueBrpChangeZ09(input)).rejects.toThrow('brp_change_source_result_invalid')
+  expect(ports.route).not.toHaveBeenCalled()
+  expect(ports.request).not.toHaveBeenCalled()
+})

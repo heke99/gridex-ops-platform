@@ -193,6 +193,30 @@ type SupplyObservation = Pick<Observation, 'canSend' | 'grantAccess' | 'external
   validity?: string, handbookDate?: string, advice?: 'asSoonAsKnown' | 'asSoonAsPossible'
 }
 
+// T18 uses a full intervening calendar month. A nominal date does not
+// establish applicability, receipt or a T27/T28 exception.
+function previousBrpMonth(effectiveAt: string) {
+  if (!isStockholmMonthStart(effectiveAt) || micros(effectiveAt) % BigInt(1000) !== BigInt(0)) {
+    throw new Error('Unqualified month start')
+  }
+  return addCalendarDays(stockholmDatum(effectiveAt), -1).slice(0, 7)
+}
+
+function beforeInterveningMonth(previousMonth: string) {
+  return addCalendarDays(previousMonth + '-01', -1)
+}
+
+export function provisionalBrpNotice(effectiveAt: string) {
+  try {
+    return { brpNoticeWatch: {
+      rule: 'T18', nominalDate: beforeInterveningMonth(previousBrpMonth(effectiveAt)),
+      exceptionReviewRequired: true, networkReceiptAt: null,
+    } }
+  } catch {
+    return {}
+  }
+}
+
 export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input: SupplyNotice): SupplyObservation {
   const held: SupplyObservation = { rule: input.rule, status: 'held', date: null, canSend: false, grantAccess: false, externalCode: null }
   const watch: SupplyObservation = { ...held, status: 'watch' }
@@ -202,10 +226,11 @@ export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input:
     return stockholmDatum(event.at)
   }
   const precedingMonth = (change: NoticeEvent<'balanceChange'>) => {
-    const start = day(change)
-    if (change.kind !== 'balanceChange' || !isStockholmMonthStart(change.at)
-      || boundTime(scope, change) % BigInt(1000) !== BigInt(0)) throw new Error('Unqualified month start')
-    return addCalendarDays(start, -1).slice(0, 7)
+    if (change.kind !== 'balanceChange' || scope.role !== 'DDQ' || change.role !== scope.role) {
+      throw new Error('Unbound notice')
+    }
+    boundTime(scope, change)
+    return previousBrpMonth(change.at)
   }
   try {
     const anchor = day(input.trigger)
@@ -225,7 +250,7 @@ export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input:
       case 'T18': {
         if (input.ordinary !== true) return held
         // H 101–102: a full intervening calendar month, not thirty days.
-        const date = addCalendarDays(precedingMonth(input.trigger) + '-01', -1)
+        const date = beforeInterveningMonth(precedingMonth(input.trigger))
         if (input.received === null) return { ...watch, date, message: 'Z09B' }
         if (input.received.kind !== 'networkReceivedZ09B') return held
         return { ...watch, date, message: 'Z09B', status: day(input.received) <= date ? 'observed' : 'late' }

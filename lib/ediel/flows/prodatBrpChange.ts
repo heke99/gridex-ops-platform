@@ -1,3 +1,4 @@
+import { provisionalBrpNotice } from '@/lib/ediel/operations/switchDeadlines'
 import { generateEdielInterchangeReference, generateEdielTransactionReference } from '@/lib/ediel/core/referenceGenerator'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -25,6 +26,9 @@ async function brpChangeNoticeExempt(companyId: string, eventId: string): Promis
 export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; eventId: string; actorUserId: string; preferredRouteId?: string | null }) {
   const basis = await readBrpChangeSource(input)
   if (basis.status === 'held') return basis
+  if (basis.companyId !== input.companyId || basis.eventId !== input.eventId) {
+    throw new Error('brp_change_source_result_invalid')
+  }
   // G2-Z09B-MANADSSTART: fristående BRP-byte bara den första i månaden (R-ALLM-X-043).
   // Samma undantag som månadsspärren i steg 3 (20261208710000): återställning efter
   // bortfall inom fristen och Z09B efter sen Z04 med leveransens start.
@@ -52,6 +56,6 @@ export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; ev
   if (data && data.length > 1) throw new Error('brp_change_outbound_request_ambiguous')
   const requestId = data?.[0]?.id ?? (await createOutboundRequest({ actorUserId: input.actorUserId, customerId: basis.customerId, siteId: basis.siteId, meteringPointId: basis.meteringPointId,
     requestType: 'customer_masterdata', sourceType: 'manual', sourceId: intent.id, communicationRouteId: route.route.id, operationId: basis.eventId,
-    environment: basis.environment, failOnMissingEnvironment: true, payload: { brpChangeEventId: basis.eventId, intentId: intent.id } })).id
+    environment: basis.environment, failOnMissingEnvironment: true, payload: { brpChangeEventId: basis.eventId, intentId: intent.id, ...provisionalBrpNotice(basis.effectiveAt) } })).id
   return renderAndQueueBrpChange({ intentId: intent.id, actorUserId: input.actorUserId, companyId: basis.companyId, eventId: basis.eventId, routeContext: route, outboundRequestId: requestId })
 }
