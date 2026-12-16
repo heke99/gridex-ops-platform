@@ -331,12 +331,12 @@ function aperakText(erc: string | null, varde: string): string {
   return varde ? `INCORRECT DATA ${varde}`.slice(0, 70) : 'INCORRECT DATA'
 }
 
-function transaktioner(segment: readonly EdifactTokenizedSegment[]): Omfang[] {
+function transaktioner(segment: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice): Omfang[] {
   const ide = segment.flatMap((s, i) => (s.tag === 'IDE' ? [i] : []))
   return ide.map((start, ordning) => {
     const slut = segment.findIndex((s, i) => i > start && (s.tag === 'IDE' || s.tag === 'UNT'))
     const del = segment.slice(start, slut < 0 ? undefined : slut)
-    const id = segmentComposite(del[0], 2, undefined)[0] || null
+    const id = segmentComposite(del[0], 2, una)[0] || null
     return { segment: del, transaktion: resolveUtiltsTransactionId(id, ordning) }
   })
 }
@@ -378,7 +378,7 @@ export function utiltsRegisterKontroll(input: {
   }
   if (!regler.size) return TOM
   const las: Las = { huvud, una: wire.una, meddelande, mottagen: input.mottagenAt ?? null, leveranser: input.leveranser ?? new Map(), anlaggningar: input.anlaggningar ?? new Map(), bilateraltAvtal: input.bilateraltAvtal ?? null }
-  const omfangTransaktion = transaktioner(wire.segments)
+  const omfangTransaktion = transaktioner(wire.segments, wire.una)
   const aktivaHuvud: UtiltsValidationIssue[] = []
   const aktivaTransaktion: UtiltsValidationIssue[] = []
   const loggade: UtiltsRegelMatning[] = []
@@ -551,4 +551,35 @@ function singleCurrentMessage(
     && bgm[0].index < unt[0].index
     && !wire.segments.some(s => (s.tag === 'UNB' || s.tag === 'UNZ') && s.index > unh[0].index && s.index < unt[0].index)
     && omfangTransaktion.every(o => o.segment[0].index > bgm[0].index && o.segment[0].index < unt[0].index))
+}
+
+// TSP20260928 rader 2 och 58, kolumn 44. Enbart diagnostik efter
+// kvittensbeslutet. Ett produktfynd styr varken mandat eller fakturering.
+export function s05ReceiptReview(input: {
+  rawPayload: string | null | undefined
+  at: string
+  selectedGuideRevision: string
+  applicationReference: string | null
+}) {
+  const { rawPayload, applicationReference } = input
+  if (!rawPayload || !applicationReference || !input.selectedGuideRevision) return undefined
+  let wire: Wire
+  try {
+    wire = tokenizeEdifact(rawPayload)
+  } catch {
+    return undefined
+  }
+  const headers = wire.segments.filter(s => s.tag === 'UNB')
+  const [reference, ...extra] = segmentComposite(headers[0], 7, wire.una)
+  if (headers.length !== 1 || extra.length || reference !== applicationReference
+    || headers[0].index >= (wire.segments.find(s => s.tag === 'UNH')?.index ?? -1)) return undefined
+  const scopes = transaktioner(wire.segments, wire.una)
+  if (!scopes.length || !singleCurrentMessage(wire, 'S05', scopes, input)) return undefined
+  return scopes.map((scope, transactionIndex) => {
+    const { product, fields } = reviewS05Fields(scope, { una: wire.una, meddelande: 'S05' }, transactionIndex)
+    const matches = reference === '23-DDQ-S05-S'
+      || (product === '5031' && reference === '23-DDQ-S05-A06')
+      || (product === 'M346Q' && reference === '23-DDQ-S05-A05')
+    return { transactionIndex, product: matches ? product : null, fields: { '264': matches ? fields['264'] : 'unknown' } }
+  })
 }

@@ -1,7 +1,7 @@
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
-import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
+import { s05ReceiptReview, utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -175,6 +175,14 @@ async function processExplicitNonBillingOutcome(params: {
     transactionDispositions: persisted.dispositions,
     testCaseCode: runtimeTestCaseCode,
   })
+  const s05Review = policy.code === 'S05' && runtime.validation.syntaxOk
+    ? s05ReceiptReview({
+        rawPayload: params.message.raw_payload,
+        at: utiltsRegelTidpunkt(params.message),
+        selectedGuideRevision: policy.guide.guideRevision,
+        applicationReference: policy.applicationReference,
+      })
+    : undefined
 
   const failed = runtime.validation.classification === 'syntax_rejected'
   const updated = await updateEdielMessageStatus({
@@ -195,6 +203,7 @@ async function processExplicitNonBillingOutcome(params: {
         validation: runtime.validation,
         ackPlan,
         createdAckMessageIds: ackIds,
+        ...(s05Review ? { s05Review } : {}),
         businessOutcome: outcome,
       },
       utiltsSideEffectPolicy: {

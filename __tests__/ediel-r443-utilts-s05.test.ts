@@ -185,3 +185,20 @@ it('isolates SG7 settlement method 254 when only the second S05 transaction supp
   expect(result.loggade.filter(row => row.falt === '254')).toEqual([])
   expect(result.aktivaTransaktion.filter(issue => issue.aperakFieldCode === '254')).toEqual([])
 })
+
+it.each([
+  ['23-DDQ-S05-S', ['5031', 'M346Q']],
+  ['23-DDQ-S05-A05', [null, 'M346Q']],
+  ['23-DDQ-S05-A06', ['5031', null]],
+])('S05 receipt binds product and field 264 to its own IDE and original %s', async (applicationReference, products) => {
+  const { s05ReceiptReview } = await import('@/lib/ediel/utilts/registerKontroll')
+  const rawPayload = wire(group('ONE', price), group('TWO', energy)).replace('23-DDQ-S05-S', applicationReference)
+  const input = { rawPayload, applicationReference, selectedGuideRevision: '25-A-5', at: '2026-10-21T11:00:00Z' }
+  expect(s05ReceiptReview(input)).toEqual(products.map((product, transactionIndex) => ({
+    transactionIndex, product, fields: { '264': product ? 'present' : 'unknown' },
+  })))
+  expect(s05ReceiptReview({ ...input, selectedGuideRevision: '25-A-3' })).toBeUndefined()
+  expect(s05ReceiptReview({ ...input, applicationReference: '23-DDQ-S05-A01' })).toBeUndefined()
+  expect(s05ReceiptReview({ ...input, rawPayload: rawPayload + rawPayload })).toBeUndefined()
+  expect(s05ReceiptReview({ ...input, rawPayload: rawPayload.replace(applicationReference, applicationReference + ':extra') })).toBeUndefined()
+})
