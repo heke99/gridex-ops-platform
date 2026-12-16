@@ -87,7 +87,8 @@ export function assertNewInterchangeReference(input: { originalReference: string
  */
 export function renewEdifactWireReferences(raw: string, allocate: () => string): { rawPayload: string; renewed: Record<string, string> } {
   const s = syntax(raw)
-  const renewed: Record<string, string> = {}
+  // Wire references are opaque data, including names inherited by ordinary objects.
+  const renewed: Record<string, string> = Object.create(null)
   const fresh = (old: string) => {
     if (!renewed[old]) {
       const value = allocate()
