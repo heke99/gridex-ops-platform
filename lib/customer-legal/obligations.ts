@@ -129,9 +129,8 @@ export function invoiceInformation(input: InvoiceInformationInput): InvoiceInfor
 }
 
 // ---------------------------------------------------------------------------
-// G2-PRELFAKT-8M. Elhandel 2025 K (H 26B s. 185): preliminär fakturering högst
-// 8 månader i följd; därefter sänks den preliminära förbrukningen med 15 %.
-// ---------------------------------------------------------------------------
+// G2-PRELFAKT-8M. Internal review signal from the first estimated period.
+// The percentage is conditional. This watch cannot determine entitlement.
 export function preliminaryBillingAdjustment(firstPreliminaryPeriodStart: string, periodStart: string): { consecutiveMonths: number; reductionPercent: 0 | 15; exceeded: boolean } {
   const first = day(firstPreliminaryPeriodStart, 'firstPreliminaryPeriodStart')
   const current = day(periodStart, 'periodStart')
@@ -142,8 +141,39 @@ export function preliminaryBillingAdjustment(firstPreliminaryPeriodStart: string
   return { consecutiveMonths, reductionPercent: exceeded ? 15 : 0, exceeded }
 }
 
-export function reducedPreliminaryKwh(estimatedKwh: number, reductionPercent: 0 | 15): number {
-  return Math.round(estimatedKwh * (100 - reductionPercent)) / 100
+// R44.3 A13 / EK 3.5. Inputs are already priced for the same agreement
+// and scope, with the applicable price of each subperiod. No volume changes,
+// rounding rule or actual posting is inferred here.
+export function preliminarySettlementReview(input: {
+  applicable: boolean | null
+  lastMeasuredInvoiceOn: string | null
+  reconciledOn: string
+  periodsPriced: boolean
+  directionVerified: boolean
+  finalOre: number
+  preliminaryOre: number
+}) {
+  const unknown = { status: 'unknown', post: false } as const
+  if (input.applicable === false) return { ...unknown, status: 'not_applicable' }
+  if (input.applicable !== true || !input.lastMeasuredInvoiceOn) return unknown
+  let start: string
+  let end: string
+  try {
+    start = day(input.lastMeasuredInvoiceOn, 'lastMeasuredInvoiceOn')
+    end = day(input.reconciledOn, 'reconciledOn')
+  } catch {
+    return unknown
+  }
+  if (end < start) return unknown
+  if (end <= addMonthsIso(start, 8)) return { ...unknown, status: 'threshold_not_exceeded' }
+  if (input.periodsPriced !== true || input.directionVerified !== true ||
+      ![input.finalOre, input.preliminaryOre].every(value => Number.isSafeInteger(value) && value >= 0)) return unknown
+  const differenceOre = input.finalOre - input.preliminaryOre
+  if (differenceOre <= 0) return unknown
+  return {
+    status: 'review', differenceOre, reductionHundredthsOfOre: (BigInt(differenceOre) * BigInt(15)).toString(),
+    reviewInterestFreePlan: true, reviewFeeFreePlan: true, post: false,
+  } as const
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   contractEndNoticeStatus, contractEndNoticeWindow, dynamicPriceConsentGap, earliestTermsChangeDate, estateRecipient,
-  finalInvoiceDueDate, finalInvoiceStatus, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment, reducedPreliminaryKwh,
+  finalInvoiceDueDate, finalInvoiceStatus, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment,
   rescissionMayProceed, socialServicesNoticeGaps, termsChangeNoticeGaps, withdrawalCompensationOre, withdrawalReceipt,
 } from '@/lib/customer-legal/obligations'
 
@@ -56,10 +56,9 @@ describe('G2-FAKTURAINFO', () => {
 })
 
 describe('G2-PRELFAKT-8M', () => {
-  it('högst 8 månader, sedan 15 % lägre', () => {
+  it('efter åtta månader signaleras avtalsprövning', () => {
     expect(preliminaryBillingAdjustment('2027-01-01', '2027-08-01')).toEqual({ consecutiveMonths: 8, reductionPercent: 0, exceeded: false })
     expect(preliminaryBillingAdjustment('2027-01-01', '2027-09-01')).toEqual({ consecutiveMonths: 9, reductionPercent: 15, exceeded: true })
-    expect(reducedPreliminaryKwh(1000, 15)).toBe(850)
   })
 })
 
