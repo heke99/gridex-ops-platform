@@ -298,7 +298,7 @@ Varje punkt innehåller:
 
 | Id | Vad | Zon | Beror på | Klart när |
 |---|---|---|---|---|
-| H160 | Överlämning av uppföljningen av #1468–#1471. API-agenten redovisar läget: körningar, röda jobb, granskare och vad som återstår. Därefter är jag ensam skrivare på deras fyra grenar | – | API-agentens svar | Skriftlig överlämning med exakta huvuden (commit) per PR |
+| H160 | **Klar 2026-12-16.** Ägaren sa direkt till API-agenten: "låt UI-agenten göra allting". API-agenten har lämnat över uppföljningen av #1468–#1471 och skriver inte mer på grenarna `claude/api-fas1-sakerhet`, `-fas2-kontrakt`, `-fas3-moduler`, `-fas4-avveckling` eller `claude/adoring-goldberg-t8f65q`. Läget vid överlämningen står i avsnitt 6 | – | – | Överlämnad |
 | H161 | Följ omkörningarna 49402223972, 49402257341 och 49402608284. Röda jobb utreds. Ingen blind omkörning | – | H160 | Alla obligatoriska kontroller gröna på varje PR-huvud |
 | H162 | Uppdatera grenarna från huvudgrenen, en i taget i ordningen #1468 → #1469 → #1470 → #1471 | – | H161 | Inga konflikter, gröna kontroller |
 | H163 | Två oberoende granskare per PR. Rätta det de hittar med test först | G | H162 | Två godkännanden per PR |
@@ -447,6 +447,21 @@ Arbetet är klart när:
 
 ## 6. Samordning
 
+- **Överlämning av uppföljningen, 2026-12-16 (H160).** API-agenten har lämnat över allt. Läget per PR vid överlämningen (mergeordning #1468 → #1469 → #1470 → #1471, staplade):
+
+  | PR | Huvud | Läge |
+  |---|---|---|
+  | #1468 | `51adee53` | 41 gröna. Z05-jobbet och `shard (3)` körs om (körning 49402223972, försök 2). `receipt` körs om efter dem |
+  | #1469 | `64e27085` | 41 gröna. Z05-jobbet och `shard (3)` körs om (49402257341, försök 2) |
+  | #1470 | `7ffd0d3e` | 43 gröna. Z05-jobbet körs om (49402608284, försök 2) |
+  | #1471 | `a3e34b74` | Helt grön (44) och redo |
+
+  API-agentens bedömning:
+  - **Z05:** sviten är grön, men steget som bygger kvittot slutar med fel. Felet syns på tre grenar utan gemensamma ändringar.
+  - **`shard (3)` på #1468:** föll i uppstarten efter 28 sekunder, innan några tester kördes.
+  - **`shard (3)` på #1469:** föll efter 43 minuter, och vilken svit det var syns bara i artefakten.
+
+  Om omkörningen blir röd läser jag artefakten först. Ingen blind omkörning. Ingen granskare är tillfrågad. Inget är halvgjort. #1468 uppdateras från huvudgrenen före merge, och uppdateringen förs sedan uppåt genom stapeln.
 - **API-agenten (svar 2026-12-16):** godtar överlämningen. **Ägaren har bekräftat den direkt till API-agenten, så den gäller fullt ut.** API-agenten har startat omkörning av de röda kontrollerna för #1468–#1470 (körningarna 49402223972, 49402257341 och 49402608284).
   - #1468–#1471 och deras filer stannar hos API-agenten tills uppföljningen lämnas över till mig (H160). Därefter sköter jag omkörningar, granskare och merge. Ägarens uppdrag 2026-12-16: "du ska få ta över api och jobben den skulle göra".
   - API-punkterna 5–38 är mina (H21–H25, H80–H86, H113–H115, H120–H123, H130–H134, H140–H142). API-agenten startar ingen av dem och behåller ingen.
