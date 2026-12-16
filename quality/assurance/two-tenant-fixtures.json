@@ -171,7 +171,7 @@
    "table": "customers",
    "expected": "own_only",
    "evidence": [
-    "app/admin/customers/page.part-2.tsx:49#const context = await requireAdminPageKeyAccess('customers.l"
+    "app/admin/customers/page.part-2.tsx:56#const context = await requireAdminPageKeyAccess('customers.l"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -270,8 +270,8 @@
    "table": "customer_contracts",
    "expected": "own_only",
    "evidence": [
-    "app/admin/contracts/page.tsx:870#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
-    "app/admin/contracts/page.tsx:928#if (!scope.companyId) {",
+    "app/admin/contracts/page.tsx:916#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
+    "app/admin/contracts/page.tsx:974#if (!scope.companyId) {",
     "app/admin/contracts/page.tsx:241#.eq(\"company_id\", companyId)"
    ],
    "coverage": "COVERED",
@@ -875,9 +875,9 @@
    "table": "audit_logs",
    "expected": "own_only",
    "evidence": [
-    "app/admin/audit/page.tsx:50#const context = await requireAdminPageKeyAccess('audit.log')",
-    "app/admin/audit/page.tsx:63#let query = (isPlatformAdmin",
-    "app/admin/audit/page.tsx:74#query = query.eq('company_id', scope.companyId)"
+    "app/admin/audit/page.tsx:63#const context = await requireAdminPageKeyAccess('audit.log')",
+    "app/admin/audit/page.tsx:79#let query = (isPlatformAdmin",
+    "app/admin/audit/page.tsx:90#query = query.eq('company_id', scope.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -897,8 +897,8 @@
    "table": "audit_logs",
    "expected": "allow",
    "evidence": [
-    "app/admin/audit/page.tsx:56#const companyFilter = isPlatformAdmin ? cleanParam(params.co",
-    "app/admin/audit/page.tsx:64#? supabaseService.from('audit_logs').select('id, company_id,"
+    "app/admin/audit/page.tsx:69#const companyFilter = isPlatformAdmin ? cleanParam(params.co",
+    "app/admin/audit/page.tsx:80#? supabaseService.from('audit_logs').select('id, company_id,"
    ],
    "coverage": "COVERED",
    "tests": [
