@@ -1070,14 +1070,14 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  {manualSwitchStatusOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
  </select>
 
- <input
+ <input aria-label="Extern referens"
  name="external_reference"
  defaultValue={request.external_reference ?? ''}
  placeholder="Extern referens"
  className="h-11 w-full rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <textarea
+ <textarea aria-label="Felorsak"
  name="failure_reason"
  defaultValue={request.failure_reason ?? ''}
  placeholder="Felorsak"

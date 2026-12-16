@@ -403,7 +403,7 @@ export default async function PlatformApiClientsPage({ searchParams }: PageProps
                                 </label>
                               )
                             })}
-                            <textarea name="allowedOrigins" rows={3} defaultValue={origins.join('\n')} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs" />
+                            <textarea aria-label="Tillåtna webbadresser (en per rad)" name="allowedOrigins" rows={3} defaultValue={origins.join('\n')} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs" />
                             <button className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-800">Spara avancerat</button>
                           </form>
                         </div>
