@@ -1,9 +1,10 @@
+import * as outbox from '@/lib/ediel/outbox/createOutboxItem'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import {expectOwnReferencePair} from './helpers/p16bHold'
 import {createHash} from 'node:crypto'
 import {beforeEach,it,expect,vi} from 'vitest'
 import type {EdielMessageRow} from '@/lib/ediel/types'
-const state=vi.hoisted(()=>({message:{} as EdielMessageRow, effects:[] as string[], drafts:[] as Record<string,unknown>[], events:[] as Record<string,unknown>[], inject:false,registryFailure:false,sourceReceiptFailure:false}))
+const state=vi.hoisted(()=>({message:{} as EdielMessageRow, effects:[] as string[], drafts:[] as Record<string,unknown>[], events:[] as Record<string,unknown>[], retain:false,inject:false,registryFailure:false,sourceReceiptFailure:false}))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry',async importOriginal=>({...await importOriginal<Record<string,unknown>>(),resolveCanonicalRulePack:async()=>{if(state.registryFailure)throw Error('Injected registry failure');return (await import('./helpers/prodatInboundSourceFixture')).prodatFixtureRegistryResolution}}))
 vi.mock('@/lib/ediel/mailReadiness',()=>({assertEdielSmtpReadiness:()=>({from:'fixture@example.invalid',host:'smtp.example.invalid',port:465})}))
 vi.mock('@/lib/supabase/service',async()=>({supabaseService:{from:(await import('./helpers/prodatInboundSourceFixture')).prodatFixtureSourceDatabase.from,rpc:(name:string,args:Record<string,unknown>)=>{
@@ -13,6 +14,12 @@ vi.mock('@/lib/supabase/service',async()=>({supabaseService:{from:(await import(
   expect(args).toMatchObject({p_company_id:state.message.company_id,p_environment:state.message.environment,p_source_message_id:state.message.id,
    p_source_payload_hash:createHash('sha256').update(state.message.raw_payload!).digest('hex')})
   if(state.sourceReceiptFailure){const r=Promise.resolve({data:null,error:{message:'declared_current_source_receipt_failure'}});return Object.assign(r,{abortSignal:()=>r})}
+ }
+ if(state.retain && name==="gridex_read_outbound_acks_for_source_v2" && args.p_ack_family==="CONTRL" && state.drafts.length){
+  const draft=state.drafts[0]
+  const message=prodatFixtureAckResult({sourceMessage:state.message,ackFamily:"CONTRL",draft})
+  const payloadHash=createHash("sha256").update(String(message.raw_payload)).digest("hex")
+  return prodatFixtureSourceRpc(name,args).then(({data,error})=>({error,data:{...data as Record<string,unknown>,originals:[{status:"qualified",message,payloadHash}]}}))
  }
  return prodatFixtureSourceRpc(name,args)
 }}}))
@@ -29,11 +36,11 @@ vi.mock('@/lib/ediel/operationalVerification',()=>({buildSafeMasterdataProposal:
 vi.mock('@/lib/ediel/orchestrator/edielProcessingPipeline',()=>({analyzeEdielProcessingPipeline:async()=>null}))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller',()=>({runInboundEdielMailEngine:async()=>null}))
 import {processInboundEdielMessage} from '@/lib/ediel/flows/inboundProcessing'
-import {prodatFixtureSourceRpc,withProdatFixtureInsertContext} from './helpers/prodatInboundSourceFixture'
+import {PRODAT_FIXTURE_COMPANY,prodatFixtureAckResult,prodatFixtureSourceRpc,withProdatFixtureInsertContext} from './helpers/prodatInboundSourceFixture'
 
 import {permissionAckMessage as message,permissionAckObject as object,alphabets,characteristic} from './fixtures/prodat-permission-ack'
 import type {EdielAperakApplicationError} from '@/lib/ediel/ack'
-beforeEach(()=>{state.effects=[];state.drafts=[];state.events=[];state.registryFailure=false;state.sourceReceiptFailure=false})
+beforeEach(()=>{state.retain=false;state.effects=[];state.drafts=[];state.events=[];state.registryFailure=false;state.sourceReceiptFailure=false})
 const run=(message:EdielMessageRow)=>{state.message=withProdatFixtureInsertContext({...message,status:'received',parsed_payload:{fileEngine:{mode:'agt'}}} as EdielMessageRow);return processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000002',edielMessageId:message.id})}
 for(const a of alphabets)for(const [code,status,end,field] of [['Z14',"x:+",null,'322'],['Z15','A74',"x:+",'324'],['Z18',null,'X99','324']] as const)it(`persist/reload own field diagnosis and hold conflicting dual reference ${code}/${a.join('')}`,async()=>{
  const m=message(code,'S17',status,end,a);await run(m)
@@ -78,13 +85,20 @@ it('missing prospective canonical receipt denies application ACK and business wh
  expect(state.drafts[0].rawPayload).not.toContain('ERC+')
  expect(state.effects).toEqual([])
 })
-it('R14 persists both LI positions and holds inbound processing', async () => {
+it.each([false,true])('R14 holds inbound processing with retained CONTRL %s', async (retained) => {
   const parts = object('Z14', 'S17', 'A74', null)
   const li = parts.findIndex(part => part[0] === 'RFF' && part[1]?.[0] === 'LI')
   expect(li).toBeGreaterThan(0)
   parts.splice(li + 1, 0, ['RFF', ['LI', 'SECOND']])
   const source = message('Z14', 'S17', 'A74', null, undefined, parts)
-  await run(source)
+  state.retain = retained
+  const writes = vi.spyOn(outbox,"createOutboxItem").mockResolvedValue(null)
+  const calls = writes.mock.calls
+  try { await run(source) } finally { writes.mockRestore() }
+  if (retained) {
+    expect(state.drafts).toHaveLength(1)
+    expect(calls.map(([p]) => [p.sourceMessageId,p.status,p.message.company_id,p.message.message_family,p.message.raw_payload])).toEqual([[source.id,"prepared",PRODAT_FIXTURE_COMPANY,"CONTRL",state.drafts[0].rawPayload]])
+  }
   const indices = tokenizeEdifact(source.raw_payload!).segments.filter(t => t.raw.startsWith('RFF+LI:')).map(t => t.index)
   expect(indices).toHaveLength(2)
   expect(state.message.validation_report).toMatchObject({
@@ -93,7 +107,7 @@ it('R14 persists both LI positions and holds inbound processing', async () => {
       sourceRule: 'T.02', reason: 'Repeated LI at segment indices ' + indices.join(','),
     })]), },
   })
-  // This fixture returns no retained ACK on either read. Assert families, not outbox uniqueness.
+  // Empty reads exercise family selection. Retained reads also exercise original reuse.
   expect(state.drafts.length).toBeGreaterThan(0)
   expect(new Set(state.drafts.map(d => d.messageFamily))).toEqual(new Set(["CONTRL"]))
   expect(state.events).toContainEqual(expect.objectContaining({
