@@ -137,4 +137,5 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - Två oberoende granskare (läsande) arbetar med #1501–#1505.
 - API: #1468 grön och ren, väntar på granskning. #1469 kör om sista jobbet.
 - Granskare A: godkänner #1501–#1504; #1505 godkänd i koden men väntar på GEN. Liten anmärkning: länkkontrollen kräver `contracts.read` för villkorsändring, sidan släpper in `contracts.catalog` (tas i H37).
+- Granskare B: godkänner #1501, #1503, #1504, #1505. Begärde ändring i #1502 (bolagsväljarens namn ersatte etiketten): rättat, plus skilda namn på postnummer och ort i #1501. Stacken uppdaterad med sammanslagningar.
 - Nästa: granskningssvar → rätta; granska #1506/#1507; F005 (H32) läggs ovanpå #1503 eftersom den rör samma filer; H37 länkkontrollen efter #1507.
