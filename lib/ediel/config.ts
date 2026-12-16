@@ -1,4 +1,3 @@
-import { z } from 'zod'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
 // lib/ediel/config.ts
@@ -482,11 +481,12 @@ export function isBoundEdielAck(message: EdielMessageRow): boolean {
     && (message.route_profile_id != null || message.source_operation_id?.startsWith('ediel_ack:') === true)
 }
 
-const smtpAddress = z.email()
-
 // sourceParties stores the address the original was delivered to as sender_email.
 // mailbox can be a logical label. A second real address must corroborate it.
-export function originalEdielAckSmtpFrom(message: EdielMessageRow): string {
+export async function originalEdielAckSmtpFrom(message: EdielMessageRow): Promise<string> {
+  // Pure document readers also import config. Load the validator only for ACK routing.
+  const { z } = await import('zod')
+  const smtpAddress = z.email()
   const mailbox = sanitize(message.mailbox)?.toLowerCase()
   const original = sanitize(message.sender_email)?.toLowerCase() ?? mailbox
   if (!original || !smtpAddress.safeParse(original).success
@@ -519,7 +519,7 @@ export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
   const sourceBound = !!sanitize(message.related_message_id) && !!message.source_operation_id?.startsWith(sourcePrefix)
     && message.source_operation_id.length > sourcePrefix.length
   const { profile, runtime } = await resolveAckRoute(message.communication_route_id, message.company_id, selection, sourceBound)
-  const originalFrom = originalEdielAckSmtpFrom(message)
+  const originalFrom = await originalEdielAckSmtpFrom(message)
   if (sanitize(profile.smtp_from) && sanitize(profile.smtp_from)?.toLowerCase() !== originalFrom) {
     throw new Error('ediel_original_mailbox_smtp_custody_required')
   }
