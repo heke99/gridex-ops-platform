@@ -1,3 +1,6 @@
+import { isValidUtiltsTransactionReference } from './physicalReference'
+import { utiltsEnergyQuantityKwh } from './exactDecimal'
+import { inUtiltsHeaderSlot } from './canonicalObservationScope'
 import type { ParsedUtilts } from '@/lib/ediel/utilts/parseUtilts'
 import {utiltsRuntimeSegments} from '@/lib/ediel/utiltsEngine.part-1'
 import { addNormalizedResolution, normalizeEdifactResolution } from '@/lib/ediel/utilts/resolution'
@@ -79,9 +82,15 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
     quantities: parsed.quantities,
   }]
 
+  const seen = new Set<string>()
+  const physical = parsed.utiltsObservedTransactions
+  if (e66 && (!physical?.length || physical.length !== parsed.transactions.length)) {
+    throw new Error('utilts_transaction_scope_unavailable')
+  }
   return transactions.flatMap((transaction, transactionIndex) => {
+    const fallback = e66 ? undefined : parsed
     const measurementResolution = normalizeEdifactResolution({
-      value: transaction.resolution ?? parsed.resolution,
+      value: transaction.resolution ?? fallback?.resolution,
       format: transaction.resolutionFormat,
     })
     const quantities = transaction.quantities.flatMap((quantity, sourceIndex) => {
@@ -90,23 +99,48 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
     })
 
     if (e66 && quantities.length && !timezone) throw new Error('utilts_energy_timezone_scope_unavailable')
+    if (e66) {
+      const scope = physical?.[transactionIndex]
+      if (!scope || scope.identityQualifier !== '24' || scope.identityComponents.length !== 1 ||
+          !isValidUtiltsTransactionReference(scope.transactionId) || seen.has(scope.transactionId) ||
+          scope.transactionId !== transaction.transactionId) throw new Error('utilts_transaction_identity_ambiguous')
+      seen.add(scope.transactionId)
+      if (quantities.length) {
+        if (!measurementResolution) throw new Error('utilts_energy_resolution_scope_unavailable')
+        if (!transaction.deliveryPeriodStart || !transaction.deliveryPeriodEnd) throw new Error('utilts_energy_period_scope_unavailable')
+        // Read LIN and MEA only from this IDE's header, before the observation groups.
+        const lines = scope.segments.filter(segment => segment.tag === 'LIN')
+        const measures = scope.segments.filter(segment => segment.tag === 'MEA')
+        if (lines.length !== 1 || !inUtiltsHeaderSlot(scope, lines[0]) ||
+            segments[lines[0].index] !== 'LIN+++8716867000030:::9') throw new Error('utilts_energy_product_unsupported')
+        const observedEnergy = scope.observations.flatMap(observation => observation.quantities)
+          .filter(q => q.qualifier === '136')
+        if (observedEnergy.length !== quantities.length) throw new Error('utilts_quantity_scope_unavailable')
+        if (observedEnergy.some(q => q.components[2])) {
+          throw new Error('utilts_quantity_unit_unsupported')
+        }
+        if (measures.length !== 1 || !inUtiltsHeaderSlot(scope, measures[0]) ||
+            !transaction.unit || utiltsEnergyQuantityKwh('0', transaction.unit) === null ||
+            segments[measures[0].index] !== 'MEA+AAZ++' + transaction.unit) throw new Error('utilts_quantity_unit_unsupported')
+      }
+    }
     return quantities.map(({ quantity, sourceIndex }, quantityIndex) => {
       // Resolution arithmetic is intentionally done on the Ediel local wall-clock
       // values first. Calendar resolutions such as P1M must advance 1 July ->
       // 1 August before DTM+735 is applied; advancing the already converted UTC
       // instant would turn 30 June 22:00Z + one UTC month into 30 July 22:00Z.
       const localPeriod = intervalPeriod({
-        start: transaction.deliveryPeriodStart ?? parsed.deliveryPeriodStart,
-        end: transaction.deliveryPeriodEnd ?? parsed.deliveryPeriodEnd,
+        start: transaction.deliveryPeriodStart ?? fallback?.deliveryPeriodStart ?? null,
+        end: transaction.deliveryPeriodEnd ?? fallback?.deliveryPeriodEnd ?? null,
         resolution: measurementResolution,
         index: quantityIndex,
       })
       const periodStart = localEdifactDateTimeToUtc(localPeriod.periodStart, timezone) ?? localPeriod.periodStart
       const periodEnd = localEdifactDateTimeToUtc(localPeriod.periodEnd, timezone) ?? localPeriod.periodEnd
       const registrationTime = localEdifactDateTimeToUtc(
-        transaction.registrationTime ?? parsed.registrationTime,
+        transaction.registrationTime ?? fallback?.registrationTime ?? null,
         timezone,
-      ) ?? transaction.registrationTime ?? parsed.registrationTime
+      ) ?? transaction.registrationTime ?? fallback?.registrationTime ?? null
       const timestamp = periodEnd ?? registrationTime ?? periodStart
 
       return {
@@ -114,13 +148,13 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
         periodStart,
         periodEnd,
         quantity: quantity.value,
-        unit: transaction.unit ?? parsed.unit ?? 'KWH',
+        unit: transaction.unit ?? (e66 ? null : parsed.unit ?? 'KWH'),
         qualityStatus: quantity.qualifier,
         registerCode: parsed.references.find((reference) => reference.qualifier === 'AES')?.value ?? null,
         meterNumber: parsed.references.find((reference) => reference.qualifier === 'MG')?.value ?? null,
-        transactionReference: transaction.transactionId ?? parsed.transactionId,
-        meteringPointExternalId: transaction.meterPointId ?? parsed.meterPointId,
-        gridAreaId: transaction.gridAreaId ?? parsed.gridAreaId,
+        transactionReference: transaction.transactionId ?? fallback?.transactionId ?? null,
+        meteringPointExternalId: transaction.meterPointId ?? fallback?.meterPointId ?? null,
+        gridAreaId: transaction.gridAreaId ?? fallback?.gridAreaId ?? null,
         measurementResolution,
         utiltsSubtype: parsed.utiltsSubtype,
         sourceOrder: transactionIndex * 10000 + sourceIndex,

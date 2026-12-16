@@ -89,10 +89,53 @@ it.each([
   ["DTM+735:?+1500:406'", '', false],
 ] as const)('uses only the E66 header timezone %s / %s', (header, nested, valid) => {
   const raw = "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'" + header +
-    "IDE+24+T1'DTM+324:202607010000202607010015:719'DTM+354:15:806'SEQ++1'" + nested + "QTY+136:1'UNT+9+1'"
+    "IDE+24+T1'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'MEA+AAZ++KWH'SEQ++1'" + nested + "QTY+136:1'UNT+11+1'"
   const parsed = parseUtilts(raw)
   expect(parsed.messageCode).toBe('E66')
   const read = () => parseMeteringObservations(parsed)
   if (valid) expect(read()[0].periodStart).toBe('2026-06-30T23:00:00.000Z')
   else expect(read).toThrow('utilts_energy_timezone_scope_unavailable')
+})
+
+it.each([
+  ['B','8716867000030','MWH',null,''],
+  ['B','8716867000030','MWH','utilts_quantity_unit_unsupported',':MWH'],
+  ['A','8716867000030','MWH','utilts_transaction_identity_ambiguous',''],
+  ['','8716867000030','MWH','utilts_transaction_identity_ambiguous',''],
+  ['B','8716867000047','KWH','utilts_energy_product_unsupported',''],
+  ['B','8716867000030','','utilts_quantity_unit_unsupported',''],
+  ['B','8716867000030','KWT','utilts_quantity_unit_unsupported',''],
+] as const)('requires own E66 identity, active energy and unit for %s / %s / %s', (id,product,unit,error,inline) => {
+  const tx = (reference:string, code:string, measure:string) =>
+    "IDE+24+" + reference + "'LIN+++" + code + ":::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'" +
+    (measure ? "MEA+AAZ++" + measure + "'" : '') + "SEQ++1'QTY+136:1'"
+  const parsed = parseUtilts("UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'DTM+735:?+0100:406'" +
+    tx('A','8716867000030','KWH') + tx(id,product,unit).replace("136:1", "136:1" + inline) + "UNT+18+1'")
+  const read = () => parseMeteringObservations(parsed)
+  if (error) expect(read).toThrow(error)
+  else expect(read()).toMatchObject([{transactionReference:'A',unit:'KWH'},{transactionReference:'B',unit:'MWH'}])
+})
+
+it('rejects E66 energy outside SEQ even when MEA is valid', () => {
+  const parsed = parseUtilts("UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'DTM+735:?+0100:406'" +
+    "IDE+24+A'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'MEA+AAZ++MWH'QTY+136:1:MWH'UNT+10+1'")
+  expect(() => parseMeteringObservations(parsed)).toThrow('utilts_quantity_scope_unavailable')
+})
+
+it.each([
+  ["DTM+354:15:806'", 'utilts_energy_period_scope_unavailable'],
+  ["DTM+324:202607010000202607010015:719'", 'utilts_energy_resolution_scope_unavailable'],
+  ["DTM+324:202607010000202607010015:719'DTM+354:15:806'", null],
+] as const)('never borrows period, resolution or location for second E66 IDE %s', (dates, error) => {
+  const prefix = "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66+M+9'DTM+735:?+0100:406'" +
+    "IDE+24+A'LOC+172+735999999999999999::9'LOC+239+ABC'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'" +
+    "MEA+AAZ++KWH'SEQ++1'QTY+136:1'" +
+    "IDE+24+B'LIN+++8716867000030:::9'" + dates + "MEA+AAZ++KWH'SEQ++1'QTY+136:2'"
+  const parsed = parseUtilts(prefix + "UNT+" + prefix.split("'").length + "+1'")
+  const read = () => parseMeteringObservations(parsed)
+  if (error) expect(read).toThrow(error)
+  else expect(read()).toMatchObject([
+    { meteringPointExternalId: '735999999999999999', gridAreaId: 'ABC' },
+    { meteringPointExternalId: null, gridAreaId: null },
+  ])
 })
