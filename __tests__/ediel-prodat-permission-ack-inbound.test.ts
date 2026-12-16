@@ -1,3 +1,4 @@
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import {expectOwnReferencePair} from './helpers/p16bHold'
 import {createHash} from 'node:crypto'
 import {beforeEach,it,expect,vi} from 'vitest'
@@ -76,4 +77,28 @@ it('missing prospective canonical receipt denies application ACK and business wh
  expect(state.drafts[0]).toMatchObject({messageFamily:'CONTRL'})
  expect(state.drafts[0].rawPayload).not.toContain('ERC+')
  expect(state.effects).toEqual([])
+})
+it('R14 persists both LI positions and holds inbound processing', async () => {
+  const parts = object('Z14', 'S17', 'A74', null)
+  const li = parts.findIndex(part => part[0] === 'RFF' && part[1]?.[0] === 'LI')
+  expect(li).toBeGreaterThan(0)
+  parts.splice(li + 1, 0, ['RFF', ['LI', 'SECOND']])
+  const source = message('Z14', 'S17', 'A74', null, undefined, parts)
+  await run(source)
+  const indices = tokenizeEdifact(source.raw_payload!).segments.filter(t => t.raw.startsWith('RFF+LI:')).map(t => t.index)
+  expect(indices).toHaveLength(2)
+  expect(state.message.validation_report).toMatchObject({
+    prodatProcessingDisposition: { kind: 'internal_review',
+    reasons: expect.arrayContaining([expect.objectContaining({
+      sourceRule: 'T.02', reason: 'Repeated LI at segment indices ' + indices.join(','),
+    })]), },
+  })
+  // This fixture returns no retained ACK on either read. Assert families, not outbox uniqueness.
+  expect(state.drafts.length).toBeGreaterThan(0)
+  expect(new Set(state.drafts.map(d => d.messageFamily))).toEqual(new Set(["CONTRL"]))
+  expect(state.events).toContainEqual(expect.objectContaining({
+    eventType: "validated", eventStatus: "warning", edielMessageId: source.id,
+    payload: expect.objectContaining({prodatProcessingDisposition: state.message.validation_report?.prodatProcessingDisposition}),
+  }))
+  expect(state.effects).toEqual([])
 })

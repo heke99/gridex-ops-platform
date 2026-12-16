@@ -1,10 +1,11 @@
+import { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 import { validateProdatPermissionMessage } from '@/lib/ediel/testing/prodatPermissionEngine'
-import { selectedProdatAckFromPayload } from '@/lib/ediel/prodat/prodatIncomingSelectedAck'
+import { evaluateIncomingSelectedProdatAck, selectedProdatAckFromPayload } from '@/lib/ediel/prodat/prodatIncomingSelectedAck'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
-import { permissionAckMessage } from './fixtures/prodat-permission-ack'
+import { permissionAckMessage, permissionAckObject } from './fixtures/prodat-permission-ack'
 import { prodatEscoPermissionData } from '@/lib/ediel/testing/tgtTestData.part-3'
 import { resolveAndStoreProdatAperakErrors } from '@/lib/ediel/testing/aperakErrorRuleRegistry'
 import { renderAperakEdiel } from '@/lib/ediel/aperakEngine'
@@ -131,4 +132,33 @@ it('R16 cannot bypass missing permission history or store a premature response',
   await expect(run({ sourceMessage: z14(invalid), roleCode: 'esco' })).rejects.toThrow('history unavailable')
   expect(deps.createEdielMessageEvent).not.toHaveBeenCalled()
   expect(writes).toEqual([])
+})
+
+it('R14 holds conflicting LI on the direct canonical field path', () => {
+  const message = z14("DTM+90:202610010000:203'")
+  message.raw_payload = message.raw_payload!.replace("RFF+LI:CASE?:A?+B??C'", "RFF+LI:A'RFF+LI:B'")
+  const wire = tokenizeEdifact(message.raw_payload)
+  const assessment = evaluateIncomingSelectedProdatAck({
+    rawSegments: wire.segments.map(t => t.raw), una: wire.una, selectedFields: ['321', '323'],
+  })
+  expect(assessment.disposition.kind).toBe('internal_review')
+  expect(assessment.disposition.reasons).toContainEqual(expect.objectContaining({ sourceRule: 'T.02' }))
+})
+
+it('R14 retains LI review evidence in the canonical validation report', () => {
+  const parts = permissionAckObject('Z14', 'S17', 'A74', null)
+  const li = parts.findIndex(part => part[0] === 'RFF' && part[1]?.[0] === 'LI')
+  expect(li).toBeGreaterThan(0)
+  parts.splice(li + 1, 0, ['RFF', ['LI', 'SECOND']])
+  const message = permissionAckMessage('Z14', 'S17', 'A74', null, undefined, parts)
+  const decision = resolveCanonicalRuntimeDecision(message)
+  expect(decision.syntaxDecision, JSON.stringify(decision.issues.map(i => i.code))).toBe('accepted')
+  const indices = tokenizeEdifact(message.raw_payload!).segments.filter(t => t.raw.startsWith('RFF+LI:')).map(t => t.index)
+  expect(indices).toHaveLength(2)
+  expect(decision.validationReport.prodatProcessingDisposition).toMatchObject({
+    kind: 'internal_review',
+    reasons: expect.arrayContaining([expect.objectContaining({
+      sourceRule: 'T.02', reason: 'Repeated LI at segment indices ' + indices.join(','),
+    })]),
+  })
 })
