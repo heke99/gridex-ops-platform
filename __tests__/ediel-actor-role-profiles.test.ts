@@ -4,7 +4,7 @@ const io=vi.hoisted(()=>({rows:[] as Record<string,unknown>[],filters:[] as [str
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:()=>{const q:Record<string,unknown>={select:()=>q,order:()=>q,
  eq:(column:string,value:unknown)=>{io.filters.push([column,value]);return q},is:(column:string,value:unknown)=>{io.filters.push([column,value]);return q},
  in:(column:string,values:string[])=>{io.filters.push([column,values]);return q},
- limit:async()=>({data:io.rows.filter(row=>io.filters.every(([column,value])=>Array.isArray(value)?value.includes(row[column]):row[column]===value)),error:null})};return q}}}))
+ limit:async(cap:number)=>{const rows=io.rows.filter(row=>io.filters.every(([column,value])=>Array.isArray(value)?value.includes(row[column]):row[column]===value));return {data:rows.slice(0,cap),count:rows.length,error:null}}};return q}}}))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity',async original=>({...await original<Record<string,unknown>>(),resolveCanonicalTenantEdielIdentity:io.identity}))
 import {getActiveEdielActorSettings} from '@/lib/ediel/config'
 import {resolveCanonicalActorContext} from '@/lib/ediel/core/actorRegistry'
@@ -46,4 +46,25 @@ it('selects the stored supplier alias through the scoped query and rejects compe
   io.filters = []
   io.rows.push(row('supplier','duplicate'))
   await expect(getActiveEdielActorSettings('test',company,'supplier')).rejects.toThrow('ambiguous_active_tenant_ediel_actor_setting')
+})
+
+it('selects only the current tenant profile including both UTC date boundaries', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-03-29T23:30:00Z'))
+    io.rows = [
+      {...row('supplier','expired'), valid_to:'2026-03-28'},
+      {...row('supplier','future'), valid_from:'2026-03-30'},
+      {...row('electricity_supplier','current'), valid_from:'2026-03-29',valid_to:'2026-03-29'},
+    ]
+    await expect(getActiveEdielActorSettings('test',company,'supplier')).resolves.toMatchObject({id:'current'})
+    io.rows.pop()
+    io.filters = []
+    await expect(getActiveEdielActorSettings('test',company)).resolves.toBeNull()
+  } finally { vi.useRealTimers() }
+})
+
+it('rejects a truncated profile set before choosing a sender', async () => {
+  io.rows = Array.from({length:1001},(_,i)=>({...row('supplier',String(i)),valid_to:i===0?null:'2000-01-01'}))
+  await expect(getActiveEdielActorSettings('test',company,'supplier')).rejects.toThrow('incomplete_tenant_ediel_actor_settings')
 })

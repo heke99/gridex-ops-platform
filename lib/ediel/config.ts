@@ -261,7 +261,7 @@ export async function getActiveEdielActorSettings(
   if (scopedCompanyId) {
     let scopedQuery = supabaseService
       .from('ediel_actor_settings')
-      .select('*')
+      .select('*', { count: 'exact' })
       .eq('environment', environment)
       .eq('company_id', scopedCompanyId)
       .eq('is_active', true)
@@ -269,10 +269,19 @@ export async function getActiveEdielActorSettings(
     else if (actorRole) scopedQuery = scopedQuery.eq('actor_role', actorRole)
     const scoped = await scopedQuery
       .order('id', { ascending: true })
-      .limit(2)
+      .limit(1000)
 
     if (scoped.error) throw scoped.error
-    const scopedRows = (scoped.data ?? []) as EdielActorSettingsRow[]
+    const profiles = (scoped.data ?? []) as EdielActorSettingsRow[]
+    // An incomplete snapshot can hide another current profile.
+    if (scoped.count !== profiles.length) throw new Error('incomplete_tenant_ediel_actor_settings')
+    // Match ediel_active_actor_settings_v and its inclusive DATE boundaries.
+    const today = new Date().toISOString().slice(0, 10)
+    const scopedRows = profiles.filter(row =>
+      row.company_id === scopedCompanyId && row.environment === environment && row.is_active === true &&
+      (row.valid_from == null || row.valid_from <= today) &&
+      (row.valid_to == null || row.valid_to >= today),
+    )
     if (scopedRows.length > 1) throw new Error('ambiguous_active_tenant_ediel_actor_setting')
 
     // SaaS rule: tenant runtime must never silently borrow a global/other-company actor profile.
