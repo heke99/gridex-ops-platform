@@ -136,4 +136,5 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - Genomgångar klara: `genomgang-api-och-atgarder.md` (F004–F014), `genomgang-utseende-och-struktur.md` (F015–F019, U01–U63), `genomgang-rensning.md` (F026–F027, N001–N006), rollkontraktet (F020–F025).
 - Två oberoende granskare (läsande) arbetar med #1501–#1505.
 - API: #1468 grön och ren, väntar på granskning. #1469 kör om sista jobbet.
+- Granskare A: godkänner #1501–#1504; #1505 godkänd i koden men väntar på GEN. Liten anmärkning: länkkontrollen kräver `contracts.read` för villkorsändring, sidan släpper in `contracts.catalog` (tas i H37).
 - Nästa: granskningssvar → rätta; granska #1506/#1507; F005 (H32) läggs ovanpå #1503 eftersom den rör samma filer; H37 länkkontrollen efter #1507.
