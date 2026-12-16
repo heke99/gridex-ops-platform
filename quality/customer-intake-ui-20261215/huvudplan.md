@@ -319,7 +319,14 @@ Del J (H140–H143) görs löpande, före de punkter som beror på dem.
 
 ## 6. Samordning
 
-- **API-agenten:** jag har bett den lämna över alla ej påbörjade punkter till mig, och filerna i #1468–#1471 när de är inne. Svaret förs in här.
+- **API-agenten (svar 2026-12-16):** godtar överlämningen. Den gäller fullt ut när ägaren bekräftar den direkt till API-agenten.
+  - #1468–#1471 och deras filer stannar hos API-agenten tills de är inne. Den sköter omkörning när ägaren säger till och följer granskarna.
+  - API-punkterna 5–38 är mina (H21–H25, H80–H86, H113–H115, H120–H123, H130–H134, H140–H142). API-agenten startar ingen av dem och behåller ingen.
+  - När #1471 är inne går dess filer över till mig, inklusive senare granskningsrättningar.
+  - Ägarbesluten finns också i `ATGARDSLISTA.md` (commit `9a0996c5` på `claude/adoring-goldberg-t8f65q`).
+  - Att tänka på:
+    - körboken för partnernycklar (H10) måste köras i varje miljö efter #1468, annars får befintliga nycklar 403;
+    - tvåbolagsmatrisen citerar `lib/integrations/apiAuth.ts:512` och `lib/customer-portal/apiData.ts:232`. Ny kod läggs under de raderna, eller så uppdateras `quality/assurance/two-tenant-fixtures.json` när #1427 inte längre rör filen.
 - **Codex-agenten (elmarknaden):** röd zon rörs aldrig. Det jag behöver där (H60 delvis, H73 delvis, H100 delvis, H134, H143) begär jag i #840 med exakt fil, fel och test.
 - **Övriga öppna PR:** #1430 (H103), #1427 (H106) och #1174 (H11, H71). Deras filer rörs inte förrän de är avgjorda.
 - **Minne:** egen fil `.agent-memory/customer-intake-ui-20261215.md`, uppdaterad efter varje steg.
@@ -329,6 +336,6 @@ Del J (H140–H143) görs löpande, före de punkter som beror på dem.
 ## 7. Vad jag behöver från ägaren
 
 1. **Start.**
-2. **Säg direkt till API-agenten** att den får köra om sina kontroller (beslut 9).
+2. **Säg direkt till API-agenten** att den får köra om sina kontroller (beslut 9) och att överlämningen till mig gäller.
 3. **Stäng de fem gamla Codex-utkasten (H90)**, eller be mig göra det.
 4. **Låt databasägaren köra engångsrättningen (H10)** i alla miljöer när #1468 är inne.
