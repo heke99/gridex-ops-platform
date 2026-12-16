@@ -30,11 +30,14 @@ function accessAllows(permissions: string[], access: AdminPathAccess, depth = 0)
 
 /**
  * Whether a staff member would be let in by the page behind an internal admin link. The query
- * string and fragment are ignored. An admin path without a registered page is never linked for a
- * company role; paths outside /admin (e.g. /retention) are left to their own area.
+ * string and fragment are ignored. For a company role, an admin path without a registered page and
+ * anything that is not a root-relative path are never linked; other root-relative paths (e.g.
+ * /retention) are left to their own area.
  */
 export function canOpenAdminHref(context: LinkContext, href: string): boolean {
   if (context.isPlatformAdmin) return true
+  // Only root-relative paths: not "https://…", "//host/…", "/\\host/…" or "admin/…".
+  if (!/^\/(?![/\\])/.test(href)) return false
   const path = adminHrefPath(href)
   if (path !== '/admin' && !path.startsWith('/admin/')) return true
   const pattern = findAdminPathPattern(path)

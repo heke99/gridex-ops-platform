@@ -6,7 +6,11 @@ import {
 
 /**
  * How the page behind an admin path decides access. Each entry mirrors the first guard call of
- * `app/admin/<path>/page.tsx` (or the loader it delegates to). Platform admins pass every guard.
+ * `app/admin/<path>/page.tsx` (or the loader it delegates to). Platform admins pass these guards,
+ * but two pages check more afterwards and redirect a platform admin too:
+ * /admin/billing/full-credit-reviews (without billing_adjustment.full_credit_decide) and
+ * /admin/pricing/portfolio-settlements (when the superadmin RPC says no). canOpenAdminHref still
+ * shows platform admins those links; that is fail-safe, the link just ends in a redirect.
  */
 export type AdminPathAccess =
   /** `requireAdminPageKeyAccess(pageKey)`; `platform.*` keys send every company role away. */
@@ -245,13 +249,6 @@ type CompiledPattern = { pattern: string; segments: readonly string[] }
 
 const isDynamic = (segment: string) => segment.startsWith('[') && segment.endsWith(']')
 
-const COMPILED: readonly CompiledPattern[] = Object.keys(ADMIN_PATH_ACCESS).map((pattern) => ({
-  pattern,
-  segments: pattern.split('/').slice(1),
-}))
-
-const isRegistered = (path: string) => Object.hasOwn(ADMIN_PATH_ACCESS, path)
-
 /** The path of an href without its `?query` and `#fragment`. */
 export function adminHrefPath(href: string): string {
   return href.split(/[?#]/, 1)[0]
@@ -262,12 +259,12 @@ function segmentsMatch(pattern: readonly string[], path: readonly string[]): boo
   return pattern.every((segment, index) => {
     const value = path[index]
     if (!isDynamic(segment)) return segment === value
-    // An empty last segment ("/admin/operations/switches/") stands for "any detail page".
+    // An empty last segment ("/admin/operations/grid-owner-requests/") stands for "any detail page".
     return value !== '' || index === path.length - 1
   })
 }
 
-/** Compare two matching patterns: the first static segment where they differ wins. */
+/** Compare two matching patterns: at the first segment where they differ, static wins. */
 function moreSpecific(a: CompiledPattern, b: CompiledPattern): boolean {
   for (let index = 0; index < a.segments.length; index += 1) {
     const aDynamic = isDynamic(a.segments[index])
@@ -277,22 +274,31 @@ function moreSpecific(a: CompiledPattern, b: CompiledPattern): boolean {
   return false
 }
 
-function lookup(path: string): string | null {
-  if (isRegistered(path)) return path
-  const segments = path.split('/').slice(1)
-  let best: CompiledPattern | null = null
-  for (const entry of COMPILED) {
-    if (segmentsMatch(entry.segments, segments) && (!best || moreSpecific(entry, best))) best = entry
+/**
+ * A lookup from an href to one of `patterns` (query and fragment ignored), or null. A trailing
+ * slash is ignored ("/admin/billing/", "/admin/customers/<id>/"), except that "parent/" after a
+ * parent without a page of its own stands for the parent's detail page.
+ */
+export function createAdminPathMatcher(patterns: readonly string[]): (href: string) => string | null {
+  const registered = new Set(patterns)
+  const compiled: readonly CompiledPattern[] = patterns.map((pattern) => ({ pattern, segments: pattern.split('/').slice(1) }))
+
+  const lookup = (path: string): string | null => {
+    if (registered.has(path)) return path
+    const segments = path.split('/').slice(1)
+    let best: CompiledPattern | null = null
+    for (const entry of compiled) {
+      if (segmentsMatch(entry.segments, segments) && (!best || moreSpecific(entry, best))) best = entry
+    }
+    return best?.pattern ?? null
   }
-  return best?.pattern ?? null
+
+  return (href) => {
+    const path = adminHrefPath(href)
+    if (path.length > 1 && path.endsWith('/')) return lookup(path.slice(0, -1)) ?? lookup(path)
+    return lookup(path)
+  }
 }
 
 /** The registered page pattern for an admin path (query and fragment ignored), or null. */
-export function findAdminPathPattern(href: string): string | null {
-  const path = adminHrefPath(href)
-  // "/admin/billing/" is the page "/admin/billing"; a trailing slash after a parent without a page
-  // of its own ("/admin/operations/grid-owner-requests/") stands for its detail page.
-  const trimmed = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path
-  if (isRegistered(trimmed)) return trimmed
-  return lookup(path)
-}
+export const findAdminPathPattern = createAdminPathMatcher(Object.keys(ADMIN_PATH_ACCESS))

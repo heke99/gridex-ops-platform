@@ -68,4 +68,20 @@ describe('canOpenAdminHref', () => {
     expect(canOpenAdminHref(role('company_admin'), '/admin/not-a-page')).toBe(false)
     expect(canOpenAdminHref({ permissions: [], isPlatformAdmin: true }, '/admin/not-a-page')).toBe(true)
   })
+
+  it('denies anything but a root-relative path to company roles', () => {
+    const admin = role('company_admin')
+    for (const href of ['https://x/admin/platform/security', 'admin/platform/security', '//evil/admin', '//evil/retention/x', '/\\evil/admin', 'javascript:alert(1)', '', '?x=1', '#top']) {
+      expect(canOpenAdminHref(admin, href), href).toBe(false)
+    }
+    // Root-relative paths outside /admin keep being left to their own area.
+    expect(canOpenAdminHref(admin, '/retention/customer-records')).toBe(true)
+    expect(canOpenAdminHref(admin, '/portal')).toBe(true)
+  })
+
+  it('accepts a trailing slash after a detail path', () => {
+    expect(canOpenAdminHref(role('customer_service_agent'), `${customer}/`)).toBe(true)
+    expect(canOpenAdminHref(role('operations_agent'), '/admin/operations/switches/abc/')).toBe(true)
+    expect(canOpenAdminHref(role('sales_manager'), '/admin/operations/switches/abc/')).toBe(false)
+  })
 })

@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ADMIN_PATH_ACCESS, findAdminPathPattern, type AdminPathAccess } from '@/lib/admin/adminPathAccess'
+import { ADMIN_PATH_ACCESS, createAdminPathMatcher, findAdminPathPattern, type AdminPathAccess } from '@/lib/admin/adminPathAccess'
 import { getAdminNavigationGroups, type AdminNavigationMode } from '@/lib/admin/navigation'
 import { PAGE_GUARDS, ROLE_KEYS, type PageGuard } from './contract'
 
@@ -120,5 +120,61 @@ describe('admin path registry', () => {
     expect(findAdminPathPattern('/admin/billing/')).toBe('/admin/billing')
     expect(findAdminPathPattern('/admin/billingx')).toBeNull()
     expect(findAdminPathPattern('/admin/customers/abc/unknown')).toBeNull()
+  })
+
+  it('ignores a trailing slash after a detail path, like after a static page', () => {
+    const customer = '/admin/customers/0b6c4f0e-9a1c-4a8e-9b1f-2f6f0d1c3a4b'
+    expect(findAdminPathPattern(`${customer}/`)).toBe('/admin/customers/[id]')
+    expect(findAdminPathPattern(`${customer}/?tab=sites#top`)).toBe('/admin/customers/[id]')
+    expect(findAdminPathPattern('/admin/operations/switches/abc/')).toBe('/admin/operations/switches/[id]')
+    expect(findAdminPathPattern('/admin/ediel/outbox/abc/attempt/def/')).toBe('/admin/ediel/outbox/[id]/attempt/[attemptId]')
+    // The documented "parent/" form still stands for the parent's detail page.
+    expect(findAdminPathPattern('/admin/operations/grid-owner-requests/')).toBe('/admin/operations/grid-owner-requests/[id]')
+    expect(findAdminPathPattern('/admin/operations/grid-owner-requests/abc/')).toBe('/admin/operations/grid-owner-requests/[id]')
+    expect(findAdminPathPattern('/admin/customers/abc//')).toBeNull()
+  })
+
+  it('prefers a static segment over a dynamic one, whatever the registry order', () => {
+    const patterns = ['/a/[id]/x', '/a/b/[y]', '/a/[id]/[z]']
+    for (const order of [patterns, [...patterns].reverse(), [patterns[1], patterns[2], patterns[0]]]) {
+      const find = createAdminPathMatcher(order)
+      expect(find('/a/b/x'), order.join(' ')).toBe('/a/b/[y]')
+      expect(find('/a/c/x'), order.join(' ')).toBe('/a/[id]/x')
+      expect(find('/a/c/d'), order.join(' ')).toBe('/a/[id]/[z]')
+    }
+  })
+})
+
+/**
+ * Guards in layouts apply to every page below them but are not part of the registry. Pin exactly
+ * which admin layouts call a guard; a new or changed layout guard must be reflected in the
+ * registry (and here) before it can pass.
+ */
+const LAYOUT_GUARDS: Readonly<Record<string, readonly string[]>> = {
+  'app/admin/layout.tsx': ['requireAdminAccess()'],
+  // Mirrored by the requirement list of every /admin/customers/[id]/** entry.
+  'app/admin/customers/[id]/layout.tsx': ['requireAdminPageAccess(CUSTOMER_DETAIL_LAYOUT_READ)'],
+}
+
+function adminLayoutGuards(): Record<string, string[]> {
+  const found: Record<string, string[]> = {}
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (/^layout\.(t|j)sx?$/.test(entry.name)) {
+        const source = readFileSync(full, 'utf8')
+        const calls = source.match(/\b(?:require[A-Z]\w*|redirect)\s*\([^)]*\)/g) ?? []
+        if (calls.length > 0) found[relative(ROOT, full).split(sep).join('/')] = calls.map((call) => call.replace(/\s+/g, ''))
+      }
+    }
+  }
+  walk(join(ROOT, 'app/admin'))
+  return found
+}
+
+describe('admin layout guards', () => {
+  it('only the pinned admin layouts call a guard, with the pinned arguments', () => {
+    expect(adminLayoutGuards()).toEqual(LAYOUT_GUARDS)
   })
 })
