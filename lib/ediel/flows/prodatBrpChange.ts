@@ -1,5 +1,5 @@
 import { instant } from '@/lib/ediel/rules/tid'
-import { provisionalBrpNotice } from '@/lib/ediel/operations/switchDeadlines'
+import { matchesInitialSupplySource, provisionalBrpNotice } from '@/lib/ediel/operations/switchDeadlines'
 import { generateEdielInterchangeReference, generateEdielTransactionReference } from '@/lib/ediel/core/referenceGenerator'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -9,7 +9,7 @@ import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueBrpChange } from '@/lib/ediel/intent/brpChangeGateway'
-import { readBrpChangeSource, assertBrpChangeCanonicalRoute } from '@/lib/ediel/production/brpChangeSource'
+import { type BrpChangeBasis, readBrpChangeSource, assertBrpChangeCanonicalRoute } from '@/lib/ediel/production/brpChangeSource'
 import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'
 
 /** Undantaget prövas i databasen för bolagets egen händelse; fel stoppar. */
@@ -32,6 +32,16 @@ async function technicalReceipt(companyId: string, sourceMessageId: string) {
     || (data.source !== 'imap_internal_date' && data.source !== 'poll_observed_at')) return null
   instant(data.receivedAt)
   return { source: data.source, receivedAt: data.receivedAt }
+}
+
+async function lateSupplyEvidence(basis: BrpChangeBasis, actorUserId: string) {
+  const receipt = await technicalReceipt(basis.companyId, basis.supplySourceMessageId)
+  const { data, error } = await supabaseService.rpc('ediel_read_source_supply_at_v1', {
+    p_company_id: basis.companyId, p_actor_user_id: actorUserId,
+    p_period_id: basis.supplyPeriodId, p_at: basis.effectiveAt,
+  })
+  if (error) throw error
+  return { technicalReceipt: receipt, matchesInitialSource: matchesInitialSupplySource(basis, data) }
 }
 
 /** Source-approved Z09B preserves each actual supply relation. Company BRP
@@ -74,7 +84,7 @@ export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; ev
   const notice = reason ? {
     brpMonthStartException: {
       ...(!data?.length && reason === 'late_z04_same_start'
-        ? { technicalReceipt: await technicalReceipt(basis.companyId, basis.supplySourceMessageId) } : {}),
+        ? await lateSupplyEvidence(basis, input.actorUserId) : {}),
       reason, effectiveAt: basis.effectiveAt, supplyPeriodId: basis.supplyPeriodId,
       supplySourceMessageId: basis.supplySourceMessageId, supplyStateVersion: basis.supplyStateVersion,
     },

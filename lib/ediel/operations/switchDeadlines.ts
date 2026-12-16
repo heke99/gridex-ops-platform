@@ -334,3 +334,26 @@ export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input:
     return held
   }
 }
+
+// Equality is evidence about the source chain only. An unqualified or stale
+// snapshot cannot establish either equality or a different original.
+export function matchesInitialSupplySource(
+  basis: import('@/lib/ediel/production/brpChangeSource').BrpChangeBasis, snapshot: unknown,
+): boolean | null {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null
+  const s = snapshot as Record<string, unknown>
+  if (s.qualified !== true || s.basisKind !== 'exact_source_point'
+    || s.periodId !== basis.supplyPeriodId || s.sourceMessageId !== basis.supplySourceMessageId
+    || s.marketStateVersion !== basis.supplyStateVersion || s.dsoEdielId !== basis.legalReceiverId
+    || (['companyId', 'customerId', 'siteId', 'meteringPointId', 'legalActorId'] as const)
+      .some(key => !present(basis[key]) || s[key] !== basis[key])
+    || typeof s.initialSourceMessageId !== 'string' || !evidenced(s.initialSourceMessageId)
+    || typeof s.at !== 'string' || typeof s.marketStartAt !== 'string') return null
+  try {
+    const effective = micros(basis.effectiveAt)
+    if (micros(s.at) !== effective || micros(s.marketStartAt) !== effective) return null
+    return s.initialSourceMessageId === basis.supplySourceMessageId
+  } catch {
+    return null
+  }
+}

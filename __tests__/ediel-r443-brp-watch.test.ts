@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: ports.rpc } }
 const input = { companyId: 'company', actorUserId: 'operator', eventId: 'change' }
 const basis = { ...input, status: 'authorized', environment: 'test', effectiveAt: '2027-08-31T22:00:00Z',
   legalActorId: 'actor', legalSenderId: 'supplier', legalReceiverId: 'network', pointId: 'point',
+  customerId: 'customer', siteId: 'site', meteringPointId: 'mp',
   supplyPeriodId: 'period', supplySourceMessageId: 'source', supplyStateVersion: 7, sourceReference: 'verified-change' }
 
 beforeEach(() => {
@@ -56,7 +57,7 @@ it.each(['late_z04_same_start', 'brp_loss_restoration'])('does not assign ordina
   const payload = ports.request.mock.calls[0][0].payload
   expect(payload).not.toHaveProperty('brpNoticeWatch')
   expect(payload.brpMonthStartException).toEqual({
-    ...(exemption === 'late_z04_same_start' ? { technicalReceipt: null } : {}),
+    ...(exemption === 'late_z04_same_start' ? { technicalReceipt: null, matchesInitialSource: null } : {}),
     reason: exemption, effectiveAt: '2027-09-03T00:00:00+02:00',
     supplyPeriodId: 'period', supplySourceMessageId: 'source', supplyStateVersion: 7,
   })
@@ -80,7 +81,7 @@ it.each(['imap_internal_date', 'poll_observed_at'])('preserves technical Z04 tim
   const receivedAt = '2027-08-31T23:00:00.000001+00:00'
   ports.read.mockResolvedValue({ ...basis, effectiveAt: '2027-09-03T00:00:00+02:00' })
   ports.rpc.mockResolvedValueOnce({ data: 'late_z04_same_start' })
-    .mockResolvedValueOnce({ data: { source, receivedAt, extra: 'omit' } })
+    .mockResolvedValueOnce({ data: { source, receivedAt, extra: 'omit' } }).mockResolvedValueOnce({ data: null })
   await prepareAndQueueBrpChangeZ09(input)
   expect(ports.rpc).toHaveBeenNthCalledWith(2, 'gridex_read_ediel_inbound_receipt_clock_v1',
     { p_company_id: 'company', p_source_message_id: 'source' })
@@ -102,4 +103,29 @@ it('stops before request creation and queue on receipt lookup error', async () =
   await expect(prepareAndQueueBrpChangeZ09(input)).rejects.toThrow('clock')
   expect(ports.request).not.toHaveBeenCalled()
   expect(ports.queue).not.toHaveBeenCalled()
+})
+
+const effectiveAt = '2027-09-03T00:00:00+02:00'
+const qualified = {
+  qualified: true, basisKind: 'exact_source_point', periodId: 'period', companyId: 'company',
+  customerId: 'customer', siteId: 'site', meteringPointId: 'mp', legalActorId: 'actor',
+  dsoEdielId: 'network', sourceMessageId: 'source', initialSourceMessageId: 'source',
+  marketStateVersion: 7, marketStartAt: '2027-09-02T22:00:00Z', at: effectiveAt,
+}
+it.each([
+  [{}, true], [{ initialSourceMessageId: 'earlier' }, false],
+  ...['qualified', 'basisKind', 'periodId', 'companyId', 'customerId', 'siteId', 'meteringPointId',
+    'legalActorId', 'dsoEdielId', 'sourceMessageId', 'marketStateVersion', 'at', 'marketStartAt']
+    .map(key => [{ [key]: 'other' }, null] as const),
+  [{ marketStartAt: '2027-09-02T22:00:00.000001Z' }, null],
+  [{ initialSourceMessageId: null }, null],
+] as const)('distinguishes initial Z04 from current evidence %j', async (patch, expected) => {
+  ports.read.mockResolvedValue({ ...basis, effectiveAt })
+  ports.rpc.mockResolvedValueOnce({ data: 'late_z04_same_start' })
+    .mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: { ...qualified, ...patch } })
+  await prepareAndQueueBrpChangeZ09(input)
+  expect(ports.rpc).toHaveBeenNthCalledWith(3, 'ediel_read_source_supply_at_v1', {
+    p_company_id: 'company', p_actor_user_id: 'operator', p_period_id: 'period', p_at: effectiveAt,
+  })
+  expect(ports.request.mock.calls[0][0].payload.brpMonthStartException.matchesInitialSource).toBe(expected)
 })
