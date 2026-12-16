@@ -170,3 +170,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - #1500 inlagd (två GODKÄND, kvitto postat, CI grön).
 - H33 @ 34f651b75 → PR #1512 (bas -h38). Ny vakt requireCompanyOperationalActionAccess; 6 anrop flyttade; 1423 tester. Kvar: billing/import på adminvakt (möjligen samma problem). Två säkerhetsgranskare startade.
 - #1512: granskare B ÄNDRINGAR KRÄVS — Control Tower ett krav för alla kötyper → krav per kötyp beställt (+ pausat valt bolag-test, finance_readonly, rader-påverkade-kontroll). H210 @ e6af698ed → PR #1513 (bas main, bara globals.css); granskare C och D startade.
+- #1512: granskare A också ÄNDRINGAR KRÄVS (samma). BESLUT (mitt, ägarmandat): sammanslagning av dubbletter ej för sälj; bara BA, AD, DC, DH, KC. Om ingen befintlig rättighetskombination ger exakt det → kvar på adminvakt. Normaliserad rolljämförelse + riktiga Control Tower-grenar testas.
