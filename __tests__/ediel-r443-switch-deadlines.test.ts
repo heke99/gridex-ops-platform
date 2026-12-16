@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { observeSwitch, type SwitchCase, type SwitchEvent, type SwitchScope } from '@/lib/ediel/operations/switchDeadlines'
+import { observeSupplyNotice, type SupplyNotice, observeSwitch, type SwitchCase, type SwitchEvent, type SwitchScope } from '@/lib/ediel/operations/switchDeadlines'
 
 const scope = { companyId: 'C', environment: 'test', switchRequestId: 'S', pointId: 'P',
   legalSenderId: 'D', legalReceiverId: 'N', originalMessageId: 'M', li: 'LI', role: 'DDQ' } as const
@@ -123,4 +123,96 @@ it('T16 holds the deadline without a qualified calendar basis for the change', (
   const change = { rule: 'T16', changed: event(), change: 'ordinary', reading: true } as const
   expect(observe({ ...change, dayBasis: null, calendarProof: 'record' })).toMatchObject({ status: 'investigate', date: null })
   expect(observe({ ...change, dayBasis: 'calendar', calendarProof: '  ' })).toMatchObject({ status: 'investigate', date: null })
+})
+
+const ddq = { companyId: 'C', environment: 'test', caseId: 'case', objectId: 'point', legalPartyId: 'supplier', role: 'DDQ' } as const
+const proof = <K extends string>(kind: K, stamp = at) => ({ ...ddq, kind, at: stamp, reference: 'evidence' })
+const plan = proof('balanceChange', '2027-09-01T00:00:00+02:00')
+const receipt = proof('networkReceivedZ09B', '2027-07-31T21:59:59Z')
+function notice(input: SupplyNotice) {
+  const result = observeSupplyNotice(ddq, input)
+  expect(result).toMatchObject({ canSend: false, grantAccess: false, externalCode: null })
+  return result
+}
+it('T08 separates network knowledge from the 26B move-in window and holds BRZ transitions', () => {
+  const input = { rule: 'T08', trigger: proof('networkAwareUnreportedWithdrawal', '2026-07-03T10:00:00Z'),
+    moveIn: proof('moveIn', '2026-07-01T10:00:00Z'), ordinary26B: true } as const
+  expect(notice(input)).toMatchObject({ date: '2026-07-06', window: ['2026-07-02', '2026-07-04'], message: 'Z04A' })
+  expect(notice({ ...input, ordinary26B: false }).status).toBe('held')
+  expect(notice({ ...input, trigger: { ...input.trigger, at: '2027-06-30T22:00:00Z' } }).status).toBe('held')
+  expect(notice({ ...input, trigger: { ...input.trigger, at: '2026-06-29T22:00:00Z' } }).status).toBe('held')
+})
+it('T17 uses rescission day only for Z08H', () => {
+  expect(notice({ rule: 'T17', trigger: proof('rescission', '2027-01-03T23:00:00Z') }))
+    .toMatchObject({ date: '2027-01-04', message: 'Z08H' })
+  expect(notice({ rule: 'T17', trigger: proof('supplierTermination') } as unknown as SupplyNotice).status).toBe('held')
+})
+it('T18 measures actual network receipt before the preceding calendar month', () => {
+  const input = { rule: 'T18', trigger: plan, ordinary: true, received: receipt } as const
+  expect(notice(input)).toMatchObject({ date: '2027-07-31', status: 'observed', message: 'Z09B' })
+  expect(notice({ ...input, received: { ...receipt, at: '2027-07-31T22:00:00Z' } }).status).toBe('late')
+  expect(notice({ ...input, received: null, trigger: { ...plan, at: '2028-04-01T00:00:00+02:00' } }).date).toBe('2028-02-29')
+  expect(notice({ ...input, ordinary: false }).status).toBe('held')
+  expect(notice({ ...input, trigger: { ...plan, at } }).status).toBe('held')
+  expect(notice({ ...input, received: { ...receipt, objectId: 'other' } }).status).toBe('held')
+})
+it('T19 separates immediate production notice from the handbook date after Z03 and Z05 review', () => {
+  for (const kind of ['productionContractEntered', 'productionContractEnded'] as const) {
+    const input = { rule: 'T19', trigger: proof(kind), effectiveDay: '2027-01-08', z03Z05Checked: true } as const
+    expect(notice(input)).toMatchObject({ date: null, immediate: true, handbookDate: '2027-01-08', message: 'Z09D' })
+    expect(notice({ ...input, z03Z05Checked: false }).status).toBe('held')
+    expect(notice({ ...input, effectiveDay: '2027-02-29' }).status).toBe('held')
+  }
+})
+it('T20 ties changed quarter-hour need to contract start and end respectively', () => {
+  expect(notice({ rule: 'T20', trigger: proof('quarterNeededAtStart') })).toMatchObject({ date: '2027-01-04', message: 'Z09F' })
+  expect(notice({ rule: 'T20', trigger: proof('quarterEndsAtEnd') })).toMatchObject({ date: '2027-01-04', message: 'Z09G' })
+})
+it('T22 distinguishes network termination and death knowledge without an invented deadline', () => {
+  for (const [kind, message] of [['networkKnowsEnd', 'Z05LK'], ['networkKnowsDeath', 'Z06E'], ['supplierKnowsDeath', 'Z09E']] as const) {
+    expect(notice({ rule: 'T22', trigger: proof(kind) })).toMatchObject({ date: null, message, advice: 'asSoonAsKnown' })
+  }
+  expect(notice({ rule: 'T22', trigger: proof('addressChange') } as unknown as SupplyNotice).status).toBe('held')
+})
+it('T26 requires action on supplier termination at withdrawal point without inferring Z08H', () => {
+  const input = { rule: 'T26', trigger: proof('supplierTerminatesWithdrawal', '2026-12-31T23:00:00Z'), channelProof: 'verified' } as const
+  expect(notice(input)).toMatchObject({ date: '2027-01-01', status: 'watch' })
+  expect(notice(input).message).toBeUndefined()
+  expect(notice({ ...input, channelProof: '' })).toMatchObject({ status: 'held', date: '2027-01-01', immediate: true })
+  expect(notice({ ...input, channelProof: null })).toMatchObject({ status: 'held', immediate: true })
+  expect(notice({ ...input, trigger: { ...input.trigger, at: '2026-12-31T22:59:59Z' } }).status).toBe('outside')
+})
+it('T27 requires Z04 in the preceding month and distinguishes starts before and after the change', () => {
+  const input = { rule: 'T27', trigger: proof('newSupplyZ04', '2027-08-03T10:00:00Z'), plan, start: '2027-08-24' } as const
+  expect(notice(input)).toMatchObject({ validity: '2027-09-01', date: null, message: 'Z09B' })
+  expect(notice({ ...input, start: '2027-09-02' })).toMatchObject({ validity: '2027-09-02', advice: 'asSoonAsPossible' })
+  expect(notice({ ...input, start: '2027-09-01' }).status).toBe('held')
+  expect(notice({ ...input, trigger: { ...input.trigger, at } }).status).toBe('held')
+  expect(notice({ ...input, plan: { ...plan, caseId: 'other' } }).status).toBe('held')
+})
+it('T28 needs different BRP on Z04D and a separately verified production contract', () => {
+  const input = { rule: 'T28', trigger: proof('receivedZ04D'), reported: 'A', expected: 'B', start: '2027-01-03', productionProof: 'P' } as const
+  expect(notice(input)).toMatchObject({ validity: '2027-01-03', date: null, message: 'Z09B', immediate: true })
+  expect(notice({ ...input, reported: 'B' }).status).toBe('held')
+  expect(notice({ ...input, productionProof: '' }).status).toBe('held')
+})
+it.each(Object.keys(ddq))('supply notice holds foreign %s on the triggering event', key => {
+  expect(notice({ rule: 'T17', trigger: { ...proof('rescission'), [key]: 'other' } }).status).toBe('held')
+})
+
+it('T18 rejects a fractional month boundary and an unbound network receipt', () => {
+  const input = { rule: 'T18', trigger: plan, ordinary: true, received: receipt } as const
+  expect(notice({ ...input, trigger: proof('balanceChange', '2027-09-01T00:00:00.000001+02:00') }).status).toBe('held')
+  for (const key of Object.keys(ddq)) {
+    expect(notice({ ...input, received: { ...receipt, [key]: 'other' } }).status).toBe('held')
+  }
+  expect(notice({ ...input, received: { ...receipt, reference: ' ' } }).status).toBe('held')
+})
+
+it('T08 holds a window crossing BRZ and earlier knowledge in the same millisecond', () => {
+  const input = { rule: 'T08', trigger: proof('networkAwareUnreportedWithdrawal', '2027-06-28T10:00:00Z'),
+    moveIn: proof('moveIn', '2027-06-27T10:00:00Z'), ordinary26B: true } as const
+  expect(notice(input).status).toBe('held')
+  expect(notice({ ...input, trigger: proof('networkAwareUnreportedWithdrawal', '2027-01-04T09:00:00Z'),
+    moveIn: proof('moveIn', at) }).status).toBe('held')
 })
