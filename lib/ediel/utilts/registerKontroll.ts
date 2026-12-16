@@ -62,8 +62,9 @@ export type UtiltsRegisterKontroll = {
   readonly aktivaTransaktion: readonly UtiltsValidationIssue[]
   /** Utfall ur regler i läge logg: mäts, styr inte kvittensen. */
   readonly loggade: readonly UtiltsRegelMatning[]
-  /** Regler i läge logg som prövades mot meddelandet (med eller utan underkänt utfall). */
+  /** S05-diagnostik per fysisk transaktion. Styr inte kvittensen. */
   readonly s05Fields?: readonly S05ProductReview[]
+  /** Regler i läge logg som prövades mot meddelandet (med eller utan underkänt utfall). */
   readonly bedomdaLogg?: readonly string[]
 }
 
@@ -548,6 +549,6 @@ function singleCurrentMessage(
     && segmentComposite(bgm[0], 1, wire.una)[0] === meddelande
     && unh[0].index < bgm[0].index
     && bgm[0].index < unt[0].index
-    && !wire.segments.some(s => (s.tag === "UNB" || s.tag === "UNZ") && s.index > unh[0].index && s.index < unt[0].index)
+    && !wire.segments.some(s => (s.tag === 'UNB' || s.tag === 'UNZ') && s.index > unh[0].index && s.index < unt[0].index)
     && omfangTransaktion.every(o => o.segment[0].index > bgm[0].index && o.segment[0].index < unt[0].index))
 }

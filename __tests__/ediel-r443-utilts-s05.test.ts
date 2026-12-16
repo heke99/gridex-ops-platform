@@ -144,7 +144,7 @@ it('does not join an S05 across interchange boundaries or unrelated trailers', (
   const raw = wire(group('GOOD', price))
   expect(review(raw.replace('IDE+24', "UNZ+1+WRONG'IDE+24"))).toBeUndefined()
   expect(review(raw.replace(/UNT\+\d+\+[^']+/, 'UNT+1+WRONG'))).toBeUndefined()
-  expect(review(raw + raw)).toBeUndefined()
+  expect(review(raw + raw.slice(raw.indexOf('UNB+')))).toBeUndefined()
 })
 
 it('keeps party diagnostics isolated per transaction without creating an active rejection', () => {
