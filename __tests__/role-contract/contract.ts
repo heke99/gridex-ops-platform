@@ -111,7 +111,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/customer-info-requests': pageKey('customer.info_requests'),
   '/admin/customer-login': pageKey('company.settings'),
   '/admin/customers': pageKey('customers.list'),
-  '/admin/customers/intake': anyOf('customers.write', 'masterdata.read'),
+  '/admin/customers/intake': pageKey('customers.intake'),
   '/admin/data-quality': pageKey('operations.integrity'),
   '/admin/ediel': platform,
   '/admin/ediel/actors': platform,
@@ -244,6 +244,8 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
   'platform.ediel.versions': row('. . . . . . . . . . . . . . . x'),
   'platform.ediel.routes': row('. . . . . . . . . . . . . . . x'),
   'platform.ediel.runtime': row('. . . . . . . . . . . . . . . x'),
+  // H39: the Gridex-only pricing items (Prismotor, Portfölj) no longer rest on pricing.engine.
+  'platform.pricing': row('. . . . . . . . . . . . . . . x'),
   // B10: TI.
   'operations.control_tower': row('x x x x x x x x . . x x x x x x'),
   'operations.sync': row('x x x x x x x x x x x x x x . x'),
@@ -276,15 +278,15 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
   'partner_exports.workspace': row('x x x x x . . x . . x x x . x x'),
   // B4: technical routing pages close for company roles.
   'integrations.routes': row('x x x x x x x x . . x x x x . x'),
-  // B4 + B10. The page /admin/ediel/control-tower is already platform-only; the key is not.
-  'ediel.control_tower': row('x x x x x x x x x . x x x x x x'),
-  // B4. Every page using this key is already platform-only.
-  'ediel.workspace': row('x x x x x x x x . . x . x x . x'),
-  // B4. Every page using this key is already platform-only.
-  'ediel.routes': row('x x x x x x x x . . x x x x . x'),
-  'users.list': row('x x . . x . x . . . x . x x . x'),
+  // H39: platform-only key (PLATFORM_ONLY_PAGE_KEYS), like its page.
+  'ediel.control_tower': row('. . . . . . . . . . . . . . . x'),
+  // H39: platform-only keys (PLATFORM_ONLY_PAGE_KEYS); every page behind them is platform-only.
+  'ediel.workspace': row('. . . . . . . . . . . . . . . x'),
+  'ediel.routes': row('. . . . . . . . . . . . . . . x'),
+  'users.list': row('. . . . . . . . . . . . . . . x'),
+  // Not used by any menu item or page.
   'users.detail': row('x x . . x . x . . . x . x x . x'),
-  'roles.catalog': row('x x . . x . x . . . x . x x . x'),
+  'roles.catalog': row('. . . . . . . . . . . . . . . x'),
   // B17: driftchefen (DC) sees the audit log, the agent (DH) does not — already so.
   'audit.log': row('x x x . x . . x x x x x x x . x'),
 }
@@ -313,7 +315,8 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/customer-info-requests': row('x x x x x x x x x . x x x . . x'),
   '/admin/customer-login': row('x x . . x . x . . . x . x x . x'),
   '/admin/customers': row('x x x x x x x x x . x x x . . x'),
-  '/admin/customers/intake': row('x x x x x x x x . . x . . . . x'),
+  // H38: the page uses its page key customers.intake (customers.write); KT, PN and EF lack it.
+  '/admin/customers/intake': row('x x x x x . x . . . . . . . . x'),
   '/admin/data-quality': row('x x x x x x x x . . x x x . x x'), // B10: TI
   '/admin/ediel': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/actors': row('. . . . . . . . . . . . . . . x'),
@@ -465,16 +468,6 @@ export const MENU_ITEMS_NO_COMPANY_ROLE_SEES: Readonly<Record<string, string>> =
 export type RequirementMismatch = { menuOnly: readonly RoleKey[]; pageOnly: readonly RoleKey[]; reason: string }
 
 export const MENU_PAGE_REQUIREMENT_MISMATCHES: Readonly<Record<string, RequirementMismatch>> = {
-  'company_view:customers.intake': {
-    menuOnly: [],
-    pageOnly: ['customer_service_agent', 'partner_manager', 'compliance_manager'],
-    reason: 'Menu uses page key customers.intake (customers.write); the page guards anyOf customers.write, masterdata.read and does not use its page key.',
-  },
-  'platform_view:customers.intake': {
-    menuOnly: [],
-    pageOnly: ['customer_service_agent', 'partner_manager', 'compliance_manager'],
-    reason: 'Same item in the platform menu; only platform admins see that menu, so latent.',
-  },
   'platform_view:ediel.ai_purpose_sources': {
     menuOnly: ['operations_manager', 'operations_agent', 'partner_manager', 'white_label_platform_admin'],
     pageOnly: [],
@@ -506,32 +499,49 @@ export const PLATFORM_ONLY_MENU_PAGE_OPEN_TO_COMPANY_ROLES: Readonly<Record<stri
 }
 
 /**
- * Platform-menu items marked platformOnly whose page key / requiredPermissions alone would admit
- * company roles that the page sends away. Hidden today only by the platformOnly flag; the page
- * key in ADMIN_PAGE_ACCESS does not describe the page (B4 closes the Ediel ones for good).
+ * Platform-menu items marked platformOnly whose requiredPermissions alone would admit company
+ * roles that the page sends away. Hidden today only by the platformOnly flag. Left for later (H39):
+ * their pages are in app/admin/ediel/** and themselves admit company roles; B4 closes them.
  */
 export const PLATFORM_ONLY_FLAG_MASKS_PAGE_KEY: readonly string[] = [
-  'users.roles', // users.list
-  'portfolio', // pricing.engine
-  'pricing', // pricing.engine
-  'ediel.control_tower', // ediel.control_tower
-  'ediel.messages.global', // ediel.workspace
-  'ediel.messages', // ediel.workspace
-  'ediel.workspace', // ediel.workspace
-  'ediel.unresolved', // ediel.control_tower
   'ediel.requested_change_sources', // communication.read (page also needs customers.read)
   'ediel.regulated_supply_sources', // communication.read (page needs contracts.read, metering.read)
   'ediel.bilateral_customer_sources', // communication.read (page needs customers.read, contracts.read)
   'ediel.network_registry_sources', // anyOf instead of the page's allOf
   'ediel.ai_list', // anyOf instead of the page's allOf
-  'communication_routes', // ediel.routes
-  'ediel.actors', // ediel.routes
-  'network_owners', // ediel.routes
-  'ediel.route_readiness', // ediel.routes
-  'ediel.auto_readiness', // ediel.routes
-  'ediel.certificates', // ediel.routes
-  'ediel_settings', // ediel.routes
-  'roles', // roles.catalog
+]
+
+/**
+ * H39 (F025): Gridex-only menu items whose page key used to admit company roles, hidden only by
+ * the platformOnly flag. Their page key now requires platform admin, so a company role holding
+ * every permission is denied by the key, the link helper and the page alike. Item key → page key.
+ */
+export const PLATFORM_MENU_ITEMS_ON_PLATFORM_KEYS: Readonly<Record<string, AdminPageKey>> = {
+  'users.roles': 'users.list',
+  portfolio: 'platform.pricing',
+  pricing: 'platform.pricing',
+  'ediel.control_tower': 'ediel.control_tower',
+  'ediel.messages.global': 'ediel.workspace',
+  'ediel.messages': 'ediel.workspace',
+  'ediel.workspace': 'ediel.workspace',
+  'ediel.unresolved': 'ediel.control_tower',
+  communication_routes: 'ediel.routes',
+  'ediel.actors': 'ediel.routes',
+  network_owners: 'ediel.routes',
+  'ediel.route_readiness': 'ediel.routes',
+  'ediel.auto_readiness': 'ediel.routes',
+  'ediel.certificates': 'ediel.routes',
+  ediel_settings: 'ediel.routes',
+  roles: 'roles.catalog',
+}
+
+/** Page keys that send every company role away: the `platform.*` keys and these. */
+export const PLATFORM_ONLY_PAGE_KEYS_WITHOUT_PREFIX: readonly AdminPageKey[] = [
+  'ediel.control_tower',
+  'ediel.routes',
+  'ediel.workspace',
+  'roles.catalog',
+  'users.list',
 ]
 
 /**

@@ -13,7 +13,7 @@ import {
  * shows platform admins those links; that is fail-safe, the link just ends in a redirect.
  */
 export type AdminPathAccess =
-  /** `requireAdminPageKeyAccess(pageKey)`; `platform.*` keys send every company role away. */
+  /** `requireAdminPageKeyAccess(pageKey)`; platform-only keys send every company role away. */
   | { kind: 'pageKey'; pageKey: AdminPageKey }
   /** A direct permission guard; with several requirements, every one must hold (layout + page). */
   | { kind: 'requirement'; requirements: readonly PermissionRequirement[] }
@@ -85,7 +85,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   },
   '/admin/customers/duplicates': key('customers.list'),
   '/admin/customers/imports': anyOf('customers.write', 'customers.read', 'masterdata.read'),
-  '/admin/customers/intake': anyOf('customers.write', 'masterdata.read'),
+  '/admin/customers/intake': key('customers.intake'),
   '/admin/customers/segments': key('customers.segments'),
   '/admin/customers/tenant-test': platform,
   '/admin/data-quality': key('operations.integrity'),

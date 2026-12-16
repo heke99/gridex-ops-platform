@@ -12,10 +12,14 @@ import {
   hasPermissionRequirement,
   type AdminPageKey,
 } from '@/lib/admin/accessModel'
+import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
+import { canAccessAdminNavigationItem, getAdminNavigationGroups } from '@/lib/admin/navigation'
 import {
   PAGE_GUARDS,
   PAGE_KEY_ACCESS,
   PAGE_PATH_ACCESS,
+  PLATFORM_MENU_ITEMS_ON_PLATFORM_KEYS,
+  PLATFORM_ONLY_PAGE_KEYS_WITHOUT_PREFIX,
   ROLE_KEYS,
   isPlatformAdminRole,
   type PageGuard,
@@ -161,15 +165,51 @@ describe('role contract: page keys (real requireAdminPageKeyAccess)', () => {
     })
   }
 
-  it('sends a company role with every permission away from platform.* page keys', async () => {
-    io.role = 'company_admin'
-    io.platform = false
-    io.permissions = [...new Set(Object.values(ROLE_PERMISSION_PROFILES).flatMap((profile) => profile.permissions))]
+  it('sends a company role with every permission away from platform-only page keys', async () => {
+    signInWithEveryPermission()
     for (const pageKey of Object.keys(ADMIN_PAGE_ACCESS) as AdminPageKey[]) {
       const allowed = await outcome(() => guards.requireAdminPageKeyAccess(pageKey))
-      expect(allowed, pageKey).toBe(!pageKey.startsWith('platform.'))
+      const platformOnly = pageKey.startsWith('platform.') || PLATFORM_ONLY_PAGE_KEYS_WITHOUT_PREFIX.includes(pageKey)
+      expect(allowed, pageKey).toBe(!platformOnly)
     }
   })
+})
+
+const EVERY_PERMISSION = [...new Set(Object.values(ROLE_PERMISSION_PROFILES).flatMap((profile) => profile.permissions))]
+
+function signInWithEveryPermission() {
+  io.role = 'company_admin'
+  io.platform = false
+  io.permissions = EVERY_PERMISSION
+}
+
+// H39 (F025): Gridex-only menu items are denied by their page key, not only by
+// the menu's platformOnly flag.
+describe('role contract: Gridex-only menu items rest on platform-only page keys', () => {
+  const platformItems = getAdminNavigationGroups({ permissions: [], roles: ROLE_KEYS as string[], isPlatformAdmin: true, mode: 'platform_view' })
+    .flatMap((group) => group.items)
+
+  for (const [itemKey, pageKey] of Object.entries(PLATFORM_MENU_ITEMS_ON_PLATFORM_KEYS)) {
+    it(`${itemKey}: a company role with every permission is denied, super_admin admitted`, async () => {
+      const item = platformItems.find((candidate) => candidate.key === itemKey)
+      expect(item, itemKey).toBeDefined()
+      if (!item) return
+      expect(item.pageKey).toBe(pageKey)
+      const unflagged = { ...item, platformOnly: false }
+
+      signInWithEveryPermission()
+      expect(await outcome(() => guards.requireAdminPageKeyAccess(pageKey)), 'page key').toBe(false)
+      expect(await outcome(() => runGuard(PAGE_GUARDS[item.href])), 'page').toBe(false)
+      expect(canAccessAdminNavigationItem(unflagged, { permissions: EVERY_PERMISSION, roles: ['company_admin'], isPlatformAdmin: false }), 'menu without flag').toBe(false)
+      expect(canOpenAdminHref({ permissions: EVERY_PERMISSION, isPlatformAdmin: false }, item.href), 'link').toBe(false)
+
+      signInAs('super_admin')
+      expect(await outcome(() => guards.requireAdminPageKeyAccess(pageKey)), 'page key').toBe(true)
+      expect(await outcome(() => runGuard(PAGE_GUARDS[item.href])), 'page').toBe(true)
+      expect(canAccessAdminNavigationItem(unflagged, { permissions: getRoleProfilePermissions('super_admin'), roles: ['super_admin'], isPlatformAdmin: true }), 'menu').toBe(true)
+      expect(canOpenAdminHref({ permissions: getRoleProfilePermissions('super_admin'), isPlatformAdmin: true }, item.href), 'link').toBe(true)
+    })
+  }
 })
 
 describe('role contract: page paths (real page guards)', () => {

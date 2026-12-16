@@ -60,7 +60,9 @@ describe('canOpenAdminHref', () => {
     expect(canOpenAdminHref(operations, '/admin/operations/grid-owner-requests/abc#history')).toBe(true)
     expect(canOpenAdminHref(role('partner_api_user'), '/admin/operations/grid-owner-requests/abc')).toBe(false)
     // A static sub-page is not a customer card.
-    expect(canOpenAdminHref(role('customer_service_agent'), '/admin/customers/intake')).toBe(true)
+    expect(canOpenAdminHref(role('sales_manager'), '/admin/customers/intake')).toBe(true)
+    // Registering needs customers.write (H38); reading master data is not enough.
+    expect(canOpenAdminHref(role('customer_service_agent'), '/admin/customers/intake')).toBe(false)
     expect(canOpenAdminHref(role('customer_service_agent'), '/admin/customers/tenant-test')).toBe(false)
   })
 

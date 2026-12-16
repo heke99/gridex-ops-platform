@@ -47,7 +47,7 @@ function load(file: string) {
     if (name === '@/lib/admin/actionPresentation') return load('lib/admin/actionPresentation.ts')
     if (name === '@/lib/admin/accessModel') return { hasPermissionRequirement }
     if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
-    if (name === '@/lib/admin/guards') return { requireAdminPageAccess: async () => context(), requireAdminActionAccess: guard, isPlatformAdminContext: () => platform }
+    if (name === '@/lib/admin/guards') return { requireAdminPageAccess: async () => context(), requireAdminPageKeyAccess: async () => context(), requireAdminActionAccess: guard, isPlatformAdminContext: () => platform }
     if (name === '@/lib/tenant/governance') return {
       ...load('lib/tenant/governance.ts'),
       getCompanyById: async () => ({ status: operational ? 'active' : 'paused' }),
