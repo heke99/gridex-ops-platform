@@ -16,7 +16,9 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // Steg 7: 27.A-perioder för PRODAT-reglerna och PRODAT-ENERGIDELNING-FORMAGA.
 // Tåget: steg 8 del 2, källrättningar efter slutgranskningen och steg 10–11 (rest).
 // Steg 8 rest: UTILTS-MOTT-203-UNIK (G2-UTILTS-DOKID-UNIK) och PRODAT- och UTILTS-MOTT-208-FEL-MOTTAGARE (E-FEL-MOTTAGARE-208).
-const FACIT = 'bdf9714d2075cbea5ce188b3c265bc5cf6a9c89dbabcf9a034f3ad14c3a53206'
+// DB176, U-K-132-1-13. E98 får en ny period 2026-10-01 för energiprodukternas tecken.
+// Endast regelns 14 förklaringar och 18 parameterutdata ändras i körningen.
+const FACIT = 'f92896cb1600711ecc0f195551d892cdd42b6beb3c0f672608aff19b0357ab8f'
 
 type Korning = {
   hash: string
