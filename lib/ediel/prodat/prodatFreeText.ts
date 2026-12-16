@@ -36,26 +36,18 @@ function firstProdatFreeTextMessage(source: readonly ProdatRegisterSegment[], un
  * Raw segments are preserved independently; incoming business validation does
  * not promote these local construction findings to national APERAK errors. */
 export function readProdatFreeText(source: readonly ProdatRegisterSegment[], una = parseUna(null), code?: string | null): ProdatFreeTextOccurrence[] {
-  return inspectFreeText(source, una, code, false)
-}
-
-function inspectFreeText(source: readonly ProdatRegisterSegment[], una: EdifactServiceStringAdvice, code: string | null | undefined, outbound: boolean): ProdatFreeTextOccurrence[] {
   const tokens = firstProdatFreeTextMessage(source, una)
-  const scope = new Map<EdifactTokenizedSegment, { field: ProdatFreeTextField; semantic: boolean; repeated: boolean }>()
+  const scope = new Map<EdifactTokenizedSegment, { field: ProdatFreeTextField; semantic: boolean }>()
   for (const token of tokens) {
     // FTX301 precedes SG4 NAD and SG8 LIN. A party's data is not header FTX.
     if (['NAD', 'LIN'].includes(token.tag)) break
-    if (token.tag === 'FTX') scope.set(token, { field: '301', semantic: true, repeated: scope.size > 0 })
+    if (token.tag === 'FTX') scope.set(token, { field: '301', semantic: true })
   }
   for (const group of prodatRegisterGroups(tokens, una, code).groups) {
-    let seenText = false
     for (const token of group.segments.slice(1)) {
       // SG8 FTX follows its dates, before measurements/characteristics/parties.
       if (!['DTM', 'FTX'].includes(token.tag)) break
-      if (token.tag === 'FTX') {
-        scope.set(token, { field: '303', semantic: !group.validRegisterChain || group.registerPosition === 1, repeated: seenText })
-        seenText = true
-      }
+      if (token.tag === 'FTX') scope.set(token, { field: '303', semantic: !group.validRegisterChain || group.registerPosition === 1 })
     }
   }
   return tokens.filter(token => token.tag === 'FTX').map(token => {
@@ -63,8 +55,6 @@ function inspectFreeText(source: readonly ProdatRegisterSegment[], una: EdifactS
     const expected = own?.field === '301' ? 'AAI' : own?.field === '303' ? 'ACB' : null
     const field = expected !== null && qualifier.length === 1 && qualifier[0] === expected ? own!.field : null
     const values = segmentComposite(token, 4, una), malformed: string[] = []
-    // P26 r4 / P27 r1 p.40. Count physical segments, not literals or inherited register data.
-    if (outbound && own?.repeated) malformed.push('max_one_per_parent')
     if (!field) malformed.push('qualifier_or_scope')
     if (!values[0]?.trim()) malformed.push('first_literal_missing')
     if (values.length > 5) malformed.push('too_many_literals')
@@ -84,7 +74,7 @@ export function prodatFreeTextPresent(field: ProdatFreeTextField, source: readon
  * text to be ignored for business rejection; no ERC41/42 mapping is created. */
 export function validateProdatFreeText(input: { code: string; rawSegments: readonly ProdatRegisterSegment[]; una?: EdifactServiceStringAdvice }): EdielRulebookIssue[] {
   const rules = canonicalProdat26AFieldRules(input.code)
-  return inspectFreeText(input.rawSegments, input.una ?? parseUna(null), input.code, true).flatMap((entry): EdielRulebookIssue[] => {
+  return readProdatFreeText(input.rawSegments, input.una, input.code).flatMap((entry): EdielRulebookIssue[] => {
     const forbidden = entry.field && rules.some(rule => rule.fieldNumber === entry.field && ['forbidden', 'not_used'].includes(rule.requirement))
     if (!forbidden && !entry.malformed.length) return []
     const reason = [...entry.malformed, ...(forbidden ? ['field_unused_for_function'] : [])].join(', ')
@@ -94,52 +84,26 @@ export function validateProdatFreeText(input: { code: string; rawSegments: reado
   })
 }
 
-type WireInput = { environment?: string | null; raw_payload?: string | null; message_family?: string | null; message_code?: string | null }
+type WireInput = { raw_payload?: string | null; message_family?: string | null; message_code?: string | null }
 /** Select actual wire family/code before stale row labels or format hints can
  * hide a PRODAT send. Unsupported/ambiguous messages retain their other gates. */
 export function prodatFreeTextSendIssues(input: WireInput): EdielRulebookIssue[] {
-  return wireIssues(input, 'first')
-}
-
-export function prodatInterchangeFreeTextSendIssues(input: WireInput): EdielRulebookIssue[] {
-  return wireIssues(input, 'all')
-}
-
-function wireIssues(input: WireInput, scope: 'first' | 'all' | 'send'): EdielRulebookIssue[] {
   // Without UNA, only '+' introduces an EDIFACT data element. 'UNH;' is a
   // list column, not a header; its literal '?' must never reach this codec.
   // Keep UNA/custom alphabets and real malformed EDIFACT on the existing
   // tokenizer path, independently of row labels or alternate-format hints.
   if (!input.raw_payload || !/^(?:UNA(?:[^a-zA-Z0-9]|$)|(?:UNB|UNH|BGM|LIN|FTX)\+)/.test(input.raw_payload.trimStart())) return []
-  const { segments, una } = tokenizeEdifact(input.raw_payload)
-  // Reading is scoped to one message. Sending must check every PRODAT in the
-  // interchange, keeping each BGM and each header/line occurrence independent.
-  const starts = segments.flatMap((segment, index) => segment.tag === 'UNH' ? [index] : [])
-  if (!starts.length && input.message_family === 'PRODAT') starts.push(0)
-  const issues: EdielRulebookIssue[] = []
-  let needsAgreement = false
-  for (const [index, start] of starts.entries()) {
-    const header = segments[start]
-    if (header?.tag === 'UNH' && segmentComposite(header, 2, una)[0] !== 'PRODAT') continue
-    const tokens = prodatRegisterMessageSegments(segments.slice(start, starts[index + 1]), una)
-    const code = segmentComposite(tokens.find(token => token.tag === 'BGM'), 1, una)[0] || input.message_code || ''
-    if (scope === 'send' && input.environment !== 'test' && tokens.some(token => token.tag === 'FTX')) {
-      needsAgreement = true
-    }
-    const current = validateProdatFreeText({ code, rawSegments: tokens, una })
-    if (scope === 'first') return current
-    for (const issue of current) issues.push(issue)
-  }
-  // Svensk Elmarknadshandbok 26B p.194. No qualified text-specific agreement
-  // source exists yet. Never infer one from a switch agreement or row metadata.
-  if (!issues.length && needsAgreement) {
-    throw new Error('PRODAT-fritext kräver en styrkt bilateral överenskommelse om fritext.')
-  }
-  return issues
+  const parsed = tokenizeEdifact(input.raw_payload)
+  const tokens = firstProdatFreeTextMessage(parsed.segments, parsed.una)
+  const header = tokens.find(token => token.tag === 'UNH')
+  const family = header ? segmentComposite(header, 2, parsed.una)[0] : input.message_family
+  if (family !== 'PRODAT') return []
+  const code = segmentComposite(tokens.find(token => token.tag === 'BGM'), 1, parsed.una)[0] || input.message_code || ''
+  return validateProdatFreeText({ code, rawSegments: tokens, una: parsed.una })
 }
 
 /** Pure pre-I/O hold, independent of intentional-invalid labels and metadata. */
 export function assertProdatFreeTextSendBoundary(input: WireInput): void {
-  const issues = wireIssues(input, 'send')
+  const issues = prodatFreeTextSendIssues(input)
   if (issues.length) throw new Error(issues.map(issue => `${issue.code}: ${issue.description}`).join(' | '))
 }
