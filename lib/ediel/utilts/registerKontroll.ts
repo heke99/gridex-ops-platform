@@ -9,13 +9,19 @@
 // - läge logg: utfallet mäts och sparas med regel-id och utgåva men styr inget.
 // Inga egna kodlistor finns här.
 
-import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import { segmentUntrimmedRaw, segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
-import { findUtiltsTimeSeriesProducts, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+
+import { resolveEdielGuideAcceptance } from '@/lib/ediel/rulebook/guideRegistry'
+import { stockholmDatum } from '@/lib/ediel/rules/tid'
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
+import { validUtiltsEdielIdentity } from './headerIdentityGuide'
+import { parseUtiltsTimeSeriesProduct } from './fieldMatrixConditions'
 
 const UTVARDERARE = 'utiltsfaltkontroll'
 /** Regler på familjenivå (t.ex. dokumentkoden) har meddelandet UTILTS i sitt scope. */
@@ -57,6 +63,7 @@ export type UtiltsRegisterKontroll = {
   /** Utfall ur regler i läge logg: mäts, styr inte kvittensen. */
   readonly loggade: readonly UtiltsRegelMatning[]
   /** Regler i läge logg som prövades mot meddelandet (med eller utan underkänt utfall). */
+  readonly s05Fields?: readonly S05ProductReview[]
   readonly bedomdaLogg?: readonly string[]
 }
 
@@ -342,6 +349,7 @@ export function utiltsRegisterKontroll(input: {
   rawPayload: string | null | undefined
   messageCode: string | null | undefined
   at: string
+  selectedGuideRevision?: string | null
   mottagenAt?: string | null
   /** Leveransperiod per transaktionsreferens för matchade anläggningar (utiltsTransactionSupplyPeriods). */
   leveranser?: ReadonlyMap<string, { fran: string; till: string | null }>
@@ -406,7 +414,9 @@ export function utiltsRegisterKontroll(input: {
       ;(o.transaktion ? aktivaTransaktion : aktivaHuvud).push(issue)
     }
   }
-  return { aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
+  const diagnostics = meddelande === 'S05' && singleCurrentMessage(wire, meddelande, omfangTransaktion, input)
+    ? { s05Fields: omfangTransaktion.map((o, i) => reviewS05Fields(o, las, i)) } : {}
+  return { ...diagnostics, aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
 }
 
 // Utan mottagningstid gäller bara regler utan startdatum (perioder med giltigFran null).
@@ -435,4 +445,109 @@ export function utiltsRegelKoder(ruleId: string, at: string, typ?: string): read
   if (Array.isArray(params.koder)) return params.koder as readonly string[]
   const perTyp = params.koderPerTyp as Readonly<Record<string, readonly string[]>> | undefined
   return typ && perTyp && Object.hasOwn(perTyp, typ) ? perTyp[typ] : []
+}
+
+// TSP20260928 kolumn 44 medger även S05 för två produkter som står under
+// S01 i kolumn 10. Återanvänd samma produktrad för enhetskravet på prisgrenen.
+// Detta ger inte i sig behörighet att använda produkten.
+function produktRaderForMatning(omfang: Omfang, las: Pick<Las, 'una' | 'meddelande'>) {
+  const produkt = parseUtiltsTimeSeriesProduct({
+    kind: 'transaction', messageIndex: 0, referenceNumber: omfang.transaktion,
+    messageCode: las.meddelande, segments: [...delar(omfang.segment, 'huvud')], observations: [],
+  }, las.una)
+  if (produkt.kind === 'qualified') return produkt.rows
+  if (produkt.kind !== 'unqualified' || las.meddelande !== 'S05'
+    || UTILTS_TSP_SOURCE.sha256 !== '53034f2fd3de416a84f755b454fc72378930126446909cee5eae968111db816b') return []
+  return findUtiltsTimeSeriesProducts('S01', produkt.tuple).filter(r =>
+    (r.row === 2 && r.productCode === '5031') || (r.row === 58 && r.productCode === 'M346Q'))
+}
+
+type PartyReview = 'notRequired' | 'unknown' | 'review' | 'unpaired' | 'conflict' | 'invalid'
+type S05ProductReview = {
+  transactionIndex: number
+  product: string | null
+  fields: Record<'524' | '525' | '526', PartyReview> & { '264': 'unknown' | 'present' | 'missing' | 'invalid' }
+}
+
+// U25 s. 56–57, 79, 85. D29–31 och D34. TSP20260928 kolumn 44.
+// Tomma aktörsceller ger inget krav och inget stöd för automatiskt avslag.
+// Avstämningen identifierar varken den verkliga parten eller ett mandat.
+function reviewS05Fields(o: Omfang, las: Pick<Las, 'una' | 'meddelande'>, transactionIndex: number): S05ProductReview {
+  const unknown: S05ProductReview = {
+    transactionIndex, product: null,
+    fields: { '524': 'unknown', '525': 'unknown', '526': 'unknown', '264': 'unknown' },
+  }
+  const { una } = las
+  const rows = produktRaderForMatning(o, las)
+  const row = rows[0]
+  if (rows.length !== 1 || !((row.row === 2 && row.productCode === '5031') || (row.row === 58 && row.productCode === 'M346Q'))
+    || row.identityFields.join() !== '260a' || row.unitField !== '264'
+    || element(o.segment[0], 1, 0, una) !== '24' || !element(o.segment[0], 2, 0, una)) return unknown
+
+  const head = delar(o.segment, 'huvud')
+  const parties = head.filter(s => s.tag === 'NAD')
+  const role = (code: string) => parties.filter(s => element(s, 1, 0, una) === code)
+  const by = role('BY'), se = role('SE'), ez = role('EZ')
+  const alternative = role('DDK').length > 0 || role('DDQ').length > 0
+  function party(items: typeof parties, paired: boolean): PartyReview {
+    if (items.length > 1 || parties.length > 2) return 'invalid'
+    if (items.length) {
+      const [id, qualifier, agency, ...extra] = segmentComposite(items[0], 2, una)
+      if (!validUtiltsEdielIdentity(id) || qualifier !== 'SVK' || agency !== '260' || extra.length
+        || segmentUntrimmedRaw(items[0]).trimStart() !== items[0].raw
+        || segmentComposite(items[0], 1, una)[0].trim() !== segmentComposite(items[0], 1, una)[0]
+        || segmentComposite(items[0], 1, una).length !== 1 || items[0].elements.length !== 3) return 'invalid'
+    }
+    if (paired && Boolean(by.length) !== Boolean(se.length)) return 'unpaired'
+    if (!items.length) return 'notRequired'
+    if (!paired && alternative) return 'conflict'
+    return 'review'
+  }
+  // 264 prövas bara för belagd värdetyp. Anta ingen viss prisenhet.
+  const values = delar(o.segment, 'observation').filter(s => ['QTY', 'PRI', 'MOA'].includes(s.tag))
+  // V.D34, U s.57,85. Ett belopp får inte dölja prisets eller energins
+  // enhet. Enbart MOA ger inget underlag för enhetsgranskning.
+  const measured = values.filter(s => s.tag !== 'MOA' || segmentComposite(s, 1, una)[0] !== '9')
+  const supported = measured.length > 0 && measured.every(s => row.valueField === '523'
+    ? s.tag === 'PRI' : s.tag === 'QTY' && element(s, 1, 0, una) === '136')
+  const units = head.filter(s => s.tag === 'MEA')
+  // U s.85: 6311 = AAZ, C502 används inte och endast 6411 (an..3)
+  // får anges i C174. Enhetens kodlista prövas separat.
+  const [mea] = units
+  const purpose = segmentComposite(mea, 1, una)
+  const [unit, ...extra] = segmentComposite(mea, 3, una)
+  const valid = units.length === 1 && mea.elements.length === 4 && mea.elements[2] === ''
+    && purpose.length === 1 && purpose[0] === 'AAZ' && extra.length === 0
+    && segmentUntrimmedRaw(mea).trimStart() === mea.raw && unit && unit.length <= 3 && unit.trim() === unit
+  return { transactionIndex, product: row.productCode, fields: {
+    '524': party(by, true), '525': party(se, true), '526': party(ez, false),
+    '264': !supported ? 'unknown' : !units.length ? 'missing' : valid ? 'present' : 'invalid',
+  } }
+}
+
+type Wire = ReturnType<typeof tokenizeEdifact>
+function singleCurrentMessage(
+  wire: Wire, meddelande: string, omfangTransaktion: Omfang[],
+  input: { at: string; selectedGuideRevision?: string | null },
+) {
+  const bgm = wire.segments.filter(s => s.tag === 'BGM')
+  const unh = wire.segments.filter(s => s.tag === 'UNH')
+  const unt = wire.segments.filter(s => s.tag === 'UNT')
+  const id = segmentComposite(unh[0], 1, wire.una)[0]
+  const type = segmentComposite(unh[0], 2, wire.una)
+  const date = stockholmDatum(input.at)
+  const guides = date >= UTILTS_25_A_5_SOURCE.effectiveFrom
+    ? resolveEdielGuideAcceptance({ family: 'UTILTS', referenceDate: date, associationAssignedCode: 'E5SE5A' })
+    : null
+  const revision = input.selectedGuideRevision ?? (guides?.previousGuideGraceActive ? null : guides?.current.guideRevision)
+  return Boolean(unh.length === 1 && unt.length === 1 && bgm.length === 1 && id?.trim()
+    && type.length === 5 && ['UTILTS', 'D', '02B', 'UN', 'E5SE5A'].every((value, i) => type[i] === value)
+    && revision === UTILTS_25_A_5_SOURCE.guideRevision
+    && guides?.acceptedInbound.some(g => g.guideRevision === revision && g.primarySource?.sha256 === UTILTS_25_A_5_SOURCE.sha256)
+    && segmentComposite(unt[0], 2, wire.una)[0] === id
+    && segmentComposite(bgm[0], 1, wire.una)[0] === meddelande
+    && unh[0].index < bgm[0].index
+    && bgm[0].index < unt[0].index
+    && !wire.segments.some(s => (s.tag === "UNB" || s.tag === "UNZ") && s.index > unh[0].index && s.index < unt[0].index)
+    && omfangTransaktion.every(o => o.segment[0].index > bgm[0].index && o.segment[0].index < unt[0].index))
 }
