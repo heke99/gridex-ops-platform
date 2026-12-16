@@ -12,7 +12,7 @@
 import { segmentUntrimmedRaw, segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import type { Regel } from '@/lib/ediel/rules/defineRule'
-import { parseEdifactTimezoneOffsetFromComponents } from '@/lib/ediel/utilts/timezone'
+import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromComponents, type EdifactTimezoneOffset } from '@/lib/ediel/utilts/timezone'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
@@ -156,7 +156,7 @@ function observationerIPeriod(period: string, antalPerSteg: string, enhet: strin
 
 // SG11 F530a/b uses only its own message's unique header DTM+735.
 function readingZones(segments: readonly EdifactTokenizedSegment[], una: EdifactServiceStringAdvice) {
-  const zones = new Map<EdifactTokenizedSegment, string>()
+  const zones = new Map<EdifactTokenizedSegment, EdifactTimezoneOffset>()
   let start = -1
   for (const [index, segment] of segments.entries()) {
     if (segment.tag === 'UNH') start = index + 1
@@ -169,7 +169,7 @@ function readingZones(segments: readonly EdifactTokenizedSegment[], una: Edifact
     if (offsets.length !== 1 || zone.elements.length !== 2 || segmentUntrimmedRaw(zone).trimStart() !== zone.raw) continue
     const offset = parseEdifactTimezoneOffsetFromComponents(segmentComposite(zone, 1, una))
     if (!offset || message.indexOf(zone) >= message.findIndex(s => s.tag === 'IDE')) continue
-    for (const item of message) if (item.tag === 'IDE') zones.set(item, offset.raw)
+    for (const item of message) if (item.tag === 'IDE') zones.set(item, offset)
   }
   return zones
 }
@@ -190,7 +190,7 @@ type Las = {
 }
 
 /** Fakta för regeln i ett omfång (huvud eller transaktion), eller null när inget finns att pröva. */
-function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las, readingZone: string | null): Record<string, unknown> | null {
+function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las, readingZone: EdifactTimezoneOffset | null): Record<string, unknown> | null {
   const kontroll = rule.utvardering.kontroll
   const { una } = las
   if (utdrag.namngivet === 'underordnadRoll') return { varden: underordnadeRoller(las.huvud, una) }
@@ -319,7 +319,7 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las, readingZon
   }
   if (utdrag.namngivet) throw new Error(`ediel_utilts_register_utdrag_okant:${rule.id}:${utdrag.namngivet}`)
   if (kontroll === 'ejFramtid') {
-    const offset = utdrag.efterQty ? readingZone : utcOffset(las.huvud, una)
+    const offset = utdrag.efterQty ? null : utcOffset(las.huvud, una)
     const komponent = utdrag.komponent ?? 1
     const tider: string[] = []
     let ownQuantity = false
@@ -334,6 +334,13 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las, readingZon
         const parts = segmentComposite(s, 1, una)
         if (!ownQuantity || s.elements.length !== 2 || segmentUntrimmedRaw(s).trimStart() !== s.raw
           || parts.length !== 3 || parts[0] !== '597' || parts[2] !== '203' || !/^\d{12}$/.test(parts[1])) continue
+        if (!readingZone) continue
+        const time = parts[1]
+        const local = time.slice(0, 4) + '-' + time.slice(4, 6) + '-' + time.slice(6, 8) + 'T' + time.slice(8, 10) + ':' + time.slice(10)
+        const utc = localEdifactDateTimeToUtc(local, readingZone)
+        // The register evaluator accepts four-digit years only, including after conversion.
+        if (utc && /^\d{4}-/.test(utc)) tider.push(utc)
+        continue
       }
       const tid = zonadTid(element(s, 1, komponent, una) ?? '', element(s, 1, komponent + 1, una) ?? '', offset)
       if (tid) tider.push(tid)
