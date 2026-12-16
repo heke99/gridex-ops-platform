@@ -71,8 +71,7 @@ export function rolesIn(access: AccessRow): RoleKey[] {
 
 // ---------------------------------------------------------------------------------------------
 // Page guards: how each page reached from the admin menu decides access today.
-// Read from the guard call at the top of each page (file:line as of 2026-12-16). Every role
-// matrix below is checked against the real guard functions in pages.test.ts.
+// Read from the guard call at the top of each page. pageSources.test.ts runs every page and checks its first guard call against this table; the role matrices below are checked against the real guard functions in pages.test.ts.
 // ---------------------------------------------------------------------------------------------
 
 export type PageGuard =
@@ -96,103 +95,103 @@ const anyOf = (...permissions: string[]): PageGuard => ({ kind: 'requirement', v
 const allOf = (...permissions: string[]): PageGuard => ({ kind: 'requirement', via: 'requireAdminPageAccess', requirement: { allOf: permissions } })
 
 export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
-  '/admin': pageKey('dashboard'), // app/admin/page.tsx:221
-  '/admin/agreements/grid-owners': platform, // page.tsx:33
-  '/admin/analytics': pageKey('analytics.workspace'), // page.tsx:17
-  '/admin/analytics/portfolio': pageKey('analytics.workspace'), // page.tsx:12
-  '/admin/audit': pageKey('audit.log'), // page.tsx:63
-  '/admin/billing': { kind: 'requirement', via: 'requirePermissionServer', requirement: { allOf: ['billing_underlay.read'] } }, // page.tsx:167
-  '/admin/billing/integrations': pageKey('billing.workspace'), // page.tsx:69
-  '/admin/billing/settings': { kind: 'requirement', via: 'requireAnyPermissionServer', requirement: { anyOf: ['billing_underlay.read', 'billing.settings.manage'] } }, // page.tsx:29
-  '/admin/companies': platform, // page.tsx:150
-  '/admin/company-settings': pageKey('company.settings'), // page.tsx:58
-  '/admin/contracts': anyOf('contracts.read'), // page.tsx:916
-  '/admin/contracts/villkorsandring': pageKey('contracts.catalog'), // page.tsx:14
-  '/admin/customer-cases': pageKey('support.cases'), // page.tsx:38
-  '/admin/customer-info-requests': pageKey('customer.info_requests'), // page.tsx:248
-  '/admin/customer-login': pageKey('company.settings'), // page.tsx:12
-  '/admin/customers': pageKey('customers.list'), // page.part-2.tsx:56
-  '/admin/customers/intake': anyOf('customers.write', 'masterdata.read'), // page.tsx:44
-  '/admin/data-quality': pageKey('operations.integrity'), // page.tsx:150
-  '/admin/ediel': platform, // page.tsx:87
-  '/admin/ediel/actors': platform, // page.tsx:123
-  '/admin/ediel/agt': platform, // page.tsx:173
-  '/admin/ediel/ai-list': allOf('communication.read', 'customers.read'), // page.tsx:250
-  '/admin/ediel/ai-purpose-sources': allOf('communication.read', 'customers.read', 'contracts.read'), // page.tsx:8
-  '/admin/ediel/auto-readiness': platform, // page.tsx:344
-  '/admin/ediel/bilateral-prodat-sources': allOf('communication.read', 'contracts.read', 'metering.read'), // page.tsx:7
-  '/admin/ediel/business-incidents': allOf('communication.read'), // page.tsx:6
+  '/admin': pageKey('dashboard'),
+  '/admin/agreements/grid-owners': platform,
+  '/admin/analytics': pageKey('analytics.workspace'),
+  '/admin/analytics/portfolio': pageKey('analytics.workspace'),
+  '/admin/audit': pageKey('audit.log'),
+  '/admin/billing': { kind: 'requirement', via: 'requirePermissionServer', requirement: { allOf: ['billing_underlay.read'] } },
+  '/admin/billing/integrations': pageKey('billing.workspace'),
+  '/admin/billing/settings': { kind: 'requirement', via: 'requireAnyPermissionServer', requirement: { anyOf: ['billing_underlay.read', 'billing.settings.manage'] } },
+  '/admin/companies': platform,
+  '/admin/company-settings': pageKey('company.settings'),
+  '/admin/contracts': anyOf('contracts.read'),
+  '/admin/contracts/villkorsandring': pageKey('contracts.catalog'),
+  '/admin/customer-cases': pageKey('support.cases'),
+  '/admin/customer-info-requests': pageKey('customer.info_requests'),
+  '/admin/customer-login': pageKey('company.settings'),
+  '/admin/customers': pageKey('customers.list'),
+  '/admin/customers/intake': anyOf('customers.write', 'masterdata.read'),
+  '/admin/data-quality': pageKey('operations.integrity'),
+  '/admin/ediel': platform,
+  '/admin/ediel/actors': platform,
+  '/admin/ediel/agt': platform,
+  '/admin/ediel/ai-list': allOf('communication.read', 'customers.read'),
+  '/admin/ediel/ai-purpose-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
+  '/admin/ediel/auto-readiness': platform,
+  '/admin/ediel/bilateral-prodat-sources': allOf('communication.read', 'contracts.read', 'metering.read'),
+  '/admin/ediel/business-incidents': allOf('communication.read'),
   // B4 + plan-rattning 3.4: communication.write is the right that drift gets after the
   // certificate gap is closed; until then no company role holds it.
-  '/admin/ediel/certificate-trust': allOf('communication.write'), // page.tsx:10
-  '/admin/ediel/certificate-trust/certificates': allOf('communication.write'), // page.tsx:55
-  '/admin/ediel/certificates': platform, // page.tsx:156
-  '/admin/ediel/control-tower': platform, // page.tsx:219 (requirePlatformAdminAccess before the page key)
-  '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'), // page.tsx:8
-  '/admin/ediel/energy-sharing': allOf('ediel.energy_sharing.manage'), // page.tsx:73
-  '/admin/ediel/messages': platform, // page.tsx:181
-  '/admin/ediel/network-registry-sources': allOf('communication.read', 'customers.read', 'contracts.read'), // page.tsx:9
-  '/admin/ediel/ny-elhandlare': platform, // page.tsx:70
-  '/admin/ediel/ombud': platform, // page.tsx:28
-  '/admin/ediel/process-watches': anyOf('communication.read'), // page.tsx:12
-  '/admin/ediel/regulated-supply': allOf('communication.read', 'contracts.read', 'metering.read'), // page.tsx:113-114
-  '/admin/ediel/requested-changes': allOf('communication.read', 'customers.read'), // page.tsx:7
-  '/admin/ediel/route-readiness': platform, // page.tsx:287
-  '/admin/ediel/routes': platform, // page.tsx:129
-  '/admin/ediel/rule-log': anyOf('communication.read'), // page.tsx:13
-  '/admin/ediel/settings': platform, // page.tsx:201
-  '/admin/ediel/system-tests': platform, // page.tsx:1129
-  '/admin/ediel/test-center': platform, // page.tsx:92
-  '/admin/ediel/test-center/invoice-test': platform, // page.tsx:61
-  '/admin/ediel/transport-exception-alarms': allOf('communication.write'), // page.tsx:16
-  '/admin/ediel/unresolved': platform, // page.tsx:22
-  '/admin/events': pageKey('operations.tasks'), // page.tsx:141
-  '/admin/facility-requests': pageKey('operations.tasks'), // page.tsx:275
-  '/admin/gdpr': anyOf('customers.erasure.execute', 'customers.restriction.execute'), // page.tsx:50
-  '/admin/inbound-mail': platform, // page.tsx:177
-  '/admin/inbound-mail/diagnostics': platform, // page.tsx:16
-  '/admin/integrations/routes': platform, // page.tsx:23
-  '/admin/mail-review': platform, // page.tsx:9
-  '/admin/manual-mailboxes': platform, // page.tsx:64
-  '/admin/manual-requests': platform, // page.tsx:95
-  '/admin/messages': pageKey('operations.tasks'), // page.tsx:121
-  '/admin/metering': { kind: 'requirement', via: 'requirePermissionServer', requirement: { allOf: ['metering.read'] } }, // page.tsx:34
-  '/admin/network-owners': platform, // page.tsx:112
-  '/admin/operations/lagkrav': pageKey('operations.tasks'), // page.tsx:29
-  '/admin/operations/switches': pageKey('operations.switches'), // page.tsx:165
-  '/admin/outbound': pageKey('outbound.queue'), // page.tsx:161
-  '/admin/outbound/unresolved': pageKey('outbound.unresolved'), // page.tsx:21
-  '/admin/partner-exports': pageKey('partner_exports.workspace'), // page.tsx:36
-  '/admin/platform/analytics': platform, // page.tsx:28
-  '/admin/platform/api-clients': platform, // page.tsx:237
-  '/admin/platform/data-cleanup': platform, // page.tsx:29
-  '/admin/platform/ediel/messages': platform, // page.tsx:107
-  '/admin/platform/ediel/rules': platform, // page.tsx:21
-  '/admin/platform/ediel/runtime': platform, // page.tsx:121
-  '/admin/platform/go-live': platform, // page.tsx:11
-  '/admin/platform/legal-readiness': pageKey('platform.legal_readiness'), // page.tsx:21
-  '/admin/platform/security': platform, // page.tsx:23
-  '/admin/platform/svk-import-runs': pageKey('platform.svk_import_runs'), // page.tsx:33
-  '/admin/platform/usage': platform, // page.tsx:55
-  '/admin/platform/white-labels': platform, // page.tsx:32
-  '/admin/powers-of-attorney': pageKey('customer.powers_of_attorney'), // page.tsx:20
-  '/admin/pricing': platform, // page.tsx:27
-  '/admin/pricing/market-sources': pageKey('pricing.engine'), // page.tsx:28
-  // Also requires the database super-admin check (page.tsx:45); PA passes it by definition.
-  '/admin/pricing/portfolio-settlements': platform, // page.tsx:37
-  '/admin/roles': platform, // page.tsx:50
+  '/admin/ediel/certificate-trust': allOf('communication.write'),
+  '/admin/ediel/certificate-trust/certificates': allOf('communication.write'),
+  '/admin/ediel/certificates': platform,
+  '/admin/ediel/control-tower': platform, // requirePlatformAdminAccess before the page key
+  '/admin/ediel/customer-source-agreements': allOf('communication.read', 'customers.read', 'contracts.read'),
+  '/admin/ediel/energy-sharing': allOf('ediel.energy_sharing.manage'),
+  '/admin/ediel/messages': platform,
+  '/admin/ediel/network-registry-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
+  '/admin/ediel/ny-elhandlare': platform,
+  '/admin/ediel/ombud': platform,
+  '/admin/ediel/process-watches': anyOf('communication.read'),
+  '/admin/ediel/regulated-supply': allOf('communication.read', 'contracts.read', 'metering.read'),
+  '/admin/ediel/requested-changes': allOf('communication.read', 'customers.read'),
+  '/admin/ediel/route-readiness': platform,
+  '/admin/ediel/routes': platform,
+  '/admin/ediel/rule-log': anyOf('communication.read'),
+  '/admin/ediel/settings': platform,
+  '/admin/ediel/system-tests': platform,
+  '/admin/ediel/test-center': platform,
+  '/admin/ediel/test-center/invoice-test': platform,
+  '/admin/ediel/transport-exception-alarms': allOf('communication.write'),
+  '/admin/ediel/unresolved': platform,
+  '/admin/events': pageKey('operations.tasks'),
+  '/admin/facility-requests': pageKey('operations.tasks'),
+  '/admin/gdpr': anyOf('customers.erasure.execute', 'customers.restriction.execute'),
+  '/admin/inbound-mail': platform,
+  '/admin/inbound-mail/diagnostics': platform,
+  '/admin/integrations/routes': platform,
+  '/admin/mail-review': platform,
+  '/admin/manual-mailboxes': platform,
+  '/admin/manual-requests': platform,
+  '/admin/messages': pageKey('operations.tasks'),
+  '/admin/metering': { kind: 'requirement', via: 'requirePermissionServer', requirement: { allOf: ['metering.read'] } },
+  '/admin/network-owners': platform,
+  '/admin/operations/lagkrav': pageKey('operations.tasks'),
+  '/admin/operations/switches': pageKey('operations.switches'),
+  '/admin/outbound': pageKey('outbound.queue'),
+  '/admin/outbound/unresolved': pageKey('outbound.unresolved'),
+  '/admin/partner-exports': pageKey('partner_exports.workspace'),
+  '/admin/platform/analytics': platform,
+  '/admin/platform/api-clients': platform,
+  '/admin/platform/data-cleanup': platform,
+  '/admin/platform/ediel/messages': platform,
+  '/admin/platform/ediel/rules': platform,
+  '/admin/platform/ediel/runtime': platform,
+  '/admin/platform/go-live': platform,
+  '/admin/platform/legal-readiness': pageKey('platform.legal_readiness'),
+  '/admin/platform/security': platform,
+  '/admin/platform/svk-import-runs': pageKey('platform.svk_import_runs'),
+  '/admin/platform/usage': platform,
+  '/admin/platform/white-labels': platform,
+  '/admin/powers-of-attorney': pageKey('customer.powers_of_attorney'),
+  '/admin/pricing': platform,
+  '/admin/pricing/market-sources': pageKey('pricing.engine'),
+  // Also requires the database super-admin check in the page; PA passes it by definition.
+  '/admin/pricing/portfolio-settlements': platform,
+  '/admin/roles': platform,
   // No role profile holds admin.dashboard.read, so only the platform-admin bypass opens it.
-  '/admin/system-health': anyOf('admin.dashboard.read'), // page.tsx:126
-  '/admin/system/auth-diagnostics': platform, // page.tsx:45
-  '/admin/system/tenant-integrity': platform, // page.tsx:53
-  '/admin/users': platform, // page.tsx:63
-  '/admin/webhooks/deliveries': anyOf('integrations.read', 'integrations.write'), // page.tsx:25
-  '/admin/website-applications': anyOf('customers.read', 'customers.write', 'billing_underlay.read'), // page.tsx:944
-  '/admin/whitelabel/actor-testing': anyOf('whitelabel.read'), // page.tsx:9
-  '/admin/whitelabel/companies': anyOf('whitelabel.read'), // page.tsx:9
-  '/admin/whitelabel/go-live': anyOf('whitelabel.read'), // page.tsx:9
-  '/admin/whitelabel/portfolio': anyOf('whitelabel.read'), // page.tsx:44
-  '/admin/work-queue': pageKey('operations.tasks'), // page.tsx:324
+  '/admin/system-health': anyOf('admin.dashboard.read'),
+  '/admin/system/auth-diagnostics': platform,
+  '/admin/system/tenant-integrity': platform,
+  '/admin/users': platform,
+  '/admin/webhooks/deliveries': anyOf('integrations.read', 'integrations.write'),
+  '/admin/website-applications': anyOf('customers.read', 'customers.write', 'billing_underlay.read'),
+  '/admin/whitelabel/actor-testing': anyOf('whitelabel.read'),
+  '/admin/whitelabel/companies': anyOf('whitelabel.read'),
+  '/admin/whitelabel/go-live': anyOf('whitelabel.read'),
+  '/admin/whitelabel/portfolio': anyOf('whitelabel.read'),
+  '/admin/work-queue': pageKey('operations.tasks'),
   '/retention/customer-records': database,
   '/retention/finance-copies': database,
   '/retention/message-content': database,
