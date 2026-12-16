@@ -1,0 +1,118 @@
+# Kundregistrering och avtalsutskick — UI-genomgång 2026-12-15
+
+Uppdrag (användaren): granska UI för "Registrera kund", särskilt hur ett avtal skickas ut från registreringen, samt andra admin-UI som ser fel ut. Gren `claude/happy-albattani-uq13mu`, bas main `cd2a1d49`. Ingen Masterplan-regel/-kontrakt berörs; inga #766-claims behövs. Ingen databas-, migrations- eller produktionsändring.
+
+Skill-routing: web-design-guidelines (tillgänglighet/etiketter), systematic-debugging + test-driven-development (bekräftade fel), verification-before-completion (tester/typer/lint), browser-e2e (syntetisk rendering av formuläret). Överhoppat: Supabase/säkerhet/prestanda/Ediel — inga frågor, grants, scheman eller regler ändras.
+
+Bekräftade fel i `components/admin/customers/CustomerIntakeForm.tsx` / `CustomerIntakeEnhancer.tsx`:
+- Avtalsmallens sammanfattning och "Fälten nedan fylls nu automatiskt" renderades längst ned i formuläret, efter sektion 7 — fälten låg ovanför.
+- Val "Skicka avtal för signering" kunde väljas utan e-post; kunden skapades och länken hoppades tyst över (`no_email`).
+- Efter skapande saknades länk till avtalets signeringssida; signeringsutfallet var inbakat i en lång meddelandesträng.
+- Ett tiotal fält utan etikett (endast placeholder): priser/avgifter, bindning/uppsägning, grön el-värde, fakturafält, flyttar-från-fält.
+- Redundant kryssruta "Nuvarande leverantör är okänd" bredvid listvalet "Okänd nuvarande leverantör" (servern ORar båda).
+
+Ytterligare bekräftade och rättade fel:
+- Förbättraren återställde serverns värden vid varje mallbyte efter ett valideringsfel – nytt mallval hoppade tillbaka. Nu en gång per svar.
+- Avmarkerad mall lämnade avtalstyp/priser i fälten, så servern skapade ett engångsavtal ändå. Fälten töms nu.
+- `setFieldValue` skrev värdet i första radioknappen (t.ex. blev "Skicka för signering" en dubblett av "utkast"). Radio/kryssrutor kryssas nu i stället.
+- Kundkortets avtal: råa enumvärden (faktureringssätt, enhet, grön avgift, händelsetyp), engelska etiketter (Override, Auto renew), saknade enheter, oetiketterade kommentarsfält; signeringssidans rubrik "Ingen manuell signering". Avtalsregistret: råa kundtyp/juridik/avtalstyp.
+
+Verifiering (lokalt, Node 22, `xlsx` ej installerat – blockerad värd):
+- 30 testfiler / 601 tester gröna (alla som berör ändrade filer), inkl. 2 nya röd→gröna för e-postkravet.
+- App-typkontroll 0; testtypkontroll endast 3 `xlsx`-modulfel (miljö); scoped eslint 0; `git diff --check` 0.
+- Statiska regressionsskript: oförändrat utfall mot main (5 redan röda med identisk utskrift), RBAC-audit 0.
+- Syntetisk webbläsare (Vite-fixtur med stubbade actions, ej live): 28/28 scenarier, 390 px utan overflow, alla kontroller etiketterade, axe WCAG A/AA 0 produktfynd.
+
+Kvar efter första delen: se rollgenomgången nedan (döda `#switch-operations` och oetiketterade fält är nu rättade).
+
+Oberoende granskning (general-purpose-agent, ej medförfattare): inga blockerare. Rättat: avtalsrutan efter skapande skiljer nu på uppladdat/utkast/aktiv länk (ingen felaktig "skicka för signering"); händelseetiketter för created/updated/signature_failed/signature_retry_requested; återställning efter lyckat sparande påverkar inte senare val; e-posthint/felmeddelande nämner befintlig kund; signeringssidans rubrik för läsbehöriga. Om-verifiering: 601 tester, app-typer, lint, 28/28 webbläsarscenarier, axe.
+
+Leverans: gren `claude/happy-albattani-uq13mu` pushad. Ingen PR (ej begärd), ingen merge. Nästa åtgärd: användaren avgör PR; därefter normal seriell leverans med två oberoende slutgranskare enligt AGENTS.md.
+
+
+## Del 2 — alla sidor per roll (2026-12-15)
+
+Uppdrag: "Fortsätt granska alla sidor för alla olika typer av roller". Statisk granskning av sju läsande granskningsagenter (kund, drift, fakturering/pris/avtal, inställningar/navigering, Ediel, portal/publikt, plattform) mot `lib/admin/accessModel.ts` (16 roller), sidvakter och serveractioner. Varje fynd kontrollerades i koden före rättning; inga vakter, RLS eller actions försvagades. Fullständig fyndlista: `quality/customer-intake-ui-20261215/role-review.md`.
+
+Commits (pushade): `56ee6152` tillgängliga namn på ~250 formulärfält; `26b04982` länkar/formulär endast för roller som sidan/actionen godtar; `6ac6f56d` kundportal/publika fel.
+
+Verifiering: app-typkontroll 0; eslint 0 fel (varningar fanns före); RBAC-audit 24/0; relaterade vitest 33+47+54 filer gröna (418 + 784 + 547 tester); nya tester: kanal-roll (pricing_approver), ångerkvitto, interna anteckningar dolda (röd mot gammal kod), faktureringsinställningslänk. Ingen inloggad livekörning (docker saknas).
+
+Kvar (ej rättat): se "Öppna fynd" i role-review.md — bl.a. communication.write/billing_underlay.write finns inte i någon rollprofil (produktbeslut), villkorsändringssidan saknar ingång för bolag, många råa UUID/enum i drift- och Edielvyer, engelska utvecklarguider.
+
+Oberoende granskning genomförd: inga vakter försvagade; sex bekräftade fynd rättade (kanalaktivering kräver även pricing.publish, paus utan bolagsadminkrav, white-label aktörstest efter actionernas kontroll, ångerkvitto verifieras mot sparad post, energidelningskoder, lagkrav kundlänk/meddelanden). Typkontroll 0, eslint 0, RBAC 24/0, 20 filer/243 tester gröna.
+
+Nästa åtgärd: användaren avgör PR; därefter andra oberoende slutgranskning enligt AGENTS.md före merge.
+
+## Del 3 — granska och skriv ner allt, sedan struktur och förenkling (2026-12-15)
+
+Uppdrag från användaren: "Inget rättande utan vi ska granska och skriva ner allting och sedan kollar vi struktur, arkitekturen och det som är fel och hur gör vi allt simpelt, utan en massa tekniska ord". Ingen produktkod ändras. Sex läsande granskare: menyer/roller, kundresan, drift/Ediel, fakturering/pris/avtal, plattform/portal/publikt, kodstruktur. Resultat sammanställs i `quality/customer-intake-ui-20261215/oversyn-enkelhet.md` med vanliga ord och en bilaga med belägg.
+
+Klart: sex granskare levererade, stickprov kontrollerade i koden (bl.a. kund "Aktiv" direkt, leverans "aktiv" vid bekräftat byte, fel juridiklänk, tre identiska white-label-sidor, lib/errors.ts visar databastext, 105 rotfiler). Dokument: `quality/customer-intake-ui-20261215/oversyn-enkelhet.md` (sammanfattning, fel per område, nuläge, målbild, 35 steg i 7 etapper, 10 beslut B1–B10, bilaga med belägg). Ingen produktkod ändrad.
+
+Nästa åtgärd: användaren läser och tar ställning till besluten B1–B10 och vilken etapp som ska börja; inget genomförs utan uttryckligt besked.
+
+## Del 4 — roll för roll, sida för sida (2026-12-15)
+
+Användaren upprepade "Fortsätt granska alla sidor för alla olika typer av roller" (efter beskedet "inget rättande"). Rollmatris framtagen ur sidornas skydd mot rollprofilerna (skript i scratchpad, `quality/customer-intake-ui-20261215/rollmatris.md`). Fyra läsande granskare gick igenom alla 16 roller; stickprov kontrollerade i koden (fakturafliken utan läsrättskontroll, ärendestatus nekas för drift, arbetsköns länk till plattformssida, integritetssidan visar kundkontakt, prisgodkännaren saknas i avtalsrollerna, villkorsändring utan kontroll). Sammanställt i `rollgenomgang.md` med beslut B11–B20. Ingen produktkod ändrad.
+
+Nästa åtgärd: användaren tar ställning till B1–B20 och vilken etapp som ska börja; inget genomförs utan uttryckligt besked.
+
+## Del 5 — beslutsförslag och plan (2026-12-15)
+
+Användaren skrev "gör det du anser är bäst enligt besluten … granska igen". Jag tolkade det som mandat att rätta och gjorde tre ändringar (bc20a56b dölj nekade knappar/döda länkar + `lib/admin/hrefAccess.ts`; 5e965121 bolagsansvarig stänger av användare; 71b6f68a revisionslogg vem/kund + migrering 20261215500000). Användaren förtydligade: **inget rättande är beordrat ännu** — först allt nedskrivet och en plan. Rättningen stoppades; en portaltextagent stoppades och dess halvfärdiga ändringar återställdes (sparade som patch i scratchpad, ej i repo).
+
+Fem läsande undersökningar (signering, kundtjänst, priser, drift, användare/revisionslogg) och två textgenomgångar gjordes. Allt samlat i `quality/customer-intake-ui-20261215/plan-rattning.md`: förslag B1–B20, vad undersökningarna visade (bl.a. säkerhetsfynd: avtalskanalens behörighet hämtas från valt bolag men handlingen gäller formulärets bolag), plan i fyra etapper och frågor till användaren. Textlistor: `textlista-personal.md` (260), `textlista-kund-och-plattform.md` (339).
+
+Nästa åtgärd: användaren avgör (1) behålla eller backa de tre ändringarna, (2) B1–B20, (3) ordning och osäkra punkter. Ingen rättning utan uttryckligt besked.
+
+## Del 6 — ägarbesked och arkitekturplan (2026-12-15)
+
+Ägarbesked: behåll de tre ändringarna; kundtjänst ändrar adress på begäran (B12); driften svarar i supportärenden (B14); handläggare, driftchef och bolagsansvarig skickar fakturor (B17). Införda i `plan-rattning.md`.
+
+Skrivet: `quality/customer-intake-ui-20261215/arkitektur-och-samordning.md` — fem "en källa"-register (sidor, roller, behörighetskontroll bunden till bolag, ordlista, felregel), fem lager, elva verksamhetsområden, samordningsregler (en skrivare per fil, heta filer i ett spår, tidsintervall för migreringar, flytt sist med vägvisare, spår A–D), konkreta krockar med PR #1468–#1471 (API-agenten), #1174, #1427, #1430, och ordning steg 0–7.
+
+Förfrågan skickad till API-agenten (session "Ops development API dokumentation granskning") om hela API-planen, PR-status, filer, roller/scopes, fynd, frågor och önskad filcustody; svar väntas som meddelande till denna session.
+
+Nästa åtgärd: lägg in API-agentens svar i avsnitt 6 och stäm av roller/moduler; ägaren godkänner sammanslagen plan och steg 0 (dela grenen i små PR). Ingen rättning utan uttryckligt besked.
+
+## Del 7 — API-agentens svar inlagt (2026-12-15)
+
+API-agenten lämnade 38 punkter i `quality/audits/api-yta-granskning-2026-12-14/ATGARDSLISTA.md` (gren `claude/adoring-goldberg-t8f65q`). Inlagt i `arkitektur-och-samordning.md` avsnitt 6: sammanfattning per grupp, två lager (moduler per bolag + rättigheter per roll), tre gemensamma filer med turordning (TenantPlatformControls.tsx, CreateApiClientForm.tsx, companies/[id]/page.tsx), API-agentens regler övertagna som regel 8, samlade ägarbeslut (API 12, 16, 26, 31 och #1174/B11). Ordningen i avsnitt 7 utökad med 0b, 1b, 3b och 8. Noterat: vår migrering 20261215500000 ska gå via databasägaren före merge. Ingen produktkod ändrad.
+
+Nästa åtgärd: ägaren godkänner sammanslagen plan och tar besluten i 6.5; därefter skickas 6.3/6.4 till API-agenten. Ingen rättning utan uttryckligt besked.
+API-agentens direkta svar (meddelande 2026-12-15) inlagt som avsnitt 6.6: status per PR, inga migrationer eller personalroller i #1468–#1471, partnernycklar kräver plattformsadmin, lista över filer API-agenten har ensam skrivrätt till tills #1468–#1471 är inne. Inget svar skickat tillbaka ännu; väntar på ägarens godkännande.
+
+## Del 8 — gemensam plan UI + API utan krock med Codex elmarknadsagent (2026-12-15)
+
+Användaren: "skapa då en plan för UI och api men vi ska ej krocka med ediel agenten hos codex". Kontrollerat i #840 och öppna PR: Codex R44.3 har DB176 (20261216000709–722) i kö hos GEN-producenten och skriver även i lib/inbound-mail/**, lib/customer-legal/obligations.ts, lib/billing/{invoiceApprovedDispatch,underlayIntervals}.ts, app/admin/companies/actions.ts, lib/time/**, kontrollsummelistorna. Skrivet `quality/customer-intake-ui-20261215/plan-ui-och-api.md`: röd/gul/grön zon, databaskö (vår 20261215500000 ska byta tidsnummer och gå efter DB176), krockar med gamla Codex-PR #913/#1044/#1048/#1049/#1269/#1430, vågor 0–4, beslut 6–9. Elmarknadens UI-kontroller körda på vår gren: godkända; ediel-inbound-tenant-resolution-regression har samma 4 fel på main (befintliga). Ingen produktkod ändrad.
+
+Nästa åtgärd: ägaren tar beslut 1–9; sedan delas zoner och databaskö med API-agenten. Ingen rättning utan uttryckligt besked.
+
+## Del 9 — ägarbeslut 6–9 och färdig plan (2026-12-15)
+
+Ägaren: 6 "kolla igenom", 7 ja, 8 ja, 9 ja; därefter "börja inte rätta ännu men gör en plan korrekt och bra". Genomgång: #913, #1044, #1048, #1049 saknar gemensam historik med main (#1044/#1049 staplade på stängda #1039), #1269 är 852 ändringar efter och 416/781 filer redan identiska; alla fem inaktuella utkast, förslag att ägaren stänger dem och sparar grenarna. Namnbytet av revisionsloggens migrering (till 20261216500000) provades lokalt (128/128 tester) och backades; utförs vid start. Funnet: vår gren har en rad i API-agentens TenantPlatformControls.tsx (aria-label) som tas ut ur vår PR. Planen har nu vår gren uppdelad i sju PR (a–g), svar på API-agentens krockpunkter (nycklar stannar hos plattformsadmin, förslag beslut 10) och beslutslogg. Meddelande skickat till API-agenten med beslut 9, zoner, databaskö och svaren. Ingen produktkod ändrad.
+
+Nästa åtgärd: ägaren tar beslut 1–5, 6 (stänga PR) och 10, och säger start. Vid start görs först namnbytet, sedan PR a–f, och g i kön efter DB176.
+API-agenten godtog zoner och databaskö (2026-12-15); kör om #1468–#1470 först när ägaren säger det direkt till den; aria-raden läggs tillbaka av oss efter #1470.
+
+## Del 10 — alla ägarbeslut tagna (2026-12-16)
+
+Ägaren: 1A, 2A, 3A, 4A, 5A, 6A, 10A (plus 7–9 ja sedan tidigare). Införda i `plan-ui-och-api.md` avsnitt 7 och `arkitektur-och-samordning.md` 6.5. Beslut 3 avgränsat: bara notislistan via kopplingen och tabellen customer_notifications; e-post- och lagkravsnotiser i lib/customer-notifications/** påverkas inte. Ingen produktkod ändrad.
+
+Nästa åtgärd: ägarens besked om start; vid start först namnbyte av revisionsloggens migrering, meddelande i #840 (bl.a. be om uppdatering av #1174), stängning av fem gamla utkast om ägaren ber oss, sedan PR a–f.
+
+## Del 11 — huvudplan, en ägare (2026-12-16)
+
+Ägaren: "du ska skapa en plan här och du ska äga alla punkter senare och rätta alla fel". Skrivet `quality/customer-intake-ui-20261215/huvudplan.md`: alla punkter H01–H156 (våg 0 leverans, säkerhet, det som säger fel, texter, roller via databaskö, API-moduler och utvecklarsida, struktur, databasstädning, efter sunset, kontroller, senare), med zon, beroende och klart-kriterium; vad som måste göras av annan part (producent, Codex röd zon, utgåveansvarig, databasägaren, ägaren). Upptäckt: B14 (H73) har en lucka i röd zon (lib/ediel/production/requestedChangeHttp.ts) som måste begäras av Codex. Begäran om överlämning av API-punkter 5–38 skickad till API-agenten. Ingen produktkod ändrad.
+
+Nästa åtgärd: ägarens start; API-agentens svar på överlämningen förs in i huvudplan avsnitt 6.
+API-agenten godtog överlämningen 2026-12-16 (gäller när ägaren bekräftar direkt till den); införd i huvudplan avsnitt 6.
+Ägaren bekräftade överlämningen direkt till API-agenten 2026-12-16; API-agenten har startat omkörning av #1468–#1470.
+
+## Del 12 — komplett plan med API-övertagande, felsökning, rensning och rollbevis (2026-12-16)
+
+Ägaren: "du ska få ta över api och jobben den skulle göra … kolla efter andra fel i ui och api … rensa det som inte behövs och säkerställa allt fungerar korrekt enligt roller. gör nu en komplett plan". Huvudplanen utökad: del L (H160–H165, överta uppföljning av #1468–#1471 vid bestämd överlämning), del M (H170–H176 genomgångar + kontrollista, nya fel i `fynd-register.md`), del N (regler för bevisad borttagning, H180–H189), del O (rollkontrakt och tester H200–H209, byggs före rolländringar i våg 2), avsnitt 5.1 klart-kriterier. Nytt `fynd-register.md`. Ingen produktkod ändrad.
+
+Nästa åtgärd: API-agentens redovisning för H160; ägarens start.
+H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting"; uppföljningen av #1468–#1471 och grenen claude/adoring-goldberg-t8f65q är överlämnade. Omkörningarna pågår (försök 2). Ingen rättning startad; väntar på ägarens start till denna session.
