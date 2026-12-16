@@ -6,7 +6,7 @@ import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteris
 import { prodatReferenceEntries } from '@/lib/ediel/prodat/prodatReferenceFields'
 import { readProdatParty } from '@/lib/ediel/prodat/prodatPartyFields'
 import { instantMicros } from '@/lib/billing/underlayIntervals'
-import { canonicalZ01BusinessResponseDeadlineMinutes } from '@/lib/ediel/rulebook/deadlinePolicy'
+import { z01ResponseMinutesAt } from '@/lib/ediel/rulebook/ackDeadlineProjection'
 import { resolveCanonicalProdatRuntimeProfile } from '@/lib/ediel/rulebook/prodatRuntimeProfileRegistry'
 import { instant } from '@/lib/ediel/rules/tid'
 export function preserveFraction(due: Date, anchor: string) {
@@ -85,7 +85,7 @@ export function reviewZ01(input: {
     const received = instantMicros(receipt.at)
     const checked = instantMicros(checkedAt)
     if (received === null || checked === null || checked < received) return unknown
-    const minutes = canonicalZ01BusinessResponseDeadlineMinutes(new Date(start))
+    const minutes = z01ResponseMinutesAt(new Date(start))
     const limit = received + BigInt(minutes) * BigInt(60_000_000)
     const dueAt = preserveFraction(new Date(start + minutes * 60_000), receipt.at)
     if (!sent) return { expected, dueAt, status: checked > limit ? 'overdue' : 'pending' }
