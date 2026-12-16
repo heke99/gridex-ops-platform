@@ -1,6 +1,6 @@
 import { canonicalUtiltsDecimal } from './exactDecimal'
 import { utiltsE30StandardEnergyUnit, utiltsPhysicalQuantityUnit } from './quantityUnitScope'
-import { canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality, type CanonicalUtiltsObservation, type CanonicalUtiltsQuantity } from './canonicalObservationScope'
+import { utiltsHeaderDtm, canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality, type CanonicalUtiltsObservation, type CanonicalUtiltsQuantity } from './canonicalObservationScope'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
@@ -160,7 +160,7 @@ function transactionById(
   return transactions.find((transaction) => transaction.transactionId === transactionId) ?? null
 }
 
-function timezoneFromPhysicalHeader(wire: ReturnType<typeof tokenizeEdifact>) {
+export function timezoneFromPhysicalHeader(wire: ReturnType<typeof tokenizeEdifact>, strictE66 = false) {
   const start = wire.segments.findIndex(segment => segment.tag === 'UNH')
   if (start < 0) return null
   const end = wire.segments.findIndex((segment, index) =>
@@ -169,6 +169,14 @@ function timezoneFromPhysicalHeader(wire: ReturnType<typeof tokenizeEdifact>) {
     .filter(segment => segment.tag === 'DTM')
     .map(segment => segmentComposite(segment, 1, wire.una))
     .filter(parts => parts[0] === '735')
+  if (strictE66) {
+    const zones = wire.segments.filter(segment => segment.tag === 'DTM' && segmentComposite(segment, 1, wire.una)[0]?.trim() === '735')
+    const headers = wire.segments.filter(segment => segment.tag === 'BGM')
+    if (declarations.length !== 1 || zones.length !== 1 || zones[0].elements.length !== 2 ||
+      headers.length !== 1 || wire.segments.filter(segment => segment.tag === 'UNH').length !== 1 ||
+      headers[0].index <= wire.segments[start].index || headers[0].index >= zones[0].index ||
+      wire.segments.some(segment => segment.index > headers[0].index && segment.index < zones[0].index && segment.tag !== 'DTM')) return null
+  }
   const first = declarations[0] ? parseEdifactTimezoneOffsetFromComponents(declarations[0]) : null
   if (!first || declarations.some(parts =>
     parseEdifactTimezoneOffsetFromComponents(parts)?.offsetMinutes !== first.offsetMinutes)) return null
@@ -189,7 +197,7 @@ export function buildUtiltsTransactionPersistencePayload(input: {
     ? tokenizeEdifact(input.rawSegments.map(segment => segment.endsWith("'") ? segment : segment + "'").join('\n'))
     : null
   const wire = original ?? legacyWire
-  const timezone = original ? timezoneFromPhysicalHeader(original) : parseEdifactTimezoneOffsetFromSegments(input.rawSegments)
+  const timezone = original ? timezoneFromPhysicalHeader(original, input.messageCode === 'E66') : parseEdifactTimezoneOffsetFromSegments(input.rawSegments)
   const physical = wire ? canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment => segment.tag === 'UNH')), wire.una, 0) : []
   // The source fields are local wall-clock times. Without the wire's DTM+735,
   // do not invent a UTC instant for durable series evidence.
@@ -302,6 +310,37 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
   })
   const wire = tokenizeEdifact(input.rawPayload)
   const physical = canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment=>segment.tag==='UNH')),wire.una,0)
+  // Recheck the physical IDE at the last boundary before the durable write.
+  if (input.messageCode === 'E66') input.contracts.forEach((contract, index) => {
+    const item = input.transactions[index]
+    if (contract.version !== 2 || item.disposition !== 'accepted' || !contract.observations.length) return
+    const scope = physical[index]
+    const step = scope && utiltsHeaderDtm(scope, '354', wire.una)
+    const calendar = (format?: string | null) => format === '801' || format === '802'
+    if (!calendar(step?.format) && !calendar(contract.interpretation.resolutionFormat) &&
+      !contract.observations.some(o => o.resolution === 'P1M' || o.resolution === 'P1Y')) return
+    const period = scope && utiltsHeaderDtm(scope, '324', wire.una)
+    const zone = timezoneFromPhysicalHeader(wire, true)
+    const [volume] = contract.observations
+    const quantities = scope?.observations.flatMap(observation => observation.quantities) ?? []
+    if (scope?.segments.filter(segment => segment.tag === 'QTY').length !== quantities.length)
+      consumptionConflict('observation_interval_unresolved')
+    if (quantities.filter(q => q.qualifier === '136').length !== 1 || quantities[volume.sourceOrdinal]?.qualifier !== '136')
+      consumptionConflict('observation_interval_unresolved')
+    if (!period || period.format !== '719' || !/^\d{24}$/.test(period.value) || !zone ||
+      !step || step.value !== '1' || !calendar(step.format) || step.format !== contract.interpretation.resolutionFormat ||
+      scope.transactionId !== contract.transactionId || item.transactionId !== contract.transactionId ||
+      contract.observations.length !== 1 || volume.resolution !== (step.format === '801' ? 'P1Y' : 'P1M'))
+      consumptionConflict('observation_interval_unresolved')
+    const local = (v: string) => v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6,8)+'T'+v.slice(8,10)+':'+v.slice(10,12)+':00'
+    const start = local(period.value.slice(0, 12))
+    const end = local(period.value.slice(12))
+    const nextMonth = addNormalizedResolution(start.slice(0, 7) + '-01T00:00:00', 'P1M')
+    if ((step.format === '802' && (!nextMonth || end > nextMonth)) ||
+      localEdifactDateTimeToUtc(start, zone) !== volume.periodStart || localEdifactDateTimeToUtc(end, zone) !== volume.periodEnd ||
+      item.periodStart !== volume.periodStart || item.periodEnd !== volume.periodEnd || volume.readAt !== volume.periodEnd)
+      consumptionConflict('observation_interval_unresolved')
+  })
   return {
     p_company_id: input.companyId,
     p_environment: input.environment,

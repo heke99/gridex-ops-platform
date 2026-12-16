@@ -1,6 +1,6 @@
 import { canonicalUtiltsObservationRequirements, getCanonicalUtiltsProfile } from '@/lib/ediel/rulebook/utiltsRulebook'
 import type { UtiltsRuntimeFacts, UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine'
-import { expectedObservationCountForResolution } from '@/lib/ediel/utilts/resolution'
+import { expectedObservationCountForResolution, normalizeEdifactResolution } from '@/lib/ediel/utilts/resolution'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 import {segmentComposite,segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {isValidUtiltsTransactionReference} from './physicalReference'
@@ -170,7 +170,7 @@ export function validateCanonicalUtiltsProfile(facts: UtiltsRuntimeFacts, functi
 
     const countedQuantities = intervalQuantities(facts.messageCode, quantities)
     if (profile.validatesDst && countedQuantities.length > 0 && (!functionalEligible || functionalEligible.has(reference))) {
-      const expected = expectedObservationCountForResolution({
+      const expected = expectedUtiltsIntervals(profile.messageCode, {
         start: transaction.deliveryPeriodStart,
         end: transaction.deliveryPeriodEnd,
         value: transaction.resolution,
@@ -186,4 +186,10 @@ export function validateCanonicalUtiltsProfile(facts: UtiltsRuntimeFacts, functi
     }
   })
   return issues
+}
+// U 25-A-5 pp. 47–48, 131. One yearly volume represents the entire
+// declared period, even when it happens to contain two exact years.
+export function expectedUtiltsIntervals(code: string | null | undefined, input: Parameters<typeof expectedObservationCountForResolution>[0]) {
+  const count = expectedObservationCountForResolution(input)
+  return code === 'E66' && count !== null && normalizeEdifactResolution(input) === 'P1Y' ? 1 : count
 }

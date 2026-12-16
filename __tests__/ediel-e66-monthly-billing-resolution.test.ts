@@ -256,3 +256,65 @@ describe('E66 declared calendar volumes', () => {
     expect(() => parseE66Observations(raw)).toThrow('utilts_energy_period_scope_unavailable')
   })
 })
+
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
+import { buildUtiltsTransactionPersistencePayload, prepareUtiltsPersistenceRpcArguments } from '@/lib/ediel/utilts/transactionPersistence'
+import { observationHandoffMessage } from './helpers/utiltsObservationHandoff'
+const tx = 'GRIDEX2607E66001'
+const point = '735999260731000007'
+
+describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', () => {
+  async function prepare(format: string, end: string) {
+    const message = observationHandoffMessage(end.startsWith('2028') ? '2028-08-20' : '2027-10-20')
+    const rawPayload = message.raw_payload!.replaceAll('202608010000', end).replace('1:802', '1:' + format)
+    message.raw_payload = rawPayload
+    const runtime = runUtiltsRuntimeForMessage(message)
+    expect(runtime.transactionDispositions.map(item => item.disposition), JSON.stringify(runtime.transactionDispositions)).toEqual(['accepted'])
+    const fallback = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'owner' }
+    const matches = [{ ...fallback, transactionReference: tx, externalMeteringPointId: point,
+      externalGridAreaId: 'TES', matchStatus: 'matched' as const }]
+    const contracts = await prepareUtiltsConsumptionContracts({
+      message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches, dataRequest: null,
+      fallback, allowConsumption: true,
+    })
+    const transactions = buildUtiltsTransactionPersistencePayload({
+      messageCode: 'E66', transactions: runtime.facts.transactions, dispositions: runtime.transactionDispositions, matches, rawPayload,
+    })
+    return { actorUserId: '11111111-1111-4111-8111-111111111111', companyId: message.company_id!,
+      sourceMessageId: message.id, environment: message.environment, messageCode: 'E66', rawPayload, transactions, contracts }
+  }
+
+  it.each([
+    ['802', '202607180000', '2026-07-17T22:00:00.000Z'],
+    ['802', '202608010000', '2026-07-31T22:00:00.000Z'],
+    ['801', '202608010000', '2026-07-31T22:00:00.000Z'],
+    ['801', '202707010000', '2027-06-30T22:00:00.000Z'],
+    ['801', '202709010000', '2027-08-31T22:00:00.000Z'],
+    ['801', '202807010000', '2028-06-30T22:00:00.000Z'],
+  ])('binds one 1:%s volume to its own DTM+324 ending %s', async (format, end, periodEnd) => {
+    const input = await prepare(format, end)
+    expect(input.contracts[0].observations[0].periodEnd).toBe(periodEnd)
+    const { p_transactions } = prepareUtiltsPersistenceRpcArguments(input)
+    const periodStart = '2026-06-30T22:00:00.000Z'
+    expect(p_transactions).toMatchObject([{ transactionId: tx, periodStart, periodEnd,
+      consumptionContract: { metering: { capability: 'write', meteringPointId: 'point' },
+        observations: [{ sourceOrdinal: 2, periodStart, periodEnd, readAt: periodEnd, resolution: format === '801' ? 'P1Y' : 'P1M' }] },
+    }])
+  })
+
+  it.each(['periodStart', 'periodEnd', 'readAt'] as const)('rejects a shifted %s before the RPC', async field => {
+    const input = await prepare('802', '202608010000')
+    input.contracts[0].observations[0][field] = '2026-07-17T22:00:00.000Z'
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('observation_interval_unresolved')
+  })
+
+  it.each(['before sequence', 'extra energy', 'reading ordinal', 'duplicate offset'])('rejects changed source before RPC (%s)', async change => {
+    const input = await prepare('802', '202608010000')
+    if (change === 'before sequence') input.rawPayload = recountEdifactUnt(input.rawPayload.replace('SEQ++1', "QTY+136:500'SEQ++1"))
+    if (change === 'extra energy') input.rawPayload = recountEdifactUnt(input.rawPayload.replace("QTY+136:500'", "QTY+136:500'QTY+136:500'"))
+    if (change === 'reading ordinal') input.contracts[0].observations[0].sourceOrdinal = 0
+    if (change === 'duplicate offset') input.rawPayload = recountEdifactUnt(input.rawPayload.replace("DTM+735:?+0200:406'", "DTM+735:?+0200:406'DTM+735:?+0200:406'"))
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('observation_interval_unresolved')
+  })
+})

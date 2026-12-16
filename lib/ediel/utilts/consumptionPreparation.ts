@@ -10,7 +10,7 @@ import { edifactInstantInDeclaredOffset, localEdifactDateTimeToUtc, parseEdifact
 import { addNormalizedResolution, normalizeEdifactResolution } from './resolution'
 import { resolveUtiltsTransactionId } from './transactionIdentity'
 import {physicalUtiltsReference,isValidUtiltsTransactionReference} from './physicalReference'
-import { utiltsSeriesKind } from './transactionPersistence'
+import { timezoneFromPhysicalHeader, utiltsSeriesKind } from './transactionPersistence'
 import { E66_INVALID_DELIVERY_PERIOD_ISSUE, E66_INVALID_REGISTRATION_DATE_ISSUE, UTILTS_MISSING_DELIVERY_PERIOD_ISSUE } from './profiles'
 import { canonicalAbsoluteInstant, consumptionConflict, validateUtiltsConsumptionContract, type UtiltsConsumptionAttribution, type UtiltsConsumptionContract, type UtiltsBillingContext } from './consumptionContract'
 import {utiltsRuntimeSegments,type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
@@ -33,7 +33,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
   if (!companyId) consumptionConflict('company_missing')
   const wire = tokenizeEdifact(message.raw_payload ?? '')
   const sourceTransactionsPhysical = canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment => segment.tag === 'UNH')),wire.una,0)
-  const timezone = parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(runtime.facts))
+  const timezone = policy.code === 'E66' ? timezoneFromPhysicalHeader(wire, true) : parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(runtime.facts))
   const absolute = (value: unknown) => canonicalAbsoluteInstant(localEdifactDateTimeToUtc(stringOrNull(value), timezone))
   const noAttribution = (reason: string): UtiltsConsumptionAttribution => ({ capability: 'skip', reason, customerId: null, siteId: null, customerSiteId: null, meteringPointId: null, gridOwnerId: null, sourceRequestId: null })
   // Resolve local instants before the pure legacy extractor performs interval
@@ -74,6 +74,11 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const physical = physicalFor(tx, index)
       if (!physical) consumptionConflict('physical_quantity_membership')
       const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
+      // U 25-A-5 pp.47–48, 82, 131. One calendar volume spans this IDE's
+      // declared interval, even for a shortened month or an irregular year.
+      const calendar = policy.code === 'E66' && (resolution === 'P1M' || resolution === 'P1Y')
+      if (calendar && quantities.length && physicalQuantities.filter(q => q.qualifier === '136').length !== 1)
+        consumptionConflict('observation_interval_unresolved')
       const seriesOrdinals = new Map<string | null, number>()
       return quantities.map(quantity => {
         const source = quantity as Record<string, unknown>, cursor = physicalCursors.get(physical) ?? 0
@@ -88,7 +93,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
         // day 23:00Z for a local midnight), where calendar months drift.
         const localPeriodStart = edifactInstantInDeclaredOffset(stringOrNull(tx.deliveryPeriodStart), timezone)
         const start = resolution ? addNormalizedResolution(localPeriodStart, resolution, ordinal) : stringOrNull(tx.deliveryPeriodStart)
-        const end = resolution ? addNormalizedResolution(start, resolution) : stringOrNull(tx.deliveryPeriodEnd)
+        const end = resolution && !calendar ? addNormalizedResolution(start, resolution) : stringOrNull(tx.deliveryPeriodEnd)
         if ((!resolution && quantities.length > 1) || !start || !end || absolute(end) > absolute(tx.deliveryPeriodEnd)) consumptionConflict('observation_interval_unresolved')
         return { ...tx, deliveryPeriodStart: absolute(start), deliveryPeriodEnd: absolute(end), resolution, quantities: [quantity] }
       })
@@ -122,6 +127,13 @@ export async function prepareUtiltsConsumptionContracts(input: {
     const physical = sourceTransactionsPhysical[index]
     if (!physical || physical.transactionId !== transactionId) consumptionConflict('physical_quantity_membership')
     const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
+    const headerEnd = physical.observations[0]?.segmentIndex ?? Infinity
+    const product = physical.segments.filter(segment => segment.index < headerEnd && segment.tag === 'LIN')
+    // E66 sibling filtering can remove ambiguous products before items.map.
+    // Keep an eligible sibling, but never silently accept an entirely ambiguous delivery.
+    const filteredEnergy = consume && policy.code === 'E66' && !series.length && physicalQuantities.some(q => q.qualifier === '136')
+    if (product.length > 1 && (items.length || filteredEnergy)) consumptionConflict('physical_product_ambiguous')
+    const productCode = product.length ? segmentComposite(product[0], 3, wire.una)[0] || null : null
     let sourceCursor = 0
     const observations = items.map((item, ordinal) => {
       const tx = item.rawItem.transaction as Record<string, unknown>
@@ -134,10 +146,6 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const observation = physical.observations.find(observation=>observation.quantities.includes(original)) ?? null
       const quality = utiltsPhysicalQuantityQuality(observation, original, wire.una)
       if (quality === '56') readingType = 'estimated'
-      const headerEnd = physical.observations[0]?.segmentIndex ?? Infinity
-      const product = physical.segments.filter(segment => segment.index < headerEnd && segment.tag === 'LIN')
-      if (product.length > 1) consumptionConflict('physical_product_ambiguous')
-      const productCode = product.length ? segmentComposite(product[0], 3, wire.una)[0] || null : null
       const unit = policy.code==='E30' ? utiltsE30StandardEnergyUnit(physical,original,wire.una) : utiltsPhysicalQuantityUnit(physical,observation,original,wire.una)
       if (!unit) consumptionConflict('physical_quantity_unit')
       const quantity = utiltsEnergyQuantityKwh(canonicalUtiltsDecimal(original.value!,wire.una.decimalMark),unit)

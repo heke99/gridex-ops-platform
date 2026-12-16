@@ -1,3 +1,4 @@
+import { expectedUtiltsIntervals } from '@/lib/ediel/utilts/profiles'
 import {
   diagnoseE66ObservationTimestamp,
   E66_SG11_TIMESTAMP_REVIEW,
@@ -30,7 +31,6 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { resolveUtiltsProcessabilityPolicy } from '@/lib/ediel/rulebook/utilts25A4'
 import {
   addNormalizedResolution,
-  expectedObservationCountForResolution,
   normalizeEdifactResolution,
   resolutionFormatNeedsLegacyCountCorrection,
 } from '@/lib/ediel/utilts/resolution'
@@ -363,7 +363,7 @@ export function applyCanonicalE66QuantityPolicyToRuntimeResult(input: {
       }
     }
 
-    const expected = expectedObservationCountForResolution({
+    const expected = expectedUtiltsIntervals('E66', {
       start: transaction.deliveryPeriodStart,
       end: transaction.deliveryPeriodEnd,
       value: transaction.resolution,
@@ -962,7 +962,8 @@ function canonicalE66PersistenceTransactions(facts: UtiltsRuntimeFacts): Array<R
       const localStart = resolution && transaction.deliveryPeriodStart
         ? addNormalizedResolution(transaction.deliveryPeriodStart, resolution, quantityIndex)
         : transaction.deliveryPeriodStart
-      const localEnd = localStart && resolution
+      const singleCalendarVolume = energyQuantities.length === 1 && (resolution === 'P1M' || resolution === 'P1Y')
+      const localEnd = localStart && resolution && !singleCalendarVolume
         ? addNormalizedResolution(localStart, resolution)
         : transaction.deliveryPeriodEnd
       const declaredEnd = transaction.deliveryPeriodEnd ? Date.parse(transaction.deliveryPeriodEnd) : Number.NaN
