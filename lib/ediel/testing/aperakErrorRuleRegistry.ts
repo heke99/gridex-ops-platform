@@ -1111,16 +1111,6 @@ export function deriveProdatAperakValidationIssues(params: {
 }): EdielAperakValidationIssue[] {
   // Readiness must precede scenario shortcuts and any registry read/write.
   const selectedIssues=selectedProdatAckRegistryIssues(params.message);
-  // T.02: keep both physical LI occurrences in the source for review.
-  const source = params.message;
-  if (source.direction === 'inbound' && source.message_family === 'PRODAT' && source.raw_payload) {
-    const wire = tokenizeEdifact(source.raw_payload);
-    const { groups } = prodatRegisterGroups(prodatRegisterMessageSegments(wire.segments, wire.una), wire.una, source.message_code);
-    for (const group of groups) {
-      const references = group.segments.filter(t => t.tag === 'RFF' && segmentComposite(t, 1, wire.una)[0] === 'LI');
-      if (references.length > 1) throw new Error('PRODAT_LI_REVIEW_REQUIRED');
-    }
-  }
   let permissionIssues:EdielAperakValidationIssue[];
   try { permissionIssues=permissionAckRegistryIssues(params.message); } catch(error) {
     throw Object.assign(error instanceof Error ? error : new Error(String(error)), {selectedApplicationErrors:selectedIssues.map(issue=>issue.selectedApplicationError)});

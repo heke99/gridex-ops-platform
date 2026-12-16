@@ -1,4 +1,7 @@
 import { expect, it, vi } from 'vitest'
+import { validateProdatPermissionMessage } from '@/lib/ediel/testing/prodatPermissionEngine'
+import { selectedProdatAckFromPayload } from '@/lib/ediel/prodat/prodatIncomingSelectedAck'
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { permissionAckMessage } from './fixtures/prodat-permission-ack'
 import { prodatEscoPermissionData } from '@/lib/ediel/testing/tgtTestData.part-3'
 import { resolveAndStoreProdatAperakErrors } from '@/lib/ediel/testing/aperakErrorRuleRegistry'
@@ -54,4 +57,29 @@ it('R16 preserves prior object failure for another point', async () => {
   const { errors } = await resolveAndStoreProdatAperakErrors({ message: z14(invalid, '735123456789012345'), testData })
   expect(errors.some(e => e.fieldCode === '105')).toBe(true)
   expect(errors.some(e => e.fieldCode === '302')).toBe(false)
+})
+
+it.each(['A', 'B'])('R14 holds repeated LI before the administrative decision, second value %s', second => {
+  const message = z14("DTM+90:202610010000:203'")
+  message.raw_payload = message.raw_payload!.replace("RFF+LI:CASE?:A?+B??C'", "RFF+LI:A'RFF+LI:" + second + "'")
+  const indices = tokenizeEdifact(message.raw_payload).segments.filter(t => t.raw.startsWith('RFF+LI:')).map(t => t.index)
+  expect(indices).toHaveLength(2)
+  const assessment = selectedProdatAckFromPayload(message.raw_payload)
+  expect(assessment.disposition.kind).toBe('internal_review')
+  expect(assessment.disposition.reasons).toContainEqual(expect.objectContaining({
+    code: 'PRODAT_SELECTED_ACK_REFERENCE_UNQUALIFIED', reason: 'Repeated LI at segment indices ' + indices.join(','),
+  }))
+  expect(assessment.applicationErrors).toEqual([])
+  expect(() => validateProdatPermissionMessage({ message })).toThrow(/REVIEW_REQUIRED/)
+})
+
+it('R14 separates LIN groups and records only indices from the affected group', () => {
+  const prefix = "UNH+1+PRODAT:D:96A:UN'BGM+Z14'LIN+1'RFF+LI:ONE'LIN+2'RFF+LI:TWO'"
+  const reasons = (wire: string) => selectedProdatAckFromPayload(wire).disposition.reasons
+    .filter(reason => reason.sourceRule === 'T.02')
+  expect(reasons(prefix)).toEqual([])
+  const wire = prefix + "RFF+LI:THREE'UNT+8+1'"
+  const indices = tokenizeEdifact(wire).segments.filter(t => t.raw.startsWith('RFF+LI:')).slice(1).map(t => t.index)
+  expect(reasons(wire)).toEqual([expect.objectContaining({ reason: 'Repeated LI at segment indices ' + indices.join(',') })])
+  expect(reasons(prefix + "UNT+7+1'UNH+2+UTILTS:D:96A:UN'LIN+1'RFF+LI:X'RFF+LI:Y'")).toEqual([])
 })
