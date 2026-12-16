@@ -151,7 +151,7 @@ Kolumnen **Klart när** är det test eller den kontroll som avgör att punkten �
 | H32 | (#1508) F005: ånger i Mina sidor kräver ägarkonto, sparar vem som gjorde det och tål dubbla tryck. Knappen döljs för andra konton | G | – | Test per kontoroll och för dubbla tryck |
 | H33 | F006: åtgärder för handläggare och kundtjänst kräver rätten plus skrivbart medlemskap, inte adminmedlemskap | G | H200 | Test per roll för Control Tower, webbansökan, konsoliderad faktura och dubbletter |
 | H34 | F007: partnervägarna får rätt kostnad, och varje anrop räknas en gång | G | #1471 inne | Test: 120 anrop per minut ger inte 429 efter 12 |
-| H35 | F008–F010: inga databas- eller leverantörstexter i svar och meddelanden | G | – | Test: fel id ger svensk text |
+| H35 | (#1509) F008–F010: inga databas- eller leverantörstexter i svar och meddelanden | G | – | Test: fel id ger svensk text |
 | H36 | F011–F014: utred personnummer, fullmaktsrätten, kompletteringen och öppning av låst period | G | – | Utrett. Rättat med test om fel |
 | H37 | F020–F021: länkkontrollen nekar okända sökvägar och tål `#` och `?`. Sidregistret blir enda källan | G | #1503, #1507 | Rollkontraktets avvikelserader för länkar är borttagna och testerna gröna |
 | H38 | F022: kundregistreringen använder sin sidnyckel, och menyn och sidan kräver samma rätt | G | #1507 | Rollkontraktet utan avvikelse för sidan |

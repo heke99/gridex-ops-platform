@@ -143,3 +143,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - #1508 (F005/H32, ånger bara för ägarkonto, aktör sparas, upprepat tryck ger samma kvitto) på #1503.
 - Granskarna A och B granskar nu #1506, #1507 och API #1468.
 - Nästa: granskning av #1508; H37 länkkontrollen (på #1507); H35 råa feltexter.
+- #1509 (H35, F008–F010): `lib/http/userMessage.ts` och svenska fel i admin-API, providerstatus, Control Tower och villkorsändring. `ediel-db01-current-write-api-observation` kräver historisk commit som saknas i grund kloning (miljö, inte vår).
