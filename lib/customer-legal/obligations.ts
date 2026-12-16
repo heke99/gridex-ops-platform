@@ -3,6 +3,7 @@
 // (ÅÅÅÅ-MM-DD). Registreringen av utskick, samtycken, socialnämndsmeddelanden
 // och dödsbo/konkursbo sker per bolag via gridex_record_customer_legal_event_v1
 // (lib/customer-legal/records.ts) med revisionslogg och gallring.
+import { instant } from '@/lib/ediel/rules/tid'
 import { addMonthsIso } from '@/lib/customer-contracts/commitment'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 
@@ -99,6 +100,7 @@ export function dynamicPriceConsentGap(contractType: string | null | undefined, 
 // ---------------------------------------------------------------------------
 export type InvoiceInformationInput = {
   dynamicPrice: boolean
+  intervalPeriod?: { start: string; end: string; minutes: 15 | 60 }
   intervalCosts: ReadonlyArray<{ start: string; kwh: number; costOre: number }>
   consumptionKwh: number
   sameMonthLastYearKwh: number | null
@@ -113,9 +115,35 @@ export type InvoiceInformation = {
   missing: string[]
 }
 
+// A17. A complete series needs an independent, end-exclusive billing period.
+function completeIntervalCosts({ intervalPeriod: period, intervalCosts: rows }: InvoiceInformationInput): boolean {
+  if (!period || ![15, 60].includes(period.minutes) || !Array.isArray(rows) || !rows.length) return false
+  const step = period.minutes * 60_000
+  function boundary(value: string) {
+    // instant() truncates microseconds. Reject any nonzero fraction before parsing.
+    if (typeof value !== 'string' || /[.]0*[1-9]/.test(value)) return null
+    try {
+      const ms = instant(value).epochMs
+      return ms % step === 0 ? ms : null
+    } catch { return null }
+  }
+  const start = boundary(period.start)
+  const end = boundary(period.end)
+  if (start === null || end === null || end - start !== rows.length * step) return false
+  const seen = new Set<number>()
+  for (const row of rows) {
+    if (!Number.isFinite(row?.kwh) || !Number.isFinite(row?.costOre)) return false
+    const ms = boundary(row.start)
+    if (ms === null || ms < start || ms >= end || seen.has(ms)) return false
+    seen.add(ms)
+  }
+  return true
+}
+
 export function invoiceInformation(input: InvoiceInformationInput): InvoiceInformation {
   const missing: string[] = []
-  if (input.dynamicPrice && input.intervalCosts.length === 0) missing.push('kostnad_per_intervall')
+  const intervalCosts = completeIntervalCosts(input)
+  if (input.dynamicPrice && !intervalCosts) missing.push('kostnad_per_intervall')
   const yearComparison = input.sameMonthLastYearKwh === null ? null : {
     lastYearKwh: input.sameMonthLastYearKwh,
     changePercent: input.sameMonthLastYearKwh > 0 ? Math.round(((input.consumptionKwh - input.sameMonthLastYearKwh) / input.sameMonthLastYearKwh) * 1000) / 10 : null,
@@ -125,7 +153,7 @@ export function invoiceInformation(input: InvoiceInformationInput): InvoiceInfor
   const mixOk = input.energyMix !== null && Math.abs(mixSum - 100) < 0.5 && input.energyMixYear !== null && input.energyMixYear >= input.invoiceYear - 2
   if (!mixOk) missing.push('energimix')
   const historyYears = [...new Set(input.history.map((row) => row.year))].filter((year) => year >= input.invoiceYear - 3 && year < input.invoiceYear).sort()
-  return { sections: { intervalCosts: input.intervalCosts.length > 0, yearComparison, energyMix: mixOk, historyYears }, missing }
+  return { sections: { intervalCosts, yearComparison, energyMix: mixOk, historyYears }, missing }
 }
 
 // ---------------------------------------------------------------------------

@@ -50,7 +50,7 @@ describe('G2-FAKTURAINFO', () => {
     expect(info.sections.historyYears).toEqual([2024, 2025, 2026])
   })
   it('komplett faktura', () => {
-    expect(invoiceInformation({ dynamicPrice: true, intervalCosts: [{ start: 'x', kwh: 1, costOre: 1 }], consumptionKwh: 1, sameMonthLastYearKwh: null,
+    expect(invoiceInformation({ dynamicPrice: true, intervalPeriod: {start:'2027-01-01T00:00Z', end:'2027-01-01T00:15Z', minutes:15}, intervalCosts: [{ start: '2027-01-01T00:00Z', kwh: 1, costOre: 1 }], consumptionKwh: 1, sameMonthLastYearKwh: null,
       energyMix: [{ source: 'vatten', percent: 60 }, { source: 'vind', percent: 40 }], energyMixYear: 2026, invoiceYear: 2027, history: [] }).missing).toEqual([])
   })
 })
@@ -147,4 +147,48 @@ it('A05 A14 keeps the last day open and checks the receipt even outside EK', () 
   expect(reviewFinalInvoiceReceipt({ ...input, sentOn: null, receipt }).receiptStatus).toBe('investigate')
   expect(reviewFinalInvoiceReceipt({ ...input, scope: { ...scope, invoice: ' ' }, receipt: null }).receiptStatus).toBe('investigate')
   expect(reviewFinalInvoiceReceipt({ ...input, receipt: { ...receipt, receivedOn: '2027-04-31' } }).receiptStatus).toBe('investigate')
+})
+
+it('A17 rejects invalid, duplicated and non-finite interval data while accepting distinct autumn hours', () => {
+  const a = { start: '2027-10-31T02:00:00+02:00', kwh: 1, costOre: -1 }
+  const b = { ...a, start: '2027-10-31T02:00:00+01:00' }
+  const review = (intervalCosts: typeof a[]) => invoiceInformation({ dynamicPrice: true, intervalCosts,
+    intervalPeriod: {start: a.start, end: '2027-10-31T03:00:00+01:00', minutes: 60},
+    consumptionKwh: 2, sameMonthLastYearKwh: null, energyMix: null, energyMixYear: null, invoiceYear: 2027, history: [] })
+  expect(review(new Array<typeof a>(2)).sections.intervalCosts).toBe(false)
+  expect(review([a, b]).sections.intervalCosts).toBe(true)
+  for (const row of [{ ...a, start: '2027-10-31T02:07:00+02:00' }, { ...a, start: 'x' }, { ...a, start: '2027-10-31T00:00:00Z' },
+    { ...b, kwh: NaN }, { ...b, costOre: Infinity }]) {
+    expect(review([a, row]).sections.intervalCosts).toBe(false)
+    expect(review([a, row]).missing).toContain('kostnad_per_intervall')
+  }
+})
+
+it.each([
+  ['2027-03-28T00:00:00+01:00', '2027-03-29T00:00:00+02:00', 23],
+  ['2027-10-31T00:00:00+02:00', '2027-11-01T00:00:00+01:00', 25],
+] as const)('A17 covers the complete Swedish delivery day starting %s', (start, end, hours) => {
+  for (const minutes of [15, 60] as const) {
+    const rows = Array.from({length: hours * 60 / minutes}, (_, i) => ({
+      start: new Date(Date.parse(start) + i * minutes * 60000).toISOString(), kwh: 1, costOre: -1,
+    }))
+    const check = (intervalCosts: typeof rows) => invoiceInformation({
+      dynamicPrice: true, intervalCosts, intervalPeriod: {start, end, minutes},
+      consumptionKwh: rows.length, sameMonthLastYearKwh: null, energyMix: null, energyMixYear: null, invoiceYear: 2027, history: [],
+    }).sections.intervalCosts
+    expect(check([...rows].reverse())).toBe(true)
+    expect(check(rows.slice(1))).toBe(false)
+    for (const invalid of [end, rows[1].start, rows[0].start.replace('.000Z', '.000001Z'), '2027-10-31T02:00:00']) {
+      expect(check([{...rows[0], start: invalid}, ...rows.slice(1)])).toBe(false)
+    }
+  }
+})
+
+it('A17 does not infer a delivery period from the available rows', () => {
+  const info = invoiceInformation({ dynamicPrice: true,
+    intervalCosts: [{start:'2027-01-01T00:00Z', kwh:1, costOre:1}],
+    consumptionKwh: 1, sameMonthLastYearKwh: null, energyMix: null, energyMixYear: null, invoiceYear: 2027, history: [],
+  })
+  expect(info.sections.intervalCosts).toBe(false)
+  expect(info.missing).toContain('kostnad_per_intervall')
 })
