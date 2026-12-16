@@ -185,3 +185,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 19:06Z: #1509 inlagd → 1f31ec6f9. #1513 clean-migration-replay rött (REPLAY exit=1; ren CSS-ändring, samma jobb grönt på #1509/#1468/#1502/#1507) → EN omkörning när körningen är klar. #1503 native-omkörning väntar också på att körningen blir klar.
 - 19:33Z: omkörning av #1513 clean-migration-replay begärd (run 49851491106). #1468/#1502/#1513 väntar på jobbet 'receipt' som legat i kö sedan 18:31 (brist på körare). #1503-körningen fortfarande köad.
 - 20:05Z: #1468 grön+clean men INTE inlagd: partnernyckel-runbooken (steg 1 torrkörning, steg 2) måste köras i varje miljö FÖRE driftsättning, annars förlorar partner läsåtkomst. Väntar på ägarens besked. #1502 1 kvar, #1513 omkörning köad, #1503-körning köad.
+- 20:36Z: #1502 inlagd (head = fd37d0597 + merge av inlagda -1). #1503 bytt bas till main; native-körning fortfarande köad.
