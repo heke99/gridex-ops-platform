@@ -2,7 +2,15 @@
 
 Datum 2026-12-16. Bara plan. **Inget rättas förrän ägaren säger start.**
 
-Ägarens uppdrag (2026-12-16): *"du ska skapa en plan här och du ska äga alla punkter senare och rätta alla fel."*
+Ägarens uppdrag (2026-12-16):
+- *"du ska skapa en plan här och du ska äga alla punkter senare och rätta alla fel."*
+- *"du ska få ta över api och jobben den skulle göra. dessutom ska du under tiden du rättar kolla efter andra fel i ui och api men kolla på att rensa det som inte behövs och säkerställa allt fungerar korrekt enligt roller."*
+
+Planen har därför fyra delar utöver de kända felen:
+- **Del L:** att ta över API-agentens jobb;
+- **Del M:** att leta efter nya fel medan jag rättar;
+- **Del N:** att rensa bort det som inte behövs;
+- **Del O:** att bevisa att allt fungerar enligt rollerna.
 
 Det här dokumentet är den enda listan över allt som ska göras: gränssnitt, roller, texter, API och struktur. Den här sessionen (gren `claude/happy-albattani-uq13mu`) äger varje punkt och rättar den. Övriga dokument i mappen är underlag:
 
@@ -27,9 +35,16 @@ Varje punkt i avsnitt 4. För varje punkt gäller:
 - jag rättar och kör kontrollerna;
 - jag lägger fram en liten PR och följer den tills den är inne.
 
-Det gäller också API-agentens punkter. Ägarskapet tar jag över på två sätt:
-- **Punkter som inte är påbörjade** (API 5–38): API-agenten lämnar över dem till mig. Jag har bett om det, se avsnitt 6.
-- **API-agentens fyra färdiga PR (#1468–#1471)** behåller sina filer tills de är inne. Därefter går filerna och eventuella granskningsrättningar över till mig.
+Det gäller också hela API-delen och API-agentens jobb:
+- **API-punkterna 5–38** är mina sedan 2026-12-16, bekräftat av ägaren direkt till API-agenten.
+- **Uppföljningen av API-agentens fyra PR (#1468–#1471)** tar jag också över:
+  - omkörningar;
+  - granskare;
+  - uppdatering från huvudgrenen;
+  - merge i rätt ordning;
+  - körboken för partnernycklar.
+
+  Överlämningen sker vid en bestämd punkt (H160), så att en part i taget skriver på deras grenar. Tills dess sköter API-agenten den.
 
 ### 1.2 Det jag inte får göra själv – och vem som gör det
 
@@ -41,7 +56,6 @@ Projektets regler kräver att vissa saker görs av en viss part. Där äger jag 
 | Ändringar i elmarknadens röda zon (`plan-ui-och-api.md` 3.1) | Codex-agenten R44.3 | Beskriver felet och ber om ändringen i #840, eller ber om en avgränsad överlämning av exakt fil |
 | Ny utgåva av gränssnittsbeskrivningarna (API 20–22) | Utgåveansvarig | Förbereder underlaget |
 | Köra engångsrättningen för partnernycklar (API 4) i test, förproduktion och produktion | Databasägaren | Kontrollerar efteråt att det fungerar |
-| Säga åt API-agenten att köra om sina kontroller | Ägaren, direkt till API-agenten | – |
 | Stänga de fem gamla Codex-utkasten (beslut 6) | Ägaren, eller jag om ägaren ber om det | – |
 | Lägga in i huvudgrenen | Leveransägaren, efter två oberoende granskare | Jag mergar aldrig min egen PR |
 
@@ -280,6 +294,99 @@ Varje punkt innehåller:
 | H155 | B9: flytta bevisarkivet (447 MB) | Kräver samråd med dem som äger kontrollerna |
 | H156 | B3: 16 roller blir 8 | Sist, när allt annat fungerar |
 
+### Del L – Ta över API-agentens jobb (våg 0)
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H160 | Överlämning av uppföljningen av #1468–#1471. API-agenten redovisar läget: körningar, röda jobb, granskare och vad som återstår. Därefter är jag ensam skrivare på deras fyra grenar | – | API-agentens svar | Skriftlig överlämning med exakta huvuden (commit) per PR |
+| H161 | Följ omkörningarna 49402223972, 49402257341 och 49402608284. Röda jobb utreds. Ingen blind omkörning | – | H160 | Alla obligatoriska kontroller gröna på varje PR-huvud |
+| H162 | Uppdatera grenarna från huvudgrenen, en i taget i ordningen #1468 → #1469 → #1470 → #1471 | – | H161 | Inga konflikter, gröna kontroller |
+| H163 | Två oberoende granskare per PR. Rätta det de hittar med test först | G | H162 | Två godkännanden per PR |
+| H164 | Efter #1468: databasägaren kör körboken (H10). Jag kontrollerar partnerläsningen i varje miljö | – | #1468 inne | Kontrollerat i alla miljöer |
+| H165 | Läs hela API-agentens underlag (`README.md` och `ATGARDSLISTA.md` på `claude/adoring-goldberg-t8f65q`) och för in allt som saknas här. Därefter är huvudplanen enda källan | – | – | Inget i underlaget saknas i huvudplanen |
+
+### Del M – Leta efter nya fel medan jag rättar (löpande)
+
+**Arbetssätt vid varje steg:** när jag rättar något går jag igenom hela området runt det med samma kontrollista. Varje nytt fel förs in i `fynd-register.md`, med:
+- id;
+- allvar;
+- belägg (fil och rad);
+- vilken roll och vilket bolag det gäller.
+
+Felet kontrolleras innan det räknas som bekräftat. Säkerhetsfel och fel där ett bolag ser ett annat bolags uppgifter går före allt annat. Övriga fel får en plats i ordningen. Ett litet fel i samma fil rättas i samma PR, annars i en egen.
+
+**Kontrollista för varje sida, åtgärd och koppling:**
+1. Inloggning och rätt roll krävs.
+2. Allt begränsas till rätt bolag, och rätt kund för Mina sidor.
+3. Det som skickas in kontrolleras.
+4. Felmeddelandena är vanlig svenska, utan databastext eller koder.
+5. Knappar och länkar visas bara för den som får använda dem.
+6. Texterna är vanlig svenska utan tekniska ord.
+7. Det fungerar på mobil (390 bildpunkter) och med skärmläsare.
+8. Tomma lägen och fel-lägen säger vad man ska göra.
+9. Det som inte används noteras för del N.
+
+**Planerade genomgångar** (en del i taget, före rättningarna i samma område):
+
+| Id | Område | Omfattning |
+|---|---|---|
+| H170 | Kopplingarna (`app/api/v1/**`) | 144 vägar. Rättighet, modul, bolagsgräns, kontroll av indata, skydd mot dubbla anrop, felkoder och att beskrivningen stämmer |
+| H171 | Interna, admin-, plattforms- och webhookvägar, och schemalagda jobb utanför elmarknaden | Cirka 60 vägar. Nyckelkontroll, bred databasnyckel bara där det är granskat, bolagsgräns |
+| H172 | Personalens sidor | 188 sidor. Sidans krav mot sidregistret, meny, länkar, knappar, texter och felvisning |
+| H173 | Personalens åtgärder (server actions) | Alla. Var och en ska ha kontroll av roll och bolag, kontrollerad indata och svenskt fel |
+| H174 | Mina sidor och publika sidor | 12 + 21 sidor. Kundens identitet, bolagets gräns och texter |
+| H175 | Bakgrundsjobb och utgående webhooks | Bolagsgräns. Hemligheter bara kontrollerade som "finns/saknas" |
+| H176 | Elmarknadens vägar och sidor | **Bara läsning.** Fel rapporteras till Codex-agenten i #840 och rättas inte av mig |
+
+### Del N – Rensa det som inte behövs
+
+**Regler för att ta bort något.** Allt måste vara bevisat oanvänt först:
+1. **Kod:** ingen import och ingen hänvisning i skript, arbetsflöden, tester eller elmarknadens bevisfiler.
+2. **Sidor och vägar:**
+   - inte i menyn och inga länkar dit;
+   - ingen användning i loggarna de senaste 90 dagarna, i alla miljöer;
+   - gamla adresser leder vidare under en övergångstid.
+3. **Databas:**
+   - inga beroenden, kontrollerat i alla miljöer;
+   - datan sparas undan först;
+   - borttagningen görs med en ny framåtändring i databaskön.
+4. **Aldrig i röd zon.** Filer som elmarknadens bevis pekar på tas inte bort utan Codex-agenten.
+5. **En grupp per PR.** Testerna visar att allt som ska finnas kvar fungerar.
+
+**Kandidater** (inventeringen H180 görs tidigt och tar bara läsning, borttagningen görs i våg 3):
+
+| Id | Vad | Klart när |
+|---|---|---|
+| H180 | Inventera oanvänd kod: filer, funktioner och beroenden. Med typkontrollen och ett analysverktyg som körs tillfälligt och inte läggs in i projektet. Resultatet går till registret | Listan finns, och varje rad är kontrollerad |
+| H181 | 66 av 159 fasta personalsidor saknas i menyn. Var och en klassas som flik, länkmål eller död. Döda tas bort och leder vidare | Varje sida klassad. Kontrollen H94 skyddar |
+| H182 | Tre menyval som ingen roll kan se (larm vid överföring och två certifikatsidor) | Borttagna, eller givna till rätt roll |
+| H183 | Två tomma vidarekopplingssidor under fakturering | Borttagna med vidarekoppling |
+| H184 | Dubbla sidor och namn. Partnerplattformens tre likadana sidor (H106). Två "Osäkra matchningar", två "Portföljöversikt", två "Driftstatus" | En sida per sak |
+| H185 | Rättigheter som ingen roll har och som inget använder, och rättigheter som används men som ingen roll har | Listan är tom, eller beslutad per rad |
+| H186 | Oanvända beroenden i projektet. Kontrolleras för risk innan något tas bort eller uppdateras | Inga oanvända beroenden |
+| H187 | Kod för borttagna funktioner: notislistan och gamla vägar (H131) | Borttagna efter 2027-03-31 |
+| H188 | Tester som bara läser koden som text där ett beteendetest redan finns (H116) | Ersatta eller borttagna |
+| H189 | Gamla filer i entrén (H108), filer delade i "del 1–4" (H110) och oanvända databasdelar (H123) | Se respektive punkt |
+
+### Del O – Bevisa att allt fungerar enligt rollerna
+
+Målet är att varje roll kan göra sitt jobb och inget annat, och att ett bolag aldrig ser ett annat bolags uppgifter. Det ska bevisas med tester, inte med genomläsning.
+
+| Id | Vad | Beror på | Klart när |
+|---|---|---|---|
+| H200 | **Rollkontrakt:** en tabell över vad varje roll (16) får göra, sida för sida, åtgärd för åtgärd och modul för modul. Den bygger på besluten B1–B20 och 1–10. Den börjar som facit i testerna och flyttas sedan in i sidregistret (H91). `rollmatris.md` skapas ur den | – | Tabellen finns och täcker alla sidor, åtgärder och moduler |
+| H201 | Test: varje sida släpper in och nekar exakt enligt kontraktet, för varje roll | H200 | Grönt för alla roller och alla sidor |
+| H202 | Test: varje personalåtgärd kräver det kontraktet säger, och en åtgärd utan kontroll får testet att fallera | H200 | Grönt. Inga åtgärder utan kontroll |
+| H203 | Test: menyn och länkarna visar bara det rollen får öppna | H200 | Grönt för alla roller |
+| H204 | Test: rollerna i databasen är desamma som i appen, för alla roller | H200 | Grönt i en riktig databas i minnet |
+| H205 | Test: ett annat bolag nekas, för varje ny eller ändrad rättighet, tabell och vy | – | Grönt |
+| H206 | Test: varje koppling kräver rätt rättighet och modul, och en avstängd modul ger "modulen är avstängd" | H80 | Grönt för alla vägar |
+| H207 | **I webbläsaren, roll för roll**, i en lokal testmiljö med testanvändare per roll och syntetiska data, aldrig produktion. Resorna:<br>– registrera kund och skicka avtal (kundtjänst, sälj);<br>– ändra adress (kundtjänst);<br>– publicera med fyra ögon (pris);<br>– driftköer och bortfall (drift);<br>– fakturor (handläggare, driftchef, bolagsansvarig);<br>– stänga av användare;<br>– revisionsloggen (efterlevnad);<br>– läsroller;<br>– partneransvarig;<br>– teknisk integration nekas;<br>– kunden i Mina sidor.<br>Med skärmbilder och tillgänglighetskontroll i mobil- och datorstorlek | H200 | Alla resor gröna. Resultatet sparat |
+| H208 | **Takt:** H201–H206 körs i varje PR. H207 körs efter varje våg | – | Inlagt i kontrollerna |
+| H209 | **Slutkontroll:** alla tester och alla resor en sista gång, granskad av två oberoende granskare, med en rapport | Allt annat klart | Rapporten finns och allt är grönt |
+
+**Viktigt:** H200–H205 byggs **före** rollernas ändringar i våg 2. Varje rolländring uppdaterar kontraktet och testerna i samma PR, så att det alltid syns vad som ändrades.
+
 ---
 
 ## 5. Ordning
@@ -287,11 +394,15 @@ Varje punkt innehåller:
 Vågorna i `plan-ui-och-api.md` avsnitt 6 gäller. Med id från listan ovan:
 
 1. **Våg 0:**
+   - överlämning och uppföljning av API-agentens PR: H160–H165;
    - H90, H11, H09 och H10 startas;
    - H01–H06 läggs in;
    - H07 när DB176 är inne.
 2. **Våg 1:**
-   - säkerheten först: H20, H26, H27, H28, H30, H22–H25;
+   - rollkontraktet och testerna först: H200–H206, som facit innan något ändras;
+   - genomgångarna H170 och H173 (kopplingar och åtgärder), eftersom de kan ge nya säkerhetsfel;
+   - inventeringen H180 (bara läsning);
+   - säkerheten: H20, H26, H27, H28, H30, H22–H25, plus nya säkerhetsfel ur registret;
    - sedan det som säger fel: H40–H58;
    - texter H60–H70, en fil i taget;
    - API-moduler och utvecklarsidan H80–H86.
@@ -309,18 +420,35 @@ Vågorna i `plan-ui-och-api.md` avsnitt 6 gäller. Med id från listan ovan:
    - kortare vägar H99–H103;
    - samla sidor H104–H107;
    - ordning bakom skärmarna H108–H116;
-   - H120 och H121.
+   - H120 och H121;
+   - rensningen H181–H189;
+   - övriga genomgångar H171, H172, H174 och H175, område för område före rättningarna där.
 5. **Våg 4:** H130–H134 efter 2027-03-31.
 6. **Sist:** H150–H156.
 
 Del J (H140–H143) görs löpande, före de punkter som beror på dem.
+
+Löpande genom alla vågor:
+- del M (nya fel förs in i registret och prioriteras);
+- H207 (webbläsaren, roll för roll) efter varje våg;
+- H209 (slutkontroll) allra sist.
+
+### 5.1 Klart för hela arbetet
+
+Arbetet är klart när:
+1. varje punkt H01–H209 är klar, eller uttryckligen flyttad av ägaren;
+2. varje bekräftat fel i `fynd-register.md` är rättat eller beslutat;
+3. rollkontraktets tester (H201–H206) är gröna i varje PR, och resorna i webbläsaren (H207) är gröna för alla roller;
+4. inget har ändrats i röd zon, och inga gamla databasändringar har skrivits om;
+5. slutkontrollen H209 är godkänd av två oberoende granskare;
+6. minnesfilen och huvudplanen visar slutläget.
 
 ---
 
 ## 6. Samordning
 
 - **API-agenten (svar 2026-12-16):** godtar överlämningen. **Ägaren har bekräftat den direkt till API-agenten, så den gäller fullt ut.** API-agenten har startat omkörning av de röda kontrollerna för #1468–#1470 (körningarna 49402223972, 49402257341 och 49402608284).
-  - #1468–#1471 och deras filer stannar hos API-agenten tills de är inne. Den sköter omkörning när ägaren säger till och följer granskarna.
+  - #1468–#1471 och deras filer stannar hos API-agenten tills uppföljningen lämnas över till mig (H160). Därefter sköter jag omkörningar, granskare och merge. Ägarens uppdrag 2026-12-16: "du ska få ta över api och jobben den skulle göra".
   - API-punkterna 5–38 är mina (H21–H25, H80–H86, H113–H115, H120–H123, H130–H134, H140–H142). API-agenten startar ingen av dem och behåller ingen.
   - När #1471 är inne går dess filer över till mig, inklusive senare granskningsrättningar.
   - Ägarbesluten finns också i `ATGARDSLISTA.md` (commit `9a0996c5` på `claude/adoring-goldberg-t8f65q`).
@@ -338,4 +466,5 @@ Del J (H140–H143) görs löpande, före de punkter som beror på dem.
 1. **Start.**
 2. ~~Säg direkt till API-agenten att den får köra om och att överlämningen gäller~~ – gjort 2026-12-16.
 3. **Stäng de fem gamla Codex-utkasten (H90)**, eller be mig göra det.
-4. **Låt databasägaren köra engångsrättningen (H10)** i alla miljöer när #1468 är inne.
+4. **Låt mig ta över uppföljningen av #1468–#1471 (H160)** när API-agenten har redovisat läget. Det är redan sagt i uppdraget. API-agenten kan vilja ha det bekräftat direkt.
+5. **Låt databasägaren köra engångsrättningen (H10)** i alla miljöer när #1468 är inne.

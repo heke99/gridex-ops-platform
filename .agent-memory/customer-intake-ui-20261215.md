@@ -109,3 +109,9 @@ Nästa åtgärd: ägarens besked om start; vid start först namnbyte av revision
 Nästa åtgärd: ägarens start; API-agentens svar på överlämningen förs in i huvudplan avsnitt 6.
 API-agenten godtog överlämningen 2026-12-16 (gäller när ägaren bekräftar direkt till den); införd i huvudplan avsnitt 6.
 Ägaren bekräftade överlämningen direkt till API-agenten 2026-12-16; API-agenten har startat omkörning av #1468–#1470.
+
+## Del 12 — komplett plan med API-övertagande, felsökning, rensning och rollbevis (2026-12-16)
+
+Ägaren: "du ska få ta över api och jobben den skulle göra … kolla efter andra fel i ui och api … rensa det som inte behövs och säkerställa allt fungerar korrekt enligt roller. gör nu en komplett plan". Huvudplanen utökad: del L (H160–H165, överta uppföljning av #1468–#1471 vid bestämd överlämning), del M (H170–H176 genomgångar + kontrollista, nya fel i `fynd-register.md`), del N (regler för bevisad borttagning, H180–H189), del O (rollkontrakt och tester H200–H209, byggs före rolländringar i våg 2), avsnitt 5.1 klart-kriterier. Nytt `fynd-register.md`. Ingen produktkod ändrad.
+
+Nästa åtgärd: API-agentens redovisning för H160; ägarens start.
