@@ -174,3 +174,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - #1513: granskare C ÄNDRINGAR KRÄVS (7 knappar bg-emerald-600 text-white 3,65:1; 3 i gul zon → rätta i CSS), granskare D GODKÄND (+ iOS-zoom <16px i portalfält, golv vs sm:-varianter). Rättning beställd hos H210-agenten.
 - #1512 rättning a19007c07: rätt per kötyp (automationPermissions.ts), typ läst ur bolagets kö, dubbletter = customers.write+masterdata.read, finance_readonly utesluten, 2833 tester. Omkontroll begärd. Öppet: B14 kräver cases.write i driftprofilerna; B2 ekonomi-alias; billing/import.
 - #1512 @ a19007c07: båda GODKÄND, kvitto postat.
+- 15:50Z: #1501 inlagd → 379525131 (A godkände c118e7b43, B 59238412d; delta efter = 4 etiketter + matrisrad). #1502 bytt bas till main. Övriga: CI pågår (inga röda).
