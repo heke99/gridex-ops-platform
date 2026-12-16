@@ -115,6 +115,20 @@ function utiltsStateResult(message: EdielMessageRow): InboundBusinessStateResult
   }
 
   if (business.kind === 'object_time_series_non_billing') {
+    if (policy.code === 'S07') return {
+      outcome: 'manual_review_required',
+      tenantMessage: 'S07 kräver manuell granskning av bilateral överenskommelse och strukturunderlag.',
+      reviewRequired: true,
+      updated: [],
+      metadata: {
+        canonicalPolicy: policy.profileKey,
+        utiltsBusinessOutcome: business.kind,
+        dataScope: policy.semantics.dataScope,
+        reason: 'AV09',
+        sideEffectsApplied: false,
+        billingConsumptionAllowed: false,
+      },
+    }
     return {
       outcome: 'non_billing_object_series_received',
       tenantMessage: 'Objektets UTILTS-tidsserie är mottagen som non-billing data.',
@@ -173,7 +187,7 @@ export async function applyInboundBusinessStateMachine(
   input: InboundBusinessStateInput,
 ): Promise<InboundBusinessStateResult> {
   if (String(input.message.message_family ?? '').toUpperCase() === 'UTILTS') {
-    if (input.utiltsInternalReviewRequired) return {
+    if (input.utiltsInternalReviewRequired && input.message.message_code !== 'S07') return {
       outcome: 'manual_review_required', reviewRequired: true, updated: [],
       tenantMessage: 'Mätvärden väntar på fullständigt godkänt strukturunderlag för kontrollerad tidpunkt.',
       metadata: { reason: 'structural_information_unavailable', sideEffectsApplied: false },

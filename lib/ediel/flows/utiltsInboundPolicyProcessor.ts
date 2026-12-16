@@ -190,6 +190,8 @@ async function processExplicitNonBillingOutcome(params: {
         persisted.persistenceResults, params.actorUserId, policy, issuerIdentityAuthority)).catch(() => [])
     : []
   const failed = runtime.validation.classification === 'syntax_rejected'
+  const bilateralReview = policy.code === 'S07' && !failed && (runtime.validation.ok || structuralQualification.hasInternalReview)
+  const internalReviewRequired = structuralQualification.hasInternalReview || bilateralReview
   const updated = await updateEdielMessageStatus({
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
@@ -206,6 +208,7 @@ async function processExplicitNonBillingOutcome(params: {
       ...(params.message.validation_report ?? {}),
       utiltsRuntime: {
         validation: runtime.validation,
+        ...(bilateralReview ? { internalReviewRequired: true, manualReviewReason: 'AV09' } : {}),
         ...(s02Review ? { s02Review: compared.length ? { ...s02Review, matchedAgreementIndices: compared } : s02Review } : {}),
         ackPlan,
         createdAckMessageIds: ackIds,
@@ -227,8 +230,10 @@ async function processExplicitNonBillingOutcome(params: {
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'validated',
-    eventStatus: !runtime.validation.ok ? 'warning' : 'success',
-    message: structuralQualification.hasInternalReview
+    eventStatus: !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
+    message: bilateralReview
+      ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
+      : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`
       : `Inbound UTILTS ${policy.code} hanterades som ${outcome.kind} via canonical side-effect policy.`,
     payload: {
@@ -249,7 +254,7 @@ async function processExplicitNonBillingOutcome(params: {
     message: updated,
     matchedDataRequest: null,
     ackIds,
-    internalReviewRequired: structuralQualification.hasInternalReview,
+    internalReviewRequired,
     outboundRequestId: null,
     ingestedMeterValueId: null,
     ingestedMeterValueIds: [],
@@ -270,6 +275,7 @@ export async function processInboundUtiltsMessageByCanonicalPolicy(params: {
   canonicalPolicy?: CanonicalEdielPolicy | null
   canonicalDecision?: CanonicalRuntimeDecision | null
   polledE66RequestScope?: PolledE66RequestScope
+  expectedS07Source?: Pick<EdielMessageRow, 'id' | 'company_id' | 'environment' | 'raw_payload'>
 }): Promise<UtiltsProcessResult> {
   const actorUserId = ensureActorUserId(params.actorUserId)
   const message = await getEdielMessageById(params.edielMessageId)
@@ -277,6 +283,12 @@ export async function processInboundUtiltsMessageByCanonicalPolicy(params: {
   if (message.message_family !== 'UTILTS') throw new Error(`Meddelande ${message.id} är inte UTILTS.`)
 
   if(!message.company_id) throw new Error('UTILTS-meddelandet saknar tenantkoppling.')
+  const expected = params.expectedS07Source
+  if (expected && (message.message_code !== 'S07' || message.direction !== 'inbound' ||
+    message.id !== expected.id || message.company_id !== expected.company_id ||
+    message.environment !== expected.environment || message.raw_payload !== expected.raw_payload)) {
+    throw new Error(`utilts_inbound_policy_context_mismatch:${message.id}`)
+  }
   await assertEdielTenantActor({companyId:message.company_id,actorUserId,permission:'metering.write'})
 
   // Steg 8 (PR-E): a decision resolved here defers its UTILTS runtime; the actual

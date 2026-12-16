@@ -149,6 +149,61 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
   }))
   expect(io.meter).not.toHaveBeenCalled();expect(io.bill).not.toHaveBeenCalled()
 })
+function directS07() {
+  const message = incoming(false, false, '2026-12-10')
+  message.message_code = 'S07'
+  message.application_reference = '23-DDQ-S07-T'
+  message.metering_point_id = 'point-a'
+  message.grid_owner_data_request_id = 'request-a'
+  message.raw_payload = message.raw_payload!.replace('BGM+E66::260', 'BGM+S07:SVK:260')
+    .replace('23-DDQ-E66-', '23-DDQ-S07-')
+  return declaredTestSource(message)
+}
+
+it('AV09 directs an S07 metering call to manual review without matching a permission or claiming a write', async () => {
+  const message = directS07()
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const technical = vi.fn().mockResolvedValue(null)
+  const result = await processInboundUtiltsMessage({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, tryDurableE66TechnicalRejection: technical,
+  })
+  expect(result).toMatchObject({
+    internalReviewRequired: true, matchedDataRequest: null, outboundRequestId: null,
+    ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null,
+  })
+  expect(io.update.mock.calls.at(-1)?.[0].validationReport).toMatchObject({
+    utiltsRuntime: {
+      internalReviewRequired: true, manualReviewReason: 'AV09',
+    },
+    utiltsSideEffectPolicy: { meteringValueIngestAllowed: false, billingConsumptionAllowed: false },
+  })
+  expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({
+    eventStatus: 'warning', message: expect.stringContaining('bilateral'),
+    payload: { meteringValuesCreated: false, billingUnderlayCreated: false },
+  })
+  expect(io.event.mock.calls.some(([event]) => event.message.includes('mätvärden sparades'))).toBe(false)
+  expect(io.ack.mock.calls.map(([call]) => call.ackFamily)).toEqual(['CONTRL', 'APERAK'])
+  expect(io.from.mock.calls.some(([table]) => ['metering_permission_sites', 'metering_permissions'].includes(table))).toBe(false)
+  expect(technical).not.toHaveBeenCalled()
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+  expect(io.findOutbound).not.toHaveBeenCalled()
+  expect(io.complete).not.toHaveBeenCalled()
+})
+
+it.each(['company_id', 'environment', 'message_code'] as const)(
+  'AV09 refuses a changed %s on the canonical S07 read', async field => {
+    const message = directS07()
+    io.get.mockResolvedValueOnce(message).mockResolvedValue({
+      ...message, [field]: field === 'environment' ? 'production' : field === 'message_code' ? 'E66' : 'other',
+    })
+    await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }))
+      .rejects.toThrow('utilts_inbound_policy_context_mismatch')
+    for (const effect of [io.update, io.ack, io.event, io.meter, io.bill, io.complete]) expect(effect).not.toHaveBeenCalled()
+  },
+)
+
 it('holds an S07 without BGM code-list qualifier SVK before business persistence', async () => {
   const message = observationHandoffMessage('2026-09-30')
   message.message_code = 'S07'; message.application_reference = '23-DDQ-S07-S'

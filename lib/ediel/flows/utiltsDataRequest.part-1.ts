@@ -165,12 +165,40 @@ export function readSeriesTimestamp(item: Record<string, unknown>, fallback: Rec
   )
 }
 
+// AV09 / AV11. A projected code or scalar fallback cannot turn a
+// bilateral series or forecast into a metering reading.
+function physicalMessageCode(message: EdielMessageRow) {
+  if (message.raw_payload == null) return undefined
+  try {
+    const { segments, una } = tokenizeEdifact(message.raw_payload)
+    const headers = segments.filter(segment => segment.tag === 'BGM')
+    return headers.length === 1 ? segmentComposite(headers[0], 1, una)[0]?.trim().toUpperCase() || null : null
+  } catch { return null }
+}
+
+function canProjectReadings(message: EdielMessageRow, projectedCode: unknown) {
+  if (!shouldIngestMeteringValue(message)) return false
+  const code = message.message_code?.toUpperCase()
+  if (projectedCode != null && stringOrNull(projectedCode)?.toUpperCase() !== code) return false
+  const physical = physicalMessageCode(message)
+  return physical === undefined || physical === code
+}
+
+function manualS07(message: EdielMessageRow, projectedCode?: unknown) {
+  return [message.message_code, projectedCode].some(code => stringOrNull(code)?.toUpperCase() === 'S07')
+    || physicalMessageCode(message) === 'S07'
+}
+
 export function itemToUtiltsSeriesItem(params: {
   item: unknown
   index: number
   fallback: Record<string, unknown>
   message: EdielMessageRow
 }): UtiltsMeteringSeriesItem | null {
+  return canProjectReadings(params.message, params.fallback.messageCode) ? projectSeriesItem(params) : null
+}
+
+function projectSeriesItem(params: Parameters<typeof itemToUtiltsSeriesItem>[0]): UtiltsMeteringSeriesItem | null {
   if (!params.item || typeof params.item !== 'object' || Array.isArray(params.item)) return null
   const rawItem = params.item as Record<string, unknown>
   const quantity = readSeriesQuantity(rawItem)
@@ -314,6 +342,7 @@ function eligibleUtiltsTransactionIds(payload: Record<string, unknown>): Set<str
  * extractUtiltsMeteringSeries entry point below.
  */
 export function flattenUtiltsTransactionSeries(payload: Record<string, unknown>, message: EdielMessageRow): UtiltsMeteringSeriesItem[] {
+  if (!canProjectReadings(message, payload.messageCode)) return []
   return flattenTransactionSeries(payload, message, null)
 }
 
@@ -377,6 +406,11 @@ export function extractUtiltsMeteringSeries(
   normalizedPayload: Record<string, unknown>,
   message: EdielMessageRow
 ): UtiltsMeteringSeriesItem[] {
+  if (!canProjectReadings(message, normalizedPayload.messageCode)) return []
+  return projectMeteringSeries(normalizedPayload, message)
+}
+
+function projectMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow): UtiltsMeteringSeriesItem[] {
   const transactionSeries = flattenTransactionSeries(
     normalizedPayload,
     message,
@@ -388,7 +422,7 @@ export function extractUtiltsMeteringSeries(
 
   const candidates = extractSeriesCandidates(normalizedPayload)
   const series = candidates
-    .map((item, index) => itemToUtiltsSeriesItem({ item, index, fallback: normalizedPayload, message }))
+    .map((item, index) => projectSeriesItem({ item, index, fallback: normalizedPayload, message }))
     .filter((item): item is UtiltsMeteringSeriesItem => Boolean(item))
     .sort((a, b) => a.sourceOrder - b.sourceOrder)
 
@@ -416,7 +450,8 @@ export function extractUtiltsMeteringSeries(
 }
 
 export function totalQuantityFromMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow): number | null {
-  const series = extractUtiltsMeteringSeries(normalizedPayload, message)
+  if (!canProjectReadings(message, normalizedPayload.messageCode)) return null
+  const series = projectMeteringSeries(normalizedPayload, message)
   if (series.length === 0) return hasUtiltsTransactionDecisionContract(normalizedPayload)
     ? null
     : numberOrNull(normalizedPayload.quantity)
@@ -1065,6 +1100,9 @@ export async function readInboundUtiltsCanonicalLinks(params: {
 }): Promise<InboundUtiltsCanonicalLinks> {
   const {message} = params
   const provisionalRuntime = params.projection ? utiltsMatchingFacts(params.projection) : undefined
+  if (manualS07(message, provisionalRuntime?.facts.messageCode)) {
+    return { meteringPointId: null, siteAndCustomer: null, matchedDataRequest: null, requestReview: null, sentRequestPeriod: null }
+  }
   const isE66 = provisionalRuntime?.facts.messageCode==='E66' && Boolean(message.company_id)
   const physicalMatches = params.transactionMatches?.filter(match => match.externalMeteringPointId) ?? []
   const physicalPoints = new Set(physicalMatches.map(match => match.meteringPointId))
@@ -1114,6 +1152,7 @@ export async function persistUtiltsSourceLink(params: {
   message: EdielMessageRow
   links: InboundUtiltsCanonicalLinks
 }) {
+  if (manualS07(params.message)) return
   const {siteAndCustomer, matchedDataRequest, meteringPointId} = params.links
   await linkEdielMessage({
     actorUserId: params.actorUserId,
@@ -1138,6 +1177,6 @@ export async function linkInboundUtiltsMessageCanonically(params: {
     actorUserId: params.actorUserId, message: params.message, transactionMatches: params.transactionMatches,
     projection: params.projection,
   })
-  if (params.persistSourceLink !== false) await persistUtiltsSourceLink({actorUserId: params.actorUserId, message: params.message, links})
+  if (params.persistSourceLink !== false && !manualS07(params.message, params.projection?.facts.messageCode)) await persistUtiltsSourceLink({actorUserId: params.actorUserId, message: params.message, links})
   return links
 }
