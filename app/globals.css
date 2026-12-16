@@ -59,7 +59,13 @@ body {
    the skip-link target <main>) are left without a ring. */
 :where(:focus-visible:not([tabindex="-1"])) {
   outline: 2px solid var(--gridex-brand);
-  outline-offset: 2px;
+}
+
+/* Default ring offset; layered so a page's outline-offset-* utility wins. */
+@layer base {
+  :focus-visible {
+    outline-offset: 2px;
+  }
 }
 
 ::selection {
@@ -167,22 +173,70 @@ body {
   }
 }
 
-/* Readable secondary text (WCAG 1.4.3). text-slate-400 is 2.6:1 on white;
-   on light admin surfaces it is raised to slate-500 (4.8:1). Kept in the
-   utilities layer at class specificity so hover/disabled variants on the
-   same element still apply, and skipped inside dark surfaces where
-   slate-400 is already readable. Other shades are left as the page set them. */
+/* Contrast floors for the admin area (WCAG 1.4.3 text, 1.4.11 controls).
+   They sit in the utilities layer after Tailwind's own utilities with
+   class-level specificity (0,1,0): they beat the plain colour class but
+   lose to state variants such as hover: and disabled: (0,2,0). Elements
+   with a responsive text colour (sm:/md:/lg:/xl:text-*) are skipped so
+   the page's breakpoint colour still applies. Text floors only darken, so
+   they are skipped on and inside dark surfaces (-800 and darker). */
 @layer utilities {
-  .admin-saas-content :where(.text-slate-400):not(:where([class*="bg-slate-7"], [class*="bg-slate-8"], [class*="bg-slate-9"], [class*="bg-gray-9"], [class*="bg-black"], [class*="bg-emerald-7"], [class*="bg-emerald-8"], [class*="bg-emerald-9"]), :where([class*="bg-slate-7"], [class*="bg-slate-8"], [class*="bg-slate-9"], [class*="bg-gray-9"], [class*="bg-black"], [class*="bg-emerald-7"], [class*="bg-emerald-8"], [class*="bg-emerald-9"]) *) {
+  /* text-slate-400 is 2.6:1 on white; slate-500 gives 4.8:1. */
+  .admin-saas-content :where(.text-slate-400:not([class*="sm:text-"], [class*="md:text-"], [class*="lg:text-"], [class*="xl:text-"])):not(:where(
+    [class*="bg-slate-8"], [class*="bg-gray-8"], [class*="bg-zinc-8"], [class*="bg-neutral-8"],
+    [class*="bg-stone-8"], [class*="bg-red-8"], [class*="bg-orange-8"], [class*="bg-amber-8"],
+    [class*="bg-yellow-8"], [class*="bg-lime-8"], [class*="bg-green-8"], [class*="bg-emerald-8"],
+    [class*="bg-teal-8"], [class*="bg-cyan-8"], [class*="bg-sky-8"], [class*="bg-blue-8"],
+    [class*="bg-indigo-8"], [class*="bg-violet-8"], [class*="bg-purple-8"], [class*="bg-fuchsia-8"],
+    [class*="bg-pink-8"], [class*="bg-rose-8"], [class*="bg-slate-9"], [class*="bg-gray-9"],
+    [class*="bg-zinc-9"], [class*="bg-neutral-9"], [class*="bg-stone-9"], [class*="bg-red-9"],
+    [class*="bg-orange-9"], [class*="bg-amber-9"], [class*="bg-yellow-9"], [class*="bg-lime-9"],
+    [class*="bg-green-9"], [class*="bg-emerald-9"], [class*="bg-teal-9"], [class*="bg-cyan-9"],
+    [class*="bg-sky-9"], [class*="bg-blue-9"], [class*="bg-indigo-9"], [class*="bg-violet-9"],
+    [class*="bg-purple-9"], [class*="bg-fuchsia-9"], [class*="bg-pink-9"], [class*="bg-rose-9"],
+    [class*="bg-black"], [class*="bg-slate-7"], [class*="bg-emerald-7"]
+  ), :where(
+    [class*="bg-slate-8"], [class*="bg-gray-8"], [class*="bg-zinc-8"], [class*="bg-neutral-8"],
+    [class*="bg-stone-8"], [class*="bg-red-8"], [class*="bg-orange-8"], [class*="bg-amber-8"],
+    [class*="bg-yellow-8"], [class*="bg-lime-8"], [class*="bg-green-8"], [class*="bg-emerald-8"],
+    [class*="bg-teal-8"], [class*="bg-cyan-8"], [class*="bg-sky-8"], [class*="bg-blue-8"],
+    [class*="bg-indigo-8"], [class*="bg-violet-8"], [class*="bg-purple-8"], [class*="bg-fuchsia-8"],
+    [class*="bg-pink-8"], [class*="bg-rose-8"], [class*="bg-slate-9"], [class*="bg-gray-9"],
+    [class*="bg-zinc-9"], [class*="bg-neutral-9"], [class*="bg-stone-9"], [class*="bg-red-9"],
+    [class*="bg-orange-9"], [class*="bg-amber-9"], [class*="bg-yellow-9"], [class*="bg-lime-9"],
+    [class*="bg-green-9"], [class*="bg-emerald-9"], [class*="bg-teal-9"], [class*="bg-cyan-9"],
+    [class*="bg-sky-9"], [class*="bg-blue-9"], [class*="bg-indigo-9"], [class*="bg-violet-9"],
+    [class*="bg-purple-9"], [class*="bg-fuchsia-9"], [class*="bg-pink-9"], [class*="bg-rose-9"],
+    [class*="bg-black"], [class*="bg-slate-7"], [class*="bg-emerald-7"]
+  ) *) {
     color: var(--color-slate-500);
   }
 
-  /* text-slate-500 is 4.8:1 on white but drops below 4.5:1 on the -100
-     tints (for example a bg-slate-100 table head). On such a surface, or
-     its direct child, it is raised to slate-600 (6.2:1 or better). */
-  .admin-saas-content :where(.bg-slate-100, .bg-slate-200, .bg-emerald-100, .bg-amber-100, .bg-red-100):where(.text-slate-500),
-  .admin-saas-content :where(.bg-slate-100, .bg-slate-200, .bg-emerald-100, .bg-amber-100, .bg-red-100) > :where(.text-slate-500) {
+  /* slate-400/500 fall below 4.5:1 on the -100 tints (for example a
+     bg-slate-100 table head); slate-600 gives 6.2:1 or better there. */
+  .admin-saas-content :where(.bg-slate-100, .bg-slate-200, .bg-emerald-100, .bg-amber-100, .bg-red-100):where(.text-slate-400, .text-slate-500):where(:not([class*="sm:text-"], [class*="md:text-"], [class*="lg:text-"], [class*="xl:text-"])),
+  .admin-saas-content :where(.bg-slate-100, .bg-slate-200, .bg-emerald-100, .bg-amber-100, .bg-red-100) :where(.text-slate-400, .text-slate-500):where(:not([class*="sm:text-"], [class*="md:text-"], [class*="lg:text-"], [class*="xl:text-"])) {
     color: var(--color-slate-600);
+  }
+
+  /* White text on emerald/amber -500/-600 is 2.2-3.7:1; the -700 shade gives
+     5.4:1 (emerald) and 5.1:1 (amber). Hover and disabled variants still win. */
+  .admin-saas-content :where(.bg-emerald-500, .bg-emerald-600):where(.text-white) {
+    background-color: var(--color-emerald-700);
+  }
+  .admin-saas-content :where(.bg-amber-500, .bg-amber-600):where(.text-white) {
+    background-color: var(--color-amber-700);
+  }
+
+  /* iOS Safari zooms the page when a field under 16px gets focus. On small
+     or touch screens text-like fields are at least 16px unless the page
+     already set a larger size. Specificity (0,1,1) beats text-xs/text-sm. */
+  @media (max-width: 40rem), (pointer: coarse) {
+    input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [type="submit"], [type="button"], [type="reset"], [type="image"]):not([class*="text-base"], [class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"]),
+    select:not([class*="text-base"], [class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"]),
+    textarea:not([class*="text-base"], [class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"]) {
+      font-size: 1rem;
+    }
   }
 }
 

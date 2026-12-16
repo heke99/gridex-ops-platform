@@ -7,7 +7,7 @@ const [repo, out, cssOverride] = process.argv.slice(2);
 const root = path.dirname(new URL(import.meta.url).pathname);
 fs.mkdirSync(out, { recursive: true });
 const cssSrc = fs.readFileSync(cssOverride ?? path.join(repo, 'app/globals.css'), 'utf8');
-const css = await postcss([tailwind({ base: repo })]).process(cssSrc, { from: path.join(repo, 'app/globals.css') });
+const css = await postcss([tailwind({ base: repo })]).process(cssSrc + '\n@source "' + root + '/fixtures.tsx";\n', { from: path.join(repo, 'app/globals.css') });
 fs.writeFileSync(path.join(out, 'app.css'), css.css);
 const S = root + '/stubs/';
 const server = await createServer({ configFile: false, root, logLevel: 'warn', appType: 'custom', server: { middlewareMode: true },
