@@ -108,3 +108,4 @@ Nästa åtgärd: ägarens besked om start; vid start först namnbyte av revision
 
 Nästa åtgärd: ägarens start; API-agentens svar på överlämningen förs in i huvudplan avsnitt 6.
 API-agenten godtog överlämningen 2026-12-16 (gäller när ägaren bekräftar direkt till den); införd i huvudplan avsnitt 6.
+Ägaren bekräftade överlämningen direkt till API-agenten 2026-12-16; API-agenten har startat omkörning av #1468–#1470.

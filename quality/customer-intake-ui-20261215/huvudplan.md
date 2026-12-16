@@ -319,7 +319,7 @@ Del J (H140–H143) görs löpande, före de punkter som beror på dem.
 
 ## 6. Samordning
 
-- **API-agenten (svar 2026-12-16):** godtar överlämningen. Den gäller fullt ut när ägaren bekräftar den direkt till API-agenten.
+- **API-agenten (svar 2026-12-16):** godtar överlämningen. **Ägaren har bekräftat den direkt till API-agenten, så den gäller fullt ut.** API-agenten har startat omkörning av de röda kontrollerna för #1468–#1470 (körningarna 49402223972, 49402257341 och 49402608284).
   - #1468–#1471 och deras filer stannar hos API-agenten tills de är inne. Den sköter omkörning när ägaren säger till och följer granskarna.
   - API-punkterna 5–38 är mina (H21–H25, H80–H86, H113–H115, H120–H123, H130–H134, H140–H142). API-agenten startar ingen av dem och behåller ingen.
   - När #1471 är inne går dess filer över till mig, inklusive senare granskningsrättningar.
@@ -336,6 +336,6 @@ Del J (H140–H143) görs löpande, före de punkter som beror på dem.
 ## 7. Vad jag behöver från ägaren
 
 1. **Start.**
-2. **Säg direkt till API-agenten** att den får köra om sina kontroller (beslut 9) och att överlämningen till mig gäller.
+2. ~~Säg direkt till API-agenten att den får köra om och att överlämningen gäller~~ – gjort 2026-12-16.
 3. **Stäng de fem gamla Codex-utkasten (H90)**, eller be mig göra det.
 4. **Låt databasägaren köra engångsrättningen (H10)** i alla miljöer när #1468 är inne.
