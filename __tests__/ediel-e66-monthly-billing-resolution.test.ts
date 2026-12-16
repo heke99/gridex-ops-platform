@@ -318,3 +318,50 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('observation_interval_unresolved')
   })
 })
+
+import { preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
+
+describe('E66 outbound SG5 and SG8 controls', () => {
+  const raw = observationHandoffMessage('2026-10-21').raw_payload!.replace(/[\r\n]/g, '')
+  function holds(rawPayload: string, mode: 'send' | 'parse' = 'send') {
+    return preflightEdielPayload({ rawPayload, messageStandard: 'edifact', mode }).issues
+      .filter(issue => issue.severity === 'error').map(issue => issue.code)
+  }
+
+  it.each([
+    ['8716867000030', '8716867000016', 'UTILTS_OUTBOUND_E66_PRODUCT_INVALID'],
+    ['MEA+AAZ++KWH', 'MEA+AAZ++K3', 'UTILTS_OUTBOUND_E66_UNIT_INVALID'],
+    ['RFF+MG:', 'RFF+AES:', 'UTILTS_OUTBOUND_OBSERVATION_REFERENCE_INVALID'],
+    ['QTY+136:500', 'QTY+136:500:KWH', 'UTILTS_QUANTITY_UNIT_NOT_USED'],
+    ['RFF+MG:', 'RFF+ZZZ:', 'UTILTS_OUTBOUND_READING_METER_UNRESOLVED'],
+  ])('holds %s only on dispatch', (before, after, code) => {
+    const changed = raw.replace(before, after)
+    expect(holds(raw)).not.toContain(code)
+    expect(holds(changed, 'parse')).not.toContain(code)
+    expect(holds(changed)).toContain(code)
+  })
+  it('accepts a reactive unit only on the matching energy product', () => {
+    const reactive = raw.replace('8716867000030', '8716867000047')
+    expect(holds(reactive)).toContain('UTILTS_OUTBOUND_E66_UNIT_INVALID')
+    expect(holds(reactive.replace('MEA+AAZ++KWH', 'MEA+AAZ++K3'))).not.toContain('UTILTS_OUTBOUND_E66_UNIT_INVALID')
+  })
+  it('requires the meter on the first reading of each register only', () => {
+    const code = 'UTILTS_OUTBOUND_READING_METER_UNRESOLVED'
+    const second = "SEQ++2'RFF+AES:101'"
+    const changed = raw.replace(second, "SEQ++2'RFF+AES:102'")
+    expect(holds(changed)).toContain(code)
+    const withMeter = (payload: string) => recountEdifactUnt(payload.replace('QTY+220:11000', "RFF+MG:M-02'QTY+220:11000"))
+    expect(holds(withMeter(raw))).toContain(code)
+    expect(holds(withMeter(changed))).not.toContain(code)
+  })
+
+  it('binds peak demand to its own active power product and kW unit', () => {
+    const peak = recountEdifactUnt(raw.slice(0, raw.indexOf('SEQ++1')) + "SEQ++1'QTY+42:5'" + raw.slice(raw.indexOf('UNT+')))
+    expect(holds(peak)).toContain('UTILTS_OUTBOUND_E66_PRODUCT_INVALID')
+    const power = peak.replace('8716867000030', '8716867000016')
+    expect(holds(power)).toContain('UTILTS_OUTBOUND_E66_UNIT_INVALID')
+    const codes = holds(power.replace('MEA+AAZ++KWH', 'MEA+AAZ++KWT'))
+    expect(codes).not.toContain('UTILTS_OUTBOUND_E66_PRODUCT_INVALID')
+    expect(codes).not.toContain('UTILTS_OUTBOUND_E66_UNIT_INVALID')
+  })
+})

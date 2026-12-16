@@ -5,7 +5,8 @@ import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { wireFormatIdentityIssue } from '@/lib/ediel/core/messageWireFormat'
 import { assertEdifactLatin1Representable } from '@/lib/ediel/core/edifactEncoding'
 import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuide'
-import { canonicalUtiltsTransactions } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { outgoingE66Rules, hasUnusedE66HeaderData, outgoingE66MeasurementHeader, unresolvedE66ReadingMeter, invalidE66Reference } from '@/lib/ediel/utilts/profiles'
+import { canonicalUtiltsTransactions, outgoingE66Messages } from '@/lib/ediel/utilts/canonicalObservationScope'
 import {isValidUtiltsTransactionReference} from '@/lib/ediel/utilts/physicalReference'
 import { prodatFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
 import {gasApplicabilitySendIssue} from '@/lib/ediel/prodat/prodatGasAuthority'
@@ -42,7 +43,7 @@ import { tokenizeEdifact, segmentComposite, segmentUntrimmedRaw, type EdifactTok
 // lib/ediel/core/messageBuilder/payloadPreflight.ts
 
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { validateRulebookMessage } from '@/lib/ediel/rulebook/validator'
+import { validateRulebookMessage, type RulebookValidationResult } from '@/lib/ediel/rulebook/validator'
 import type {CustomerMasterdataValidationContext} from '@/lib/ediel/production/customerMasterdataSource'
 import type {CustomerMasterdataRenderingSource,CustomerMasterdataSourceRow} from '@/lib/ediel/prodat/customerMasterdataAuthority'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
@@ -93,6 +94,69 @@ function issue(input: Omit<EdielPayloadPreflightIssue, 'segment'> & { segment?: 
 }
 
 /** Read one flat element; a composite must not masquerade as a reference. */
+function outgoingE66Issues(
+  segments: SourceSegment[], una: EdifactServiceStringAdvice, policy: RulebookValidationResult['canonicalPolicy'], render: boolean,
+): EdielPayloadPreflightIssue[] {
+  const issues: EdielPayloadPreflightIssue[] = []
+  const rules = outgoingE66Rules(policy, render)
+  for (const { transactions } of outgoingE66Messages(segments, una)) {
+    for (const tx of transactions) {
+      for (const segment of tx.segments) {
+        if (segment.tag === 'SEQ') break
+        if (hasUnusedE66HeaderData(segment, una)) issues.push(issue({
+          severity: 'error', code: 'UTILTS_OUTBOUND_UNUSED_HEADER_DATA', segment,
+          title: 'Oanvända uppgifter i E66',
+          description: 'Skicka endast svenska dataelement för anläggning, nätområde och enhet i SG5.',
+        }))
+      }
+      const header = outgoingE66MeasurementHeader(tx, una, rules)
+      if (!header.validProduct) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_PRODUCT_INVALID', segment: tx.segments[0],
+        title: 'Kontrollera produkt i E66',
+        description: header.peak ? 'Ange aktiv effekt med LIN+++8716867000016:::9 för maxeffekt i egen SG5.'
+          : header.energy ? 'Kontrollera produkt för aktiv eller reaktiv elenergi i transaktionens egen LIN med GS1-kod 9.'
+          : 'Ange en egen produkt i SG5 med en enda LIN och kodlisteansvarig 9 för GS1.',
+      }))
+      if (!header.validUnit) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_UNIT_INVALID', segment: tx.segments[0],
+        title: 'Kontrollera transaktionens enhet i E66',
+        description: header.peak ? 'Maxeffekt i kW kräver MEA+AAZ++KWT i egen SG5. Ange energi i en separat transaktion.'
+          : header.energy ? 'Kontrollera MEA+AAZ mot energiprodukten. Aktiv energi kräver KWH utan styrkt undantag och reaktiv energi kräver K3.'
+          : 'Ange enheten en gång i transaktionens SG5 med MEA+AAZ.',
+      }))
+      // U p.58. F224 belongs only to a reading. Extra references on
+      // incoming energy or peak observations remain subject to T §7.5.
+      const held = unresolvedE66ReadingMeter(tx) ?? tx.observations.find(obs =>
+        !obs.quantities.some(q => q.qualifier === '220') &&
+        obs.references.some(ref => ref.qualifier === 'MG' || ref.qualifier === 'SE'))
+      if (held) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_READING_METER_UNRESOLVED', segment: held.segments[0],
+        title: 'Kontrollera mätarnummer och register i E66',
+        description: 'Ange register vid varje ställningsobservation och ett verifierbart mätarnummer endast vid den första för varje register.',
+      }))
+      for (const observation of tx.observations) {
+        for (const segment of observation.segments) {
+          if (segment.tag !== 'QTY') continue
+          if (!segmentComposite(segment, 1, una)[2]) continue
+          issues.push(issue({
+            severity: 'error', code: 'UTILTS_QUANTITY_UNIT_NOT_USED', segment,
+            title: 'Enhet i QTY får inte skickas i E66',
+            description: 'Utelämna C186/6411 i QTY. Ange transaktionens enhet i SG5 MEA.',
+          }))
+        }
+        const ref = invalidE66Reference(observation)
+        if (ref) issues.push(issue({
+          severity: 'error', code: 'UTILTS_OUTBOUND_OBSERVATION_REFERENCE_INVALID',
+          segment: observation.segments.find(s => s.index === ref.segmentIndex),
+          title: 'Ogiltig referens i E66',
+          description: 'Ange högst ett mätarnummer (MG eller SE) och ett register-ID (AES) per SG8.',
+        }))
+      }
+    }
+  }
+  return issues
+}
+
 function element(segment: SourceSegment | null | undefined, index: number, una: EdifactServiceStringAdvice): string | null {
   const parts = segmentComposite(segment, index, una)
   return parts.length === 1 ? parts[0]?.trim() || null : null
@@ -654,6 +718,10 @@ function validateEdifactPayload(params: {
       description: rulebookIssue.description,
       segment: rulebookIssue.fieldPath ?? null,
     }))
+  }
+
+  if (params.mode === 'send') {
+    issues.unshift(...outgoingE66Issues(segments, una, rulebookValidation.canonicalPolicy, params.validationPurpose === 'render'))
   }
 
   if (unbSyntax && unbSyntax.toUpperCase() !== 'UNOC:3') {
