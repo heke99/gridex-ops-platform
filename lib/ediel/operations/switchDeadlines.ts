@@ -1,3 +1,4 @@
+import type { ProductionContractBasis } from '@/lib/ediel/production/contractSource'
 import { prodatDateToIsoDate } from '@/lib/ediel/prodat/render/dates'
 import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'
 import type { SwitchCancellationBasis } from '@/lib/ediel/production/switchCancellationSource'
@@ -176,6 +177,40 @@ function boundTime(scope: ReviewScope, event: ReviewEvent): bigint {
 // The DDQ observer binds evidence to the case, legal principal and point.
 // A network obligation remains a counterparty observation, never a send order.
 type NoticeEvent<K extends string> = ReviewEvent & { role: 'DDQ', kind: K }
+// A qualified supply baseline and its original inbound message must be
+// selected by the source reader. Latest structural changes are not originals.
+type SupplyOriginal = Pick<ProductionContractBasis, 'companyId' | 'environment' | 'customerId' | 'siteId'
+  | 'meteringPointId' | 'pointId' | 'identityAgency' | 'legalActorId' | 'legalSenderId' | 'legalReceiverId' | 'gridArea'> & {
+  qualified: boolean
+  initialSourceMessageId: string
+  messageCode: string
+  direction: string
+  marketStartAt: string
+  receivedAt: string
+}
+
+function originalMatches(event: ReviewEvent, original: SupplyOriginal, start: string) {
+  return original?.qualified === true && original.messageCode === 'Z04' && original.direction === 'inbound'
+    && original.companyId === event.companyId && original.environment === event.environment
+    && original.legalActorId === event.legalPartyId && original.pointId === event.objectId
+    && original.initialSourceMessageId === event.reference && micros(original.receivedAt) === micros(event.at)
+    && ['9', '89'].includes(original.identityAgency)
+    && [original.customerId, original.siteId, original.meteringPointId, original.gridArea,
+      original.legalSenderId, original.legalReceiverId].every(evidenced)
+    && prodatDateToIsoDate(instant(original.marketStartAt).iso) === strictIsoDate(start)
+}
+
+function contractMatches(source: SupplyOriginal, contract: ProductionContractBasis, expected: string) {
+  return contract?.status === 'authorized' && contract.eventKind === 'signed'
+    && contract.brpEdielId === expected && contract.legalSenderId === source.legalReceiverId
+    && contract.legalReceiverId === source.legalSenderId && micros(contract.boundaryAt) === micros(source.marketStartAt)
+    && (['companyId','environment','legalActorId','customerId','siteId','meteringPointId',
+      'pointId','identityAgency','gridArea'] as const).every(key => contract[key] === source[key])
+    && [contract.contractId, contract.contractReference, contract.contractRevision, contract.eventId,
+      contract.sourceReference, contract.sourceVersion].every(evidenced)
+    && typeof contract.sourceDigest === 'string' && /^[a-f0-9]{64}$/.test(contract.sourceDigest)
+}
+
 export type SupplyNotice =
   | { rule: 'T08', trigger: NoticeEvent<'networkAwareUnreportedWithdrawal'>, moveIn: NoticeEvent<'moveIn'>, ordinary26B: boolean }
   | { rule: 'T17', trigger: NoticeEvent<'rescission'> }
@@ -184,8 +219,9 @@ export type SupplyNotice =
   | { rule: 'T20', trigger: NoticeEvent<'quarterNeededAtStart' | 'quarterEndsAtEnd'> }
   | { rule: 'T22', trigger: NoticeEvent<'networkKnowsEnd' | 'networkKnowsDeath' | 'supplierKnowsDeath'> }
   | { rule: 'T26', trigger: NoticeEvent<'supplierTerminatesWithdrawal'>, channelProof: string | null }
-  | { rule: 'T27', trigger: NoticeEvent<'newSupplyZ04'>, plan: NoticeEvent<'balanceChange'>, start: string }
-  | { rule: 'T28', trigger: NoticeEvent<'receivedZ04D'>, reported: string, expected: string, start: string, productionProof: string }
+  | { rule: 'T27', trigger: NoticeEvent<'newSupplyZ04'>, plan: NoticeEvent<'balanceChange'>, start: string, original: SupplyOriginal }
+  | { rule: 'T28', trigger: NoticeEvent<'receivedZ04D'>, expected: string, start: string,
+      original: SupplyOriginal & { subtype: string, reported: string }, productionProof: ProductionContractBasis }
 
 type SupplyObservation = Pick<Observation, 'canSend' | 'grantAccess' | 'externalCode' | 'window' | 'date' | 'immediate'> & {
   rule: SupplyNotice['rule'], status: 'watch' | 'held' | 'outside' | 'observed' | 'late',
@@ -272,7 +308,8 @@ export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input:
         if (anchor < '2027-01-01') return { ...held, status: 'outside' }
         return evidenced(input.channelProof) ? { ...watch, date: anchor } : { ...held, date: anchor, immediate: true }
       case 'T27': {
-        if (kind !== 'newSupplyZ04' || anchor.slice(0, 7) !== precedingMonth(input.plan)) return held
+        if (kind !== 'newSupplyZ04' || !originalMatches(input.trigger, input.original, input.start)
+          || anchor.slice(0, 7) !== precedingMonth(input.plan)) return held
         const start = strictIsoDate(input.start)
         const change = day(input.plan)
         if (start === change) return held // neither qualified exception
@@ -280,8 +317,9 @@ export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input:
           : { ...watch, message: 'Z09B', validity: start, advice: 'asSoonAsPossible' }
       }
       case 'T28':
-        if (kind !== 'receivedZ04D' || !evidenced(input.reported) || !evidenced(input.expected)
-          || input.reported === input.expected || !evidenced(input.productionProof)) return held
+        if (kind !== 'receivedZ04D' || !originalMatches(input.trigger, input.original, input.start)
+          || input.original.subtype !== 'D' || !evidenced(input.original.reported) || !evidenced(input.expected)
+          || input.original.reported === input.expected || !contractMatches(input.original, input.productionProof, input.expected)) return held
         return { ...watch, message: 'Z09B', validity: strictIsoDate(input.start), immediate: true }
       default: return held
     }

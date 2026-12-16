@@ -182,19 +182,46 @@ it('T26 requires action on supplier termination at withdrawal point without infe
   expect(notice({ ...input, channelProof: null })).toMatchObject({ status: 'held', immediate: true })
   expect(notice({ ...input, trigger: { ...input.trigger, at: '2026-12-31T22:59:59Z' } }).status).toBe('outside')
 })
+const original = {
+  qualified: true, gridArea: 'ABC', receivedAt: '2027-08-03T10:00:00Z', initialSourceMessageId: 'evidence', pointId: 'point', meteringPointId: 'mp',
+  identityAgency: '9', siteId: 'site', customerId: 'customer', legalActorId: 'supplier',
+  companyId: 'C', environment: 'test', legalSenderId: 'network', legalReceiverId: 'supplier-id',
+  messageCode: 'Z04', direction: 'inbound', marketStartAt: '2027-08-24T00:00:00+01:00',
+} as const
 it('T27 requires Z04 in the preceding month and distinguishes starts before and after the change', () => {
-  const input = { rule: 'T27', trigger: proof('newSupplyZ04', '2027-08-03T10:00:00Z'), plan, start: '2027-08-24' } as const
+  const input = { rule: 'T27', trigger: proof('newSupplyZ04', '2027-08-03T10:00:00Z'), plan, start: '2027-08-24', original } as const
   expect(notice(input)).toMatchObject({ validity: '2027-09-01', date: null, message: 'Z09B' })
-  expect(notice({ ...input, start: '2027-09-02' })).toMatchObject({ validity: '2027-09-02', advice: 'asSoonAsPossible' })
-  expect(notice({ ...input, start: '2027-09-01' }).status).toBe('held')
-  expect(notice({ ...input, trigger: { ...input.trigger, at } }).status).toBe('held')
+  expect(notice({ ...input, start: '2027-09-02', original: { ...original, marketStartAt: '2027-09-02T00:00:00+01:00' } })).toMatchObject({ validity: '2027-09-02', advice: 'asSoonAsPossible' })
+  expect(notice({ ...input, start: '2027-09-01', original: { ...original, marketStartAt: '2027-09-01T00:00:00+01:00' } }).status).toBe('held')
+  expect(notice({ ...input, trigger: { ...input.trigger, at }, original: { ...original, receivedAt: at } }).status).toBe('held')
+  expect(notice({ ...input, original: { ...original, receivedAt: '2027-08-03T10:00:00.000001Z' } }).status).toBe('held')
+  expect(notice({ ...input, original: { ...original, initialSourceMessageId: 'later' } }).status).toBe('held')
+  expect(notice({ ...input, original: { ...original, companyId: 'other' } }).status).toBe('held')
   expect(notice({ ...input, plan: { ...plan, caseId: 'other' } }).status).toBe('held')
 })
 it('T28 needs different BRP on Z04D and a separately verified production contract', () => {
-  const input = { rule: 'T28', trigger: proof('receivedZ04D'), reported: 'A', expected: 'B', start: '2027-01-03', productionProof: 'P' } as const
+  const productionProof = {
+    status: 'authorized', eventKind: 'signed', eventId: 'signed', contractId: 'contract', contractReference: 'ref',
+    contractRevision: '1', companyId: 'C', environment: 'test', legalActorId: 'supplier',
+    customerId: 'customer', siteId: 'site', meteringPointId: 'mp', pointId: 'point', identityAgency: '9',
+    gridArea: 'ABC', legalSenderId: 'supplier-id', legalReceiverId: 'network', brpEdielId: 'B',
+    sourceReference: 'source', sourceVersion: '1', sourceDigest: 'a'.repeat(64), boundaryAt: '2027-01-02T23:00:00Z',
+  } as const
+  const input = { rule: 'T28', trigger: proof('receivedZ04D'), expected: 'B', start: '2027-01-03', productionProof,
+    original: { ...original, receivedAt: at, subtype: 'D', reported: 'A', marketStartAt: '2027-01-03T00:00:00+01:00' } } as const
   expect(notice(input)).toMatchObject({ validity: '2027-01-03', date: null, message: 'Z09B', immediate: true })
-  expect(notice({ ...input, reported: 'B' }).status).toBe('held')
-  expect(notice({ ...input, productionProof: '' }).status).toBe('held')
+  for (const patch of [{ reported: 'B' }, { subtype: 'L' }, { initialSourceMessageId: 'later' },
+    { qualified: false }, { messageCode: 'Z05' }, { direction: 'outbound' },
+    { receivedAt: '2027-01-04T09:00:00.000002Z' }, { marketStartAt: '2027-01-04T00:00:00Z' }]) {
+    expect(notice({ ...input, original: { ...input.original, ...patch } } as SupplyNotice).status).toBe('held')
+  }
+  for (const key of Object.keys(productionProof)) {
+    const value = ['contractId','contractReference','contractRevision','eventId','sourceReference','sourceVersion','gridArea'].includes(key) ? '' : 'other'
+    expect(notice({ ...input, productionProof: { ...productionProof, [key]: value } }).status, key).toBe('held')
+  }
+  expect(notice({ ...input, productionProof: { ...productionProof, eventKind: 'ceased' } }).status).toBe('held')
+  expect(notice({ ...input, productionProof: { ...productionProof, boundaryAt: '2027-01-02T23:00:00.000001Z' } }).status).toBe('held')
+  expect(notice({ ...input, productionProof: 'P' } as unknown as SupplyNotice).status).toBe('held')
 })
 it.each(Object.keys(ddq))('supply notice holds foreign %s on the triggering event', key => {
   expect(notice({ rule: 'T17', trigger: { ...proof('rescission'), [key]: 'other' } }).status).toBe('held')
