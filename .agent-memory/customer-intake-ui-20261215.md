@@ -152,3 +152,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 
 - 2026-12-16: Granskare A bekräftar godkänt på #1507 @ b7a37591c (mutation ai-list fångas, 329/329) och #1508 @ cf7ba111d (21/21, tsc 0). Nit: samtidighetsfallet i portalWithdrawal känns igen på feltext, inte 23505; inget test för exakt racet (bär som H35b-följd). Väntar på granskare B (väntar på Bash-tillstånd) innan kvitton postas.
 - 2026-12-16: Granskare B godkänner #1507 @ b7a37591c och #1508 @ cf7ba111d. Kvitton postade på båda. Bärs: test för dubbeltryck-omläsning + 23505-igenkänning; text när stängd ånger finns samma dag. Nästa: H37 (länkkontroll) ovanpå #1507.
+- 2026-12-16 13:45Z: CI på #1501–#1509 och #1468 fortfarande igång, inget rött. H37 (länkkontroll, F020/F021) delegerad till agent i worktree scratchpad/h37 på gren -h37-lankar (bas -6). Rör contract.ts/hrefs.test.ts/hrefAccess.ts — H38/H39 väntar tills H37 är klar (en skrivare per fil).
