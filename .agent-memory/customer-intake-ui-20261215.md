@@ -116,3 +116,15 @@ API-agenten godtog överlämningen 2026-12-16 (gäller när ägaren bekräftar d
 
 Nästa åtgärd: API-agentens redovisning för H160; ägarens start.
 H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting"; uppföljningen av #1468–#1471 och grenen claude/adoring-goldberg-t8f65q är överlämnade. Omkörningarna pågår (försök 2). Ingen rättning startad; väntar på ägarens start till denna session.
+
+## Del 13 — start (2026-12-16)
+
+Ägaren: "Du kan starta nu så länge du inte krockar med ediel agenten. du får stänga de utkasten. samt kör rättningen i slutet eller be ägaren att göra det" och "dela upp dig i flera agenter … codex fixar ediel matrisen så förstör inte där".
+- H90 klar: #913, #1044, #1048, #1049, #1269 stängda med kommentar, grenar sparade.
+- Gren förberedd (abeb9b59d): revisionsloggens migrering omdöpt till 20261216500000 (samma kontrollsumma); rader i TenantPlatformControls.tsx (#1470) och companies/[id]/page.tsx (Codex #1480) återställda till main, läggs tillbaka senare (H08).
+- #840-anteckning postad (issuecomment-7769311458): zoner, databaskö efter DB176 (#1499), #1174-fråga, F001, Z05-orsak (#1498).
+- Nya Codex-PR #1476–#1499: överlapp bara companies/[id]/page.tsx (#1480) och kontrollsummelistan (#1499).
+- F002/F003: två skript fallerar även på main (förhandsbefintliga).
+- PR-delning byggd lokalt i scratchpad/split: -0-dokument, -1-registrering, -2-tillganglighet, -3-roller, -5-revisionslogg (kedja), -4-avstangning (fristående). Sammanlagt träd = vår gren. Verifiering pågår.
+- Agenter igång: genomgång API/åtgärder, rensningsinventering, UI-genomgång (bara läsning, rapporter i scratchpad), rollkontraktstester (egen worktree, bara nya filer).
+- API-omkörningar: #1470 grön; #1468/#1469 väntar på shard (3).
