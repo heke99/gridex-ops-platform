@@ -352,7 +352,17 @@ export function matchesInitialSupplySource(
   try {
     const effective = micros(basis.effectiveAt)
     if (micros(s.at) !== effective || micros(s.marketStartAt) !== effective) return null
-    return s.initialSourceMessageId === basis.supplySourceMessageId
+    if (s.initialSourceMessageId !== basis.supplySourceMessageId) return false
+    // A single Z04 can cover multiple points. The period RPC returns just
+    // the source object it qualified for this period. Never select by order.
+    if (!Array.isArray(s.sourceObjects) || s.sourceObjects.length !== 1) return null
+    const [line] = s.sourceObjects
+    if (!line || typeof line !== 'object' || Array.isArray(line)
+      || !evidenced(line.li) || !evidenced(line.point) || line.point !== basis.pointId
+      || !evidenced(line.gridArea) || line.gridArea !== basis.gridArea
+      || !['9', '89'].includes(line.identityAgency) || line.identityAgency !== basis.identityAgency
+      || !evidenced(line.start) || line.start !== prodatDate203(s.marketStartAt)) return null
+    return true
   } catch {
     return null
   }

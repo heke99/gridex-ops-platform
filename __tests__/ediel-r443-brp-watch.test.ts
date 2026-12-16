@@ -18,7 +18,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: ports.rpc } }
 
 const input = { companyId: 'company', actorUserId: 'operator', eventId: 'change' }
 const basis = { ...input, status: 'authorized', environment: 'test', effectiveAt: '2027-08-31T22:00:00Z',
-  legalActorId: 'actor', legalSenderId: 'supplier', legalReceiverId: 'network', pointId: 'point',
+  identityAgency: '9', gridArea: 'ABC', legalActorId: 'actor', legalSenderId: 'supplier', legalReceiverId: 'network', pointId: 'point',
   customerId: 'customer', siteId: 'site', meteringPointId: 'mp',
   supplyPeriodId: 'period', supplySourceMessageId: 'source', supplyStateVersion: 7, sourceReference: 'verified-change' }
 
@@ -106,7 +106,9 @@ it('stops before request creation and queue on receipt lookup error', async () =
 })
 
 const effectiveAt = '2027-09-03T00:00:00+02:00'
+const originalLine = { point: 'point', identityAgency: '9', gridArea: 'ABC', li: 'transaction', start: '202709022300' }
 const qualified = {
+  sourceObjects: [originalLine],
   qualified: true, basisKind: 'exact_source_point', periodId: 'period', companyId: 'company',
   customerId: 'customer', siteId: 'site', meteringPointId: 'mp', legalActorId: 'actor',
   dsoEdielId: 'network', sourceMessageId: 'source', initialSourceMessageId: 'source',
@@ -119,6 +121,9 @@ it.each([
     .map(key => [{ [key]: 'other' }, null] as const),
   [{ marketStartAt: '2027-09-02T22:00:00.000001Z' }, null],
   [{ initialSourceMessageId: null }, null],
+  [{ sourceObjects: [] }, null], [{ sourceObjects: [originalLine, originalLine] }, null],
+  ...[{ point: 'other' }, { gridArea: 'other' }, { identityAgency: '89' }, { li: ' ' },
+    { start: '202709030000' }].map(patch => [{ sourceObjects: [{ ...originalLine, ...patch }] }, null] as const),
 ] as const)('distinguishes initial Z04 from current evidence %j', async (patch, expected) => {
   ports.read.mockResolvedValue({ ...basis, effectiveAt })
   ports.rpc.mockResolvedValueOnce({ data: 'late_z04_same_start' })
