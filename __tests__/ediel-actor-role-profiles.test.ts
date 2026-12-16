@@ -3,7 +3,8 @@ import {beforeEach,describe,expect,it,vi} from 'vitest'
 const io=vi.hoisted(()=>({rows:[] as Record<string,unknown>[],filters:[] as [string,unknown][],identity:vi.fn()}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:()=>{const q:Record<string,unknown>={select:()=>q,order:()=>q,
  eq:(column:string,value:unknown)=>{io.filters.push([column,value]);return q},is:(column:string,value:unknown)=>{io.filters.push([column,value]);return q},
- limit:async()=>({data:io.rows.filter(row=>io.filters.every(([column,value])=>row[column]===value)),error:null})};return q}}}))
+ in:(column:string,values:string[])=>{io.filters.push([column,values]);return q},
+ limit:async()=>({data:io.rows.filter(row=>io.filters.every(([column,value])=>Array.isArray(value)?value.includes(row[column]):row[column]===value)),error:null})};return q}}}))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity',async original=>({...await original<Record<string,unknown>>(),resolveCanonicalTenantEdielIdentity:io.identity}))
 import {getActiveEdielActorSettings} from '@/lib/ediel/config'
 import {resolveCanonicalActorContext} from '@/lib/ediel/core/actorRegistry'
@@ -35,4 +36,14 @@ describe('role-bound actor profiles',()=>{
   await expect(resolveCanonicalActorContext('test',null,'supplier')).rejects.toThrow('canonical_actor_company_required')
   expect(io.identity).not.toHaveBeenCalled()
  })
+})
+
+it('selects the stored supplier alias through the scoped query and rejects competing spellings', async () => {
+  io.filters = []
+  io.rows = [row('electricity_supplier','alias'), {...row('supplier','other'), company_id:'other'}]
+  io.identity.mockResolvedValue(identity(['electricity_supplier']))
+  await expect(resolveCanonicalActorContext('test',company,'supplier')).resolves.toMatchObject({actorRole:'supplier'})
+  io.filters = []
+  io.rows.push(row('supplier','duplicate'))
+  await expect(getActiveEdielActorSettings('test',company,'supplier')).rejects.toThrow('ambiguous_active_tenant_ediel_actor_setting')
 })

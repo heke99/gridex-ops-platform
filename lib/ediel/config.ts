@@ -265,7 +265,8 @@ export async function getActiveEdielActorSettings(
       .eq('environment', environment)
       .eq('company_id', scopedCompanyId)
       .eq('is_active', true)
-    if (actorRole) scopedQuery = scopedQuery.eq('actor_role', actorRole)
+    if (actorRole === 'supplier') scopedQuery = scopedQuery.in('actor_role', ['supplier', 'electricity_supplier'])
+    else if (actorRole) scopedQuery = scopedQuery.eq('actor_role', actorRole)
     const scoped = await scopedQuery
       .order('id', { ascending: true })
       .limit(2)

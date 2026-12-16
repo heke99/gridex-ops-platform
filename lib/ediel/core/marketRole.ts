@@ -6,6 +6,20 @@ import { listedUtiltsReference } from '@/lib/ediel/rulebook/operationalGuideProj
  * energy service company (ESCO) role. */
 export type EdielActorRole = 'supplier' | 'energy_service_company'
 
+// canonical_save_ediel_actor_profile stores both supplier spellings.
+// Wire subaddresses, counterparty roles and mandate codes grant no profile.
+export function storedProfileRole(value: unknown): EdielActorRole | null {
+  if (value === 'supplier' || value === 'electricity_supplier') return 'supplier'
+  return value === 'energy_service_company' ? value : null
+}
+
+// role is an optional mirror of actor_role in canonical_save_ediel_actor_profile.
+// Other roles advertised by a company cannot replace its selected profile.
+export function operationalProfileRole(profile: { actor_role?: unknown; role?: unknown }): EdielActorRole | null {
+  const role = storedProfileRole(profile.actor_role)
+  return profile.role == null || storedProfileRole(profile.role) === role ? role : null
+}
+
 export function processActorRole(applicationReference: string | null | undefined): EdielActorRole | null {
   const reference = String(applicationReference ?? '').trim().toUpperCase()
   // Keep the legacy family forms. Detailed references must match field 311 exactly.
