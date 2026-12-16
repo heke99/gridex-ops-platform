@@ -1,6 +1,0 @@
-export async function createCustomerAction(prev: any, formData: FormData) {
-  const w = window as any;
-  w.__submitted = Object.fromEntries([...formData.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : `[file:${(v as File).name}]`]));
-  return w.__nextState ? w.__nextState(prev, formData) : prev;
-}
-export async function createCustomerDataRequestPackageAction() {}
