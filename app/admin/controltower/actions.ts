@@ -1,5 +1,6 @@
 'use server'
 
+import { userFacingMessage } from '@/lib/http/userMessage'
 import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
@@ -44,7 +45,7 @@ export async function runControlTowerPeriodMotorAction(formData: FormData): Prom
     done('success', `Periodmotor körd. ${result.gapsCreated} luckor, ${result.outboundRequestsCreated} requests och ${result.casesCreated} driftuppgifter hanterades.`)
   } catch (error) {
     unstable_rethrow(error)
-    done('error', error instanceof Error ? error.message : 'Periodmotorn kunde inte köras.')
+    done('error', userFacingMessage(error, { context: 'control_tower_action', fallback: 'Periodmotorn kunde inte köras.' }))
   }
 }
 
@@ -57,7 +58,7 @@ export async function createControlTowerCasesAction(): Promise<void> {
     done('success', `${result.casesCreated} nya uppföljningar skapades efter granskning av ${result.queuesScanned} köposter.`)
   } catch (error) {
     unstable_rethrow(error)
-    done('error', error instanceof Error ? error.message : 'Driftuppgifter kunde inte skapas från driftköer.')
+    done('error', userFacingMessage(error, { context: 'control_tower_action', fallback: 'Driftuppgifter kunde inte skapas från driftköer.' }))
   }
 }
 
@@ -75,6 +76,6 @@ export async function resolveControlTowerQueueItemAction(formData: FormData): Pr
     done('success', 'Driftkön markerades som hanterad eller redo för nästa steg.')
   } catch (error) {
     unstable_rethrow(error)
-    done('error', error instanceof Error ? error.message : 'Kön kunde inte uppdateras.')
+    done('error', userFacingMessage(error, { context: 'control_tower_action', fallback: 'Kön kunde inte uppdateras.' }))
   }
 }
