@@ -1,4 +1,4 @@
-import { reviewReferredS02 } from '@/lib/ediel/operations/reviewReferredS02'
+import { reviewReferredS02, reviewRegisteredS02 } from '@/lib/ediel/operations/reviewReferredS02'
 import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 import { s02PlanningFixture, s02PlanningPair } from './helpers/utiltsS02PlanningFixture'
@@ -37,7 +37,7 @@ it('cannot rebind a forecast by replacing the visible source hash', async () => 
   expect(s02ReceiptReview(message, dispositions, results)).toBeUndefined()
 })
 
-const mocks = vi.hoisted(() => ({ actor: vi.fn(), read: vi.fn(), identity: vi.fn() }))
+const mocks = vi.hoisted(() => ({ tenant: vi.fn(), issuer: vi.fn(), actor: vi.fn(), read: vi.fn(), identity: vi.fn() }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/tenant/tenantEdielIdentity')>(),
   resolveCanonicalTenantEdielIdentityWithEvidence: mocks.identity,
@@ -96,4 +96,67 @@ it.each([true, false])('reviews only the bound DDQ forecast, own first %s', asyn
   mocks.actor.mockRejectedValueOnce(new Error('denied'))
   expect((await review()).status).toBe('held')
   expect(mocks.read).not.toHaveBeenCalled()
+})
+
+vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: mocks.tenant }))
+vi.mock('@/lib/ediel/utilts/issuerIdentityAuthority', () => ({ utiltsIssuerIdentityFacts: mocks.issuer }))
+it('compares registered terms only for a qualified own IDE without recording customer links or changing ACK', async () => {
+  const { message, dispositions, results, transactions } = await receive(false)
+  const before = structuredClone(dispositions)
+  const tx = transactions[1]
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-10-10T12:00:00Z'))
+  const terms = { version: 1, verified: true, legalPartyId: '21660', actor: '91100', role: 'DDQ', purpose: 'forecast',
+    series: [{ objectId: tx.externalMeteringPointId, identityAgency: '9', productId: tx.productId,
+      start: tx.periodStart, end: tx.periodEnd, product: 'S02-daily', agreement: 'AV11',
+      customerId: uuid(3), siteId: uuid(4), meteringPointId: uuid(5) }] }
+  const owner = { platform_market_actor_id: uuid(6) }
+  const row = { id: uuid(7), source_reference: 'signed', valid_from: '2025-01-01T00:00:00Z', valid_to: null, terms }
+  const query = { lte: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() }
+  const from = vi.fn().mockReturnValue(query)
+  const directory = { data: [{ actor_id: uuid(6), valid_from: null, valid_to: null }], count: 1 }
+  const lookup = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockResolvedValue(directory) }
+  mocks.tenant.mockReturnValue({ from, unscoped: () => ({ from: () => lookup }) })
+  const evidence = { status: 'qualified', messageReferenceCollision: false, transactionReferenceCollisions: [] }
+  mocks.issuer.mockReturnValue(evidence)
+  mocks.identity.mockResolvedValue({ identity: { companyId: uuid(2), environment: 'test', roleCodes: ['electricity_supplier'],
+    legalActorId: uuid(7), transportActorId: uuid(7), legalEdielId: '21660', transportEdielId: '21660',
+    representedByTransportAgent: false, transportRelationId: null }, evidence: { completeness: 'exact_count' } })
+  mocks.read.mockResolvedValue({ status: 'selected', periodStart: tx.periodStart, periodEnd: tx.periodEnd,
+    objectId: tx.externalMeteringPointId, identityAgency: '9', legalNetwork: '91100', legalSupplier: '21660',
+    fields: { settlementMethod: 'Z32' } })
+  const review = () => reviewRegisteredS02(message, dispositions, results, uuid(1), policy!, {} as never)
+  for (const change of [{ status: 'held' }, { messageReferenceCollision: true }]) {
+    mocks.issuer.mockReturnValueOnce({ ...evidence, ...change })
+    expect(await review()).toEqual([])
+  }
+  expect(from).not.toHaveBeenCalled()
+  const respond = (data: unknown, error: unknown = null) => {
+    query.maybeSingle.mockResolvedValueOnce({ data: owner }).mockResolvedValueOnce({ data, error })
+  }
+  respond(row)
+  expect(await review()).toEqual([1])
+  expect(query.lte).toHaveBeenCalledWith('valid_from', '2026-10-10T12:00:00.000Z')
+  expect(query.or).toHaveBeenCalledWith('valid_to.is.null,valid_to.gt.' + message.message_received_at)
+  expect(mocks.tenant).toHaveBeenCalledWith(uuid(2))
+  expect(from.mock.calls.map(args => args[0])).toEqual(['grid_owners', 'tenant_bilateral_agreements'])
+  for (const pair of [['environment','test'], ['ediel_id','91100'], ['counterparty_actor_id',uuid(6)],
+    ['capability_code','utilts_s02'], ['is_enabled',true]]) expect(query.eq).toHaveBeenCalledWith(...pair)
+  for (const bad of [{ actor_id: uuid(9) }, { valid_from: '2026-10-02' }, { valid_to: '2026-10-09' }, { valid_to: '2026-10-10' }]) {
+    from.mockClear()
+    query.maybeSingle.mockResolvedValueOnce({ data: owner })
+    lookup.in.mockResolvedValueOnce({ data: [{ ...directory.data[0], ...bad }], count: 1 })
+    expect(await review()).toEqual([])
+    expect(from.mock.calls.map(args => args[0])).toEqual(["grid_owners"])
+  }
+  for (const change of [{ terms: { ...terms, verified: false } }, { valid_to: message.message_received_at }, { source_reference: '' },
+    { terms: { ...terms, actor: '99999' } }, { terms: { ...terms, series: [...terms.series, ...terms.series] } },
+    { terms: { ...terms, series: [{ ...terms.series[0], productId: 'other' }] } }]) {
+    respond({ ...row, ...change })
+    expect(await review()).toEqual([])
+  }
+  respond(null, new Error('ambiguous'))
+  expect(await review()).toEqual([])
+  vi.useRealTimers()
+  expect(dispositions).toEqual(before)
 })

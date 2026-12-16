@@ -1,3 +1,9 @@
+import { z } from 'zod'
+import { tenantDb } from '@/lib/supabase/tenantDb'
+import { utiltsIssuerIdentityFacts } from '@/lib/ediel/utilts/issuerIdentityAuthority'
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
+import { isEvidenceUuid } from '@/lib/ediel/utilts/durableSourceDiscovery'
+import { present } from './statutoryReview'
 import { resolveCanonicalTenantEdielIdentityWithEvidence, tenantHasMarketRole } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { createIdentityEvaluation } from '@/lib/ediel/tenant/tenantEdielIdentityEvidence'
 import { createHash } from 'node:crypto'
@@ -85,4 +91,94 @@ export async function reviewReferredS02(message: Receipt[0], dispositions: Recei
     }
     return await reviewS02Settlement(scope, tx, agreements)
   } catch { return held }
+}
+
+type Select = ReturnType<ReturnType<typeof import('@/lib/supabase/service').supabaseService.from>['select']>
+type Tables = import('@/supabase/database.types').Database['public']['Tables']
+type Issuer = Parameters<typeof utiltsIssuerIdentityFacts>[0]
+
+// Internal JSON contract for reviewed forecast terms. A capability flag
+// alone is insufficient. Neither the terms nor customer links enter the report.
+const id = z.string().refine(isEvidenceUuid)
+const text = z.string().refine(present)
+const forecastTerms = z.strictObject({
+  version: z.literal(1), verified: z.literal(true), legalPartyId: text, actor: text, role: z.literal('DDQ'), purpose: z.literal('forecast'),
+  series: z.array(z.strictObject({
+    objectId: text, identityAgency: z.literal('9'), productId: text, start: text, end: text,
+    product: z.enum(['S02-daily', 'S02-monthly']), agreement: z.enum(['AV11', 'ordinary']),
+    customerId: id, siteId: id, meteringPointId: id,
+  })),
+})
+
+export async function reviewRegisteredS02(original: Receipt[0], dispositions: Receipt[1], results: Receipt[2],
+  actorUserId: string, policy: Issuer['policy'], authority: Issuer['authority']): Promise<number[]> {
+  try {
+    const message = { ...original }
+    const { company_id: companyId, environment, raw_payload: raw } = message
+    const receipt = s02ReceiptReview(message, dispositions, results)
+    const received = parseSourceReceiptInstant(message.message_received_at)
+    if (!receipt || !raw || !isEvidenceUuid(companyId) || !isEvidenceUuid(actorUserId) ||
+      received === null || policy.code !== 'S02' || policy.direction !== 'inbound') return []
+    const issuer = utiltsIssuerIdentityFacts({ message, policy, authority })
+    if (issuer.status !== 'qualified' || issuer.messageReferenceCollision) return []
+    const ast = singleMessage(raw, 'UTILTS')
+    if (!ast) return []
+    const actor = legalParty(ast, 'MS', 'IDE', ['SVK', '260'])
+    const legalPartyId = legalParty(ast, 'MR', 'IDE', ['SVK', '260'])
+    if (!actor || !legalPartyId) return []
+    await assertEdielTenantActor({ companyId, actorUserId, permission: 'metering.write' })
+    const db = tenantDb(companyId)
+    const owner = await (db.from('grid_owners').select('platform_market_actor_id') as Select)
+      .eq('environment', environment).eq('is_active', true).eq('ediel_id', actor)
+      .maybeSingle<Pick<Tables['grid_owners']['Row'], 'platform_market_actor_id'>>()
+    const network = owner.data?.platform_market_actor_id
+    if (owner.error || !isEvidenceUuid(network)) return []
+    const checkedAt = new Date().toISOString()
+    const receivedAt = message.message_received_at!
+    // Global directory has no company column. Require the exact identifier
+    // selected by the tenant's owner at both receipt and review.
+    const directory = await db.unscoped().from('platform_actor_identifiers')
+      .select('actor_id,valid_from,valid_to', { count: 'exact' })
+      .eq('identifier_value', actor).eq('is_verified', true)
+      .in('identifier_type', ['EdielId', 'ediel_id', 'edielid'])
+    if (directory.error || !directory.data || directory.count !== directory.data.length) return []
+    for (const at of [receivedAt, checkedAt]) {
+      const evaluation = createIdentityEvaluation(at, true, true)
+      const active = directory.data.filter(r => evaluation.active(r, true))
+      if (active.length !== 1 || active[0].actor_id !== network) return []
+    }
+    const { utiltsBilateralKapabilitet } = await import('@/lib/ediel/utilts/bilateralaAvtal')
+    // Require one row across the full interval. A later overlapping
+    // agreement must also participate in maybeSingle's ambiguity check.
+    const agreement = await (db.from('tenant_bilateral_agreements')
+      .select('id,source_reference,valid_from,valid_to,terms') as Select)
+      .eq('environment', environment).eq('counterparty_actor_id', network)
+      .eq('capability_code', utiltsBilateralKapabilitet('S02')).eq('is_enabled', true)
+      .lte('valid_from', checkedAt).or('valid_to.is.null,valid_to.gt.' + receivedAt)
+      .maybeSingle<Pick<Tables['tenant_bilateral_agreements']['Row'], 'id'|'source_reference'|'valid_from'|'valid_to'|'terms'>>()
+    const row = agreement.data
+    if (agreement.error || !row || !isEvidenceUuid(row.id) || !present(row.source_reference)) return []
+    const start = parseSourceReceiptInstant(row.valid_from), end = parseSourceReceiptInstant(row.valid_to)
+    const now = parseSourceReceiptInstant(checkedAt)
+    if (start === null || now === null || received > now || start > received || start > now ||
+      (row.valid_to !== null && (end === null || end <= received || end <= now))) return []
+    const terms = forecastTerms.parse(row.terms)
+    if (terms.actor !== actor || terms.legalPartyId !== legalPartyId) return []
+    const matches: number[] = []
+    const hash = createHash('sha256').update(raw).digest('hex')
+    for (const { transactionIndex: index } of receipt.transactions) {
+      if (issuer.transactionReferenceCollisions.some(c => c.transactionIndex === index)) continue
+      const result = results.find(item => item.transactionId === dispositions[index].transactionId)
+      const tx = result && storedS02Forecast(result, message.id, hash, index)
+      if (!tx) continue
+      const series = terms.series.filter(s => s.objectId === tx.externalMeteringPointId && s.productId === tx.productId &&
+        s.start === tx.periodStart && s.end === tx.periodEnd)
+      if (series.length !== 1) continue
+      const scope = { ...series[0], actor, legalPartyId, companyId, environment, actorUserId, caseId: message.id, role: terms.role }
+      const review = await reviewReferredS02(message, dispositions, results, index, scope,
+        [{ ...scope, purpose: terms.purpose, verified: terms.verified, reference: row.source_reference, permission: null }])
+      if (review.status === 'matched') matches.push(index)
+    }
+    return matches
+  } catch { return [] }
 }

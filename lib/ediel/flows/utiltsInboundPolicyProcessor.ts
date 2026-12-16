@@ -1,6 +1,6 @@
 import { s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
-import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
+import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
@@ -137,7 +137,10 @@ async function processExplicitNonBillingOutcome(params: {
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
   // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
   const dokumentIdBedomd = runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch
-  const dokumentIdMatning = dokumentIdBedomd ? await matUtiltsDokumentIdUnik(params.message, utiltsRegelTidpunkt(params.message)) : []
+  const previousDocuments = dokumentIdBedomd
+    ? await forhamtaUtiltsDokumentIdHistorik(params.message, undefined, policy.code === 'S02').catch(() => null) : null
+  const dokumentIdMatning = previousDocuments === null ? []
+    : utiltsDokumentIdUnikMatning(params.message, utiltsRegelTidpunkt(params.message))
   if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: params.actorUserId, edielMessageId: params.message.id, eventType: 'validated', eventStatus: 'warning',
       message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
   // Logg-utfallen sparas per bolag (ediel_rule_log_measurements). Sparandet kastar aldrig och styr inget.
@@ -180,6 +183,12 @@ async function processExplicitNonBillingOutcome(params: {
     testCaseCode: runtimeTestCaseCode,
   })
 
+  // Internal comparison only, after ACK creation. Preserve every referral.
+  const compared = s02Review && issuerIdentityAuthority && previousDocuments === 0 && !dokumentIdMatning.length
+    ? await import('@/lib/ediel/operations/reviewReferredS02')
+      .then(({ reviewRegisteredS02 }) => reviewRegisteredS02(params.message, persisted.dispositions,
+        persisted.persistenceResults, params.actorUserId, policy, issuerIdentityAuthority)).catch(() => [])
+    : []
   const failed = runtime.validation.classification === 'syntax_rejected'
   const updated = await updateEdielMessageStatus({
     actorUserId: params.actorUserId,
@@ -197,7 +206,7 @@ async function processExplicitNonBillingOutcome(params: {
       ...(params.message.validation_report ?? {}),
       utiltsRuntime: {
         validation: runtime.validation,
-        ...(s02Review ? { s02Review } : {}),
+        ...(s02Review ? { s02Review: compared.length ? { ...s02Review, matchedAgreementIndices: compared } : s02Review } : {}),
         ackPlan,
         createdAckMessageIds: ackIds,
         businessOutcome: outcome,
