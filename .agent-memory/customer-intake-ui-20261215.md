@@ -95,3 +95,9 @@ Nästa åtgärd: ägaren tar beslut 1–9; sedan delas zoner och databaskö med 
 
 Nästa åtgärd: ägaren tar beslut 1–5, 6 (stänga PR) och 10, och säger start. Vid start görs först namnbytet, sedan PR a–f, och g i kön efter DB176.
 API-agenten godtog zoner och databaskö (2026-12-15); kör om #1468–#1470 först när ägaren säger det direkt till den; aria-raden läggs tillbaka av oss efter #1470.
+
+## Del 10 — alla ägarbeslut tagna (2026-12-16)
+
+Ägaren: 1A, 2A, 3A, 4A, 5A, 6A, 10A (plus 7–9 ja sedan tidigare). Införda i `plan-ui-och-api.md` avsnitt 7 och `arkitektur-och-samordning.md` 6.5. Beslut 3 avgränsat: bara notislistan via kopplingen och tabellen customer_notifications; e-post- och lagkravsnotiser i lib/customer-notifications/** påverkas inte. Ingen produktkod ändrad.
+
+Nästa åtgärd: ägarens besked om start; vid start först namnbyte av revisionsloggens migrering, meddelande i #840 (bl.a. be om uppdatering av #1174), stängning av fem gamla utkast om ägaren ber oss, sedan PR a–f.

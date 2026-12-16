@@ -273,30 +273,28 @@ API 20–25, 32 och 33, tillsammans med utgåveansvarig och elmarknadsarbetet. A
 
 ---
 
-## 7. Beslut som ägaren behöver ta
+## 7. Beslut
 
-Fem beslut finns sedan tidigare (`arkitektur-och-samordning.md` 6.5):
-1. moduler för nya bolag;
-2. språk på utvecklarsidan;
-3. kundnotiser;
-4. #1174 eller B11;
-5. borttag av oanvända databasdelar.
+Ägarens svar 2026-12-15 och 2026-12-16: **1A, 2A, 3A, 4A, 5A, 6A, 7 ja, 8 ja, 9 ja, 10A.** Alla beslut är tagna.
 
-Nya beslut:
-
-| # | Fråga | Förslag |
+| # | Beslut | Vad det betyder i planen |
 |---|---|---|
-| 6 | Lever de gamla Codex-PR:erna #913, #1044, #1048, #1049 och #1269? | **Genomgånget (4.3):** alla fem är inaktuella. Förslag: ägaren stänger dem och grenarna sparas. **Väntar på ägaren** |
-| 7 | Får revisionsloggens databasändring byta tidsnummer och ställas i kö efter elmarknadens DB176? | **Ja (ägaren 2026-12-15).** Färdigplanerat, utförs vid start (4.4) |
-| 8 | Får vi skriva korta meddelanden i #840 när vi tar en fil i gul zon eller ställer en databasändring i kö? | **Ja (ägaren 2026-12-15).** Det första meddelandet skrivs när arbetet startar, inte förut |
-| 9 | Får API-agenten köra om sina röda kontroller? | **Ja (ägaren 2026-12-15).** Beskedet har skickats till API-agenten. Den kör om först när ägaren säger det direkt till den |
-| 10 | Ska bolagen själva få skapa nycklar för partnerkopplingar? | Förslag: nej, det stannar hos Gridex. Partneransvarig ser och testar (5.3). **Väntar på ägaren** |
+| 1 | **A.** Nya bolag får webbplatsen, Mina sidor och händelser påslagna. Kundtjänst, personal, partner och felsökning slås på först när bolaget ber om det. Befintliga bolag påverkas inte | API-punkt 12, spår D, våg 1. Gäller bara när ett bolag skapas |
+| 2 | **A.** Utvecklarsidan på svenska. Bara tekniska namn som skrivs i kod står kvar som de är | API-punkt 16, spår D, våg 1, tillsammans med punkterna 17–19 |
+| 3 | **A.** Kundnotiserna tas bort | **Avgränsning, kontrollerad 2026-12-16:** det gäller bara notislistan som bolagens egna kundportaler hämtar via kopplingen (`/api/v1/customer/notifications`, `…/notifications/read` och notisdelen i `portal-bundle`) samt tabellen `customer_notifications`. Gridex egna Mina sidor har ingen notisvy, så där behöver inget döljas. **Påverkas inte:** e-post och brev till kunder, inklusive lagkravet om information vid anvisat avtal (`lib/customer-notifications/**`). De ska finnas kvar. Vägarna tas bort efter 2027-03-31 (API-punkt 24, våg 4). Tabellen tas bort i databaskön efter kontroll i alla miljöer |
+| 4 | **A.** #1174 anpassas till huvudgrenen och läggs in först. B11 byggs ovanpå | #1174 är Codex-agentens. Vid start ber vi i #840 att den uppdateras. Vår gren rör inte `app/admin/customers/[id]/layout.tsx`. B11 (våg 2) väntar på #1174 |
+| 5 | **A.** Oanvända databasdelar tas bort, men först efter kontroll i alla miljöer, och datan sparas undan | API-punkt 31, sist i databaskön. Kräver punkt 36 (kontroll i test, förproduktion och produktion) |
+| 6 | **A.** De fem gamla Codex-utkasten #913, #1044, #1048, #1049 och #1269 stängs. Grenarna sparas | Stängs med en kort notering om att grenarna sparas som underlag. Ingen gren raderas. Därefter är de filerna fria enligt vanliga regler |
+| 7 | **Ja.** Revisionsloggens databasändring byter tidsnummer och ställs i kö efter DB176 | Utförs vid start (4.4) |
+| 8 | **Ja.** Korta meddelanden i #840 | Det första skrivs när arbetet startar |
+| 9 | **Ja.** API-agenten får köra om sina kontroller | API-agenten väntar på att ägaren säger det direkt till den |
+| 10 | **A.** Bara Gridex skapar nycklar för partnerkopplingar | Inget byggs. Partneransvarig ser och testar bolagets kopplingar (B18). Teknisk integration stängs ute (B10) |
 
 ---
 
 ## 8. Nästa steg
 
-1. Ägaren tar de beslut som återstår: 1–5, 6 (stänga de gamla PR:erna) och 10.
+1. Alla beslut är tagna (avsnitt 7). Kvar är ägarens besked om start.
 2. API-agenten har fått beslut 9, zonerna, databaskön och svaren i 5.3. **API-agenten godtog zonerna och databaskön 2026-12-15.** Raden i `TenantPlatformControls.tsx` läggs tillbaka av oss efter #1470. Den bygger inget för partnerroller före beslut 10.
 3. När ägaren säger start:
    1. tidsnumret byts (4.4);

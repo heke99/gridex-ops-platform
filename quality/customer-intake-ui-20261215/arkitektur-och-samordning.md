@@ -158,6 +158,8 @@ Obs: vår revisionsloggsändring (commit 71b6f68a) innehåller en ny migration. 
 
 ### 6.5 Beslut som ägaren behöver ta (samlat)
 
+**Alla fem är beslutade 2026-12-16: 1A, 2A, 3A, 4A och 5A. Se `plan-ui-och-api.md` avsnitt 7.**
+
 | # | Fråga | API-agentens eller vårt förslag |
 |---|---|---|
 | 1 | **Punkt 12:** vilka moduler får ett nytt bolag från start? | Webbplats, Mina sidor och Händelser på, övriga av. Gäller bara nya bolag |
