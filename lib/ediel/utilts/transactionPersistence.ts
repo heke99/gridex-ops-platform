@@ -95,8 +95,14 @@ export function bindPreparedE66Guide(contract: UtiltsConsumptionContract, source
 // Only the trusted persistence adapter registers write authority. JSON loaded
 // from parsed_payload (or a caller's status/hash marker) cannot enter this map.
 type StoredUtiltsVersionState = 'current' | 'late_older_history' | 'legacy_unspecified'
-type ReturnedUtiltsAuthority = { sourceMessageId: string; contract: UtiltsConsumptionContract; versionState: StoredUtiltsVersionState }
+type ReturnedUtiltsAuthority = { rawHash: string; sourceMessageId: string; contract: UtiltsConsumptionContract; versionState: StoredUtiltsVersionState }
 const returnedAuthority = new WeakMap<UtiltsTransactionPersistenceResult, ReturnedUtiltsAuthority>()
+
+// Compare against the bytes validated at the RPC boundary, never the mutable response.
+export function matchesStoredUtiltsSource(result: UtiltsTransactionPersistenceResult, sourceMessageId: string, rawHash: string): boolean {
+  const authority = returnedAuthority.get(result)
+  return authority?.sourceMessageId === sourceMessageId && authority.rawHash === rawHash
+}
 
 export function storedUtiltsConsumption(result: UtiltsTransactionPersistenceResult, sourceMessageId: string): UtiltsConsumptionContract | null {
   const authority = returnedAuthority.get(result)
@@ -148,7 +154,7 @@ export function validateUtiltsPersistenceResults(input: UtiltsBoundPersistenceIn
       if (row.versionState !== 'current' && row.versionState !== 'late_older_history') consumptionConflict('version_state')
       versionState = row.versionState
     }
-    staged.push({ row, authority: { sourceMessageId: input.sourceMessageId, contract: structuredClone(contract), versionState } })
+    staged.push({ row, authority: { rawHash, sourceMessageId: input.sourceMessageId, contract: structuredClone(contract), versionState } })
   }
   // A later refused sibling (or clone failure) must not publish new authority
   // for earlier originals. Prior separately successful calls remain intact.

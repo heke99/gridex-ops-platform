@@ -25,7 +25,7 @@ const malformedState = (row: Returned, state: unknown) => { (row as unknown as {
 const sourceId = 'message-a'
 const canonicalMeter = { id: 'finite-meter', company_id: 'tenant-a', metering_point_id: 'point-a', source_ediel_message_id: sourceId }
 const actor = '00000000-0000-4000-8000-000000000001'
-const message = { id: sourceId, company_id: 'tenant-a', environment: 'test', message_code: 'E66' } as EdielMessageRow
+const message = { direction: 'inbound', message_family: 'UTILTS', raw_payload: "UNH+1+UTILTS:D:08A:UN:S2'BGM+E66'UNT+3+1'", id: sourceId, company_id: 'tenant-a', environment: 'test', message_code: 'E66' } as EdielMessageRow
 function contract(id: string, quantity = '0.1'): UtiltsConsumptionContractV2 {
   const c = boundFixtureContract(id)
   return { ...c, version: 2, projectionVersion: 'utilts-consumption-v2',
