@@ -1,6 +1,7 @@
-import { canonicalUtiltsDecimal } from './exactDecimal'
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
+import { canonicalUtiltsDecimal, utiltsEnergyQuantityKwh } from './exactDecimal'
 import { utiltsE30StandardEnergyUnit, utiltsPhysicalQuantityUnit } from './quantityUnitScope'
-import { utiltsHeaderDtm, canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality, type CanonicalUtiltsObservation, type CanonicalUtiltsQuantity } from './canonicalObservationScope'
+import { compatibleE66EnergyQuality, utiltsQualityResolution, inUtiltsHeaderSlot, utiltsHeaderDtm, canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality, type CanonicalUtiltsObservation, type CanonicalUtiltsQuantity } from './canonicalObservationScope'
 import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
@@ -72,6 +73,25 @@ export type UtiltsBoundPersistenceInput = {
   contracts: readonly UtiltsConsumptionContract[]
   transactions: readonly UtiltsTransactionPersistenceItem[]
 }
+// Bind the guide selected during preparation, before any projection can be
+// edited or serialized. An older edition must never be inferred from the wire.
+const preparedE66 = new WeakMap<UtiltsConsumptionContract, {
+  identity: string; revision: string; source: string; company: string; environment: EdielEnvironment; transaction: string
+}>()
+
+export function e66MessageIdentity(wire: ReturnType<typeof tokenizeEdifact>) {
+  return JSON.stringify(wire.segments.filter(s => s.tag === 'UNH' || s.tag === 'BGM').map(s => s.raw))
+}
+
+export function bindPreparedE66Guide(contract: UtiltsConsumptionContract, source: string, identity: string,
+  policy: import('@/lib/ediel/rulebook/canonicalEdielPolicy').CanonicalEdielPolicy) {
+  if (preparedE66.has(contract) || policy.code !== 'E66' || policy.guide.guideRevision !== contract.guideRevision ||
+      (contract.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
+       policy.guide.primarySource?.sha256 !== UTILTS_25_A_5_SOURCE.sha256)) consumptionConflict('prepared_contract_scope')
+  preparedE66.set(contract, { identity, revision: policy.guide.guideRevision, source, company: contract.companyId,
+    environment: contract.environment, transaction: contract.transactionId })
+}
+
 // Only the trusted persistence adapter registers write authority. JSON loaded
 // from parsed_payload (or a caller's status/hash marker) cannot enter this map.
 type StoredUtiltsVersionState = 'current' | 'late_older_history' | 'legacy_unspecified'
@@ -306,16 +326,45 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
   input.contracts.forEach(validateUtiltsConsumptionContract)
   input.contracts.forEach((contract,index)=>{
     const item=input.transactions[index]
+    if (contract.companyId !== input.companyId || contract.environment !== input.environment ||
+        contract.messageCode !== input.messageCode || contract.transactionId !== item.transactionId)
+      consumptionConflict('prepared_contract_scope')
     if(contract.version===3 && (item.disposition!=='guide_rejected' || item.responseType!=='negative_aperak' || !item.issueCodes.includes('UTILTS_TRANSACTION_ID_INVALID'))) consumptionConflict('rejected_diagnostic_outcome')
   })
   const wire = tokenizeEdifact(input.rawPayload)
   const physical = canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment=>segment.tag==='UNH')),wire.una,0)
   // Recheck the physical IDE at the last boundary before the durable write.
+  const identity = input.messageCode === 'E66' ? e66MessageIdentity(wire) : null
   if (input.messageCode === 'E66') input.contracts.forEach((contract, index) => {
     const item = input.transactions[index]
     if (contract.version !== 2 || item.disposition !== 'accepted' || !contract.observations.length) return
     const scope = physical[index]
     const step = scope && utiltsHeaderDtm(scope, '354', wire.una)
+    const prepared = preparedE66.get(contract)
+    if (!prepared || prepared.identity !== identity || prepared.revision !== contract.guideRevision || prepared.source !== input.sourceMessageId ||
+        prepared.company !== input.companyId || prepared.environment !== input.environment ||
+        prepared.transaction !== item.transactionId) consumptionConflict('prepared_contract_scope')
+    if (prepared.revision !== UTILTS_25_A_5_SOURCE.guideRevision) return
+    {
+      // A prepared kWh projection cannot establish the product or status on replay.
+      const lines = scope?.segments.filter(segment => segment.tag === 'LIN') ?? []
+      const product = segmentComposite(lines[0], 3, wire.una)
+      if (!scope || scope.transactionId !== contract.transactionId || lines.length !== 1 ||
+        !inUtiltsHeaderSlot(scope, lines[0]) || product[0] !== '8716867000030' || product[3] !== '9')
+        consumptionConflict('non_active_energy_consumption')
+      const sources = scope.observations.flatMap(obs => obs.quantities.map(q => ({ obs, q })))
+      for (const volume of contract.observations) {
+        const source = sources[volume.sourceOrdinal]
+        if (!source || source.q.qualifier !== '136' || !source.q.value || source.q.value === 'NULL')
+          consumptionConflict('observation_interval_unresolved')
+        const quality = utiltsPhysicalQuantityQuality(source.obs, source.q, wire.una)
+        const unit = utiltsPhysicalQuantityUnit(scope, source.obs, source.q, wire.una)
+        if (!unit || volume.productCode !== product[0] || volume.quality !== quality ||
+          !compatibleE66EnergyQuality(source.q.value, quality, utiltsQualityResolution(step) === 'high') ||
+          utiltsEnergyQuantityKwh(canonicalUtiltsDecimal(source.q.value, wire.una.decimalMark), unit) !== volume.quantity)
+          consumptionConflict('physical_quantity_membership')
+      }
+    }
     const calendar = (format?: string | null) => format === '801' || format === '802'
     if (!calendar(step?.format) && !calendar(contract.interpretation.resolutionFormat) &&
       !contract.observations.some(o => o.resolution === 'P1M' || o.resolution === 'P1Y')) return

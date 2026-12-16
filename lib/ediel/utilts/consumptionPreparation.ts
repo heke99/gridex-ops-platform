@@ -10,7 +10,7 @@ import { edifactInstantInDeclaredOffset, localEdifactDateTimeToUtc, parseEdifact
 import { addNormalizedResolution, normalizeEdifactResolution } from './resolution'
 import { resolveUtiltsTransactionId } from './transactionIdentity'
 import {physicalUtiltsReference,isValidUtiltsTransactionReference} from './physicalReference'
-import { timezoneFromPhysicalHeader, utiltsSeriesKind } from './transactionPersistence'
+import { e66MessageIdentity, bindPreparedE66Guide, timezoneFromPhysicalHeader, utiltsSeriesKind } from './transactionPersistence'
 import { E66_INVALID_DELIVERY_PERIOD_ISSUE, E66_INVALID_REGISTRATION_DATE_ISSUE, UTILTS_MISSING_DELIVERY_PERIOD_ISSUE } from './profiles'
 import { canonicalAbsoluteInstant, consumptionConflict, validateUtiltsConsumptionContract, type UtiltsConsumptionAttribution, type UtiltsConsumptionContract, type UtiltsBillingContext } from './consumptionContract'
 import {utiltsRuntimeSegments,type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
@@ -181,6 +181,12 @@ export async function prepareUtiltsConsumptionContracts(input: {
         timezoneFormat: timezone?.format ?? null, offsetMinutes: timezone?.offsetMinutes ?? null, timestampPolicy: consume ? 'explicit-offset-v1' : 'no-consumption-v1' },
       observations, metering, billing, billingContributionOrdinals: billingAllowed ? observations.map(o => o.ordinal) : [], sourceType: 'ediel_utilts',
     }))
+  }
+  if (policy.code === 'E66') {
+    const identity = e66MessageIdentity(wire)
+    for (const contract of result) {
+      if (contract.version === 2 && contract.observations.length) bindPreparedE66Guide(contract, message.id, identity, policy)
+    }
   }
   return result
 }

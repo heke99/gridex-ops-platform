@@ -309,6 +309,39 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('observation_interval_unresolved')
   })
 
+  it('rejects a changed message identity on the original prepared contract', async () => {
+    const input = await prepare('802', '202608010000')
+    input.rawPayload = input.rawPayload.replace('UTILTS:D:02B:UN:E5SE5A', 'UTILTS:D:02B:UN:UNKNOWN')
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('prepared_contract_scope')
+  })
+
+  it.each(['', 'UNH+1+UTILTS:D:02B:UN:UNKNOWN', 'UNH+1+UTILTS:D:08A:UN:S2'])('rejects a copied projection with replaced UNH [%s]', async header => {
+    const input = await prepare('802', '202608010000')
+    input.contracts = structuredClone(input.contracts)
+    input.contracts[0].guideRevision = '25-A-4'
+    input.rawPayload = input.rawPayload.replace(/UNH[^']*'/, header ? header + "'" : '')
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('prepared_contract_scope')
+  })
+
+  it.each(['company', 'environment', 'revision', 'copied revision', 'wire product', 'projected product', 'wire quality', 'projected quality', 'wire quantity', 'wire unit'])('binds %s to the physical energy row on replay', async change => {
+    const input = await prepare('802', '202608010000')
+    const volume = input.contracts[0].observations[0]
+    if (change === 'company') input.companyId = 'tenant-b'
+    if (change === 'environment') input.contracts[0].environment = 'production'
+    if (change === 'revision' || change === 'copied revision') {
+      if (change === 'copied revision') input.contracts = structuredClone(input.contracts)
+      input.contracts[0].guideRevision = '25-A-4'
+      input.rawPayload = input.rawPayload.replace('8716867000030', '8716867000047')
+    }
+    if (change === 'wire product') input.rawPayload = input.rawPayload.replace('8716867000030', '8716867000047')
+    if (change === 'projected product') volume.productCode = '8716867000047'
+    if (change === 'wire quality') input.rawPayload = recountEdifactUnt(input.rawPayload.replace("QTY+136:500'", "QTY+136:500'STS+8+21'"))
+    if (change === 'projected quality') volume.quality = '21'
+    if (change === 'wire quantity') input.rawPayload = input.rawPayload.replace('QTY+136:500', 'QTY+136:501')
+    if (change === 'wire unit') input.rawPayload = input.rawPayload.replace('MEA+AAZ++KWH', 'MEA+AAZ++K3')
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('utilts_consumption_binding_conflict')
+  })
+
   it.each(['before sequence', 'extra energy', 'reading ordinal', 'duplicate offset'])('rejects changed source before RPC (%s)', async change => {
     const input = await prepare('802', '202608010000')
     if (change === 'before sequence') input.rawPayload = recountEdifactUnt(input.rawPayload.replace('SEQ++1', "QTY+136:500'SEQ++1"))
