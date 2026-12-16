@@ -1,3 +1,4 @@
+import { registeredAssociation } from '@/lib/ediel/rulebook/registeredAssociation'
 import sourceManifest from '@/docs/ediel/masterplan-v2/registers/source_manifest.json'
 
 function source(id: string, pages: readonly number[]) {
@@ -32,8 +33,8 @@ export const EDIFACT_MESSAGE_REFERENCE_CONSTRAINTS = Object.freeze({
     Object.freeze({ technicalProfile: Object.freeze(['APERAK', 'D', '96A', 'UN', 'E2SE6B']), source: source('P', [97, 105]) }),
     Object.freeze({ technicalProfile: Object.freeze(['UTILTS', 'D', '02B', 'UN', 'E5SE5A']), source: source('U', [71, 100]) }),
     Object.freeze({ technicalProfile: Object.freeze(['APERAK', 'D', '04A', 'UN', 'E5SE5A']), source: source('U', [112, 120]) }),
-    Object.freeze({ technicalProfile: Object.freeze(['PRODAT', 'D', '97A', 'UN', 'E2SE7A']), source: p27Source([42, 86]) }),
-    Object.freeze({ technicalProfile: Object.freeze(['APERAK', 'D', '96A', 'UN', 'E2SE7A']), source: p27Source([99, 107]) }),
+    Object.freeze({ technicalProfile: Object.freeze(['PRODAT', 'D', '97A', 'UN', registeredAssociation('PRODAT', '27-A')]), source: p27Source([42, 86]) }),
+    Object.freeze({ technicalProfile: Object.freeze(['APERAK', 'D', '96A', 'UN', registeredAssociation('APERAK', '27-A')]), source: p27Source([99, 107]) }),
   ]),
 })
 
