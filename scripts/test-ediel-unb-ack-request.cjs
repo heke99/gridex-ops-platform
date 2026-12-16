@@ -46,6 +46,7 @@ async function loadRuntime() {
     ['@/lib/tenant/context', synthetic({ createTenantContext: deny('tenant-context') })],
     ['@/lib/supabase/tenantDb', synthetic({ tenantDb: deny('tenant-db') })],
   ])
+  const zod = synthetic({ z: require('zod').z })
   const crypto = synthetic({ randomUUID: require('node:crypto').randomUUID, createHash: require('node:crypto').createHash })
   const modules = new Map()
   const entry = new SourceTextModule(`
@@ -60,6 +61,7 @@ async function loadRuntime() {
     export { validateRulebookMessage } from '@/lib/ediel/rulebook/validator';
   `, { context, identifier: path.join(root, 'lib/ediel/unb-request-test.ts') })
   await entry.link((name, parent) => {
+    if (name === 'zod' && parent.identifier === path.join(root, 'lib/ediel/config.ts')) return zod
     const sourceBoundary = sourceRuntimeBoundary(name, modules, parent)
     if (sourceBoundary) return sourceBoundary
     const sourceData = loadEdielSourceTestData(name, root, modules, context)
@@ -325,7 +327,17 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
   },{context})
   const unavailable=()=>{throw new Error('Unexpected route-side effect')}
   const boundaries=new Map([
-    ['@/lib/ediel/config',synthetic({getEdielRouteRuntimeByCommunicationRouteId:async(id,options)=>{
+    ['@/lib/ediel/config',synthetic({
+      isBoundEdielAck:message=>{
+        assert.equal(message.company_id,'tenant-A')
+        assert.equal(message.message_family,'UTILTS_ERR')
+        assert.equal(message.message_code,'ERR')
+        assert.equal(message.route_profile_id,undefined)
+        assert.equal(message.source_operation_id,undefined)
+        return false
+      },
+      matchesAckBusinessCode:unavailable,resolveQueuedEdielAckRoute:unavailable,
+      getEdielRouteRuntimeByCommunicationRouteId:async(id,options)=>{
       assert.equal(id,'route-A');assert.equal(options.companyId,'tenant-A')
       return {is_enabled:true,communication_route_active:true,environment:'test',receiver_ediel_id:'12345',
         message_family:'UTILTS_ERR',target_email:'synthetic@example.invalid'}
