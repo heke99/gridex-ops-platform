@@ -16,7 +16,7 @@ vi.mock('@/lib/admin/guards', async () => {
   return {
     isPlatformAdminContext: () => false,
     requireAdminActionAccess: async (requirement: Parameters<typeof hasPermissionRequirement>[1]) => requireFixtureAccess(requirement),
-    requireCompanyScopedActionAccess: async (companyId: string, requirement: Parameters<typeof hasPermissionRequirement>[1]) => {
+    requireCompanyOperationalActionAccess: async (companyId: string, requirement: Parameters<typeof hasPermissionRequirement>[1]) => {
       if (companyId !== 'synthetic-company') throw new Error('Forbidden')
       requireFixtureAccess(requirement)
     },

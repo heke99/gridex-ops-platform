@@ -8,7 +8,7 @@ const access = () => ({ companyId: scope.company, permissions: ['billing_underla
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => access(), isPlatformAdminContext: () => false }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: async () => access() }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: scope.company }), resolveAdminTenantReadScope: async () => ({ companyId: scope.company, isPlatformAdmin: false }) }))
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => scope.canExport, canPresentAdminAction: async () => scope.canExport }))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => scope.canExport, canPresentCompanyOperationalAction: async () => scope.canExport }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/ui/AdminActionsMenu', () => ({ default: () => null }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string, children: React.ReactNode }) => React.createElement('a', { href }, children) }))

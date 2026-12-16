@@ -342,3 +342,50 @@ export async function requireCompanyScopedActionAccess(
 
   return base
 }
+
+/**
+ * Membership roles that may carry out operational work in a company once the actor also holds the
+ * action's permission. A viewer membership never writes. Admin-only work (users, roles, company
+ * settings) keeps requireCompanyScopedActionAccess, which requires an admin membership.
+ */
+const COMPANY_OPERATIONAL_MEMBERSHIP_ROLES = new Set(
+  [...COMPANY_READ_MEMBERSHIP_ROLES].filter((role) => role !== 'viewer'),
+)
+
+/**
+ * H33 (F006): the guard for operational staff actions (Control Tower rows, website applications,
+ * consolidated invoices, customer duplicates). A company actor passes with
+ * - the action's permission, resolved for the company being changed (the selected company), and
+ * - an active, non-viewer membership in that company, which must be writable.
+ * No admin membership is needed. Platform admins pass as in requireCompanyScopedActionAccess.
+ */
+export async function requireCompanyOperationalActionAccess(
+  companyId: string,
+  requiredPermissions: string[] | PermissionRequirement = []
+): Promise<GuardResult> {
+  const base = await requireAdminActionAccess(requiredPermissions)
+
+  if (isPlatformAdminContext(base)) {
+    return base
+  }
+
+  // F-1: base.permissions were resolved for base.companyId only. A permission held in another
+  // company never authorises a change here.
+  if (base.companyId !== companyId) {
+    throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')
+  }
+
+  const memberships = await listOperationalCompaniesForUser(base.userId)
+  const allowed = memberships.some(
+    (membership) =>
+      membership.companyId === companyId &&
+      isCompanyWritableInTenantWorkspace(membership.companyStatus) &&
+      Boolean(normalizeRoleKey(membership.membershipRole) && COMPANY_OPERATIONAL_MEMBERSHIP_ROLES.has(normalizeRoleKey(membership.membershipRole) as string))
+  )
+
+  if (!allowed) {
+    throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')
+  }
+
+  return base
+}

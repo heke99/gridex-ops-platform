@@ -9,7 +9,7 @@ import { isMissingRelationError } from '@/lib/tenant/scope'
 import { supabaseService } from '@/lib/supabase/service'
 import { customerCaseTypeLabel } from '@/lib/customer-cases/db'
 import { formatStatusLabel } from '@/lib/ui/format'
-import { canPresentAdminAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { canPresentCompanyOperationalAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { BATCH2C_AUTOMATION_ACCESS, CONTROL_TOWER_ROW_ACCESS } from '@/lib/operations/automationPermissions'
 import {
   createControlTowerCasesAction,
@@ -124,7 +124,7 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
   const rowCompanies = new Set(queueRows.flatMap((row) =>
     row.company_id && row.source_id && row.queue_type !== 'billing_export_item' ? [row.company_id] : []))
   const writableRowCompanies = new Set(await Promise.all([...rowCompanies].map(async (id) => {
-    if (!await canPresentAdminAction(CONTROL_TOWER_ROW_ACCESS, { companyId: id })) return null
+    if (!await canPresentCompanyOperationalAction(CONTROL_TOWER_ROW_ACCESS, id)) return null
     const company = await getCompanyById(id)
     return company && isCompanyOperationalForWrites(company.status) ? id : null
   })))

@@ -21,6 +21,7 @@ vi.mock('@/lib/admin/guards', async (importOriginal) => {
     'requireAdminActionAccess',
     'requireCompanyScopedAdminAccess',
     'requireCompanyScopedActionAccess',
+    'requireCompanyOperationalActionAccess',
   ]
   const calls = rec.calls
   const stubs = Object.fromEntries(

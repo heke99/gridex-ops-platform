@@ -1,4 +1,4 @@
-import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
+import { canPresentAdminLink, canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu";
 import Link from "next/link";
 import {
@@ -962,7 +962,7 @@ export default async function WebsiteApplicationsAdminPage({
   const canReadCustomer = canPresentAdminLink(access, { anyOf: ['customers.read', 'masterdata.read'] });
   const canReadContracts = canReadCustomer && canPresentAdminLink(access, { anyOf: ['contracts.read'] });
   const companyWrites = new Map(await Promise.all([...new Set(applications.map(item => item.company_id))].map(async companyId => [companyId,
-    isPlatformAdmin || await canPresentAdminAction({ anyOf: ['customers.write', 'switching.write', 'metering.write', 'poa.write'] }, { companyId }),
+    isPlatformAdmin || await canPresentCompanyOperationalAction({ anyOf: ['customers.write', 'switching.write', 'metering.write', 'poa.write'] }, companyId),
   ] as const)));
 
 

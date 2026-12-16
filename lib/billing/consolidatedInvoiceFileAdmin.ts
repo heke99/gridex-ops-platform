@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { requireAdminActionAccess, requireAdminPageKeyAccess, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
+import { requireAdminActionAccess, requireAdminPageKeyAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { holdRestrictedInvoiceExports } from '@/lib/gdpr/invoiceExportRestriction'
 import { supabaseService } from '@/lib/supabase/service'
@@ -16,7 +16,7 @@ export async function createConsolidatedInvoiceNeutralFileForAdmin(invoiceId: un
     || typeof reviewHash !== 'string' || !fileHash.test(reviewHash)) {
     throw new Error('Läs om den utfärdade samlingsfakturan innan du skapar filen.')
   }
-  const checkedActor = await requireCompanyScopedActionAccess(scope.companyId, ['billing_underlay.export'])
+  const checkedActor = await requireCompanyOperationalActionAccess(scope.companyId, ['billing_underlay.export'])
   if (checkedActor.userId !== actor.userId || !UUID_PATTERN.test(checkedActor.userId) || !UUID_PATTERN.test(scope.companyId)
     || (!checkedActor.isPlatformAdmin && checkedActor.companyId !== scope.companyId)) {
     throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')

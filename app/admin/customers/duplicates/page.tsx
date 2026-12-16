@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
-import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
+import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { listDuplicateCustomerGroups } from '@/lib/customers/duplicates'
@@ -25,7 +25,7 @@ export default async function CustomerDuplicatesPage() {
   const loadedGroups = await listDuplicateCustomerGroups(scope.companyId)
   const groups = scope.isPlatformAdmin ? loadedGroups : loadedGroups.filter(group => group.candidates.every(candidate => candidate.company_id === scope.companyId))
   // Same company-scoped check as the merge action.
-  const canMerge = scope.isPlatformAdmin || (scope.companyId ? await canPresentAdminAction({ allOf: ['customers.write'] }, { companyId: scope.companyId }) : false)
+  const canMerge = scope.isPlatformAdmin || (scope.companyId ? await canPresentCompanyOperationalAction({ allOf: ['customers.write'] }, scope.companyId) : false)
 
   return (
     <div className="min-h-screen">

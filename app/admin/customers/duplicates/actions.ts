@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { requireAdminActionAccess, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
+import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 
 type CustomerForMerge = {
@@ -53,7 +53,7 @@ export async function mergeCustomersAction(formData: FormData) {
   const primary = await loadCustomer(primaryCustomerId)
   if (!primary.company_id) throw new Error('Huvudkunden saknar bolagskoppling och kan inte användas för säker merge.')
 
-  const admin = await requireCompanyScopedActionAccess(primary.company_id, { allOf: ['customers.write'] })
+  const admin = await requireCompanyOperationalActionAccess(primary.company_id, { allOf: ['customers.write'] })
   const actorUserId = admin.userId
   // All sources move, are marked merged and are audited in one tenant-bound transaction.
   const { error } = await supabaseService.rpc('gridex_merge_customers_v1', {

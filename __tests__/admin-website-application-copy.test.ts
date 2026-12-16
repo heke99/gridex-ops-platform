@@ -14,7 +14,7 @@ vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async (
 // Preserve this fixture's declared customers.write and explicit platform cases.
 // The real action policy and its negative cases are tested at the presentation port.
 vi.mock('@/lib/admin/actionPresentation', () => ({
-  canPresentAdminAction: async (requirement: string[] | PermissionRequirement) => io.platform || hasPermissionRequirement(['customers.write'], Array.isArray(requirement) ? { anyOf: requirement } : requirement),
+  canPresentCompanyOperationalAction: async (requirement: string[] | PermissionRequirement) => io.platform || hasPermissionRequirement(['customers.write'], Array.isArray(requirement) ? { anyOf: requirement } : requirement),
   canPresentAdminLink: (access: { permissions: string[] }, requirement: PermissionRequirement) => io.platform || hasPermissionRequirement(access.permissions, requirement),
 }))
 vi.mock('@/lib/admin/websiteIntegrationOps', () => ({ listWebsiteApplications: async () => io.rows, getWebsiteApplicationAdminRow: async () => io.item }))

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
-import { requireAdminActionAccess, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
+import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { BATCH2C_AUTOMATION_ACCESS, CONTROL_TOWER_ROW_ACCESS } from '@/lib/operations/automationPermissions'
 import { createCasesForBatch2CQueues, resolveBatch2CQueueItem, runBatch2CPeriodMotor } from '@/lib/operations/batch2cAutomation'
@@ -66,7 +66,7 @@ export async function resolveControlTowerQueueItemAction(formData: FormData): Pr
     // The queue row's own tenant, authorised for the actor; never the session default.
     const companyId = text(formData, 'company_id')
     if (!companyId) throw new Error('Bolag saknas för driftkön.')
-    const admin = await requireCompanyScopedActionAccess(companyId, CONTROL_TOWER_ROW_ACCESS)
+    const admin = await requireCompanyOperationalActionAccess(companyId, CONTROL_TOWER_ROW_ACCESS)
     const queueType = text(formData, 'queue_type')
     const sourceId = text(formData, 'source_id')
     if (!queueType || !sourceId) throw new Error('Kötyp eller källa saknas.')

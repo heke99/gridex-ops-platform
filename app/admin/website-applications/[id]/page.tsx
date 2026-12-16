@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
+import { canPresentCompanyOperationalAction } from '@/lib/admin/actionPresentation'
 import { notFound } from 'next/navigation'
 import {
   isPlatformAdminContext,
@@ -459,8 +459,8 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
   const isPlatformAdmin = isPlatformAdminContext(access)
   // Same company-scoped checks as the actions, so a form is only shown when it will be accepted.
   const [canWrite, canCreateCustomer] = isPlatformAdmin ? [true, true] : await Promise.all([
-    canPresentAdminAction({ anyOf: REVIEW_WRITE_PERMISSIONS }, { companyId: item.company_id }),
-    canPresentAdminAction({ anyOf: ['customers.write'] }, { companyId: item.company_id }),
+    canPresentCompanyOperationalAction({ anyOf: REVIEW_WRITE_PERMISSIONS }, item.company_id),
+    canPresentCompanyOperationalAction({ anyOf: ['customers.write'] }, item.company_id),
   ])
   const mirror = isRecord(item.response_payload?.external_contract_intake) ? item.response_payload.external_contract_intake : null
   const sourceFacts = compactObject({
