@@ -259,3 +259,44 @@ export function estateRecipient(estate: EstateCase | null): { recipient: 'kund' 
   if (!estate.contractDecision) return { recipient, mayCreateContractForSurvivor: false, nextAction: 'begar_besked_om_avtalet' }
   return { recipient, mayCreateContractForSurvivor: estate.contractDecision === 'overtas', nextAction: null }
 }
+
+type FinalInvoiceScope = { company: string; customer: string; contract: string; invoice: string; meteringPoint: string }
+
+// A05/A14. The caller establishes the applicable terms and supplies qualified
+// evidence. Issuance and dispatch alone never prove receipt or authorize billing.
+export function reviewFinalInvoiceReceipt(input: {
+  scope: FinalInvoiceScope
+  endedOn: string
+  today: string
+  issuedOn: string | null
+  sentOn: string | null
+  receipt: (FinalInvoiceScope & { endedOn: string; verified: boolean; receivedOn: string }) | null
+  ekApplicable: boolean
+  readings: 'collected' | 'exceptionVerified' | 'unverified'
+}) {
+  const { scope, receipt } = input
+  const ended = day(input.endedOn, 'endedOn')
+  const today = day(input.today, 'today')
+  const issued = input.issuedOn === null ? null : day(input.issuedOn, 'issuedOn')
+  const sent = input.sentOn === null ? null : day(input.sentOn, 'sentOn')
+  const due = finalInvoiceDueDate(ended)
+  const facts = {
+    due, issueStatus: finalInvoiceStatus(ended, today, issued),
+    blockFurtherEkBilling: input.ekApplicable && sent !== null && sent <= today,
+    needsReadingReview: input.ekApplicable && !['collected', 'exceptionVerified'].includes(input.readings),
+  }
+  const keys = ['company', 'customer', 'contract', 'invoice', 'meteringPoint'] as const
+  const investigate = { ...facts, receiptStatus: 'investigate' as const }
+  if (!keys.every(k => typeof scope[k] === 'string' && scope[k].trim())
+    || (issued && (issued < ended || issued > today)) || (sent && (!issued || sent < issued || sent > today))) return investigate
+  if (!receipt) return { ...facts, receiptStatus: today > due ? 'overdue_unconfirmed' : 'pending' } as const
+  if (!sent || receipt.endedOn !== ended || receipt.verified !== true || !keys.every(k => receipt[k] === scope[k])) return investigate
+  let received: string
+  try {
+    received = day(receipt.receivedOn, 'receivedOn')
+  } catch {
+    return investigate
+  }
+  if (received < sent || received > today) return investigate
+  return { ...facts, receiptStatus: received <= due ? 'on_time' : 'late' } as const
+}

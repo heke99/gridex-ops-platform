@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   contractEndNoticeStatus, contractEndNoticeWindow, dynamicPriceConsentGap, earliestTermsChangeDate, estateRecipient,
-  finalInvoiceDueDate, finalInvoiceStatus, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment,
+  finalInvoiceDueDate, finalInvoiceStatus, reviewFinalInvoiceReceipt, gridAgreementGap, invoiceInformation, preliminaryBillingAdjustment,
   rescissionMayProceed, socialServicesNoticeGaps, termsChangeNoticeGaps, withdrawalCompensationOre, withdrawalReceipt,
 } from '@/lib/customer-legal/obligations'
 
@@ -108,4 +108,43 @@ describe('G2-DODSBO-KONKURS', () => {
     expect(estateRecipient({ kind: 'konkursbo', representativeRole: 'konkursforvaltare', representativeVerified: true, contractDecision: null }).nextAction).toBe('begar_besked_om_avtalet')
     expect(estateRecipient({ kind: 'dodsbo', representativeRole: 'dodsbodelagare', representativeVerified: true, contractDecision: 'overtas' }).mayCreateContractForSurvivor).toBe(true)
   })
+})
+
+it('A05 A14 distinguishes customer receipt from issue and blocks subsequent EK billing after send', () => {
+  const scope = { company: 'A', customer: 'C', contract: 'K', invoice: 'I', meteringPoint: 'P' }
+  const facts = { scope, endedOn: '2027-03-31', today: '2027-05-13', issuedOn: '2027-05-10',
+    sentOn: '2027-05-11', ekApplicable: true, readings: 'collected' as const }
+  const proof = { ...scope, endedOn: '2027-03-31', verified: true, receivedOn: '2027-05-12' }
+  const run = (change: Partial<typeof proof>) => reviewFinalInvoiceReceipt({ ...facts, receipt: { ...proof, ...change } })
+  expect(reviewFinalInvoiceReceipt({ ...facts, receipt: null })).toMatchObject({
+    receiptStatus: 'overdue_unconfirmed', issueStatus: 'issued', blockFurtherEkBilling: true,
+  })
+  expect(reviewFinalInvoiceReceipt({ ...facts, sentOn: '2027-05-14', receipt: null }))
+    .toMatchObject({ receiptStatus: 'investigate', blockFurtherEkBilling: false })
+  expect(reviewFinalInvoiceReceipt({ ...facts, issuedOn: '2027-03-01', sentOn: '2027-03-01',
+    receipt: { ...proof, receivedOn: '2027-03-01' } }).receiptStatus).toBe('investigate')
+  expect(run({}).receiptStatus).toBe('on_time')
+  expect(run({ receivedOn: '2027-05-13' }).receiptStatus).toBe('late')
+  for (const change of [{ company: 'B' }, { invoice: 'X' }, { customer: 'X' }, { contract: 'X' },
+    { meteringPoint: 'other' }, { endedOn: '2027-03-30' },
+    { verified: false }, { receivedOn: '2027-05-09' }, { receivedOn: '2027-05-14' }]) {
+    expect(run(change).receiptStatus).toBe('investigate')
+  }
+  expect(reviewFinalInvoiceReceipt({ ...facts, sentOn: null, receipt: null, readings: 'unverified' }))
+    .toMatchObject({ blockFurtherEkBilling: false, needsReadingReview: true })
+  expect(reviewFinalInvoiceReceipt({ ...facts, receipt: proof, readings: 'exceptionVerified' }).needsReadingReview).toBe(false)
+})
+
+it('A05 A14 keeps the last day open and checks the receipt even outside EK', () => {
+  const scope = { company: 'A', customer: 'C', contract: 'K', invoice: 'I', meteringPoint: 'P' }
+  const input = { scope, endedOn: '2027-03-31', today: '2027-05-12', issuedOn: '2027-05-10',
+    sentOn: '2027-05-11', ekApplicable: false, readings: 'unverified' as const }
+  const receipt = { ...scope, endedOn: '2027-03-31', verified: true, receivedOn: input.today }
+  expect(reviewFinalInvoiceReceipt({ ...input, receipt: null })).toMatchObject({
+    due: input.today, receiptStatus: 'pending', blockFurtherEkBilling: false, needsReadingReview: false,
+  })
+  expect(reviewFinalInvoiceReceipt({ ...input, receipt }).receiptStatus).toBe('on_time')
+  expect(reviewFinalInvoiceReceipt({ ...input, sentOn: null, receipt }).receiptStatus).toBe('investigate')
+  expect(reviewFinalInvoiceReceipt({ ...input, scope: { ...scope, invoice: ' ' }, receipt: null }).receiptStatus).toBe('investigate')
+  expect(reviewFinalInvoiceReceipt({ ...input, receipt: { ...receipt, receivedOn: '2027-04-31' } }).receiptStatus).toBe('investigate')
 })
