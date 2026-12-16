@@ -1,7 +1,8 @@
-import { segmentComposite, segmentUntrimmedRaw } from '@/lib/ediel/core/edifactTokenizer'
+import { unresolvedE66ReadingMeter } from './profiles'
+import { tokenizeEdifact, segmentComposite, segmentUntrimmedRaw } from '@/lib/ediel/core/edifactTokenizer'
 import { isValidUtiltsTransactionReference } from './physicalReference'
 import { canonicalUtiltsDecimal, retainedV1NumberDecimal, utiltsEnergyQuantityKwh } from './exactDecimal'
-import { compatibleE66EnergyQuality, inUtiltsHeaderSlot, utiltsHeaderDtm, utiltsPhysicalQuantityQuality, utiltsQualityResolution, type CanonicalUtiltsObservation, type CanonicalUtiltsTransaction } from './canonicalObservationScope'
+import { isUtiltsE5SE5A, compatibleE66EnergyQuality, inUtiltsHeaderSlot, utiltsHeaderDtm, utiltsPhysicalQuantityQuality, utiltsQualityResolution, type CanonicalUtiltsObservation, type CanonicalUtiltsTransaction } from './canonicalObservationScope'
 import type { ParsedUtilts } from '@/lib/ediel/utilts/parseUtilts'
 import {utiltsRuntimeSegments} from '@/lib/ediel/utiltsEngine.part-1'
 import { addNormalizedResolution, normalizeEdifactResolution } from '@/lib/ediel/utilts/resolution'
@@ -138,6 +139,14 @@ function e66HeaderOffset(segments: readonly string[]) {
   return parseEdifactTimezoneOffsetFromSegments(zones)
 }
 
+// Runtime segments already use the standard separators, including for custom UNA.
+function hasReadingProfile(segments: readonly string[]) {
+  const headers = segments.filter(segment => segment.startsWith('UNH+'))
+  if (headers.length !== 1) return false
+  const wire = tokenizeEdifact(headers[0] + "'")
+  return wire.segments.length === 1 && isUtiltsE5SE5A(wire.segments[0], wire.una)
+}
+
 export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringObservation[] {
   const segments = utiltsRuntimeSegments(parsed)
   const e66 = String(parsed.messageCode ?? '').toUpperCase() === 'E66'
@@ -156,6 +165,7 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
   }]
 
   const seen = new Set<string>()
+  const checkReadingMeter = e66 && hasReadingProfile(segments)
   const physical = parsed.utiltsObservedTransactions
   if (e66 && (!physical?.length || physical.length !== parsed.transactions.length)) {
     throw new Error('utilts_transaction_scope_unavailable')
@@ -204,6 +214,8 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
           references.push({ ...own, qualityStatus })
         }
       }
+      // A later energy value cannot establish the meter for a preceding reading.
+      if (checkReadingMeter && unresolvedE66ReadingMeter(scope)) throw new Error('utilts_reading_meter_unresolved')
       if (references.length !== quantities.length) throw new Error('utilts_quantity_scope_unavailable')
       if (quantities.length) {
         if (!measurementResolution) throw new Error('utilts_energy_resolution_scope_unavailable')
