@@ -270,8 +270,8 @@
    "table": "customer_contracts",
    "expected": "own_only",
    "evidence": [
-    "app/admin/contracts/page.tsx:870#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
-    "app/admin/contracts/page.tsx:928#if (!scope.companyId) {",
+    "app/admin/contracts/page.tsx:884#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
+    "app/admin/contracts/page.tsx:942#if (!scope.companyId) {",
     "app/admin/contracts/page.tsx:241#.eq(\"company_id\", companyId)"
    ],
    "coverage": "COVERED",
