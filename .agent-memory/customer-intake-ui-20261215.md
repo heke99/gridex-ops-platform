@@ -182,3 +182,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 18:35Z: #1503 'isolated ediel-classification-copy-retention-native' exit 3 direkt i uppstart utan utdata; testet importerar inget från PR:ns ändringar (retention/actions.ts 1 rad) → EN omkörning (run 49821776545). #1509/#1468/#1502 har 1 kvar (receipt köad).
   (Rättelse: omkörningen nekades — körningen 49821776545 pågår fortfarande; görs när den är klar.)
 - 18:40Z: ÄGAREN: 'avvakta nu till att vi är klara' — inget nytt arbete startas. Bara pågående: lägga in de godkända PR:erna i ordning när CI är grön (kontroll 19:05Z), och en omkörning av #1503:s native-test när körningen är klar.
+- 19:06Z: #1509 inlagd → 1f31ec6f9. #1513 clean-migration-replay rött (REPLAY exit=1; ren CSS-ändring, samma jobb grönt på #1509/#1468/#1502/#1507) → EN omkörning när körningen är klar. #1503 native-omkörning väntar också på att körningen blir klar.
