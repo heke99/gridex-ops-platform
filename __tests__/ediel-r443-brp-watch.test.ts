@@ -19,7 +19,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: ports.rpc } }
 const input = { companyId: 'company', actorUserId: 'operator', eventId: 'change' }
 const basis = { ...input, status: 'authorized', environment: 'test', effectiveAt: '2027-08-31T22:00:00Z',
   legalActorId: 'actor', legalSenderId: 'supplier', legalReceiverId: 'network', pointId: 'point',
-  sourceReference: 'verified-change' }
+  supplyPeriodId: 'period', supplySourceMessageId: 'source', supplyStateVersion: 7, sourceReference: 'verified-change' }
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -43,6 +43,7 @@ it.each([
   expect(ports.request.mock.calls[0][0].payload.brpNoticeWatch).toEqual({
     rule: 'T18', nominalDate: date, exceptionReviewRequired: true, networkReceiptAt: null,
   })
+  expect(ports.request.mock.calls[0][0].payload).not.toHaveProperty('brpMonthStartException')
   expect(ports.intent.mock.calls[0][0].payload).not.toHaveProperty('brpNoticeWatch')
   expect(ports.queue.mock.calls[0][0]).not.toHaveProperty('brpNoticeWatch')
   expect(ports.rpc).not.toHaveBeenCalled()
@@ -52,7 +53,14 @@ it.each(['late_z04_same_start', 'brp_loss_restoration'])('does not assign ordina
   ports.read.mockResolvedValue({ ...basis, effectiveAt: '2027-09-03T00:00:00+02:00' })
   ports.rpc.mockResolvedValue({ data: exemption, error: null })
   await prepareAndQueueBrpChangeZ09(input)
-  expect(ports.request.mock.calls[0][0].payload).not.toHaveProperty('brpNoticeWatch')
+  const payload = ports.request.mock.calls[0][0].payload
+  expect(payload).not.toHaveProperty('brpNoticeWatch')
+  expect(payload.brpMonthStartException).toEqual({
+    reason: exemption, effectiveAt: '2027-09-03T00:00:00+02:00',
+    supplyPeriodId: 'period', supplySourceMessageId: 'source', supplyStateVersion: 7,
+  })
+  expect(ports.intent.mock.calls[0][0].payload).not.toHaveProperty('brpMonthStartException')
+  expect(ports.queue.mock.calls[0][0]).not.toHaveProperty('brpMonthStartException')
 })
 it('preserves the previous request on retry', async () => {
   ports.lookup.mockResolvedValue({ data: [{ id: 'previous' }] })
