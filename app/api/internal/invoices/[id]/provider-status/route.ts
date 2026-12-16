@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { internalApiError } from '@/lib/http/apiError'
+import { internalApiError, traceApiError } from '@/lib/http/apiError'
 import { ApiInputError } from '@/lib/api/strictRequest'
 import { requireAdminApiAccess, requireAdminReadableCompany } from '@/lib/admin/apiGuards'
 import { supabaseService } from '@/lib/supabase/service'
@@ -13,7 +13,10 @@ type Props = { params: Promise<{ id: string }> }
 
 function plainSettled(result: PromiseSettledResult<Record<string, unknown>>) {
   if (result.status === 'fulfilled') return { status: 'fulfilled', value: result.value }
-  return { status: 'rejected', reason: result.reason instanceof Error ? result.reason.message : String(result.reason) }
+  // The provider's own error text can carry internal ids or URLs; staff see a
+  // fixed sentence and the details go to the server log (F009).
+  traceApiError('invoice_provider_status_partial', result.reason)
+  return { status: 'rejected', reason: 'Uppgiften kunde inte hämtas från leverantören.' }
 }
 
 export async function GET(request: Request, { params }: Props) {
