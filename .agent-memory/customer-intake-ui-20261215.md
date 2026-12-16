@@ -149,3 +149,5 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - CI #1501 (gammalt huvud): tvåbolagsmatrisens radnummer flyttade av våra ändringar (CON-01, CUS-03, AUD-01/02, ADM-03 på #1509). Rättat per gren med `remap-matrix`-logik; läxa: kör alltid `two-tenant-matrix-manifest` vid ändring i citerade filer.
 - #1509 godkänd av A och B (kvitto postat). #1508: A och B godkände; rättat B:s/A:s små fynd i cf7ba111d (samtidiga tryck, personalens öppna ånger → "finns", inloggning med next). #1507: B hittade lista=allOf-fel i jämförelsen, rättat i b7a37591c. Omkontroll pågår för båda.
 - Uppföljning H35b: filtret för databastext är spärrlista; gör det till tillåtlista senare.
+
+- 2026-12-16: Granskare A bekräftar godkänt på #1507 @ b7a37591c (mutation ai-list fångas, 329/329) och #1508 @ cf7ba111d (21/21, tsc 0). Nit: samtidighetsfallet i portalWithdrawal känns igen på feltext, inte 23505; inget test för exakt racet (bär som H35b-följd). Väntar på granskare B (väntar på Bash-tillstånd) innan kvitton postas.
