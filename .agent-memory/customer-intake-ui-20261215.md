@@ -101,3 +101,9 @@ API-agenten godtog zoner och databaskö (2026-12-15); kör om #1468–#1470 för
 Ägaren: 1A, 2A, 3A, 4A, 5A, 6A, 10A (plus 7–9 ja sedan tidigare). Införda i `plan-ui-och-api.md` avsnitt 7 och `arkitektur-och-samordning.md` 6.5. Beslut 3 avgränsat: bara notislistan via kopplingen och tabellen customer_notifications; e-post- och lagkravsnotiser i lib/customer-notifications/** påverkas inte. Ingen produktkod ändrad.
 
 Nästa åtgärd: ägarens besked om start; vid start först namnbyte av revisionsloggens migrering, meddelande i #840 (bl.a. be om uppdatering av #1174), stängning av fem gamla utkast om ägaren ber oss, sedan PR a–f.
+
+## Del 11 — huvudplan, en ägare (2026-12-16)
+
+Ägaren: "du ska skapa en plan här och du ska äga alla punkter senare och rätta alla fel". Skrivet `quality/customer-intake-ui-20261215/huvudplan.md`: alla punkter H01–H156 (våg 0 leverans, säkerhet, det som säger fel, texter, roller via databaskö, API-moduler och utvecklarsida, struktur, databasstädning, efter sunset, kontroller, senare), med zon, beroende och klart-kriterium; vad som måste göras av annan part (producent, Codex röd zon, utgåveansvarig, databasägaren, ägaren). Upptäckt: B14 (H73) har en lucka i röd zon (lib/ediel/production/requestedChangeHttp.ts) som måste begäras av Codex. Begäran om överlämning av API-punkter 5–38 skickad till API-agenten. Ingen produktkod ändrad.
+
+Nästa åtgärd: ägarens start; API-agentens svar på överlämningen förs in i huvudplan avsnitt 6.

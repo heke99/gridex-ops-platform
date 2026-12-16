@@ -1,0 +1,334 @@
+# Huvudplan – alla punkter, en ägare
+
+Datum 2026-12-16. Bara plan. **Inget rättas förrän ägaren säger start.**
+
+Ägarens uppdrag (2026-12-16): *"du ska skapa en plan här och du ska äga alla punkter senare och rätta alla fel."*
+
+Det här dokumentet är den enda listan över allt som ska göras: gränssnitt, roller, texter, API och struktur. Den här sessionen (gren `claude/happy-albattani-uq13mu`) äger varje punkt och rättar den. Övriga dokument i mappen är underlag:
+
+| Dokument | Innehåll |
+|---|---|
+| `oversyn-enkelhet.md` | Fel område för område och målbild |
+| `rollgenomgang.md`, `rollmatris.md` | Roll för roll, sida för sida |
+| `plan-rattning.md` | Besluten B1–B20, undersökningar och kodbilaga |
+| `textlista-personal.md` (260) och `textlista-kund-och-plattform.md` (339) | Varje text som ska ändras |
+| `arkitektur-och-samordning.md` | Register, lager, områden, API-agentens 38 punkter |
+| `plan-ui-och-api.md` | Zoner, databaskö, vågor, beslut 1–10 |
+| API-agentens `ATGARDSLISTA.md` | På grenen `claude/adoring-goldberg-t8f65q`: varje API-punkt med filer och klart-kriterier |
+
+---
+
+## 1. Ägarskap
+
+### 1.1 Jag äger
+
+Varje punkt i avsnitt 4. För varje punkt gäller:
+- jag skriver testet först;
+- jag rättar och kör kontrollerna;
+- jag lägger fram en liten PR och följer den tills den är inne.
+
+Det gäller också API-agentens punkter. Ägarskapet tar jag över på två sätt:
+- **Punkter som inte är påbörjade** (API 5–38): API-agenten lämnar över dem till mig. Jag har bett om det, se avsnitt 6.
+- **API-agentens fyra färdiga PR (#1468–#1471)** behåller sina filer tills de är inne. Därefter går filerna och eventuella granskningsrättningar över till mig.
+
+### 1.2 Det jag inte får göra själv – och vem som gör det
+
+Projektets regler kräver att vissa saker görs av en viss part. Där äger jag förberedelsen och uppföljningen, men själva handlingen görs av någon annan.
+
+| Vad | Vem gör handlingen | Vad jag gör |
+|---|---|---|
+| Bygga om databasbilden efter en ny databasändring | Ordinarie producent | Skriver databasändringen och testerna, ställer den i kön, följer upp |
+| Ändringar i elmarknadens röda zon (`plan-ui-och-api.md` 3.1) | Codex-agenten R44.3 | Beskriver felet och ber om ändringen i #840, eller ber om en avgränsad överlämning av exakt fil |
+| Ny utgåva av gränssnittsbeskrivningarna (API 20–22) | Utgåveansvarig | Förbereder underlaget |
+| Köra engångsrättningen för partnernycklar (API 4) i test, förproduktion och produktion | Databasägaren | Kontrollerar efteråt att det fungerar |
+| Säga åt API-agenten att köra om sina kontroller | Ägaren, direkt till API-agenten | – |
+| Stänga de fem gamla Codex-utkasten (beslut 6) | Ägaren, eller jag om ägaren ber om det | – |
+| Lägga in i huvudgrenen | Leveransägaren, efter två oberoende granskare | Jag mergar aldrig min egen PR |
+
+### 1.3 Regler för varje punkt
+
+Detaljerna står i `plan-ui-och-api.md` avsnitt 3 och 5:
+- **Zoner:** röd zon rörs aldrig. I gul zon ändras bara texter och vilka knappar som visas, och bara när Codex-agenten inte arbetar i filen.
+- **Databaskö:** elmarknadens DB176 går först. Sedan en databasändring i taget, med tidsnummer efter den senaste i huvudgrenen.
+- **Före varje steg:** hämta huvudgrenen, kontrollera öppna PR och #840, och skriv en kort anmälan i #840 när en fil i gul zon tas.
+- **Efter varje steg:**
+  - typkontroll, lint och RBAC-granskning;
+  - tvåbolagsmatrisen (citerade rader högst tre rader bort);
+  - tester för berörda filer;
+  - elmarknadens gränssnittskontroller om gul zon berörs.
+- **Test som visar beteendet**, inte tester som läser koden som text. Varje ändrad rättighet testas i en riktig databas i minnet, både mot appens roller och mot ett annat bolag.
+- **Två oberoende granskare** per PR.
+
+---
+
+## 2. Beslut – alla tagna
+
+| Beslut | Innehåll |
+|---|---|
+| B1–B20 | Mina förslag i `plan-rattning.md` avsnitt 2 gäller. Ägaren gav mandatet: "du tar besluten som du anser bäst" |
+| Ägarens tillägg 2026-12-15 | B12: adress på kundens begäran. B14: driften svarar i supportärenden. B17: handläggare, driftchef och bolagsansvarig skickar fakturor. Tre ändringar behålls |
+| 1A | Nya bolag: webbplats, Mina sidor och händelser på, övriga av |
+| 2A | Utvecklarsidan på svenska |
+| 3A | Notislistan via kopplingen tas bort. E-post och lagkravsnotiser finns kvar |
+| 4A | #1174 först, B11 ovanpå |
+| 5A | Oanvända databasdelar tas bort efter kontroll i alla miljöer |
+| 6A | Fem gamla Codex-utkast stängs, och grenarna sparas |
+| 7 | Revisionsloggen byter tidsnummer och går i kön efter DB176 |
+| 8 | Korta meddelanden i #840 |
+| 9 | API-agenten får köra om, när ägaren säger det till den |
+| 10A | Bara Gridex skapar nycklar för partnerkopplingar |
+
+---
+
+## 3. Läget i dag
+
+- **Levererat på grenen, men inte granskat och inte inne:** 9 ändringar med kod (se steg H01–H07).
+- **API-agentens #1468–#1471:** klara, men inte granskade. Tre av dem har röda kontroller.
+- **Elmarknaden:** Codex-agenten arbetar aktivt. DB176 väntar hos producenten.
+- **Kontroller på grenen:**
+  - typkontroll: 0 fel;
+  - RBAC-granskning: 24 av 24;
+  - elmarknadens gränssnittskontroller: godkända. Ett skript har 4 fel, och de finns också på huvudgrenen.
+
+---
+
+## 4. Alla punkter
+
+Kolumnen **Zon** säger var ändringen görs:
+- **G:** grön zon;
+- **Gul:** personalens elmarknadssidor;
+- **Röd:** elmarknadens zon, där Codex gör ändringen;
+- **DB:** en databasändring som går i kön.
+
+Kolumnen **Klart när** är det test eller den kontroll som avgör att punkten är klar.
+
+### Del A – Få in det som redan finns (våg 0)
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H01 | PR a: granskningsdokument och planer | G | – | Inne i huvudgrenen |
+| H02 | PR b: kundregistrering och avtalsutskick (`c0df6a4a`, `5d639184`) | G | H90 | Två granskare, alla kontroller gröna |
+| H03 | PR c: rollstyrda länkar och formulär (`26b04982`, `6b63e641`, `bc20a56b`) | G + Gul (7 filer) | – | Som ovan, plus elmarknadens gränssnittskontroller |
+| H04 | PR d: kundportal och publika fel (`6ac6f56d`) | G + Gul (1) | – | Som ovan |
+| H05 | PR e: tillgängliga namn på formulär (`56ee6152`), utan raden i `TenantPlatformControls.tsx` | G + Gul (15) | H90 | Som ovan |
+| H06 | PR f: bolagsansvarig stänger av och återaktiverar användare (`5e965121`) | G | – | Som ovan |
+| H07 | PR g: revisionsloggen visar vem och vilken kund (`71b6f68a`). Byter tidsnummer till efter DB176 (4.4 i `plan-ui-och-api.md`) | DB | DB176 inne | Producenten har byggt om databasbilden. Tester gröna |
+| H08 | Lägg tillbaka raden i `TenantPlatformControls.tsx` | G | #1470 inne | Test för tillgängligt namn |
+| H09 | Följ #1468 → #1471 tills de är inne. Ta över granskningsrättningar efter överlämning | – | Ägarens besked om omkörning | Alla fyra inne |
+| H10 | API 4: engångsrättningen för partnernycklar i alla miljöer | – (databasägaren) | #1468 inne | Partnerläsning av fullmakter fungerar i alla tre miljöer |
+| H11 | #1174 (signeringsgenvägen): be Codex-ägaren i #840 att uppdatera den | – | – | #1174 inne |
+
+### Del B – Säkerhet (först i våg 1 och 2)
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H20 | **Prisfyndet:** kontrollen av avtalskanaler ska gälla samma bolag som handlingen, inte det valda bolaget | G | H03 | Test: en person i två bolag kan inte använda rättigheter från bolag A i bolag B |
+| H21 | API 5: alla inloggade kan läsa alla bolags inställningar. Läsningen begränsas till eget bolag och Gridex | DB | DB176 | Databastest: bolag A kan inte läsa bolag B, Gridex kan läsa alla |
+| H22 | API 6: nya bolag kräver som standard att kundportalen styrker vem kunden är, och bolagskortet visar det | G | #1470 inne | Test: nya bolag får kravet, befintliga påverkas inte |
+| H23 | API 7: regel som hindrar att nya kopplingar går förbi bolagsspärren. Ska bara kunna krympa | G | #1471 inne | Lint fallerar på en ny direkt databasnyckel |
+| H24 | API 8: kundportalens åtkomstlogg är tom. Hitta orsaken och rätta den | G | #1468 inne | Loggen får rader vid läsning, och ett test täcker det |
+| H25 | API 9: kontrollera att en kundreferens i händelser inte kan användas för att slå upp fel kund | G | – | Utrett och dokumenterat. Rättat med test om fel |
+| H26 | B10: teknisk integration stängs ute från personalens sidor. I dag ser den kunders namn, e-post och telefon | G | H03 | Test: rollen nekas personaldelen |
+| H27 | B16: fliken Fakturor och sidan med kundkontaktuppgifter följer rollens läsrätt. Sälj ser inte fakturor | G | H03 | Test per roll: sälj nekas, kundtjänst ser |
+| H28 | B4: ungefär 15 tekniska elmarknadssidor går att öppna med direktlänk för bolagens roller. De stängs så att bara Gridex öppnar dem | Gul | H03 | Test per sida: bolagsroller nekas, Gridex släpps in |
+| H29 | Kontrollera om prisgodkännaren ser kunders e-post på sidan Kundsynk (troligt fynd). Rätta om det stämmer | G | – | Test per roll |
+| H30 | Två hopp utan förklaring när en bolagsroll följer en länk till en plattformssida (`lib/admin/guards.ts:224-226`) | G | H03 | Test: en tydlig nekandesida |
+
+### Del C – Det som säger fel sak (våg 1)
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H40 | En nyss registrerad kund kallas inte "Aktiv" | G | H02 | Test på läget direkt efter registrering |
+| H41 | "Avtal och fullmakt är klara" kräver signerat avtal | G | H02 | Test med osignerat avtal |
+| H42 | "Elleveransen är aktiv" följer faktiskt startdatum. Startdatum visas överst | G | – | Test före och efter startdatum |
+| H43 | Fälten "Fullmaktsstatus" och "Kundbekräftelse" sparas aldrig. De tas bort eller sparas | G | H02 | Test: varje fält sparas eller finns inte |
+| H44 | Fältet "Standardval för uppgiftsbegäran" styr i hemlighet vad en uppladdad fullmakt gäller. Det görs synligt eller tas bort | G | H02 | Test |
+| H45 | Koppla till befintlig kund genom sökning i stället för att klistra in ett internt kundnummer | G | H02 | Test |
+| H46 | Formulärets felruta säger vad som faktiskt gick fel | G | H02 | Test per feltyp |
+| H47 | Knappar med fel namn: "Signera avtal" blir "Skicka signeringslänk", "Skicka ny länk" när ingen länk har skickats, och "Registrera kontakt" som öppnar ett supportärende | G | H02 | Test på texterna |
+| H48 | Länkar som tyst hamnar på Översikt, till exempel "Följ upp leverantörsbyte" | G | H03 | Test: länken visas bara för den som får öppna målet |
+| H49 | "Skapa och markera som blockerad" ger ett läge som inget filter hittar | G | H02 | Test: läget visas och kan filtreras |
+| H50 | B6: personal kan inte kryssa i "Villkor accepterade" och "Fullmakt finns" åt kunden i webbansökan. Bara uppladdat signerat dokument räknas | G | H02 | Test |
+| H51 | B7: "Teckna avtal" blir "Ansök om avtal", och kvittot lovar inte ett avtal | G | – | Test på kvittot |
+| H52 | Varje hinder för att publicera ett avtal får en länk "Åtgärda här" | G | – | Test |
+| H53 | Länken till juridikavsnittet på bolagskortet pekar fel (`#tenant-legal-master` mot `legal-master`) | G | – | Test |
+| H54 | Ärendestatus för nätbolagsärenden visas för drift men nekas. Dölj tills H73 ger rätten | Gul | – | Test per roll |
+| H55 | Döda länkar på elmarknadens listor och rättelse av anläggningsdata (`ai-list`, `prodat-recovery`) | Gul | Ingen skrivtur i #840 | Test |
+| H56 | Läsroller (ledning, ekonomi, efterlevnad) möts inte av arbetsspråk på startsidan. Admin erbjuds inte "Hantera bolagsprofil" när sidan är skrivskyddad. Delvis gjort i H03 | G | H03 | Test per roll |
+| H57 | Partneransvarig får texten "en behörig anslutningsansvarig behöver utföra tester". Rollen får testa enligt B18, se H75. Texten är redan rättad i H03 | G | H75 | – |
+| H58 | Felregeln: databasens egen text visas aldrig för användaren, bara kända svenska texter. Gäller 13 ställen plus behörighetskoder | G | – | Test: okänt fel ger ett vanligt meddelande |
+
+### Del D – Texter (våg 1, en fil i taget)
+
+Varje punkt följer textlistan. Klart när varje rad i listan är rättad och ett test säkrar de viktigaste orden.
+
+| Id | Vad | Antal | Zon |
+|---|---|---|---|
+| H60 | Ordlistan: en gemensam lista för kundlägen och fakturasteg, med en del för kunder och en för personal. `lib/ui/format.ts` och `lib/customer-portal/labels.ts` | 15 + 12 | G. `lib/ediel/businessLabels.ts` (3 rader) är **röd**, så de raderna begär jag av Codex |
+| H61 | Menyn och sidtitlarna. Menynamnet ska vara samma som sidans rubrik, svenska överallt, inga byggrester ("Batch 2B", "Foundation", "byggs senare") | 17 + 21 + 3 | G |
+| H62 | Rollnamn: ett svenskt namn per roll, och rätt namn i inbjudan | – | G |
+| H63 | Fakturaorden: "Fakturaunderlag" blir "Fakturor", "Uppdatera fakturaunderlag" blir "Räkna om fakturorna", och fakturainställningarna får ett namn | 14 + 5 + 4 | G |
+| H64 | Kundkortet, kundlistan, kundintag och kundkortets meddelanden | 16 + 7 + 7 + 10 | G |
+| H65 | Felmeddelanden från personalens åtgärder | 26 | G, tillsammans med H58 |
+| H66 | Startsida, driftöversikt, Operations, arbetskö, bolagsinställningar, GDPR, nätbolag och mätvärden, övriga sidor | ca 90 | G |
+| H67 | Elmarknadssidor som bolagen når (formulär) | 15 | Gul |
+| H68 | Mina sidor: inloggning, "Glömt lösenord" tillbaka till kundens inloggning, meny, översikt, avtal, fakturor, anläggningar, förbrukning, ärenden, komplettera, status | ca 110 | G |
+| H69 | Publika sidor: startsida, signering, legala sidor, bekräftelse av identitet, "Ansök om avtal" | ca 30 | G |
+| H70 | Plattformens texter: bolagskortet, alla bolag, användare, startfasen, säkerhet, användning, partnerplattform, analys, tester | ca 170 | G. `TenantPlatformControls.tsx` och `api-clients/**` först efter #1470. `platform/ediel/**` är gul |
+
+### Del E – Rollerna gör sitt jobb (våg 2, en i taget, databaskön)
+
+Varje punkt innehåller:
+- ny rättighet både i appen och i databasen;
+- rollprofilen i databasen;
+- appens rollregister;
+- ett test som jämför dem;
+- ett test som visar att ett annat bolag nekas.
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H71 | B11: en ny smal rätt "skicka för signering" för kundtjänst, kundtjänstchef, sälj och drift. Databasens låsta kontroll byts på projektets kontrollerade sätt. Kvittot kontrollerar samma rätt som utskicket | DB + G | H11, H07 | Test per roll. Kundtjänst kan inte skapa egna priser eller engångsavtal |
+| H72 | B12: ny smal rätt för kontaktuppgifter (e-post, telefon, adress på kundens begäran), anteckningar och ånger. Kundtjänst kan inte samtidigt ändra kundens status. Personnummer och fullmakter ändras inte | DB + G | H71 | Test per roll och för spärren av status |
+| H73 | B14 + B2: driften får sätta status på nätbolagsärenden, registrera bortfall av balansansvar (lagkrav 2027-01-01), sköta saknade mätvärden och fakturaunderlag, läsa avtal och svara i supportärenden. **Först** stängs två luckor: godkännande av certifikat och inläsningsgränssnitten | DB + Gul + **Röd** | H72 | Luckorna: test att bolagsroller nekas certifikat och inläsning. Därefter test per driftroll |
+| H74 | B1 + B13: prisgodkännaren och bolagsansvarig publicerar avtal i säljkanal, och prisansvarig får pausa. Systemet nekar om samma person förberedde avtalet. Appen och databasen kräver samma rätt. Marknadsdatapolicyn får en egen smal väg | DB + G | H20 | Test för fyra ögon, test per roll och test att policyn kan sparas |
+| H75 | B17 + B18: driftchefen godkänner GDPR-radering, byte av fakturaleverantör och att alla fakturautskick stängs av. Handläggare, driftchef och bolagsansvarig skickar fakturor. Sälj registrerar, skickar för signering och ser byten och priser men inga fakturor. Partneransvarig får exporter och anslutningar och får testa | DB + G | H73, H74 | Test per roll |
+| H76 | Bolagsansvarig och admin får samma nya rättigheter, så att de kan tilldela rollerna (tilldelningstaket) | DB | Ingår i H71–H75 | Test: bolagsansvarig kan tilldela varje roll |
+
+**Del av H73 i röd zon:** en av luckorna sitter i `lib/ediel/production/requestedChangeHttp.ts`, och rätten används i `lib/ediel/core/kernel.ts`. Den delen begär jag av Codex-agenten i #840, med exakt fil och test. H73 är klar först när den delen är inne.
+
+### Del F – API-moduler och utvecklarsidan (våg 1)
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H80 | API 10: varje rad i registret över kopplingar anger sin modul | G | #1470 inne | Test fallerar om en rad saknar modul |
+| H81 | API 11: formuläret för nycklar och bolagskortet visar moduler som är avstängda för bolaget | G | #1470 inne | Test |
+| H82 | API 12, beslut 1A: nya bolag får tre moduler påslagna och fyra avstängda | G | #1470 inne | Test: nytt bolag får rätt förval, befintliga påverkas inte |
+| H83 | API 13: märke per modul på bolagskortet | G | #1470 inne | Test |
+| H84 | API 14: felsidan "modulen är avstängd" på utvecklarsidan och i personalens gränssnitt, med samma ord | G | H58 | Test |
+| H85 | API 16, beslut 2A: utvecklarsidan på svenska | G | #1469 inne | Test på texterna |
+| H86 | API 17–19: en sida per modul, länkar till alla beskrivningar, lista över det som avvecklas | G | H85 | Test |
+
+### Del G – Struktur och förenkling (våg 3)
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H90 | Stäng de fem gamla Codex-utkasten (beslut 6A). Grenarna sparas | – | Ägaren | Stängda |
+| H91 | Sidregistret: en tabell för sidornas krav, som menyn, länkkontrollen och RBAC-granskningen läser. Inklusive krav på modul | G | Våg 2 klar | Test: varje menyval har samma krav som sidan |
+| H92 | Rollregistret: databasens rollprofil skapas från appens register, och ett test jämför alla roller | G + DB | H91 | Test |
+| H93 | Behörighetskontrollen: en ingång där bolaget måste anges, plus tabellen "vilken kontroll när". Ingen kontroll tas bort | G | H92 | Befintliga tester gröna, och nytt test för bolagsargumentet |
+| H94 | Skydd mot att menyn växer igen: varje sida finns i menyn, är en flik, eller står på listan över sidor som bara nås via länk | G | H91 | Test i kontrollerna |
+| H95 | Inloggningen leder direkt till Översikt, och mellansidan tas bort | G | – | Test |
+| H96 | Driftöversikt och Operations blir en sida | G | H95 | Test. Gamla adresser leder vidare |
+| H97 | Arbetskön kompletteras, en källa i taget: stoppade utskick, nätbolagsärenden, lagkravsfrister, larm. Driftuppgifter blir ett filter | G (+ Gul för läsning) | H96 | Test per källa |
+| H98 | Ny meny per rolltyp, en grupp i taget. Läsroller får en egen startsida | G | H91 | Test per roll |
+| H99 | Kundformuläret i tre steg, och resten under "Mer" | G | H43–H46 | Test |
+| H100 | Efter signering frågar systemet självt nätbolaget och startar bytet. Avvikelser går till arbetskön | G (+ **Röd** om elmarknadsflödet berörs) | H99 | Test. Det som rör elmarknadens flöden begärs av Codex |
+| H101 | Import, webbansökan och "Ansök om avtal" går samma väg som formuläret | G | H99 | Test per väg |
+| H102 | Kundkortet med fyra flikar, utan dubbletter | G | H64 | Test |
+| H103 | En inställningssida per bolag med flikar. Den dubbla redigeringen av bolagsuppgifter tas bort | G | #1430 avgjord | Test |
+| H104 | Meddelandelistorna blir en, larmlistorna en flik, och "redo"- och massåtgärdssidorna flikar | G + Gul | H97 | Test |
+| H105 | Fakturering på tre sidor. Lagring och gallring flyttas in under Dataskydd | G | H63 | Test |
+| H106 | Partnerplattformens tre likadana sidor blir en | G | #1427 avgjord | Test |
+| H107 | B20: plattformsägarens bolagsvy styr alla 33 sidor | G | H93 | Test per sida |
+| H108 | B8: arkivera de gamla filerna i projektets entré | G | – | Inga kontroller läser dem. Grönt |
+| H109 | Kartor: hur systemet är byggt, en automatisk databasöversikt och tabellen "vilken kontroll när" | G | H93 | Finns och hålls aktuell av ett test |
+| H110 | Filer delade i "del 1–4" får namn efter innehåll, en mapp i taget | G | Inga öppna PR i mappen | Grönt |
+| H111 | Slå ihop små lådor (kundanläggningar, systemhälsa, juridiska "driftmaster", dubbla bolagsprofiler) med vägvisare | G | H110 | Grönt |
+| H112 | Flytt till elva områden. **Aldrig elmarknadens område** | G | H111 | Grönt, och vägvisare finns |
+| H113 | API 27: en gemensam väg för varje koppling, en per PR, med webbplatsens 12 först | G | Våg 1 klar | Test per väg |
+| H114 | API 30: en hjälpfunktion för skydd mot upprepade anrop | G | H113 | Test |
+| H115 | API 35 (valfritt): slå ihop personalens ärendeanrop | G | Kontroll att inga klienter använder dem | Test |
+| H116 | Tester som läser koden som text skrivs om till tester som prövar beteendet | G | – | Löpande |
+
+### Del H – Databas och städning (våg 2 och 3, databaskön)
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H120 | API 28: en enda källa för rättigheterna på kopplingar, plus en kontroll som jämför registret, beskrivningarna, vägarna och databasen | G + DB | H113 | Kontrollen är grön och fallerar vid avvikelse |
+| H121 | API 29: en gemensam tabell mot dubbla skrivningar | DB | H120 | Test |
+| H122 | API 15: modulbrytaren i en egen tabell, eller kontrollerad i databasen, om det behövs | DB | H21 | Databastest |
+| H123 | API 31, beslut 5A: ta bort oanvända databasdelar. Kontrollera först alla miljöer (H140) och spara undan datan | DB | H140 | Inga beroenden i någon miljö. Datan sparad |
+
+### Del I – Efter 2027-03-31 (våg 4)
+
+| Id | Vad | Zon | Beror på | Klart när |
+|---|---|---|---|---|
+| H130 | API 23: kontakta de få som fortfarande använder gamla vägar | – | – | Alla kontaktade |
+| H131 | API 24 + beslut 3A: ta bort de gamla vägarna, inklusive notislistan, och tabellen `customer_notifications` i databaskön. E-post och lagkravsnotiser i `lib/customer-notifications/**` finns kvar | G + DB | 2027-03-31 | Test: vägarna svarar inte längre, och notiser via e-post fungerar |
+| H132 | API 32: ett partnerlager i stället för fyra | G | H131 | Test |
+| H133 | API 20–22: ny utgåva av gränssnittsbeskrivningarna | – (utgåveansvarig) | – | Utgåvan är släppt |
+| H134 | API 21, 25, 33 och 34: bundna till elmarknadens kontroller eller delade filer | **Röd** | Codex-agenten | Görs bara på deras villkor |
+
+### Del J – Kontrollera först (inga rättningar innan det är utrett)
+
+| Id | Vad | Klart när |
+|---|---|---|
+| H140 | API 36: användningssiffrorna kommer bara från en testmiljö. Läs förproduktion och pilot | Siffror från alla miljöer |
+| H141 | API 37: hur många personalnycklar som finns i dag | Antalet känt |
+| H142 | API 38: elmarknadens och de interna vägarna är bara listade, inte granskade. Granska de interna. Elmarknadens hör till Codex | Granskat |
+| H143 | Elmarknadens kontroll av inkommande post har 4 fel som finns på huvudgrenen. Meddela Codex-agenten i #840. Inte vår zon | Meddelat |
+
+### Del K – Senare och sist
+
+| Id | Vad | Varför senare |
+|---|---|---|
+| H150 | B5: hålla tillbaka en enskild faktura | Ny funktion |
+| H151 | Mina sidor: "Ny fråga" och "Mina uppgifter", och menyn får fem val | Ny funktion |
+| H152 | Startguide för nya bolag | Ny funktion ovanpå befintliga sidor |
+| H153 | Skapa en partnerplattform utan att gå via databasen | Ny funktion |
+| H154 | Ekonomiska nyckeltal i analysen | Ny funktion |
+| H155 | B9: flytta bevisarkivet (447 MB) | Kräver samråd med dem som äger kontrollerna |
+| H156 | B3: 16 roller blir 8 | Sist, när allt annat fungerar |
+
+---
+
+## 5. Ordning
+
+Vågorna i `plan-ui-och-api.md` avsnitt 6 gäller. Med id från listan ovan:
+
+1. **Våg 0:**
+   - H90, H11, H09 och H10 startas;
+   - H01–H06 läggs in;
+   - H07 när DB176 är inne.
+2. **Våg 1:**
+   - säkerheten först: H20, H26, H27, H28, H30, H22–H25;
+   - sedan det som säger fel: H40–H58;
+   - texter H60–H70, en fil i taget;
+   - API-moduler och utvecklarsidan H80–H86.
+
+   Texter och fel kan varvas, men bara en skrivare per fil.
+3. **Våg 2**, databaskön i denna ordning:
+   1. H21;
+   2. H07;
+   3. H71, H72, H73, H74, H75 (H76 ingår i varje).
+
+   H122 kommer efter H21 när det behövs. **H123 (oanvända databasdelar) tas sist**, efter kontrollen H140.
+4. **Våg 3:**
+   - register och kontrollskydd H91–H94;
+   - en översikt och en arbetslista H95–H98;
+   - kortare vägar H99–H103;
+   - samla sidor H104–H107;
+   - ordning bakom skärmarna H108–H116;
+   - H120 och H121.
+5. **Våg 4:** H130–H134 efter 2027-03-31.
+6. **Sist:** H150–H156.
+
+Del J (H140–H143) görs löpande, före de punkter som beror på dem.
+
+---
+
+## 6. Samordning
+
+- **API-agenten:** jag har bett den lämna över alla ej påbörjade punkter till mig, och filerna i #1468–#1471 när de är inne. Svaret förs in här.
+- **Codex-agenten (elmarknaden):** röd zon rörs aldrig. Det jag behöver där (H60 delvis, H73 delvis, H100 delvis, H134, H143) begär jag i #840 med exakt fil, fel och test.
+- **Övriga öppna PR:** #1430 (H103), #1427 (H106) och #1174 (H11, H71). Deras filer rörs inte förrän de är avgjorda.
+- **Minne:** egen fil `.agent-memory/customer-intake-ui-20261215.md`, uppdaterad efter varje steg.
+
+---
+
+## 7. Vad jag behöver från ägaren
+
+1. **Start.**
+2. **Säg direkt till API-agenten** att den får köra om sina kontroller (beslut 9).
+3. **Stäng de fem gamla Codex-utkasten (H90)**, eller be mig göra det.
+4. **Låt databasägaren köra engångsrättningen (H10)** i alla miljöer när #1468 är inne.

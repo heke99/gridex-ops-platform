@@ -1,3 +1,5 @@
+**Huvudplan:** [`huvudplan.md`](huvudplan.md) är den enda listan över allt som ska rättas (H01–H156), med ägare, ordning och klart-kriterier. Övriga dokument i mappen är underlag.
+
 # Kundregistrering och avtalsutskick — syntetisk webbläsarkontroll 2026-12-15
 
 Syntetisk rigg (inte live): Vite renderar `CustomerIntakeForm` med stubbade serveractions och `next/link`. Inga riktiga utskick, ingen databas.
