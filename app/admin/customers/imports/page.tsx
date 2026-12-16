@@ -1,6 +1,6 @@
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
-import { hasPermissionRequirement } from "@/lib/admin/accessModel";
+import { getAdminPageRequirement, hasPermissionRequirement } from "@/lib/admin/accessModel";
 import { requireAdminPageAccess, isPlatformAdminContext, type GuardResult } from "@/lib/admin/guards";
 import {
   CUSTOMER_IMPORT_AUDIT_ACTION,
@@ -243,7 +243,7 @@ export default async function CustomerImportQueuePage() {
 
       <div className="space-y-6 p-8">
         <div className="flex flex-wrap gap-3">
-          {isPlatformAdmin || hasPermissionRequirement(access.permissions, { anyOf: ["customers.write", "masterdata.read"] }) ? (
+          {isPlatformAdmin || hasPermissionRequirement(access.permissions, getAdminPageRequirement("customers.intake")) ? (
             <Link
               href="/admin/customers/intake"
               className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 "

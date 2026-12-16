@@ -15,7 +15,10 @@ const state = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ userId: 'actor-a', email: 'admin@example.test', permissions: ['customers.write', 'metering.read'] }), isPlatformAdminContext: () => false }))
 // Positive manual-form fixtures have the actual command permission.
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentAdminAction: async (required: string[]) => required.every(permission => permission === 'customers.write'), canPresentOperationalAction: async (required: string[]) => required.every(permission => permission === 'customers.write'), canPresentAdminLink: () => false }))
+// The page passes a permission list or a requirement object (customers.intake page key).
+const writesCustomers = vi.hoisted(() => async (required: string[] | { anyOf?: string[]; allOf?: string[] }) =>
+  (Array.isArray(required) ? required : [...(required.allOf ?? []), ...(required.anyOf ?? [])]).every(permission => permission === 'customers.write'))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentAdminAction: writesCustomers, canPresentOperationalAction: writesCustomers, canPresentAdminLink: () => false }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: 'company-a' }) }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminTenantReadScope: async () => ({ companyId: 'company-a', companyName: null, isPlatformAdmin: false }) }))
 vi.mock('@/lib/facility/workQueue', () => ({ listFacilityWorkQueue: async () => state.workQueue, facilityMissingFieldLabel: (value: string) => value, facilityStatusLabel: (value: string) => value }))

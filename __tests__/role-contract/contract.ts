@@ -224,6 +224,7 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
   'contracts.catalog': row('x x . . x x x . x x x x x . . x'),
   // B1/B13: publishing with four eyes; the market-sources page gets its own narrow path.
   'pricing.engine': row('x x . . . . . . x x . . . . . x'),
+  // H39: platform-only key; only the platformOnly menu item "Alla bolag" uses it.
   'companies.manage': row('. . . . . . . . . . . . . . . x'),
   'company.settings': row('x x . . x . x . . . x . x x . x'),
   // B10: TI.
@@ -537,6 +538,7 @@ export const PLATFORM_MENU_ITEMS_ON_PLATFORM_KEYS: Readonly<Record<string, Admin
 
 /** Page keys that send every company role away: the `platform.*` keys and these. */
 export const PLATFORM_ONLY_PAGE_KEYS_WITHOUT_PREFIX: readonly AdminPageKey[] = [
+  'companies.manage',
   'ediel.control_tower',
   'ediel.routes',
   'ediel.workspace',

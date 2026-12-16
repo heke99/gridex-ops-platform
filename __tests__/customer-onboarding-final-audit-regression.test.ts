@@ -6,7 +6,7 @@ import * as jsx from 'react/jsx-runtime'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 import { beforeEach, expect, it } from 'vitest'
-import { hasPermissionRequirement, type PermissionRequirement } from '@/lib/admin/accessModel'
+import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
 
 let permissions: string[], platform: boolean, operational: boolean, siteReady: boolean
 let intakeUI: Record<string, unknown>
@@ -20,6 +20,11 @@ const context = () => ({ userId: 'staff', companyId: 'company-a', permissions, r
 const guard = async (requirement: string[] | PermissionRequirement) => {
   if (platform || operational && hasPermissionRequirement(permissions, Array.isArray(requirement) ? { anyOf: requirement } : requirement)) return context()
   throw new Error('Forbidden')
+}
+// Like requireAdminPageKeyAccess: a company actor without the key's requirement is redirected.
+const pageKeyGuard = async (pageKey: AdminPageKey) => {
+  if (platform || hasPermissionRequirement(permissions, getAdminPageRequirement(pageKey))) return context()
+  throw new Error('redirect:/admin')
 }
 const client = {
   auth: { getUser: async () => ({ data: { user: { email: 'staff@example.invalid' } } }) },
@@ -47,7 +52,7 @@ function load(file: string) {
     if (name === '@/lib/admin/actionPresentation') return load('lib/admin/actionPresentation.ts')
     if (name === '@/lib/admin/accessModel') return { hasPermissionRequirement }
     if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
-    if (name === '@/lib/admin/guards') return { requireAdminPageAccess: async () => context(), requireAdminPageKeyAccess: async () => context(), requireAdminActionAccess: guard, isPlatformAdminContext: () => platform }
+    if (name === '@/lib/admin/guards') return { requireAdminPageAccess: async () => context(), requireAdminPageKeyAccess: pageKeyGuard, requireAdminActionAccess: guard, isPlatformAdminContext: () => platform }
     if (name === '@/lib/tenant/governance') return {
       ...load('lib/tenant/governance.ts'),
       getCompanyById: async () => ({ status: operational ? 'active' : 'paused' }),
@@ -97,8 +102,12 @@ beforeEach(() => {
   replacementLookupError = null
   contract = { id: 'contract-a', status: 'draft', signed_at: null, contract_name: 'Elavtal', contract_number: 'A1' }
 })
-it('keeps intake registration and import forms out of the masterdata reader view', async () => {
+it('redirects a masterdata reader away from customer registration', async () => {
   permissions = ['masterdata.read']
+  await expect(intake()).rejects.toThrow('redirect:/admin')
+})
+it('keeps intake registration and import forms out of view for a writer whose company is paused', async () => {
+  permissions = ['customers.write']; operational = false
   const html = await intake()
   expect(html).not.toContain('data-intake=')
   expect(html).toContain('behörig')

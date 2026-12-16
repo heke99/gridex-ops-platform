@@ -44,7 +44,6 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
   // Registering a customer is a write action: the same page key as the menu item.
   const access = await requireAdminPageKeyAccess("customers.intake");
 
-
   const supabase = await createSupabaseServerClient();
   const { data: authResult } = await supabase.auth.getUser();
   const user = authResult.user;

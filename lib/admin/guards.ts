@@ -8,7 +8,8 @@ import {
   getAdminPageRequirement,
   hasPermissionRequirement,
   isPlatformOnlyPageKey,
-  type AdminPageKey, type PermissionRequirement,
+  type AdminPageKey,
+  type PermissionRequirement,
 } from '@/lib/admin/accessModel'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'

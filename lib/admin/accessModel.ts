@@ -628,6 +628,7 @@ export function canOpenCustomerDetail(permissions: string[]): boolean {
  * keys, requireAdminPageKeyAccess sends every company role away from them, whatever it holds.
  */
 const PLATFORM_ONLY_PAGE_KEYS: ReadonlySet<AdminPageKey> = new Set<AdminPageKey>([
+  'companies.manage',
   'ediel.control_tower',
   'ediel.routes',
   'ediel.workspace',
@@ -640,6 +641,12 @@ export function isPlatformOnlyPageKey(pageKey: AdminPageKey): boolean {
   return pageKey.startsWith('platform.') || PLATFORM_ONLY_PAGE_KEYS.has(pageKey)
 }
 
+/**
+ * The permission requirement of a page key. For a platform-only key (isPlatformOnlyPageKey) the
+ * requirement alone does not decide: the guard sends every company role away whatever it holds.
+ * A caller that checks hasPermissionRequirement(permissions, getAdminPageRequirement(key)) for a
+ * company role must also check isPlatformOnlyPageKey(key), as navigation.ts and hrefAccess.ts do.
+ */
 export function getAdminPageRequirement(pageKey: AdminPageKey): PermissionRequirement {
   return ADMIN_PAGE_ACCESS[pageKey]
 }
