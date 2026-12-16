@@ -1,0 +1,36 @@
+// Usage: node build.mjs <repoDir> <outDir>  -- renders fixtures to static HTML + compiled CSS from <repoDir>/app/globals.css
+import { createServer } from 'vite';
+import postcss from 'postcss';
+import tailwind from '@tailwindcss/postcss';
+import fs from 'node:fs'; import path from 'node:path';
+const [repo, out, cssOverride] = process.argv.slice(2);
+const root = path.dirname(new URL(import.meta.url).pathname);
+fs.mkdirSync(out, { recursive: true });
+const cssSrc = fs.readFileSync(cssOverride ?? path.join(repo, 'app/globals.css'), 'utf8');
+const css = await postcss([tailwind({ base: repo })]).process(cssSrc, { from: path.join(repo, 'app/globals.css') });
+fs.writeFileSync(path.join(out, 'app.css'), css.css);
+const S = root + '/stubs/';
+const server = await createServer({ configFile: false, root, logLevel: 'warn', appType: 'custom', server: { middlewareMode: true },
+  esbuild: { jsx: 'automatic' },
+  resolve: { alias: [
+    { find: /^@\/app\/admin\/customers\/actions$/, replacement: S + 'noop.ts' },
+    { find: /^@\/app\/admin\/customers\/\[id\]\/actions$/, replacement: S + 'noop.ts' },
+    { find: /^@\/lib\/auth\/logoutAction$/, replacement: S + 'noop.ts' },
+    { find: /^@\/lib\/customer-portal\/db$/, replacement: S + 'portal-db.ts' },
+    { find: /^@\/lib\/customer-portal\/claim$/, replacement: S + 'noop.ts' },
+    { find: /^@\/lib\/supabase\/service$/, replacement: S + 'noop.ts' },
+    { find: /^\.\/actions$/, replacement: S + 'noop.ts' },
+    { find: /^server-only$/, replacement: S + 'noop.ts' },
+    { find: /^next\/link$/, replacement: S + 'link.tsx' },
+    { find: /^@\//, replacement: repo + '/' },
+  ] },
+  ssr: { noExternal: true, external: ['react', 'react-dom'] },
+  define: { 'process.env.NODE_ENV': '"development"' } });
+const fx = await server.ssrLoadModule(root + '/fixtures.tsx');
+const { renderToString } = await import('react-dom/server');
+for (const [name, make] of Object.entries(fx.pages)) {
+  const { body, bodyClass } = await make();
+  const html = `<!doctype html><html lang="sv" class="h-full scroll-smooth antialiased"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${name}</title><link rel="stylesheet" href="app.css"></head><body class="${bodyClass ?? 'flex min-h-full flex-col bg-slate-50 text-slate-900'}">${renderToString(body)}</body></html>`;
+  fs.writeFileSync(path.join(out, name + '.html'), html);
+}
+await server.close(); console.log('built', Object.keys(fx.pages).join(','));

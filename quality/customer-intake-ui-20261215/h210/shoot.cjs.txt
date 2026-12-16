@@ -1,0 +1,46 @@
+// node shoot.cjs <dir> <label> [shotDir]
+const { chromium } = require('playwright');
+const fs = require('fs'); const path = require('path');
+const [dir, label, shotDir] = process.argv.slice(2);
+const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+const pages = ['intake', 'list', 'retention', 'portal', 'landing'];
+const shots = { intake: [390, 1280], list: [390, 1280], portal: [390], landing: [1280], retention: [1280] };
+(async () => {
+  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
+  const out = {};
+  for (const name of pages) for (const width of [390, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2 });
+    await page.goto('file://' + path.join(dir, name + '.html'));
+    for (const d of await page.locator('details').all()) await d.evaluate(x => x.open = true);
+    await page.waitForTimeout(500); // let adminFadeIn (160ms, opacity) finish before measuring
+    const u = await page.$$eval('[data-u]', els => Object.fromEntries(els.map(e => { const s = getComputedStyle(e); return [e.dataset.u, { color: s.color, border: s.borderTopColor, radius: s.borderTopLeftRadius, h: e.getBoundingClientRect().height, cols: s.gridTemplateColumns }]; })));
+    await page.addScriptTag({ content: axeSource });
+    const axe = await page.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] })).violations.map(v => ({ id: v.id, n: v.nodes.length, t: v.nodes.slice(0, 4).map(n => n.target.join(' ') + ' :: ' + (n.any[0]?.data ? JSON.stringify({ fg: n.any[0].data.fgColor, bg: n.any[0].data.bgColor, r: n.any[0].data.contrastRatio }) : '')) })));
+    // Focus ring: tab through first 25 stops, read outline and compute contrast vs the opaque background behind the element.
+    const focus = [];
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press('Tab'); await page.waitForTimeout(220); // outline-color is in Tailwind's transition list
+      const f = await page.evaluate(() => {
+        const e = document.activeElement; if (!e || e === document.body) return null;
+        const s = getComputedStyle(e);
+        const parse = c => { const m = c.match(/[\d.]+/g).map(Number); return { r: m[0], g: m[1], b: m[2], a: m[3] ?? 1 }; };
+        const bgOf = el => { let n = el.parentElement; while (n) { const b = parse(getComputedStyle(n).backgroundColor); if (b.a >= 0.9) return b; n = n.parentElement; } return { r: 255, g: 255, b: 255, a: 1 }; };
+        const lum = ({ r, g, b }) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const o = parse(s.outlineColor), bg = bgOf(e);
+        const mix = { r: o.r * o.a + bg.r * (1 - o.a), g: o.g * o.a + bg.g * (1 - o.a), b: o.b * o.a + bg.b * (1 - o.a) };
+        const L1 = lum(mix), L2 = lum(bg); const cr = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+        return { el: e.tagName.toLowerCase() + (e.getAttribute('type') ? '[' + e.getAttribute('type') + ']' : ''), style: s.outlineStyle, w: s.outlineWidth, color: s.outlineColor, contrast: +cr.toFixed(2), boxShadow: s.boxShadow !== 'none' };
+      });
+      if (f) focus.push(f);
+    }
+    if (shotDir && shots[name].includes(width)) {
+      await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+      await page.screenshot({ path: path.join(shotDir, `${name}-${width}-${label}.png`), fullPage: false });
+    }
+    const visible = focus.filter(f => f.style !== 'none' && parseFloat(f.w) >= 2 && f.contrast >= 3).length;
+    out[`${name}@${width}`] = { u, axe, focus: { stops: focus.length, visible3to1: visible, minContrast: Math.min(...focus.map(f => f.contrast)), sample: focus.slice(0, 3), failing: focus.filter(f => !(f.style !== "none" && parseFloat(f.w) >= 2 && f.contrast >= 3)) } };
+    await page.close();
+  }
+  console.log(JSON.stringify(out, null, 1));
+  await browser.close();
+})();

@@ -1,0 +1,15 @@
+const context: any = { companyId: 'c1', customerIds: ['cu1'], userEmail: 'anna@example.se', customers: [{ id: 'cu1', customer_number: 'K-10042' }], branding: { companyId: 'c1', portalName: 'Exempel Energi', brandName: 'Exempel Energi', supportEmail: 'kundservice@example.se' } }
+export async function getCustomerPortalContext() { return context }
+export async function getPortalOverviewData() {
+  return {
+    context,
+    invoices: [
+      { id: 'i1', status: 'issued', source_system: 'gridex', amount_inc_vat: 1234.5, currency: 'SEK', period_start: '2026-11-01', period_end: '2026-11-30', due_date: '2026-12-31', invoice_number: 'F-2026-1101' },
+      { id: 'i2', status: 'paid', source_system: 'gridex', amount_inc_vat: 987, currency: 'SEK', period_start: '2026-10-01', period_end: '2026-10-31', due_date: '2026-11-30', invoice_number: 'F-2026-1001' },
+    ],
+    sites: [], meteringPoints: [],
+    consumptionMonths: [{ label: 'November 2026', totalKwh: 412.3, reviewReasons: [], needsFinerIntervals: false }],
+    customerStatus: { label: 'Leverans pågår', message: 'Din elleverans är aktiv.' },
+    portalDisplayName: 'Anna',
+  }
+}
