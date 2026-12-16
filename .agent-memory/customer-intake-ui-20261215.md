@@ -186,3 +186,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 19:33Z: omkörning av #1513 clean-migration-replay begärd (run 49851491106). #1468/#1502/#1513 väntar på jobbet 'receipt' som legat i kö sedan 18:31 (brist på körare). #1503-körningen fortfarande köad.
 - 20:05Z: #1468 grön+clean men INTE inlagd: partnernyckel-runbooken (steg 1 torrkörning, steg 2) måste köras i varje miljö FÖRE driftsättning, annars förlorar partner läsåtkomst. Väntar på ägarens besked. #1502 1 kvar, #1513 omkörning köad, #1503-körning köad.
 - 20:36Z: #1502 inlagd (head = fd37d0597 + merge av inlagda -1). #1503 bytt bas till main; native-körning fortfarande köad.
+- 21:10Z: ORSAK HITTAD: CI faller på avbrott i Docker Hub (#1513 replay: 'pinned_public_image_pull_failed'; #1503 shard 7: 'failed to fetch oauth token' för docker.io/greenmail/standalone:2.1.3; samma mönster i native-jobben). Inte kodfel. Väntar tills Docker Hub fungerar och kör då om felade jobb en gång.
