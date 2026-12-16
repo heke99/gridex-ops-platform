@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server'
 import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { internalApiError } from '@/lib/http/apiError'
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
-import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { importSpotPricesForMonth } from '@/lib/pricing/spot/spotPriceImporter'
 import { isPriceArea, type PriceArea } from '@/lib/pricing/types'
 import { parseBillingMonth } from '@/lib/time/stockholm'
@@ -13,9 +12,13 @@ export const dynamic = 'force-dynamic'
 export async function POST(request: Request) {
   const access = await requireAdminApiAccess(['pricing.write'])
   if (access.response) return access.response
+  // Spot prices are market data shared by every company, so a company role
+  // with pricing.write must not start a global import (F004).
+  if (!access.guard.isPlatformAdmin) {
+    return NextResponse.json({ error: 'Spotpriset gäller alla bolag. Bara Gridex kan importera eller låsa en månad.', error_code: 'platform_admin_required' }, { status: 403 })
+  }
 
   try {
-    await requireOperationalCompanyId(access.guard.userId)
     const body = (await request.json().catch(() => null) ?? {}) as Record<string, unknown>
     if (hasConflictingBillingMonthAliases(body)) {
       return NextResponse.json({ error: billingMonthAliasConflictMessage }, { status: 400 })
