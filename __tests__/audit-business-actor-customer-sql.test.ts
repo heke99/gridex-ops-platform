@@ -8,7 +8,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const predecessor = readFileSync('supabase/migrations/20261123220900_project_audit_business_read.sql', 'utf8')
-const forward = readFileSync('supabase/migrations/20261215500000_audit_business_actor_customer.sql', 'utf8')
+const forward = readFileSync('supabase/migrations/20261216500000_audit_business_actor_customer.sql', 'utf8')
 
 const id = (prefix: string, n: number) => `${prefix}000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const companyA = id('a0', 1), companyB = id('b0', 1)

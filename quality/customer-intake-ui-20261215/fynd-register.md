@@ -21,6 +21,8 @@ Hör till `huvudplan.md` del M. Här förs varje nytt fel in som hittas under r�
 | Id | Hittat (datum, genomgång) | Område | Allvar | Status | Belägg (fil:rad) | Roll och bolag som berörs | Åtgärd och punkt i huvudplanen |
 |---|---|---|---|---|---|---|---|
 | F001 | 2026-12-15, kontroll av elmarknadens gränssnitt | Elmarknaden, inkommande post | Medel | Ej vår zon | `scripts/ediel-inbound-tenant-resolution-regression.cjs` har 4 fel, även på huvudgrenen `cd2a1d49` | – | H143: meddelas Codex-agenten |
+| F002 | 2026-12-16, förberedelse av våg 0 | Webbansökan och juridisk e-post | Medel | Misstänkt | `scripts/gridex-batch-8-operations-regression.cjs` fallerar med 5 fel, även på huvudgrenen `cd2a1d49`. Kontrollerna läser koden som text | – | Utreds i H116 och H170: är koden fel eller är kontrollen inaktuell? |
+| F003 | 2026-12-16, förberedelse av våg 0 | Avtalssidan, juridiskt läge | Låg | Misstänkt | `scripts/gridex-tenant-legal-profile-structured-sync-regression.cjs`: "Contracts page does not expose read-only legal status". Fallerar även på huvudgrenen | – | Utreds i H116 |
 
 ## Kandidater för borttagning (del N)
 
