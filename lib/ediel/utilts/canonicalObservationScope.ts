@@ -42,11 +42,20 @@ export type CanonicalUtiltsTransaction = {
  * an exact/approved source value; another quantity's status cannot qualify it. */
 export function utiltsPhysicalQuantityQuality(observation: CanonicalUtiltsObservation | null, quantity: CanonicalUtiltsQuantity, una: EdifactServiceStringAdvice): string | null {
   if (!observation || !observation.quantities.includes(quantity)) throw new Error('utilts_quantity_quality_scope_unavailable')
-  const nextQuantity = observation.quantities.find(candidate => candidate.segmentIndex > quantity.segmentIndex)?.segmentIndex ?? Infinity
-  const statuses = observation.segments.filter(segment => segment.index > quantity.segmentIndex && segment.index < nextQuantity && segment.tag === 'STS' && segmentComposite(segment, 1, una)[0] === '8')
+  const start = observation.segments.findIndex(s => s.index === quantity.segmentIndex && s.tag === 'QTY')
+  if (start < 0) throw new Error('utilts_quantity_quality_scope_unavailable')
+  // A quality before the first QTY is misplaced, never an omitted quality.
+  for (const segment of observation.segments) {
+    if (segment.tag === 'QTY') break
+    if (segment.tag === 'STS' && observedComponents(segment, 1, una)[0] === '8') {
+      throw new Error('utilts_quantity_quality_scope_unavailable')
+    }
+  }
+  const statuses = quantityStatuses(observation.segments, start, una)
   if (statuses.length > 1) throw new Error('utilts_quantity_quality_ambiguous')
   if (!statuses.length) return null
-  const quality = segmentComposite(statuses[0], 2, una)[0]
+  if (!statuses[0].own) throw new Error('utilts_quantity_quality_scope_unavailable')
+  const quality = statuses[0].quality
   if (!quality || !['21', '46', '56', '113', '125'].includes(quality)) throw new Error('utilts_quantity_quality_unsupported')
   return quality
 }

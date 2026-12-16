@@ -1,3 +1,6 @@
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality } from '@/lib/ediel/utilts/canonicalObservationScope'
+
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport/index.part-2'
 import { expect, it, vi } from 'vitest'
 const attempt = vi.hoisted(() => ({ route: vi.fn(), accepted: vi.fn() }))
@@ -52,3 +55,25 @@ it.each(['first', 'last', 'neither'] as const)(
     expect(attempt.route).toHaveBeenCalledTimes(which === 'neither' ? 1 : 0)
   },
 )
+
+it.each([
+  ["STS+8+46'", '46'],
+  ["DTM+324:20260101:102'STS+8+21'", '21'],
+  ["RFF+Z13:A'STS+8+46'", 'utilts_quantity_quality_scope_unavailable'],
+  ["STS+8+46:extra'", 'utilts_quantity_quality_unsupported'],
+  ["STS+8+46'STS+8+21'", 'utilts_quantity_quality_ambiguous'],
+  ["QTY+136:2'STS+8+21'", null],
+] as const)('binds received E66 quality to the correct physical quantity for %s', (suffix, expected) => {
+  const wire = tokenizeEdifact("IDE+24+A'SEQ++1'QTY+136:1'" + suffix)
+  const obs = canonicalUtiltsTransactions(wire.segments, wire.una, 0)[0].observations[0]
+  const read = () => utiltsPhysicalQuantityQuality(obs, obs.quantities[0], wire.una)
+  if (expected?.startsWith('utilts_')) expect(read).toThrow(expected)
+  else expect(read()).toBe(expected)
+})
+
+it('rejects orphan quality before the first physical quantity', () => {
+  const wire = tokenizeEdifact("IDE+24+A'SEQ++1'STS+8+21'QTY+136:7'")
+  const obs = canonicalUtiltsTransactions(wire.segments, wire.una, 0)[0].observations[0]
+  expect(() => utiltsPhysicalQuantityQuality(obs, obs.quantities[0], wire.una))
+    .toThrow('utilts_quantity_quality_scope_unavailable')
+})
