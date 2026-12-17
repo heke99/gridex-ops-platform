@@ -212,7 +212,19 @@ describe('Z14 evidence follows F223 on every LIN independently of the APERAK out
     expect(infer(msg('Z14', 'S17'), '23-DGI-PRODAT Z14N')).toBe('E5')
     expect(infer(negative, '23-DGI-PRODAT', 'E5')).not.toBe('E5')
     expect(infer({ ...negative, raw_payload: null }, '23-DGI-PRODAT Z14N', 'E6')).toBe('AUTO')
-    const source = { testSuite: 'PRODAT', roleCode: 'esco', testCaseCode: 'E5', rawText: '8.1.2', parsedPayload: {} } as EdielTgtDynamicTestDataSummary
+    const source = { testSuite: 'PRODAT', roleCode: 'esco', testCaseCode: 'E5', rawText: '8.1.2', parsedPayload: { groups: [] } } as EdielTgtDynamicTestDataSummary
     expect(scoreTgtTestDataForMessage(negative, source)).toBe(-1)
   })
+})
+
+it.each([['Z96', '8.1.2', 'E6'], ['S17', '8.1.1', 'E5']])('ignores a numeric note contradicting the original %s DGI case', (reason, note, expected) => {
+  const message = msg('Z14', reason)
+  expect(inferTgtTestCaseCodeForInboundTestData({ message, rawText: note })).toBe(expected)
+  expect(inferTgtTestCaseCodeForInboundTestData({ message, rawText: '', fallback: note })).toBe(note)
+})
+
+it('does not use the first Z14 of multiple originals as unique evidence', () => {
+  const step = getEdielTgtTestCaseByCode('PRODAT', 'esco', 'E6')!.expectedSteps[0]
+  const raw_payload = String(msg('Z14', 'Z96').raw_payload) + msg('Z14', 'S17').raw_payload
+  expect(matchesExpectedStep(row(step, { raw_payload }), step)).toBe(false)
 })

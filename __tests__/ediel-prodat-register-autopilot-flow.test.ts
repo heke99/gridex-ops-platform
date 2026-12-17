@@ -245,3 +245,31 @@ it('links only the matching F223 variant for the explicit E6 portal step', async
   }
   expect(io.attach).toHaveBeenCalledTimes(1)
 })
+
+it('requires a case choice if active Z14 runs share a variant with opposite ACK expectations', async () => {
+  const runs = ['8.1.2', 'E6'].map(code => ({ ...run, role_code: 'esco', test_case_code: code, id: code }))
+  io.evaluate.mockImplementation((testRun: EdielTestRunRow) => ({
+    ...evaluation, definition: getEdielTgtTestCaseByCode('PRODAT', 'esco', testRun.test_case_code),
+  }))
+  const edielMessage = incoming({ message_code: 'Z14', raw_payload: msg('Z14', 'Z96').raw_payload })
+  for (const order of [runs, [...runs].reverse()]) {
+    io.runs.mockResolvedValue(order)
+    expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage })).toBeNull()
+  }
+  expect(io.attach).not.toHaveBeenCalled()
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage, explicitTestCaseCode: 'E6' })).toMatchObject({ testRunId: 'E6' })
+  expect(io.attach).toHaveBeenCalledTimes(1)
+})
+
+it('skips cancelled evidence before linking', async () => {
+  evaluation.definition!.expectedSteps = [{ ...step, actor: 'portal', direction: 'inbound' }]
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage: incoming({status: 'cancelled'}) })).toBeNull()
+  expect(io.attach).not.toHaveBeenCalled()
+})
+
+it('does not store an unqualified mock for a Z14 step', async () => {
+  evaluation.definition = getEdielTgtTestCaseByCode('PRODAT', 'esco', '8.1.2')
+  expect(await createMockPortalMessageForNextStep(args)).toMatchObject({ action: 'blocked' })
+  expect(io.create).not.toHaveBeenCalled()
+  expect(io.attach).not.toHaveBeenCalled()
+})
