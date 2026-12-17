@@ -166,7 +166,11 @@ export function validateCanonicalUtiltsProfile(facts: UtiltsRuntimeFacts, functi
     const missingPeriod = profile.requiresPeriod && !singletonReading && (!transaction.deliveryPeriodStart || !transaction.deliveryPeriodEnd)
     if (missingPeriod) issues.push(issue(UTILTS_MISSING_DELIVERY_PERIOD_ISSUE, 'Leveransperiod saknas', `${profile.profileKey} kräver både start och slut i DTM+324.`, reference, '245'))
     if (profile.messageCode === 'E66') issues.push(...e66TransactionDateIssues(facts, index, reference, missingPeriod))
-    if (profile.requiresResolution && !singletonReading && !transaction.resolution) issues.push(issue('UTILTS_PROFILE_RESOLUTION_MISSING', 'Upplösning saknas', `${profile.profileKey} kräver DTM+354.`, reference, '508'))
+    // UTILTS pp. 25 (fig. 14), 60 and 82. DTM+354 describes volume
+    // intervals. A peak in a sibling IDE never exempts an energy series.
+    const peakOnly = profile.messageCode === 'E66' && transaction.quantities.length > 0
+      && transaction.quantities.every(quantity => quantity.qualifier === '42')
+    if (profile.requiresResolution && !singletonReading && !peakOnly && !transaction.resolution) issues.push(issue('UTILTS_PROFILE_RESOLUTION_MISSING', 'Upplösning saknas', `${profile.profileKey} kräver DTM+354.`, reference, '508'))
     const quantities = transaction.quantities
     const observations=facts.utiltsObservedTransactions?.[index]?.observations ?? []
     const requirement=canonicalUtiltsObservationRequirements(profile.messageCode,{quantityCount:quantities.length,

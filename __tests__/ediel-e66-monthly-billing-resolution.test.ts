@@ -398,3 +398,32 @@ describe('E66 outbound SG5 and SG8 controls', () => {
     expect(codes).not.toContain('UTILTS_OUTBOUND_E66_UNIT_INVALID')
   })
 })
+
+describe('E66 F508 / F521 – resolution belongs to the energy series of each IDE', () => {
+  const raw = MONTHLY_E66_BILLING_PAYLOAD.replace("DTM+354:1:802'", '')
+  const header = raw.slice(0, raw.indexOf('IDE+24'))
+  const energy = raw.slice(raw.indexOf('IDE+24'), raw.indexOf('SEQ++1'))
+  const power = energy.replace('8716867000030', '8716867000016').replace('KWH', 'KWT')
+  const peak = power + "SEQ++1'QTY+42:5'"
+  const volume = energy.replace('GRIDEX2607E66001', 'GRIDEX2607E66002') + "SEQ++1'QTY+136:10'"
+
+  it.each([
+    [peak, 0],
+    [peak + "SEQ++2'QTY+42:6'", 0],
+    [volume, 1],
+    [peak + volume, 1],
+    [volume + peak, 1],
+    [peak + "SEQ++2'QTY+136:10'", 1],
+    [energy, 1],
+  ] as const)('checks resolution within the physical transaction %#', (body, expected) => {
+    const wire = recountEdifactUnt(header + body + raw.slice(raw.indexOf('UNT+')))
+    const result = runUtiltsRuntimeForMessage(runtimeMessage(wire), { referenceDate: '2026-08-31' })
+    expect(result.facts.transactions).toHaveLength(body.split('IDE+24').length - 1)
+    const missing = result.validation.issues.filter(issue => issue.code === 'UTILTS_PROFILE_RESOLUTION_MISSING')
+    expect(missing).toHaveLength(expected)
+    if (expected) expect(missing[0]).toMatchObject({
+      aperakFieldCode: '508',
+      referenceNumber: body.includes(volume) ? 'GRIDEX2607E66002' : 'GRIDEX2607E66001',
+    })
+  })
+})
