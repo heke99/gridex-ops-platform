@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import { unitLifecycleConflict } from "@/lib/pricing/commercialModel";
 import { normalizeContractPricing } from "@/lib/pricing/contractPricingVersioning";
+import { invoiceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
+import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
 import {
   campaignCoversPeriod,
   resolvePricingConfiguration,
 } from "@/lib/pricing/priceSourceResolver";
-import type { BillingUnderlayInput, PriceComponent } from "@/lib/pricing/types";
+import type {
+  BillingUnderlayInput,
+  PriceComponent,
+  UnfinalizedPricingLine,
+} from "@/lib/pricing/types";
 
 // Contract discounts as the admin form creates them, billed month by month
 // through the same resolver and calculator as a real invoice.
@@ -225,53 +231,9 @@ describe("discount amounts", () => {
     // which is 100 kr ex VAT before the row's own VAT is added.
     expect(exVat).toBe(-100);
   });
-
-  it("stops a discount at 0 kr", async () => {
-    const snapshot = discountSnapshot({
-      value: 500,
-      unit: "sek_month",
-      months: 3,
-    });
-    const exVat = await discountForMonth(snapshot, "2026-09-01", 0, 120);
-    expect(exVat).toBe(-120);
-  });
 });
 
-describe("discount cap in exact invoice decimals", () => {
-  it("stops a discount at 0 kr and marks the line", () => {
-    const underlay: BillingUnderlayInput = {
-      companyId: "company-1",
-      customerId: null,
-      meteringPointId: null,
-      priceArea: "SE3",
-      quantityKwh: 100,
-      periodStart: "2026-09-01",
-      periodEnd: "2026-10-01",
-      invoiceCreated: true,
-    };
-    const result = calculatePriceComponents({
-      underlay,
-      components: [
-        {
-          componentType: "campaign_discount",
-          name: "Kampanjrabatt",
-          calculationType: "discount_fixed",
-          amount: 500,
-          unit: "sek_month",
-        },
-      ],
-      baseAmountExVat: 120.5,
-      vatRate: 0.25,
-      rounding: "invoice_decimal_v1",
-    });
-    expect(result.errors).toEqual([]);
-    expect(result.lines).toHaveLength(1);
-    expect(result.lines[0].amountExVat).toBe(-120.5);
-    expect(result.lines[0].metadata?.discount_capped_at_zero).toBe(true);
-  });
-});
-
-describe("discount cap over the whole period", () => {
+describe("discounts stop at 0 kr on the rounded invoice", () => {
   const underlay: BillingUnderlayInput = {
     companyId: "company-1",
     customerId: null,
@@ -284,18 +246,73 @@ describe("discount cap over the whole period", () => {
     isFirstContractPeriod: false,
   };
 
-  it("counts fees charged after the discount before capping", () => {
-    const result = calculatePriceComponents({
+  function energy(amount: number, sortOrder = 10): UnfinalizedPricingLine {
+    return {
+      lineType: "energy",
+      description: "El",
+      quantity: 1,
+      unit: "st",
+      unitPriceExVat: amount,
+      amountExVat: amount,
+      vatRate: 0.25,
+      vatAmount: 0,
+      amountIncVat: amount,
+      unroundedAmountExVat: invoiceDecimal(String(amount)),
+      sortOrder,
+      metadata: { vat_rate_explicit: true },
+    };
+  }
+
+  function invoice(
+    baseLines: UnfinalizedPricingLine[],
+    components: PriceComponent[],
+    baseAmountExVat: number,
+  ) {
+    const priced = calculatePriceComponents({
       underlay,
-      components: [
-        {
-          componentType: "campaign_discount",
-          name: "Kampanjrabatt",
-          calculationType: "discount_fixed",
-          amount: 50,
-          unit: "sek_month",
-          priority: 300,
-        },
+      components,
+      baseAmountExVat,
+      vatRate: 0.25,
+      rounding: "invoice_decimal_v1",
+    });
+    expect(priced.errors).toEqual([]);
+    return finalizePricingPreview({
+      lines: [...baseLines, ...priced.lines],
+      vatRate: 0.25,
+      rounding: "invoice_decimal_v1",
+    });
+  }
+
+  const fixedDiscount = (amount: number, priority = 300): PriceComponent => ({
+    componentType: "campaign_discount",
+    name: "Kampanjrabatt",
+    calculationType: "discount_fixed",
+    amount,
+    unit: "sek_month",
+    priority,
+  });
+
+  it("caps a discount larger than the period at exactly 0 kr", () => {
+    const result = invoice([energy(120.5)], [fixedDiscount(500)], 120.5);
+    const discount = result.lines.find((line) => line.description === "Kampanjrabatt");
+    expect(discount?.amountExVat).toBe(-120.5);
+    expect(discount?.metadata?.discount_capped_at_zero).toBe(true);
+    expect(result.totalExVat).toBe(0);
+    expect(result.totalIncVat).toBe(0);
+  });
+
+  it("does not go below 0 kr after rounding each line", () => {
+    const base = [energy(5.004, 10), energy(5.004, 11)];
+    const result = invoice(base, [fixedDiscount(300)], 10.008);
+    expect(result.totalExVat).toBe(0);
+    expect(result.totalIncVat).toBeGreaterThanOrEqual(0);
+  });
+
+  it("counts fees charged after the discount before capping", () => {
+    const result = invoice(
+      [energy(20)],
+      [
+        fixedDiscount(50),
         {
           componentType: "custom_addon",
           name: "Serviceavgift",
@@ -305,19 +322,70 @@ describe("discount cap over the whole period", () => {
           priority: 900,
         },
       ],
-      baseAmountExVat: 20,
-      vatRate: 0.25,
-    });
+      20,
+    );
     const discount = result.lines.find((line) => line.description === "Kampanjrabatt");
     // 20 kr energy + 49 kr fee covers the whole 50 kr discount: 19 kr remains.
     expect(discount?.amountExVat).toBe(-50);
     expect(discount?.metadata?.discount_capped_at_zero).toBeUndefined();
+    expect(result.totalExVat).toBe(19);
+  });
+
+  it("keeps the total incl. VAT at 0 kr with a VAT-exempt fee", () => {
+    const result = invoice(
+      [energy(100)],
+      [
+        {
+          componentType: "custom_addon",
+          name: "Momsfri avgift",
+          calculationType: "fixed_monthly",
+          amount: 50,
+          unit: "sek_month",
+          vatApplicable: false,
+          priority: 100,
+        },
+        fixedDiscount(300),
+      ],
+      100,
+    );
+    expect(result.totalExVat).toBeGreaterThanOrEqual(0);
+    expect(result.totalIncVat).toBe(0);
+  });
+
+  it("never turns a later percentage fee into a credit", () => {
+    const result = invoice(
+      [energy(100)],
+      [
+        {
+          componentType: "custom_addon",
+          name: "Avgift",
+          calculationType: "fixed_monthly",
+          amount: 50,
+          unit: "sek_month",
+          priority: 10,
+        },
+        fixedDiscount(300, 50),
+        {
+          componentType: "custom_addon",
+          name: "Procentavgift",
+          calculationType: "percentage",
+          calculationBase: "invoice_subtotal",
+          amount: 2,
+          unit: "percent",
+          priority: 100,
+        },
+      ],
+      100,
+    );
+    const percent = result.lines.find((line) => line.description === "Procentavgift");
+    expect(percent?.amountExVat).toBe(0);
+    expect(result.totalExVat).toBe(0);
   });
 
   it("shows a capped per-kWh discount as one amount", () => {
-    const result = calculatePriceComponents({
-      underlay,
-      components: [
+    const result = invoice(
+      [energy(30)],
+      [
         {
           componentType: "campaign_discount",
           name: "Kampanjrabatt",
@@ -326,15 +394,29 @@ describe("discount cap over the whole period", () => {
           unit: "ore_per_kwh",
         },
       ],
-      baseAmountExVat: 30,
+      30,
+    );
+    const discount = result.lines.find((line) => line.description === "Kampanjrabatt");
+    expect(discount?.amountExVat).toBe(-30);
+    expect(discount?.quantity).toBe(1);
+    expect(discount?.unitPriceExVat).toBe(-30);
+    expect(result.totalIncVat).toBe(0);
+  });
+
+  it("leaves a correction run uncapped so it mirrors the original lines", () => {
+    const priced = calculatePriceComponents({
+      underlay: { ...underlay, energyDirection: "consumption_correction" },
+      components: [fixedDiscount(500)],
+      baseAmountExVat: 10,
       vatRate: 0.25,
+      rounding: "invoice_decimal_v1",
     });
-    const [line] = result.lines;
-    expect(line.amountExVat).toBe(-30);
-    expect(line.vatAmount).toBe(-7.5);
-    expect(line.amountIncVat).toBe(-37.5);
-    expect(line.quantity).toBe(1);
-    expect(line.unitPriceExVat).toBe(-30);
+    const result = finalizePricingPreview({
+      lines: [energy(10), ...priced.lines],
+      vatRate: 0.25,
+      rounding: "invoice_decimal_v1",
+    });
+    expect(result.totalExVat).toBe(-490);
   });
 
   it("never repeats an older one-time discount frozen as a campaign", () => {

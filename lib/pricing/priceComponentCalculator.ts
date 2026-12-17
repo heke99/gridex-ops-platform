@@ -164,6 +164,24 @@ function normalizedCalculationType(component: PriceComponent): string {
   return component.calculationType;
 }
 
+// A discount stops at 0 kr, so it can never make a later percentage fee on the
+// subtotal negative. The base falls no lower than 0 or than it would be
+// without the discounts.
+function withoutDiscountDeficit(base: number, discounts: number): number {
+  if (base >= 0 || discounts >= 0) return base;
+  return Math.min(0, base - discounts);
+}
+
+function exactWithoutDiscountDeficit(
+  base: ExactInvoiceDecimal,
+  discounts: ExactInvoiceDecimal | undefined,
+): ExactInvoiceDecimal {
+  const zero = BigInt(0);
+  if (!discounts || base.numerator >= zero || discounts.numerator >= zero) return base;
+  const without = subtractInvoiceDecimals(base, discounts);
+  return without.numerator < zero ? without : invoiceDecimal(0);
+}
+
 function isDiscountComponent(component: PriceComponent, type: string): boolean {
   return (
     type === "discount_per_kwh" ||
@@ -207,7 +225,15 @@ export function calculatePriceComponents(input: {
   const exactPortfolio = exact && input.portfolioAmountExVat != null && Number.isFinite(input.portfolioAmountExVat)
     ? input.exactBaseAmounts?.portfolio ?? invoiceDecimal(input.portfolioAmountExVat) : undefined;
 
-  const discountLineIndexes: number[] = [];
+  // Discounts stop at 0 kr. The calculator marks them; finalizePricingPreview
+  // caps them on the rounded invoice amounts. Correction and reconciliation
+  // runs price energy only and must mirror the original lines, so they are
+  // not marked.
+  const capDiscounts =
+    input.underlay.energyDirection !== "consumption_correction" &&
+    !input.underlay.reconciliationOf;
+  let discountsSoFarExVat = 0;
+  let exactDiscountsSoFar = exact ? invoiceDecimal(0) : undefined;
   const activeComponents = [...input.components].sort(
     (a, b) => (a.priority ?? 100) - (b.priority ?? 100),
   );
@@ -340,9 +366,12 @@ export function calculatePriceComponents(input: {
           ? input.baseAmountExVat * (1 + input.vatRate)
           : input.baseAmountExVat;
       } else if (calculationBase === "total_variable_cost") {
-        baseValue = runningSubtotalExVat - monthlyFixedAmountExVat;
+        baseValue = withoutDiscountDeficit(
+          runningSubtotalExVat - monthlyFixedAmountExVat,
+          discountsSoFarExVat,
+        );
       } else if (calculationBase === "invoice_subtotal") {
-        baseValue = runningSubtotalExVat;
+        baseValue = withoutDiscountDeficit(runningSubtotalExVat, discountsSoFarExVat);
       } else if (calculationBase === "monthly_fixed_amount") {
         baseValue = monthlyFixedAmountExVat;
       } else {
@@ -362,8 +391,9 @@ export function calculatePriceComponents(input: {
           energy_cost_inc_vat: component.vatApplicable === false
             ? multiplyInvoiceDecimals(exactBase, addInvoiceDecimals(invoiceDecimal(1), invoiceDecimal(input.vatRate)))
             : exactBase,
-          total_variable_cost: subtractInvoiceDecimals(exactSubtotal, exactMonthlyFixed),
-          invoice_subtotal: exactSubtotal,
+          total_variable_cost: exactWithoutDiscountDeficit(
+            subtractInvoiceDecimals(exactSubtotal, exactMonthlyFixed), exactDiscountsSoFar),
+          invoice_subtotal: exactWithoutDiscountDeficit(exactSubtotal, exactDiscountsSoFar),
           monthly_fixed_amount: exactMonthlyFixed,
         };
         unroundedAmountExVat = exactPercentage(Object.hasOwn(exactBases, calculationBase) ? exactBases[calculationBase] : exactBase);
@@ -440,8 +470,13 @@ export function calculatePriceComponents(input: {
       exactSubtotal = addInvoiceDecimals(exactSubtotal, unroundedAmountExVat);
       if (type === "fixed_monthly") exactMonthlyFixed = addInvoiceDecimals(exactMonthlyFixed, unroundedAmountExVat);
     }
-    if (isDiscountComponent(component, type) && rowNet < 0)
-      discountLineIndexes.push(lines.length);
+    const capDiscount =
+      capDiscounts && isDiscountComponent(component, type) && rowNet < 0;
+    if (capDiscount) {
+      discountsSoFarExVat += rowNet;
+      if (unroundedAmountExVat && exactDiscountsSoFar)
+        exactDiscountsSoFar = addInvoiceDecimals(exactDiscountsSoFar, unroundedAmountExVat);
+    }
     lines.push({
       lineType: component.componentType,
       description: component.name,
@@ -478,6 +513,7 @@ export function calculatePriceComponents(input: {
           }),
         ),
         vat_rate_explicit: true,
+        ...(capDiscount ? { discount_line: true } : {}),
         selection_policy: component.selectionPolicy ?? null,
         calculation_inclusion:
           component.calculationInclusion ?? "included",
@@ -496,75 +532,5 @@ export function calculatePriceComponents(input: {
     sortOrder += 10;
   }
 
-  capDiscountsAtZero(lines, discountLineIndexes, input.baseAmountExVat, exactBase);
   return { lines, warnings, errors };
-}
-
-function exactLineNet(line: UnfinalizedPricingLine): ExactInvoiceDecimal {
-  return line.unroundedAmountExVat ?? invoiceDecimal(line.amountExVat);
-}
-
-function setCappedDiscount(
-  line: UnfinalizedPricingLine,
-  net: number,
-  exactNet: ExactInvoiceDecimal | undefined,
-) {
-  line.amountExVat = net;
-  if (exactNet) {
-    line.unroundedAmountExVat = exactNet;
-    line.amountIncVat = net;
-  } else {
-    line.vatAmount = roundMoney(net * line.vatRate);
-    line.amountIncVat = roundMoney(net + line.vatAmount);
-  }
-  // The reduced discount is one amount, not the original kWh or percentage
-  // with a unit price that no longer multiplies out.
-  line.quantity = 1;
-  line.unit = "st";
-  line.unitPriceExVat = net;
-  line.metadata = { ...(line.metadata ?? {}), discount_capped_at_zero: true };
-}
-
-/**
- * Discounts stop at 0 kr: the supply amount for the period (energy plus every
- * fee, whatever its priority) never becomes negative because of a discount.
- * The last discounts are reduced first. Positive reversals on corrections are
- * not discounts and are left untouched.
- */
-function capDiscountsAtZero(
-  lines: UnfinalizedPricingLine[],
-  discountIndexes: number[],
-  baseAmountExVat: number,
-  exactBase: ExactInvoiceDecimal | undefined,
-) {
-  if (discountIndexes.length === 0) return;
-  const zero = BigInt(0);
-  if (exactBase) {
-    let total = lines.reduce(
-      (sum, line) => addInvoiceDecimals(sum, exactLineNet(line)),
-      exactBase,
-    );
-    for (const index of [...discountIndexes].reverse()) {
-      if (total.numerator >= zero) return;
-      const line = lines[index];
-      const current = exactLineNet(line);
-      const deficit = negateInvoiceDecimal(total);
-      const room = negateInvoiceDecimal(current);
-      const raise =
-        subtractInvoiceDecimals(deficit, room).numerator < zero ? deficit : room;
-      const next = addInvoiceDecimals(current, raise);
-      total = addInvoiceDecimals(total, raise);
-      setCappedDiscount(line, invoiceDecimalToNumber(next), next);
-    }
-    return;
-  }
-  let total = lines.reduce((sum, line) => sum + line.amountExVat, baseAmountExVat);
-  for (const index of [...discountIndexes].reverse()) {
-    if (roundMoney(total) >= 0) return;
-    const line = lines[index];
-    const raise = Math.min(-total, -line.amountExVat);
-    const next = roundMoney(line.amountExVat + raise);
-    total += next - line.amountExVat;
-    setCappedDiscount(line, next, undefined);
-  }
 }
