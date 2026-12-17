@@ -369,6 +369,11 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
         prepared.company !== input.companyId || prepared.environment !== input.environment ||
         prepared.transaction !== item.transactionId) consumptionConflict('prepared_contract_scope')
     if (prepared.revision !== UTILTS_25_A_5_SOURCE.guideRevision) return
+    // A tenant lookup may supply a point after initial matching. An explicit
+    // transaction match must agree with the point that owns the observations.
+    if ((item.meteringPointId !== null && item.meteringPointId !== contract.metering.meteringPointId) ||
+        contract.observations.some(o => o.externalPoint !== item.externalMeteringPointId || o.gridArea !== item.gridAreaId))
+      consumptionConflict('prepared_contract_scope')
     {
       // A prepared kWh projection cannot establish the product or status on replay.
       const lines = scope?.segments.filter(segment => segment.tag === 'LIN') ?? []
@@ -422,7 +427,7 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
     if (prepared && (prepared.original !== input.rawPayload || input.transactions[index].disposition !== 'accepted' ||
         !consumptionEqual(prepared.snapshot, contract))) consumptionConflict('prepared_contract_scope')
   }
-  return {
+  const args = {
     p_company_id: input.companyId,
     p_environment: input.environment,
     p_source_message_id: input.sourceMessageId,
@@ -461,8 +466,9 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
         const readingAt=isRegisterReading ? registerTime
           : input.contracts[index].observations.find(observation=>observation.sourceOrdinal===quantityIndex)?.periodStart ?? null
         return {...quantity,value:canonicalUtiltsDecimal(source.value,wire.una.decimalMark),...quality(observation),...(readingAt?{readingAt}:{})}
-      }) : item.quantities, consumptionContract: input.messageCode === 'E66' ? structuredClone(input.contracts[index]) : input.contracts[index] })),
+      }) : item.quantities, consumptionContract: input.contracts[index] })),
   }
+  return input.messageCode === 'E66' ? structuredClone(args) : args
 }
 
 export async function persistUtiltsTransactionResults(input: UtiltsBoundPersistenceInput & { actorUserId: string }): Promise<UtiltsTransactionPersistenceResult[]> {
@@ -472,8 +478,9 @@ export async function persistUtiltsTransactionResults(input: UtiltsBoundPersiste
     p_company_id: string; p_environment: string; p_source_message_id: string; p_message_code: string; p_raw_payload: string; p_transactions: unknown; p_actor_user_id:string
   }) => PromiseLike<{ data: unknown; error: { message: string } | null }>
   // Validate the original object identity before detaching the result check.
-  const args = prepareUtiltsPersistenceRpcArguments(input)
-  const snapshot = input.messageCode === 'S02' || input.messageCode === 'E66' ? structuredClone(input) : input
+  const source = input.messageCode === 'S02' ? structuredClone(input) : input
+  const args = prepareUtiltsPersistenceRpcArguments(source)
+  const snapshot = input.messageCode === 'E66' ? structuredClone(input) : source
   const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', args)
 
   if (error) throw new Error(`utilts_transaction_persistence_failed:${error.message}`)

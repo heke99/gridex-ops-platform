@@ -34,7 +34,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
   const companyId = stringOrNull(message.company_id)
   if (!companyId) consumptionConflict('company_missing')
   const original = message.raw_payload ?? ''
-  const sourceId = message.id
+  const { id: sourceId, environment } = message
   const wire = tokenizeEdifact(original)
   const sourceTransactionsPhysical = canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment => segment.tag === 'UNH')),wire.una,0)
   const timezone = policy.code === 'E66' ? timezoneFromPhysicalHeader(wire, true) : parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(runtime.facts))
@@ -179,7 +179,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
     }
     const rejectedDiagnostic=disposition.disposition==='guide_rejected' && disposition.responseType==='negative_aperak' && disposition.issueCodes.includes('UTILTS_TRANSACTION_ID_INVALID') && !isValidUtiltsTransactionReference(transactionId)
     result.push(validateUtiltsConsumptionContract({
-      version: rejectedDiagnostic ? 3 : 2, projectionVersion: rejectedDiagnostic ? 'utilts-rejected-diagnostic-v3' : 'utilts-consumption-v2', attributionVersion: 'tenant-match-v1', companyId, environment: message.environment,
+      version: rejectedDiagnostic ? 3 : 2, projectionVersion: rejectedDiagnostic ? 'utilts-rejected-diagnostic-v3' : 'utilts-consumption-v2', attributionVersion: 'tenant-match-v1', companyId, environment,
       messageCode: policy.code, transactionId, seriesKind: utiltsSeriesKind(policy.code), profileKey: policy.profileKey,
       profileVersion: message.rule_profile_version ?? null, rulePackHash: message.rule_pack_checksum ?? null, guideRevision: policy.guide.guideRevision,
       interpretation: { localPeriodStart: transaction.deliveryPeriodStart, localPeriodEnd: transaction.deliveryPeriodEnd, localRegistration: transaction.registrationTime,

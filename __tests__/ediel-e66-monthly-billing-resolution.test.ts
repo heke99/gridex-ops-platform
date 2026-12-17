@@ -355,7 +355,7 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('utilts_consumption_binding_conflict')
   })
 
-  it.each(['wire', 'contract', 'both', 'meter', 'customer'])('rejects changed E66 binding before RPC (%s)', async change => {
+  it.each(['wire', 'contract', 'both', 'meter', 'customer', 'point', 'external point', 'grid'])('rejects changed E66 binding before RPC (%s)', async change => {
     const input = await prepare('802', '202608010000')
     const contract = input.contracts[0]
     expect(contract.observations[0].registerCode).toBeNull()
@@ -363,6 +363,9 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
       input.rawPayload = recountEdifactUnt(input.rawPayload.replace("SEQ++3'", "SEQ++3'RFF+AES:102'"))
     if (change === 'contract' || change === 'both') contract.observations[0].registerCode = '102'
     if (change === 'meter') input.rawPayload = input.rawPayload.replace('M-GRIDEX-2607-01', 'M-GRIDEX-2607-02')
+    if (change === 'point') input.transactions[0].meteringPointId = 'other-point'
+    if (change === 'external point') input.transactions[0].externalMeteringPointId = '735999260731000008'
+    if (change === 'grid') input.transactions[0].gridAreaId = 'AAA'
     if (change === 'customer') contract.metering.customerId = 'other-customer'
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('utilts_consumption_binding_conflict')
   })
@@ -371,6 +374,8 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     const input = await prepare('802', '202608010000')
     const args = prepareUtiltsPersistenceRpcArguments(input)
     input.contracts[0].metering.customerId = 'other-customer'
+    input.transactions[0].issueCodes.push('changed-after-preparation')
+    expect(args.p_transactions[0].issueCodes).not.toContain('changed-after-preparation')
     expect(args.p_transactions[0].consumptionContract.metering.customerId).toBe('customer')
   })
 
