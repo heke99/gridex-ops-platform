@@ -403,6 +403,13 @@ describe("discounts stop at 0 kr on the rounded invoice", () => {
     expect(result.totalIncVat).toBe(0);
   });
 
+  it("gives no discount when the period is already a credit without it", () => {
+    const result = invoice([energy(-40)], [fixedDiscount(50)], -40);
+    const discount = result.lines.find((line) => line.description === "Kampanjrabatt");
+    expect(discount?.amountExVat).toBe(0);
+    expect(result.totalExVat).toBe(-40);
+  });
+
   it("leaves a correction run uncapped so it mirrors the original lines", () => {
     const priced = calculatePriceComponents({
       underlay: { ...underlay, energyDirection: "consumption_correction" },

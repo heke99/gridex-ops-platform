@@ -20,6 +20,11 @@ Filansvar utan refclaim (proxy 403 på `git/refs`), anmält i
   procentbas bara för procent, valideras mot avtalets andelar; standardbas
   `energy_cost_ex_vat` i formuläret; `energy_cost_inc_vat` utan dubbel moms;
   rabatt kapas vid 0 kr (`discount_capped_at_zero` i radens metadata).
+- 0 kr-taket ligger i `finalizePricingPreview` på avrundade belopp (exkl. och
+  inkl. moms); kalkylatorn märker rabattrader med `discount_line`. Är perioden
+  redan negativ utan rabatt blir rabatten 0 kr. Korrigering/avstämning märks
+  inte och speglar preliminär rad; om den preliminära rabatten kapades kan
+  avstämningen återföra mer än som gavs (känd kantfallsbegränsning, PR2/senare).
 - `unitLifecycleConflict` avvisar motstridig enhet och debiteringsfrekvens.
 - Tester: `__tests__/contract-pricing-chain.test.ts`,
   `__tests__/contract-discount-billing.test.ts`.
