@@ -16,14 +16,14 @@ import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { assertEdielSmtpReadiness } from '@/lib/ediel/mailReadiness'
 import { createBilateralProdatGroundNativeFixture } from './helpers/ediel-bilateral-prodat-profile-native-fixture'
 import { archiveBilateralProdatGround, readBilateralProdatGroundBytes, readBilateralProdatGroundScope, readBilateralProdatGroundArtifact, reviewBilateralProdatGround } from '@/lib/ediel/production/bilateralProdatProfileIntake'
-import { qualifyPersistedBilateralProdatOutboundOriginal, readSourceQualifiedBilateralProdatOutboundOriginal } from '@/lib/ediel/production/bilateralProdatOutboundDraft'
+import { qualifyPersistedBilateralProdatOutboundOriginal } from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import { readSourceQualifiedProdatBilateralCapability } from '@/lib/ediel/core/prodatBilateralSourceCapability'
 import { buildContrlDraft, buildAperakDraft } from '@/lib/ediel/ack'
 import { readCommittedInboundAck } from '@/lib/ediel/ack/committedInboundAck'
 import { readPersistedEdielTechnicalContrlBasis } from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
 import { getEdielMessageById } from '@/lib/ediel/db'
-import { assertHistoricalHScope, assertHistoricalH } from './helpers/ediel-historical-h-original'
+import { historicalHFixture } from './helpers/nationalRescissionNative'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
@@ -319,39 +319,7 @@ function configureProspectiveAcknowledgements(f: Fixture, original: Original) {
     message_family: null, business_code: null, mailbox: transport.from, smtp_host: transport.host, smtp_port: transport.port })])
   expect(sealed(original.id)).toEqual(immutable)
 }
-type HScope = Pick<Fixture,'companyId'|'actorUserId'|'routeId'|'switchId'>
-async function historicalOriginal(f:HScope) {
-  expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321')
-  const prior = await vi.importActual<typeof import('@/lib/ediel/flows/prodatSwitch')>('@historical-h/lib/ediel/flows/prodatSwitch')
-  const original = await prior.prepareAndQueueEdielZ03({actorUserId:f.actorUserId, switchRequestId:f.switchId,
-    communicationRouteId:f.routeId, environment:'test'})
-  assertHistoricalHScope(f,original)
-  return original
-}
-
-async function historicalAcceptance(f:HScope,original:Original) {
-  assertHistoricalHScope(f,original)
-  expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321')
-  const prior = await vi.importActual<typeof import('@/lib/ediel/transport')>('@historical-h/lib/ediel/transport')
-  expect(process.env.EDIEL_SMTP_HOST).toBe('smtp.example.invalid')
-  expect((await import('nodemailer')).default.createTransport).toBe(smtp.createTransport)
-  const calls=smtp.send.mock.calls.length
-  const result=await prior.sendEdielMessageViaSmtp(original,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
-  expect(smtp.send).toHaveBeenCalledTimes(calls+1)
-  expect(result.accepted).toEqual(['recipient@example.invalid'])
-  expect(result.rejected).toEqual([])
-  expect(result.messageId).toMatch(/^<synthetic-/)
-  // Re-read through current, tenant-scoped ports. No current transport call.
-  const current=await getEdielMessageById(original.id,{companyId:f.companyId})
-  const accepted=await readAcceptedEdielTransportProjection({companyId:f.companyId,actorUserId:f.actorUserId,
-    messageId:original.id,environment:'test'})
-  assertHistoricalH(f,original,current,accepted)
-  expect(accepted?.providerReceipt.messageId).toBe(result.messageId)
-  expect(await readSourceQualifiedBilateralProdatOutboundOriginal(current!,f.actorUserId)).toMatchObject({
-    companyId:f.companyId,environment:'test',messageCode:'Z03',payloadHash:digest(original.raw_payload!),
-    objects:[expect.objectContaining({process:'normal_start_h'})]})
-  return result
-}
+const {historicalOriginal,historicalAcceptance}=historicalHFixture(smtp)
 
 async function sent(selectedInvoicee=false,selectedInstallation=false) {
   const f = selectedInvoicee?await selectedInvoiceeProfile():selectedInstallation?await selectedInstallationProfile():await authorized(), before = business(f), original = await historicalOriginal(f)
@@ -1478,13 +1446,24 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     await expect(qualifyBilateralProdatSwitchPreparation({...scope,environment:'production'}))
       .rejects.toThrow(/^bilateral_prodat_switch_current_profile_required$/)
     expect(await qualifyBilateralProdatSwitchPreparation(scope)).toEqual(qualified)
+    // A test grid owner must fail before production route selection.
+    await expect(prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,
+      communicationRouteId:f.routeId,environment:'production'})).rejects.toThrow(/^prodat_grid_owner_mismatch$/)
+    // Exercise the downstream route independently, without creating an original.
+    const {getGridOwnerById}=await import('@/lib/masterdata/db')
+    const {resolveDecisionBackedOutboundContext}=await import('@/lib/ediel/flows/routeDecisionContext')
+    const gridOwner=await getGridOwnerById(supabaseService,f.gridId)
+    expect(gridOwner).toMatchObject({id:f.gridId,company_id:f.companyId,environment:'test'})
     let refusal:unknown
-    try {await prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,communicationRouteId:f.routeId,environment:'production'})}
-    catch(error){refusal=error}
+    try {
+      await resolveDecisionBackedOutboundContext({requestType:'supplier_switch',gridOwner,preferredRouteId:f.routeId,
+        companyId:f.companyId,customerId:f.customerId,siteId:f.siteId,meteringPointId:f.pointId,
+        supplierSwitchRequestId:f.switchId,environment:'production',messageFamily:'PRODAT',messageCode:'Z03',
+        messageStandard:'edifact',actorUserId:f.actorUserId,payload:{requestType:'switch',cancellation_requested:false,
+          move_in:false,transactionSubtype:'H',reasonForTransaction:'Z25',actorRole:'supplier'}})
+    } catch(error){refusal=error}
     expect(refusal).toBeDefined()
     const routeError=refusal instanceof Error?refusal.message:String(record(refusal).message??'')
-    // Actual production route refusal precedes the separately proved profile
-    // environment guard. A locked production route remains locked.
     for(const reason of ['production_send_locked','route_profile_missing','missing_receiver_subaddress'])expect(routeError).toContain(reason)
     expect(business(f)).toEqual(before); expect(rows('public.ediel_messages',f.companyId)).toEqual([])
     expect(rows('public.ediel_outbox',f.companyId)).toEqual([]);expect(rows('gridex_ediel_transport.attempts',f.companyId)).toEqual([])

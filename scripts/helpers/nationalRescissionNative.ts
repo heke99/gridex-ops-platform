@@ -10,7 +10,8 @@ import {type NormalSwitchStageNativeFixture,nativeActorRoleSql,seedNormalSwitchN
 import {createBilateralProdatGroundNativeFixture} from './ediel-bilateral-prodat-profile-native-fixture'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround} from '@/lib/ediel/production/bilateralProdatProfileIntake'
 import {prepareAndQueueEdielZ03} from '@/lib/ediel/flows/prodatSwitch'
-import {sendEdielMessageViaSmtp} from '@/lib/ediel/transport'
+import {readAcceptedEdielTransportProjection} from '@/lib/ediel/transport/acceptedProjection'
+import {assertHistoricalHScope,assertHistoricalH} from './ediel-historical-h-original'
 
 
 import {getEdielMessageById} from '@/lib/ediel/db'
@@ -25,7 +26,7 @@ import {originalAckPartyIdentities,originalAckLegalNadSegment} from '@/lib/ediel
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {prodatRegisterReadingState} from '@/lib/ediel/prodat/prodatRegisterReadings'
 import {readSourceQualifiedProdatBilateralCapability} from '@/lib/ediel/core/prodatBilateralSourceCapability'
-import {qualifyPersistedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
+import {qualifyPersistedBilateralProdatOutboundOriginal,readSourceQualifiedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import {matchMeteringPointForInbound,matchOutboundRequestForInbound} from '@/lib/inbound-mail/inboundMatcher'
 import {inboundLegalReceiverEdielId,resolveInboundTenantFromIdentifiers} from '@/lib/ediel/tenant/resolveInboundTenant'
 import {createInboundEdielMessage} from '@/lib/inbound-mail/inboundStatusUpdater'
@@ -58,7 +59,69 @@ function declareNationalRescissionSocialServicesNotice(f:{companyId:string;custo
  sql(`INSERT INTO public.customer_legal_records(company_id,customer_id,contract_id,metering_point_id,kind,occurred_on,details,legal_basis) VALUES(${literal(f.companyId)},${literal(f.customerId)},${literal(f.contractId)},${literal(f.pointId)},'social_services_notice',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,jsonb_build_object('municipalityCode','0180','paymentDemandReference','SYNTHETIC PAYMENT DEMAND','paymentDemandSentOn',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,'protectedCustomer',false,'chosenMeasure','avbrott'),'SFS 2026:1281 16 kap. 3 § (synthetic native prerequisite)')`)
 }
 
-export function nationalRescissionNativeChain(deps:{provider:Mock;sourceSession:{client:SupabaseClient|null};customerName?:string}){
+// Only the prospective reply route is shared. Each original and each ACK
+// still comes from its own company, grid owner and production message owner.
+export function seedSupplyAckRoute(
+ f:Pick<NormalSwitchStageNativeFixture,'companyId'|'gridId'|'sender'|'receiver'>,
+ original:Pick<import('@/lib/ediel/types').EdielMessageRow,'company_id'|'environment'|'direction'|'message_code'|'raw_payload'>
+){
+ expect(original).toMatchObject({company_id:f.companyId,environment:'test',direction:'outbound',message_code:'Z03'})
+ const envelope=EdifactEnvelopeCodec.decode(original.raw_payload!)
+ expect(envelope).toMatchObject({sender:f.sender,receiver:f.receiver,applicationReference:'23-DDQ-PRODAT'})
+ const routeId=randomUUID(),profileId=randomUUID(),smtp=assertEdielSmtpReadiness()
+ // Only prospective GIVEN routing. The production parser/birth chooses source
+ // custody and the current profile; no canonical source/catalog INSERT occurs.
+ sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
+  VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic supply ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid');
+  INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
+   sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,is_enabled,is_active,transport_security_mode,
+   smtp_to,receiver_email,mailbox,smtp_host,smtp_port)
+  VALUES(${literal(profileId)},${literal(f.companyId)},${literal(routeId)},'Synthetic supply ACK profile','test','edifact','edifact',
+   ${literal(envelope.sender)},${literal(envelope.receiver)},${literal(envelope.senderSubAddress)},${literal(envelope.receiverSubAddress)},
+   ${literal(envelope.applicationReference)},true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid',
+   ${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)});`)
+ return smtp
+}
+
+type TestSmtp={send:Mock;createTransport:()=>{sendMail:Mock}}
+export function historicalHFixture(smtp:TestSmtp) {
+  type HScope = Pick<NormalSwitchStageNativeFixture,'companyId'|'actorUserId'|'routeId'|'switchId'>
+  async function historicalOriginal(f:HScope) {
+    expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321')
+    const prior = await vi.importActual<typeof import('@/lib/ediel/flows/prodatSwitch')>('@historical-h/lib/ediel/flows/prodatSwitch')
+    const original = await prior.prepareAndQueueEdielZ03({actorUserId:f.actorUserId, switchRequestId:f.switchId,
+      communicationRouteId:f.routeId, environment:'test'})
+    assertHistoricalHScope(f,original)
+    return original
+  }
+
+  async function historicalAcceptance(f:HScope,original:Awaited<ReturnType<typeof historicalOriginal>>) {
+    assertHistoricalHScope(f,original)
+    expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321')
+    const prior = await vi.importActual<typeof import('@/lib/ediel/transport')>('@historical-h/lib/ediel/transport')
+    expect(process.env.EDIEL_SMTP_HOST).toBe('smtp.example.invalid')
+    expect((await import('nodemailer')).default.createTransport).toBe(smtp.createTransport)
+    const calls=smtp.send.mock.calls.length
+    const result=await prior.sendEdielMessageViaSmtp(original,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
+    expect(smtp.send).toHaveBeenCalledTimes(calls+1)
+    expect(result.accepted).toEqual(['recipient@example.invalid'])
+    expect(result.rejected).toEqual([])
+    expect(result.messageId).toMatch(/^<synthetic-/)
+    // Re-read through current, tenant-scoped ports. No current transport call.
+    const current=await getEdielMessageById(original.id,{companyId:f.companyId})
+    const accepted=await readAcceptedEdielTransportProjection({companyId:f.companyId,actorUserId:f.actorUserId,
+      messageId:original.id,environment:'test'})
+    assertHistoricalH(f,original,current,accepted)
+    expect(accepted?.providerReceipt.messageId).toBe(result.messageId)
+    expect(await readSourceQualifiedBilateralProdatOutboundOriginal(current!,f.actorUserId)).toMatchObject({
+      companyId:f.companyId,environment:'test',messageCode:'Z03',payloadHash:createHash('sha256').update(original.raw_payload!).digest('hex'),
+      objects:[expect.objectContaining({process:'normal_start_h'})]})
+    return result
+  }
+  return {historicalOriginal,historicalAcceptance}
+}
+
+export function nationalRescissionNativeChain(deps:{provider:Mock;createTransport?:TestSmtp['createTransport'];sourceSession:{client:SupabaseClient|null};customerName?:string}){
  const {provider,sourceSession}=deps
 async function stage(requestedStartDate='2026-10-15',customerType:'private'|'business'='private'){const f=await seedNormalSwitchNativeFixture({requestedStartDate,deferOriginal:true,initialSubtype:'H',customerName:deps.customerName,customerType});sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN('communication.read','communication.write','communication.send','contracts.read','metering.read','metering.write');`);return f}
 async function authorized(customerType:'private'|'business'='private'){
@@ -70,11 +133,16 @@ function configureStartMail(){
  for(const [name,value]of Object.entries({EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(name,value)
 }
 async function receivedHStart(customerType:'private'|'business'='private'){
- const f=await authorized(customerType),original=await originate(f)
+ if(!deps.createTransport || deps.createTransport().sendMail!==provider || !vi.isMockFunction(provider)) throw Error('historical_h_mock_required')
+ const {historicalOriginal,historicalAcceptance}=historicalHFixture({send:provider,createTransport:deps.createTransport})
  configureStartMail()
- provider.mockReset();provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:'synthetic-H-start-original',response:'250 synthetic accepted'})
- const sent=await sendEdielMessageViaSmtp((await getEdielMessageById(original.id))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
- expect(sent.accepted).toEqual(['recipient@example.invalid']);expect(sent.rejected).toEqual([])
+ vi.stubEnv('EDIEL_SMTP_HOST','smtp.example.invalid')
+ const f=await authorized(customerType),original=await historicalOriginal(f)
+ provider.mockReset()
+ provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:`<synthetic-${randomUUID()}@example.invalid>`,response:'250 synthetic accepted'})
+ await historicalAcceptance(f,original)
+ expect(sql(`SELECT to_jsonb(gridex_received_sources.sent_source_is_current_v1(m))
+  FROM public.ediel_messages m WHERE m.company_id=${literal(f.companyId)} AND m.id=${literal(original.id)}`)).toBe(true)
  const qualification=await qualifyPersistedBilateralProdatOutboundOriginal(original,f.actorUserId)
  expect(qualification.qualification?.objects).toEqual([expect.objectContaining({profileVersionId:f.profileVersionId,
   process:'normal_start_h',objectId:f.external,customerId:f.customerId,siteId:f.siteId,contractId:f.contractId})])
@@ -111,18 +179,7 @@ async function receivedHStart(customerType:'private'|'business'='private'){
   receiverQualifier:envelope.senderQualifier,senderSubAddress:envelope.receiverSubAddress,receiverSubAddress:envelope.senderSubAddress,
   interchangeReference:refs.interchange,applicationReference:envelope.applicationReference,acknowledgementRequest:true,environment:'test',createdAt:refs.createdAt,
   messages:[{messageReference:refs.message,messageTypeToken:'PRODAT:D:97A:UN:E2SE6A',businessSegments:own.map(render)}]})
- const routeId=randomUUID(),profileId=randomUUID(),smtp=assertEdielSmtpReadiness()
- // Only prospective GIVEN routing. The production parser/birth chooses source
- // custody and the current profile; no canonical source/catalog INSERT occurs.
- sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
-  VALUES(${literal(routeId)},${literal(f.companyId)},'Synthetic H ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test',true,'recipient@example.invalid');
-  INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
-   sender_ediel_id,receiver_ediel_id,sender_sub_address,receiver_sub_address,application_reference,is_enabled,is_active,transport_security_mode,
-   smtp_to,receiver_email,mailbox,smtp_host,smtp_port)
-  VALUES(${literal(profileId)},${literal(f.companyId)},${literal(routeId)},'Synthetic H ACK profile','test','edifact','edifact',
-   ${literal(envelope.sender)},${literal(envelope.receiver)},${literal(envelope.senderSubAddress)},${literal(envelope.receiverSubAddress)},
-   ${literal(envelope.applicationReference)},true,true,'unencrypted','recipient@example.invalid','recipient@example.invalid',
-   ${literal(smtp.from)},${literal(smtp.host)},${literal(smtp.port)});`)
+ const smtp=seedSupplyAckRoute(f,original)
   // Original field306 declares installation status on the first object.
   // Qualify its prospective positive premise before immutable mailbox birth.
   expect(sql(`SELECT jsonb_build_object('pointStatus',p.status,'siteStatus',s.status,
@@ -234,6 +291,7 @@ async function supplyStart(customerType:'private'|'business',start:'L'|'H'):Prom
   FROM public.ediel_messages m WHERE m.company_id=${literal(f.companyId)} AND m.id=${literal(f.originalZ03.id)}`)).toBe(true)
  // The ordinary source owner already commits the period. Do not replay Z04.
  const accepted=await acceptOrdinaryStart(f,assertSent)
+ seedSupplyAckRoute(f,f.originalZ03)
  expect(accepted.source.rule_profile_key).toBe('PRODAT:Z04:L:26.A:r3')
  const reviewer=nationalNativeOperator(f.companyId,['communication.read','communication.write','contracts.read','metering.read','metering.write'])
  sql(nativeActorRoleSql(f.companyId,reviewer))

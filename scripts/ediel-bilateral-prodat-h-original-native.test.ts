@@ -7,7 +7,8 @@ const provider=vi.hoisted(()=>vi.fn())
 // sign-in and authenticated RPCs below use the actual local session client.
 const sourceSession=vi.hoisted(()=>({client:null as SupabaseClient|null}))
 vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>{if(!sourceSession.client)throw Error('native_actual_source_session_required');return sourceSession.client}}))
-vi.mock('nodemailer',()=>({default:{createTransport:()=>({sendMail:provider})}}))
+const createTransport=vi.hoisted(()=>()=>({sendMail:provider}))
+vi.mock('nodemailer',()=>({default:{createTransport}}))
 // Own APERAKs carry the national Z07+LI pair in one ERC (P16B resolved, E2SE6A).
 vi.mock('@/lib/ediel/core/messageBuilder',async importOriginal=>(await import('../__tests__/helpers/p16bHold')).captureP16bPreflight(importOriginal))
 import {expectP16bHold,p16bBlockedAperaks} from '../__tests__/helpers/p16bHold'
@@ -32,7 +33,7 @@ import {reviewSupplyRescission,readSupplyRescissionBytes} from '@/lib/ediel/prod
 import {nationalRescissionNativeChain} from './helpers/nationalRescissionNative'
 import {bilateralClosureNativeChain} from './helpers/ediel-bilateral-lk-native-fixture'
 import {nationalEndNativeChain} from './helpers/ediel-national-end-native-fixture'
-const {stage,authorized,originate,receivedHStart,nationalRescissionArtifact,nationalNativeOperator,nationalRescissionOperation}=nationalRescissionNativeChain({provider,sourceSession})
+const {stage,authorized,originate,receivedHStart,nationalRescissionArtifact,nationalNativeOperator,nationalRescissionOperation}=nationalRescissionNativeChain({provider,sourceSession,createTransport})
 const {receivedLkEnd,lkEffects}=bilateralClosureNativeChain({receivedHStart,provider})
 const {receivedNationalRescissionEnd,nationalEndEffects}=nationalEndNativeChain({nationalRescissionOperation,provider})
 /** Genuine internal contract/signature/PDF/POA, intent/original and local SMTP

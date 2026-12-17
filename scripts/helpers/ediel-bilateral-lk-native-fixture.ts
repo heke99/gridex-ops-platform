@@ -14,7 +14,7 @@ import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runt
 import {guideOrderedFixtureRaw} from '../../__tests__/helpers/prodatGuideOrderedFixture'
 import {line,characteristic,type Parts} from '../../__tests__/fixtures/prodat-register'
 import {head} from '../../__tests__/fixtures/prodat-identity'
-import type {nationalRescissionNativeChain} from './nationalRescissionNative'
+import {seedSupplyAckRoute,type nationalRescissionNativeChain} from './nationalRescissionNative'
 import type {ReceivedEndCandidate} from './ediel-national-end-native-fixture'
 import {seedOriginalMailboxNative,recordOriginalMailboxNativeReception} from './originalMailboxNative'
 import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
@@ -43,10 +43,11 @@ async function lkOperation(){
  const made=await prepareAndQueueBilateralClosureZ08({companyId:f.companyId,actorUserId:f.actorUserId,operationId:basis.operationId,preferredRouteId:f.routeId})
  expect(made.status,JSON.stringify(made)).toBe('queued');if(!('message'in made))throw Error('native LK original held')
  expect(sql(`SELECT to_jsonb(source_end_message_id IS NULL) FROM public.customer_supply_periods WHERE id=${literal(periodId)}`)).toBe(true)
- return{...f,startSourceId:start.source,periodId,basis,original:made.message}
+ return{...f,originalZ03:start.originalZ03,startSourceId:start.source,periodId,basis,original:made.message}
 }
 async function receivedLkEnd(sent:boolean, candidate:ReceivedEndCandidate = {}){
  const f=await lkOperation()
+ seedSupplyAckRoute(f,f.originalZ03)
  if(sent){provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:'synthetic-LK-original',response:'250 synthetic accepted'});await sendEdielMessageViaSmtp((await getEdielMessageById(f.original.id))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})}
  const sourceId=randomUUID(),own:Parts[]=[...head().map(p=>p[0]==='NAD'&&p[1]==='FR'?['NAD','FR',[f.receiver,'160','SVK'],'','','','','','','SE']:p[0]==='NAD'&&p[1]==='DO'?['NAD','DO',[f.sender,'160','SVK'],'','','','','','','SE']:p),line('1',f.external,undefined,'9'),['DTM',['93',candidate.endDate ?? '202610161330','203']],...characteristic('Z13','Z23'),['RFF',['LI',candidate.lineItemReference ?? f.basis.lineItemReference]],['RFF',['Z05',f.gridAreaCode]],['NAD','UD',[f.customerIdentity.id,f.customerIdentity.qualifier,f.customerIdentity.agency],'','Synthetic','Street','City','','12345','SE'],['NAD','IT',[f.external,'','9'],'','','Street','Town','','12345','SE'],['NAD','Z02',[f.brpEdielId,'160','SVK']]]
  const wire=guideOrderedFixtureRaw(candidate.transformParts?.(own) ?? own,'Z05').replace('+S+R+',`+${f.receiver}:14+${f.sender}:14+`).replace("++23-DDQ-PRODAT'","++23-DDQ-PRODAT++1++1'").replace(/\+I(\+\+23-DDQ-PRODAT\+\+1\+\+1')([\s\S]*UNZ\+1\+)I'/,(_,unb:string,mid:string)=>{const id=`I${randomUUID().replaceAll('-','').slice(0,12)}`;return `+${id}${unb}${mid}${id}'`}) /* own interchange per inbound */

@@ -285,6 +285,15 @@ function reviewedStorageLifecycleWorkflow(bytes: Buffer) {
 // This finite Git port recognizes only the exact reviewed POA registration.
 // Neither reader admits that new case or changed current producer as proof.
 function reviewedPoaConfig(bytes: Buffer) {
+  // Replay only the pinned pre-H fixture in this simulated Git port.
+  if (sha256(bytes) === 'd7b75774ce1f4a31a34d495e93628ad1cc4f6a55bce038fda685884a14b497df') {
+    const lines = bytes.toString('utf8').match(/[^\n]*\n|[^\n]+$/g) ?? []
+    lines.splice(74, 3, "  // Native owners run server code. Resolve 'server-only' exactly as Next's\n  // server build does (its compiled empty marker); client misuse stays guarded\n  // by the Next build itself.\n  resolve:{alias:[{find:'@',replacement:resolve(__dirname,'..')},{find:/^server-only$/,replacement:resolve(__dirname,'../node_modules/next/dist/compiled/server-only/empty.js')}]},\n")
+    lines.splice(16, 57, "")
+    lines.splice(0, 3, "import {readFileSync} from 'node:fs'\nimport {resolve} from 'node:path'\n")
+    bytes = Buffer.from(lines.join(''))
+    if (sha256(bytes) !== 'bdc56285237a27fa526c3038510e5480c42cf7883e86e30e86fb972bbe9c42b7') throw Error('fixture_h_predecessor_mismatch')
+  }
   if (sha256(bytes) !== 'bdc56285237a27fa526c3038510e5480c42cf7883e86e30e86fb972bbe9c42b7') return bytes
   const addition = "    'scripts/ediel-online-poa-capture-native.test.ts',\n"
   const current = bytes.toString('utf8')
@@ -299,6 +308,24 @@ function reviewedProducerFixture(file: string, bytes: Buffer) {
   // Model the exact reviewed default helper only. The optional public case
   // creator and its new native assertions confer no historical/current proof.
   if (file === 'scripts/helpers/ediel-normal-switch-native-fixture.ts') {
+    // Replay only the pinned pre-H fixture in this simulated Git port.
+    if (sha256(bytes) === 'a612294f72dcad820331fef0e15a3d966a4900908d161c60922ef0093dc117c3') {
+      const prior = bytes.toString('utf8')
+        .replace("qualifier:'SE1'|'SE2'", "qualifier:'SE2'")
+        .replace(";customerType?:'private'|'business'", "")
+        .replace(/ const business=input.customerType==='business'[\s\S]*? const qualifier=business\?'SE1':'SE2'/,
+          " const customerName=input.customerName??'Synthetic Own Customer'")
+        .replace("customerIdentity=business?'5560000001':signerIdentity", "customerIdentity='199001011234'")
+        .replace("customer_number,customer_type,org_number,personal_number", "customer_number,personal_number")
+        .replace("${literal(input.customerType??'private')},${literal(business?customerIdentity:null)},${literal(business?null:customerIdentity)}",
+          "${literal(customerIdentity)}")
+        .replace("'qualifier',${literal(qualifier)}", "'qualifier','SE2'")
+        .replaceAll("signer_name:signerName,signer_identity_number:signerIdentity",
+          "signer_name:customerName,signer_identity_number:customerIdentity")
+        .replaceAll("qualifier,agency", "qualifier:'SE2',agency")
+      bytes = Buffer.from(prior)
+      if (sha256(bytes) !== '72f50e5a064f5416ef707daa06d567ede4bcb8d7a11e9ad70fc4fffc4751f28c') throw Error('fixture_h_predecessor_mismatch')
+    }
     const originalDigest = 'b03ed608fe49648281b11bbd8a83e09673a7aa6a08f51a4e661d38a58e826cdc'
     if (sha256(bytes) === originalDigest) return bytes
     if (sha256(bytes) !== '72f50e5a064f5416ef707daa06d567ede4bcb8d7a11e9ad70fc4fffc4751f28c') throw Error('fixture_reviewed_normal_source_unavailable')
@@ -972,24 +999,24 @@ it('historical workflow port restores the exact reviewed producer after bounded 
   const file = '.github/workflows/ops-hardening.yml', raw = readFileSync(file)
   const rawPinned = reviewedOrdinaryReceiptWorkflow(raw)
   const unknown = Buffer.concat([raw, Buffer.from('\n# an unreviewed change')])
-  expect(reviewedOrdinaryReceiptWorkflow(unknown)).toEqual(unknown)
+  expect(reviewedOrdinaryReceiptWorkflow(unknown).equals(unknown)).toBe(true)
   expect(sha256(rawPinned)).toBe('56aa98815126df6e08e4d1e3891e1fd1135aeecb221b382f2934a349efbc7727')
   const rawCurrent = reviewedReplayPinWorkflow(rawPinned)
   expect(sha256(rawCurrent)).toBe('feb5067725b6e539f87e37d521d7148ba5ecb2fff40eafcfd307db2fd52b3eac')
-  expect(reviewedReplayPinWorkflow(rawCurrent)).toEqual(rawCurrent)
-  expect(reviewedProducerFixture(file, rawPinned)).toEqual(reviewedProducerFixture(file, rawCurrent))
+  expect(reviewedReplayPinWorkflow(rawCurrent).equals(rawCurrent)).toBe(true)
+  expect(reviewedProducerFixture(file, rawPinned).equals(reviewedProducerFixture(file, rawCurrent))).toBe(true)
   const current = reviewedImageCacheWorkflow(rawCurrent)
-  expect(reviewedImageCacheWorkflow(current)).toEqual(current)
-  expect(reviewedProducerFixture(file, rawCurrent)).toEqual(reviewedProducerFixture(file, current))
+  expect(reviewedImageCacheWorkflow(current).equals(current)).toBe(true)
+  expect(reviewedProducerFixture(file, rawCurrent).equals(reviewedProducerFixture(file, current))).toBe(true)
   expect(sha256(current)).toBe('6b1c6f212913167ae0e5ff81a9b98e8ffae93e13cf0f4681ca4075010e590428')
   const actionPinPreimage = reviewedActionPinWorkflow(current)
   expect(sha256(actionPinPreimage)).toBe('64ff9c4237e559f40dffb28399ba70412e8c9a02b24804d45189d77031acd13e')
-  expect(reviewedActionPinWorkflow(actionPinPreimage)).toEqual(actionPinPreimage)
+  expect(reviewedActionPinWorkflow(actionPinPreimage).equals(actionPinPreimage)).toBe(true)
   const source = reviewedStorageLifecycleWorkflow(current)
   expect(sha256(source)).toBe('f1c03e2be5a38d2b41d96c2cfcb53259c6a2dd9af99f5a17311c693c91237d9d')
   const original = reviewedProducerFixture(file, source)
   expect(sha256(original)).toBe('eceef159107cc788bb0188e43874ed20fbcf9acdbd9a0f259ef68e20b5c6a261')
-  expect(reviewedProducerFixture(file, original)).toEqual(original)
+  expect(reviewedProducerFixture(file, original).equals(original)).toBe(true)
 })
 it.each([
   ['unknown suffix', (source: string) => source + '\n# unreviewed workflow\n'],
@@ -1110,4 +1137,14 @@ it.each([
   const { proposed } = prospectiveBillingConfig()
   expect(() => reviewedProducerFixture('scripts/ediel-source-owner-native.config.ts', Buffer.from(mutate(proposed.toString('utf8')))))
     .toThrow('fixture_reviewed_producer_source_unavailable:scripts/ediel-source-owner-native.config.ts')
+})
+
+it.each([
+  ['scripts/helpers/ediel-normal-switch-native-fixture.ts', 'b03ed608fe49648281b11bbd8a83e09673a7aa6a08f51a4e661d38a58e826cdc'],
+  ['scripts/ediel-source-owner-native.config.ts', '722e7d4f59e4fcb851e258d9f1b1f58136a24aeb04af4a4167371db93874fe56'],
+])('replays only the reviewed historical producer for %s', (file, digest) => {
+  const current = readFileSync(file)
+  expect(sha256(reviewedProducerFixture(file, current))).toBe(digest)
+  expect(() => reviewedProducerFixture(file, Buffer.concat([current, Buffer.from('// changed')])))
+    .toThrow(/fixture_reviewed_/)
 })
