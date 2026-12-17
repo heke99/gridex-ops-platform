@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
+import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import {captureEdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import {assertNoTgtLeakageInProductionMessage} from '@/lib/ediel/core/productionGuards'
 import {assertNoConfiguredPortalRecipient} from './productionRecipient'
@@ -447,6 +449,15 @@ export async function sendEdielMessageViaSmtp(
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
   if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
+  const transportIdentity = () => ({
+    id: message.id, company_id: message.company_id, environment: message.environment,
+    message_family: message.message_family, message_code: message.message_code,
+    communication_route_id: message.communication_route_id, receiver_email: message.receiver_email,
+    receiver_ediel_id: message.receiver_ediel_id, receiver_sub_address: message.receiver_sub_address,
+    sender_ediel_id: message.sender_ediel_id, sender_sub_address: message.sender_sub_address,
+    sender_email: message.sender_email, raw_payload: message.raw_payload,
+  })
+  const original = transportIdentity()
   // A-CRL-HAMTNING / TR-09: after the CRL time limit an encrypted business
   // message is held with a reason and an alarm, before any transport effect.
   // Prescribed responses are never stopped here. An approved transport
@@ -545,12 +556,14 @@ export async function sendEdielMessageViaSmtp(
       throw new Error('utilts_e73_agreement_required')
     }
   }
-  const sendFenced = async (input: SendEdielEmailInput) => {
+  type RecipientCheck = (actual: Readonly<Record<string, unknown>>) => Promise<() => Promise<void>>
+  const sendFenced = async (input: SendEdielEmailInput, recheck?: RecipientCheck) => {
     if (checkE73) await recheckE73()
-    return sendCorrectionFencedEmail(controlledBinding || checkE73 ? {
+    return sendCorrectionFencedEmail(controlledBinding || checkE73 || recheck ? {
       ...input,
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
+        const assertStillCurrent = await recheck?.(actual)
         if (controlledBinding) await assertControlledLiveSendAllowed(message, actorUserId, controlledBinding, {
           ...actual, originalHash: sha256(Buffer.from(message.raw_payload ?? '', 'utf8')),
           routeId: message.communication_route_id, payloadHash: sha256(payloadBytes), payloadLength: payloadBytes.length,
@@ -563,6 +576,7 @@ export async function sendEdielMessageViaSmtp(
           }
           await recheckE73()
         }
+        await assertStillCurrent?.()
       },
     } : input, {
       message, actorUserId, owner: params?.dispatchOwner, mimeMode,
@@ -613,7 +627,7 @@ export async function sendEdielMessageViaSmtp(
       routeReceiverSubaddress(routeProfile) ??
       message.receiver_sub_address ??
       null
-    const outboundRecipientCertificate = await withTransportExceptionCertificateScope(transportException,()=>resolveOutboundRecipientCertificate({
+    const recipientInput = {
       companyId: message.company_id,
       certificateId: effectiveCertificateId,
       receiverEdielId: routeProfile?.receiver_ediel_id ?? message.receiver_ediel_id ?? null,
@@ -630,7 +644,17 @@ export async function sendEdielMessageViaSmtp(
         (routeProfile as Record<string, unknown> | null)?.sender_ediel_id as string | undefined ??
         message.sender_ediel_id ??
         null,
-    }))
+    }
+    const routeId = message.communication_route_id
+    const routeSnapshot = structuredClone(routeProfile)
+    const outboundRecipientCertificate = await withTransportExceptionCertificateScope(transportException,
+      () => resolveOutboundRecipientCertificate(recipientInput))
+    const selectionKey = (selection: typeof outboundRecipientCertificate) => ({
+      primary: selection.id,
+      recipients: selection.recipientCertificates.map(leaf =>
+        leaf.id + ':' + normalizeCertificateFingerprint(leaf.fingerprintSha256 ?? '')).sort(),
+    })
+    const encryptedFor = selectionKey(outboundRecipientCertificate)
     // OPS-04: check the actual resolved object immediately before consuming its PEMs.
     if (controlledBinding && (outboundRecipientCertificate.id !== controlledBinding.certificateId
       || typeof outboundRecipientCertificate.fingerprintSha256 !== 'string'
@@ -690,6 +714,34 @@ export async function sendEdielMessageViaSmtp(
       subject: smtpSubject,
       encryptedDer,
     })
+
+    // The CMS recipients and addresses are fixed once the encrypted MIME exists.
+    const wireHash = sha256(rawMime)
+    const verifyEncryptedRecipient: RecipientCheck = async actual => {
+      const hold = () => new EdielExecutionFailure(
+        { kind: 'security_quarantine', code: 'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD' },
+        'Sändning stoppad: mottagare, rutt eller certifikatsurval ändrades efter S/MIME-paketering.',
+      )
+      if (!isDeepStrictEqual(transportIdentity(), original) || actual.from !== from || actual.to !== recipientInput.smtpTo ||
+          actual.mode !== 'raw' || typeof actual.rawBase64 !== 'string' ||
+          sha256(Buffer.from(actual.rawBase64, 'base64')) !== wireHash) throw hold()
+      const currentRoute = routeId
+        ? await getEdielRouteProfileByCommunicationRouteId(routeId, { companyId: recipientInput.companyId })
+        : null
+      if (!isDeepStrictEqual(currentRoute, routeSnapshot)) throw hold()
+      const crlInput = { message: original, actorUserId, receiverEdielId: recipientInput.receiverEdielId }
+      const current = await resolveOutboundRecipientCertificate(recipientInput).catch(async error => {
+        // Preserve the company alarm when expiry already stopped certificate resolution.
+        await assertCrlAllowsEncryptedSend({ ...crlInput, requireAuthority: true })
+        throw error
+      })
+      if (!isDeepStrictEqual(selectionKey(current), encryptedFor)) throw hold()
+      const decision = await assertCrlAllowsEncryptedSend({
+        ...crlInput, verifiedRecipients: current.recipientCertificates.map(leaf => leaf.trustEvidence),
+      })
+      if (!decision?.assertStillCurrent || !isDeepStrictEqual(transportIdentity(), original)) throw hold()
+      return decision.assertStillCurrent
+    }
 
     rawMimePreview = safePreview(rawMime.toString('ascii'), 900)
     innerMimePreview = safePreview(innerMime.toString('ascii'), 900)
@@ -758,7 +810,7 @@ export async function sendEdielMessageViaSmtp(
       to: message.receiver_email,
       envelopeFrom: from,
       raw: rawMime,
-    })
+    }, transportException || isPrescribedEdielResponse(original) ? undefined : verifyEncryptedRecipient)
   } else if (mimeMode === 'ediel-multipart-validation-base64') {
     if (!isEdifactMessage(message)) {
       throw new Error('Multipart-diagnostikläget är endast avsett för EDIFACT/PRODAT-test.')
