@@ -14,7 +14,7 @@ import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
-import { readPointCounts, reviewPointCounts, type PointCountReview, type PointCountResult } from './pointCounts'
+import { pointCountReference, readPointCounts, reviewPointCounts, type PointCountReview, type PointCountResult } from './pointCounts'
 import { isValidUtiltsTransactionReference } from './physicalReference'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
@@ -582,23 +582,76 @@ function singleCurrentMessage(
     && omfangTransaktion.every(o => o.segment[0].index > bgm[0].index && o.segment[0].index < unt[0].index))
 }
 
-type S05Source = { at: string; selectedGuideRevision: string; applicationReference: string | null }
+type AggregateSource = { at: string; selectedGuideRevision: string; applicationReference: string | null }
 
-function s05Scopes(wire: Wire, input: S05Source) {
+function aggregateScopes(wire: Wire, input: AggregateSource, code: string) {
   const headers = wire.segments.filter(s => s.tag === 'UNB')
   const [reference, ...extra] = segmentComposite(headers[0], 7, wire.una)
   if (headers.length !== 1 || extra.length || reference !== input.applicationReference
     || headers[0].index >= (wire.segments.find(s => s.tag === 'UNH')?.index ?? -1)) return undefined
   const scopes = transaktioner(wire.segments, wire.una)
-  if (!scopes.length || !singleCurrentMessage(wire, 'S05', scopes, input)) return undefined
+  if (!scopes.length || !singleCurrentMessage(wire, code, scopes, input)) return undefined
   return scopes
+}
+
+function matchesS05Product(reference: string, product: string | null) {
+  return reference === '23-DDQ-S05-S'
+    || (product === '5031' && reference === '23-DDQ-S05-A06')
+    || (product === 'M346Q' && reference === '23-DDQ-S05-A05')
+}
+
+// D22/D24. Only describe the physical relation between SG7 and SG12.
+// A persisted transaction does not prove the sender's actual population.
+export function pointCountReceiptReview(input: AggregateSource & {
+  messageCode: string
+  rawPayload: string | null | undefined
+  registered: readonly string[]
+}) {
+  const { messageCode, applicationReference, rawPayload, registered } = input
+  if (!['E31', 'S03', 'S05'].includes(messageCode) || !rawPayload || !registered.length ||
+    !applicationReference || !input.selectedGuideRevision) return undefined
+  // The caller supplies the canonical policy's reference. For S05 the selected
+  // period also admits product-specific process codes beyond the static list.
+  if (messageCode === 'S05' && !utiltsRegelKoder('UTILTS-MOTT-311-BPI', input.at, messageCode)
+    .includes(applicationReference)) return undefined
+  let wire: Wire
+  try {
+    wire = tokenizeEdifact(rawPayload)
+  } catch {
+    return undefined
+  }
+  const scopes = aggregateScopes(wire, input, messageCode)
+  if (!scopes) return undefined
+  const refs = scopes.map(o => pointCountReference(o.segment[0], wire.una))
+  const unique = new Set(registered)
+  if (unique.size !== registered.length || new Set(refs).size !== refs.length) return undefined
+  const report = scopes.flatMap((scope, transactionIndex) => {
+    const id = refs[transactionIndex]
+    if (!id || !unique.has(id)) return []
+    if (messageCode === 'S05') {
+      const { product } = reviewS05Fields(scope, { una: wire.una, meddelande: messageCode }, transactionIndex, [])
+      if (!product || !matchesS05Product(applicationReference, product)) return []
+    }
+    const { defaults, observations, invalid, orphan } = readPointCounts(
+      scope.segment, wire.una, messageCode === 'S03' ? '135' : '136',
+    )
+    const overrides = observations.filter(o => o.values.length > 0)
+    const malformed = invalid || orphan || defaults.length > 1 || overrides.some(o => o.values.length > 1)
+    const inconsistent = overrides.some(o => !defaults.length || o.values[0] === defaults[0])
+    return [{
+      transactionIndex, defaultPresent: defaults.length > 0, overrides: overrides.length,
+      wire: malformed ? 'invalid' : inconsistent ? 'inconsistent' : defaults.length ? 'consistent' : 'absent',
+      comparison: 'unknown' as const,
+    }]
+  })
+  return report.length ? report : undefined
 }
 
 // U s. 57, 85 och TSP rad 2. QTY hanteras redan av kvantitetskontrollen.
 // Här krävs pris i egen SG8 och entydig referens till originalets IDE.
-export function s05MissingPriceUnits(wire: Wire, input: S05Source): string[] {
+export function s05MissingPriceUnits(wire: Wire, input: AggregateSource): string[] {
   if (input.applicationReference !== '23-DDQ-S05-S' && input.applicationReference !== '23-DDQ-S05-A06') return []
-  const scopes = s05Scopes(wire, input)
+  const scopes = aggregateScopes(wire, input, 'S05')
   if (!scopes) return []
   const counts = new Map<string, number>()
   for (const scope of scopes) {
@@ -630,15 +683,13 @@ export function s05ReceiptReview(input: {
   } catch {
     return undefined
   }
-  const scopes = s05Scopes(wire, input)
+  const scopes = aggregateScopes(wire, input, 'S05')
   if (!scopes) return undefined
   const reference = applicationReference
   const allowedUnits = utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at)
   return scopes.map((scope, transactionIndex) => {
     const { product, fields } = reviewS05Fields(scope, { una: wire.una, meddelande: 'S05' }, transactionIndex, allowedUnits)
-    const matches = reference === '23-DDQ-S05-S'
-      || (product === '5031' && reference === '23-DDQ-S05-A06')
-      || (product === 'M346Q' && reference === '23-DDQ-S05-A05')
+    const matches = matchesS05Product(reference, product)
     return { transactionIndex, product: matches ? product : null, fields: { '264': matches ? fields['264'] : 'unknown' } }
   })
 }

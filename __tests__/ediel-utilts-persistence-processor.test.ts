@@ -905,6 +905,9 @@ it('records only S05 product and unit diagnostics without a meter or billing wri
   await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
   const updates = io.update.mock.calls.map(([call]) => call.validationReport?.utiltsRuntime?.s05Review).filter(Boolean)
   expect(updates).toEqual([[{ transactionIndex: 0, product: 'M346Q', fields: { '264': 'present' } }]])
+  expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.pointCountReview).toEqual([
+    { transactionIndex: 0, defaultPresent: false, overrides: 0, wire: 'absent', comparison: 'unknown' },
+  ])
   expect(io.meter).not.toHaveBeenCalled()
   expect(io.bill).not.toHaveBeenCalled()
 })

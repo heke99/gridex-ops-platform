@@ -115,6 +115,17 @@ function check(values: string[], expected: string | null | undefined): Verdict {
   if (expected === null) return 'unknown'
   return values[0] === expected ? 'match' : 'mismatch'
 }
+export function pointCountReference(ide: Segment, una: EdifactServiceStringAdvice) {
+  const qualifier = segmentComposite(ide, 1, una)
+  const reference = segmentComposite(ide, 2, una)
+  const id = reference[0]
+  if (ide?.tag !== 'IDE' || ide.elements.length !== 3 ||
+    segmentUntrimmedRaw(ide).trimStart() !== ide.raw ||
+    qualifier.length !== 1 || qualifier[0] !== '24' ||
+    reference.length !== 1 || !isValidUtiltsTransactionReference(id)) return null
+  return id
+}
+
 export function reviewPointCounts(
   review: PointCountReview,
   rawPayload: string,
@@ -125,16 +136,9 @@ export function reviewPointCounts(
   products: readonly UtiltsTimeSeriesProduct[],
 ): PointCountResult {
   const unknown: PointCountResult = { transactionIndex, normal: 'unknown', observations: [], status: 'unknown' }
-  const ide = segments[0]
-  const qualifier = segmentComposite(ide, 1, una)
-  const reference = segmentComposite(ide, 2, una)
-  const id = reference[0]
+  const id = pointCountReference(segments[0], una)
   if (
-    !['S03', 'E31', 'S05'].includes(code) ||
-    ide?.tag !== 'IDE' || ide.elements.length !== 3 ||
-    segmentUntrimmedRaw(ide).trimStart() !== ide.raw ||
-    qualifier.length !== 1 || qualifier[0] !== '24' ||
-    reference.length !== 1 || !isValidUtiltsTransactionReference(id) ||
+    !['S03', 'E31', 'S05'].includes(code) || !id ||
     !review.companyId?.trim() ||
     !review.sourceMessageId?.trim() ||
     !['test', 'production'].includes(review.environment) ||

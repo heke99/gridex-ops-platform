@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
+import { pointCountReceiptReview, utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import type { PointCountEvidence } from '@/lib/ediel/utilts/pointCounts'
 
 // U25 pp. 52,57,61,88–89,98–99,126–128, conditions D22/D24.
@@ -18,7 +18,7 @@ const products = {
 const count = (n: string) => ['CCI+++Z01:SVK:260', 'CAV+:::' + n]
 const source = { companyId: 'company-1', environment: 'test', sourceMessageId: 'msg-1' } as const
 const at = '2026-11-07T15:08:00Z'
-function example(product: keyof typeof products, a: string[], b: string[], extra: string[] = []) {
+function example(product: keyof typeof products, a: string[], b: string[], extra: string[] = [], lines: string[] = []) {
   const messageCode = ['5031', 'M346Q'].includes(product)
     ? 'S05'
     : product.endsWith('15') || product === 'L916'
@@ -35,6 +35,7 @@ function example(product: keyof typeof products, a: string[], b: string[], extra
   const group = (ref: string, h: string[], obs: string[]) => [
     'IDE+24+' + ref,
     ...area,
+    ...lines,
     pia,
     'DTM+324:202610010000202611010000:719',
     ...h,
@@ -275,3 +276,42 @@ it.each(['QTY+135:1', 'MOA+9:1', 'PRI+CAL:2'])('does not use a count after orpha
   const same = example('L915', [segment, ...count('299')], count('299'))
   expect(utiltsRegisterKontroll(same.input).loggade.filter(row => row.falt === '507b')).toEqual([])
 })
+
+it.each([['L915', '23-DDQ-S03-S'], ['L917', '23-DDQ-E31-S']] as const)(
+  'reports only the owning physical counts for %s without claiming external confirmation', (product, applicationReference) => {
+    const { input } = example(product, count('299'), count('296'))
+    const rawPayload = "UNB+UNOC:3+91100+21660+261107:1508+X++" + applicationReference + "'" + input.rawPayload + "UNZ+1+X'"
+    const params = { ...input, rawPayload, applicationReference, selectedGuideRevision: '25-A-5', registered: ['OWN'] }
+    expect(pointCountReceiptReview(params)).toEqual([
+      { transactionIndex: 1, defaultPresent: true, overrides: 1, wire: 'consistent', comparison: 'unknown' },
+    ])
+    for (const patch of [
+      { registered: [] }, { registered: ['OWN', 'OWN'] }, { selectedGuideRevision: '25-A-4' },
+      { applicationReference: 'other' }, { rawPayload: rawPayload.replace('IDE+24+OTHER', 'IDE+24+OWN') },
+      { rawPayload: rawPayload.replace('IDE+24+OWN', 'IDE+24+OWN:EXTRA') },
+    ]) expect(pointCountReceiptReview({ ...params, ...patch })).toBeUndefined()
+    for (const [value, wire] of [['0299', 'inconsistent'], ['NULL', 'invalid']]) {
+      const report = pointCountReceiptReview({ ...params, rawPayload: rawPayload.replace(':::296', ':::' + value) })
+      expect(report).toMatchObject([{ transactionIndex: 1, wire, comparison: 'unknown' }])
+    }
+  },
+)
+
+it.each([['M346Q', '23-DDQ-S05-A05'], ['5031', '23-DDQ-S05-A06']] as const)(
+  'reports S05 wire counts only for the matching product and %s process', (product, applicationReference) => {
+    const line = 'LIN+++8716867000030:::9'
+    const receipt = (ref: string, lines = [line]) => {
+      const { input } = example(product, [], [], [], lines)
+      return pointCountReceiptReview({
+        ...input, rawPayload: "UNB+UNOC:3+91100+21660+261107:1508+X++" + ref + "'" + input.rawPayload + "UNZ+1+X'",
+        applicationReference: ref, selectedGuideRevision: '25-A-5', registered: ['OWN'],
+      })
+    }
+    expect(receipt(applicationReference)).toEqual([
+      { transactionIndex: 1, defaultPresent: false, overrides: 0, wire: 'absent', comparison: 'unknown' },
+    ])
+    for (const invalid of [[], [line, line], ['LIN+++8716867000047:::9']])
+      expect(receipt(applicationReference, invalid)).toBeUndefined()
+    expect(receipt(product === '5031' ? '23-DDQ-S05-A05' : '23-DDQ-S05-A06')).toBeUndefined()
+  },
+)

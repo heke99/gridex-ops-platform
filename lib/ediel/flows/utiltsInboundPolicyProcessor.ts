@@ -1,7 +1,7 @@
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
-import { s05ReceiptReview, utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
+import { pointCountReceiptReview, s05ReceiptReview, utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -175,6 +175,16 @@ async function processExplicitNonBillingOutcome(params: {
     transactionDispositions: persisted.dispositions,
     testCaseCode: runtimeTestCaseCode,
   })
+  const pointCountReview = runtime.validation.syntaxOk && ['E31', 'S03', 'S05'].includes(policy.code)
+    ? pointCountReceiptReview({
+        rawPayload: params.message.raw_payload, messageCode: policy.code,
+        at: utiltsRegelTidpunkt(params.message), selectedGuideRevision: policy.guide.guideRevision,
+        applicationReference: policy.applicationReference,
+        registered: persisted.persistenceResults.filter(row => row.persistenceStatus === 'persisted'
+          && row.disposition === 'accepted' && row.sourceBinding?.sourceMessageId === params.message.id
+          && row.versionState !== 'late_older_history').map(row => row.transactionId),
+      })
+    : undefined
   const s05Review = policy.code === 'S05' && runtime.validation.syntaxOk
     ? s05ReceiptReview({
         rawPayload: params.message.raw_payload,
@@ -203,6 +213,7 @@ async function processExplicitNonBillingOutcome(params: {
         validation: runtime.validation,
         ackPlan,
         createdAckMessageIds: ackIds,
+        ...(pointCountReview ? { pointCountReview } : {}),
         ...(s05Review ? { s05Review } : {}),
         businessOutcome: outcome,
       },
