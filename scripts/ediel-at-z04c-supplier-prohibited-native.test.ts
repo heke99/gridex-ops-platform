@@ -151,6 +151,7 @@ describe('actual native received Z04C prohibited effects', () => {
       FROM public.ediel_messages s JOIN public.inbound_email_messages m
         ON m.id=s.inbound_email_message_id AND m.company_id=s.company_id AND m.environment=s.environment
       WHERE s.company_id=${literal(f.companyId)} AND s.environment='test' AND s.direction='inbound'
+        AND m.mailbox_id IS NOT NULL
         AND s.id IN (${literal(confirmation.id)}, ${literal(c.id)})`)).toEqual([2, 1])
     expect(periods(f)).toHaveLength(1)
     expect(periods(f)[0]).toMatchObject({ id: period.id, status: 'cancelled', source_message_id: confirmation.id,
