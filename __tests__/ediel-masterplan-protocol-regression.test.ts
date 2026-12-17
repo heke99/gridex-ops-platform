@@ -61,7 +61,7 @@ describe('masterplan UTILTS ERR acknowledgement profile', () => {
     message_family: 'UTILTS_ERR', message_code: 'ERR', environment: 'test', test_flag: true,
     sender_ediel_id: '12345', receiver_ediel_id: '54321', application_reference: '23-DDQ-E66-T',
     external_reference: 'ORIGINAL', transaction_reference: 'SOURCE-TX',
-    raw_payload: "UNB+UNOC:3+12345:14+54321:14+260910:1200+I++23-DDQ-E66-T++1++1'UNH+M+UTILTS:D:02B:UN:E5SE5A'BGM+ERR+ORIGINAL+9'NAD+MS+12345:SVK:260'NAD+MR+54321:SVK:260'IDE+24+SOURCE-TX'UNT+6+M'UNZ+1+I'",
+    raw_payload: "UNB+UNOC:3+12345:14+54321:14+260910:1200+I++23-DDQ-E66-T++1++1'UNH+M+UTILTS:D:02B:UN:E5SE5A'BGM+ERR::260+ORIGINAL+9+AB'DTM+137:202609101200:203'DTM+735:?+0100:406'MKS+23+E02::260'NAD+MS+12345:SVK:260'NAD+MR+54321:SVK:260'NAD+DDQ'IDE+24+SOURCE-TX'STS+E01::260+41+E51::260'RFF+TN:ORIGINAL-TX'RFF+E66:ORIGINAL-DOC'UNT+13+M'UNZ+1+I'",
   } as unknown as EdielMessageRow
   it.each(['positive', 'negative'] as const)('validates %s stored-ERR acknowledgement through the outbound runtime gate', outcome => {
     const inferred = inferEdielFamilyAndCodeFromRawPayload(source.raw_payload!)
