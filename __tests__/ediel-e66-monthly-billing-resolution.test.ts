@@ -1,5 +1,5 @@
 // masterplan: U-03, AT-U-03, U-10, AT-U-10
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { ingestUtiltsE66MeteringValues } from '@/lib/ediel/metering/meteringValueEngine'
@@ -265,7 +265,7 @@ const tx = 'GRIDEX2607E66001'
 const point = '735999260731000007'
 
 describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', () => {
-  async function prepare(format: string, end: string) {
+  async function prepare(format: string, end: string, replacement?: string) {
     const message = observationHandoffMessage(end.startsWith('2028') ? '2028-08-20' : '2027-10-20')
     const rawPayload = message.raw_payload!.replaceAll('202608010000', end).replace('1:802', '1:' + format)
     message.raw_payload = rawPayload
@@ -274,6 +274,7 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     const fallback = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'owner' }
     const matches = [{ ...fallback, transactionReference: tx, externalMeteringPointId: point,
       externalGridAreaId: 'TES', matchStatus: 'matched' as const }]
+    if (replacement) message.raw_payload = rawPayload.replace('136:500', replacement)
     const contracts = await prepareUtiltsConsumptionContracts({
       message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches, dataRequest: null,
       fallback, allowConsumption: true,
@@ -309,6 +310,18 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('observation_interval_unresolved')
   })
 
+  it('rechecks the original before preparing a calendar volume from accepted facts', async () => {
+    await expect(prepare('802', '202608010000', '136:500.0')).rejects.toThrow('physical_quantity_precision')
+  })
+
+  it.each(['136:500', '220:10000'])('checks literal precision again before RPC for %s', async value => {
+    const input = await prepare('802', '202608010000')
+    input.rawPayload = input.rawPayload.replace(value, value + '.0')
+    const quantity = input.transactions[0].quantities.find(q => q.raw.includes(value))!
+    quantity.raw = quantity.raw.replace(value, value + '.0')
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('physical_quantity_precision')
+  })
+
   it('rejects a changed message identity on the original prepared contract', async () => {
     const input = await prepare('802', '202608010000')
     input.rawPayload = input.rawPayload.replace('UTILTS:D:02B:UN:E5SE5A', 'UTILTS:D:02B:UN:UNKNOWN')
@@ -340,6 +353,30 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     if (change === 'wire quantity') input.rawPayload = input.rawPayload.replace('QTY+136:500', 'QTY+136:501')
     if (change === 'wire unit') input.rawPayload = input.rawPayload.replace('MEA+AAZ++KWH', 'MEA+AAZ++K3')
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('utilts_consumption_binding_conflict')
+  })
+
+  it.each(['wire', 'contract', 'both', 'meter', 'customer', 'point', 'external point', 'grid'])('rejects changed E66 binding before RPC (%s)', async change => {
+    const input = await prepare('802', '202608010000')
+    const contract = input.contracts[0]
+    expect(contract.observations[0].registerCode).toBeNull()
+    if (change === 'wire' || change === 'both')
+      input.rawPayload = recountEdifactUnt(input.rawPayload.replace("SEQ++3'", "SEQ++3'RFF+AES:102'"))
+    if (change === 'contract' || change === 'both') contract.observations[0].registerCode = '102'
+    if (change === 'meter') input.rawPayload = input.rawPayload.replace('M-GRIDEX-2607-01', 'M-GRIDEX-2607-02')
+    if (change === 'point') input.transactions[0].meteringPointId = 'other-point'
+    if (change === 'external point') input.transactions[0].externalMeteringPointId = '735999260731000008'
+    if (change === 'grid') input.transactions[0].gridAreaId = 'AAA'
+    if (change === 'customer') contract.metering.customerId = 'other-customer'
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('utilts_consumption_binding_conflict')
+  })
+
+  it('detaches an accepted E66 write from subsequent customer changes', async () => {
+    const input = await prepare('802', '202608010000')
+    const args = prepareUtiltsPersistenceRpcArguments(input)
+    input.contracts[0].metering.customerId = 'other-customer'
+    input.transactions[0].issueCodes.push('changed-after-preparation')
+    expect(args.p_transactions[0].issueCodes).not.toContain('changed-after-preparation')
+    expect(args.p_transactions[0].consumptionContract.metering.customerId).toBe('customer')
   })
 
   it.each(['before sequence', 'extra energy', 'reading ordinal', 'duplicate offset'])('rejects changed source before RPC (%s)', async change => {
@@ -538,4 +575,81 @@ describe('E66 F516 and F520 – status belongs to its physical quantity', () => 
       { transactionId: 'GOOD', disposition: 'accepted', responseType: 'positive_aperak' },
     ])
   })
+})
+
+import { supabaseService } from '@/lib/supabase/service'
+
+describe('E66 tenant and point attribution during consumption preparation', () => {
+  it.each(['ambiguous', 'missing', 'unowned', 'unique'] as const)('keeps the original unique-match requirement for %s lookup', async mode => {
+    const message = observationHandoffMessage('2026-10-21')
+    const runtime = runUtiltsRuntimeForMessage(message)
+    const fallback = { customerId: 'other-customer', siteId: 'other-site', meteringPointId: 'other-point', gridOwnerId: 'other-grid' }
+    const ids = mode === 'ambiguous' ? ['p1', 'p2'] : mode === 'missing' ? [] : ['p1']
+    const from = vi.spyOn(supabaseService, 'from').mockImplementation(((table: string) => {
+      const filters = new Map<string, string>()
+      const query = {
+        select: () => query,
+        eq: (field: string, value: string) => { filters.set(field, value); return query },
+        or: (filter: string) => { expect(filter).toContain('meter_point_id.eq.' + point); return query },
+        limit: async () => {
+          expect(filters.get('company_id')).toBe(message.company_id)
+          return { data: ids.map(id => ({ id })), error: null }
+        },
+        maybeSingle: async () => {
+          expect(filters.get('company_id')).toBe(message.company_id)
+          expect(filters.get('id')).toBe(table === 'metering_points' ? 'p1' : 'site1')
+          return { data: table === 'metering_points'
+            ? { site_id: mode === 'unowned' ? null : 'site1', grid_owner_id: null }
+            : { customer_id: 'customer1' }, error: null }
+        },
+      }
+      return query
+    }) as unknown as typeof supabaseService.from)
+    try {
+      const [contract] = await prepareUtiltsConsumptionContracts({
+        message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches: [], dataRequest: null,
+        fallback, allowConsumption: true,
+      })
+      expect(contract.observations).toHaveLength(1)
+      expect(contract.metering).toMatchObject({
+        capability: mode === 'unique' ? 'write' : 'skip',
+        meteringPointId: ids.length === 1 ? 'p1' : null,
+        customerId: mode === 'unique' ? 'customer1' : null,
+        siteId: mode === 'unique' ? 'site1' : null,
+        customerSiteId: mode === 'unique' ? 'site1' : null,
+        gridOwnerId: null,
+      })
+      expect(from).toHaveBeenCalledTimes(mode === 'unique' ? 3 : mode === 'unowned' ? 2 : 1)
+    } finally { from.mockRestore() }
+  })
+})
+
+it.each(['valid', 'point', 'customer', 'site', 'company', 'fallback', 'no sent period', 'grid owner'] as const)('checks the %s E66 billing link against the matched IDE', async mode => {
+  const message = observationHandoffMessage('2026-10-21')
+  const runtime = runUtiltsRuntimeForMessage(message)
+  const owner = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'grid' }
+  const matches = [{ ...owner, transactionReference: tx, externalMeteringPointId: point, externalGridAreaId: 'TES', matchStatus: 'matched' as const }]
+  const dataRequest = {
+    id: 'request', request_scope: 'billing_underlay', company_id: mode === 'company' ? 'other' : message.company_id,
+    customer_id: mode === 'customer' ? 'other' : owner.customerId, metering_point_id: mode === 'point' ? 'other' : owner.meteringPointId,
+    site_id: mode === 'site' ? 'other' : owner.siteId, grid_owner_id: mode === 'grid owner' ? 'other' : owner.gridOwnerId,
+  } as import('@/lib/cis/types').GridOwnerDataRequestRow
+  const prepared = prepareUtiltsConsumptionContracts({
+    message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches, dataRequest,
+    fallback: mode === 'fallback' ? { ...owner, customerId: 'other' } : owner, allowConsumption: true,
+    sentRequestPeriod: mode === 'no sent period' ? null : { from: '2026-06-30T22:00:00.000Z', until: '2026-07-31T22:00:00.000Z' },
+  })
+  if (mode === 'valid' || mode === 'no sent period') {
+    const contracts = await prepared
+    const rawPayload = message.raw_payload!
+    const transactions = buildUtiltsTransactionPersistencePayload({
+      messageCode: 'E66', transactions: runtime.facts.transactions, dispositions: runtime.transactionDispositions, matches, rawPayload,
+    })
+    const write = () => prepareUtiltsPersistenceRpcArguments({
+      actorUserId: '11111111-1111-4111-8111-111111111111', companyId: message.company_id!,
+      sourceMessageId: message.id, environment: message.environment, messageCode: 'E66', rawPayload, transactions, contracts,
+    })
+    if (mode === 'no sent period') expect(write).toThrow('prepared_contract_scope')
+    else expect(write().p_transactions[0].consumptionContract.billing).toMatchObject({ capability: 'write', customerId: owner.customerId })
+  } else await expect(prepared).rejects.toThrow(mode === 'grid owner' ? 'utilts_partial_request_scope_conflict' : 'identity_unsupported')
 })

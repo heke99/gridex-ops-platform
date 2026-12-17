@@ -1,3 +1,4 @@
+import { e66PrecisionHolds } from './quantityPrecision'
 import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { canonicalUtiltsDecimal, utiltsEnergyQuantityKwh } from './exactDecimal'
 import { utiltsE30StandardEnergyUnit, utiltsPhysicalQuantityUnit } from './quantityUnitScope'
@@ -76,6 +77,7 @@ export type UtiltsBoundPersistenceInput = {
 // Bind the guide selected during preparation, before any projection can be
 // edited or serialized. An older edition must never be inferred from the wire.
 const preparedE66 = new WeakMap<UtiltsConsumptionContract, {
+  original: string; snapshot: UtiltsConsumptionContract
   identity: string; revision: string; source: string; company: string; environment: EdielEnvironment; transaction: string
 }>()
 
@@ -84,11 +86,11 @@ export function e66MessageIdentity(wire: ReturnType<typeof tokenizeEdifact>) {
 }
 
 export function bindPreparedE66Guide(contract: UtiltsConsumptionContract, source: string, identity: string,
-  policy: import('@/lib/ediel/rulebook/canonicalEdielPolicy').CanonicalEdielPolicy) {
+  policy: import('@/lib/ediel/rulebook/canonicalEdielPolicy').CanonicalEdielPolicy, original: string) {
   if (preparedE66.has(contract) || policy.code !== 'E66' || policy.guide.guideRevision !== contract.guideRevision ||
       (contract.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
        policy.guide.primarySource?.sha256 !== UTILTS_25_A_5_SOURCE.sha256)) consumptionConflict('prepared_contract_scope')
-  preparedE66.set(contract, { identity, revision: policy.guide.guideRevision, source, company: contract.companyId,
+  preparedE66.set(contract, { original, snapshot: structuredClone(contract), identity, revision: policy.guide.guideRevision, source, company: contract.companyId,
     environment: contract.environment, transaction: contract.transactionId })
 }
 
@@ -367,6 +369,11 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
         prepared.company !== input.companyId || prepared.environment !== input.environment ||
         prepared.transaction !== item.transactionId) consumptionConflict('prepared_contract_scope')
     if (prepared.revision !== UTILTS_25_A_5_SOURCE.guideRevision) return
+    // A tenant lookup may supply a point after initial matching. An explicit
+    // transaction match must agree with the point that owns the observations.
+    if ((item.meteringPointId !== null && item.meteringPointId !== contract.metering.meteringPointId) ||
+        contract.observations.some(o => o.externalPoint !== item.externalMeteringPointId || o.gridArea !== item.gridAreaId))
+      consumptionConflict('prepared_contract_scope')
     {
       // A prepared kWh projection cannot establish the product or status on replay.
       const lines = scope?.segments.filter(segment => segment.tag === 'LIN') ?? []
@@ -374,6 +381,7 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
       if (!scope || scope.transactionId !== contract.transactionId || lines.length !== 1 ||
         !inUtiltsHeaderSlot(scope, lines[0]) || product[0] !== '8716867000030' || product[3] !== '9')
         consumptionConflict('non_active_energy_consumption')
+      if (e66PrecisionHolds(scope, wire.una).size) consumptionConflict('physical_quantity_precision')
       const sources = scope.observations.flatMap(obs => obs.quantities.map(q => ({ obs, q })))
       for (const volume of contract.observations) {
         const source = sources[volume.sourceOrdinal]
@@ -412,7 +420,25 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
       item.periodStart !== volume.periodStart || item.periodEnd !== volume.periodEnd || volume.readAt !== volume.periodEnd)
       consumptionConflict('observation_interval_unresolved')
   })
-  return {
+  // Check after field-specific diagnostics. Never infer the edition from
+  // E5SE5A. Older guides retain their own register timestamp rules.
+  if (input.messageCode === 'E66') for (const [index, contract] of input.contracts.entries()) {
+    const prepared = preparedE66.get(contract)
+    if (!prepared) continue
+    const { snapshot } = prepared
+    if (input.transactions[index].disposition !== 'accepted' ||
+        !consumptionEqual(snapshot.metering, contract.metering) ||
+        !consumptionEqual(snapshot.billing, contract.billing)) consumptionConflict('prepared_contract_scope')
+    if (prepared.revision !== UTILTS_25_A_5_SOURCE.guideRevision) continue
+    // Unmatched observations still use positional diagnostics for missing
+    // values (SC-053). They cannot acquire a sink or change register.
+    const writes = snapshot.metering.capability === 'write' || snapshot.billing.capability === 'write'
+    if (prepared.original !== input.rawPayload || snapshot.observations.length !== contract.observations.length ||
+        snapshot.observations.some((o, i) => o.registerCode !== contract.observations[i].registerCode ||
+          o.sourceOrdinal !== contract.observations[i].sourceOrdinal) ||
+        (writes && !consumptionEqual(snapshot, contract))) consumptionConflict('prepared_contract_scope')
+  }
+  const args = {
     p_company_id: input.companyId,
     p_environment: input.environment,
     p_source_message_id: input.sourceMessageId,
@@ -453,6 +479,7 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
         return {...quantity,value:canonicalUtiltsDecimal(source.value,wire.una.decimalMark),...quality(observation),...(readingAt?{readingAt}:{})}
       }) : item.quantities, consumptionContract: input.contracts[index] })),
   }
+  return input.messageCode === 'E66' ? structuredClone(args) : args
 }
 
 export async function persistUtiltsTransactionResults(input: UtiltsBoundPersistenceInput & { actorUserId: string }): Promise<UtiltsTransactionPersistenceResult[]> {
@@ -461,9 +488,11 @@ export async function persistUtiltsTransactionResults(input: UtiltsBoundPersiste
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_persist_utilts_consumption_v1', args: {
     p_company_id: string; p_environment: string; p_source_message_id: string; p_message_code: string; p_raw_payload: string; p_transactions: unknown; p_actor_user_id:string
   }) => PromiseLike<{ data: unknown; error: { message: string } | null }>
-  // The RPC and its validation must observe the same forecast across await.
-  const snapshot = input.messageCode === 'S02' ? structuredClone(input) : input
-  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', prepareUtiltsPersistenceRpcArguments(snapshot))
+  // Validate the original object identity before detaching the result check.
+  const source = input.messageCode === 'S02' ? structuredClone(input) : input
+  const args = prepareUtiltsPersistenceRpcArguments(source)
+  const snapshot = input.messageCode === 'E66' ? structuredClone(input) : source
+  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', args)
 
   if (error) throw new Error(`utilts_transaction_persistence_failed:${error.message}`)
   try { return validateUtiltsPersistenceResults(snapshot, data) } catch (cause) {

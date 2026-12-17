@@ -2,11 +2,12 @@ import {isRequestedChangeBasisQualified,requestedChangeRegisterFacts,requestedCh
 import type {SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
+import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { wireFormatIdentityIssue } from '@/lib/ediel/core/messageWireFormat'
 import { assertEdifactLatin1Representable } from '@/lib/ediel/core/edifactEncoding'
 import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuide'
 import { outgoingE66Rules, hasUnusedE66HeaderData, outgoingE66MeasurementHeader, unresolvedE66ReadingMeter, invalidE66Reference } from '@/lib/ediel/utilts/profiles'
-import { canonicalUtiltsTransactions, outgoingE66Messages } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { canonicalUtiltsTransactions, outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
 import {isValidUtiltsTransactionReference} from '@/lib/ediel/utilts/physicalReference'
 import { prodatFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
 import {gasApplicabilitySendIssue} from '@/lib/ediel/prodat/prodatGasAuthority'
@@ -99,7 +100,7 @@ function outgoingE66Issues(
 ): EdielPayloadPreflightIssue[] {
   const issues: EdielPayloadPreflightIssue[] = []
   const rules = outgoingE66Rules(policy, render)
-  for (const { transactions } of outgoingE66Messages(segments, una)) {
+  for (const { transactions, timezone } of outgoingE66Messages(segments, una)) {
     for (const tx of transactions) {
       for (const segment of tx.segments) {
         if (segment.tag === 'SEQ') break
@@ -134,9 +135,37 @@ function outgoingE66Issues(
         title: 'Kontrollera mätarnummer och register i E66',
         description: 'Ange register vid varje ställningsobservation och ett verifierbart mätarnummer endast vid den första för varje register.',
       }))
+      const { peakInvalid, peakReview, peakTimeInvalid } = reviewOutgoingE66Quality(tx, una, timezone)
+      for (const segment of peakTimeInvalid) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_READING_DETAIL_INVALID', segment,
+        title: 'Kontrollera tidpunkt för maxeffekt',
+        description: 'Ange högst en DTM+597 direkt efter effektvärdet. Kontrollera format 203 och meddelandets tidszon. Tidpunkten får inte ligga i framtiden.',
+      }))
+      for (const segment of peakInvalid) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_QUALITY_INVALID', segment,
+        title: 'Felaktig kvalitetsuppgift för maxeffekt',
+        description: 'Kontrollera status för detta toppvärde. Ange högst en egen STS+8 efter eventuell tid.',
+      }))
+      for (const segment of peakReview) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_PEAK_QUALITY_REVIEW', segment,
+        title: 'Granska maxeffekt före sändning',
+        description: 'Kontrollera saknat toppvärde eller temporär status mot underlaget för serien.',
+      }))
+      const heldPrecision = e66PrecisionHolds(tx, una)
       for (const observation of tx.observations) {
         for (const segment of observation.segments) {
           if (segment.tag !== 'QTY') continue
+          const precision = heldPrecision.get(segment.index)
+          if (precision === 'meter_review') issues.push(issue({
+            severity: 'error', code: 'UTILTS_OUTBOUND_E66_READING_PRECISION_REVIEW', segment,
+            title: 'Kontrollera mätartyp före sändning',
+            description: 'En ställning med decimaler vid årsupplösning behöver granskas mot mätarens upplösning och tillämpligt avtal.',
+          }))
+          if (precision === 'excess_scale') issues.push(issue({
+            severity: 'error', code: 'UTILTS_QUANTITY_PRECISION_INVALID', segment,
+            title: 'Kontrollera decimaler i E66',
+            description: 'Kvartsenergi i kWh får ha högst tre decimaler. Ange hela kWh vid månads- och årsupplösning och hela mätarställningar vid månadsupplösning. Kontrollera eventuella avtalade undantag.',
+          }))
           if (!segmentComposite(segment, 1, una)[2]) continue
           issues.push(issue({
             severity: 'error', code: 'UTILTS_QUANTITY_UNIT_NOT_USED', segment,

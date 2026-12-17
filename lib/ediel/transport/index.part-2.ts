@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
 import { isDeepStrictEqual } from 'node:util'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -251,11 +252,14 @@ function needsE73Agreement(message: EdielMessageRow): boolean {
 // A queued original can predate today's preflight. Neither an assignment
 // nor a LIVE mandate certifies daily settlement for this point and interval.
 function queuedE66QualityIssue(wire: ReturnType<typeof tokenizeEdifact>): string | null {
-  for (const { transactions } of outgoingE66Messages(wire.segments, wire.una)) {
+  for (const { transactions, timezone } of outgoingE66Messages(wire.segments, wire.una)) {
     for (const tx of transactions) {
-      const quality = reviewOutgoingE66Quality(tx, wire.una)
-      if (quality.invalid.length) return 'E66 har en ogiltig kvalitetsuppgift.'
+      const quality = reviewOutgoingE66Quality(tx, wire.una, timezone)
+      if (quality.peakTimeInvalid.length) return 'E66 kräver kontroll av tidpunkt och kvalitetsuppgift för maxeffekt.'
+      if (quality.invalid.length || quality.peakInvalid.length) return 'E66 har en ogiltig kvalitetsuppgift.'
+      if (quality.peakReview.length) return 'E66 kräver granskning av maxeffekt före sändning.'
       if (quality.settlementReview.length) return 'E66 med status 21 saknar verifierat underlag för dygnsavräkning.'
+      if (e66PrecisionHolds(tx, wire.una).size) return 'E66 kräver kontroll av decimalprecision före sändning.'
     }
   }
   return null

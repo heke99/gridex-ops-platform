@@ -3,6 +3,8 @@ import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 
 
 
+import { outgoingE66Messages } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments, type UtiltsRuntimeFactProjection, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
 import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
@@ -167,20 +169,39 @@ export function readSeriesTimestamp(item: Record<string, unknown>, fallback: Rec
 
 // AV09 / AV11. A projected code or scalar fallback cannot turn a
 // bilateral series or forecast into a metering reading.
-function physicalMessageCode(message: EdielMessageRow) {
+type PrecisionScope = { allowed?: Set<string> }
+function physicalMessageCode(message: EdielMessageRow, precision?: PrecisionScope) {
   if (message.raw_payload == null) return undefined
   try {
     const { segments, una } = tokenizeEdifact(message.raw_payload)
     const headers = segments.filter(segment => segment.tag === 'BGM')
-    return headers.length === 1 ? segmentComposite(headers[0], 1, una)[0]?.trim().toUpperCase() || null : null
+    const code = headers.length === 1 ? segmentComposite(headers[0], 1, una)[0]?.trim().toUpperCase() || null : null
+    if (code === 'E66' && precision) {
+      for (const { transactions } of outgoingE66Messages(segments, una)) {
+        const ids = new Set<string>()
+        const excluded = new Set<string>()
+        let held = false
+        for (const tx of transactions) {
+          const invalid = e66PrecisionHolds(tx, una).size > 0
+          if (invalid) held = true
+          if (!tx.transactionId) continue
+          if (invalid || ids.has(tx.transactionId)) excluded.add(tx.transactionId)
+          ids.add(tx.transactionId)
+        }
+        // Once any original is held, only uniquely identified siblings may
+        // contribute. Scalar values have no independently proven owner.
+        if (held) precision.allowed = new Set([...ids].filter(id => !excluded.has(id)))
+      }
+    }
+    return code
   } catch { return null }
 }
 
-function canProjectReadings(message: EdielMessageRow, projectedCode: unknown) {
+function canProjectReadings(message: EdielMessageRow, projectedCode: unknown, precision: PrecisionScope) {
   if (!shouldIngestMeteringValue(message)) return false
   const code = message.message_code?.toUpperCase()
   if (projectedCode != null && stringOrNull(projectedCode)?.toUpperCase() !== code) return false
-  const physical = physicalMessageCode(message)
+  const physical = physicalMessageCode(message, precision)
   return physical === undefined || physical === code
 }
 
@@ -195,7 +216,8 @@ export function itemToUtiltsSeriesItem(params: {
   fallback: Record<string, unknown>
   message: EdielMessageRow
 }): UtiltsMeteringSeriesItem | null {
-  return canProjectReadings(params.message, params.fallback.messageCode) ? projectSeriesItem(params) : null
+  const precision: PrecisionScope = {}
+  return canProjectReadings(params.message, params.fallback.messageCode, precision) && !precision.allowed ? projectSeriesItem(params) : null
 }
 
 function projectSeriesItem(params: Parameters<typeof itemToUtiltsSeriesItem>[0]): UtiltsMeteringSeriesItem | null {
@@ -342,14 +364,16 @@ function eligibleUtiltsTransactionIds(payload: Record<string, unknown>): Set<str
  * extractUtiltsMeteringSeries entry point below.
  */
 export function flattenUtiltsTransactionSeries(payload: Record<string, unknown>, message: EdielMessageRow): UtiltsMeteringSeriesItem[] {
-  if (!canProjectReadings(message, payload.messageCode)) return []
-  return flattenTransactionSeries(payload, message, null)
+  const precision: PrecisionScope = {}
+  if (!canProjectReadings(message, payload.messageCode, precision)) return []
+  return flattenTransactionSeries(payload, message, null, precision.allowed)
 }
 
 function flattenTransactionSeries(
   payload: Record<string, unknown>,
   message: EdielMessageRow,
   eligibleIds: ReadonlySet<string> | null,
+  allowed?: ReadonlySet<string>,
 ): UtiltsMeteringSeriesItem[] {
   const transactions = arrayFromCandidate(payload.transactions)
   if (transactions.length === 0) return []
@@ -358,6 +382,12 @@ function flattenTransactionSeries(
   for (const [transactionIndex, transaction] of transactions.entries()) {
     if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)) continue
     const rawTransaction = transaction as Record<string, unknown>
+    if (allowed) {
+      const id = transactionReferenceFromObject(rawTransaction)
+      const aliases = [rawTransaction.transactionReference, rawTransaction.transaction_reference,
+        rawTransaction.transactionId, rawTransaction.transaction_id]
+      if (!id || !allowed.has(id) || aliases.some(value => value != null && value !== id)) continue
+    }
     const quantities = arrayFromCandidate(rawTransaction.quantities)
     const transactionReference = eligibleIds
       ? resolveUtiltsTransactionId(transactionReferenceFromObject(rawTransaction), transactionIndex)
@@ -406,19 +436,21 @@ export function extractUtiltsMeteringSeries(
   normalizedPayload: Record<string, unknown>,
   message: EdielMessageRow
 ): UtiltsMeteringSeriesItem[] {
-  if (!canProjectReadings(message, normalizedPayload.messageCode)) return []
-  return projectMeteringSeries(normalizedPayload, message)
+  const precision: PrecisionScope = {}
+  if (!canProjectReadings(message, normalizedPayload.messageCode, precision)) return []
+  return projectMeteringSeries(normalizedPayload, message, precision.allowed)
 }
 
-function projectMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow): UtiltsMeteringSeriesItem[] {
+function projectMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow, allowed?: ReadonlySet<string>): UtiltsMeteringSeriesItem[] {
   const transactionSeries = flattenTransactionSeries(
     normalizedPayload,
     message,
     hasUtiltsTransactionDecisionContract(normalizedPayload) ? eligibleUtiltsTransactionIds(normalizedPayload) : null,
+    allowed,
   )
   // Never recover excluded runtime quantities from message-level totals/series:
   // these do not prove which persisted physical transaction owns each value.
-  if (hasUtiltsTransactionDecisionContract(normalizedPayload) || transactionSeries.length > 0) return transactionSeries
+  if (allowed || hasUtiltsTransactionDecisionContract(normalizedPayload) || transactionSeries.length > 0) return transactionSeries
 
   const candidates = extractSeriesCandidates(normalizedPayload)
   const series = candidates
@@ -450,9 +482,10 @@ function projectMeteringSeries(normalizedPayload: Record<string, unknown>, messa
 }
 
 export function totalQuantityFromMeteringSeries(normalizedPayload: Record<string, unknown>, message: EdielMessageRow): number | null {
-  if (!canProjectReadings(message, normalizedPayload.messageCode)) return null
-  const series = projectMeteringSeries(normalizedPayload, message)
-  if (series.length === 0) return hasUtiltsTransactionDecisionContract(normalizedPayload)
+  const precision: PrecisionScope = {}
+  if (!canProjectReadings(message, normalizedPayload.messageCode, precision)) return null
+  const series = projectMeteringSeries(normalizedPayload, message, precision.allowed)
+  if (series.length === 0) return precision.allowed || hasUtiltsTransactionDecisionContract(normalizedPayload)
     ? null
     : numberOrNull(normalizedPayload.quantity)
   return series.reduce((sum, item) => sum + item.quantity, 0)

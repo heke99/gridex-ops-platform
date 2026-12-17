@@ -54,7 +54,7 @@ function bindAdapterInput(input: UtiltsBoundPersistenceInput) {
   const identity = e66MessageIdentity(tokenizeEdifact(input.rawPayload))
   for (const contract of input.contracts) {
     contract.guideRevision = policy.guide.guideRevision
-    bindPreparedE66Guide(contract, input.sourceMessageId, identity, policy)
+    bindPreparedE66Guide(contract, input.sourceMessageId, identity, policy, input.rawPayload)
   }
 }
 const sinkInput = (rows: Returned[], selectedMessage = message) => ({ actorUserId: actor, message: selectedMessage, boundOutcomes: rows })
