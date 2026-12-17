@@ -134,11 +134,10 @@ const receiptPath = join(temp, 'receipt.json'), statusPath = join(temp, 'status.
 let receipt: Record<string, unknown>
 let identities: Record<string, {base: Input; root: Input}>
 
+let baseline: {receipt: typeof receipt; identities: typeof identities}
 beforeAll(() => {
   for (const path of dependencies) {mkdirSync(dirname(join(baseRoot, path)), {recursive: true}); writeFileSync(join(baseRoot, path), git('show', `${baseRevision}:${path}`))}
   writeFileSync(statusPath, JSON.stringify({API_URL: 'http://127.0.0.1:54321', SERVICE_ROLE_KEY: 'unit-configuration-only', ANON_KEY: 'unit-configuration-only'}))
-})
-beforeEach(() => {
   // Parse the actual workflow's declared input lists; do not synthesize a native
   // execution receipt or assert that an inventory/case ran in this fixture.
   const declarations = execFileSync('python3', ['-c', `import ast,json,pathlib,textwrap
@@ -184,6 +183,15 @@ print(json.dumps({'root':n['required'],'base':n['required_base'],'reader':n['cur
     current_api_schema_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(),
       rpc_paths: ['/rpc/ediel_read_prodat_h_accepted_original_v1', '/rpc/ediel_read_prodat_customer_masterdata_original_v1']},
     phases: Object.fromEntries(['current_guard_preparation', 'current_read_forwards', 'current_guard_qualification', 'current_api_schema'].map(name => [name, {status: 'PASS', exit_code: 0}]))}
+  baseline = {receipt, identities}
+})
+beforeEach(() => {
+  // Clone the graph together so tampering with an identity still changes its
+  // receipt aliases, but cannot leak into another case. load() still reads disk.
+  expect(git('rev-parse', 'HEAD').trim()).toBe(baseline.receipt.checkout_sha)
+  const fixture = structuredClone(baseline)
+  receipt = fixture.receipt
+  identities = fixture.identities
   vi.stubEnv('GRIDEX_DB01_NATIVE_RECEIPT', receiptPath); vi.stubEnv('GRIDEX_NATIVE_STATUS', statusPath)
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'prior-unit-only'); vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321')
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'prior-unit-only')
