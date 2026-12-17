@@ -55,3 +55,94 @@ describe('normal switch intent-before-render and original binding',()=>{
   await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('binding_conflict');expect(io.rpc).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()
  })
 })
+it.each([{transactionSubtype:'H',reasonForTransaction:'Z25'}, {transactionSubtype:'LK',reasonForTransaction:'Z25'}])(
+ 'AV05 stops a validated H intent or stale Z25 before rendering %j', async patch => {
+  io.intent.mockResolvedValue({...intent,payload:{...intent.payload,...patch}})
+  await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('AV05')
+  expect(io.render).not.toHaveBeenCalled()
+  expect(io.finalize).not.toHaveBeenCalled()
+  expect(io.lifecycle).not.toHaveBeenCalled()
+  expect(io.rpc).not.toHaveBeenCalled()
+ })
+it.each(['new','resumed'])('AV05 checks the %s physical Z03 even when intent metadata says LK',async mode=>{
+ const raw = "UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+DOC'LIN+1'CCI++Z13'CAV+Z23'LIN+2'CCI++Z13'CAV+Z25'UNT+9+1'"
+ if(mode==='new') io.render.mockResolvedValue({messageFamily:'PRODAT',messageCode:'Z03',rawPayload:raw})
+ else {
+   io.intent.mockResolvedValue({...intent,edielMessageId:'message'})
+   io.message.mockResolvedValue({...message,raw_payload:raw,immutable_payload_hash:createHash('sha256').update(raw).digest('hex')})
+ }
+ await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('AV05')
+ expect(io.finalize).not.toHaveBeenCalled()
+ expect(io.lifecycle).not.toHaveBeenCalled()
+ expect(io.rpc).not.toHaveBeenCalled()
+})
+it('stops a missing physical draft before finalization',async()=>{
+ io.render.mockResolvedValue({messageFamily:'PRODAT',messageCode:'Z03'})
+ await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('switch_draft_payload_required')
+ expect(io.finalize).not.toHaveBeenCalled()
+ expect(io.rpc).not.toHaveBeenCalled()
+})
+
+const registry = vi.hoisted(()=>vi.fn())
+vi.mock('@/lib/actor-registry/registryMarketSource',()=>({requireRegistryDispatchSource:registry}))
+
+const delivery = {
+ companyId:'tenant',communicationRouteId:'route',routeProfileId:'profile',market:'EL',actorId:'network',
+ selectedApplicationReference:'23-DDQ-PRODAT',countryCode:'SE',legalEdielId:'333',
+ wire:{family:'PRODAT',environment:'production',actorId:'network',partyId:'333',interchangePartyId:'222',subaddress:null}
+}
+const original = "UNB+UNOC:3+111:ZZ+222:ZZ+270301:1000+EXACT-UNB++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+DOC'NAD+DO+333:160:SVK+++++++SE'LIN+1'UNT+5+1'UNZ+1+EXACT-UNB'"
+async function productionSwitch(raw:string,resumed:boolean):Promise<Parameters<typeof renderAndQueueNormalSwitch>[0]> {
+ const selected=await input()
+ Object.assign(selected.routeContext,{companyId:'tenant',environment:'production',applicationReference:'23-DDQ-PRODAT'})
+ Object.assign(selected.source,{environment:'production',gridOwner:{id:'grid',company_id:'tenant',platform_market_actor_id:'network',ediel_id:'222'}})
+ Object.assign(selected.source.switchRequest,{grid_owner_id:'grid'})
+ io.intent.mockResolvedValue({...intent,environment:'production',edielMessageId:resumed?'message':null})
+ const saved={...message,environment:'production',raw_payload:raw,immutable_payload_hash:createHash('sha256').update(raw).digest('hex')}
+ if(resumed)io.message.mockResolvedValueOnce(saved)
+ io.message.mockResolvedValue({...saved,status:'queued'})
+ io.finalize.mockResolvedValue(saved)
+ io.render.mockResolvedValue({messageFamily:'PRODAT',messageCode:'Z03',rawPayload:raw})
+ return selected
+}
+it.each([false,true])('F208 keeps the registry legal party distinct from the transport agent, resumed=%s',async resumed=>{
+ registry.mockResolvedValue(delivery)
+ await renderAndQueueNormalSwitch(await productionSwitch(original,resumed))
+ expect(registry).toHaveBeenCalledWith({companyId:'tenant',communicationRouteId:'route',routeProfileId:'profile',environment:'production',messageFamily:'PRODAT',applicationReference:'23-DDQ-PRODAT'})
+ expect(io.rpc).toHaveBeenCalledWith('gridex_enqueue_normal_supplier_switch_v1',expect.anything())
+})
+it.each([
+ ['technical party as DO',original.replace('333:160','222:160')],
+ ['wrong country',original.replace('SE\x27','NO\x27')],
+ ['wrong UNB',original.replace('222:ZZ','999:ZZ')],
+ ['wrong subaddress',original.replace('222:ZZ','222:ZZ:DGI')],
+ ['duplicate DO',original.replace('LIN+1',"NAD+DO+333:160:SVK+++++++SE'LIN+1")],
+ ['wrong application',original.replace('DDQ','DGI')],
+])('F208 rejects %s before either binding or requeue',async(_,raw)=>{
+ registry.mockResolvedValue(delivery)
+ for(const resumed of [false,true]){
+  await expect(renderAndQueueNormalSwitch(await productionSwitch(raw,resumed))).rejects.toThrow('switch_registry_receiver_mismatch')
+ }
+ expect(io.rpc).not.toHaveBeenCalled()
+ expect(io.finalize).not.toHaveBeenCalled()
+})
+it.each([{companyId:'other'},{actorId:'other'},{routeProfileId:'other'},{communicationRouteId:'other'}])('F208 rejects unrelated registry evidence %j',async patch=>{
+ registry.mockResolvedValue({...delivery,...patch})
+ await expect(renderAndQueueNormalSwitch(await productionSwitch(original,true))).rejects.toThrow('switch_registry_receiver_mismatch')
+ expect(io.rpc).not.toHaveBeenCalled()
+})
+it.each([false,true])('F208 permits the verified platform network for a tenant route, resumed=%s',async resumed=>{
+ const selected=await productionSwitch(original.replace("SE'","NO'"),resumed)
+ Object.assign(selected.source.gridOwner!,{company_id:null})
+ registry.mockResolvedValue({...delivery,countryCode:'NO'})
+ await renderAndQueueNormalSwitch(selected)
+ if(!resumed)expect(io.render).toHaveBeenCalledWith(expect.objectContaining({legalReceiverCountry:'NO'}))
+ expect(io.rpc).toHaveBeenCalledWith('gridex_enqueue_normal_supplier_switch_v1',expect.anything())
+})
+it.each([{company_id:undefined},{company_id:'other'},{company_id:null,platform_market_actor_id:'different'}])('F208 refuses a missing or foreign grid binding %j',async patch=>{
+ const selected=await productionSwitch(original,true)
+ Object.assign(selected.source.gridOwner!,patch)
+ registry.mockResolvedValue(delivery)
+ await expect(renderAndQueueNormalSwitch(selected)).rejects.toThrow('switch_registry_receiver_mismatch')
+ expect(io.rpc).not.toHaveBeenCalled()
+})

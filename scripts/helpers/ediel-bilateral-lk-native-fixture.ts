@@ -1,7 +1,7 @@
 // Shared completed LK producer sequence. No tests register on import; callers
 // keep their own actual source-session and finite SMTP/P16B transport hooks.
 import {randomUUID} from 'node:crypto'
-import {expect,type Mock} from 'vitest'
+import {expect,vi,type Mock} from 'vitest'
 import {nativeSql as sql,literal} from './ediel-normal-switch-native-fixture'
 import {createBilateralProdatGroundNativeFixture} from './ediel-bilateral-prodat-profile-native-fixture'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround} from '@/lib/ediel/production/bilateralProdatProfileIntake'
@@ -9,7 +9,7 @@ import {prepareBilateralClosureOperation} from '@/lib/ediel/production/bilateral
 import {prepareAndQueueBilateralClosureZ08} from '@/lib/ediel/flows/prodatBilateralClosure'
 import {sendEdielMessageViaSmtp} from '@/lib/ediel/transport'
 import {getEdielMessageById} from '@/lib/ediel/db'
-import {processInboundEdielMessage} from '@/lib/ediel/flows/inboundProcessing'
+import {createRequestedChangeSupplyFixture} from './ediel-requested-change-native-fixture'
 import {resolveCanonicalRuntimeDecisionWithRegistry} from '@/lib/ediel/core/runtimeDecision'
 import {guideOrderedFixtureRaw} from '../../__tests__/helpers/prodatGuideOrderedFixture'
 import {line,characteristic,type Parts} from '../../__tests__/fixtures/prodat-register'
@@ -22,17 +22,28 @@ import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
 export function bilateralClosureNativeChain(deps:{
  receivedHStart: ReturnType<typeof nationalRescissionNativeChain>['receivedHStart']; provider: Mock
 }) {
- const {receivedHStart,provider}=deps
+ const {provider}=deps
 async function lkOperation(){
- const start=await receivedHStart();await processInboundEdielMessage({actorUserId:start.actorUserId,edielMessageId:start.sourceId})
+ // LK needs a genuine open supply period. AV05 excludes a new Z03H/Z25.
+ for(const [name,value] of Object.entries({
+  EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',
+  EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',
+  EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'
+ }))vi.stubEnv(name,value)
+ provider.mockReset()
+ const start=await createRequestedChangeSupplyFixture(email=>provider.mockResolvedValue({
+  accepted:[email],rejected:[],messageId:'synthetic-LK-supply-original',response:'250 synthetic accepted'
+ }),{requestedStartDate:'2026-10-15'})
  const f=await createBilateralProdatGroundNativeFixture(start,'closure_request_lk'),artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()}),review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Independent archived LK source review; synthetic legal mechanism only'})
  expect(review.status,JSON.stringify(review)).toBe('authorized')
- const periodId=sql<string>(`SELECT to_jsonb(id) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(start.sourceId)}`),basis=await prepareBilateralClosureOperation({companyId:f.companyId,actorUserId:f.actorUserId,supplyPeriodId:periodId,effectiveAt:'2026-10-16T12:30:00Z'})
+ const periodId=sql<string>(`SELECT to_jsonb(id) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(start.source)}`)
+ expect(periodId).toBe(start.period)
+ const basis=await prepareBilateralClosureOperation({companyId:f.companyId,actorUserId:f.actorUserId,supplyPeriodId:periodId,effectiveAt:'2026-10-16T12:30:00Z'})
  expect(basis.status,JSON.stringify(basis)).toBe('authorized');if(basis.status!=='authorized')throw Error('native LK operation held')
  const made=await prepareAndQueueBilateralClosureZ08({companyId:f.companyId,actorUserId:f.actorUserId,operationId:basis.operationId,preferredRouteId:f.routeId})
  expect(made.status,JSON.stringify(made)).toBe('queued');if(!('message'in made))throw Error('native LK original held')
  expect(sql(`SELECT to_jsonb(source_end_message_id IS NULL) FROM public.customer_supply_periods WHERE id=${literal(periodId)}`)).toBe(true)
- return{...f,startSourceId:start.sourceId,periodId,basis,original:made.message}
+ return{...f,startSourceId:start.source,periodId,basis,original:made.message}
 }
 async function receivedLkEnd(sent:boolean, candidate:ReceivedEndCandidate = {}){
  const f=await lkOperation()
