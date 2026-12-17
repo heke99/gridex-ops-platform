@@ -9,12 +9,13 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import {getEdielRouteRuntimeByCommunicationRouteId} from '@/lib/ediel/config'
 import {resolveCanonicalOutboundContext} from '@/lib/ediel/core/kernelLegacy'
 
-const io=vi.hoisted(()=>({mailboxes:[] as Record<string,unknown>[],mailboxError:false,profiles:[] as Record<string,unknown>[],views:[] as Record<string,unknown>[],
+const io=vi.hoisted(()=>({certificates:[] as Record<string,unknown>[],mailboxes:[] as Record<string,unknown>[],mailboxError:false,profiles:[] as Record<string,unknown>[],views:[] as Record<string,unknown>[],
  reads:[] as string[],actor:vi.fn(),route:vi.fn(),override:null as Record<string,unknown>|null}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
  io.reads.push(table)
  const filters:((row:Record<string,unknown>)=>boolean)[]=[]
  const query={select:()=>query,eq:(key:string,value:unknown)=>{filters.push(row=>row[key]===value);return query},
+  is:(key:string,value:null)=>{filters.push(row=>row[key]===value);return query},
   limit:()=>query,
   ilike:(key:string,pattern:string)=>{
    let literal=''
@@ -38,7 +39,7 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
    const [absent,...conditions]=expression.split(',');const key=absent.split('.')[0]
    const values=conditions.map(condition=>condition.split('.eq.')[1])
    filters.push(row=>row[key]===null||values.includes(String(row[key])));return query},
-  maybeSingle:async()=>{const rows=(table==='ediel_route_profiles'?io.profiles:io.views).filter(row=>filters.every(f=>f(row)))
+  maybeSingle:async()=>{const rows=(table==='ediel_certificates'?io.certificates:table==='ediel_route_profiles'?io.profiles:io.views).filter(row=>filters.every(f=>f(row)))
    if(rows.length>1)return {data:null,error:{code:'PGRST116',message:'Multiple rows cannot be returned as one JSON object'}}
    return {data:table==='ediel_route_runtime_v'&&rows[0]&&io.override?{...rows[0],...io.override}:rows[0]??null,error:null}},
   then:(resolve:(value:unknown)=>unknown,reject:(reason:unknown)=>unknown)=>Promise.resolve({data:(table==='ediel_route_profiles'?io.profiles:io.views).filter(row=>filters.every(f=>f(row))),error:null}).then(resolve,reject)}
@@ -61,7 +62,7 @@ function view(row:Record<string,unknown>){return {...row,route_profile_id:row.id
  target_system:'counterparty',target_email:'synthetic@example.invalid',receiver_ediel_id:'COUNTERPART',sender_ediel_id:'OWN',
  ack_mode:'default',default_message_version:null}}
 function configure(rows:Record<string,unknown>[]){io.profiles=rows;io.views=rows.map(view)}
-beforeEach(()=>{vi.clearAllMocks();io.reads=[];io.override=null;io.mailboxes=[];io.mailboxError=false
+beforeEach(()=>{vi.clearAllMocks();io.reads=[];io.certificates=[];io.override=null;io.mailboxes=[];io.mailboxError=false
  configure([profile('old-e66',null,'23-DGI-E66-T',null),profile('contrl','CONTRL',app,'CONTRL'),profile('aperak')])
  io.actor.mockResolvedValue({senderEdielId:'OWN',senderName:'Synthetic',senderSubAddress:null,mailbox:'synthetic@example.invalid',defaultApplicationReference:app})
  io.route.mockResolvedValue({id:route,company_id:company,is_active:true,route_name:'Synthetic',route_scope:'ediel_ack',environment_type:'bilateral_test',target_email:'synthetic@example.invalid'})
@@ -376,4 +377,41 @@ describe('literal mailbox query fixture',()=>{
       .ilike('email_address','a\\\\\\%\\_b').or('company_id.eq.'+company)
     expect(data).toEqual([io.mailboxes[0]])
   })
+})
+
+it.each(['CONTRL','APERAK'])('checks the queued %s encryption certificate against the actual route',async family=>{
+  configure([{...profile('selected',family,app,family),certificate_required:true,receiver_certificate_id:'cert'}])
+  const message=queued(family)
+  const cert={id:'cert',company_id:company,scope:'tenant',environment:'test',owner_ediel_id:'COUNTERPART',
+    status:'active',usage:'outbound_recipient',purpose:'encryption',message_family:family,fingerprint_sha256:'a'.repeat(64)}
+  io.certificates=[cert]
+  expect(await evaluateEdielRouteContract(message)).toMatchObject({ok:true,certificateFingerprint:cert.fingerprint_sha256})
+  for(const [change,blocker] of [
+    [{owner_subaddress:'NET'},'receiver_certificate_subaddress_mismatch'],
+    [{usage:'inbound_sender'},'receiver_certificate_usage_mismatch'],
+    [{purpose:'signing'},'receiver_certificate_purpose_mismatch'],
+    [{company_id:route},'receiver_certificate_not_found'],
+  ] as const){
+    io.certificates=[{...cert,...change}]
+    expect(await evaluateEdielRouteContract(message)).toMatchObject({ok:false,blocker,fingerprint:null,certificateFingerprint:null})
+  }
+})
+
+it.each([['DDQ','Z03'],['DGI','Z13']])('uses the registered AGT PRODAT route for %s only',async(role,code)=>{
+  const ref='23-'+role+'-PRODAT'
+  const email='91100@ediel.se'
+  configure([profile('selected','PRODAT',ref,code)])
+  const runtime=io.views[0]
+  Object.assign(runtime,{target_system:'ediel_portalen_agt',target_email:email,receiver_ediel_id:'91100',receiver_subaddress:'PRODAT',
+    certificate_required:true,receiver_certificate_id:'cert',encryption_mode:'smime',transport_security_mode:'required_encrypted',tls_required:true})
+  const message={...queued('PRODAT',ref,code),receiver_ediel_id:'91100',receiver_sub_address:'PRODAT',receiver_email:email}
+  io.certificates=[{id:'cert',company_id:company,scope:'tenant',environment:'production',owner_ediel_id:'91100',
+    owner_subaddress:'PRODAT',status:'active',usage:'outbound_recipient',purpose:'encryption',message_family:'PRODAT',fingerprint_sha256:'b'.repeat(64)}]
+  expect(await evaluateEdielRouteContract(message)).toMatchObject({ok:true,certificateId:'cert'})
+  for(const change of [{tls_required:false},{target_email:'other@example.invalid'},{transport_security_mode:'unencrypted'}]){
+    io.views=[{...runtime,...change}]
+    expect(await evaluateEdielRouteContract({...message,receiver_email:change.target_email??email})).toMatchObject({ok:false,fingerprint:null})
+  }
+  io.views=[{...runtime,target_system:'other'}]
+  expect(await evaluateEdielRouteContract(message)).toMatchObject({ok:false,blocker:'receiver_certificate_environment_mismatch'})
 })
