@@ -260,7 +260,7 @@ describe('E66 reference history (H 26B p.138)', () => {
       method: 'same_period_last_year', estimatedKwh: 0.75,
     })
   })
-  it.each(['21', 'estimated', 'temporary'])('does not use %s in direct historical estimation', status => {
+  it.each(['21', '56', 'estimated', 'temporary'])('does not use %s in direct historical estimation', status => {
     expect(estimateFromHistory({ ...input, history: [prior(status)], annualKwh: null })).toBeNull()
   })
   it('restores a final current reading in the same interval without excluding zero', async () => {
@@ -269,4 +269,11 @@ describe('E66 reference history (H 26B p.138)', () => {
       method: 'same_period_last_year', estimatedKwh: 0,
     })
   })
+})
+
+it.each(['56', 'estimated'])('does not use a previous %s estimate to cover a temporary quarter-hour for a new estimate', quality_status => {
+  const history = fixture.readings.slice(-2688)
+  history[672].quality_status = '21'
+  history.push({ ...history[672], id: 'later', quality_status, quantity_kwh: 1.25 })
+  expect(estimateFromHistory({ ...input, history, annualKwh: 3000 })?.method).toBe('annual_consumption_profile')
 })

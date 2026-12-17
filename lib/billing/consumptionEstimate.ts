@@ -33,7 +33,7 @@ export type ConsumptionEstimate = {
   estimatedKwh: number;
 };
 
-type SourceRow = { start: number; end: number; kwh: number; temporary?: boolean };
+type SourceRow = { start: number; end: number; kwh: number; excludedFromEstimate?: boolean };
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -62,7 +62,11 @@ function toSource(rows: Array<Record<string, unknown>>): SourceRow[] {
       start: Date.parse(String(row.period_start)),
       end: Date.parse(String(row.period_end)),
       kwh: Number(row.quantity_kwh),
-      temporary: String(row.quality_status ?? "").trim() === "21",
+      // F520 = 21 is temporary. F520 = 56 is calculated and follows
+      // the local rule against feeding previous estimates into new ones.
+      excludedFromEstimate: ["21", "56", "estimated", "preliminary", "temp", "temporary", "calculated"].includes(
+        String(row.quality_status ?? "").trim().toLowerCase(),
+      ),
     }))
     .filter(
       (row) =>
@@ -76,7 +80,7 @@ function toSource(rows: Array<Record<string, unknown>>): SourceRow[] {
 
 function qualifyReferenceHistory(rows: SourceRow[], windows: TimeWindow[]): SourceRow[] | null {
   const clipped: SourceRow[] = [];
-  const temporary: TimeWindow[] = [];
+  const excluded: TimeWindow[] = [];
   const covered = windows.map(() => 0);
   let firstWindow = 0;
 
@@ -89,8 +93,8 @@ function qualifyReferenceHistory(rows: SourceRow[], windows: TimeWindow[]): Sour
     for (let index = firstWindow; index < windows.length && windows[index].start < row.end; index += 1) {
       const start = Math.max(row.start, windows[index].start);
       const end = Math.min(row.end, windows[index].end);
-      if (row.temporary) {
-        temporary.push({ start, end });
+      if (row.excludedFromEstimate) {
+        excluded.push({ start, end });
         continue;
       }
       const previous = clipped.at(-1);
@@ -100,10 +104,10 @@ function qualifyReferenceHistory(rows: SourceRow[], windows: TimeWindow[]): Sour
     }
   }
 
-  // H 26B p.138: a known temporary E66 interval must not contribute to
-  // billing, including as an implicit zero under the normal gap tolerance.
+  // Temporary values (H 26B p.138) and prior estimates must not
+  // contribute even as implicit zeroes under the normal gap tolerance.
   // Allow replacement by one or more contiguous final rows of this direction.
-  if (temporary.length) {
+  if (excluded.length) {
     const runs: TimeWindow[] = [];
     for (const { start, end } of clipped) {
       const last = runs.at(-1);
@@ -111,7 +115,7 @@ function qualifyReferenceHistory(rows: SourceRow[], windows: TimeWindow[]): Sour
       else runs.push({ start, end });
     }
     let index = 0;
-    for (const interval of temporary.sort((a, b) => a.start - b.start)) {
+    for (const interval of excluded.sort((a, b) => a.start - b.start)) {
       while (index < runs.length && runs[index].end <= interval.start) index++;
       const run = runs[index];
       if (!run || run.start > interval.start || run.end < interval.end) return null;
@@ -208,18 +212,11 @@ export function estimateFromHistory(input: {
 }): ConsumptionEstimate | null {
   if (input.windows.length === 0) return null;
   const slots = slotGrid(input.windows, input.stepMs);
-  // Earlier estimates cannot feed new estimates. Retain the interval of a
-  // temporary F520 = 21 for the separate coverage check above.
-  const history = input.history.filter(
-    (row) => !["estimated", "preliminary", "temp", "temporary", "calculated"].includes(
-      String(row.quality_status ?? "").trim().toLowerCase(),
-    ),
-  );
   // Gross consumption is the primary stream. Net-only histories remain usable
   // when they cover a reference on their own.
   const historyByDirection = [
-    toSource(history.filter((row) => row.direction === "consumption" || row.direction === undefined)),
-    toSource(history.filter((row) => row.direction === "net_consumption")),
+    toSource(input.history.filter((row) => row.direction === "consumption" || row.direction === undefined)),
+    toSource(input.history.filter((row) => row.direction === "net_consumption")),
   ];
   const first = input.windows[0].start;
   const last = input.windows[input.windows.length - 1].end;
