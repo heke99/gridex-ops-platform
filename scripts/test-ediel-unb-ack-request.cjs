@@ -343,7 +343,8 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
       return {is_enabled:true,communication_route_active:true,environment:'test',receiver_ediel_id:'12345',
         message_family:'UTILTS_ERR',target_email:'synthetic@example.invalid'}
     },evaluateProductionTransportSecurity:unavailable})],
-    ['@/lib/ediel/certificateScope',synthetic({certificateMessageScopeBlocker:unavailable})],
+    ['@/lib/ediel/systemTestPackages',synthetic({EDIEL_SYSTEM_TEST_PACKAGES:{find:unavailable}})],
+    ['@/lib/ediel/security/outboundRecipientCertificate',synthetic({outboundRecipientCertificateScopeBlocker:unavailable})],
     ['@/lib/supabase/service',synthetic({supabaseService:{from:unavailable,rpc:unavailable}})],
     ['@/lib/routes/routeReadiness',synthetic({expectedApplicationReference:requestType=>{captured.push(requestType);throw stop}})],
   ])
