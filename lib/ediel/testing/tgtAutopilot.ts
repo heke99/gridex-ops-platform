@@ -6,6 +6,7 @@ import {assertTgtReportingDraft} from './tgtReportingPermissionDraft'
 import { serializeTgtUnb } from './tgtEnvelope'
 import {resolveTgtDateEventBuildContext} from './tgtDateEventContext'
 import {assertTgtDateEventDraft} from './tgtDateEventSource'
+import { eligibleTgtMessage, eligibleTgtRun, matchesTgtVariant } from './tgtRegistry.part-4'
 import { getEdielTgtTestDataForCase } from '@/lib/ediel/testing/tgtTestData'
 // lib/ediel/tgtAutopilot.ts
 
@@ -354,7 +355,7 @@ async function getRunEvaluation(
     listEdielTestRunMessages({ companyId, testRunId }),
   ]);
   const run = runs.find((candidate) => candidate.id === testRunId);
-  if (!run || run.company_id!==companyId) throw new Error("TGT-run saknas eller är arkiverad.");
+  if (!run || !eligibleTgtRun(run, companyId)) throw new Error("TGT-run saknas eller är arkiverad.");
 
   const linkedRows = await listEdielMessagesByIds(
     links.map((link) => link.ediel_message_id),
@@ -658,6 +659,7 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
   if (params.edielMessage.environment !== "test" || params.edielMessage.test_flag !== 1) {
     throw new Error("production_message_cannot_be_tgt_evidence");
   }
+  if (!eligibleTgtMessage(params.edielMessage, params.companyId)) return null;
   const [runs, messages] = await Promise.all([
     listEdielTestRuns({ scope: "tenant", companyId: params.companyId }),
     listEdielMessages({ companyId: params.companyId, limit: 300 }),
@@ -666,7 +668,7 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
     .trim()
     .toUpperCase();
   const activeRuns = runs.filter(
-    (run) => run.status === "running" || run.status === "draft",
+    (run) => eligibleTgtRun(run, params.companyId) && (run.status === "running" || run.status === "draft"),
   );
   const prioritizedRuns = explicitCode
     ? [
@@ -700,7 +702,7 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
         step.outcome !== params.edielMessage.ack_outcome
       )
         return false;
-      return true;
+      return matchesTgtVariant(params.edielMessage, step);
     });
 
     if (!matchingStep) continue;
