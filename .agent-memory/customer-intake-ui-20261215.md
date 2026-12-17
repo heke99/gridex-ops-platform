@@ -201,3 +201,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 2026-12-17 03:48Z check-in 20: #1503 receipt still queued (45 success, 0 fail). No action.
 - 2026-12-17 04:13Z check-in 21: #1503 receipt still queued. No action.
 - 2026-12-17 04:45Z check-in 22: #1503 receipt still queued (~1h20m). No action.
+- 2026-12-17 05:31Z check-in 23: MERGED #1503 (pinned a08474ca9 → 51eb8e4e9) all green+clean. Retargeted #1507/#1508 to main. MERGED #1508 (pinned 33756f9d4 → 79e4db8d8; delta since receipt cf7ba111d = only the #1503 loader fix, full 43-check suite green). #1507 had only the 14 non-native checks (stacked base skipped main-only workflows), so merged origin/main into -6 → 548823bc4 (PR diff unchanged: 5 role-contract test files; role-contract + presentation + href tests 392/392 green locally) to trigger the full suite. Next: merge #1507 when green, then retarget #1510 to main (merge main into h37), #1511, #1512. #1513 HELD; #1468 HELD.
