@@ -151,10 +151,17 @@ for (const [code, cells] of Object.entries(rows)) {
       )
       const decision = resolveUtiltsFieldConditions({ policy, rawPayload })
       expect(decision.sourceQualified).toBe(true)
-      if (present && requirement === 'X') {
-        const incoming = resolveUtiltsFieldConditions({ policy: { ...policy, direction: 'inbound' }, rawPayload })
-        expect(incoming.sourceQualified).toBe(true)
-        expect(incoming.issues.filter((i) => i.ruleKey === rule.ruleKey)).toEqual([])
+      const inbound = resolveUtiltsFieldConditions({ policy: { ...policy, direction: 'inbound' }, rawPayload })
+      expect(inbound.sourceQualified).toBe(true)
+      const inboundIssues = inbound.issues.filter((i) => i.ruleKey === rule.ruleKey)
+      expect(inboundIssues).toEqual(requirement === 'X' ? [] : decision.issues.filter((i) => i.ruleKey === rule.ruleKey))
+      expect(inbound.decisions.filter((i) => i.ruleKey === rule.ruleKey)).toEqual(
+        requirement === 'X' ? [] : decision.decisions.filter((i) => i.ruleKey === rule.ruleKey),
+      )
+      if (requirement !== 'X') {
+        expect(inbound.unresolved.filter((i) => i.ruleKey === rule.ruleKey)).toEqual(
+          decision.unresolved.filter((i) => i.ruleKey === rule.ruleKey),
+        )
       }
       return {
         observed,
@@ -167,7 +174,7 @@ for (const [code, cells] of Object.entries(rows)) {
     }
     const full = check(true)
     const absent = check(false)
-    Object.assign(task.meta, { code, field, requirement, semantic: rule.semanticKey, full, absent })
+    Object.assign(task.meta, { directions: ['outbound', 'inbound'], code, field, requirement, semantic: rule.semanticKey, full, absent })
     const other = field === '514' ? '2' : value
     expect(full.observed).toEqual([[value], [other]])
     expect(absent.observed).toEqual([field === '514' || (field === '269a' && requirement === 'D') ? [''] : [], [other]])

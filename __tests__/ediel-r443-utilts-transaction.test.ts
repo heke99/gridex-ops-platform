@@ -249,20 +249,24 @@ for (const [code, cells] of Object.entries(rows)) {
           ? tx.segments.filter((s) => s.tag === 'RFF').map((s) => segmentComposite(s, 1, scope.una)[0])
           : readUtiltsFieldOccurrences(rule, tx, scope.una).map((o) => o.value),
       )
-      if (requirement === 'X' && present) {
-        const inbound = evaluateUtiltsFieldMatrix({ policy: { ...policy, direction: 'inbound' }, rawPayload })
-        expect(inbound.sourceQualified).toBe(true)
-        expect(inbound.issues.filter((i) => i.ruleKey === rule.ruleKey)).toEqual([])
-      }
       const matrix = evaluateUtiltsFieldMatrix({ policy, rawPayload })
       expect(matrix.sourceQualified).toBe(true)
+      const inbound = evaluateUtiltsFieldMatrix({ policy: { ...policy, direction: 'inbound' }, rawPayload })
+      expect(inbound.sourceQualified).toBe(true)
+      const inboundIssues = inbound.issues.filter((i) => i.ruleKey === rule.ruleKey)
+      expect(inboundIssues).toEqual(requirement === 'X' ? [] : matrix.issues.filter((i) => i.ruleKey === rule.ruleKey))
+      if (requirement !== 'X') {
+        expect(inbound.unresolved.filter((i) => i.ruleKey === rule.ruleKey)).toEqual(
+          matrix.unresolved.filter((i) => i.ruleKey === rule.ruleKey),
+        )
+      }
       const issues = matrix.issues.filter((i) => i.ruleKey === rule.ruleKey).map((i) => [i.transactionIndex, i.kind])
       const unresolved = matrix.unresolved.find((i) => i.ruleKey === rule.ruleKey)?.reason
       return { observed, issues, unresolved }
     }
     const full = check(true)
     const absent = check(false)
-    Object.assign(task.meta, { code, field, requirement, full, absent })
+    Object.assign(task.meta, { directions: ['outbound', 'inbound'], code, field, requirement, full, absent })
     expect(full.observed).toEqual([[value], [field === '505' ? 'OTHER' : value]])
     expect(absent.observed).toEqual([field === '505' ? [''] : [], [field === '505' ? 'OTHER' : value]])
     if (requirement === 'X') {
