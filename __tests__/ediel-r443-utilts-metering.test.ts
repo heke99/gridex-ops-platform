@@ -1,3 +1,4 @@
+import { evaluateEdielProductionSendLock } from '@/lib/ediel/core/productionGuards'
 import { expect, it, vi } from 'vitest'
 import { parseE66Observations } from '@/lib/ediel/utilts/e66'
 import { preflightEdielMessageRow, preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
@@ -86,6 +87,10 @@ it.each([
   ["QTY+42:12'STS+7++21::260'", peakInvalid],
   ["QTY+42:12'" + calculated + calculated, peakInvalid],
   ["QTY+42:12'" + calculated + timed, peakInvalid],
+  ["QTY+42:12'" + timed + calculated + timed, peakInvalid],
+  ["STS+8+56'QTY+42:12'", peakInvalid],
+  ["QTY+42:12'CCI+++E07::260'" + calculated, peakInvalid],
+  ["QTY+42:12'STS+8+56 '", peakInvalid],
   ["QTY+42:12'" + timed + "STS+8+21'", peakReview],
   ["QTY+42:NULL'", peakReview],
   ["QTY+42:NULL'STS+8+46'", peakReview],
@@ -120,4 +125,20 @@ it('does not borrow status between adjacent peaks or across SEQ', () => {
     const result = preflightEdielPayload({ rawPayload, messageStandard: 'edifact', mode: 'send' })
     expect(result.issues.filter(i => i.code === peakInvalid).map(i => i.segment)).toEqual(['QTY+42:33'])
   }
+})
+
+it.each(['DDQ', 'DGI'])('holds only the affected E66 peak in the production preflight for %s', profile => {
+  const peak = peakWire("QTY+42:12'STS+8+46'", false)
+  const detail = peak.slice(peak.indexOf('IDE+24'), peak.indexOf('UNT+')).replace('E66001', 'E66002')
+  const message = energyHandoffMessage('2026-10-21', 'tenant-a', 'production', 'outbound')
+  message.application_reference = '23-' + profile + '-E66-T'
+  message.raw_payload = recountEdifactUnt(message.raw_payload!.replace("STS+7++21::260'", '')
+    .replace('UNT+', detail + 'UNT+').replace('23-DDQ-E66-T', message.application_reference)
+    .replace('NAD+DDQ', 'NAD+' + profile).replaceAll('E88::260', profile === 'DGI' ? 'E23::260' : 'E88::260'))
+  const check = preflightEdielMessageRow(message, 'send')
+  expect(check.issues.filter(i => i.code === peakInvalid).map(i => i.segment)).toEqual(['QTY+42:12'])
+  expect(evaluateEdielProductionSendLock(message, check).issues).toContainEqual(
+    expect.objectContaining({ severity: 'blocked', code: 'payload_preflight_' + peakInvalid }),
+  )
+  expect(preflightEdielMessageRow(message, 'parse').issues.some(i => i.code === peakInvalid)).toBe(false)
 })
