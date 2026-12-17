@@ -5,6 +5,8 @@ import { instant, stockholmDatum } from '@/lib/ediel/rules/tid'
 import { edifactInstantInDeclaredOffset } from '@/lib/ediel/utilts/timezone'
 
 export type MeteringScope = {
+  // Required for M16 and M17, which are per supplier, area and BRP.
+  area?: string, brp?: string
   company: string, principal: string, counterpart: string, object: string, series: string,
   environment: 'test' | 'production', role: 'DDQ' | 'DGI'
 }
@@ -123,7 +125,9 @@ export function reviewMetering(scope: MeteringScope, proof: Evidence): Watch {
       case 'M16':
       case 'M17': {
         if (e.month < '2027-01' || ![e.area, e.supplier, e.brp].every(present)
-          || scope.role !== 'DDQ' || e.supplier !== scope.principal) return held
+          || scope.role !== 'DDQ' || e.supplier !== scope.principal
+          || e.area !== scope.area || e.area !== proof.scope.area
+          || e.brp !== scope.brp || e.brp !== proof.scope.brp) return held
         const target = shiftMonth(e.month, e.rule === 'M16' ? 1 : -1)
         if (e.rule === 'M17') return e.basis === 'measured' ? { ...held, status: 'watch', target, reference: target } : held
         if (!['previous_year', 'better_basis_verified'].includes(e.basis)) return held
