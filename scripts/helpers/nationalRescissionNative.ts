@@ -6,7 +6,7 @@ import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {createClient,type SupabaseClient} from '@supabase/supabase-js'
 
 import {acceptOrdinaryStart} from './ediel-z05-independent-end-native-fixture'
-import {seedNormalSwitchNativeFixture,nativeSql as sql,literal} from './ediel-normal-switch-native-fixture'
+import {type NormalSwitchStageNativeFixture,nativeActorRoleSql,seedNormalSwitchNativeFixture,nativeSql as sql,literal} from './ediel-normal-switch-native-fixture'
 import {createBilateralProdatGroundNativeFixture} from './ediel-bilateral-prodat-profile-native-fixture'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround} from '@/lib/ediel/production/bilateralProdatProfileIntake'
 import {prepareAndQueueEdielZ03} from '@/lib/ediel/flows/prodatSwitch'
@@ -210,7 +210,11 @@ async function actualNationalSourceSession(actor:string){
  expect(signed.error).toBeNull();expect(signed.data.user?.id).toBe(actor);const current=await client.auth.getUser();expect(current.error).toBeNull();expect(current.data.user?.id).toBe(actor)
  return client
 }
-async function supplyStart(customerType:'private'|'business',start:'L'|'H'){
+// Expose only common evidence. A subsequent Z05 may target a separate
+// ordinary period and must never inherit a bilateral profile as authority.
+async function supplyStart(customerType:'private'|'business',start:'L'|'H'):Promise<NormalSwitchStageNativeFixture & {
+ reviewer:string;sourceId:string;source:import('@/lib/ediel/types').EdielMessageRow;wire:string
+}>{
  if(start==='H'){
   const f=await receivedHStart(customerType)
   await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
@@ -232,6 +236,7 @@ async function supplyStart(customerType:'private'|'business',start:'L'|'H'){
  const accepted=await acceptOrdinaryStart(f,assertSent)
  expect(accepted.source.rule_profile_key).toBe('PRODAT:Z04:L:26.A:r3')
  const reviewer=nationalNativeOperator(f.companyId,['communication.read','communication.write','contracts.read','metering.read','metering.write'])
+ sql(nativeActorRoleSql(f.companyId,reviewer))
  return {...accepted,reviewer}
 }
 async function nationalRescissionArtifact(customerType:'private'|'business'='business',start:'L'|'H'='L'){
