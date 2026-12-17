@@ -1,3 +1,4 @@
+import { matchesSentE73Reply } from '@/lib/ediel/utilts/e73ReplyBinding'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // Extracted from utiltsDataRequest.ts; keep public imports on the facade module.
 
@@ -1000,6 +1001,9 @@ async function readE66RequestPeriodMatch(
       const start = typeof data.requestedFrom === 'string' ? Date.parse(data.requestedFrom) : NaN
       const end = typeof data.requestedUntil === 'string' ? Date.parse(data.requestedUntil) : NaN
       if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) throw new Error('ediel_sent_e73_period_invalid')
+      // Never use a period from another role or party. Older RPC results
+      // without a binding must follow the existing request-review path.
+      if (!matchesSentE73Reply(message, request.id, data.replyBinding)) return unresolved
       return {
         sentPeriod: {from: new Date(start).toISOString(), until: new Date(end).toISOString()},
         disjoint: periods.every(period => Date.parse(period.end) <= start || Date.parse(period.start) >= end),
