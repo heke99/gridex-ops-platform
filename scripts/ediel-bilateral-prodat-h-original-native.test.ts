@@ -141,6 +141,19 @@ it('last LK audit failure rolls back matched period end/version, captured origin
  try{await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(before)}finally{sql(`ALTER TABLE public.audit_logs DROP CONSTRAINT ${constraint}`)}
 },120000)
 
+it('a reviewed private mandate with a matching notice cannot prove its own payment demand or queue Z08H',async()=>{
+ const f=await nationalRescissionArtifact('private')
+ expect(f.customerIdentity.qualifier).toBe('SE2')
+ const approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,artifactId:f.artifactId,...f.review})
+ expect(approved.status,JSON.stringify(approved)).toBe('authorized')
+ const before=counts(f),calls=provider.mock.calls.length
+ const result=await prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(approved.mandateId),preferredRouteId:f.routeId})
+ expect(result).toEqual({status:'held',missing:['betalningsuppmaning_ej_styrkt']})
+ expect(counts(f)).toEqual(before)
+ expect(provider).toHaveBeenCalledTimes(calls)
+ expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_supply_rescission.outbound_operations WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+},120000)
+
 it('genuine signed-contract/accepted H supply feeds a separate authenticated national legal original and independent source-clause review; a legal mandate itself neither originates Z08 nor ends supply',async()=>{
  const f=await nationalRescissionArtifact(),before=counts(f),approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,artifactId:f.artifactId,...f.review})
  expect(approved.status,JSON.stringify(approved)).toBe('authorized');expect(counts(f)).toEqual(before)
