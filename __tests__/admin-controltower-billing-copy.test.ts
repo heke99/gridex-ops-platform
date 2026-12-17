@@ -16,7 +16,7 @@ vi.mock('@/lib/admin/guards', async () => {
   return {
     isPlatformAdminContext: () => false,
     requireAdminActionAccess: async (requirement: Parameters<typeof hasPermissionRequirement>[1]) => requireFixtureAccess(requirement),
-    requireCompanyScopedActionAccess: async (companyId: string, requirement: Parameters<typeof hasPermissionRequirement>[1]) => {
+    requireCompanyOperationalActionAccess: async (companyId: string, requirement: Parameters<typeof hasPermissionRequirement>[1]) => {
       if (companyId !== 'synthetic-company') throw new Error('Forbidden')
       requireFixtureAccess(requirement)
     },
@@ -116,4 +116,26 @@ it('routes a blocked billing item to its own underlay and keeps other scoped que
   expect(operator).not.toContain('name="queue_type" value="billing_export_item"')
   expect(operator).toContain('name="queue_type" value="customer_case"')
   expect(operator).not.toContain('Främmande faktura')
+})
+
+it('offers the resolve form per queue row only with that queue type permission (H33)', async () => {
+  io.tables.gridex_batch_2c_drift_queue_v = [
+    { queue_type: 'metering_period_gap', company_id: 'synthetic-company', source_id: 'gap-item', title: 'Lucka' },
+    { queue_type: 'partner_export', company_id: 'synthetic-company', source_id: 'export-item', title: 'Export' },
+    { queue_type: 'customer_case', company_id: 'synthetic-company', source_id: 'case-item', title: 'Ärende' },
+    { queue_type: 'external_contract_intake', company_id: 'synthetic-company', source_id: 'intake-item', title: 'Externt avtal' },
+    { queue_type: 'unknown_future_queue', company_id: 'synthetic-company', source_id: 'unknown-item', title: 'Okänd kö' },
+  ]
+  const forms = async (permissions: string[]) => {
+    io.permissions = permissions
+    const html = renderToStaticMarkup(await ControlTowerPage({ searchParams: Promise.resolve({}) }))
+    return [...html.matchAll(/name="queue_type" value="([^"]+)"/g)].map(match => match[1]).sort()
+  }
+  expect(await forms(['cases.read', 'cases.write'])).toEqual(['customer_case'])
+  expect(await forms(['cases.read', 'metering.write'])).toEqual(['metering_period_gap'])
+  expect(await forms(['cases.read', 'partner_exports.write'])).toEqual(['partner_export'])
+  expect(await forms(['cases.read', 'customers.write'])).toEqual(['external_contract_intake'])
+  expect(await forms(['cases.read', 'cases.write', 'metering.write', 'partner_exports.write', 'customers.write']))
+    .toEqual(['customer_case', 'external_contract_intake', 'metering_period_gap', 'partner_export'])
+  expect(await forms(['cases.read', 'billing_underlay.export'])).toEqual([])
 })

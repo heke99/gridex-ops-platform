@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { requireCompanyScopedActionAccess } from '@/lib/admin/guards'
+import { requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { requirePermissionServer } from '@/lib/auth/requirePermissionServer'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
@@ -126,7 +126,7 @@ async function consolidatedInvoiceActionInput(input: { invoiceId: string; review
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Du måste vara inloggad.')
   const companyId = await requireOperationalCompanyId(user.id)
-  const actor = await requireCompanyScopedActionAccess(companyId, ['billing_underlay.export'])
+  const actor = await requireCompanyOperationalActionAccess(companyId, ['billing_underlay.export'])
   if (actor.userId !== user.id || !uuid.test(actor.userId) || !uuid.test(companyId) ||
       (!actor.isPlatformAdmin && actor.companyId !== companyId)) {
     throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')

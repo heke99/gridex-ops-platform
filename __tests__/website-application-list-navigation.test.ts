@@ -15,7 +15,7 @@ vi.mock('@/lib/tenant/adminScope', () => ({
 // This navigation fixture is an authorized company writer. Keep the original
 // form/source assertions; read-only and membership denials have their own tests.
 vi.mock('@/lib/admin/actionPresentation', () => ({
-  canPresentAdminAction: async (requirement: string[] | PermissionRequirement) => hasPermissionRequirement(['customers.read', 'customers.write'], Array.isArray(requirement) ? { anyOf: requirement } : requirement),
+  canPresentCompanyOperationalAction: async (requirement: string[] | PermissionRequirement) => hasPermissionRequirement(['customers.read', 'customers.write'], Array.isArray(requirement) ? { anyOf: requirement } : requirement),
   canPresentAdminLink: (access: { permissions: string[] }, requirement: PermissionRequirement) => hasPermissionRequirement(access.permissions, requirement),
 }))
 vi.mock('@/lib/admin/websiteIntegrationOps', () => ({ listWebsiteApplications: io.list }))

@@ -2,6 +2,7 @@ import 'server-only'
 import {
   isPlatformAdminContext,
   requireAdminActionAccess,
+  requireCompanyOperationalActionAccess,
   requireCompanyScopedActionAccess,
   type GuardResult,
 } from '@/lib/admin/guards'
@@ -17,18 +18,32 @@ const actionDenials = new Set([
   'Du saknar aktiv ändringsbehörighet för valt bolag.',
 ])
 
-export async function canPresentAdminAction(
-  requirement: string[] | PermissionRequirement,
-  options?: { companyId: string },
-): Promise<boolean> {
+async function presentUnlessDenied(check: () => Promise<unknown>): Promise<boolean> {
   try {
-    if (options) await requireCompanyScopedActionAccess(options.companyId, requirement)
-    else await requireAdminActionAccess(requirement)
+    await check()
     return true
   } catch (error) {
     if (error instanceof Error && !('code' in error) && !('cause' in error) && actionDenials.has(error.message)) return false
     throw error
   }
+}
+
+/** With a companyId: the admin-membership guard (users, roles, company settings and similar). */
+export async function canPresentAdminAction(
+  requirement: string[] | PermissionRequirement,
+  options?: { companyId: string },
+): Promise<boolean> {
+  return presentUnlessDenied(() => options
+    ? requireCompanyScopedActionAccess(options.companyId, requirement)
+    : requireAdminActionAccess(requirement))
+}
+
+/** Mirrors requireCompanyOperationalActionAccess: the permission plus a writable membership (H33). */
+export async function canPresentCompanyOperationalAction(
+  requirement: string[] | PermissionRequirement,
+  companyId: string,
+): Promise<boolean> {
+  return presentUnlessDenied(() => requireCompanyOperationalActionAccess(companyId, requirement))
 }
 
 /** For commands whose downstream service requires this particular company to be operational. */

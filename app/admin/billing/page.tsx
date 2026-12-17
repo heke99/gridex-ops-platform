@@ -1,6 +1,6 @@
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { randomUUID } from 'node:crypto'
-import { canPresentAdminAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { canPresentCompanyOperationalAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import Link from 'next/link'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
@@ -195,9 +195,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const companyId = scope.companyId
   const canDownloadFiles = hasInvoiceFileDownloadPermission(admin.permissions)
   const canExport = await canPresentOperationalAction(['billing_underlay.export'], companyId)
-  // The group-invoice actions also require an admin membership in this company.
+  // The group-invoice actions also require a writable membership in this company (H33).
   const canApproveGroupInvoices = canExport && companyId !== null && companyId !== undefined &&
-    await canPresentAdminAction(['billing_underlay.export'], { companyId })
+    await canPresentCompanyOperationalAction(['billing_underlay.export'], companyId)
   const financeReviewPermission = 'billing_adjustment.full_credit_decide'
   const canOpenFinanceReview = admin.permissions.includes(financeReviewPermission) &&
     await canPresentOperationalAction([financeReviewPermission], companyId)

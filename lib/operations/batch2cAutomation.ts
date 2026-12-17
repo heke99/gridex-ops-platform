@@ -386,6 +386,26 @@ export async function createCasesForBatch2CQueues(input: {
   return { casesCreated, queuesScanned: queue.length }
 }
 
+/**
+ * H33: the queue type of an open Control Tower row, read from the company's own drift queue. The
+ * form only names the row; the type that decides the required permission comes from here.
+ */
+export async function readBatch2CQueueItemType(input: {
+  companyId: string
+  sourceId: string
+  claimedQueueType: string
+}): Promise<string> {
+  const { data, error } = await supabaseService
+    .from('gridex_batch_2c_drift_queue_v')
+    .select('queue_type')
+    .eq('company_id', input.companyId)
+    .eq('source_id', input.sourceId)
+  if (error) throw new Error('Driftkön kunde inte läsas.', { cause: error })
+  const types = new Set((data ?? []).map((row: { queue_type: string | null }) => row.queue_type).filter(Boolean))
+  if (!types.has(input.claimedQueueType)) throw new Error('Köposten finns inte längre i driftkön för valt bolag.')
+  return input.claimedQueueType
+}
+
 export async function resolveBatch2CQueueItem(input: {
   companyId: string
   actorUserId: string
@@ -423,17 +443,29 @@ export async function resolveBatch2CQueueItem(input: {
       exportId: input.sourceId, originalStatus: data.status, changes: { status: 'queued', failure_reason: null },
     })
   } else if (input.queueType === 'external_contract_intake') {
-    await supabaseService
+    const { data, error } = await supabaseService
       .from('external_contract_intakes')
       .update({ status: 'needs_review', updated_at: now })
       .eq('company_id', input.companyId)
       .eq('id', input.sourceId)
+      .in('status', ['received', 'needs_review', 'failed'])
+      .select('id')
+      .maybeSingle()
+    if (error) throw new Error('Det externa avtalet kunde inte skickas till granskning.', { cause: error })
+    if (!data) throw new Error('Det externa avtalet är inte längre tillgängligt för åtgärden.')
   } else if (input.queueType === 'customer_case') {
-    await supabaseService
+    const { data, error } = await supabaseService
       .from('customer_cases')
       .update({ status: 'resolved', resolved_at: now, updated_at: now, updated_by: input.actorUserId })
       .eq('company_id', input.companyId)
       .eq('id', input.sourceId)
+      .not('status', 'in', '(resolved,closed,cancelled)')
+      .select('id')
+      .maybeSingle()
+    if (error) throw new Error('Kundärendet kunde inte markeras som hanterat.', { cause: error })
+    if (!data) throw new Error('Kundärendet är inte längre tillgängligt för åtgärden.')
+  } else {
+    throw new Error('Kötypen kan inte hanteras från driftöversikten.')
   }
 
   await insertAutomationRun({

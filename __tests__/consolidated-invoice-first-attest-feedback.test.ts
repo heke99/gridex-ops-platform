@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc } })
 vi.mock('@/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: userId } } }) } }),
 }))
-vi.mock('@/lib/admin/guards', () => ({ requireCompanyScopedActionAccess: port.actor }))
+vi.mock('@/lib/admin/guards', () => ({ requireCompanyOperationalActionAccess: port.actor }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: async () => ({ userId, companyId }) }))
 vi.mock('@/lib/tenant/scope', () => ({ requireOperationalCompanyId: async () => companyId }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId }) }))

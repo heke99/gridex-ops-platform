@@ -2,14 +2,18 @@ import fs from 'node:fs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
-const io = vi.hoisted(() => ({ platform: false, companyAdmin: true, companyId: 'company-a' as string | null, permissions: ['customers.read'], groups: [] as Array<Record<string, unknown>>, list: vi.fn(), merge: vi.fn() }))
+const io = vi.hoisted(() => ({ platform: false, operationalMember: true, companyId: 'company-a' as string | null, permissions: ['customers.read'], groups: [] as Array<Record<string, unknown>>, list: vi.fn(), merge: vi.fn() }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminPageKeyAccess: async () => ({ userId: 'staff', companyId: io.companyId, roles: [], permissions: io.permissions, isPlatformAdmin: io.platform }),
   isPlatformAdminContext: () => io.platform,
 }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: vi.fn() }))
-// The merge action is company-scoped: only a company administrator with customers.write is accepted.
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentAdminAction: vi.fn(async (_requirement: unknown, options?: { companyId: string }) => options?.companyId === io.companyId && io.companyAdmin && io.permissions.includes('customers.write')) }))
+// The merge action is company-scoped (H33/F006): a writable operational member of the selected company holding CUSTOMER_MERGE_ACCESS
+// (customers.write + masterdata.read) is accepted; admin membership is not required, and sales is excluded.
+vi.mock('@/lib/admin/actionPresentation', async () => {
+  const { hasPermissionRequirement } = await import('@/lib/admin/accessModel')
+  return { canPresentCompanyOperationalAction: vi.fn(async (requirement: { anyOf?: string[]; allOf?: string[] }, companyId: string) => companyId === io.companyId && io.operationalMember && hasPermissionRequirement(io.permissions, requirement)) }
+})
 vi.mock('@/lib/customers/duplicates', () => ({ listDuplicateCustomerGroups: io.list }))
 vi.mock('@/app/admin/customers/duplicates/actions', () => ({ mergeCustomersAction: io.merge }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
@@ -17,7 +21,7 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: ({ title, subtitle }
 import Page from '@/app/admin/customers/duplicates/page'
 const candidate = (id: string) => ({ id, company_id: 'company-a', full_name: `Syntetisk kund ${id}`, customer_number: `K-${id}`, personal_number: '200001011234', email: 'kund@example.invalid' })
 beforeEach(() => {
-  vi.stubGlobal('React', React); io.platform = false; io.companyAdmin = true; io.companyId = 'company-a'; io.permissions = ['customers.read']
+  vi.stubGlobal('React', React); io.platform = false; io.operationalMember = true; io.companyId = 'company-a'; io.permissions = ['customers.read', 'masterdata.read']
   io.groups = [{ groupKey: 'group', reason: 'Samma e-post', candidates: [candidate('one'), candidate('two')] }]
   io.list.mockReset().mockImplementation(async () => io.groups); io.merge.mockReset()
 })
@@ -34,8 +38,8 @@ it('keeps read-only duplicate review scoped and free of merge controls or techni
   expect(io.merge).not.toHaveBeenCalled()
   if (process.env.GRIDEX_UI_FIXTURE_DIR) fs.writeFileSync(`${process.env.GRIDEX_UI_FIXTURE_DIR}/duplicates-reader-company.html`, html)
 })
-it('does not offer the merge form to a customer writer who is not a company administrator', async () => {
-  io.permissions.push('customers.write'); io.companyAdmin = false
+it('does not offer the merge form to a customer writer without a writable membership in the company', async () => {
+  io.permissions.push('customers.write'); io.operationalMember = false
   const html = await render()
   expect(html).not.toContain('<form')
   expect(html).not.toContain('Slå ihop kunder')
@@ -86,4 +90,13 @@ it('gives same-reason groups distinct human labels and retains long lists', asyn
   const writable = await render()
   expect(writable).toContain('aria-label="Kunder att slå ihop i grupp 1"')
   expect(writable).toContain('aria-label="Kunder att slå ihop i grupp 8"')
+})
+
+it('does not offer the merge form to sales, who write customers but do not hold the merge requirement', async () => {
+  const { getRoleProfilePermissions } = await import('@/lib/admin/accessModel')
+  io.permissions = getRoleProfilePermissions('sales_manager')
+  expect(io.permissions).toContain('customers.write')
+  expect(await render()).not.toContain('name="primaryCustomerId"')
+  io.permissions = getRoleProfilePermissions('customer_service_manager')
+  expect(await render()).toContain('name="primaryCustomerId"')
 })

@@ -14,7 +14,7 @@ import * as accessModelModule from '@/lib/admin/accessModel'
 
 type Row = Record<string, unknown>
 type Requirement = string[] | PermissionRequirement
-let permissions: string[], platform: boolean, writable: boolean, companyAdmin: boolean
+let permissions: string[], platform: boolean, writable: boolean, companyAdmin: boolean, operationalMember: boolean
 let guardError: unknown
 let selectedCompanyStatus: string
 let selectedCompanyId: string | null
@@ -43,6 +43,14 @@ const scopedGuard = async (company: string, requirement: Requirement) => {
   const result = await guard(requirement)
   guardCalls[guardCalls.length - 1].companyId = company
   if (!platform && (!companyAdmin || company !== companyId)) throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')
+  return result
+}
+// H33/F006: operational actions need a writable, non-viewer membership in the selected company, not an admin role.
+const operationalGuard = async (company: string, requirement: Requirement) => {
+  const result = await guard(requirement)
+  guardCalls[guardCalls.length - 1].companyId = company
+  if (platform) return result
+  if (company !== selectedCompanyId || company !== companyId || !operationalMember) throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')
   return result
 }
 const scopes = {
@@ -76,7 +84,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/admin/actionPresentation') return load('lib/admin/actionPresentation.ts')
     if (name === '@/lib/tenant/lifecycle') return load('lib/tenant/lifecycle.ts')
     if (name === '@/lib/admin/accessModel') return { ...accessModelModule }
-    if (name === '@/lib/admin/guards') return { requireAdminActionAccess: guard, requireCompanyScopedActionAccess: scopedGuard, requireAdminPageKeyAccess: async () => context(), requireAdminPageAccess: async () => context(), isPlatformAdminContext: isPlatform }
+    if (name === '@/lib/admin/guards') return { requireAdminActionAccess: guard, requireCompanyScopedActionAccess: scopedGuard, requireCompanyOperationalActionAccess: operationalGuard, requireAdminPageKeyAccess: async () => context(), requireAdminPageAccess: async () => context(), isPlatformAdminContext: isPlatform }
     if (name === '@/lib/auth/requirePermissionServer') return { requirePermissionServer: async () => context() }
     if (name === '@/lib/tenant/adminScope') return scopes
     if (name === '@/lib/tenant/governance') return {
@@ -207,7 +215,7 @@ async function render(page: string, params: Record<string, string> = {}) {
   return new Response(stream).text()
 }
 beforeEach(() => {
-  permissions = []; platform = false; writable = true; companyAdmin = true; guardError = undefined; guardCalls = []; labelReads = []
+  permissions = []; platform = false; writable = true; companyAdmin = true; operationalMember = true; guardError = undefined; guardCalls = []; labelReads = []
   selectedCompanyStatus = 'active'; selectedCompanyId = companyId; companyStatuses = {}; companyReadError = undefined
   records = {
     exports: [{ id: 'export-a', company_id: companyId, customer_id: 'customer-a', status: 'queued', export_kind: 'billing_underlay', queued_at: '2026-11-16T10:00:00Z' }],
@@ -325,6 +333,7 @@ it('retains platform diagnostics and permitted webhook controls', async () => {
 const policy = () => load('lib/admin/actionPresentation.ts') as unknown as {
   canPresentAdminAction: (requirement: Requirement, options?: { companyId: string }) => Promise<boolean>
   canPresentOperationalAction: (requirement: Requirement, companyId: string | null | undefined) => Promise<boolean>
+  canPresentCompanyOperationalAction: (requirement: Requirement, companyId: string) => Promise<boolean>
   canPresentAdminLink: (access: ReturnType<typeof context>, requirement: PermissionRequirement) => boolean
   webhookActionNotice: (value: unknown) => { kind: string; message: string } | null
 }
@@ -344,6 +353,21 @@ it('keeps company-admin membership and writability in the presentation boundary'
   expect(await policy().canPresentAdminAction(['integrations.write'], { companyId })).toBe(false)
   platform = true
   expect(await policy().canPresentAdminAction(['integrations.write'], { companyId })).toBe(true)
+})
+it('presents company operational actions to a writable non-admin member and keeps the company boundary', async () => {
+  permissions = ['customers.write']
+  companyAdmin = false
+  expect(await policy().canPresentCompanyOperationalAction(['customers.write'], companyId)).toBe(true)
+  expect(guardCalls.at(-1)).toEqual({ requirement: ['customers.write'], companyId })
+  expect(await policy().canPresentCompanyOperationalAction(['customers.write'], '10000000-0000-4000-8000-000000000002')).toBe(false)
+  operationalMember = false
+  expect(await policy().canPresentCompanyOperationalAction(['customers.write'], companyId)).toBe(false)
+  operationalMember = true; permissions = ['customers.read']
+  expect(await policy().canPresentCompanyOperationalAction(['customers.write'], companyId)).toBe(false)
+  permissions = ['customers.write']; writable = false
+  expect(await policy().canPresentCompanyOperationalAction(['customers.write'], companyId)).toBe(false)
+  platform = true
+  expect(await policy().canPresentCompanyOperationalAction(['customers.write'], companyId)).toBe(true)
 })
 it.each([new Error('membership read failed'), { message: 'Forbidden', code: 'upstream_failure' }, Object.assign(new Error('Forbidden'), { code: 'upstream_failure' })])('propagates unexpected guard failure %j instead of presenting read-only access', async failure => {
   guardError = failure
@@ -550,6 +574,8 @@ it('keeps website inline review behind its actual company action policy', async 
   html = await render('website-applications')
   expect(html).toContain('name="application_id" value="application-a"')
   companyAdmin = false
+  expect(await render('website-applications')).toContain('name="application_id" value="application-a"')
+  operationalMember = false
   expect(await render('website-applications')).not.toContain('name="application_id"')
 })
 

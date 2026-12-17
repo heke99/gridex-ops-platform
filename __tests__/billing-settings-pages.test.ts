@@ -33,7 +33,7 @@ vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/ui/AdminActionsMenu', () => ({ default: () => null }))
 vi.mock('@/lib/admin/actionPresentation', () => ({
   canPresentOperationalAction: vi.fn(async (requirement: string[]) => requirement.includes('billing.settings.manage') ? ports.canManage : true),
-  canPresentAdminAction: vi.fn(async () => true),
+  canPresentCompanyOperationalAction: vi.fn(async () => true),
 }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: vi.fn(), isPlatformAdminContext: () => false }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({

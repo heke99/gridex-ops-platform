@@ -4,7 +4,7 @@ import { normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerRe
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { requireAdminAccess, requireCompanyScopedActionAccess, requirePlatformAdminActionAccess, isPlatformAdminContext } from '@/lib/admin/guards'
+import { requireAdminAccess, requireCompanyOperationalActionAccess, requirePlatformAdminActionAccess, isPlatformAdminContext } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 import { logAdminActionAndUsage, logUsageEvent } from '@/lib/audit/actionLogger'
 import { assessWebsiteApplicationReadiness, cleanReviewText, customerIntakeStatusForReadiness } from '@/lib/website/applicationReview'
@@ -198,7 +198,7 @@ function asArray(value: unknown): unknown[] {
 async function authorizeForCompany(companyId: string) {
   const admin = await requireAdminAccess()
   if (isPlatformAdminContext(admin)) return admin
-  return requireCompanyScopedActionAccess(companyId, WRITE_PERMISSIONS)
+  return requireCompanyOperationalActionAccess(companyId, WRITE_PERMISSIONS)
 }
 
 // Fallback for applications without a linked grid-owner lookup request: apply
@@ -1172,7 +1172,7 @@ export async function createCustomerFromWebsiteApplicationAction(formData: FormD
   const applicationId = text(formData, 'application_id') ?? ''
   if (!applicationId) throw new Error('Kundansökan saknas.')
   const application = await loadApplication(applicationId)
-  const admin = await requireCompanyScopedActionAccess(application.company_id, { anyOf: ['customers.write'] })
+  const admin = await requireCompanyOperationalActionAccess(application.company_id, { anyOf: ['customers.write'] })
   const detailPath = websiteApplicationDetailPath(application.id)
 
   if (application.customer_id) {
