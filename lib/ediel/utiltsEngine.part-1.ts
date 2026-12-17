@@ -1252,14 +1252,17 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
         (resolution.value === '15' || resolution.value === '60') &&
         !groupHasMeterReadingQuantity(group)
 
+      // U pp. 59–60, 132. Count energy intervals, including explicit NULL,
+      // without treating a demand maximum as a volume or filling a gap.
+      const energyCount = groupQuantities.filter(qty => E66_ENERGY_QUANTITY_QUALIFIERS.has(quantityQualifier(qty.qualifier))).length
       if (
         mayCheckFunction(transactionReference) && isIntervalValueSeries &&
         expectedCount !== null &&
-        groupQuantities.length > 0 &&
-        groupQuantities.length !== expectedCount &&
+        energyCount > 0 &&
+        energyCount !== expectedCount &&
         !hasMoreSpecificFunctionalIssueForReference({ issues, referenceNumber: transactionReference, ignoredCode: 'E87' })
       ) {
-        issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_OBSERVATION_COUNT_MISMATCH', title: 'Fel antal observationer', description: `Antal observationer (${groupQuantities.length}) matchar inte period/upplösning (${expectedCount}).`, utiltsErrCode: 'E87', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
+        issues.push(buildIssue({ severity: 'error', kind: 'functional', code: 'UTILTS_E66_OBSERVATION_COUNT_MISMATCH', title: 'Fel antal observationer', description: `Antal energiobservationer (${energyCount}) matchar inte period/upplösning (${expectedCount}).`, utiltsErrCode: 'E87', referenceQualifier: 'TN', referenceNumber: transactionReference, lineItemReference: transactionReference }))
       }
       if ((resolution.value === '15' || resolution.value === '60') && !registrationTime) {
         issues.push(buildIssue({ severity: 'error', kind: 'application', code: 'UTILTS_E66_MISSING_REGISTRATION_TIME', title: 'Registreringstidpunkt saknas', description: 'DTM+597 saknas för E66-transaktion med kvart-/timvärden.', aperakErcCode: '41', aperakFieldCode: '512', aperakText: 'MANDATORY FIELD MISSING', referenceQualifier: 'ACW', referenceNumber: transactionReference, lineItemReference: transactionReference }))

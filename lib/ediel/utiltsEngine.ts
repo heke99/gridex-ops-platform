@@ -24,6 +24,7 @@ import { utiltsKvittensPerOriginal } from '@/lib/ediel/utilts/kvittensPerOrigina
 import { resolveAuthoritativeEdielGuide } from '@/lib/ediel/rulebook/guideRegistry'
 import { hasQualifiedUtiltsOctoberIdentityRules, UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { resolveCanonicalEdielPolicy, type CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
+import { isUtiltsE5SE5A } from '@/lib/ediel/utilts/canonicalObservationScope'
 import { evaluateUtiltsFieldMatrix } from '@/lib/ediel/utilts/fieldMatrixProjection'
 import { resolveUtiltsFieldConditions, type UtiltsConditionResult } from '@/lib/ediel/utilts/fieldMatrixConditions'
 import type { UtiltsProcessabilityPolicy } from '@/lib/ediel/rulebook/utilts25A4'
@@ -720,6 +721,29 @@ function applyUtiltsSuppliedMeteringPointGuide(message: EdielMessageRow, result:
 
 /** Execute the same source-selected physical field projection as the public
  * rulebook port, before guideOnly returns and before runtime ownership seals. */
+// U 25.A-5 pp. 91, 121, 127. An unknown direct SG8 reference cannot
+// identify F527 or F224. Report the supplied qualifier on its own IDE.
+function e66ReferenceIssues(message: EdielMessageRow, result: UtiltsRuntimeResult): UtiltsValidationIssue[] {
+  const wire = tokenizeEdifact(message.raw_payload)
+  const headers = wire.segments.filter(segment => segment.tag === 'UNH')
+  if (headers.length !== 1 || !isUtiltsE5SE5A(headers[0], wire.una)) return []
+  const issues: UtiltsValidationIssue[] = []
+  for (const transaction of result.facts.utiltsObservedTransactions ?? []) {
+    if (!transaction.transactionId) continue
+    const invalid = transaction.observations.flatMap(obs => obs.references).find(ref =>
+      ref.directReferenceSlot && ref.qualifier?.trim() && !['AES', 'MG', 'SE'].includes(ref.qualifier))
+    if (!invalid) continue
+    issues.push({
+      severity: 'error', kind: 'application', code: 'UTILTS_E66_OBSERVATION_REFERENCE_QUALIFIER_INVALID',
+      title: 'Felaktig referenskvalificerare', description: 'Kvalificeraren i SG8/RFF ska vara AES, MG eller SE.',
+      aperakErcCode: '42', aperakFieldCode: 'RFF/1153', aperakText: 'INCORRECT DATA',
+      aperakInvalidOccurrence: { segmentIndex: invalid.segmentIndex, elementIndex: 1, componentIndex: 0 },
+      referenceQualifier: 'ACW', referenceNumber: transaction.transactionId, lineItemReference: transaction.transactionId,
+    })
+  }
+  return issues
+}
+
 function applyUtiltsCanonicalFieldGuide(message: EdielMessageRow, result: UtiltsRuntimeResult, policy?: CanonicalEdielPolicy, conditions?: UtiltsConditionResult): UtiltsRuntimeResult {
   if (policy?.family !== 'UTILTS' || policy.code !== result.facts.messageCode) return result
   const matrix = evaluateUtiltsFieldMatrix({ policy, rawPayload: message.raw_payload ?? '' })
@@ -734,7 +758,9 @@ function applyUtiltsCanonicalFieldGuide(message: EdielMessageRow, result: Utilts
     .filter((finding, index, all) => all.findIndex(other => other.code === finding.code && other.messageIndex === finding.messageIndex
       && other.transactionIndex === finding.transactionIndex && other.observationIndex === finding.observationIndex
       && other.occurrence?.segmentIndex === finding.occurrence?.segmentIndex) === index)
-  if (!findings.length) return result
+  const references = policy.code === 'E66' && policy.direction === 'inbound'
+    ? e66ReferenceIssues(message, result) : []
+  if (!findings.length && !references.length) return result
   const issues: UtiltsValidationIssue[] = findings.map(finding => {
     const reference = resolveUtiltsTransactionId(finding.referenceNumber, finding.transactionIndex ?? 0)
     return { severity: 'error', kind: 'application', code: finding.code,
@@ -746,7 +772,7 @@ function applyUtiltsCanonicalFieldGuide(message: EdielMessageRow, result: Utilts
       referenceQualifier: 'ACW', referenceNumber: reference, lineItemReference: reference,
     }
   })
-  return rebuildUtiltsRuntimeResult({ message, result, issues: [...result.validation.issues, ...issues] })
+  return rebuildUtiltsRuntimeResult({ message, result, issues: [...result.validation.issues, ...issues, ...references] })
 }
 
 /** Catalogue absence is local uncertainty, not a national field-code error.

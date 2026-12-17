@@ -427,3 +427,50 @@ describe('E66 F508 / F521 – resolution belongs to the energy series of each ID
     })
   })
 })
+
+import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+
+import { runUtiltsRuntimeForMessage as validateIntervals } from '@/lib/ediel/utiltsEngine.part-1'
+
+describe('E66 interval and original reference scope', () => {
+  it.each(['DDQ', 'DGI'])('excludes pure maximum demand from E87 for %s', role => {
+    const message = energyHandoffMessage('2026-10-21')
+    message.application_reference = message.application_reference!.replace('DDQ', role)
+    const raw = message.raw_payload!.replaceAll('DDQ', role).replace('E88', role === 'DGI' ? 'E23' : 'E88').replace('202607010015', '202607010030')
+      .replace('202607010020', '202607010035').replace("STS+7++21::260'", '')
+    const run = (text: string) => {
+      const input = { ...message, raw_payload: recountEdifactUnt(text) }
+      return role === 'DDQ' ? runUtiltsRuntimeForMessage(input) : validateIntervals(input)
+    }
+    expect(run(raw).ackPlan.utiltsErrCodes).toContain('E87')
+    const peak = raw.replace('136:500', '42:5').replace('8716867000030', '8716867000016').replace('KWH', 'KWT')
+    expect(run(peak).ackPlan.utiltsErrCodes).not.toContain('E87')
+  })
+
+  for (const role of ['DDQ', 'DGI']) for (const first of [true, false]) {
+    it.each(['AES', 'MG'])('reports the supplied SG8 %s qualifier for ' + role + ', first=' + first, qualifier => {
+      const message = observationHandoffMessage('2026-10-21')
+      message.application_reference = message.application_reference!.replace('DDQ', role)
+      const raw = message.raw_payload!.replaceAll('DDQ', role).replace('E88', role === 'DGI' ? 'E23' : 'E88')
+      const start = raw.indexOf('IDE+24'), end = raw.indexOf('UNT+')
+      const source = raw.slice(start, end)
+      const bad = source.replace('RFF+' + qualifier + ':', 'RFF+ZZZ:')
+      const good = source.replace(tx, 'GOOD').replace(point, '735999260731000014')
+      message.raw_payload = recountEdifactUnt(raw.slice(0, start) + (first ? bad + good : good + bad) + raw.slice(end))
+      const original = tokenizeEdifact(message.raw_payload).segments.find(segment => segment.raw.startsWith('RFF+ZZZ:'))!
+      // Test the physical guide independently of the DGI agreement decision.
+      const runtime = runUtiltsRuntimeForMessage(message, { guideOnly: role === 'DGI' })
+      const rejected = first ? 0 : 1
+      expect(runtime.transactionDispositions[1 - rejected]).toMatchObject({ transactionId: 'GOOD', disposition: 'accepted' })
+      expect(runtime.transactionDispositions[rejected]).toMatchObject({ transactionId: tx, disposition: 'guide_rejected', responseType: 'negative_aperak' })
+      expect(runtime.validation.issues).toContainEqual(expect.objectContaining({
+        aperakErcCode: '42', referenceNumber: tx, aperakFieldCode: 'RFF/1153',
+        aperakInvalidOccurrence: { segmentIndex: original.index, elementIndex: 1, componentIndex: 0 },
+      }))
+      expect(runtime.ackPlan.aperakApplicationErrors).toMatchObject([{ ercCode: '42', referenceNumber: tx,
+        referenceQualifier: 'ACW', fieldCode: 'RFF/1153', text: expect.stringContaining('ZZZ') }])
+      expect(runtime.ackPlan.shouldSendUtiltsErr).toBe(false)
+    })
+  }
+})
