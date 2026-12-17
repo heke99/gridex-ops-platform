@@ -213,7 +213,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         with:
           version: 2.101.0
       - name: Verify admission, exact inputs, current custody and isolated runner before backend
