@@ -163,3 +163,9 @@ export function assertUtiltsApplicationReferenceRegistryConsistency(): void {
     }
   }
 }
+
+export function singleUtiltsProcess(messageCode: string, requestedMessageCode?: string | null): boolean {
+  if (!requestedMessageCode && isUtiltsRequestMessageCode(messageCode)) return false
+  const target = getUtiltsApplicationReferenceTarget({ messageCode, requestedMessageCode })
+  return UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES[target].length === 1
+}

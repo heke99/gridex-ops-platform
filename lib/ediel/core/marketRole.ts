@@ -21,7 +21,8 @@ export function operationalProfileRole(profile: { actor_role?: unknown; role?: u
 }
 
 export function processActorRole(applicationReference: string | null | undefined): EdielActorRole | null {
-  const reference = String(applicationReference ?? '').trim().toUpperCase()
+  if (typeof applicationReference !== 'string') return null
+  const reference = applicationReference.trim().toUpperCase()
   // Keep the legacy family forms. Detailed references must match field 311 exactly.
   if (!/^23-(DDQ|DGI)-(PRODAT|UTILTS)$/.test(reference) &&
       !listedUtiltsReference(reference)) {
@@ -37,4 +38,24 @@ export function processActorRole(applicationReference: string | null | undefined
 /** Verified tenant market-role code that must back an actor profile role. */
 export function tenantMarketRoleFor(role: EdielActorRole): 'electricity_supplier' | 'energy_service_company' {
   return role === 'supplier' ? 'electricity_supplier' : 'energy_service_company'
+}
+
+export const ACTOR_PROFILE_LIMIT = 1000
+
+export function currentActorProfiles<T extends {
+  company_id?: string | null
+  is_active?: boolean | null
+  valid_from?: string | null
+  valid_to?: string | null
+}>(profiles: T[], count: number | null, companyId: string): T[] {
+  if (count !== profiles.length) {
+    throw new Error('incomplete_tenant_ediel_actor_settings')
+  }
+  // ediel_active_actor_settings_v uses DATE and an inclusive last day (UTC).
+  const today = new Date().toISOString().slice(0, 10)
+  return profiles.filter(row =>
+    row.company_id === companyId && row.is_active === true &&
+    (row.valid_from == null || row.valid_from <= today) &&
+    (row.valid_to == null || row.valid_to >= today),
+  )
 }
