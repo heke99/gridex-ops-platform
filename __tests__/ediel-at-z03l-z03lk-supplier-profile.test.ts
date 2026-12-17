@@ -29,7 +29,7 @@ const profiles = [
 ] as const
 type Profile = typeof profiles[number]
 type Row = Record<string, unknown>
-type Filter = { kind: 'eq' | 'in' | 'notNull'; column: string; value: unknown }
+type Filter = { kind: 'eq' | 'in' | 'notNull' | 'isNull'; column: string; value: unknown }
 type Order = { column: string; ascending: boolean; nullsFirst: boolean }
 type Operation = 'select' | 'insert' | 'upsert' | 'update'
 type Trace = { table: string; operation: Operation; columns: string; filters: Filter[]; orders: Order[]; limit: number | null; values: Row[]; rows: Row[] }
@@ -350,6 +350,7 @@ class FiniteQuery {
   constructor(readonly boundary: FiniteBoundary, readonly table: string) {}
   select(columns = '*') { this.columns = columns.split(',').map(column => column.trim()).join(','); return this }
   eq(column: string, value: unknown) { this.filters.push({ kind: 'eq', column, value }); return this }
+  is(column: string, value: null) { this.filters.push({ kind: 'isNull', column, value }); return this }
   in(column: string, value: unknown[]) { this.filters.push({ kind: 'in', column, value }); return this }
   not(column: string, operator: string, value: unknown) {
     if (operator !== 'is' || value !== null) this.boundary.deny(`not:${column}:${operator}`)
@@ -378,7 +379,7 @@ class FiniteQuery {
       metering_points: [shape([eq('id', n.point)]), shape([eq('id', n.point), eq('company_id', n.company)])],
       customers: [shape([eq('id', n.customer), eq('company_id', n.company)])],
       customer_contacts: [shape([eq('customer_id', n.customer), eq('company_id', n.company)], [descending('is_primary'), descending('created_at')], 20)],
-      customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer)], [], null, 'grid_owner_customer_id,birth_date,revoked_at')],
+      customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer), {kind:'isNull',column:'revoked_at',value:null}], [], 2, 'company_id,customer_id,grid_owner_customer_id,birth_date,revoked_at')],
       customer_contracts: [shape([eq('customer_id', n.customer), eq('site_id', n.site), eq('company_id', n.company)], [descending('created_at')], 1)],
       company_memberships: [shape([eq('company_id', n.company), eq('user_id', n.actor), eq('status', 'active'), eq('is_active', true),
         { kind: 'notNull', column: 'accepted_at', value: null }], [], null, 'company_id,user_id,status,is_active,accepted_at')],
@@ -444,7 +445,7 @@ class FiniteQuery {
     if (this.operation === 'select') this.assertSelector()
     else this.assertWrite()
     let selected = b.rows[this.table].filter(row => this.filters.every(filter =>
-      filter.kind === 'eq' ? row[filter.column] === filter.value : filter.kind === 'notNull'
+      filter.kind === 'eq' || filter.kind === 'isNull' ? row[filter.column] === filter.value : filter.kind === 'notNull'
         ? row[filter.column] != null : (filter.value as unknown[]).includes(row[filter.column])))
     if (this.operation === 'update') {
       if (selected.length !== 1 || selected[0].company_id !== n.company) b.deny('intent_update_scope')
