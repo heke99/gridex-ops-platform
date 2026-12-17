@@ -7,7 +7,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { nationalRescissionNativeChain } from './helpers/nationalRescissionNative'
+import { nationalRescissionNativeChain, historicalHFixture, selectedHProfiles } from './helpers/nationalRescissionNative'
 import { assertInvalid306NativeContract } from './helpers/ediel-h-invalid306-native-assertions'
 import { createHNativeSourceInspection } from './helpers/ediel-h-native-source-inspection'
 import { observeAckTransportRpcErrors } from './helpers/ediel-h-ack-rpc-observation-native'
@@ -23,7 +23,6 @@ import { readCommittedInboundAck } from '@/lib/ediel/ack/committedInboundAck'
 import { readPersistedEdielTechnicalContrlBasis } from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
 import { getEdielMessageById } from '@/lib/ediel/db'
-import { historicalHFixture } from './helpers/nationalRescissionNative'
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
@@ -245,46 +244,9 @@ function reply(f: Fixture, original: Original, body = replyBody(f, original), re
     environment, createdAt: refs.createdAt, messages: [{ messageReference: refs.message,
       messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: body.map(render) }] })
 }
-async function selectedInvoiceeProfile() {
-  const staged=await prospective()
-  const snapshot=sql<Row>(`SELECT validation_snapshot FROM public.supplier_switch_requests WHERE id=${literal(staged.switchId)}`)
-  const portal=record(snapshot.portalData), facts=record(portal.dependentConditionFacts)
-  const originalSelection=record((facts.invoiceeObjects as unknown[])[0]), invoicee=record(originalSelection.invoicee)
-  const selection={...originalSelection,invoicee:{...invoicee,identity:{id:'5561234567',qualifier:'SE1',agency:'260'},
-    nameLines:['Synthetic Different Invoicee'],address:{...record(invoicee.address),lines:['Invoice Street','',''],postalCode:'54321',city:'Invoice Town',country:'SE'}}}
-  const renderInvoicee={id:'5561234567',idCodeListQualifier:'SE1',idAgency:'260',name:'Synthetic Different Invoicee',
-    nameLines:['Synthetic Different Invoicee'],address:'Invoice Street',addressLines:['Invoice Street','',''],
-    postalCode:'54321',city:'Invoice Town',country:'SE'}
-  const desired={...snapshot,portalData:{...portal,invoicee:renderInvoicee,dependentConditionFacts:{...facts,invoiceeObjects:[selection]}}}
-  const written=await updateSupplierSwitchValidationSnapshot(supabaseService,{requestId:staged.switchId,validationSnapshot:desired})
-  expect(written.validation_snapshot).toEqual(desired)
-  expect(sql<Row>(`SELECT validation_snapshot FROM public.supplier_switch_requests WHERE id=${literal(staged.switchId)}`)).toEqual(desired)
-  // Both caller selection facts and actual render context precede the signed scope.
-  const f=await createBilateralProdatGroundNativeFixture(staged)
-  const artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()})
-  const review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),
-    sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Separate review; caller invoicee is prospective protocol input, not authority'})
-  expect(review.status).toBe('authorized')
-  return {...f,profileVersionId:String(review.profileVersionId)}
-}
-async function selectedInstallationProfile() {
-  const staged=await prospective(), reference='SYNTHETIC H own-site caller address '+randomUUID()
-  const address=await applyCustomerSiteAddressCandidate({companyId:staged.companyId,customerId:staged.customerId,siteId:staged.siteId,
-    address:{street:'Installation Street 1',postalCode:'12345',city:'Installation Town',country:'SE',
-      source:'manual_intake',sourceReference:reference,actorUserId:staged.actorUserId}})
-  expect(address).toMatchObject({status:'updated',siteId:staged.siteId,addressHash:expect.stringMatching(/^[a-f0-9]{64}$/)})
-  expect(sql<Row>(`SELECT to_jsonb(s) FROM public.customer_sites s WHERE id=${literal(staged.siteId)}
-    AND company_id=${literal(staged.companyId)} AND customer_id=${literal(staged.customerId)}`))
-    .toMatchObject({street:'Installation Street 1',postal_code:'12345',city:'Installation Town',country:'SE',
-      address_hash:address.addressHash,address_source:'manual_intake',address_source_reference:reference})
-  // Stage the public site address before deriving the actual legal/registry scope.
-  const f=await createBilateralProdatGroundNativeFixture(staged)
-  const artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()})
-  const review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),
-    sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Separate review of prospective own site address'})
-  expect(review.status).toBe('authorized')
-  return {...f,profileVersionId:String(review.profileVersionId)}
-}
+const { selectedInvoiceeProfile, selectedInstallationProfile } = selectedHProfiles({
+  prospective, record, updateSupplierSwitchValidationSnapshot, applyCustomerSiteAddressCandidate,
+})
 function configureProspectiveAcknowledgements(f: Fixture, original: Original) {
   // Public disposable GIVEN configuration, installed before any incoming birth.
   // The genuine outgoing original supplies the replies' direction; no source,
