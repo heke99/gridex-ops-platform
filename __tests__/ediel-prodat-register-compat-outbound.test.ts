@@ -27,6 +27,11 @@ const input=():Input=>({actorUserId:'actor',senderEdielId:'12345',receiverEdielI
 } as unknown as Input)
 beforeEach(()=>{vi.clearAllMocks();io.assertEdielTenantActor.mockResolvedValue(undefined);io.readContractRequestedMethodSource.mockResolvedValue({status:'authorized',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,gridArea:'TES',identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',requestedMethod:'Z04'});io.prepareQualifiedBrpSource.mockResolvedValue({status:'authorized',sourceKind:'signed_contract_brp_declaration',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,gridArea:'TES',identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',brpEdielId:'11111'});const p=input();io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:{status:'authorized',companyId:'company',customerId:'customer',sourceMessageId:'source',customerVersion:1,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{street:['Street'],postCode:'12345',city:'Town',country:'SE'}}})})
 
+function validSwitchInput(){
+  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),gridAreaId:'ERR',registers:[],dependentConditionFacts:{market:'electricity',endUserAddressObjects:[selectedAddressFact(id,'company','9','USER',['Street'])],invoiceeObjects:[{...selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town'),endUser:{identity:{id:'198112189876',qualifier:'SE2',agency:'260'},address:selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town').endUser.address}}]}}}
+  return p
+}
+
 // Saved switch context is a distinct real caller of the shared renderer. Only
 // external database access is disabled; engine, envelope and preflight are real.
 describe('saved switch compatibility respects operational direction',()=>{
@@ -35,10 +40,15 @@ describe('saved switch compatibility respects operational direction',()=>{
   expect(io.from).not.toHaveBeenCalled()
  })
  it.each(['legacy','ediel'])('retains the supported single-object %s Z03 flow while the shared renderer handles registers elsewhere',async mode=>{
-  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',endUserAddressObjects:[selectedAddressFact(id,'company','9','USER',['Street'])],invoiceeObjects:[{...selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town'),endUser:{identity:{id:'198112189876',qualifier:'SE2',agency:'260'},address:selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town').endUser.address}}]}}}
+  const p=validSwitchInput()
   if(mode==='ediel')Object.assign(p.meteringPoint,{ediel_metering_point_id:id,meter_point_id:null,ediel_reference:null})
+  if(mode==='ediel')p.transactionReference='R'.repeat(29)+'A+B:1?'
+
   const draft=await buildProdatZ03FromSwitch(p)
   const parsed=parseProdatMessage(draft.rawPayload!)
+  expect(draft.rawPayload).toContain("RFF+Z05:TES'")
+  expect(draft.rawPayload).not.toContain("RFF+Z05:ERR'")
+  if(mode==='ediel')expect(draft.rawPayload).toContain('RFF+LI:'+'R'.repeat(29)+"A?+B?:1??'")
   expect(parsed.lineItems.map(line=>[line.meteringPointId,line.lineSequenceNumber,line.registerIndex])).toEqual([[id,'1',null]])
   expect(draft).toMatchObject({direction:'outbound',messageCode:'Z03',environment:'test',status:'draft',testFlag:1,switchRequestId:'switch',customerId:'customer',siteId:'site',meteringPointId:'meter'})
   expect(io.getCustomerExportContext).toHaveBeenCalledWith({companyId:'company',customerId:'customer',siteId:'site',meteringPointId:'meter',actorUserId:'actor',environment:'test',requireCustomerMasterdata:true,asOf:'2026-09-30T23:00:00.000Z'})
@@ -162,10 +172,10 @@ describe('compatibility prerequisites before register rendering',()=>{
 it('F260 rejects a conflicting BRP area for the same point and legal recipient',async()=>{
  const brp=await io.prepareQualifiedBrpSource()
  io.prepareQualifiedBrpSource.mockResolvedValueOnce({...brp,gridArea:'ERR'})
- await expect(buildProdatZ03FromSwitch(input())).rejects.toThrow('prodat_new_agreement_brp_source_scope_mismatch')
+ await expect(buildProdatZ03FromSwitch(validSwitchInput())).rejects.toThrow('prodat_new_agreement_brp_source_scope_mismatch')
 })
 it('F260 rejects a conflicting selected point before requesting BRP',async()=>{
- const p=input()
+ const p=validSwitchInput()
  Object.assign(p.meteringPoint,{grid_area_code:'ERR'})
  await expect(buildProdatZ03FromSwitch(p)).rejects.toThrow('prodat_switch_grid_area_mismatch')
  expect(io.prepareQualifiedBrpSource).not.toHaveBeenCalled()

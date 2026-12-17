@@ -676,9 +676,9 @@ function buildProdatSwitchOutboundDraft(
       code,
       refs.externalReference ?? input.switchRequest.external_reference ?? input.switchRequest.id
     )
-    const transactionReference = input.wireReferences?.transactionReference ?? buildProdatCaseReference(
+    const transactionReference = input.wireReferences?.transactionReference ?? input.transactionReference ?? buildProdatCaseReference(
       code,
-      refs.transactionReference ?? input.transactionReference ?? input.switchRequest.id
+      refs.transactionReference ?? input.switchRequest.id
     )
 
     const testFlag = environment === 'production' ? 0 : 1
