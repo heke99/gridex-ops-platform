@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { alphabets, msg, object } from './fixtures/prodat-prior-flow'
+import { inferTgtTestCaseCodeForInboundTestData, scoreTgtTestDataForMessage } from '@/lib/ediel/testing/tgtAutoMatcher'
+import type { EdielTgtDynamicTestDataSummary } from '@/lib/ediel/testing/tgtTestDataStore'
 import type { EdielMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
 import {
   evaluateEdielTgtRun, getEdielTgtNextAction, getEdielTgtTestCaseByCode,
@@ -174,5 +177,42 @@ describe('TGT evidence is scoped to the test company before matching', () => {
     const linked = { explicitMessageIds: earlier.map(message => message.id) }
     expect(evaluateEdielTgtRun(testRun, earlier).passedSteps).toBe(0)
     expect(evaluateEdielTgtRun(testRun, earlier, linked).computedStatus).toBe('passed')
+  })
+})
+
+describe('Z14 evidence follows F223 on every LIN independently of the APERAK outcome', () => {
+  const cases = [
+    ['E5', 'S17', 'negative'], ['E6', 'Z96', 'negative'],
+    ['8.1.1', 'S17', 'positive'], ['8.1.2', 'Z96', 'positive'],
+    ['8.1.3', 'S18', 'positive'], ['8.1.3', 'S17', 'positive'], ['8.2.1', 'S17', 'negative'],
+  ] as const
+  it.each(cases)('accepts only the expected variant for %s / %s / %s', (code, reason, outcome) => {
+    const testRun = { ...run, role_code: 'esco', test_case_code: code } as EdielTestRunRow
+    const steps = getEdielTgtTestCaseByCode('PRODAT', 'esco', code)!.expectedSteps
+    const step = steps.find(s => s.code === 'Z14')!
+    expect(steps.find(s => s.direction === 'outbound' && s.family === 'APERAK')?.outcome).toBe(outcome)
+    for (const alphabet of alphabets) {
+      const raw_payload = msg('Z14', reason, 'TEST', undefined, alphabet).raw_payload
+      const messages = steps.map(s => row(s, s === step ? { raw_payload } : {}))
+      expect(evaluateEdielTgtRun(testRun, messages).computedStatus).toBe('passed')
+    }
+    const mixed = msg('Z14', reason, 'TEST', [...object('Z14', 'S17'), ...object('Z14', 'Z96', 'SECOND', '2')])
+    for (const raw_payload of [null, "FTX+Z14N'", mixed.raw_payload, msg('Z15').raw_payload,
+      msg('Z14', reason === 'Z96' ? 'S17' : 'Z96').raw_payload]) {
+      const evidence = row(step, { raw_payload })
+      const evaluated = evaluateEdielTgtRun(testRun, [evidence], { explicitMessageIds: [evidence.id] })
+      expect(evaluated.matches.find(m => m.step === step)).toMatchObject({ status: 'mismatch', issues: [expect.stringContaining('Z14')] })
+    }
+  })
+  it('distinguishes DGI rejections from approvals despite misleading free text or source markers', () => {
+    const infer = (message: EdielMessageRow, rawText: string, fallback?: string) =>
+      inferTgtTestCaseCodeForInboundTestData({ message, rawText, fallback })
+    const negative = msg('Z14', 'Z96')
+    expect(infer(negative, '23-DGI-PRODAT')).toBe('E6')
+    expect(infer(msg('Z14', 'S17'), '23-DGI-PRODAT Z14N')).toBe('E5')
+    expect(infer(negative, '23-DGI-PRODAT', 'E5')).not.toBe('E5')
+    expect(infer({ ...negative, raw_payload: null }, '23-DGI-PRODAT Z14N', 'E6')).toBe('AUTO')
+    const source = { testSuite: 'PRODAT', roleCode: 'esco', testCaseCode: 'E5', rawText: '8.1.2', parsedPayload: {} } as EdielTgtDynamicTestDataSummary
+    expect(scoreTgtTestDataForMessage(negative, source)).toBe(-1)
   })
 })

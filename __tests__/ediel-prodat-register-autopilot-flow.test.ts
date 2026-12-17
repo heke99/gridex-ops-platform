@@ -213,3 +213,20 @@ describe('linking imported register messages to tenant-owned test runs', () => {
     expect(io.attach).not.toHaveBeenCalled()
   })
 })
+
+describe('eligibility before automatic portal linkage', () => {
+  it.each([{company_id: tgtOtherCompany}, {environment: 'production'}, {environment_type: 'production'}])('skips an out-of-scope active run %j', async patch => {
+    evaluation.definition!.expectedSteps = [{ ...step, actor: 'portal', direction: 'inbound' }]
+    io.runs.mockResolvedValue([{ ...run, ...patch, id: 'excluded' }, run])
+    const result = await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage: incoming() })
+    expect(result?.testRunId).toBe(run.id)
+    expect(io.evaluate).toHaveBeenCalledTimes(1)
+    expect(io.evaluate).toHaveBeenCalledWith(run, expect.any(Array))
+  })
+  it.each([{resolved_company_id: tgtOtherCompany}, {tenant_resolution_status: 'tenant_ambiguous'}, {tenant_resolution_status: 'tenant_not_found'}])('does not persist unresolved evidence %j', async patch => {
+    evaluation.definition!.expectedSteps = [{ ...step, actor: 'portal', direction: 'inbound' }]
+    const edielMessage = { ...incoming(), ...patch } as EdielMessageRow
+    expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage })).toBeNull()
+    expect(io.attach).not.toHaveBeenCalled()
+  })
+})
