@@ -1,10 +1,11 @@
-// Shared native chain: genuine H start, received H Z04, authenticated national
+// Shared native chain: ordinary L start or explicit bilateral H proof, authenticated national
 // legal original, independent review, mandate and real Z08 H rescission original.
 // Test files keep their own hoisted mocks (provider, session) and pass them in.
 import {expect,vi,type Mock} from 'vitest'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {createClient,type SupabaseClient} from '@supabase/supabase-js'
 
+import {acceptOrdinaryStart} from './ediel-z05-independent-end-native-fixture'
 import {seedNormalSwitchNativeFixture,nativeSql as sql,literal} from './ediel-normal-switch-native-fixture'
 import {createBilateralProdatGroundNativeFixture} from './ediel-bilateral-prodat-profile-native-fixture'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround} from '@/lib/ediel/production/bilateralProdatProfileIntake'
@@ -65,9 +66,12 @@ async function authorized(customerType:'private'|'business'='private'){
  expect(review.status,JSON.stringify(review)).toBe('authorized');return {...f,profileVersionId:String(review.profileVersionId)}
 }
 const originate=(f:{actorUserId:string;switchId:string;routeId:string})=>prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,communicationRouteId:f.routeId,environment:'test'})
+function configureStartMail(){
+ for(const [name,value]of Object.entries({EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(name,value)
+}
 async function receivedHStart(customerType:'private'|'business'='private'){
  const f=await authorized(customerType),original=await originate(f)
- for(const [name,value]of Object.entries({EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(name,value)
+ configureStartMail()
  provider.mockReset();provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:'synthetic-H-start-original',response:'250 synthetic accepted'})
  const sent=await sendEdielMessageViaSmtp((await getEdielMessageById(original.id))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
  expect(sent.accepted).toEqual(['recipient@example.invalid']);expect(sent.rejected).toEqual([])
@@ -206,10 +210,33 @@ async function actualNationalSourceSession(actor:string){
  expect(signed.error).toBeNull();expect(signed.data.user?.id).toBe(actor);const current=await client.auth.getUser();expect(current.error).toBeNull();expect(current.data.user?.id).toBe(actor)
  return client
 }
-async function nationalRescissionArtifact(customerType:'private'|'business'='business'){
- const f=await receivedHStart(customerType)
+async function supplyStart(customerType:'private'|'business',start:'L'|'H'){
+ if(start==='H'){
+  const f=await receivedHStart(customerType)
+  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
+  return f
+ }
+ // No bilateral start permission is implied by a later national Z08H.
+ configureStartMail()
+ const f=await seedNormalSwitchNativeFixture({
+  initialSubtype:'L',requestedStartDate:'2026-10-15',customerType,customerName:deps.customerName,
+  provider(email){
+   provider.mockReset()
+   provider.mockResolvedValue({accepted:[email],rejected:[],messageId:'synthetic-L-start-original',response:'250 synthetic accepted'})
+  },
+ })
+ expect(provider).toHaveBeenCalledTimes(1)
+ const assertSent=()=>expect(sql(`SELECT to_jsonb(gridex_received_sources.sent_source_is_current_v1(m))
+  FROM public.ediel_messages m WHERE m.company_id=${literal(f.companyId)} AND m.id=${literal(f.originalZ03.id)}`)).toBe(true)
+ // The ordinary source owner already commits the period. Do not replay Z04.
+ const accepted=await acceptOrdinaryStart(f,assertSent)
+ expect(accepted.source.rule_profile_key).toBe('PRODAT:Z04:L:26.A:r3')
+ const reviewer=nationalNativeOperator(f.companyId,['communication.read','communication.write','contracts.read','metering.read','metering.write'])
+ return {...accepted,reviewer}
+}
+async function nationalRescissionArtifact(customerType:'private'|'business'='business',start:'L'|'H'='L'){
+ const f=await supplyStart(customerType,start)
  expect(f.customerIdentity.qualifier).toBe(customerType==='business'?'SE1':'SE2')
- await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
  const archiverSession=await actualNationalSourceSession(f.actorUserId),reviewerSession=await actualNationalSourceSession(f.reviewer);sourceSession.client=archiverSession
  const nationalEndPlan=nationalRescissionFixturePlan(sql<string>('SELECT to_jsonb(clock_timestamp())'))
  const periodId=sql<string>(`SELECT to_jsonb(id) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.sourceId)}`),rulePackId=sql<string>(`SELECT to_jsonb(pack.id) FROM public.ediel_rule_packs pack WHERE pack.family='PRODAT' AND pack.guide_version='26.A' AND pack.guide_revision='3' AND pack.status='active' AND(SELECT count(*) FROM public.ediel_message_profiles profile WHERE profile.rule_pack_id=pack.id AND profile.is_enabled AND(profile.profile_key='PRODAT:Z08:H:26.A:r3' OR profile.profile_key='PRODAT:Z05:L:26.A:r3'))=2`),selector={environment:'test' as const,supplyPeriodId:periodId,effectiveAt:nationalEndPlan.effectiveAt,rulePackId},scope=await readSupplyRescissionScope({companyId:f.companyId,actorUserId:f.actorUserId,...selector})
@@ -223,7 +250,7 @@ async function nationalRescissionArtifact(customerType:'private'|'business'='bus
 }
 function nationalNativeOperator(companyId:string,permissions:string[]){
  const actor=randomUUID(),email=`h-operator-${actor}@example.invalid`
- sql(`INSERT INTO auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES(${literal(actor)},'authenticated','authenticated',${literal(email)},now(),'{}','{}',now(),now(),false,false);INSERT INTO public.user_profiles(id,email,full_name,user_status) VALUES(${literal(actor)},${literal(email)},'Synthetic native H phase operator','active');INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,accepted_at,metadata,role,is_active,joined_at,role_key) VALUES(${literal(companyId)},${literal(actor)},'operations','active',now(),'{}','member',true,now(),'operations');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(actor)},${literal(companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN(${permissions.map(literal).join(',')});`)
+ sql(`INSERT INTO auth.users(instance_id,confirmation_token,recovery_token,email_change_token_new,email_change,id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES('00000000-0000-0000-0000-000000000000','','','','',${literal(actor)},'authenticated','authenticated',${literal(email)},now(),'{}','{}',now(),now(),false,false);INSERT INTO public.user_profiles(id,email,full_name,user_status) VALUES(${literal(actor)},${literal(email)},'Synthetic native H phase operator','active');INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,accepted_at,metadata,role,is_active,joined_at,role_key) VALUES(${literal(companyId)},${literal(actor)},'operations','active',now(),'{}','member',true,now(),'operations');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(actor)},${literal(companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN(${permissions.map(literal).join(',')});`)
  return actor
 }
 async function nationalRescissionOperation(separatePrincipals=false){
