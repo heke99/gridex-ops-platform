@@ -6,7 +6,7 @@ import {assertTgtReportingDraft} from './tgtReportingPermissionDraft'
 import { serializeTgtUnb } from './tgtEnvelope'
 import {resolveTgtDateEventBuildContext} from './tgtDateEventContext'
 import {assertTgtDateEventDraft} from './tgtDateEventSource'
-import { eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, matchesTgtVariant } from './tgtRegistry.part-4'
+import { belongsToTgtStep, eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, matchesTgtVariant } from './tgtRegistry.part-4'
 import { getEdielTgtTestDataForCase } from '@/lib/ediel/testing/tgtTestData'
 // lib/ediel/tgtAutopilot.ts
 
@@ -728,7 +728,7 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
         step.outcome !== params.edielMessage.ack_outcome
       )
         return false;
-      return matchesTgtVariant(params.edielMessage, step);
+      return belongsToTgtStep(params.edielMessage, run, step) && matchesTgtVariant(params.edielMessage, step);
     });
 
     if (!matchingStep) continue;

@@ -152,6 +152,23 @@ export function eligibleTgtMessage(message: EdielMessageRow, companyId: string |
     (message.tenant_resolution_status == null || message.tenant_resolution_status === "tenant_resolved");
 }
 
+// Only the run that produced a synthetic response can use it, even if an
+// explicit link or a second case has the same company and wire variant.
+export function belongsToTgtStep(
+  message: EdielMessageRow,
+  run: EdielTestRunRow,
+  step: EdielTgtExpectedStep,
+): boolean {
+  const payload = message.parsed_payload;
+  const simulated = message.mailbox === "tgt-mock-portal" ||
+    payload?.source === "batch_6e1_tgt_mock_portal_response" ||
+    payload?.mockOnly === true || message.validation_report?.mockOnly === true;
+  if (!simulated) return true;
+  return step.actor === "portal" && payload?.mockOnly === true &&
+    !!run.id && payload.testRunId === run.id &&
+    payload.testCaseCode === run.test_case_code && payload.stepNo === step.stepNo;
+}
+
 export function matchesExpectedStep(
   message: EdielMessageRow,
   step: EdielTgtExpectedStep,
@@ -246,7 +263,8 @@ export function evaluateEdielTgtRun(
   const matches = definition.expectedSteps.map((step) => {
     const exact = pickBestStepCandidate(
       candidates,
-      (message) => !usedIds.has(message.id) && matchesExpectedStep(message, step),
+      (message) => !usedIds.has(message.id) && belongsToTgtStep(message, testRun, step) &&
+        matchesExpectedStep(message, step),
     );
     if (exact) {
       usedIds.add(exact.id);
@@ -261,7 +279,7 @@ export function evaluateEdielTgtRun(
     const close = pickBestStepCandidate(
       candidates,
       (message) =>
-        !usedIds.has(message.id) &&
+        !usedIds.has(message.id) && belongsToTgtStep(message, testRun, step) &&
         message.direction === step.direction &&
         (normalizeCode(message.message_family) === step.family ||
           normalizeCode(String(message.message_code)) ===
