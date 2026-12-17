@@ -152,7 +152,7 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
 })
 // R44.3 E16, U 25.A-5 pp.20 n.8,53. SG2 is the recipient role. The DDK
 // and DDQ identities after IDE belong to the product, not to that role.
-function e31Receipt(app: string, role: string, qty?: string) {
+function e31Receipt(app: string, role: string, qty?: string, counts = false) {
   const tim = app.endsWith('-T')
   const raw = EdifactEnvelopeCodec.encode({
     sender: '91100', receiver: '21660', interchangeReference: 'E16TEST', applicationReference: app,
@@ -168,7 +168,9 @@ function e31Receipt(app: string, role: string, qty?: string) {
       tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
       tim ? 'STS+7++E44::260' : 'STS+7++E43::260', 'MEA+AAZ++KWH', 'CCI+++E02::260',
       tim ? 'CAV+E02::260' : 'CAV+E01::260', 'CCI+++E12::260', tim ? 'CAV+E18::260' : 'CAV+E17::260',
-      'SEQ++1', 'QTY+136:' + (qty ?? (tim ? '2' : '1204')),
+      ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::17'] : []),
+      'SEQ++1', 'QTY+136:' + (qty ?? (tim ? '2' : '-1204')),
+      ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::12'] : []),
     ] }],
   })
   return registerFixtureSource(receivedUtiltsOwnerFixture({
@@ -177,6 +179,18 @@ function e31Receipt(app: string, role: string, qty?: string) {
     sender_ediel_id: '91100', receiver_ediel_id: '21660', raw_payload: raw,
   }))
 }
+
+// FK-U-F-061-1-06, U pp.36,57,61. Sign monitoring is separate from application rejection.
+it.each(['-1204', '1204'])('E31 L917 keeps field 516 (%s) distinct from SG7 and SG12 point counts', qty => {
+  const message = e31Receipt('23-DDQ-E31-S', 'DDQ', qty, true)
+  const result = runUtiltsRuntimeForMessage(message)
+  expect(result.transactionDispositions).toMatchObject([
+    { transactionId: 'OWN', disposition: 'accepted', responseType: 'positive_aperak', issueCodes: [] },
+  ])
+  expect(result.ackPlan).toMatchObject({
+    aperakOutcome: 'positive', aperakApplicationErrors: [], shouldSendUtiltsErr: false, utiltsErrCodes: [],
+  })
+})
 
 it('E16 routes a proven unknown physical process to a separate field 311 review without an owned APERAK', async () => {
   const message = e31Receipt('23-DDQ-E31-Z', 'DDQ')

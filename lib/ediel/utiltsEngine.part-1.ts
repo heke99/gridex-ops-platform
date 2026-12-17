@@ -824,39 +824,6 @@ function groupHasMeterReadingQuantity(group: UtiltsTransactionGroup): boolean {
 }
 
 
-function groupCciCharacteristicValues(group: UtiltsTransactionGroup, cciCode: string): string[] {
-  const normalizedCode = cciCode.toUpperCase()
-  const values: string[] = []
-
-  for (let index = 0; index < group.segments.length; index += 1) {
-    const segment = group.segments[index]
-    const upper = String(segment ?? '').toUpperCase()
-    if (!upper.startsWith('CCI+')) continue
-    if (!upper.includes(`+${normalizedCode}`) && !upper.includes(`:${normalizedCode}`)) continue
-
-    const next = group.segments[index + 1]
-    if (!next || !String(next).toUpperCase().startsWith('CAV+')) {
-      values.push('')
-      continue
-    }
-
-    const rawValue = String(next).replace(/^CAV\+/i, '').trim()
-    values.push(rawValue)
-  }
-
-  return values
-}
-
-function groupHasMultipleSettlementShareDimensions(group: UtiltsTransactionGroup): boolean {
-  // UTILTS E31 SCH is processable as one final profile-share dimension per
-  // transaction. Multiple Z01 characteristic blocks in the same transaction mean
-  // the share cannot be safely matched to one settlement basis / business object.
-  // That is a functional/processability fault and must go to UTILTS_ERR, while a
-  // single negative QTY+136 remains a guide/application APERAK error.
-  return groupCciCharacteristicValues(group, 'Z01').length > 1
-}
-
-
 const E66_METER_READING_QUALIFIERS = new Set(['101', '203', '204'])
 const E66_ENERGY_QUANTITY_QUALIFIERS = new Set(['136'])
 
@@ -1232,6 +1199,8 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
     }
   }
 
+  // U pp.36,57,61. The sign of E31 field 516 is product-specific (E98 log rule).
+  // SG7/507a and SG12/507b can coexist and do not imply a failed settlement.
   if (code === 'S03' || code === 'E31') {
     for (const [index, group] of splitTransactionGroups(utiltsRuntimeSegments(facts)).entries()) {
       const transactionReference = synthesizedTransactionIssueReference(group, facts.transactionId, index)
@@ -1255,47 +1224,6 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
           referenceNumber: transactionReference,
           lineItemReference: transactionReference,
         }))
-      }
-
-      if (code === 'E31') {
-        const negativeFinalShareQuantity = groupQuantities.find(
-          (quantity) => String(quantity.qualifier ?? '').toUpperCase() === '136' && quantity.value !== null && quantity.value < 0,
-        )
-
-        if (negativeFinalShareQuantity) {
-          issues.push(buildIssue({
-            severity: 'error',
-            kind: 'application',
-            code: 'UTILTS_E31_NEGATIVE_FINAL_PROFILE_SHARE',
-            title: 'Negativt slutligt andelstal',
-            description: `UTILTS-E31 SCH innehåller negativt slutligt andelstal (${negativeFinalShareQuantity.value}).`,
-            segment: negativeFinalShareQuantity.raw,
-            aperakErcCode: '41',
-            aperakFieldCode: '511a',
-            aperakText: `INCORRECT DATA ${negativeFinalShareQuantity.value}`,
-            referenceQualifier: 'ACW',
-            referenceNumber: transactionReference,
-            lineItemReference: transactionReference,
-          }))
-
-          if (mayCheckFunction(transactionReference) && groupHasMultipleSettlementShareDimensions(group)) {
-            issues.push(buildIssue({
-              severity: 'error',
-              kind: 'functional',
-              code: 'UTILTS_E31_MULTIPLE_SETTLEMENT_SHARE_DIMENSIONS',
-              title: 'E31 kan inte processas mot en entydig andelstalsdimension',
-              description: 'UTILTS-E31 SCH innehåller negativt slutligt andelstal i en transaktion med flera Z01-andelstalsdimensioner. Meddelandet är syntaktiskt/anvisningsmässigt läsbart men kan inte behandlas som ett entydigt slutligt andelstal.',
-              segment: negativeFinalShareQuantity.raw,
-              // E31-SCH with multiple Z01 settlement-share dimensions cannot be
-              // matched to one final share. The portal expects this functional
-              // rejection as reason E50, not the generic unknown-grid-area E49.
-              utiltsErrCode: 'E50',
-              referenceQualifier: 'TN',
-              referenceNumber: transactionReference,
-              lineItemReference: transactionReference,
-            }))
-          }
-        }
       }
     }
   }
