@@ -2,6 +2,7 @@
 // SQL-funktionerna i 20261212510000_customer_legal_records.sql, som prövar att
 // kunden hör till bolaget, tillåter bara minsta data per slag och skriver
 // revisionslogg. Rättslig grund: rättslig förpliktelse (GDPR art. 6.1 c).
+import { strictIsoDate } from '@/lib/time/stockholm'
 import { supabaseService } from '@/lib/supabase/service'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
@@ -23,6 +24,13 @@ export const CUSTOMER_LEGAL_BASIS: Readonly<Record<CustomerLegalKind, string>> =
   estate_case: 'Elmarknadshandboken 26B s. 26, 112-115',
 })
 
+// A01, Fristprövning 72 and Datumprov 23–24. The contract may expire after the law changes.
+export function contractEndNoticeBasis(occurredOn: string) {
+  return strictIsoDate(occurredOn, 'occurredOn') < '2027-01-01'
+    ? 'ellagen (1997:857) 9 kap. 15 §'
+    : CUSTOMER_LEGAL_BASIS.contract_end_notice
+}
+
 export async function recordCustomerLegalEvent(input: {
   companyId: string
   kind: CustomerLegalKind
@@ -40,7 +48,7 @@ export async function recordCustomerLegalEvent(input: {
     p_kind: input.kind,
     p_record: {
       customerId: input.customerId, contractId: input.contractId ?? null, meteringPointId: input.meteringPointId ?? null,
-      occurredOn: input.occurredOn, dueBy: input.dueBy ?? null, details: input.details, legalBasis: CUSTOMER_LEGAL_BASIS[input.kind],
+      occurredOn: input.occurredOn, dueBy: input.dueBy ?? null, details: input.details, legalBasis: input.kind === 'contract_end_notice' ? contractEndNoticeBasis(input.occurredOn) : CUSTOMER_LEGAL_BASIS[input.kind],
     },
     p_actor_user_id: input.actorUserId,
   })
