@@ -142,7 +142,7 @@ export const getCustomerPortalContext = cache(async function getCustomerPortalCo
     data: { user },
   } = await supabase.auth.getUser()
 
-  if (!user) redirect('/login')
+  if (!user) redirect('/login?next=%2Fportal')
 
   const { data: accountRows, error: accountError } = await supabaseService
     .from('customer_portal_accounts')
@@ -252,7 +252,8 @@ export async function getPortalInvoiceDetail(
   invoiceFileAvailability: InvoiceFileAvailability | null
   providerStatus: string | null
 }> {
-  if (context.customerIds.length === 0 || !context.companyId) {
+  // A malformed link is a missing invoice, not a failed read.
+  if (context.customerIds.length === 0 || !context.companyId || !isUuid(invoiceId)) {
     return { invoice: null, lines: [], documents: [], invoiceFileAvailability: null, providerStatus: null }
   }
 

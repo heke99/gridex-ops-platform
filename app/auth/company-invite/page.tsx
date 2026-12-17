@@ -2,6 +2,18 @@ import Link from 'next/link'
 import { getCompanyInvitationByToken } from '@/lib/auth/companyInvitationFlow'
 import { sanitizeCompanyInviteErrorFlash } from '@/lib/auth/loginError'
 import { acceptCompanyInvitationAction } from './actions'
+import { getCompanyMembershipRoleLabel } from '@/lib/tenant/companyUserRoles'
+
+const INVITATION_STATUS_LABELS: Record<string, string> = {
+  pending: 'Väntar på svar',
+  accepted: 'Accepterad',
+  revoked: 'Återkallad',
+  expired: 'Utgången',
+}
+
+function invitationStatusLabel(status: string | null | undefined): string {
+  return INVITATION_STATUS_LABELS[status ?? 'pending'] ?? 'Okänd'
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -64,8 +76,8 @@ export default async function CompanyInvitePage({ searchParams }: CompanyInviteP
           <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
             <p><strong>Bolag:</strong> {companyName(invitation)}</p>
             <p><strong>E-post:</strong> {invitation.email}</p>
-            <p><strong>Roll:</strong> {invitation.membership_role ?? 'member'}</p>
-            <p><strong>Status:</strong> {invitation.status ?? 'pending'}</p>
+            <p><strong>Roll:</strong> {getCompanyMembershipRoleLabel(invitation.membership_role ?? 'member')}</p>
+            <p><strong>Status:</strong> {invitationStatusLabel(invitation.status)}</p>
             <p><strong>Gäller till:</strong> {formatExpiry(invitation.expires_at)}</p>
           </div>
         ) : null}
@@ -79,7 +91,7 @@ export default async function CompanyInvitePage({ searchParams }: CompanyInviteP
           </form>
         ) : invitation ? (
           <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-800">
-            Inbjudan är inte längre pending. Den kan vara accepterad, återkallad eller utgången.
+            Inbjudan kan inte längre accepteras. Den kan vara accepterad, återkallad eller utgången.
           </div>
         ) : null}
 

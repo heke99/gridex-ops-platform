@@ -15,7 +15,6 @@ import { formatDate } from "@/lib/customer-portal/format";
 import type { CustomerPortalCompletionRow } from "@/lib/customer-portal/types";
 import { strictIsoDate } from "@/lib/time/stockholm";
 import { submitPortalCompletionAction } from "./actions";
-import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +25,18 @@ function requestedMoveOutDate(completion: CustomerPortalCompletionRow): string |
   } catch {
     return null;
   }
+}
+
+const COMPLETION_STATUS_LABELS: Record<string, string> = {
+  submitted: "Inskickad",
+  in_review: "Granskas",
+  accepted: "Godkänd",
+  rejected: "Avvisad",
+  cancelled: "Avbruten",
+};
+
+function completionStatusLabel(status: string | null | undefined): string {
+  return (status && COMPLETION_STATUS_LABELS[status]) || "Mottagen";
 }
 
 export default async function PortalCompletionPage({
@@ -74,7 +85,7 @@ export default async function PortalCompletionPage({
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
           Skicka in saknade uppgifter kring anläggning, mätpunkt,
           kontaktuppgifter eller pågående ärende. Kundservice granskar
-          uppgifterna innan masterdata uppdateras.
+          uppgifterna innan dina uppgifter uppdateras.
         </p>
       </section>
 
@@ -213,11 +224,7 @@ export default async function PortalCompletionPage({
                       Svara på uppgiftsbegäran
                     </Link>
                   </div>
-                ) : request.notes ? (
-                    <p className="mt-2 text-sm text-slate-600">
-                      {request.notes}
-                    </p>
-                  ) : null}
+                ) : null}
                 </div>
               ))}
               {requestPage.requests.length === 0 ? (
@@ -258,7 +265,7 @@ export default async function PortalCompletionPage({
                       </p>
                     ) : null}
                     <div className="mt-1 text-xs text-slate-500">
-                      Status {formatStatusLabel(completion.status)} ·{" "}
+                      Status {completionStatusLabel(completion.status)} ·{" "}
                       {formatDate(completion.created_at)}
                     </div>
                   </div>

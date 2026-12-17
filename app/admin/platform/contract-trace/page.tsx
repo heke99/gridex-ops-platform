@@ -49,7 +49,7 @@ export default async function ContractTracePage({
 
   return (
     <div className="min-h-screen">
-      <AdminHeader
+      <AdminHeader workspaceMode="platform"
         title="Spåra avtalskedja"
         subtitle="Läsande supportdiagnostik. Körs endast för ett uttryckligen valt bolag och ett sökvärde."
         userEmail={admin.email}

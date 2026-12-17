@@ -41,7 +41,7 @@ vi.mock('@/lib/supabase/service', () => ({
   supabaseService: { from: fixture.unexpectedRead },
 }))
 vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: fixture.pageAccess }))
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => true }))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => true, canPresentAdminAction: async () => true }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/ui/AdminActionsMenu', () => ({ default: () => null }))
 vi.mock('@/app/admin/billing/ConsolidatedInvoiceReview', () => ({ default: () => null }))

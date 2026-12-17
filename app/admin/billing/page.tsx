@@ -1,6 +1,6 @@
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { randomUUID } from 'node:crypto'
-import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { canPresentAdminAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import Link from 'next/link'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
@@ -195,6 +195,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const companyId = scope.companyId
   const canDownloadFiles = hasInvoiceFileDownloadPermission(admin.permissions)
   const canExport = await canPresentOperationalAction(['billing_underlay.export'], companyId)
+  // The group-invoice actions also require an admin membership in this company.
+  const canApproveGroupInvoices = canExport && companyId !== null && companyId !== undefined &&
+    await canPresentAdminAction(['billing_underlay.export'], { companyId })
   const financeReviewPermission = 'billing_adjustment.full_credit_decide'
   const canOpenFinanceReview = admin.permissions.includes(financeReviewPermission) &&
     await canPresentOperationalAction([financeReviewPermission], companyId)
@@ -649,9 +652,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
 
         {companyId ? <ConsolidatedInvoiceReview
           companyId={companyId} billingMonth={selectedMonth} customerId={customerFilter}
-          afterInvoiceId={params.group_after} canApprove={canExport}
+          afterInvoiceId={params.group_after} canApprove={canApproveGroupInvoices}
           paymentPeriod={readPaymentPeriodNotice(params)}
-          canPrepareCorrection={canExport && canDownloadFiles && user?.id === admin.userId}
+          canPrepareCorrection={canApproveGroupInvoices && canDownloadFiles && user?.id === admin.userId}
         /> : null}
 
         <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
