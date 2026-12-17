@@ -33,6 +33,9 @@ export async function prepareUtiltsConsumptionContracts(input: {
   const { message, runtime, policy } = input
   const companyId = stringOrNull(message.company_id)
   if (!companyId) consumptionConflict('company_missing')
+  // Only a correlated E73 supplies a sent period. Period-only projections
+  // can be examined without one, but must never become RPC write authority.
+  const canBindE66 = !input.dataRequest || !!input.sentRequestPeriod
   const original = message.raw_payload ?? ''
   const { id: sourceId, environment } = message
   const wire = tokenizeEdifact(original)
@@ -129,7 +132,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const point = match?.meteringPointId ?? await matchMeteringPointIdByIdentifier({
         companyId, identifiers: [identity.point], requireUnique: e66,
       })
-      const owner = point ? match?.meteringPointId && match.customerId ? match :
+      const owner = point ? match?.customerId && (!e66 || match.meteringPointId) ? match :
         await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point }) : null
       // Message-wide defaults can describe a different IDE.
       const fallback = e66 ? null : input.fallback
@@ -137,10 +140,11 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const site = owner?.siteId ?? fallback?.siteId ?? null
       const gridOwner = owner?.gridOwnerId ?? fallback?.gridOwnerId ?? null
       const request = input.dataRequest
-      if (e66 && request && (!point || !customer || request.metering_point_id !== point ||
+      if (e66 && request && request.grid_owner_id != null && request.grid_owner_id !== gridOwner)
+        throw new Error('utilts_partial_request_scope_conflict')
+      if (e66 && request && canBindE66 && (!point || !customer || request.metering_point_id !== point ||
           request.customer_id !== customer || (request.company_id != null && request.company_id !== companyId) ||
           (request.site_id != null && request.site_id !== site) ||
-          (request.grid_owner_id != null && request.grid_owner_id !== gridOwner) ||
           input.fallback.customerId !== customer || input.fallback.meteringPointId !== point ||
           (input.fallback.siteId != null && input.fallback.siteId !== site) ||
           (input.fallback.gridOwnerId != null && input.fallback.gridOwnerId !== gridOwner))) {
@@ -210,7 +214,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
       observations, metering, billing, billingContributionOrdinals: billingAllowed ? observations.map(o => o.ordinal) : [], sourceType: 'ediel_utilts',
     }))
   }
-  if (policy.code === 'E66') {
+  if (policy.code === 'E66' && canBindE66) {
     const identity = e66MessageIdentity(wire)
     for (const contract of result) {
       if (contract.version === 2 && contract.observations.length) bindPreparedE66Guide(contract, sourceId, identity, policy, original)

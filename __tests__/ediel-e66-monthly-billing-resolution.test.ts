@@ -624,7 +624,7 @@ describe('E66 tenant and point attribution during consumption preparation', () =
   })
 })
 
-it.each(['valid', 'point', 'customer', 'site', 'company', 'fallback'] as const)('checks the %s E66 billing link against the matched IDE', async mode => {
+it.each(['valid', 'point', 'customer', 'site', 'company', 'fallback', 'no sent period', 'grid owner'] as const)('checks the %s E66 billing link against the matched IDE', async mode => {
   const message = observationHandoffMessage('2026-10-21')
   const runtime = runUtiltsRuntimeForMessage(message)
   const owner = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'grid' }
@@ -632,13 +632,24 @@ it.each(['valid', 'point', 'customer', 'site', 'company', 'fallback'] as const)(
   const dataRequest = {
     id: 'request', request_scope: 'billing_underlay', company_id: mode === 'company' ? 'other' : message.company_id,
     customer_id: mode === 'customer' ? 'other' : owner.customerId, metering_point_id: mode === 'point' ? 'other' : owner.meteringPointId,
-    site_id: mode === 'site' ? 'other' : owner.siteId, grid_owner_id: owner.gridOwnerId,
+    site_id: mode === 'site' ? 'other' : owner.siteId, grid_owner_id: mode === 'grid owner' ? 'other' : owner.gridOwnerId,
   } as import('@/lib/cis/types').GridOwnerDataRequestRow
   const prepared = prepareUtiltsConsumptionContracts({
     message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches, dataRequest,
     fallback: mode === 'fallback' ? { ...owner, customerId: 'other' } : owner, allowConsumption: true,
-    sentRequestPeriod: { from: '2026-06-30T22:00:00.000Z', until: '2026-07-31T22:00:00.000Z' },
+    sentRequestPeriod: mode === 'no sent period' ? null : { from: '2026-06-30T22:00:00.000Z', until: '2026-07-31T22:00:00.000Z' },
   })
-  if (mode === 'valid') expect((await prepared)[0].billing).toMatchObject({ capability: 'write', customerId: owner.customerId })
-  else await expect(prepared).rejects.toThrow('identity_unsupported')
+  if (mode === 'valid' || mode === 'no sent period') {
+    const contracts = await prepared
+    const rawPayload = message.raw_payload!
+    const transactions = buildUtiltsTransactionPersistencePayload({
+      messageCode: 'E66', transactions: runtime.facts.transactions, dispositions: runtime.transactionDispositions, matches, rawPayload,
+    })
+    const write = () => prepareUtiltsPersistenceRpcArguments({
+      actorUserId: '11111111-1111-4111-8111-111111111111', companyId: message.company_id!,
+      sourceMessageId: message.id, environment: message.environment, messageCode: 'E66', rawPayload, transactions, contracts,
+    })
+    if (mode === 'no sent period') expect(write).toThrow('prepared_contract_scope')
+    else expect(write().p_transactions[0].consumptionContract.billing).toMatchObject({ capability: 'write', customerId: owner.customerId })
+  } else await expect(prepared).rejects.toThrow(mode === 'grid owner' ? 'utilts_partial_request_scope_conflict' : 'identity_unsupported')
 })
