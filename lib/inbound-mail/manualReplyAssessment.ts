@@ -113,9 +113,14 @@ export function assessManualReply(text: string, subject?: string | null): Manual
   const explicitAcceptance = /fullmakt\w*[^\n.!?]*(?:är godkänd|är accepterad)|(?:vi )?godkänner (?:er |din )?fullmakt/i.test(body)
   // IN.05. Only an explicit authored statement triggers this review. A
   // counterparty report cannot itself revoke a mandate or establish a Z15.
-  const statement = body
-    .replace(/^hej[,!]?[ \t]*\n+/iu, '')
-    .replace(/\n+(?:mvh[.!]?|kontakta oss[.!])$/iu, '')
+  let statement = body.replace(/^hej[,!]?[ \t]*\n+/iu, '')
+  // Inspect the final line once, then remove only its adjacent line breaks.
+  const separator = statement.lastIndexOf('\n')
+  if (separator >= 0 && /^(?:mvh[.!]?|kontakta oss[.!])$/iu.test(statement.slice(separator + 1))) {
+    let end = separator
+    while (end > 0 && statement[end - 1] === '\n') end--
+    statement = statement.slice(0, end)
+  }
   const declaration = /^fullmakten (?:är |har blivit )?(återkallad|ofullständig)[.!]?$/iu.exec(statement)
   const authored = [!explicitAcceptance && !declaration ? subject : null, body].filter(Boolean).join('\n')
   if (!/fullmakt/i.test(authored)) return null

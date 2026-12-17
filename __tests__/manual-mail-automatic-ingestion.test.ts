@@ -430,6 +430,15 @@ it.each([
   expect(assessManualReply(body, subject)).toMatchObject({ outcome, evidence: [{ code, excerpt: body }] })
 })
 
+it('ignores only a final closing line and preserves later corrections', () => {
+  const declaration = 'Fullmakten är återkallad.'
+  const body = declaration + '\r\n\r\nKontakta oss!'
+  expect(assessManualReply(body)?.evidence).toEqual([{ code: 'poa_rejected', excerpt: declaration }])
+  expect(assessManualReply(body + '\nRättelse, fullmakten är godkänd.')).toBeNull()
+  expect(assessManualReply(declaration + '\n\nKontakta oss?')).toBeNull()
+  expect(assessManualReply(declaration + '\nMvh\nMvh')).toBeNull()
+})
+
 it('keeps only the declaration as evidence', () => {
   expect(assessManualReply('Hej,\nFullmakten är ofullständig.\nMvh')?.evidence).toEqual([
     { code: 'poa_completion_required', excerpt: 'Fullmakten är ofullständig.' },
