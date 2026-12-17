@@ -265,7 +265,7 @@ const tx = 'GRIDEX2607E66001'
 const point = '735999260731000007'
 
 describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', () => {
-  async function prepare(format: string, end: string) {
+  async function prepare(format: string, end: string, replacement?: string) {
     const message = observationHandoffMessage(end.startsWith('2028') ? '2028-08-20' : '2027-10-20')
     const rawPayload = message.raw_payload!.replaceAll('202608010000', end).replace('1:802', '1:' + format)
     message.raw_payload = rawPayload
@@ -274,6 +274,7 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     const fallback = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'owner' }
     const matches = [{ ...fallback, transactionReference: tx, externalMeteringPointId: point,
       externalGridAreaId: 'TES', matchStatus: 'matched' as const }]
+    if (replacement) message.raw_payload = rawPayload.replace('136:500', replacement)
     const contracts = await prepareUtiltsConsumptionContracts({
       message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches, dataRequest: null,
       fallback, allowConsumption: true,
@@ -307,6 +308,18 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     const input = await prepare('802', '202608010000')
     input.contracts[0].observations[0][field] = '2026-07-17T22:00:00.000Z'
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('observation_interval_unresolved')
+  })
+
+  it('rechecks the original before preparing a calendar volume from accepted facts', async () => {
+    await expect(prepare('802', '202608010000', '136:500.0')).rejects.toThrow('physical_quantity_precision')
+  })
+
+  it.each(['136:500', '220:10000'])('checks literal precision again before RPC for %s', async value => {
+    const input = await prepare('802', '202608010000')
+    input.rawPayload = input.rawPayload.replace(value, value + '.0')
+    const quantity = input.transactions[0].quantities.find(q => q.raw.includes(value))!
+    quantity.raw = quantity.raw.replace(value, value + '.0')
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('physical_quantity_precision')
   })
 
   it('rejects a changed message identity on the original prepared contract', async () => {

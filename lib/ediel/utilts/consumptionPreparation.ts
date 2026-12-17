@@ -1,3 +1,5 @@
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
+import { e66PrecisionHolds } from './quantityPrecision'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { canonicalUtiltsTransactions, utiltsPhysicalQuantityQuality } from './canonicalObservationScope'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
@@ -73,6 +75,8 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const quantities = Array.isArray(tx.quantities) ? tx.quantities.filter(quantity => (quantity as Record<string,unknown>).qualifier === '136') : []
       const physical = physicalFor(tx, index)
       if (!physical) consumptionConflict('physical_quantity_membership')
+      if (policy.code === 'E66' && policy.guide.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
+          e66PrecisionHolds(physical, wire.una).size) consumptionConflict('physical_quantity_precision')
       const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
       // U 25-A-5 pp.47–48, 82, 131. One calendar volume spans this IDE's
       // declared interval, even for a shortened month or an irregular year.

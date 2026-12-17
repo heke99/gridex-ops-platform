@@ -1,7 +1,7 @@
 import {segmentElementCount,segmentComposite,tokenizeEdifact,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {UtiltsValidationIssue} from '@/lib/ediel/utiltsEngine.part-1'
-import {canonicalUtiltsTransactions, isUtiltsE5SE5A} from './canonicalObservationScope'
+import {type CanonicalUtiltsTransaction, canonicalUtiltsTransactions, isUtiltsE5SE5A, inUtiltsHeaderSlot, utiltsHeaderDtm} from './canonicalObservationScope'
 import {utiltsE30StandardEnergyUnit,utiltsPhysicalQuantityUnit} from './quantityUnitScope'
 import {utiltsMonetaryCodeGuideViolations} from './monetaryCodeGuide'
 import { isStaticUtiltsApplicationReferenceAllowed } from '@/lib/ediel/rulebook/utiltsApplicationReference'
@@ -44,6 +44,38 @@ function decimals(value:string,una:EdifactServiceStringAdvice):number|null {
   const mark=una.decimalMark
   if(!['.',','].includes(mark) || !new RegExp(`^-?[0-9]+(?:\\${mark}[0-9]+)?$`).test(value)) return null
   return value.includes(mark) ? value.length-value.indexOf(mark)-1 : 0
+}
+
+// U §3.6.4 and D3. Inspect the literal scale before normalization.
+// Follow the existing functional check for 1:805. Individual 60:806
+// energy, meter-specific high resolution and peak power have no such cap.
+// Local hold only. The runtime owns guide eligibility and any response.
+export function e66PrecisionHolds(tx: CanonicalUtiltsTransaction, una: EdifactServiceStringAdvice) {
+  const held = new Map<number, 'excess_scale' | 'meter_review'>()
+  const resolution = utiltsHeaderDtm(tx, '354', una)
+  const monthly = resolution?.value === '1' && resolution.format === '802'
+  const annual = resolution?.value === '1' && resolution.format === '801'
+  const short = (resolution?.value === '15' && resolution.format === '806')
+    || (resolution?.value === '1' && resolution.format === '805')
+  if (!monthly && !annual && !short) return held
+  const units = tx.segments.filter(segment => segment.tag === 'MEA')
+  const kwh = units.length === 1 && inUtiltsHeaderSlot(tx, units[0]) &&
+    segmentComposite(units[0], 1, una)[0] === 'AAZ' && segmentComposite(units[0], 3, una)[0] === 'KWH'
+  for (const obs of tx.observations) {
+    for (const qty of obs.quantities) {
+      if (!qty.value || qty.value === 'NULL') continue
+      const energy = qty.qualifier === '136' && kwh && utiltsPhysicalQuantityUnit(tx, obs, qty, una) === 'KWH'
+      const reading = qty.qualifier === '220' && (monthly || annual)
+      if (!energy && !reading) continue
+      const count = decimals(qty.value, una)
+      if (count === null || count <= (short ? 3 : 0)) continue
+      // U pp.36,132 explicitly cover annual energy. An annual period
+      // alone does not establish a monthly meter. Hold for review so
+      // replay cannot bypass the existing E51 decision for this case.
+      held.set(qty.segmentIndex, reading && annual ? 'meter_review' : 'excess_scale')
+    }
+  }
+  return held
 }
 
 /** U p36 and SG8/MOA p92, SG10/PRI p93. These are own supplied fields,

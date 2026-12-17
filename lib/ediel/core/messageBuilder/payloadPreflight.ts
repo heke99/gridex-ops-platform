@@ -1,3 +1,4 @@
+import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import {isRequestedChangeBasisQualified,requestedChangeRegisterFacts,requestedChangeWireDeathSelection,type RequestedChangeBasis} from '@/lib/ediel/production/requestedChangeSource'
 import type {SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
@@ -134,9 +135,21 @@ function outgoingE66Issues(
         title: 'Kontrollera mätarnummer och register i E66',
         description: 'Ange register vid varje ställningsobservation och ett verifierbart mätarnummer endast vid den första för varje register.',
       }))
+      const heldPrecision = e66PrecisionHolds(tx, una)
       for (const observation of tx.observations) {
         for (const segment of observation.segments) {
           if (segment.tag !== 'QTY') continue
+          const precision = heldPrecision.get(segment.index)
+          if (precision === 'meter_review') issues.push(issue({
+            severity: 'error', code: 'UTILTS_OUTBOUND_E66_READING_PRECISION_REVIEW', segment,
+            title: 'Kontrollera mätartyp före sändning',
+            description: 'En ställning med decimaler vid årsupplösning behöver granskas mot mätarens upplösning och tillämpligt avtal.',
+          }))
+          if (precision === 'excess_scale') issues.push(issue({
+            severity: 'error', code: 'UTILTS_QUANTITY_PRECISION_INVALID', segment,
+            title: 'Kontrollera decimaler i E66',
+            description: 'Kvartsenergi i kWh får ha högst tre decimaler. Ange hela kWh vid månads- och årsupplösning och hela mätarställningar vid månadsupplösning. Kontrollera eventuella avtalade undantag.',
+          }))
           if (!segmentComposite(segment, 1, una)[2]) continue
           issues.push(issue({
             severity: 'error', code: 'UTILTS_QUANTITY_UNIT_NOT_USED', segment,

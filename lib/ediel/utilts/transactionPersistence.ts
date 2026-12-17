@@ -1,3 +1,4 @@
+import { e66PrecisionHolds } from './quantityPrecision'
 import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { canonicalUtiltsDecimal, utiltsEnergyQuantityKwh } from './exactDecimal'
 import { utiltsE30StandardEnergyUnit, utiltsPhysicalQuantityUnit } from './quantityUnitScope'
@@ -374,6 +375,7 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
       if (!scope || scope.transactionId !== contract.transactionId || lines.length !== 1 ||
         !inUtiltsHeaderSlot(scope, lines[0]) || product[0] !== '8716867000030' || product[3] !== '9')
         consumptionConflict('non_active_energy_consumption')
+      if (e66PrecisionHolds(scope, wire.una).size) consumptionConflict('physical_quantity_precision')
       const sources = scope.observations.flatMap(obs => obs.quantities.map(q => ({ obs, q })))
       for (const volume of contract.observations) {
         const source = sources[volume.sourceOrdinal]
