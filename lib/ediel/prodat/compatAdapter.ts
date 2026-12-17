@@ -1,4 +1,4 @@
-import { switchGridArea } from './legalReceiver'
+import { switchGridArea, switchLegalReceiver } from './legalReceiver'
 import {switchPointIdentifier} from './bilateralSwitchScope'
 import {qualifyBilateralProdatSwitchPreparation,bilateralProdatSwitchPreparationQualified,type QualifiedBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
 import {rememberCustomerMasterdataDraft} from '@/lib/ediel/prodat/customerMasterdataDraft'
@@ -545,7 +545,12 @@ function renderProdatSegments(params: {
       senderEdielId: params.senderEdielId,
       receiverEdielId: params.receiverEdielId,
       legalSenderId: params.legalSenderId,
-      legalReceiverId: params.requestedMethodSource?.legalReceiverId,
+      legalReceiverId: switchLegalReceiver({
+        companyId, code: params.code, environment: params.environment, signed: params.requestedMethodSource?.legalReceiverId,
+        transport: params.receiverEdielId, owner: params.gridOwner, switchOwner: params.switchRequest.grid_owner_id,
+        siteOwner: params.site.grid_owner_id, pointOwner: params.meteringPoint.grid_owner_id,
+        storedSiteOwner: sourceContext.site?.grid_owner_id, storedPointOwner: sourceContext.meteringPoint?.grid_owner_id,
+      }),
       customerName,
       customerId: portalPartyText(portalData, 'customerId'),
       customerIdCodeListQualifier: portalPartyText(portalData, 'customerIdCodeListQualifier'),

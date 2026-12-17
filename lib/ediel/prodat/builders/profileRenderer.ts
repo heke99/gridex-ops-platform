@@ -1,6 +1,6 @@
 import { orderSg14Pairs } from './sg14Order'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
-import { validProdatGridArea } from '../legalReceiver'
+import { prodatLegalReceiver, validProdatGridArea } from '../legalReceiver'
 import {isGasApplicabilityField} from '@/lib/ediel/prodat/prodatGasApplicability'
 import {evaluateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
 import {projectDeathStatus,isDeathStatusField} from '@/lib/ediel/prodat/prodatDeathStatus'
@@ -240,7 +240,7 @@ export function buildProfiledProdatSegments(input: {
     bgmSegment,
     ...dates.header,
     prodatPartySegment('FR', requireProdatLegalSender(context), context.legalSenderCountry ?? 'SE'),
-    prodatPartySegment('DO', context.legalReceiverId ?? context.receiverEdielId, context.legalReceiverCountry ?? 'SE'),
+    prodatPartySegment('DO', prodatLegalReceiver(context.code, context.legalReceiverId, (input.mode === 'test' || input.mode === undefined) ? context.receiverEdielId : undefined), context.legalReceiverCountry ?? 'SE'),
   ]
 
   if (hasObjectIdentifier) {

@@ -22,10 +22,14 @@ type Selection = {
   companyId: string
   code: string
   environment: string
+  transport?: string
+  signed?: string | null
   owner?: Owner | null
   switchOwner?: string | null
   siteOwner?: string | null
   pointOwner?: string | null
+  storedSiteOwner?: string | null
+  storedPointOwner?: string | null
 }
 
 // Check the selected owner before contact lookup and again against the stored rows at rendering.
@@ -49,6 +53,22 @@ function checkedOwner(input: Selection, refs: (string | null | undefined)[]) {
 export function assertSwitchRouteOwner(input: Pick<Selection,
   'companyId' | 'environment' | 'owner' | 'switchOwner' | 'siteOwner' | 'pointOwner'>): void {
   checkedOwner({ ...input, code: 'Z03' }, [input.switchOwner, input.siteOwner, input.pointOwner])
+}
+
+export function switchLegalReceiver(input: Selection): string {
+  const { code } = input
+  const { owner, recipient } = checkedOwner(input, [
+    input.switchOwner, input.siteOwner, input.pointOwner, input.storedSiteOwner, input.storedPointOwner,
+  ])
+  if (code !== 'Z03') return recipient
+
+  // The adapter has already matched the signed recipient against the BRP
+  // source. A registry-linked grid row may hold the interchange party instead.
+  // Never return that transport value as a substitute for the signed party.
+  const signed = prodatLegalReceiver(code, input.signed)
+  if (signed !== recipient && (recipient !== input.transport || !owner.platform_market_actor_id?.trim()
+    || owner.company_id !== input.companyId)) throw new Error('prodat_grid_owner_agreement_mismatch')
+  return signed
 }
 
 export function validProdatGridArea(value: string | null | undefined): value is string {

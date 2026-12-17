@@ -87,6 +87,7 @@ describe('switch path for a supplier behind the ombud', () => {
   it('sends NAD+FR with the supplier legal id while UNB carries the ombud', async () => {
     const draft = await buildProdatZ09FromSwitch(input(portal({ reasonForTransaction: 'E32', meteringMethod: 'Z03' })))
     const wire = segments(draft.rawPayload)
+    expect(wire).toContain(`NAD+DO+${GRID_OWNER}:160:SVK+++++++SE`)
     expect(wire.find(segment => segment.startsWith('UNB+'))).toMatch(/^UNB\+UNOC:3\+21660:ZZ:DDQ\+54321:ZZ:DDQ\+/)
     expect(wire).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
     expect(wire).not.toContain(`NAD+FR+${OMBUD}:160:SVK+++++++SE`)
@@ -97,6 +98,7 @@ describe('switch path for a supplier behind the ombud', () => {
   it('keeps the signed source legal sender on Z03 behind the ombud', async () => {
     const draft = await buildProdatZ03FromSwitch(input(portal({ reasonForTransaction: 'Z22', gridAreaId: 'ERR' })))
     const wire = segments(draft.rawPayload)
+    expect(wire).toContain(`NAD+DO+${GRID_OWNER}:160:SVK+++++++SE`)
     expect(wire).toContain('RFF+Z05:TES')
     expect(wire).not.toContain('RFF+Z05:ERR')
     expect(wire.find(segment => segment.startsWith('UNB+'))).toMatch(/^UNB\+UNOC:3\+21660:ZZ:DDQ\+/)

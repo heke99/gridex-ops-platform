@@ -1,4 +1,7 @@
-import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
+import {requireRegistryDispatchSource,type SourceQualifiedRegistryDispatch} from '@/lib/actor-registry/registryMarketSource'
+import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
+import {readProdatParty} from '@/lib/ediel/prodat/prodatPartyFields'
+import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatCharacteristicValues} from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import {createHash} from 'node:crypto'
 import type {Database} from '@/supabase/database.types'
@@ -10,14 +13,26 @@ import {finalizeOutboundDraft} from '@/lib/ediel/flows/shared'
 import {supabaseService} from '@/lib/supabase/service'
 import type {DecisionBackedOutboundContext} from '@/lib/ediel/flows/routeDecisionContext'
 
-function assertActiveSwitchReason(raw:string) {
+function assertSwitchWire(raw:string,registry:SourceQualifiedRegistryDispatch|null) {
  const {segments,una}=tokenizeEdifact(raw)
  if(prodatCharacteristicValues('223',segments,una).some(value=>value.toUpperCase()==='Z25')){
   throw new Error('AV05 är inte aktiverad för Z03 med Z25.')
  }
+ if(!registry)return
+ const envelope=EdifactEnvelopeCodec.decode(raw)
+ const recipient=readProdatParty('DO',segments,una)
+ const count=(tag:string)=>segments.filter(segment=>segment.tag===tag).length
+ const receivers=segments.filter(segment=>segment.tag==='NAD'&&segmentComposite(segment,1,una)[0]?.trim().toUpperCase()==='DO')
+ if(count('UNB')!==1||count('UNH')!==1||receivers.length!==1||!recipient.identityValid
+    ||recipient.id!==registry.legalEdielId||recipient.country!==registry.countryCode
+    ||envelope.environment!==registry.wire.environment||envelope.receiver!==registry.wire.interchangePartyId
+    ||envelope.receiverSubAddress!==registry.wire.subaddress||envelope.applicationReference!==registry.selectedApplicationReference){
+  throw new Error('switch_registry_receiver_mismatch')
+ }
 }
 
-/** Normal switch business operations supply their source facts and an intent.
+ /**
+ * Normal switch business operations supply their source facts and an intent.
  * Only this gateway renders, binds the actual original, then queues it. */
 export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUserId:string;outboundRequestId:string;
  routeContext:DecisionBackedOutboundContext;source:Parameters<typeof buildProdatZ03FromSwitch>[0]}){
@@ -36,12 +51,32 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
   ||[request.prodat_reason,intent.payload.reasonForTransaction].some(value=>String(value??'').trim().toUpperCase()==='Z25')){
   throw new Error('AV05 är inte aktiverad för Z03H.')
  }
+ // Resolve once for this attempt. Both a new draft and the stored immutable
+ // original must name the same legal actor, even behind a transport agent.
+ let registry:SourceQualifiedRegistryDispatch|null=null
+ if(intent.environment==='production'){
+  const owner=input.source.gridOwner
+  const route=input.routeContext
+  if(!owner||owner.id!==request.grid_owner_id||owner.company_id!==intent.companyId
+     ||route.companyId!==intent.companyId||route.applicationReference!==intent.applicationReference
+     ||input.source.environment!=='production')throw new Error('switch_registry_receiver_mismatch')
+  registry=await requireRegistryDispatchSource({companyId:intent.companyId,communicationRouteId:route.route.id,
+   routeProfileId:intent.routeProfileId,environment:intent.environment,messageFamily:'PRODAT',applicationReference:intent.applicationReference})
+  if(registry.companyId!==intent.companyId||registry.communicationRouteId!==route.route.id||registry.routeProfileId!==intent.routeProfileId
+     ||registry.market!=='EL'||registry.wire.family!=='PRODAT'||registry.wire.environment!==intent.environment
+     ||registry.actorId!==owner.platform_market_actor_id||registry.wire.actorId!==registry.actorId
+     ||registry.legalEdielId!==registry.wire.partyId||registry.selectedApplicationReference!==intent.applicationReference
+     ||registry.wire.interchangePartyId!==intent.receiverEdielId||registry.wire.subaddress!==(intent.receiverSubaddress??null)
+     ||(owner.ediel_id!==registry.legalEdielId&&owner.ediel_id!==intent.receiverEdielId)){
+   throw new Error('switch_registry_receiver_mismatch')
+  }
+ }
  let message=intent.edielMessageId?await getEdielMessageById(intent.edielMessageId):null
  if(message&&(message.company_id!==intent.companyId||message.intent_id!==intent.id||message.outbound_request_id!==input.outboundRequestId))throw new Error('switch_original_intent_binding_conflict')
  if(!message){
   const draft=await buildProdatZ03FromSwitch({...input.source,wireReferences:{documentReference:intent.payload.documentReference,transactionReference:intent.transactionReference!,interchangeReference:intent.interchangeReference,messageReference:intent.messageReference}})
   if(!draft.rawPayload?.trim())throw new Error('switch_draft_payload_required')
-  assertActiveSwitchReason(draft.rawPayload)
+  assertSwitchWire(draft.rawPayload,registry)
   draft.intentId=intent.id
   draft.outboundRequestId=input.outboundRequestId
   draft.sourceOperationId=input.source.switchRequest.id
@@ -61,7 +96,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
  const originalHash=original.immutable_payload_hash
  if(!message.raw_payload||typeof originalHash!=='string'||!original.immutable_rendered_at
   ||createHash('sha256').update(message.raw_payload,'utf8').digest('hex')!==originalHash)throw new Error('switch_original_immutable_payload_required')
- assertActiveSwitchReason(message.raw_payload)
+ assertSwitchWire(message.raw_payload,registry)
  const wasDraft=message.status==='draft'
  if(wasDraft){
   const {data,error}=await supabaseService.rpc('ediel_bind_switch_original_v1',{p_company_id:intent.companyId,p_switch_id:input.source.switchRequest.id,p_message_id:message.id,p_actor_user_id:input.actorUserId})
