@@ -1,3 +1,5 @@
+import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
+import {prodatCharacteristicValues} from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import {createHash} from 'node:crypto'
 import type {Database} from '@/supabase/database.types'
 type ImmutableProjection=Partial<Pick<Database['public']['Tables']['ediel_messages']['Row'],'immutable_payload_hash'|'immutable_rendered_at'>>
@@ -7,6 +9,13 @@ import {getEdielMessageIntentById,evaluateIntentValidation,updateIntentLifecycle
 import {finalizeOutboundDraft} from '@/lib/ediel/flows/shared'
 import {supabaseService} from '@/lib/supabase/service'
 import type {DecisionBackedOutboundContext} from '@/lib/ediel/flows/routeDecisionContext'
+
+function assertActiveSwitchReason(raw:string) {
+ const {segments,una}=tokenizeEdifact(raw)
+ if(prodatCharacteristicValues('223',segments,una).some(value=>value.toUpperCase()==='Z25')){
+  throw new Error('AV05 är inte aktiverad för Z03 med Z25.')
+ }
+}
 
 /** Normal switch business operations supply their source facts and an intent.
  * Only this gateway renders, binds the actual original, then queues it. */
@@ -22,10 +31,17 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
   ||intent.senderEdielId!==input.routeContext.senderEdielId||intent.receiverEdielId!==input.routeContext.receiverEdielId
   ||!intent.interchangeReference||!intent.messageReference||!intent.transactionReference
   ||!['L','LK','H'].includes(String(intent.payload.transactionSubtype))||typeof intent.payload.documentReference!=='string')throw new Error('switch_validated_source_intent_required')
+ const request=input.source.switchRequest
+ if(intent.payload.transactionSubtype==='H'||String(request.prodat_variant??'').trim().toUpperCase()==='H'
+  ||[request.prodat_reason,intent.payload.reasonForTransaction].some(value=>String(value??'').trim().toUpperCase()==='Z25')){
+  throw new Error('AV05 är inte aktiverad för Z03H.')
+ }
  let message=intent.edielMessageId?await getEdielMessageById(intent.edielMessageId):null
  if(message&&(message.company_id!==intent.companyId||message.intent_id!==intent.id||message.outbound_request_id!==input.outboundRequestId))throw new Error('switch_original_intent_binding_conflict')
  if(!message){
   const draft=await buildProdatZ03FromSwitch({...input.source,wireReferences:{documentReference:intent.payload.documentReference,transactionReference:intent.transactionReference!,interchangeReference:intent.interchangeReference,messageReference:intent.messageReference}})
+  if(!draft.rawPayload?.trim())throw new Error('switch_draft_payload_required')
+  assertActiveSwitchReason(draft.rawPayload)
   draft.intentId=intent.id
   draft.outboundRequestId=input.outboundRequestId
   draft.sourceOperationId=input.source.switchRequest.id
@@ -45,6 +61,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
  const originalHash=original.immutable_payload_hash
  if(!message.raw_payload||typeof originalHash!=='string'||!original.immutable_rendered_at
   ||createHash('sha256').update(message.raw_payload,'utf8').digest('hex')!==originalHash)throw new Error('switch_original_immutable_payload_required')
+ assertActiveSwitchReason(message.raw_payload)
  const wasDraft=message.status==='draft'
  if(wasDraft){
   const {data,error}=await supabaseService.rpc('ediel_bind_switch_original_v1',{p_company_id:intent.companyId,p_switch_id:input.source.switchRequest.id,p_message_id:message.id,p_actor_user_id:input.actorUserId})
