@@ -381,6 +381,19 @@ function reviewedProducerFixture(file: string, bytes: Buffer) {
   if (file === 'scripts/fixtures/ediel-service-evidence-native.ts') {
     const originalDigest = "136758c6742f4f8896fb5bc81a14eebfaf8902458b0b46f0275af72f8de890b0"
     if (sha256(bytes) === originalDigest) return bytes
+    // Historical replay only. Restore both exact E66 mailbox edits before
+    // applying the existing Z13 inverse. Never accept these bytes as native proof.
+    if (sha256(bytes) === 'a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261') {
+      const mailboxImport = "import {seedOriginalMailboxNative,recordOriginalMailboxNativeReception} from '../helpers/originalMailboxNative'\n"
+      const mailboxInsert = "\n  const mail=await seedOriginalMailboxNative(nativeEscoSql,nativeEscoLiteral,{companyId:ids.company,environment:'test',\n   raw:fresh.raw,parsed:fresh.parsed,smtpFrom:'esco-native@example.invalid',senderEmail:'dso-native@example.invalid',reuseCompanyMailbox:true})\n  const source=await insert(fresh.raw,'UTILTS','E66',undefined,mail)\n  expect(source).toMatchObject({company_id:ids.company,inbound_email_message_id:mail.inboundEmailMessageId,mailbox_message_id:mail.inboundEmailMessageId})\n  await recordOriginalMailboxNativeReception({...mail,companyId:ids.company,sourceMessageId:source.id,actorUserId:ids.actor})"
+      const source = bytes.toString('utf8')
+      if (!source.startsWith(mailboxImport) || source.split(mailboxImport).length !== 2 ||
+          source.split(mailboxInsert).length !== 2) throw Error('fixture_reviewed_esco_mailbox_inverse_not_exact')
+      bytes = Buffer.from(source.slice(mailboxImport.length).replace(mailboxInsert, ",source=await insert(fresh.raw,'UTILTS','E66')"))
+      if (sha256(bytes) !== '5987a7db027c99efd353dd56a810d3c4fc96d3af1b4628a9fe1b50d25e1993e8') {
+        throw Error('fixture_reviewed_esco_mailbox_inverse_digest_mismatch')
+      }
+    }
     // Reverse only this known role/review seam inside the finite historical
     // Git port. Current fixture bytes never qualify historical native proof.
     if (sha256(bytes) === "09b779f3e803d1e541f167d4bdb7b700e29a884c7356700dba3d1e565a4a6931") {
@@ -1055,9 +1068,10 @@ it.each([
     .toThrow('fixture_reviewed_ddq_wire_source_unavailable')
 })
 
-it('historical ESCO finite port restores only the exact reviewed role extraction', () => {
+it('historical ESCO finite port restores only the reviewed fixture transformations', () => {
   const source = readFileSync('scripts/fixtures/ediel-service-evidence-native.ts')
-  expect(['09b779f3e803d1e541f167d4bdb7b700e29a884c7356700dba3d1e565a4a6931',
+  expect(['a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261',
+    '09b779f3e803d1e541f167d4bdb7b700e29a884c7356700dba3d1e565a4a6931',
     '5987a7db027c99efd353dd56a810d3c4fc96d3af1b4628a9fe1b50d25e1993e8',
     '7b80b1fcd3555d7261e2fcdabd310eddc9c937d7b25a921ec4c23ed0a0efeb71',
     '136758c6742f4f8896fb5bc81a14eebfaf8902458b0b46f0275af72f8de890b0']).toContain(sha256(source))
@@ -1067,6 +1081,8 @@ it('historical ESCO finite port restores only the exact reviewed role extraction
 
 it.each([
   ['unknown suffix', (source: string) => source + '\n// unknown source\n'],
+  ['changed mailbox reuse', (source: string) => source.replace('reuseCompanyMailbox:true', 'reuseCompanyMailbox:false')],
+  ['changed reception owner', (source: string) => source.replace('...mail,companyId:ids.company', '...mail,companyId:ids.beneficiary')],
   ['changed default role', (source: string) => source.replace("'energy_service_company'", "'grid_owner'")],
   ['duplicate inverse anchor', (source: string) => source + "\nreturn evidence\n"],
 ])('historical ESCO finite port refuses %s without admitting current native proof', (_name, mutate) => {
