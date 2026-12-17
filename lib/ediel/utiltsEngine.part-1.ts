@@ -1199,26 +1199,22 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
     }
   }
 
-  // U pp.36,57,61. The sign of E31 field 516 is product-specific (E98 log rule).
-  // SG7/507a and SG12/507b can coexist and do not imply a failed settlement.
-  if (code === 'S03' || code === 'E31') {
+  // E31 uses the profile's own SG11 quantity check. The sign of field 516
+  // depends on the product, and SG7/507a and SG12/507b can coexist (U pp.36,57,61).
+  if (code === 'S03') {
     for (const [index, group] of splitTransactionGroups(utiltsRuntimeSegments(facts)).entries()) {
       const transactionReference = synthesizedTransactionIssueReference(group, facts.transactionId, index)
       const groupQuantities = parseQuantitiesFromGroup(group)
-      const label = code === 'E31' ? 'E31' : 'S03'
-
 
       if (groupQuantities.length === 0) {
         issues.push(buildIssue({
           severity: 'error',
           kind: 'application',
-          code: `UTILTS_${label}_MISSING_PROFILE_SHARE`,
+          code: 'UTILTS_S03_MISSING_PROFILE_SHARE',
           title: 'Andelstal saknas',
-          description: code === 'E31'
-            ? 'Slutligt andelstal/kvantitet saknas i UTILTS-E31-transaktionen.'
-            : 'Planerad periodisk kvantitet/andelstal saknas i UTILTS-S03-transaktionen.',
+          description: 'Planerad periodisk kvantitet/andelstal saknas i UTILTS-S03-transaktionen.',
           aperakErcCode: '41',
-          aperakFieldCode: code === 'E31' ? '511a' : '515',
+          aperakFieldCode: '515',
           aperakText: 'MANDATORY FIELD MISSING',
           referenceQualifier: 'ACW',
           referenceNumber: transactionReference,

@@ -152,25 +152,29 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
 })
 // R44.3 E16, U 25.A-5 pp.20 n.8,53. SG2 is the recipient role. The DDK
 // and DDQ identities after IDE belong to the product, not to that role.
-function e31Receipt(app: string, role: string, qty?: string, counts = false) {
+function e31Receipt(app: string, role: string, qty?: string, counts = false,
+  rows?: { id: string; values: readonly string[] }[]) {
   const tim = app.endsWith('-T')
+  const transactions = rows ?? [{ id: 'OWN', values: ['QTY+136:' + (qty ?? (tim ? '2' : '-1204'))] }]
   const raw = EdifactEnvelopeCodec.encode({
     sender: '91100', receiver: '21660', interchangeReference: 'E16TEST', applicationReference: app,
     acknowledgementRequest: false, environment: 'test', createdAt: new Date('2026-11-07T15:07:00Z'),
     messages: [{ messageReference: '1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: [
       'BGM+E31::260+DOC+9+AB', 'DTM+137:202611071603:203', 'DTM+735:?+0100:406', 'MKS+23+E02::260',
       'NAD+MS+91100:SVK:260', 'NAD+MR+21660:SVK:260', 'NAD+' + role,
-      'IDE+24+OWN', 'LOC+239+TES:SVK:260', 'NAD+DDK+77777:SVK:260', 'NAD+DDQ+21660:SVK:260',
-      'LIN+++8716867000030:::9',
-      tim ? 'PIA+1+Z01:PC:SVK:260+U65:PT:SVK:260+Z06:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'
-        : 'PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z04:BAP:SVK:260',
-      tim ? 'DTM+324:202610010000202610010015:719' : 'DTM+324:202610010000202611010000:719',
-      tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
-      tim ? 'STS+7++E44::260' : 'STS+7++E43::260', 'MEA+AAZ++KWH', 'CCI+++E02::260',
-      tim ? 'CAV+E02::260' : 'CAV+E01::260', 'CCI+++E12::260', tim ? 'CAV+E18::260' : 'CAV+E17::260',
-      ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::17'] : []),
-      'SEQ++1', 'QTY+136:' + (qty ?? (tim ? '2' : '-1204')),
-      ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::12'] : []),
+      ...transactions.flatMap(({ id, values }) => [
+        'IDE+24+' + id, 'LOC+239+TES:SVK:260', 'NAD+DDK+77777:SVK:260', 'NAD+DDQ+21660:SVK:260',
+        'LIN+++8716867000030:::9',
+        tim ? 'PIA+1+Z01:PC:SVK:260+U65:PT:SVK:260+Z06:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'
+          : 'PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z04:BAP:SVK:260',
+        tim ? 'DTM+324:202610010000202610010015:719' : 'DTM+324:202610010000202611010000:719',
+        tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
+        tim ? 'STS+7++E44::260' : 'STS+7++E43::260', 'MEA+AAZ++KWH', 'CCI+++E02::260',
+        tim ? 'CAV+E02::260' : 'CAV+E01::260', 'CCI+++E12::260', tim ? 'CAV+E18::260' : 'CAV+E17::260',
+        ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::17'] : []),
+        'SEQ++1', ...values,
+        ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::12'] : []),
+      ]),
     ] }],
   })
   return registerFixtureSource(receivedUtiltsOwnerFixture({
@@ -179,6 +183,41 @@ function e31Receipt(app: string, role: string, qty?: string, counts = false) {
     sender_ediel_id: '91100', receiver_ediel_id: '21660', raw_payload: raw,
   }))
 }
+
+// FK-U-F-061-1-06. Each SG11 needs its own energy, even beside a valid IDE.
+for (const badFirst of [true, false]) {
+  it.each([
+    ['missing', [], '41'],
+    ['other qualifier', ['QTY+135:1204'], '41'],
+    ['other SEQ', ['QTY+136:-1204', 'SEQ++2', 'QTY+135:1204'], '41'],
+    ['invalid', ['QTY+136:2.1.1'], '42'],
+  ] as const)(`E31 field 516 %s badFirst=${badFirst}`, (_label, values, ercCode) => {
+    const bad = { id: 'BAD', values }
+    const good = { id: 'GOOD', values: ['QTY+136:-1204'] }
+    const message = e31Receipt('23-DDQ-E31-S', 'DDQ', undefined, false, badFirst ? [bad, good] : [good, bad])
+    const result = runUtiltsRuntimeForMessage(message)
+    expect(result.transactionDispositions[badFirst ? 1 : 0]).toMatchObject({
+      transactionId: 'GOOD', disposition: 'accepted', responseType: 'positive_aperak', issueCodes: [],
+    })
+    expect(result.transactionDispositions[badFirst ? 0 : 1]).toMatchObject({
+      transactionId: 'BAD', disposition: 'guide_rejected', responseType: 'negative_aperak',
+    })
+    expect(result.ackPlan.aperakApplicationErrors).toEqual([
+      expect.objectContaining({ ercCode, fieldCode: '516', referenceQualifier: 'ACW', referenceNumber: 'BAD',
+        text: ercCode === '41' ? 'MANDATORY FIELD MISSING' : 'INCORRECT DATA 2.1.1' }),
+    ])
+    expect(result.ackPlan.utiltsErrCodes).toEqual([])
+  })
+}
+
+it('E31 counts only QTY+136 as interval energy in field 516', () => {
+  const message = e31Receipt('23-DDX-E31-T', 'DDX', undefined, false, [
+    { id: 'OWN', values: ['QTY+136:2', 'QTY+135:2'] },
+  ])
+  const result = runUtiltsRuntimeForMessage(message)
+  expect(result.transactionDispositions).toMatchObject([{ transactionId: 'OWN', disposition: 'accepted' }])
+  expect(result.ackPlan.utiltsErrCodes).toEqual([])
+})
 
 // FK-U-F-061-1-06, U pp.36,57,61. Sign monitoring is separate from application rejection.
 it.each(['-1204', '1204'])('E31 L917 keeps field 516 (%s) distinct from SG7 and SG12 point counts', qty => {

@@ -127,7 +127,7 @@ function intervalQuantities(
   messageCode: string | null | undefined,
   quantities: Array<{ qualifier: string | null; value: number | null; raw: string }>,
 ) {
-  if (!['E30','E66','S07'].includes(String(messageCode ?? '').trim().toUpperCase())) return quantities
+  if (!['E30','E31','E66','S07'].includes(String(messageCode ?? '').trim().toUpperCase())) return quantities
 
   // Field 516 in the Swedish 25-A-3 matrix is QTY+136 (periodic energy).
   // Field 517 is QTY+220 (meter reading). Register readings are evidence for
@@ -172,7 +172,14 @@ export function validateCanonicalUtiltsProfile(facts: UtiltsRuntimeFacts, functi
     const requirement=canonicalUtiltsObservationRequirements(profile.messageCode,{quantityCount:quantities.length,
       hasAmountOrPrice:observations.some(observation=>observation.segments.some(segment=>segment.tag==='MOA' || segment.tag==='PRI'))})
     if (requirement.unitRequired && !transaction.unit) issues.push(issue('UTILTS_PROFILE_UNIT_MISSING', 'Enhet saknas', `${profile.profileKey} kräver MEA-enhet för denna kvantitetsgren.`, reference, '264'))
-    if (requirement.quantitiesRequired && quantities.length === 0) issues.push(issue('UTILTS_PROFILE_QUANTITY_MISSING', 'Mätvärden saknas', `${profile.profileKey} kräver QTY-värden i denna observationsgren.`, reference, ['S02','S03','S04'].includes(profile.messageCode) ? '515' : 'QTY/6060'))
+    // FK-U-F-061-1-06. A sibling SEQ or a different QTY cannot supply E31 energy.
+    const missingQuantity = profile.messageCode === 'E31'
+      ? !observations.length || observations.some(row => !row.quantities.some(q => q.qualifier === '136'))
+      : quantities.length === 0
+    if (requirement.quantitiesRequired && missingQuantity) {
+      const field = profile.messageCode === 'E31' ? '516' : ['S02','S03','S04'].includes(profile.messageCode) ? '515' : 'QTY/6060'
+      issues.push(issue('UTILTS_PROFILE_QUANTITY_MISSING', 'Mätvärden saknas', `${profile.profileKey} kräver QTY-värden i denna observationsgren.`, reference, field))
+    }
 
     const countedQuantities = intervalQuantities(facts.messageCode, quantities)
     if (profile.validatesDst && countedQuantities.length > 0 && (!functionalEligible || functionalEligible.has(reference))) {
