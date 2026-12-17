@@ -454,12 +454,12 @@ export default function ContractOfferAdminForm({
           Beskrivning och kampanj (valfritt)
         </summary>
         <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-          <input name="campaign_name" defaultValue={offer?.campaign_name ?? ""} placeholder="Kampanjnamn" className={controlClass} />
-          <input name="campaign_code" defaultValue={offer?.campaign_code ?? ""} placeholder="Kampanjkod" className={controlClass} />
-          <input name="campaign_version" defaultValue={offer?.campaign_version ?? "v1"} placeholder="Kampanjversion" className={controlClass} />
-          <input name="terms_version" defaultValue={offer?.terms_version ?? "v1"} placeholder="Villkorsversion" className={controlClass} />
+          <input aria-label="Kampanjnamn" name="campaign_name" defaultValue={offer?.campaign_name ?? ""} placeholder="Kampanjnamn" className={controlClass} />
+          <input aria-label="Kampanjkod" name="campaign_code" defaultValue={offer?.campaign_code ?? ""} placeholder="Kampanjkod" className={controlClass} />
+          <input aria-label="Kampanjversion" name="campaign_version" defaultValue={offer?.campaign_version ?? "v1"} placeholder="Kampanjversion" className={controlClass} />
+          <input aria-label="Villkorsversion" name="terms_version" defaultValue={offer?.terms_version ?? "v1"} placeholder="Villkorsversion" className={controlClass} />
         </div>
-        <textarea name="description" defaultValue={offer?.description ?? ""} rows={3} placeholder="Beskrivning" className={`${controlClass} mt-4`} />
+        <textarea aria-label="Beskrivning" name="description" defaultValue={offer?.description ?? ""} rows={3} placeholder="Beskrivning" className={`${controlClass} mt-4`} />
       </details>
 
       <section className="min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
@@ -943,7 +943,7 @@ export default function ContractOfferAdminForm({
               placeholder="Moms på ersättning %"
               className={controlClass}
             />
-            <select name="production_settlement_mode" defaultValue={asString(snapshotValue(offer, "production_settlement_mode"), "credit_invoice")} className={controlClass}>
+            <select aria-label="Avräkning för produktion" name="production_settlement_mode" defaultValue={asString(snapshotValue(offer, "production_settlement_mode"), "credit_invoice")} className={controlClass}>
               <option value="credit_invoice">Kreditunderlag</option><option value="self_billing">Självfakturering</option>
             </select>
           </div>

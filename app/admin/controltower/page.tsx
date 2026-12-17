@@ -102,6 +102,8 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
   const canReadCases = tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('customer.cases'))
   const canReadSupport = tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('support.cases'))
   const canReadBilling = tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('billing.workspace'))
+  const canOpen = (pageKey: Parameters<typeof getAdminPageRequirement>[0]) => tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement(pageKey))
+  const canOpenTasks = canOpen('operations.tasks')
   const exceptionTaskStatuses = ['open', 'in_progress', 'blocked', 'pending_review']
   const exceptionCaseStatuses = ['open', 'action_required', 'awaiting_external_response', 'billing_blocked', 'manual_follow_up']
 
@@ -142,20 +144,20 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
         </section>
 
         <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Driftuppgifter" value={openTasks} href="/admin/operations/tasks" tone={openTasks > 0 ? 'warning' : 'success'} />
-          <StatCard label="Hög prioritet" value={highTasks} href="/admin/operations/tasks" tone={highTasks > 0 ? 'danger' : 'success'} />
+          <StatCard label="Driftuppgifter" value={openTasks} href={canOpenTasks ? '/admin/operations/tasks' : undefined} tone={openTasks > 0 ? 'warning' : 'success'} />
+          <StatCard label="Hög prioritet" value={highTasks} href={canOpenTasks ? '/admin/operations/tasks' : undefined} tone={highTasks > 0 ? 'danger' : 'success'} />
           <StatCard label="Kundärenden (alla källor)" value={customerCases} tone={customerCases > 0 ? 'warning' : 'success'} />
           <StatCard label="Öppna Ediel-ärenden" value={edielCases} href={canReadCases ? '/admin/ediel/operational-cases?view=exceptions' : undefined} tone={edielCases > 0 ? 'warning' : 'success'} />
-          <StatCard label="Blockerade leverantörsbyten" value={switchBlocked} href="/admin/operations/switches" tone={switchBlocked > 0 ? 'danger' : 'success'} />
-          <StatCard label="Utskick med fel" value={outboundFailed} href="/admin/outbound" tone={outboundFailed > 0 ? 'danger' : 'success'} />
-          <StatCard label="Utskicksväg saknas" value={outboundUnresolved} href="/admin/outbound/unresolved" tone={outboundUnresolved > 0 ? 'warning' : 'success'} />
-          <StatCard label="Mätvärdesluckor" value={meteringGaps} href="/admin/outbound/missing-meter-values" tone={meteringGaps > 0 ? 'warning' : 'success'} />
-          <StatCard label="Faktura blockerad" value={blockedBilling} href="/admin/billing/export-center" tone={blockedBilling > 0 ? 'danger' : 'success'} />
+          <StatCard label="Blockerade leverantörsbyten" value={switchBlocked} href={canOpen('operations.switches') ? '/admin/operations/switches' : undefined} tone={switchBlocked > 0 ? 'danger' : 'success'} />
+          <StatCard label="Utskick med fel" value={outboundFailed} href={canOpen('outbound.queue') ? '/admin/outbound' : undefined} tone={outboundFailed > 0 ? 'danger' : 'success'} />
+          <StatCard label="Utskicksväg saknas" value={outboundUnresolved} href={canOpen('outbound.unresolved') ? '/admin/outbound/unresolved' : undefined} tone={outboundUnresolved > 0 ? 'warning' : 'success'} />
+          <StatCard label="Mätvärdesluckor" value={meteringGaps} href={canOpen('outbound.missing_meter_values') ? '/admin/outbound/missing-meter-values' : undefined} tone={meteringGaps > 0 ? 'warning' : 'success'} />
+          <StatCard label="Faktura blockerad" value={blockedBilling} href={canReadBilling ? '/admin/billing' : undefined} tone={blockedBilling > 0 ? 'danger' : 'success'} />
         </section>
 
         <section className="grid gap-6 xl:grid-cols-[1fr_360px]">
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-start justify-between gap-4"><div><h2 className="text-lg font-semibold text-slate-950">Kräver åtgärd</h2><p className="mt-1 text-sm text-slate-600">Ärenden och driftuppgifter som behöver åtgärdas.</p></div><Link href="/admin/operations/tasks" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Öppna driftkö</Link></div>
+            <div className="flex items-start justify-between gap-4"><div><h2 className="text-lg font-semibold text-slate-950">Kräver åtgärd</h2><p className="mt-1 text-sm text-slate-600">Ärenden och driftuppgifter som behöver åtgärdas.</p></div>{canOpenTasks ? <Link href="/admin/operations/tasks" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Öppna driftkö</Link> : null}</div>
             <div className="mt-5 space-y-3">
               {recentTasks.length === 0 && recentCustomerCases.length === 0 && queueRows.length === 0 ? <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">Inga öppna avvikelser hittades för valt bolag.</p> : null}
               {recentCustomerCases.map((row) => {
@@ -165,7 +167,7 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
                 const content = <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-slate-950">{row.title ?? 'Kundärende'}</p><p className="mt-1 text-xs text-slate-500">{customerCaseTypeLabel(row.reason_category)} · {formatDate(row.created_at)}</p>{isEdielOperationalCaseSource(row.source) && !canReadCases ? <p className="mt-1 text-xs text-slate-600">Ärendedetaljer kräver ärendeläsbehörighet.</p> : null}</div><span className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">{formatStatusLabel(row.priority ?? 'normal', 'Normal', 'Behöver granskning')} · {formatStatusLabel(row.status ?? 'open', 'Öppen', 'Behöver granskning')}</span></div>
                 return href ? <Link key={`case-${row.id}`} href={href} className="block rounded-2xl border border-slate-200 p-4 hover:bg-slate-50">{content}</Link> : <article key={`case-${row.id}`} className="rounded-2xl border border-slate-200 p-4">{content}</article>
               })}
-              {recentTasks.map((row) => <Link key={`task-${row.id}`} href="/admin/operations/tasks" className="block rounded-2xl border border-slate-200 p-4 hover:bg-slate-50"><div className="flex flex-wrap items-center justify-between gap-3"><p className="font-semibold text-slate-950">{row.title ?? 'Driftuppgift'}</p><span className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">{formatStatusLabel(row.priority ?? 'normal', 'Normal', 'Behöver granskning')} · {formatStatusLabel(row.status ?? 'open', 'Öppen', 'Behöver granskning')}</span></div><p className="mt-2 text-xs text-slate-500">{formatDate(row.created_at)}</p></Link>)}
+              {recentTasks.map((row) => <Link key={`task-${row.id}`} href={canOpenTasks ? '/admin/operations/tasks' : '#'} aria-disabled={!canOpenTasks} className={`block rounded-2xl border border-slate-200 p-4 ${canOpenTasks ? 'hover:bg-slate-50' : 'pointer-events-none'}`}><div className="flex flex-wrap items-center justify-between gap-3"><p className="font-semibold text-slate-950">{row.title ?? 'Driftuppgift'}</p><span className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600">{formatStatusLabel(row.priority ?? 'normal', 'Normal', 'Behöver granskning')} · {formatStatusLabel(row.status ?? 'open', 'Öppen', 'Behöver granskning')}</span></div><p className="mt-2 text-xs text-slate-500">{formatDate(row.created_at)}</p></Link>)}
               {queueRows.map((row) => {
                 const key = `${row.queue_type}-${row.source_id}`
                 const heading = (
@@ -204,12 +206,12 @@ export default async function AdminControlTowerPage({ searchParams }: { searchPa
             </div>
           </div>
 
-          <aside className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          {canRunAutomation || canReadSupport ? <aside className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-slate-950">Snabbåtgärder</h2>
-            {canRunAutomation ? <form action={runControlTowerPeriodMotorAction} className="rounded-2xl border border-slate-200 p-4"><p className="text-sm font-semibold text-slate-900">Kör periodmotor</p><p className="mt-1 text-xs text-slate-600">Identifierar mätvärdesluckor och förbereder begäranden och uppföljning.</p><div className="mt-3 grid gap-2"><input name="start_month" placeholder="Startmånad, t.ex. 2026-01" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" /><input name="end_month" placeholder="Slutmånad, t.ex. 2026-05" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div><button className="mt-3 w-full rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">Kör</button></form> : null}
+            {canRunAutomation ? <form action={runControlTowerPeriodMotorAction} className="rounded-2xl border border-slate-200 p-4"><p className="text-sm font-semibold text-slate-900">Kör periodmotor</p><p className="mt-1 text-xs text-slate-600">Identifierar mätvärdesluckor och förbereder begäranden och uppföljning.</p><div className="mt-3 grid gap-2"><input aria-label="Startmånad, t.ex. 2026-01" name="start_month" placeholder="Startmånad, t.ex. 2026-01" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" /><input aria-label="Slutmånad, t.ex. 2026-05" name="end_month" placeholder="Slutmånad, t.ex. 2026-05" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" /></div><button className="mt-3 w-full rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">Kör</button></form> : null}
             {canRunAutomation ? <form action={createControlTowerCasesAction} className="rounded-2xl border border-slate-200 p-4"><p className="text-sm font-semibold text-slate-900">Skapa driftuppgifter från köer</p><p className="mt-1 text-xs text-slate-600">Följer upp mätvärdesluckor och blockerade faktura- eller partnerexportrader.</p><button className="mt-3 w-full rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Skapa/uppdatera driftuppgifter</button></form> : null}
             {canReadSupport ? <Link href="/admin/customer-cases" className="block rounded-2xl border border-slate-200 p-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Öppna supportärenden →</Link> : null}
-          </aside>
+          </aside> : null}
         </section>
       </main>
     </div>

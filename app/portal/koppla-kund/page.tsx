@@ -15,7 +15,7 @@ export default async function PortalClaimCustomerPage({
     data: { user },
   } = await supabase.auth.getUser()
 
-  if (!user) redirect('/login')
+  if (!user) redirect('/login?next=%2Fportal%2Fkoppla-kund')
 
   const params = (await searchParams) ?? {}
   const rawSlug = params.bolag

@@ -171,7 +171,7 @@
    "table": "customers",
    "expected": "own_only",
    "evidence": [
-    "app/admin/customers/page.part-2.tsx:49#const context = await requireAdminPageKeyAccess('customers.l"
+    "app/admin/customers/page.part-2.tsx:56#const context = await requireAdminPageKeyAccess('customers.l"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -270,8 +270,8 @@
    "table": "customer_contracts",
    "expected": "own_only",
    "evidence": [
-    "app/admin/contracts/page.tsx:870#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
-    "app/admin/contracts/page.tsx:928#if (!scope.companyId) {",
+    "app/admin/contracts/page.tsx:916#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
+    "app/admin/contracts/page.tsx:974#if (!scope.companyId) {",
     "app/admin/contracts/page.tsx:241#.eq(\"company_id\", companyId)"
    ],
    "coverage": "COVERED",
@@ -1260,7 +1260,7 @@
    "table": "company_memberships",
    "expected": "deny_403",
    "evidence": [
-    "lib/admin/apiGuards.ts:118#export async function requireAdminApiAccess("
+    "lib/admin/apiGuards.ts:123#export async function requireAdminApiAccess("
    ],
    "coverage": "COVERED",
    "tests": [

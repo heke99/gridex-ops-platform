@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ customerIds: [] as string[] }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/auth/logoutAction', () => ({ logoutAction: async () => {} }))
+vi.mock('@/lib/auth/logoutAction', () => ({ logoutAction: async () => {}, portalLogoutAction: async () => {} }))
 vi.mock('@/lib/customer-portal/db', () => ({
   getCustomerPortalContext: async () => ({
     userEmail: 'kund@example.invalid', companyId: null, customerIds: state.customerIds, customers: [],

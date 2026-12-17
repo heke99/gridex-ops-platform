@@ -25,7 +25,7 @@ vi.mock('next/navigation', () => ({ redirect: ports.redirect, unstable_rethrow: 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/ui/AdminActionsMenu', () => ({ default: () => null }))
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: ports.canExport }))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: ports.canExport, canPresentAdminAction: ports.canExport }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: ports.requireAction,
   requireAdminPageKeyAccess: vi.fn(async () => ({

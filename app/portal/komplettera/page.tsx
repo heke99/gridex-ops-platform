@@ -15,7 +15,6 @@ import { formatDate } from "@/lib/customer-portal/format";
 import type { CustomerPortalCompletionRow } from "@/lib/customer-portal/types";
 import { strictIsoDate } from "@/lib/time/stockholm";
 import { submitPortalCompletionAction } from "./actions";
-import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +25,18 @@ function requestedMoveOutDate(completion: CustomerPortalCompletionRow): string |
   } catch {
     return null;
   }
+}
+
+const COMPLETION_STATUS_LABELS: Record<string, string> = {
+  submitted: "Inskickad",
+  in_review: "Granskas",
+  accepted: "Godkänd",
+  rejected: "Avvisad",
+  cancelled: "Avbruten",
+};
+
+function completionStatusLabel(status: string | null | undefined): string {
+  return (status && COMPLETION_STATUS_LABELS[status]) || "Mottagen";
 }
 
 export default async function PortalCompletionPage({
@@ -74,7 +85,7 @@ export default async function PortalCompletionPage({
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
           Skicka in saknade uppgifter kring anläggning, mätpunkt,
           kontaktuppgifter eller pågående ärende. Kundservice granskar
-          uppgifterna innan masterdata uppdateras.
+          uppgifterna innan dina uppgifter uppdateras.
         </p>
       </section>
 
@@ -135,33 +146,44 @@ export default async function PortalCompletionPage({
                     <option value="contact_update">Kontaktuppgift</option>
                   </select>
                 </label>
-                <input
-                  name="facility_id"
-                  placeholder="Anläggnings-ID"
-                  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm"
-                />
-                <input
-                  name="meter_point_id"
-                  placeholder="Mätpunkts-ID"
-                  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm"
-                />
-                <input
-                  name="phone"
-                  placeholder="Telefon"
-                  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm"
-                />
-                <input
-                  name="email"
-                  type="email"
-                  placeholder="E-post"
-                  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm"
-                />
-                <textarea
-                  name="message"
-                  placeholder="Beskriv vad du vill komplettera"
-                  rows={5}
-                  className="rounded-2xl border border-slate-300 px-4 py-3 text-sm"
-                />
+                <label className="grid gap-1 text-sm font-medium text-slate-700">
+                  Anläggnings-ID
+                  <input
+                    name="facility_id"
+                    className="h-11 rounded-2xl border border-slate-300 px-4 text-sm font-normal"
+                  />
+                </label>
+                <label className="grid gap-1 text-sm font-medium text-slate-700">
+                  Mätpunkts-ID
+                  <input
+                    name="meter_point_id"
+                    className="h-11 rounded-2xl border border-slate-300 px-4 text-sm font-normal"
+                  />
+                </label>
+                <label className="grid gap-1 text-sm font-medium text-slate-700">
+                  Telefon
+                  <input
+                    name="phone"
+                    className="h-11 rounded-2xl border border-slate-300 px-4 text-sm font-normal"
+                  />
+                </label>
+                <label className="grid gap-1 text-sm font-medium text-slate-700">
+                  E-post
+                  <input
+                    name="email"
+                    type="email"
+                    className="h-11 rounded-2xl border border-slate-300 px-4 text-sm font-normal"
+                  />
+                </label>
+                <label className="grid gap-1 text-sm font-medium text-slate-700">
+                  Vad vill du komplettera?
+                  <textarea
+                    name="message"
+                    placeholder="Beskriv vad du vill komplettera"
+                    rows={5}
+                    className="rounded-2xl border border-slate-300 px-4 py-3 text-sm font-normal"
+                  />
+                </label>
                 <button className="rounded-2xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white hover:bg-black">
                   Skicka komplettering
                 </button>
@@ -202,11 +224,7 @@ export default async function PortalCompletionPage({
                       Svara på uppgiftsbegäran
                     </Link>
                   </div>
-                ) : request.notes ? (
-                    <p className="mt-2 text-sm text-slate-600">
-                      {request.notes}
-                    </p>
-                  ) : null}
+                ) : null}
                 </div>
               ))}
               {requestPage.requests.length === 0 ? (
@@ -247,7 +265,7 @@ export default async function PortalCompletionPage({
                       </p>
                     ) : null}
                     <div className="mt-1 text-xs text-slate-500">
-                      Status {formatStatusLabel(completion.status)} ·{" "}
+                      Status {completionStatusLabel(completion.status)} ·{" "}
                       {formatDate(completion.created_at)}
                     </div>
                   </div>

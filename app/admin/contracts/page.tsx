@@ -56,6 +56,7 @@ import {
 } from "@/lib/contracts/adminDto";
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentAdminAction, canPresentOperationalAction } from "@/lib/admin/actionPresentation";
+import { hasDelegatableContractRole } from "@/lib/contracts/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -209,6 +210,7 @@ async function TenantCustomerContracts({
   actionSuccess,
   actionError,
   permissions,
+  roles = [],
   isPlatformAdmin,
 }: {
   companyId: string;
@@ -218,6 +220,7 @@ async function TenantCustomerContracts({
   actionSuccess?: string;
   actionError?: string;
   permissions: string[];
+  roles?: string[];
   isPlatformAdmin: boolean;
 }) {
   // OPS-1711-09: offer a link only when its target page admits the reader, and
@@ -257,6 +260,7 @@ async function TenantCustomerContracts({
   }
   const offset = (register.page - 1) * TENANT_CONTRACT_PAGE_SIZE;
   // OPS-1711-08: offer only the channel transitions this user may perform for this company.
+  const hasContractChannelRole = isPlatformAdmin || hasDelegatableContractRole(roles);
   const [catalog, legalProfile, legalOverrides, readiness, contractResult, canPauseChannel, canActivateInternal, canActivateWebsite] =
     await Promise.all([
       listCanonicalContractCatalog(companyId),
@@ -267,9 +271,10 @@ async function TenantCustomerContracts({
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(offset, offset + TENANT_CONTRACT_PAGE_SIZE - 1),
-      canPresentAdminAction(["contracts.pause"], { companyId }),
-      canPresentOperationalAction(["contracts.publish.internal", "pricing.publish"], companyId),
-      canPresentOperationalAction(["contracts.publish.website", "pricing.publish"], companyId),
+      // updateTenantContractChannelAction requires a pricing/contract manager role and the exact channel permission.
+      hasContractChannelRole ? canPresentAdminAction(["contracts.pause"]) : false,
+      hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.publish.internal", "pricing.publish"] }, companyId) : false,
+      hasContractChannelRole ? canPresentOperationalAction({ allOf: ["contracts.publish.website", "pricing.publish"] }, companyId) : false,
     ]);
   if (contractResult.error) throw contractResult.error;
   const contracts = (contractResult.data ?? []) as CustomerContractRow[];
@@ -317,9 +322,9 @@ async function TenantCustomerContracts({
             Tilldelade avtalsversioner
           </h2>
           <p className="mt-2 text-sm text-slate-600">
-            Du kan bara styra tillåtna försäljningskanaler och
-            publiceringsperiod. Pris, juridiska grundkrav och avtalsversion är
-            låsta av superadmin.
+            {canPauseChannel || canActivateInternal || canActivateWebsite
+              ? "Här väljer du i vilka säljkanaler avtalen erbjuds och under vilken period. Pris, lagkrav och avtalsversion sätts av Gridex."
+              : "Här ser du vilka avtalsversioner bolaget har. Pris, lagkrav och avtalsversion sätts av Gridex."}
           </p>
           <div className="mt-6 grid gap-4">
             {catalog.length === 0 ? (
@@ -350,8 +355,8 @@ async function TenantCustomerContracts({
                         </h3>
                         <p className="mt-1 text-sm text-slate-600">
                           Version {item.version_number} ·{" "}
-                          {typeLabel(item.contract_type)} · {item.customer_type}{" "}
-                          · juridik: {item.legal_mode}
+                          {typeLabel(item.contract_type)} · {customerTypeLabel(item.customer_type)}{" "}
+                          · juridik: {legalModeLabel(item.legal_mode)}
                         </p>
                       </div>
                       <span
@@ -364,14 +369,13 @@ async function TenantCustomerContracts({
                     </div>
                     {blockers.length > 0 ? (
                       <p className="mt-3 text-xs text-amber-800">
-                        {blockers.join(" · ")}
+                        {[...new Set(blockers.map(publicationBlockerLabel))].join(" · ")}
                       </p>
                     ) : null}
                     {item.relation_status !== "ok" ? (
                       <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">
-                        Canonical relation är trasig ({item.relation_status}).
-                        Tilldelningen visas för reparation men kan inte
-                        publiceras.
+                        Kopplingen till avtalsmallen är trasig. Tilldelningen
+                        visas för reparation men kan inte publiceras.
                       </p>
                     ) : null}
                     <p className="mt-3 text-xs text-slate-600">Internt: {formatStatusLabel(internal?.status ?? "paused")} · Hemsida: {formatStatusLabel(website?.status ?? "paused")}</p>
@@ -429,7 +433,7 @@ async function TenantCustomerContracts({
                             </select>
                           </div>
                           <p className="mt-3 text-xs leading-5 text-slate-600">
-                            Kanalens giltighet följer den låsta avtalsversionens datum. Aktiv status publicerar via canonical RPC; pausad eller avslutad status avpublicerar endast denna kanal.
+                            Kanalens giltighet följer den låsta avtalsversionens datum. Aktiv status publicerar avtalet i kanalen; pausad eller avslutad status tar bara bort det från denna kanal.
                           </p>
                           <button
                             className="mt-3 rounded-xl bg-slate-950 px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
@@ -451,7 +455,7 @@ async function TenantCustomerContracts({
         <section className="grid gap-6 xl:grid-cols-[1fr_0.8fr]">
           <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">
-              Juridikprofil · read-only
+              Juridikprofil · endast läsning
             </p>
             <h2 className="mt-2 text-xl font-black text-slate-950">
               {LEGAL_PROFILE_HEADING[legalProfileState(legalProfile)]}
@@ -480,7 +484,7 @@ async function TenantCustomerContracts({
                     : "–"}
               </p>
               <p>
-                <strong>Tvistlösning:</strong> OPS-standard
+                <strong>Tvistlösning:</strong> Gridex standardvillkor
               </p>
             </div>
             {(legalProfile?.missing_fields ?? []).length > 0 ? (
@@ -545,7 +549,7 @@ async function TenantCustomerContracts({
                         {row.title}
                       </strong>
                       <p className="mt-1 text-xs text-slate-600">
-                        {row.module_key} · {row.legal_mode} · {formatStatusLabel(row.status)}
+                        {legalModeLabel(row.legal_mode)} · {formatStatusLabel(row.status)}
                       </p>
                       {row.review_notes ? (
                         <p className="mt-2 text-xs text-slate-700">
@@ -627,7 +631,7 @@ async function TenantCustomerContracts({
                         <td className="px-6 py-4">
                           {contract.contract_name}
                           <div className="text-xs text-slate-500">
-                            {contract.contract_type}
+                            {typeLabel(contract.contract_type)}
                           </div>
                         </td>
                         <td className="px-6 py-4">
@@ -677,6 +681,48 @@ function formatNumber(value: number | null): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 4,
   }).format(value);
+}
+
+function customerTypeLabel(value: string): string {
+  if (value === "private") return "Privat";
+  if (value === "business") return "Företag";
+  if (value === "association") return "Förening";
+  if (value === "both" || value === "all") return "Alla kundtyper";
+  return value;
+}
+
+const PUBLICATION_BLOCKER_LABELS: Record<string, string> = {
+  tenant_legal_profile_missing: "Bolagets juridiska profil saknas",
+  tenant_legal_profile_incomplete: "Bolagets juridiska profil är ofullständig",
+  tenant_legal_profile_review_required: "Bolagets juridiska profil väntar på granskning",
+  tenant_legal_override_not_publishable: "Bolagets egna villkor är inte godkända",
+  price_book_not_locked: "Prislistan är inte låst",
+  price_plan_not_active: "Prisplanen är inte aktiv",
+  price_plan_version_missing: "Prisversion saknas",
+  price_plan_version_not_locked: "Prisversionen är inte låst",
+  price_areas_missing: "Elområden saknas",
+  invoice_fee_missing: "Fakturaavgift saknas",
+  legal_bundle_not_locked: "Avtalsvillkoren är inte låsta",
+  legal_template_version_not_publishable: "Villkorsmallen är inte godkänd",
+  canonical_legal_template_missing: "Villkorsmall saknas",
+  contract_version_not_approved: "Avtalsversionen är inte godkänd",
+  email_settings_missing: "E-postinställningar saknas",
+  email_sender_not_ready: "Avsändaradressen är inte klar",
+  active_email_templates_missing: "E-postmallar saknas",
+  publication_not_ready: "Publiceringen är inte klar",
+};
+
+function publicationBlockerLabel(code: string): string {
+  return PUBLICATION_BLOCKER_LABELS[code] ?? "Avtalet behöver kompletteras innan publicering";
+}
+
+function legalModeLabel(value: string): string {
+  if (value === "ops_standard") return "standardvillkor";
+  if (value === "ops_standard_with_addendum") return "standardvillkor med tillägg";
+  if (value === "tenant_legal") return "egna villkor";
+  if (value === "tenant_override" || value === "tenant_replacement") return "eget tillägg";
+  if (value === "tenant_customized" || value === "tenant_explicit") return "anpassade villkor";
+  return "villkor";
 }
 
 function typeLabel(value: string): string {
@@ -940,6 +986,7 @@ export default async function AdminContractsPage({
       actionSuccess: firstSearchValue(resolvedSearchParams.success),
       actionError: firstSearchValue(resolvedSearchParams.error),
       permissions: admin.permissions,
+      roles: admin.roles,
       isPlatformAdmin: admin.isPlatformAdmin,
     });
   }
@@ -1628,7 +1675,7 @@ export default async function AdminContractsPage({
                             <form action={closeContractOfferAction} className="grid gap-2 rounded-xl border border-red-200 bg-red-50 p-2">
                               <input type="hidden" name="company_id" value={scope.companyId ?? ""} />
                               <input type="hidden" name="id" value={offer.id} />
-                              <input
+                              <input aria-label="Obligatorisk stängningsorsak"
                                 name="reason"
                                 required
                                 placeholder="Obligatorisk stängningsorsak"

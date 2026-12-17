@@ -68,7 +68,7 @@ export default async function CompanyTestingPage({ params }: { params: Promise<{
 
   return (
     <div className="min-h-screen">
-      <AdminHeader
+      <AdminHeader workspaceMode="platform"
         title={`Tester & certifiering · ${company.name}`}
         subtitle="Separat testyta. Live-/produktionsprofilen på bolagskortet ska hållas ren från testdata."
         userEmail={admin.email}

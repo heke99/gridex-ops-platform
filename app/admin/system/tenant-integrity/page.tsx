@@ -61,7 +61,7 @@ export default async function TenantIntegrityPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <AdminHeader
+      <AdminHeader workspaceMode="platform"
         title="Tenant-integritet"
         subtitle="Canonical audit av tenant, användare, RBAC, kundgraf, outbound och Ediel. Auditorn rapporterar avvikelser men skriver aldrig om affärsdata automatiskt."
         userEmail={admin.email}

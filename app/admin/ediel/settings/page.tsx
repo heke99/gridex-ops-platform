@@ -1,3 +1,4 @@
+import { edielFieldLabel } from "@/lib/admin/edielFieldLabels";
 import AdminHeader from "@/components/admin/AdminHeader";
 import EdielRuleGroups, {
   type EdielRuleGroup,
@@ -77,7 +78,7 @@ function Input({
   type?: string;
 }) {
   return (
-    <input
+    <input aria-label={placeholder ?? edielFieldLabel(name)}
       name={name}
       type={type}
       defaultValue={defaultValue ?? ""}
@@ -97,7 +98,7 @@ function Select({
   children: React.ReactNode;
 }) {
   return (
-    <select
+    <select aria-label={edielFieldLabel(name)}
       name={name}
       defaultValue={defaultValue == null ? "" : String(defaultValue)}
       className={selectClassName()}

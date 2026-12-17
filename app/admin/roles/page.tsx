@@ -134,7 +134,7 @@ export default async function AdminRolesPage() {
 
  return (
  <div className="space-y-6">
- <AdminHeader
+ <AdminHeader workspaceMode="platform"
  title="Roller och permission-profiler"
  subtitle="Jämför databasens faktiska rollkopplingar mot rekommenderad standardprofil för varje intern roll."
  userEmail={user?.email ?? null}

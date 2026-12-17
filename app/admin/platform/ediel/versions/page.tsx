@@ -28,7 +28,7 @@ export default async function PlatformEdielVersionsPage() {
 
   return (
     <div className="min-h-screen">
-      <AdminHeader title="Ediel-versioner" subtitle="Giltiga meddelandeversioner och övergångar." userEmail={admin.email} />
+      <AdminHeader workspaceMode="platform" title="Ediel-versioner" subtitle="Giltiga meddelandeversioner och övergångar." userEmail={admin.email} />
       <div className="grid gap-4 p-4 sm:p-6 xl:grid-cols-2 xl:p-8">
         {rows.length === 0 ? (
           <p className="rounded-3xl border border-slate-200 bg-white p-6 text-sm text-slate-600">Inga versioner registrerade.</p>

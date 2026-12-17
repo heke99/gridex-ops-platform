@@ -367,24 +367,24 @@ export default async function EdielRouteReadinessPage(props: {
           Kör först dry-run. Apply skapar bara bolagets operativa routes för verifierade kandidater och reparerar relaterade null-route-rader. Den skickar aldrig SMTP och godkänner aldrig produktion.
         </p>
         <form action={bulkMaterializeOperationalRoutesAction} className="mt-4 grid gap-3 md:grid-cols-5">
-          <input
+          <input aria-label="company_id"
             name="companyId"
             required
             defaultValue={[...new Set(companyRouteRows.map((row) => row.company_id))].length === 1 ? companyRouteRows[0]?.company_id ?? '' : ''}
             placeholder="company_id"
             className="rounded-xl border border-purple-200 px-3 py-2 text-sm md:col-span-2"
           />
-          <select name="environment" defaultValue={filters.environment ?? 'production'} className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
+          <select aria-label="Miljö" name="environment" defaultValue={filters.environment ?? 'production'} className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
             <option value="">Alla miljöer</option>
             <option value="production">Produktion</option>
             <option value="test">Test</option>
           </select>
-          <select name="messageFamily" defaultValue={filters.messageFamily ?? 'PRODAT'} className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
+          <select aria-label="Meddelandefamilj" name="messageFamily" defaultValue={filters.messageFamily ?? 'PRODAT'} className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
             <option value="">Alla familjer</option>
             <option value="PRODAT">PRODAT</option>
             <option value="UTILTS">UTILTS</option>
           </select>
-          <select name="mode" defaultValue="dry-run" className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
+          <select aria-label="Läge" name="mode" defaultValue="dry-run" className="rounded-xl border border-purple-200 px-3 py-2 text-sm">
             <option value="dry-run">Dry-run</option>
             <option value="apply">Apply + repair</option>
           </select>
@@ -395,19 +395,19 @@ export default async function EdielRouteReadinessPage(props: {
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="text-base font-semibold text-slate-950">Sök bolags-routes</h2>
         <form className="mt-3 grid gap-2 md:grid-cols-6">
-          <input name="q" defaultValue={filters.query ?? ''} placeholder="Nätägare eller Ediel-ID (t.ex. 25600)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2" />
-          <select name="env" defaultValue={filters.environment ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+          <input aria-label="Nätägare eller Ediel-ID (t.ex. 25600)" name="q" defaultValue={filters.query ?? ''} placeholder="Nätägare eller Ediel-ID (t.ex. 25600)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2" />
+          <select aria-label="Miljö" name="env" defaultValue={filters.environment ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
             <option value="">Alla miljöer</option>
             <option value="test">Test</option>
             <option value="production">Produktion</option>
           </select>
-          <select name="family" defaultValue={filters.messageFamily ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+          <select aria-label="Meddelandefamilj" name="family" defaultValue={filters.messageFamily ?? ''} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
             <option value="">Alla familjer</option>
             <option value="PRODAT">PRODAT</option>
             <option value="UTILTS">UTILTS</option>
           </select>
-          <input name="mcode" defaultValue={filters.messageCode ?? ''} placeholder="Message code (Z01)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-          <input name="blocker" defaultValue={filters.blockerCode ?? ''} placeholder="Blocker code" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          <input aria-label="Message code (Z01)" name="mcode" defaultValue={filters.messageCode ?? ''} placeholder="Message code (Z01)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          <input aria-label="Blocker code" name="blocker" defaultValue={filters.blockerCode ?? ''} placeholder="Blocker code" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           <button className="rounded-xl bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 md:col-span-1">Sök</button>
           <a href="/admin/ediel/route-readiness" className="rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-medium text-slate-700 hover:bg-slate-50 md:col-span-1">Rensa</a>
         </form>
@@ -462,10 +462,10 @@ export default async function EdielRouteReadinessPage(props: {
           <h2 className="text-base font-semibold text-slate-950">Bulkhantera route-readiness</h2>
           <p className="mt-1 text-sm text-slate-600">Kör samma åtgärd på upp till 500 rader med vald status. Bulk-verifiering sätter aldrig autosändning till på.</p>
           <div className="mt-4 grid gap-3 md:grid-cols-3">
-            <select name="readinessStatus" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Beredskapsstatus" name="readinessStatus" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               {ORDER.map((status) => <option key={status} value={status}>{routeReadinessLabel(status)}</option>)}
             </select>
-            <select name="bulkAction" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Massåtgärd" name="bulkAction" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="create_review">Skapa manual review</option>
               <option value="verify_manual_send">Verifiera route för manuell sändning</option>
               <option value="mark_not_relevant">Markera ej relevant</option>
@@ -479,7 +479,7 @@ export default async function EdielRouteReadinessPage(props: {
           <h2 className="text-base font-semibold text-slate-950">Importera supplier contacts CSV</h2>
           <p className="mt-1 text-sm text-slate-600">Kolumner: actor_name, org_number, ediel_id, actor_role, contact_type, contact_email, contact_phone, contact_name, channel, source, is_verified, notes. Verifierad data skrivs inte över utan import issue.</p>
           <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center">
-            <input name="contactsCsv" type="file" accept=".csv,text/csv" className="text-sm text-slate-700" />
+            <input aria-label="Fil med kontakter (CSV)" name="contactsCsv" type="file" accept=".csv,text/csv" className="text-sm text-slate-700" />
             <button className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Importera kontakter</button>
           </div>
         </form>
@@ -538,7 +538,7 @@ export default async function EdielRouteReadinessPage(props: {
                       {needsContact ? (
                         <form action={saveSupplierContactAction} className="mt-2 grid min-w-64 gap-2">
                           <input type="hidden" name="actorId" value={row.actor_id} />
-                          <select name="contactType" className="rounded-lg border border-slate-300 px-2 py-1 text-xs">
+                          <select aria-label="Kontakttyp" name="contactType" className="rounded-lg border border-slate-300 px-2 py-1 text-xs">
                             <option value="general">Allmän</option>
                             <option value="switching">Leverantörsbyte</option>
                             <option value="moving">Flytt</option>
@@ -547,7 +547,7 @@ export default async function EdielRouteReadinessPage(props: {
                             <option value="poa">Fullmakt</option>
                             <option value="billing">Fakturering</option>
                           </select>
-                          <input name="email" placeholder="kontakt@bolag.se" className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
+                          <input aria-label="kontakt@bolag.se" name="email" placeholder="kontakt@bolag.se" className="rounded-lg border border-slate-300 px-2 py-1 text-xs" />
                           <button className="rounded-lg bg-slate-900 px-2 py-1 text-xs font-medium text-white">Spara kontakt</button>
                         </form>
                       ) : null}

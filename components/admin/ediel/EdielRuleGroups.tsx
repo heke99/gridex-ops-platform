@@ -1,5 +1,6 @@
 'use client'
 
+import { edielFieldLabel } from '@/lib/admin/edielFieldLabels'
 import { useMemo, useState } from 'react'
 import { saveEdielMessageRuleAction } from '@/app/admin/ediel/settings/actions'
 
@@ -90,7 +91,7 @@ function Input({
  type?: string
 }) {
  return (
- <input
+ <input aria-label={placeholder ?? edielFieldLabel(name)}
  name={name}
  type={type}
  defaultValue={defaultValue ?? ''}
@@ -110,7 +111,7 @@ function Select({
  children: React.ReactNode
 }) {
  return (
- <select
+ <select aria-label={edielFieldLabel(name)}
  name={name}
  defaultValue={defaultValue == null ? '' : String(defaultValue)}
  className={selectClassName()}
@@ -259,7 +260,7 @@ export default function EdielRuleGroups({ groups }: Props) {
  </div>
 
  <div className="flex flex-col gap-3 sm:flex-row">
- <input
+ <input aria-label="Sök family, code eller version"
  value={query}
  onChange={(event) => setQuery(event.target.value)}
  placeholder="Sök family, code eller version"

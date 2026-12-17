@@ -362,13 +362,13 @@ export default async function PortfolioSettlementsPage({
                 <input type="hidden" name="company_id" value={companyId} />
                 <input type="hidden" name="portfolio_id" value={portfolioId} />
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <input
+                  <input aria-label="Månad"
                     name="estimate_month"
                     type="month"
                     required
                     className="min-w-0 rounded-xl border border-sky-300 px-3 py-2"
                   />
-                  <select
+                  <select aria-label="Elområde"
                     name="price_area_code"
                     className="min-w-0 rounded-xl border border-sky-300 px-3 py-2"
                   >
@@ -377,7 +377,7 @@ export default async function PortfolioSettlementsPage({
                     ))}
                   </select>
                 </div>
-                <select
+                <select aria-label="Prisversion"
                   name="price_plan_version_id"
                   required
                   className="w-full min-w-0 rounded-xl border border-sky-300 px-3 py-2"
@@ -390,7 +390,7 @@ export default async function PortfolioSettlementsPage({
                     </option>
                   ))}
                 </select>
-                <select
+                <select aria-label="Källa för prognos"
                   name="estimate_source"
                   className="w-full rounded-xl border border-sky-300 px-3 py-2"
                 >
@@ -399,18 +399,18 @@ export default async function PortfolioSettlementsPage({
                   <option value="forecast">Sparad prognos</option>
                   <option value="manual">Manuell indikation</option>
                 </select>
-                <input
+                <input aria-label="Manuellt/prognostiserat pris, öre/kWh"
                   name="manual_or_forecast_price_ore_per_kwh"
                   inputMode="decimal"
                   placeholder="Manuellt/prognostiserat pris, öre/kWh"
                   className="w-full rounded-xl border border-sky-300 px-3 py-2"
                 />
-                <input
+                <input aria-label="Konfidens, exempelvis medium"
                   name="confidence"
                   placeholder="Konfidens, exempelvis medium"
                   className="w-full rounded-xl border border-sky-300 px-3 py-2"
                 />
-                <textarea
+                <textarea aria-label="Källa och motivering"
                   name="reason"
                   required
                   placeholder="Källa och motivering"
@@ -542,7 +542,7 @@ export default async function PortfolioSettlementsPage({
                                   name="idempotency_key"
                                   value={randomUUID()}
                                 />
-                                <input
+                                <input aria-label="Korrigeringsorsak"
                                   name="reason"
                                   required
                                   placeholder="Korrigeringsorsak"

@@ -583,7 +583,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  {message.direction === 'inbound' && message.message_family === 'UTILTS' ? (
  <form action={createNegativeUtiltsResponseAction} className="flex flex-col gap-2">
  <input type="hidden" name="edielMessageId" value={message.id} />
- <input
+ <input aria-label="Anledning för UTILTS_ERR"
  type="text"
  name="messageText"
  placeholder="Anledning för UTILTS_ERR"

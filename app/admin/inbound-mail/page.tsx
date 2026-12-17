@@ -645,7 +645,7 @@ export default async function InboundMailPage(props: {
                     </form>
                     <form action={deleteSharedMailboxProfileAction} className="flex gap-2">
                       <input type="hidden" name="mailbox_id" value={mailbox.id} />
-                      <input name="confirm_delete" placeholder="Skriv DELETE" className="min-w-0 flex-1 rounded-xl border border-red-200 px-3 py-2 text-xs" />
+                      <input aria-label="Skriv DELETE" name="confirm_delete" placeholder="Skriv DELETE" className="min-w-0 flex-1 rounded-xl border border-red-200 px-3 py-2 text-xs" />
                       <button className="rounded-xl bg-red-700 px-3 py-2 text-xs font-semibold text-white hover:bg-red-800">
                         Radera
                       </button>
