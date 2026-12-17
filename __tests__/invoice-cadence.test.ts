@@ -107,3 +107,10 @@ it('limits E54 to its effective period and requires DDQ even if both parties mat
   expect(reviewAnnualOrigin(scope, '2026-01-31', p)).toBeNull()
   expect(reviewOrigin(scope, { ...p, invoiceOn: '2026-02-01' })?.invoice).toBe('observed')
 })
+it('A10 requires the invoice day in the year E54 took effect', () => {
+  const input = { dynamicPrice: false, intervalCosts: [], consumptionKwh: 10, sameMonthLastYearKwh: null,
+    energyMix: [{ source: 'vind', percent: 100 }], energyMixYear: 2025, invoiceYear: 2026, history: [] }
+  expect(invoiceInformation(input).sections.energyMix).toBe(false)
+  expect(invoiceInformation({ ...input, invoiceOn: '2026-01-31' }).sections.energyMix).toBe(false)
+  expect(invoiceInformation({ ...input, invoiceOn: '2026-02-01' }).sections.energyMix).toBe(true)
+})
