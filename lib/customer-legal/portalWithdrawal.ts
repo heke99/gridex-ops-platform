@@ -15,9 +15,12 @@ export async function submitPortalWithdrawal(input: {
   companyId: string | null
   customerIds: readonly string[]
   contractId: string
+  /** The signed-in portal user who asked; stored as the record's actor. */
+  actorUserId: string
   now?: Date
 }): Promise<WithdrawalReceipt> {
   if (!input.companyId) throw new Error('portal_withdrawal_company_required')
+  if (!input.actorUserId) throw new Error('portal_withdrawal_actor_required')
   const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id,company_id,status,withdrawal_deadline_at,actual_start_at')
     .eq('id', input.contractId).maybeSingle()
   if (error) throw error
@@ -25,17 +28,54 @@ export async function submitPortalWithdrawal(input: {
   if (!contract || !input.customerIds.includes(contract.customer_id)) throw new Error('portal_withdrawal_contract_not_found')
   if (!contract.withdrawal_deadline_at) throw new Error('portal_withdrawal_no_withdrawal_right')
   const now = input.now ?? new Date()
+  // A second press (or a reload of the form) must not register a second
+  // withdrawal: an open request for the contract answers with its receipt.
+  const existing = await openWithdrawalReceipt(input.companyId, contract)
+  if (existing) return existing
   const receipt = withdrawalReceipt({
     contractId: contract.id, receivedOn: stockholmDay(now), lastWithdrawalDay: stockholmDay(new Date(contract.withdrawal_deadline_at)),
     reference: `ANGER-${randomUUID().slice(0, 8).toUpperCase()}`,
   })
-  await recordCustomerLegalEvent({
-    companyId: input.companyId, kind: 'withdrawal_request', customerId: contract.customer_id, contractId: contract.id,
-    occurredOn: receipt.receivedOn,
-    details: { receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: Boolean(contract.actual_start_at), withinDeadline: receipt.withinDeadline },
-    actorUserId: null,
-  })
+  try {
+    await recordCustomerLegalEvent({
+      companyId: input.companyId, kind: 'withdrawal_request', customerId: contract.customer_id, contractId: contract.id,
+      occurredOn: receipt.receivedOn,
+      details: { receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: Boolean(contract.actual_start_at), withinDeadline: receipt.withinDeadline },
+      actorUserId: input.actorUserId,
+    })
+  } catch (error) {
+    // Two presses at the same moment: the unique index stops the second
+    // insert, and the first press's receipt is the answer.
+    if (!(error instanceof Error) || !/duplicate key|customer_legal_records_identity_uidx/.test(error.message)) throw error
+    const raced = await openWithdrawalReceipt(input.companyId, contract)
+    if (raced) return raced
+    throw new Error('portal_withdrawal_already_registered')
+  }
   return receipt
+}
+
+/**
+ * The receipt of the contract's open withdrawal request. An open request
+ * without a portal receipt (registered by staff) means a withdrawal is
+ * already in progress, so the portal must not register another one.
+ */
+async function openWithdrawalReceipt(
+  companyId: string,
+  contract: { id: string; customer_id: string; withdrawal_deadline_at: string | null },
+): Promise<WithdrawalReceipt | null> {
+  const { data, error } = await scopedSelect(companyId, 'customer_legal_records', 'occurred_on,details')
+    .eq('kind', 'withdrawal_request').eq('contract_id', contract.id).eq('customer_id', contract.customer_id).is('closed_at', null)
+    .limit(1)
+  if (error) throw error
+  const open = ((data ?? []) as unknown as Array<{ occurred_on: string; details: Record<string, unknown> | null }>)[0]
+  if (!open) return null
+  if (typeof open.details?.receiptReference !== 'string' || !contract.withdrawal_deadline_at) {
+    throw new Error('portal_withdrawal_already_registered')
+  }
+  return withdrawalReceipt({
+    contractId: contract.id, receivedOn: String(open.occurred_on).slice(0, 10),
+    lastWithdrawalDay: stockholmDay(new Date(contract.withdrawal_deadline_at)), reference: open.details.receiptReference,
+  })
 }
 
 const RECEIPT_REFERENCE = /^ANGER-[0-9A-F]{8}$/

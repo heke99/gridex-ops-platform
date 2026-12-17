@@ -1,0 +1,14 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import CustomerIntakeForm from '@/components/admin/customers/CustomerIntakeForm';
+import '@/app/globals.css';
+const offers = [
+  { id: 'offer-fast', name: 'Fast pris 12 mån', contract_type: 'fixed', fixed_price_ore_per_kwh: 89.5, spot_markup_ore_per_kwh: null, variable_fee_ore_per_kwh: null, monthly_fee_sek: 39, invoice_fee_sek: 0, start_fee_sek: null, admin_fee_sek: null, break_fee_sek: 500, green_fee_mode: 'none', green_fee_value: null, default_binding_months: 12, default_notice_months: 1, optional_fee_lines: null },
+  { id: 'offer-rorligt', name: 'Rörligt timpris', contract_type: 'variable_hourly', fixed_price_ore_per_kwh: null, spot_markup_ore_per_kwh: 4.9, variable_fee_ore_per_kwh: 2, monthly_fee_sek: 49, invoice_fee_sek: 19, start_fee_sek: null, admin_fee_sek: null, break_fee_sek: null, green_fee_mode: 'none', green_fee_value: null, default_binding_months: null, default_notice_months: 1, optional_fee_lines: null },
+];
+const access = { canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true };
+createRoot(document.getElementById('root')!).render(
+  <main className="mx-auto max-w-5xl p-4 sm:p-6">
+    <CustomerIntakeForm nextStepAccess={access} gridOwners={[{ id: 'g1', name: 'Ellevio AB' }]} electricitySuppliers={[{ id: 's1', name: 'Fortum Markets AB', org_number: '556000-0000', ediel_id: null, email: null }]} priceAreas={[{ code: 'SE3', name: 'Stockholm' }]} contractOffers={offers as any} />
+  </main>,
+);

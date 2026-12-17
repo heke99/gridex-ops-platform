@@ -3,6 +3,7 @@
 // G2-VILLKORSANDRING: registrera ett särskilt meddelande om villkorsändring.
 // Bolagets administratör; registreringen spärras utan skäl, uppsägningsrätt
 // eller rätt framförhållning (SFS 2026:1281 12 kap. 17 §).
+import { userFacingMessage } from '@/lib/http/userMessage'
 import { redirect } from 'next/navigation'
 import { requireCompanyScopedActionAccess } from '@/lib/admin/guards'
 import { registerTermsChangeNotice } from '@/lib/customer-legal/termsChange'
@@ -35,8 +36,28 @@ export async function registerTermsChangeNoticeAction(formData: FormData): Promi
     })
     target = `${PAGE}?company=${companyId}&status=ok&message=${encodeURIComponent('Villkorsändringen är registrerad.')}`
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Registreringen misslyckades.'
+    const message = termsChangeErrorMessage(error)
     target = `${PAGE}?${isUuid(companyId) ? `company=${companyId}&` : ''}status=error&message=${encodeURIComponent(message)}`
   }
   redirect(target)
+}
+
+const TERMS_CHANGE_GAPS: Record<string, string> = {
+  for_kort_framforhallning: 'meddelandet skickas för sent före ändringen',
+  sarskilt_meddelande_saknas: 'ett särskilt meddelande till kunden',
+  skal_saknas: 'skälet till ändringen',
+  uppsagningsratt_saknas: 'uppgift om kundens rätt att säga upp avtalet',
+}
+
+function termsChangeErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : ''
+  if (message.startsWith('terms_change_notice_invalid:')) {
+    const gaps = message.slice('terms_change_notice_invalid:'.length).split(',').filter(Boolean)
+    return `Villkorsändringen uppfyller inte kraven: ${gaps.map((gap) => TERMS_CHANGE_GAPS[gap] ?? 'en uppgift saknas').join(', ')}.`
+  }
+  return userFacingMessage(error, {
+    context: 'terms_change_action',
+    fallback: 'Registreringen misslyckades.',
+    known: { terms_change_contract_not_found: 'Avtalet finns inte i valt bolag.' },
+  })
 }
