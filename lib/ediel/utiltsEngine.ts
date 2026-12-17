@@ -11,7 +11,7 @@ import { canonicalAdmissionDate, resolveCanonicalMessagePolicy, resolveEdielMess
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { segmentComposite,segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { utiltsMissingQuantityHasOwnQuality, utiltsQuantityUnitGuideIssues } from '@/lib/ediel/utilts/quantityUnitScope'
-import {utiltsDecimalGuideIssues,utiltsPrecisionFunctionalIssues} from '@/lib/ediel/utilts/quantityPrecision'
+import {MISSING_PEAK_REVIEW,missingPeakReviews,utiltsDecimalGuideIssues,utiltsPrecisionFunctionalIssues} from '@/lib/ediel/utilts/quantityPrecision'
 import {takeQualifiedUtiltsRuntimeOwner} from '@/lib/ediel/utilts/qualifyReceivedStructure'
 import {evidenceHash, isEvidenceRecord, isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -153,23 +153,27 @@ function rebuildValidation(issues: UtiltsValidationIssue[]): UtiltsRuntimeValida
 }
 
 const E66_QUALITY_REVIEW = 'UTILTS_E66_MISSING_STATUS_WITH_VALUE'
+const quantityReview = {
+  [MISSING_PEAK_REVIEW]: { title:'Saknad maxeffekt', description:'Kvaliteten för saknad maxeffekt måste granskas.' },
+  [E66_QUALITY_REVIEW]: { title:'Motstridig mätvärdeskvalitet', description:'Status 46 motsäger mätvärdet i samma SG11. Granska värdet.' },
+}
 
-// U pp. 95, 97, 132. A numeric value (including zero) with its own
-// missing quality requires local review, never a presumed volume limit.
-function holdE66Conflicts(result: UtiltsRuntimeResult, conflicts: ReadonlyMap<number, string>): UtiltsRuntimeResult {
-  if (!conflicts.size || !result.validation.syntaxOk) return result
+function holdQuantityReviews(result: UtiltsRuntimeResult, reviews: ReadonlyMap<number,string>, code:keyof typeof quantityReview): UtiltsRuntimeResult {
+  if (!reviews.size || !result.validation.syntaxOk) return result
   const issues = [...result.validation.issues]
   let changed = false
   const transactionDispositions = result.transactionDispositions.map((item, index) => {
-    if (item.disposition !== 'accepted' || !item.transactionId || conflicts.get(index) !== item.transactionId) return item
+    const anotherQuantityHold = item.disposition === 'internal_review' &&
+      item.issueCodes.some(existing => existing === MISSING_PEAK_REVIEW || existing === E66_QUALITY_REVIEW)
+    if ((item.disposition !== 'accepted' && !anotherQuantityHold) || reviews.get(index) !== item.transactionId ||
+        item.issueCodes.includes(code)) return item
     changed = true
-    if (!issues.some(issue => issue.code === E66_QUALITY_REVIEW && issue.referenceNumber === item.transactionId)) {
-      issues.push({ severity: 'warning', kind: 'application', code: E66_QUALITY_REVIEW,
-        title: 'Motstridig mätvärdeskvalitet', description: 'Status 46 motsäger mätvärdet i samma SG11.',
+    if (!issues.some(issue => issue.code === code && issue.referenceNumber === item.transactionId)) {
+      issues.push({ severity: 'warning', kind: 'application', code, ...quantityReview[code],
         referenceNumber: item.transactionId, lineItemReference: item.transactionId })
     }
     return { ...item, disposition: 'internal_review' as const, responseType: 'none' as const,
-      issueCodes: [...new Set([...item.issueCodes, E66_QUALITY_REVIEW])] }
+      issueCodes: [...item.issueCodes, code] }
   })
   if (!changed) return result
   const noPositive = !transactionDispositions.some(item => item.responseType === 'positive_aperak')
@@ -177,7 +181,7 @@ function holdE66Conflicts(result: UtiltsRuntimeResult, conflicts: ReadonlyMap<nu
     validation: { ...result.validation, ok: false, issues,
       classification: result.validation.classification === 'accepted' ? 'internal_review' : result.validation.classification },
     ackPlan: noPositive && result.ackPlan.aperakOutcome === 'positive'
-      ? { ...result.ackPlan, shouldSendAperak: false, aperakOutcome: null, reason: 'Motstridig mätvärdeskvalitet kräver granskning.' }
+      ? { ...result.ackPlan, shouldSendAperak: false, aperakOutcome: null, reason: quantityReview[code].description }
       : result.ackPlan }
 }
 
@@ -204,13 +208,18 @@ export function rebuildUtiltsRuntimeResult(input: {
   if (validation.syntaxOk && input.result.ackPlan.utiltsHeaderRejection) {
     ackPlan.utiltsHeaderRejection = input.result.ackPlan.utiltsHeaderRejection
   }
-  const held = new Map<number, string>()
-  input.result.transactionDispositions.forEach((item, index) => {
-    if (item.transactionId && item.disposition === 'internal_review' && item.issueCodes.includes(E66_QUALITY_REVIEW)) {
-      held.set(index, item.transactionId)
-    }
-  })
-  return holdE66Conflicts({ ...input.result, validation, transactionDispositions, ackPlan }, held)
+  // A sibling E61/E62 rebuild derives dispositions from errors alone.
+  let rebuilt: UtiltsRuntimeResult = { ...input.result, validation, transactionDispositions, ackPlan }
+  for (const code of [E66_QUALITY_REVIEW, MISSING_PEAK_REVIEW] as const) {
+    const held = new Map<number,string>()
+    input.result.transactionDispositions.forEach((item, index) => {
+      if (item.transactionId && item.disposition === 'internal_review' && item.issueCodes.includes(code)) {
+        held.set(index, item.transactionId)
+      }
+    })
+    rebuilt = holdQuantityReviews(rebuilt, held, code)
+  }
+  return rebuilt
 }
 
 function qualifier(value: string | null | undefined): string {
@@ -1256,13 +1265,14 @@ function runUtiltsRuntimeForMessageCore(
   }))
   // Regelregistrets transaktionsregler i läge aktiv (huvudreglerna ligger i headerGuide).
   const registerTransaktion = utiltsRegisterKontrollFor(message, guideEffective.facts.messageCode).aktivaTransaktion
-  const ordered = rebuildUtiltsRuntimeResult({message,result:guideEffective,issues:[...guideEffective.validation.issues,...registerTransaktion,...packagingIssues,...utiltsQuantityUnitGuideIssues(message.raw_payload ?? ''),...utiltsDecimalGuideIssues(message.raw_payload ?? ''),...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps)]})
+  const ordered = rebuildUtiltsRuntimeResult({message,result:guideEffective,issues:[...guideEffective.validation.issues,...registerTransaktion,...packagingIssues,...utiltsQuantityUnitGuideIssues(message.raw_payload ?? ''),...utiltsDecimalGuideIssues(message.raw_payload ?? '', canonicalPolicy),...utiltsObservationOrderGuideIssues(message.raw_payload ?? '', ignoredEnergyTimestamps)]})
   let guided = applyUtiltsS02PlanningGuide(message, applyUtiltsSuppliedMeteringPointGuide(message, applyUtiltsSuppliedRegulatingObjectGuide(message, applyUtiltsGridAreaGuide(message, applyUtiltsIdeGuide(message, applyUtiltsHeaderGuide(message, ordered, sourceGuideIssues))), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy), referenceDate, canonicalPolicy)
   // Only S01's current catalogue/technical slice is activated here. Request503
   // and other message conditions retain their existing qualified owners.
   const productConditions = canonicalPolicy?.family === 'UTILTS' && canonicalPolicy.code === 'S01'
     ? resolveUtiltsFieldConditions({ policy: canonicalPolicy, rawPayload: message.raw_payload ?? '' }) : undefined
   guided = applyUtiltsCanonicalFieldGuide(message, guided, canonicalPolicy, productConditions)
+  const peakReviews = missingPeakReviews(packagingWire.segments, packagingWire.una, canonicalPolicy)
   const conflicts = new Map<number, string>()
   if (guided.facts.messageCode === 'E66' && message.direction === 'inbound') {
     for (const transaction of guided.facts.utiltsObservedTransactions ?? []) {
@@ -1273,7 +1283,9 @@ function runUtiltsRuntimeForMessageCore(
       }
     }
   }
-  if (options?.guideOnly) return applyUtiltsProductConditionHolds(holdE66Conflicts(guided, conflicts), productConditions)
+  const holdQuantities = (result: UtiltsRuntimeResult) =>
+    holdQuantityReviews(holdQuantityReviews(result, conflicts, E66_QUALITY_REVIEW), peakReviews, MISSING_PEAK_REVIEW)
+  if (options?.guideOnly) return applyUtiltsProductConditionHolds(holdQuantities(guided), productConditions)
   guided = applyE66RegistrationReceiptGuide(message, guided, canonicalPolicy, Boolean(options?.canonicalPolicy?.timeAnchors))
   if (guided.validation.issues.some(issue => issue.code === E66_REGISTRATION_RECEIPT_UNAVAILABLE)) return guided
   if(canonicalPolicy)guided=applyPeriodicReasonGuide({message,policy:canonicalPolicy,result:guided,authority:options?.periodicReasonAuthority,rebuild:rebuildUtiltsRuntimeResult})
@@ -1303,7 +1315,7 @@ function runUtiltsRuntimeForMessageCore(
   })
   const issues = [...guided.validation.issues, ...functionalEffective.validation.issues.filter(issue => issue.kind === 'functional'),...utiltsPrecisionFunctionalIssues(message.raw_payload ?? '',eligible),...e66PeriodRegistrationIssues(message, guided, canonicalPolicy, eligible)]
   const checked = applyUtiltsProductConditionHolds(rebuildUtiltsRuntimeResult({ message, result: guided, issues }), productConditions)
-  return applyCanonicalE66PersistencePayload(holdE66Conflicts(checked, conflicts))
+  return applyCanonicalE66PersistencePayload(holdQuantities(checked))
 }
 
 function e66Sg11FormatReviewDiagnostics(message: EdielMessageRow, runtime: UtiltsRuntimeResult, policy: CanonicalEdielPolicy) {

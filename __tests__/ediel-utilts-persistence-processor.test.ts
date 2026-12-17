@@ -1186,3 +1186,48 @@ it('keeps an E66 quality conflict under review through persistence and replies o
   expect(io.meter).not.toHaveBeenCalled()
   expect(io.bill).not.toHaveBeenCalled()
 })
+
+it.each([false,true])('F521 NULL direct reception, energy sibling %s',async mixed=>{
+ const message=incoming(false,mixed,'2026-10-21')
+ message.raw_payload=recountEdifactUnt(message.raw_payload!.replace('8716867000030','8716867000016')
+   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'","QTY+42:NULL'STS+7++21::260'CCI+++E07::260'CAV+E12::260'"))
+ io.get.mockResolvedValue(declaredTestSource(message))
+ results=[{transactionId:'GRIDEX2607E66001',disposition:'internal_review',responseType:'none',persistenceStatus:'not_applicable'},...(mixed?[accepted('GRIDEX2607E66002')]:[])]
+ const result=await processInboundUtiltsMessage({actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id})
+ expect(result.internalReviewRequired).toBe(true)
+ const persisted=io.rpc.mock.calls.find(([name])=>name==='gridex_persist_utilts_consumption_v1')![1]
+ expect(persisted.p_transactions[0]).toMatchObject({disposition:'internal_review',responseType:'none',quantities:[],issueCodes:expect.arrayContaining(['UTILTS_MISSING_PEAK_REVIEW'])})
+ const aperaks=io.ack.mock.calls.filter(([call])=>call.ackFamily==='APERAK')
+ expect(aperaks).toHaveLength(mixed?1:0)
+ if(mixed){
+  const draft=JSON.stringify(aperaks[0][0].draft)
+  expect(draft).not.toContain('GRIDEX2607E66001')
+  expect(draft).toContain('GRIDEX2607E66002')
+ }
+ if(mixed) expect(persisted.p_transactions[1]).toMatchObject({disposition:'accepted',responseType:'positive_aperak',quantities:[{value:'7'}]})
+ expect(io.ack.mock.calls.filter(([call])=>call.ackFamily==='UTILTS_ERR')).toHaveLength(0)
+ expect(io.meter).not.toHaveBeenCalled();expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('limits F521 literal NULL to qualified inbound E66 without relaxing other decimal checks', async () => {
+  const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
+  const { utiltsDecimalGuideIssues } = await import('@/lib/ediel/utilts/quantityPrecision')
+  const { validateCanonicalPolicyFields } = await import('@/lib/ediel/rulebook/canonicalPolicyFieldValidator')
+  const message = incoming(false, false, '2026-10-21')
+  message.raw_payload = recountEdifactUnt(message.raw_payload!.replace('8716867000030', '8716867000016')
+    .replace('++KWH', '++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'", "QTY+42:NULL'"))
+  const policy = resolveCanonicalMessagePolicy(declaredTestSource(message))
+  if (!policy) throw new Error('expected qualified E66 policy')
+  const wire = message.raw_payload
+  expect(utiltsDecimalGuideIssues(wire, policy)).toEqual([])
+  expect(validateCanonicalPolicyFields({ policy, rawPayload: wire })).toContainEqual(
+    expect.objectContaining({ code: 'UTILTS_MISSING_PEAK_REVIEW', severity: 'warning', blocking: true, fieldPath: '521' }))
+  for (const other of [undefined, { ...policy, direction: 'outbound' as const },
+    { ...policy, guide: { ...policy.guide, guideRevision: '25-A-3' } }, { ...policy, applicationReference: 'OTHER' }]) {
+    expect(utiltsDecimalGuideIssues(wire, other)).toContainEqual(expect.objectContaining({ aperakFieldCode: '521' }))
+  }
+  for (const value of ['BAD', 'null', 'NULL:KWT', "NULL'QTY+220:1", 'NULL+EXTRA']) {
+    expect(utiltsDecimalGuideIssues(wire.replace('42:NULL', '42:' + value), policy)).toContainEqual(
+      expect.objectContaining({ aperakFieldCode: '521', aperakErcCode: '42' }))
+  }
+})
