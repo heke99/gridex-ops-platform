@@ -105,7 +105,7 @@ export function prodatInstallationNadSegment(params: {
   const address = partyLines(params.address, lines && prodatEndUserAddressWireLines(lines), 3)
   const city = escapeEdifactValue(partyText(params.city, 35))
   const postalCode = escapeEdifactValue(partyText(params.postalCode?.replace(/\p{Zs}/gu, ''), 9))
-  const country = partyText(params.country ?? 'SE', 3)
+  const country = partyText(params.country, 3)
   if (country && !/^[A-Z]{2,3}$/.test(country)) throw new Error('prodat_party_country_invalid')
   // Missing source identity stays absent; never manufacture an installation.
   const partyId = id ? `${escapeEdifactValue(id)}::${params.idAgency ?? '9'}` : ''
