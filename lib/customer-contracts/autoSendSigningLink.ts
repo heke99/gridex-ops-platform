@@ -17,7 +17,7 @@ export const SIGNING_LINK_NO_EMAIL_MESSAGE =
 export const SIGNING_LINK_FAILED_MESSAGE =
   "Avtalet skapades men signeringslänken kunde inte skickas. Skicka den från avtalets signeringssida.";
 export const SIGNING_LINK_NOT_PERMITTED_MESSAGE =
-  "Avtalet skapades. Signeringslänken skickades inte automatiskt (behörighet contracts.write saknas) – skicka den från avtalets signeringssida.";
+  "Avtalet skapades, men din roll får inte skicka signeringslänkar. Be en kollega som får skicka avtal att skicka länken från kundkortet.";
 
 export const SIGNING_LINK_DRAFT_MESSAGE =
   "Avtalet sparades som utkast. Signeringslänk för engångsavtal kan inte skickas automatiskt ännu.";

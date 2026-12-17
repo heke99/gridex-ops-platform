@@ -66,6 +66,6 @@ it('gives a finance-only Staff member a valid return path', async () => {
   mocks.requirePermission.mockResolvedValueOnce({ email: null, permissions: ['billing_adjustment.full_credit_decide'] })
   const html = await render(id)
   expect(html).toContain('href="/admin"')
-  expect(html).toContain('Till Staff')
+  expect(html).toContain('Till översikten')
   expect(html).toContain('Läser ekonomigranskningen')
 })

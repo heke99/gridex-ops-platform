@@ -122,7 +122,7 @@ export default async function AdminUsersPage({
 
   return (
     <div className="min-h-screen">
-      <AdminHeader
+      <AdminHeader workspaceMode="platform"
         title="Användare och access"
         subtitle="Hantera interna konton, roller och individuella behörigheter. Kundrollen ska inte användas för intern adminåtkomst."
         userEmail={context.email}

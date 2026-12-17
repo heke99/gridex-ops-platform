@@ -1,6 +1,7 @@
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { createDocumentAiExtractionAction, reviewDocumentAiExtractionAction } from './actions'
 import { formatStatusLabel } from '@/lib/ui/format'
@@ -37,6 +38,8 @@ export default async function BillingAiParserPage() {
   const admin = await requireAdminPageKeyAccess('billing.import')
   const scope = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const companyId = scope.companyId
+  // Same check as the review actions: only roles that may write customers or documents see the forms.
+  const canReview = companyId ? await canPresentAdminAction(['customers.write', 'documents.write']) : false
   const supabase = await createSupabaseServerClient()
 
   const { data, error } = companyId
@@ -53,32 +56,32 @@ export default async function BillingAiParserPage() {
   return (
     <div className="min-h-screen">
       <AdminHeader
-        title="AI/OCR-granskning"
-        subtitle="Säker granskningskö för scannade eller ostrukturerade avtal och fullmakter. Systemet föreslår fält men skapar aldrig kund automatiskt utan manuell verifiering."
+        title="Granska inskannade dokument"
+        subtitle="Inskannade avtal och fullmakter läses av automatiskt. Systemet föreslår uppgifter, men ingen kund skapas förrän någon har granskat dem."
         userEmail={admin.email}
       />
       <div className="grid gap-6 p-8 xl:grid-cols-[440px_minmax(0,1fr)]">
-        <form action={createDocumentAiExtractionAction} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        {canReview ? <form action={createDocumentAiExtractionAction} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">Ny granskning</p>
-          <h2 className="mt-2 text-lg font-semibold text-slate-950">Klistra in OCR/PDF-text</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-700">Använd detta för scannade avtal, fullmakter eller ostrukturerade PDF:er. Resultatet måste granskas innan kund/anläggning/avtal skapas.</p>
+          <h2 className="mt-2 text-lg font-semibold text-slate-950">Klistra in texten från dokumentet</h2>
+          <p className="mt-2 text-sm leading-6 text-slate-700">Använd detta för inskannade avtal och fullmakter. Förslaget måste granskas innan kund, anläggning eller avtal skapas.</p>
           <div className="mt-5 grid gap-4">
-            <input name="source_file_name" placeholder="Filnamn / källa" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-            <input name="customer_id" placeholder="Kund-id om dokumentet redan hör till kund" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
-            <textarea name="raw_text" rows={12} placeholder="OCR-text / PDF-text" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
-            <textarea name="review_notes" rows={3} placeholder="Intern granskningsnotering" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
-            <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">Skapa granskningsrad</button>
+            <input aria-label="Dokumentets namn" name="source_file_name" placeholder="Dokumentets namn" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+            <input aria-label="Kundens id, om dokumentet hör till en befintlig kund" name="customer_id" placeholder="Kundens id, om dokumentet hör till en befintlig kund" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+            <textarea aria-label="Text från dokumentet" name="raw_text" rows={12} placeholder="Text från dokumentet" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
+            <textarea aria-label="Intern granskningsnotering" name="review_notes" rows={3} placeholder="Intern granskningsnotering" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
+            <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">Lägg till för granskning</button>
           </div>
-        </form>
+        </form> : <section className="rounded-3xl border border-slate-200 bg-white p-6 text-sm text-slate-700 shadow-sm">Du kan se granskningskön. Nya dokument läggs till och granskas av kundtjänst eller drift.</section>}
 
         <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-6 py-5">
             <h2 className="text-lg font-semibold text-slate-950">Granskningskö</h2>
-            <p className="mt-1 text-sm text-slate-700">Identifierade fält, confidence, signaturmarkörer, fullmaktsmarkörer, anläggningar och fakturaadress.</p>
-            {error ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Kör Batch 4C-migrationen först: {error.message}</p> : null}
+            <p className="mt-1 text-sm text-slate-700">Föreslagna uppgifter, hur säkra förslagen är, underskrifter, fullmakter, anläggningar och fakturaadress.</p>
+            {error ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Granskningskön kunde inte läsas just nu. Försök igen senare.</p> : null}
           </div>
           <div className="space-y-4 p-6">
-            {rows.length === 0 ? <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-600">Inga AI/OCR-granskningar ännu.</div> : null}
+            {rows.length === 0 ? <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-slate-600">Inga dokument väntar på granskning.</div> : null}
             {rows.map((row) => (
               <article key={row.id} className="rounded-2xl border border-slate-200 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -91,16 +94,16 @@ export default async function BillingAiParserPage() {
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson(row.extracted_fields)}</pre>
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson({ confidence: row.field_confidence, signatures: row.detected_signatures, authorizations: row.detected_authorizations, sites: row.detected_sites, invoiceAddress: row.detected_invoice_address })}</pre>
                 </div>
-                <form action={reviewDocumentAiExtractionAction} className="mt-4 grid gap-3 md:grid-cols-[1fr_2fr_auto]">
+                {canReview ? <form action={reviewDocumentAiExtractionAction} className="mt-4 grid gap-3 md:grid-cols-[1fr_2fr_auto]">
                   <input type="hidden" name="extraction_id" value={row.id} />
-                  <select name="status" defaultValue={row.status} className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
+                  <select aria-label="Granskningsstatus" name="status" defaultValue={row.status} className="h-11 rounded-2xl border border-slate-300 bg-white px-4 text-sm">
                     <option value="needs_review">Kräver granskning</option>
-                    <option value="approved_for_manual_create">Godkänd för manuell skapelse</option>
+                    <option value="approved_for_manual_create">Godkänd – skapas manuellt</option>
                     <option value="rejected">Avvisad</option>
                   </select>
-                  <input name="review_notes" defaultValue={row.review_notes ?? ''} placeholder="Granskningsnotering" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
+                  <input aria-label="Granskningsnotering" name="review_notes" defaultValue={row.review_notes ?? ''} placeholder="Granskningsnotering" className="h-11 rounded-2xl border border-slate-300 px-4 text-sm" />
                   <button className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800">Spara</button>
-                </form>
+                </form> : null}
               </article>
             ))}
           </div>

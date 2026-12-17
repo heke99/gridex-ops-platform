@@ -75,11 +75,11 @@ export default function GridOwnerAgreementForm({ companies, gridOwners, routes }
           <div className="text-sm font-semibold text-slate-900">Lägg till ny nätägare direkt</div>
           <p className="mt-1 text-xs leading-5 text-slate-600">Systemet kontrollerar möjlig dubblett på namn, organisationsnummer och Ediel-ID. Dubblett varnar men stoppar inte flödet.</p>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <input name="new_grid_owner_name" placeholder="Namn" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
-            <input name="new_grid_owner_org_number" placeholder="Organisationsnummer" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
-            <input name="new_grid_owner_ediel_id" placeholder="Ediel-ID" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
-            <input name="new_grid_owner_email" placeholder="Kontaktmail" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
-            <input name="new_grid_owner_phone" placeholder="Telefon" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
+            <input aria-label="Namn" name="new_grid_owner_name" placeholder="Namn" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
+            <input aria-label="Organisationsnummer" name="new_grid_owner_org_number" placeholder="Organisationsnummer" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
+            <input aria-label="Ediel-ID" name="new_grid_owner_ediel_id" placeholder="Ediel-ID" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
+            <input aria-label="Kontaktmail" name="new_grid_owner_email" placeholder="Kontaktmail" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
+            <input aria-label="Telefon" name="new_grid_owner_phone" placeholder="Telefon" className="rounded-2xl border border-emerald-100 px-3 py-2 text-sm" />
           </div>
         </div>
 

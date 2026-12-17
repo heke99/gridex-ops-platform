@@ -1,6 +1,7 @@
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { bulkQueueMissingBillingUnderlaysAction } from '@/app/admin/cis/actions'
 import { listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
@@ -52,6 +53,8 @@ export default async function MissingBillingUnderlaysPage({
  searchParams,
 }: PageProps) {
  const context = await requireAdminPageKeyAccess('outbound.missing_billing_underlays')
+ // Same requirement as the queue action; read-only roles only see the preview.
+ const canQueue = await canPresentAdminAction(['billing_underlay.write'])
  const tenantScope = await resolveAdminTenantReadScope(context)
  const companyId = tenantScope.companyId
 
@@ -123,7 +126,7 @@ export default async function MissingBillingUnderlaysPage({
  <div className="space-y-6 p-8">
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <form className="grid gap-4 xl:grid-cols-[260px_auto]">
- <input
+ <input aria-label="Period"
  type="month"
  name="period"
  defaultValue={selectedPeriod}
@@ -163,12 +166,14 @@ export default async function MissingBillingUnderlaysPage({
  </div>
  </div>
 
+ {canQueue ? (
  <form action={queueMissingBillingUnderlaysFormAction} className="mt-6">
  <input type="hidden" name="period_month" value={selectedPeriod} />
  <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white ">
- Köa saknade billing-underlag för {selectedPeriod}
+ Köa saknade fakturaunderlag för {selectedPeriod}
  </button>
  </form>
+ ) : null}
  </section>
 
  <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm ">
@@ -177,7 +182,7 @@ export default async function MissingBillingUnderlaysPage({
  Förhandsvisning
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Mätpunkter som saknar billing-underlag för vald månad.
+ Mätpunkter som saknar fakturaunderlag för vald månad.
  </p>
  </div>
 

@@ -19,6 +19,7 @@ import {
 } from "@/lib/customer-contracts/signingMethod";
 import {
   SIGNED_AGREEMENT_REQUIRES_CONTRACT_MESSAGE,
+  SIGNING_EMAIL_REQUIRED_MESSAGE,
   resolveIntakeSigningChoice,
   validateContractSigningChoice,
   type CreateCustomerGraphParams,
@@ -175,6 +176,27 @@ describe("admin intake signing choice", () => {
         }),
       ),
     ).toMatchObject({ ok: true, createStatus: "draft" });
+  });
+
+  it("send_for_signing for a new customer requires a usable customer email", () => {
+    expect(SIGNING_EMAIL_REQUIRED_MESSAGE).toMatch(/e-post/);
+    for (const email of [null, "", "   "]) {
+      expect(
+        validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", email, duplicateResolution: "create_new_pending_review" })),
+      ).toStrictEqual({ email: SIGNING_EMAIL_REQUIRED_MESSAGE });
+    }
+    expect(
+      validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", email: "kund@example.se", duplicateResolution: "create_new_pending_review" })),
+    ).toEqual({});
+  });
+
+  it("does not demand a form email when the contract is added to an existing customer, or for draft/upload", () => {
+    for (const duplicateResolution of ["add_contract_to_existing", "add_site_to_existing", "update_existing"] as const) {
+      expect(
+        validateContractSigningChoice(intakeParams({ contractSigningMethod: "send_for_signing", email: null, duplicateResolution })),
+      ).toEqual({});
+    }
+    expect(validateContractSigningChoice(intakeParams({ contractSigningMethod: "draft", email: null, duplicateResolution: "create_new_pending_review" }))).toEqual({});
   });
 
   it("rejects a signed agreement file without a contract", () => {

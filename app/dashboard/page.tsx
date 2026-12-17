@@ -74,19 +74,20 @@ export default async function DashboardPage() {
   }
 
   const { isPlatformAdmin } = access
+  const links = access.links ?? { operations: false, customers: false, companySettings: false }
   const companyName = access.companyName ?? 'ditt elbolag'
 
   const valueCards = isPlatformAdmin
     ? [
         ['Kunddrift', 'Samlad kundbild med avtal, anläggningar och dokument.'],
-        ['Operations', 'Prioriterade ärenden, switchar och avvikelser.'],
+        ['Leveransflöden', 'Prioriterade ärenden, leverantörsbyten och avvikelser.'],
         ['Plattformsstyrning', 'Bolag, globala användare och rollstyrning.'],
         ['Handoff', 'Underlag och externa flöden med spårbarhet.'],
       ]
     : [
         ['Kunddrift', 'Kunder, avtal, anläggningar och dokument för ditt bolag.'],
-        ['Operations', 'Fullmakter, leverantörsbyten, mätdata och avvikelser.'],
-        ['Ediel och routing', 'Bolagets egna Edielflöden, kvittenser och aktörsprofil.'],
+        ['Leveransflöden', 'Fullmakter, leverantörsbyten, mätdata och avvikelser.'],
+        ['Meddelanden', 'Meddelanden till och från nätägare och deras kvittenser för ditt bolag.'],
         ['Fakturaunderlag', 'Mätvärden, underlag och exportstatus för ditt bolag.'],
       ]
 
@@ -131,8 +132,8 @@ export default async function DashboardPage() {
           title={isPlatformAdmin ? 'Plattformens kontrollcenter' : 'Öppna bolagets arbetsyta'}
           description={
             isPlatformAdmin
-              ? 'Öppna superadminytan för plattformens bolag, användare, roller, kunddrift, operations och systemkontroll.'
-              : 'Öppna arbetsytan för kunddrift, operations, Ediel, mätvärden och faktureringsunderlag inom ditt eget bolag.'
+              ? 'Öppna superadminytan för plattformens bolag, användare, roller, kunddrift, leveransflöden och systemkontroll.'
+              : 'Öppna arbetsytan för kunddrift, leveransflöden, mätvärden och faktureringsunderlag inom ditt eget bolag.'
           }
           href="/admin"
           cta={isPlatformAdmin ? 'Öppna plattform' : 'Öppna arbetsyta'}
@@ -146,28 +147,32 @@ export default async function DashboardPage() {
             href="/admin/companies"
             cta="Öppna bolag"
           />
-        ) : (
+        ) : links.companySettings ? (
           <DashboardCard
             title="Bolagsinställningar"
-            description="Hantera ert eget bolags kontaktuppgifter, Ediel-profil och interna användare."
+            description="Hantera ert eget bolags kontaktuppgifter och interna användare. Marknadsidentiteten sköts av Gridex."
             href="/admin/company-settings"
             cta="Öppna inställningar"
           />
-        )}
+        ) : null}
 
-        <DashboardCard
-          title="Operations"
-          description="Följ kundintag, fullmakter, leverantörsbyten, mätdata och operativa avvikelser."
-          href="/admin/operations"
-          cta="Öppna operations"
-        />
+        {links.operations ? (
+          <DashboardCard
+            title="Leveransflöden"
+            description="Följ kundintag, fullmakter, leverantörsbyten, mätdata och avvikelser."
+            href="/admin/operations"
+            cta="Öppna leveransflöden"
+          />
+        ) : null}
 
-        <DashboardCard
-          title="Kundregister"
-          description="Sök kund, öppna kundkort och följ anläggningar, mätpunkter, avtal och intern historik."
-          href="/admin/customers"
-          cta="Öppna kunder"
-        />
+        {links.customers ? (
+          <DashboardCard
+            title="Kundregister"
+            description="Sök kund, öppna kundkort och följ anläggningar, mätpunkter, avtal och intern historik."
+            href="/admin/customers"
+            cta="Öppna kunder"
+          />
+        ) : null}
       </section>
     </div>
   )

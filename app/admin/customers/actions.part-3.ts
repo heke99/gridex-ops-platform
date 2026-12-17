@@ -293,16 +293,14 @@ export async function createCustomerAction(
       uploadedDocumentLabels.length > 0
         ? ` Dokument sparade: ${uploadedDocumentLabels.join(", ")}.`
         : "";
-    const signingSummary = customer.__signingLink?.message
-      ? ` ${customer.__signingLink.message}`
-      : "";
+    const signingLink = customer.__signingLink ?? null;
 
     return {
       status: "success",
       message:
         allWarnings.length > 0
-          ? `${usedExistingCustomer ? "Befintlig kund uppdaterades" : "Kunden skapades"}. Kontrollera varningar: ${allWarnings.slice(0, 3).join(" ")}${documentSummary}${signingSummary}`
-          : `${usedExistingCustomer ? "Befintlig kund uppdaterades" : `Kunden ${customer.customer_number ?? ""} skapades`}. Eventuella saknade uppgifter visas på kundkortet.${documentSummary}${signingSummary}`,
+          ? `${usedExistingCustomer ? "Befintlig kund uppdaterades" : "Kunden skapades"}. Kontrollera varningar: ${allWarnings.slice(0, 3).join(" ")}${documentSummary}`
+          : `${usedExistingCustomer ? "Befintlig kund uppdaterades" : `Kunden ${customer.customer_number ?? ""} skapades`}. Eventuella saknade uppgifter visas på kundkortet.${documentSummary}`,
       fieldErrors: {},
       values: {
         country: "SE",
@@ -310,6 +308,11 @@ export async function createCustomerAction(
         postCreateRequestTarget: params.postCreateRequestTarget,
       },
       createdCustomerId: customer.id,
+      createdContractId: typeof customer.__createdContractId === "string" ? customer.__createdContractId : null,
+      createdContractSigningMethod: typeof customer.__createdContractId === "string" ? params.contractSigningMethod ?? null : null,
+      signingLinkStatus: signingLink?.status ?? null,
+      signingLinkSkipReason: signingLink?.status === "skipped" ? signingLink.reason : null,
+      signingLinkMessage: signingLink?.message ?? null,
       createdSiteId: customer.__createdSiteId ?? null,
       createdMeteringPointId: customer.__createdMeteringPointId ?? null,
       createdGridOwnerId: customer.__createdGridOwnerId ?? null,

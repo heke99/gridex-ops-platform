@@ -408,7 +408,7 @@ export function ProductionReadinessPanel({
               Kräver explicit superadmin-godkännande innan första outbound
               production-send.
             </p>
-            <input
+            <input aria-label="Skriv APPROVE FIRST LIVE SEND för att bekräfta"
               name="confirmation"
               placeholder="APPROVE FIRST LIVE SEND"
               className="mt-3 w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm"
@@ -440,7 +440,7 @@ export function ProductionReadinessPanel({
               Låser upp production-send när readiness saknar blockerare och
               senaste dry run är godkänd.
             </p>
-            <input
+            <input aria-label="Skriv ACTIVATE PRODUCTION för att bekräfta"
               name="confirmation"
               placeholder="ACTIVATE PRODUCTION"
               className="mt-3 w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-sm"
@@ -473,7 +473,7 @@ export function ProductionReadinessPanel({
             <p className="mt-2 text-sm leading-6 text-red-800">
               Stoppar nya outbound production-send men behåller inbound logging.
             </p>
-            <input
+            <input aria-label="Anledning"
               name="reason"
               placeholder="Anledning krävs"
               className="mt-3 w-full rounded-xl border border-red-300 bg-white px-3 py-2 text-sm"
@@ -503,7 +503,7 @@ export function ProductionReadinessPanel({
               Kör readiness igen och låser upp sending om allt fortfarande
               passerar.
             </p>
-            <input
+            <input aria-label="RESUME PRODUCTION"
               name="confirmation"
               placeholder="RESUME PRODUCTION"
               className="mt-3 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
