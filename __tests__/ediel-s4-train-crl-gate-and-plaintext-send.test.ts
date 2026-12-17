@@ -91,6 +91,13 @@ vi.mock('@/lib/ediel/security/certificateTrust', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/security/certificateTrust')>(),
   resolveEdielCertificateTrustAuthority: async (scope: unknown) => { io.authorityReads.push(scope); return io.authority },
 }))
+// Supply matching synthetic AV07 evidence so the CRL scenarios reach their own gate.
+vi.mock('@/lib/ediel/flows/utiltsSupplierRequest', () => ({
+  assertSealedE73Agreement: async () => ({
+    profileId: io.route?.id, certificateId: io.route?.receiver_certificate_id ?? null,
+    authority: { test: 'AV07' }, fingerprints: [],
+  }),
+}))
 vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/security/outboundRecipientCertificate')>(),
   resolveOutboundRecipientCertificate: async () => { io.order.push('recipient-resolution'); throw Error('UNIT_RECIPIENT_RESOLUTION_REACHED') },

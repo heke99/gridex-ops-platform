@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import {captureEdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import {assertNoTgtLeakageInProductionMessage} from '@/lib/ediel/core/productionGuards'
 import {assertNoConfiguredPortalRecipient} from './productionRecipient'
@@ -224,6 +226,20 @@ export async function withAcceptedInboundVersions(
   }
 }
 
+function needsE73Agreement(message: EdielMessageRow): boolean {
+  if (String(message.message_code).trim().toUpperCase() === 'E73') return true
+  const raw = message.raw_payload ?? ''
+  if (!isEdifactMessage(message) && !/^\s*UN[ABH]/i.test(raw)) return false
+  const { segments, una } = tokenizeEdifact(raw)
+  let utilts = false
+  for (const segment of segments) {
+    if (segment.tag === 'UNH') utilts = segmentComposite(segment, 2, una)[0]?.trim().toUpperCase() === 'UTILTS'
+    else if (segment.tag === 'UNT' || segment.tag === 'UNZ') utilts = false
+    else if (utilts && segment.tag === 'BGM' && segmentComposite(segment, 1, una)[0]?.trim().toUpperCase() === 'E73') return true
+  }
+  return false
+}
+
 export async function sendEdielMessageViaSmtp(
   message: EdielMessageRow,
   params?: { actorUserId?: string | null; smtpMimeMode?: EdielSmtpMimeMode | string | null; dispatchOwner?: OutboundDispatchOwner; temporarySecurityExceptionId?: string | null
@@ -312,6 +328,11 @@ export async function sendEdielMessageViaSmtp(
   if (sourceRulePackEvidence && (!admission?.rulePackSnapshot || sourceRulePackEvidence.profileKey !== admission.rulePackSnapshot.profileKey
       || sourceRulePackEvidence.messageProfileId !== admission.rulePackSnapshot.profileVersionId || sourceRulePackEvidence.version !== admission.rulePackSnapshot.version
       || sourceRulePackEvidence.sourceHash !== admission.rulePackSnapshot.checksum)) throw new Error('ediel_send_original_rule_pack_mismatch')
+  const checkE73 = needsE73Agreement(message)
+    ? (await import('@/lib/ediel/flows/utiltsSupplierRequest')).assertSealedE73Agreement
+    : null
+  const e73Original = checkE73 ? structuredClone(message) : null
+  const e73Evidence = checkE73 && e73Original ? structuredClone(await checkE73(e73Original, actorUserId)) : null
   const policy = admission?.canonicalPolicy
   const admissionDecision = policy ? Object.freeze({ version: 1, referenceDate: policy.referenceDate,
     family: policy.family, code: policy.code, subtype: policy.subtype, profileKey: policy.profileKey,
@@ -509,20 +530,45 @@ export async function sendEdielMessageViaSmtp(
     console.warn('[ediel-transport] Could not store raw payload snapshot', error)
   })
 
-  const sendFenced = (input: SendEdielEmailInput) => sendCorrectionFencedEmail(controlledBinding ? {
-    ...input,
-    // The common helper invokes this AFTER the existing generic/Z08 callback
-    // and immediately before the same SMTP provider call. Ordinary sends keep
-    // their original path and perform no extra final OPS-04 read.
-    finalProviderGate: actual => assertControlledLiveSendAllowed(message, actorUserId, controlledBinding, {
-      ...actual, originalHash: sha256(Buffer.from(message.raw_payload ?? '', 'utf8')),
-      routeId: message.communication_route_id, payloadHash: sha256(payloadBytes), payloadLength: payloadBytes.length,
-      encoding: mimeEncoding, mimeMode,
-    }),
-  } : input, {
-    message, actorUserId, owner: params?.dispatchOwner, mimeMode,
-    payload: payloadBytes, encoding: mimeEncoding, admissionDecision, businessExpectationPlan, technicalExpectationPlan, meteringMethodExpectationPlan, recoveryAuthorization, sourceRulePackEvidence, technicalSyntaxAckEvidence, prodatCommonHeaderRejectionEvidence,transportException,
-  })
+  let encryptedRecipients: string[] | null = null
+  const recheckE73 = async () => {
+    if (!checkE73 || !e73Original) return
+    const fresh = await checkE73(e73Original, actorUserId)
+    if (!isDeepStrictEqual(message, e73Original) || !e73Evidence?.authority || !fresh ||
+      !isDeepStrictEqual(fresh.authority, e73Evidence.authority) || fresh.profileId !== routeProfile?.id ||
+      fresh.certificateId !== effectiveCertificateId || fresh.certificateId !== e73Evidence.certificateId ||
+      fresh.profileId !== e73Evidence.profileId || message.raw_payload !== e73Original.raw_payload ||
+      message.id !== e73Original.id || message.receiver_email !== e73Original.receiver_email ||
+      JSON.stringify(fresh.fingerprints) !== JSON.stringify(e73Evidence.fingerprints) ||
+      (mimeMode === 'ediel-smime-enveloped' && (usedReceiverCertificateId !== fresh.certificateId ||
+        JSON.stringify(encryptedRecipients) !== JSON.stringify(fresh.fingerprints)))) {
+      throw new Error('utilts_e73_agreement_required')
+    }
+  }
+  const sendFenced = async (input: SendEdielEmailInput) => {
+    if (checkE73) await recheckE73()
+    return sendCorrectionFencedEmail(controlledBinding || checkE73 ? {
+      ...input,
+      // Revalidate after the generic callback, immediately before SMTP.
+      finalProviderGate: async actual => {
+        if (controlledBinding) await assertControlledLiveSendAllowed(message, actorUserId, controlledBinding, {
+          ...actual, originalHash: sha256(Buffer.from(message.raw_payload ?? '', 'utf8')),
+          routeId: message.communication_route_id, payloadHash: sha256(payloadBytes), payloadLength: payloadBytes.length,
+          encoding: mimeEncoding, mimeMode,
+        })
+        if (checkE73 && e73Original) {
+          if (actual.from !== from || actual.to !== e73Original.receiver_email ||
+            message.raw_payload !== e73Original.raw_payload || message.id !== e73Original.id) {
+            throw new Error('utilts_e73_agreement_required')
+          }
+          await recheckE73()
+        }
+      },
+    } : input, {
+      message, actorUserId, owner: params?.dispatchOwner, mimeMode,
+      payload: payloadBytes, encoding: mimeEncoding, admissionDecision, businessExpectationPlan, technicalExpectationPlan, meteringMethodExpectationPlan, recoveryAuthorization, sourceRulePackEvidence, technicalSyntaxAckEvidence, prodatCommonHeaderRejectionEvidence,transportException,
+    })
+  }
   // OPS-04: a non-S/MIME controlled send re-reads the bound certificate (own tenant) before the provider.
   if (controlledBinding && mimeMode !== 'ediel-smime-enveloped') {
     const {data: certificate, error} = await supabaseService.from('ediel_certificates')
@@ -593,6 +639,8 @@ export async function sendEdielMessageViaSmtp(
     }
     const recipientCertificatePems = outboundRecipientCertificate.recipientCertificates.map(certificate => certificate.publicCertificatePem)
     usedReceiverCertificateId = outboundRecipientCertificate.id
+    if (checkE73) encryptedRecipients = outboundRecipientCertificate.recipientCertificates.map(leaf =>
+      leaf.id + ':' + normalizeCertificateFingerprint(leaf.fingerprintSha256 ?? '')).sort()
     const recipientCertPath = null
     const innerMime = buildInnerEdifactMimeForSmime({
       filename: fileName,

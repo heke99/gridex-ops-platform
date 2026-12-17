@@ -1,3 +1,5 @@
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
 import { transportAgentAgreementGaps } from './transportAgentAgreement'
 import { createIdentityEvaluation, identityRows, type IdentityEvaluation, type TenantIdentityEvidence } from './tenantEdielIdentityEvidence'
@@ -121,7 +123,7 @@ async function transportAgentAgreement(companyId: string, environment: 'test' | 
   return row
 }
 
-async function platformActorEdielId(actorId: string, evaluation: IdentityEvaluation): Promise<string> {
+async function platformActorEdielId(actorId: string, evaluation: IdentityEvaluation, requireVerified = false): Promise<string> {
   let query = supabaseService
     .from('platform_actor_identifiers')
     .select('id,actor_id,identifier_type,identifier_value,id_code_qualifier,id_code_responsible,source,is_verified,valid_from,valid_to,created_at,updated_at', evaluation.exactCounts ? {count:'exact'} : undefined)
@@ -132,9 +134,12 @@ async function platformActorEdielId(actorId: string, evaluation: IdentityEvaluat
   const {data, error, count} = await query
   if (error) throw error
   const rows = identityRows(data, evaluation, 'transportIdentifiers', {actor_id:actorId,identifier_type:'EdielId'}, count)
-  // Legacy callers retain their existing platform identifier semantics. Explicit
-  // temporal evaluation also checks the directory's nullable DATE bounds.
-  const values = unique(rows.filter(row => (!evaluation.explicit && !evaluation.collect) || evaluation.active(row, true)).map((row) => clean(row.identifier_value)))
+  // Plain routing must not revive expired directory identifiers.
+  const active = rows.filter(row => evaluation.active(row, true))
+  if (requireVerified && (active.length !== 1 || active[0].is_verified !== true)) {
+    throw new Error(`transport_actor_ediel_identity_unverified:${actorId}`)
+  }
+  const values = unique(active.map(row => clean(row.identifier_value)))
   if (values.length !== 1) throw new Error(`transport_actor_ediel_identity_not_unique:${actorId}:${values.length}`)
   return values[0]
 }
@@ -145,17 +150,18 @@ async function platformActorEdielId(actorId: string, evaluation: IdentityEvaluat
  * also the transport actor. If a relation exists, the relation is mandatory
  * evidence; shared mailbox/route configuration never grants representation.
  */
-type TenantIdentityInput = { companyId: string; environment: 'test' | 'production'; asOf?: string }
+type TenantIdentityInput = { companyId: string; environment: 'test' | 'production'; asOf?: string; requireVerifiedTransport?: boolean }
 
 export async function resolveCanonicalTenantEdielIdentity(input: TenantIdentityInput): Promise<CanonicalTenantEdielIdentity> {
-  return resolveIdentity(input, createIdentityEvaluation(input.asOf, false))
+  const strict = input.requireVerifiedTransport === true
+  return resolveIdentity({ ...input }, createIdentityEvaluation(input.asOf, strict, strict, strict ? 'E73' : undefined))
 }
 
 /** Current database records evaluated at an instant, never proof that the rows
  * were known then. This adds provenance, not inbound source approval. */
 export async function resolveCanonicalTenantEdielIdentityWithEvidence(input: TenantIdentityInput & {requireExactCounts?: boolean; transportCalendar?: 'E73'}): Promise<{identity: CanonicalTenantEdielIdentity; evidence: TenantIdentityEvidence}> {
-  const evaluation = createIdentityEvaluation(input.asOf, true, input.requireExactCounts === true, input.transportCalendar)
-  const identity = await resolveIdentity(input, evaluation)
+  const evaluation = createIdentityEvaluation(input.asOf, true, input.requireExactCounts === true || input.requireVerifiedTransport === true, input.requireVerifiedTransport ? 'E73' : input.transportCalendar)
+  const identity = await resolveIdentity({ ...input }, evaluation)
   if (evaluation.exactCounts) {
     evaluation.evidence.completeness = 'exact_count'
     evaluation.evidence.completedAt = new Date().toISOString()
@@ -200,11 +206,15 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
   const relationId = clean(relation.id)
   if (!relationId) throw new Error(`tenant_ediel_transport_agent_agreement_unreadable:${input.companyId}:${input.environment}`)
   const agreement = await transportAgentAgreement(input.companyId, input.environment, relationId)
+  const today = stockholmDateForInstant(evaluation.evidence.evaluatedAt)
+  const effectiveDate = (value: unknown) =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && value <= today &&
+    parseSourceReceiptInstant(value + 'T00:00:00Z') !== null ? value : null
   const agreementGaps = transportAgentAgreementGaps({
     edi_agreement_reference: clean(agreement.edi_agreement_reference),
-    edi_agreement_signed_on: clean(agreement.edi_agreement_signed_on),
+    edi_agreement_signed_on: effectiveDate(agreement.edi_agreement_signed_on),
     mandate_roles: Array.isArray(agreement.mandate_roles) ? agreement.mandate_roles.filter((role): role is string => typeof role === 'string' && role.trim().length > 0) : [],
-    svk_approved_on: clean(agreement.svk_approved_on),
+    svk_approved_on: effectiveDate(agreement.svk_approved_on),
   })
   if (agreementGaps.length > 0) {
     throw new Error(`tenant_ediel_transport_agent_agreement_incomplete:${input.companyId}:${input.environment}:${agreementGaps.join(',')}`)
@@ -220,7 +230,7 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
 
   const transportActorId = clean(relation.counterparty_actor_id)
   if (!transportActorId) throw new Error(`tenant_ediel_transport_agent_actor_missing:${input.companyId}:${input.environment}`)
-  const transportEdielId = await platformActorEdielId(transportActorId, evaluation)
+  const transportEdielId = await platformActorEdielId(transportActorId, evaluation, input.requireVerifiedTransport)
   if (transportActorId === legalActorId || transportEdielId === legalEdielId) {
     throw new Error(`tenant_ediel_transport_agent_not_distinct:${input.companyId}:${input.environment}`)
   }
@@ -232,7 +242,8 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
     legalEdielId,
     transportActorId,
     transportEdielId,
-    // Registry evidence retains every held role. The agent may only use mandated roles.
+    // P6: the registry evidence retains all held roles. Only a role covered
+    // by this mandate can authorize a transaction through the agent.
     roleCodes: roleCodes.filter(role => mandateRoles.includes(role.toUpperCase())),
     representedByTransportAgent: true,
     transportRelationId: clean(relation.id),
