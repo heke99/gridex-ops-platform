@@ -98,3 +98,12 @@ it('A15 distinguishes a contractual monthly choice from the A06 statutory minimu
   expect(check({ monthlyChosen: true })).toMatchObject({ invoice: { months: 1 }, minimumFrequencyMonths: 12, monthlyOfferMissing: false })
   expect(check({ scope: { ...scope, role: 'DGI' } })).toBeNull()
 })
+it('limits E54 to its effective period and requires DDQ even if both parties match', () => {
+  const dgi = { ...scope, role: 'DGI' }
+  expect(reviewFrequency(dgi, basis.assessedOn, { ...basis, scope: dgi }, [])).toBeNull()
+  const p = { scope, source: 'record', year: 2025, usesGuarantee: false, cancelledInSwedenOn: null,
+    publishedOn: null, invoiceOn: '2026-01-31', disclosedYear: 2025, disclosure: 'details' as const }
+  expect(reviewOrigin(scope, p)).toBeNull()
+  expect(reviewAnnualOrigin(scope, '2026-01-31', p)).toBeNull()
+  expect(reviewOrigin(scope, { ...p, invoiceOn: '2026-02-01' })?.invoice).toBe('observed')
+})

@@ -60,11 +60,13 @@ export function reviewFrequency(scope: EvidenceScope, on: string, b: FrequencyBa
   }
 }
 
+const E54_EFFECTIVE = '2026-02-01'
+
 // A10 concerns the first invoice AFTER July 1 and subsequent invoices.
 // Without the actual date, a two-year-old disclosure cannot be qualified.
 export function disclosureYearMatches(year: number | null, invoiceYear: number, invoiceOn?: string) {
   if (!Number.isInteger(invoiceYear) || invoiceYear < 2026 || invoiceYear > 9999) return false
-  if (invoiceOn !== undefined && (!valid(invoiceOn) || !invoiceOn.startsWith(invoiceYear + '-'))) return false
+  if (invoiceOn !== undefined && (!valid(invoiceOn) || invoiceOn < E54_EFFECTIVE || !invoiceOn.startsWith(invoiceYear + '-'))) return false
   return year === invoiceYear - 1
     || (year === invoiceYear - 2 && invoiceOn !== undefined && invoiceOn <= invoiceYear + '-07-01')
 }
@@ -79,13 +81,13 @@ type OriginProof = AnnualProof & {
 // A09/A10. Never use the system clock or infer cancellation from publication.
 export function reviewAnnualOrigin(scope: EvidenceScope, asOf: string, proof: AnnualProof) {
   if (!matches(scope, proof) || !Number.isInteger(proof.year) || proof.year < 2025 || proof.year > 9998
-    || typeof proof.usesGuarantee !== 'boolean' || !valid(asOf) || asOf < proof.year + '-01-01') return null
+    || typeof proof.usesGuarantee !== 'boolean' || !valid(asOf) || asOf < E54_EFFECTIVE || asOf < proof.year + '-01-01') return null
   const cancellationBy = (proof.year + 1) + '-03-31'
   const publicationBy = (proof.year + 1) + '-07-01'
   // An annual disclosure cannot be verified before the year is complete.
   // Dates outside the evidence period require review, not an external rejection.
   const compare = (day: string | null, earliest: number, limit: string) =>
-    !valid(day) || day < '2026-02-01' || day < earliest + '-01-01' || day > asOf
+    !valid(day) || day < E54_EFFECTIVE || day < earliest + '-01-01' || day > asOf
       ? 'investigate' : day <= limit ? 'observed' : 'late'
   return {
     cancellationBy, publicationBy,
