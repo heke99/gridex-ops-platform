@@ -41,6 +41,8 @@ it('never revives a held IDE via scalar totals and preserves a valid sibling', (
   const second = quarter.slice(quarter.indexOf('IDE+24'), quarter.indexOf('UNT+')).replace('E66001','E66002')
   msg.raw_payload = recountEdifactUnt(invalid.replace('UNT+', second + 'UNT+'))
   const transactions = ['001', '002'].map(id => ({ transactionId: 'GRIDEX2607E66' + id, quantities: [{ quantity: 500 }] }))
+  const conflicting = { ...transactions[0], transactionReference: transactions[1].transactionId }
+  expect(extractUtiltsMeteringSeries({ ...payload, transactions: [conflicting] }, msg)).toEqual([])
   expect(extractUtiltsMeteringSeries({ ...payload, transactions }, msg).map(x => x.transactionReference)).toEqual(['GRIDEX2607E66002'])
 })
 it('preserves the existing 1:805 precision decision and handles decimal comma at the limit', () => {
@@ -48,4 +50,9 @@ it('preserves the existing 1:805 precision decision and handles decimal comma at
   expect(() => parseE66Observations(hour.replace('136:500','136:500.0000'))).toThrow(precision)
   const comma = quarter.replace('UNA:+.', 'UNA:+,').replace('136:500','136:500,123')
   expect(parseE66Observations(comma)[0].quantity).toBe(500.123)
+})
+it('a second MEA after SEQ cannot erase the precision of the SG5 unit', () => {
+  const msg = energyHandoffMessage('2026-10-21')
+  msg.raw_payload = recountEdifactUnt(quarter.replace('QTY+136:500', "MEA+AAZ++KWH'QTY+136:500.0000"))
+  expect(totalQuantityFromMeteringSeries({ quantity: 500 }, msg)).toBeNull()
 })

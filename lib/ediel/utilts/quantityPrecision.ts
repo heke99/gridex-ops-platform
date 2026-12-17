@@ -58,7 +58,8 @@ export function e66PrecisionHolds(tx: CanonicalUtiltsTransaction, una: EdifactSe
   const short = (resolution?.value === '15' && resolution.format === '806')
     || (resolution?.value === '1' && resolution.format === '805')
   if (!monthly && !annual && !short) return held
-  const units = tx.segments.filter(segment => segment.tag === 'MEA')
+  const stop = tx.observations[0]?.segmentIndex ?? Infinity
+  const units = tx.segments.filter(segment => segment.tag === 'MEA' && segment.index < stop)
   const kwh = units.length === 1 && inUtiltsHeaderSlot(tx, units[0]) &&
     segmentComposite(units[0], 1, una)[0] === 'AAZ' && segmentComposite(units[0], 3, una)[0] === 'KWH'
   for (const obs of tx.observations) {

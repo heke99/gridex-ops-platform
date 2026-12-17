@@ -192,13 +192,6 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
           !isValidUtiltsTransactionReference(scope.transactionId) || seen.has(scope.transactionId) ||
           scope.transactionId !== transaction.transactionId) throw new Error('utilts_transaction_identity_ambiguous')
       seen.add(scope.transactionId)
-      if (checkReadingMeter) {
-        const holds = e66PrecisionHolds(scope, parsed.una)
-        if (holds.size) {
-          if (Array.from(holds.values()).includes('excess_scale')) throw new Error('utilts_quantity_precision_invalid')
-          throw new Error('utilts_reading_precision_review')
-        }
-      }
       meteringPointExternalId = ownLocation(scope, '172', parsed)
       gridAreaId = ownLocation(scope, '239', parsed)
       const highResolution = utiltsQualityResolution(utiltsHeaderDtm(scope, '354', parsed.una)) === 'high'
@@ -220,6 +213,13 @@ export function parseMeteringObservations(parsed: ParsedUtilts): ParsedMeteringO
             throw new Error('utilts_quantity_quality_unsupported')
           }
           references.push({ ...own, qualityStatus })
+        }
+      }
+      if (checkReadingMeter) {
+        const holds = e66PrecisionHolds(scope, parsed.una)
+        if (holds.size) {
+          if (Array.from(holds.values()).includes('excess_scale')) throw new Error('utilts_quantity_precision_invalid')
+          throw new Error('utilts_reading_precision_review')
         }
       }
       // A later energy value cannot establish the meter for a preceding reading.

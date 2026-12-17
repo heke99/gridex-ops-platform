@@ -382,7 +382,12 @@ function flattenTransactionSeries(
   for (const [transactionIndex, transaction] of transactions.entries()) {
     if (!transaction || typeof transaction !== 'object' || Array.isArray(transaction)) continue
     const rawTransaction = transaction as Record<string, unknown>
-    if (allowed && !allowed.has(transactionReferenceFromObject(rawTransaction) ?? '')) continue
+    if (allowed) {
+      const id = transactionReferenceFromObject(rawTransaction)
+      const aliases = [rawTransaction.transactionReference, rawTransaction.transaction_reference,
+        rawTransaction.transactionId, rawTransaction.transaction_id]
+      if (!id || !allowed.has(id) || aliases.some(value => value != null && value !== id)) continue
+    }
     const quantities = arrayFromCandidate(rawTransaction.quantities)
     const transactionReference = eligibleIds
       ? resolveUtiltsTransactionId(transactionReferenceFromObject(rawTransaction), transactionIndex)
