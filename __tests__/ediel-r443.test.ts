@@ -1,5 +1,29 @@
-import { compareEnvelope, preflight, previousEditionWindow, type Transaction, type Evidence } from '@/lib/ediel/rulebook/r443'
+import { compareEnvelope, preflight, previousEditionWindow, type Transaction, type Evidence, fieldDecision, type Field } from '@/lib/ediel/rulebook/r443'
 import { expect, it } from 'vitest'
+import { faltkrav } from '@/lib/ediel/rulebook/faltkrav'
+
+const field: Field = {
+  id: 'FK-PF-Z03L-207', profile: 'PR-9c51c651e9e9', requirement: 'R',
+  limits: [999, 4, 1], format: 'an..35', handling: 'Krävs i grupp',
+}
+const sample = { active: true, ordinal: [999, 4, 1], value: '0', direction: 'outbound' as const }
+it('uses the existing PRODAT registry for the base requirement and checks every parent', () => {
+  expect(faltkrav('PRODAT', 'Z03', '207', { at: '2026-12-13' })).toBe('R')
+  expect(fieldDecision(field, sample)).toBe('present')
+  for (const ordinal of [[1000,1,1],[1,5,1],[1,1,2],[0,1,1],[1]]) {
+    expect(fieldDecision(field, { ...sample, ordinal })).toBe('stop')
+  }
+  for (const value of [null, '', ' ', 'x'.repeat(36)]) {
+    expect(fieldDecision(field, { ...sample, value })).toBe('stop')
+  }
+})
+it('distinguishes an inactive group, conditional evidence and incoming surplus', () => {
+  expect(fieldDecision(field, { ...sample, active: false, value: null })).toBe('omit')
+  expect(fieldDecision({ ...field, requirement: 'D' }, sample)).toBe('review')
+  expect(fieldDecision({ ...field, requirement: 'X' }, { ...sample, direction: 'inbound' })).toBe('review')
+  expect(fieldDecision({ ...field, requirement: 'O' }, { ...sample, value: null })).toBe('omit')
+})
+
 const at = '2026-12-13T10:00:00Z'
 const tx: Transaction = {
   environment: 'test', tenant: 'alpha', principal: 'A', operator: 'G', counterpart: 'N',
@@ -114,3 +138,99 @@ it.each(['authority','registration','route','certificate','customer','mandate','
       expect(preflight(t, invalid, at)).toMatchObject({ disclosure: false, fields: null, reason: kind })
     }
   })
+
+it.each([
+  ['FK-PF-Z14VH-321', 'PR-f5b2e35c4026'],
+  ['FK-P27-PF-Z14VH-321', 'PR-5270ba63ef14'],
+])('checks 203 calendar minutes independently of historical authority for %s', (id, profile) => {
+  const end: Field = { ...field, id, profile, handling: 'Villkor', requirement: 'D', sourceFormat: '203, CCYYMMDDHHmm', limits: [999, 5] }
+  const input = { ...sample, ordinal: [1, 1], value: '202802292359' }
+  expect(fieldDecision(end, input)).toBe('review')
+  expect(fieldDecision(end, { ...input, resolved: 'R' })).toBe('present')
+  for (const value of ['202702292359', '202701012400', '202701012360', '20270101000000', '20270101000']) {
+    expect(fieldDecision(end, { ...input, resolved: 'R', value })).toBe('stop')
+    expect(fieldDecision(end, { ...input, direction: 'inbound', resolved: 'R', value })).toBe('review')
+  }
+})
+
+it.each([
+  ['an..35 tekniskt; format 203', '202802292359', '202702292359'],
+  ['an..35 tekniskt; format 203, CCYYMMDDHHmm', '202701012359', '202701012400'],
+  ['an..35 tekniskt; format 203 (CCYYMMDDHHMM)', '202701010000', '20270101000'],
+  ['102, CCYYMMDD', '20280229', '20270229'],
+  ['805, timmar; exakt 1 i svensk profil', '1', '2'],
+  ['an..35 tekniskt; format 719, två CCYYMMDDHHmm (24 siffror)', '202702280000202703010000', '202702280000202702290000'],
+  ['an..35 tekniskt; format 406, +0100 i Sverige, avskilt plustecken skrivs ?+', '+0100', '+0200'],
+  ['an..35 tekniskt; format 406 (ZHHMM)', '-0530', '-0560'],
+  ['an..35 EDIFACT; högst 25 tecken i Ediel', 'A'.repeat(25), 'A'.repeat(26)],
+  ['an..35 tekniskt; svensk maxlängd 25 tecken. Kodlista 3055 an..3, 9 eller 89.', 'Å'.repeat(25), 'Å'.repeat(26)],
+  ['an..35 EDIFACT, treställigt nätområdes-ID', 'ABC', 'ABCD'],
+  ['n..15 heltal, utan decimaler; kWh el', '100', '1.0'],
+])('respects %s on each side of the interchange', (sourceFormat, good, bad) => {
+  const rule = { ...field, sourceFormat }
+  expect(fieldDecision(rule, { ...sample, value: good })).toBe('present')
+  expect(fieldDecision(rule, { ...sample, value: bad })).toBe('stop')
+  expect(fieldDecision(rule, { ...sample, direction: 'inbound', value: bad })).toBe('review')
+})
+
+it.each([
+  ['202','Z03','Z04'], ['223','S17','S19'], ['312','E2SE7A','E2SE6A'],
+  ['311','23-DGI-PRODAT','23-DDQ-PRODAT'],
+])('binds F%s to a single resolved profile value', (_, expectedValue, other) => {
+  const resolvedField = { ...field, expectedValue }
+  expect(fieldDecision(resolvedField, { ...sample, value: expectedValue })).toBe('present')
+  expect(fieldDecision(resolvedField, { ...sample, value: other })).toBe('stop')
+})
+it('checks the LIN ordinal and the DTM+354 unit separately from presence', () => {
+  const lin = { ...field, sequentialLine: true }
+  expect(fieldDecision(lin, { ...sample, value: '1' })).toBe('stop')
+  expect(fieldDecision(lin, { ...sample, value: '999' })).toBe('present')
+  const reporting = { ...field, sourceFormat: '801 år / 802 månader / 804 dagar / 806 minuter' }
+  expect(fieldDecision(reporting, { ...sample, value: '15', formatCode: '806' })).toBe('present')
+  expect(fieldDecision(reporting, { ...sample, value: '15', formatCode: '805' })).toBe('stop')
+})
+
+it.each([
+  ['235', 'AB012', 'AB 012'], ['231', '00123', '00\u00a0123'], ['253','00123','001 23'],
+  ['310','Z41','Z40'], ['323','B76','B77'],
+] as const)('compares the decoded PRODAT value for F%s in the selected conditional branch', (number, good, bad) => {
+  const descriptor = { ...field, requirement: 'D' as const, conditionalField: number }
+  const input = { ...sample, resolved: 'R' as const }
+  expect(fieldDecision(descriptor, { ...input, value: good })).toBe('present')
+  expect(fieldDecision(descriptor, { ...input, value: bad })).toBe('stop')
+  expect(fieldDecision(descriptor, { ...input, value: bad, direction: 'inbound' })).toBe('review')
+  expect(fieldDecision(descriptor, { ...input, resolved: 'X', value: null })).toBe('omit')
+  expect(fieldDecision(descriptor, { ...sample, value: good })).toBe('review')
+})
+
+it('compares F323 against the original purpose even when another code is valid', () => {
+  const descriptor: Field = { ...field, conditionalField: '323', expectedValue: 'B72' }
+  expect(fieldDecision(descriptor, { ...sample, value:'B71' })).toBe('stop')
+  expect(fieldDecision(descriptor, { ...sample, value:'B72' })).toBe('present')
+})
+
+it('requires a positive count for F218 without imposing a fixed digit width', () => {
+  const descriptor: Field = { ...field, conditionalField: '218' }
+  for (const value of ['0', '00', '-2', '1.2', 'abc']) expect(fieldDecision(descriptor, { ...sample, value })).toBe('stop')
+  for (const value of ['1','02','10']) expect(fieldDecision(descriptor, { ...sample, value })).toBe('present')
+})
+
+it('requires the selected list for a supplied F259 and keeps unknown evidence separate', () => {
+  const descriptor: Field = { ...field, conditionalField: '259' }
+  const input = { ...sample, value: '201' }
+  expect(fieldDecision(descriptor, input)).toBe('review')
+  const selected = { ...descriptor, registerCodes: new Set(['201','202']) }
+  expect(fieldDecision(selected, input)).toBe('present')
+  expect(fieldDecision(selected, { ...input, value: '999' })).toBe('stop')
+  expect(fieldDecision(selected, { ...input, direction: 'inbound', value: '999' })).toBe('review')
+  expect(fieldDecision({ ...descriptor, requirement:'O' }, { ...input, value:null })).toBe('omit')
+})
+
+it.each([
+  ['FK-AP-PRODAT-UNH0057', 'E2SE6A', 'E2SE7A'],
+  ['R433-AP-P27-UNH0057', 'E2SE7A', 'E2SE6A'],
+])('binds APERAK UNH 0057 to %s', (id, value, wrong) => {
+  const rule = { ...field, id, handling: 'Versionsval', format: 'an..6' }
+  expect(fieldDecision(rule, { ...sample, value })).toBe('present')
+  expect(fieldDecision(rule, { ...sample, value: wrong })).toBe('stop')
+})
