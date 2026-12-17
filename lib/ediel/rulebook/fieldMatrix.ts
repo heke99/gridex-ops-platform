@@ -608,7 +608,35 @@ export function validateFieldMatrixPayload(
   }
 
   if (family === 'PRODAT') {
-    for (const problem of prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments, input.una), input.una, code).problems) {
+    const { groups, problems } = prodatRegisterGroups(prodatRegisterMessageSegments(rawSegments, input.una), input.una, code)
+    // R44.3 P121: an extra X field alone cannot trigger a negative APERAK.
+    // Preserve malformed values, missing identities, repeated registers and the independent 323 hold.
+    const unusedSequence = input.direction === 'inbound' && ['Z02', 'Z14', 'Z15'].includes(code) &&
+      rules.some(rule => rule.fieldNumber === '258' && (rule.requirement === 'forbidden' || rule.requirement === 'not_used'))
+    // Z14N excludes both 209 and 258. Only the extra C829 creates the derivative
+    // identity requirement here. Never infer N from another LIN or a missing reason.
+    const extraSequence = 'single_register_must_omit_C829'
+    const identityRequired = 'register_requires_explicit_object_identity'
+    const derivative = new Set<number>()
+    const invalidLines = new Set<number>()
+    for (const problem of problems) {
+      if (problem.reason === extraSequence) continue
+      const group = groups[problem.lineIndex]
+      const reason = group?.segments.findIndex(token =>
+        token.tag === 'CCI' && segmentComposite(token, 2, input.una)[0] === 'Z13')
+      if (unusedSequence && code === 'Z14' && problem.reason === identityRequired &&
+          group?.registerCount === 1 && segmentComposite(group.segments[0], 3, input.una).length === 1 && group.itemId === null &&
+          reason >= 0 && segmentComposite(group.segments[reason + 1], 1, input.una)[0] === 'Z96' &&
+          prodatEndUserWireSubtype(code, group.segments, input.una ?? parseUna(null)) === 'N') {
+        derivative.add(problem.lineIndex)
+      } else invalidLines.add(problem.lineIndex)
+    }
+    for (const problem of problems) {
+      if (unusedSequence && !invalidLines.has(problem.lineIndex) &&
+          (problem.reason === extraSequence || (problem.reason === identityRequired && derivative.has(problem.lineIndex)))) {
+        // The normal forbidden-field branch below records the exact ignored occurrence.
+        continue
+      }
       // Ett medskickat C829 i ett meddelande där 258 inte används ignoreras vid mottagning (registerregel, T 24.A r7 §7.5).
       if (input.direction === 'inbound' && problem.reason === 'single_register_must_omit_C829' && input.ignoreradeExtraFalt?.includes(problem.fieldNumber)) {
         recordIgnoredProdatField(input, problem.fieldNumber, [], 'register', problem.lineIndex)
@@ -702,7 +730,9 @@ export function validateFieldMatrixPayload(
       const partyState = party ? prodatPartyState(party.fieldNumber, scopedSegments, input.una) : null
       const forbiddenDateOfBirth = party?.fieldNumber === '227' && code === 'Z13'
         && readProdatParty('UD', scopedSegments, input.una).idQualifier === '1'
-      if (partyState?.malformed || partyState?.tooLong || forbiddenDateOfBirth) {
+      const invalidPostcode = input.direction === 'outbound' && party?.fieldNumber === '235' && partyState?.present &&
+        /\s/.test(segmentComposite(prodatPartySegmentFromSource('IT', scopedSegments, input.una), 8, input.una)[0])
+      if (invalidPostcode || partyState?.malformed || partyState?.tooLong || forbiddenDateOfBirth) {
         const row=forbiddenDateOfBirth?prodatPartySegmentFromSource('UD',scopedSegments,input.una):null
         const evidence=row?prodatComponentEvidence(row.raw,'NAD/C082',segmentComposite(row,2,input.una),!partyState?.malformed&&!partyState?.tooLong?[1]:undefined):undefined
         emit({
