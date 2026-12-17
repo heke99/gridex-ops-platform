@@ -174,6 +174,13 @@ for (const token of profiles) {
       expect(raw).toContain(original)
       expect(findings(raw)).not.toContain(code)
       expect(findings(raw.replace(original, changed))).toContain(code)
+      if (code === 'unb_party_qualifier_length') {
+        const party = path === 'UNB-S002-0007' ? 'S002' : 'S003'
+        const issues = checkInboundInterchangeService(raw.replace(original, changed)).filter(f => f.code === code)
+        expect(issues).toEqual([expect.objectContaining({
+          message: 'UNB/' + party + '/0007 ska vara an..4.', syntaxErrorCode: '40',
+        })])
+      }
       if (path === 'UNB-0026') expect(EdifactEnvelopeCodec.decode(sample(token)).applicationReference).toBeNull()
     })
   }
