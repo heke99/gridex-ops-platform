@@ -10,7 +10,7 @@ import {validateCanonicalAckGuide} from './ackGuidePolicy'
 import { requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { canonicalAdmissionDate, resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors } from '@/lib/ediel/core/messagePolicy'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
-import { prodatFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
+import { prodatInterchangeFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
 import {gasApplicabilitySendIssue} from '@/lib/ediel/prodat/prodatGasAuthority'
 import {validateProdatGasApplicability} from './prodatGasApplicabilityPolicy'
 import type {GasSerialChangeSelection} from '@/lib/ediel/prodat/prodatGasApplicability'
@@ -911,7 +911,7 @@ function qualifyCommonHeaderNegativeAck(input:RulebookValidationInput,result:Rul
 
 export function validateRulebookMessage(input: RulebookValidationInput): RulebookValidationResult {
   input = captureAdmission(input)
-  const freeText = input.mode === 'send' && input.direction !== 'inbound' ? prodatFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }) : []
+  const freeText = input.mode === 'send' && input.direction !== 'inbound' ? prodatInterchangeFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }) : []
   const gasBoundary=input.mode==='send'&&input.direction!=='inbound'?gasApplicabilitySendIssue({message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,application_reference:input.applicationReference}):null
   const deathBoundary=input.mode==='send'?deathStatusSendIssue(input.requestedChangeBasis?requestedChangeRow(input):(input.deathStatusRow??input.messageRow??{...input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,company_id:input.companyId,environment:input.environment,direction:input.direction}),input.deathStatusContext,input.requestedChangeBasis):null
   const masterdataBoundary=input.mode==='send'?input.customerMasterdataRenderingSource?customerMasterdataRenderingIssue({rawPayload:input.validationPurpose==='render'&&!input.messageRow?input.rawPayload:null,companyId:input.companyId,environment:input.environment,family:input.family,code:input.code,source:input.customerMasterdataRenderingSource}):customerMasterdataSendIssue({...input.messageRow??input.customerMasterdataRow??input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,company_id:input.companyId,environment:input.environment,direction:direction(input)},input.customerMasterdataContext):null
@@ -931,7 +931,7 @@ export function validateRulebookMessage(input: RulebookValidationInput): Ruleboo
 
 export async function validateRulebookMessageWithRegistry(input: RulebookValidationInput): Promise<RulebookValidationResult> {
   input = captureAdmission(input)
-  if (input.mode === 'send' && input.direction !== 'inbound' && prodatFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }).length) return validateRulebookMessage(input)
+  if (input.mode === 'send' && input.direction !== 'inbound' && prodatInterchangeFreeTextSendIssues({ raw_payload: input.rawPayload, message_family: input.family, message_code: input.code }).length) return validateRulebookMessage(input)
   const gasBoundary=input.mode==='send'&&input.direction!=='inbound'?gasApplicabilitySendIssue({message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,application_reference:input.applicationReference}):null
   const deathBoundary=input.mode==='send'?deathStatusSendIssue(input.requestedChangeBasis?requestedChangeRow(input):(input.deathStatusRow??input.messageRow??{...input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,parsed_payload:input.parsedPayload,company_id:input.companyId,environment:input.environment,direction:input.direction}),input.deathStatusContext,input.requestedChangeBasis):null
   const masterdataBoundary=input.mode==='send'?input.customerMasterdataRenderingSource?customerMasterdataRenderingIssue({rawPayload:input.validationPurpose==='render'&&!input.messageRow?input.rawPayload:null,companyId:input.companyId,environment:input.environment,family:input.family,code:input.code,source:input.customerMasterdataRenderingSource}):customerMasterdataSendIssue({...input.messageRow??input.customerMasterdataRow??input.dateEventRow,message_code:input.code,message_family:input.family,raw_payload:input.rawPayload,company_id:input.companyId,environment:input.environment,direction:direction(input)},input.customerMasterdataContext):null
