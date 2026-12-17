@@ -127,12 +127,15 @@ describe('TGT evidence is scoped to the test company before matching', () => {
     { company_id: 'company-b' },
     { company_id: null },
     { company_id: undefined },
+    { resolved_company_id: 'company-b' },
+    { tenant_resolution_status: 'tenant_ambiguous' },
+    { tenant_resolution_status: 'tenant_not_found' },
     { environment: 'production', test_flag: 0 },
     { environment: 'production', test_flag: 1 },
     { environment: 'test', test_flag: 0 },
     { environment: undefined },
     { test_flag: undefined },
-  ] as const)('excludes unrelated evidence %j from both exact and mismatch paths', overrides => {
+  ] as const)('excludes unrelated evidence %# %j from both exact and mismatch paths', overrides => {
     const foreign = valid.map(message => ({ ...message, ...overrides })) as EdielMessageRow[]
     const linked = { explicitMessageIds: foreign.map(message => message.id) }
     const empty = evaluateEdielTgtRun(testRun, [])
@@ -151,12 +154,19 @@ describe('TGT evidence is scoped to the test company before matching', () => {
   it.each([
     { environment: 'production' },
     { environment_type: 'production' },
+    { environment: 'unknown' },
+    { environment_type: 'unknown' },
     { company_id: '' },
     { company_id: ' ' },
   ])('does not count messages for an ineligible run %j', overrides => {
     const ineligible = { ...testRun, ...overrides }
     const messages = valid.map(message => ({ ...message, company_id: ineligible.company_id }))
     expect(evaluateEdielTgtRun(ineligible, messages)).toEqual(evaluateEdielTgtRun(ineligible, []))
+  })
+
+  it('retains resolved test messages for a legacy run without an environment type', () => {
+    const resolved = valid.map(message => ({ ...message, resolved_company_id: run.company_id, tenant_resolution_status: 'tenant_resolved' }))
+    expect(evaluateEdielTgtRun(run, resolved).computedStatus).toBe('passed')
   })
 
   it('uses explicit linkage only for the time exception on eligible originals', () => {
