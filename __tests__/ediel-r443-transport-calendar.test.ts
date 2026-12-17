@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { createIdentityEvaluation } from '@/lib/ediel/tenant/tenantEdielIdentityEvidence'
 import { resolveCanonicalTenantEdielIdentityWithEvidence } from '@/lib/ediel/tenant/tenantEdielIdentity'
+import { supplierReceiverForPersistence as supplierReceiverProof } from '@/lib/ediel/sources/registeredReceiverEvidence'
 
 const tables = vi.hoisted(() => ({} as Record<string, Record<string, unknown>[]>))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
@@ -47,4 +48,41 @@ it('E73 keeps explicit timestamp bounds precise and rejects invalid calendar dat
   }
   expect(evidence.active({...bounds,valid_from:'2027-07-02'},true)).toBe(true)
   expect(() => evidence.active({valid_from:'2027-02-29'},true)).toThrow('tenant_ediel_evidence_validity_invalid')
+})
+
+it.each(['electricity_supplier', 'energy_service_company'])('limits represented roles to the %s mandate without losing registry evidence', async role => {
+  const scope = { company_id: 'company', environment: 'production', valid_from: '2026-01-01T00:00:00Z', valid_to: null }
+  const input = { companyId: 'company', environment: 'production' as const, asOf: '2027-01-01T12:00:00Z', requireExactCounts: true }
+  tables.tenant_ediel_profiles = [{ ...scope, id: 'profile', market: 'electricity', is_enabled: true }]
+  tables.tenant_actor_identifiers = [{ ...scope, id: 'identifier', actor_id: 'actor', identifier_type: 'EdielId', identifier_value: '12345' }]
+  const roles = ['electricity_supplier', 'energy_service_company']
+  tables.tenant_actor_roles = roles.map(role_code => ({ ...scope, id: role_code, actor_id: 'actor', role_code }))
+  tables.tenant_counterparty_relations = [{ ...scope, id: 'relation', counterparty_actor_id: 'agent', relation_type: 'ediel_transport_agent',
+    is_enabled: true, edi_agreement_reference: 'EDI-2026-1', edi_agreement_signed_on: '2026-01-01',
+    mandate_roles: [role], svk_approved_on: '2026-01-02' }]
+  tables.platform_actor_identifiers = [{ is_verified: true, id: 'agent-id', actor_id: 'agent', identifier_type: 'EdielId', identifier_value: '22222', valid_from: null, valid_to: null }]
+  const { identity, evidence } = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
+  expect(evidence.records.roles).toHaveLength(2)
+  expect(identity.roleCodes).toEqual([role])
+  if (role === 'electricity_supplier') {
+    const proof = supplierReceiverProof({ identity, evidence })
+    expect(proof.identity.roleCodes).toEqual(roles)
+    expect(identity.roleCodes).toEqual([role])
+    expect(proof.evidence.records.roles).toEqual(tables.tenant_actor_roles)
+    expect(() => supplierReceiverProof({ identity, evidence: { ...evidence, completeness: undefined } })).toThrow()
+    const prior = { ...scope, id: 'prior', actor_id: 'actor', role_code: 'former', valid_to: input.asOf }
+    const future = { ...scope, id: 'future', actor_id: 'actor', role_code: 'later', valid_from: '2027-01-01T12:00:00.000001Z' }
+    tables.tenant_actor_roles.push(prior, future)
+    const timed = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
+    expect(supplierReceiverProof(timed).identity.roleCodes).toEqual(roles)
+    expect(timed.evidence.records.roles).toHaveLength(4)
+    expect(timed.identity.roleCodes).toEqual([role])
+    tables.tenant_actor_roles.pop()
+    tables.tenant_actor_roles.pop()
+  } else {
+    expect(() => supplierReceiverProof({ identity, evidence })).toThrow('tenant_ediel_evidence_incomplete')
+  }
+  tables.tenant_counterparty_relations = []
+  const direct = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
+  expect(direct.identity.roleCodes.sort()).toEqual([...roles].sort())
 })
