@@ -161,8 +161,24 @@ export function evaluateEdielTgtRun(
   const explicitMessageIds = new Set(
     Array.from(options.explicitMessageIds ?? []).filter(Boolean),
   );
+  // Legacy runs may omit environment metadata. Explicit links only waive
+  // the creation-time cutoff, never company, routing or test-mode checks.
+  const companyId = testRun.company_id;
+  const testScope =
+    typeof companyId === "string" && companyId.length > 0 && companyId.trim() === companyId &&
+    (testRun.environment === undefined || testRun.environment === "test") &&
+    (!("environment_type" in testRun) ||
+      testRun.environment_type === "tgt_test" ||
+      testRun.environment_type === "agt_test" ||
+      testRun.environment_type === "bilateral_test");
   const candidates = messages
     .filter((message) => {
+      if (!testScope || message.company_id !== companyId ||
+          message.environment !== "test" || message.test_flag !== 1) return false;
+      if ("resolved_company_id" in message && message.resolved_company_id != null &&
+          message.resolved_company_id !== companyId) return false;
+      if (message.tenant_resolution_status != null &&
+          message.tenant_resolution_status !== "tenant_resolved") return false;
       if (message.status === "cancelled") return false;
       if (
         message.message_family !== "PRODAT" &&
