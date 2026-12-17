@@ -8,8 +8,10 @@ import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { applyCertifiedUtiltsAckPolicy, verifyUtiltsTestRunForAckOverride, type VerifiedUtiltsTestRun } from '@/lib/ediel/rulebook/utiltsAckPolicy'
 import type { EdielMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
 
-const io = vi.hoisted(() => ({ listEdielTestRuns: vi.fn() }))
-vi.mock('@/lib/ediel/db', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/ediel/db')>(), listEdielTestRuns: io.listEdielTestRuns }))
+const io = vi.hoisted(() => ({
+  from: vi.fn(), select: vi.fn(), eq: vi.fn(), in: vi.fn(),
+}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
 
 const run = (overrides: Partial<EdielTestRunRow> = {}) =>
   ({ id: 'run-1', company_id: 'tenant-a', environment: 'test', status: 'running', test_suite: 'UTILTS', test_case_code: 'U3.2.1', ...overrides }) as EdielTestRunRow
@@ -27,7 +29,10 @@ async function plan(message: EdielMessageRow, testCaseCode = 'U3.2.1') {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  io.listEdielTestRuns.mockResolvedValue([run()])
+  io.from.mockReturnValue(io)
+  io.select.mockReturnValue(io)
+  io.eq.mockReturnValue(io)
+  io.in.mockResolvedValue({ data: [run()], count: 1, error: null })
 })
 
 describe('test-centre UTILTS ACK override gate', () => {
@@ -36,28 +41,48 @@ describe('test-centre UTILTS ACK override gate', () => {
     expect(runtime.ackPlan).toMatchObject({ shouldSendAperak: true, aperakOutcome: 'positive' })
     expect(verifiedTestRun).toBeNull()
     expect(ackPlan).toBe(runtime.ackPlan)
-    expect(io.listEdielTestRuns).not.toHaveBeenCalled()
+    expect(io.from).not.toHaveBeenCalled()
   })
 
   it('applies the certified fixture only to a test message with its own active run for that case', async () => {
     const message = source('test')
     const { ackPlan } = await plan(message)
-    expect(io.listEdielTestRuns).toHaveBeenCalledWith({ scope: 'tenant', companyId: 'tenant-a' })
+    expect(io.from).toHaveBeenCalledWith('ediel_test_runs')
+    expect(io.select).toHaveBeenCalledWith(expect.any(String), { count: 'exact' })
+    expect(io.eq).toHaveBeenCalledWith('company_id', 'tenant-a')
+    expect(io.eq).toHaveBeenCalledWith('environment', 'test')
+    expect(io.eq).toHaveBeenCalledWith('test_suite', 'UTILTS')
+    expect(io.in).toHaveBeenCalledWith('status', ['draft', 'running'])
     expect(ackPlan).toMatchObject({ shouldSendAperak: true, aperakOutcome: 'negative', aperakApplicationErrors: [expect.objectContaining({ ercCode: '41', fieldCode: '512' })] })
   })
 
   it.each([
     ['no run', []],
+    ['a different suite', [run({ test_suite: 'PRODAT' })]],
+    ['two matching runs', [run(), run({ id: 'run-2', status: 'draft', test_case_code: ' u3.2.1 ' })]],
     ['a finished run', [run({ status: 'passed' })]],
     ['a cancelled run', [run({ status: 'cancelled' })]],
     ['another test case', [run({ test_case_code: 'U3.1.1' })]],
     ['another company', [run({ company_id: 'tenant-b' })]],
     ['a production run', [run({ environment: 'production' })]],
   ])('keeps the canonical plan for a test message with %s', async (_label, runs) => {
-    io.listEdielTestRuns.mockResolvedValue(runs)
+    io.in.mockResolvedValue({ data: runs, count: runs.length, error: null })
     const { runtime, verifiedTestRun, ackPlan } = await plan(source('test'))
     expect(verifiedTestRun).toBeNull()
     expect(ackPlan).toBe(runtime.ackPlan)
+  })
+
+  it.each([null, 2])('keeps the canonical plan for one row with an incomplete count of %s', async count => {
+    io.in.mockResolvedValue({ data: [run()], count, error: null })
+    const { runtime, verifiedTestRun, ackPlan } = await plan(source('test'))
+    expect(verifiedTestRun).toBeNull()
+    expect(ackPlan).toBe(runtime.ackPlan)
+  })
+
+  it('binds a unique normalized case to its draft run even alongside unrelated cases', async () => {
+    const draft = run({ id: 'draft-id', status: 'draft', test_case_code: ' u3.2.1 ' })
+    io.in.mockResolvedValue({ data: [run({ test_case_code: 'U3.1.1' }), draft], count: 2, error: null })
+    expect((await plan(source('test'))).verifiedTestRun?.testRunId).toBe('draft-id')
   })
 
   it('rejects a fabricated or foreign verification instead of trusting its fields', async () => {
