@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { createIdentityEvaluation } from '@/lib/ediel/tenant/tenantEdielIdentityEvidence'
 import { resolveCanonicalTenantEdielIdentityWithEvidence } from '@/lib/ediel/tenant/tenantEdielIdentity'
+import { supplierReceiverForPersistence as supplierReceiverProof } from '@/lib/ediel/sources/registeredReceiverEvidence'
 
 const tables = vi.hoisted(() => ({} as Record<string, Record<string, unknown>[]>))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
@@ -63,6 +64,24 @@ it.each(['electricity_supplier', 'energy_service_company'])('limits represented 
   const { identity, evidence } = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
   expect(evidence.records.roles).toHaveLength(2)
   expect(identity.roleCodes).toEqual([role])
+  if (role === 'electricity_supplier') {
+    const proof = supplierReceiverProof({ identity, evidence })
+    expect(proof.identity.roleCodes).toEqual(roles)
+    expect(identity.roleCodes).toEqual([role])
+    expect(proof.evidence.records.roles).toEqual(tables.tenant_actor_roles)
+    expect(() => supplierReceiverProof({ identity, evidence: { ...evidence, completeness: undefined } })).toThrow()
+    const prior = { ...scope, id: 'prior', actor_id: 'actor', role_code: 'former', valid_to: input.asOf }
+    const future = { ...scope, id: 'future', actor_id: 'actor', role_code: 'later', valid_from: '2027-01-01T12:00:00.000001Z' }
+    tables.tenant_actor_roles.push(prior, future)
+    const timed = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
+    expect(supplierReceiverProof(timed).identity.roleCodes).toEqual(roles)
+    expect(timed.evidence.records.roles).toHaveLength(4)
+    expect(timed.identity.roleCodes).toEqual([role])
+    tables.tenant_actor_roles.pop()
+    tables.tenant_actor_roles.pop()
+  } else {
+    expect(() => supplierReceiverProof({ identity, evidence })).toThrow('tenant_ediel_evidence_incomplete')
+  }
   tables.tenant_counterparty_relations = []
   const direct = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
   expect(direct.identity.roleCodes.sort()).toEqual([...roles].sort())
