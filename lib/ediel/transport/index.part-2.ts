@@ -674,9 +674,10 @@ export async function sendEdielMessageViaSmtp(
   }
   const sendFenced = async (input: SendEdielEmailInput, recheck?: RecipientCheck) => {
     if (message.receiver_email !== recipient || input.to !== recipient) throw new Error('ediel_single_recipient_required')
-    // Freeze the assembled ACK before any asynchronous dispatch work.
-    const rawAck = boundAck && 'raw' in input ? input.raw.toString('base64') : null
-    const ackAttachments = boundAck && 'attachments' in input
+    // Freeze the assembled reply path before journal I/O for ACKs and E73.
+    const bindReturnPath = Boolean(boundAck || checkE73)
+    const frozenRaw = bindReturnPath && 'raw' in input ? input.raw.toString('base64') : null
+    const frozenAttachments = bindReturnPath && 'attachments' in input
       ? input.attachments?.map(a => ({ ...a, content: undefined, contentBase64: Buffer.from(a.content).toString('base64') }))
       : null
     if (boundAck) await recheckAck()
@@ -686,15 +687,15 @@ export async function sendEdielMessageViaSmtp(
       // Revalidate after the generic callback, immediately before SMTP.
       finalProviderGate: async actual => {
         const assertStillCurrent = await recheck?.(actual)
-        if (boundAck) {
-          const sameReturnPath = rawAck === null
+        if (bindReturnPath) {
+          const sameReturnPath = frozenRaw === null
             ? actual.mode === 'attachment' && actual.replyTo === (replyTo ?? null)
-              && ackAttachments?.length === 1 && isDeepStrictEqual(actual.attachments, ackAttachments)
-            : actual.mode === 'raw' && actual.rawBase64 === rawAck
+              && frozenAttachments?.length === 1 && isDeepStrictEqual(actual.attachments, frozenAttachments)
+            : actual.mode === 'raw' && actual.rawBase64 === frozenRaw
           if (!sameReturnPath || actual.from !== from || actual.to !== recipient) {
-            throw new Error('ediel_ack_transport_binding_changed')
+            throw new Error(boundAck ? 'ediel_ack_transport_binding_changed' : 'utilts_e73_agreement_required')
           }
-          await recheckAck()
+          if (boundAck) await recheckAck()
         }
         if (controlledBinding) await assertControlledLiveSendAllowed(message, actorUserId, controlledBinding, {
           ...actual, originalHash: sha256(Buffer.from(message.raw_payload ?? '', 'utf8')),
@@ -707,6 +708,9 @@ export async function sendEdielMessageViaSmtp(
             throw new Error('utilts_e73_agreement_required')
           }
           await recheckE73()
+          const currentMail = assertEdielSmtpReadiness()
+          const current = await resolveTransportSmtpFrom(message, currentMail)
+          if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error('utilts_e73_agreement_required')
         }
         if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
         await assertStillCurrent?.()
