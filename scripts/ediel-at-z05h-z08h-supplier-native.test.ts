@@ -7,6 +7,7 @@
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {type SupabaseClient} from '@supabase/supabase-js'
 import {afterEach,expect,it,vi} from 'vitest'
+import {stockholmDateForInstant} from '@/lib/time/stockholm'
 
 vi.mock('server-only',()=>({}))
 const provider=vi.hoisted(()=>vi.fn())
@@ -80,7 +81,7 @@ afterEach(()=>{sourceSession.client=null;vi.unstubAllEnvs();vi.restoreAllMocks()
 
 function smtp(){
  for(const [key,value]of Object.entries({EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(key,value)
- provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:'synthetic-owned-H-provider',response:'250 synthetic accepted'})
+ provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:`<synthetic-${randomUUID()}@example.invalid>`,response:'250 synthetic accepted'})
 }
 type Ground=Awaited<ReturnType<typeof authorized>>
 function parties(f:Ground):Parts[]{return head().map(p=>p[0]==='NAD'&&p[1]==='FR'?['NAD','FR',[f.receiver,'160','SVK'],'','','','','','','SE']:p[0]==='NAD'&&p[1]==='DO'?['NAD','DO',[f.sender,'160','SVK'],'','','','','','','SE']:p)}
@@ -351,7 +352,7 @@ function commercialEnd(before:ReturnType<typeof graph>,after:ReturnType<typeof g
  expect(Date.parse(at)).toBeGreaterThanOrEqual(Date.parse(started));expect(Date.parse(at)).toBeLessThanOrEqual(Date.parse(finished))
  expect(e).toMatchObject({company_id:f.companyId,customer_id:f.customerId,customer_contract_id:f.contractId,event_type:'terminated',actor_user_id:null})
  expect(e.metadata).toEqual({ends_at:endDate,termination_notice_date:at,termination_reason:'supply_end',reason_code:'supply_end',source_message_id:sourceId,idempotency_key:eventKey})
- const expected={...contract,status:'terminated',ended_at:`${endDate}T00:00:00+00:00`,termination_notice_date:at.slice(0,10),termination_reason:'supply_end',status_reason_code:'supply_end',metadata:{...(contract.metadata as Row),status_reason_code:'supply_end'},updated_at:at,updated_by:null}
+ const expected={...contract,status:'terminated',ended_at:`${endDate}T00:00:00+00:00`,termination_notice_date:stockholmDateForInstant(at),termination_reason:'supply_end',status_reason_code:'supply_end',metadata:{...(contract.metadata as Row),status_reason_code:'supply_end'},updated_at:at,updated_by:null}
  expect(after.contracts).toEqual(before.contracts.map(c=>c.id===f.contractId?expected:c))
  const domain=newRows(before.domain,after.domain);expect(domain).toHaveLength(1)
  expect(domain[0]).toMatchObject({company_id:f.companyId,event_type:'contract.event.recorded',aggregate_type:'customer_contract',aggregate_id:f.contractId,actor_user_id:null,source:'gridex_record_customer_contract_event_v1',idempotency_key:'customer-contract-event:'+eventKey})
