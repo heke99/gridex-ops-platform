@@ -66,7 +66,7 @@ async function nativePhase<T>(phase: string, run: () => Promise<T>): Promise<T> 
 async function receiveProdat(f: Fixture, wire: string, subtype: 'L' | 'C') {
   return nativePhase('public_intake_Z04' + subtype, async () => {
     const receivedAt = new Date().toISOString(), config = assertEdielSmtpReadiness()
-    const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire, receivedAt, smtpFrom: config.from })
+    const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId: f.companyId, environment: 'test', raw: wire, receivedAt, smtpFrom: config.from })
     const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed,
       inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
     const meteringPointMatch = await matchMeteringPointForInbound({ companyId: f.companyId, parsed: mail.parsed })
@@ -146,6 +146,12 @@ describe('actual native received Z04C prohibited effects', () => {
     const { confirmation, period } = await confirmed(f)
     const beforeOriginal = original(f)
     const c = await receiveProdat(f, z04c(f), 'C'); await process(f, c)
+    // The confirmation and cancellation are distinct originals at one tenant mailbox.
+    expect(sql(`SELECT jsonb_build_array(count(DISTINCT m.id), count(DISTINCT m.mailbox_id))
+      FROM public.ediel_messages s JOIN public.inbound_email_messages m
+        ON m.id=s.inbound_email_message_id AND m.company_id=s.company_id AND m.environment=s.environment
+      WHERE s.company_id=${literal(f.companyId)} AND s.environment='test' AND s.direction='inbound'
+        AND s.id IN (${literal(confirmation.id)}, ${literal(c.id)})`)).toEqual([2, 1])
     expect(periods(f)).toHaveLength(1)
     expect(periods(f)[0]).toMatchObject({ id: period.id, status: 'cancelled', source_message_id: confirmation.id,
       market_state_version: period.market_state_version + 1, metadata: { startCancellationSource: c.id } })
@@ -283,7 +289,7 @@ describe('actual native received Z04C prohibited effects', () => {
         prodatDiagnostic: expect.objectContaining({ kind: 'field', fieldNumber: '223', errorKind: 'missing' }) }))
       expect(diagnostic.applicationErrors.length).toBeGreaterThan(0)
       expect(diagnostic.applicationErrors.every(isQualifiedProdatApplicationError)).toBe(true)
-      const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire,
+      const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId: f.companyId, environment: 'test', raw: wire,
         receivedAt: new Date().toISOString(), smtpFrom: assertEdielSmtpReadiness().from })
       const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed,
         inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
