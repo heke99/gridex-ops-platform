@@ -2,7 +2,7 @@
 
 import { canonicalEdielActorRole } from '@/lib/ediel/actorRole'
 import { processActorRole, type EdielActorRole } from '@/lib/ediel/core/marketRole'
-import { singleUtiltsProcess } from '@/lib/ediel/rulebook/utiltsApplicationReference'
+import { canonicalUtiltsProfileForMessage } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { resolveCanonicalOutboundVersion } from '@/lib/ediel/core/versionRegistry'
@@ -124,8 +124,13 @@ export async function resolveDecisionBackedOutboundContext(params: {
     if (!code) throw new Error(`canonical_message_code_required:${family}`)
     if (family === 'PRODAT' || supplied) {
       initial = selectProcess(supplied)
-    } else if (singleUtiltsProcess(code, requestedMessageCode)) {
-      initial = selectProcess(null)
+    } else if (requestedMessageCode || canonicalUtiltsProfileForMessage(code)?.scope !== 'request') {
+      try {
+        initial = selectProcess(null)
+      } catch (error) {
+        // Only a missing explicit F311 may be supplied by the selected route.
+        if (!(error instanceof Error && /^utilts_application_reference_explicit_value_required:[A-Z0-9]+$/.test(error.message))) throw error
+      }
     }
   }
 
