@@ -391,7 +391,8 @@ export default async function AdminWorkQueuePage() {
       actionRequired: event.action_required,
       priority: event.severity === 'critical' ? 'critical' : event.severity === 'error' || event.severity === 'warning' ? 'high' : 'normal',
       createdAt: event.occurred_at,
-      href: event.action_url ?? `/admin/customers/${customer.id}`,
+      // Bolagsroller skickas alltid till kundkortet; plattformslänkar (t.ex. route-inställningar) kan de inte öppna.
+      href: event.action_url && (isPlatformAdmin || event.action_url.startsWith(`/admin/customers/${customer.id}`)) ? event.action_url : `/admin/customers/${customer.id}`,
       actionLabel: 'Öppna kundkort',
     })
   }
@@ -818,8 +819,8 @@ export default async function AdminWorkQueuePage() {
                 Äldre testuppgifter och poster utan kundkoppling visas inte här.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
-                <Link href="/admin/customers" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50">Öppna kundregister</Link>
-                <Link href="/admin/customers/intake" className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800">Skapa kund</Link>
+                {isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement('customers.list')) ? <Link href="/admin/customers" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50">Öppna kundregister</Link> : null}
+                {isPlatformAdmin || hasPermissionRequirement(context.permissions, { anyOf: ['customers.write', 'masterdata.read'] }) ? <Link href="/admin/customers/intake" className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800">Skapa kund</Link> : null}
               </div>
             </div>
           ) : (

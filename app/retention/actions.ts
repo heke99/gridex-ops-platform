@@ -18,7 +18,7 @@ export async function selectRetentionCompany(_state:RetentionSelectionState,form
   if(session.companyId!==companyId||session.actorUserId!==auth.data.user.id)throw Error('retention_current_selection_binding_required')
   const store=await cookies();store.set(RETENTION_SELECTED_COMPANY_COOKIE,companyId,{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',path:'/',maxAge:3600})
   revalidatePath('/retention','layout');return {message:'Bolaget är valt med din aktuella retention- och klassbehörighet.',selectedCompanyId:companyId}
- }catch{return {message:'Bolaget kunde inte väljas. Aktuell egen medlemskap, retention- och klassbehörighet måste vara styrkta.'}}
+ }catch{return {message:'Bolaget kunde inte väljas. Aktuellt eget medlemskap, retention- och klassbehörighet måste vara styrkta.'}}
 }
 export async function leaveRetentionWorkspace(){
  const client=await createSupabaseServerClient();await client.auth.signOut();(await cookies()).delete(RETENTION_SELECTED_COMPANY_COOKIE);redirect('/login')

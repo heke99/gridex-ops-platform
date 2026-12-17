@@ -1345,6 +1345,12 @@ export async function CustomerAdminDetailPage({
         </SectionAnchor>
       ) : null}
 
+      {activeTab === "audit" && isPlatformAdmin ? (
+        <div id="audit" className="scroll-mt-36">
+          <AuditSection auditLogs={auditLogs} sites={sites} meteringPoints={meteringPoints} />
+        </div>
+      ) : null}
+
 
       {activeTab === "communication" ? (
         <SectionAnchor

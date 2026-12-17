@@ -3,6 +3,8 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
+import { getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { getCustomers } from '@/lib/customers/getCustomers'
 import type { ReactNode } from 'react'
@@ -330,20 +332,46 @@ function FeedbackBanner({
  )
 }
 
+type IntegrityAccess = {
+ switches: boolean
+ meterValues: boolean
+ billingUnderlays: boolean
+ partnerExports: boolean
+ queueSwitches: boolean
+ queueMeterValues: boolean
+ queueBillingUnderlays: boolean
+ queueExports: boolean
+}
+
 function ActionStrip({
  period,
+ access,
 }: {
  period: { label: string; start: string; end: string }
+ access: IntegrityAccess
 }) {
+ const links = [
+ { href: '/admin/operations/switches?stage=blocked', label: 'Blockerade leverantörsbyten', show: access.switches },
+ { href: '/admin/operations/switches?requestType=switch', label: 'Alla öppna byten', show: access.switches },
+ { href: '/admin/operations/switches?requestType=move_in', label: 'Inflyttningar', show: access.switches },
+ { href: '/admin/operations/switches?requestType=move_out_takeover', label: 'Utflyttningar', show: access.switches },
+ { href: `/admin/outbound/missing-meter-values?period=${period.label}`, label: 'Saknade mätvärden', show: access.meterValues },
+ { href: `/admin/outbound/missing-billing-underlays?period=${period.label}`, label: 'Saknade fakturaunderlag', show: access.billingUnderlays },
+ { href: '/admin/partner-exports', label: 'Exporter till fakturapartner', show: access.partnerExports },
+ { href: '/admin/operations/ready-to-execute', label: 'Redo att köra', show: access.switches },
+ ].filter((link) => link.show)
+ const hasBulkActions = access.queueMeterValues || access.queueBillingUnderlays || access.queueSwitches || access.queueExports
  return (
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
  <div>
  <h2 className="text-lg font-semibold text-slate-950 ">
- Operativa snabbvägar och bulk actions
+ Snabbvägar{hasBulkActions ? ' och massåtgärder' : ''}
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Hoppa direkt till rätt kö eller kör massåtgärder utan att lämna kontrolltornet.
+ {hasBulkActions
+ ? 'Hoppa direkt till rätt kö eller kör massåtgärder utan att lämna sidan.'
+ : 'Hoppa direkt till rätt kö.'}
  </p>
  </div>
 
@@ -352,65 +380,23 @@ function ActionStrip({
  </div>
  </div>
 
+ {links.length > 0 ? (
  <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+ {links.map((link) => (
  <Link
- href="/admin/operations/switches?stage=blocked"
+ key={link.href}
+ href={link.href}
  className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm font-semibold text-slate-900 transition hover:bg-slate-100 "
  >
- Blockerade switchar
+ {link.label}
  </Link>
-
- <Link
- href="/admin/operations/switches?requestType=switch"
- className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm font-semibold text-slate-900 transition hover:bg-slate-100 "
- >
- Alla öppna byten
- </Link>
-
- <Link
- href="/admin/operations/switches?requestType=move_in"
- className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm font-semibold text-slate-900 transition hover:bg-slate-100 "
- >
- Flytt in
- </Link>
-
- <Link
- href="/admin/operations/switches?requestType=move_out_takeover"
- className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm font-semibold text-slate-900 transition hover:bg-slate-100 "
- >
- Övertag vid utflytt
- </Link>
-
- <Link
- href={`/admin/outbound/missing-meter-values?period=${period.label}`}
- className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm font-semibold text-amber-900 transition hover:bg-amber-100 "
- >
- Saknade mätvärden
- </Link>
-
- <Link
- href={`/admin/outbound/missing-billing-underlays?period=${period.label}`}
- className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-sm font-semibold text-amber-900 transition hover:bg-amber-100 "
- >
- Saknade billing-underlag
- </Link>
-
- <Link
- href="/admin/partner-exports"
- className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-100 "
- >
- Partner exports
- </Link>
-
- <Link
- href="/admin/operations/ready-to-execute"
- className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-100 "
- >
- Ready to execute
- </Link>
+ ))}
  </div>
+ ) : null}
 
+ {hasBulkActions ? (
  <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+ {access.queueMeterValues ? (
  <BulkActionButton
  action={runBulkQueueMissingMeterValuesFromIntegrityAction}
  chooseEdielEnvironment
@@ -418,27 +404,35 @@ function ActionStrip({
  label={`Köa saknade mätvärden ${period.label}`}
  variant="warning"
  />
+ ) : null}
 
+ {access.queueBillingUnderlays ? (
  <BulkActionButton
  action={runBulkQueueMissingBillingUnderlaysFromIntegrityAction}
  hiddenFields={[{ name: 'period_month', value: period.label }]}
- label={`Köa billing-underlag ${period.label}`}
+ label={`Köa fakturaunderlag ${period.label}`}
  variant="warning"
  />
+ ) : null}
 
+ {access.queueSwitches ? (
  <form action={runBulkQueueReadySupplierSwitchesFromIntegrityAction}>
  <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 ">
- Köa alla redo switchar
+ Köa alla klara leverantörsbyten
  </button>
  </form>
+ ) : null}
 
+ {access.queueExports ? (
  <BulkActionButton
  action={runBulkQueueReadyBillingExportsFromIntegrityAction}
  hiddenFields={[{ name: 'period_month', value: period.label }]}
  label={`Skapa exportkörning ${period.label}`}
  variant="success"
  />
+ ) : null}
  </div>
+ ) : null}
  </section>
  )
 }
@@ -612,6 +606,25 @@ export default async function AdminOperationsIntegrityPage({
 }: PageProps) {
  const context = await requireAdminPageKeyAccess('operations.integrity')
  const tenantScope = await resolveAdminTenantReadScope(context)
+ const canRead = (key: Parameters<typeof getAdminPageRequirement>[0]) =>
+ tenantScope.isPlatformAdmin || hasPermissionRequirement(context.permissions, getAdminPageRequirement(key))
+ // Each bulk form is offered only when its server action would accept this user.
+ const [queueSwitches, queueMeterValues, queueBillingUnderlays, queueExports] = await Promise.all([
+ canPresentAdminAction(['switching.write']),
+ canPresentAdminAction({ allOf: ['metering.write', 'communication.write'] }),
+ canPresentAdminAction(['billing_underlay.write']),
+ canPresentAdminAction(['billing_underlay.write', 'partner_exports.write']),
+ ])
+ const integrityAccess: IntegrityAccess = {
+ switches: canRead('operations.switches'),
+ meterValues: canRead('outbound.missing_meter_values'),
+ billingUnderlays: canRead('outbound.missing_billing_underlays'),
+ partnerExports: canRead('partner_exports.workspace'),
+ queueSwitches,
+ queueMeterValues,
+ queueBillingUnderlays,
+ queueExports,
+ }
  const companyId = tenantScope.companyId
 
  const resolvedSearchParams = await searchParams
@@ -996,7 +1009,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  batchKey={resolvedSearchParams.batchKey}
  />
 
- <ActionStrip period={period} />
+ <ActionStrip period={period} access={integrityAccess} />
 
  <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
  <QueueCard
@@ -1066,7 +1079,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  workspaceHref="/admin/operations/switches?stage=blocked"
  workspaceLabel="Öppna blockerad kö"
  workspaceDescription="Bästa första arbetsytan här är blockerade switchar eller kundkortet om site/mätpunkt saknas."
- bulkAction={{
+ bulkAction={integrityAccess.queueSwitches ? {
  label: "Hantera klara leverantörsbyten",
  description:
  'Köar alla redan redo supplier switches i ett svep utan att du behöver öppna varje kund för sig.',
@@ -1077,7 +1090,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  </button>
  </form>
  ),
- }}
+ } : undefined}
  />
 
  <QueueSection
@@ -1111,7 +1124,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  workspaceHref="/admin/operations/switches?requestType=switch"
  workspaceLabel="Öppna bytekö"
  workspaceDescription="Öppna raden för att följa leverantörsbytet."
- bulkAction={{
+ bulkAction={integrityAccess.queueSwitches ? {
  label: 'Masskö för redo byten',
  description:
  "Förbered utskick för leverantörsbyten som är klara att gå vidare.",
@@ -1122,7 +1135,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  </button>
  </form>
  ),
- }}
+ } : undefined}
  />
 
  <QueueSection
@@ -1134,7 +1147,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  workspaceHref={`/admin/outbound/missing-meter-values?period=${period.label}`}
  workspaceLabel="Öppna mätvärdeskö"
  workspaceDescription="Öppna begäran från raden. Ärenden utan en begäran kan hanteras från kön."
- bulkAction={{
+ bulkAction={integrityAccess.queueMeterValues ? {
  label: `Köa saknade mätvärden för ${period.label}`,
  description:
  'Skapar bulk requests för alla saknade mätvärden i perioden utan att duplicera redan registrerat underlag.',
@@ -1147,7 +1160,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  variant="warning"
  />
  ),
- }}
+ } : undefined}
  />
 
  <QueueSection
@@ -1170,7 +1183,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  workspaceHref="/admin/partner-exports"
  workspaceLabel="Öppna exportkö"
  workspaceDescription="Öppna den ursprungliga begäran för att följa ärendet."
- bulkAction={{
+ bulkAction={integrityAccess.queueExports ? {
  label: `Skapa exportkörning för ${period.label}`,
  description:
  'Skapar partner exports för alla redo billing-underlag i vald period, men hoppar över sådant som redan har aktiv export.',
@@ -1182,7 +1195,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  variant="success"
  />
  ),
- }}
+ } : undefined}
  />
 
  <QueueSection
@@ -1190,11 +1203,11 @@ for (const powerOfAttorney of powersOfAttorney) {
  title={`Saknade billing-underlag (${period.label})`}
  subtitle="Den här körningen hjälper dig att köa underlagsförfrågningar för mätpunkter som ännu inte fått faktureringsunderlag."
  rows={[]}
- emptyText="Använd knappen nedan för att köa saknade billing-underlag för vald period."
+ emptyText={integrityAccess.queueBillingUnderlays ? "Använd knappen för att köa saknade fakturaunderlag för vald period." : "Öppna kön för saknade fakturaunderlag för att se perioden."}
  workspaceHref={`/admin/outbound/missing-billing-underlays?period=${period.label}`}
  workspaceLabel="Öppna billing-underlagskö"
  workspaceDescription="Bra när mätvärden finns men billing-underlag ännu inte kommit in från nätägaren."
- bulkAction={{
+ bulkAction={integrityAccess.queueBillingUnderlays ? {
  label: `Köa saknade billing-underlag för ${period.label}`,
  description:
  'Skapar bulk billing-underlagsrequests för vald period utan att duplicera redan existerande underlag.',
@@ -1206,7 +1219,7 @@ for (const powerOfAttorney of powersOfAttorney) {
  variant="warning"
  />
  ),
- }}
+ } : undefined}
  />
  </div>
  </div>

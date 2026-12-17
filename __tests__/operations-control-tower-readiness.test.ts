@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/components/admin/outbound/BillingExportQueueForm', () => ({ default: () => null }))
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => false }))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => false, canPresentAdminAction: async () => false }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: fixture.guard }))
 vi.mock('@/lib/tenant/adminScope', () => ({
   resolveAdminTenantReadScope: async () => ({ companyId, isPlatformAdmin: false }),

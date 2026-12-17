@@ -149,7 +149,7 @@ export default async function AuditPage({
  </span>
  </div>
 
- <div role="region" tabIndex={0} aria-label="Kundhistorik" className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
+ <div role="region" tabIndex={0} aria-label="Revisionslogg" className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
  <table className="min-w-full text-sm">
  <thead className="bg-slate-50">
  <tr className="border-b border-slate-200">
