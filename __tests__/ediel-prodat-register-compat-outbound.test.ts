@@ -34,8 +34,9 @@ describe('saved switch compatibility respects operational direction',()=>{
   await expect(build(input())).rejects.toThrow(`prodat_outbound_direction_not_allowed:${code}`)
   expect(io.from).not.toHaveBeenCalled()
  })
- it('retains the supported single-object Z03 flow while the shared renderer handles registers elsewhere',async()=>{
+ it.each(['legacy','ediel'])('retains the supported single-object %s Z03 flow while the shared renderer handles registers elsewhere',async mode=>{
   const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',endUserAddressObjects:[selectedAddressFact(id,'company','9','USER',['Street'])],invoiceeObjects:[{...selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town'),endUser:{identity:{id:'198112189876',qualifier:'SE2',agency:'260'},address:selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town').endUser.address}}]}}}
+  if(mode==='ediel')Object.assign(p.meteringPoint,{ediel_metering_point_id:id,meter_point_id:null,ediel_reference:null})
   const draft=await buildProdatZ03FromSwitch(p)
   const parsed=parseProdatMessage(draft.rawPayload!)
   expect(parsed.lineItems.map(line=>[line.meteringPointId,line.lineSequenceNumber,line.registerIndex])).toEqual([[id,'1',null]])

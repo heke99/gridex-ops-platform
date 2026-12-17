@@ -40,6 +40,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
  if(message&&(message.company_id!==intent.companyId||message.intent_id!==intent.id||message.outbound_request_id!==input.outboundRequestId))throw new Error('switch_original_intent_binding_conflict')
  if(!message){
   const draft=await buildProdatZ03FromSwitch({...input.source,wireReferences:{documentReference:intent.payload.documentReference,transactionReference:intent.transactionReference!,interchangeReference:intent.interchangeReference,messageReference:intent.messageReference}})
+  if(!draft.rawPayload?.trim())throw new Error('switch_draft_payload_required')
   assertActiveSwitchReason(draft.rawPayload)
   draft.intentId=intent.id
   draft.outboundRequestId=input.outboundRequestId

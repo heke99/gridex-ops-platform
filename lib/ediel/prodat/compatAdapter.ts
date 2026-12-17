@@ -1,3 +1,4 @@
+import {switchPointIdentifier} from './bilateralSwitchScope'
 import {qualifyBilateralProdatSwitchPreparation,bilateralProdatSwitchPreparationQualified,type QualifiedBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
 import {rememberCustomerMasterdataDraft} from '@/lib/ediel/prodat/customerMasterdataDraft'
 import {canonicalProdatSubtypeAlias} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
@@ -367,7 +368,7 @@ export function validateProdatSwitchContext(params: {
     })
   }
 
-  if (!inferMeterPointIdentifier(params.meteringPoint)) {
+  if (!(params.code === 'Z03' ? switchPointIdentifier(params.meteringPoint, false) : inferMeterPointIdentifier(params.meteringPoint))) {
     pushIssue(issues, {
       severity: 'error',
       code: 'meter_point_id_missing',

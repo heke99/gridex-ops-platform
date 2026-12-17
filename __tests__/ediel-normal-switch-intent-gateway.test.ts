@@ -76,3 +76,9 @@ it.each(['new','resumed'])('AV05 checks the %s physical Z03 even when intent met
  expect(io.lifecycle).not.toHaveBeenCalled()
  expect(io.rpc).not.toHaveBeenCalled()
 })
+it('stops a missing physical draft before finalization',async()=>{
+ io.render.mockResolvedValue({messageFamily:'PRODAT',messageCode:'Z03'})
+ await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('switch_draft_payload_required')
+ expect(io.finalize).not.toHaveBeenCalled()
+ expect(io.rpc).not.toHaveBeenCalled()
+})
