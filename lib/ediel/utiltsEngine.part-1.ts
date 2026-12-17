@@ -810,9 +810,13 @@ function expectedQuantityCountForGroup(group: UtiltsTransactionGroup): number | 
   return Number.isInteger(expected) && expected > 0 ? expected : null
 }
 
-function groupHasStatusCode(group: UtiltsTransactionGroup, code: string): boolean {
-  const normalized = code.toUpperCase()
-  return group.segments.some((segment) => segment.toUpperCase().startsWith('STS+') && segment.toUpperCase().split(/[+:]/).some((part) => part.trim() === normalized))
+// SG11 STS+8 belongs to one QTY. It cannot supply a transaction-wide
+// status, excuse a missing meter number, or prove an E90 volume limit.
+function hasLegacyMissingReason(group: UtiltsTransactionGroup): boolean {
+  return group.segments.some(segment => {
+    if (!segment.startsWith('STS+7+')) return false
+    return segment.split('+')[3]?.split(':')[0] === '46'
+  })
 }
 
 function groupHasMeterNumber(group: UtiltsTransactionGroup): boolean {
@@ -1228,7 +1232,7 @@ function validateUtiltsFacts(facts: UtiltsRuntimeFacts, message?: EdielMessageRo
     for (const [index, group] of splitTransactionGroups(utiltsRuntimeSegments(facts)).entries()) {
       const transactionReference = synthesizedTransactionIssueReference(group, facts.transactionId, index)
       const groupQuantities = parseQuantitiesFromGroup(group)
-      const hasMissingValueStatus = groupHasStatusCode(group, '46')
+      const hasMissingValueStatus = hasLegacyMissingReason(group)
       const expectedCount = mayCheckFunction(transactionReference) ? expectedQuantityCountForGroup(group) : null
       const registrationTime = parseRegistrationDateTime(transactionDtmValue(group, 'DTM+597'))
       const resolution = parseDtmComposite(groupSegmentValue(group, 'DTM+354'))

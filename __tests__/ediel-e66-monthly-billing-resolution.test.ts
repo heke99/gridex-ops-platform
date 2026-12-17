@@ -474,3 +474,68 @@ describe('E66 interval and original reference scope', () => {
     })
   }
 })
+
+import { rebuildUtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
+
+describe('E66 F516 and F520 – status belongs to its physical quantity', () => {
+  function fixture(location: string, body: string) {
+    const message = energyHandoffMessage('2026-10-21')
+    const raw = message.raw_payload!.replace('LOC+172+', 'LOC+' + location + '+')
+      .replace('202607010015', '202607010030').replace('202607010020', '202607010035')
+    message.raw_payload = recountEdifactUnt(raw.slice(0, raw.indexOf('SEQ++1')) + body + raw.slice(raw.indexOf('UNT+')))
+    return message
+  }
+  for (const location of ['172', '175']) {
+    it.each([
+      "SEQ++1'QTY+136:NULL'STS+8+46'SEQ++2'QTY+136:0'",
+      "SEQ++1'QTY+136:9'SEQ++2'QTY+136:NULL'STS+8+46'",
+    ])('keeps missing and numeric energy distinct at LOC+' + location + ' case %#', body => {
+      const result = runUtiltsRuntimeForMessage(fixture(location, body))
+      expect(result.ackPlan.utiltsErrCodes).not.toContain('E90')
+      expect(result.transactionDispositions).toMatchObject([{ disposition: 'accepted', responseType: 'positive_aperak' }])
+    })
+    it.each(['0', '5'])('holds contradictory quantity %s at LOC+' + location + ' even after rebuilding the ACK', value => {
+      const message = fixture(location, "SEQ++1'QTY+136:" + value + "'STS+8+46'SEQ++2'QTY+136:9'")
+      const result = runUtiltsRuntimeForMessage(message)
+      const rebuilt = rebuildUtiltsRuntimeResult({ message, result, issues: result.validation.issues.map(issue => ({ ...issue })) })
+      for (const runtime of [result, rebuilt, runUtiltsRuntimeForMessage(message, { guideOnly: true })]) {
+        expect(runtime.ackPlan.utiltsErrCodes).not.toContain('E90')
+        expect(runtime.ackPlan.shouldSendAperak).toBe(false)
+        expect(runtime.transactionDispositions).toMatchObject([{ transactionId: tx, disposition: 'internal_review',
+          responseType: 'none', issueCodes: expect.arrayContaining(['UTILTS_E66_MISSING_STATUS_WITH_VALUE']) }])
+      }
+    })
+  }
+  it('prevents conflicting quantities from reaching either consumption sink', async () => {
+    const message = fixture('172', "SEQ++1'QTY+136:0'STS+8+46'SEQ++2'QTY+136:9'")
+    const policy = resolveCanonicalMessagePolicy(message)!
+    const runtime = runUtiltsRuntimeForMessage(message, { canonicalPolicy: policy })
+    const fallback = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'owner' }
+    const contracts = await prepareUtiltsConsumptionContracts({
+      message, runtime, policy, dataRequest: null, fallback, allowConsumption: true,
+      matches: [{ ...fallback, transactionReference: tx, externalMeteringPointId: point,
+        externalGridAreaId: 'TES', matchStatus: 'matched' }],
+    })
+    expect(contracts).toMatchObject([{ transactionId: tx, observations: [], metering: { capability: 'skip' },
+      billing: { capability: 'skip' }, billingContributionOrdinals: [] }])
+  })
+  it('retains negative APERAK for repeated quality ahead of a local quality hold', () => {
+    const message = fixture('172', "SEQ++1'QTY+136:0'STS+8+46'STS+8+56'SEQ++2'QTY+136:9'")
+    const runtime = runUtiltsRuntimeForMessage(message)
+    expect(runtime.transactionDispositions).toMatchObject([{ disposition: 'guide_rejected', responseType: 'negative_aperak' }])
+    expect(runtime.ackPlan.aperakApplicationErrors).toContainEqual(expect.objectContaining({ fieldCode: '520' }))
+    expect(runtime.ackPlan.utiltsErrCodes).not.toContain('E90')
+  })
+  it('keeps an independent IDE eligible for its own disposition', () => {
+    const message = fixture('172', "SEQ++1'QTY+136:5'STS+8+46'SEQ++2'QTY+136:9'")
+    const raw = message.raw_payload!
+    const good = raw.slice(raw.indexOf('IDE+24'), raw.indexOf('UNT+')).replace(tx, 'GOOD')
+      .replace(point, '735999260731000014').replace("STS+8+46'", '')
+    message.raw_payload = recountEdifactUnt(raw.replace('UNT+', good + 'UNT+'))
+    const result = runUtiltsRuntimeForMessage(message)
+    expect(result.transactionDispositions).toMatchObject([
+      { transactionId: tx, disposition: 'internal_review', responseType: 'none' },
+      { transactionId: 'GOOD', disposition: 'accepted', responseType: 'positive_aperak' },
+    ])
+  })
+})
