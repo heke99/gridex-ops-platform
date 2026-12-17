@@ -92,7 +92,7 @@ const delivery = {
  wire:{family:'PRODAT',environment:'production',actorId:'network',partyId:'333',interchangePartyId:'222',subaddress:null}
 }
 const original = "UNB+UNOC:3+111:ZZ+222:ZZ+270301:1000+EXACT-UNB++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+DOC'NAD+DO+333:160:SVK+++++++SE'LIN+1'UNT+5+1'UNZ+1+EXACT-UNB'"
-async function productionSwitch(raw:string,resumed:boolean){
+async function productionSwitch(raw:string,resumed:boolean):Promise<Parameters<typeof renderAndQueueNormalSwitch>[0]> {
  const selected=await input()
  Object.assign(selected.routeContext,{companyId:'tenant',environment:'production',applicationReference:'23-DDQ-PRODAT'})
  Object.assign(selected.source,{environment:'production',gridOwner:{id:'grid',company_id:'tenant',platform_market_actor_id:'network',ediel_id:'222'}})
