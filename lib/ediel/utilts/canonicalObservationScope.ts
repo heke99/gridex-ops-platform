@@ -264,6 +264,12 @@ export function reviewOutgoingE66Quality(
   for (const observation of tx.observations) {
     let ordinal = 0
     for (const [start, segment] of observation.segments.entries()) {
+      // SG5 registration (also DTM+597) precedes SEQ. A time inside
+      // this observation before its first peak has no owning quantity.
+      if (ordinal === 0 && observation.quantities[0]?.qualifier === '42' &&
+        segment.tag === 'DTM' && observedComponents(segment, 1, una)[0] === '597') {
+        peakTimeInvalid.push(segment)
+      }
       // A quality before the first QTY cannot qualify a later value or a preceding SEQ.
       if (ordinal === 0 && segment.tag === 'STS' && observedComponents(segment, 1, una)[0] === '8') {
         if (observation.quantities[0]?.qualifier === '42') peakInvalid.push(segment)
