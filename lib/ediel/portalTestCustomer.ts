@@ -1,3 +1,4 @@
+import { isProdatCalendarDate, prodatDate102 } from '@/lib/ediel/prodat/render/dates'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   EDIEL_TGT_PRODAT_APPLICATION_REFERENCE,
@@ -278,7 +279,7 @@ function normalizeReasonForTransaction(value: unknown): string | null {
   if (token === 'F' || token === 'Z09F') return 'E64'
   if (token === 'G' || token === 'Z09G') return 'E32'
   if (token === 'D' || token === 'Z09D') return 'Z70'
-  if (['Z22', 'Z23', 'E64', 'E32', 'Z70'].includes(token)) return token
+  if (['Z22', 'Z23', 'E34', 'E64', 'E32', 'Z70'].includes(token)) return token
   return null
 }
 
@@ -417,7 +418,7 @@ function normalizeReadingFrequency(value: string | null): 'hourly' | 'daily' | '
   return 'manual'
 }
 
-function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalTestCustomerData {
+export function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalTestCustomerData {
   const testData = getEdielTgtTestDataForCase(input.testSuite, input.roleCode, input.testCaseCode)
   const testCaseOverrides = getPortalTestCaseOverrides(input)
   const agreementStartDateTime = normalizeAgreementDateTime(input.agreementStartDateTime)
@@ -435,8 +436,11 @@ function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalT
   const customerName = manualFullName ?? clean(manualNameFromParts) ?? clean(getFieldValue(testData, '228'))
   const customerContactEmail = clean(input.customerEmail)
   const customerContactPhone = clean(input.customerPhone)
+  const rawCustomerId = input.customerPersonalNumber?.trim() ? input.customerPersonalNumber : getFieldValue(testData, '227')
   const customerId = digitsOrTest(input.customerPersonalNumber, getFieldValue(testData, '227'))
-  const birthDate = digitsOrTest(input.customerBirthDate, getFieldValue(testData, '249'))
+  const rawBirthDate = input.customerBirthDate?.trim() ? input.customerBirthDate : getFieldValue(testData, '249')
+  const birthDate = prodatDate102(rawBirthDate)
+  if (rawBirthDate && !birthDate) throw new Error('F249 kräver ett giltigt födelsedatum.')
   const reasonForTransaction =
     normalizeReasonForTransaction(input.reasonForTransaction) ??
     normalizeReasonForTransaction(testCaseOverrides.reasonForTransaction) ??
@@ -446,6 +450,9 @@ function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalT
     normalizeCustomerIdCodeListQualifier(input.customerIdCodeListQualifier) ??
     normalizeCustomerIdCodeListQualifier(testCaseOverrides.customerIdCodeListQualifier) ??
     inferCustomerIdCodeListQualifier(customerId, birthDate)
+  if (customerIdCodeListQualifier === '1' && rawCustomerId && !isProdatCalendarDate(rawCustomerId)) {
+    throw new Error('F227 kräver ett giltigt datum för kvalificerare 1.')
+  }
   const facilityId = digitsOrTest(input.facilityId, getFieldValue(testData, '209')) ?? digits(getFieldValue(testData, '233'))
   const gridAreaId = tokenOrTest(input.gridAreaId, getFieldValue(testData, '260'))
 
