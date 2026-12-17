@@ -316,15 +316,7 @@ function reviewedProducerFixture(file: string, bytes: Buffer) {
   // Model the exact reviewed default helper only. The optional public case
   // creator and its new native assertions confer no historical/current proof.
   if (file === 'scripts/helpers/ediel-normal-switch-native-fixture.ts') {
-    // Undo only the exact shard guard in this synthetic Git reader.
-  if (sha256(bytes) === '0192b73fbddf5168ad5f3b1deff647d9a8a0bd07ec481d32714dc8dc81d05bda') {
-    const lines = bytes.toString('utf8').split('\n')
-    lines.splice(71, 3)
-    lines.splice(24, 8)
-    bytes = Buffer.from(lines.join('\n'))
-    if (sha256(bytes) !== 'd7b75774ce1f4a31a34d495e93628ad1cc4f6a55bce038fda685884a14b497df') throw Error('fixture_shard_predecessor_mismatch')
-  }
-  // Replay only the pinned pre-H fixture in this simulated Git port.
+    // Replay only the pinned pre-H fixture in this simulated Git port.
     if (sha256(bytes) === 'a612294f72dcad820331fef0e15a3d966a4900908d161c60922ef0093dc117c3') {
       const prior = bytes.toString('utf8')
         .replace("qualifier:'SE1'|'SE2'", "qualifier:'SE2'")
