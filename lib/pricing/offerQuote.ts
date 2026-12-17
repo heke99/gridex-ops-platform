@@ -25,6 +25,7 @@ import {
 import { fixedPriceOreForArea } from "@/lib/pricing/fixedAreaPricing";
 import { resolveQuotePublicContractOffer } from "@/lib/website/quotePublicOfferRead";
 import { websiteSettlementForContract } from "@/lib/pricing/websiteSettlement";
+import { UnreadableSnapshotComponentError } from "@/lib/pricing/snapshotComponents";
 import {
   EnergyResolutionBindingError,
   loadQuoteEnergyResolution,
@@ -599,11 +600,19 @@ export async function calculateOfferQuote(input: {
     pricingSnapshot,
   };
 
-  const config = await resolvePricingConfiguration({
-    companyId: input.client.company_id,
-    underlay,
-    contract: null,
-  });
+  let config: Awaited<ReturnType<typeof resolvePricingConfiguration>>;
+  try {
+    config = await resolvePricingConfiguration({
+      companyId: input.client.company_id,
+      underlay,
+      contract: null,
+    });
+  } catch (error) {
+    if (error instanceof UnreadableSnapshotComponentError) {
+      throw new OfferQuoteError(error.message, error.code, 422, "offer_reference");
+    }
+    throw error;
+  }
   const requiredBaseSources = new Set(config.baseComponents
     .filter((component) => component.weightPercent > 0)
     .map((component) => component.sourceType));

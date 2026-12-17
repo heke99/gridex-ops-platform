@@ -64,6 +64,7 @@ export type ContractPricingInput = {
   discountUnit?: unknown;
   discountCalculationBase?: unknown;
   discountMonths?: unknown;
+  discountStartsOnMode?: unknown;
   vatRate?: unknown;
   spotWeightPercent?: unknown;
   portfolioWeightPercent?: unknown;
@@ -619,11 +620,15 @@ export function normalizeContractPricing(
     min: 0,
     max: discountUnit === "percent" ? 100 : undefined,
   });
-  const discountCalculationBase = normalizeCalculationBase(
-    input.discountCalculationBase ??
-      (discountUnit === "percent" ? "energy_cost_ex_vat" : null),
-    discountUnit === "percent" && discountValue !== null,
-  );
+  // Only a percentage discount has a calculation base. The form always posts
+  // the field, so a fixed or per-kWh discount must not keep a stale base.
+  const discountCalculationBase =
+    discountUnit === "percent"
+      ? normalizeCalculationBase(
+          input.discountCalculationBase ?? "energy_cost_ex_vat",
+          discountValue !== null,
+        )
+      : null;
   const discountMonths = optionalNumber(input.discountMonths, "Rabattperiod", {
     min: 1,
     integer: true,
@@ -774,6 +779,26 @@ export function normalizeContractPricing(
     throw new Error("Slutdatum får inte ligga före startdatum.");
   if (discountValue !== null && discountMonths === null)
     throw new Error("Rabatt kräver en angiven rabattperiod i månader.");
+  if (
+    discountValue !== null &&
+    discountCalculationBase === "spot_cost" &&
+    spotWeight <= 0
+  )
+    throw new Error(
+      "Rabatt på spotkostnaden kräver att avtalet har en rörlig spotandel.",
+    );
+  if (
+    discountValue !== null &&
+    discountCalculationBase === "portfolio_cost" &&
+    portfolioWeight <= 0
+  )
+    throw new Error(
+      "Rabatt på portföljkostnaden kräver att avtalet har en portföljandel.",
+    );
+  const discountStartsOnMode =
+    input.discountStartsOnMode === "calendar_month"
+      ? "calendar_month"
+      : "contract_start";
 
   const usesPortfolio = ["portfolio", "mixed"].includes(input.contractType);
   const portfolioId = String(input.portfolioId ?? "").trim();
@@ -1007,8 +1032,11 @@ export function normalizeContractPricing(
         percentage_representation:
           discountUnit === "percent" ? "0_to_100" : null,
         starts_on: null,
-        starts_on_mode: "contract_start",
-        lifecycle: "limited_campaign",
+        starts_on_mode: discountStartsOnMode,
+        // A one-time discount is granted once per contract, not every month
+        // of the campaign window.
+        lifecycle:
+          discountUnit === "sek_once" ? "once_per_contract" : "limited_campaign",
       },
     });
   }

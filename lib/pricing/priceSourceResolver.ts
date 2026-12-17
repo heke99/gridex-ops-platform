@@ -1,5 +1,9 @@
 import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
-import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
+import {
+  isSkippableLegacySnapshotComponent,
+  normalizePriceComponent,
+  UnreadableSnapshotComponentError,
+} from "@/lib/pricing/snapshotComponents";
 import { supabaseService } from "@/lib/supabase/service";
 import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
 import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow, type MarketPriceSourcePolicy } from "@/lib/pricing/marketPriceSources";
@@ -251,17 +255,39 @@ function assertNoMidPeriodBoundaries(
   }
 }
 
-function addMonthsIso(value: string, months: number): string | null {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  const originalDay = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + months);
-  const lastDay = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  date.setUTCDate(Math.min(originalDay, lastDay));
-  return date.toISOString();
+function calendarMonthIndex(value: string | null | undefined): number | null {
+  const match = /^(\d{4})-(\d{2})/.exec(value ?? "");
+  if (!match) return null;
+  return Number(match[1]) * 12 + Number(match[2]) - 1;
+}
+
+/**
+ * A timed discount covers whole billing months, like the monthly fee. The
+ * first campaign month is the month the contract starts ("contract_start"),
+ * the first whole calendar month after a mid-month start ("calendar_month"),
+ * or the month of an explicit start date. A campaign of N months then covers
+ * exactly N billing months; a period is never matched on a partial string.
+ */
+export function campaignCoversPeriod(
+  component: Pick<PriceComponent, "metadata">,
+  underlay: Pick<BillingUnderlayInput, "activeFrom" | "periodStart">,
+): boolean {
+  const duration = numberValue(component.metadata?.duration_months);
+  if (duration === null || duration <= 0) return true;
+  const startsOnMode = stringValue(component.metadata?.starts_on_mode);
+  const explicitStart = stringValue(component.metadata?.starts_on);
+  const contractStart = underlay.activeFrom ?? underlay.periodStart;
+  const startDate =
+    startsOnMode === "contract_start" || !explicitStart
+      ? contractStart
+      : explicitStart;
+  let firstMonth = calendarMonthIndex(startDate);
+  const periodMonth = calendarMonthIndex(underlay.periodStart);
+  if (firstMonth === null || periodMonth === null) return false;
+  if (startsOnMode === "calendar_month" && startDate.slice(8, 10) !== "01")
+    firstMonth += 1;
+  const offset = periodMonth - firstMonth;
+  return offset >= 0 && offset < Math.floor(duration);
 }
 
 function billingEvents(underlay: BillingUnderlayInput): Set<string> {
@@ -341,19 +367,7 @@ async function filterComponentsForBillingLifecycle(input: {
       return Boolean(event && events.has(event));
     }
     if (lifecycle === "limited_campaign") {
-      const duration = numberValue(component.metadata?.duration_months);
-      const startsOnMode = stringValue(component.metadata?.starts_on_mode);
-      const startsOn =
-        startsOnMode === "contract_start"
-          ? (input.underlay.activeFrom ?? input.underlay.periodStart)
-          : (stringValue(component.metadata?.starts_on) ??
-            input.underlay.activeFrom ??
-            input.underlay.periodStart);
-      if (duration !== null && duration > 0) {
-        const campaignEnd = addMonthsIso(startsOn, duration);
-        if (campaignEnd && input.underlay.periodStart >= campaignEnd)
-          return false;
-      }
+      return campaignCoversPeriod(component, input.underlay);
     }
     return true;
   });
@@ -870,6 +884,11 @@ export async function resolvePricingConfiguration(input: {
     .map((row) => {
       if (!isObject(row)) return null;
       const component = normalizePriceComponent(row);
+      if (!component && !isSkippableLegacySnapshotComponent(row)) {
+        // A frozen row the engine cannot read would otherwise vanish from the
+        // invoice without trace. Stop billing so the contract is corrected.
+        throw new UnreadableSnapshotComponentError(row);
+      }
       if (!exact || !component) return component;
       const rawAmount = numberValue(row.amount) === null ? row.value_amount : row.amount;
       return { ...component, exactAmount: invoiceSourceDecimal(rawAmount, component.amount) };
