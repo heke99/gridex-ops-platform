@@ -1,4 +1,4 @@
-import { parseEdifactTimezoneOffsetFromComponents } from './timezone'
+import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromComponents } from './timezone'
 import { UTILTS_25_A_3_SHARED_MATRIX_SOURCE } from '@/lib/ediel/rulebook/guideRegistry'
 import { segmentComposite, segmentUntrimmedRaw, type EdifactTokenizedSegment, type EdifactTokenizeResult } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
@@ -220,19 +220,47 @@ export function* outgoingE66Messages(segments: readonly EdifactTokenizedSegment[
     if (segmentComposite(message.find(s => s.tag === 'BGM'), 1, una)[0] !== 'E66') continue
     const firstIde = message.findIndex(segment => segment.tag === 'IDE')
     if (firstIde < 0) continue
-    yield { headerSegments: message.slice(0, firstIde), transactions: canonicalUtiltsTransactions(message, una, index) }
+    const headerSegments = message.slice(0, firstIde)
+    yield { headerSegments, timezone: observationTimezone({ segments: headerSegments, una }),
+      transactions: canonicalUtiltsTransactions(message, una, index) }
   }
+}
+
+// F530b, U pp.60,96. A peak may omit its instant. Its own DTM+597,
+// when supplied, immediately follows this QTY and uses this UNH's offset.
+function peakTimeIssue(
+  segments: readonly EdifactTokenizedSegment[], start: number, una: EdifactServiceStringAdvice,
+  timezone: ReturnType<typeof observationTimezone>, now: number,
+) {
+  for (let i = start + 1; i < segments.length; i++) {
+    const current = segments[i]
+    if (['QTY', 'PRI', 'MOA'].includes(current.tag)) break
+    if (current.tag !== 'DTM') continue
+    if (i !== start + 1) return 'misplaced'
+    const [code, value, format, ...rest] = observedComponents(current, 1, una)
+    if (!timezone || current.elements.length !== 2 || code !== '597' || format !== '203' ||
+      rest.length || !/^\d{12}$/.test(value)) return 'invalid'
+    const local = value.slice(0, 4) + '-' + value.slice(4, 6) + '-' + value.slice(6, 8) +
+      'T' + value.slice(8, 10) + ':' + value.slice(10)
+    const instant = localEdifactDateTimeToUtc(local, timezone)
+    if (!instant || Date.parse(instant) > now) return 'invalid'
+  }
+  return null
 }
 
 // U SG11/STS, F520. The network owner's daily settlement basis must cover
 // the point and interval. F254 is absent in E66. A valid F508, MKS phase
 // or receiver-side supplier record cannot establish that authority.
-export function reviewOutgoingE66Quality(tx: CanonicalUtiltsTransaction, una: EdifactServiceStringAdvice) {
+export function reviewOutgoingE66Quality(
+  tx: CanonicalUtiltsTransaction, una: EdifactServiceStringAdvice,
+  timezone: ReturnType<typeof observationTimezone>, now = Date.now(),
+) {
   const high = utiltsQualityResolution(utiltsHeaderDtm(tx, '354', una)) === 'high'
   const invalid: EdifactTokenizedSegment[] = []
   const settlementReview: EdifactTokenizedSegment[] = []
   const peakInvalid: EdifactTokenizedSegment[] = []
   const peakReview: EdifactTokenizedSegment[] = []
+  const peakTimeInvalid: EdifactTokenizedSegment[] = []
   for (const observation of tx.observations) {
     let ordinal = 0
     for (const [start, segment] of observation.segments.entries()) {
@@ -251,10 +279,10 @@ export function reviewOutgoingE66Quality(tx: CanonicalUtiltsTransaction, una: Ed
         // status for power is unresolved. Neither establishes AV10.
         const [status] = statuses
         const missing = quantity.value === 'NULL'
-        const misplacedTime = status && observation.segments[start + 2]?.tag === 'DTM' &&
-          observation.segments[start + 1]?.tag === 'STS'
-        if (statuses.length > 1 || (status && (!status.own || misplacedTime ||
-          !(status.quality === '56' || status.quality === '21' || (missing && status.quality === '46'))))) {
+        const timeIssue = peakTimeIssue(observation.segments, start, una, timezone, now)
+        if (timeIssue) peakTimeInvalid.push(segment)
+        const validStatus = status?.quality === '56' || status?.quality === '21' || (missing && status?.quality === '46')
+        if (statuses.length > 1 || (status && (!status.own || timeIssue === 'misplaced' || !validStatus))) {
           peakInvalid.push(segment)
         } else if (missing || status?.quality === '21') {
           peakReview.push(segment)
@@ -269,7 +297,7 @@ export function reviewOutgoingE66Quality(tx: CanonicalUtiltsTransaction, una: Ed
       }
     }
   }
-  return { invalid, settlementReview, peakInvalid, peakReview }
+  return { invalid, settlementReview, peakInvalid, peakReview, peakTimeInvalid }
 }
 
 export function isUtiltsE5SE5A(header: EdifactTokenizedSegment, una: EdifactServiceStringAdvice): boolean {

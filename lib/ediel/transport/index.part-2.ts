@@ -252,9 +252,10 @@ function needsE73Agreement(message: EdielMessageRow): boolean {
 // A queued original can predate today's preflight. Neither an assignment
 // nor a LIVE mandate certifies daily settlement for this point and interval.
 function queuedE66QualityIssue(wire: ReturnType<typeof tokenizeEdifact>): string | null {
-  for (const { transactions } of outgoingE66Messages(wire.segments, wire.una)) {
+  for (const { transactions, timezone } of outgoingE66Messages(wire.segments, wire.una)) {
     for (const tx of transactions) {
-      const quality = reviewOutgoingE66Quality(tx, wire.una)
+      const quality = reviewOutgoingE66Quality(tx, wire.una, timezone)
+      if (quality.peakTimeInvalid.length) return 'E66 kräver kontroll av tidpunkt och kvalitetsuppgift för maxeffekt.'
       if (quality.invalid.length || quality.peakInvalid.length) return 'E66 har en ogiltig kvalitetsuppgift.'
       if (quality.peakReview.length) return 'E66 kräver granskning av maxeffekt före sändning.'
       if (quality.settlementReview.length) return 'E66 med status 21 saknar verifierat underlag för dygnsavräkning.'

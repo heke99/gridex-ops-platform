@@ -100,7 +100,7 @@ function outgoingE66Issues(
 ): EdielPayloadPreflightIssue[] {
   const issues: EdielPayloadPreflightIssue[] = []
   const rules = outgoingE66Rules(policy, render)
-  for (const { transactions } of outgoingE66Messages(segments, una)) {
+  for (const { transactions, timezone } of outgoingE66Messages(segments, una)) {
     for (const tx of transactions) {
       for (const segment of tx.segments) {
         if (segment.tag === 'SEQ') break
@@ -135,7 +135,12 @@ function outgoingE66Issues(
         title: 'Kontrollera mätarnummer och register i E66',
         description: 'Ange register vid varje ställningsobservation och ett verifierbart mätarnummer endast vid den första för varje register.',
       }))
-      const { peakInvalid, peakReview } = reviewOutgoingE66Quality(tx, una)
+      const { peakInvalid, peakReview, peakTimeInvalid } = reviewOutgoingE66Quality(tx, una, timezone)
+      for (const segment of peakTimeInvalid) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_READING_DETAIL_INVALID', segment,
+        title: 'Kontrollera tidpunkt för maxeffekt',
+        description: 'Ange högst en DTM+597 direkt efter effektvärdet. Kontrollera format 203 och meddelandets tidszon. Tidpunkten får inte ligga i framtiden.',
+      }))
       for (const segment of peakInvalid) issues.push(issue({
         severity: 'error', code: 'UTILTS_OUTBOUND_E66_QUALITY_INVALID', segment,
         title: 'Felaktig kvalitetsuppgift för maxeffekt',
