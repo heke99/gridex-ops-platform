@@ -630,16 +630,6 @@ function normalizeCompare(value: string | null | undefined): string {
     .toUpperCase()
 }
 
-function normalizeExpectedValue(value: string | null | undefined): string | null {
-  const cleaned = String(value ?? '')
-    .replace(/\([^)]*\)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-  return cleaned.length > 0 ? cleaned : null
-}
-
-
 function lineActualValue(line: ReturnType<typeof parseEdifactMessageFacts>['lineItems'][number], fieldCode: string, una: EdifactServiceStringAdvice): string | null {
   const code = fieldCode.toUpperCase()
   if (prodatRegisterFieldScope(code) === 'local') return prodatRegisterFieldValue(code,line.segments,una)
@@ -885,7 +875,9 @@ export function inferTgtTestCaseCodeForInboundTestData(params: {
   }
 
   const explicitCase = rawText.match(/\b(?:U\d\.\d\.\d+b?|\d\.\d\.\d+B?)\b/i)?.[0]
-  if (explicitCase && tgtCaseCodeMatchesMessage(message, explicitCase)) {
+  // Z14N can require opposite APERAK outcomes in E6 and 8.1.2. Only a
+  // deliberately selected case may override the original envelope here.
+  if (!(family === 'PRODAT' && code === 'Z14') && explicitCase && tgtCaseCodeMatchesMessage(message, explicitCase)) {
     return explicitCase.toUpperCase().replace(/B$/, 'B')
   }
 

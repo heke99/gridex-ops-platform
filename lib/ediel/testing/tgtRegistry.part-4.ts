@@ -2,7 +2,8 @@
 import type { EdielMessageRow, EdielTestRoleCode, EdielTestRunRow, EdielTestSuite } from "@/lib/ediel/types"
 
 import type { EdielTgtExpectedStep, EdielTgtRunEvaluation, EdielTgtTestCaseDefinition } from './tgtRegistry.part-1'
-import { permissionAckFieldsFromPayload } from '@/lib/ediel/prodat/prodatPermissionAckFields'
+import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { evaluateIncomingProdatPermissionAckFields } from '@/lib/ediel/prodat/prodatPermissionAckFields'
 import { EDIEL_TGT_TEST_CASES } from './tgtRegistry.part-3'
 
 export function getEdielTgtTestCases(): EdielTgtTestCaseDefinition[] {
@@ -101,7 +102,13 @@ export function pickBestStepCandidate(
 // Only the original BGM and each LIN's F223 identify the variant. A negative
 // APERAK case can intentionally contain other invalid business fields.
 export function originalZ14Variant(message: EdielMessageRow) {
-  const { code, objects } = permissionAckFieldsFromPayload(message.raw_payload);
+  const { segments, una } = tokenizeEdifact(message.raw_payload ?? "");
+  // The field reader selects one UNH. A batch must first be split into
+  // attributable messages, never silently evaluated as its first member.
+  if (segments.filter(segment => segment.tag === "UNH").length !== 1) return null;
+  const { code, objects } = evaluateIncomingProdatPermissionAckFields({
+    rawSegments: segments.map(segment => segment.raw), una,
+  });
   const reason = objects[0]?.reason;
   if (code !== "Z14" || !reason || !objects.every(object => object.reason === reason)) return null;
   switch (reason) {
@@ -133,7 +140,7 @@ export function eligibleTgtRun(testRun: EdielTestRunRow, expectedCompany: string
 
 export function eligibleTgtMessage(message: EdielMessageRow, companyId: string | null | undefined): boolean {
   return !!companyId && message.company_id === companyId &&
-    message.environment === "test" && message.test_flag === 1 &&
+    message.status !== "cancelled" && message.environment === "test" && message.test_flag === 1 &&
     (!("resolved_company_id" in message) || message.resolved_company_id == null || message.resolved_company_id === companyId) &&
     (message.tenant_resolution_status == null || message.tenant_resolution_status === "tenant_resolved");
 }
@@ -209,7 +216,6 @@ export function evaluateEdielTgtRun(
   const candidates = messages
     .filter((message) => {
       if (!testScope || !eligibleTgtMessage(message, testRun.company_id)) return false;
-      if (message.status === "cancelled") return false;
       if (
         message.message_family !== "PRODAT" &&
         message.message_family !== "UTILTS" &&

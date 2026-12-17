@@ -600,6 +600,17 @@ export async function createMockPortalMessageForNextStep(params: {
     };
   }
 
+  // The generic mock has no LIN/F223 and cannot prove a Z14 variant.
+  if (step.family === "PRODAT" && step.code === "Z14") {
+    return {
+      testRunId: params.testRunId,
+      action: "blocked",
+      messageId: null,
+      stepNo: step.stepNo,
+      description: "Importera ett Z14-prov med transaktionsorsak för varje objekt.",
+    };
+  }
+
   const runtimeSuite = runtimeSuiteForRun(evaluation.testRun);
   const systemTestContext = await requireEdielSystemTestRuntimeContext({
     companyId: evaluation.testRun.company_id,
@@ -670,20 +681,11 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
   const activeRuns = runs.filter(
     (run) => eligibleTgtRun(run, params.companyId) && (run.status === "running" || run.status === "draft"),
   );
-  const prioritizedRuns = explicitCode
-    ? [
-        ...activeRuns.filter(
-          (run) =>
-            String(run.test_case_code ?? "").toUpperCase() === explicitCode,
-        ),
-        ...activeRuns.filter(
-          (run) =>
-            String(run.test_case_code ?? "").toUpperCase() !== explicitCode,
-        ),
-      ]
-    : activeRuns;
-
-  for (const run of prioritizedRuns) {
+  const isZ14 = params.edielMessage.message_family === "PRODAT" &&
+    params.edielMessage.message_code === "Z14";
+  let selected: { run: EdielTestRunRow; matchingStep: EdielTgtExpectedStep } | undefined;
+  for (const run of activeRuns) {
+    if (explicitCode && String(run.test_case_code ?? "").toUpperCase() !== explicitCode) continue;
     const evaluation = evaluateEdielTgtRun(run, messages);
     if (!evaluation.definition) continue;
 
@@ -706,30 +708,29 @@ export async function autoAttachImportedMessageToActiveTgtRun(params: {
     });
 
     if (!matchingStep) continue;
-    if (
-      explicitCode &&
-      String(run.test_case_code ?? "").toUpperCase() !== explicitCode
-    )
-      continue;
-
-    await attachEdielMessageToTestRun({
-      companyId: params.companyId,
-      testRunId: run.id,
-      edielMessageId: params.edielMessage.id,
-      stepNo: matchingStep.stepNo,
-      expectedDirection: matchingStep.direction,
-      expectedFamily: matchingStep.family,
-      expectedCode: matchingStep.code,
-    });
-
-    return {
-      testRunId: run.id,
-      action: "linked_imported_message",
-      messageId: params.edielMessage.id,
-      stepNo: matchingStep.stepNo,
-      description: `Importerad fil kopplades automatiskt till ${run.test_suite}/${run.test_case_code} steg ${matchingStep.stepNo}.`,
-    };
+    // E6 and 8.1.2 both take Z14N. Run order cannot decide which ACK is due.
+    if (selected) return null;
+    selected = { run, matchingStep };
+    if (!isZ14) break;
   }
 
-  return null;
+  if (!selected) return null;
+  const { run, matchingStep } = selected;
+  await attachEdielMessageToTestRun({
+    companyId: params.companyId,
+    testRunId: run.id,
+    edielMessageId: params.edielMessage.id,
+    stepNo: matchingStep.stepNo,
+    expectedDirection: matchingStep.direction,
+    expectedFamily: matchingStep.family,
+    expectedCode: matchingStep.code,
+  });
+
+  return {
+    testRunId: run.id,
+    action: "linked_imported_message",
+    messageId: params.edielMessage.id,
+    stepNo: matchingStep.stepNo,
+    description: `Importerad fil kopplades automatiskt till ${run.test_suite}/${run.test_case_code} steg ${matchingStep.stepNo}.`,
+  };
 }
