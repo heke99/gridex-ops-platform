@@ -29,6 +29,31 @@ async function input(){
 }
 beforeEach(()=>{vi.resetAllMocks();io.intent.mockResolvedValue(intent);io.validate.mockReturnValue({ok:true});io.switch.mockResolvedValue({id:'switch',company_id:'tenant',customer_id:'customer',site_id:'site'});io.site.mockResolvedValue({id:'site'});io.point.mockResolvedValue({id:'point'});io.route.mockResolvedValue({environment:'test',route:{id:'route'},routeDecision:{edielRouteProfileId:'profile'},senderEdielId:'111',receiverEdielId:'222'});io.render.mockResolvedValue({messageFamily:'PRODAT',messageCode:'Z03',messageVersion:'version',rawPayload:'raw'});io.finalize.mockResolvedValue(message);io.message.mockResolvedValue({...message,status:'queued'});io.rpc.mockImplementation(async(name:string)=>({data:name==='ediel_bind_switch_original_v1'?{status:'bound',messageId:'message'}:{status:'queued',messageId:'message',outboxId:'00000000-0000-4000-8000-000000000012',authorizesProviderEntry:false,deliveryProven:false},error:null}))})
 describe('normal switch intent-before-render and original binding',()=>{
+ it('scopes both the resumed Z03 and queue readback to the switch company',async()=>{
+  io.intent.mockResolvedValue({...intent,edielMessageId:'message'})
+  await renderAndQueueNormalSwitch(await input())
+  expect(io.message.mock.calls).toEqual([
+   ['message',{companyId:'tenant'}],
+   ['message',{companyId:'tenant'}],
+  ])
+  expect(io.render).not.toHaveBeenCalled()
+ })
+ it.each([null,{...message,company_id:'foreign'},{...message,id:'other'},{...message,environment:'production'}])(
+  'refuses a missing or mismatched linked original before re-rendering or queueing %#',async original=>{
+   io.intent.mockResolvedValue({...intent,edielMessageId:'message'})
+   io.message.mockResolvedValueOnce(original)
+   await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('switch_original_intent_binding_conflict')
+   expect(io.render).not.toHaveBeenCalled()
+   expect(io.finalize).not.toHaveBeenCalled()
+   expect(io.lifecycle).not.toHaveBeenCalled()
+   expect(io.rpc).not.toHaveBeenCalled()
+  })
+ it('stops a draft from another environment before lifecycle binding',async()=>{
+  io.finalize.mockResolvedValue({...message,environment:'production'})
+  await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('switch_original_intent_binding_conflict')
+  expect(io.lifecycle).not.toHaveBeenCalled()
+  expect(io.rpc).not.toHaveBeenCalled()
+ })
  it('renders exact stored references then binds native before queue',async()=>{
   await renderAndQueueNormalSwitch(await input())
   expect(io.render.mock.calls[0][0].wireReferences).toEqual({documentReference:'EXACT-BGM',transactionReference:'EXACT-LI',interchangeReference:'EXACT-UNB',messageReference:'EXACT-UNH'})

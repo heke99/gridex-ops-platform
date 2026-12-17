@@ -37,7 +37,7 @@ function assertSwitchWire(raw:string,registry:SourceQualifiedRegistryDispatch|nu
 export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUserId:string;outboundRequestId:string;
  routeContext:DecisionBackedOutboundContext;source:Parameters<typeof buildProdatZ03FromSwitch>[0]}){
  const intent=await getEdielMessageIntentById(input.intentId)
- if(!intent||intent.validationStatus!=='validated'||!evaluateIntentValidation(intent).ok
+ if(!intent||!intent.companyId?.trim()||intent.validationStatus!=='validated'||!evaluateIntentValidation(intent).ok
   ||intent.companyId!==input.source.switchRequest.company_id||intent.messageFamily!=='PRODAT'||intent.messageCode!=='Z03'
   ||intent.environment!==input.routeContext.environment||intent.customerId!==input.source.switchRequest.customer_id
   ||intent.operationId!==input.source.switchRequest.id||intent.customerSiteId!==input.source.switchRequest.site_id||intent.supplierSwitchRequestId!==input.source.switchRequest.id
@@ -71,7 +71,11 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
    throw new Error('switch_registry_receiver_mismatch')
   }
  }
- let message=intent.edielMessageId?await getEdielMessageById(intent.edielMessageId):null
+ const scope={companyId:intent.companyId}
+ let message=intent.edielMessageId?await getEdielMessageById(intent.edielMessageId,scope):null
+ if(intent.edielMessageId!=null&&(!message||message.id!==intent.edielMessageId||message.environment!==intent.environment)){
+  throw new Error('switch_original_intent_binding_conflict')
+ }
  if(message&&(message.company_id!==intent.companyId||message.intent_id!==intent.id||message.outbound_request_id!==input.outboundRequestId))throw new Error('switch_original_intent_binding_conflict')
  if(!message){
   const draft=await buildProdatZ03FromSwitch({...input.source,legalReceiverCountry:registry?.countryCode,wireReferences:{documentReference:intent.payload.documentReference,transactionReference:intent.transactionReference!,interchangeReference:intent.interchangeReference,messageReference:intent.messageReference}})
@@ -87,7 +91,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
    canonical_profile_key:intent.payload.canonical_profile_key}
   message=await finalizeOutboundDraft({actorUserId:input.actorUserId,requestType:'supplier_switch',routeContext:input.routeContext,draft,outboundRequestId:input.outboundRequestId,
    duplicateCheck:{sourceType:'supplier_switch_request',sourceId:input.source.switchRequest.id,receiverEdielId:intent.receiverEdielId,messageFamily:'PRODAT',messageCode:'Z03',messageVersion:draft.messageVersion}})
-  if(message.intent_id!==intent.id||message.company_id!==intent.companyId||message.outbound_request_id!==input.outboundRequestId)throw new Error('switch_original_intent_binding_conflict')
+  if(message.environment!==intent.environment||message.intent_id!==intent.id||message.company_id!==intent.companyId||message.outbound_request_id!==input.outboundRequestId)throw new Error('switch_original_intent_binding_conflict')
   await updateIntentLifecycle(intent.id,{renderStatus:'rendered',edielMessageId:message.id,outboundRequestId:input.outboundRequestId,actorUserId:input.actorUserId})
  }
  // Queueing may only use the persisted immutable original. A retry never
@@ -114,7 +118,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
  if(!outcome||typeof outcome.status!=='string'||!['queued','in_progress','accepted'].includes(outcome.status)||outcome.messageId!==message.id
   ||outcome.authorizesProviderEntry!==false||outcome.deliveryProven!==false
   ||(outcome.status!=='accepted'&&(typeof outboxId!=='string'||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).test(outboxId))))throw new Error('switch_original_atomic_enqueue_unconfirmed')
- const persisted=await getEdielMessageById(message.id)
+ const persisted=await getEdielMessageById(message.id,scope)
  if(!persisted||persisted.id!==message.id||persisted.company_id!==intent.companyId||persisted.intent_id!==intent.id
   ||persisted.outbound_request_id!==input.outboundRequestId||persisted.environment!==intent.environment
   ||persisted.raw_payload!==message.raw_payload||(persisted as typeof persisted & ImmutableProjection).immutable_payload_hash!==originalHash
