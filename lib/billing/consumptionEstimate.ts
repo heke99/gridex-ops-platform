@@ -184,11 +184,18 @@ export function estimateFromHistory(input: {
 }): ConsumptionEstimate | null {
   if (input.windows.length === 0) return null;
   const slots = slotGrid(input.windows, input.stepMs);
+  // H 26B p.138: temporary E66 energy (F520 = 21) cannot be used for
+  // billing. Exclude it and earlier estimates before checking window coverage.
+  const history = input.history.filter(
+    (row) => !["21", "estimated", "preliminary", "temp", "temporary", "calculated"].includes(
+      String(row.quality_status ?? "").trim().toLowerCase(),
+    ),
+  );
   // Gross consumption is the primary stream. Net-only histories remain usable
   // when they cover a reference on their own.
   const historyByDirection = [
-    toSource(input.history.filter((row) => row.direction === "consumption" || row.direction === undefined)),
-    toSource(input.history.filter((row) => row.direction === "net_consumption")),
+    toSource(history.filter((row) => row.direction === "consumption" || row.direction === undefined)),
+    toSource(history.filter((row) => row.direction === "net_consumption")),
   ];
   const first = input.windows[0].start;
   const last = input.windows[input.windows.length - 1].end;
@@ -338,11 +345,6 @@ export async function estimateMissingConsumption(input: {
 
   // A source interval may intersect both windows. It still contributes once.
   const historyById = new Map([...lastYearHistory, ...recentHistory].map(row => [row.id, row]));
-  // Only final values form a reference; earlier estimates must not feed new ones.
-  const history = [...historyById.values()].filter(
-    (row) => !["estimated", "preliminary", "temp", "temporary", "calculated"].includes(String(row.quality_status ?? "").toLowerCase()),
-  );
-
   const point = (pointResult.data ?? null) as {
     estimated_annual_consumption_kwh?: number | string | null;
     customer_site_id?: string | null;
@@ -364,7 +366,7 @@ export async function estimateMissingConsumption(input: {
   return estimateFromHistory({
     windows: input.windows,
     stepMs: input.stepMs,
-    history,
+    history: [...historyById.values()],
     annualKwh: annualKwh > 0 ? annualKwh : null,
   });
 }

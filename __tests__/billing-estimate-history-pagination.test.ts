@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
-import { beforeEach, expect, it, vi } from 'vitest'
-import { estimateMissingConsumption } from '@/lib/billing/consumptionEstimate'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { estimateFromHistory, estimateMissingConsumption } from '@/lib/billing/consumptionEstimate'
 
 const fixture = vi.hoisted(() => ({
   readings: [] as Array<{ id: string; period_start: string; period_end: string; quantity_kwh: number; quality_status: string; direction: string }>,
@@ -215,4 +215,37 @@ it('uses all four weeks for both sides of a reference-week boundary', async () =
   const result = await estimateMissingConsumption({ ...input, windows, stepMs: hour })
   expect(result?.method).toBe('recent_four_weeks')
   expect(result?.intervals.map(interval => interval.quantity_kwh)).toEqual([0.25, 1])
+})
+
+describe('E66 reference history (H 26B p.138)', () => {
+  const priorStart = start - 52 * 7 * day
+  const prior = (quality_status: string, direction = 'consumption') => ({
+    ...fixture.readings[0],
+    period_start: new Date(priorStart).toISOString(),
+    period_end: new Date(priorStart + stepMs).toISOString(),
+    quantity_kwh: 12,
+    quality_status,
+    direction,
+  })
+  it.each(['consumption', 'net_consumption'])('excludes temporary E66 %s from last year before choosing a complete recent window', async direction => {
+    fixture.readings = [prior('21', direction), ...fixture.readings.slice(-2688)]
+    await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
+      method: 'recent_four_weeks', estimatedKwh: 0.25,
+    })
+  })
+  it('does not silently fill a gap in recent history with a temporary quarter-hour', async () => {
+    fixture.readings = fixture.readings.slice(-2688)
+    fixture.readings[1000].quality_status = '21'
+    fixture.cap = 500
+    await expect(estimateMissingConsumption(input)).resolves.toBeNull()
+  })
+  it.each(['21', 'estimated', 'temporary'])('does not use %s in direct historical estimation', status => {
+    expect(estimateFromHistory({ ...input, history: [prior(status)], annualKwh: null })).toBeNull()
+  })
+  it('restores a final current reading in the same interval without excluding zero', async () => {
+    fixture.readings = [{ ...prior('measured'), quantity_kwh: 0 }]
+    await expect(estimateMissingConsumption(input)).resolves.toMatchObject({
+      method: 'same_period_last_year', estimatedKwh: 0,
+    })
+  })
 })
