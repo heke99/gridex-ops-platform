@@ -256,12 +256,18 @@ export function renderAperakEdiel(params: {
   }
   const utiltsWire = isUtiltsSource && params.source.rawPayload ? tokenizeEdifact(params.source.rawPayload) : null
   const physicalIds = utiltsWire ? canonicalUtiltsTransactions(utiltsWire.segments.slice(utiltsWire.segments.findIndex(segment => segment.tag === 'UNH')), utiltsWire.una, 0)
-    .map(transaction => transaction.transactionId).filter((id): id is string => id !== null && id.length > 0) : []
+    .map(transaction => transaction.transactionId) : []
+  // Retain unnamed IDEs for cardinality. A sibling cannot supply their ACW.
+  const occurrences = new Map<string, number>()
+  for (const id of physicalIds) {
+    if (id) occurrences.set(id, (occurrences.get(id) ?? 0) + 1)
+  }
   const physicalReference = (reference: string | null | undefined): string => {
     if (!reference) throw new Error('utilts_aperak_transaction_reference_required')
     if (!(params.outcome==='positive' ? isValidUtiltsTransactionReference(reference)
       : isCopyableUtiltsReference(reference,CANONICAL_ACK_GUIDE_CONSTRAINTS.UTILTS.originalAcwMax))) throw new Error('utilts_aperak_transaction_reference_invalid')
-    if (utiltsWire && !physicalIds.includes(reference)) throw new Error('utilts_aperak_transaction_reference_not_in_source')
+    if (utiltsWire && !occurrences.has(reference)) throw new Error('utilts_aperak_transaction_reference_not_in_source')
+    if ((occurrences.get(reference) ?? 0) > 1) throw new Error('utilts_aperak_transaction_reference_invalid')
     return reference
   }
   const positiveIds = isUtiltsSource && params.outcome === 'positive'
@@ -426,6 +432,11 @@ export function renderAperakEdiel(params: {
       if (headerRejected) continue
       const reference = physicalReference(error.lineItemReference ?? error.referenceNumber ?? params.refs.lineItemReference
         ?? (physicalIds.length === 1 ? physicalIds[0] : null))
+      // A505 must agree with the selected IDE and both supplied error references.
+      if ([params.utiltsAcknowledgementReference, error.referenceNumber, error.lineItemReference]
+        .some(value => value != null && value !== reference)) {
+        throw new Error('utilts_aperak_transaction_reference_invalid')
+      }
       segments.push(`RFF+ACW:${escapeEdifactValue(reference)}`)
       continue
     }
