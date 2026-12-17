@@ -1,3 +1,4 @@
+import { disclosureYearMatches } from '@/lib/billing/invoiceCadence'
 // Kund- och lagkrav utanför Ediel (rättningsplanen 2026-12-07, steg 13).
 // Rena funktioner: ingen klocka och ingen I/O; datum är svenska kalenderdatum
 // (ÅÅÅÅ-MM-DD). Registreringen av utskick, samtycken, socialnämndsmeddelanden
@@ -105,6 +106,7 @@ export type InvoiceInformationInput = {
   energyMix: ReadonlyArray<{ source: string; percent: number }> | null
   energyMixYear: number | null
   invoiceYear: number
+  invoiceOn?: string
   history: ReadonlyArray<{ year: number; kwh: number }>
 }
 
@@ -121,8 +123,10 @@ export function invoiceInformation(input: InvoiceInformationInput): InvoiceInfor
     changePercent: input.sameMonthLastYearKwh > 0 ? Math.round(((input.consumptionKwh - input.sameMonthLastYearKwh) / input.sameMonthLastYearKwh) * 1000) / 10 : null,
   }
   const mixSum = (input.energyMix ?? []).reduce((sum, row) => sum + row.percent, 0)
-  // Energimixen för år N ska finnas senast 1 juli år N+1: före dess godtas år N-2.
-  const mixOk = input.energyMix !== null && Math.abs(mixSum - 100) < 0.5 && input.energyMixYear !== null && input.energyMixYear >= input.invoiceYear - 2
+  // A10. Föregående uppgiftsår krävs från första fakturan efter 1 juli.
+  const mixOk = input.energyMix !== null && Math.abs(mixSum - 100) < 0.5 && input.energyMix.every(row =>
+    typeof row.source === 'string' && row.source.trim().length > 0 && Number.isFinite(row.percent) && row.percent >= 0 && row.percent <= 100)
+    && disclosureYearMatches(input.energyMixYear, input.invoiceYear, input.invoiceOn)
   if (!mixOk) missing.push('energimix')
   const historyYears = [...new Set(input.history.map((row) => row.year))].filter((year) => year >= input.invoiceYear - 3 && year < input.invoiceYear).sort()
   return { sections: { intervalCosts: input.intervalCosts.length > 0, yearComparison, energyMix: mixOk, historyYears }, missing }
