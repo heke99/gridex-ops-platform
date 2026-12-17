@@ -215,3 +215,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
   - Next: after #1510 merges, retarget #1511 → main (no new commit needed), merge when green; then #1512 likewise.
 - 2026-12-17 14:53Z check-in 29: #1510 native run 50013305003 still has 4 queued jobs (shard 7 failed); #1511/#1512 CI queued (25/26 pending). No action.
 - 2026-12-17 15:55Z check-in 30: #1510 41 green, 1 pending (native run still in progress), shard 7 failed. #1511/#1512 still queued. No action.
+- 2026-12-17 16:36Z check-in 31: #1510 42 green, only native receipt queued (shard 7 failed); #1511 13 green/28 pending; #1512 9 green/18 pending; no failures on #1511/#1512.
