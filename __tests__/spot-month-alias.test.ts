@@ -24,7 +24,7 @@ function request(endpoint: string, body: Record<string, unknown> | null) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  io.access.mockResolvedValue({ guard: { userId: 'operator' } })
+  io.access.mockResolvedValue({ guard: { userId: 'operator', isPlatformAdmin: true } })
   io.lock.mockResolvedValue({ status: 'locked' })
   io.import.mockResolvedValue({ imported: 1 })
 })
@@ -34,6 +34,23 @@ const paths = [
   { endpoint: 'lock-month', handler: lockMonth, writer: io.lock, body: { price_area: 'SE3' } },
   { endpoint: 'import-month', handler: importMonth, writer: io.import, body: { price_areas: ['SE3'] } },
 ]
+
+describe.each(paths)('spot $endpoint is a Gridex-only action', ({ endpoint, handler, writer, body }) => {
+  it('refuses a company role that has pricing.write, because the month is shared by every company', async () => {
+    io.access.mockResolvedValue({ guard: { userId: 'tenant-pricing-manager', isPlatformAdmin: false, companyId: 'company-a' } })
+    const response = await handler(request(endpoint, { ...body, billing_month: '2026-09' }))
+    if (!response) throw new Error('Spot endpoint did not return a response')
+    expect(response.status).toBe(403)
+    expect(writer).not.toHaveBeenCalled()
+  })
+
+  it('lets a Gridex platform administrator through', async () => {
+    const response = await handler(request(endpoint, { ...body, billing_month: '2026-09' }))
+    if (!response) throw new Error('Spot endpoint did not return a response')
+    expect(response.status).toBe(200)
+    expect(writer).toHaveBeenCalledOnce()
+  })
+})
 
 describe.each(paths)('spot $endpoint month selection', ({ endpoint, handler, writer, body }) => {
   it('rejects conflicting month aliases before calling its writer', async () => {

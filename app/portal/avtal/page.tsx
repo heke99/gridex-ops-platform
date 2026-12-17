@@ -57,6 +57,9 @@ async function withdrawalNotice(
   if (outcome === "fel") {
     return { tone: "error", message: "Vi kunde inte registrera din begäran om att ångra avtalet. Försök igen eller kontakta kundtjänst." };
   }
+  if (outcome === "finns") {
+    return { tone: "warning", message: "Det finns redan en begäran om att ångra avtalet. Kontakta kundtjänst om du har frågor." };
+  }
   if ((outcome !== "mottagen" && outcome !== "sen") || typeof receipt !== "string") return null;
   let stored: Awaited<ReturnType<typeof readPortalWithdrawalReceipt>> = null;
   try {
@@ -186,7 +189,12 @@ export default async function PortalContractsPage({
               <ContractStatusBadge status={contract.status} />
             </div>
 
-            {contract.withdrawal_deadline_at ? (
+            {contract.withdrawal_deadline_at && !(context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
+              <p className="mt-4 text-sm text-slate-600">
+                Ångerrätt till och med {contractCalendarDate(contract.withdrawal_deadline_at) ?? "—"}. Bara kontots ägare kan ångra avtalet.
+              </p>
+            ) : null}
+            {contract.withdrawal_deadline_at && (context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
               <form action={submitPortalWithdrawalAction} className="mt-4 flex flex-wrap items-center gap-3 text-sm">
                 <input type="hidden" name="contract_id" value={contract.id} />
                 <span className="text-slate-600">
