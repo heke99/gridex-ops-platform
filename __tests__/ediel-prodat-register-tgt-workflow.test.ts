@@ -212,8 +212,12 @@ describe('Z14 evidence follows F223 on every LIN independently of the APERAK out
     expect(infer(msg('Z14', 'S17'), '23-DGI-PRODAT Z14N')).toBe('E5')
     expect(infer(negative, '23-DGI-PRODAT', 'E5')).not.toBe('E5')
     expect(infer({ ...negative, raw_payload: null }, '23-DGI-PRODAT Z14N', 'E6')).toBe('AUTO')
-    const source = { testSuite: 'PRODAT', roleCode: 'esco', testCaseCode: 'E5', rawText: '8.1.2', parsedPayload: { groups: [] } } as EdielTgtDynamicTestDataSummary
+    const source: EdielTgtDynamicTestDataSummary = {
+      id: 'selection', testSuite: 'PRODAT', roleCode: 'esco', testCaseCode: 'E5', rawText: '8.1.2',
+      title: 'Synthetic', sourceNote: '', updatedAt: '2026-09-18T00:00:00Z', updatedBy: null, parsedPayload: null,
+    }
     expect(scoreTgtTestDataForMessage(negative, source)).toBe(-1)
+    expect(scoreTgtTestDataForMessage(negative, { ...source, testCaseCode: 'E6' })).toBeGreaterThanOrEqual(0)
   })
 })
 
@@ -225,6 +229,13 @@ it.each([['Z96', '8.1.2', 'E6'], ['S17', '8.1.1', 'E5']])('ignores a numeric not
 
 it('does not use the first Z14 of multiple originals as unique evidence', () => {
   const step = getEdielTgtTestCaseByCode('PRODAT', 'esco', 'E6')!.expectedSteps[0]
-  const raw_payload = String(msg('Z14', 'Z96').raw_payload) + msg('Z14', 'S17').raw_payload
+  const first = msg('Z14', 'Z96').raw_payload!
+  const second = msg('Z14', 'S17').raw_payload!
+  const raw_payload = first.slice(0, first.indexOf('UNZ+')) + second.slice(second.indexOf('UNH+')).replace('UNZ+1+', 'UNZ+2+')
   expect(matchesExpectedStep(row(step, { raw_payload }), step)).toBe(false)
+})
+
+it('holds malformed Z14 instead of aborting the whole run', () => {
+  const step = getEdielTgtTestCaseByCode('PRODAT', 'esco', 'E6')!.expectedSteps[0]
+  expect(matchesExpectedStep(row(step, { raw_payload: "UNH+M+PRODAT'BGM+Z14+?" }), step)).toBe(false)
 })

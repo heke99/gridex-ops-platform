@@ -1,6 +1,6 @@
 import { tgtCompany, tgtOtherCompany, tgtActor, tgtRun, tgtDraftInput, tgtSourcePort } from './fixtures/ediel-tgt-orchestration-source-port'
 import { msg } from './fixtures/prodat-prior-flow'
-import { getEdielTgtTestCaseByCode } from '@/lib/ediel/testing/tgtRegistry.part-4'
+import { getEdielTgtTestCaseByCode, originalZ14Variant } from '@/lib/ediel/testing/tgtRegistry.part-4'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EdielMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
 import type { EdielTgtExpectedStep, EdielTgtRunEvaluation, EdielTgtTestCaseDefinition } from '@/lib/ediel/testing/tgtRegistry'
@@ -267,9 +267,24 @@ it('skips cancelled evidence before linking', async () => {
   expect(io.attach).not.toHaveBeenCalled()
 })
 
-it('does not store an unqualified mock for a Z14 step', async () => {
+it('does not store a Z14 mock when the actual run is for a different case', async () => {
   evaluation.definition = getEdielTgtTestCaseByCode('PRODAT', 'esco', '8.1.2')
   expect(await createMockPortalMessageForNextStep(args)).toMatchObject({ action: 'blocked' })
   expect(io.create).not.toHaveBeenCalled()
   expect(io.attach).not.toHaveBeenCalled()
+})
+
+it.each([['E5', 'Z14V'], ['E6', 'Z14N'], ['8.1.2', 'Z14N'], ['8.1.3', 'Z14VH']])('qualifies the synthetic %s portal response from the registered step', async (code, expected) => {
+  const esco = { ...run, role_code: 'esco', test_case_code: code } as EdielTestRunRow
+  io.runs.mockResolvedValue([esco])
+  evaluation.testRun = esco
+  evaluation.definition = getEdielTgtTestCaseByCode('PRODAT', 'esco', code)
+  const portal = evaluation.definition!.expectedSteps.find(s => s.code === 'Z14')!
+  io.next.mockReturnValue({ kind: 'wait_for_portal', stepNo: portal.stepNo })
+  await createMockPortalMessageForNextStep(args)
+  expect(io.create).toHaveBeenCalledTimes(1)
+  const input = io.create.mock.calls[0][0]
+  expect(input.parsedPayload.mockOnly).toBe(true)
+  expect(originalZ14Variant(incoming({ message_code: 'Z14', raw_payload: input.rawPayload }))).toBe(expected)
+  expect(io.attach).toHaveBeenCalledTimes(1)
 })
