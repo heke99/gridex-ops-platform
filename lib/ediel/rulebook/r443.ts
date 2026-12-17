@@ -1,4 +1,10 @@
+import { assertEdifactUnocSyntax3 } from '@/lib/ediel/core/edifactEncoding'
+import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
 import { registeredAssociation } from '@/lib/ediel/rulebook/registeredAssociation'
+import { z } from 'zod'
+import { tokenizeEdifact, segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
+import { instant, stockholmDatum } from '@/lib/ediel/rules/tid'
+import { faltkrav } from './faltkrav'
 import { validProdatDateValue } from '@/lib/ediel/prodat/prodatDateFields'
 import { isProdatCalendarDate, isProdatCalendarMinute } from '@/lib/ediel/prodat/render/dates'
 import { REPORTING_PURPOSES } from '@/lib/ediel/prodat/prodatReportingPermissionContext'
@@ -124,4 +130,126 @@ export function fieldDecision(field: Field, sample: Sample) {
   if (!range) return 'review'
   const length = Array.from(sample.value).length
   return sample.value.trim() && length >= range.min && length <= range.max ? 'present' : failure
+}
+
+// Same single-mailbox contract as the Ediel SMTP configuration. This checks
+// syntax only. The independently supplied route still has to match every value.
+const mailbox = z.email()
+const scopeKeys = [
+  'tenant','principal','operator','counterpart','actor','point','purpose','reference','event',
+  'technicalReceiver','senderSubaddress','route','from','to','reply','returnPath','subaddress','certificate',
+] as const
+export type Transaction = Record<typeof scopeKeys[number], string> & {
+  environment: 'test'
+  model: 'P1' | 'P2' | 'P3' | 'P4' | 'P5' | 'P6' | 'P7'
+  role: 'DDQ' | 'DGI'
+  variant: 'Z03L' | 'Z13V'
+  edition: 'P26' | 'P27'
+}
+export type Evidence = {
+  kind: 'authority' | 'registration' | 'route' | 'certificate' | 'mandate' | 'customer' | 'application'
+  scope: Transaction
+  source: string
+  from: string
+  until: string
+  revoked?: string
+}
+
+// PostgREST timestamps carry up to six fractional digits. instant validates the zone
+// and calendar, but the Date representation alone loses the last three digits.
+function micros(value: string) {
+  const ms = instant(value).epochMs
+  const fraction = /\.(\d+)/.exec(value)?.[1] ?? ''
+  return BigInt(ms) * BigInt(1000) + BigInt(fraction.padEnd(6, '0').slice(3))
+}
+
+function current(e: Pick<Evidence, 'source' | 'from' | 'until' | 'revoked'>, at: bigint) {
+  return e.source.trim() && micros(e.from) <= at && at < micros(e.until) &&
+    (e.revoked === undefined || at < micros(e.revoked))
+}
+
+// R44.3 P1–P7, J10. Only new outbound requests. No implicit principal from the mailbox.
+export function preflight(t: Transaction, evidence: readonly Evidence[], now: string) {
+  const hold = (reason: string) => ({ manifest, reason, fields: null, disclosure: false })
+  const at = instant(now)
+  const checkedAt = micros(now)
+  const day = stockholmDatum(at)
+  if (t.environment !== 'test' || scopeKeys.some(k => !t[k]?.trim()) || micros(t.event) > checkedAt)
+    return hold('context')
+  if (!['P1','P2','P3','P4','P5'].includes(t.model)) return hold('central review')
+  if (![t.from, t.to, t.reply, t.returnPath].every(value => mailbox.safeParse(value).success)) return hold('route')
+  const ddq = t.model === 'P1' || t.model === 'P2'
+  const represented = t.model === 'P2' || t.model === 'P5'
+  if (t.role !== (ddq ? 'DDQ' : 'DGI') || t.variant !== (ddq ? 'Z03L' : 'Z13V') ||
+      represented !== (t.principal !== t.operator)) return hold('party')
+  if (day < '2026-04-01' || t.edition !== (day < '2027-04-01' ? 'P26' : 'P27')) return hold('edition')
+  const required: Evidence['kind'][] = ['authority','registration','route','certificate','customer']
+  if (represented) required.push('mandate')
+  if (!ddq) required.push('application')
+  const keys: (keyof Transaction)[] = [...scopeKeys,'environment','model','role','variant','edition']
+  const sources: string[] = []
+  for (const kind of required) {
+    const matches = evidence.filter(e => e.kind === kind && keys.every(k => e.scope[k] === t[k]) && current(e, checkedAt))
+    if (matches.length !== 1) return hold(kind)
+    if (kind === 'mandate' || kind === 'registration') {
+      const original = evidence.filter(e => e.kind === kind && keys.every(k => e.scope[k] === t[k]) && current(e, micros(t.event)))
+      if (original.length !== 1 || original[0] !== matches[0]) return hold(kind)
+    }
+    sources.push(matches[0].source)
+  }
+  const code = t.variant.slice(0, 3)
+  if (['207','208'].some(n => faltkrav('PRODAT', code, n, { at: day }) !== 'R')) return hold('registry')
+  return { manifest, reason: 'party fields only', sources, disclosure: false,
+    fields: { F207: t.principal, F208: t.counterpart } }
+}
+
+// J11: eligibility to examine a previous version, never automatic acceptance.
+export function previousEditionWindow(received: string) {
+  const day = stockholmDatum(instant(received))
+  return day >= '2027-04-01' && day < '2027-04-15'
+}
+
+// Compare an already rendered, single-message test envelope. Does not verify payload semantics.
+export function compareEnvelope(raw: string, t: Transaction, evidence: readonly Evidence[], now: string) {
+  const { fields } = preflight(t, evidence, now)
+  if (!fields) return false
+  if (Buffer.byteLength(raw, 'utf8') > 256 * 1024 || !validateEdifactEnvelope(raw).ok) return false
+  try {
+    assertEdifactUnocSyntax3(raw)
+  } catch {
+    return false
+  }
+  const ast = tokenizeEdifact(raw)
+  const { segments, una } = ast
+  const count = segments.length
+  const one = (tag: string) => segments.filter(s => s.tag === tag).length === 1
+  if (!['UNB','UNH','BGM','UNT','UNZ'].every(one) || segments[0].tag !== 'UNB' ||
+      segments[1].tag !== 'UNH' || segments[2].tag !== 'BGM' || segments[count-2].tag !== 'UNT' ||
+      segments[count-1].tag !== 'UNZ') return false
+  const read = (position: number, element: number) => segmentComposite(segments[position], element, una)
+  if (read(count-2,1).length !== 1 || read(count-2,1)[0] !== String(count - 2) ||
+      read(count-1,1).length !== 1 || read(count-1,1)[0] !== '1') return false
+  const message = read(1,1)
+  if (message.length !== 1 || !message[0].trim() || read(count-2,2).length !== 1 ||
+      read(count-2,2)[0] !== message[0] || read(count-1,2).length !== 1 ||
+      read(count-1,2)[0] !== t.reference || read(2,1)[0] !== t.variant.slice(0,3)) return false
+  const line = segments.findIndex(s => s.tag === 'LIN')
+  const party = (role: string, expected: string) => {
+    const matches = segments.filter(s => s.tag === 'NAD' && segmentComposite(s,1,una)[0] === role)
+    if (matches.length !== 1 || segments.indexOf(matches[0]) >= line || segmentComposite(matches[0],1,una).length !== 1)
+      return false
+    const id = segmentComposite(matches[0],2,una)
+    return id.length === 3 && id[0] === expected && id[1] === '160' && id[2] === 'SVK'
+  }
+  const part = (index: number) => segmentComposite(ast.segments[0], index, ast.una)
+  const sender = part(2)
+  const receiver = part(3)
+  const version = segmentComposite(ast.segments[1], 2, ast.una)
+  const scalar = (index: number, expected: string) => part(index).length === 1 && part(index)[0] === expected
+  return sender.length === 3 && sender[1] === 'ZZ' && sender[0] === t.operator && sender[2] === t.senderSubaddress &&
+    receiver.length === 3 && receiver[1] === 'ZZ' && receiver[0] === t.technicalReceiver && receiver[2] === t.subaddress &&
+    scalar(5, t.reference) && scalar(7, '23-' + t.role + '-PRODAT') && scalar(11, '1') &&
+    version.length === 5 && version[0] === 'PRODAT' && version[1] === 'D' && version[2] === '97A' &&
+    version[3] === 'UN' && version[4] === (registeredAssociation('PRODAT', t.edition === 'P26' ? '26-A' : '27-A')) &&
+    party('FR', fields.F207) && party('DO', fields.F208)
 }
