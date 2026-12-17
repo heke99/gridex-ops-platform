@@ -484,3 +484,23 @@ for (const [key, field, requirement, segment, value, semantic] of observationCas
     }
   })
 }
+
+it('PROV.A18 S07 F530a records the source conflict per F517, never a time or an SG5 fallback', () => {
+  const rawPayload = excerpt(
+    'IDE+24+T', stamp, quarter,
+    "SEQ++1'RFF+AES:901'QTY+220:NULL", stamp, origin, 'QTY+136:0', stamp,
+    "SEQ++2'RFF+AES:901'QTY+220:0", origin, 'MOA+9:10', stamp,
+    "SEQ++3'RFF+AES:901'QTY+220:1", stamp, stamp, origin,
+  )
+  const report = s07ReceiptReview({ rawPayload, at, selectedGuideRevision: '25-A-5' })!
+  expect(report.transactions).toHaveLength(1)
+  const [tx] = report.transactions
+  const rows = tokenizeEdifact(rawPayload).segments.filter(s => s.raw.startsWith('QTY+220'))
+  expect(rows).toHaveLength(3)
+  expect(tx).toMatchObject({ readingCount: 3, energyCount: 1 })
+  expect(tx.readingDates).toMatchObject(rows.map(({ index }, i) => ({
+    observationIndex: i, quantitySegmentIndex: index, reason: 'source_conflict',
+    missingReading: i === 0, segmentIndexes: [[index + 1], [], [index + 1, index + 2]][i],
+  })))
+  expect(JSON.stringify(report)).not.toMatch(/instant|202611011200/)
+})

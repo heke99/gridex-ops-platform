@@ -1,3 +1,12 @@
+import { createHash } from 'node:crypto'
+import { beforeEach, describe } from 'vitest'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { readPeriodicReasonAuthority } from '@/lib/ediel/utilts/periodicReasonAuthority'
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
+import { receivedUtiltsOwnerFixture } from './helpers/utiltsCanonicalOwnerIo'
+import { ingestUtiltsE66MeteringValues } from '@/lib/ediel/metering/meteringValueEngine'
+import { utiltsDecimalGuideIssues } from '@/lib/ediel/utilts/quantityPrecision'
+import { buildUtiltsTransactionPersistencePayload } from '@/lib/ediel/utilts/transactionPersistence'
 import { evaluateEdielProductionSendLock } from '@/lib/ediel/core/productionGuards'
 import { expect, it, vi } from 'vitest'
 import { parseE66Observations } from '@/lib/ediel/utilts/e66'
@@ -198,4 +207,108 @@ it('rejects an orphan peak instant but preserves a preceding reading time', asyn
     )
     expect(route).toHaveBeenCalledTimes(orphan ? 0 : 1)
   }
+})
+
+const io = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: io }))
+const tx = 'GRIDEX2607E66001'
+const point = '735999260731000007'
+describe.each(['DDQ', 'DGI'])('E66 %s', (profile) => {
+  const asRole = (payload: string) =>
+    profile === 'DDQ'
+      ? payload
+      : payload
+          .replace('23-DDQ-', '23-DGI-')
+          .replace('NAD+DDQ', 'NAD+DGI')
+          .replace('STS+7++E88::260', 'STS+7++E23::260')
+  const raw = asRole(energyHandoffMessage('2026-10-21').raw_payload!)
+  function body(detail: string) {
+    return recountEdifactUnt(raw.slice(0, raw.indexOf('SEQ++1')) + detail + "'\n" + raw.slice(raw.indexOf('UNT+')))
+  }
+  beforeEach(() => { io.from.mockReset(); io.rpc.mockReset() })
+  const batch = (rawPayload: string, persist = false) =>
+    ingestUtiltsE66MeteringValues({
+      companyId: 'tenant-a',
+      meteringPointId: 'point-a',
+      utiltsMessageId: 'message-a',
+      rawPayload,
+      persist,
+    })
+  const twoQuarters = (detail: string) => body(detail).replace('202607010015:719', '202607010030:719')
+  describe('E66 receipt', () => {
+    // Only the protected I/O is modeled. Bind the real periodic reason reader
+    // to the synthetic original, its retained receipt and its actual IDE order.
+    async function receive(payload: string, qualified = true, received = '2026-10-21') {
+      const base = payload.includes('E66-S') ? observationHandoffMessage(received) : energyHandoffMessage(received)
+      const message = receivedUtiltsOwnerFixture({ ...base, application_reference: asRole(base.application_reference!),
+        raw_payload: recountEdifactUnt(payload) })
+      const policy = resolveCanonicalMessagePolicy(message)!
+      expect(policy.guide.guideRevision).toBe('25-A-5')
+      if (profile === 'DGI' && qualified) {
+        const ids = [...message.raw_payload!.matchAll(/IDE\+24\+([^']+)'/g)].map(match => match[1])
+        io.rpc.mockResolvedValueOnce({ error: null, data: {
+          version: 1, companyId: message.company_id, environment: message.environment, sourceMessageId: message.id,
+          sourcePayloadHash: createHash('sha256').update(message.raw_payload!).digest('hex'),
+          status: 'qualified', holdReason: null, expectedReasons: ids.map((transactionId, transactionIndex) => ({
+            transactionIndex, transactionId, reasonCode: 'E23', receivedReasonCode: 'E23', scopeHash: 'a'.repeat(64),
+            agreementReviewIds: ['33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444'],
+          })),
+        } })
+      }
+      const periodicReasonAuthority = qualified ? await readPeriodicReasonAuthority({ message, policy }) : undefined
+      if (profile === 'DGI' && qualified) expect(periodicReasonAuthority).toBeDefined()
+      const runtime = runUtiltsRuntimeForMessage(message, { canonicalPolicy: policy, periodicReasonAuthority })
+      expect(runtime.validation.syntaxOk).toBe(true)
+      return { message, policy, runtime, periodicReasonAuthority }
+    }
+
+    const halfHour = (content: string) => twoQuarters(content).replace('202607010020:203', '202607010035:203')
+    const power = halfHour("SEQ++1'QTY+42:7.5'CCI+++E07::260'CAV+E12::260").replace('++KWH', '++KWT').replace('8716867000030', '8716867000016')
+    const noStep = (wire: string) => wire.replace("DTM+354:15:806'", '')
+    const missingPeak = noStep(power).replaceAll('20260701', '20261002').replace('42:7.5', '42:NULL')
+    it('F521 mixed same SEQ keeps the energy out of an unqualified peak', async () => {
+      const { message, policy } = await receive(missingPeak)
+      const wire = recountEdifactUnt(message.raw_payload!.replace('42:NULL', "42:NULL'QTY+136:1"))
+      const { runtime } = await receive(wire)
+      expect(utiltsDecimalGuideIssues(wire, policy)).toEqual([])
+      expect(runtime.transactionDispositions[0].disposition).not.toBe('accepted')
+      expect(runtime.ackPlan.aperakApplicationErrors.some(i => i.fieldCode === '521')).toBe(false)
+    })
+    it('F521 mixed never persists energy under the peak product', async () => {
+      const raw = body("SEQ++1'QTY+42:NULL'CCI+++E07::260'CAV+E12::260'SEQ++2'QTY+136:9")
+        .replace('++KWH','++KWT').replace('8716867000030','8716867000016').replaceAll('20260701','20261002')
+      const { runtime, message, policy } = await receive(raw)
+      expect(runtime.transactionDispositions).toMatchObject([{disposition:'internal_review',responseType:'none'}])
+      const guide = runUtiltsRuntimeForMessage(message,{canonicalPolicy:policy,guideOnly:true})
+      expect(guide.transactionDispositions).toMatchObject([{disposition:'internal_review',responseType:'none'}])
+      const rows = buildUtiltsTransactionPersistencePayload({
+        messageCode:'E66',transactions:runtime.facts.transactions,dispositions:runtime.transactionDispositions,
+        matches:[],rawPayload:message.raw_payload,
+      })
+      expect(rows).toMatchObject([{transactionId:tx,quantities:[],responseType:'none'}])
+    })
+  })
+  function sibling() {
+    const a = body("SEQ++1'RFF+AES:201'RFF+MG:OTHER'QTY+136:99'STS+8+56")
+    const b = raw
+      .slice(raw.indexOf('IDE+24'), raw.indexOf('UNT+'))
+      .replace(tx, 'TWO')
+      .replace(point, '735999260731000014')
+      .replace("LOC+239+TES:SVK:260'", '')
+    return recountEdifactUnt(a.replace('UNT+', b + 'UNT+'))
+  }
+  it('keeps metadata and quantities on their own IDE and refuses a combined single-point batch', async () => {
+    const both = sibling()
+    expect(parseE66Observations(both)[1]).toMatchObject({
+      transactionReference: 'TWO',
+      meteringPointExternalId: '735999260731000014',
+      registerCode: null,
+      meterNumber: null,
+      gridAreaId: null,
+      qualityStatus: null,
+    })
+    await expect(batch(both)).rejects.toThrow()
+    await expect(batch(both, true)).rejects.toThrow()
+    expect(io.from).not.toHaveBeenCalled()
+  })
 })
