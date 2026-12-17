@@ -309,3 +309,21 @@ it('stops an ordinary attachment if the mailbox changes during route lookup', as
   expect(av07.profile).toHaveBeenCalledOnce()
   expect(av07.fence).not.toHaveBeenCalled()
 })
+
+it('keeps identical names and original bytes separate across companies', async () => {
+  const { archiveTransportRawMime } = await import('@/lib/ediel/transport/rawMimeArchive')
+  const raw = Buffer.from('Message-ID: <synthetic@example.invalid>\r\nContent-Disposition: attachment; filename=shared.edi\r\n\r\nTEST')
+  const messageId = '00000000-0000-4000-8000-000000000003'
+  const [a, b] = await Promise.all(['1', '2'].map(n =>
+    archiveTransportRawMime(raw, { messageId, companyId: '00000000-0000-4000-8000-00000000000' + n })))
+  expect(a.mimeArchiveRef).not.toBe(b.mimeArchiveRef)
+  expect(a.mimeSha256).toBe(b.mimeSha256)
+  expect(a.mimePayloadSnapshotId).not.toBe(b.mimePayloadSnapshotId)
+  for (const archived of [a, b]) {
+    // The storage mock uses the inserted company_id as the snapshot ID.
+    expect(archived.mimeArchiveRef).toContain(
+      `/transport/${archived.mimePayloadSnapshotId}/${messageId}/${archived.mimeSha256}.eml`,
+    )
+    expect(archived.mimeLength).toBe(raw.length)
+  }
+})
