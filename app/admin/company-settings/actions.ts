@@ -3,12 +3,21 @@
 import { assertCompanyRoleChangeAllowed } from '@/lib/tenant/roleChangeGuard'
 
 import { revalidatePath } from 'next/cache'
+import { unstable_rethrow } from 'next/navigation'
+import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 import { isPlatformAdminContext, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { getCompanyById } from '@/lib/tenant/governance'
 import { getCompanyProductionStatus } from '@/lib/tenant/companyProductionStatus'
-import { changeStaffRole, validateStaffRoleAssignment, type StaffCommandContext } from '@/lib/tenant/staffCommands'
+import {
+  changeStaffRole,
+  disableStaff,
+  reactivateStaff,
+  StaffCommandError,
+  validateStaffRoleAssignment,
+  type StaffCommandContext,
+} from '@/lib/tenant/staffCommands'
 import { resolveCanonicalCompanyAccessRole } from '@/lib/tenant/companyUserRoles'
 import {
   normalizeCountryCode,
@@ -338,5 +347,144 @@ export async function updateCompanyResponsibleUserAction(
     return { ok: true, message: 'Bolagsansvarig/användaruppgifter uppdaterades.' }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : 'Användaren kunde inte uppdateras.' }
+  }
+}
+
+const DISABLE_REASON_MAX_LENGTH = 500
+const NO_USER_ACCESS_MESSAGE = 'Du har inte behörighet att ändra användare i det här bolaget.'
+const USER_NOT_LINKED_MESSAGE = 'Användaren är inte kopplad till bolaget.'
+
+/** Kända nekanden från personalkommandot, i klartext utan tekniska koder. */
+const STAFF_ACCESS_MESSAGES: Record<string, string> = {
+  staff_self_disable_forbidden: 'Du kan inte stänga av dig själv. Be en annan administratör om hjälp.',
+  staff_last_admin_required: 'Bolaget måste ha minst en aktiv administratör. Utse en ny administratör innan du stänger av den här användaren.',
+  staff_system_account_protected: USER_NOT_LINKED_MESSAGE,
+  staff_user_not_found: USER_NOT_LINKED_MESSAGE,
+  staff_permission_denied: NO_USER_ACCESS_MESSAGE,
+  staff_company_not_operational: 'Bolaget är pausat just nu. Användare kan inte ändras förrän bolaget är aktivt igen.',
+  staff_invalid_user_state: 'Användaren kan inte ändras i sitt nuvarande läge.',
+}
+
+/** Nekanden som databasen skickar som text; texten visas aldrig för användaren. */
+const STAFF_ACCESS_DATABASE_MESSAGES: Array<[string, string]> = [
+  ['only_owner_or_platform_admin_can_modify_owner', 'Bara bolagets ägare kan stänga av eller återaktivera en ägare.'],
+  ['last_active_owner_cannot_be_removed_or_downgraded', STAFF_ACCESS_MESSAGES.staff_last_admin_required],
+  ['last_functioning_owner_cannot_be_removed_or_downgraded', STAFF_ACCESS_MESSAGES.staff_last_admin_required],
+  ['actor_not_authorized_for_tenant_user_management', NO_USER_ACCESS_MESSAGE],
+  ['tenant_state_blocks_user_management', STAFF_ACCESS_MESSAGES.staff_company_not_operational],
+  ['target_auth_user_missing_or_inactive', 'Användarens inloggning är inte aktiv. Kontakta Gridex support.'],
+  ['target_user_profile_missing_or_inactive', 'Användarens inloggning är inte aktiv. Kontakta Gridex support.'],
+]
+
+function staffAccessErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof StaffCommandError && STAFF_ACCESS_MESSAGES[error.code]) {
+    return STAFF_ACCESS_MESSAGES[error.code]
+  }
+  const raw = (error as { message?: unknown } | null)?.message
+  if (typeof raw === 'string') {
+    const match = STAFF_ACCESS_DATABASE_MESSAGES.find(([needle]) => raw.includes(needle))
+    if (match) return match[1]
+  }
+  return fallback
+}
+
+type CompanyUserAccessInput =
+  | { kind: 'refused'; state: CompanySettingsActionState }
+  | { kind: 'ready'; companyId: string; userId: string; staffContext: StaffCommandContext }
+
+/**
+ * Gemensam kontroll för att stänga av och återaktivera: behörighet i valt bolag,
+ * samma bolag som behörigheten gäller, giltig användare och skydd för systemkonton.
+ */
+async function resolveCompanyUserAccessInput(formData: FormData): Promise<CompanyUserAccessInput> {
+  const companyId = normalizeText(formData.get('company_id'))
+  if (!companyId) return { kind: 'refused', state: { ok: false, message: 'Bolag saknas.' } }
+
+  let admin: Awaited<ReturnType<typeof requireCompanyScopedActionAccess>>
+  try {
+    admin = await requireCompanyScopedActionAccess(companyId, { anyOf: ['users.write'] })
+  } catch (error) {
+    unstable_rethrow(error)
+    return { kind: 'refused', state: { ok: false, message: NO_USER_ACCESS_MESSAGE } }
+  }
+
+  const actorIsPlatformAdmin = isPlatformAdminContext(admin)
+  // Behörigheterna gäller det valda bolaget. Ett annat bolag i formuläret godtas inte.
+  if (!actorIsPlatformAdmin && admin.companyId !== companyId) {
+    return { kind: 'refused', state: { ok: false, message: NO_USER_ACCESS_MESSAGE } }
+  }
+
+  const parsedUserId = z.string().uuid().safeParse(normalizeText(formData.get('user_id')))
+  if (!parsedUserId.success) return { kind: 'refused', state: { ok: false, message: USER_NOT_LINKED_MESSAGE } }
+  const userId = parsedUserId.data
+
+  // Efter behörighetskontrollen: systemkonton besvaras som en icke kopplad användare.
+  let systemAccount = true
+  try {
+    systemAccount = await isSystemAccountUserId(userId)
+  } catch {
+    return { kind: 'refused', state: { ok: false, message: 'Användaren kunde inte kontrolleras. Försök igen.' } }
+  }
+  if (systemAccount) return { kind: 'refused', state: { ok: false, message: USER_NOT_LINKED_MESSAGE } }
+
+  return {
+    kind: 'ready',
+    companyId,
+    userId,
+    staffContext: {
+      companyId,
+      actorUserId: admin.userId,
+      permissions: admin.permissions,
+      channel: 'ops',
+      actorIsPlatformAdmin,
+    },
+  }
+}
+
+function revalidateCompanyUserPaths(companyId: string) {
+  revalidatePath('/admin/company-settings')
+  revalidatePath(`/admin/companies/${companyId}/users`)
+  revalidatePath('/admin/users')
+}
+
+export async function disableCompanyUserAction(
+  _prevState: CompanySettingsActionState,
+  formData: FormData
+): Promise<CompanySettingsActionState> {
+  const fallback = 'Användaren kunde inte stängas av. Försök igen eller kontakta Gridex support.'
+  try {
+    const input = await resolveCompanyUserAccessInput(formData)
+    if (input.kind === 'refused') return input.state
+
+    const reason = normalizeText(formData.get('reason'))
+    if (!reason) return { ok: false, message: 'Skriv varför användaren stängs av.' }
+    if (reason.length > DISABLE_REASON_MAX_LENGTH) {
+      return { ok: false, message: `Anledningen får vara högst ${DISABLE_REASON_MAX_LENGTH} tecken.` }
+    }
+
+    await disableStaff(input.staffContext, { userId: input.userId, reason })
+    revalidateCompanyUserPaths(input.companyId)
+    return { ok: true, message: 'Användaren är avstängd och kan inte längre logga in i bolaget. Historiken finns kvar.' }
+  } catch (error) {
+    unstable_rethrow(error)
+    return { ok: false, message: staffAccessErrorMessage(error, fallback) }
+  }
+}
+
+export async function reactivateCompanyUserAction(
+  _prevState: CompanySettingsActionState,
+  formData: FormData
+): Promise<CompanySettingsActionState> {
+  const fallback = 'Användaren kunde inte återaktiveras. Försök igen eller kontakta Gridex support.'
+  try {
+    const input = await resolveCompanyUserAccessInput(formData)
+    if (input.kind === 'refused') return input.state
+
+    await reactivateStaff(input.staffContext, { userId: input.userId })
+    revalidateCompanyUserPaths(input.companyId)
+    return { ok: true, message: 'Användaren är återaktiverad och kan logga in i bolaget igen.' }
+  } catch (error) {
+    unstable_rethrow(error)
+    return { ok: false, message: staffAccessErrorMessage(error, fallback) }
   }
 }
