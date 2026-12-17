@@ -239,3 +239,20 @@ it('holds malformed Z14 instead of aborting the whole run', () => {
   const step = getEdielTgtTestCaseByCode('PRODAT', 'esco', 'E6')!.expectedSteps[0]
   expect(matchesExpectedStep(row(step, { raw_payload: "UNH+M+PRODAT'BGM+Z14+?" }), step)).toBe(false)
 })
+
+it('binds a Z14N simulation to its own test run, case and portal step even when explicitly linked', () => {
+  const agt = { ...run, role_code: 'esco', test_case_code: 'E6', id: 'agt' } as EdielTestRunRow
+  const tgt = { ...agt, id: 'tgt', test_case_code: '8.1.2' }
+  const step = getEdielTgtTestCaseByCode('PRODAT', 'esco', 'E6')!.expectedSteps[0]
+  const metadata = { mockOnly: true, testRunId: agt.id, testCaseCode: 'E6', stepNo: step.stepNo }
+  const mock = row(step, {
+    raw_payload: msg('Z14', 'Z96').raw_payload, mailbox: 'tgt-mock-portal',
+    parsed_payload: metadata, validation_report: { mockOnly: true },
+  })
+  const link = { explicitMessageIds: [mock.id] }
+  expect(evaluateEdielTgtRun(agt, [mock], link).matches[0].status).toBe('passed')
+  expect(evaluateEdielTgtRun(tgt, [mock], link)).toEqual(evaluateEdielTgtRun(tgt, []))
+  for (const parsed_payload of [{}, { ...metadata, testRunId: tgt.id }, { ...metadata, testCaseCode: '8.1.2' }, { ...metadata, stepNo: 4 }]) {
+    expect(evaluateEdielTgtRun(agt, [{ ...mock, parsed_payload }], link)).toEqual(evaluateEdielTgtRun(agt, []))
+  }
+})

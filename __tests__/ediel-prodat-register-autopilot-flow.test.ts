@@ -288,3 +288,16 @@ it.each([['E5', 'Z14V'], ['E6', 'Z14N'], ['8.1.2', 'Z14N'], ['8.1.3', 'Z14VH']])
   expect(originalZ14Variant(incoming({ message_code: 'Z14', raw_payload: input.rawPayload }))).toBe(expected)
   expect(io.attach).toHaveBeenCalledTimes(1)
 })
+
+it('cannot import another active run’s synthetic Z14N even with an explicit destination', async () => {
+  const runs = ['8.1.2', 'E6'].map(code => ({ ...run, role_code: 'esco', test_case_code: code, id: code }))
+  io.runs.mockResolvedValue(runs)
+  io.evaluate.mockImplementation((testRun: EdielTestRunRow) => ({
+    ...evaluation, definition: getEdielTgtTestCaseByCode('PRODAT', 'esco', testRun.test_case_code),
+  }))
+  const edielMessage = incoming({ message_code: 'Z14', raw_payload: msg('Z14', 'Z96').raw_payload,
+    parsed_payload: { mockOnly: true, testRunId: 'E6', testCaseCode: 'E6', stepNo: 1 } })
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage, explicitTestCaseCode: '8.1.2' })).toBeNull()
+  expect(io.attach).not.toHaveBeenCalled()
+  expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage })).toMatchObject({ testRunId: 'E6' })
+})
