@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { parseE66Observations } from '@/lib/ediel/utilts/e66'
-import { preflightEdielMessageRow } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
+import { preflightEdielMessageRow, preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
 import { extractUtiltsMeteringSeries, totalQuantityFromMeteringSeries } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import { energyHandoffMessage, observationHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
@@ -55,4 +55,69 @@ it('a second MEA after SEQ cannot erase the precision of the SG5 unit', () => {
   const msg = energyHandoffMessage('2026-10-21')
   msg.raw_payload = recountEdifactUnt(quarter.replace('QTY+136:500', "MEA+AAZ++KWH'QTY+136:500.0000"))
   expect(totalQuantityFromMeteringSeries({ quantity: 500 }, msg)).toBeNull()
+})
+
+// U 25.A-5 pp.38,60,95–97,127–128. This check is independent of AV10.
+// The synthetic route always stops before any connection or live lookup.
+const route = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/ediel/transport/acceptedProjection', () => ({ readAcceptedEdielTransportProjection: async () => null }))
+vi.mock('@/lib/ediel/production/sendValidationSources', () => ({ readFreshEdielSendValidationSources: route }))
+vi.mock('@/lib/ediel/transport/productionRecipient', () => ({ assertNoConfiguredPortalRecipient: vi.fn() }))
+
+const timed = "DTM+597:202607010000:203'"
+const calculated = "STS+8+56'"
+const peakInvalid = 'UTILTS_OUTBOUND_E66_QUALITY_INVALID'
+const peakReview = 'UTILTS_OUTBOUND_E66_PEAK_QUALITY_REVIEW'
+function peakWire(detail: string, custom: boolean) {
+  const template = energyHandoffMessage('2026-10-21', 'tenant-a', 'test', 'outbound').raw_payload!
+  const raw = recountEdifactUnt(template.replace(/QTY\+136:500'[\s\S]*?UNT\+/, detail + "CCI+++E07::260'CAV+E12::260'UNT+")
+    .replace('8716867000030', '8716867000016').replace('++KWH', '++KWT')).replace(/[\r\n]/g, '')
+  if (!custom) return raw
+  return 'UNA*;.! ~' + raw.slice(9).replaceAll('?', '!').replaceAll(':', '*').replaceAll('+', ';').replaceAll("'", '~')
+}
+
+it.each([
+  ["QTY+42:0'", null],
+  ["QTY+42:12'" + calculated, null],
+  ["QTY+42:12'" + timed + calculated, null],
+  ["QTY+42:0'STS+8+46'", peakInvalid],
+  ["QTY+42:12'STS+8+113'", peakInvalid],
+  ["QTY+42:12'STS+8+56:X'", peakInvalid],
+  ["QTY+42:12'STS+7++21::260'", peakInvalid],
+  ["QTY+42:12'" + calculated + calculated, peakInvalid],
+  ["QTY+42:12'" + calculated + timed, peakInvalid],
+  ["QTY+42:12'" + timed + "STS+8+21'", peakReview],
+  ["QTY+42:NULL'", peakReview],
+  ["QTY+42:NULL'STS+8+46'", peakReview],
+  ["QTY+42:NULL'STS+8+56'", peakReview],
+  ["QTY+42:NULL'STS+8+21'", peakReview],
+] as const)('checks E66 F520 per peak before send and from the queued wire / %s', async (detail, expected) => {
+  const { sendEdielMessageViaSmtp } = await import('@/lib/ediel/transport/index.part-2')
+  for (const custom of [false, true]) {
+    const rawPayload = peakWire(detail, custom)
+    const preflight = (mode: 'send' | 'parse') => preflightEdielPayload({ rawPayload, messageStandard: 'edifact', mode })
+    const relevant = (result: ReturnType<typeof preflight>) =>
+      result.issues.filter(i => i.code === peakInvalid || i.code === peakReview)
+    expect(relevant(preflight('parse'))).toEqual([])
+    const result = preflight('send')
+    expect(relevant(result).map(i => [i.code, i.severity])).toEqual(expected ? [[expected, 'error']] : [])
+    expect(result.blocking).toBe(Boolean(expected))
+    route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+    const message = energyHandoffMessage('2026-10-21', 'tenant-a', 'production', 'outbound')
+    message.message_code = 'S03'
+    message.receiver_email = 'route@example.invalid'
+    message.raw_payload = rawPayload
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: 'staff' })).rejects.toThrow(
+      expected === peakInvalid ? /E66.*kvalitets/ : expected ? /E66.*maxeffekt/ : 'synthetic route boundary',
+    )
+    expect(route).toHaveBeenCalledTimes(expected ? 0 : 1)
+  }
+})
+
+it('does not borrow status between adjacent peaks or across SEQ', () => {
+  for (const boundary of ['', "SEQ++2'"]) {
+    const rawPayload = peakWire("QTY+42:12'" + timed + calculated + boundary + "QTY+42:33'STS+8+46'", false)
+    const result = preflightEdielPayload({ rawPayload, messageStandard: 'edifact', mode: 'send' })
+    expect(result.issues.filter(i => i.code === peakInvalid).map(i => i.segment)).toEqual(['QTY+42:33'])
+  }
 })
