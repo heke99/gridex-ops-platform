@@ -889,3 +889,25 @@ it('steg 8 measurement: the E66 data-request path runs its UTILTS runtime within
   // message runs. See also ediel-s8-utilts-runtime-budget.test.ts.
   expect(count).toBe(1)
 })
+
+it('records only S05 product and unit diagnostics without a meter or billing write', async () => {
+  const message = incoming(false, false, '2026-10-21')
+  message.message_code = 'S05'
+  message.customer_id = null; message.site_id = null; message.metering_point_id = null
+  message.application_reference = '23-DDQ-S05-S'
+  const raw = message.raw_payload!
+  results = [accepted('TEST05')]
+  const tx = "IDE+24+TEST05'LOC+239+TES:SVK:260'LIN+++8716867000030:::9'PIA+1+Z04:PC:SVK:260+Z51:PT:SVK:260+Z02:OT:SVK:260+Z54:LOD:SVK:260+Z05:BAP:SVK:260'DTM+324:202607010000202607010015:719'DTM+368:202607010130:203'DTM+354:15:806'STS+7++E44::260'MEA+AAZ++KWH'CCI+++E02::260'CAV+E02::260'SEQ++1'QTY+136:-2'"
+  message.raw_payload = recountEdifactUnt((raw.slice(0, raw.indexOf('IDE+24')) + tx + raw.slice(raw.indexOf('UNT+')))
+    .replace('23-DDQ-E66-T', '23-DDQ-S05-S').replace('BGM+E66::260', 'BGM+S05:SVK:260').replace('MKS+23+E02::260', 'MKS+23+E03::260'))
+  io.get.mockResolvedValue(declaredTestSource(message))
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const updates = io.update.mock.calls.map(([call]) => call.validationReport?.utiltsRuntime?.s05Review).filter(Boolean)
+  expect(updates).toEqual([[{ transactionIndex: 0, product: 'M346Q', fields: { '264': 'present' } }]])
+  expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.pointCountReview).toEqual([
+    { transactionIndex: 0, defaultPresent: false, overrides: 0, wire: 'absent', comparison: 'unknown' },
+  ])
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})

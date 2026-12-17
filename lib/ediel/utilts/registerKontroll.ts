@@ -9,13 +9,20 @@
 // - läge logg: utfallet mäts och sparas med regel-id och utgåva men styr inget.
 // Inga egna kodlistor finns här.
 
-import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
+import { segmentUntrimmedRaw, segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
+import { pointCountReference, readPointCounts, reviewPointCounts, type PointCountReview, type PointCountResult } from './pointCounts'
+import { isValidUtiltsTransactionReference } from './physicalReference'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
-import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+
+import { resolveEdielGuideAcceptance } from '@/lib/ediel/rulebook/guideRegistry'
+import { stockholmDatum } from '@/lib/ediel/rules/tid'
+import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
+import { validUtiltsEdielIdentity } from './headerIdentityGuide'
 import { parseUtiltsTimeSeriesProduct } from './fieldMatrixConditions'
 
 const UTVARDERARE = 'utiltsfaltkontroll'
@@ -64,6 +71,10 @@ export type UtiltsRegisterKontroll = {
   readonly aktivaTransaktion: readonly UtiltsValidationIssue[]
   /** Utfall ur regler i läge logg: mäts, styr inte kvittensen. */
   readonly loggade: readonly UtiltsRegelMatning[]
+  /** S05-diagnostik per fysisk transaktion. Styr inte kvittensen. */
+  readonly s05Fields?: readonly S05ProductReview[]
+  /** Jämförelse med matchat underlag. Påverkar inte kvittensen. */
+  readonly pointCounts?: readonly PointCountResult[]
   /** Regler i läge logg som prövades mot meddelandet (med eller utan underkänt utfall). */
   readonly bedomdaLogg?: readonly string[]
 }
@@ -312,20 +323,12 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
   if (utdrag.namngivet === 'villkor507b') {
     // F-VILLKOR (del: 507b): observationens antal mätpunkter (CAV efter CCI+++Z01 i SG12)
     // anges bara om transaktionens default 507a finns och skiljer sig.
-    const antal = (segment: readonly EdifactTokenizedSegment[]) => segment.flatMap((s, i) => {
-      const cci = segment[i - 1]
-      if (s.tag !== 'CAV' || cci?.tag !== 'CCI') return []
-      const kod = segmentComposite(cci, 3, una)
-      if (kod[0]?.trim() !== 'Z01') return []
-      const cav = segmentComposite(s, 1, una)
-      // C889/7110 är komponent fyra. Behåll kortformen enbart för CCI+++Z01 följt av CAV+antal.
-      const varde = (kod.length === 1 && cav.length === 1 ? cav[0] : cav[3])?.trim()
-      // Jämför heltalsvärden utan precisionsförlust för långa C889/7110.
-      if (!varde || !/^\d+$/.test(varde)) return []
-      return [varde.replace(/^0+(?=\d)/, '')]
-    })
-    const a = antal(delar(omfang.segment, 'huvud'))[0] ?? null
-    const b = antal(delar(omfang.segment, 'observation'))
+    // U 25.A-5 s. 52, 61, 88–89, 98–99 och 128. SG12 hör till egen
+    // SG11. Varken en annan SEQ eller en annan värdetyp får lämna 507b.
+    const { defaults: grund, observations, unreadableDefault } = readPointCounts(omfang.segment, una, las.meddelande === 'S03' ? '135' : '136', true)
+    if (unreadableDefault || new Set(grund).size > 1) return null
+    const a = grund[0] ?? null
+    const b = observations.flatMap(o => o.values)
     if (!b.length) return null
     return { par: b.map((v) => [a === null ? 'UTAN_507A' : v === a ? 'LIKA_507A' : 'OK', 'OK']) }
   }
@@ -397,6 +400,8 @@ export function utiltsRegisterKontroll(input: {
   rawPayload: string | null | undefined
   messageCode: string | null | undefined
   at: string
+  selectedGuideRevision?: string | null
+  pointCountReview?: PointCountReview
   mottagenAt?: string | null
   /** Leveransperiod per transaktionsreferens för matchade anläggningar (utiltsTransactionSupplyPeriods). */
   leveranser?: ReadonlyMap<string, { fran: string; till: string | null }>
@@ -462,7 +467,16 @@ export function utiltsRegisterKontroll(input: {
       ;(o.transaktion ? aktivaTransaktion : aktivaHuvud).push(issue)
     }
   }
-  return { aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
+  const review = input.pointCountReview
+  const single = (meddelande === 'S05' || !!review) && singleCurrentMessage(wire, meddelande, omfangTransaktion, input)
+  const units = meddelande === 'S05' && single ? utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at) : null
+  const diagnostics = units ? { s05Fields: omfangTransaktion.map((o, i) => reviewS05Fields(o, las, i, units)) } : {}
+  const result = { ...diagnostics, aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
+  if (!review) return result
+  const pointCounts = omfangTransaktion.map((o, i) => reviewPointCounts(
+    review, raw, meddelande, o.segment, wire.una, i, single ? produktRaderForMatning(o, las) : [],
+  ))
+  return { ...result, pointCounts }
 }
 
 // Utan mottagningstid gäller bara regler utan startdatum (perioder med giltigFran null).
@@ -491,4 +505,236 @@ export function utiltsRegelKoder(ruleId: string, at: string, typ?: string): read
   if (Array.isArray(params.koder)) return params.koder as readonly string[]
   const perTyp = params.koderPerTyp as Readonly<Record<string, readonly string[]>> | undefined
   return typ && perTyp && Object.hasOwn(perTyp, typ) ? perTyp[typ] : []
+}
+
+// TSP20260928 kolumn 44 medger även S05 för två produkter som står under
+// S01 i kolumn 10. Återanvänd samma produktrad för enhetskravet på prisgrenen.
+// Detta ger inte i sig behörighet att använda produkten.
+function produktRaderForMatning(omfang: Omfang, las: Pick<Las, 'una' | 'meddelande'>) {
+  const produkt = parseUtiltsTimeSeriesProduct({
+    kind: 'transaction', messageIndex: 0, referenceNumber: omfang.transaktion,
+    messageCode: las.meddelande, segments: [...delar(omfang.segment, 'huvud')], observations: [],
+  }, las.una)
+  if (produkt.kind === 'qualified') return produkt.rows
+  if (produkt.kind !== 'unqualified' || las.meddelande !== 'S05'
+    || UTILTS_TSP_SOURCE.sha256 !== '53034f2fd3de416a84f755b454fc72378930126446909cee5eae968111db816b') return []
+  return findUtiltsTimeSeriesProducts('S01', produkt.tuple).filter(r =>
+    (r.row === 2 && r.productCode === '5031') || (r.row === 58 && r.productCode === 'M346Q'))
+}
+
+type PartyReview = 'notRequired' | 'unknown' | 'review' | 'unpaired' | 'conflict' | 'invalid'
+type S05ProductReview = {
+  transactionIndex: number
+  product: string | null
+  fields: Record<'524' | '525' | '526', PartyReview> & { '264': 'unknown' | 'present' | 'missing' | 'invalid' }
+}
+
+// U25 s. 56–57, 79, 85. D29–31 och D34. TSP20260928 kolumn 44.
+// Tomma aktörsceller ger inget krav och inget stöd för automatiskt avslag.
+// Avstämningen identifierar varken den verkliga parten eller ett mandat.
+function reviewS05Fields(o: Omfang, las: Pick<Las, 'una' | 'meddelande'>, transactionIndex: number, allowedUnits: readonly string[]): S05ProductReview {
+  const unknown: S05ProductReview = {
+    transactionIndex, product: null,
+    fields: { '524': 'unknown', '525': 'unknown', '526': 'unknown', '264': 'unknown' },
+  }
+  const { una } = las
+  // U s. 56, 80–81. F260a och produktens PIA måste tillhöra samma SG5.
+  const lines = o.segment.filter(s => s.tag === 'LIN')
+  const products = o.segment.filter(s => s.tag === 'PIA')
+  if (lines.length !== 1 || products.length !== 1 || lines[0].index >= products[0].index) return unknown
+  const [line] = lines
+  const [product] = products
+  const identity = segmentComposite(line, 3, una)
+  if (line.elements.length !== 4 || identity.length !== 4 || identity[0] !== '8716867000030' || identity[3] !== '9'
+    || segmentComposite(product, 1, una).length !== 1
+    || segmentUntrimmedRaw(line).trimStart() !== line.raw
+    || segmentUntrimmedRaw(product).trimStart() !== product.raw) return unknown
+  const rows = produktRaderForMatning(o, las)
+  const row = rows[0]
+  if (rows.length !== 1 || !((row.row === 2 && row.productCode === '5031') || (row.row === 58 && row.productCode === 'M346Q'))
+    || row.identityFields.join() !== '260a' || row.unitField !== '264'
+    || element(o.segment[0], 1, 0, una) !== '24' || !element(o.segment[0], 2, 0, una)) return unknown
+
+  const head = delar(o.segment, 'huvud')
+  const parties = head.filter(s => s.tag === 'NAD')
+  const role = (code: string) => parties.filter(s => element(s, 1, 0, una) === code)
+  const by = role('BY'), se = role('SE'), ez = role('EZ')
+  const alternative = role('DDK').length > 0 || role('DDQ').length > 0
+  function party(items: typeof parties, paired: boolean): PartyReview {
+    if (items.length > 1 || parties.length > 2) return 'invalid'
+    if (items.length) {
+      const [id, qualifier, agency, ...extra] = segmentComposite(items[0], 2, una)
+      if (!validUtiltsEdielIdentity(id) || qualifier !== 'SVK' || agency !== '260' || extra.length
+        || segmentUntrimmedRaw(items[0]).trimStart() !== items[0].raw
+        || segmentComposite(items[0], 1, una)[0].trim() !== segmentComposite(items[0], 1, una)[0]
+        || segmentComposite(items[0], 1, una).length !== 1 || items[0].elements.length !== 3) return 'invalid'
+    }
+    if (paired && Boolean(by.length) !== Boolean(se.length)) return 'unpaired'
+    if (!items.length) return 'notRequired'
+    if (!paired && alternative) return 'conflict'
+    return 'review'
+  }
+  // 264 prövas bara för belagd värdetyp. Anta ingen viss prisenhet.
+  const values = delar(o.segment, 'observation').filter(s => ['QTY', 'PRI', 'MOA'].includes(s.tag))
+  // V.D34, U s.57,85. Ett belopp får inte dölja prisets eller energins
+  // enhet. Enbart MOA ger inget underlag för enhetsgranskning.
+  const measured = values.filter(s => s.tag !== 'MOA' || segmentComposite(s, 1, una)[0] !== '9')
+  const supported = measured.length > 0 && measured.every(s => row.valueField === '523'
+    ? s.tag === 'PRI' : s.tag === 'QTY' && element(s, 1, 0, una) === '136')
+  const units = head.filter(s => s.tag === 'MEA')
+  // U s.85: 6311 = AAZ, C502 används inte och endast 6411 (an..3)
+  // får anges i C174. CEL och SEC finns på s. 85 men saknas på s. 126.
+  const [mea] = units
+  const purpose = segmentComposite(mea, 1, una)
+  const [unit, ...extra] = segmentComposite(mea, 3, una)
+  const valid = units.length === 1 && mea.elements.length === 4 && mea.elements[2] === ''
+    && purpose.length === 1 && purpose[0] === 'AAZ' && extra.length === 0
+    && segmentUntrimmedRaw(mea).trimStart() === mea.raw && unit && unit.length <= 3 && unit.trim() === unit
+  const unitStatus: S05ProductReview['fields']['264'] =
+    !supported ? 'unknown' : !units.length ? 'missing' : !valid ? 'invalid'
+      : allowedUnits.includes(unit) ? 'present'
+      : !allowedUnits.length || unit === 'CEL' || unit === 'SEC' ? 'unknown' : 'invalid'
+  return { transactionIndex, product: row.productCode, fields: {
+    '524': party(by, true), '525': party(se, true), '526': party(ez, false),
+    '264': unitStatus,
+  } }
+}
+
+type Wire = ReturnType<typeof tokenizeEdifact>
+function singleCurrentMessage(
+  wire: Wire, meddelande: string, omfangTransaktion: Omfang[],
+  input: { at: string; selectedGuideRevision?: string | null },
+) {
+  const bgm = wire.segments.filter(s => s.tag === 'BGM')
+  const unh = wire.segments.filter(s => s.tag === 'UNH')
+  const unt = wire.segments.filter(s => s.tag === 'UNT')
+  const id = segmentComposite(unh[0], 1, wire.una)[0]
+  const type = segmentComposite(unh[0], 2, wire.una)
+  const date = stockholmDatum(input.at)
+  const guides = date >= UTILTS_25_A_5_SOURCE.effectiveFrom
+    ? resolveEdielGuideAcceptance({ family: 'UTILTS', referenceDate: date })
+    : null
+  const revision = input.selectedGuideRevision ?? (guides?.previousGuideGraceActive ? null : guides?.current.guideRevision)
+  return Boolean(unh.length === 1 && unt.length === 1 && bgm.length === 1 && id?.trim()
+    && type.length === 5 && ['UTILTS', 'D', '02B', 'UN'].every((value, i) => type[i] === value)
+    && revision === UTILTS_25_A_5_SOURCE.guideRevision
+    && guides?.acceptedInbound.some(g => g.associationAssignedCode === type[4] && g.guideRevision === revision && g.primarySource?.sha256 === UTILTS_25_A_5_SOURCE.sha256)
+    && segmentComposite(unt[0], 2, wire.una)[0] === id
+    && segmentComposite(bgm[0], 1, wire.una)[0] === meddelande
+    && unh[0].index < bgm[0].index
+    && bgm[0].index < unt[0].index
+    && !wire.segments.some(s => (s.tag === 'UNB' || s.tag === 'UNZ') && s.index > unh[0].index && s.index < unt[0].index)
+    && omfangTransaktion.every(o => o.segment[0].index > bgm[0].index && o.segment[0].index < unt[0].index))
+}
+
+type AggregateSource = { at: string; selectedGuideRevision: string; applicationReference: string | null }
+
+function aggregateScopes(wire: Wire, input: AggregateSource, code: string) {
+  const headers = wire.segments.filter(s => s.tag === 'UNB')
+  const [reference, ...extra] = segmentComposite(headers[0], 7, wire.una)
+  if (headers.length !== 1 || extra.length || reference !== input.applicationReference
+    || headers[0].index >= (wire.segments.find(s => s.tag === 'UNH')?.index ?? -1)) return undefined
+  const scopes = transaktioner(wire.segments, wire.una)
+  if (!scopes.length || !singleCurrentMessage(wire, code, scopes, input)) return undefined
+  return scopes
+}
+
+function matchesS05Product(reference: string, product: string | null) {
+  return reference === '23-DDQ-S05-S'
+    || (product === '5031' && reference === '23-DDQ-S05-A06')
+    || (product === 'M346Q' && reference === '23-DDQ-S05-A05')
+}
+
+// D22/D24. Only describe the physical relation between SG7 and SG12.
+// A persisted transaction does not prove the sender's actual population.
+export function pointCountReceiptReview(input: AggregateSource & {
+  messageCode: string
+  rawPayload: string | null | undefined
+  registered: readonly string[]
+}) {
+  const { messageCode, applicationReference, rawPayload, registered } = input
+  if (!['E31', 'S03', 'S05'].includes(messageCode) || !rawPayload || !registered.length ||
+    !applicationReference || !input.selectedGuideRevision) return undefined
+  // The caller supplies the canonical policy's reference. For S05 the selected
+  // period also admits product-specific process codes beyond the static list.
+  if (messageCode === 'S05' && !utiltsRegelKoder('UTILTS-MOTT-311-BPI', input.at, messageCode)
+    .includes(applicationReference)) return undefined
+  let wire: Wire
+  try {
+    wire = tokenizeEdifact(rawPayload)
+  } catch {
+    return undefined
+  }
+  const scopes = aggregateScopes(wire, input, messageCode)
+  if (!scopes) return undefined
+  const refs = scopes.map(o => pointCountReference(o.segment[0], wire.una))
+  const unique = new Set(registered)
+  if (unique.size !== registered.length || new Set(refs).size !== refs.length) return undefined
+  const report = scopes.flatMap((scope, transactionIndex) => {
+    const id = refs[transactionIndex]
+    if (!id || !unique.has(id)) return []
+    if (messageCode === 'S05') {
+      const { product } = reviewS05Fields(scope, { una: wire.una, meddelande: messageCode }, transactionIndex, [])
+      if (!product || !matchesS05Product(applicationReference, product)) return []
+    }
+    const { defaults, observations, invalid, orphan } = readPointCounts(
+      scope.segment, wire.una, messageCode === 'S03' ? '135' : '136',
+    )
+    const overrides = observations.filter(o => o.values.length > 0)
+    const malformed = invalid || orphan || defaults.length > 1 || overrides.some(o => o.values.length > 1)
+    const inconsistent = overrides.some(o => !defaults.length || o.values[0] === defaults[0])
+    return [{
+      transactionIndex, defaultPresent: defaults.length > 0, overrides: overrides.length,
+      wire: malformed ? 'invalid' : inconsistent ? 'inconsistent' : defaults.length ? 'consistent' : 'absent',
+      comparison: 'unknown' as const,
+    }]
+  })
+  return report.length ? report : undefined
+}
+
+// U s. 57, 85 och TSP rad 2. QTY hanteras redan av kvantitetskontrollen.
+// Här krävs pris i egen SG8 och entydig referens till originalets IDE.
+export function s05MissingPriceUnits(wire: Wire, input: AggregateSource): string[] {
+  if (input.applicationReference !== '23-DDQ-S05-S' && input.applicationReference !== '23-DDQ-S05-A06') return []
+  const scopes = aggregateScopes(wire, input, 'S05')
+  if (!scopes) return []
+  const counts = new Map<string, number>()
+  for (const scope of scopes) {
+    const id = scope.transaktion
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return scopes.flatMap((scope, index) => {
+    const ide = scope.segment[0]
+    const [reference, ...extra] = segmentComposite({ ...ide, raw: segmentUntrimmedRaw(ide) }, 2, wire.una)
+    if (!isValidUtiltsTransactionReference(reference) || extra.length || counts.get(reference) !== 1) return []
+    const { product, fields } = reviewS05Fields(scope, { una: wire.una, meddelande: 'S05' }, index, [])
+    return product === '5031' && fields['264'] === 'missing' ? [reference] : []
+  })
+}
+
+// TSP20260928 rader 2 och 58, kolumn 44. Enbart diagnostik efter
+// kvittensbeslutet. Ett produktfynd styr varken mandat eller fakturering.
+export function s05ReceiptReview(input: {
+  rawPayload: string | null | undefined
+  at: string
+  selectedGuideRevision: string
+  applicationReference: string | null
+}) {
+  const { rawPayload, applicationReference } = input
+  if (!rawPayload || !applicationReference || !input.selectedGuideRevision) return undefined
+  let wire: Wire
+  try {
+    wire = tokenizeEdifact(rawPayload)
+  } catch {
+    return undefined
+  }
+  const scopes = aggregateScopes(wire, input, 'S05')
+  if (!scopes) return undefined
+  const reference = applicationReference
+  const allowedUnits = utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at)
+  return scopes.map((scope, transactionIndex) => {
+    const { product, fields } = reviewS05Fields(scope, { una: wire.una, meddelande: 'S05' }, transactionIndex, allowedUnits)
+    const matches = matchesS05Product(reference, product)
+    return { transactionIndex, product: matches ? product : null, fields: { '264': matches ? fields['264'] : 'unknown' } }
+  })
 }
