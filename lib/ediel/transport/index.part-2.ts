@@ -1,3 +1,4 @@
+import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
 import { isDeepStrictEqual } from 'node:util'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
@@ -242,6 +243,19 @@ function needsE73Agreement(message: EdielMessageRow): boolean {
   return false
 }
 
+// A queued original can predate today's preflight. Neither an assignment
+// nor a LIVE mandate certifies daily settlement for this point and interval.
+function queuedE66QualityIssue(wire: ReturnType<typeof tokenizeEdifact>): string | null {
+  for (const { transactions } of outgoingE66Messages(wire.segments, wire.una)) {
+    for (const tx of transactions) {
+      const quality = reviewOutgoingE66Quality(tx, wire.una)
+      if (quality.invalid.length) return 'E66 har en ogiltig kvalitetsuppgift.'
+      if (quality.settlementReview.length) return 'E66 med status 21 saknar verifierat underlag för dygnsavräkning.'
+    }
+  }
+  return null
+}
+
 export async function sendEdielMessageViaSmtp(
   message: EdielMessageRow,
   params?: { actorUserId?: string | null; smtpMimeMode?: EdielSmtpMimeMode | string | null; dispatchOwner?: OutboundDispatchOwner; temporarySecurityExceptionId?: string | null
@@ -283,8 +297,15 @@ export async function sendEdielMessageViaSmtp(
   let plaintextException=transportException?plaintextTransportException(transportException,message,actorUserId):false
   const formatIssue = wireFormatIdentityIssue({ rawPayload: message.raw_payload, messageStandard: message.message_standard, mimeType: message.mime_type })
   if (formatIssue) throw new Error(`${formatIssue.code}: ${formatIssue.description}`)
+  let qualityIssue: string | null = null
   if (isEdifactMessage(message)) {
     assertEdifactUnocText(message.raw_payload ?? '')
+    if (message.environment === 'production') {
+      qualityIssue = queuedE66QualityIssue(tokenizeEdifact(message.raw_payload ?? ''))
+      // Preserve the established OPS-04 refusal for a controlled attempt.
+      // Its independent quality hold remains mandatory below.
+      if (qualityIssue && controlledBinding === null) throw new Error(qualityIssue)
+    }
     if (['PRODAT', 'UTILTS', 'UTILTS_ERR', 'APERAK'].includes(message.message_family)) {
       assertEdifactUnocSyntax3(message.raw_payload ?? '')
     }
@@ -348,6 +369,7 @@ export async function sendEdielMessageViaSmtp(
   // OPS-04: after every existing pre-I/O hold, before retry basis, wire
   // reference reservation, journal, archive and provider. Server-activated.
   await assertControlledLiveSendPreflight(message, actorUserId, controlledBinding)
+  if (qualityIssue) throw new Error(qualityIssue)
   const recoveryAuthorization = message.message_family === 'PRODAT' && params?.dispatchOwner?.kind === 'worker'
     ? await readProdatTransportRetryBasis({ companyId: message.company_id, messageId: message.id,
       outboxId: params.dispatchOwner.outboxId, actorUserId })

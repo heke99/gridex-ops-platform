@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielProjectionPage, EdielProjectionRequest } from './types'
 
@@ -12,37 +14,77 @@ export async function projectEdielSeriesToBeneficiary(input: EdielProjectionRequ
     p_after_at: input.after?.readingAt ?? null, p_after_id: input.after?.valueId ?? null,
   })
   if (error) throw error
-  if (!data || !Array.isArray(data.rows)) throw new Error('ediel_beneficiary_projection_invalid')
-  const page = data as EdielProjectionPage
-  const origin = page.provenance
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  const hash = /^[0-9a-f]{64}$/
-  const sameFields = Array.isArray(origin?.fields) && origin.fields.length === input.fields.length &&
-    new Set(origin.fields).size === origin.fields.length && origin.fields.every(field => input.fields.includes(field))
-  const quality = origin?.qualityOrigin
-  if (page.grantId !== input.grantId || page.grantVersion !== input.expectedGrantVersion || page.seriesId !== input.seriesId ||
-      !uuid.test(page.consumerReceiptId ?? '') || origin?.version !== 1 || !uuid.test(origin.sourceMessageId) ||
-      !hash.test(origin.sourceRawHash) || !hash.test(origin.contractHash) || !uuid.test(origin.receiverActorId) ||
-      origin.sourceFamily !== 'UTILTS' || origin.sourceCode !== 'E66' || !['test','production'].includes(origin.sourceEnvironment) ||
-      !['DDQ','DGI'].includes(origin.sourceRole) || origin.sourceApplicationReference?.split('-')[1] !== origin.sourceRole ||
-      !/^\d{5}$/.test(origin.sourceSenderEdielId) || origin.receiverRole !== 'energy_service_company' ||
-      !Number.isInteger(origin.contractVersion) || origin.contractVersion < 1 || origin.purpose !== input.purpose || !sameFields ||
-      (input.fields.includes('quality')
-        ? quality?.sourceMessageId !== origin.sourceMessageId || quality?.seriesId !== input.seriesId || quality?.column !== 'meter_reading_values.quality'
-        : quality !== null) ||
-      page.rows.some(row => !row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).some(key => !input.fields.includes(key as typeof input.fields[number])))) {
+  return parseBeneficiaryPage(data, input)
+}
+
+// Match beneficiary_series_page_filtered_v2. Strip non-public envelope properties
+// and reject unrequested columns, including nested data in a scalar column.
+const uuid = z.guid()
+const hash = z.string().regex(/^[0-9a-f]{64}$/)
+const field = z.enum(['reading_at', 'quantity', 'unit', 'quality', 'qualifier', 'registration_date', 'resolution', 'product_id'])
+const projection = z.object({
+  grantId: uuid, grantVersion: z.int().positive(), seriesId: uuid, consumerReceiptId: uuid,
+  rows: z.array(z.record(z.string(), z.string().nullable())).max(500),
+  next: z.object({ readingAt: z.iso.datetime({ offset: true }), valueId: uuid }).nullable(),
+  provenance: z.object({
+    version: z.literal(1), sourceMessageId: uuid, sourceRawHash: hash,
+    sourceFamily: z.literal('UTILTS'), sourceCode: z.literal('E66'),
+    sourceEnvironment: z.enum(['test', 'production']), sourceRole: z.enum(['DDQ', 'DGI']),
+    sourceApplicationReference: z.string(), sourceSenderEdielId: z.string().regex(/^\d{5}$/),
+    receiverActorId: uuid, receiverRole: z.literal('energy_service_company'),
+    contractVersion: z.int().positive(), contractHash: hash, purpose: z.string().min(1),
+    fields: z.array(field).nonempty(),
+    qualityOrigin: z.object({ sourceMessageId: uuid, seriesId: uuid, column: z.literal('meter_reading_values.quality') }).nullable(),
+  }),
+})
+
+// Mirror the SQL half-open window and (reading_at, id) ordering without
+// rounding PostgreSQL microseconds. Exports provide no request window here.
+function validReadingWindow(page: z.output<typeof projection>, input?: EdielProjectionRequest) {
+  const start = input ? parseSourceReceiptInstant(input.startInclusive) : null
+  const end = input ? parseSourceReceiptInstant(input.endExclusive) : null
+  if (input && (start === null || end === null || start >= end)) return false
+  const within = (value: bigint) => (start === null || value >= start) && (end === null || value < end)
+  const after = input?.after ? parseSourceReceiptInstant(input.after.readingAt) : null
+  if (input?.after && (after === null || !within(after))) return false
+
+  let last: bigint | null = null
+  if (page.provenance.fields.includes('reading_at')) {
+    for (const row of page.rows) {
+      const time = parseSourceReceiptInstant(row.reading_at)
+      if (time === null || !within(time) || (after !== null && time < after) ||
+        (last !== null && time < last)) return false
+      last = time
+    }
+  }
+  if (!page.next) return true
+  const next = parseSourceReceiptInstant(page.next.readingAt)
+  if (page.rows.length === 0 || next === null || !within(next) || (last !== null && next !== last)) return false
+  if (input?.after && after !== null && (next < after ||
+    (next === after && page.next.valueId.toLowerCase() <= input.after.valueId.toLowerCase()))) return false
+  return true
+}
+
+// For exports SQL rechecks the saved grant and compares the current page with
+// the stored page under the job lock. Direct reads also bind the request here.
+export function parseBeneficiaryPage(data: unknown, input?: EdielProjectionRequest): EdielProjectionPage {
+  if (!data || typeof data !== 'object' || !('rows' in data) || !Array.isArray(data.rows)) {
+    throw new Error('ediel_beneficiary_projection_invalid')
+  }
+  const parsed = projection.safeParse(data)
+  if (!parsed.success) throw new Error('ediel_beneficiary_provenance_invalid')
+  const page = parsed.data
+  const { fields, qualityOrigin, sourceMessageId, sourceApplicationReference, sourceRole, purpose } = page.provenance
+  const allowed = new Set<string>(fields)
+  if (!validReadingWindow(page, input) || allowed.size !== fields.length || sourceApplicationReference.split('-')[1] !== sourceRole ||
+      (input && (page.grantId !== input.grantId || page.grantVersion !== input.expectedGrantVersion ||
+        page.seriesId !== input.seriesId || purpose !== input.purpose || fields.length !== input.fields.length ||
+        fields.some(key => !input.fields.includes(key)) || page.rows.length > (input.limit ?? 100))) ||
+      (allowed.has('quality')
+        ? qualityOrigin?.sourceMessageId !== sourceMessageId || qualityOrigin.seriesId !== page.seriesId
+        : qualityOrigin !== null) ||
+      page.rows.some(row => Object.keys(row).length !== allowed.size || Object.keys(row).some(key => !allowed.has(key)))) {
     throw new Error('ediel_beneficiary_provenance_invalid')
   }
-  // Copy the explicit public projection only. Private/raw attributes supplied
-  // by a malformed RPC adapter must never leak into a downstream use.
-  return {
-    grantId:page.grantId,grantVersion:page.grantVersion,seriesId:page.seriesId,rows:page.rows,
-    next:page.next ? {readingAt:page.next.readingAt,valueId:page.next.valueId} : null,
-    consumerReceiptId:page.consumerReceiptId,
-    provenance:{version:1,sourceMessageId:origin.sourceMessageId,sourceRawHash:origin.sourceRawHash,
-      sourceFamily:origin.sourceFamily,sourceCode:origin.sourceCode,sourceEnvironment:origin.sourceEnvironment,
-      sourceRole:origin.sourceRole,sourceApplicationReference:origin.sourceApplicationReference,sourceSenderEdielId:origin.sourceSenderEdielId,
-      receiverActorId:origin.receiverActorId,receiverRole:origin.receiverRole,contractVersion:origin.contractVersion,contractHash:origin.contractHash,
-      purpose:origin.purpose,fields:[...origin.fields],qualityOrigin:quality ? {sourceMessageId:quality.sourceMessageId,seriesId:quality.seriesId,column:quality.column} : null},
-  }
+  return page
 }

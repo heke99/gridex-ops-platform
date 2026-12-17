@@ -1,0 +1,54 @@
+import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport/index.part-2'
+import { expect, it, vi } from 'vitest'
+const attempt = vi.hoisted(() => ({ route: vi.fn(), accepted: vi.fn() }))
+vi.mock('@/lib/ediel/transport/acceptedProjection', () => ({ readAcceptedEdielTransportProjection: attempt.accepted }))
+vi.mock('@/lib/ediel/production/sendValidationSources', () => ({ readFreshEdielSendValidationSources: attempt.route }))
+
+vi.mock('@/lib/ediel/transport/productionRecipient', () => ({ assertNoConfiguredPortalRecipient: vi.fn() }))
+
+it.each([
+  ['quarter', 'E66', '15:806', "QTY+136:0'STS+8+21'", true],
+  ['hour', 'E66', '60:806', "QTY+136:7'STS+8+21'", true],
+  ['monthly', 'E66', '1:802', "QTY+136:7'STS+8+21'", true],
+  ['exact', 'E66', '15:806', "QTY+136:21'", false],
+  ['estimate', 'E66', '15:806', "QTY+136:7'STS+8+56'", false],
+  ['missing', 'E66', '15:806', "QTY+136:NULL'STS+8+46'", false],
+  ['missing without status', 'E66', '15:806', "QTY+136:NULL'", true],
+  ['reading with energy status', 'E66', '15:806', "QTY+220:2'STS+8+56'", true],
+  ['conflicting statuses', 'E66', '15:806', "QTY+136:7'STS+8+56'STS+8+21'", true],
+  ['status before quantity', 'E66', '15:806', "STS+8+21'QTY+136:7'", true],
+  ['status before second observation quantity', 'E66', '15:806', "QTY+136:7'SEQ++2'STS+8+21'QTY+136:8'", true],
+  ['malformed status', 'E66', '15:806', "QTY+136:7'STS+8+56:21'", true],
+  ['other family', 'S07', '15:806', "QTY+136:7'STS+8+21'", false],
+] as const)('E66 settlement F520 checks a queued original before transport / %s', async (_, code, res, qty, hold) => {
+  attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+" + code +
+    "::260+M'IDE+24+T1'LIN+++8716867000030:::9'DTM+354:" + res + "'MEA+AAZ++KWH'SEQ++1'" +
+    qty + "UNT+" + (8 + qty.split("'").length - 1) + "+1'UNZ+1+I'"
+  const message = { id: 'm', company_id: 'a', environment: 'production', receiver_email: 'one@example.invalid',
+    direction: 'outbound', message_standard: 'edifact', message_family: 'UTILTS', message_code: 'S03',
+    parsed_payload: { settlementMethod: 'Z32' }, raw_payload }
+  await expect(sendEdielMessageViaSmtp(message as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    { actorUserId: 'staff' })).rejects.toThrow(hold ? /E66.*(dygnsavräkning|kvalitets)/ : 'synthetic route boundary')
+  expect(attempt.accepted).toHaveBeenCalledOnce()
+  expect(attempt.route).toHaveBeenCalledTimes(hold ? 0 : 1)
+})
+
+it.each(['first', 'last', 'neither'] as const)(
+  'E66 settlement F520 reads each original in a queued interchange with UNA / %s', async which => {
+    attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+    attempt.accepted.mockReset().mockResolvedValue(null)
+    const original = (ref: string, marked: boolean) =>
+      'UNH;' + ref + ';UTILTS*D*02B*UN*E5SE5A~BGM;E66**260;M~IDE;24;T' + ref +
+      '~LIN;;;8716867000030***9~DTM;354*15*806~MEA;AAZ;;KWH~SEQ;;1~QTY;136*5~' +
+      (marked ? 'STS;8;21~UNT;10;' : 'UNT;9;') + ref + '~'
+    const raw_payload = 'UNA*;.! ~UNB;UNOC*3;1;2;261214*1200;I~' +
+      original('1', which === 'first') + original('2', which === 'last') + 'UNZ;2;I~'
+    const message = { id: 'm', company_id: 'a', environment: 'production', receiver_email: 'one@example.invalid',
+      direction: 'outbound', message_standard: 'edifact', message_family: 'UTILTS', message_code: 'E66', raw_payload }
+    await expect(sendEdielMessageViaSmtp(message as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0],
+      { actorUserId: 'staff' })).rejects.toThrow(which === 'neither' ? 'synthetic route boundary' : /E66.*dygnsavräkning/)
+    expect(attempt.route).toHaveBeenCalledTimes(which === 'neither' ? 1 : 0)
+  },
+)
