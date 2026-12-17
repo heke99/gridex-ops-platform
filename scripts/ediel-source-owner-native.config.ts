@@ -22,6 +22,14 @@ const root = resolve(__dirname,'..')
 const git = (...args:string[]) => execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim()
 
 const hJobs=['z03h-z04h-supplier-native','z05-supplier-native','z08lk-native','clean-migration-replay']
+// Native proofs distributes this suite dynamically. Only the exact loopback
+// shard invocation may load the pinned source through the fixture helper.
+const nativeShard = process.env.GITHUB_JOB==='shard' &&
+  process.env.GITHUB_REPOSITORY==='heke99/gridex-ops-platform' &&
+  /^[1-8]$/.test(process.env.SHARD??'') &&
+  process.argv.includes('scripts/native-proofs.config.ts') &&
+  process.argv.includes('--shard='+process.env.SHARD+'/8')
+if (nativeShard) hJobs.push('shard')
 function loadHistoricalH() {
   if(process.env.GITHUB_ACTIONS==='true' && !hJobs.includes(process.env.GITHUB_JOB??'')) {
     throw Error('historical_h_job_not_authorized')
@@ -61,6 +69,9 @@ const historical=defineConfig({
     async resolveId(source,importer,options) {
       const historical=source.startsWith('@historical-h/')
       if(!historical && !source.startsWith('@/')) return null
+      if(historical && nativeShard && importer!==resolve(root,'scripts/helpers/nationalRescissionNative.ts')) {
+        throw Error('historical_h_unexpected_importer')
+      }
       if(historical) archive??=loadHistoricalH()
       const base=archive && (historical || importer?.startsWith(archive+sep)) ? archive : root
       const id=resolve(base,source.slice(historical ? '@historical-h/'.length : 2))

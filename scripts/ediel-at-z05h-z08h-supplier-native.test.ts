@@ -10,15 +10,16 @@ import {afterEach,expect,it,vi} from 'vitest'
 
 vi.mock('server-only',()=>({}))
 const provider=vi.hoisted(()=>vi.fn())
+const createTransport=vi.hoisted(()=>()=>({sendMail:provider}))
 const sourceSession=vi.hoisted(()=>({client:null as SupabaseClient|null}))
 vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>{
  if(!sourceSession.client)throw Error('native_actual_source_session_required')
  return sourceSession.client
 }}))
-vi.mock('nodemailer',()=>({default:{createTransport:()=>({sendMail:provider})}}))
+vi.mock('nodemailer',()=>({default:{createTransport}}))
 // No catalog, canonical, source, legal review, ACK or effect consumer is mocked.
 import {nativeSql as sql,literal,seedNormalSwitchNativeFixture,type NormalSwitchFixtureInput} from './helpers/ediel-h05h08-normal-switch-native-fixture'
-import {nationalRescissionNativeChain,nationalRescissionFixturePlan,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
+import {historicalHFixture,nationalRescissionNativeChain,nationalRescissionFixturePlan,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
 import {createBilateralProdatGroundNativeFixture} from './helpers/ediel-bilateral-prodat-profile-native-fixture'
 import {seedOriginalMailboxNative} from './helpers/originalMailboxNative'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround,readBilateralProdatGroundArtifact,readBilateralProdatGroundScope,readBilateralProdatGroundBytes} from '@/lib/ediel/production/bilateralProdatProfileIntake'
@@ -65,6 +66,7 @@ import {readSupplyRescissionMandate} from '@/lib/ediel/production/supplyRescissi
 import {processPendingInvoiceProviderEvents} from '@/lib/billing/providerEventProcessor'
 import {supabaseService} from '@/lib/supabase/service'
 
+const {historicalOriginal,historicalAcceptance}=historicalHFixture({send:provider,createTransport})
 const {originate,actualNationalSourceSession,nationalNativeOperator}=nationalRescissionNativeChain({provider,sourceSession})
 async function authorized(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'|'customerType'>={}){
  const stage=await seedNormalSwitchNativeFixture({requestedStartDate:'2026-10-15',deferOriginal:true,initialSubtype:'H',...input})
@@ -160,8 +162,14 @@ async function retainAcceptedH05Basis(f:Ground,m:Awaited<ReturnType<typeof accep
  return captured.evidence
 }
 async function publicH04Reception(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'|'customerType'>={},declaration:'declared'|'absent'|'malformed'='declared'){
- const f=await authorized(input);smtp();provider.mockClear();const original=await originate(f)
- await sendEdielMessageViaSmtp((await getEdielMessageById(original.id))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
+ const f=await authorized(input);smtp();provider.mockClear()
+ vi.stubEnv('EDIEL_SMTP_HOST','smtp.example.invalid')
+ // AV05 forbids a fresh H start. Receive later effects only against an
+ // independently checked pre-AV05 test original with a mock SMTP receipt.
+ await expect(originate(f)).rejects.toThrow('AV05')
+ expect(provider).not.toHaveBeenCalled()
+ const original=await historicalOriginal(f)
+ await historicalAcceptance(f,original)
  const originalBefore=custody(original.id),originalTransport=await retainedTransportBytes(f,original.id)
  const parsed=tokenizeEdifact(original.raw_payload!),rff=parsed.segments.find(s=>s.tag==='RFF'&&segmentComposite(s,1,parsed.una)[0]==='LI'),dtm=parsed.segments.find(s=>s.tag==='DTM'&&segmentComposite(s,1,parsed.una)[0]==='92')
  const li=segmentComposite(rff,1,parsed.una)[1],start=segmentComposite(dtm,1,parsed.una)[1]
