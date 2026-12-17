@@ -28,7 +28,7 @@ import { renderProdatDocumentHeader } from '@/lib/ediel/prodat/prodatDocumentFie
 import { serializeEdifact, escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { canonicalAckRequirementsForFamilyCode } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { generateEdielInterchangeReference, generateEdielTransactionReference } from '@/lib/ediel/core/referenceGenerator'
-import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
+import { validateRouteDeclaredApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import { validateProdat } from '@/lib/ediel/prodat/validateProdat'
 import { isSupportedProdatBusinessCode, type SupportedProdatBusinessCode } from '@/lib/ediel/prodat/prodatFieldRules'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
@@ -112,6 +112,16 @@ function requireLegalSender(input: BuildProdatMessageInput): string {
   return legalSenderId
 }
 
+function requireLegalReceiver(input: BuildProdatMessageInput): string {
+  // Retain omitted fixture values only for the test catalogue.
+  const id = input.environment === 'test' && input.legalReceiverId === undefined
+    ? input.receiver.edielId : input.legalReceiverId
+  if (typeof id !== 'string' || !id.trim() || id !== id.trim()) {
+    throw new Error('prodat_legal_receiver_required:' + input.businessCode.toUpperCase())
+  }
+  return id
+}
+
 export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatMessage {
   const businessCode = input.businessCode.toUpperCase()
   if (!isSupportedProdatBusinessCode(businessCode)) {
@@ -124,18 +134,19 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     input.references?.transactionReference ??
     generateEdielTransactionReference(businessCode)
   const interchangeReference = generateEdielInterchangeReference('UNB')
-  const applicationReference =
-    input.applicationReference ??
-    resolveApplicationReference({
-      companyRole: input.role,
-      actorRole: input.role === 'energy_service_company' ? 'DGI' : 'DDQ',
-      messageFamily: 'PRODAT',
-      businessCode,
-      transactionSubtype: input.transactionSubtype ?? null,
-      environment: input.environment,
-      sender: input.sender.edielId,
-      receiver: input.receiver.edielId,
-    })
+  const reference = validateRouteDeclaredApplicationReference({
+    companyRole: input.role,
+    actorRole: input.role === 'energy_service_company' ? 'DGI' : 'DDQ',
+    messageFamily: 'PRODAT',
+    businessCode,
+    transactionSubtype: input.transactionSubtype ?? null,
+    environment: input.environment,
+    sender: input.sender.edielId,
+    receiver: input.receiver.edielId,
+    routeProfile: { applicationReference: input.applicationReference },
+  })
+  if (!reference.ok) throw new Error(reference.reason ?? 'Felaktig Application Reference')
+  const applicationReference = reference.policyApplicationReference
 
   const dates = buildProdatDateSegments(businessCode, input.transactionSubtype, resolveProdatDateInputs(businessCode, input.transactionSubtype, input.dates ?? {}))
   const codeIndex = PRODAT_26A_MESSAGE_CODES.findIndex(code => code === businessCode)
@@ -188,7 +199,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     renderProdatDocumentHeader({ code: businessCode, documentId: documentReference, acknowledgement: input.requestAck === false ? 'NA' : 'AB' }),
     ...dates.header,
     prodatPartySegment('FR', requireLegalSender(input), input.legalSenderCountry ?? 'SE'),
-    prodatPartySegment('DO', input.legalReceiverId ?? input.receiver.edielId, input.legalReceiverCountry ?? 'SE'),
+    prodatPartySegment('DO', requireLegalReceiver(input), input.legalReceiverCountry ?? 'SE'),
     ...objectSegments,
   ]
 
