@@ -464,9 +464,12 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     if (!isEvidenceUuid(q.authorization_document_id)) throw denied
     await checkDdq({ companyId, customerId, siteId, pointId, mandateId, documentId:q.authorization_document_id })
   }
-  const { resolveOutboundRecipientCertificate } = await import('@/lib/ediel/security/outboundRecipientCertificate')
+  const { resolveOutboundRecipientCertificate, routeReceiverSubaddress } = await import('@/lib/ediel/security/outboundRecipientCertificate')
+  // The transport profile scopes the certificate. UTILTS UNB still omits subaddresses.
+  const receiverSubaddress = routeReceiverSubaddress(p)
+  if (m?.receiver_sub_address != null && m.receiver_sub_address !== receiverSubaddress) throw denied
   const certificate = await resolveOutboundRecipientCertificate({ companyId, environment, certificateId:p.receiver_certificate_id,
-    receiverEdielId:receiver, receiverSubaddress:null, messageFamily:'UTILTS', businessCode:'E73', routeProfileId:profileId,
+    receiverEdielId:receiver, receiverSubaddress, messageFamily:'UTILTS', businessCode:'E73', routeProfileId:profileId,
     smtpTo:p.receiver_email, ownEdielId:sender })
   if (certificate?.id !== p.receiver_certificate_id) throw denied
   const fingerprints = certificate.recipientCertificates.map(leaf => {
@@ -477,7 +480,7 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   if (!fingerprints.includes(certificate.id + ':' + certificate.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase())) throw denied
   // Two independently valid approvals need not authorize the same dispatch.
   const authority = {
-    agreementId:a.id, sourceReference:a.source_reference, actorId, actorUserId, networkActorId, mandateId, role,
+    receiverSubaddress, agreementId:a.id, sourceReference:a.source_reference, actorId, actorUserId, networkActorId, mandateId, role,
     documentId:role === 'DDQ' ? q.authorization_document_id : null, dgiSource:dgi?.source ?? null,
   }
   const evidence = {profileId,certificateId:certificate.id,fingerprints,dgi,authority}
