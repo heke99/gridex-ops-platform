@@ -147,6 +147,8 @@ function rowStatusLabel(status: string | null | undefined): string {
       return "Slutförd";
     case "previewed":
       return "Förhandsgranskad";
+    case "rejected":
+      return "Avvisad";
     default:
       return status ?? "Okänd";
   }
@@ -241,12 +243,14 @@ export default async function CustomerImportQueuePage() {
 
       <div className="space-y-6 p-8">
         <div className="flex flex-wrap gap-3">
-          <Link
-            href="/admin/customers/intake"
-            className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 "
-          >
-            Ny import
-          </Link>
+          {isPlatformAdmin || hasPermissionRequirement(access.permissions, { anyOf: ["customers.write", "masterdata.read"] }) ? (
+            <Link
+              href="/admin/customers/intake"
+              className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 "
+            >
+              Ny import
+            </Link>
+          ) : null}
           <Link
             href="/admin/customers"
             className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 "

@@ -372,7 +372,7 @@ export function getContractUiRecommendations(
       title: "Följ upp leverantörsbyte",
       description:
         "Detta avtal är markerat som kund byter leverantör. Kontrollera att switchflödet finns och följs upp i operationsdelen.",
-      href: `${baseCustomerHref}#switch-operations`,
+      href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
       ctaLabel: "Gå till leverantörsbyte",
       tone: "warning",
     });
@@ -384,7 +384,7 @@ export function getContractUiRecommendations(
       title: "Följ upp utflytt / övertag",
       description:
         "Avtalet är markerat som move out. Kontrollera om anläggningen ska avslutas, lämnas eller tas över i kundflödet.",
-      href: `${baseCustomerHref}#switch-operations`,
+      href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
       ctaLabel: "Gå till operations",
       tone: "warning",
     });
@@ -616,7 +616,7 @@ export function getContractEditQuickActions(
         title: "Switch saknas",
         description:
           "Avtalet är markerat som leverantörsbyte men inget switchärende hittades ännu för anläggningen.",
-        href: `${baseCustomerHref}#switch-operations`,
+        href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
         label: "Skapa / granska switch",
         tone: "danger",
       });
@@ -626,7 +626,7 @@ export function getContractEditQuickActions(
         id: "switch-exists-no-outbound",
         title: "Switch finns men outbound saknas",
         description: `Switchärende finns redan (${latestSwitch.status}) men inget outbound hittades ännu.`,
-        href: `${baseCustomerHref}#switch-operations`,
+        href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
         label: "Följ upp switch",
         tone: "warning",
       });
@@ -648,7 +648,7 @@ export function getContractEditQuickActions(
               ? "Switch outbound är kvitterad"
               : "Switch outbound pågår",
         description: `Senaste outbound är ${latestOutbound.status} via ${latestOutbound.channel_type}.`,
-        href: `${baseCustomerHref}#switch-operations`,
+        href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
         label: "Öppna switchstatus",
         tone,
       });
@@ -662,7 +662,7 @@ export function getContractEditQuickActions(
         title: "Utflytt markerad men inget ärende hittat",
         description:
           "Avtalet är markerat som move out men inget relevant switch-/operationsärende hittades ännu.",
-        href: `${baseCustomerHref}#switch-operations`,
+        href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
         label: "Öppna operations",
         tone: "danger",
       });
@@ -672,7 +672,7 @@ export function getContractEditQuickActions(
         id: "move-out-exists",
         title: "Utflyttsärende finns redan",
         description: `Relevant ärende finns redan (${latestSwitch.request_type} • ${latestSwitch.status}).`,
-        href: `${baseCustomerHref}#switch-operations`,
+        href: `${baseCustomerHref}?tab=switch-operations#switch-operations`,
         label: "Följ upp utflytt",
         tone: latestSwitch.status === "failed" ? "danger" : "warning",
       });

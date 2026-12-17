@@ -10,6 +10,34 @@ import {
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
 import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from './actions'
+import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
+
+const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
+  energy_sharing_customer_invalid: 'Kunden hittades inte i valt bolag.',
+  energy_sharing_metering_point_invalid: 'Anläggnings-id måste vara 18 siffror och tillhöra bolaget.',
+  energy_sharing_note_required: 'Skriv en anteckning om varför ärendet ändras.',
+  energy_sharing_note_too_long: 'Anteckningen får vara högst 1 000 tecken.',
+  energy_sharing_notified_at_invalid: 'Ange när anmälan togs emot.',
+  energy_sharing_point_type_invalid: 'Välj om punkten tar ut eller matar in el.',
+  energy_sharing_share_invalid: 'Andelen måste vara större än 0 och högst 1, till exempel 0.25.',
+  energy_sharing_start_date_invalid: 'Startdatumet är inte giltigt.',
+  energy_sharing_validity_invalid: 'Ange ett giltigt från-datum och ett till-datum som inte är före från-datumet.',
+  energy_sharing_invalid_command: 'Ärendet kunde inte ändras. Ladda om sidan och försök igen.',
+  energy_sharing_share_total_exceeded: 'Andelarna för ärendets punkter får tillsammans vara högst 1.',
+  energy_sharing_case_closed: 'Ärendet är avslutat och kan inte ändras.',
+  energy_sharing_case_not_found: 'Ärendet hittades inte i valt bolag. Ladda om sidan.',
+  energy_sharing_transition_invalid: 'Ärendet kan inte flyttas till den statusen från sin nuvarande status. Ladda om sidan.',
+  energy_sharing_cases_one_open_per_point: 'Det finns redan ett öppet ärende för anläggningen.',
+  energy_sharing_customer_not_in_company: 'Kunden tillhör inte valt bolag.',
+  energy_sharing_point_not_in_company: 'Anläggningen tillhör inte valt bolag.',
+  energy_sharing_forbidden: 'Du saknar behörighet att ändra energidelning i valt bolag.',
+  energy_sharing_retention_invalid_command: 'Åtgärden kunde inte genomföras. Ladda om sidan och försök igen.',
+  energy_sharing_failed: 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.',
+}
+
+function energySharingErrorLabel(code: string): string {
+  return ENERGY_SHARING_ERROR_LABELS[code] ?? 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.'
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -71,7 +99,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
       <p>Anmälningar om energidelning tas emot, granskas, kompletteras och bekräftas här för valt bolag. Avdrag per kvart och DGI är fortfarande spärrade och görs inte automatiskt. Ärenden gallras 36 månader efter att de avslutats eller avvisats.</p>
-      {params.error ? <p role="alert" className="text-red-700">Åtgärden nekades: {params.error}</p> : null}
+      {params.error ? <p role="alert" className="text-red-700">{energySharingErrorLabel(String(params.error))}</p> : null}
       {params.ok ? <p role="status">Sparat.</p> : null}
 
       <form action={registerEnergySharingCaseAction} className="grid gap-2 rounded border p-4 sm:grid-cols-2">
@@ -93,7 +121,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
           {rows.map((row) => (
             <li key={row.id} className="space-y-2 p-3">
               <p className="font-medium">{row.metering_point_id} · {isEnergySharingStatus(row.status) ? ENERGY_SHARING_STATUS_LABELS[row.status] : row.status}</p>
-              <p className="text-sm">Anmäld {row.notified_at}{row.sharing_start_date ? ` · delning från ${row.sharing_start_date}` : ''}{row.confirmed_at ? ` · bekräftad ${row.confirmed_at}` : ''}{row.retain_until ? ` · gallras efter ${row.retain_until}` : ''}{row.customer_id ? ` · kund ${row.customer_id}` : ''}</p>
+              <p className="text-sm">Anmäld {formatAdminDateTime(row.notified_at)}{row.sharing_start_date ? ` · delning från ${formatAdminDate(row.sharing_start_date)}` : ''}{row.confirmed_at ? ` · bekräftad ${formatAdminDateTime(row.confirmed_at)}` : ''}{row.retain_until ? ` · gallras efter ${formatAdminDate(row.retain_until)}` : ''}{row.customer_id ? ' · kopplad till kund' : ''}</p>
               {row.handler_note ? <p className="text-sm">{row.handler_note}</p> : null}
               {pointError ? (
                 <p role="alert" className="text-sm">Ingående punkter kunde inte läsas.</p>

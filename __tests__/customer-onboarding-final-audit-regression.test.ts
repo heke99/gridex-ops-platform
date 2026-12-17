@@ -341,10 +341,18 @@ it.each([
 ])('derives serializable next-step access from exact parent guard requirements: $rights', async ({ rights, customer, contracts, info, request }) => {
   permissions = rights
   await intake()
-  expect(receivedNextStepAccess).toEqual({ canReadCustomer: customer, canReadContracts: contracts, canReadInfoRequests: info, canRequestData: request })
+  expect(receivedNextStepAccess).toEqual({ canReadCustomer: customer, canReadContracts: contracts, canReadInfoRequests: info, canRequestData: request, canUploadSignedContract: false })
+})
+it('offers upload of an already signed agreement only to a registrar who may create contracts', async () => {
+  permissions = ['customers.write', 'contracts.create']
+  await intake()
+  expect(receivedNextStepAccess).toMatchObject({ canUploadSignedContract: true })
+  permissions = ['customers.write', 'contracts.write']
+  await intake()
+  expect(receivedNextStepAccess).toMatchObject({ canUploadSignedContract: false })
 })
 it('retains the actual platform exception for all next-step access flags', async () => {
   platform = true
   await intake()
-  expect(receivedNextStepAccess).toEqual({ canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true })
+  expect(receivedNextStepAccess).toEqual({ canReadCustomer: true, canReadContracts: true, canReadInfoRequests: true, canRequestData: true, canUploadSignedContract: true })
 })

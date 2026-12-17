@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import BillingExportQueueForm from '@/components/admin/outbound/BillingExportQueueForm'
-import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { canPresentAdminAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
+import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
@@ -38,6 +39,7 @@ import { archiveSupplierSwitchEventFromAdminAction } from './actions'
 import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import type { SupplierSwitchEventRow } from '@/lib/operations/types'
+import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 
 export const dynamic = 'force-dynamic'
 
@@ -237,7 +239,7 @@ function QueueCard({
  title: string
  count: number | '—'
  description: string
- href: string
+ href?: string
  cta: string
  tone?: 'neutral' | 'danger' | 'success' | 'info' | 'warning'
 }) {
@@ -252,11 +254,8 @@ function QueueCard({
  ? 'border-amber-200 bg-amber-50/70 '
  : 'border-slate-200 bg-white '
 
- return (
- <Link
- href={href}
- className={`block rounded-3xl border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${toneClass}`}
- >
+ const content = (
+ <>
  <div className="flex items-start justify-between gap-4">
  <div>
  <div className="text-sm font-medium text-slate-700 ">
@@ -267,14 +266,26 @@ function QueueCard({
  </div>
  </div>
 
+ {href ? (
  <span className="rounded-full border border-slate-200 bg-white/70 px-3 py-1 text-xs font-semibold text-slate-700 ">
  {cta}
  </span>
+ ) : null}
  </div>
 
  <p className="mt-3 text-sm leading-6 text-slate-700 ">
  {description}
  </p>
+ </>
+ )
+ // Without access to the queue page the card only shows the count.
+ if (!href) return <div className={`block rounded-3xl border p-5 shadow-sm ${toneClass}`}>{content}</div>
+ return (
+ <Link
+ href={href}
+ className={`block rounded-3xl border p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${toneClass}`}
+ >
+ {content}
  </Link>
  )
 }
@@ -308,7 +319,7 @@ async function queueReadyBillingExportsFormAction(formData: FormData): Promise<v
  await bulkQueueReadyBillingExportsAction(formData)
 }
 
-function SwitchEventItem({ event }: { event: SupplierSwitchEventRow }) {
+function SwitchEventItem({ event, canArchive, canOpenSwitch }: { event: SupplierSwitchEventRow; canArchive: boolean; canOpenSwitch: boolean }) {
  return (
  <details className="group rounded-2xl border border-slate-200 p-4 ">
  <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-3">
@@ -356,14 +367,14 @@ function SwitchEventItem({ event }: { event: SupplierSwitchEventRow }) {
  </div>
 
  <div className="flex flex-wrap gap-3">
- <Link
+ {canOpenSwitch ? <Link
  href={`/admin/operations/switches/${event.switch_request_id}`}
  className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 "
  >
  Visa leverantörsbyte
- </Link>
+ </Link> : null}
 
- <form action={archiveSupplierSwitchEventFromAdminAction}>
+ {canArchive ? <form action={archiveSupplierSwitchEventFromAdminAction}>
  <input type="hidden" name="event_id" value={event.id} />
  <input
  type="hidden"
@@ -378,7 +389,7 @@ function SwitchEventItem({ event }: { event: SupplierSwitchEventRow }) {
  <button className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 ">
  Arkivera händelse
  </button>
- </form>
+ </form> : null}
  </div>
  </div>
  </details>
@@ -391,6 +402,15 @@ export default async function AdminOperationsPage() {
  const companyId = tenantScope.companyId
  const exportCompanyId = tenantScope.isPlatformAdmin ? context.companyId : companyId
  const canQueueBilling = await canPresentOperationalAction(['billing_underlay.write', 'partner_exports.write'], exportCompanyId)
+ // Same requirements as archiveSupplierSwitchEventFromAdminAction and runOperationsAutomationSweepAction.
+ const linkContext = { permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin }
+ const canOpenSwitches = canOpenAdminHref(linkContext, '/admin/operations/switches')
+ const canOpenGridOwnerRequests = canOpenAdminHref(linkContext, '/admin/operations/grid-owner-requests/')
+ const canOpenBilling = canOpenAdminHref(linkContext, '/admin/billing')
+ const [canArchiveEvents, canRunSweep] = await Promise.all([
+ canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE]),
+ canPresentAdminAction(['switching.write', 'metering.write', 'billing_underlay.write', 'partner_exports.write']),
+ ])
 
  const supabase = await createSupabaseServerClient()
  const {
@@ -758,18 +778,18 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  <SectionHeader
  title="Prioriterade arbetsköer"
  subtitle="Köerna är sorterade efter vad som normalt blockerar driftflödet först."
- action={
+ action={canRunSweep ? (
  <form action={runOperationsAutomationSweepAction}>
  <button className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 ">
  Kör automatisk genomgång
  </button>
  </form>
- }
+ ) : undefined}
  />
 
  <div className="grid gap-5 p-6 md:grid-cols-2 xl:grid-cols-3">
  {queuePriority.map((item) => (
- <QueueCard key={item.id} {...item} />
+ <QueueCard key={item.id} {...item} href={item.href && canOpenAdminHref(linkContext, item.href) ? item.href : undefined} />
  ))}
  </div>
  </section>
@@ -809,14 +829,14 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  {alert.description}
  </p>
 
- <div className="mt-3">
+ {canOpenAdminHref(linkContext, alert.href) ? <div className="mt-3">
  <Link
  href={alert.href}
  className="text-sm font-medium text-slate-700 underline-offset-4 hover:underline "
  >
  Öppna arbetsytan
  </Link>
- </div>
+ </div> : null}
  </div>
  ))
  )}
@@ -886,12 +906,12 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  </div>
  </td>
  <td className="px-6 py-4 align-top text-right">
- <Link
+ {canOpenGridOwnerRequests ? <Link
  href={`/admin/operations/grid-owner-requests/${row.request.id}`}
  className="rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 "
  >
  Öppna ärende
- </Link>
+ </Link> : null}
  </td>
  </tr>
  ))
@@ -963,12 +983,12 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  : "Kontrollstatus saknas"}
  </td>
  <td className="px-6 py-4 text-right">
- <Link
+ {canOpenSwitches ? <Link
  href={`/admin/operations/switches/${row.request.id}`}
  className="rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 "
  >
  Öppna ärende
- </Link>
+ </Link> : null}
  </td>
  </tr>
  ))
@@ -1003,7 +1023,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  </div>
  </div>
 
- <Link
+ {(underlay.source_request_id ? canOpenGridOwnerRequests : canOpenBilling) ? <Link
  href={
  underlay.source_request_id
  ? `/admin/operations/grid-owner-requests/${underlay.source_request_id}`
@@ -1014,7 +1034,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  {underlay.source_request_id
  ? 'Öppna nätägarbegäran'
  : 'Öppna fakturaunderlag'}
- </Link>
+ </Link> : null}
  </div>
  </div>
  ))}
@@ -1041,7 +1061,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  ) : (
  <>
  {latestEvents.map((event) => (
- <SwitchEventItem key={event.id} event={event} />
+ <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} />
  ))}
 
  {archivedBehindAccordion.length > 0 ? (
@@ -1051,7 +1071,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  </summary>
  <div className="mt-4 space-y-3">
  {archivedBehindAccordion.map((event) => (
- <SwitchEventItem key={event.id} event={event} />
+ <SwitchEventItem key={event.id} event={event} canArchive={canArchiveEvents} canOpenSwitch={canOpenSwitches} />
  ))}
  </div>
  </details>

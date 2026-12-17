@@ -10,14 +10,19 @@ export function isContractSuperAdmin(context: Pick<GuardResult, "roles" | "permi
   return isPlatformAdminContext(context);
 }
 
+/** The membership roles requireContractPermissionAction accepts besides platform admins. */
+export function hasDelegatableContractRole(roles: readonly string[]): boolean {
+  return roles.some((role) => {
+    const normalized = normalizeRoleKey(role);
+    return Boolean(normalized && DELEGATABLE_CONTRACT_ROLES.has(normalized));
+  });
+}
+
 export async function requireContractPermissionAction(permission: string): Promise<GuardResult> {
   const context = await requireAdminActionAccess();
   if (isContractSuperAdmin(context)) return context;
 
-  const hasDelegatableRole = context.roles.some((role) => {
-    const normalized = normalizeRoleKey(role);
-    return Boolean(normalized && DELEGATABLE_CONTRACT_ROLES.has(normalized));
-  });
+  const hasDelegatableRole = hasDelegatableContractRole(context.roles);
   if (!hasDelegatableRole || !context.permissions.includes(permission)) {
     throw new Error(`Du saknar behörigheten ${permission}.`);
   }

@@ -188,6 +188,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/components/admin/outbound/BillingExportQueueForm') return load('components/admin/outbound/BillingExportQueueForm.tsx')
     if (name === '@/components/admin/outbound/ManualOutboundDeliveryForm') return load('components/admin/outbound/ManualOutboundDeliveryForm.tsx')
     if (name === '@/lib/cis/partnerExportHandling') return load('lib/cis/partnerExportHandling.ts')
+    if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
+    if (name === '@/lib/admin/hrefAccess') return load('lib/admin/hrefAccess.ts')
     if (name.endsWith('/actions') || name.endsWith('/control-actions') || name === './actions' || name === '../actions') return actions
     throw new Error(`Unexpected page dependency ${name}`)
   }

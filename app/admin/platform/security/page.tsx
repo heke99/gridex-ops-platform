@@ -27,7 +27,7 @@ export default async function PlatformSecurityPage() {
 
   return (
     <div className="min-h-screen">
-      <AdminHeader title="Säkerhetskontroll" subtitle="Faktisk RLS-policyrapport för risk-tabeller, tenant-scope och service-role-kontroller." userEmail={admin.email} />
+      <AdminHeader workspaceMode="platform" title="Säkerhetskontroll" subtitle="Faktisk RLS-policyrapport för risk-tabeller, tenant-scope och service-role-kontroller." userEmail={admin.email} />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         <section className="grid gap-4 md:grid-cols-3">
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
