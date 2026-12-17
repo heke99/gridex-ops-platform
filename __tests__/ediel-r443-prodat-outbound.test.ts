@@ -137,13 +137,23 @@ describe.each(['2027-03-31', '2027-04-01'])('PRODAT sender and contract referenc
   }
 
   it.each([
-    ['Z03', 'VC', '308'], ['Z08', 'VC', '308'],
+    ['Z03', 'VC', '308'], ['Z08', 'VC', '308'], ['Z08', 'MG', '224'], ['Z03', 'LI', '226'],
   ] as const)('round trips 35 characters and holds 36 for %s %s F%s', (code, qualifier, field) => {
     const value = 'A'.repeat(31) + "+:?'"
     const wire = parts(request(code, qualifier, value))
     expect(prodatReferenceValues(field, wire.segments, wire.una)).toEqual([value])
     expect(() => parts(request(code, qualifier, 'X'.repeat(36)))).toThrow(/RFF/)
   })
+  it.each(['Z02','Z06','Z08','ANJ','Z09','Z07'] as const)('checks the same limit for %s before rendering', qualifier => {
+    const max = qualifier === 'Z07' ? 25 : 35
+    expect(() => parts(request('Z03', qualifier, 'X'.repeat(max + 1)))).toThrow(/RFF/)
+  })
+
+  it.each([['MG','224'],['Z02','225'],['Z07','319'],['Z09','325'],['Z06','240'],['Z08','320']])(
+    'blocks forbidden Z03L %s F%s even with short values', (qualifier, field) => {
+      expect(() => parts(request('Z03', qualifier, '123'))).toThrow('F' + field)
+    })
+
   it('rejects header F308 when an explicit object list is supplied', () => {
     const input = request('Z03', 'VC', 'GLOBAL')
     expect(() => parts({ ...input, objects: [request('Z03', 'VC', 'LOCAL')] })).toThrow(/F308/)
@@ -167,7 +177,35 @@ describe.each(['2027-03-31', '2027-04-01'])('PRODAT sender and contract referenc
       expect(() => parts(request('Z03', qualifier, value))).toThrow(/RFF/)
     }
   })
+
+  it.each(['AB','ABCD','A B'])('requires three characters for grid area %s', gridArea => {
+    const input = message(day)
+    expect(() => parts({ ...input, meteringPoint: { ...input.meteringPoint, gridArea } })).toThrow(/RFF/)
+    expect(() => parts(request('Z03','Z05',gridArea))).toThrow(/RFF/)
+  })
 })
+
+describe.each(['2027-03-31', '2027-04-01'])('PRODAT object identity on %s', day => {
+  it.each(['li', 'Li', ' LI', 'LI ', 'z05', ' Z05', 'z07', 'L\nI', 'Z\u000005'])('holds noncanonical RFF qualifier %j', qualifier => {
+    const input = message(day)
+    expect(() => parts({ ...input, references: { ...input.references, [qualifier]: 'ABC' } })).toThrow(/RFF|edifact_character_not_unoc/)
+  })
+  it.each(['TES', 'ABC'])('prevents dual F260 sources including %s on a single LIN', value => {
+    const input = message(day)
+    expect(() => parts({ ...input, references: { ...input.references, Z05: value } })).toThrow(/RFF/)
+  })
+  it('retains the single Z05 reference when there is no competing area on the point', () => {
+    const input = message(day)
+    const wire = parts({ ...input, meteringPoint: { ...input.meteringPoint, gridArea: null },
+      references: { ...input.references, Z05: 'ABC' } })
+    expect(prodatReferenceValues('260', wire.segments, wire.una)).toEqual(['ABC'])
+  })
+  it.each(['R'.repeat(35) + ' ', ' ABC', 'ABC\n', '\tABC'])('never shortens F226 before validating %j', value => {
+    const input = message(day)
+    expect(() => parts({ ...input, references: { ...input.references, LI: value } })).toThrow(/RFF/)
+  })
+})
+
 
 it.each([undefined, null, '  ', ' 2027-04-01 '])('selects one Stockholm day for UNH, F315 and F308 with date %j', referenceDate => {
   vi.useFakeTimers({ toFake: ['Date'] })

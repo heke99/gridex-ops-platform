@@ -1,3 +1,4 @@
+import { resolveProdatSourceSubtypeRequirement } from './prodatSubtypeRequirement'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { faltkrav } from '@/lib/ediel/rulebook/faltkrav'
 import {validateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
@@ -97,12 +98,15 @@ function scopedReferences(
   references: BuildProdatMessageInput['references'],
   scope: 'sender' | 'line',
   referenceDate: string,
+  subtype?: string | null,
 ): string[] {
   return Object.entries(references ?? {}).flatMap(([qualifier, value]) => {
     const key = qualifier.trim().toUpperCase()
-    if (key === 'XA' || key === 'VC') {
-      const field = key === 'XA' ? '315' : '308'
-      const expectedScope = key === 'XA' ? 'sender' : 'line'
+    const row = PRODAT_26A_FIELD_MATRIX.find(r => r.referenceScope && r.segmentPath === 'RFF+' + key)
+    if (row) {
+      const field = row.fieldNumber
+      const expectedScope = row.referenceScope
+      if (scope === 'sender' && key !== 'XA' && key !== 'VC') return []
       // The single-object shorthand shares a references map between the two levels.
       if (scope !== expectedScope && !input.objects) return []
       if (qualifier !== key || scope !== expectedScope) {
@@ -114,12 +118,19 @@ function scopedReferences(
       }
       if (!value.trim()) return []
       const rule = faltkrav('PRODAT', input.businessCode, field, { at: referenceDate })
-      if (value !== value.trim() || Array.from(value).length > 35 || (rule !== 'O' && rule !== 'R')) {
-        throw new Error(`PRODAT RFF+${key} F${field} är ogiltig för denna profil.`)
+      const variant = resolveProdatSourceSubtypeRequirement({
+        messageCode: input.businessCode.toUpperCase(), fieldNumber: field, subtype, market: 'electricity',
+      })
+      const length = Array.from(value).length
+      const badArea = key === 'Z05' && (length !== 3 || /\s/.test(value))
+      if (value !== value.trim() || length > (key === 'Z07' ? 25 : 35) || badArea ||
+          rule === 'X' || rule === '-' || variant === 'forbidden' || field === '240' || field === '320') {
+        throw new Error(`PRODAT ${input.businessCode.toUpperCase()}: RFF+${key} F${field} är ogiltig för denna profil.`)
       }
       return [`RFF+${key}:${escapeEdifactValue(value)}`]
     }
     if (scope === 'sender') return []
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(qualifier)) throw new Error('PRODAT RFF har ogiltig kvalificerare.')
     const clean = String(value ?? '').trim()
     return clean && !['messageReference','documentReference','transactionReference'].includes(qualifier) ? [`RFF+${escapeEdifactValue(qualifier)}:${escapeEdifactValue(clean)}`] : []
   })
@@ -200,6 +211,12 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     if(!object.codedAttributes?.Z17)attributes.push(...projectDeathStatus({code:businessCode,reason:object.codedAttributes?.Z13,installation:{id:id??'',agency},selection:input.dependentConditionFacts?.deathStatus}))
     const objectSubtype = ['Z06', 'Z09', 'Z14'].includes(businessCode)
       ? prodatEndUserWireSubtype(businessCode, prodatRegisterTokens(attributes), parseUna(null)) : input.transactionSubtype
+    const area = object.meteringPoint?.gridArea
+    if (area && object.references?.Z05) throw new Error('RFF+Z05 har två källor på samma objekt.')
+    const references = area ? { ...object.references, Z05: area } : object.references
+    const referenceSubtype = businessCode === 'Z04'
+      ? prodatEndUserWireSubtype(businessCode, prodatRegisterTokens(attributes), parseUna(null)) ?? objectSubtype
+      : objectSubtype
     const objectEndUserAllowed = endUserAllowed && !isProdatFieldInInapplicableParent({
       messageCode:businessCode,subtype:objectSubtype,fieldNumber:'END_USER_GROUP',
     })
@@ -210,8 +227,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
       id ? `LIN+1++${escapeEdifactValue(id)}:::${agency}` : 'LIN+1',
       ...objectDates.line,
       ...attributes,
-      object.meteringPoint?.gridArea ? `RFF+Z05:${escapeEdifactValue(object.meteringPoint.gridArea)}` : null,
-      ...scopedReferences(input, object.references, 'line', referenceDate),
+      ...scopedReferences(input, references, 'line', referenceDate, referenceSubtype),
       objectEndUserAllowed && customerId ? prodatCustomerNadSegment({
         customerId,customerIdCodeListQualifier:object.customer?.identityQualifier,idAgency:object.customer?.idAgency,
         customerName:object.customer?.name ?? '',nameLines:object.customer?.nameLines,country:object.customer?.country,
