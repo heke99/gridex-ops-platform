@@ -73,9 +73,9 @@ beforeEach(() => {
   io.assertEdielTenantActor.mockResolvedValue(undefined)
   io.resolveCanonicalTenantEdielIdentity.mockResolvedValue(ombudIdentity)
   io.readContractRequestedMethodSource.mockResolvedValue({ status: 'authorized', companyId: 'company', environment: 'test', contractId: 'contract', customerId: 'customer', siteId: 'site',
-    meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', requestedMethod: 'Z04' })
+    meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', gridArea: 'TES', requestedMethod: 'Z04' })
   io.prepareQualifiedBrpSource.mockResolvedValue({ status: 'authorized', sourceKind: 'signed_contract_brp_declaration', companyId: 'company', environment: 'test', contractId: 'contract',
-    customerId: 'customer', siteId: 'site', meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', brpEdielId: '11111' })
+    customerId: 'customer', siteId: 'site', meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', gridArea: 'TES', brpEdielId: '11111' })
   const p = input({})
   io.getCustomerExportContext.mockResolvedValue({ companyId: 'company', tenantIssues: [], customer: { id: 'customer', company_id: 'company', personal_number: PERSON, full_name: 'Source Customer' },
     site: { ...p.site, country: 'SE' }, meteringPoint: { ...p.meteringPoint, grid_area_code: 'TES' }, contacts: [], contract: null,
@@ -95,8 +95,10 @@ describe('switch path for a supplier behind the ombud', () => {
   })
 
   it('keeps the signed source legal sender on Z03 behind the ombud', async () => {
-    const draft = await buildProdatZ03FromSwitch(input(portal({ reasonForTransaction: 'Z22' })))
+    const draft = await buildProdatZ03FromSwitch(input(portal({ reasonForTransaction: 'Z22', gridAreaId: 'ERR' })))
     const wire = segments(draft.rawPayload)
+    expect(wire).toContain('RFF+Z05:TES')
+    expect(wire).not.toContain('RFF+Z05:ERR')
     expect(wire.find(segment => segment.startsWith('UNB+'))).toMatch(/^UNB\+UNOC:3\+21660:ZZ:DDQ\+/)
     expect(wire).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
     expect(wire).not.toContain(`NAD+FR+${OMBUD}:160:SVK+++++++SE`)
