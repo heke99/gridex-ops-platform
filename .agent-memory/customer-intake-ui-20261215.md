@@ -197,3 +197,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 2026-12-17 01:13Z check-in 16: #1503 Native rerun (a2) jobs still queued. No action.
 - 2026-12-17 02:05Z check-in 17: #1503 rerun: tr09 + classification-copy now green; shard 7 + ops04 still queued. No action.
 - 2026-12-17 02:56Z check-in 18: #1503 ops04 green; only shard 7 left (in progress). No action.
+- 2026-12-17 03:27Z check-in 19: #1503 all native jobs green incl. shard 7; only receipt aggregate queued. Merge when receipt green.
