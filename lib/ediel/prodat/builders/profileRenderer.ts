@@ -1,6 +1,6 @@
-import { validProdatGridArea } from '../legalReceiver'
 import { orderSg14Pairs } from './sg14Order'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
+import { validProdatGridArea } from '../legalReceiver'
 import {isGasApplicabilityField} from '@/lib/ediel/prodat/prodatGasApplicability'
 import {evaluateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
 import {projectDeathStatus,isDeathStatusField} from '@/lib/ediel/prodat/prodatDeathStatus'
