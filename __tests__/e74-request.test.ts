@@ -260,6 +260,32 @@ describe('E74 response correlation (V34-S-02, AGG-E74-RESPONSE, V43-REQ-G03)', (
   const valid = wire('S03:SVK:260', 'NEW-DOC', 'NEW-IDE')
 
   it.each([
+    ["NAD+DDK+88001:SVK:260'", ''],
+    ["NAD+DDQ+88002:SVK:260'", ''],
+    ['U82:PT:', 'U99:PT:'],
+    ['LOC+239+', "LOC+232+AAA:SVK:260'LOC+239+"],
+  ])('does not equate two equally invalid product descriptions %s', (before, after) => {
+    const original = buildE74Request(input()).payload
+    expect(original).toContain(before)
+    expect(valid).toContain(before)
+    expect(matchE74DataResponse(parseE74(original.replace(before, after)), parseE74(valid.replace(before, after))).satisfied).toBe(false)
+  })
+
+  it.each([
+    ['IDE+24+V34-REQUEST-1', 'IDE+24+V34-REQUEST-1:EXTRA'],
+    ['MKS+23+E04', 'MKS+23+E02'],
+    ['STS+7++Z01:SVK:260', 'STS+7++E44::260'],
+  ])('requires the original request to have its own valid %s', (before, after) => {
+    const original = buildE74Request(input()).payload
+    expect(original).toContain(before)
+    expect(matchE74DataResponse(parseE74(original.replace(before, after)), parseE74(valid)).satisfied).toBe(false)
+  })
+
+  it('does not truncate a composite response IDE to a usable reference', () => {
+    expect(matchE74DataResponse(request, parseE74(valid.replace('NEW-IDE', 'NEW-IDE:EXTRA'))).satisfied).toBe(false)
+  })
+
+  it.each([
     ["NAD+MS+54321:SVK:260'", ''], ["NAD+MR+12345:SVK:260'", ''],
     ['NAD+MS+54321', 'NAD+MS+99999'], ['NAD+MR+12345', 'NAD+MR+11111'],
     ['NAD+MS+54321:SVK:260', 'NAD+MS+54321::9'],

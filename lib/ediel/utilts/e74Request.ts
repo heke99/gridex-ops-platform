@@ -19,6 +19,7 @@ import { segmentComposite, segmentElementCount } from '@/lib/ediel/core/edifactT
 import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES } from '@/lib/ediel/rulebook/utiltsApplicationReference'
 import { edielSendVersion } from '@/lib/ediel/rulebook/guideRegistry'
 import {
+  E74_SELECTABLE_PRODUCTS,
   e74ProductFacts,
   e74ReasonFor,
   e74SettlementMethodFor,
@@ -381,6 +382,7 @@ export function parseE74(raw: string): ParsedE74 {
     const qualifier = segmentComposite(ide,1,una)
     const request = scope.messageCode === 'E74'
     let ambiguous = qualifier.length !== 1 || qualifier[0] !== '24'
+      || segmentComposite(ide,2,una).length !== 1
     let period: string | null = null, reason: string | null = null, requestedType: string | null = null
     let settlementMethod: string | null = null, installationType: string | null = null
     for (const [i,s] of scope.segments.entries()) {
@@ -399,6 +401,7 @@ export function parseE74(raw: string): ParsedE74 {
         if (period !== null || first.length !== 3 || first[2] !== '719') ambiguous = true
         period = first[1] ?? ''
       } else if (s.tag === 'STS' && first[0] === '7') {
+        if (request && reason !== null) ambiguous = true
         reason = segmentComposite(s,3,una)[0] ?? null
       } else if (s.tag === 'RFF') {
         if (request && (requestedType !== null || first.length !== 1 || segmentElementCount(s,una) !== 1)) ambiguous = true
@@ -481,6 +484,29 @@ function correlationId(value: unknown): string | null {
     && !/[\x00-\x1f\x7f-\x9f]/.test(value) && Array.from(value).length <= 35 ? value : null
 }
 
+// E74 uses the requested series' catalogue entry. Two identical incomplete
+// sets of parties or areas are not sufficient evidence for correlation.
+const selectableSeries = E74_SELECTABLE_PRODUCTS.map(e74ProductFacts).filter(facts => facts !== null)
+
+function validRequestedSeries(tx: ParsedE74Transaction, requested: E74RequestedType, phase: string | null) {
+  if (tx.ambiguous || !tx.period || tx.productTuple.length !== 5) return false
+  return selectableSeries.some(facts => {
+    if (facts.messageCode !== requested || facts.phase !== phase
+        || !facts.tuple.every((value, i) => value === tx.productTuple[i])) return false
+    const needs = facts.identityFields
+    const exchange = needs.includes('260b') || needs.includes('260c')
+    const areas = exchange ? ['232', '233'] : ['239']
+    const parties = [...(needs.includes('262') ? ['DDK'] : []), ...(needs.includes('510') ? ['DDQ'] : [])]
+    return Object.keys(tx.gridAreas).length === areas.length
+      && areas.every(key => Object.hasOwn(tx.gridAreas, key) && GRID_AREA.test(tx.gridAreas[key]))
+      && Object.keys(tx.parties).length === parties.length
+      && parties.every(key => Object.hasOwn(tx.parties, key) && EDIEL_ID.test(tx.parties[key]))
+      && tx.reason === e74ReasonFor(requested, facts.kind)
+      && tx.settlementMethod === e74SettlementMethodFor(requested, facts.kind)
+      && !e74InstallationIssue(tx.installationType, requested, exchange)
+  })
+}
+
 /**
  * V34-S-02 / AGG-E74-RESPONSE / V43-REQ-G03: only a data message of the
  * requested type, with its own new BGM/IDE and matching product, area and
@@ -507,13 +533,7 @@ export function matchE74DataResponse(request: ParsedE74, response: ParsedE74): E
   for (const wanted of request.transactions) {
     // One response transaction answers at most one requested series; area and
     // party dimensions (LOC, NAD DDK/DDQ) must match independent of order.
-    const out = Object.hasOwn(wanted.gridAreas, '232')
-    const into = Object.hasOwn(wanted.gridAreas, '233')
-    const kind = wanted.productTuple[3] === 'Z58' ? 'S' : 'T'
-    if (wanted.ambiguous || !wanted.period || wanted.productTuple.length !== 5
-        || out !== into || Object.hasOwn(wanted.gridAreas, '239') === out
-        || e74InstallationIssue(wanted.installationType, requested, out)
-        || wanted.settlementMethod !== e74SettlementMethodFor(requested, kind))
+    if (!validRequestedSeries(wanted, requested, request.phase))
       return { satisfied: false, reason: 'requested_series_missing' }
     const hit = response.transactions.find(t => !used.has(t) && !t.ambiguous
       && t.productTuple.length === wanted.productTuple.length && wanted.productTuple.every((value,i) => value === t.productTuple[i])
