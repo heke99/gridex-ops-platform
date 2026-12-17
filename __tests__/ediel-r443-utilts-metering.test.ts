@@ -142,3 +142,43 @@ it.each(['DDQ', 'DGI'])('holds only the affected E66 peak in the production pref
   )
   expect(preflightEdielMessageRow(message, 'parse').issues.some(i => i.code === peakInvalid)).toBe(false)
 })
+
+// FK-U-F-060-1-06/E66. F530b is optional, but a supplied time belongs
+// to this QTY+42 and must use the timezone of the same original.
+const peakTimeIssue = 'UTILTS_OUTBOUND_E66_READING_DETAIL_INVALID'
+it.each([
+  timed + timed,
+  timed.replace('597', '137') + calculated,
+  timed.replace('203', '204'),
+  timed.replace('20260701', '20260230'),
+  timed.replace('20260701', '20990701'),
+  "CCI+++E07::260'" + timed,
+  timed + calculated + timed,
+])('holds malformed or future F530b before routing / %s', async date => {
+  const { sendEdielMessageViaSmtp } = await import('@/lib/ediel/transport/index.part-2')
+  const rawPayload = peakWire("QTY+42:12'" + date, false)
+  const check = preflightEdielPayload({ rawPayload, mode: 'send', messageStandard: 'edifact' })
+  expect(check.issues.filter(i => i.code === peakTimeIssue).map(i => i.segment)).toEqual(['QTY+42:12'])
+  const message = energyHandoffMessage('2026-10-21', 'tenant-a', 'production', 'outbound')
+  message.raw_payload = rawPayload
+  message.receiver_email = 'route@example.invalid'
+  route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  await expect(sendEdielMessageViaSmtp(message, { actorUserId: 'staff' })).rejects.toThrow(/E66.*tidpunkt/)
+  expect(route).not.toHaveBeenCalled()
+})
+
+it('checks F530b against the original offset and the current minute', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date('2026-06-30T22:00:00Z'))
+    const valid = peakWire("QTY+42:12'" + timed, false)
+    const errors = (rawPayload: string) => preflightEdielPayload({ rawPayload, mode: 'send', messageStandard: 'edifact' })
+      .issues.filter(i => i.code === peakTimeIssue)
+    expect(errors(valid)).toHaveLength(0)
+    expect(errors(valid.replace('202607010000:203', '202607010001:203'))).toHaveLength(1)
+    expect(errors(valid.replace('?+0200', '?+0100'))).toHaveLength(1)
+    expect(errors(recountEdifactUnt(valid.replace("DTM+735:?+0200:406'", '')))).toHaveLength(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
