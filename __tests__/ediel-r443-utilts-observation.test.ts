@@ -159,8 +159,8 @@ for (const [code, cells] of Object.entries(rows)) {
         requirement === 'X' ? [] : decision.decisions.filter((i) => i.ruleKey === rule.ruleKey),
       )
       if (requirement !== 'X') {
-        expect(inbound.unresolved.filter((i) => i.ruleKey === rule.ruleKey)).toEqual(
-          decision.unresolved.filter((i) => i.ruleKey === rule.ruleKey),
+        expect(inbound.unresolved.filter((i) => i.fieldNo === field)).toEqual(
+          decision.unresolved.filter((i) => i.fieldNo === field),
         )
       }
       return {
