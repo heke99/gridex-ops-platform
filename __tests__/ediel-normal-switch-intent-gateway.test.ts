@@ -131,3 +131,18 @@ it.each([{companyId:'other'},{actorId:'other'},{routeProfileId:'other'},{communi
  await expect(renderAndQueueNormalSwitch(await productionSwitch(original,true))).rejects.toThrow('switch_registry_receiver_mismatch')
  expect(io.rpc).not.toHaveBeenCalled()
 })
+it.each([false,true])('F208 permits the verified platform network for a tenant route, resumed=%s',async resumed=>{
+ const selected=await productionSwitch(original.replace("SE'","NO'"),resumed)
+ Object.assign(selected.source.gridOwner!,{company_id:null})
+ registry.mockResolvedValue({...delivery,countryCode:'NO'})
+ await renderAndQueueNormalSwitch(selected)
+ if(!resumed)expect(io.render).toHaveBeenCalledWith(expect.objectContaining({legalReceiverCountry:'NO'}))
+ expect(io.rpc).toHaveBeenCalledWith('gridex_enqueue_normal_supplier_switch_v1',expect.anything())
+})
+it.each([{company_id:undefined},{company_id:'other'},{company_id:null,platform_market_actor_id:'different'}])('F208 refuses a missing or foreign grid binding %j',async patch=>{
+ const selected=await productionSwitch(original,true)
+ Object.assign(selected.source.gridOwner!,patch)
+ registry.mockResolvedValue(delivery)
+ await expect(renderAndQueueNormalSwitch(selected)).rejects.toThrow('switch_registry_receiver_mismatch')
+ expect(io.rpc).not.toHaveBeenCalled()
+})

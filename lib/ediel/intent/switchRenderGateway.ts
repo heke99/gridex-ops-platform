@@ -31,7 +31,7 @@ function assertSwitchWire(raw:string,registry:SourceQualifiedRegistryDispatch|nu
  }
 }
 
- /**
+/**
  * Normal switch business operations supply their source facts and an intent.
  * Only this gateway renders, binds the actual original, then queues it. */
 export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUserId:string;outboundRequestId:string;
@@ -57,7 +57,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
  if(intent.environment==='production'){
   const owner=input.source.gridOwner
   const route=input.routeContext
-  if(!owner||owner.id!==request.grid_owner_id||owner.company_id!==intent.companyId
+  if(!owner||owner.id!==request.grid_owner_id||(owner.company_id!==null&&owner.company_id!==intent.companyId)
      ||route.companyId!==intent.companyId||route.applicationReference!==intent.applicationReference
      ||input.source.environment!=='production')throw new Error('switch_registry_receiver_mismatch')
   registry=await requireRegistryDispatchSource({companyId:intent.companyId,communicationRouteId:route.route.id,
@@ -74,7 +74,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
  let message=intent.edielMessageId?await getEdielMessageById(intent.edielMessageId):null
  if(message&&(message.company_id!==intent.companyId||message.intent_id!==intent.id||message.outbound_request_id!==input.outboundRequestId))throw new Error('switch_original_intent_binding_conflict')
  if(!message){
-  const draft=await buildProdatZ03FromSwitch({...input.source,wireReferences:{documentReference:intent.payload.documentReference,transactionReference:intent.transactionReference!,interchangeReference:intent.interchangeReference,messageReference:intent.messageReference}})
+  const draft=await buildProdatZ03FromSwitch({...input.source,legalReceiverCountry:registry?.countryCode,wireReferences:{documentReference:intent.payload.documentReference,transactionReference:intent.transactionReference!,interchangeReference:intent.interchangeReference,messageReference:intent.messageReference}})
   if(!draft.rawPayload?.trim())throw new Error('switch_draft_payload_required')
   assertSwitchWire(draft.rawPayload,registry)
   draft.intentId=intent.id

@@ -86,6 +86,7 @@ export function allocateProdatSwitchWireReferences(code:ProdatSwitchCode,context
 }
 
 type BaseSwitchOutboundInput = {
+  legalReceiverCountry?: string
   contractId?: string | null
   wireReferences?: ProdatSwitchWireReferences
   actorUserId?: string | null
@@ -477,6 +478,7 @@ async function resolveSwitchLegalSenderId(input: {
 }
 
 function renderProdatSegments(params: {
+  legalReceiverCountry?: string
   sourceContext: CustomerExportContext
   legalSenderId: string
   requestedMethodSource: ContractRequestedMethodBasis | null
@@ -545,6 +547,7 @@ function renderProdatSegments(params: {
       senderEdielId: params.senderEdielId,
       receiverEdielId: params.receiverEdielId,
       legalSenderId: params.legalSenderId,
+      legalReceiverCountry: params.legalReceiverCountry,
       legalReceiverId: switchLegalReceiver({
         companyId, code: params.code, environment: params.environment, signed: params.requestedMethodSource?.legalReceiverId,
         transport: params.receiverEdielId, owner: params.gridOwner, switchOwner: params.switchRequest.grid_owner_id,
@@ -715,6 +718,7 @@ function buildProdatSwitchOutboundDraft(
     const bilateralPreparation=code==='Z03'&&(switchSubtype.prodat_variant==='H'||switchSubtype.prodat_reason==='Z25')?await qualifyBilateralProdatSwitchPreparation({companyId:sourceCompanyId,switchId:input.switchRequest.id,actorUserId:input.actorUserId,environment}):null
     const legalSenderId = await resolveSwitchLegalSenderId({ companyId: sourceCompanyId, environment, senderEdielId: input.senderEdielId, requestedMethodSource })
     const prodatRendered = renderProdatSegments({
+      legalReceiverCountry: input.legalReceiverCountry,
       bilateralPreparation,actorUserId:input.actorUserId,environment,sourceContext,legalSenderId,requestedMethodSource,brpSource,sourceStartDate,selectedVersion:messageVersion,applicationReference,
       code,
       bgmReference: externalReference,

@@ -82,6 +82,8 @@ it('F208 Z03 keeps the signed legal recipient behind a separately identified tra
   const routed = { ...selection, code: 'Z03', signed: '67890', transport: '54321',
     owner: { ...selection.owner, company_id: 'company', ediel_id: '54321', platform_market_actor_id: 'network' } }
   expect(switchLegalReceiver(routed)).toBe('67890')
+  expect(switchLegalReceiver({...routed,owner:{...routed.owner,company_id:null}})).toBe('67890')
+  expect(() => switchLegalReceiver({...routed,owner:{...routed.owner,company_id:undefined}})).toThrow()
   expect(() => switchLegalReceiver({ ...routed, signed: null })).toThrow()
   expect(() => switchLegalReceiver({ ...routed, transport: 'other' })).toThrow()
   expect(() => switchLegalReceiver({ ...routed, owner: { ...routed.owner, platform_market_actor_id: null } })).toThrow()

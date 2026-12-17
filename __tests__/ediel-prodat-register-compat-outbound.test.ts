@@ -180,3 +180,9 @@ it('F260 rejects a conflicting selected point before requesting BRP',async()=>{
  await expect(buildProdatZ03FromSwitch(p)).rejects.toThrow('prodat_switch_grid_area_mismatch')
  expect(io.prepareQualifiedBrpSource).not.toHaveBeenCalled()
 })
+it('F208 renders the registry country independently of a Swedish sender',async()=>{
+ const p=validSwitchInput()
+ Object.assign(p,{legalReceiverCountry:'NO'})
+ const draft=await buildProdatZ03FromSwitch(p)
+ expect(draft.rawPayload).toContain("NAD+DO+54321:160:SVK+++++++NO'")
+})

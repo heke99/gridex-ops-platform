@@ -67,7 +67,7 @@ export function switchLegalReceiver(input: Selection): string {
   // Never return that transport value as a substitute for the signed party.
   const signed = prodatLegalReceiver(code, input.signed)
   if (signed !== recipient && (recipient !== input.transport || !owner.platform_market_actor_id?.trim()
-    || owner.company_id !== input.companyId)) throw new Error('prodat_grid_owner_agreement_mismatch')
+    || (owner.company_id !== null && owner.company_id !== input.companyId))) throw new Error('prodat_grid_owner_agreement_mismatch')
   return signed
 }
 
