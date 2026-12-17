@@ -3,10 +3,10 @@
 import { scopedSelect } from '@/lib/customer-legal/db'
 import { estateRecipient, socialServicesNoticeGaps, type EstateCase, type SocialServicesNotice } from '@/lib/customer-legal/obligations'
 
-type RecordRow = { id: string; occurred_on: string; closed_at: string | null; details: Record<string, unknown> | null }
+type RecordRow = { id: string; contract_id: string | null; metering_point_id: string | null; occurred_on: string; closed_at: string | null; details: Record<string, unknown> | null }
 
 async function openRecords(companyId: string, customerId: string, kind: string): Promise<RecordRow[]> {
-  const { data, error } = await scopedSelect(companyId, 'customer_legal_records', 'id,occurred_on,closed_at,details')
+  const { data, error } = await scopedSelect(companyId, 'customer_legal_records', 'id,contract_id,metering_point_id,occurred_on,closed_at,details')
     .eq('customer_id', customerId).eq('kind', kind).is('closed_at', null)
     .order('occurred_on', { ascending: false }).limit(20)
   if (error) throw error
@@ -36,19 +36,34 @@ export async function estateGate(companyId: string, customerId: string): Promise
 }
 
 /** G2-HAVNING-SOCIALNAMND: luckor som hindrar avbrottsbegäran för kunden. */
-export async function socialServicesGaps(companyId: string, customerId: string): Promise<string[]> {
+export async function socialServicesGaps(companyId: string, customerId: string, scope: {
+  contractId: string
+  pointId: string
+}): Promise<string[]> {
   const consumer = await isConsumer(companyId, customerId)
   if (!consumer) return []
-  const row = (await openRecords(companyId, customerId, 'social_services_notice'))[0]
+  const rows = await openRecords(companyId, customerId, 'social_services_notice')
+  // An unrelated payment demand must not resolve this customer's case.
+  if (rows.length > 1) return ['flera_oppna_underrattelser']
+  const row = rows[0]
   const d = row?.details ?? {}
+  if (row && (typeof d.paymentDemandReference !== 'string' || !d.paymentDemandReference.trim()
+    || typeof d.protectedCustomer !== 'boolean')) return ['ofullstandigt_underrattelseunderlag']
   const notice: SocialServicesNotice | null = row ? {
     municipalityCode: String(d.municipalityCode ?? ''),
-    paymentDemandSentOn: String(d.paymentDemandSentOn ?? row.occurred_on).slice(0, 10),
-    notifiedOn: String(row.occurred_on).slice(0, 10),
+    paymentDemandSentOn: typeof d.paymentDemandSentOn === 'string' ? d.paymentDemandSentOn : '',
+    // PostgreSQL DATE may be serialized at UTC midnight by the local driver.
+    notifiedOn: typeof row.occurred_on === 'string' ? row.occurred_on.replace(/T00:00:00\.000Z$/, '') : '',
     protectedCustomer: d.protectedCustomer === true,
     chosenMeasure: (d.chosenMeasure as SocialServicesNotice['chosenMeasure']) ?? 'annan',
   } : null
   const gaps = socialServicesNoticeGaps({ consumer, notice })
   if (!gaps.length && notice?.chosenMeasure !== 'avbrott') gaps.push('vald_atgard_ar_inte_avbrott')
-  return gaps
+  if (gaps.length) return gaps
+  if (!scope?.contractId || !scope.pointId || scope.contractId !== row.contract_id || scope.pointId !== row.metering_point_id) {
+    return ['underrattelse_avtal_eller_matpunkt_avviker']
+  }
+  // Mandat v1 saknar oberoende bevis för betalningsuppmaningen och
+  // samtidig expediering. Uppgifterna på underrättelsen kan inte styrka sig själva.
+  return ['betalningsuppmaning_ej_styrkt']
 }
