@@ -524,10 +524,11 @@ describe('AV07 live source selection with synthetic database ports', () => {
     await expect(assertSealedE73Agreement(sending, actorUserId)).rejects.toThrow()
   })
   it('keeps transport separate from legal sender and requires Svk approval', async () => {
+    const identifier = { valid_from: '2026-11-11', valid_to: '2026-11-12', is_verified: true, identifier_value: '11111' }
     ports.identity.mockImplementation(async ({asOf}) => ({
       identity: { ...identity, transportActorId:id(61), transportEdielId:'11111', transportRelationId:id(62), representedByTransportAgent:true },
       evidence: { evaluatedAt:asOf, completeness:'exact_count', records:{ transportIdentifiers:[
-        { ...times, is_verified:true, identifier_value:'11111' },
+        identifier,
       ] } },
     }))
     rows.tenant_counterparty_relations = [{ ...active, id:id(62), counterparty_actor_id:id(61), relation_type:'ediel_transport_agent',
@@ -535,7 +536,14 @@ describe('AV07 live source selection with synthetic database ports', () => {
     rows.ediel_route_profiles[0].sender_ediel_id = '11111'
     const delegated = () => assertE73RequestAgreement({ ...input, stage:'draft', expected:{ ...expected, sender:'11111' },
       raw:raw.replace('12345','11111') })
+    vi.setSystemTime(new Date('2026-11-10T22:59:59.999Z'))
+    await expect(delegated()).rejects.toThrow()
+    vi.setSystemTime(new Date('2026-11-10T23:00:00Z'))
     await delegated()
+    expect(ports.identity).toHaveBeenLastCalledWith(expect.objectContaining({ transportCalendar: 'E73' }))
+    vi.setSystemTime(new Date('2026-11-11T23:00:00Z'))
+    await expect(delegated()).rejects.toThrow()
+    vi.setSystemTime(new Date('2026-11-10T23:00:00Z'))
     rows.tenant_counterparty_relations[0].svk_approved_on = null
     await expect(delegated()).rejects.toThrow()
   })

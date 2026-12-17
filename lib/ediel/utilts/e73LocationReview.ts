@@ -200,7 +200,7 @@ async function checkE73Sender(input: {
       await import('@/lib/ediel/tenant/tenantEdielIdentity')
     const now = new Date()
     const { identity, evidence } = await resolveCanonicalTenantEdielIdentityWithEvidence({
-      companyId, environment, asOf: now.toISOString(), requireExactCounts: true,
+      companyId, environment, asOf: now.toISOString(), requireExactCounts: true, transportCalendar: 'E73',
     })
     if (evidence.completeness !== 'exact_count' || evidence.evaluatedAt !== now.toISOString() ||
       identity.companyId !== companyId || identity.environment !== environment ||
@@ -226,7 +226,7 @@ async function checkE73Sender(input: {
       .eq('environment', environment).eq('id', identity.transportRelationId)
       .eq('counterparty_actor_id', identity.transportActorId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION_TYPE)
       .eq('is_enabled', true).maybeSingle<Relation>()
-    const at = createIdentityEvaluation(evidence.evaluatedAt, true, true)
+    const at = createIdentityEvaluation(evidence.evaluatedAt, true, true, 'E73')
     const today = stockholmDateForInstant(now)
     if (error || !relation || !at.active(relation) || typeof relation.edi_agreement_reference !== 'string' || !clean(relation.edi_agreement_reference) ||
       !Array.isArray(relation.mandate_roles) || !relation.mandate_roles.some((code: unknown) =>
