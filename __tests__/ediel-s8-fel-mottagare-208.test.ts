@@ -16,8 +16,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       : table === 'inbound_email_attachments' ? { data: [], error: null } : { data: null, error: null }
     const query: Record<string, unknown> = {}
     for (const method of ['select', 'eq', 'in', 'order', 'limit', 'not', 'or', 'is', 'update', 'insert']) query[method] = () => query
-    query.update = (patch:unknown) => { io.write(patch); return query }
-    for (const method of ['eq','is']) query[method] = (...args:unknown[]) => { io.guard(method,...args); return query }
+    let updating = false
+    query.update = (patch:unknown) => { updating = true; io.write(patch); return query }
+    for (const method of ['eq','is']) query[method] = (...args:unknown[]) => { if (updating) io.guard(method,...args); return query }
     query.maybeSingle = async () => io.stale && io.write.mock.calls.length ? {data:null,error:null} : result()
     query.single = async () => result()
     query.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result()).then(resolve)
@@ -144,6 +145,7 @@ it('PROV.A14 keeps one technical plan and holds a multi-UTILTS exchange before a
   expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })
   expect(mocks.tenant).not.toHaveBeenCalled()
   expect(mocks.link).not.toHaveBeenCalled()
+  expect(io.guard).toHaveBeenCalledWith('eq','id','mail1')
   expect(io.guard).toHaveBeenCalledWith('is','company_id',null)
   expect(io.guard).toHaveBeenCalledWith('eq','updated_at',AT)
   expect(io.write).toHaveBeenCalledOnce()
