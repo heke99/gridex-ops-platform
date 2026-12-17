@@ -64,7 +64,7 @@ async function rpc(name: string, args: Row) {
       keys.map((k) => (args[k] && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k])))
     return { data: r.rows[0].result, error: null }
   } catch (error) {
-    return { data: null, error: { message: error instanceof Error ? error.message : String(error) } }
+    return { data: null, error: { code: (error as { code?: string })?.code, message: error instanceof Error ? error.message : String(error) } }
   }
 }
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
@@ -289,6 +289,23 @@ describe('information före avtalets slut (cronsteg)', () => {
       expect((await db().query('SHOW TimeZone')).rows).toEqual([{ TimeZone: zone }])
     } finally {
       await db().exec('ROLLBACK')
+    }
+  })
+
+  it('A01 återanvänder endast exakt samma öppna överlämning vid upprepad registrering', async () => {
+    try {
+      const details = { contractEndsOn: '2027-05-01', channel: 'manual_review_required', noticeReference: id(1070) }
+      const event = { companyId: B, customerId: custB, contractId: id(1071), kind: 'contract_end_notice' as const,
+        occurredOn: '2027-02-15', dueBy: '2027-03-02', actorUserId: null, details }
+      const first = await recordCustomerLegalEvent(event)
+      await expect(recordCustomerLegalEvent(event)).resolves.toBe(first)
+      await expect(recordCustomerLegalEvent({ ...event, details: { ...details, noticeReference: id(1072) } })).rejects.toThrow()
+      await expect(recordCustomerLegalEvent({ ...event, companyId: A })).rejects.toThrow()
+      await expect(recordCustomerLegalEvent({ ...event, dueBy: '2027-03-03' })).rejects.toThrow()
+      await db().query('UPDATE customer_legal_records SET closed_at = now() WHERE id = $1', [first])
+      await expect(recordCustomerLegalEvent(event)).rejects.toThrow()
+    } finally {
+      await db().query('DELETE FROM customer_legal_records WHERE company_id = $1 AND contract_id = $2', [B, id(1071)])
     }
   })
 
