@@ -232,7 +232,8 @@ async function resolveIdentity(input: TenantIdentityInput, evaluation: IdentityE
     legalEdielId,
     transportActorId,
     transportEdielId,
-    roleCodes,
+    // Registry evidence retains every held role. The agent may only use mandated roles.
+    roleCodes: roleCodes.filter(role => mandateRoles.includes(role.toUpperCase())),
     representedByTransportAgent: true,
     transportRelationId: clean(relation.id),
   }

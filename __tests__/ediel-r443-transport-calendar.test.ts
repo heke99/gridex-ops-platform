@@ -48,3 +48,22 @@ it('E73 keeps explicit timestamp bounds precise and rejects invalid calendar dat
   expect(evidence.active({...bounds,valid_from:'2027-07-02'},true)).toBe(true)
   expect(() => evidence.active({valid_from:'2027-02-29'},true)).toThrow('tenant_ediel_evidence_validity_invalid')
 })
+
+it.each(['electricity_supplier', 'energy_service_company'])('limits represented roles to the %s mandate without losing registry evidence', async role => {
+  const scope = { company_id: 'company', environment: 'production', valid_from: '2026-01-01T00:00:00Z', valid_to: null }
+  const input = { companyId: 'company', environment: 'production' as const, asOf: '2027-01-01T12:00:00Z', requireExactCounts: true }
+  tables.tenant_ediel_profiles = [{ ...scope, id: 'profile', market: 'electricity', is_enabled: true }]
+  tables.tenant_actor_identifiers = [{ ...scope, id: 'identifier', actor_id: 'actor', identifier_type: 'EdielId', identifier_value: '12345' }]
+  const roles = ['electricity_supplier', 'energy_service_company']
+  tables.tenant_actor_roles = roles.map(role_code => ({ ...scope, id: role_code, actor_id: 'actor', role_code }))
+  tables.tenant_counterparty_relations = [{ ...scope, id: 'relation', counterparty_actor_id: 'agent', relation_type: 'ediel_transport_agent',
+    is_enabled: true, edi_agreement_reference: 'EDI-2026-1', edi_agreement_signed_on: '2026-01-01',
+    mandate_roles: [role], svk_approved_on: '2026-01-02' }]
+  tables.platform_actor_identifiers = [{ is_verified: true, id: 'agent-id', actor_id: 'agent', identifier_type: 'EdielId', identifier_value: '22222', valid_from: null, valid_to: null }]
+  const { identity, evidence } = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
+  expect(evidence.records.roles).toHaveLength(2)
+  expect(identity.roleCodes).toEqual([role])
+  tables.tenant_counterparty_relations = []
+  const direct = await resolveCanonicalTenantEdielIdentityWithEvidence(input)
+  expect(direct.identity.roleCodes.sort()).toEqual([...roles].sort())
+})
