@@ -200,3 +200,21 @@ it.each(['ABC', '', '1e2', '0x10', '1,5', '9007199254740993', '1.000000000000000
     "SEQ++1'QTY+136:" + value + "'UNT+11+1'"
   expect(() => parseMeteringObservations(parseUtilts(raw))).toThrow('utilts_decimal_invalid')
 })
+
+it.each([
+  ['15:806', '136:500.0000', true],
+  ['15:806', '136:500.123', false],
+  ['1:802', '136:500.0', true],
+  ['1:801', '220:10000.0', true],
+  ['60:806', '136:500.0000', false],
+] as const)('checks queued E66 precision before routing %s %s', async (step, qty, held) => {
+  attempt.route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+  attempt.accepted.mockReset().mockResolvedValue(null)
+  const raw_payload = "UNB+UNOC:3+1+2+261214:1200+I'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+M'" +
+    "IDE+24+T1'LIN+++8716867000030:::9'DTM+354:" + step + "'MEA+AAZ++KWH'SEQ++1'QTY+" + qty + "'UNT+9+1'UNZ+1+I'"
+  const message = { id: 'm', company_id: 'a', environment: 'production', receiver_email: 'one@example.invalid',
+    direction: 'outbound', message_standard: 'edifact', message_family: 'UTILTS', message_code: 'E66', raw_payload }
+  await expect(sendEdielMessageViaSmtp(message as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0],
+    { actorUserId: 'staff' })).rejects.toThrow(held ? /E66.*precisi/ : 'synthetic route boundary')
+  expect(attempt.route).toHaveBeenCalledTimes(held ? 0 : 1)
+})

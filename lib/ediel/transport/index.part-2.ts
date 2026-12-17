@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
 import { isDeepStrictEqual } from 'node:util'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -256,6 +257,7 @@ function queuedE66QualityIssue(wire: ReturnType<typeof tokenizeEdifact>): string
       const quality = reviewOutgoingE66Quality(tx, wire.una)
       if (quality.invalid.length) return 'E66 har en ogiltig kvalitetsuppgift.'
       if (quality.settlementReview.length) return 'E66 med status 21 saknar verifierat underlag för dygnsavräkning.'
+      if (e66PrecisionHolds(tx, wire.una).size) return 'E66 kräver kontroll av decimalprecision före sändning.'
     }
   }
   return null
