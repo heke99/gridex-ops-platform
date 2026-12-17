@@ -81,12 +81,14 @@ it('FK-ENV-UNB-S001-0001 sends the UNOC repertoire for PRODAT', () => {
   expect(read(raw, 'UNB', 1)[0]).toBe('UNOC')
   expect(() => assertEdifactUnocSyntax3(raw)).not.toThrow()
   expect(() => assertEdifactUnocSyntax3(raw.replace('UNOC:3', 'UNOB:3'))).toThrow('edifact_unoc_syntax_3_required')
+  expect(matches(raw.replace('UNOC:3', 'UNOB:3'))).toBe(false)
   rejectMutation(raw, 'UNOC:3', ':3', 'unb_syntax_identifier_invalid')
 })
 it('FK-ENV-UNB-S001-0002 requires syntax version 3 even when another version parses', () => {
   const raw = encode()
   expect(read(raw, 'UNB', 1)[1]).toBe('3')
   expect(() => assertEdifactUnocSyntax3(raw.replace('UNOC:3', 'UNOC:2'))).toThrow('edifact_unoc_syntax_3_required')
+  expect(matches(raw.replace('UNOC:3', 'UNOC:2'))).toBe(false)
   rejectMutation(raw, 'UNOC:3', 'UNOC', 'unb_syntax_identifier_invalid')
 })
 

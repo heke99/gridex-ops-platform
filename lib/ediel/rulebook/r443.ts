@@ -1,3 +1,4 @@
+import { assertEdifactUnocSyntax3 } from '@/lib/ediel/core/edifactEncoding'
 import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
 import { registeredAssociation } from '@/lib/ediel/rulebook/registeredAssociation'
 import { z } from 'zod'
@@ -213,6 +214,11 @@ export function compareEnvelope(raw: string, t: Transaction, evidence: readonly 
   const { fields } = preflight(t, evidence, now)
   if (!fields) return false
   if (Buffer.byteLength(raw, 'utf8') > 256 * 1024 || !validateEdifactEnvelope(raw).ok) return false
+  try {
+    assertEdifactUnocSyntax3(raw)
+  } catch {
+    return false
+  }
   const ast = tokenizeEdifact(raw)
   const { segments, una } = ast
   const count = segments.length
