@@ -6,7 +6,7 @@ import {assertTgtReportingDraft} from './tgtReportingPermissionDraft'
 import { serializeTgtUnb } from './tgtEnvelope'
 import {resolveTgtDateEventBuildContext} from './tgtDateEventContext'
 import {assertTgtDateEventDraft} from './tgtDateEventSource'
-import { eligibleTgtMessage, eligibleTgtRun, matchesTgtVariant } from './tgtRegistry.part-4'
+import { eligibleTgtMessage, eligibleTgtRun, getEdielTgtTestCaseByCode, matchesTgtVariant } from './tgtRegistry.part-4'
 import { getEdielTgtTestDataForCase } from '@/lib/ediel/testing/tgtTestData'
 // lib/ediel/tgtAutopilot.ts
 
@@ -186,6 +186,20 @@ function buildMockBody(
       isNegative
         ? "FTX+AAO+++SIMULERAT FEL FRAN EDIELPORTALEN"
         : "FTX+AAO+++OK",
+    ];
+  }
+
+  if (step.family === "PRODAT" && step.code === "Z14") {
+    const variant = step.z14Variants?.[0];
+    if (!variant) throw new Error("Z14-provet saknar variant.");
+    const reason = { Z14V: "S17", Z14VH: "S18", Z14N: "Z96" }[variant];
+    return [
+      `BGM+Z14+TGT-PORTAL-Z14-${refs.transactionRef}+9`,
+      `DTM+137:${refs.longDate}:102`,
+      "LIN+1",
+      "CCI++Z13", `CAV+${reason}`,
+      "CCI++Z23", variant === "Z14N" ? "CAV+A76" : "CAV+A74",
+      `RFF+LI:${refs.transactionRef}`,
     ];
   }
 
@@ -600,15 +614,25 @@ export async function createMockPortalMessageForNextStep(params: {
     };
   }
 
-  // The generic mock has no LIN/F223 and cannot prove a Z14 variant.
+  // Resolve the synthetic variant from the registered run, never a title
+  // or an arbitrary message. This is still mock-only test data.
+  let mockStep = step;
   if (step.family === "PRODAT" && step.code === "Z14") {
-    return {
-      testRunId: params.testRunId,
-      action: "blocked",
-      messageId: null,
-      stepNo: step.stepNo,
-      description: "Importera ett Z14-prov med transaktionsorsak för varje objekt.",
-    };
+    const run = evaluation.testRun;
+    const registered = getEdielTgtTestCaseByCode(run.test_suite, run.role_code, run.test_case_code);
+    const variants = registered?.expectedSteps.find(candidate =>
+      candidate.family === "PRODAT" && candidate.code === "Z14" && candidate.actor === "portal"
+    )?.z14Variants;
+    if (!variants?.length || registered?.testCaseCode !== evaluation.definition.testCaseCode) {
+      return {
+        testRunId: params.testRunId,
+        action: "blocked",
+        messageId: null,
+        stepNo: step.stepNo,
+        description: "Z14-varianten kan inte bestämmas för provet.",
+      };
+    }
+    mockStep = { ...step, z14Variants: variants };
   }
 
   const runtimeSuite = runtimeSuiteForRun(evaluation.testRun);
@@ -623,7 +647,7 @@ export async function createMockPortalMessageForNextStep(params: {
       actorUserId: params.actorUserId,
       testRun: evaluation.testRun,
       evaluation,
-      step,
+      step: mockStep,
       systemTestContext,
     }),
   );

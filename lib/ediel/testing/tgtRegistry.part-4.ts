@@ -102,7 +102,14 @@ export function pickBestStepCandidate(
 // Only the original BGM and each LIN's F223 identify the variant. A negative
 // APERAK case can intentionally contain other invalid business fields.
 export function originalZ14Variant(message: EdielMessageRow) {
-  const { segments, una } = tokenizeEdifact(message.raw_payload ?? "");
+  let wire;
+  try {
+    wire = tokenizeEdifact(message.raw_payload ?? "");
+  } catch (error) {
+    if (error instanceof Error && error.message === "edifact_dangling_release_character") return null;
+    throw error;
+  }
+  const { segments, una } = wire;
   // The field reader selects one UNH. A batch must first be split into
   // attributable messages, never silently evaluated as its first member.
   if (segments.filter(segment => segment.tag === "UNH").length !== 1) return null;
