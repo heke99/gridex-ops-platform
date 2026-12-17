@@ -9,7 +9,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { MeteringValueRow } from '@/lib/cis/types'
 
 type BoundSinkInput = { actorUserId: string; message: EdielMessageRow; boundOutcomes?: readonly UtiltsTransactionPersistenceResult[] }
-function contracts(input: BoundSinkInput) {
+function contracts(input: BoundSinkInput, sink: 'metering' | 'billing') {
   const results = input.boundOutcomes ?? []
   if (new Set(results.map(row => row.transactionId)).size !== results.length) consumptionConflict('sink_duplicate_outcome')
   const raw = input.message.raw_payload
@@ -19,7 +19,7 @@ function contracts(input: BoundSinkInput) {
     const contract = storedUtiltsConsumption(row, input.message.id)
     if (row.persistenceStatus !== 'persisted' || row.disposition !== 'accepted' || row.responseType !== 'positive_aperak') {
       // A caller cannot drop a validated contributor by editing the returned row.
-      if (contract) consumptionConflict('outcome')
+      if (contract?.messageCode === 'E66') consumptionConflict('outcome')
       return []
     }
     if (!contract) consumptionConflict('sink_unbound_outcome')
@@ -31,7 +31,8 @@ function contracts(input: BoundSinkInput) {
     if (storedUtiltsConsumptionVersionState(row, input.message.id) === 'late_older_history') return []
     return [contract]
   })
-  // Compare all current contexts before either sink can write. In particular,
+  if (sink === 'metering' && input.message.message_code !== 'E66') return accepted
+  // Compare current E66 contexts before either sink can write. In particular,
   // a temporary value must never conceal a conflicting customer or request.
   const context = accepted.find(contract => contract.billing.capability === 'write')?.billing
   if (context && accepted.some(contract => !consumptionEqual(contract.billing, context))) consumptionConflict('billing_context_mismatch')
@@ -43,7 +44,7 @@ export async function ingestBoundUtiltsMetering(input: BoundSinkInput, result: '
   const rows: Array<Pick<MeteringValueRow, 'id'>> = []
   // The caller can reuse its message object while an earlier write is pending.
   const source = { actorUserId: input.actorUserId, message: { ...input.message }, boundOutcomes: input.boundOutcomes }
-  for (const contract of contracts(source)) {
+  for (const contract of contracts(source, 'metering')) {
     const a = contract.metering
     if (a.capability !== 'write') continue
     for (const o of contract.observations) {
@@ -68,7 +69,7 @@ export async function ingestBoundUtiltsMetering(input: BoundSinkInput, result: '
   return rows
 }
 export async function createBoundUtiltsBilling(input: BoundSinkInput & { existingBillingUnderlayId: string | null }) {
-  const accepted = contracts(input)
+  const accepted = contracts(input, 'billing')
   const contributors = accepted.filter(contract => contract.billing.capability === 'write')
   // The mutable response ID is diagnostic only. The database resolves and
   // verifies the source-owned underlay on every pass, including completed replay.

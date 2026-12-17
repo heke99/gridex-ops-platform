@@ -184,9 +184,10 @@ it('retains the validated source and actor across asynchronous sibling writes', 
   }))
 })
 
-function energyOutcomes(qualities: (string | null)[], options: { differentCustomer?: boolean; legacy?: boolean; history?: number } = {}) {
+function energyOutcomes(qualities: (string | null)[], options: { differentCustomer?: boolean; legacy?: boolean; history?: number; code?: 'E66' | 'E30' } = {}) {
   const contracts = qualities.map((quality, i) => {
     const contract = boundFixtureContract('T' + (i + 1), i + 1)
+    contract.messageCode = contract.profileKey = options.code ?? 'E66'
     if (i === 1 && options.differentCustomer) contract.billing.customerId = 'customer-b'
     const observation = contract.observations[0]
     observation.quality = quality
@@ -197,7 +198,7 @@ function energyOutcomes(qualities: (string | null)[], options: { differentCustom
       observations: [{ ...observation, quantity: String(observation.quantity) }] }
   })
   const input: UtiltsBoundPersistenceInput = {
-    companyId: 'tenant-a', environment: 'test', sourceMessageId: message.id, rawPayload: message.raw_payload!, messageCode: 'E66', contracts,
+    companyId: 'tenant-a', environment: 'test', sourceMessageId: message.id, rawPayload: message.raw_payload!, messageCode: options.code ?? 'E66', contracts,
     transactions: contracts.map(({ transactionId }) => ({
       transactionId, disposition: 'accepted', responseType: 'positive_aperak', issueCodes: [], seriesKind: 'actual',
       meteringPointId: 'point-a', externalMeteringPointId: 'external-a', gridAreaId: null,
@@ -247,5 +248,15 @@ it('a changed response disposition cannot hide a temporary sibling from the sour
   boundOutcomes[1].disposition = 'internal_review'
   await expect(consume(payload(), boundOutcomes)).rejects.toThrow('outcome')
   expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('keeps E30 metering independent of the later billing context check', async () => {
+  const { ingestBoundUtiltsMetering, createBoundUtiltsBilling } = await import('@/lib/ediel/utilts/consumptionSinks')
+  const boundOutcomes = energyOutcomes([null, null], { differentCustomer: true, code: 'E30' })
+  const input = { actorUserId: 'actor', message: { ...message, message_code: 'E30' }, boundOutcomes }
+  await ingestBoundUtiltsMetering(input)
+  expect(io.meter).toHaveBeenCalledTimes(2)
+  await expect(createBoundUtiltsBilling({ ...input, existingBillingUnderlayId: null })).rejects.toThrow('billing_context_mismatch')
   expect(io.bill).not.toHaveBeenCalled()
 })
