@@ -41,6 +41,9 @@ it.each(['V', 'VH'] as const)('Z13%s requires frequency and a product on every o
   f.basis.frequency = ' '
   await expect(buildServicePermissionDraft(f)).rejects.toThrow('ediel_permission_source_frequency_required')
   f.basis.frequency = 'D'
+  f.basis.objects[0].product = ' '
+  await expect(buildServicePermissionDraft(f)).rejects.toThrow('ediel_permission_source_product_required')
+  f.basis.objects[0].product = fixture('Z13', mode).basis.objects[0].product
   f.basis.objects.push({ ...f.basis.objects[0], product: '' })
   await expect(buildServicePermissionDraft(f)).rejects.toThrow('ediel_permission_source_product_required')
 })
