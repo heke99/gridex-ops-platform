@@ -1,4 +1,5 @@
 // masterplan: AT-Z05L-SUPPLIER, AT-Z05LK-SUPPLIER
+import {stockholmDateForInstant} from '@/lib/time/stockholm'
 import {type SupabaseClient} from '@supabase/supabase-js'
 import {createHash} from 'node:crypto'
 import {afterEach,expect,it,vi} from 'vitest'
@@ -125,7 +126,7 @@ function expectedContractFollowup(input:{before:DurableGraph;after:DurableGraph;
  expect(event.metadata).toEqual({ends_at:endDate,termination_notice_date:happenedAt,
   termination_reason:'supply_end',reason_code:'supply_end',source_message_id:f.sourceId,idempotency_key:eventKey})
  const expectedContract={...contract,status:'terminated',ended_at:`${endDate}T00:00:00+00:00`,
-  termination_notice_date:happenedAt.slice(0,10),termination_reason:'supply_end',status_reason_code:'supply_end',
+  termination_notice_date:stockholmDateForInstant(happenedAt),termination_reason:'supply_end',status_reason_code:'supply_end',
   metadata:{...(contract.metadata as Record<string,unknown>),status_reason_code:'supply_end'},updated_at:happenedAt,updated_by:null}
  expect(after.contracts.find(row=>row.id===contractId)).toEqual(expectedContract)
  const domainEvents=newRows(before.contractDomainEvents,after.contractDomainEvents)
