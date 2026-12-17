@@ -3,12 +3,13 @@
 // sedan aktivera ombudet via steg 3:s flöde utan SQL. Kör de riktiga
 // SQL-funktionerna i PGlite med syntetiska data; bara Supabase-transporten är ersatt.
 import { readFileSync } from 'node:fs'
+import { createClient } from '@supabase/supabase-js'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const port = vi.hoisted(() => ({ db: null as unknown }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: () => { throw Error('from not expected') } } }))
+const port = vi.hoisted(() => ({ db: null as unknown, read: vi.fn() }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: (table: string) => port.read(table) } }))
 
 import { DEFAULT_SUPPLIER_CAPABILITIES, onboardEdielSupplier, onboardingChecklist, onboardingNextStep, type SupplierOnboardingInput } from '@/lib/ediel/tenant/supplierOnboarding'
 import { setTransportAgentStatus } from '@/lib/ediel/tenant/transportAgentAgreement'
@@ -173,19 +174,116 @@ describe('steg 12: atomisk onboarding av elhandlare bakom ombud', () => {
 })
 
 describe('checklistan', () => {
+  const agt = ['PRODAT', 'UTILTS'].map(message_family => ({
+    company_id: X, invalidated_at: null, blocking_issues: [], message_family, actor_role: 'supplier', readiness_status: 'approved', needs_retest: false,
+    current_approval_version: 'test-version', test_resource_confirmed: true, ediel_portal_login_confirmed: true,
+    application_system_selected: true, edi_system_selected: true,
+  }))
   const base = {
-    profile: { is_enabled: false }, identifiers: [{ identifier_type: 'EdielId', identifier_value: '11001' }], roles: ['electricity_supplier'],
-    relation: { is_enabled: false, edi_agreement_reference: 'EDI', mandate_roles: ['electricity_supplier'], svk_approved_on: '2026-12-05', svk_approval_reference: 'Svk' },
-    brp: { brp_ediel_id: '30001' }, agentVerifiedRoutes: 2, agentTrusted: true, agt: [{ readiness_status: 'approved', needs_retest: false }], trialRunCompanies: 2,
+    companyId: X, profile: { is_enabled: false }, identifiers: [{ identifier_type: 'EdielId', identifier_value: '11001' }], roles: ['electricity_supplier'],
+    relation: { is_enabled: false, edi_agreement_reference: 'EDI', edi_agreement_signed_on: '2026-12-01', mandate_roles: ['electricity_supplier'], svk_approved_on: '2026-12-05', svk_approval_reference: 'Svk' },
+    brp: { brp_ediel_id: '30001' }, agentVerifiedRoutes: 2, agentTrusted: true, agt, trialRunCompanies: 2,
   }
   it('visar go-live som enda kvarvarande när allt annat är klart', () => {
     expect(onboardingNextStep(onboardingChecklist(base))?.key).toBe('go_live')
   })
   it('AGT med omtest och provkörning med ett bolag är inte klara', () => {
-    const items = onboardingChecklist({ ...base, agt: [{ readiness_status: 'approved', needs_retest: true }], trialRunCompanies: 1 })
+    const items = onboardingChecklist({ ...base, agt: agt.map(row => ({ ...row, needs_retest: true })), trialRunCompanies: 1 })
     expect(items.filter((i) => !i.done).map((i) => i.key)).toEqual(['agt', 'trial_run', 'go_live'])
+  })
+  it.each([
+    [{ edi_agreement_signed_on: null }, 'relation'], [{ edi_agreement_reference: ' ' }, 'relation'],
+    [{ mandate_roles: ['energy_service_company'] }, 'relation'], [{ svk_approval_reference: ' ' }, 'svk'],
+  ] as const)('B03 agreement and receipt are independent, with no go-live on missing evidence %#', (patch, key) => {
+    const relation = { ...base.relation, is_enabled: true, ...patch }
+    const items = onboardingChecklist({ ...base, profile: { is_enabled: true }, relation })
+    expect(items.filter(i => !i.done).map(i => i.key)).toEqual([key, 'go_live'])
+  })
+  it.each([
+    { company_id: Y }, { invalidated_at: '2026-12-01T10:00:00Z' }, { blocking_issues: ['blocked'] },
+    { readiness_status: 'portal_ready' }, { actor_role: 'esco' }, { actor_role: 'energy_service_company' }, { current_approval_version: ' ' }, { needs_retest: true },
+    { edi_system_selected: false }, { test_resource_confirmed: false }, { ediel_portal_login_confirmed: false },
+    { application_system_selected: false }, { message_family: 'PRODAT' },
+  ])('B06 incomplete or foreign evidence cannot complete the supplier checklist %#', patch => {
+    const items = onboardingChecklist({ ...base, profile: { is_enabled: true }, relation: { ...base.relation, is_enabled: true },
+      agt: [agt[0], { ...agt[1], ...patch }] })
+    expect(items.filter(i => !i.done).map(i => i.key)).toEqual(['agt', 'go_live'])
+  })
+  it('B06 requires both distinct supplier families for the selected company', () => {
+    for (const rows of [[agt[0]], [agt[1]], [...agt, agt[1]], agt.map(row => ({...row,company_id:Y}))]) {
+      const items = onboardingChecklist({ ...base, agt: rows })
+      expect(items.find(item => item.key === 'agt')?.done).toBe(false)
+    }
+  })
+  it('B06 unrelated DGI retest does not close a complete supplier checklist', () => {
+    const items = onboardingChecklist({ ...base, profile: { is_enabled: true }, relation: { ...base.relation, is_enabled: true },
+      agt: [...agt, { ...agt[0], actor_role: 'energy_service_company', needs_retest: true }] })
+    expect(onboardingNextStep(items)).toBeNull()
   })
   it('utan onboarding är identiteten första steget', () => {
     expect(onboardingNextStep(onboardingChecklist({ ...base, profile: null, identifiers: [] }))?.key).toBe('identity')
   })
+})
+
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: vi.fn() }))
+vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
+vi.mock('@/app/admin/ediel/ny-elhandlare/actions', () => ({ onboardSupplierAction: vi.fn() }))
+
+it.each(['test', 'production'])('binds the actual onboarding reads to one instant, tenant and %s', async environment => {
+  const calls: URL[] = []
+  const client = createClient('https://onboarding.invalid', 'test-only', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: async url => {
+      const request = new URL(String(url))
+      calls.push(request)
+      if (request.pathname.endsWith('/platform_actor_certificates'))
+        return Response.json([{ status: environment === 'production' ? 'valid' : 'expires_soon' }])
+      if (request.pathname.endsWith('/ediel_brp_settings'))
+        return Response.json(request.searchParams.get('is_default') === 'eq.true'
+          ? [{ brp_ediel_id: '30001' }] : [{ brp_ediel_id: '30002' }, { brp_ediel_id: '30001' }])
+      const relation = request.pathname.endsWith('/tenant_counterparty_relations') && request.searchParams.has('company_id')
+      const future = request.pathname.endsWith('/tenant_ediel_profiles') && request.searchParams.get('valid_from')?.startsWith('gt.')
+      return Response.json(relation ? [{ counterparty_actor_id: agent }] : future ? [{ id: 'scheduled' }] : [])
+    } },
+  })
+  port.read.mockImplementation((table: string) => client.from(table))
+  const now = new Date('2027-06-30T22:30:00Z')
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(now)
+  try {
+    const { default: Page } = await import('@/app/admin/ediel/ny-elhandlare/page')
+    const page = await Page({ searchParams: Promise.resolve({ company: X, environment }) })
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const html = renderToStaticMarkup(page)
+    expect(html).toContain('En framtida profil är redan registrerad')
+    expect(html).toContain('Ej klar: Delat förtroende')
+    expect(html).toContain('Certifikat finns i registret')
+    expect(html).toContain('30001')
+    expect(html).not.toContain('30002')
+    expect(html).not.toContain('Bolagets uppgifter kunde inte läsas entydigt')
+  } finally {
+    vi.useRealTimers()
+    port.read.mockReset()
+  }
+  const queries = (table: string) => calls.filter(url => url.pathname.endsWith('/' + table)).map(url => url.searchParams)
+  for (const table of ['tenant_ediel_profiles', 'tenant_actor_roles', 'tenant_actor_identifiers', 'tenant_counterparty_relations']) {
+    const current = queries(table).find(q => q.get('company_id') === 'eq.' + X && q.get('valid_from')?.startsWith('lte.'))
+    expect(current?.get('environment'), table).toBe('eq.' + environment)
+    expect(current?.get('valid_from')).toBe('lte.' + now.toISOString())
+    expect(current?.get('or')).toBe('(valid_to.is.null,valid_to.gt.' + now.toISOString() + ')')
+  }
+  const peer = queries('tenant_counterparty_relations').find(q => q.has('counterparty_actor_id'))
+  expect(peer?.get('valid_from')).toBe('lte.' + now.toISOString())
+  expect(peer?.get('environment')).toBe('eq.' + environment)
+  const [certificate] = queries('platform_actor_certificates')
+  expect(certificate.get('environment')).toBe('eq.' + environment)
+  expect(certificate.get('purpose')).toBe('eq.encryption')
+  expect(certificate.get('valid_from')).toBe('lte.' + now.toISOString())
+  expect(certificate.get('valid_to')).toBe('gt.' + now.toISOString())
+  const [route] = queries('platform_actor_routes')
+  expect(route.get('status')).toBe('eq.active')
+  for (const table of ['platform_actor_routes', 'platform_actor_identifiers', 'ediel_brp_settings']) {
+    const [query] = queries(table)
+    expect(query.getAll('or')).toEqual(['(valid_from.is.null,valid_from.lte.2027-07-01)', '(valid_to.is.null,valid_to.gte.2027-07-01)'])
+  }
 })
