@@ -11,7 +11,7 @@ function message(referenceDate: string, point = '735123456789012345'): BuildProd
     sender: { edielId: '12345' }, receiver: { edielId: '54321' },
     legalSenderId: '22222', legalReceiverId: '44444',
     meteringPoint: { id: point, gridArea: 'TES' }, brp: { edielId: '77777' },
-    references: { documentReference: 'DOC', LI: 'LINREF', XA: '5560000000' },
+    references: { documentReference: 'DOC', LI: 'LINREF', ANJ: 'AUTH', XA: '5560000000' },
     dates: { messageDate: referenceDate.replaceAll('-', '') + '0845', contractStartDate: '202705010000' },
     codedAttributes: { Z13: 'Z22', Z04: 'Z03' },
     customer: { id: 'USER', idAgency: '89', name: 'Alfa', country: 'SE' },
