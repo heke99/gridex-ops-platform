@@ -27,7 +27,10 @@ vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({
   EDIEL_TRANSPORT_AGENT_RELATION_TYPE: 'ediel_transport_agent',
 }))
 vi.mock('@/lib/ediel/sources/dataRequestStructure', () => ({ requireDataRequestStructure: ports.structure }))
-vi.mock('@/lib/ediel/security/outboundRecipientCertificate', () => ({ resolveOutboundRecipientCertificate: ports.certificate }))
+vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ediel/security/outboundRecipientCertificate')>(),
+  resolveOutboundRecipientCertificate: ports.certificate,
+}))
 const binding = {periodStart:'2026-11-01T00:00:00Z',periodEnd:'2026-11-02T00:00:00Z'}
 const source = {objectId:'735999260731000007'}
 const scope = {now:new Date('2026-11-10T00:00:00Z')}
