@@ -408,6 +408,10 @@ it.each([['DDQ','Z03'],['DGI','Z13']])('uses the registered AGT PRODAT route for
   io.certificates=[{id:'cert',company_id:company,scope:'tenant',environment:'production',owner_ediel_id:'91100',
     owner_subaddress:'PRODAT',status:'active',usage:'outbound_recipient',purpose:'encryption',message_family:'PRODAT',fingerprint_sha256:'b'.repeat(64)}]
   expect(await evaluateEdielRouteContract(message)).toMatchObject({ok:true,certificateId:'cert'})
+  for(const alias of ['receiver_subaddress','receiver_sub_address']){
+    io.views=[{...runtime,receiver_message_subaddress:'PRODAT',[alias]:'OTHER'}]
+    expect(await evaluateEdielRouteContract(message)).toMatchObject({ok:false,fingerprint:null})
+  }
   for(const change of [{tls_required:false},{target_email:'other@example.invalid'},{transport_security_mode:'unencrypted'}]){
     io.views=[{...runtime,...change}]
     expect(await evaluateEdielRouteContract({...message,receiver_email:change.target_email??email})).toMatchObject({ok:false,fingerprint:null})

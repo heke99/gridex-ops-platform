@@ -182,7 +182,7 @@ it.each([
 ] as const)('checks the receiver certificate owner %s and scope %s', async (owner, scope, allowed) => {
   db.profiles = [{ ...profile, company_id: tenant, receiver_certificate_id: 'cert', certificate_required: true }]
   db.certificates = [{ id: 'cert', company_id: owner, scope, environment: 'production',
-    status: 'active', owner_ediel_id: 'PEER', fingerprint_sha256: 'synthetic' }]
+    status: 'active', usage: 'outbound_recipient', purpose: 'encryption', owner_ediel_id: 'PEER', fingerprint_sha256: 'synthetic' }]
   const result = await evaluateEdielRouteContract({ ...message, company_id: tenant })
   expect(result).toMatchObject(allowed
     ? { ok: true, certificateFingerprint: 'synthetic' }

@@ -87,6 +87,10 @@ function recipientCertificateEnvironment(message: EdielMessageRow, runtime: Edie
       !message.route_profile_id || runtime.route_profile_id !== message.route_profile_id ||
       runtime.encryption_mode !== 'smime' || runtime.tls_required !== true ||
       !['required_encrypted','encrypted'].includes(runtime.transport_security_mode ?? '')) return null
+  // Never select a portal certificate when legacy and message-level addresses disagree.
+  const addresses = [runtime.receiver_message_subaddress, runtime.receiver_subaddress, runtime.receiver_sub_address]
+    .map(clean).filter((value): value is string => value !== null)
+  if (new Set(addresses).size !== 1) return null
   const registered = EDIEL_SYSTEM_TEST_PACKAGES.find(pkg =>
     pkg.testSuiteType === 'AGT' && pkg.messageFamily === 'PRODAT' &&
     pkg.targetSystem === runtime.target_system && pkg.encryptionMode === runtime.encryption_mode &&
