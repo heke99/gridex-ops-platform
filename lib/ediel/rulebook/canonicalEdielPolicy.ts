@@ -234,9 +234,12 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
   const directionGuides = retainedAckGuide ? [retainedAckGuide] : input.direction === 'inbound'
     ? acceptance.acceptedInbound
     : acceptance.acceptedOutbound
+  const receivedProdatGuide = family === 'PRODAT' && input.direction === 'inbound' && input.associationAssignedCode
+    ? directionGuides.find(guide => guide.associationAssignedCode === normalize(input.associationAssignedCode))
+    : undefined
   const selectedGuide = retainedAckGuide ?? (input.selectedGuideRevision
     ? directionGuides.find(guide => guide.guideRevision === input.selectedGuideRevision)
-    : acceptance.current)
+    : receivedProdatGuide ?? acceptance.current)
   if (!selectedGuide) throw new Error(`canonical_ediel_guide_candidate_not_accepted:${family}:${referenceDate}:${input.selectedGuideRevision}`)
   // Older guides are admitted only by the bounded acceptance window above.
   // Their complete semantics use their own revision; the decision still carries
@@ -244,7 +247,7 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
   const guideReferenceDate = selectedGuide === acceptance.current ? referenceDate : selectedGuide.effectiveTo ?? selectedGuide.effectiveFrom
   const associationAssignedCode = assertAssociationAccepted({
     provided: input.associationAssignedCode,
-    guides: directionGuides,
+    guides: family === 'PRODAT' ? [selectedGuide] : directionGuides,
     family,
   })
   const ackRule = resolveCanonicalAckMatrixRule({ family, code })
@@ -327,7 +330,12 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
       previousGuideGraceActive: acceptance.previousGuideGraceActive,
       associationAssignedCode,
       applicationReference: providedApplicationReference || expectedApplicationReference,
-      fieldRules: canonicalProdat26AFieldRules(code),
+      fieldRules: canonicalProdat26AFieldRules(code, {
+        at: guideReferenceDate,
+        variant: selectedGuide.guideRevision === '27-A'
+          ? subtype.subtype === 'H' && code !== 'Z08' ? code + '-Z25' : code + subtype.subtype
+          : undefined,
+      }),
       prodatDependentConditions,
       prodatDependentFacts: structuredClone(input.prodatDependentFacts ?? {}),
       ackRule,
@@ -340,7 +348,7 @@ function composeCanonicalEdielPolicy(input: ResolveCanonicalEdielPolicyInput, re
       sourceTrace: [
         { authority: 'guide', document: selectedGuide.documentName, section: 'effective-dated guide registry' },
         { authority: 'business_semantics', document: semantics.source.document, section: semantics.source.pageOrSection },
-        { authority: 'field_matrix', document: selectedGuide.documentName, section: 'PRODAT 26.A field matrix' },
+        { authority: 'field_matrix', document: selectedGuide.documentName, section: 'PRODAT ' + selectedGuide.guideRevision.replace('-', '.') + ' field matrix' },
         { authority: 'dependent_condition', document: selectedGuide.documentName, section: 'PRODAT 26.A D-cell condition registry' },
         { authority: 'application_reference', document: selectedGuide.documentName, section: 'PRODAT Application Reference' },
         { authority: 'acknowledgement', document: selectedGuide.documentName, section: 'PRODAT/APERAK acknowledgement rules' },

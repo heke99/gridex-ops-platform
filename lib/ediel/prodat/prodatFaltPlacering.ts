@@ -118,11 +118,13 @@ const PLACERINGAR: readonly Placering[] = [
   {fieldNumber:'262',fieldKey:'balance_responsible',segmentPath:'NAD+Z02/C082/3039',partyQualifier:'Z02',partyElement:2,partyComponents:1,partyMaxLength:35},
 ] as const
 
-function kravUrRegistret(fieldNumber: string, at?: string): readonly Prodat26ARequirement[] {
-  return Object.freeze(PRODAT_26A_MESSAGE_CODES.map((code) => {
-    const krav = faltkrav('PRODAT', code, fieldNumber, at ? { at } : {})
-    return krav === 'X' ? '-' : krav
-  }))
+function fieldUsage(code: Prodat26AMessageCode, fieldNumber: string, at?: string, variant?: string): Prodat26ARequirement {
+  const usage = faltkrav('PRODAT', code, fieldNumber, { at, variant })
+  return usage === 'X' ? '-' : usage
+}
+
+function kravUrRegistret(fieldNumber: string): readonly Prodat26ARequirement[] {
+  return Object.freeze(PRODAT_26A_MESSAGE_CODES.map(code => fieldUsage(code, fieldNumber)))
 }
 
 /**
@@ -148,9 +150,9 @@ const REQUIREMENT_MAP: Record<Prodat26ARequirement, RulebookFieldRule['requireme
 /**
  * Fältreglerna för meddelandet. `at` är meddelandets datum (ISO): fältkraven läses då ur
  * registrets period för det datumet (26.A t.o.m. 2027-03-31, 27.A därefter). Utan `at`
- * gäller FALTKRAV_REFERENSDATUM som tidigare.
+ * gäller FALTKRAV_REFERENSDATUM som tidigare. Ange variant endast för 27.A.
  */
-export function canonicalProdat26AFieldRules(code: string | null | undefined, options: { at?: string | null } = {}): RulebookFieldRule[] {
+export function canonicalProdat26AFieldRules(code: string | null | undefined, options: { at?: string | null; variant?: string } = {}): RulebookFieldRule[] {
   const normalized = String(code ?? '').trim().toUpperCase() as Prodat26AMessageCode
   const index = PRODAT_26A_MESSAGE_CODES.indexOf(normalized)
   if (index < 0) return []
@@ -162,7 +164,9 @@ export function canonicalProdat26AFieldRules(code: string | null | undefined, op
     fieldKey: row.fieldKey,
     label: row.fieldKey,
     segmentPath: row.segmentPath,
-    requirement: REQUIREMENT_MAP[(at ? kravUrRegistret(row.fieldNumber, at) : row.requirements)[index]],
+    requirement: REQUIREMENT_MAP[at || options.variant !== undefined
+      ? fieldUsage(normalized, row.fieldNumber, at, options.variant)
+      : row.requirements[index]],
     ...(row.allowedValues ? { allowedValues: [...row.allowedValues] } : {}),
     source: 'static',
   }))
