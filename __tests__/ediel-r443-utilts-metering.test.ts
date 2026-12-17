@@ -74,7 +74,7 @@ function peakWire(detail: string, custom: boolean) {
   const raw = recountEdifactUnt(template.replace(/QTY\+136:500'[\s\S]*?UNT\+/, detail + "CCI+++E07::260'CAV+E12::260'UNT+")
     .replace('8716867000030', '8716867000016').replace('++KWH', '++KWT')).replace(/[\r\n]/g, '')
   if (!custom) return raw
-  return 'UNA*;.! ~' + raw.slice(9).replaceAll('?', '!').replaceAll(':', '*').replaceAll('+', ';').replaceAll("'", '~')
+  return 'UNA*;.! ~' + raw.slice(9).replaceAll('?', '!').replaceAll(':', '*').replaceAll('+', ';').replace('!;0200', '+0200').replaceAll("'", '~')
 }
 
 it.each([
@@ -180,5 +180,22 @@ it('checks F530b against the original offset and the current minute', () => {
     expect(errors(recountEdifactUnt(valid.replace("DTM+735:?+0200:406'", '')))).toHaveLength(1)
   } finally {
     vi.useRealTimers()
+  }
+})
+
+it('rejects an orphan peak instant but preserves a preceding reading time', async () => {
+  const { sendEdielMessageViaSmtp } = await import('@/lib/ediel/transport/index.part-2')
+  for (const orphan of [true, false]) {
+    const rawPayload = peakWire((orphan ? '' : "QTY+220:100'") + timed + "QTY+42:12'" + calculated, false)
+    const result = preflightEdielPayload({ rawPayload, mode: 'send', messageStandard: 'edifact' })
+    expect(result.issues.filter(i => i.code === peakTimeIssue)).toHaveLength(orphan ? 1 : 0)
+    const message = energyHandoffMessage('2026-10-21', 'tenant-a', 'production', 'outbound')
+    message.receiver_email = 'route@example.invalid'
+    message.raw_payload = rawPayload
+    route.mockReset().mockRejectedValue(new Error('synthetic route boundary'))
+    await expect(sendEdielMessageViaSmtp(message, { actorUserId: 'staff' })).rejects.toThrow(
+      orphan ? /E66.*tidpunkt/ : 'synthetic route boundary',
+    )
+    expect(route).toHaveBeenCalledTimes(orphan ? 0 : 1)
   }
 })
