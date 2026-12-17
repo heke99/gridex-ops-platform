@@ -1,3 +1,5 @@
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
+import { faltkrav } from '@/lib/ediel/rulebook/faltkrav'
 import {validateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
 import {projectDeathStatus} from './prodatDeathStatus'
 import {validateProdatDeathStatus} from '@/lib/ediel/rulebook/prodatDeathStatusPolicy'
@@ -28,7 +30,7 @@ import { renderProdatDocumentHeader } from '@/lib/ediel/prodat/prodatDocumentFie
 import { serializeEdifact, escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { canonicalAckRequirementsForFamilyCode } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { generateEdielInterchangeReference, generateEdielTransactionReference } from '@/lib/ediel/core/referenceGenerator'
-import { resolveApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
+import { validateRouteDeclaredApplicationReference } from '@/lib/ediel/core/applicationReferenceResolver'
 import { validateProdat } from '@/lib/ediel/prodat/validateProdat'
 import { isSupportedProdatBusinessCode, type SupportedProdatBusinessCode } from '@/lib/ediel/prodat/prodatFieldRules'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
@@ -88,8 +90,36 @@ export type BuiltProdatMessage = {
   validation: ReturnType<typeof validateProdat>
 }
 
-function referenceSegments(references: BuildProdatMessageInput['references']): string[] {
+// P26/P27 C506/1154. XA identifies the sender in SG4/SG6, VC the contract in SG16.
+// Check decoded data before escaping and before trimming could hide a control character.
+function scopedReferences(
+  input: BuildProdatMessageInput,
+  references: BuildProdatMessageInput['references'],
+  scope: 'sender' | 'line',
+  referenceDate: string,
+): string[] {
   return Object.entries(references ?? {}).flatMap(([qualifier, value]) => {
+    const key = qualifier.trim().toUpperCase()
+    if (key === 'XA' || key === 'VC') {
+      const field = key === 'XA' ? '315' : '308'
+      const expectedScope = key === 'XA' ? 'sender' : 'line'
+      // The single-object shorthand shares a references map between the two levels.
+      if (scope !== expectedScope && !input.objects) return []
+      if (qualifier !== key || scope !== expectedScope) {
+        throw new Error(`PRODAT RFF+${key} F${field} har fel nivå eller kvalificerare.`)
+      }
+      if (value == null) return []
+      if (typeof value !== 'string' || /[\u0000-\u001f\u007f-\u009f]/.test(value)) {
+        throw new Error('PRODAT RFF har ogiltig längd eller otillåtna styrtecken.')
+      }
+      if (!value.trim()) return []
+      const rule = faltkrav('PRODAT', input.businessCode, field, { at: referenceDate })
+      if (value !== value.trim() || Array.from(value).length > 35 || (rule !== 'O' && rule !== 'R')) {
+        throw new Error(`PRODAT RFF+${key} F${field} är ogiltig för denna profil.`)
+      }
+      return [`RFF+${key}:${escapeEdifactValue(value)}`]
+    }
+    if (scope === 'sender') return []
     const clean = String(value ?? '').trim()
     return clean && !['messageReference','documentReference','transactionReference'].includes(qualifier) ? [`RFF+${escapeEdifactValue(qualifier)}:${escapeEdifactValue(clean)}`] : []
   })
@@ -134,24 +164,27 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     input.references?.transactionReference ??
     generateEdielTransactionReference(businessCode)
   const interchangeReference = generateEdielInterchangeReference('UNB')
-  const applicationReference =
-    input.applicationReference ??
-    resolveApplicationReference({
-      companyRole: input.role,
-      actorRole: input.role === 'energy_service_company' ? 'DGI' : 'DDQ',
-      messageFamily: 'PRODAT',
-      businessCode,
-      transactionSubtype: input.transactionSubtype ?? null,
-      environment: input.environment,
-      sender: input.sender.edielId,
-      receiver: input.receiver.edielId,
-    })
+  const reference = validateRouteDeclaredApplicationReference({
+    companyRole: input.role,
+    actorRole: input.role === 'energy_service_company' ? 'DGI' : 'DDQ',
+    messageFamily: 'PRODAT',
+    businessCode,
+    transactionSubtype: input.transactionSubtype ?? null,
+    environment: input.environment,
+    sender: input.sender.edielId,
+    receiver: input.receiver.edielId,
+    routeProfile: { applicationReference: input.applicationReference },
+  })
+  if (!reference.ok) throw new Error(reference.reason ?? 'Felaktig Application Reference')
+  const applicationReference = reference.policyApplicationReference
 
   const dates = buildProdatDateSegments(businessCode, input.transactionSubtype, resolveProdatDateInputs(businessCode, input.transactionSubtype, input.dates ?? {}))
   const codeIndex = PRODAT_26A_MESSAGE_CODES.findIndex(code => code === businessCode)
   const endUserAllowed = codeIndex >= 0 && PRODAT_26A_FIELD_MATRIX.find(row => row.fieldNumber === 'END_USER_GROUP')?.requirements[codeIndex] !== '-'
     && (['Z06', 'Z09', 'Z14'].includes(businessCode) || !isProdatFieldInInapplicableParent({ messageCode: businessCode, subtype: input.transactionSubtype, fieldNumber: 'END_USER_GROUP' }))
 
+  const referenceDate = input.referenceDate?.trim() || currentStockholmCalendarDate()
+  const senderReferences = scopedReferences(input, input.references, 'sender', referenceDate)
   const objects = input.objects ?? [input]
   if (!objects.length) throw new Error('prodat_register_objects_empty')
   let nextLineSequence = 1
@@ -178,7 +211,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
       ...objectDates.line,
       ...attributes,
       object.meteringPoint?.gridArea ? `RFF+Z05:${escapeEdifactValue(object.meteringPoint.gridArea)}` : null,
-      ...referenceSegments(object.references),
+      ...scopedReferences(input, object.references, 'line', referenceDate),
       objectEndUserAllowed && customerId ? prodatCustomerNadSegment({
         customerId,customerIdCodeListQualifier:object.customer?.identityQualifier,idAgency:object.customer?.idAgency,
         customerName:object.customer?.name ?? '',nameLines:object.customer?.nameLines,country:object.customer?.country,
@@ -198,6 +231,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     renderProdatDocumentHeader({ code: businessCode, documentId: documentReference, acknowledgement: input.requestAck === false ? 'NA' : 'AB' }),
     ...dates.header,
     prodatPartySegment('FR', requireLegalSender(input), input.legalSenderCountry ?? 'SE'),
+    ...senderReferences,
     prodatPartySegment('DO', requireLegalReceiver(input), input.legalReceiverCountry ?? 'SE'),
     ...objectSegments,
   ]
@@ -212,7 +246,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     applicationReference,
     interchangeReference,
     messageReference: String(messageReference),
-    messageTypeToken: prodatMessageTypeToken(selectRulebookVersion({ family: 'PRODAT', code: businessCode, referenceDate: input.referenceDate ?? null }).selectedVersion),
+    messageTypeToken: prodatMessageTypeToken(selectRulebookVersion({ family: 'PRODAT', code: businessCode, referenceDate }).selectedVersion),
     businessSegments,
     testIndicator: input.environment === 'production' ? 0 : 1,
   })
