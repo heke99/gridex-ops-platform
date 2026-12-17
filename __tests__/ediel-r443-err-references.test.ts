@@ -412,7 +412,7 @@ function errChecks(role: 'DDQ' | 'DGI', statuses: string[] = [own]) {
 
 function moveAfterIde(raw: string, pattern: RegExp) {
   const [segment] = raw.match(pattern)!
-  return raw.replace(segment, '').replace(/IDE[^']+'/, match => match + segment)
+  return raw.replace(segment, '').replace(/'IDE\+[^']+'/, match => match + segment)
 }
 
 const alteredHeaders = [
@@ -545,4 +545,11 @@ it.each(['12345', '54321'])('ERR blocks a matching non-PRODAT subaddress on %s',
   const altered = insert(response)
   expect.soft(check(altered, insert(source))).toContainEqual(expect.objectContaining({ fieldPath: 'UNB', blocking: true }))
   expect(preflight(altered).issues.some(i => i.message.includes('subadress'))).toBe(true)
+})
+
+it('moves the offset after the physical IDE even when the BGM reference contains IDE', () => {
+  const original = "BGM+ERR::260+UTIDE123+9+AB'DTM+735:?+0100:406'NAD+DDQ'IDE+24+OWN'"
+  expect(moveAfterIde(original, /DTM\+735[^']+'/)).toBe(
+    "BGM+ERR::260+UTIDE123+9+AB'NAD+DDQ'IDE+24+OWN'DTM+735:?+0100:406'",
+  )
 })
