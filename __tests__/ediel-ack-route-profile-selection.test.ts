@@ -2,6 +2,7 @@
 // Finite consumer proof only. Query IO models configured profiles; this does
 // not qualify a native source, ACK witness, whole contract or market activation.
 import {beforeEach,describe,expect,it,vi} from 'vitest'
+import {supabaseService} from '@/lib/supabase/service'
 import {resolveSmtpRouteProfile,resolveTransportSmtpFrom} from '@/lib/ediel/transport/index.part-2'
 import {evaluateEdielRouteContract} from '@/lib/ediel/outbox/routeContract'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -16,8 +17,15 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
  const query={select:()=>query,eq:(key:string,value:unknown)=>{filters.push(row=>row[key]===value);return query},
   limit:()=>query,
   ilike:(key:string,pattern:string)=>{
-   const literal=pattern.replaceAll('\\_','_').replaceAll('\\%','%')
-   if(pattern!==literal.replace(/([%_])/g,'\\$1'))throw new Error('unescaped address')
+   let literal=''
+   for(let i=0;i<pattern.length;i++){
+    const char=pattern[i]
+    if(char==='%'||char==='_')throw new Error('unescaped address')
+    if(char!=='\\'){literal+=char;continue}
+    const escaped=pattern[++i]
+    if(escaped!=='\\'&&escaped!=='%'&&escaped!=='_')throw new Error('unescaped address')
+    literal+=escaped
+   }
    filters.push(row=>String(row[key]).toLowerCase()===literal.toLowerCase());return query
   },
   or:(expression:string)=>{
@@ -354,5 +362,18 @@ describe('technical reply profile lookup after persistence',()=>{
     const message=queued('UTILTS_ERR',ref,'ERR')
     await expect(evaluateEdielRouteContract(message)).resolves.toMatchObject({ok:false,blocker:'ediel_route_profile_ambiguous'})
     await expect(resolveSmtpRouteProfile(message)).rejects.toMatchObject({code:'PGRST116'})
+  })
+})
+describe('literal mailbox query fixture',()=>{
+  it.each(['a%b','a_b','a\\b','a\\'])('rejects an unescaped pattern %s',pattern=>{
+    expect(()=>supabaseService.from('ediel_mailboxes').select('*').ilike('email_address',pattern))
+      .toThrow('unescaped address')
+  })
+  it('decodes literal backslash, percent and underscore once',async()=>{
+    const email='a\\%_b'
+    io.mailboxes=[{company_id:company,email_address:email},{company_id:company,email_address:'a%_b'}]
+    const {data}=await supabaseService.from('ediel_mailboxes').select('*')
+      .ilike('email_address','a\\\\\\%\\_b').or('company_id.eq.'+company)
+    expect(data).toEqual([io.mailboxes[0]])
   })
 })
