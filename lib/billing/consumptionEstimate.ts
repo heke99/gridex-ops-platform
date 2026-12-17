@@ -33,7 +33,7 @@ export type ConsumptionEstimate = {
   estimatedKwh: number;
 };
 
-type SourceRow = { start: number; end: number; kwh: number };
+type SourceRow = { start: number; end: number; kwh: number; temporary?: boolean };
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -62,6 +62,7 @@ function toSource(rows: Array<Record<string, unknown>>): SourceRow[] {
       start: Date.parse(String(row.period_start)),
       end: Date.parse(String(row.period_end)),
       kwh: Number(row.quantity_kwh),
+      temporary: String(row.quality_status ?? "").trim() === "21",
     }))
     .filter(
       (row) =>
@@ -75,6 +76,7 @@ function toSource(rows: Array<Record<string, unknown>>): SourceRow[] {
 
 function qualifyReferenceHistory(rows: SourceRow[], windows: TimeWindow[]): SourceRow[] | null {
   const clipped: SourceRow[] = [];
+  const temporary: TimeWindow[] = [];
   const covered = windows.map(() => 0);
   let firstWindow = 0;
 
@@ -87,10 +89,32 @@ function qualifyReferenceHistory(rows: SourceRow[], windows: TimeWindow[]): Sour
     for (let index = firstWindow; index < windows.length && windows[index].start < row.end; index += 1) {
       const start = Math.max(row.start, windows[index].start);
       const end = Math.min(row.end, windows[index].end);
+      if (row.temporary) {
+        temporary.push({ start, end });
+        continue;
+      }
       const previous = clipped.at(-1);
       if (previous && start < previous.end) return null;
       covered[index] += end - start;
       clipped.push({ start, end, kwh: row.kwh * ((end - start) / (row.end - row.start)) });
+    }
+  }
+
+  // H 26B p.138: a known temporary E66 interval must not contribute to
+  // billing, including as an implicit zero under the normal gap tolerance.
+  // Allow replacement by one or more contiguous final rows of this direction.
+  if (temporary.length) {
+    const runs: TimeWindow[] = [];
+    for (const { start, end } of clipped) {
+      const last = runs.at(-1);
+      if (last && last.end === start) last.end = end;
+      else runs.push({ start, end });
+    }
+    let index = 0;
+    for (const interval of temporary.sort((a, b) => a.start - b.start)) {
+      while (index < runs.length && runs[index].end <= interval.start) index++;
+      const run = runs[index];
+      if (!run || run.start > interval.start || run.end < interval.end) return null;
     }
   }
 
@@ -184,10 +208,10 @@ export function estimateFromHistory(input: {
 }): ConsumptionEstimate | null {
   if (input.windows.length === 0) return null;
   const slots = slotGrid(input.windows, input.stepMs);
-  // H 26B p.138: temporary E66 energy (F520 = 21) cannot be used for
-  // billing. Exclude it and earlier estimates before checking window coverage.
+  // Earlier estimates cannot feed new estimates. Retain the interval of a
+  // temporary F520 = 21 for the separate coverage check above.
   const history = input.history.filter(
-    (row) => !["21", "estimated", "preliminary", "temp", "temporary", "calculated"].includes(
+    (row) => !["estimated", "preliminary", "temp", "temporary", "calculated"].includes(
       String(row.quality_status ?? "").trim().toLowerCase(),
     ),
   );

@@ -233,11 +233,32 @@ describe('E66 reference history (H 26B p.138)', () => {
       method: 'recent_four_weeks', estimatedKwh: 0.25,
     })
   })
-  it('does not silently fill a gap in recent history with a temporary quarter-hour', async () => {
+  it.each([672, 1000])('does not treat a temporary quarter-hour at index %i as zero or final', async index => {
     fixture.readings = fixture.readings.slice(-2688)
-    fixture.readings[1000].quality_status = '21'
+    fixture.readings[index].quality_status = '21'
     fixture.cap = 500
     await expect(estimateMissingConsumption(input)).resolves.toBeNull()
+  })
+  it('uses the annual fallback when one of the four sampled weeks is still temporary', () => {
+    const history = fixture.readings.slice(-2688)
+    history[672].quality_status = '21'
+    const result = estimateFromHistory({ ...input, history, annualKwh: 3000 })
+    expect(result?.method).toBe('annual_consumption_profile')
+  })
+  it('accepts a final replacement covering a temporary interval and keeps ordinary gap tolerance', () => {
+    const history = fixture.readings.slice(-2688)
+    history[672].quality_status = '21'
+    history.splice(1000, 1)
+    history.push({ ...history[672], id: 'later', quality_status: 'measured', quantity_kwh: 1.25 })
+    expect(estimateFromHistory({ ...input, history, annualKwh: null })).toMatchObject({
+      method: 'recent_four_weeks', estimatedKwh: 0.5,
+    })
+  })
+  it('can select complete net consumption when gross history is still temporary', () => {
+    const history = [prior('21'), { ...prior('measured', 'net_consumption'), id: 'net', quantity_kwh: 0.75 }]
+    expect(estimateFromHistory({ ...input, history, annualKwh: null })).toMatchObject({
+      method: 'same_period_last_year', estimatedKwh: 0.75,
+    })
   })
   it.each(['21', 'estimated', 'temporary'])('does not use %s in direct historical estimation', status => {
     expect(estimateFromHistory({ ...input, history: [prior(status)], annualKwh: null })).toBeNull()
