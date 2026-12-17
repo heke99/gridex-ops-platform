@@ -1,6 +1,7 @@
 import {
   getAdminPageRequirement,
   hasPermissionRequirement,
+  isPlatformOnlyPageKey,
   type AdminPageKey,
 } from '@/lib/admin/accessModel'
 import { normalizeRoleKey } from '@/lib/rbac/roleKeys'
@@ -167,8 +168,8 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'customers.intake', label: 'Kundintag', href: '/admin/customers/intake', description: 'Skapa kund, anläggning och fullmakt', pageKey: 'customers.intake' },
       { key: 'contracts', label: 'Avtal', href: '/admin/contracts', description: 'Avtalskatalog och kampanjer', pageKey: 'contracts.catalog' },
       { key: 'contracts.villkorsandring', label: 'Villkorsändring', href: '/admin/contracts/villkorsandring', description: 'Ändrade avtalsvillkor med underrättelse till kunderna', pageKey: 'contracts.catalog' },
-      { key: 'portfolio', label: 'Portfölj', href: '/admin/pricing/portfolio-settlements', description: 'Månadspris per tenant, portfölj och elområde', pageKey: 'pricing.engine', platformOnly: true, requiredRoles: ['super_admin'] },
-      { key: 'pricing', label: 'Prismotor', href: '/admin/pricing', description: 'Påslag, avgifter och komponentregler', pageKey: 'pricing.engine', platformOnly: true },
+      { key: 'portfolio', label: 'Portfölj', href: '/admin/pricing/portfolio-settlements', description: 'Månadspris per tenant, portfölj och elområde', pageKey: 'platform.pricing', platformOnly: true, requiredRoles: ['super_admin'] },
+      { key: 'pricing', label: 'Prismotor', href: '/admin/pricing', description: 'Påslag, avgifter och komponentregler', pageKey: 'platform.pricing', platformOnly: true },
     ],
   },
   {
@@ -282,6 +283,7 @@ export function canAccessAdminNavigationItem(
   context: AdminNavigationContext
 ): boolean {
   if (item.platformOnly && !context.isPlatformAdmin) return false
+  if (item.pageKey && isPlatformOnlyPageKey(item.pageKey) && !context.isPlatformAdmin) return false
   if (item.requiresLiveCompany && !context.isPlatformAdmin && !context.isCompanyLiveEnabled) return false
 
   if (item.requiredRoles?.length) {

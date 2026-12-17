@@ -35,6 +35,7 @@ export type AdminPageKey =
   | 'platform.ediel.versions'
   | 'platform.ediel.routes'
   | 'platform.ediel.runtime'
+  | 'platform.pricing'
   | 'operations.control_tower'
   | 'operations.sync'
   | 'operations.integrity'
@@ -115,6 +116,7 @@ export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
   'platform.ediel.versions': { allOf: ['tenants.write', 'roles.manage', 'permissions.manage'] },
   'platform.ediel.routes': { allOf: ['tenants.write', 'roles.manage', 'permissions.manage'] },
   'platform.ediel.runtime': { allOf: ['tenants.write', 'roles.manage', 'permissions.manage'] },
+  'platform.pricing': { allOf: ['tenants.write'] },
   'operations.control_tower': {
     anyOf: [
       'switching.read',
@@ -183,24 +185,13 @@ export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
   'integrations.routes': {
     anyOf: ['communication.read', 'switching.read', 'metering.read', 'billing_underlay.read'],
   },
-  'ediel.control_tower': {
-    anyOf: [
-      'customers.read',
-      'communication.read',
-      'switching.read',
-      'metering.read',
-      'billing_underlay.read',
-      'partner_exports.read',
-      'poa.read',
-    ],
-  },
-  'ediel.workspace': { anyOf: ['communication.read'] },
-  'ediel.routes': {
-    anyOf: ['communication.read', 'switching.read', 'metering.read', 'billing_underlay.read'],
-  },
-  'users.list': { anyOf: ['users.read'] },
+  // Platform-only keys (PLATFORM_ONLY_PAGE_KEYS): every page and menu item behind them is Gridex-only.
+  'ediel.control_tower': { allOf: ['tenants.write'] },
+  'ediel.workspace': { allOf: ['tenants.write'] },
+  'ediel.routes': { allOf: ['tenants.write'] },
+  'users.list': { allOf: ['tenants.write'] },
   'users.detail': { anyOf: ['users.read'] },
-  'roles.catalog': { anyOf: ['roles.manage', 'permissions.manage', 'users.read'] },
+  'roles.catalog': { allOf: ['tenants.write'] },
   'audit.log': { anyOf: ['audit.read'] },
 }
 
@@ -632,6 +623,30 @@ export function canOpenCustomerDetail(permissions: string[]): boolean {
     && hasPermissionRequirement(permissions, CUSTOMER_DETAIL_PAGE_READ)
 }
 
+/**
+ * Page keys without the `platform.` prefix that are Gridex-only all the same. Like `platform.*`
+ * keys, requireAdminPageKeyAccess sends every company role away from them, whatever it holds.
+ */
+const PLATFORM_ONLY_PAGE_KEYS: ReadonlySet<AdminPageKey> = new Set<AdminPageKey>([
+  'companies.manage',
+  'ediel.control_tower',
+  'ediel.routes',
+  'ediel.workspace',
+  'roles.catalog',
+  'users.list',
+])
+
+/** Whether only a platform admin may open pages behind this key. */
+export function isPlatformOnlyPageKey(pageKey: AdminPageKey): boolean {
+  return pageKey.startsWith('platform.') || PLATFORM_ONLY_PAGE_KEYS.has(pageKey)
+}
+
+/**
+ * The permission requirement of a page key. For a platform-only key (isPlatformOnlyPageKey) the
+ * requirement alone does not decide: the guard sends every company role away whatever it holds.
+ * A caller that checks hasPermissionRequirement(permissions, getAdminPageRequirement(key)) for a
+ * company role must also check isPlatformOnlyPageKey(key), as navigation.ts and hrefAccess.ts do.
+ */
 export function getAdminPageRequirement(pageKey: AdminPageKey): PermissionRequirement {
   return ADMIN_PAGE_ACCESS[pageKey]
 }

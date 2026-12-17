@@ -6,7 +6,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { formatAdminDate } from '@/lib/ui/format'
-import { hasPermissionRequirement } from '@/lib/admin/accessModel'
+import { getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { customerStatusLabel } from '../page.part-1'
 
 export const dynamic = 'force-dynamic'
@@ -135,7 +135,7 @@ export default async function CustomerSegmentsPage({ searchParams }: PageProps) 
  >
  Till kundlistan
  </Link>
- {tenantScope.isPlatformAdmin || hasPermissionRequirement(access.permissions, { anyOf: ['customers.write', 'masterdata.read'] }) ? <Link
+ {tenantScope.isPlatformAdmin || hasPermissionRequirement(access.permissions, getAdminPageRequirement('customers.intake')) ? <Link
  href="/admin/customers/intake"
  className="inline-flex items-center rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 "
  >

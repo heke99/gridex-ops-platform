@@ -17,6 +17,7 @@ import {
 import { ACTIVE_FACILITY_LOOKUP_STATUSES, canMarkFacilityLookupSentManually, canRegisterFacilityLookupResponse } from '@/lib/facility/facilityLookupStatus'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'
 import { formatStatusLabel } from '@/lib/ui/format'
+import { getAdminPageRequirement } from '@/lib/admin/accessModel'
 
 type FacilityLookupRequestRow = {
   id: string
@@ -277,7 +278,7 @@ export default async function FacilityRequestsPage() {
   const { companyId, isPlatformAdmin } = companyScope
   const canReadCustomer = canPresentAdminLink(context, { anyOf: ['customers.read', 'masterdata.read'] })
   const canReadCustomers = canPresentAdminLink(context, { anyOf: ['customers.read'] })
-  const canCreateCustomer = await canPresentOperationalAction(['customers.write'], isPlatformAdmin ? context.companyId : companyId)
+  const canCreateCustomer = await canPresentOperationalAction(getAdminPageRequirement('customers.intake'), isPlatformAdmin ? context.companyId : companyId)
   const supabase = await createSupabaseServerClient()
   const queue = await listFacilityWorkQueue(supabase, companyId, { limit: 250 })
 

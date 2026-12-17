@@ -7,6 +7,7 @@ import { ADMIN_SELECTED_COMPANY_COOKIE } from '@/lib/admin/navigationPreferences
 import {
   getAdminPageRequirement,
   hasPermissionRequirement,
+  isPlatformOnlyPageKey,
   type AdminPageKey,
   type PermissionRequirement,
 } from '@/lib/admin/accessModel'
@@ -259,7 +260,7 @@ export async function requireAdminPageAccess(
 export async function requireAdminPageKeyAccess(
   pageKey: AdminPageKey
 ): Promise<GuardResult> {
-  if (String(pageKey).startsWith('platform.')) {
+  if (isPlatformOnlyPageKey(pageKey)) {
     return requirePlatformAdminAccess()
   }
 

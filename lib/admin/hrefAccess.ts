@@ -2,6 +2,7 @@ import {
   canOpenCustomerDetail,
   getAdminPageRequirement,
   hasPermissionRequirement,
+  isPlatformOnlyPageKey,
 } from '@/lib/admin/accessModel'
 import { ADMIN_PATH_ACCESS, adminHrefPath, findAdminPathPattern, type AdminPathAccess } from '@/lib/admin/adminPathAccess'
 
@@ -10,8 +11,8 @@ type LinkContext = { permissions: string[]; isPlatformAdmin?: boolean }
 function accessAllows(permissions: string[], access: AdminPathAccess, depth = 0): boolean {
   switch (access.kind) {
     case 'pageKey':
-      // requireAdminPageKeyAccess sends every company role away from a platform.* key.
-      if (access.pageKey.startsWith('platform.')) return false
+      // requireAdminPageKeyAccess sends every company role away from a platform-only key.
+      if (isPlatformOnlyPageKey(access.pageKey)) return false
       return hasPermissionRequirement(permissions, getAdminPageRequirement(access.pageKey))
     case 'requirement':
       return access.requirements.every((requirement) => hasPermissionRequirement(permissions, requirement))

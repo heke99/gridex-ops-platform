@@ -5,7 +5,7 @@ import CustomerIntakeForm from "@/components/admin/customers/CustomerIntakeForm"
 import CustomerIntakeWorkspace from "@/components/admin/customers/CustomerIntakeWorkspace";
 import CustomerActionsMenu from "@/components/admin/customers/CustomerActionsMenu";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { requireAdminPageAccess } from "@/lib/admin/guards";
+import { requireAdminPageKeyAccess } from "@/lib/admin/guards";
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions";
 import {
   listElectricitySuppliers,
@@ -41,9 +41,8 @@ async function safeLoad<T>(
 export default async function CustomerIntakePage({ searchParams }: { searchParams: Promise<{ mode?: string; new?: string; request_result?: string; customer_id?: string }> }) {
   const query = await searchParams;
   const mode = query.mode === "bulk" ? "bulk" : "manual";
-  const access = await requireAdminPageAccess({
-    anyOf: ["customers.write", "masterdata.read"],
-  });
+  // Registering a customer is a write action: the same page key as the menu item.
+  const access = await requireAdminPageKeyAccess("customers.intake");
 
   const supabase = await createSupabaseServerClient();
   const { data: authResult } = await supabase.auth.getUser();
