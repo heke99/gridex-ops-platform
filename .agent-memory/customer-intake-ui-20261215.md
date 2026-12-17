@@ -219,3 +219,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 2026-12-17 17:17Z check-in 32: #1510 receipt still queued; #1511 26 green/17 pending; #1512 20 green/24 pending; no new failures.
 - 2026-12-17 18:05Z check-in 33: #1510 native run 50013305003 completed (shard 7 + receipt failed) → rerun-failed-jobs ONCE. #1511 30 green/14 pending, no failures. #1512 z04a-assigned-supply-native (run 50071501013) failed 43 s into its execute step (stack start, before tests; none of #1512's files are in that suite's scope) → rerun ONCE. If either fails again: stop and report, no further reruns.
 - 2026-12-17 18:55Z check-in 34: #1512 z04a rerun GREEN. #1510 native rerun a2 queued (shard 7). #1511 37 green/7 pending; #1512 35 green/11 pending; no failures.
+- 2026-12-17 19:41Z check-in 35: #1510 shard 7 rerun GREEN, only receipt pending; #1511 43 green/1 pending; #1512 38 green/8 pending; no failures.
