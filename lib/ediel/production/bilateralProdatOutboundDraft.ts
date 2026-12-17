@@ -1,3 +1,4 @@
+import {socialServicesGaps} from '@/lib/customer-legal/gates'
 import {supabaseService} from '@/lib/supabase/service'
 import type {CreateEdielMessageInput,EdielMessageRow} from '@/lib/ediel/types'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -58,7 +59,17 @@ async function qualifyNative(input:{draft:CreateEdielMessageInput;actorUserId:st
  }
  const q=Object.freeze({...r,objects:Object.freeze(r.objects.map(o=>Object.freeze({...record(o)!})))}) as unknown as QualifiedBilateralProdatOutboundDraft
  // A READ projection must never redeem at the outbound sender/draft boundary.
- if(input.purpose!=='read')issued.set(q,{raw:draft.rawPayload!});return q
+ if(input.purpose==='read')return q
+ const raw=draft.rawPayload!
+ if(national){
+  // A queued original can outlive the review made at creation. Recheck the
+  // protected object's scope before issuing any new draft or send authority.
+  const {customerId,contractId,pointId}=q.objects[0]
+  const gaps=await socialServicesGaps(q.companyId,customerId,{contractId,pointId})
+  if(gaps.length)throw Error(gaps.join(' | '))
+ }
+ issued.set(q,{raw})
+ return q
 }
 export const qualifyBilateralProdatOutboundDraft=(input:{draft:CreateEdielMessageInput;actorUserId:string})=>qualifyNative(input)
 export async function qualifyPersistedBilateralProdatOutboundOriginal(message:EdielMessageRow,executionActorUserId?:string){
