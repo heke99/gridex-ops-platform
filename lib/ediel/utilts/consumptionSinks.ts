@@ -15,9 +15,13 @@ function contracts(input: BoundSinkInput) {
   const raw = input.message.raw_payload
   const hash = input.message.message_code === 'E66' && typeof raw === 'string' && raw.length > 0
     ? createHash('sha256').update(raw, 'utf8').digest('hex') : null
-  return results.flatMap(row => {
-    if (row.persistenceStatus !== 'persisted' || row.disposition !== 'accepted' || row.responseType !== 'positive_aperak') return []
+  const accepted = results.flatMap(row => {
     const contract = storedUtiltsConsumption(row, input.message.id)
+    if (row.persistenceStatus !== 'persisted' || row.disposition !== 'accepted' || row.responseType !== 'positive_aperak') {
+      // A caller cannot drop a validated contributor by editing the returned row.
+      if (contract) consumptionConflict('outcome')
+      return []
+    }
     if (!contract) consumptionConflict('sink_unbound_outcome')
     if (contract.companyId !== input.message.company_id || contract.environment !== input.message.environment || contract.messageCode !== input.message.message_code || contract.transactionId !== row.transactionId) consumptionConflict('sink_source_scope')
     if (contract.messageCode === 'E66' && (input.message.direction !== 'inbound' || input.message.message_family !== 'UTILTS'
@@ -27,6 +31,11 @@ function contracts(input: BoundSinkInput) {
     if (storedUtiltsConsumptionVersionState(row, input.message.id) === 'late_older_history') return []
     return [contract]
   })
+  // Compare all current contexts before either sink can write. In particular,
+  // a temporary value must never conceal a conflicting customer or request.
+  const context = accepted.find(contract => contract.billing.capability === 'write')?.billing
+  if (context && accepted.some(contract => !consumptionEqual(contract.billing, context))) consumptionConflict('billing_context_mismatch')
+  return accepted
 }
 export function ingestBoundUtiltsMetering(input: BoundSinkInput): Promise<MeteringValueRow[]>
 export function ingestBoundUtiltsMetering(input: BoundSinkInput, result: 'ids'): Promise<Array<Pick<MeteringValueRow, 'id'>>>
@@ -65,7 +74,10 @@ export async function createBoundUtiltsBilling(input: BoundSinkInput & { existin
   // verifies the source-owned underlay on every pass, including completed replay.
   if (!contributors.length) return null
   const context = contributors[0].billing
-  if (accepted.some(contract => !consumptionEqual(contract.billing, context))) consumptionConflict('billing_context_mismatch')
+  // H 26B p.138: STS+8+21 is temporary. Keep the metering record, but
+  // withhold the complete source instead of billing a partial sum.
+  if (contributors.some(contract => contract.messageCode === 'E66' &&
+    contract.observations.some(observation => observation.quality === '21'))) return null
   const totalKwh = sumUtiltsDecimals(contributors.flatMap(contract => contract.billingContributionOrdinals.map(ordinal => {
     const quantity = contract.observations[ordinal].quantity
     return typeof quantity === 'string' ? quantity : retainedV1NumberDecimal(quantity)

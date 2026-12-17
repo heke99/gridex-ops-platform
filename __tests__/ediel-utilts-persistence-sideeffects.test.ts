@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { maybeIngestMeteringValue, maybeCreateBillingUnderlay } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
-import { boundLegacySinkFixture } from './helpers/utiltsBoundFixture'
-import type { UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
+import { bindingRpcRows, boundFixtureContract, boundLegacySinkFixture } from './helpers/utiltsBoundFixture'
+import { validateUtiltsPersistenceResults, type UtiltsBoundPersistenceInput, type UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
 
 const io = vi.hoisted(() => ({ meter: vi.fn(), bill: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
@@ -182,4 +182,70 @@ it('retains the validated source and actor across asynchronous sibling writes', 
     sourceMessageId: message.id, createdBy: 'actor', sourceTransactionReference: 'T2',
     rawPayload: expect.objectContaining({ edielMessageId: message.id }),
   }))
+})
+
+function energyOutcomes(qualities: (string | null)[], options: { differentCustomer?: boolean; legacy?: boolean; history?: number } = {}) {
+  const contracts = qualities.map((quality, i) => {
+    const contract = boundFixtureContract('T' + (i + 1), i + 1)
+    if (i === 1 && options.differentCustomer) contract.billing.customerId = 'customer-b'
+    const observation = contract.observations[0]
+    observation.quality = quality
+    observation.resolution = '15'
+    observation.periodEnd = observation.readAt = '2026-08-01T00:15:00.000Z'
+    if (options.legacy) return contract
+    return { ...contract, version: 2 as const, projectionVersion: 'utilts-consumption-v2' as const,
+      observations: [{ ...observation, quantity: String(observation.quantity) }] }
+  })
+  const input: UtiltsBoundPersistenceInput = {
+    companyId: 'tenant-a', environment: 'test', sourceMessageId: message.id, rawPayload: message.raw_payload!, messageCode: 'E66', contracts,
+    transactions: contracts.map(({ transactionId }) => ({
+      transactionId, disposition: 'accepted', responseType: 'positive_aperak', issueCodes: [], seriesKind: 'actual',
+      meteringPointId: 'point-a', externalMeteringPointId: 'external-a', gridAreaId: null,
+      periodStart: null, periodEnd: null, registrationDate: null, latestUpdateDate: null,
+      resolution: '15', unit: 'KWH', reasonForTransaction: null, quantities: [],
+    })),
+  }
+  const rows = bindingRpcRows(input) as UtiltsTransactionPersistenceResult[]
+  if (!options.legacy) rows.forEach((row, i) => { row.versionState = i === options.history ? 'late_older_history' : 'current' })
+  return validateUtiltsPersistenceResults(input, rows)
+}
+
+describe('E66 temporary energy and billing evidence (H 26B p.138)', () => {
+  it.each([true, false])('stores temporary quality without billing on first pass or replay, legacy=%s', async legacy => {
+    const boundOutcomes = energyOutcomes(['21'], { legacy })
+    // The mutable RPC response cannot override the classification validated at receipt.
+    boundOutcomes[0].consumptionContract!.observations[0].quality = null
+    const result = await consume(payload(), boundOutcomes)
+    expect(io.meter).toHaveBeenCalledWith(expect.objectContaining({ qualityStatus: '21', companyId: 'tenant-a' }))
+    const { createBoundUtiltsBilling } = await import('@/lib/ediel/utilts/consumptionSinks')
+    const retry = await createBoundUtiltsBilling({ actorUserId: 'actor', message, boundOutcomes, existingBillingUnderlayId: 'stale' })
+    expect(io.bill).not.toHaveBeenCalled()
+    expect(result.bill).toBeNull()
+    expect(retry).toBeNull()
+  })
+  it.each([0, 1])('never bills a partial source with temporary energy at position %i', async index => {
+    const boundOutcomes = energyOutcomes(index === 0 ? ['21', null] : [null, '21'])
+    const result = await consume(payload(), boundOutcomes)
+    expect(io.meter).toHaveBeenCalledTimes(2)
+    expect(io.bill).not.toHaveBeenCalled()
+    expect(result.bill).toBeNull()
+  })
+  it('does not let historical temporary energy disqualify a final current quantity', async () => {
+    await consume(payload(), energyOutcomes(['21', null], { history: 0 }))
+    expect(io.meter).toHaveBeenCalledTimes(1)
+    expect(io.bill).toHaveBeenCalledWith(expect.objectContaining({ totalKwh: '2', expectedCompanyId: 'tenant-a' }))
+  })
+  it.each([null, '21'])('refuses different current billing customers before the first write, quality=%s', async quality => {
+    await expect(consume(payload(), energyOutcomes([null, quality], { differentCustomer: true }))).rejects.toThrow('billing_context_mismatch')
+    expect(io.meter).not.toHaveBeenCalled()
+    expect(io.bill).not.toHaveBeenCalled()
+  })
+})
+
+it('a changed response disposition cannot hide a temporary sibling from the source check', async () => {
+  const boundOutcomes = energyOutcomes([null, '21'])
+  boundOutcomes[1].disposition = 'internal_review'
+  await expect(consume(payload(), boundOutcomes)).rejects.toThrow('outcome')
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
 })
