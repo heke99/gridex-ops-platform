@@ -117,3 +117,90 @@ it('uses the shared actual AI CSV source profile and legal supplier scope withou
   await expect(assertScopedEdielProductionCapability({ ...ai, raw_payload: ai.raw_payload!.replace('AI;', 'BI;') })).rejects.toThrow()
   expect(io.rpc).not.toHaveBeenCalled()
 })
+
+const assignmentId = '7841a4db-5bc5-47c6-84d2-8d42b7a96601'
+const serviceRole = 'energy_service_company'
+const supplierRole = 'electricity_supplier'
+function e73(role: 'DDQ' | 'DGI', target: 'E66' | 'S02' = 'E66'): EdielMessageRow {
+  const app = `23-${role}-${target}-${target === 'S02' ? 'S' : 'T'}`
+  const phase = target === 'S02' ? 'E04' : 'E02'
+  const reason = target === 'S02' ? 'Z01:SVK:260' : role === 'DGI' ? 'E23::260' : 'E88::260'
+  return { ...message(), message_family: 'UTILTS', message_code: 'E73', message_standard: 'edifact',
+    application_reference: app, sender_ediel_id: '54321', receiver_ediel_id: '91101',
+    parsed_payload: role === 'DGI' ? { structuralSource: { kind: 'z14', assignmentId } } : {},
+    raw_payload: [
+      `UNB+UNOC:3+54321:ZZ+91101:ZZ+261001:1200+I++${app}`,
+      'UNH+1+UTILTS:D:02B:UN:E5SE5A', 'BGM+E73::260+DOC+9+AB', 'DTM+137:202610011200:203',
+      'DTM+735:?+0100:406', `MKS+23+${phase}::260`, 'NAD+MS+12345:SVK:260', 'NAD+MR+91101:SVK:260',
+      `NAD+${role}`, 'IDE+24+REQUEST', 'LOC+172+735999260731000007::9', 'LOC+239+TES:SVK:260',
+      'LIN+++8716867000030:::9', 'DTM+324:202609010000202610010000:719', `STS+7++${reason}`,
+      'FTX+AAO+++Request missing validated meter data', 'FTX+ZZZ+++Consumption', `RFF+${target}`, 'CCI+++E12::260', 'CAV+E17::260', 'UNT+20+1', 'UNZ+1+I',
+    ].join("'") + "'",
+  }
+}
+function represented(roles: string[]) {
+  io.identity.mockResolvedValue({ companyId: company, legalActorId: actor, legalEdielId: '12345',
+    transportEdielId: '54321', roleCodes: roles })
+}
+it.each([
+  ['DGI', 'E66', [serviceRole]],
+  ['DGI', 'E66', [supplierRole, serviceRole]],
+  ['DDQ', 'E66', [serviceRole, supplierRole]],
+  ['DDQ', 'S02', [supplierRole, serviceRole]],
+] as const)('E73 scopes %s %s to the mandated role among %j', async (role, target, roles) => {
+  represented([...roles])
+  const scope = { ...result().scope, family: 'UTILTS', code: 'E73', subtype: null,
+    actorRole: role === 'DGI' ? serviceRole : supplierRole, assignmentId: role === 'DGI' ? assignmentId : null }
+  io.rpc.mockResolvedValue({ data: { ...result(), scope }, error: null })
+  await expect(getScopedEdielProductionReadiness(e73(role, target))).resolves.toMatchObject({ scope })
+  expect(io.identity).toHaveBeenCalledWith({ companyId: company, environment: 'production', requireVerifiedTransport: true })
+  expect(io.rpc).toHaveBeenCalledWith('ediel_scoped_capability_readiness_v1', expect.objectContaining({
+    p_actor_role: scope.actorRole, p_assignment_id: scope.assignmentId, p_legal_actor_id: actor,
+  }))
+})
+it.each([
+  ['mandate excludes DGI', { ...e73('DGI') }, [supplierRole]],
+  ['DDQ cannot borrow DGI', e73('DDQ'), [serviceRole]],
+  ['missing Z14', { ...e73('DGI'), parsed_payload: { serviceAssignmentId: assignmentId } }, [serviceRole]],
+  ['conflicting assignment', { ...e73('DGI'), parsed_payload: { ...e73('DGI').parsed_payload, serviceAssignmentId: actor } }, [serviceRole]],
+  ['DDQ with Z14', { ...e73('DDQ'), parsed_payload: e73('DGI').parsed_payload }, [supplierRole]],
+  ['DGI S02', e73('DGI', 'S02'), [serviceRole]],
+  ['conflicting profile', { ...e73('DDQ'), application_reference: '23-DGI-E66-T' }, [supplierRole]],
+] as const)('E73 blocks %s before readiness lookup', async (_, row, roles) => {
+  represented([...roles])
+  await expect(getScopedEdielProductionReadiness(row)).rejects.toThrow('ediel_scoped_capability_evidence_required')
+  expect(io.rpc).not.toHaveBeenCalled()
+})
+it.each([
+  ["STS+7++E88::260'FTX+AAO+++Request missing validated meter data'FTX+ZZZ+++Consumption'RFF+E66", "RFF+E66'FTX+AAO+++Request missing validated meter data'FTX+ZZZ+++Consumption'STS+7++E88::260"],
+  ["MKS+23+E02::260'NAD+MS+12345:SVK:260", "NAD+MS+12345:SVK:260'MKS+23+E02::260"],
+  ["NAD+MS+12345:SVK:260'NAD+MR+91101:SVK:260", "NAD+MR+91101:SVK:260'NAD+MS+12345:SVK:260"],
+  ['91101:ZZ', '91102:ZZ'], ['54321:ZZ', '54321:SVK'],
+  ['NAD+MS+12345', 'NAD+MS+54321'], ['NAD+DDQ', 'NAD+DGI'], ['NAD+DDQ', "NAD+DDQ'NAD+DGI"],
+  ['RFF+E66', 'RFF+S02'], ['RFF+E66', "RFF+E66'RFF+S02"], ['E88::260', 'E23::260'],
+])('E73 holds a conflicting original %s to %s', async (from, to) => {
+  represented([supplierRole])
+  const row = e73('DDQ')
+  expect(row.raw_payload).toContain(from)
+  row.raw_payload = row.raw_payload!.replace(from, to)
+  await expect(getScopedEdielProductionReadiness(row)).rejects.toThrow('ediel_scoped_capability_evidence_required')
+  expect(io.rpc).not.toHaveBeenCalled()
+})
+it.each(['lookup', 'send', 'record'] as const)('E73 captures the original message and nested Z14 assignment before awaiting %s', async mode => {
+  represented([serviceRole])
+  const row = e73('DGI')
+  const scope = { ...result().scope, family: 'UTILTS', code: 'E73', subtype: null, actorRole: serviceRole, assignmentId }
+  io.rpc.mockResolvedValue({ data: mode === 'record' ? 'proof' : { ...result(), scope }, error: null })
+  const pending = mode === 'lookup' ? getScopedEdielProductionReadiness(row) :
+    mode === 'send' ? assertScopedEdielProductionCapability(row) : recordScopedEdielProductionEvidence({
+      message: row, expectedDependencyHash: hash, certificationEvidenceIds: ['approved-source'], expiresAt: result().expiresAt,
+    })
+  row.id = 'changed'
+  row.company_id = actor
+  row.rule_pack_checksum = 'c'.repeat(64)
+  Object.assign(row.parsed_payload.structuralSource as object, { assignmentId: actor })
+  await pending
+  expect(io.rpc).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+    p_company_id: company, p_message_id: 'm', p_assignment_id: assignmentId, p_rulepack_hash: hash,
+  }))
+})
