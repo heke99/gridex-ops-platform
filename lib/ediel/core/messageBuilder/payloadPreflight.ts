@@ -7,7 +7,7 @@ import { wireFormatIdentityIssue } from '@/lib/ediel/core/messageWireFormat'
 import { assertEdifactLatin1Representable } from '@/lib/ediel/core/edifactEncoding'
 import { utiltsPackagingGuideViolations } from '@/lib/ediel/utilts/packagingGuide'
 import { outgoingE66Rules, hasUnusedE66HeaderData, outgoingE66MeasurementHeader, unresolvedE66ReadingMeter, invalidE66Reference } from '@/lib/ediel/utilts/profiles'
-import { canonicalUtiltsTransactions, outgoingE66Messages } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { canonicalUtiltsTransactions, outgoingE66Messages, reviewOutgoingE66Quality } from '@/lib/ediel/utilts/canonicalObservationScope'
 import {isValidUtiltsTransactionReference} from '@/lib/ediel/utilts/physicalReference'
 import { prodatFreeTextSendIssues } from '@/lib/ediel/prodat/prodatFreeText'
 import {gasApplicabilitySendIssue} from '@/lib/ediel/prodat/prodatGasAuthority'
@@ -134,6 +134,17 @@ function outgoingE66Issues(
         severity: 'error', code: 'UTILTS_OUTBOUND_READING_METER_UNRESOLVED', segment: held.segments[0],
         title: 'Kontrollera mätarnummer och register i E66',
         description: 'Ange register vid varje ställningsobservation och ett verifierbart mätarnummer endast vid den första för varje register.',
+      }))
+      const { peakInvalid, peakReview } = reviewOutgoingE66Quality(tx, una)
+      for (const segment of peakInvalid) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_QUALITY_INVALID', segment,
+        title: 'Felaktig kvalitetsuppgift för maxeffekt',
+        description: 'Kontrollera status för detta toppvärde. Ange högst en egen STS+8 efter eventuell tid.',
+      }))
+      for (const segment of peakReview) issues.push(issue({
+        severity: 'error', code: 'UTILTS_OUTBOUND_E66_PEAK_QUALITY_REVIEW', segment,
+        title: 'Granska maxeffekt före sändning',
+        description: 'Kontrollera saknat toppvärde eller temporär status mot underlaget för serien.',
       }))
       const heldPrecision = e66PrecisionHolds(tx, una)
       for (const observation of tx.observations) {

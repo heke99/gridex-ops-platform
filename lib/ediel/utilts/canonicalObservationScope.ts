@@ -231,18 +231,35 @@ export function reviewOutgoingE66Quality(tx: CanonicalUtiltsTransaction, una: Ed
   const high = utiltsQualityResolution(utiltsHeaderDtm(tx, '354', una)) === 'high'
   const invalid: EdifactTokenizedSegment[] = []
   const settlementReview: EdifactTokenizedSegment[] = []
+  const peakInvalid: EdifactTokenizedSegment[] = []
+  const peakReview: EdifactTokenizedSegment[] = []
   for (const observation of tx.observations) {
     let ordinal = 0
     for (const [start, segment] of observation.segments.entries()) {
       // A quality before the first QTY cannot qualify a later value or a preceding SEQ.
       if (ordinal === 0 && segment.tag === 'STS' && observedComponents(segment, 1, una)[0] === '8') {
-        invalid.push(segment)
+        if (observation.quantities[0]?.qualifier === '42') peakInvalid.push(segment)
+        else invalid.push(segment)
       }
       if (segment.tag !== 'QTY') continue
       const quantity = observation.quantities[ordinal++]
-      if (quantity.qualifier !== '136' && quantity.qualifier !== '220') continue
+      if (quantity.qualifier !== '136' && quantity.qualifier !== '220' && quantity.qualifier !== '42') continue
       const statuses = quantityStatuses(observation.segments, start, una, true)
-      if (quantity.qualifier === '220') {
+      if (quantity.qualifier === '42') {
+        // U pp.60,95–97,127–128. F520 follows its own peak and optional
+        // time. Status 21 describes energy. NULL is legal syntax but its
+        // status for power is unresolved. Neither establishes AV10.
+        const [status] = statuses
+        const missing = quantity.value === 'NULL'
+        const misplacedTime = status && observation.segments[start + 2]?.tag === 'DTM' &&
+          observation.segments[start + 1]?.tag === 'STS'
+        if (statuses.length > 1 || (status && (!status.own || misplacedTime ||
+          !(status.quality === '56' || status.quality === '21' || (missing && status.quality === '46'))))) {
+          peakInvalid.push(segment)
+        } else if (missing || status?.quality === '21') {
+          peakReview.push(segment)
+        }
+      } else if (quantity.qualifier === '220') {
         // F517 has its own reading origin in SG12, never STS in E66.
         if (statuses.length) invalid.push(segment)
       } else if (incompatibleEnergyStatus(quantity, statuses, high)) {
@@ -252,7 +269,7 @@ export function reviewOutgoingE66Quality(tx: CanonicalUtiltsTransaction, una: Ed
       }
     }
   }
-  return { invalid, settlementReview }
+  return { invalid, settlementReview, peakInvalid, peakReview }
 }
 
 export function isUtiltsE5SE5A(header: EdifactTokenizedSegment, una: EdifactServiceStringAdvice): boolean {

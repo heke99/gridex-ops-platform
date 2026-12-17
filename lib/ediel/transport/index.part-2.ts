@@ -255,7 +255,8 @@ function queuedE66QualityIssue(wire: ReturnType<typeof tokenizeEdifact>): string
   for (const { transactions } of outgoingE66Messages(wire.segments, wire.una)) {
     for (const tx of transactions) {
       const quality = reviewOutgoingE66Quality(tx, wire.una)
-      if (quality.invalid.length) return 'E66 har en ogiltig kvalitetsuppgift.'
+      if (quality.invalid.length || quality.peakInvalid.length) return 'E66 har en ogiltig kvalitetsuppgift.'
+      if (quality.peakReview.length) return 'E66 kräver granskning av maxeffekt före sändning.'
       if (quality.settlementReview.length) return 'E66 med status 21 saknar verifierat underlag för dygnsavräkning.'
       if (e66PrecisionHolds(tx, wire.una).size) return 'E66 kräver kontroll av decimalprecision före sändning.'
     }
