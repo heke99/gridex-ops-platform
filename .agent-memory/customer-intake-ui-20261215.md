@@ -213,3 +213,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
   - Refreshed #1511: merged cea94c974 into -h38 → 1c296a308 (matrix conflict: kept h38 guards.ts lines, main's apiGuards.ts:123). 709/709 tests + manifest, tsc 0. Own diff unchanged (19 files).
   - Refreshed #1512: merged 1c296a308 into -h33 → pushed (clean merge). 1010/1010 tests, tsc 0. Own diff 31 files.
   - Next: after #1510 merges, retarget #1511 → main (no new commit needed), merge when green; then #1512 likewise.
+- 2026-12-17 14:53Z check-in 29: #1510 native run 50013305003 still has 4 queued jobs (shard 7 failed); #1511/#1512 CI queued (25/26 pending). No action.
