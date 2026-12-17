@@ -58,7 +58,8 @@ it('nya_prov R11 preserves S02 monthly and acknowledgement checks when daily ter
 it('prov_r44_3 R13 keeps AGT E6 negative and TG 8.1.2 positive on the same incoming Z14N', () => {
   for (const [id, outcome] of [['E6', 'negative'], ['8.1.2', 'positive']]) {
     const steps = getEdielTgtTestCaseByCode('PRODAT', 'esco', id)!.expectedSteps
-    expect(steps.some(s => s.direction === 'inbound' && s.code === 'Z14')).toBe(true)
+    expect(steps.filter(s => s.direction === 'inbound' && s.family === 'PRODAT' && s.code === 'Z14'))
+      .toMatchObject([{ required: true, title: expect.stringMatching(/\bZ14N\b/) }])
     expect(steps.filter(s => s.direction === 'outbound' && ['CONTRL', 'APERAK'].includes(s.family))
       .map(s => [s.family, s.outcome])).toEqual([['CONTRL', 'positive'], ['APERAK', outcome]])
   }
