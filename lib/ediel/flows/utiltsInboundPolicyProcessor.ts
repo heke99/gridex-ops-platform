@@ -108,7 +108,7 @@ async function processExplicitNonBillingOutcome(params: {
   testCaseCode?: string | null
   canonicalPolicy?: CanonicalEdielPolicy | null
   canonicalDecision: CanonicalRuntimeDecision
-}): Promise<UtiltsProcessResult> {
+}): Promise<InboundUtiltsResult> {
   const policy = resolveInboundPolicy(params.message, params.canonicalPolicy)
   const outcome = resolveUtiltsInboundBusinessOutcome(policy)
 
@@ -135,7 +135,7 @@ async function processExplicitNonBillingOutcome(params: {
     runtime: takeInitialUtiltsRuntime({ decision: params.canonicalDecision, message: params.message, policy })
       ?? runUtiltsRuntimeForMessage(params.message, { canonicalPolicy: policy,issuerIdentityAuthority,periodicReasonAuthority }),
   })
-  const runtime = structuralQualification.runtime
+  const { runtime, manualReviewReason } = structuralQualification
   // G2-UTILTS-DOKID-UNIK (läge logg): bara en strukturellt kvalificerad källa läser avsändarens
   // dokument-id-historik i det egna bolaget. Ett återanvänt id mäts som en händelse; kvittensen ändras inte.
   const dokumentIdBedomd = runtime.validation.ok && !structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch
@@ -214,6 +214,7 @@ async function processExplicitNonBillingOutcome(params: {
       ...(params.message.validation_report ?? {}),
       utiltsRuntime: {
         validation: runtime.validation,
+        ...(manualReviewReason ? { internalReviewRequired: true, manualReviewReason } : {}),
         ...(bilateralReview ? { internalReviewRequired: true, manualReviewReason: 'AV09' } : {}),
         ...(s07Review ? { s07Review } : {}),
         ...(s02Review ? { s02Review: compared.length ? { ...s02Review, matchedAgreementIndices: compared } : s02Review } : {}),
@@ -238,7 +239,7 @@ async function processExplicitNonBillingOutcome(params: {
     edielMessageId: params.message.id,
     eventType: 'validated',
     eventStatus: !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
-    message: bilateralReview
+    message: manualReviewReason === 'E16' ? ackPlan.reason : bilateralReview
       ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
       : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`
@@ -262,6 +263,7 @@ async function processExplicitNonBillingOutcome(params: {
     matchedDataRequest: null,
     ackIds,
     internalReviewRequired,
+    ...(manualReviewReason ? { manualReviewReason } : {}),
     outboundRequestId: null,
     ingestedMeterValueId: null,
     ingestedMeterValueIds: [],
@@ -269,7 +271,7 @@ async function processExplicitNonBillingOutcome(params: {
   }, finalDecision, { companyId: params.message.company_id, messageId: params.message.id })
 }
 
-type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E31_BPI' }
+type InboundUtiltsResult = UtiltsProcessResult & { manualReviewReason?: 'E16' | 'E31_BPI' }
 
 // U pp.53,121 and E16. Only a physical, disallowed UNB/0026 qualifies for
 // this warning. Without a selected policy and an original rule-pack receipt

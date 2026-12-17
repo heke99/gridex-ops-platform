@@ -193,6 +193,7 @@ export async function processEdielOperationalMessage(params: {
       return passUtiltsFinalDecision(utilts, {
         messageId: message.id, kind: 'inbound_utilts' as const, processed: false,
         summary: utilts.manualReviewReason === 'E31_BPI' ? 'Kontrollera processkoden i fält 311 och bevaka kvittensfristen.'
+          : utilts.manualReviewReason === 'E16' ? 'Kontrollera mottagarrollen för E31-T och bevaka kvittensfristen.'
           : 'E31 väntar på manuell granskning.',
       })
     }

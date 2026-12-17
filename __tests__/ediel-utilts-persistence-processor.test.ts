@@ -168,7 +168,7 @@ function e31Receipt(app: string, role: string, qty?: string) {
       tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
       tim ? 'STS+7++E44::260' : 'STS+7++E43::260', 'MEA+AAZ++KWH', 'CCI+++E02::260',
       tim ? 'CAV+E02::260' : 'CAV+E01::260', 'CCI+++E12::260', tim ? 'CAV+E18::260' : 'CAV+E17::260',
-      'SEQ++1', 'QTY+136:' + (qty ?? (tim ? '2' : '-1204')),
+      'SEQ++1', 'QTY+136:' + (qty ?? (tim ? '2' : '1204')),
     ] }],
   })
   return registerFixtureSource(receivedUtiltsOwnerFixture({
@@ -227,7 +227,78 @@ it('rechecks identical E31 content on the current row before routing field 311',
   }
 })
 
-it.each([['23-DDQ-E31-Z', '311']])(
+it.each([
+  ['23-DDQ-E31-T', 'DDQ', true],
+  ['23-DDK-E31-T', 'DDK', true],
+  ['23-DDX-E31-T', 'DDQ', true],
+  ['23-DDQ-E31-T', 'DDX', true],
+  ['23-DDX-E31-T', 'DDX', false],
+  ['23-DDQ-E31-S', 'DDQ', false],
+] as const)('E16 routes %s with own SG2 %s before persistence and ACK', async (app, role, held) => {
+  const message = e31Receipt(app, role)
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const rows = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')?.[1].p_transactions
+  const finalized = io.rpc.mock.calls.filter(([name]) => name === 'gridex_finalize_utilts_transaction_ack_v1')
+  const acks = io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])
+  expect(result.internalReviewRequired).toBe(held)
+  if (held) {
+    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', quantities: [] }])
+    expect(acks).toEqual([['CONTRL', 'positive']])
+    expect(finalized).toEqual([])
+    expect(result.manualReviewReason).toBe('E16')
+    expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime).toMatchObject({
+      internalReviewRequired: true, manualReviewReason: 'E16', ackPlan: { aperakApplicationErrors: [], shouldSendAperak: false },
+    })
+    expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({ eventStatus: 'warning', message: expect.stringContaining('mottagarroll') })
+  } else {
+    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'accepted', responseType: 'positive_aperak' }])
+    expect(acks).toEqual([['CONTRL', 'positive'], ['APERAK', 'positive']])
+    expect(finalized.map(([, args]) => args.p_response_type)).toEqual(['positive_aperak'])
+  }
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it.each([['23-DDQ-E31-S', false], ['23-DDQ-E31-T', true]] as const)(
+  'E16 resolves %s afresh when given a policy without an initial decision', async (app, held) => {
+    const message = e31Receipt(app, 'DDQ')
+    io.get.mockResolvedValue(message)
+    results = undefined
+    const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
+    const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+    const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+    const canonicalPolicy = resolveCanonicalMessagePolicy(message)
+    expect(canonicalPolicy?.code).toBe('E31')
+    const input = { actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalPolicy }
+    // A real retained decision must still own its exact policy object.
+    const canonicalDecision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+    expect(canonicalDecision.policy).not.toBe(canonicalPolicy)
+    await expect(processInboundUtiltsMessageByCanonicalPolicy({ ...input, canonicalDecision }))
+      .rejects.toThrow('utilts_initial_canonical_owner_context_mismatch')
+    expect(io.ack).not.toHaveBeenCalled()
+    const result = await processInboundUtiltsMessageByCanonicalPolicy(input)
+    expect(result.internalReviewRequired).toBe(held)
+    expect(io.ack.mock.calls.map(([a]) => [a.ackFamily, a.outcome])).toEqual(held
+      ? [['CONTRL', 'positive']] : [['CONTRL', 'positive'], ['APERAK', 'positive']])
+  },
+)
+
+it('E16 preserves a real syntax rejection before considering the TIM recipient', async () => {
+  const message = e31Receipt('23-DDQ-E31-T', 'DDQ', '')
+  // inboundProcessing returns on syntax rejection, before a business policy
+  // exists. The business dispatcher requires an admitted policy.
+  const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+  expect(decision.syntaxDecision).toBe('rejected')
+  expect(decision.policy).toBeNull()
+  expect(decision.responsePlan).toEqual([expect.objectContaining({ family: 'CONTRL', outcome: 'negative' })])
+  expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
+})
+
+it.each([['23-DDQ-E31-T', 'mottagarroll'], ['23-DDQ-E31-Z', '311']])(
   'E16 operator sees the held E31 reason for %s instead of a processed billing notice', async (app, reason) => {
     const message = e31Receipt(app, 'DDQ')
     io.get.mockResolvedValue(message)
