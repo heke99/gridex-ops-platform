@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { prodatReferenceValues } from '@/lib/ediel/prodat/prodatReferenceFields'
+import * as requirements from '@/lib/ediel/rulebook/faltkrav'
+import { describe, expect, it, vi } from 'vitest'
 import { buildProdatMessage, type BuildProdatMessageInput } from '@/lib/ediel/prodat/buildProdat'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { selectedAddressFact, selectedInvoiceeFact } from './fixtures/prodat-ud'
@@ -71,4 +73,117 @@ it('keeps the legal recipient distinct from the production transport endpoint', 
   const segments = parts({...z18, environment:'production'}).segments
   expect(segments.find(s => s.tag === 'UNB')?.raw.split('+')[3]).toMatch(/^54321(:|$)/)
   expect(segments.some(s => s.raw.startsWith('NAD+DO+44444:'))).toBe(true)
+})
+
+describe.each(['2027-03-31', '2027-04-01'])('PRODAT sender and contract references on %s', day => {
+  it('keeps sender reference between legal parties and escapes it (F315)', () => {
+    const input = message(day)
+    const value = "A+B:C?D'E"
+    const wire = parts({ ...input, references: { ...input.references, XA: value } })
+    expect(prodatReferenceValues('315', wire.segments, wire.una)).toEqual([value])
+    const raw = wire.segments.map(s => s.raw)
+    const i = raw.findIndex(s => s.startsWith('RFF+XA:'))
+    expect(raw[i - 1]).toMatch(/^NAD\+FR\+22222/)
+    expect(raw[i + 1]).toMatch(/^NAD\+DO\+44444/)
+    expect(raw.indexOf('RFF+LI:LINREF')).toBeGreaterThan(raw.findIndex(s => s.startsWith('LIN+')))
+  })
+
+  it('rejects invalid sender reference placement, alias and length', () => {
+    const input = message(day)
+    expect(() => parts({ ...input, objects: [input] })).toThrow(/XA/)
+    expect(() => parts({ ...input, references: { xa: '123' } })).toThrow(/XA/)
+    expect(() => parts({ ...input, references: { XA: '1'.repeat(36) } })).toThrow(/XA/)
+    expect(() => parts({ ...input, businessCode: 'Z01' })).toThrow(/XA/)
+  })
+
+  it('writes one F315 per message, with one F308 for each selected object', () => {
+    const first = message(day)
+    const second = message(day, '735999260731000007')
+    const wire = parts({
+      ...first, brp: { edielId: '00000' },
+      objects: [
+        { ...first, references: { LI: 'ONE', VC: 'FIRST' } },
+        { ...second, references: { LI: 'TWO', VC: 'SECOND' }, brp: { edielId: '88888' } },
+      ],
+      dependentConditionFacts: {
+        market: 'electricity',
+        endUserAddressObjects: [first, second].flatMap(x => x.dependentConditionFacts?.endUserAddressObjects ?? []),
+        invoiceeObjects: [first, second].flatMap(x => x.dependentConditionFacts?.invoiceeObjects ?? []),
+      },
+    })
+    expect(wire.segments.map(s => s.raw).filter(s => /^(RFF\+XA|RFF\+VC|LIN\+)/.test(s))).toEqual([
+      'RFF+XA:5560000000', 'LIN+1++735123456789012345:::9', 'RFF+VC:FIRST',
+      'LIN+2++735999260731000007:::9', 'RFF+VC:SECOND',
+    ])
+  })
+
+  it('omits blank F315 and counts the decoded value before escaping', () => {
+    const input = message(day)
+    for (const XA of ['   ', 'X'.repeat(31) + "+:?'"]) {
+      const wire = parts({ ...input, references: { ...input.references, XA } })
+      expect(prodatReferenceValues('315', wire.segments, wire.una)).toEqual(XA.trim() ? [XA] : [])
+    }
+  })
+
+  function request(code: 'Z03' | 'Z08', qualifier: string, value: string): BuildProdatMessageInput {
+    const input = message(day)
+    return {
+      ...input, businessCode: code, transactionSubtype: code === 'Z08' ? 'LK' : 'L',
+      dates: code === 'Z08'
+        ? { messageDate: input.dates?.messageDate, contractEndDate: '202705010000' } : input.dates,
+      codedAttributes: code === 'Z08' ? { Z13: 'Z23' } : input.codedAttributes,
+      references: { documentReference: 'DOC', LI: 'LINREF', [qualifier]: value },
+    }
+  }
+
+  it.each([
+    ['Z03', 'VC', '308'], ['Z08', 'VC', '308'],
+  ] as const)('round trips 35 characters and holds 36 for %s %s F%s', (code, qualifier, field) => {
+    const value = 'A'.repeat(31) + "+:?'"
+    const wire = parts(request(code, qualifier, value))
+    expect(prodatReferenceValues(field, wire.segments, wire.una)).toEqual([value])
+    expect(() => parts(request(code, qualifier, 'X'.repeat(36)))).toThrow(/RFF/)
+  })
+  it('rejects header F308 when an explicit object list is supplied', () => {
+    const input = request('Z03', 'VC', 'GLOBAL')
+    expect(() => parts({ ...input, objects: [request('Z03', 'VC', 'LOCAL')] })).toThrow(/F308/)
+  })
+
+  it('rejects embedded control characters without echoing the reference', () => {
+    expect(() => parts(request('Z03', 'VC', 'a\nb'))).toThrow('PRODAT RFF har ogiltig längd eller otillåtna styrtecken.')
+  })
+
+  it('does not render a contract reference for Z04', () => {
+    expect(() => parts({ ...request('Z03', 'VC', 'CONTRACT'), businessCode: 'Z04' })).toThrow(/F308/)
+  })
+
+  it.each([' vc ', 'Vc', 'VC '])('rejects a second spelling %j of an object reference', key => {
+    const input = request('Z03', 'VC', 'LOCAL')
+    expect(() => parts({ ...input, references: { ...input.references, [key]: 'OTHER' } })).toThrow(/RFF/)
+  })
+
+  it.each(['\nTEST', 'TEST\r', 'TEST\u0000'])('rejects controls before normalization for XA and VC, case %#', value => {
+    for (const qualifier of ['XA', 'VC']) {
+      expect(() => parts(request('Z03', qualifier, value))).toThrow(/RFF/)
+    }
+  })
+})
+
+it.each([undefined, null, '  ', ' 2027-04-01 '])('selects one Stockholm day for UNH, F315 and F308 with date %j', referenceDate => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-03-31T22:15:00Z'))
+  const check = vi.spyOn(requirements, 'faltkrav')
+  try {
+    const input = message('2027-04-01')
+    const references = { ...input.references, VC: 'CONTRACT' }
+    const wire = parts({ ...input, references, referenceDate })
+    const header = wire.segments.find(s => s.tag === 'UNH')?.raw
+    expect(header).toContain('PRODAT:D:97A:UN:E2SE7A')
+    for (const field of ['315', '308']) {
+      expect(check).toHaveBeenCalledWith('PRODAT', 'Z03', field, { at: '2027-04-01' })
+    }
+  } finally {
+    check.mockRestore()
+    vi.useRealTimers()
+  }
 })
