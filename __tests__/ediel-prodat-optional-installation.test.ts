@@ -184,7 +184,7 @@ describe('optional installation builders', () => {
     sender: { edielId: '12345' }, legalSenderId: '12345', receiver: { edielId: '54321' },
     meteringPoint: { id: 'OBJECT-A', identityAgency: '89' }, environment: 'test',
     customer: { identity: 'USER', idAgency: '89', name: 'Synthetic User', country: 'SE' },
-    dates: { startDate: '2026-10-01' }, references: { LI: 'CASE' }, codedAttributes: { Z13: 'Z22' },
+    dates: { startDate: '2026-10-01' }, references: { LI: 'CASE', Z05: 'TES', ANJ: 'AUTH' }, codedAttributes: { Z13: 'Z22' },
   }
 
   it('generic installation input is the explicit parent choice', () => {

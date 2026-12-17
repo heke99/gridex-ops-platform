@@ -211,7 +211,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     && objects.every(object => object.brp === undefined)
   let nextLineSequence = 1
   const identities = new Set<string>()
-  const objectSegments = objects.flatMap(object => {
+  const objectSegments = objects.flatMap((object, index) => {
     const id = object.meteringPoint?.id?.trim()
     const agency = prodatObjectIdentityAgency(object.meteringPoint?.identityAgency)
     const identity = JSON.stringify([id,agency])
@@ -225,9 +225,18 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     const area = object.meteringPoint?.gridArea
     if (area && object.references?.Z05) throw new Error('RFF+Z05 har två källor på samma objekt.')
     const references = area ? { ...object.references, Z05: area } : object.references
-    const referenceSubtype = businessCode === 'Z04'
+    const referenceSubtype = businessCode === 'Z04' || businessCode === 'Z03'
       ? prodatEndUserWireSubtype(businessCode, prodatRegisterTokens(attributes), parseUna(null)) ?? objectSubtype
       : objectSubtype
+    const lineReferences = scopedReferences(input, references, 'line', referenceDate, referenceSubtype)
+    if (businessCode === 'Z03' && (referenceSubtype === 'L' || input.transactionSubtype?.trim().toUpperCase() === 'L')) {
+      for (const row of PRODAT_26A_FIELD_MATRIX) {
+        if (row.referenceScope !== 'line' || faltkrav('PRODAT', businessCode, row.fieldNumber, { at: referenceDate }) !== 'R') continue
+        if (!lineReferences.some(segment => segment.startsWith(row.segmentPath + ':'))) {
+          throw new Error(`PRODAT Z03: ${row.segmentPath} F${row.fieldNumber} saknas på objekt ${index + 1}.`)
+        }
+      }
+    }
     const objectEndUserAllowed = endUserAllowed && !isProdatFieldInInapplicableParent({
       messageCode:businessCode,subtype:objectSubtype,fieldNumber:'END_USER_GROUP',
     })
@@ -250,7 +259,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
       id ? `LIN+1++${escapeEdifactValue(id)}:::${agency}` : 'LIN+1',
       ...objectDates.line,
       ...attributes,
-      ...scopedReferences(input, references, 'line', referenceDate, referenceSubtype),
+      ...lineReferences,
       objectEndUserAllowed && customerId ? prodatCustomerNadSegment({
         customerId,customerIdCodeListQualifier:object.customer?.identityQualifier,idAgency:object.customer?.idAgency,
         customerName:object.customer?.name ?? '',nameLines:object.customer?.nameLines,country:object.customer?.country,

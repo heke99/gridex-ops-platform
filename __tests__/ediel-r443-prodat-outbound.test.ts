@@ -14,7 +14,7 @@ function message(referenceDate: string, point = '735123456789012345'): BuildProd
     sender: { edielId: '12345' }, receiver: { edielId: '54321' },
     legalSenderId: '22222', legalReceiverId: '44444',
     meteringPoint: { id: point, gridArea: 'TES' }, brp: { edielId: '77777' },
-    references: { documentReference: 'DOC', LI: 'LINREF', XA: '5560000000' },
+    references: { documentReference: 'DOC', LI: 'LINREF', ANJ: 'AUTH', XA: '5560000000' },
     dates: { messageDate: referenceDate.replaceAll('-', '') + '0845', contractStartDate: '202705010000' },
     codedAttributes: { Z13: 'Z22', Z04: 'Z03' },
     customer: { id: 'USER', idAgency: '89', name: 'Alfa', country: 'SE' },
@@ -109,8 +109,8 @@ describe.each(['2027-03-31', '2027-04-01'])('PRODAT sender and contract referenc
     const wire = parts({
       ...first, brp: { edielId: '00000' },
       objects: [
-        { ...first, references: { LI: 'ONE', VC: 'FIRST' } },
-        { ...second, references: { LI: 'TWO', VC: 'SECOND' }, brp: { edielId: '88888' } },
+        { ...first, references: { LI: 'ONE', ANJ: 'AUTH1', VC: 'FIRST' } },
+        { ...second, references: { LI: 'TWO', ANJ: 'AUTH2', VC: 'SECOND' }, brp: { edielId: '88888' } },
       ],
       dependentConditionFacts: {
         market: 'electricity',
@@ -139,7 +139,7 @@ describe.each(['2027-03-31', '2027-04-01'])('PRODAT sender and contract referenc
       dates: code === 'Z08'
         ? { messageDate: input.dates?.messageDate, contractEndDate: '202705010000' } : input.dates,
       codedAttributes: code === 'Z08' ? { Z13: 'Z23' } : input.codedAttributes,
-      references: { documentReference: 'DOC', LI: 'LINREF', [qualifier]: value },
+      references: { documentReference: 'DOC', LI: 'LINREF', ...(code === 'Z03' ? { ANJ: 'AUTH' } : {}), [qualifier]: value },
     }
   }
 
@@ -171,7 +171,7 @@ describe.each(['2027-03-31', '2027-04-01'])('PRODAT sender and contract referenc
   })
 
   it('does not render a contract reference for Z04', () => {
-    expect(() => parts({ ...request('Z03', 'VC', 'CONTRACT'), businessCode: 'Z04' })).toThrow(/F308/)
+    expect(() => parts({ ...message(day), businessCode: 'Z04', references: { LI: 'LINREF', VC: 'CONTRACT' } })).toThrow(/F308/)
   })
 
   it.each([' vc ', 'Vc', 'VC '])('rejects a second spelling %j of an object reference', key => {
@@ -246,7 +246,7 @@ it.each([null, ' ', '1'.repeat(36)])('rejects missing or oversized required bala
 it('never fills an object from a root BRP', () => {
   const input = message('2027-04-01')
   expect(() => parts({ ...input, environment: 'production',
-    objects: [{ ...input, references: { LI: 'LINREF' }, brp: null }],
+    objects: [{ ...input, references: { LI: 'LINREF', ANJ: 'AUTH' }, brp: null }],
   })).toThrow(/balance_responsible/)
 })
 
@@ -343,4 +343,36 @@ it.each([' 20000229', '20000229 ', '19000229', '20000229'])('checks the original
   }).segments
   if (customerId === '20000229') expect(render().some(segment => segment.startsWith('NAD+UD+20000229:1:260+'))).toBe(true)
   else expect(render).toThrow('prodat_party_field_invalid')
+})
+
+describe.each(['2027-03-31', '2027-04-01'])('Z03L mandatory references on %s', day => {
+  it.each([['LI', '226'], ['Z05', '260'], ['ANJ', '261']])('requires %s F%s independently per LIN', (key, field) => {
+    const first = message(day)
+    const second = message(day, '735999260731000007')
+    const selected = [first, second].map((item, index) => ({
+      ...item, meteringPoint: { ...item.meteringPoint, gridArea: null },
+      references: { LI: 'CASE' + index, Z05: 'ABC', ANJ: 'AUTH' + index },
+    }))
+    for (const value of ['VALID', undefined, null, '   ']) {
+      const current = selected[1]
+      const references = value === 'VALID' ? current.references : { ...current.references, [key]: value }
+      const build = () => buildProdatMessage({ ...first, objects: [selected[0], { ...current, references }],
+        dependentConditionFacts: {
+          market: 'electricity',
+          endUserAddressObjects: selected.flatMap(x => x.dependentConditionFacts?.endUserAddressObjects ?? []),
+          invoiceeObjects: selected.flatMap(x => x.dependentConditionFacts?.invoiceeObjects ?? []),
+        },
+      })
+      if (value === 'VALID') expect(build().validation.ok).toBe(true)
+      else expect(build).toThrow('RFF+' + key + ' F' + field + ' saknas på objekt 2')
+    }
+  })
+})
+
+describe.each(['2027-03-31', '2027-04-01'])('Z03L from the object reason on %s', day => {
+  it.each([undefined, 'LK'])('holds missing F261 with subtype %j and Z22', transactionSubtype => {
+    const input = message(day)
+    expect(() => parts({ ...input, transactionSubtype, references: { LI: 'LINREF' } }))
+      .toThrow('RFF+ANJ F261 saknas på objekt 1')
+  })
 })
