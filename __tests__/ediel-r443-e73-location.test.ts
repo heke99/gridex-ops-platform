@@ -319,7 +319,10 @@ vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({
   EDIEL_TRANSPORT_AGENT_RELATION_TYPE: 'ediel_transport_agent',
 }))
 vi.mock('@/lib/ediel/sources/dataRequestStructure', () => ({ requireDataRequestStructure: ports.structure }))
-vi.mock('@/lib/ediel/security/outboundRecipientCertificate', () => ({ resolveOutboundRecipientCertificate: ports.certificate }))
+vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ediel/security/outboundRecipientCertificate')>(),
+  resolveOutboundRecipientCertificate: ports.certificate,
+}))
 
 describe('AV07 live source selection with synthetic database ports', () => {
   const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
@@ -425,6 +428,31 @@ describe('AV07 live source selection with synthetic database ports', () => {
     expect(ports.certificate).not.toHaveBeenCalled()
     agreements[0] = original
     await expect(prepare()).resolves.toMatchObject({ authority: { agreementId: original.id } })
+  })
+  it.each(['receiver_message_subaddress', 'receiver_subaddress', 'receiver_sub_address'])(
+    'checks the current transport %s for E73 certificates without adding it to UNB', async column => {
+      const profile = rows.ediel_route_profiles[0]
+      profile[column] = ' GRID01 '
+      const prepared = await assertE73RequestAgreement({ ...input, stage: 'prepare' })
+      await check()
+      await assertE73RequestAgreement({ ...input, stage: 'queue', raw, messageId: common.id })
+      expect(ports.certificate).toHaveBeenCalledTimes(3)
+      for (const [scope] of ports.certificate.mock.calls) {
+        expect(scope).toMatchObject({ companyId, receiverEdielId: '54321', receiverSubaddress: 'GRID01' })
+      }
+      expect(raw).toContain('+54321:ZZ+')
+      profile[column] = 'GRID02'
+      const refreshed = await check()
+      expect(refreshed.authority).not.toEqual(prepared.authority)
+      expect(ports.certificate).toHaveBeenLastCalledWith(expect.objectContaining({ receiverSubaddress: 'GRID02' }))
+    },
+  )
+  it('holds a sealed E73 with a transport subaddress different from the current profile', async () => {
+    rows.ediel_route_profiles[0].receiver_message_subaddress = 'GRID01'
+    rows.ediel_messages[0].receiver_sub_address = 'GRID02'
+    await expect(assertE73RequestAgreement({ ...input, stage: 'queue', raw, messageId: common.id }))
+      .rejects.toThrow('utilts_e73_agreement_required')
+    expect(ports.certificate).not.toHaveBeenCalled()
   })
   it('uses the independent request and fresh agreement for the actual draft and queue', async () => {
     await assertE73RequestAgreement({ ...input, stage: 'prepare' })
