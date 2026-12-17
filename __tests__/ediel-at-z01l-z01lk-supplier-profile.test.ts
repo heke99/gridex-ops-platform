@@ -131,7 +131,7 @@ class FiniteBoundary {
       senderEdielId: '12345', receiverEdielId: '54321', senderSubAddress: null, receiverSubAddress: null,
       senderName: 'Synthetic transport', receiverName: 'Synthetic DSO', receiverEmail: 'network@example.invalid', mailbox: 'synthetic',
       applicationReference: '23-DDQ-PRODAT', defaultMessageVersion: 'E2SE6A', routeDecisionReason: 'finite current routing IO',
-      actor: { senderEdielId: '12345', legalActorEdielId: '23456', testFlag: 1, tenantIdentity: { companyId: n.company, environment: 'test', legalEdielId: '23456', transportEdielId: '12345' } } }
+      actor: { actorRole: 'supplier', senderEdielId: '12345', legalActorEdielId: '23456', testFlag: 1, tenantIdentity: { companyId: n.company, environment: 'test', legalEdielId: '23456', transportEdielId: '12345' } } }
     this.snapshot()
   }
 
@@ -348,11 +348,11 @@ function setup(profile: Profile) {
   ports.from.mockImplementation(table => boundary.from(table))
   ports.rpc.mockImplementation((name, args) => boundary.rpc(name, args))
   ports.context.mockImplementation(async input => {
-    expect(input).toMatchObject({ companyId: n.company, environment: 'test', preferredRouteId: n.route, requestType: 'customer_masterdata', messageStandard: 'edifact' })
+    expect(input).toMatchObject({ companyId: n.company, environment: 'test', preferredRouteId: n.route, applicationReference: '23-DDQ-PRODAT', requestType: 'customer_masterdata', messageStandard: 'edifact' })
     return copy(boundary.routeContext)
   })
   ports.route.mockImplementation(async input => {
-    expect(input).toMatchObject({ companyId: n.company, actorUserId: n.actor, environment: 'test', messageFamily: 'PRODAT', messageCode: 'Z01' })
+    expect(input).toMatchObject({ companyId: n.company, actorUserId: n.actor, environment: 'test', messageFamily: 'PRODAT', messageCode: 'Z01', payload: { actorRole: 'supplier' } })
     expect(input.dataRequestId).toBe(n.request)
     return { decisionStatus: 'ready', communicationRouteId: n.route, edielRouteProfileId: n.profile, senderEdielId: '12345', receiverEdielId: '54321', senderSubAddress: null, receiverSubAddress: null, applicationReference: '23-DDQ-PRODAT', messageVersion: 'OBSOLETE-ROUTE-VERSION', blockingReasons: [], requiredAdminActions: [], receiverSource: 'finite immutable registry', payload: {} }
   })

@@ -6,7 +6,7 @@ import {
   resolveCanonicalTenantEdielIdentity,
   type CanonicalTenantEdielIdentity,
 } from '@/lib/ediel/tenant/tenantEdielIdentity'
-import { tenantMarketRoleFor, type EdielActorRole } from '@/lib/ediel/core/marketRole'
+import { operationalProfileRole, tenantMarketRoleFor, type EdielActorRole } from '@/lib/ediel/core/marketRole'
 
 export type CanonicalActorContext = {
   actor: EdielActorSettingsRow
@@ -70,9 +70,15 @@ export async function resolveCanonicalActorContext(
       `canonical_actor_legacy_identity_mismatch:${companyId}:${environment}:${legacySenderEdielId}:${tenantIdentity.legalEdielId}`,
     )
   }
-  // TEN-02: a role profile is only usable when the verified tenant identity holds that market role.
-  if (actorRole && !tenantIdentity.roleCodes.includes(tenantMarketRoleFor(actorRole))) {
-    throw new Error(`canonical_actor_market_role_missing:${actorRole}`)
+  // A single profile is not proof of authority. Check its role even when
+  // a technical caller has not requested a particular market role.
+  const selectedRole = operationalProfileRole(actor)
+  if (!selectedRole) {
+    throw new Error('canonical_actor_market_role_missing')
+  }
+  if ((actorRole != null && actorRole !== selectedRole) ||
+    !tenantIdentity.roleCodes.includes(tenantMarketRoleFor(selectedRole))) {
+    throw new Error(`canonical_actor_market_role_missing:${actorRole ?? selectedRole}`)
   }
 
   const senderEdielId = tenantIdentity?.transportEdielId ?? legacySenderEdielId
@@ -84,8 +90,8 @@ export async function resolveCanonicalActorContext(
     trimOrNull(actor.sender_sub_address)
 
   return {
-    actor,
-    actorRole: trimOrNull(actor.actor_role) ?? 'supplier',
+    actor: { ...actor, actor_role: selectedRole },
+    actorRole: selectedRole,
     senderEdielId,
     legalActorEdielId,
     transportActorEdielId: senderEdielId,

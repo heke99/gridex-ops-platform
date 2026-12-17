@@ -62,7 +62,8 @@ assert(
 // ---- 5. Production/test use environment-scoped actor settings ----
 const senderResolver = read('lib/ediel/senderSettingsResolver.ts')
 assert(
-  senderResolver.includes('lower(row.environment) === environment'),
+  senderResolver.includes('const envRows = rows.filter((row) => row.environment === environment)') &&
+    senderResolver.includes('const matches = envRows.filter('),
   'senderSettingsResolver.ts: filters actor settings by exact environment (no test/prod mix)',
 )
 assert(
@@ -71,8 +72,10 @@ assert(
 )
 const routeEngine = read('lib/routes/routeDecisionEngine.ts')
 assert(
-  /findActorSettingByIdScoped/.test(routeEngine) &&
-    /lowerText\(row\.environment\) !== lowerText\(params\.environment\)/.test(routeEngine),
+  /const actorSettingResult = await resolveCompanySenderSettings\(\{\s*companyId: input\.companyId \?\? null,\s*environment,/.test(routeEngine) &&
+    /if \(actorSettingResult\.status === "ambiguous"\) \{\s*const linked = actorSettingResult\.matches\.filter\(row => row\.id === linkedId\);\s*actorSetting = linked\.length === 1 \? linked\[0\] : null;/.test(routeEngine) &&
+    /else if \(actorSetting\?\.id !== linkedId\) \{\s*actorSetting = null;/.test(routeEngine) &&
+    !routeEngine.includes('findActorSettingByIdScoped'),
   'routeDecisionEngine.ts: actor_setting_id link is scoped to the same environment',
 )
 
