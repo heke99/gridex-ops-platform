@@ -116,17 +116,19 @@ function source(family = 'PRODAT', testFlag = 1, alphabet = alphabets[0]) {
   const escape = text => [...String(text)].map(char => alphabet.includes(char) ? release + char : char).join('')
   const render = row => row.map(value => Array.isArray(value) ? value.map(escape).join(component) : escape(value)).join(element)
   const code = family === 'PRODAT' ? 'Z03' : family === 'UTILTS_ERR' ? 'ERR' : 'E66'
-  const app = family === 'PRODAT' ? '23-DDQ-PRODAT' : family === 'UTILTS_ERR' ? '23-DDQ-ERR' : '23-DDQ-E66-S'
+  const app = family === 'PRODAT' ? '23-DDQ-PRODAT' : '23-DDQ-E66-S'
   const rows = family === 'PRODAT' ? [
     ['UNH', 'SOURCE-M', ['PRODAT','D','97A','UN','E2SE6A']], ['BGM',code,'SOURCE-DOC','9','AB'],
     ['DTM',['137','202609201200','203']], ['DTM',['ZZZ','1','805']],
     ['NAD','FR',['12345','160','SVK'],'','','','','','','SE'], ['NAD','DO',['54321','160','SVK'],'','','','','','','SE'],
     ['LIN','1','',['735999888000000017','','','9']], ['RFF',['LI','SOURCE-LI']],
   ] : family === 'UTILTS_ERR' ? [
-    ['UNH','SOURCE-M',['UTILTS','D','02B','UN','E5SE5A']], ['BGM',[code,'SVK','260'],'SOURCE-DOC','9','AB'],
-    ['DTM',['137','202609201200','203']], ['DTM',['735','+0200','406']], ['MKS','23',['E02','','260']],
+    ['UNH','SOURCE-M',['UTILTS','D','02B','UN','E5SE5A']], ['BGM',[code,'','260'],'SOURCE-DOC','9','AB'],
+    ['DTM',['137','202609201200','203']], ['DTM',['735','+0100','406']], ['MKS','23',['E02','','260']],
     ['NAD','MS',['12345','SVK','260']], ['NAD','MR',['54321','SVK','260']], ['NAD','DDQ'],
-    ['IDE','24','SOURCE-TX'], ['STS',['E01','','260'],'41',['E49','','260']], ['RFF',['TN','ORIGINAL-TX']],
+    ['IDE','24','SOURCE-TX'], ['LOC','172',['735999888000000017','','9']], ['LOC','239',['TES','SVK','260']],
+    ['DTM',['324','202609180000202609190000','719']], ['STS','7','',['E88','','260']],
+    ['STS',['E01','','260'],'41',['E49','','260']], ['RFF',['TN','ORIGINAL-TX']], ['RFF',['E66','ORIGINAL-DOC']],
   ] : [
     ['UNH','SOURCE-M',['UTILTS','D','02B','UN','E5SE5A']], ['BGM',code,'SOURCE-DOC','9','AB'],
     ['DTM',['137','202609201200','203']], ['MKS','23',['E02','','260']],
