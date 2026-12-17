@@ -1,3 +1,4 @@
+import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { orderSg14Pairs } from './sg14Order'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
 import {isGasApplicabilityField} from '@/lib/ediel/prodat/prodatGasApplicability'
@@ -165,7 +166,7 @@ function rendererPolicy(input: {
     messageCode: input.context.code,
     subtypeOrReasonCode: input.variant ?? input.context.reasonForTransaction ?? input.context.contractClosureReason ?? null,
     direction: 'outbound',
-    referenceDate: (input.generatedAt ?? new Date()).toISOString().slice(0, 10),
+    referenceDate: currentStockholmCalendarDate(input.generatedAt),
     businessContext: input.context.businessContext ?? null,
     bilateralCapabilityVerified: input.context.bilateralCapabilityVerified ?? undefined,
     prodatDependentFacts: {
