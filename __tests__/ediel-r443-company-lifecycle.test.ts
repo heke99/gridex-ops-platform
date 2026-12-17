@@ -226,6 +226,8 @@ it('V31 requires unambiguous continuity throughout the notice window', () => {
 it('B10 can complete missing evidence only for the same cutover, without resetting loss or reopening old rights', () => {
   const partial = { ...change, evidence: change.evidence.filter(p => p.key !== 'oldRightsClosed') }
   expect(run(...active, plan, partial, restored).phase).toBe('retest')
+  const withoutProof = { ...change, evidence: change.evidence.filter(p => p.key !== 'approvalLoss') }
+  expect(run(...active, plan, partial, withoutProof).retestBy).toBe('2027-04-15')
   expect(run(...active, plan, partial, change, restored).phase).toBe('active')
   expect(run(...active, plan, partial, { ...change, lostAt: '2027-03-31T22:10:00Z' }, restored).phase).toBe('retest')
   expect(run(...active, plan, partial, { ...change, scope }, restored).phase).toBe('retest')

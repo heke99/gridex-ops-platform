@@ -168,7 +168,8 @@ export function assessLifecycle(initial: FunctionScope, events: readonly Event[]
         if (event.lostAt !== undefined && (lossInstant === null || lossInstant > now || stockholmDatum(event.lostAt) !== loss)) {
           loss = null
         }
-        result.retestBy = loss ? addCalendarDays(loss,14) : null
+        if (loss) result.retestBy = addCalendarDays(loss,14)
+        else if (!supplement) result.retestBy = null
         if (!loss) missing.push('V27')
         // Missing closure or route evidence must not be bypassed by B11.
         if (missing.length) {
