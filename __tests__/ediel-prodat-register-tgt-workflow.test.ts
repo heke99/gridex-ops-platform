@@ -118,3 +118,51 @@ describe('actual TGT workflow surrounding PRODAT register exchange', () => {
     expect(getEdielTgtCoverageSummary([], []).readyForFinalApproval).toBe(false)
   })
 })
+
+describe('TGT evidence is scoped to the test company before matching', () => {
+  const valid = definition.expectedSteps.map(step => row(step))
+  const testRun = { ...run, environment: 'test', environment_type: 'tgt_test' }
+
+  it.each([
+    { company_id: 'company-b' },
+    { company_id: null },
+    { company_id: undefined },
+    { environment: 'production', test_flag: 0 },
+    { environment: 'production', test_flag: 1 },
+    { environment: 'test', test_flag: 0 },
+    { environment: undefined },
+    { test_flag: undefined },
+  ] as const)('excludes unrelated evidence %j from both exact and mismatch paths', overrides => {
+    const foreign = valid.map(message => ({ ...message, ...overrides })) as EdielMessageRow[]
+    const linked = { explicitMessageIds: foreign.map(message => message.id) }
+    const empty = evaluateEdielTgtRun(testRun, [])
+    expect(evaluateEdielTgtRun(testRun, foreign)).toEqual(empty)
+    expect(evaluateEdielTgtRun(testRun, foreign.map(message => ({
+      ...message, created_at: '2026-08-01T00:00:00Z',
+    })), linked)).toEqual(empty)
+    const mixed = foreign.map(message => ({ ...message, id: 'foreign-' + message.id, created_at: '2026-09-20T00:00:00Z' }))
+    const expected = evaluateEdielTgtRun(testRun, valid)
+    expect(expected.computedStatus).toBe('passed')
+    expect(evaluateEdielTgtRun(testRun, [...mixed, ...valid])).toEqual(expected)
+    const almost = valid.slice(1)
+    expect(evaluateEdielTgtRun(testRun, [...almost, ...mixed])).toEqual(evaluateEdielTgtRun(testRun, almost))
+  })
+
+  it.each([
+    { environment: 'production' },
+    { environment_type: 'production' },
+    { company_id: '' },
+    { company_id: ' ' },
+  ])('does not count messages for an ineligible run %j', overrides => {
+    const ineligible = { ...testRun, ...overrides }
+    const messages = valid.map(message => ({ ...message, company_id: ineligible.company_id }))
+    expect(evaluateEdielTgtRun(ineligible, messages)).toEqual(evaluateEdielTgtRun(ineligible, []))
+  })
+
+  it('uses explicit linkage only for the time exception on eligible originals', () => {
+    const earlier = valid.map(message => ({ ...message, created_at: '2026-08-01T00:00:00Z' }))
+    const linked = { explicitMessageIds: earlier.map(message => message.id) }
+    expect(evaluateEdielTgtRun(testRun, earlier).passedSteps).toBe(0)
+    expect(evaluateEdielTgtRun(testRun, earlier, linked).computedStatus).toBe('passed')
+  })
+})
