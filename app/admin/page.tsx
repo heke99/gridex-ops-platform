@@ -11,6 +11,7 @@ import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { getEdielSummary, type EdielSummary } from '@/lib/ediel/summary'
 import { getActiveEdielActorSettings } from '@/lib/ediel/config'
 import { getCompanyDashboardSummary } from '@/lib/performance/companySummaries'
+import { getAdminPageRequirement, hasPermissionRequirement, type AdminPageKey, type PermissionRequirement } from '@/lib/admin/accessModel'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,8 +42,8 @@ const EMPTY_EDIEL_SUMMARY: EdielSummary = {
 const HIDDEN_CUSTOMER_STATUSES = ['archived', 'deleted', 'deleted_test_only', 'pending_deletion']
 
 function countFailure(error: unknown): string {
- const code = (error as { code?: string } | null)?.code ?? 'count_failed'
- return `Kunde inte hämtas (${code})`
+ void error
+ return 'Kunde inte hämtas'
 }
 
 function isPositiveCount(value: number | string): boolean {
@@ -180,7 +181,7 @@ function WorkAreaCard({
  eyebrow: string
  title: string
  text: string
- href: string
+ href?: string
  cta: string
  children?: ReactNode
 }) {
@@ -195,12 +196,14 @@ function WorkAreaCard({
  <h2 className="text-lg font-semibold text-slate-950">{eyebrow}</h2>
  {attentionLines.length > 0 ? <div className="mt-3 grid gap-1">{attentionLines}</div> : null}
  <details className="mt-3 text-sm text-slate-600"><summary className="cursor-pointer font-medium">Fler uppgifter</summary>{remainingLines.length > 0 ? <div className="mt-2 grid gap-1">{remainingLines}</div> : null}<p className="mt-2 font-semibold text-slate-800">{title}</p><p className="mt-1 leading-6">{text}</p></details>
+ {href ? (
  <Link
  href={href}
  className="mt-3 inline-flex min-h-10 items-center rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50"
  >
  {cta}
  </Link>
+ ) : null}
  </section>
  )
 }
@@ -217,6 +220,18 @@ function ActionLine({ label, value, tone = 'slate' }: { label: string; value: st
 export default async function AdminDashboardPage() {
  const context = await requireAdminPageKeyAccess('dashboard')
  const isPlatformAdmin = isPlatformAdminContext(context)
+ // Only link to pages whose own guard admits this user; other targets redirect back here.
+ const canOpen = (requirement: AdminPageKey | PermissionRequirement) =>
+  isPlatformAdmin || hasPermissionRequirement(context.permissions, typeof requirement === 'string' ? getAdminPageRequirement(requirement) : requirement)
+ const linkIf = (requirement: AdminPageKey | PermissionRequirement, href: string) => canOpen(requirement) ? href : undefined
+ const customersHref = linkIf('customers.list', '/admin/customers')
+ const contractsHref = linkIf({ anyOf: ['contracts.read'] }, '/admin/contracts')
+ const meteringHref = linkIf('metering.workspace', '/admin/metering')
+ const workQueueHref = linkIf('operations.tasks', '/admin/work-queue')
+ // Read roles (management, finance, compliance) follow the work but do not carry it out.
+ const canActOnWork = isPlatformAdmin || context.permissions.some((permission) => /\.(write|export|send|execute|publish)$/.test(permission))
+ const canEditCompanyProfile = isPlatformAdmin || context.permissions.some((permission) => permission === 'tenants.invite' || permission === 'users.write')
+ const applicationsHref = linkIf({ anyOf: ['customers.read', 'customers.write', 'billing_underlay.read'] }, '/admin/website-applications')
  const supabase = await createSupabaseServerClient()
  // Tenant metrics and actor reads must use the company whose permissions the
  // canonical guard resolved. A legacy membership choice can select another one.
@@ -350,12 +365,12 @@ export default async function AdminDashboardPage() {
  </section>
 
  <section className="grid grid-cols-2 gap-2 xl:grid-cols-6">
- <MetricCard label="Kunder" value={customers} hint="Aktuellt kundregister" href="/admin/customers" tone="emerald" />
- <MetricCard label="Avtal" value={contracts} hint="Aktiva och historiska avtal" href="/admin/contracts" />
- <MetricCard label="Anläggningar" value={sites} hint="Kopplade uttagspunkter" href="/admin/customers" />
- <MetricCard label="Mätpunkter" value={meteringPoints} hint="Fakturagrundande mätpunkter" href="/admin/metering" />
-<MetricCard label={isPlatformAdmin ? 'Ediel-kvittenser' : 'Tekniska kvittenser'} value={ediel.ackPendingMessages} hint={isPlatformAdmin ? `${ediel.ackOverdueMessages} försenade kvittenser` : 'Visas som åtgärder när något behöver hanteras'} href={isPlatformAdmin ? '/admin/ediel/control-tower' : '/admin/work-queue'} tone={ediel.ackPendingMessages > 0 ? 'amber' : 'emerald'} />
- <MetricCard label="Kundansökningar" value={pendingCustomerApplications} hint="Nya/ofullständiga från hemsida" href="/admin/website-applications" tone={isPositiveCount(pendingCustomerApplications) ? 'amber' : 'emerald'} />
+ <MetricCard label="Kunder" value={customers} hint="Aktuellt kundregister" href={customersHref} tone="emerald" />
+ <MetricCard label="Avtal" value={contracts} hint="Aktiva och historiska avtal" href={contractsHref} />
+ <MetricCard label="Anläggningar" value={sites} hint="Kopplade uttagspunkter" href={customersHref} />
+ <MetricCard label="Mätpunkter" value={meteringPoints} hint="Fakturagrundande mätpunkter" href={meteringHref} />
+<MetricCard label={isPlatformAdmin ? 'Ediel-kvittenser' : 'Tekniska kvittenser'} value={ediel.ackPendingMessages} hint={isPlatformAdmin ? `${ediel.ackOverdueMessages} försenade kvittenser` : 'Visas som åtgärder när något behöver hanteras'} href={isPlatformAdmin ? '/admin/ediel/control-tower' : workQueueHref} tone={ediel.ackPendingMessages > 0 ? 'amber' : 'emerald'} />
+ <MetricCard label="Kundansökningar" value={pendingCustomerApplications} hint="Nya/ofullständiga från hemsida" href={applicationsHref} tone={isPositiveCount(pendingCustomerApplications) ? 'amber' : 'emerald'} />
  </section>
 
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -364,18 +379,20 @@ export default async function AdminDashboardPage() {
  <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Elbolagets arbetsläge</p>
  <h2 className="mt-1 text-xl font-semibold text-slate-950">Nästa åtgärder och väntande svar</h2>
  </div>
- <Link href="/admin/work-queue" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800">
+ {workQueueHref ? (
+ <Link href={workQueueHref} className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800">
  Öppna åtgärder
  </Link>
+ ) : null}
  </div>
  <div className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-4">
- <MetricCard label="Pågående leverantörsbyten" value={ongoingSupplierSwitches} hint="Startade eller väntande byten" href="/admin/operations/switches" tone={isPositiveCount(ongoingSupplierSwitches) ? 'amber' : 'emerald'} />
- <MetricCard label="Väntar på nätägare" value={waitingForGridOwner} hint="Begäran skickad, svar saknas" href="/admin/customer-info-requests" tone={isPositiveCount(waitingForGridOwner) ? 'amber' : 'emerald'} />
- <MetricCard label="Negativa kvittenser" value={negativeAcknowledgements} hint="Avvisat - åtgärd krävs" href={isPlatformAdmin ? '/admin/ediel/control-tower' : '/admin/work-queue'} tone={isPositiveCount(negativeAcknowledgements) ? 'red' : 'emerald'} />
- <MetricCard label="Mätvärden saknas" value={missingMeteringValues} hint="Öppna datakvalitetsuppgifter" href="/admin/outbound/missing-meter-values" tone={isPositiveCount(missingMeteringValues) ? 'red' : 'emerald'} />
- <MetricCard label="Kunder med åtgärd krävs" value={customersActionRequired} hint="Öppna eller blockerade uppgifter" href="/admin/work-queue" tone={isPositiveCount(customersActionRequired) ? 'amber' : 'emerald'} />
- <MetricCard label="Senaste mottagna mätvärden" value={latestMeteringValues} hint="Mottagna senaste 7 dagarna" href="/admin/metering" tone={isPositiveCount(latestMeteringValues) ? 'emerald' : 'amber'} />
- <MetricCard label="Kommande avslut" value={upcomingTerminations} hint="Avtal som slutar inom 30 dagar" href="/admin/contracts" tone={isPositiveCount(upcomingTerminations) ? 'amber' : 'emerald'} />
+ <MetricCard label="Pågående leverantörsbyten" value={ongoingSupplierSwitches} hint="Startade eller väntande byten" href={linkIf('operations.switches', '/admin/operations/switches')} tone={isPositiveCount(ongoingSupplierSwitches) ? 'amber' : 'emerald'} />
+ <MetricCard label="Väntar på nätägare" value={waitingForGridOwner} hint="Begäran skickad, svar saknas" href={linkIf('customer.info_requests', '/admin/customer-info-requests')} tone={isPositiveCount(waitingForGridOwner) ? 'amber' : 'emerald'} />
+ <MetricCard label="Negativa kvittenser" value={negativeAcknowledgements} hint="Avvisat - åtgärd krävs" href={isPlatformAdmin ? '/admin/ediel/control-tower' : workQueueHref} tone={isPositiveCount(negativeAcknowledgements) ? 'red' : 'emerald'} />
+ <MetricCard label="Mätvärden saknas" value={missingMeteringValues} hint="Öppna datakvalitetsuppgifter" href={linkIf('outbound.missing_meter_values', '/admin/outbound/missing-meter-values')} tone={isPositiveCount(missingMeteringValues) ? 'red' : 'emerald'} />
+ <MetricCard label="Kunder med åtgärd krävs" value={customersActionRequired} hint="Öppna eller blockerade uppgifter" href={workQueueHref} tone={isPositiveCount(customersActionRequired) ? 'amber' : 'emerald'} />
+ <MetricCard label="Senaste mottagna mätvärden" value={latestMeteringValues} hint="Mottagna senaste 7 dagarna" href={meteringHref} tone={isPositiveCount(latestMeteringValues) ? 'emerald' : 'amber'} />
+ <MetricCard label="Kommande avslut" value={upcomingTerminations} hint="Avtal som slutar inom 30 dagar" href={contractsHref} tone={isPositiveCount(upcomingTerminations) ? 'amber' : 'emerald'} />
  </div>
  </section>
 
@@ -394,11 +411,11 @@ export default async function AdminDashboardPage() {
  </WorkAreaCard>
 ) : (
 <WorkAreaCard
-eyebrow="Dagens åtgärder"
-title="Det som behöver hanteras"
+eyebrow={canActOnWork ? 'Dagens åtgärder' : 'Läget i dag'}
+title={canActOnWork ? 'Det som behöver hanteras' : 'Det som väntar i bolaget'}
 text="Kunder som saknar uppgifter, svar från nätägare som kräver åtgärd och mätvärden som saknas."
-href="/admin/work-queue"
-cta="Öppna åtgärder"
+href={workQueueHref}
+cta={canActOnWork ? 'Öppna åtgärder' : 'Visa listan'}
 >
 <ActionLine label="Nya kundansökningar" value={pendingCustomerApplications} tone={isPositiveCount(pendingCustomerApplications) ? 'amber' : 'emerald'} />
 <ActionLine label="Åtgärder" value={pendingTasks} tone={isPositiveCount(pendingTasks) ? 'amber' : 'emerald'} />
@@ -410,8 +427,8 @@ cta="Öppna åtgärder"
  <WorkAreaCard
  eyebrow="Kunder & avtal"
  title="Kunddata som går att lita på"
- text="Kund, avtal, anläggning, mätpunkt och fullmakt ska hänga ihop innan systemet startar operations- eller Ediel-flöden."
- href="/admin/customers"
+ text="Kund, avtal, anläggning, mätpunkt och fullmakt ska hänga ihop innan ett leverantörsbyte eller utskick startar."
+ href={customersHref}
  cta="Öppna kundregister"
  >
  <ActionLine label="Kunder" value={customers} tone="emerald" />
@@ -423,37 +440,37 @@ cta="Öppna åtgärder"
  <WorkAreaCard
  eyebrow="Fullmakter & onboarding"
  title="Från signerad fullmakt till begärda uppgifter"
- text="Signerad eller verifierad fullmakt ska trigga rätt begäran till nätägare, och blockeringar ska synas tydligt."
- href="/admin/work-queue"
+ text="En signerad fullmakt startar rätt begäran till nätägaren. Det som har stannat visas här."
+ href={workQueueHref}
  cta="Öppna arbetskö"
  >
  <ActionLine label="Öppna uppgifter" value={pendingTasks} tone={isPositiveCount(pendingTasks) ? 'amber' : 'emerald'} />
  <ActionLine label="Begäran hos nätägare" value={openGridOwnerRequests} tone={isPositiveCount(openGridOwnerRequests) ? 'amber' : 'emerald'} />
- <ActionLine label="Aktiva switchar" value={openSwitches} tone={isPositiveCount(openSwitches) ? 'amber' : 'emerald'} />
+ <ActionLine label="Pågående leverantörsbyten" value={openSwitches} tone={isPositiveCount(openSwitches) ? 'amber' : 'emerald'} />
  </WorkAreaCard>
  </section>
 
  <section className="grid gap-5 xl:grid-cols-3">
  <WorkAreaCard
- eyebrow="Operations"
- title="Switchar, utskick och åtgärder"
- text="Här följer du leverantörsbyten, outboundköer, ej matchade meddelanden och driftuppgifter som är redo att köras."
- href="/admin/operations"
- cta="Öppna operations"
+ eyebrow="Leveransflöden"
+ title="Leverantörsbyten, utskick och åtgärder"
+ text="Här följer du leverantörsbyten, utskick som väntar, meddelanden som inte kunnat kopplas och åtgärder som är redo att köras."
+ href={linkIf('operations.control_tower', '/admin/operations')}
+ cta="Öppna leveransflöden"
  >
- <ActionLine label="Aktiva switchar" value={openSwitches} tone={isPositiveCount(openSwitches) ? 'amber' : 'emerald'} />
- <ActionLine label="Outboundkö" value={outboundQueue} tone={isPositiveCount(outboundQueue) ? 'amber' : 'emerald'} />
+ <ActionLine label="Pågående leverantörsbyten" value={openSwitches} tone={isPositiveCount(openSwitches) ? 'amber' : 'emerald'} />
+ <ActionLine label="Utskick i kö" value={outboundQueue} tone={isPositiveCount(outboundQueue) ? 'amber' : 'emerald'} />
  </WorkAreaCard>
 
  <WorkAreaCard
  eyebrow="Mätvärden & fakturaunderlag"
  title="Underlag som kan exporteras säkert"
- text="Mätvärden, saknade perioder och faktureringsberedskap ska kontrolleras innan partnerhandoff eller export."
- href="/admin/billing"
+ text="Kontrollera mätvärden och saknade perioder innan underlaget skickas till fakturering."
+ href={linkIf('billing.workspace', '/admin/billing')}
  cta="Öppna faktureringsunderlag"
  >
  <ActionLine label="Mätvärden" value={meteringValues} tone={isPositiveCount(meteringValues) ? 'emerald' : 'amber'} />
- <ActionLine label="Billingunderlag" value={billingUnderlays} tone={isPositiveCount(billingUnderlays) ? 'emerald' : 'slate'} />
+ <ActionLine label="Faktureringsunderlag" value={billingUnderlays} tone={isPositiveCount(billingUnderlays) ? 'emerald' : 'slate'} />
  </WorkAreaCard>
 
  {isPlatformAdmin ? (
@@ -472,12 +489,12 @@ cta="Öppna åtgärder"
  <WorkAreaCard
  eyebrow="Bolagsinställningar"
  title="Ditt elbolags profil och team"
- text="Här hanterar du bara ditt eget bolags kontaktuppgifter, Ediel-profil och användare. Du kan inte skapa eller se andra elbolag."
- href="/admin/company-settings"
+ text={canEditCompanyProfile ? 'Här ändrar du bolagets kontaktuppgifter och användare. Bolagets id på elmarknaden sköts av Gridex.' : 'Här ser du bolagets kontaktuppgifter och användare. Bolagets id på elmarknaden sköts av Gridex.'}
+ href={linkIf('company.settings', '/admin/company-settings')}
  cta="Öppna bolagsinställningar"
  >
  <ActionLine label="Bolagskoppling" value={companyScope.companyName ?? 'Saknas'} tone={companyId ? 'emerald' : 'red'} />
- <ActionLine label="Ediel-id" value={actor?.actor_ediel_id ?? 'Saknas'} tone={actor?.actor_ediel_id ? 'emerald' : 'red'} />
+ <ActionLine label="Id på elmarknaden" value={actor?.actor_ediel_id ?? 'Saknas'} tone={actor?.actor_ediel_id ? 'emerald' : 'red'} />
  </WorkAreaCard>
  )}
  </section>
@@ -490,23 +507,30 @@ cta="Öppna åtgärder"
  {companyScope.companyName ?? 'Bolagskoppling saknas'} · {actor?.actor_name ?? 'Ediel-profil saknas'}
  </h2>
  <p className="mt-2 max-w-4xl text-sm font-bold leading-6 text-slate-700">
- Kontrollera bolagets aktörsprofil och driftmiljö innan liveflöden skickas.
+ {isPlatformAdmin ? 'Kontrollera bolagets aktörsprofil och driftmiljö innan liveflöden skickas.' : 'Bolagets uppgifter på elmarknaden. Gridex sköter dem; kontakta Gridex om något är fel.'}
  </p>
  </div>
 
  <div className="flex flex-wrap gap-2">
  <Pill tone={companyId ? 'emerald' : 'red'}>{companyId ? 'Bolag kopplat' : 'Bolagskoppling saknas'}</Pill>
- <Pill tone={actor?.actor_ediel_id ? 'emerald' : 'red'}>{actor?.actor_ediel_id ? 'Marknadsidentitet finns' : 'Marknadsidentitet saknas'}</Pill>
+ <Pill tone={actor?.actor_ediel_id ? 'emerald' : 'red'}>{actor?.actor_ediel_id ? 'Id på elmarknaden finns' : 'Id på elmarknaden saknas'}</Pill>
  <Pill tone={productionActor ? 'emerald' : testActor ? 'amber' : 'red'}>
- {productionActor ? 'Produktion aktiv' : testActor ? 'Endast testprofil' : 'Ingen aktörsprofil'}
+ {productionActor ? 'Skarp drift' : testActor ? 'Endast test' : 'Inte uppsatt på elmarknaden'}
  </Pill>
  </div>
  </div>
 
  <div className="mt-5 flex flex-wrap gap-3">
- <Link href={isPlatformAdmin ? '/admin/ediel/settings' : '/admin/company-settings'} className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800">
- {isPlatformAdmin ? 'Hantera tenantprofil' : 'Hantera bolagsprofil'}
+ {isPlatformAdmin ? (
+ <Link href="/admin/ediel/settings" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800">
+ Hantera tenantprofil
  </Link>
+ ) : canOpen('company.settings') ? (
+ <Link href="/admin/company-settings" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-emerald-800">
+ {canEditCompanyProfile ? 'Hantera bolagsprofil' : 'Visa bolagsprofil'}
+ </Link>
+ ) : null}
+ {canOpen('operations.control_tower') ? (
  <AdminActionsMenu label="Fler verktyg">
  {isPlatformAdmin ? (
  <Link href="/admin/ediel/routes" className="rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-black text-slate-900 transition hover:bg-slate-50">
@@ -514,9 +538,10 @@ cta="Öppna åtgärder"
  </Link>
  ) : null}
  <Link href="/admin/controltower" className="rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-black text-slate-900 transition hover:bg-slate-50">
- Öppna Control Tower
+ Öppna driftöversikten
  </Link>
  </AdminActionsMenu>
+ ) : null}
  </div>
  </section>
  </div>

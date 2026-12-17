@@ -77,7 +77,7 @@ export default async function WebhookDeliveriesPage({ searchParams }: { searchPa
             <input type="hidden" name="subscription_id" value={subscription.id} />
             <input type="hidden" name="request_id" value={randomUUID()} />
             <button className="min-h-10 rounded-xl border border-slate-300 px-3 py-2 font-semibold">Skicka testhändelse</button>
-          </form> : <p className="mt-2 text-xs text-slate-600">{subscription.status === 'active' ? 'En behörig anslutningsansvarig behöver utföra tester.' : 'Anslutningen måste vara aktiv för att kunna testas.'}</p>}
+          </form> : <p className="mt-2 text-xs text-slate-600">{subscription.status === 'active' ? 'Tester och omsändningar görs av bolagets administratör.' : 'Anslutningen måste vara aktiv för att kunna testas.'}</p>}
           {isPlatformAdmin ? <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold">Tekniska uppgifter</summary><p className="mt-2 break-all text-xs">{subscription.companies?.name ?? subscription.company_id} · {subscription.integration_api_clients?.name ?? 'API-klient saknas'} · {(subscription.event_types ?? []).join(', ')}</p></details> : null}
         </article>)}
       </div>

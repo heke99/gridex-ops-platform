@@ -12,7 +12,7 @@ const backend = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
-vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: backend.guard }))
+vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: backend.guard, isPlatformAdminContext: () => false }))
 vi.mock('@/lib/tenant/adminScope', () => ({
   resolveAdminTenantReadScope: vi.fn(async () => ({ companyId: company, isPlatformAdmin: false })),
 }))

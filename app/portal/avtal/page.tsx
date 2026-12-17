@@ -1,3 +1,4 @@
+import { readPortalWithdrawalReceipt } from "@/lib/customer-legal/portalWithdrawal";
 import Link from "next/link";
 import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
 import { contractCalendarDate } from "@/lib/customer-contracts/operationalDates";
@@ -42,13 +43,45 @@ function siteLabel(site: CustomerPortalSiteRow) {
     || site.site_name || site.facility_id || "Anläggning";
 }
 
+type WithdrawalNotice = { tone: "success" | "warning" | "error"; message: string };
+
+/**
+ * G2-ANGERFUNKTION: the outcome after the withdrawal action. A receipt is shown
+ * only when it is stored for this customer; the URL alone never proves one.
+ */
+async function withdrawalNotice(
+  context: Awaited<ReturnType<typeof getCustomerPortalContext>>,
+  outcome: string | string[] | undefined,
+  receipt: string | string[] | undefined,
+): Promise<WithdrawalNotice | null> {
+  if (outcome === "fel") {
+    return { tone: "error", message: "Vi kunde inte registrera din begäran om att ångra avtalet. Försök igen eller kontakta kundtjänst." };
+  }
+  if ((outcome !== "mottagen" && outcome !== "sen") || typeof receipt !== "string") return null;
+  let stored: Awaited<ReturnType<typeof readPortalWithdrawalReceipt>> = null;
+  try {
+    stored = await readPortalWithdrawalReceipt({ companyId: context.companyId, customerIds: context.customerIds, reference: receipt });
+  } catch {
+    return { tone: "warning", message: "Kvittot för din begäran kunde inte visas just nu. Kontakta kundtjänst om du är osäker på om begäran kom fram." };
+  }
+  if (!stored) return null;
+  const receiptText = ` Ditt kvittonummer är ${stored.reference}. Spara det om du behöver kontakta oss.`;
+  return stored.withinDeadline
+    ? { tone: "success", message: `Vi har tagit emot din begäran om att ångra avtalet.${receiptText}` }
+    : {
+        tone: "warning",
+        message: `Vi har tagit emot din begäran, men den kom in efter sista dagen för att ångra avtalet. Vi kontaktar dig om vad som gäller.${receiptText}`,
+      };
+}
+
 export default async function PortalContractsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[] }>;
+  searchParams?: Promise<{ site_id?: string | string[]; cursor?: string | string[]; anger?: string | string[]; kvitto?: string | string[] }>;
 } = {}) {
   const context = await getCustomerPortalContext();
-  const { site_id: selection, cursor } = await searchParams ?? {};
+  const { site_id: selection, cursor, anger, kvitto } = await searchParams ?? {};
+  const withdrawal = await withdrawalNotice(context, anger, kvitto);
   const selectedSite = await getPortalSelectedSite(context, selection);
   const invalidSite = selection !== undefined && !selectedSite;
   let invalidCursor = cursor !== undefined && (typeof cursor !== "string" || !cursor || cursor.length > 1024);
@@ -105,6 +138,15 @@ export default async function PortalContractsPage({
           </Link>
         ) : null}
       </section>
+
+      {withdrawal ? (
+        <p
+          role={withdrawal.tone === "error" ? "alert" : "status"}
+          className={`rounded-2xl border p-4 text-sm leading-6 ${withdrawal.tone === "error" ? "border-red-200 bg-red-50 text-red-900" : withdrawal.tone === "warning" ? "border-amber-200 bg-amber-50 text-amber-950" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}
+        >
+          {withdrawal.message}
+        </p>
+      ) : null}
 
       <section className="space-y-4">
         {noticeDates === null ? (

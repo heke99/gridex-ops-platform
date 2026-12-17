@@ -57,7 +57,7 @@ export default async function AuthDiagnosticsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <AdminHeader
+      <AdminHeader workspaceMode="platform"
         title="Auth-diagnostik"
         subtitle="Kontrollerar att Vercel-servern kan skapa och läsa riktiga Supabase Authentication-användare med service-role."
         userEmail={admin.email}

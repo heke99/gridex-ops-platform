@@ -29,7 +29,7 @@ export default async function DashboardLayout({
               <span className="block text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
                 Gridex
               </span>
-              {showStaffNavigation && <span className="block text-sm font-semibold text-slate-950">Operations</span>}
+              {showStaffNavigation && <span className="block text-sm font-semibold text-slate-950">Arbetsyta</span>}
             </span>
           </Link>
 
@@ -37,14 +37,14 @@ export default async function DashboardLayout({
             {showStaffNavigation && (
               <nav className="hidden items-center gap-2 md:flex">
                 {[
-                  ['Dashboard', '/dashboard'],
-                  ['Admin', '/admin'],
-                  ['Operations', '/admin/operations'],
-                  ['Kunder', '/admin/customers'],
-                ].map(([label, href]) => (
+                  ['Start', '/dashboard', true],
+                  ['Arbetsyta', '/admin', true],
+                  ['Leveransflöden', '/admin/operations', access.status === 'allowed' && access.links?.operations === true],
+                  ['Kunder', '/admin/customers', access.status === 'allowed' && access.links?.customers === true],
+                ].filter(([, , visible]) => visible).map(([label, href]) => (
                   <Link
-                    key={href}
-                    href={href}
+                    key={String(href)}
+                    href={String(href)}
                     className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-2 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100"
                   >
                     {label}

@@ -37,3 +37,27 @@ export async function submitPortalWithdrawal(input: {
   })
   return receipt
 }
+
+const RECEIPT_REFERENCE = /^ANGER-[0-9A-F]{8}$/
+
+/**
+ * Looks up a withdrawal receipt the portal shows after the redirect. Only a
+ * receipt stored for one of the signed-in customer's own customers counts, so a
+ * crafted link can never make the page claim a withdrawal was received.
+ */
+export async function readPortalWithdrawalReceipt(input: {
+  companyId: string | null
+  customerIds: readonly string[]
+  reference: string
+}): Promise<{ reference: string; withinDeadline: boolean } | null> {
+  if (!input.companyId || input.customerIds.length === 0 || !RECEIPT_REFERENCE.test(input.reference)) return null
+  const { data, error } = await scopedSelect(input.companyId, 'customer_legal_records', 'customer_id,details')
+    .eq('kind', 'withdrawal_request')
+    .eq('details->>receiptReference', input.reference)
+    .in('customer_id', [...input.customerIds])
+    .limit(1)
+  if (error) throw error
+  const row = ((data ?? []) as unknown as Array<{ customer_id: string; details: Record<string, unknown> | null }>)[0]
+  if (!row || !input.customerIds.includes(row.customer_id) || row.details?.receiptReference !== input.reference) return null
+  return { reference: input.reference, withinDeadline: row.details?.withinDeadline === true }
+}

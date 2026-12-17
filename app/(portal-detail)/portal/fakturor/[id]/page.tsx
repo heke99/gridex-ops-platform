@@ -104,7 +104,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
                 {groupedDocument.document.sites.map(site => (
                   <article key={site.sourceReference} className="space-y-2 py-4">
                     <h3 className="font-semibold">Anläggning {site.facilityReference}</h3>
-                    <p className="text-sm text-slate-600">{formatPeriod(site.periodStart, site.periodEnd)} · {site.priceArea} · {site.quantityKwh} kWh</p>
+                    <p className="text-sm text-slate-600">{formatPeriod(site.periodStart, site.periodEnd)} · {site.priceArea} · {formatKwh(Number(site.quantityKwh))}</p>
                     <ul className="text-sm text-slate-700">
                       {site.pricing.map((price, index) => (
                         <li key={index}>{price.description}{price.unitPriceExVat === null ? '' :
@@ -112,11 +112,10 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
                       ))}
                     </ul>
                     <p className="text-sm font-semibold">Belopp inkl. moms {invoiceMoney(Number(site.amountIncVat))}</p>
-                    <p className="break-words text-xs text-slate-500">Källreferens {site.sourceReference}</p>
                   </article>
                 ))}
                 <Link href={`/portal/fakturor/${invoice.id}/underlag`} className="mt-4 inline-flex rounded-xl border px-4 py-2 text-sm font-semibold">
-                  Ladda ner fakturaunderlag (JSON)
+                  Ladda ner fakturaunderlag
                 </Link>
               </>
             ) : groupedDocument ? (
@@ -134,7 +133,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
                       Från <time dateTime={period.periodStartAt}>{period.periodStartAt}</time>
                       {' · Till '}<time dateTime={period.periodEndExclusiveAt}>{period.periodEndExclusiveAt}</time> (exklusiv)
                     </p>
-                    <p className="text-sm text-slate-600">Svensk sista inkluderade dag {period.lastIncludedDate} · {period.priceArea} · {period.quantityKwh} kWh</p>
+                    <p className="text-sm text-slate-600">Svensk sista inkluderade dag {period.lastIncludedDate} · {period.priceArea} · {formatKwh(Number(period.quantityKwh))}</p>
                     <ul className="text-sm text-slate-700">
                       {period.pricing.map((price, index) => (
                         <li key={index}>{price.description}{price.unitPriceExVat === null ? '' :
@@ -142,11 +141,10 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
                       ))}
                     </ul>
                     <p className="text-sm font-semibold">Belopp inkl. moms {period.amountIncVat.replace('.', ',')} {priceSeriesDocument.document.currency}</p>
-                    <p className="break-words text-xs text-slate-500">Källreferens {period.sourceReference}</p>
                   </article>
                 ))}
                 <Link href={`/portal/fakturor/${invoice.id}/underlag`} className="mt-4 inline-flex rounded-xl border px-4 py-2 text-sm font-semibold">
-                  Ladda ner fakturaunderlag (JSON, TEST)
+                  Ladda ner fakturaunderlag (TEST)
                 </Link>
               </>
             ) : priceSeriesDocument ? (
@@ -162,7 +160,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
                     {line.quantity ?? '—'} {line.unit ?? ''} · {portalInvoiceLineTypeLabel(line.line_type)}
                   </div>
                 </div>
-                <div className="text-sm text-slate-600">Á-pris {invoiceMoney(line.unit_price)}</div>
+                <div className="text-sm text-slate-600">Pris per enhet {invoiceMoney(line.unit_price)}</div>
                 <div className="text-right text-sm font-semibold text-slate-950">{invoiceMoney(line.amount_ex_vat)}</div>
               </div>
             ))}

@@ -11,6 +11,7 @@ const io = vi.hoisted(() => ({
   customers: [] as Array<Record<string, unknown>>,
   canActivate: false,
   canPause: false,
+  roles: ['pricing_manager'] as string[],
   queries: [] as Array<{ table: string; ops: Array<[string, unknown[]]> }>,
 }))
 vi.mock('server-only', () => ({}))
@@ -24,12 +25,17 @@ vi.mock('@/app/admin/contracts/actions', () => ({
   publishContractVersionAction: vi.fn(), updateTenantContractChannelAction: vi.fn(),
 }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: async () => ({
-  userId: 'reader', email: 'reader@example.invalid', isPlatformAdmin: false, companyId: COMPANY, permissions: ['contracts.read'],
+  userId: 'reader', email: 'reader@example.invalid', isPlatformAdmin: false, companyId: COMPANY, permissions: ['contracts.read'], roles: io.roles,
 }) }))
 vi.mock('@/lib/admin/actionPresentation', () => ({
-  canPresentOperationalAction: async (requirement: string[]) => requirement.includes('pricing.publish') ? io.canActivate : false,
+  // Activating a channel needs both the channel publish permission and pricing.publish,
+  // exactly as updateTenantContractChannelAction requires them.
+  canPresentOperationalAction: async (requirement: { allOf?: string[] }, companyId: string) =>
+    companyId === COMPANY && requirement.allOf?.length === 2 && requirement.allOf.includes('pricing.publish')
+      && requirement.allOf.some(key => key.startsWith('contracts.publish.')) ? io.canActivate : false,
+  // Pausing needs contracts.pause and an operable company, not an admin membership.
   canPresentAdminAction: async (requirement: string[], options?: { companyId: string }) =>
-    requirement.includes('contracts.pause') && options?.companyId === COMPANY ? io.canPause : false,
+    requirement.includes('contracts.pause') && options === undefined ? io.canPause : false,
 }))
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId: COMPANY, companyName: 'Bolag C' }) }))
 vi.mock('@/lib/tenant/scope', () => ({ listPlatformCompanies: async () => [] }))
@@ -86,6 +92,7 @@ const contract = (n: number, extra: Row = {}): Row => ({
 beforeEach(() => {
   io.queries = []
   io.canActivate = false
+  io.roles = ['pricing_manager']
   io.canPause = false
   io.customers = [{ id: 'customer-7', company_id: COMPANY, full_name: 'Äldre Kund', customer_number: 'K-7' }]
   io.contracts = Array.from({ length: 120 }, (_, i) => contract(i + 1, i === 6 ? { status: 'terminated' } : {}))
@@ -127,7 +134,16 @@ describe('OPS-1711-08 channel status transitions follow write permission', () =>
     expect(html).toMatch(/<option value="active"[^>]*disabled=""/)
   })
 
-  it('offers activation only when publish and pricing permission are both available', async () => {
+  it('offers nothing to a role the channel action refuses, even with publish permission', async () => {
+    io.roles = ['pricing_approver']
+    io.canActivate = true
+    io.canPause = true
+    const html = await render()
+    expect(html).not.toContain('Spara kanal')
+    expect(html).not.toContain('Hantera försäljningskanaler')
+  })
+
+  it('offers activation only when the channel publish permission is available', async () => {
     io.canActivate = true
     const html = await render()
     expect(html).toContain('Spara kanal')

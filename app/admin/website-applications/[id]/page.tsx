@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { notFound } from 'next/navigation'
 import {
   isPlatformAdminContext,
@@ -456,8 +457,11 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
   const item: WebsiteApplicationAdminRow = maybeItem
   const [chain, gridOwners] = await Promise.all([loadOperationalChain(item), loadGridOwnerOptions()])
   const isPlatformAdmin = isPlatformAdminContext(access)
-  const canWrite = isPlatformAdmin || access.permissions.some((permission) => REVIEW_WRITE_PERMISSIONS.includes(permission))
-  const canCreateCustomer = isPlatformAdmin || access.permissions.includes('customers.write')
+  // Same company-scoped checks as the actions, so a form is only shown when it will be accepted.
+  const [canWrite, canCreateCustomer] = isPlatformAdmin ? [true, true] : await Promise.all([
+    canPresentAdminAction({ anyOf: REVIEW_WRITE_PERMISSIONS }, { companyId: item.company_id }),
+    canPresentAdminAction({ anyOf: ['customers.write'] }, { companyId: item.company_id }),
+  ])
   const mirror = isRecord(item.response_payload?.external_contract_intake) ? item.response_payload.external_contract_intake : null
   const sourceFacts = compactObject({
     source_table: item.source_table,
@@ -481,7 +485,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
 
       {!item.customer_id && item.source_table !== 'external_contract_intakes' ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <p>Ansökan är inte kopplad till någon kund ännu.{canCreateCustomer ? ' Skapa kunden från ansökans uppgifter för att gå vidare.' : ' En användare med skrivbehörighet för kunder behöver skapa kunden.'}</p>
+          <p>Ansökan är inte kopplad till någon kund ännu.{canCreateCustomer ? ' Skapa kunden från ansökans uppgifter för att gå vidare.' : ' En bolagsadministratör behöver skapa kunden.'}</p>
           {canCreateCustomer ? (
             <form action={createCustomerFromWebsiteApplicationAction}>
               <input type="hidden" name="application_id" value={item.id} />

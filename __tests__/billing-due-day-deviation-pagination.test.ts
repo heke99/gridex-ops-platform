@@ -32,7 +32,7 @@ vi.mock('@/lib/auth/requirePermissionServer', () => ({
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: async () => ({ userId: fixture.actor }),
 }))
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => true }))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => true, canPresentAdminAction: async () => true }))
 vi.mock('@/lib/tenant/adminScope', () => ({
   resolveAdminSelectedCompanyReadScope: async () => ({ companyId: fixture.companyA }),
 }))
