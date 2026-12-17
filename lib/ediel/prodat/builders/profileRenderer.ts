@@ -1,3 +1,4 @@
+import { validProdatGridArea } from '../legalReceiver'
 import { orderSg14Pairs } from './sg14Order'
 import { assertEdifactUnocText } from '@/lib/ediel/core/edifactEncoding'
 import {isGasApplicabilityField} from '@/lib/ediel/prodat/prodatGasApplicability'
@@ -39,7 +40,6 @@ import type {
   ProdatEngineRenderResult,
 } from '@/lib/ediel/prodat/types'
 import {
-  compactProdatReference,
   prodatCustomerNadSegment,
   prodatInvoiceeNadSegment,
   prodatInstallationNadSegment,
@@ -207,8 +207,11 @@ export function buildProfiledProdatSegments(input: {
 
   const bgmReference = context.bgmReference.trim()
   const bgmSegment = renderProdatDocumentHeader({ code: policy.code, documentId: bgmReference })
-  const exactLineReference=policy.code==='Z01'||policy.code==='Z10'||policy.code==='Z05'&&policy.subtype==='LK'||['Z06','Z09'].includes(policy.code)&&policy.subtype==='E'
-  const lineItemReference = exactLineReference ? context.transactionReference : compactProdatReference(context.transactionReference || context.bgmReference, 35)
+  // F226 correlates replies to the original case. Never compact or replace it with BGM.
+  const lineItemReference = context.transactionReference
+  if (!lineItemReference?.trim() || Array.from(lineItemReference).length > 35 || /[\u0000-\u001f\u007f-\u009f]/.test(lineItemReference)) {
+    throw new Error('PRODAT RFF+LI kräver en ärendereferens på högst 35 tecken.')
+  }
   const isPermissionMessage = policy.processGroup === 'metering_access'
   const isSupplierZ09 = policy.code === 'Z09'
   const reasonForTransaction = policy.transactionReasonCode
@@ -226,7 +229,11 @@ export function buildProfiledProdatSegments(input: {
   const hasObjectIdentifier = meterPointId.trim().length > 0
   const identityAgency = prodatObjectIdentityAgency(context.meterPointIdAgency)
 
-  const gridAreaId = portalString(portalData, 'gridAreaId') ?? sanitizeProdatText(context.gridAreaId)
+  const previewArea = portalData?.gridAreaId
+  const gridAreaId = policy.code === 'Z03' && input.mode === 'production'
+    ? context.gridAreaId
+    : typeof previewArea === 'string' && previewArea.trim() ? previewArea : context.gridAreaId
+  if (gridAreaId && !validProdatGridArea(gridAreaId)) throw new Error('prodat_grid_area_invalid')
   const dates = buildProdatDateSegments(policy.code, policy.subtype, dateInputs, input.generatedAt)
 
   const segments: string[] = [
@@ -315,10 +322,10 @@ export function buildProfiledProdatSegments(input: {
     }
   }
   segments.splice(sg14Start, segments.length - sg14Start, ...orderSg14Pairs(segments.slice(sg14Start)))
-  segments.push(`RFF+LI:${exactLineReference?escapeEdifactValue(lineItemReference):lineItemReference}`)
+  segments.push(`RFF+LI:${escapeEdifactValue(lineItemReference)}`)
 
   if (gridAreaId) {
-    segments.push(`RFF+Z05:${sanitizeProdatText(gridAreaId)}`)
+    segments.push(`RFF+Z05:${escapeEdifactValue(gridAreaId)}`)
   }
 
   const permissionId = portalString(portalData, 'permissionId') ?? context.permissionId ?? null

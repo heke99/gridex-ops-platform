@@ -50,3 +50,15 @@ export function assertSwitchRouteOwner(input: Pick<Selection,
   'companyId' | 'environment' | 'owner' | 'switchOwner' | 'siteOwner' | 'pointOwner'>): void {
   checkedOwner({ ...input, code: 'Z03' }, [input.switchOwner, input.siteOwner, input.pointOwner])
 }
+
+export function validProdatGridArea(value: string | null | undefined): value is string {
+  return typeof value === 'string' && Array.from(value).length === 3 && !/[\s\u0000-\u001f\u007f-\u009f]/.test(value)
+}
+
+// Z03 uses the same scoped agreement as the signed recipient. A site can
+// contain several points, so its area cannot override that declaration.
+export function switchGridArea(signed: string | null | undefined, point: string | null | undefined): string {
+  if (!validProdatGridArea(signed) ||
+      (point != null && point !== signed)) throw new Error('prodat_switch_grid_area_mismatch')
+  return signed
+}
