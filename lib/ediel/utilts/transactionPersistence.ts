@@ -420,12 +420,23 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
       item.periodStart !== volume.periodStart || item.periodEnd !== volume.periodEnd || volume.readAt !== volume.periodEnd)
       consumptionConflict('observation_interval_unresolved')
   })
-  // Check after the field-specific diagnostics. Changing both the wire and
-  // its projection together must never retarget an already prepared write.
+  // Check after field-specific diagnostics. Never infer the edition from
+  // E5SE5A. Older guides retain their own register timestamp rules.
   if (input.messageCode === 'E66') for (const [index, contract] of input.contracts.entries()) {
     const prepared = preparedE66.get(contract)
-    if (prepared && (prepared.original !== input.rawPayload || input.transactions[index].disposition !== 'accepted' ||
-        !consumptionEqual(prepared.snapshot, contract))) consumptionConflict('prepared_contract_scope')
+    if (!prepared) continue
+    const { snapshot } = prepared
+    if (input.transactions[index].disposition !== 'accepted' ||
+        !consumptionEqual(snapshot.metering, contract.metering) ||
+        !consumptionEqual(snapshot.billing, contract.billing)) consumptionConflict('prepared_contract_scope')
+    if (prepared.revision !== UTILTS_25_A_5_SOURCE.guideRevision) continue
+    // Unmatched observations still use positional diagnostics for missing
+    // values (SC-053). They cannot acquire a sink or change register.
+    const writes = snapshot.metering.capability === 'write' || snapshot.billing.capability === 'write'
+    if (prepared.original !== input.rawPayload || snapshot.observations.length !== contract.observations.length ||
+        snapshot.observations.some((o, i) => o.registerCode !== contract.observations[i].registerCode ||
+          o.sourceOrdinal !== contract.observations[i].sourceOrdinal) ||
+        (writes && !consumptionEqual(snapshot, contract))) consumptionConflict('prepared_contract_scope')
   }
   const args = {
     p_company_id: input.companyId,
