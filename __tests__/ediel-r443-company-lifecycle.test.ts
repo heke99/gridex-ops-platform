@@ -222,3 +222,13 @@ it('V31 requires unambiguous continuity throughout the notice window', () => {
   expect(observeAgreementEnd(scope, [agreement, { ...overlap, from: '2027-04-10', until: special.received }], special)?.candidate).toBe('2027-06-02')
   expect(observeAgreementEnd(scope, [agreement, { ...overlap, from: '2027-05-03', until: null }], special)?.candidate).toBe('2027-06-02')
 })
+
+it('B10 can complete missing evidence only for the same cutover, without resetting loss or reopening old rights', () => {
+  const partial = { ...change, evidence: change.evidence.filter(p => p.key !== 'oldRightsClosed') }
+  expect(run(...active, plan, partial, restored).phase).toBe('retest')
+  expect(run(...active, plan, partial, change, restored).phase).toBe('active')
+  expect(run(...active, plan, partial, { ...change, lostAt: '2027-03-31T22:10:00Z' }, restored).phase).toBe('retest')
+  expect(run(...active, plan, partial, { ...change, scope }, restored).phase).toBe('retest')
+  expect(run(...active, plan, partial, event('B12',changed), change, restored).phase).toBe('restricted')
+  expect(run(...active, plan, change, change).decisions.at(-1)?.outcome).toBe('review')
+})

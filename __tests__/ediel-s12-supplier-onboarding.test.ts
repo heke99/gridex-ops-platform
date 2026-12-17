@@ -241,6 +241,17 @@ it.each(['test', 'production'])('binds the actual onboarding reads to one instan
       if (request.pathname.endsWith('/ediel_brp_settings'))
         return Response.json(request.searchParams.get('is_default') === 'eq.true'
           ? [{ brp_ediel_id: '30001' }] : [{ brp_ediel_id: '30002' }, { brp_ediel_id: '30001' }])
+      if (request.pathname.endsWith('/tenant_actor_roles')) return Response.json([{role_code:'electricity_supplier'}])
+      if (request.pathname.endsWith('/ediel_agt_readiness')) {
+        const ids = request.searchParams.get('company_id') === 'eq.' + X ? [X] : [X,Y]
+        return Response.json(ids.flatMap(company_id => ['PRODAT','UTILTS'].map(message_family => ({
+          company_id, message_family, actor_role:'supplier', readiness_status:'passed', needs_retest:false,
+          test_resource_confirmed:true, current_approval_version:'v1', application_system_selected:true,
+          edi_system_selected:true, ediel_portal_login_confirmed:true, invalidated_at:null, blocking_issues:[],
+        }))))
+      }
+      if(request.pathname.endsWith('/tenant_counterparty_relations') && !request.searchParams.has('company_id'))
+        return Response.json([{company_id:X},{company_id:Y}])
       const relation = request.pathname.endsWith('/tenant_counterparty_relations') && request.searchParams.has('company_id')
       const future = request.pathname.endsWith('/tenant_ediel_profiles') && request.searchParams.get('valid_from')?.startsWith('gt.')
       return Response.json(relation ? [{ counterparty_actor_id: agent }] : future ? [{ id: 'scheduled' }] : [])
@@ -256,7 +267,9 @@ it.each(['test', 'production'])('binds the actual onboarding reads to one instan
     const { renderToStaticMarkup } = await import('react-dom/server')
     const html = renderToStaticMarkup(page)
     expect(html).toContain('En framtida profil är redan registrerad')
-    expect(html).toContain('Ej klar: Delat förtroende')
+    expect(html).toContain('Klar: Elhandlarens AGT-underlag')
+    expect(html).toContain('Ej styrkt: Provkörning med två bolag')
+    expect(html).toContain('Ej styrkt: Delat förtroende')
     expect(html).toContain('Certifikat finns i registret')
     expect(html).toContain('30001')
     expect(html).not.toContain('30002')
@@ -272,15 +285,18 @@ it.each(['test', 'production'])('binds the actual onboarding reads to one instan
     expect(current?.get('valid_from')).toBe('lte.' + now.toISOString())
     expect(current?.get('or')).toBe('(valid_to.is.null,valid_to.gt.' + now.toISOString() + ')')
   }
-  const peer = queries('tenant_counterparty_relations').find(q => q.has('counterparty_actor_id'))
-  expect(peer?.get('valid_from')).toBe('lte.' + now.toISOString())
-  expect(peer?.get('environment')).toBe('eq.' + environment)
+  expect(queries('tenant_counterparty_relations')).toHaveLength(1)
+  const agtQueries = queries('ediel_agt_readiness')
+  expect(agtQueries).toHaveLength(1)
+  expect(agtQueries[0].get('company_id')).toBe('eq.' + X)
+  expect(agtQueries[0].get('actor_role')).toBe('eq.supplier')
   const [certificate] = queries('platform_actor_certificates')
   expect(certificate.get('environment')).toBe('eq.' + environment)
   expect(certificate.get('purpose')).toBe('eq.encryption')
   expect(certificate.get('valid_from')).toBe('lte.' + now.toISOString())
   expect(certificate.get('valid_to')).toBe('gt.' + now.toISOString())
   const [route] = queries('platform_actor_routes')
+  expect(route.get('registry_market')).toBe('eq.EL')
   expect(route.get('status')).toBe('eq.active')
   for (const table of ['platform_actor_routes', 'platform_actor_identifiers', 'ediel_brp_settings']) {
     const [query] = queries(table)

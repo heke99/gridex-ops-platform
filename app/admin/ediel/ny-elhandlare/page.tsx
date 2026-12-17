@@ -2,7 +2,6 @@ import { stockholmDatum } from '@/lib/ediel/rules/tid'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
-import { supplierAgtComplete, type SupplierAgtRow } from '@/lib/ediel/rulebook/companyLifecycle'
 import { onboardingChecklist, onboardingNextStep, type OnboardingState } from '@/lib/ediel/tenant/supplierOnboarding'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -46,25 +45,17 @@ async function loadState(companyId: string, environment: Env, clock: ReturnType<
     scoped('tenant_ediel_profiles', 'id').eq('environment', environment).gt('valid_from', clock.at).limit(1),
   ])
   const agentId = (relation.data as { counterparty_actor_id?: string } | null)?.counterparty_actor_id ?? null
-  const [routes, certificates, peers] = agentId
+  const [routes, certificates] = agentId
     ? await Promise.all([
         supabaseService.from('platform_actor_routes').select('id').eq('actor_id', agentId).eq('environment', environment).eq('is_verified', true)
-          .eq('status', 'active').or(clock.dayStart).or(clock.dayEnd),
+          .eq('registry_market', 'EL').eq('status', 'active').or(clock.dayStart).or(clock.dayEnd),
         supabaseService.from('platform_actor_certificates').select('status').eq('actor_id', agentId)
           .eq('environment', environment).eq('purpose', 'encryption')
           .lte('valid_from', clock.at).gt('valid_to', clock.at).in('status', ['valid', 'expires_soon']).limit(1),
-        supabaseService.from('tenant_counterparty_relations').select('company_id').eq('counterparty_actor_id', agentId).eq('environment', environment)
-          .eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).lte('valid_from', clock.at).or(clock.activeEnd).contains('mandate_roles', ['electricity_supplier']).limit(500),
       ])
-    : [null, null, null]
-  const peerIds = [...new Set(((peers?.data ?? []) as Array<{ company_id: string }>).map((row) => row.company_id))]
-  const peerAgt = peerIds.length
-    ? await supabaseService.from('ediel_agt_readiness').select(agtColumns).eq('actor_role', 'supplier').in('company_id', peerIds)
-    : null
-  const peerRows = (peerAgt?.data ?? []) as Array<SupplierAgtRow & { company_id: string }>
-  const passedPeers = peerIds.filter(id => supplierAgtComplete(id, peerRows.filter(row => row.company_id === id)))
+    : [null, null]
   const readError = Boolean(planned.error || profile.error || identifiers.error || roles.error || relation.error || brp.error || agt.error
-    || routes?.error || certificates?.error || peers?.error || peerAgt?.error)
+    || routes?.error || certificates?.error)
   return {
     readError,
     scheduled: Boolean(planned.data?.length),
@@ -78,9 +69,10 @@ async function loadState(companyId: string, environment: Env, clock: ReturnType<
       agentVerifiedRoutes: (routes?.data ?? []).length,
       // Inventory status alone does not establish a trusted chain for a specific recipient.
       agentCertificateListed: (certificates?.data ?? []).length > 0,
-      agentTrusted: false,
+      agentTrusted: null,
       agt: (agt.data ?? []) as OnboardingState['agt'],
-      trialRunCompanies: passedPeers.includes(companyId) ? passedPeers.length : 0,
+      // AGT records have no environment, transport agent or trial-run identity.
+      trialRunCompanies: null,
     },
   }
 }
@@ -128,10 +120,13 @@ export default async function NyElhandlarePage({ searchParams }: { searchParams:
         <section aria-labelledby="checklista" className="space-y-2 rounded border border-slate-300 p-4">
           <h2 id="checklista" className="font-semibold">Checklista för elhandel</h2>
           <p className="text-sm">Checklistan visar registrerade uppgifter. Behörighet och godkännande kontrolleras per funktion före sändning. Portalberedskap är inget aktörsgodkännande. Energitjänster prövas separat.</p>
+          {loaded && !loaded.readError && (
+            <p className="text-sm">Elhandlarprofil {loaded.state.profile?.is_enabled ? 'aktiverad' : 'ej aktiverad'}. Ombudsrelation {loaded.state.relation?.is_enabled ? 'aktiverad' : 'ej aktiverad'}.</p>
+          )}
           <ol className="list-decimal space-y-1 pl-6 text-sm">
             {items.map((item) => (
               <li key={item.key}>
-                <span className={item.done ? 'text-emerald-800' : 'text-slate-900'}>{item.done ? 'Klar' : 'Ej klar'}: {item.label}</span>
+                <span className={item.done ? 'text-emerald-800' : 'text-slate-900'}>{item.unverified ? 'Ej styrkt' : item.done ? 'Klar' : 'Ej klar'}: {item.label}</span>
                 {item.detail ? <span className="text-slate-600"> ({item.detail})</span> : null}
               </li>
             ))}

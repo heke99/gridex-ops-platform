@@ -104,6 +104,7 @@ export function assessLifecycle(initial: FunctionScope, events: readonly Event[]
   const result: Review = { phase: 'new', scope: { ...initial }, decisions: [], retestBy: null, originalDeadline: null }
   let previous: bigint | null = null
   let plan: { scope: FunctionScope; on: string } | null = null
+  let incompleteCutover: { day: string | null; instant: bigint | null } | null = null
   let loss: string | null = null
   let lossInstant: bigint | null = null
   for (const event of events) {
@@ -115,7 +116,12 @@ export function assessLifecycle(initial: FunctionScope, events: readonly Event[]
     const decision: Decision = { step, at, outcome: 'review', missing, references }
     result.decisions.push(decision)
     if (!valid(expected) || !same(expected,event.scope)) missing.push('scope')
-    if (!(allowed as readonly Phase[]).includes(result.phase)) missing.push('phase')
+    const supplement = step === 'B10' && result.phase === 'retest' && incompleteCutover !== null
+    if (supplement && incompleteCutover?.day && (event.lostOn !== incompleteCutover.day ||
+        (incompleteCutover.instant !== null && (!event.lostAt || time(event.lostAt) !== incompleteCutover.instant)))) {
+      missing.push('approvalLoss')
+    }
+    if (!supplement && !(allowed as readonly Phase[]).includes(result.phase)) missing.push('phase')
     if (now === null || (previous !== null && now < previous)) missing.push('time')
     if (missing.length || now === null) continue
     previous = now
@@ -150,7 +156,7 @@ export function assessLifecycle(initial: FunctionScope, events: readonly Event[]
       if (!missing.length && event.replacement && on) plan = { scope: { ...event.replacement }, on }
     }
     if (step === 'B10') {
-      if (!plan || plan.on > day) missing.push('cutover')
+      if (!supplement && (!plan || plan.on > day)) missing.push('cutover')
       // Never restore the former route if portal history is missing.
       if (!missing.includes('cutover') && !missing.includes('changeEffective')) {
         result.scope = { ...expected }
@@ -165,7 +171,12 @@ export function assessLifecycle(initial: FunctionScope, events: readonly Event[]
         result.retestBy = loss ? addCalendarDays(loss,14) : null
         if (!loss) missing.push('V27')
         // Missing closure or route evidence must not be bypassed by B11.
-        if (missing.length) loss = null
+        if (missing.length) {
+          // A complete replacement snapshot must confirm any known loss. Keep
+          // the new scope on hold until all original B10 checks pass together.
+          if (loss || !incompleteCutover) incompleteCutover = { day: loss, instant: lossInstant }
+          loss = null
+        } else incompleteCutover = null
       }
     }
     if (missing.length) continue

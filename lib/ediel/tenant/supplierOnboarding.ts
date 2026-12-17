@@ -91,15 +91,15 @@ export type OnboardingState = {
   /** Ombudets verifierade rutter i aktörsregistret (delade rutter). */
   agentVerifiedRoutes: number
   /** Ombudets certifikat godkänt i förtroendelistan (delat förtroende). */
-  agentTrusted: boolean
+  agentTrusted: boolean | null
   agentCertificateListed?: boolean
   /** AGT-rader för bolaget: godkänd och utan omtest. */
   agt: SupplierAgtRow[]
   /** Bolag i samma miljö bakom samma ombud som klarat provkörningen. */
-  trialRunCompanies: number
+  trialRunCompanies: number | null
 }
 
-export type ChecklistItem = { key: string; label: string; done: boolean; detail?: string }
+export type ChecklistItem = { key: string; label: string; done: boolean; unverified?: boolean; detail?: string }
 
 export function onboardingChecklist(state: OnboardingState): ChecklistItem[] {
   const identities = state.identifiers.filter(row => row.identifier_type === 'EdielId')
@@ -113,16 +113,18 @@ export function onboardingChecklist(state: OnboardingState): ChecklistItem[] {
     { key: 'roles', label: 'Elhandlarroll', done: supplier, detail: state.roles.join(', ') || undefined },
     { key: 'brp', label: 'Balansansvarig (BRP)', done: Boolean(state.brp?.brp_ediel_id.trim()), detail: state.brp?.brp_ediel_id },
     { key: 'shared_routes', label: 'Delade rutter via ombudet', done: state.agentVerifiedRoutes > 0 },
-    { key: 'shared_trust', label: 'Delat förtroende (ombudets certifikat)', done: state.agentTrusted,
+    { key: 'shared_trust', label: 'Delat förtroende (ombudets certifikat)', done: state.agentTrusted === true, unverified: state.agentTrusted === null,
       detail: state.agentCertificateListed && !state.agentTrusted
         ? 'Certifikat finns i registret. Förtroende behöver styrkas för rätt miljö och mottagare.' : undefined },
     { key: 'svk', label: 'Svk-anmälan med kvitto', done: Boolean(relation?.svk_approved_on?.trim() && relation.svk_approval_reference?.trim()), detail: relation?.svk_approval_reference ?? undefined },
     { key: 'agt', label: 'Elhandlarens AGT-underlag för PRODAT och UTILTS', done: supplier && supplierAgtComplete(state.companyId, state.agt) },
-    { key: 'trial_run', label: 'Provkörning med två bolag', done: state.trialRunCompanies >= 2 },
+    { key: 'trial_run', label: 'Provkörning med två bolag', done: (state.trialRunCompanies ?? 0) >= 2,
+      unverified: state.trialRunCompanies === null,
+      detail: state.trialRunCompanies === null ? 'Körbevis krävs för båda bolagen via samma ombud i vald miljö.' : undefined },
   ]
   const enabled = state.profile?.is_enabled === true && relation?.is_enabled === true &&
     transportAgentAgreementGaps(relation).length === 0 && prerequisites.every(item => item.done)
-  return [...prerequisites, { key: 'go_live', label: 'Elhandlarprofil och ombudsrelation aktiverade', done: enabled }]
+  return [...prerequisites, { key: 'go_live', label: 'Samtliga förutsättningar i checklistan styrkta och aktiverade', done: enabled }]
 }
 
 /** Nästa ej klara punkt; go-live får inte begäras innan alla tidigare är klara. */
