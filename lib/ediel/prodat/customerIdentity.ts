@@ -1,3 +1,4 @@
+import { isProdatCalendarDate } from '@/lib/ediel/prodat/render/dates'
 import {copyProdatEndUserAddressObjects,type ProdatEndUserAddressObject} from '@/lib/ediel/prodat/prodatEndUserAddress'
 import type { CustomerLifeEventExportProjection } from '@/lib/ediel/production/customerLifeEventExport'
 import type { SourceQualifiedCustomerMasterdataProjection } from '@/lib/ediel/production/customerMasterdataSource'
@@ -21,12 +22,18 @@ export type SwedishProdatCustomerIdentity = {
  */
 function protectedIdentity(customer: CustomerIdentitySource): { id: string; qualifier: '1' | null; agency: '260' | '89' } | null {
   const source = customer?.protected_identity
-  if (!source || typeof source !== 'object' || Array.isArray(source)) return null
+  if (source == null || source === false) return null
+  const invalid = new Error('prodat_protected_identity_source_required')
+  if (typeof source !== 'object' || Array.isArray(source)) throw invalid
   const row = source as Record<string, unknown>
-  const gridId = sanitize(row.grid_owner_customer_id)
+  if (row.revoked_at != null) throw invalid
+  const gridId = row.grid_owner_customer_id
+  if (gridId != null && (typeof gridId !== 'string' || !gridId || gridId.trim() !== gridId
+    || [...gridId].length > 35 || /[\p{Cc}]/u.test(gridId))) throw invalid
   if (gridId) return { id: gridId, qualifier: null, agency: '89' }
-  const birth = sanitize(row.birth_date)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(birth) && !Number.isNaN(Date.parse(`${birth}T00:00:00Z`))) return { id: birth.replaceAll('-', ''), qualifier: '1', agency: '260' }
+  const birth = row.birth_date
+  if (typeof birth !== 'string') throw invalid
+  if (/^\d{4}-\d{2}-\d{2}$/.test(birth) && isProdatCalendarDate(birth.replaceAll('-', ''))) return { id: birth.replaceAll('-', ''), qualifier: '1', agency: '260' }
   throw new Error('prodat_protected_identity_source_required')
 }
 
@@ -128,6 +135,11 @@ export function resolveSwedishProdatEndUserExport(input: {
 } {
   const masterdata = input.customerMasterdata
   if (masterdata) {
+    // The qualified source only binds ordinary SE1/SE2 identity and address.
+    // Never combine it with a protected identity or disclose ordinary details instead.
+    if (input.customer?.protected_identity != null && input.customer.protected_identity !== false) {
+      throw new Error('prodat_protected_identity_source_required')
+    }
     const nameLines = [...masterdata.endUserMasterdata.nameParts]
     return {
       identity: { id: legalIdentityValue(sanitize(masterdata.customerIdentity.id), masterdata.customerIdentity.qualifier), qualifier: masterdata.customerIdentity.qualifier, agency: '260', name: nameLines.join(' ').trim() },

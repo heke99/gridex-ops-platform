@@ -10,7 +10,9 @@ import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/d
  * No caller fields, status JSON, local rule selection or current scalar fallback
  * can supply measurement/product facts. Missing historical facets stay UNKNOWN.
  */
-export async function readDatedSourceMeasurements(input:{companyId:string;environment:'test'|'production';actorUserId:string;cutoffAt:string}):Promise<StructuralReadset>{
+export async function readDatedSourceMeasurements(request:{companyId:string;environment:'test'|'production';actorUserId:string;cutoffAt:string}):Promise<StructuralReadset>{
+ // Keep the original scalar scope across authorization and all asynchronous source reads.
+ const input = { companyId: request.companyId, environment: request.environment, actorUserId: request.actorUserId, cutoffAt: request.cutoffAt }
  await assertEdielTenantActor({companyId:input.companyId,actorUserId:input.actorUserId,permissionAnyOf:['communication.write','ediel_testing.write']})
  const {data:snapshot,error}=await supabaseService.rpc('gridex_source_object_snapshot_v1',{p_company_id:input.companyId,p_environment:input.environment,p_cutoff:input.cutoffAt}).abortSignal(AbortSignal.timeout(SERVER_BOUNDED_WRITE_RPC_DEADLINE_MS))
  if(error)throw new Error('dated_structure_snapshot_unconfirmed')
