@@ -1,3 +1,5 @@
+import { prodatCustomerNadSegment } from '@/lib/ediel/prodat/render/segments'
+import { buildProfiledProdatSegments } from '@/lib/ediel/prodat/builders/profileRenderer'
 import { prodatReferenceValues } from '@/lib/ediel/prodat/prodatReferenceFields'
 import * as requirements from '@/lib/ediel/rulebook/faltkrav'
 import { describe, expect, it, vi } from 'vitest'
@@ -224,4 +226,73 @@ it.each([undefined, null, '  ', ' 2027-04-01 '])('selects one Stockholm day for 
     check.mockRestore()
     vi.useRealTimers()
   }
+})
+
+describe.each(['2027-03-31', '2027-04-01'])('F249 on %s', day => {
+  it('keeps test dates separate from unqualified production dates', () => {
+    const input = message(day)
+    input.dates = { ...input.dates, birthDate: '20000229' }
+    expect(buildProdatMessage(input).rawEdifact).toContain("DTM+329:20000229:102'")
+    expect(buildProdatMessage({ ...input, environment: 'production' }).rawEdifact).not.toContain('DTM+329')
+  })
+
+  it.each([['E', 'E34'], ['F', 'E64'], ['G', 'E32']])('selects F249 for Z06%s by object reason', (subtype, reason) => {
+    const result = buildProfiledProdatSegments({
+      mode: 'test', generatedAt: new Date(day + 'T12:00:00Z'),
+      context: {
+        code: 'Z06', bgmReference: 'DOC', transactionReference: 'CASE', senderEdielId: '12345',
+        legalSenderId: '12345', receiverEdielId: '54321', meterPointId: 'A', customerId: 'USER',
+        customerIdAgency: '89', customerName: 'Example', customerCountry: 'SE', siteAddress: 'Site',
+        reasonForTransaction: reason, birthDate: '20000229',
+      },
+    })
+    expect(result.segments).toContain('CAV+' + reason)
+    expect(result.segments.includes('DTM+329:20000229:102')).toBe(subtype === 'E')
+  })
+})
+
+describe('F227 customer date at the NAD boundary', () => {
+  it.each(['19000229', '20260230', '00000101', '20260431', '2000-02-29', '20000229X', ' 20000229', '20000229 '])(
+    'rejects invalid date identity %s before serialization', id => {
+      expect(() => prodatCustomerNadSegment({ customerName: 'Example', customerId: id, customerIdCodeListQualifier: '1', idAgency: '260' }))
+        .toThrow('prodat_party_field_invalid')
+    },
+  )
+  it('distinguishes a date from a grid-assigned numeric identifier', () => {
+    expect(prodatCustomerNadSegment({ customerName: 'Example', customerId: '20000229', customerIdCodeListQualifier: '1', idAgency: '260' }))
+      .toContain('NAD+UD+20000229:1:260')
+    expect(prodatCustomerNadSegment({ customerName: 'Example', customerId: '19000229', idAgency: '89' })).toContain('NAD+UD+19000229::89')
+  })
+})
+
+it.each(['production', undefined] as const)('does not export F249 from a portal snapshot in mode %s', mode => {
+  const result = buildProfiledProdatSegments({
+    mode, generatedAt: new Date('2027-04-01T12:00:00Z'),
+    portalSnapshot: { birthDate: '20000229' },
+    context: {
+      code: 'Z03', bgmReference: 'DOC', transactionReference: 'CASE', senderEdielId: '12345',
+      legalSenderId: '12345', legalReceiverId: '54321', receiverEdielId: '54321', meterPointId: '735999888000000017',
+      customerId: 'USER', customerIdAgency: '89', customerName: 'Example', customerCountry: 'SE',
+      siteAddress: 'Site', reasonForTransaction: 'Z22', birthDate: '19881231', gridAreaId: 'TES',
+      startDate: '2027-06-01', meteringMethod: 'Z03', powerOfAttorneyReference: 'POA', balanceResponsibleId: '11111',
+    },
+  })
+  expect(result.segments).toContain('CAV+Z22')
+  expect(result.segments.some(segment => segment.startsWith('DTM+329:'))).toBe(false)
+})
+
+it.each([' 20000229', '20000229 ', '19000229', '20000229'])('checks the original F227 snapshot %j', customerId => {
+  const render = () => buildProfiledProdatSegments({
+    mode: 'test', generatedAt: new Date('2027-04-01T12:00:00Z'),
+    portalSnapshot: { customerId, customerIdCodeListQualifier: '1', customerIdAgency: '260' },
+    context: {
+      code: 'Z03', bgmReference: 'DOC', transactionReference: 'CASE', senderEdielId: '12345',
+      legalSenderId: '12345', receiverEdielId: '54321', meterPointId: '735999888000000017',
+      customerId: '19991231', customerIdAgency: '260', customerName: 'Example', customerCountry: 'SE',
+      reasonForTransaction: 'Z22', gridAreaId: 'TES', startDate: '2027-06-01', meteringMethod: 'Z03',
+      powerOfAttorneyReference: 'POA', balanceResponsibleId: '11111',
+    },
+  }).segments
+  if (customerId === '20000229') expect(render().some(segment => segment.startsWith('NAD+UD+20000229:1:260+'))).toBe(true)
+  else expect(render).toThrow('prodat_party_field_invalid')
 })

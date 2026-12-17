@@ -25,7 +25,7 @@ import { prodatObjectIdentityAgency, type ProdatMeterRegisterInput } from '@/lib
 import type { ProdatDependentConditionFacts } from '@/lib/ediel/prodat/prodatDependentConditionEngine'
 import { buildProdatDateSegments, resolveProdatDateInputs } from '@/lib/ediel/prodat/render/dateSegments'
 import { isProdatFieldInInapplicableParent } from '@/lib/ediel/prodat/prodatParentApplicability'
-import { prodatPartySegment, prodatInvoiceeNadSegment, prodatCustomerNadSegment, prodatInstallationNadSegment } from '@/lib/ediel/prodat/render/segments'
+import { outboundBirthDate, prodatPartySegment, prodatInvoiceeNadSegment, prodatCustomerNadSegment, prodatInstallationNadSegment } from '@/lib/ediel/prodat/render/segments'
 import { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { renderProdatDocumentHeader } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { serializeEdifact, escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
@@ -189,7 +189,8 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
   if (!reference.ok) throw new Error(reference.reason ?? 'Felaktig Application Reference')
   const applicationReference = reference.policyApplicationReference
 
-  const dates = buildProdatDateSegments(businessCode, input.transactionSubtype, resolveProdatDateInputs(businessCode, input.transactionSubtype, input.dates ?? {}))
+  const headerDates = resolveProdatDateInputs(businessCode, input.transactionSubtype, input.dates ?? {})
+  const dates = buildProdatDateSegments(businessCode, input.transactionSubtype, { ...headerDates, birthDate: null })
   const codeIndex = PRODAT_26A_MESSAGE_CODES.findIndex(code => code === businessCode)
   const endUserAllowed = codeIndex >= 0 && PRODAT_26A_FIELD_MATRIX.find(row => row.fieldNumber === 'END_USER_GROUP')?.requirements[codeIndex] !== '-'
     && (['Z06', 'Z09', 'Z14'].includes(businessCode) || !isProdatFieldInInapplicableParent({ messageCode: businessCode, subtype: input.transactionSubtype, fieldNumber: 'END_USER_GROUP' }))
@@ -222,6 +223,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     })
     const dateSubtype = ['Z14','Z09'].includes(businessCode) ? objectSubtype : input.transactionSubtype
     const objectDateInputs = resolveProdatDateInputs(businessCode,dateSubtype,object.dates ?? {})
+    objectDateInputs.birthDate = outboundBirthDate(input.environment, businessCode, objectSubtype, objectDateInputs.birthDate)
     const objectDates = buildProdatDateSegments(businessCode,dateSubtype,objectDateInputs)
     const rows = [
       id ? `LIN+1++${escapeEdifactValue(id)}:::${agency}` : 'LIN+1',
