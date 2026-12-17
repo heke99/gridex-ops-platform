@@ -14,6 +14,7 @@ import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
+import { readPointCounts, reviewPointCounts, type PointCountReview, type PointCountResult } from './pointCounts'
 import { isValidUtiltsTransactionReference } from './physicalReference'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
 import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
@@ -65,6 +66,8 @@ export type UtiltsRegisterKontroll = {
   readonly loggade: readonly UtiltsRegelMatning[]
   /** S05-diagnostik per fysisk transaktion. Styr inte kvittensen. */
   readonly s05Fields?: readonly S05ProductReview[]
+  /** Jämförelse med matchat underlag. Påverkar inte kvittensen. */
+  readonly pointCounts?: readonly PointCountResult[]
   /** Regler i läge logg som prövades mot meddelandet (med eller utan underkänt utfall). */
   readonly bedomdaLogg?: readonly string[]
 }
@@ -274,10 +277,12 @@ function fakta(rule: Regel, utdrag: Utdrag, omfang: Omfang, las: Las): Record<st
   if (utdrag.namngivet === 'villkor507b') {
     // F-VILLKOR (del: 507b): observationens antal mätpunkter (CAV efter CCI+++Z01 i SG12)
     // anges bara om transaktionens default 507a finns och skiljer sig.
-    const antal = (segment: readonly EdifactTokenizedSegment[]) => segment.flatMap((s, i) =>
-      s.tag === 'CAV' && segment[i - 1]?.tag === 'CCI' && element(segment[i - 1], 3, 0, una) === 'Z01' ? [element(s, 1, 0, una) ?? ''] : [])
-    const a = antal(delar(omfang.segment, 'huvud'))[0] ?? null
-    const b = antal(delar(omfang.segment, 'observation'))
+    // U 25.A-5 s. 52, 61, 88–89, 98–99 och 128. SG12 hör till egen
+    // SG11. Varken en annan SEQ eller en annan värdetyp får lämna 507b.
+    const { defaults: grund, observations, unreadableDefault } = readPointCounts(omfang.segment, una, las.meddelande === 'S03' ? '135' : '136', true)
+    if (unreadableDefault || new Set(grund).size > 1) return null
+    const a = grund[0] ?? null
+    const b = observations.flatMap(o => o.values)
     if (!b.length) return null
     return { par: b.map((v) => [a === null ? 'UTAN_507A' : v === a ? 'LIKA_507A' : 'OK', 'OK']) }
   }
@@ -352,6 +357,7 @@ export function utiltsRegisterKontroll(input: {
   messageCode: string | null | undefined
   at: string
   selectedGuideRevision?: string | null
+  pointCountReview?: PointCountReview
   mottagenAt?: string | null
   /** Leveransperiod per transaktionsreferens för matchade anläggningar (utiltsTransactionSupplyPeriods). */
   leveranser?: ReadonlyMap<string, { fran: string; till: string | null }>
@@ -416,10 +422,16 @@ export function utiltsRegisterKontroll(input: {
       ;(o.transaktion ? aktivaTransaktion : aktivaHuvud).push(issue)
     }
   }
-  const units = meddelande === 'S05' && singleCurrentMessage(wire, meddelande, omfangTransaktion, input)
-    ? utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at) : null
+  const review = input.pointCountReview
+  const single = (meddelande === 'S05' || !!review) && singleCurrentMessage(wire, meddelande, omfangTransaktion, input)
+  const units = meddelande === 'S05' && single ? utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at) : null
   const diagnostics = units ? { s05Fields: omfangTransaktion.map((o, i) => reviewS05Fields(o, las, i, units)) } : {}
-  return { ...diagnostics, aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
+  const result = { ...diagnostics, aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
+  if (!review) return result
+  const pointCounts = omfangTransaktion.map((o, i) => reviewPointCounts(
+    review, raw, meddelande, o.segment, wire.una, i, single ? produktRaderForMatning(o, las) : [],
+  ))
+  return { ...result, pointCounts }
 }
 
 // Utan mottagningstid gäller bara regler utan startdatum (perioder med giltigFran null).
