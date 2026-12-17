@@ -1,3 +1,5 @@
+import { parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
+import { UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS } from '@/lib/ediel/utilts/headerIdentityGuide'
 import {prodatSourceSubtypeRule, resolveProdatSourceSubtypeRequirement} from '@/lib/ediel/prodat/prodatSubtypeRequirement'
 import {isProdatFieldInInapplicableParent} from '@/lib/ediel/prodat/prodatParentApplicability'
 import {prodatEndUserWireSubtype} from '@/lib/ediel/rulebook/prodatEndUserPolicy'
@@ -213,7 +215,49 @@ function firstValueForPath(rawSegments: readonly string[] | null | undefined, pa
   return components(element(segment, 1))[0]?.toUpperCase() ?? null
 }
 
+// U25 pp50–54,62. Empty components retain their position. SG2 ends
+// before IDE, so a transaction party cannot satisfy a header requirement.
+function utiltsHeaderValue(rule: RulebookFieldRule, input: FieldMatrixEvaluationInput): string | undefined {
+  if (rule.family !== 'UTILTS' || rule.scope !== 'header') return undefined
+  const una = input.una ?? parseUna(null)
+  const field = rule.fieldNumber
+  let started = false
+  for (const raw of input.rawSegments ?? []) {
+    const tag = raw.split(una.dataElementSeparator, 1)[0].trim().toUpperCase()
+    if (tag === 'IDE' || tag === 'UNT' || tag === 'UNZ' || (started && tag === 'UNH')) break
+    if (tag === 'UNH') started = true
+    const part = (element: number, component = 0) =>
+      segmentComposite({ tag, raw, elements: [], index: 0 }, element, una)[component]?.trim() ?? ''
+    if (tag === 'UNB' && field === '311') return part(7)
+    if (tag === 'UNH' && field === '312') return part(2, 4)
+    if (tag === 'BGM') {
+      if (field === '202') return part(1)
+      if (field === '203') return part(2)
+      if (field === '204') return part(3)
+      if (field === '313') return part(4)
+    }
+    if (tag === 'MKS' && field === '501') return part(1)
+    if (tag === 'MKS' && field === '502') return part(2)
+    if (tag === 'DTM' && field === '205' && part(1) === '137') return part(1, 1)
+    if (tag === 'DTM' && field === '206' && part(1) === '735') {
+      // Legacy segment arrays without UNA may already have decoded the positive sign.
+      if (!input.una && raw.startsWith('DTM+735:+')) return parseEdifactTimezoneOffsetFromSegments([raw])?.raw ?? ''
+      return part(1, 1)
+    }
+    if (tag === 'NAD') {
+      const role = part(1)
+      if ((field === '207' && role === 'MS') || (field === '208' && role === 'MR')) return part(2)
+      if (field === '509' && UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS.ancillaryRoles.includes(role)) return role
+    }
+  }
+  // Message fragments can be supplied separately from the decoded envelope.
+  if (field === '311') return input.applicationReference?.trim() ?? ''
+  return UTILTS_COMMON.some(row => row.fieldNumber === field) ? '' : undefined
+}
+
 function fieldValuesForRule(rule: RulebookFieldRule, input: FieldMatrixEvaluationInput): string[] {
+  const header = utiltsHeaderValue(rule, input)
+  if (header !== undefined) return header ? [normalize(header)] : []
   const rawSegments = input.rawSegments ?? []
   const date = normalize(rule.family) === 'PRODAT' ? prodatDateField(rule.fieldNumber ?? rule.fieldKey) : null
   if (date) { const value = prodatDateValue(date.fieldNumber, rawSegments, input.una); return value ? [value] : [] }
@@ -330,7 +374,7 @@ const UTILTS_COMMON: RulebookFieldRule[] = [
   { family: 'UTILTS', code: '*', fieldNumber: '502', scope: 'header', fieldKey: 'phase_domain', label: 'Phase/Domain', segmentPath: 'MKS/C332/3496', requirement: 'required', allowedValues: ['E02', 'E03', 'E04'], errorCodeIfMissing: 'UTILTS_PHASE_MISSING', errorCodeIfInvalid: 'UTILTS_PHASE_INVALID' },
   { family: 'UTILTS', code: '*', fieldNumber: '207', scope: 'header', fieldKey: 'sender_party', label: 'Sender', segmentPath: 'NAD+MS/C082/3039', requirement: 'required', errorCodeIfMissing: 'NAD_MS_MISSING' },
   { family: 'UTILTS', code: '*', fieldNumber: '208', scope: 'header', fieldKey: 'receiver_party', label: 'Recipient', segmentPath: 'NAD+MR/C082/3039', requirement: 'required', errorCodeIfMissing: 'NAD_MR_MISSING' },
-  { family: 'UTILTS', code: '*', fieldNumber: '509', scope: 'header', fieldKey: 'ancillary_role', label: 'Ancillary Role', segmentPath: 'NAD+DDQ|NAD+DGI|NAD+PQ', requirement: 'required', errorCodeIfMissing: 'UTILTS_ANCILLARY_ROLE_MISSING' },
+  { family: 'UTILTS', code: '*', fieldNumber: '509', scope: 'header', fieldKey: 'ancillary_role', label: 'Ancillary Role', segmentPath: UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS.ancillaryRoles.map(role => 'NAD+' + role).join('|'), requirement: 'required', errorCodeIfMissing: 'UTILTS_ANCILLARY_ROLE_MISSING' },
 ]
 
 type PlanningFieldDefinition = {
@@ -449,6 +493,8 @@ export function fieldRulePresent(rule: RulebookFieldRule, input: FieldMatrixEval
 }
 
 function fieldRulePresentInScope(rule: RulebookFieldRule, input: FieldMatrixEvaluationInput): boolean {
+  const header = utiltsHeaderValue(rule, input)
+  if (header !== undefined) return Boolean(header)
   const rawSegments = input.rawSegments ?? []
   const applicationReference = input.applicationReference ?? null
   const freeText = normalize(rule.family) === 'PRODAT' ? prodatFreeTextField(rule.fieldNumber ?? rule.fieldKey) : null

@@ -11,7 +11,7 @@ import type {DeathStatusValidationContext} from '@/lib/ediel/prodat/prodatDeathS
 import {projectProdatApplicationObjects,type ProdatApplicationObjectValidation} from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import {validateCanonicalAckGuide} from './ackGuidePolicy'
 import {validateEdifactHeaderGuide} from './edifactHeaderGuide'
-import {utiltsDecimalGuideViolations} from '@/lib/ediel/utilts/quantityPrecision'
+import {MISSING_PEAK_REVIEW,missingPeakReviews,utiltsDecimalGuideViolations} from '@/lib/ediel/utilts/quantityPrecision'
 import {utiltsMonetaryCodeGuideViolations} from '@/lib/ediel/utilts/monetaryCodeGuide'
 import {evaluateUtiltsFieldMatrix} from '@/lib/ediel/utilts/fieldMatrixProjection'
 import {hasOutboundUtiltsEnergyTimestamp} from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
@@ -213,7 +213,11 @@ export function validateCanonicalPolicyFields(input: {
       issues.push(...validateEdifactHeaderGuide({ direction: input.policy.direction as 'inbound' | 'outbound',
         rawPayload: input.rawPayload, rawSegments: input.rawSegments, una: input.una }))
       const wire = tokenizeEdifact(rawPayload)
-      issues.push(...[...utiltsDecimalGuideViolations(wire.segments, wire.una), ...utiltsMonetaryCodeGuideViolations(wire.segments, wire.una)].map(violation => ({
+      for (const [index] of missingPeakReviews(wire.segments, wire.una, input.policy)) {
+        issues.push({ severity: 'warning', blocking: true, code: MISSING_PEAK_REVIEW, fieldPath: '521',
+          title: 'Saknad maxeffekt', description: `Granska kvaliteten för saknad maxeffekt i transaktion ${index + 1}.` })
+      }
+      issues.push(...[...utiltsDecimalGuideViolations(wire.segments, wire.una, input.policy), ...utiltsMonetaryCodeGuideViolations(wire.segments, wire.una)].map(violation => ({
         severity: 'error' as const, code: violation.code, title: violation.code === 'UTILTS_MONETARY_CODE_INVALID' ? 'Fel kod eller valuta för belopp/pris' : 'Felaktigt numeriskt fält',
         description: violation.description, fieldPath: violation.field, blocking: true,
       })))

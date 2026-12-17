@@ -1,5 +1,6 @@
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { observeUtiltsFieldScopes } from './fieldMatrixOccurrences'
+import { isStaticUtiltsApplicationReferenceAllowed } from '@/lib/ediel/rulebook/utiltsApplicationReference'
 import { resolveUtiltsFieldConditions } from './fieldMatrixConditions'
 import { UTILTS_TSP_SOURCE } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 import type {PeriodicReasonAuthority} from './periodicReasonAuthority'
@@ -20,8 +21,25 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 
 export type ReceivedStructureQualification={
   runtime:UtiltsRuntimeResult;hasInternalReview:boolean;hasNationalMismatch:boolean
+  manualReviewReason?: 'E16'
   evidence:{version:1;owner:'received-structure-comparison-v1'|'regulating-object-ownership-v1';status:'not_applicable'|'evaluated';
     cutoffAt:string|null;snapshotId:string|null;readsetHash:string|null;comparisons:StructuralComparison[]}
+}
+
+// E16, U pp.20 n.8,53. A listed TIM BPI can still address a role that no
+// longer receives daily settlement. SG5 NAD identities do not identify the
+// recipient. Neither a role mismatch nor missing authority proves a BPI error.
+function e31TimRecipientReview(raw: string): boolean {
+  const { headers, una } = observeUtiltsFieldScopes(raw)
+  return headers.some(header => {
+    if (header.messageCode !== 'E31') return false
+    const unb = header.segments.find(segment => segment.tag === 'UNB')
+    const app = segmentComposite(unb, 7, una)[0]?.trim().toUpperCase()
+    if (!app?.endsWith('-T') || !isStaticUtiltsApplicationReferenceAllowed({ messageCode: 'E31', applicationReference: app })) return false
+    const restricted = (role: string | undefined) => role === 'DDQ' || role === 'DDK'
+    return restricted(app.split('-')[1]) || header.segments.some(segment =>
+      segment.tag === 'NAD' && restricted(segmentComposite(segment, 1, una)[0]?.trim().toUpperCase()))
+  })
 }
 
 /** Technical dispatch only: Swedish U5 and current TSP row21 identify L359
@@ -108,6 +126,23 @@ async function qualifyReceivedUtiltsStructureCore(input:{message:EdielMessageRow
     evidence:{version:1,owner:'received-structure-comparison-v1',status:'not_applicable',cutoffAt:null,snapshotId:null,readsetHash:null,comparisons:[]}}
   if(canonicalPolicy.family!=='UTILTS'||canonicalPolicy.direction!=='inbound'||canonicalPolicy.code!==message.message_code
     ||message.direction!=='inbound')return result
+  if (canonicalPolicy.code === 'E31' && runtime.validation.syntaxOk &&
+    runtime.transactionDispositions.some(item => item.disposition === 'accepted') &&
+    e31TimRecipientReview(message.raw_payload ?? '')) {
+    const reason = 'E31-T kräver manuell kontroll av mottagarrollen innan affärsbehandling. Bevaka kvittensfristen.'
+    const dispositions = runtime.transactionDispositions.map(item => item.disposition === 'accepted'
+      ? { ...item, disposition: 'internal_review' as const, responseType: 'none' as const,
+          issueCodes: [...item.issueCodes, 'UTILTS_E31_TIM_RECIPIENT_REVIEW'] }
+      : item)
+    // Keep CONTRL and any genuine guide or functional rejection for its own IDE.
+    return { ...result, hasInternalReview: true, manualReviewReason: 'E16', runtime: {
+      ...runtime, transactionDispositions: dispositions,
+      validation: { ...runtime.validation, ok: false,
+        classification: runtime.validation.classification === 'accepted' ? 'internal_review' : runtime.validation.classification },
+      ackPlan: { ...runtime.ackPlan, reason,
+        ...(runtime.ackPlan.aperakOutcome === 'positive' ? { shouldSendAperak: false, aperakOutcome: null } : {}) },
+    } }
+  }
   // U 25-A-4 requires LOC+172 for E72 (UF-request-209-63) and
   // S02 (UF-planning-209-51), including empty nonbilling observations. Other
   // profiles below permit LOC+175, but a valid field

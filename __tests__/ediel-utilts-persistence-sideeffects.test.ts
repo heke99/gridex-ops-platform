@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { maybeIngestMeteringValue, maybeCreateBillingUnderlay } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -15,7 +16,7 @@ vi.mock('@/lib/ediel/matching', () => ({
   matchMeteringPointIdByIdentifier: vi.fn().mockResolvedValue('point-a'),
   matchSiteAndCustomerForMeteringPoint: vi.fn().mockResolvedValue({ customerId: 'customer-a', siteId: 'site-a', gridOwnerId: 'owner-a' }),
 }))
-const message = { id: 'message-a', company_id: 'tenant-a', environment: 'test', message_code: 'E66', created_at: '2026-09-01T00:00:00Z' } as EdielMessageRow
+const message = { direction: 'inbound', message_family: 'UTILTS', raw_payload: "synthetic-original", id: 'message-a', company_id: 'tenant-a', environment: 'test', message_code: 'E66', created_at: '2026-09-01T00:00:00Z' } as EdielMessageRow
 const decision = (transactionId: string, disposition = 'accepted') => ({ transactionId, disposition, responseType: disposition === 'accepted' ? 'positive_aperak' : disposition === 'internal_review' ? 'none' : 'utilts_err', issueCodes: [] })
 const persisted = (transactionId: string, disposition = 'accepted', persistenceStatus = 'persisted') => ({ ...decision(transactionId, disposition), persistenceStatus })
 const transaction = (transactionId: string | null, value: number) => ({ transactionId, meterPointId: 'external-a', quantities: [{ value }], deliveryPeriodStart: '2026-08-01T00:00:00Z', deliveryPeriodEnd: '2026-09-01T00:00:00Z' })
@@ -137,4 +138,48 @@ it('a later failed writable sibling cannot report partial success', async () => 
   await expect(consume(p)).rejects.toThrow('metering_not_stored')
   expect(io.meter).toHaveBeenCalledTimes(2)
   expect(io.bill).not.toHaveBeenCalled()
+})
+
+it.each(['synthetic-changed', '', null])('requires the validated source bytes before metering and billing (%s)', async raw_payload => {
+  const boundOutcomes = boundLegacySinkFixture(payload())
+  // The returned result is mutable, so its public hash cannot authorize a replay.
+  if (raw_payload) boundOutcomes[0].sourceBinding!.rawHash = createHash('sha256').update(raw_payload).digest('hex')
+  const changed = { ...message, raw_payload } as EdielMessageRow
+  const input = { actorUserId: 'actor', message: changed, boundOutcomes }
+  const { ingestBoundUtiltsMetering, createBoundUtiltsBilling } = await import('@/lib/ediel/utilts/consumptionSinks')
+  await expect(ingestBoundUtiltsMetering(input)).rejects.toThrow('source_binding')
+  await expect(createBoundUtiltsBilling({ ...input, existingBillingUnderlayId: null })).rejects.toThrow('source_binding')
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it.each([{ direction: 'outbound' }, { message_family: 'PRODAT' }])('rejects a matching hash under the wrong E66 scope %j', async scope => {
+  const input = {
+    actorUserId: 'actor', message: { ...message, ...scope } as EdielMessageRow,
+    boundOutcomes: boundLegacySinkFixture(payload()),
+  }
+  const { ingestBoundUtiltsMetering, createBoundUtiltsBilling } = await import('@/lib/ediel/utilts/consumptionSinks')
+  await expect(ingestBoundUtiltsMetering(input)).rejects.toThrow('source_binding')
+  await expect(createBoundUtiltsBilling({ ...input, existingBillingUnderlayId: null })).rejects.toThrow('source_binding')
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('retains the validated source and actor across asynchronous sibling writes', async () => {
+  const p = payload()
+  p.transactions = [transaction('T1', 123), transaction('T2', 7)]
+  p.utiltsTransactionDispositions = [decision('T1'), decision('T2')]
+  p.utiltsTransactionPersistenceResults = [persisted('T1'), persisted('T2')]
+  const input = { actorUserId: 'actor', message: { ...message }, boundOutcomes: boundLegacySinkFixture(p) }
+  io.meter.mockImplementationOnce(async () => {
+    input.message.id = 'different-source'
+    input.actorUserId = 'different-actor'
+    return { status: 'stored', meteringValue: { id: 'first' } }
+  })
+  const { ingestBoundUtiltsMetering } = await import('@/lib/ediel/utilts/consumptionSinks')
+  await ingestBoundUtiltsMetering(input)
+  expect(io.meter).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    sourceMessageId: message.id, createdBy: 'actor', sourceTransactionReference: 'T2',
+    rawPayload: expect.objectContaining({ edielMessageId: message.id }),
+  }))
 })
