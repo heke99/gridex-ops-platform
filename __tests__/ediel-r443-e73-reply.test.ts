@@ -1,7 +1,9 @@
+import { firstIde, secondIde, rejectedIde, mixedResult, installMixed, mixedWire } from './helpers/e66MixedEvidenceFixture'
+import { incoming, installSync, routine, otherSource, runSync, seedReply } from './helpers/e66RequestSyncFixture'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
 import { matchesSentE73Reply } from '@/lib/ediel/utilts/e73ReplyBinding'
 import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
@@ -246,4 +248,430 @@ for (const env of ['test','production'] as const) it('checks original E66 UNB/00
   expect(accepts(env === 'test' ? '1' : '')).toBe(true)
   for (const flag of ['0','2','1:ALT','1 ','1+2',':',env === 'test' ? '' : '1'])
     expect(accepts(flag), JSON.stringify(flag)).toBe(false)
+})
+
+async function withSync(requested:string, reply:string, check:()=>Promise<void>,mixed?:{reverse:boolean}) {
+  await db.exec('BEGIN')
+  try {
+    await insert(await draft('test','23-'+requested+'-E66-T',!!mixed),'test')
+    const raw = energyHandoffMessage('2026-10-21',company).raw_payload!
+      .replace("23-DDQ-E66-T++1'","23-"+reply+"-E66-T++1++1'")
+      .replace('NAD+DDQ','NAD+'+reply).replace('91100:ZZ+21660:ZZ','22222:ZZ+11111:ZZ')
+      .replace('E88::260',reply==='DGI'?'E23::260':'E88::260')
+      .replace('NAD+MS', "RFF+ACW:REF'NAD+MS")
+    await seedReply(db,mixed?mixedWire(raw,mixed.reverse):recountEdifactUnt(raw),reply,actor)
+    await check()
+  } finally { await db.exec('ROLLBACK') }
+}
+async function requestState() {
+  const {rows} = await db.query(`SELECT q.status AS request,o.status AS outbound,
+    q.response_payload IS NOT NULL AS response,o.acknowledged_at IS NOT NULL AS acknowledged,
+    (SELECT count(*)::int FROM outbound_dispatch_events) AS events,
+    (SELECT count(*)::int FROM gridex_e66_request_retry.terminal_handoffs) AS handoffs
+    FROM grid_owner_data_requests q JOIN outbound_requests o ON q.id=o.source_id`)
+  return rows[0]
+}
+const untouched = {request:'sent',outbound:'sent',response:false,acknowledged:false,events:0,handoffs:0}
+const received = {request:'received',outbound:'acknowledged',response:true,acknowledged:true,events:1,handoffs:0}
+const sync = (retry=false) => runSync(db,actor,company,request,retry)
+let syncInstalled = false
+async function setupSync() {
+  if (syncInstalled) return
+  await installSync(db,actor,company)
+  await db.exec(sql('20261216000715_ediel_e66_sync_party_binding'))
+  expect((await db.query('SELECT * FROM gridex_ediel_wire_namespace.calls')).rows).toHaveLength(1)
+  syncInstalled = true
+}
+describe('request status and acknowledgement',()=>{
+  beforeAll(setupSync)
+  for (const requested of ['DDQ','DGI']) for (const reply of ['DDQ','DGI']) {
+    it('E66 SQL sync '+requested+' to '+reply, async () => withSync(requested,reply,async()=>{
+      if (reply!==requested) {
+        await expect(sync()).rejects.toThrow('e66_current_request_reply_binding_invalid')
+        expect(await requestState()).toEqual(untouched)
+        return
+      }
+      await expect(sync()).resolves.toMatchObject({status:'received'})
+      expect(await requestState()).toEqual(received)
+      await expect(sync()).resolves.toMatchObject({status:'received'})
+      expect(await requestState()).toEqual(received)
+    }))
+  }
+
+  it('holds a resumed wrong-role command without a terminal handoff',async()=>withSync('DGI','DDQ',async()=>{
+    await expect(sync(true)).resolves.toEqual({sourceId:incoming,status:'held',reason:'reply_binding_invalid'})
+    expect(await requestState()).toEqual(untouched)
+  }))
+  it('keeps a valid resumed command and produces one handoff',async()=>withSync('DDQ','DDQ',async()=>{
+    await expect(sync(true)).resolves.toMatchObject({sourceId:incoming,status:'received'})
+    expect(await requestState()).toEqual({...received,handoffs:1})
+  }))
+
+  async function rewriteOriginal(from:string, to:string, id=incoming) {
+    const {rows} = await db.query<{raw_payload:string}>('SELECT raw_payload FROM ediel_messages WHERE id=$1',[id])
+    const changed = recountEdifactUnt(rows[0].raw_payload.replace(from,to))
+    expect(changed).not.toEqual(rows[0].raw_payload)
+    await db.query("UPDATE ediel_messages SET raw_payload=$1,immutable_payload_hash=encode(sha256(convert_to($1,'UTF8')),'hex') WHERE id=$2",[changed,id])
+  }
+  async function bindingHeld() {
+    const decision = await sync().catch(e=>e.message)
+    expect(await requestState()).toEqual(untouched)
+    expect(decision).toBe('e66_current_request_reply_binding_invalid')
+  }
+  for (const [from,to] of [
+    ['NAD+MS+91100','NAD+MS+22222'],['NAD+MR+21660','NAD+MR+11111'],['NAD+DDQ','NAD+DGI'],
+    ['NAD+DDQ','NAD+DDQ '],['NAD+MS+91100:SVK:260','NAD+MS+91100:SVK:305'],
+    ['23-DDQ-E66-T','23-DDQ-E66-S'],['23-DDQ-E66-T','23-DDQ-E66-T:ALT'],
+    ["++1++1'","++1++1:X'"],['ACW:REF','ACW:OTHER'],['ACW:REF',"ACW:REF'RFF+ACW:OTHER"],
+  ]) it('E66 SQL sync holds changed original '+to,async()=>withSync('DDQ','DDQ',async()=>{
+    await rewriteOriginal(from,to)
+    await bindingHeld()
+  }))
+
+  for (const [label,statement] of [
+    ['missing period',"UPDATE ediel_messages SET status='queued' WHERE direction='outbound'"],
+    ['changed source hash',"UPDATE ediel_messages SET immutable_payload_hash=repeat('0',64) WHERE direction='inbound'"],
+    ['changed original request hash',"UPDATE ediel_messages SET immutable_payload_hash=repeat('0',64) WHERE direction='outbound'"],
+    ['ambiguous originals',"INSERT INTO ediel_messages SELECT * FROM ediel_messages WHERE direction='outbound'"],
+    ['other tenant context',"UPDATE fixture_roles SET company_id=id"],
+    ['other environment context',"UPDATE fixture_roles SET environment='production'"],
+    ['other active role',`UPDATE fixture_roles SET ctx=ctx||'{"actorRole":"energy_service_company"}'`],
+    ['other active actor',`UPDATE fixture_roles SET ctx=ctx||'{"legalEdielId":"11111"}'`],
+    ['context reference',`UPDATE fixture_roles SET ctx=ctx||'{"applicationReference":"23-DDQ-E66-S"}'`],
+    ['partial coverage without period',"UPDATE metering_values SET period_end='2026-07-14 23:00Z'; DELETE FROM ediel_messages WHERE direction='outbound'"],
+  ]) it('E66 SQL sync holds '+label,async()=>withSync('DDQ','DDQ',async()=>{
+    await db.exec(statement)
+    await bindingHeld()
+  }))
+
+  for (const retry of [false,true]) {
+    it('requires the ACW on the exact E73 despite three hints on '+(retry?'retry':'sync'),async()=>withSync('DDQ','DDQ',async()=>{
+      await rewriteOriginal('ACW:REF','ACW:ALIAS')
+      await db.exec(`
+        UPDATE grid_owner_data_requests SET external_reference='ALIAS';
+        INSERT INTO ediel_messages SELECT (jsonb_populate_record(null::ediel_messages,
+          to_jsonb(m)||jsonb_build_object('id',gen_random_uuid(),'customer_id',gen_random_uuid()))).*
+          FROM ediel_messages m CROSS JOIN generate_series(1,2) WHERE m.direction='outbound';
+      `)
+      if (!retry) return bindingHeld()
+      await expect(sync(true)).resolves.toMatchObject({status:'held',reason:'reply_binding_invalid'})
+      expect(await requestState()).toEqual(untouched)
+    }))
+  }
+  it('accepts a header ACW referring to the original BGM',async()=>withSync('DDQ','DDQ',async()=>{
+    await rewriteOriginal('ACW:REF','ACW:REQ')
+    await expect(sync()).resolves.toMatchObject({status:'received'})
+    expect(await requestState()).toEqual(received)
+  }))
+
+  it('keeps three hints ambiguous for every caller even when they share a request ID',async()=>withSync('DDQ','DDQ',async()=>{
+    await db.exec(`
+      INSERT INTO ediel_messages SELECT (jsonb_populate_record(null::ediel_messages,
+        to_jsonb(m)||jsonb_build_object('id',gen_random_uuid(),'customer_id',gen_random_uuid()))).*
+        FROM ediel_messages m CROSS JOIN generate_series(1,2) WHERE m.direction='outbound';
+      SET LOCAL ROLE service_role;
+    `)
+    const {rows}=await db.query("SELECT cardinality(public.gridex_match_e66_to_sent_e73_reference_v1($1,'test',$2,'REF')) AS n",[company,actor])
+    await db.exec('RESET ROLE')
+    expect(rows).toEqual([{n:3}])
+    await bindingHeld()
+  }))
+
+  it('requires wire evidence even if the request lookup returns a single ID',async()=>withSync('DDQ','DDQ',async()=>{
+    await rewriteOriginal('ACW:REF','ACW:ALIAS')
+    await db.exec(`CREATE OR REPLACE FUNCTION public.gridex_match_e66_to_sent_e73_reference_v1(
+      p_company_id uuid,p_environment text,p_actor_user_id uuid,p_reference text) RETURNS uuid[]
+      LANGUAGE sql AS $$SELECT ARRAY['${request}'::uuid]$$;`)
+    await bindingHeld()
+  }))
+
+  async function addContributor(primary:boolean) {
+    await db.exec(`
+      INSERT INTO ediel_messages SELECT (jsonb_populate_record(null::ediel_messages,
+        to_jsonb(m)||jsonb_build_object('id','${otherSource}'))).* FROM ediel_messages m WHERE id='${incoming}';
+      INSERT INTO fixture_roles SELECT '${otherSource}',company_id,environment,ctx FROM fixture_roles WHERE id='${incoming}';
+      ${primary
+        ? "UPDATE metering_values SET source_ediel_message_id='"+otherSource+"'"
+        : "INSERT INTO metering_value_sources SELECT '"+otherSource+"',company_id,metering_value_id,'"+otherSource+"',normalized_metering_value_id,source_transaction_reference,source_type FROM metering_value_sources"}
+    `)
+  }
+  for (const primary of [true,false]) {
+    it('E66 SQL sync verifies a contributing '+(primary?'primary':'linked reply'),async()=>withSync('DDQ','DDQ',async()=>{
+      await addContributor(primary)
+      await rewriteOriginal('NAD+MS+91100','NAD+MS+22222',otherSource)
+      await bindingHeld()
+    }))
+  }
+  it('E66 SQL sync still acknowledges legitimate partial coverage',async()=>withSync('DDQ','DDQ',async()=>{
+    await db.exec("UPDATE metering_values SET period_end='2026-07-14 23:00Z'")
+    await expect(sync()).resolves.toMatchObject({status:'partial'})
+    expect(await requestState()).toEqual({...received,request:'sent'})
+  }))
+  it('E66 SQL sync preserves cancellation and replacement without request effects',async()=>withSync('DDQ','DGI',async()=>{
+    await db.exec("UPDATE grid_owner_data_requests SET status='cancelled'")
+    await expect(sync()).resolves.toEqual({status:'cancelled'})
+    expect(await requestState()).toEqual({...untouched,request:'cancelled'})
+    await db.exec("UPDATE grid_owner_data_requests SET status='sent'; UPDATE metering_values SET is_current=false")
+    await expect(sync()).resolves.toEqual({status:'replaced'})
+    expect(await requestState()).toEqual(untouched)
+  }))
+
+  for (const [label,statement] of [
+    ['disabled profile','UPDATE tenant_ediel_profiles SET is_enabled=false'],
+    ['expired role',"UPDATE tenant_actor_roles SET valid_to='2020-02-01'"],
+    ['expired agent',"UPDATE tenant_counterparty_relations SET valid_to='2020-02-01'"],
+    ['endpoint changed',"UPDATE platform_actor_identifiers SET identifier_value='33333'"],
+    ['grant withdrawn','UPDATE fixture_grants SET allowed=false'],
+    ['wrong grant transaction',"UPDATE fixture_grants SET tx='OTHER'"],
+    ['other dispatch',"UPDATE outbound_requests SET id=company_id"],
+    ['primary outside tenant',"UPDATE metering_values SET source_ediel_message_id=company_id"],
+  ]) it('E66 SQL sync holds DGI on '+label,async()=>withSync('DGI','DGI',async()=>{
+    await db.exec(statement)
+    await bindingHeld()
+    await expect(sync(true)).resolves.toMatchObject({status:'held',reason:'reply_binding_invalid'})
+    expect(await requestState()).toEqual(untouched)
+  }))
+
+  it('E66 SQL sync preserves the role check when history exceeds its cap',async()=>withSync('DDQ','DDQ',async()=>{
+    await db.exec(`CREATE OR REPLACE FUNCTION public.gridex_read_e66_request_response_history_v1(
+      p_company_id uuid,p_request_id uuid,p_environment text,p_limit integer DEFAULT 100) RETURNS jsonb
+      LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'e66_request_history_capacity' USING ERRCODE='54000'; END $$;`)
+    await addContributor(false)
+    await rewriteOriginal('NAD+DDQ','NAD+DGI',otherSource)
+    await bindingHeld()
+  }))
+
+  it('E66 SQL sync requires the current actor, tenant and service role',async()=>withSync('DDQ','DDQ',async()=>{
+    await expect(runSync(db,otherSource,company,request)).rejects.toThrow('e66_current_request_bound_actor_required')
+    await expect(runSync(db,actor,otherSource,request)).rejects.toThrow('e66_current_request_bound_actor_required')
+    const {rows}=await db.query(`SELECT
+      has_function_privilege('authenticated','public.gridex_sync_current_e66_request_v1(uuid,uuid,uuid,uuid,uuid[],jsonb)','EXECUTE') AS app,
+      has_function_privilege('service_role','gridex_utilts_binding.e66_reply_reference_v1(text,text,jsonb)','EXECUTE') AS wire,
+      has_function_privilege('service_role','gridex_utilts_binding.e66_sync_sources_match_v1(public.grid_owner_data_requests,text,uuid,uuid,uuid,uuid[])','EXECUTE') AS helper`)
+    expect(rows).toEqual([{app:false,wire:false,helper:false}])
+    expect(await requestState()).toEqual(untouched)
+  }))
+
+  it('E66 SQL sync refuses drift in the original receiver endpoint even with a valid local profile',async()=>withSync('DDQ','DDQ',async()=>{
+    await rewriteOriginal('11111:ZZ','55555:ZZ')
+    await bindingHeld()
+  }))
+
+  it('E66 SQL sync keeps a separate company out of the decision',async()=>withSync('DDQ','DDQ',async()=>{
+    await db.exec(`INSERT INTO tenant_ediel_profiles SELECT id,id,environment,market,is_enabled,valid_from,valid_to FROM tenant_ediel_profiles;
+      INSERT INTO tenant_actor_roles SELECT '${otherSource}',environment,role_code,actor_id,valid_from,valid_to FROM tenant_actor_roles;`)
+    await expect(sync()).resolves.toMatchObject({status:'received'})
+    expect(await requestState()).toEqual(received)
+  }))
+
+  it('E66 SQL sync holds an endpoint assigned to two companies pending separate authority',async()=>withSync('DDQ','DDQ',async()=>{
+    await db.exec(`INSERT INTO tenant_counterparty_relations
+      SELECT id,'${otherSource}',environment,relation_type,is_enabled,valid_from,valid_to,counterparty_actor_id FROM tenant_counterparty_relations`)
+    await bindingHeld()
+  }))
+
+  it('E66 SQL sync rechecks DGI authority on replay even after a valid first result',async()=>withSync('DGI','DGI',async()=>{
+    await expect(sync()).resolves.toMatchObject({status:'received'})
+    await db.exec('UPDATE fixture_grants SET allowed=false')
+    await expect(sync()).rejects.toThrow('e66_current_request_reply_binding_invalid')
+    expect(await requestState()).toEqual(received)
+  }))
+})
+
+// Compare each accepted IDE with its own E73 evidence and grant, including
+// the re-read of a basis already sealed when the grant was still current.
+async function withMixed(requested:string,reply:string,check:()=>Promise<void>,reverse=false) {
+  return withSync(requested,reply,async()=>{
+    await installMixed(db,actor,reverse)
+    await check()
+  }, {reverse})
+}
+const evidence = (tx=firstIde) => mixedResult(db,'read',tx)
+const seal = (tx=firstIde) => mixedResult(db,'seal',tx)
+const ready = (tx=firstIde) => mixedResult(db,'ready',tx)
+const coverage = () => mixedResult(db,'coverage')
+const entire = {currentBasisCount:2,unavailableBasisCount:0,combinedObservedComplete:true,
+  ordinaryProtectedCoveredSeconds:0,mixedObservedCoveredSeconds:1800,combinedObservedRemainingGaps:[]}
+const partial = {currentBasisCount:1,unavailableBasisCount:1,combinedObservedComplete:false,
+  ordinaryProtectedCoveredSeconds:0,mixedObservedCoveredSeconds:900}
+async function heldBeforeSeal() {
+  await expect(evidence()).resolves.toBeNull()
+  await expect(seal()).rejects.toMatchObject({code:'55000',message:'mixed_e73_basis_evidence_unavailable'})
+  expect((await db.query('SELECT * FROM gridex_e66_intake.mixed_e73_request_basis')).rows).toHaveLength(0)
+  expect(await requestState()).toEqual(untouched)
+}
+describe('mixed E66 per IDE',()=>{
+  const migration = sql('20261216000716_ediel_e66_mixed_ide_party_binding')
+  const signature = 'gridex_e66_intake.read_mixed_e73_evidence_v1(uuid,text,uuid,uuid,text)'
+  let originalOid: number
+  let originalSyncCheck: string
+  beforeAll(async()=>{
+    await setupSync()
+    await db.exec(routine('gridex_e66_intake.read_mixed_e73_evidence_v1'))
+    await db.exec(`REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC,anon,authenticated,service_role`)
+    originalSyncCheck = (await db.query<{definition:string}>(
+      'SELECT pg_get_functiondef($1::regprocedure) AS definition',
+      ['gridex_utilts_binding.e66_sync_sources_match_v1(public.grid_owner_data_requests,text,uuid,uuid,uuid,uuid[])'],
+    )).rows[0].definition
+    originalOid = (await db.query<{oid:number}>('SELECT $1::regprocedure::oid AS oid',[signature])).rows[0].oid
+    await db.exec(migration)
+    expect((await db.query('SELECT * FROM gridex_ediel_wire_namespace.calls')).rows).toHaveLength(2)
+  })
+
+  it('preserves the private reader and refuses a changed predecessor',async()=>{
+    await expect(db.exec(migration)).rejects.toThrow('mixed_e73_reader_predecessor_changed')
+    await db.exec('ROLLBACK')
+    const {rows}=await db.query(`SELECT oid,prosecdef AS definer,
+      has_function_privilege('authenticated',oid,'EXECUTE') AS app,
+      has_function_privilege('service_role',oid,'EXECUTE') AS service FROM pg_proc WHERE oid=$1::regprocedure`,[signature])
+    expect(rows).toEqual([{oid:originalOid,definer:false,app:false,service:false}])
+  })
+
+  it('can replay two already sealed bases without changing either hash',()=>withMixed('DGI','DGI',async()=>{
+    // Reproduce previously issued evidence in this fixture transaction only.
+    await db.exec(originalSyncCheck)
+    await db.exec(routine('gridex_e66_intake.read_mixed_e73_evidence_v1').replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION'))
+    const first = await seal()
+    const second = await seal(secondIde)
+    await db.exec(migration.replace(/^BEGIN;$/m,'').replace(/COMMIT;\s*$/,''))
+    await expect(seal()).resolves.toEqual({...Object(first),replayed:true})
+    await expect(seal(secondIde)).resolves.toEqual({...Object(second),replayed:true})
+    await expect(coverage()).resolves.toMatchObject(entire)
+  }))
+
+  it('requires authority past the requested overlap to the end of the IDE',()=>withMixed('DGI','DGI',async()=>{
+    // Shorten the request only. The second E66 quarter still ends at 23:30Z.
+    await db.exec(`UPDATE ediel_messages SET raw_payload=replace(raw_payload,'202607010030:719','202607010020:719')
+      WHERE message_code='E73';
+      UPDATE ediel_messages SET immutable_payload_hash=encode(sha256(convert_to(raw_payload,'UTF8')),'hex') WHERE message_code='E73';
+      UPDATE ediel_data_access_grants SET data_end='2026-06-30 23:20Z'`)
+    await expect(seal()).resolves.toMatchObject({replayed:false})
+    await expect(seal(secondIde)).rejects.toMatchObject({code:'55000',message:'mixed_e73_basis_evidence_unavailable'})
+    await expect(coverage()).resolves.toMatchObject({combinedObservedComplete:false,mixedObservedCoveredSeconds:900})
+    await db.exec("UPDATE ediel_data_access_grants SET data_end='2026-06-30 23:30Z'")
+    await seal(secondIde)
+    await expect(coverage()).resolves.toMatchObject({combinedObservedComplete:true,mixedObservedCoveredSeconds:1200})
+  }))
+
+  it('holds a direct retry when its own accepted periodic reason is no longer qualified',()=>withSync('DGI','DGI',async()=>{
+    await db.exec(`
+      CREATE SCHEMA gridex_ediel_services;
+      CREATE FUNCTION gridex_ediel_services.lock_periodic_reason_graph_v1() RETURNS void LANGUAGE sql AS 'SELECT';
+      CREATE FUNCTION gridex_ediel_services.periodic_reason_projection_v1(uuid,text,uuid) RETURNS jsonb
+        LANGUAGE sql AS $$SELECT jsonb_build_object('expectedReasons',
+          jsonb_build_array(jsonb_build_object('transactionId','${firstIde}','reasonCode','E23','receivedReasonCode','E88')))$$;
+      ${routine('gridex_ediel_services.require_periodic_outcome_v1')}
+      CREATE OR REPLACE FUNCTION gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb)
+        RETURNS void LANGUAGE sql AS $$ SELECT gridex_ediel_services.require_periodic_outcome_v1(
+          $1,$3,$4#>>'{0,transactionId}',$4#>>'{0,disposition}',$4#>'{0,issueCodes}') $$;
+    `)
+    await expect(sync(true)).resolves.toMatchObject({status:'held',reason:'reply_binding_invalid'})
+    expect(await requestState()).toEqual(untouched)
+  }))
+
+  it('preserves an unexpected P0U01 on direct retry',()=>withSync('DGI','DGI',async()=>{
+    await db.exec(`CREATE OR REPLACE FUNCTION gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb)
+      RETURNS void LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture_other_failure' USING ERRCODE='P0U01'; END $$;`)
+    await expect(sync(true)).rejects.toMatchObject({code:'P0U01',message:'fixture_other_failure'})
+    expect(await requestState()).toEqual(untouched)
+  }))
+
+  it('propagates unexpected own-IDE errors without recording a basis',()=>withMixed('DGI','DGI',async()=>{
+    await db.exec(`CREATE OR REPLACE FUNCTION gridex_ediel_source_rules.require_v1(uuid,uuid) RETURNS void
+      LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture_unavailable' USING ERRCODE='P0U01'; END $$;`)
+    await expect(seal()).rejects.toMatchObject({code:'P0U01',message:'fixture_unavailable'})
+    expect((await db.query('SELECT * FROM gridex_e66_intake.mixed_e73_request_basis')).rows).toHaveLength(0)
+    expect(await requestState()).toEqual(untouched)
+  }))
+  for (const requested of ['DDQ','DGI']) for (const reply of ['DDQ','DGI']) {
+    it('checks '+requested+' to '+reply,()=>withMixed(requested,reply,async()=>{
+      if (requested!==reply) return heldBeforeSeal()
+      await expect(evidence()).resolves.toMatchObject({transactionId:firstIde,transactionIndex:0,requestId:request,reference:'REF'})
+      await expect(evidence(rejectedIde)).resolves.toBeNull()
+      await expect(seal()).resolves.toMatchObject({status:'basis_recorded',replayed:false})
+      await expect(ready()).resolves.toMatchObject({status:'hold_partial_coverage',dispatchAuthorized:false})
+      await expect(seal(secondIde)).resolves.toMatchObject({replayed:false})
+      await expect(coverage()).resolves.toMatchObject(entire)
+      await expect(ready()).resolves.toMatchObject({status:'ready_for_reply_evaluation',dispatchAuthorized:false})
+      await expect(seal()).resolves.toMatchObject({replayed:true})
+      expect(await requestState()).toEqual(untouched)
+    }))
+  }
+  for(const reverse of [false,true]) it('rechecks the full grant period in '+(reverse?'reverse':'wire')+' order',()=>
+    withMixed('DGI','DGI',async()=>{
+      await expect(evidence()).resolves.toMatchObject({transactionIndex:reverse?2:0})
+      await seal()
+      await seal(secondIde)
+      await expect(coverage()).resolves.toMatchObject(entire)
+      await db.exec("UPDATE ediel_data_access_grants SET data_end='2026-06-30 23:29:59Z'")
+      await expect(coverage()).resolves.toMatchObject(partial)
+      await expect(ready()).resolves.toMatchObject({status:'hold_partial_coverage',dispatchAuthorized:false})
+      await expect(ready(secondIde)).resolves.toMatchObject({status:'hold_basis_stale',dispatchAuthorized:false})
+      await expect(seal(secondIde)).rejects.toMatchObject({code:'55000'})
+      await expect(seal()).resolves.toMatchObject({replayed:true})
+      await expect(evidence(rejectedIde)).resolves.toBeNull()
+      expect(await requestState()).toEqual(untouched)
+    },reverse))
+
+  for (const [label,statement] of [
+    ['wrong DSO', "UPDATE platform_actor_identifiers SET identifier_value='90000' WHERE identifier_value='91100'"],
+    ['unverified DSO', "UPDATE platform_actor_identifiers SET is_verified=false WHERE identifier_value='91100'"],
+    ['wrong customer','UPDATE ediel_service_assignments SET customer_id=company_id'],
+    ['other tenant','UPDATE ediel_data_access_grants SET company_id=id'],
+    ['wrong product',"UPDATE ediel_data_access_grants SET product_ids=ARRAY['other']"],
+    ['revoked mandate','UPDATE ediel_data_access_grants SET revoked_at=now()'],
+    ['wrong point',"UPDATE metering_permission_sites SET facility_id='other'"],
+    ['inactive permission',"UPDATE metering_permissions SET status='inactive'"],
+    ['wrong Z14 environment',"UPDATE ediel_messages SET environment='production' WHERE message_code='Z14'"],
+    ['expired transport agent',"UPDATE tenant_counterparty_relations SET valid_to='2020-03-01'"],
+    ['disabled profile','UPDATE tenant_ediel_profiles SET is_enabled=false'],
+    ['expired tenant role',"UPDATE tenant_actor_roles SET valid_to='2020-03-01'"],
+    ['mismatched application',"UPDATE ediel_messages SET application_reference='23-DGI-E66-S' WHERE message_code='E66'"],
+    ['wrong legal actor',`UPDATE fixture_roles SET ctx=ctx||'{"legalEdielId":"11111"}'`],
+    ['wrong captured endpoint',`UPDATE fixture_roles SET ctx=ctx||'{"transportEdielId":"33333"}'`],
+    ['wrong transport route',"UPDATE ediel_messages SET sender_ediel_id='99999' WHERE message_code='E73'"],
+    ['wrong captured hash',"UPDATE ediel_messages SET immutable_payload_hash=repeat('0',64) WHERE message_code='E66'"],
+    ['wrong contract digest',"UPDATE gridex_utilts_binding.contracts SET contract_hash=repeat('1',64)"],
+    ['wrong membership order', "UPDATE gridex_utilts_binding.receipts SET membership='[]'"],
+  ]) it('holds DGI on '+label,()=>withMixed('DGI','DGI',async()=>{
+    await db.exec(statement)
+    await heldBeforeSeal()
+  }))
+
+  for (const [from,to] of [
+    ['NAD+MS+91100','NAD+MS+22222'],['NAD+MR+21660','NAD+MR+11111'],['NAD+DDQ','NAD+DGI'],
+    ['23-DDQ-E66-T','23-DDQ-E66-S'],['ACW:REF',"ACW:REF'RFF+ACW:REF"],
+  ]) it('checks original '+to,()=>withMixed('DDQ','DDQ',async()=>{
+    await db.query("UPDATE ediel_messages SET raw_payload=replace(raw_payload,$1,$2) WHERE message_code='E66'",[from,to])
+    const {rows}=await db.query<{raw_payload:string}>("SELECT raw_payload FROM ediel_messages WHERE message_code='E66'")
+    expect(rows[0].raw_payload).toContain(to)
+    const raw=recountEdifactUnt(rows[0].raw_payload)
+    await db.query("UPDATE ediel_messages SET raw_payload=$1,immutable_payload_hash=$2 WHERE message_code='E66'",[raw,hash(raw)])
+    await db.query('UPDATE gridex_e66_intake.work SET payload_sha256=$1',[hash(raw)])
+    await db.query('UPDATE gridex_utilts_binding.receipts SET raw_hash=$1',[hash(raw)])
+    await heldBeforeSeal()
+  }))
+
+  for (const [label,statement] of [
+    ['Z14 window',"UPDATE metering_permission_sites SET end_at='2026-06-30 23:15Z'"],
+    ['own periodic reason',`UPDATE fixture_reasons SET received='E88' WHERE tx='${secondIde}'`],
+    ['series product',"UPDATE meter_reading_series SET product_id='other' WHERE period_start='2026-06-30 23:15Z'"],
+    ['series interval',"UPDATE meter_reading_series SET period_end='2026-06-30 23:29Z' WHERE period_start='2026-06-30 23:15Z'"],
+    ['stale value',"UPDATE metering_values SET is_current=false WHERE period_start='2026-06-30 23:15Z'"],
+  ]) it('keeps the first IDE on a changed '+label,()=>withMixed('DGI','DGI',async()=>{
+    await seal()
+    await seal(secondIde)
+    await db.exec(statement)
+    await expect(coverage()).resolves.toMatchObject(partial)
+    await expect(ready(secondIde)).resolves.toMatchObject({status:'hold_basis_stale',dispatchAuthorized:false})
+    await expect(seal()).resolves.toMatchObject({replayed:true})
+    expect(await requestState()).toEqual(untouched)
+  }))
+
+  it('does not silently consume an unexpected role error',()=>withMixed('DDQ','DDQ',async()=>{
+    await db.exec(`CREATE OR REPLACE FUNCTION gridex_ediel_ack_replay.require_current_source_role_v2(c uuid,env text,source_id uuid)
+      RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture_unexpected'; END $$;`)
+    await expect(seal()).rejects.toThrow('fixture_unexpected')
+    expect(await requestState()).toEqual(untouched)
+  }))
 })
