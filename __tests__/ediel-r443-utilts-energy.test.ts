@@ -11,7 +11,6 @@ const point = '735999260731000007'
 const area = "LOC+239+TES:SVK:260'"
 const source = "LOC+232+AAA:SVK:260'"
 const sink = "LOC+233+BBB:SVK:260'"
-const kind = "CCI+++E12::260'\nCAV+E17::260'"
 const unit = "MEA+AAZ++KWH'"
 type Code = 'E66' | 'S07'
 type Profile = 'DDQ' | 'DGI'
