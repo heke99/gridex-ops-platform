@@ -128,3 +128,18 @@ it('G04 holds a billing assignment that became effective after termination', () 
   expect(status({ ...g4, basis: { ...basis, at: '2027-03-01T00:00:00Z' } })).toBe('held')
   expect(status({ ...g4, basis: { ...basis, at: trigger.at } })).toBe('observed')
 })
+
+it('holds delivery before LJAN even when the change and deadline are later', () => {
+  const before = '2026-12-31T22:59:59.999999Z'
+  const first = '2026-12-31T23:00:00Z'
+  const active = { ...basis, at: before }
+  expect(status({ ...g2, basis: active, received: { ...notice, at: before } })).toBe('held')
+  expect(status({ ...g2, basis: active, received: { ...notice, at: first } })).toBe('observed')
+  expect(status({ ...g1, basis: active, terms: { ...terms, at: before } })).toBe('held')
+  expect(status({ ...g1, basis: active, summary: { ...summary, at: before } })).toBe('held')
+  expect(status({ ...g3, basis: active, alternatives: { ...sent, at: before } })).toBe('held')
+})
+it('holds G02 when receipt predates the qualified billing assignment', () => {
+  expect(status({ ...g2, basis: { ...basis, at: '2027-02-15T12:00:00.000001Z' } })).toBe('held')
+  expect(status({ ...g2, basis: { ...basis, at: notice.at } })).toBe('observed')
+})

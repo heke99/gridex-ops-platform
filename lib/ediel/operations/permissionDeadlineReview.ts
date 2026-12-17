@@ -15,7 +15,7 @@ export type PermissionCase =
   | { rule:'D08', trigger:Event & { kind:'customerContractEnded' }, result?:Result & { kind:'Z18V' } }
   | { rule:'D09', trigger:Event & { kind:'permissionEnded' }, result?:Result & { kind:'reportingStopped' } }
   | { rule:'D10', trigger:Event & { kind:'reportingStopped', subtype:'V' | 'VH' }, result?:Result & Notice }
-  | { rule:'D11', trigger:Event & { kind:'terminationReversed', previous:Event & Notice, permissionEvidence:string },
+  | { rule:'D11', trigger:Event & { kind:'terminationReversed', previous:Event & Notice, permissionEvidence:Event },
     result?:Result & { kind:'Z15C', previousReference:string } }
   | { rule:'D13', trigger:Request & { ongoingPeriod:boolean, additionalCount:number }, result?:Result & { kind:'Z14N', code:'A13' } }
 
@@ -94,7 +94,10 @@ export function reviewPermissionDeadline(scope: ReviewScope, input: PermissionCa
       case 'D11': {
         const t = input.trigger
         const p = t.previous
-        if (t.kind !== 'terminationReversed' || !same(t,p) || !present(t.permissionEvidence)
+        const proof = t.permissionEvidence
+        if (t.kind !== 'terminationReversed' || !same(t,p) || !proof || !same(t,proof)
+          || boundTime(scope,proof) > (actual ?? time)
+          || [t.reference, p.reference, input.result?.reference].includes(proof.reference)
           || (p.kind !== 'Z15V' && p.kind !== 'Z15VH') || boundTime(scope,p) >= time || p.reference === t.reference
           || (input.result && (input.result.kind !== 'Z15C' || input.result.previousReference !== p.reference
             || input.result.reference === p.reference))) return held

@@ -54,12 +54,25 @@ it('D10 follows actual stop and rejects an unrelated message', () => {
   expect(check({ ...input, result:{ ...result, kind:'Z15V' } }).status).toBe('held')
   expect(check({ ...input, result:{ ...result, basis:'other' } }).status).toBe('held')
 })
+it('D11 rejects a bare recycled Z15V reference even for a correlated Z15C', () => {
+  const previous = { ...trigger, kind:'Z15V', at:'2027-03-27T12:00:00Z', reference:'original' } as const
+  const legacy = { rule:'D11', trigger:{ ...trigger, kind:'terminationReversed', previous, permissionEvidence:'original' },
+    result:{ ...action, kind:'Z15C', previousReference:'original' } }
+  expect(check(legacy as unknown as StatutoryCase).status).toBe('held')
+})
 it('D11 links Z15C to an earlier notice with independent permission evidence', () => {
   const previous = { ...trigger, kind:'Z15V', at:'2027-03-27T12:00:00Z', reference:'original' } as const
-  const input = { rule:'D11', trigger:{ ...trigger, kind:'terminationReversed', previous, permissionEvidence:'proof' },
+  const proof = { ...trigger, reference:'proof' }
+  const input = { rule:'D11', trigger:{ ...trigger, kind:'terminationReversed', previous, permissionEvidence:proof },
     result:{ ...action, kind:'Z15C', previousReference:'original' } } as const
   expect(check(input).status).toBe('observed')
-  expect(check({ ...input, trigger:{ ...input.trigger, permissionEvidence:'' } }).status).toBe('held')
+  for (const reference of ['', previous.reference, trigger.reference, action.reference]) {
+    expect(check({ ...input, trigger:{ ...input.trigger, permissionEvidence:{ ...proof, reference } } }).status).toBe('held')
+  }
+  for (const key of ['companyId','environment','customer','objectId','caseId','beneficiary','network','permission','legalPartyId']) {
+    expect(check({ ...input, trigger:{ ...input.trigger, permissionEvidence:{ ...proof, [key]:'other' } } }).status).toBe('held')
+  }
+  expect(check({ ...input, trigger:{ ...input.trigger, permissionEvidence:{ ...proof, at:'2027-03-29T00:00:00Z' } } }).status).toBe('held')
   expect(check({ ...input, result:{ ...input.result, previousReference:'other' } }).status).toBe('held')
 })
 it('D13 correlates A13 to no additional installation without inferring refusal', () => {

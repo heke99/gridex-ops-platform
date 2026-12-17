@@ -50,6 +50,7 @@ function complete(input: Extract<SharingCase, { rule: 'G01' }>) {
 
 function deliveryTime(scope: ReviewScope, input: SharingCase, delivery: Delivery, recipient = input.basis.buyerId) {
   const time = boundTime(scope, delivery)
+  if (boundDay(scope, delivery) < '2027-01-01') throw new Error('Pröva leverans före LJAN.')
   if (delivery.recipientId !== recipient) throw new Error('Fel mottagare')
   if (delivery.actorId !== scope.legalPartyId) {
     const m = input.mandate
@@ -108,7 +109,7 @@ function review(scope: ReviewScope, input: SharingCase): Observation {
     if (date < '2027-01-01') return held('Pröva övergångsregler för meddelande före LJAN.')
     const notice = input.received
     if (notice === null) return observation(rule, 'watch', 'Bevaka att meddelandet når förvärvaren.', date)
-    deliveryTime(scope, input, notice)
+    if (deliveryTime(scope, input, notice) < effective) return held('Kontrollera faktureringsuppdraget vid mottagningen.')
     if (notice.special !== true || notice.terminationRight !== true
       || (input.trigger.priceChange && (notice.reasons !== true || notice.conditions !== true))) return held('Meddelandets innehåll är inte styrkt.')
     return observation(rule, boundDay(scope, notice) <= date ? 'observed' : 'late', 'Mottagning jämförd med nominell sista dag.', date)
