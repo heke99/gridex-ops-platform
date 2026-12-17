@@ -1,8 +1,9 @@
+import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import { evaluateRule, getRule, rulesForStage } from '@/lib/ediel/rules/registry'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { resolveUtiltsFieldConditions } from '@/lib/ediel/utilts/fieldMatrixConditions'
 import { observeUtiltsFieldScopes, readUtiltsFieldOccurrences } from '@/lib/ediel/utilts/fieldMatrixOccurrences'
-import { selectUtiltsFieldRules } from '@/lib/ediel/utilts/fieldMatrixProjection'
+import { evaluateUtiltsFieldMatrix, selectUtiltsFieldRules } from '@/lib/ediel/utilts/fieldMatrixProjection'
 import {
   isUtiltsCodeReceivable,
   isUtiltsCodeSendable,
@@ -361,3 +362,125 @@ it('F530a has one unresolved position per physical reading even for repeated NUL
   expect(conflicts.map(r => r.reason)).toEqual(['source_conflict', 'source_conflict'])
   expect(result.issues.filter(r => r.fieldNo === '530a')).toEqual([])
 })
+
+// S07 physical excerpts, U 25.A-5. A readable value need not be allowed.
+// Keep the two message headers separate even when their message numbers match.
+const header = [
+  ['053-1-04', '311', '23-DDQ-S07-T', '23-DDQ-S07-T'],
+  ['053-1-05', '312', 'E5SE5A', 'E5SE5A'],
+  ['053-1-06', '202', 'S07', 'S07:SVK:260'],
+  ['053-1-07', '203', 'DOC', 'DOC'],
+  ['054-1-03', '204', '9', '+9+'],
+  ['054-1-04', '313', 'AB', 'AB'],
+  ['054-1-05', '205', '202612131200', 'DTM+137:202612131200:203'],
+  ['054-1-06', '206', '+01', "DTM+735:?+01:805"],
+  ['054-1-07', '501', '23', 'MKS+23'],
+  ['054-1-08', '502', 'E01', 'E01::260'],
+  ['054-1-09', '207', '12345', 'NAD+MS+12345:SVK:260'],
+  ['054-1-10', '208', '54321', 'NAD+MR+54321:SVK:260'],
+] as const
+const headWire = "UNB+UNOC:3+12345:ZZ+54321:ZZ+261213:1200+I++23-DDQ-S07-T'" +
+  "UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+S07:SVK:260+DOC+9+AB'DTM+137:202612131200:203'DTM+735:?+01:805'" +
+  "MKS+23+E01::260'NAD+MS+12345:SVK:260'NAD+MR+54321:SVK:260'IDE+24+T'UNT+9+1'UNZ+1+I'"
+
+function s07Policies() {
+  return [
+    resolveCanonicalEdielPolicy({ ...base, direction: 'inbound', mode: 'parse' }),
+    resolveCanonicalEdielPolicy({ ...base, direction: 'outbound', mode: 'catalog_evidence' }),
+  ]
+}
+for (const [key, field, value, sample] of header) {
+  it('FK-U-F-' + key + '/S07', () => {
+    const encoded = value.replace('+', '?+')
+    const empty = headWire.replace(sample, sample.replace(encoded, ''))
+    const { headers, una } = observeUtiltsFieldScopes(headWire + empty)
+    expect(headers).toHaveLength(2)
+    for (const policy of s07Policies()) {
+      const rule = selectUtiltsFieldRules(policy).find(r => r.fieldNo === field)!
+      expect(rule).toMatchObject({ scope: 'header', requirement: 'R', sourceSha256 })
+      expect(headers.map(h => readUtiltsFieldOccurrences(rule, h, una).map(o => o.value))).toEqual([[value], ['']])
+    }
+  })
+}
+
+it('FK-U-F-054-1-11/S07', () => {
+  for (const policy of s07Policies()) {
+    expect(selectUtiltsFieldRules(policy).find(r => r.fieldNo === '509')).toMatchObject({
+      scope: 'header', requirement: 'R', sourceSha256,
+    })
+  }
+  const issues = (role: string) => resolveUtiltsHeaderGuideIssues({
+    raw_payload: excerpt('NAD+' + role + '+12345:SVK:260', 'IDE+24+T', 'NAD+DDQ+54321:SVK:260'),
+    message_received_at: at, created_at: at,
+  }, 'S07').filter(i => i.aperakFieldCode === '509')
+  expect(issues('DDQ')).toEqual([])
+  expect(issues('')).toMatchObject([{ code: 'UTILTS_ANCILLARY_ROLE_MISSING' }])
+  expect(issues('BAD')).toMatchObject([{ code: 'UTILTS_ANCILLARY_ROLE_INVALID' }])
+})
+
+const transactionCases = [
+  ['054-1-14', '505', 'R', 'IDE+24+T', 'T'],
+  ['054-1-16', '533', 'X', 'LOC+175+735999260731000007::9', '735999260731000007'],
+  ['055-1-06', '262', 'X', 'NAD+DDK+12345:SVK:260', '12345'],
+  ['055-1-07', '510', 'X', 'NAD+DDQ+12345:SVK:260', '12345'],
+  ['056-1-03', '524', 'X', 'NAD+BY+12345:SVK:260', '12345'],
+  ['056-1-04', '525', 'X', 'NAD+SE+12345:SVK:260', '12345'],
+  ['056-1-05', '526', 'X', 'NAD+EZ+12345:SVK:260', '12345'],
+  ['056-1-06', '506', 'R', 'LIN+++8716867000030:::9', '8716867000030'],
+  ['056-1-07', '511', 'X', 'PIA+1+5031', '5031'],
+  ['056-1-08', '245', 'R', 'DTM+324:202611010000202611020000:719', '202611010000202611020000'],
+  ['056-1-09', '512', 'R', stamp, '202611011200'],
+  ['056-1-10', '532', 'X', 'DTM+368:202611011200:203', '202611011200'],
+  ['056-1-11', '508', 'R', quarter, '15'],
+  ['057-1-03', '223', 'R', 'STS+7++E01::260', 'E01'],
+  ['057-1-05', '226', 'X', 'RFF+TN:REF', 'REF'],
+  ['057-1-06', '254', 'X', "CCI+++E02::260'CAV+E14::260", 'E14'],
+  ['057-1-07', '507a', 'X', "CCI+++Z01::260'CAV+:::12", '12'],
+] as const
+for (const [key, field, requirement, segment, value] of transactionCases) {
+  it('FK-U-F-' + key + '/S07', () => {
+    const rawPayload = field === '505' ? excerpt(segment, 'IDE+24+') : excerpt('IDE+24+T', segment, 'IDE+24+T')
+    const { transactions, una } = observeUtiltsFieldScopes(rawPayload)
+    for (const policy of s07Policies()) {
+      const rule = selectUtiltsFieldRules(policy).find(r => r.fieldNo === field)!
+      expect(rule).toMatchObject({ scope: 'transaction', requirement, sourceSha256 })
+      expect(transactions.map(tx => readUtiltsFieldOccurrences(rule, tx, una).map(o => o.value)))
+        .toEqual([[value], field === '505' ? [''] : []])
+      const result = evaluateUtiltsFieldMatrix({ policy, rawPayload })
+      expect(result.sourceQualified).toBe(true)
+      const findings = result.issues.filter(i => i.ruleKey === rule.ruleKey)
+      // T 24.A r7 §7.5: unused inbound information never causes a negative ACK here.
+      if (requirement === 'X' && policy.direction === 'inbound') expect(findings).toEqual([])
+      else expect(findings).toMatchObject(requirement === 'R'
+        ? [{ kind: 'missing', transactionIndex: transactions[1].transactionIndex }]
+        : [{ kind: 'forbidden', transactionIndex: transactions[0].transactionIndex }])
+    }
+  })
+}
+
+const observationCases = [
+  ['057-1-10', '514', 'R', 'SEQ++1', '1'],
+  ['058-1-05', '522', 'X', 'MOA+9:12:SEK', '12'],
+  ['058-1-06', '269a', 'X', 'MOA+9:12:SEK', 'SEK'],
+  ['058-1-07', '523', 'X', 'PRI+CAL:17', '17'],
+  ['058-1-08', '269b', 'X', "PRI+CAL:17'CUX+2:SEK", 'SEK'],
+  ['059-2-07', '520', 'X', "QTY+220:0'STS+8+56", '56', 'meter_reading_quality'],
+  ['060-1-05', '521', 'X', 'QTY+42:12', '12'],
+  ['060-1-06', '530b', 'X', "QTY+42:12'" + stamp, '202611011200'],
+  ['060-1-07', '520', 'X', "QTY+42:12'STS+8+56", '56', 'maximum_power_quality'],
+  ['060-1-08', '259', 'X', "QTY+42:12'CCI+++E07::260'CAV+ABC::260", 'ABC'],
+] as const
+for (const [key, field, requirement, segment, value, semantic] of observationCases) {
+  it('FK-U-F-' + key + '/S07', () => {
+    const rawPayload = excerpt('IDE+24+T', field === '514' ? '' : 'SEQ++1', segment,
+      field === '514' ? 'SEQ++' : 'SEQ++2', 'QTY+136:0', 'STS+8+46', stamp)
+    const { transactions, una } = observeUtiltsFieldScopes(rawPayload)
+    for (const policy of s07Policies()) {
+      const rule = selectUtiltsFieldRules(policy).find(r => r.fieldNo === field && (!semantic || r.semanticKey === semantic))!
+      expect(rule).toMatchObject({ scope: 'observation', requirement, sourceSha256 })
+      expect(transactions[0].observations.map(obs => readUtiltsFieldOccurrences(rule, obs, una).map(o => o.value)))
+        .toEqual([[value], field === '514' ? [''] : []])
+      expect(policy.supplierUtiltsSupport).toBe('manual_review')
+    }
+  })
+}
