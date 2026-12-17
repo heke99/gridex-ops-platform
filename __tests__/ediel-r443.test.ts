@@ -234,3 +234,9 @@ it.each([
   expect(fieldDecision(rule, { ...sample, value })).toBe('present')
   expect(fieldDecision(rule, { ...sample, value: wrong })).toBe('stop')
 })
+
+it('accepts precisely the reserved space at UNA position 5', () => {
+  const reserved = { ...field, id: 'FK-ENV-UNA-5', format: '1 tecken i UNA' }
+  expect(fieldDecision(reserved, { ...sample, value: ' ' })).toBe('present')
+  expect(fieldDecision(reserved, { ...sample, value: '1' })).toBe('stop')
+})
