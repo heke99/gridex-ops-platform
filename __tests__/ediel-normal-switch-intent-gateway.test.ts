@@ -55,3 +55,24 @@ describe('normal switch intent-before-render and original binding',()=>{
   await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('binding_conflict');expect(io.rpc).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()
  })
 })
+it.each([{transactionSubtype:'H',reasonForTransaction:'Z25'}, {transactionSubtype:'LK',reasonForTransaction:'Z25'}])(
+ 'AV05 stops a validated H intent or stale Z25 before rendering %j', async patch => {
+  io.intent.mockResolvedValue({...intent,payload:{...intent.payload,...patch}})
+  await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('AV05')
+  expect(io.render).not.toHaveBeenCalled()
+  expect(io.finalize).not.toHaveBeenCalled()
+  expect(io.lifecycle).not.toHaveBeenCalled()
+  expect(io.rpc).not.toHaveBeenCalled()
+ })
+it.each(['new','resumed'])('AV05 checks the %s physical Z03 even when intent metadata says LK',async mode=>{
+ const raw = "UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+DOC'LIN+1'CCI++Z13'CAV+Z23'LIN+2'CCI++Z13'CAV+Z25'UNT+9+1'"
+ if(mode==='new') io.render.mockResolvedValue({messageFamily:'PRODAT',messageCode:'Z03',rawPayload:raw})
+ else {
+   io.intent.mockResolvedValue({...intent,edielMessageId:'message'})
+   io.message.mockResolvedValue({...message,raw_payload:raw,immutable_payload_hash:createHash('sha256').update(raw).digest('hex')})
+ }
+ await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('AV05')
+ expect(io.finalize).not.toHaveBeenCalled()
+ expect(io.lifecycle).not.toHaveBeenCalled()
+ expect(io.rpc).not.toHaveBeenCalled()
+})
