@@ -1163,3 +1163,26 @@ it('steg 8 measurement: the E66 data-request path runs its UTILTS runtime within
   // message runs. See also ediel-s8-utilts-runtime-budget.test.ts.
   expect(count).toBe(1)
 })
+
+it('keeps an E66 quality conflict under review through persistence and replies only to the valid IDE', async () => {
+  const message = incoming(false, true, '2026-10-21')
+  message.raw_payload = message.raw_payload!.replace("STS+7++21::260'", "STS+8+46'").replace("STS+7++21::260'", "STS+8+56'")
+  io.get.mockResolvedValue(declaredTestSource(message))
+  results = [
+    { transactionId: 'GRIDEX2607E66001', disposition: 'internal_review', responseType: 'none', persistenceStatus: 'not_applicable' },
+    accepted('GRIDEX2607E66002'),
+  ]
+  const result = await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  expect(result.internalReviewRequired).toBe(true)
+  const persisted = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')![1]
+  expect(persisted.p_transactions).toMatchObject([
+    { disposition: 'internal_review', responseType: 'none', quantities: [] },
+    { disposition: 'accepted', responseType: 'positive_aperak', quantities: [{ value: '7' }] },
+  ])
+  const aperaks = io.ack.mock.calls.filter(([call]) => call.ackFamily === 'APERAK')
+  expect(aperaks).toHaveLength(1)
+  expect(JSON.stringify(aperaks[0][0].draft)).not.toContain('GRIDEX2607E66001')
+  expect(JSON.stringify(aperaks[0][0].draft)).toContain('GRIDEX2607E66002')
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
