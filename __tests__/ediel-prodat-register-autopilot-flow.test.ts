@@ -1,4 +1,6 @@
 import { tgtCompany, tgtOtherCompany, tgtActor, tgtRun, tgtDraftInput, tgtSourcePort } from './fixtures/ediel-tgt-orchestration-source-port'
+import { msg } from './fixtures/prodat-prior-flow'
+import { getEdielTgtTestCaseByCode } from '@/lib/ediel/testing/tgtRegistry.part-4'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EdielMessageRow, EdielTestRunRow } from '@/lib/ediel/types'
 import type { EdielTgtExpectedStep, EdielTgtRunEvaluation, EdielTgtTestCaseDefinition } from '@/lib/ediel/testing/tgtRegistry'
@@ -229,4 +231,17 @@ describe('eligibility before automatic portal linkage', () => {
     expect(await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage })).toBeNull()
     expect(io.attach).not.toHaveBeenCalled()
   })
+})
+
+it('links only the matching F223 variant for the explicit E6 portal step', async () => {
+  const esco = { ...run, role_code: 'esco', test_case_code: 'E6' }
+  io.runs.mockResolvedValue([esco])
+  evaluation.definition = getEdielTgtTestCaseByCode('PRODAT', 'esco', 'E6')
+  for (const reason of ['S17', 'S18', 'Z96']) {
+    const edielMessage = incoming({ message_code: 'Z14', raw_payload: msg('Z14', reason).raw_payload })
+    const result = await autoAttachImportedMessageToActiveTgtRun({ companyId: tgtCompany, edielMessage, explicitTestCaseCode: 'E6' })
+    if (reason === 'Z96') expect(result?.action).toBe('linked_imported_message')
+    else expect(result).toBeNull()
+  }
+  expect(io.attach).toHaveBeenCalledTimes(1)
 })
