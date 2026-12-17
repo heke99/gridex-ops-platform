@@ -206,7 +206,7 @@ jobs:
           fi
       - name: Upload redacted native proof
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-z09b-supplier-boundary-native-${{ github.run_id }}
           path: z09b-supplier-boundary-native-evidence

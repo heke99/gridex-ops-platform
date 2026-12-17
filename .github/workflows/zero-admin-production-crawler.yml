@@ -51,7 +51,7 @@ jobs:
           npx playwright test e2e/browser/zero-admin-crawler.spec.mjs --config=playwright.crawler.config.mjs
       - name: Upload crawler evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-zero-admin-production-crawler-${{ github.run_id }}
           path: e2e-artifacts/

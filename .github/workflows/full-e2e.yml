@@ -56,7 +56,7 @@ jobs:
         run: node scripts/gridex-ai-verification-handoff.cjs
       - name: Upload E2E evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-e2e-smoke-${{ github.run_id }}
           path: e2e-artifacts/
@@ -97,7 +97,7 @@ jobs:
           fi
       - name: Upload coverage evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-coverage-${{ github.run_id }}
           path: |
@@ -210,7 +210,7 @@ jobs:
           NODE
       - name: Upload failed native gate diagnosis
         if: failure() && steps.native_producer_wait.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-pr-native-gate-failure-${{ github.run_id }}
           path: e2e-artifacts/pr-native-gate-failure.json
@@ -249,7 +249,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node scripts/gridex-full-production-e2e.cjs --certificate=pr
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: >-
           ${{ !cancelled() && (steps.produce_pr_certificate.outcome == 'success' ||
             (steps.produce_pr_certificate.outcome == 'failure' && hashFiles('e2e-artifacts/pr-release-certificate.json') != '')) }}
@@ -287,7 +287,7 @@ jobs:
         run: node scripts/gridex-ai-verification-handoff.cjs
       - name: Upload full E2E evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'all')) && format('gridex-e2e-full-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-full-{0}', github.run_id) }}
           path: e2e-artifacts/
@@ -329,7 +329,7 @@ jobs:
         run: node scripts/gridex-ai-verification-handoff.cjs
       - name: Upload runtime E2E evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'all')) && format('gridex-e2e-runtime-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-runtime-{0}', github.run_id) }}
           path: e2e-artifacts/
@@ -381,7 +381,7 @@ jobs:
         run: node scripts/gridex-ai-verification-handoff.cjs
       - name: Upload real-customer E2E evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'all')) && format('gridex-e2e-real-customer-{0}-{1}', github.run_id, github.run_attempt) || format('gridex-e2e-real-customer-{0}', github.run_id) }}
           path: e2e-artifacts/
@@ -431,7 +431,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node scripts/gridex-full-production-e2e.cjs --certificate=nightly
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: gridex-nightly-release-certificate-${{ github.run_id }}-${{ github.run_attempt }}
@@ -475,7 +475,7 @@ jobs:
           RUNTIME_RESULT: ${{ needs.runtime-staging.result }}
           REAL_RESULT: ${{ needs.real-customer-staging.result }}
         run: node scripts/gridex-full-production-e2e.cjs --certificate=manual-all
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: gridex-manual-all-run-evidence-${{ github.run_id }}-${{ github.run_attempt }}

@@ -115,7 +115,7 @@ jobs:
           exit "$code"
       - name: Upload redacted native proof receipt
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-proofs-${{ env.PROOF_SHA }}-${{ env.LABEL }}
           path: native-proofs-${{ env.LABEL }}/
@@ -150,7 +150,7 @@ jobs:
       - name: Merge receipts (fails on any failed or missing suite)
         run: python3 scripts/native-proofs-ci-receipt.py merge native-proofs-artifacts "$PROOF_SHA" native-proofs-receipt.json
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-proofs-${{ env.PROOF_SHA }}-receipt
           path: native-proofs-receipt.json

@@ -233,7 +233,7 @@ jobs:
           echo 'Preserved redacted source-bound abort feedback; no PASS or whole-ID credit.'
       - name: Upload redacted source-bound feedback
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: c1-z02-native-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
           path: z02-supplier-native-evidence/
