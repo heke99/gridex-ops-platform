@@ -84,3 +84,9 @@ it('applies the same notice hold when qualifying a fresh national draft directly
   noticeGaps.mockResolvedValueOnce(['socialnamnd_ej_underrattad'])
   await expect(qualifyBilateralProdatOutboundDraft({draft,actorUserId:input.actorUserId})).rejects.toThrow('socialnamnd_ej_underrattad')
 })
+
+it('requires the sealed original creator to match the row independently of the current sender',async()=>{
+  rpc.mockResolvedValueOnce({data:{...original(),originalActorUserId:executor},error:null})
+  await expect(qualifyPersistedBilateralProdatOutboundOriginal(queued as never,executor)).rejects.toThrow('original_actor_provenance_required')
+  expect(noticeGaps).not.toHaveBeenCalled()
+})
