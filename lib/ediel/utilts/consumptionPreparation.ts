@@ -119,15 +119,37 @@ export async function prepareUtiltsConsumptionContracts(input: {
     if (items.length) {
       const identity = supportedUtiltsConsumptionIdentity(original, index)
       if (!identity || identity.transactionId !== transactionId || items.some(item => item.externalMeteringPointId !== identity.point)) consumptionConflict('identity_unsupported')
+      const e66 = policy.code === 'E66'
       const match = matchForSeriesItem(items[0], input.matches)
-      let point = match?.meteringPointId ?? input.fallback.meteringPointId
-      if (items[0].externalMeteringPointId && !match?.meteringPointId) point = await matchMeteringPointIdByIdentifier({ companyId, identifiers: [items[0].externalMeteringPointId] })
-      const owner = point ? match?.customerId ? match : await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point }) : null
-      const customer = owner?.customerId ?? input.fallback.customerId
+      if (e66 && match && (match.transactionReference !== transactionId ||
+          match.externalMeteringPointId !== identity.point ||
+          (match.meteringPointId && match.matchStatus !== 'matched'))) consumptionConflict('identity_unsupported')
+      // The first pass requires one tenant-local point. A second lookup must
+      // never resolve an ambiguous identifier by selecting the first row.
+      const point = match?.meteringPointId ?? await matchMeteringPointIdByIdentifier({
+        companyId, identifiers: [identity.point], requireUnique: e66,
+      })
+      const owner = point ? match?.meteringPointId && match.customerId ? match :
+        await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point }) : null
+      // Message-wide defaults can describe a different IDE.
+      const fallback = e66 ? null : input.fallback
+      const customer = owner?.customerId ?? fallback?.customerId ?? null
+      const site = owner?.siteId ?? fallback?.siteId ?? null
+      const gridOwner = owner?.gridOwnerId ?? fallback?.gridOwnerId ?? null
+      const request = input.dataRequest
+      if (e66 && request && (!point || !customer || request.metering_point_id !== point ||
+          request.customer_id !== customer || (request.company_id != null && request.company_id !== companyId) ||
+          (request.site_id != null && request.site_id !== site) ||
+          (request.grid_owner_id != null && request.grid_owner_id !== gridOwner) ||
+          input.fallback.customerId !== customer || input.fallback.meteringPointId !== point ||
+          (input.fallback.siteId != null && input.fallback.siteId !== site) ||
+          (input.fallback.gridOwnerId != null && input.fallback.gridOwnerId !== gridOwner))) {
+        consumptionConflict('identity_unsupported')
+      }
       metering = {
         capability: point && customer ? 'write' : 'skip', reason: !point ? 'metering_point_not_matched_within_tenant' : !customer ? 'customer_not_matched_for_metering_point' : null,
-        customerId: customer, siteId: owner?.siteId ?? input.fallback.siteId, customerSiteId: owner?.siteId ?? input.fallback.siteId,
-        meteringPointId: point, gridOwnerId: owner?.gridOwnerId ?? input.fallback.gridOwnerId, sourceRequestId: input.dataRequest?.id ?? null,
+        customerId: customer, siteId: site, customerSiteId: site,
+        meteringPointId: point, gridOwnerId: gridOwner, sourceRequestId: input.dataRequest?.id ?? null,
       }
     }
     const physical = sourceTransactionsPhysical[index]

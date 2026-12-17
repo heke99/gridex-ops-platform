@@ -1,5 +1,5 @@
 // masterplan: U-03, AT-U-03, U-10, AT-U-10
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { ingestUtiltsE66MeteringValues } from '@/lib/ediel/metering/meteringValueEngine'
@@ -575,4 +575,70 @@ describe('E66 F516 and F520 – status belongs to its physical quantity', () => 
       { transactionId: 'GOOD', disposition: 'accepted', responseType: 'positive_aperak' },
     ])
   })
+})
+
+import { supabaseService } from '@/lib/supabase/service'
+
+describe('E66 tenant and point attribution during consumption preparation', () => {
+  it.each(['ambiguous', 'missing', 'unowned', 'unique'] as const)('keeps the original unique-match requirement for %s lookup', async mode => {
+    const message = observationHandoffMessage('2026-10-21')
+    const runtime = runUtiltsRuntimeForMessage(message)
+    const fallback = { customerId: 'other-customer', siteId: 'other-site', meteringPointId: 'other-point', gridOwnerId: 'other-grid' }
+    const ids = mode === 'ambiguous' ? ['p1', 'p2'] : mode === 'missing' ? [] : ['p1']
+    const from = vi.spyOn(supabaseService, 'from').mockImplementation(((table: string) => {
+      const filters = new Map<string, string>()
+      const query = {
+        select: () => query,
+        eq: (field: string, value: string) => { filters.set(field, value); return query },
+        or: (filter: string) => { expect(filter).toContain('meter_point_id.eq.' + point); return query },
+        limit: async () => {
+          expect(filters.get('company_id')).toBe(message.company_id)
+          return { data: ids.map(id => ({ id })), error: null }
+        },
+        maybeSingle: async () => {
+          expect(filters.get('company_id')).toBe(message.company_id)
+          expect(filters.get('id')).toBe(table === 'metering_points' ? 'p1' : 'site1')
+          return { data: table === 'metering_points'
+            ? { site_id: mode === 'unowned' ? null : 'site1', grid_owner_id: null }
+            : { customer_id: 'customer1' }, error: null }
+        },
+      }
+      return query
+    }) as unknown as typeof supabaseService.from)
+    try {
+      const [contract] = await prepareUtiltsConsumptionContracts({
+        message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches: [], dataRequest: null,
+        fallback, allowConsumption: true,
+      })
+      expect(contract.observations).toHaveLength(1)
+      expect(contract.metering).toMatchObject({
+        capability: mode === 'unique' ? 'write' : 'skip',
+        meteringPointId: ids.length === 1 ? 'p1' : null,
+        customerId: mode === 'unique' ? 'customer1' : null,
+        siteId: mode === 'unique' ? 'site1' : null,
+        customerSiteId: mode === 'unique' ? 'site1' : null,
+        gridOwnerId: null,
+      })
+      expect(from).toHaveBeenCalledTimes(mode === 'unique' ? 3 : mode === 'unowned' ? 2 : 1)
+    } finally { from.mockRestore() }
+  })
+})
+
+it.each(['valid', 'point', 'customer', 'site', 'company', 'fallback'] as const)('checks the %s E66 billing link against the matched IDE', async mode => {
+  const message = observationHandoffMessage('2026-10-21')
+  const runtime = runUtiltsRuntimeForMessage(message)
+  const owner = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'grid' }
+  const matches = [{ ...owner, transactionReference: tx, externalMeteringPointId: point, externalGridAreaId: 'TES', matchStatus: 'matched' as const }]
+  const dataRequest = {
+    id: 'request', request_scope: 'billing_underlay', company_id: mode === 'company' ? 'other' : message.company_id,
+    customer_id: mode === 'customer' ? 'other' : owner.customerId, metering_point_id: mode === 'point' ? 'other' : owner.meteringPointId,
+    site_id: mode === 'site' ? 'other' : owner.siteId, grid_owner_id: owner.gridOwnerId,
+  } as import('@/lib/cis/types').GridOwnerDataRequestRow
+  const prepared = prepareUtiltsConsumptionContracts({
+    message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches, dataRequest,
+    fallback: mode === 'fallback' ? { ...owner, customerId: 'other' } : owner, allowConsumption: true,
+    sentRequestPeriod: { from: '2026-06-30T22:00:00.000Z', until: '2026-07-31T22:00:00.000Z' },
+  })
+  if (mode === 'valid') expect((await prepared)[0].billing).toMatchObject({ capability: 'write', customerId: owner.customerId })
+  else await expect(prepared).rejects.toThrow('identity_unsupported')
 })
