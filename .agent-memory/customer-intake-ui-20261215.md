@@ -222,3 +222,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 2026-12-17 19:41Z check-in 35: #1510 shard 7 rerun GREEN, only receipt pending; #1511 43 green/1 pending; #1512 38 green/8 pending; no failures.
 - 2026-12-17 20:12Z check-in 36: #1510 + #1511 only receipt queued; #1512 41 green/5 native pending; no failures.
 - 2026-12-17 20:53Z check-in 37: #1510 receipt queued; #1511 receipt in progress; #1512 43 green/3 native pending.
+- 2026-12-17 21:25Z check-in 38: MERGED #1510 (pinned cea94c974 → bbb9d4e56). Retargeted #1511; own-file delta vs receipt head 4b3c100ce = only two-tenant matrix/fixtures line refs (manifest test green) → MERGED #1511 (pinned 1c296a308 → 1bc6bfad5). Retargeted #1512 to main; delta vs receipt head a19007c07 = only controltower/actions.ts userFacingMessage lines from already-merged #1509. Waiting for shard 8 (last check) on 55e05f67a.
