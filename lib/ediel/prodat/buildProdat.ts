@@ -25,7 +25,7 @@ import { prodatObjectIdentityAgency, type ProdatMeterRegisterInput } from '@/lib
 import type { ProdatDependentConditionFacts } from '@/lib/ediel/prodat/prodatDependentConditionEngine'
 import { buildProdatDateSegments, resolveProdatDateInputs } from '@/lib/ediel/prodat/render/dateSegments'
 import { isProdatFieldInInapplicableParent } from '@/lib/ediel/prodat/prodatParentApplicability'
-import { outboundBirthDate, prodatPartySegment, prodatInvoiceeNadSegment, prodatCustomerNadSegment, prodatInstallationNadSegment } from '@/lib/ediel/prodat/render/segments'
+import { outboundBirthDate, prodatBalanceResponsibleSegment, prodatPartySegment, prodatInvoiceeNadSegment, prodatCustomerNadSegment, prodatInstallationNadSegment } from '@/lib/ediel/prodat/render/segments'
 import { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX, PRODAT_26A_MESSAGE_CODES } from '@/lib/ediel/prodat/prodatFaltPlacering'
 import { renderProdatDocumentHeader } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { serializeEdifact, escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
@@ -88,6 +88,7 @@ export type BuiltProdatMessage = {
   dateEventReadiness: 'unqualified' | 'not_applicable'
   reportingReadiness: 'unqualified' | 'not_applicable'
   registerEvidence: ProdatRegisterEvidence
+  balancePartyEvidence: 'missing' | 'present' | 'not_applicable'
   validation: ReturnType<typeof validateProdat>
 }
 
@@ -169,6 +170,9 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     throw new Error(`PRODAT ${businessCode} stöds inte av buildProdatMessage.`)
   }
 
+  if (input.dependentConditionFacts?.market === 'gas') {
+    throw new Error('PRODAT för gas får inte byggas med elprofil.')
+  }
   const messageReference = input.references?.messageReference ?? '1'
   const documentReference =
     input.references?.documentReference ??
@@ -199,6 +203,12 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
   const senderReferences = scopedReferences(input, input.references, 'sender', referenceDate)
   const objects = input.objects ?? [input]
   if (!objects.length) throw new Error('prodat_register_objects_empty')
+  const balanceField = canonicalProdat26AFieldRules(businessCode, { at: referenceDate })
+    .find(row => row.fieldNumber === '262')
+  let balancePartyEvidence: BuiltProdatMessage['balancePartyEvidence'] = 'not_applicable'
+  // Only isolated segment tests may omit the entire source. Partial lists never qualify.
+  const isolatedDraft = input.environment === 'test' && input.brp === undefined
+    && objects.every(object => object.brp === undefined)
   let nextLineSequence = 1
   const identities = new Set<string>()
   const objectSegments = objects.flatMap(object => {
@@ -225,6 +235,17 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     const objectDateInputs = resolveProdatDateInputs(businessCode,dateSubtype,object.dates ?? {})
     objectDateInputs.birthDate = outboundBirthDate(input.environment, businessCode, objectSubtype, objectDateInputs.birthDate)
     const objectDates = buildProdatDateSegments(businessCode,dateSubtype,objectDateInputs)
+    const balanceAllowed = balanceField && balanceField.requirement !== 'forbidden'
+      && !isProdatFieldInInapplicableParent({ messageCode: businessCode, subtype: referenceSubtype, fieldNumber: '262' })
+    const balanceId = object.brp?.edielId
+    if (balanceAllowed && balanceId && (balanceId.trim() !== balanceId || balanceId.length > 35)) {
+      throw new Error('prodat_balance_responsible_invalid')
+    }
+    if (balanceAllowed && balanceId) balancePartyEvidence = 'present'
+    if (balanceAllowed && balanceField.requirement === 'required' && !balanceId) {
+      if (!isolatedDraft) throw new Error('Obligatoriskt fält 262 (balance_responsible) saknas för objektet.')
+      balancePartyEvidence = 'missing'
+    }
     const rows = [
       id ? `LIN+1++${escapeEdifactValue(id)}:::${agency}` : 'LIN+1',
       ...objectDates.line,
@@ -240,6 +261,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
       ((['Z01', 'Z03', 'Z08'].includes(businessCode)) || (businessCode === 'Z14' && objectSubtype !== 'N')) && object.installation
         ? prodatInstallationNadSegment({meterPointId:id ?? '',...object.installation,
           ...(['Z01', 'Z03', 'Z08'].includes(businessCode) ? {idAgency:object.installation.idAgency ?? agency} : {})}) : null,
+      balanceAllowed && balanceId ? prodatBalanceResponsibleSegment(balanceId) : null,
     ].filter((segment): segment is string => segment !== null)
     const expanded = renderProdatRegisterObject({code:businessCode,segments:rows,registers:object.registers,firstLineSequence:nextLineSequence})
     nextLineSequence = expanded.nextLineSequence
@@ -316,6 +338,7 @@ export function buildProdatMessage(input: BuildProdatMessageInput): BuiltProdatM
     businessCode,
     applicationReference,
     interchangeReference,
+    balancePartyEvidence,
     validation,
   }
 }

@@ -90,6 +90,11 @@ describe.each(['2027-03-31', '2027-04-01'])('PRODAT sender and contract referenc
     expect(raw.indexOf('RFF+LI:LINREF')).toBeGreaterThan(raw.findIndex(s => s.startsWith('LIN+')))
   })
 
+  it('emits the object balance responsible party only once per object (F262)', () => {
+    const wire = parts({ ...message(day), registers: [{ annualConsumption: '10' }] })
+    expect(wire.segments.filter(s => s.raw.startsWith('NAD+Z02')).map(s => s.raw)).toEqual(['NAD+Z02+77777:160:SVK'])
+  })
+
   it('rejects invalid sender reference placement, alias and length', () => {
     const input = message(day)
     expect(() => parts({ ...input, objects: [input] })).toThrow(/XA/)
@@ -113,9 +118,9 @@ describe.each(['2027-03-31', '2027-04-01'])('PRODAT sender and contract referenc
         invoiceeObjects: [first, second].flatMap(x => x.dependentConditionFacts?.invoiceeObjects ?? []),
       },
     })
-    expect(wire.segments.map(s => s.raw).filter(s => /^(RFF\+XA|RFF\+VC|LIN\+)/.test(s))).toEqual([
-      'RFF+XA:5560000000', 'LIN+1++735123456789012345:::9', 'RFF+VC:FIRST',
-      'LIN+2++735999260731000007:::9', 'RFF+VC:SECOND',
+    expect(wire.segments.map(s => s.raw).filter(s => /^(RFF\+XA|RFF\+VC|LIN\+|NAD\+Z02)/.test(s))).toEqual([
+      'RFF+XA:5560000000', 'LIN+1++735123456789012345:::9', 'RFF+VC:FIRST', 'NAD+Z02+77777:160:SVK',
+      'LIN+2++735999260731000007:::9', 'RFF+VC:SECOND', 'NAD+Z02+88888:160:SVK',
     ])
   })
 
@@ -226,6 +231,49 @@ it.each([undefined, null, '  ', ' 2027-04-01 '])('selects one Stockholm day for 
     check.mockRestore()
     vi.useRealTimers()
   }
+})
+
+it.each([undefined, '27-DDQ-PRODAT', '23-DDQ-PRODAT'])('does not convert gas to electricity with reference %s', ref => {
+  const input = message('2027-04-01')
+  expect(() => parts({ ...input, applicationReference: ref,
+    dependentConditionFacts: { ...input.dependentConditionFacts, market: 'gas' } })).toThrow(/gas/i)
+})
+
+it.each([null, ' ', '1'.repeat(36)])('rejects missing or oversized required balance identity %j before production output', edielId => {
+  expect(() => parts({ ...message('2027-04-01'), environment: 'production', brp: { edielId } })).toThrow(/balance_responsible/)
+})
+
+it('never fills an object from a root BRP', () => {
+  const input = message('2027-04-01')
+  expect(() => parts({ ...input, environment: 'production',
+    objects: [{ ...input, references: { LI: 'LINREF' }, brp: null }],
+  })).toThrow(/balance_responsible/)
+})
+
+it.each(['2027-03-31','2027-04-01'])('emits one BRP on the first Z04 register on %s', day => {
+  const input = message(day)
+  const registers = [
+    { annualConsumption: '10', meterConstant: '1', meterDigitCount: '6', meterTimeFrame: '111' },
+    { annualConsumption: '20', meterConstant: '3', meterDigitCount: '7', meterTimeFrame: '112' },
+  ]
+  const valid: BuildProdatMessageInput = { ...input, businessCode: 'Z04', references: { LI: 'CASE' }, registers,
+    codedAttributes: { Z13: 'Z22' },
+    dates: { contractStartDate: '202705010000', observationLength: '15', observationLengthFormat: '806' },
+    dependentConditionFacts: { ...input.dependentConditionFacts, meterReadingsSentInUtilts: true, multipleMeterRegisters: true,
+      registerObjects: [{ meteringPointId: '735123456789012345', identityAgency: '9', expectedRegisterCount: 2, meterReadingsSentInUtilts: true }] },
+  }
+  const wire = parts(valid)
+  expect(prodatReferenceValues('260', wire.segments, wire.una)).toEqual(['TES'])
+  expect(() => parts({ ...valid, references: { LI: 'CASE', Z07: '735999260731000007' } })).toThrow(/F319/)
+  expect(() => parts({ ...valid, references: { LI: 'CASE', VC: 'AGREEMENT' } })).toThrow(/F308/)
+  expect(wire.segments.filter(s => s.tag === 'LIN' || s.raw.startsWith('NAD+Z02')).map(s => s.tag)).toEqual(['LIN', 'NAD', 'LIN'])
+})
+
+it('separates incomplete segment fixtures from complete BRP evidence', () => {
+  const input = message('2027-04-01')
+  expect(buildProdatMessage({ ...input, brp: undefined }).balancePartyEvidence).toBe('missing')
+  expect(buildProdatMessage(input).balancePartyEvidence).toBe('present')
+  expect(() => parts({ ...input, brp: undefined, environment: 'unknown' })).toThrow(/balance_responsible/)
 })
 
 describe.each(['2027-03-31', '2027-04-01'])('F249 on %s', day => {
