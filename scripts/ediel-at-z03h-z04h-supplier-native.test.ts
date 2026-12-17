@@ -1414,6 +1414,25 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:original.id})
     expect(business(f)).toEqual(before); expect(sealed(original.id)).toEqual(immutable)
   })
+  it('AV05 refuses a qualified Z03H and retry before any outbound, intent or delivery', async()=>{
+    const f=await authorized(), sends=smtp.send.mock.calls.length
+    const scope={companyId:f.companyId,switchId:f.switchId,actorUserId:f.actorUserId,environment:'test' as const}
+    const qualified=await qualifyBilateralProdatSwitchPreparation(scope)
+    expect(qualified).toMatchObject({...scope,profileVersionId:f.profileVersionId,sourceHash:f.sourceHash,objectId:f.external})
+    const before=business(f), artifacts=rows('gridex_bilateral_prodat.artifacts',f.companyId)
+    expect(artifacts.length).toBeGreaterThan(0)
+    for(let i=0;i<2;i++){
+      await expect(originate(f)).rejects.toThrow(/^AV05 är inte aktiverad för Z03 med Z25\.$/)
+      expect(await qualifyBilateralProdatSwitchPreparation(scope)).toEqual(qualified)
+      expect(rows('gridex_bilateral_prodat.artifacts',f.companyId)).toEqual(artifacts)
+      expect(business(f)).toEqual(before)
+      for(const table of ['public.outbound_requests','public.ediel_message_intents','public.ediel_messages',
+        'public.ediel_outbox','gridex_ediel_outbound_owner.witnesses','gridex_ediel_transport.attempts']){
+        expect(rows(table,f.companyId),table).toEqual([])
+      }
+      expect(smtp.send).toHaveBeenCalledTimes(sends)
+    }
+  })
   it('the same archived test profile cannot authorize a production-environment original', async()=>{
     const f=await authorized(), before=business(f), sends=smtp.send.mock.calls.length
     const scope={companyId:f.companyId,switchId:f.switchId,actorUserId:f.actorUserId,environment:'test' as const}

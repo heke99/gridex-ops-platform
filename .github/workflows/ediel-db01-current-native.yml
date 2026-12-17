@@ -209,7 +209,14 @@ jobs:
               raise RuntimeError('required BASE input missing or duplicated')
           if len(current_writer_inputs)!=6 or len(set(current_writer_inputs))!=6 or not set(current_writer_inputs).issubset(current['blobs']) or set(current_writer_inputs)&set(required):
               raise RuntimeError('current writer source input missing or duplicated')
-          for path in required+current_writer_inputs:
+          fixture_paths = ['scripts/helpers/ediel-z05-independent-end-native-fixture.ts',
+            '__tests__/helpers/sourceOwnerFixtures.ts',
+            'scripts/helpers/ediel-bilateral-lk-native-fixture.ts',
+            'scripts/helpers/ediel-requested-change-native-fixture.ts',
+            'scripts/helpers/ediel-cancellation-prospective-source-2ea.ts']
+          if len(set(fixture_paths))!=5 or set(fixture_paths)&set(required+current_writer_inputs) or not set(fixture_paths).issubset(current['blobs']):
+              raise RuntimeError('current fixture input missing or duplicated')
+          for path in required+current_writer_inputs+fixture_paths:
               if hashlib.sha256((root/path).read_bytes()).hexdigest() != current['blobs'][path]['sha256']:
                   raise RuntimeError('checked-out input differs from Git HEAD: '+path)
           # Fixed BASE remains immutable. This exact Mail pair is a bounded
@@ -454,6 +461,7 @@ jobs:
             'checkout_sha':head,'checkout_tree':current['tree'],'base_sha':base_sha,'base_tree':baseline['tree'],
             'workflow_run_id':os.environ['GITHUB_RUN_ID'], 'input_authority':'complete_Git_objects_before_BASE_replay_substitution',
             'root_source':current,'base_source':baseline,'required_input_paths':required,'required_base_input_paths':required_base,
+            'current_fixture_inputs':[{'path':p,**current['blobs'][p]} for p in fixture_paths],
             'current_write_api_source_inputs':[{'path':p,**current['blobs'][p]} for p in current_writer_inputs],
             'dependency_inputs':{p:{'current':current['blobs'].get(p),'base':baseline['blobs'].get(p)}
               for p in ['package.json','package-lock.json','.nvmrc','.npmrc']},
@@ -486,7 +494,7 @@ jobs:
               'current_read_forwards':{'status':'NOT_RUN','exit_code':None},
               'current_guard_qualification':{'status':'NOT_RUN','exit_code':None},'current_api_schema':{'status':'NOT_RUN','exit_code':None},
               'current':{'status':'NOT_RUN','exit_code':None},'junit_qualification':{'status':'NOT_RUN','exit_code':None}},
-            'supplemental_composition':'NOT_RUN','expected_test_count':14,
+            'supplemental_composition':'NOT_RUN','expected_test_count':15,
             'test_scope':['scripts/ediel-db01-legacy-address-containment-native.test.ts'],
             'ordinary_required_gates':'NOT_REPLACED','canonical_current_clean':'NOT_RUN',
             'canonical_current_schema_capture':'NOT_RUN','canonical_upgrade_parity':'NOT_RUN',
@@ -2025,7 +2033,7 @@ jobs:
             done
             # Keep original BASE births and frozen complete history unchanged.
             # Then install only the qualified, delivered current reader closure.
-            # Real SQL/catalog/API exits are distinct from the unchanged 13 cases.
+            # Real SQL/catalog/API exits are distinct from the 14 current cases.
             if ! python3 scripts/helpers/ediel-db01-reader-catalog.py before; then
               printf '%s\n' 'DB01 supplemental reader preimage observation unavailable'
             fi
@@ -2074,7 +2082,8 @@ jobs:
             'actual BASE historical parent-delete behavior is unchanged; a real rollback preserves the complete graph',
             'disposable legacy directory keeps actual certificate SET NULL and party CASCADE/profile SET NULL lifecycle',
             'current real public direct creator ignores stale/foreign/nonexistent hints and keeps current route, party and wire authority',
-            'current public protected H creator runs sign/archive/review/current qualification and creates NULL despite the optional retired hint',
+            'current qualified H start is refused by AV05 before the protected writer without changing the historical address graph',
+            'current protected LK creator ignores the retired address hint and queues a fresh NULL original through the same public RPC',
             'current real AGT L7 public run/render/preflight/locked route ignores the retained old profile hint and preserves actual route authority',
             'protected creator current wrong actor still refuses its actual public RPC without original/outbox/period mutations',
             'real technical syntax/ACK owner is a separate fresh NULL control, never a legacy-hint historical producer',
@@ -2272,6 +2281,13 @@ jobs:
               api.get('status')!='PASS' or api.get('source_sha')!=receipt['checkout_sha'] or \
               api.get('rpc_paths')!=['/rpc/ediel_read_prodat_h_accepted_original_v1','/rpc/ediel_read_prodat_customer_masterdata_original_v1']:
               raise RuntimeError('JUnit qualification requires actual delivered reader/guard/API phases')
+          fixture_paths = ['scripts/helpers/ediel-z05-independent-end-native-fixture.ts',
+            '__tests__/helpers/sourceOwnerFixtures.ts',
+            'scripts/helpers/ediel-bilateral-lk-native-fixture.ts',
+            'scripts/helpers/ediel-requested-change-native-fixture.ts',
+            'scripts/helpers/ediel-cancellation-prospective-source-2ea.ts']
+          if receipt.get('current_fixture_inputs')!=[{'path':p,**receipt['root_source']['blobs'][p]} for p in fixture_paths]:
+              raise RuntimeError('JUnit qualification requires exact current fixture inputs')
           writer_sources=receipt.get('current_write_api_source_inputs',[])
           writer_paths=['supabase/migrations/20261009215000_ediel_source_bound_ack_projection.sql',
             'supabase/migrations/20261012193000_db05_retention_clock_after_lock.sql',
@@ -2292,10 +2308,10 @@ jobs:
                   raise RuntimeError('JUnit qualification requires actual successful phase: '+phase)
           historical=qualify(evidence/'historical-junit.xml',expected_historical)
           current=qualify(evidence/'current-junit.xml',expected_current)
-          if historical['tests']!=1 or current['tests']!=13:
-              raise RuntimeError('JUnit expected 1 historical and 13 current cases')
+          if historical['tests']!=1 or current['tests']!=14 or receipt.get('expected_test_count')!=historical['tests']+current['tests']:
+              raise RuntimeError('JUnit expected 1 historical and 14 current cases')
           (evidence/'junit-qualification.json').write_text(json.dumps({'status':'PASS','historical':historical,'current':current,
-            'tests':14,'passed':14,'failures':0,'errors':0,'skipped':0,
+            'tests':15,'passed':15,'failures':0,'errors':0,'skipped':0,
             'proof_basis':'BASE56_plus_snapshot_repair_and_committed_AGT_overlay_with_prospective_legacy_DTO_then_two_forwards',
             'historical_source_basis':basis,'current_source_basis':receipt['current_source_basis']},indent=2)+'\n')
           PY
