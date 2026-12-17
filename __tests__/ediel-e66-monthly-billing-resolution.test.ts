@@ -355,6 +355,25 @@ describe('FK-U-F-056-1-08/E66 F245 calendar volumes through the RPC boundary', (
     expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('utilts_consumption_binding_conflict')
   })
 
+  it.each(['wire', 'contract', 'both', 'meter', 'customer'])('rejects changed E66 binding before RPC (%s)', async change => {
+    const input = await prepare('802', '202608010000')
+    const contract = input.contracts[0]
+    expect(contract.observations[0].registerCode).toBeNull()
+    if (change === 'wire' || change === 'both')
+      input.rawPayload = recountEdifactUnt(input.rawPayload.replace("SEQ++3'", "SEQ++3'RFF+AES:102'"))
+    if (change === 'contract' || change === 'both') contract.observations[0].registerCode = '102'
+    if (change === 'meter') input.rawPayload = input.rawPayload.replace('M-GRIDEX-2607-01', 'M-GRIDEX-2607-02')
+    if (change === 'customer') contract.metering.customerId = 'other-customer'
+    expect(() => prepareUtiltsPersistenceRpcArguments(input)).toThrow('utilts_consumption_binding_conflict')
+  })
+
+  it('detaches an accepted E66 write from subsequent customer changes', async () => {
+    const input = await prepare('802', '202608010000')
+    const args = prepareUtiltsPersistenceRpcArguments(input)
+    input.contracts[0].metering.customerId = 'other-customer'
+    expect(args.p_transactions[0].consumptionContract.metering.customerId).toBe('customer')
+  })
+
   it.each(['before sequence', 'extra energy', 'reading ordinal', 'duplicate offset'])('rejects changed source before RPC (%s)', async change => {
     const input = await prepare('802', '202608010000')
     if (change === 'before sequence') input.rawPayload = recountEdifactUnt(input.rawPayload.replace('SEQ++1', "QTY+136:500'SEQ++1"))

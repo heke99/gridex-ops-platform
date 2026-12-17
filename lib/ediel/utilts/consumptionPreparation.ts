@@ -33,7 +33,9 @@ export async function prepareUtiltsConsumptionContracts(input: {
   const { message, runtime, policy } = input
   const companyId = stringOrNull(message.company_id)
   if (!companyId) consumptionConflict('company_missing')
-  const wire = tokenizeEdifact(message.raw_payload ?? '')
+  const original = message.raw_payload ?? ''
+  const sourceId = message.id
+  const wire = tokenizeEdifact(original)
   const sourceTransactionsPhysical = canonicalUtiltsTransactions(wire.segments.slice(wire.segments.findIndex(segment => segment.tag === 'UNH')),wire.una,0)
   const timezone = policy.code === 'E66' ? timezoneFromPhysicalHeader(wire, true) : parseEdifactTimezoneOffsetFromSegments(utiltsRuntimeSegments(runtime.facts))
   const absolute = (value: unknown) => canonicalAbsoluteInstant(localEdifactDateTimeToUtc(stringOrNull(value), timezone))
@@ -115,7 +117,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
     const items = consume ? series.filter(item => (item.rawItem.quantity as Record<string,unknown>).qualifier === '136' && (item.transactionReference ?? (runtime.facts.transactions.length === 1 ? transactionId : null)) === transactionId) : []
     let metering = noAttribution(consume ? 'no_eligible_observations' : 'no_consumption')
     if (items.length) {
-      const identity = supportedUtiltsConsumptionIdentity(message.raw_payload ?? '', index)
+      const identity = supportedUtiltsConsumptionIdentity(original, index)
       if (!identity || identity.transactionId !== transactionId || items.some(item => item.externalMeteringPointId !== identity.point)) consumptionConflict('identity_unsupported')
       const match = matchForSeriesItem(items[0], input.matches)
       let point = match?.meteringPointId ?? input.fallback.meteringPointId
@@ -189,7 +191,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
   if (policy.code === 'E66') {
     const identity = e66MessageIdentity(wire)
     for (const contract of result) {
-      if (contract.version === 2 && contract.observations.length) bindPreparedE66Guide(contract, message.id, identity, policy)
+      if (contract.version === 2 && contract.observations.length) bindPreparedE66Guide(contract, sourceId, identity, policy, original)
     }
   }
   return result

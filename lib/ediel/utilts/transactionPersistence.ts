@@ -77,6 +77,7 @@ export type UtiltsBoundPersistenceInput = {
 // Bind the guide selected during preparation, before any projection can be
 // edited or serialized. An older edition must never be inferred from the wire.
 const preparedE66 = new WeakMap<UtiltsConsumptionContract, {
+  original: string; snapshot: UtiltsConsumptionContract
   identity: string; revision: string; source: string; company: string; environment: EdielEnvironment; transaction: string
 }>()
 
@@ -85,11 +86,11 @@ export function e66MessageIdentity(wire: ReturnType<typeof tokenizeEdifact>) {
 }
 
 export function bindPreparedE66Guide(contract: UtiltsConsumptionContract, source: string, identity: string,
-  policy: import('@/lib/ediel/rulebook/canonicalEdielPolicy').CanonicalEdielPolicy) {
+  policy: import('@/lib/ediel/rulebook/canonicalEdielPolicy').CanonicalEdielPolicy, original: string) {
   if (preparedE66.has(contract) || policy.code !== 'E66' || policy.guide.guideRevision !== contract.guideRevision ||
       (contract.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
        policy.guide.primarySource?.sha256 !== UTILTS_25_A_5_SOURCE.sha256)) consumptionConflict('prepared_contract_scope')
-  preparedE66.set(contract, { identity, revision: policy.guide.guideRevision, source, company: contract.companyId,
+  preparedE66.set(contract, { original, snapshot: structuredClone(contract), identity, revision: policy.guide.guideRevision, source, company: contract.companyId,
     environment: contract.environment, transaction: contract.transactionId })
 }
 
@@ -414,6 +415,13 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
       item.periodStart !== volume.periodStart || item.periodEnd !== volume.periodEnd || volume.readAt !== volume.periodEnd)
       consumptionConflict('observation_interval_unresolved')
   })
+  // Check after the field-specific diagnostics. Changing both the wire and
+  // its projection together must never retarget an already prepared write.
+  if (input.messageCode === 'E66') for (const [index, contract] of input.contracts.entries()) {
+    const prepared = preparedE66.get(contract)
+    if (prepared && (prepared.original !== input.rawPayload || input.transactions[index].disposition !== 'accepted' ||
+        !consumptionEqual(prepared.snapshot, contract))) consumptionConflict('prepared_contract_scope')
+  }
   return {
     p_company_id: input.companyId,
     p_environment: input.environment,
@@ -453,7 +461,7 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
         const readingAt=isRegisterReading ? registerTime
           : input.contracts[index].observations.find(observation=>observation.sourceOrdinal===quantityIndex)?.periodStart ?? null
         return {...quantity,value:canonicalUtiltsDecimal(source.value,wire.una.decimalMark),...quality(observation),...(readingAt?{readingAt}:{})}
-      }) : item.quantities, consumptionContract: input.contracts[index] })),
+      }) : item.quantities, consumptionContract: input.messageCode === 'E66' ? structuredClone(input.contracts[index]) : input.contracts[index] })),
   }
 }
 
@@ -463,9 +471,10 @@ export async function persistUtiltsTransactionResults(input: UtiltsBoundPersiste
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_persist_utilts_consumption_v1', args: {
     p_company_id: string; p_environment: string; p_source_message_id: string; p_message_code: string; p_raw_payload: string; p_transactions: unknown; p_actor_user_id:string
   }) => PromiseLike<{ data: unknown; error: { message: string } | null }>
-  // The RPC and its validation must observe the same forecast across await.
-  const snapshot = input.messageCode === 'S02' ? structuredClone(input) : input
-  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', prepareUtiltsPersistenceRpcArguments(snapshot))
+  // Validate the original object identity before detaching the result check.
+  const args = prepareUtiltsPersistenceRpcArguments(input)
+  const snapshot = input.messageCode === 'S02' || input.messageCode === 'E66' ? structuredClone(input) : input
+  const { data, error } = await rpc('gridex_persist_utilts_consumption_v1', args)
 
   if (error) throw new Error(`utilts_transaction_persistence_failed:${error.message}`)
   try { return validateUtiltsPersistenceResults(snapshot, data) } catch (cause) {
