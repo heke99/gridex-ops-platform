@@ -13,7 +13,7 @@ export type CompanyUserRoleOption = {
 
 export const COMPANY_MEMBERSHIP_ROLE_OPTIONS: CompanyMembershipRoleOption[] = [
   { value: 'owner', label: 'Ägare', description: 'Högsta bolagsansvar inom tenant.' },
-  { value: 'admin', label: 'Admin', description: 'Bred bolagsadministration.' },
+  { value: 'admin', label: 'Administratör', description: 'Bred bolagsadministration.' },
   { value: 'company_admin', label: 'Bolagsansvarig', description: 'Ansvarig användare hos elhandelsbolaget.' },
   { value: 'operations', label: 'Operations', description: 'Daglig drift och handläggning.' },
   { value: 'support', label: 'Kundnära drift', description: 'Kundnära operativt arbete.' },
@@ -30,25 +30,25 @@ export const COMPANY_USER_ROLE_OPTIONS: CompanyUserRoleOption[] = [
   },
   {
     value: 'admin',
-    label: 'Admin',
+    label: 'Administratör',
     description: 'Bred daglig adminåtkomst inom bolaget.',
     recommendedMembershipRole: 'admin',
   },
   {
     value: 'operations_manager',
-    label: 'Operationsansvarig',
+    label: 'Driftchef',
     description: 'Kan leda switch, mätvärden, utskick och operationsflöden.',
     recommendedMembershipRole: 'operations',
   },
   {
     value: 'operations_agent',
-    label: 'Operationshandläggare',
+    label: 'Handläggare drift',
     description: 'Kan arbeta med daglig operationshandläggning.',
     recommendedMembershipRole: 'operations',
   },
   {
     value: 'customer_service_manager',
-    label: 'Kundtjänstansvarig',
+    label: 'Kundtjänstchef',
     description: 'Kan leda kundnära drift och hantera kundnära uppgifter.',
     recommendedMembershipRole: 'support',
   },
@@ -60,7 +60,7 @@ export const COMPANY_USER_ROLE_OPTIONS: CompanyUserRoleOption[] = [
   },
   {
     value: 'sales_manager',
-    label: 'Säljansvarig',
+    label: 'Sälj',
     description: 'Kan arbeta med kundintag och kommersiell uppföljning.',
     recommendedMembershipRole: 'member',
   },
@@ -78,19 +78,19 @@ export const COMPANY_USER_ROLE_OPTIONS: CompanyUserRoleOption[] = [
   },
   {
     value: 'finance_readonly',
-    label: 'Ekonomi',
+    label: 'Ekonomi (läsa)',
     description: 'Kan läsa fakturering, export och ekonomirelaterade vyer.',
     recommendedMembershipRole: 'viewer',
   },
   {
     value: 'executive_readonly',
-    label: 'Ledning',
+    label: 'Ledning (läsa)',
     description: 'Kan se lednings- och rapportöverblick.',
     recommendedMembershipRole: 'viewer',
   },
   {
     value: 'compliance_manager',
-    label: 'Compliance',
+    label: 'Efterlevnad',
     description: 'Kan granska audit, kontrollspår och efterlevnad.',
     recommendedMembershipRole: 'viewer',
   },
@@ -102,7 +102,7 @@ export const COMPANY_USER_ROLE_OPTIONS: CompanyUserRoleOption[] = [
   },
   {
     value: 'partner_api_user',
-    label: 'API-/partneranvändare',
+    label: 'Teknisk integration',
     description: 'Teknisk integrationsidentitet med begränsad adminanvändning.',
     recommendedMembershipRole: 'member',
   },
