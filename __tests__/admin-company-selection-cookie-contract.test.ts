@@ -26,6 +26,7 @@ const io = vi.hoisted(() => ({
   persistenceFailure: false,
   adminCompanies: null as string[] | null,
   deniedAdminCompanies: [] as string[],
+  technicalCompanies: [] as string[],
   wrongContextUser: false,
   wrongContextCompany: false,
   calls: [] as (string | null)[],
@@ -68,6 +69,14 @@ vi.mock('@/lib/supabase/server', () => ({
       const resolved = selected ?? (io.platform ? null : io.memberships[0])
       const scopedAdmin = io.adminCompanies === null || (resolved !== null && io.adminCompanies.includes(resolved))
       const adminDenied = resolved !== null && io.deniedAdminCompanies.includes(resolved)
+      if (resolved !== null && io.technicalCompanies.includes(resolved)) {
+        // B10/H26: only a technical integration role in this company.
+        return { data: {
+          authorized: allowed, user_id: USER, user_email: 'synthetic@example.invalid', selected_company_id: allowed ? resolved : null,
+          is_platform_admin: false, roles: ['partner_api_user'], permissions: ['partner_exports.read'],
+          active_permission_keys: ['partner_exports.read'], denied_permissions: [],
+        }, error: null }
+      }
       return { data: {
         authorized: allowed, user_id: io.wrongContextUser ? FOREIGN : USER, user_email: 'synthetic@example.invalid',
         selected_company_id: allowed ? (io.wrongContextCompany ? A : resolved) : null,
@@ -178,12 +187,26 @@ async function postLock(jar: Cookies) {
 beforeEach(() => {
   io.incoming = null; io.outgoing = null; io.authenticated = true
   io.memberships = [A, B]; io.visibleMemberships = null; io.platform = false; io.contextFailure = false
-  io.adminCompanies = null; io.deniedAdminCompanies = []; io.wrongContextUser = false; io.wrongContextCompany = false
+  io.adminCompanies = null; io.deniedAdminCompanies = []; io.technicalCompanies = []; io.wrongContextUser = false; io.wrongContextCompany = false
   io.malformed = false; io.deny = false; io.persistenceFailure = false; io.calls = []; io.locks = new Map()
 })
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('admin company selection transport to the actual internal API', () => {
+  it('B10/H26: a staff member stuck in a technical-only company leaves it through the /no-access switch link', async () => {
+    // The /no-access page links to /admin/navigation-mode?mode=company_view&company_id=<B>&next=/admin.
+    io.technicalCompanies = [A]
+    const jar = new Cookies()
+    jar.set(`${SELECTED}=${A}; Path=/; HttpOnly; SameSite=Lax; Max-Age=15552000`, `${ORIGIN}/`)
+    const { response } = await directSelect(jar, B, 'company_view', '/admin')
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/admin`)
+    expect(jar.list(`${ORIGIN}/admin`).filter(c => c.name === SELECTED).map(c => c.value)).toEqual([B])
+    // In B the user's real staff role works again.
+    expect((await postLock(jar)).status).toBe(200)
+    expect(io.locks.get(B)).toMatchObject({ company_id: B })
+    expect(io.locks.get(A)).toBeUndefined()
+  })
+
   it('canonical GET migrates legacy A to root B, so the real guard and handler affect only B', async () => {
     const jar = legacyJar()
     await directSelect(jar)

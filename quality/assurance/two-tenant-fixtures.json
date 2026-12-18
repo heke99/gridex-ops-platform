@@ -1219,8 +1219,8 @@
    "expected": "redirect_login",
    "evidence": [
     "app/admin/layout.tsx:21#const admin = await requireAdminAccess()",
-    "lib/admin/guards.ts:201#export async function requireAdminAccess(): Promise<GuardRes",
-    "lib/admin/guards.ts:209#redirect('/login')"
+    "lib/admin/guards.ts:217#export async function requireAdminAccess(): Promise<GuardRes",
+    "lib/admin/guards.ts:230#redirect('/login')"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1240,7 +1240,7 @@
    "expected": "redirect_away",
    "evidence": [
     "app/admin/companies/page.tsx:148#const admin = await requirePlatformAdminAccess()",
-    "lib/admin/guards.ts:222#export async function requirePlatformAdminAccess(): Promise<"
+    "lib/admin/guards.ts:243#export async function requirePlatformAdminAccess(): Promise<"
    ],
    "coverage": "COVERED",
    "tests": [

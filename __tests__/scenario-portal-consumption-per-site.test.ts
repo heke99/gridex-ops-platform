@@ -31,7 +31,7 @@ it('shows complete-month totals per own site with its address', async () => {
   }
   const html = renderToStaticMarkup(await PortalConsumptionPage())
   const section = html.slice(html.indexOf('Förbrukning per anläggning'))
-  expect(section).toMatch(/Gamla vägen 1, 22100 Lund[\s\S]*2026-11[\s\S]*3 kWh[\s\S]*ofullständig månad/)
+  expect(section).toMatch(/Gamla vägen 1, 22100 Lund[\s\S]*2026-11[\s\S]*3 kWh[\s\S]*månaden är inte komplett ännu/)
   expect(section).toMatch(/Nya gatan 2, 21100 Malmö[\s\S]*2026-11[\s\S]*5 kWh/)
   expect(html).not.toContain('99 kWh')
 })

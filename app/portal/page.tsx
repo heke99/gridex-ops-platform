@@ -77,9 +77,9 @@ async function loadSiteSupplyStatuses(
 function EmptyPortalState({ brandName, accountSwitchFailed }: { brandName: string; accountSwitchFailed: boolean }) {
   return (
     <section className="rounded-[32px] border border-amber-200 bg-amber-50 p-8">
-      <h2 className="text-xl font-semibold text-amber-950">Ingen kundkoppling hittades</h2>
+      <h2 className="text-xl font-semibold text-amber-950">Ditt konto är inte kopplat till ett elavtal ännu</h2>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-amber-900">
-        Ditt login är aktivt, men det är ännu inte kopplat till ett kundkonto hos {brandName}.
+        Du är inloggad, men kontot är ännu inte kopplat till ditt kundkonto hos {brandName}.
         Koppla kontot säkert med personnummer, e-post, namn och anläggnings-ID.
       </p>
       {accountSwitchFailed ? (
@@ -196,7 +196,7 @@ export default async function CustomerPortalPage({
         <article className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-sm font-medium text-slate-500">Senaste förbrukning</p>
           <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-            {latestConsumption?.totalKwh === null ? 'Summa otillgänglig' : formatKwh(latestConsumption?.totalKwh)}
+            {latestConsumption?.totalKwh === null ? 'Summan kan inte visas ännu' : formatKwh(latestConsumption?.totalKwh)}
           </p>
           <p className="mt-2 text-sm text-slate-600">
             {latestConsumption?.label ?? 'Inga mätvärden ännu'}
@@ -218,11 +218,11 @@ export default async function CustomerPortalPage({
         </article>
 
         <article className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-sm font-medium text-slate-500">Mätpunkter</p>
+          <p className="text-sm font-medium text-slate-500">Elmätare</p>
           <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
             {meteringPoints.length}
           </p>
-          <p className="mt-2 text-sm text-slate-600">{meteringPoints.length > 0 ? 'Under dina anläggningar.' : 'Vi visar dem här när anläggningsuppgifterna är verifierade.'}</p>
+          <p className="mt-2 text-sm text-slate-600">{meteringPoints.length > 0 ? 'Under dina anläggningar.' : 'Visas här när vi har fått uppgifterna från ditt nätbolag.'}</p>
         </article>
       </section>
 
@@ -269,7 +269,7 @@ export default async function CustomerPortalPage({
         <aside className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Så fungerar fakturorna</h2>
           <div className="mt-4 space-y-3 text-sm leading-6 text-slate-600">
-            <p>{brandName} tar emot mätvärden från nätägaren och tar fram ditt fakturaunderlag.</p>
+            <p>{brandName} får din förbrukning från ditt nätbolag och räknar ut din faktura.</p>
             <p>
               Här visas utfärdade fakturor, både de som skapas direkt och de som hanteras via en fakturapartner.
               Preliminära underlag visas inte i fakturalistan.

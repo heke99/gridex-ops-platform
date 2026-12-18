@@ -10,6 +10,7 @@ import {
   getAdminPageRequirement,
   getRoleProfilePermissions,
   hasPermissionRequirement,
+  isStaffUiExcludedIdentity,
   type AdminPageKey,
 } from '@/lib/admin/accessModel'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
@@ -29,7 +30,7 @@ import {
 const USER = '00000000-0000-4000-8000-0000000000a1'
 const COMPANY = '00000000-0000-4000-8000-0000000000c1'
 
-const io = vi.hoisted(() => ({ role: '' as string, platform: false, permissions: [] as string[] }))
+const io = vi.hoisted(() => ({ role: '' as string, platform: false, permissions: [] as string[], otherCompanies: [] as string[] }))
 
 class RedirectSignal extends Error {
   constructor(readonly url: string) {
@@ -71,6 +72,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@/lib/tenant/scope', () => ({
   listOperationalCompaniesForUser: async () => [
     { companyId: COMPANY, companyName: 'Synthetic', companyStatus: 'active', membershipRole: io.role },
+    ...io.otherCompanies.map((companyId) => ({ companyId, companyName: 'Other', companyStatus: 'active', membershipRole: 'member' })),
   ],
 }))
 
@@ -119,6 +121,7 @@ beforeEach(() => {
   io.role = ''
   io.platform = false
   io.permissions = []
+  io.otherCompanies = []
 })
 
 describe('role contract: inventory', () => {
@@ -144,7 +147,12 @@ describe('role contract: page keys (permission model)', () => {
   for (const pageKey of Object.keys(ADMIN_PAGE_ACCESS) as AdminPageKey[]) {
     it(`${pageKey}: hasPermissionRequirement matches the contract for every role`, () => {
       const actual = Object.fromEntries(
-        ROLE_KEYS.map((role) => [role, hasPermissionRequirement(getRoleProfilePermissions(role), getAdminPageRequirement(pageKey))]),
+        ROLE_KEYS.map((role) => [
+          role,
+          // B10/H26: the guard also refuses identities shut out of the staff UI, whatever they hold.
+          !isStaffUiExcludedIdentity({ roles: [role] }) &&
+            hasPermissionRequirement(getRoleProfilePermissions(role), getAdminPageRequirement(pageKey)),
+        ]),
       )
       expect(actual).toEqual(PAGE_KEY_ACCESS[pageKey])
     })
@@ -227,8 +235,37 @@ describe('role contract: page paths (real page guards)', () => {
   }
 
   it('denies with the guard redirect, not with an error', async () => {
-    signInAs('partner_api_user')
+    // H30: a refused page explains itself on /no-access instead of silently landing on the overview.
+    signInAs('customer_service_agent')
     await expect(guards.requirePlatformAdminAccess()).rejects.toMatchObject({ url: '/admin/company-settings' })
-    await expect(guards.requireAdminPageKeyAccess('customers.list')).rejects.toMatchObject({ url: '/admin' })
+    await expect(guards.requireAdminPageKeyAccess('company.settings')).rejects.toMatchObject({ url: '/no-access' })
+    await expect(guards.requireAdminPageKeyAccess('pricing.engine')).rejects.toMatchObject({ url: '/no-access' })
+  })
+
+  it('B10/H26: a technical integration account is sent to /no-access from every staff page, never to /login', async () => {
+    // /login would send a signed-in user straight back to /admin.
+    signInAs('partner_api_user')
+    await expect(guards.requireAdminAccess()).rejects.toMatchObject({ url: '/no-access' })
+    await expect(guards.requireAdminPageKeyAccess('dashboard')).rejects.toMatchObject({ url: '/no-access' })
+    await expect(guards.requirePlatformAdminAccess()).rejects.toMatchObject({ url: '/no-access' })
+    await expect(guards.requireAdminActionAccess(['partner_exports.read'])).rejects.toThrow('Unauthorized')
+  })
+
+  it('B10/H26: a user who also works in another company is not locked out, and can still switch company', async () => {
+    // Roles are resolved for the selected company only; shutting this user out would also
+    // block the company switcher (it runs requireAdminAccess) and strand them.
+    signInAs('partner_api_user')
+    io.otherCompanies = ['00000000-0000-4000-8000-0000000000c2']
+    await expect(guards.requireAdminAccess()).resolves.toMatchObject({ userId: USER })
+  })
+
+  it('B10/H26: with several memberships a technical-only identity still opens no page and runs no action', async () => {
+    signInAs('partner_api_user')
+    io.otherCompanies = ['00000000-0000-4000-8000-0000000000c2']
+    for (const pageKey of Object.keys(ADMIN_PAGE_ACCESS) as AdminPageKey[]) {
+      await expect(guards.requireAdminPageKeyAccess(pageKey), pageKey).rejects.toMatchObject({ url: '/no-access' })
+    }
+    await expect(permissionServer.requirePermissionServer('partner_exports.read')).rejects.toMatchObject({ url: '/no-access' })
+    await expect(guards.requireAdminActionAccess(['partner_exports.read'])).rejects.toThrow('Unauthorized')
   })
 })

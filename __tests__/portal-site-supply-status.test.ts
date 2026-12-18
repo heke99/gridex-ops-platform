@@ -65,7 +65,7 @@ describe('portal supply status per site', () => {
       confirmed_start_date: null,
       actual_start_date: null,
     })
-    expect(status.label).toBe('Vi väntar på nätägaren')
+    expect(status.label).toBe('Vi väntar på nätbolaget')
     expect(status.message).toContain('Du behöver inte göra något')
     expect(status.address).toBe('Nya gatan 2, Malmö')
   })
@@ -75,7 +75,7 @@ describe('portal supply status per site', () => {
       const [status] = build([request({ status: s })])
       expect(status.state).toBe('preparing')
       expect(status.responsible).toBe('company')
-      expect(status.label).not.toBe('Vi väntar på nätägaren')
+      expect(status.label).not.toBe('Vi väntar på nätbolaget')
     }
   })
 
@@ -107,8 +107,8 @@ describe('portal supply status per site', () => {
     const [status] = build([request({ status: 'rejected', rejection_reason_code: 'E10', rejection_reason_text: 'internal grid text' })])
     expect(status.state).toBe('rejected')
     expect(status.responsible).toBe('company')
-    expect(status.label).toBe('Bytet behöver åtgärdas')
-    expect(status.label).not.toBe('Leverantörsbyte förbereds')
+    expect(status.label).toBe('Bytet kunde inte genomföras – vi utreder')
+    expect(status.label).not.toBe('Vi förbereder bytet till oss')
     expect(status.message).not.toContain('internal grid text')
   })
 

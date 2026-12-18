@@ -22,7 +22,7 @@ export type PermissionCatalogItem = BehörighetCatalogItem
 export const ROLE_CATALOG: RoleCatalogItem[] = [
   {
     key: 'super_admin',
-    label: 'Super admin',
+    label: 'Plattformsägare',
     description:
       'Full intern åtkomst. Kan styra roller, permissions och hela accessmodellen.',
     audience: 'internal',
@@ -40,7 +40,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'admin',
-    label: 'Admin',
+    label: 'Administratör',
     description:
       'Bred intern adminåtkomst för daglig styrning av system, användare och drift.',
     audience: 'internal',
@@ -49,7 +49,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'operations_manager',
-    label: 'Operations manager',
+    label: 'Driftchef',
     description:
       'Operativ ledarroll för switch, utskick, meterflöden och processuppföljning.',
     audience: 'internal',
@@ -58,7 +58,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'operations_agent',
-    label: 'Operations agent',
+    label: 'Handläggare drift',
     description:
       'Daglig operativ handläggning av switch, meter, site och relaterade flöden.',
     audience: 'internal',
@@ -67,7 +67,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'customer_service_manager',
-    label: 'Kundnära drift manager',
+    label: 'Kundtjänstchef',
     description:
       'Leder kundnära drift och behöver läsa kundbild, kommunikation och avtal.',
     audience: 'internal',
@@ -76,7 +76,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'customer_service_agent',
-    label: 'Kundnära drift',
+    label: 'Kundtjänst',
     description:
       'Roll för kundnära drift, kommunikation och läsning av centrala kundflöden.',
     audience: 'internal',
@@ -85,7 +85,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'pricing_manager',
-    label: 'Pricing manager',
+    label: 'Prisansvarig',
     description:
       'Ansvarar för prisarbete, prisversioner och kampanjer.',
     audience: 'internal',
@@ -94,7 +94,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'pricing_approver',
-    label: 'Pricing approver',
+    label: 'Prisgodkännare',
     description:
       'Kan granska och godkänna pricing utan full adminroll.',
     audience: 'internal',
@@ -103,7 +103,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'compliance_manager',
-    label: 'Compliance manager',
+    label: 'Efterlevnad',
     description:
       'Roll för revision, kontroll och efterlevnad.',
     audience: 'internal',
@@ -112,7 +112,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'sales_manager',
-    label: 'Sales manager',
+    label: 'Sälj',
     description:
       'Kommersiell roll för kundinflöde, pipeline och säljrelaterad uppföljning.',
     audience: 'internal',
@@ -121,7 +121,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'partner_manager',
-    label: 'Partner manager',
+    label: 'Partneransvarig',
     description:
       'Ansvarar för partnerexporter och externa integrationsrelationer.',
     audience: 'internal',
@@ -130,7 +130,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'finance_readonly',
-    label: 'Finance readonly',
+    label: 'Ekonomi (läsa)',
     description:
       'Läsbehörighet för ekonomi eller controller.',
     audience: 'internal',
@@ -139,7 +139,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'executive_readonly',
-    label: 'Executive readonly',
+    label: 'Ledning (läsa)',
     description:
       'Läsroll för ledning med överblick men utan skrivåtkomst.',
     audience: 'internal',
@@ -148,7 +148,7 @@ export const ROLE_CATALOG: RoleCatalogItem[] = [
   },
   {
     key: 'partner_api_user',
-    label: 'Partner API user',
+    label: 'Teknisk integration',
     description:
       'Teknisk integrationsidentitet för partner eller systemkoppling.',
     audience: 'integration',

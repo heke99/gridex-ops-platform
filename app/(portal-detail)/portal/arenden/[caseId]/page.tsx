@@ -88,7 +88,7 @@ function SupportMessage({ item }: { item: Message }) {
     <div className="min-w-0">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <strong className="text-sm font-semibold text-slate-900">
-          {item.author_type === 'staff' ? 'Supporten' : 'Du'}
+          {item.author_type === 'staff' ? 'Kundservice' : 'Du'}
         </strong>
         <time dateTime={item.created_at} className="text-sm text-slate-600">{formatDate(item.created_at)}</time>
       </div>
@@ -165,7 +165,7 @@ export default async function PortalCaseConversationPage({
   const detailHref = `${CASES_PATH}/${caseId}`
   const status = typeof row.status === 'string' ? row.status : null
   const createdAt = typeof row.created_at === 'string' ? row.created_at : null
-  const title = isMoveOut ? 'Utflyttningsanmälan' : isCompletion ? 'Kompletterade uppgifter' : 'Ärendets konversation'
+  const title = isMoveOut ? 'Utflyttningsanmälan' : isCompletion ? 'Kompletterade uppgifter' : 'Ditt ärende'
 
   return (
     <div className="space-y-6">
@@ -192,7 +192,7 @@ export default async function PortalCaseConversationPage({
               </div>
               <div><dt className="font-semibold">Status för anmälan</dt><dd>{currentMoveOutReceipt.status}</dd></div>
             </dl>
-          ) : <p className="mt-2 text-sm text-slate-600">Kvittot för utflyttningsanmälan kunde inte verifieras.</p>}
+          ) : <p className="mt-2 text-sm text-slate-600">Vi kan inte visa kvittot just nu. Kontakta kundservice om du är osäker.</p>}
         </section>
       ) : null}
 
@@ -215,8 +215,8 @@ export default async function PortalCaseConversationPage({
 
       {!cursor ? (
         <section className="rounded-3xl border border-slate-200 bg-white p-6">
-          <h2 className="mb-3 text-lg font-semibold text-slate-950">Senaste svar från supporten</h2>
-          {latest ? <SupportMessage item={latest} /> : <p className="text-sm text-slate-600">Inga publicerade svar ännu.</p>}
+          <h2 className="mb-3 text-lg font-semibold text-slate-950">Senaste svar från kundservice</h2>
+          {latest ? <SupportMessage item={latest} /> : <p className="text-sm text-slate-600">Inget svar ännu.</p>}
         </section>
       ) : null}
 

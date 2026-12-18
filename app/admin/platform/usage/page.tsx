@@ -79,7 +79,7 @@ export default async function PlatformUsagePage() {
   return (
     <div className="min-h-screen">
       <AdminHeader
-        title="Usage & plattformsfakturering"
+        title="Bolagsstatistik"
         subtitle="Bolagsstatistik för SaaS-fakturering och drift: kunder, anläggningar, fullmakter, Ediel, mätvärden, export och blockerare."
         userEmail={admin.email}
         workspaceMode="platform"

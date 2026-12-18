@@ -8,6 +8,7 @@ import {
   getAdminPageRequirement,
   hasPermissionRequirement,
   isPlatformOnlyPageKey,
+  isStaffUiExcludedIdentity,
   type AdminPageKey,
   type PermissionRequirement,
 } from '@/lib/admin/accessModel'
@@ -86,6 +87,9 @@ const COMPANY_READ_MEMBERSHIP_ROLES = new Set([
   'viewer',
   'member',
 ])
+
+/** H30: where a staff page sends a signed-in user it refuses. The page explains why. */
+export const ADMIN_ACCESS_DENIED_PATH = '/no-access'
 
 function roleFromRpcRow(row: UserRoleRpcRow): string | null {
   if (typeof row === 'string') return normalizeRoleKey(row)
@@ -198,12 +202,29 @@ const loadBaseAdminContext = cache(async function loadBaseAdminContext(): Promis
   }
 })
 
+/**
+ * B10/H26: true when the signed-in identity is sent away from the whole staff area. Roles are
+ * resolved for the selected company only; an identity with another operational membership is
+ * admitted to the layout so the company switcher works, but every page and action guard still
+ * refuses it while the selected company gives it only technical roles.
+ */
+async function isShutOutOfStaffUi(base: GuardResult): Promise<boolean> {
+  if (!isStaffUiExcludedIdentity(base)) return false
+  const memberships = await listOperationalCompaniesForUser(base.userId)
+  return memberships.length <= 1
+}
+
 export async function requireAdminAccess(): Promise<GuardResult> {
   const base = await loadBaseAdminContext().catch((error: unknown) => {
     if (error instanceof AdminIdentityInactiveError) redirect('/login')
     if (error instanceof AdminContextDeniedError) redirect('/portal')
     throw error
   })
+
+  if (await isShutOutOfStaffUi(base)) {
+    // Not '/login': a signed-in user is sent straight back from the login page.
+    redirect(ADMIN_ACCESS_DENIED_PATH)
+  }
 
   if (!base.isAdmin) {
     redirect('/login')
@@ -223,7 +244,7 @@ export async function requirePlatformAdminAccess(): Promise<GuardResult> {
   const base = await requireAdminAccess()
 
   if (!isPlatformAdminContext(base)) {
-    redirect('/admin/company-settings')
+    redirect(isStaffUiExcludedIdentity(base) ? ADMIN_ACCESS_DENIED_PATH : '/admin/company-settings')
   }
 
   return base
@@ -250,8 +271,10 @@ export async function requireAdminPageAccess(
 
   const requirement = normalizeRequirement(requiredPermissions)
 
-  if (!hasPermissionRequirement(base.permissions, requirement)) {
-    redirect('/admin')
+  // B10/H26: in the selected company a technical-only identity opens no staff page, whatever it
+  // holds. requireAdminAccess still admits it when it has another membership, so it can switch.
+  if (isStaffUiExcludedIdentity(base) || !hasPermissionRequirement(base.permissions, requirement)) {
+    redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
   return base
@@ -272,7 +295,8 @@ export async function requireAdminActionAccess(
 ): Promise<GuardResult> {
   const base = await loadBaseAdminContext()
 
-  if (!base.isAdmin) {
+  // B10/H26: a technical-only identity runs no staff action in the selected company.
+  if (!base.isAdmin || isStaffUiExcludedIdentity(base)) {
     throw new Error('Unauthorized')
   }
 
@@ -312,7 +336,7 @@ export async function requireCompanyScopedAdminAccess(
   )
 
   if (!allowed) {
-    redirect('/admin')
+    redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
   return base

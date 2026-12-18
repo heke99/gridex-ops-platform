@@ -2,6 +2,7 @@ import {
   getAdminPageRequirement,
   hasPermissionRequirement,
   isPlatformOnlyPageKey,
+  isStaffUiExcludedIdentity,
   type AdminPageKey,
 } from '@/lib/admin/accessModel'
 import { normalizeRoleKey } from '@/lib/rbac/roleKeys'
@@ -71,7 +72,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     items: [
       { key: 'customer_cases', label: 'Supportärenden', href: '/admin/customer-cases', description: 'Kundärenden, svar, interna anteckningar och samtal', pageKey: 'support.cases' },
       { key: 'messages', label: 'Meddelanden', href: '/admin/messages', description: 'Meddelanden till och från nätägare, utskick och historik', pageKey: 'operations.tasks' },
-      { key: 'gdpr_erasure', label: 'GDPR-rättigheter', href: '/admin/gdpr', description: 'Radering (art. 17) och begränsning av behandling (art. 18)', requiredPermissions: ['customers.erasure.execute', 'customers.restriction.execute'] },
+      { key: 'gdpr_erasure', label: 'Radering av kunduppgifter', href: '/admin/gdpr', description: 'Begäran om radering eller begränsning från kunder', requiredPermissions: ['customers.erasure.execute', 'customers.restriction.execute'] },
     ],
   },
   {
@@ -79,9 +80,9 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     title: 'Fakturering',
     description: 'Underlag, export och fakturapartner',
     items: [
-      { key: 'billing', label: 'Fakturaunderlag', href: '/admin/billing', description: 'Underlag till fakturering/export', pageKey: 'billing.workspace' },
-      { key: 'billing_integrations', label: 'Fakturaintegrationer', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },
-      { key: 'billing_settings', label: 'Faktureringsinställningar', href: '/admin/billing/settings', description: 'Betalvillkor och fakturaprofil för bolagets fakturor', pageKey: 'billing.workspace' },
+      { key: 'billing', label: 'Fakturor', href: '/admin/billing', description: 'Underlag till fakturering/export', pageKey: 'billing.workspace' },
+      { key: 'billing_integrations', label: 'Fakturapartner', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },
+      { key: 'billing_settings', label: 'Fakturainställningar', href: '/admin/billing/settings', description: 'Betalvillkor och fakturaprofil för bolagets fakturor', pageKey: 'billing.workspace' },
     ],
   },
   {
@@ -89,7 +90,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     title: 'Leveranser',
     description: 'Byten, mätvärden och underlag',
     items: [
-      { key: 'switches', label: 'Leverantörsbyten', href: '/admin/operations/switches', description: 'Start, status och slutförande', pageKey: 'operations.switches' },
+      { key: 'switches', label: 'Byten och flyttar', href: '/admin/operations/switches', description: 'Start, status och slutförande', pageKey: 'operations.switches' },
       { key: 'metering', label: 'Mätvärden', href: '/admin/metering', description: 'Begärda och mottagna mätvärden', pageKey: 'metering.workspace' },
       { key: 'analytics', label: 'Analys', href: '/admin/analytics', description: 'Kunder, mätpunkter, prognos och avvikelser', pageKey: 'analytics.workspace' },
       { key: 'outbound', label: 'Utskick', href: '/admin/outbound', description: 'Följ utskick och svar', pageKey: 'outbound.queue' },
@@ -114,19 +115,19 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
     title: 'Inställningar',
     description: 'Bolagets egna inställningar',
     items: [
-      { key: 'company_settings', label: 'Inställningar', href: '/admin/company-settings', description: 'Kontaktuppgifter och bolagsprofil', pageKey: 'company.settings' },
-      { key: 'customer_login', label: 'Kundinloggning', href: '/admin/customer-login', description: 'Verifiera att era kunder verkligen är inloggade', pageKey: 'company.settings' },
+      { key: 'company_settings', label: 'Bolagsinställningar', href: '/admin/company-settings', description: 'Kontaktuppgifter och bolagsprofil', pageKey: 'company.settings' },
+      { key: 'customer_login', label: 'Kundinloggning', href: '/admin/customer-login', description: 'Inloggning för kunder och personal', pageKey: 'company.settings' },
       { key: 'audit', label: 'Revisionslogg', href: '/admin/audit', description: 'Ändringar och historik för ert bolag', pageKey: 'audit.log' },
     ],
   },
   {
     key: 'whitelabel',
-    title: 'White-label',
+    title: 'Partnerplattform',
     description: 'Egna bolag, go-live och aktörstester',
     items: [
       { key: 'whitelabel.portfolio', label: 'Portföljöversikt', href: '/admin/whitelabel/portfolio', description: 'Kunder, fullmakter och prognos per bolag (läsbehörighet)', requiredPermissions: ['whitelabel.read'], requiredRoles: ['white_label_platform_admin'] },
       { key: 'whitelabel.companies', label: 'Mina bolag', href: '/admin/whitelabel/companies', description: 'Bolag under din white-label-plattform', requiredPermissions: ['whitelabel.read'], requiredRoles: ['white_label_platform_admin'] },
-      { key: 'whitelabel.go_live', label: 'Go-live', href: '/admin/whitelabel/go-live', description: 'Produktionsförberedelser per bolag', requiredPermissions: ['whitelabel.read'], requiredRoles: ['white_label_platform_admin'] },
+      { key: 'whitelabel.go_live', label: 'Driftstart', href: '/admin/whitelabel/go-live', description: 'Produktionsförberedelser per bolag', requiredPermissions: ['whitelabel.read'], requiredRoles: ['white_label_platform_admin'] },
       { key: 'whitelabel.actor_testing', label: 'Aktörstester', href: '/admin/whitelabel/actor-testing', description: 'Teststatus för dina bolag', requiredPermissions: ['whitelabel.read'], requiredRoles: ['white_label_platform_admin'] },
     ],
   },
@@ -138,7 +139,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
     title: 'Översikt',
     description: 'Platform dashboard, statistik och arbetskö',
     items: [
-      { key: 'platform.dashboard', label: 'Plattformsöversikt', href: '/admin', description: 'Överblick över tenants och drift', pageKey: 'dashboard' },
+      { key: 'platform.dashboard', label: 'Översikt', href: '/admin', description: 'Överblick över tenants och drift', pageKey: 'dashboard' },
       { key: 'platform.usage', label: 'Bolagsstatistik', href: '/admin/platform/usage', description: 'Volymer per tenant för framtida fakturering', pageKey: 'platform.usage', platformOnly: true },
       { key: 'platform.analytics', label: 'Plattformsanalys', href: '/admin/platform/analytics', description: 'Prognos, datakvalitet och volymer per tenant', pageKey: 'platform.analytics', platformOnly: true },
       { key: 'platform.work_queue', label: 'Arbetskö', href: '/admin/work-queue', description: 'Blockerare och manuella åtgärder', pageKey: 'operations.tasks' },
@@ -151,10 +152,10 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
     description: 'Tenants, användare och go-live',
     items: [
       { key: 'companies.manage', label: 'Alla bolag', href: '/admin/companies', description: 'Skapa, pausa och styra bolag', pageKey: 'companies.manage', platformOnly: true },
-      { key: 'users.roles', label: 'Användare & roller', href: '/admin/users', description: 'Konton, roller och overrides', pageKey: 'users.list', platformOnly: true },
-      { key: 'go_live', label: 'Go-live readiness', href: '/admin/platform/go-live', description: 'Produktionssättning och spärrar', pageKey: 'platform.go_live', platformOnly: true },
-      { key: 'legal_readiness', label: 'Juridisk readiness', href: '/admin/platform/legal-readiness', description: 'Juridik/fullmakt per bolag och misslyckade ansökningar', pageKey: 'platform.legal_readiness', platformOnly: true },
-      { key: 'svk_import_runs', label: 'SVK-importer', href: '/admin/platform/svk-import-runs', description: 'Status för importkörningar från Svenska kraftnät', pageKey: 'platform.svk_import_runs', platformOnly: true },
+      { key: 'users.roles', label: 'Användare och roller', href: '/admin/users', description: 'Konton, roller och undantag', pageKey: 'users.list', platformOnly: true },
+      { key: 'go_live', label: 'Starta bolag i drift', href: '/admin/platform/go-live', description: 'Produktionssättning och spärrar', pageKey: 'platform.go_live', platformOnly: true },
+      { key: 'legal_readiness', label: 'Juridik per bolag', href: '/admin/platform/legal-readiness', description: 'Juridik/fullmakt per bolag och misslyckade ansökningar', pageKey: 'platform.legal_readiness', platformOnly: true },
+      { key: 'svk_import_runs', label: 'Nätområden från Svenska kraftnät', href: '/admin/platform/svk-import-runs', description: 'Status för importkörningar från Svenska kraftnät', pageKey: 'platform.svk_import_runs', platformOnly: true },
     ],
   },
   {
@@ -165,7 +166,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'customers.list', label: 'Kunder', href: '/admin/customers', description: 'Sök kunder och öppna kundkort', pageKey: 'customers.list' },
       { key: 'powers_of_attorney', label: 'Fullmakter', href: '/admin/powers-of-attorney', description: 'Fullmakter per tenant och kund', pageKey: 'customer.powers_of_attorney' },
       { key: 'customer_applications', label: 'Nya webbansökningar', href: '/admin/website-applications', description: 'Kundansökningar från hemsida och API', pageKey: 'customers.list' },
-      { key: 'customers.intake', label: 'Kundintag', href: '/admin/customers/intake', description: 'Skapa kund, anläggning och fullmakt', pageKey: 'customers.intake' },
+      { key: 'customers.intake', label: 'Registrera kund', href: '/admin/customers/intake', description: 'Skapa kund, anläggning och fullmakt', pageKey: 'customers.intake' },
       { key: 'contracts', label: 'Avtal', href: '/admin/contracts', description: 'Avtalskatalog och kampanjer', pageKey: 'contracts.catalog' },
       { key: 'contracts.villkorsandring', label: 'Villkorsändring', href: '/admin/contracts/villkorsandring', description: 'Ändrade avtalsvillkor med underrättelse till kunderna', pageKey: 'contracts.catalog' },
       { key: 'portfolio', label: 'Portfölj', href: '/admin/pricing/portfolio-settlements', description: 'Månadspris per tenant, portfölj och elområde', pageKey: 'platform.pricing', platformOnly: true, requiredRoles: ['super_admin'] },
@@ -174,17 +175,17 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
   },
   {
     key: 'operations',
-    title: 'Operations',
+    title: 'Drift',
     description: 'Byten, uppgifter, mätvärden och fakturering',
     items: [
-      { key: 'switches', label: 'Leverantörsbyten', href: '/admin/operations/switches', description: 'Z03/Z04-flöden i affärsvy', pageKey: 'operations.switches' },
+      { key: 'switches', label: 'Byten och flyttar', href: '/admin/operations/switches', description: 'Z03/Z04-flöden i affärsvy', pageKey: 'operations.switches' },
       { key: 'info_requests', label: 'Uppgiftsbegäran', href: '/admin/customer-info-requests', description: 'Z01/Z02 och kompletteringar', pageKey: 'customer.info_requests' },
       { key: 'facility_requests', label: 'Anläggningsuppgifter', href: '/admin/facility-requests', description: 'Saknade anläggnings-ID, mätpunkter och nätägaruppgifter', pageKey: 'operations.tasks' },
-      { key: 'metering', label: 'Mätvärdesåtkomst', href: '/admin/metering', description: 'Mätvärden och tillstånd', pageKey: 'metering.workspace' },
+      { key: 'metering', label: 'Mätvärden', href: '/admin/metering', description: 'Mätvärden och tillstånd', pageKey: 'metering.workspace' },
       { key: 'analytics', label: 'Analys', href: '/admin/analytics', description: 'Kunder, mätpunkter, prognos och avvikelser', pageKey: 'analytics.workspace' },
-      { key: 'billing', label: 'Fakturaunderlag', href: '/admin/billing', description: 'Underlag och exportberedskap', pageKey: 'billing.workspace' },
-      { key: 'billing_integrations', label: 'Fakturaintegrationer', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },
-      { key: 'billing_settings', label: 'Faktureringsinställningar', href: '/admin/billing/settings', description: 'Betalvillkor och fakturaprofil för bolagets fakturor', pageKey: 'billing.workspace' },
+      { key: 'billing', label: 'Fakturor', href: '/admin/billing', description: 'Underlag och exportberedskap', pageKey: 'billing.workspace' },
+      { key: 'billing_integrations', label: 'Fakturapartner', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },
+      { key: 'billing_settings', label: 'Fakturainställningar', href: '/admin/billing/settings', description: 'Betalvillkor och fakturaprofil för bolagets fakturor', pageKey: 'billing.workspace' },
       { key: 'partner_exports', label: 'Partnerexporter', href: '/admin/partner-exports', description: 'Exportkö och status mot faktureringspartner', pageKey: 'partner_exports.workspace' },
       { key: 'data_quality', label: 'Datakvalitet', href: '/admin/data-quality', description: 'Datakvalitet, fullmakter, webhooks och e-postdomäner', pageKey: 'operations.integrity' },
     ],
@@ -261,19 +262,19 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
   },
   {
     key: 'system_governance',
-    title: 'System & governance',
+    title: 'Säkerhet och system',
     description: 'RBAC, audit och driftspärrar',
     items: [
-      { key: 'roles', label: 'RBAC', href: '/admin/roles', description: 'Roller och behörigheter', pageKey: 'roles.catalog', platformOnly: true },
-      { key: 'audit', label: 'Audit logs', href: '/admin/audit', description: 'Revision och spårbarhet', pageKey: 'audit.log' },
+      { key: 'roles', label: 'Roller och behörigheter', href: '/admin/roles', description: 'Roller och behörigheter', pageKey: 'roles.catalog', platformOnly: true },
+      { key: 'audit', label: 'Revisionslogg', href: '/admin/audit', description: 'Ändringar och historik för alla bolag', pageKey: 'audit.log' },
       { key: 'api_clients', label: 'API-klienter', href: '/admin/platform/api-clients', description: 'Tokens och scopes för Gridex hemsida och externa portaler', pageKey: 'platform.security', platformOnly: true },
-      { key: 'webhook_deliveries', label: 'Webhook-leveranser', href: '/admin/webhooks/deliveries', description: 'Leveranslogg, omsändning och testevent för tenantwebhookar', platformOnly: true },
-      { key: 'white_labels', label: 'White-label-plattformar', href: '/admin/platform/white-labels', description: 'Plattformar, medlemskap och white-label-administratörer', platformOnly: true },
+      { key: 'webhook_deliveries', label: 'Leveranser till bolagens system', href: '/admin/webhooks/deliveries', description: 'Leveranslogg, omsändning och testevent för tenantwebhookar', platformOnly: true },
+      { key: 'white_labels', label: 'Partnerplattformar', href: '/admin/platform/white-labels', description: 'Plattformar, medlemskap och white-label-administratörer', platformOnly: true },
       { key: 'data_cleanup', label: 'Datahantering', href: '/admin/platform/data-cleanup', description: 'Arkivera och rensa testdata säkert', pageKey: 'platform.security', platformOnly: true },
-      { key: 'security', label: 'Produktionsskydd', href: '/admin/platform/security', description: 'Tenant-isolering och systemdiagnostik', pageKey: 'platform.security', platformOnly: true },
+      { key: 'security', label: 'Säkerhetskontroll', href: '/admin/platform/security', description: 'Tenant-isolering och systemdiagnostik', pageKey: 'platform.security', platformOnly: true },
       { key: 'system_health', label: 'Systemstatus', href: '/admin/system-health', description: 'Driftstatus för API, Ediel, webhooks, routes och fakturering', pageKey: 'platform.security', platformOnly: true },
-      { key: 'tenant_integrity', label: 'Tenant-integritet', href: '/admin/system/tenant-integrity', description: 'Canonical audit av tenant, RBAC, kundgraf, outbound och Ediel', pageKey: 'platform.security', platformOnly: true },
-      { key: 'auth_diag', label: 'Systemdiagnostik', href: '/admin/system/auth-diagnostics', description: 'Auth och accessdiagnostik', platformOnly: true },
+      { key: 'tenant_integrity', label: 'Kontroll av bolagsgränser', href: '/admin/system/tenant-integrity', description: 'Canonical audit av tenant, RBAC, kundgraf, outbound och Ediel', pageKey: 'platform.security', platformOnly: true },
+      { key: 'auth_diag', label: 'Kontroll av inloggningstjänsten', href: '/admin/system/auth-diagnostics', description: 'Inloggning och behörighetskontroll', platformOnly: true },
     ],
   },
 ]
@@ -282,6 +283,7 @@ export function canAccessAdminNavigationItem(
   item: AdminNavigationItem,
   context: AdminNavigationContext
 ): boolean {
+  if (isStaffUiExcludedIdentity(context)) return false
   if (item.platformOnly && !context.isPlatformAdmin) return false
   if (item.pageKey && isPlatformOnlyPageKey(item.pageKey) && !context.isPlatformAdmin) return false
   if (item.requiresLiveCompany && !context.isPlatformAdmin && !context.isCompanyLiveEnabled) return false

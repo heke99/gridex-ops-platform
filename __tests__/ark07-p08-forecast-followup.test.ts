@@ -199,8 +199,8 @@ it('keeps the rendered CSV scope when a platform actor switches active companies
 
 it('preserves the existing analytics guard before display and export', async () => {
   fixture.permissions = ['switching.read']
-  await expect(renderForecast()).rejects.toThrow('REDIRECT /admin')
-  await expect(GET(new NextRequest('http://127.0.0.1:1/admin/analytics/export?report=forecast_run_items&month=2026-10'))).rejects.toThrow('REDIRECT /admin')
+  await expect(renderForecast()).rejects.toThrow('REDIRECT /no-access')
+  await expect(GET(new NextRequest('http://127.0.0.1:1/admin/analytics/export?report=forecast_run_items&month=2026-10'))).rejects.toThrow('REDIRECT /no-access')
   expect(fixture.dataReads).toHaveLength(0)
 })
 

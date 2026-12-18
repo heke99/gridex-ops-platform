@@ -44,7 +44,6 @@ export default async function PortalInvoicesPage({
         <h1 className="text-3xl font-bold tracking-tight text-slate-950">Mina fakturor</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
           Här visas fakturor som har skapats och bekräftats hos {context.branding.brandName}.
-          Fakturaunderlag som ännu inte blivit faktura visas inte i fakturalistan.
         </p>
       </section>
 

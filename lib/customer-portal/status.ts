@@ -396,7 +396,7 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
     return status({
       code: 'active',
       label: 'Aktivt avtal',
-      message: 'Avtalet är aktivt och kundens grunduppgifter är verifierade.',
+      message: 'Ditt avtal är aktivt och dina uppgifter är kontrollerade.',
       severity: 'success',
       issues,
     })
@@ -405,8 +405,8 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
   if (canCreateSwitchRequest || isReady) {
     return status({
       code: 'pending_supplier_switch',
-      label: 'Leverantörsbyte förbereds',
-      message: 'Kundens uppgifter är tillräckliga för nästa operativa steg.',
+      label: 'Vi förbereder bytet till oss',
+      message: 'Vi förbereder bytet till oss. Du behöver inte göra något.',
       severity: 'info',
       issues,
     })
@@ -417,8 +417,8 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
       code: 'needs_facility_data',
       label: 'Ansökan behandlas',
       message: hasPower
-        ? 'Vi har registrerat ansökan och fullmakten. Anläggningsuppgifter behöver kompletteras innan leverantörsbytet kan starta.'
-        : 'Ansökan är mottagen. Fullmakt och anläggningsuppgifter behöver kompletteras innan leverantörsbytet kan starta.',
+        ? 'Vi har registrerat ansökan och fullmakten. Vi kontrollerar uppgifterna om din anläggning och hör av oss om vi behöver något från dig.'
+        : 'Ansökan är mottagen. Fullmakt och anläggningsuppgifter behöver kompletteras innan bytet av elavtal kan starta.',
       severity: 'blocking',
       issues,
     })
@@ -427,8 +427,8 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
   if (!hasGridOwner) {
     return status({
       code: 'needs_grid_owner_review',
-      label: 'Nätägare behöver verifieras',
-      message: 'Nätägare och nätområdesdata behöver verifieras innan leverantörsbyte kan starta.',
+      label: 'Vi kontrollerar ditt nätbolag',
+      message: 'Vi kontrollerar vilket nätbolag du har. Du behöver inte göra något.',
       severity: 'blocking',
       issues,
     })
@@ -438,7 +438,7 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
     return status({
       code: 'needs_review',
       label: 'Behöver granskas',
-      message: 'Kundkedjan är skapad men några uppgifter behöver kontrolleras innan nästa steg.',
+      message: 'Vi kontrollerar några uppgifter. Vi hör av oss om något saknas.',
       severity: 'warning',
       issues,
     })
@@ -745,9 +745,9 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
         label: 'Bytet är godkänt',
         message: (confirmed
           ? confirmed < today
-            ? `Nätägaren bekräftade ${dateLabel(confirmed)} som planerat startdatum för ${address}. Vi väntar på besked om leveransstarten.`
-            : `Nätägaren har bekräftat att leveransen till ${address} startar ${dateLabel(confirmed)}.`
-          : `Nätägaren har godkänt bytet för ${address}. Startdatumet visas här när det är bekräftat.`)
+            ? `Nätbolaget bekräftade ${dateLabel(confirmed)} som planerat startdatum för ${address}. Vi väntar på besked om leveransstarten.`
+            : `Nätbolaget har bekräftat att leveransen till ${address} startar ${dateLabel(confirmed)}.`
+          : `Nätbolaget har godkänt bytet för ${address}. Startdatumet visas här när det är bekräftat.`)
           + (differ && requested ? ` Du önskade ${dateLabel(requested)}.` : '')
           + ' Du behöver inte göra något.',
         responsible: null,
@@ -795,10 +795,10 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
       result.push({
         ...base,
         state: 'combined_switch',
-        label: 'Kund- och leverantörsbyte pågår',
+        label: 'Flytt och byte av elavtal pågår',
         message: (sent
-          ? `Anmälan om kund- och leverantörsbyte för ${address} är skickad till nätägaren. Du behöver inte göra något just nu.`
-          : `Vi förbereder anmälan om kund- och leverantörsbyte för ${address}. Du behöver inte göra något just nu.`) + desired,
+          ? `Anmälan om flytt och byte av elavtal för ${address} är skickad till nätbolaget. Du behöver inte göra något just nu.`
+          : `Vi förbereder anmälan om flytt och byte av elavtal för ${address}. Du behöver inte göra något just nu.`) + desired,
         responsible: sent ? 'grid_owner' : 'company',
       })
       continue
@@ -808,8 +808,8 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
       result.push({
         ...base,
         state: 'waiting_grid_owner',
-        label: 'Vi väntar på nätägaren',
-        message: `Anmälan om leverantörsbyte för ${address} är skickad till nätägaren. Du behöver inte göra något just nu.`
+        label: 'Vi väntar på nätbolaget',
+        message: `Anmälan om leverantörsbyte för ${address} är skickad till nätbolaget. Du behöver inte göra något just nu.`
           + (requested ? ` Önskat startdatum: ${dateLabel(requested)}.` : ''),
         responsible: 'grid_owner',
       })
@@ -826,8 +826,8 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
       result.push({
         ...base,
         state: 'rejected',
-        label: 'Bytet behöver åtgärdas',
-        message: `Nätägaren kunde inte genomföra leverantörsbytet för ${address}. Vi går igenom orsaken och kontaktar dig om vi behöver fler uppgifter från dig.`,
+        label: 'Bytet kunde inte genomföras – vi utreder',
+        message: `Nätbolaget kunde inte genomföra bytet av elavtal för ${address}. Vi går igenom orsaken och kontaktar dig om vi behöver fler uppgifter från dig.`,
         responsible: 'company',
       })
     } else if (requestStatus === 'failed' || requestStatus === 'manual_followup_required') {

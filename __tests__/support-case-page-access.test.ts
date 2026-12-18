@@ -133,13 +133,13 @@ describe('support case pages enforce effective case permissions through the real
     io.permissions = [permission]
     expect(navigation().flatMap((group) => group.items).map((item) => item.href)).not.toContain('/admin/customer-cases')
     for (const read of [list, detail, file]) {
-      await expect(read()).rejects.toThrow('REDIRECT /admin')
+      await expect(read()).rejects.toThrow('REDIRECT /no-access')
     }
     expect(io.reads).toEqual([])
   })
 
   it('keeps operational task access independent of support case access', async () => {
-    await expect(requireAdminPageKeyAccess('operations.tasks')).rejects.toThrow('REDIRECT /admin')
+    await expect(requireAdminPageKeyAccess('operations.tasks')).rejects.toThrow('REDIRECT /no-access')
     io.permissions = ['switching.read']
     await expect(requireAdminPageKeyAccess('operations.tasks')).resolves.toMatchObject({ userId: 'actor-a' })
   })
@@ -208,7 +208,7 @@ describe('support case pages enforce effective case permissions through the real
       expect(renderToStaticMarkup(await list())).toContain('Skapa supportärende')
     }
     io.permissions = ['switching.read']
-    await expect(list()).rejects.toThrow('REDIRECT /admin')
+    await expect(list()).rejects.toThrow('REDIRECT /no-access')
   })
 
   it('retains the existing cases.write action guard for direct read-only submissions', async () => {

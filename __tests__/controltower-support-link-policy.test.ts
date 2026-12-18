@@ -70,7 +70,7 @@ it.each([
   identity.platform = platform ?? false
   const destination = requireAdminPageKeyAccess('support.cases')
   if (expected) await expect(destination).resolves.toMatchObject({ userId: actorId })
-  else await expect(destination).rejects.toThrow('REDIRECT /admin')
+  else await expect(destination).rejects.toThrow('REDIRECT /no-access')
 
   const html = renderToStaticMarkup(await ControlTowerPage({ searchParams: Promise.resolve({}) }))
   expect(html).toContain(supportCase.title)

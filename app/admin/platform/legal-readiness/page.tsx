@@ -29,7 +29,7 @@ export default async function PlatformLegalReadinessPage() {
   return (
     <div className="min-h-screen">
       <AdminHeader
-        title="Juridisk readiness per bolag"
+        title="Juridik per bolag"
         subtitle="Superadmin-vy: vilka tenants har komplett juridik och fullmakt, samt misslyckade kundansökningar per felkod och felsteg."
         userEmail={admin.email}
         workspaceMode="platform"

@@ -197,7 +197,7 @@ export const ADMIN_PAGE_ACCESS: Record<AdminPageKey, PermissionRequirement> = {
 
 export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
   super_admin: {
-    label: 'Super admin',
+    label: 'Plattformsägare',
     description: 'Full intern åtkomst inklusive accessmodell, användare, pricing, drift och revision.',
     permissions: [
       'users.read',
@@ -250,7 +250,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   white_label_platform_admin: {
-    label: 'White-label platform admin',
+    label: 'Partnerplattform',
     description: 'Administrerar egna white-label-bolag, användare, aktörstester och produktionsförberedelser utan att se andra plattformar.',
     permissions: [
       'whitelabel.read',
@@ -312,7 +312,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   admin: {
-    label: 'Admin',
+    label: 'Administratör',
     description: 'Bred daglig adminåtkomst men utan individuell permission-governance för andra användare.',
     permissions: [
       'users.read',
@@ -356,7 +356,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   operations_manager: {
-    label: 'Operations manager',
+    label: 'Driftchef',
     description: 'Kan driva hela operationskedjan för switch, metering, underlag, partnerexporter och kommunikation.',
     permissions: [
       'customers.read',
@@ -390,7 +390,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   operations_agent: {
-    label: 'Operations agent',
+    label: 'Handläggare drift',
     description: 'Daglig handläggning i operations utan governance för användare, pricing eller roller.',
     permissions: [
       'customers.read',
@@ -422,7 +422,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   customer_service_manager: {
-    label: 'Kundtjänst manager',
+    label: 'Kundtjänstchef',
     description: 'Överblick över kundbilden med operativ läsning och begränsad skrivåtkomst i kundnära flöden.',
     permissions: [
       'users.read',
@@ -470,7 +470,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   pricing_manager: {
-    label: 'Pricing manager',
+    label: 'Prisansvarig',
     description: 'Kan läsa, ändra och förbereda publicering av prisbilder.',
     permissions: [
       'customers.read',
@@ -483,12 +483,12 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   pricing_approver: {
-    label: 'Pricing approver',
+    label: 'Prisgodkännare',
     description: 'Kan granska och publicera pricing men inte styra övrig drift.',
     permissions: ['contracts.read', 'pricing.read', 'pricing.publish', 'reports.read', 'audit.read'],
   },
   compliance_manager: {
-    label: 'Compliance manager',
+    label: 'Efterlevnad',
     description: 'Läsa hela kontrollspåret för revision och efterlevnad.',
     permissions: [
       'users.read',
@@ -511,7 +511,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   sales_manager: {
-    label: 'Sales manager',
+    label: 'Sälj',
     description: 'Kommersiell roll för intag, kundkort och avtal, men inte drift av switch/metering.',
     permissions: [
       'users.read',
@@ -529,7 +529,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   partner_manager: {
-    label: 'Partner manager',
+    label: 'Partneransvarig',
     description: 'Ansvarar för integrations- och exportrelationer med läsning i kund- och driftkontext.',
     permissions: [
       'customers.read',
@@ -549,7 +549,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   finance_readonly: {
-    label: 'Finance readonly',
+    label: 'Ekonomi (läsa)',
     description: 'Ekonomi- och controllerläsning utan operativ skrivning.',
     permissions: [
       'customers.read',
@@ -562,7 +562,7 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   executive_readonly: {
-    label: 'Executive readonly',
+    label: 'Ledning (läsa)',
     description: 'Ledningsöverblick över kunder, pricing, drift och rapporter utan skrivåtkomst.',
     permissions: [
       'users.read',
@@ -579,10 +579,23 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
     ],
   },
   partner_api_user: {
-    label: 'Partner API user',
+    label: 'Teknisk integration',
     description: 'Teknisk integrationsidentitet. Ska normalt inte använda admin-UI.',
     permissions: ['partner_exports.read'],
   },
+}
+
+/**
+ * B10/H26: technical identities that use the integration (API keys), never the staff UI.
+ * A user whose only roles are these is refused every staff page, menu item and action,
+ * although the role profile carries a read permission for its integration.
+ */
+export const STAFF_UI_EXCLUDED_ROLE_KEYS: readonly string[] = ['partner_api_user']
+
+export function isStaffUiExcludedIdentity(input: { roles?: readonly string[]; isPlatformAdmin?: boolean }): boolean {
+  if (input.isPlatformAdmin === true) return false
+  const roles = input.roles ?? []
+  return roles.length > 0 && roles.every((role) => STAFF_UI_EXCLUDED_ROLE_KEYS.includes(role.trim().toLowerCase()))
 }
 
 export function hasPermissionRequirement(

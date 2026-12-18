@@ -263,7 +263,7 @@ describe('actual portal overview query budget and preserved detail consumers', (
     const html = renderToStaticMarkup(await PortalPage({}))
     expect(html).toContain('Välkommen, Anna Test')
     expect(html).toContain('700 kWh')
-    expect(html).toContain('Leverantörsbyte förbereds')
+    expect(html).toContain('Vi förbereder bytet till oss')
     expect(html).toContain('Faktura TEST-1')
     expect(io.reads.filter(read => read.resource === 'metering_values')).toEqual([])
   })
@@ -275,10 +275,10 @@ describe('actual portal overview query budget and preserved detail consumers', (
       { id: uuid(42), company_id: company, customer_id: foreignCustomer, site_id: site, metering_point_id: point, status: 'rejected', created_at: '2026-10-02T12:00:00.000Z' },
     ]
     const html = renderToStaticMarkup(await PortalPage({}))
-    expect(html).toContain('Vi väntar på nätägaren')
+    expect(html).toContain('Vi väntar på nätbolaget')
     expect(html).toContain('1 december 2026')
-    expect(html).not.toContain('Bytet behöver åtgärdas')
-    expect(html).not.toContain('Leverantörsbyte förbereds')
+    expect(html).not.toContain('Bytet kunde inte genomföras – vi utreder')
+    expect(html).not.toContain('Vi förbereder bytet till oss')
     const switchRead = io.reads.find(read => read.resource === 'supplier_switch_requests')
     expect(new URLSearchParams(switchRead?.query).get('company_id')).toBe(`eq.${company}`)
     expect(new URLSearchParams(switchRead?.query).get('customer_id')).toBe(`in.(${customer})`)
@@ -289,16 +289,16 @@ describe('actual portal overview query budget and preserved detail consumers', (
       { id: uuid(40), company_id: company, customer_id: customer, site_id: site, metering_point_id: point, status: 'rejected', rejection_reason_text: 'raw grid text', created_at: timestamp },
     ]
     const html = renderToStaticMarkup(await PortalPage({}))
-    expect(html).toContain('Bytet behöver åtgärdas')
+    expect(html).toContain('Bytet kunde inte genomföras – vi utreder')
     expect(html).toContain('Vi går igenom orsaken')
     expect(html).not.toContain('raw grid text')
-    expect(html).not.toContain('Leverantörsbyte förbereds')
+    expect(html).not.toContain('Vi förbereder bytet till oss')
   })
 
   it('keeps the readiness summary when the per-site supply read fails', async () => {
     io.failures.supplier_switch_requests = { code: '08006', message: 'Synthetic switch read failure' }
     const html = renderToStaticMarkup(await PortalPage({}))
-    expect(html).toContain('Leverantörsbyte förbereds')
+    expect(html).toContain('Vi förbereder bytet till oss')
   })
 
   it('keeps rendering the overview when the exact switch basis is unavailable', async () => {
@@ -351,7 +351,7 @@ describe('actual portal overview query budget and preserved detail consumers', (
     const html = renderToStaticMarkup(await ConsumptionPage())
     expect(html).toContain('Senaste 500 aktuella värden.')
     expect(html).toContain('700 kWh')
-    expect(html).toContain(`Mätpunkt ${meterPointNumber}`)
+    expect(html).toContain(`Mätpunkts-ID ${meterPointNumber}`)
     expect(html).not.toContain(point)
     const obsoleteReads = ['metering_values', 'gridex_portal_current_metering_values_v1', 'gridex_portal_monthly_consumption_v2']
     expect(io.reads.some(read => obsoleteReads.includes(read.resource))).toBe(false)
@@ -374,7 +374,7 @@ describe('actual portal overview query budget and preserved detail consumers', (
   it('keeps the unlinked empty page and skips downstream customer reads', async () => {
     io.tables.customer_portal_accounts = []
     const html = renderToStaticMarkup(await PortalPage({}))
-    expect(html).toContain('Ingen kundkoppling hittades')
+    expect(html).toContain('Ditt konto är inte kopplat till ett elavtal ännu')
     expect(io.reads.map(read => read.resource)).toEqual(['customer_portal_accounts'])
   })
 

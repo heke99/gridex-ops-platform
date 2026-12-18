@@ -197,7 +197,7 @@ it('requires one matching page company and keeps the ordinary admin guard', asyn
   expect((await exportRoute(url)).status).toBe(403)
   io.company = io.a
   io.permissions = ['billing.read']
-  await expect(exportRoute(url)).rejects.toThrow('REDIRECT /admin')
+  await expect(exportRoute(url)).rejects.toThrow('REDIRECT /no-access')
   io.signedIn = false
   await expect(exportRoute(url)).rejects.toThrow('REDIRECT /login')
   expect(io.filterCalls).toEqual([])

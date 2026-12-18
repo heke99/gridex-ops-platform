@@ -120,7 +120,7 @@ describe('validateContractPricing', () => {
 describe('customer portal labels', () => {
   it('maps codes to Swedish and never leaks unknown snake_case codes', () => {
     expect(portalCaseStatusLabel('awaiting_external_response')).toBe('Väntar på svar')
-    expect(portalInfoRequestStatusLabel('waiting_for_z02')).toBe('Väntar på svar från nätägaren')
+    expect(portalInfoRequestStatusLabel('waiting_for_z02')).toBe('Väntar på svar från nätbolaget')
     expect(portalSiteStatusLabel('some_internal_code')).toBe('Under handläggning')
     expect(portalInvoiceLineTypeLabel('energy')).toBe('Elenergi')
     expect(portalInvoiceLineTypeLabel(null)).toBe('Övrigt')

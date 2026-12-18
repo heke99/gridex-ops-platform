@@ -60,11 +60,11 @@ beforeEach(() => {
 
 it.each(['metering.read', 'cases.read'])('preserves both ordinary customer-detail guards for a %s actor', async permission => {
   actor.permissions = [permission]
-  await expect(requireAdminPageAccess(CUSTOMER_DETAIL_LAYOUT_READ)).rejects.toThrow('REDIRECT /admin')
-  await expect(requireAdminPageAccess(CUSTOMER_DETAIL_PAGE_READ)).rejects.toThrow('REDIRECT /admin')
+  await expect(requireAdminPageAccess(CUSTOMER_DETAIL_LAYOUT_READ)).rejects.toThrow('REDIRECT /no-access')
+  await expect(requireAdminPageAccess(CUSTOMER_DETAIL_PAGE_READ)).rejects.toThrow('REDIRECT /no-access')
   actor.permissions.push('masterdata.read')
   await expect(requireAdminPageAccess(CUSTOMER_DETAIL_PAGE_READ)).resolves.toMatchObject({ companyId: companyA })
-  await expect(requireAdminPageAccess(CUSTOMER_DETAIL_LAYOUT_READ)).rejects.toThrow('REDIRECT /admin')
+  await expect(requireAdminPageAccess(CUSTOMER_DETAIL_LAYOUT_READ)).rejects.toThrow('REDIRECT /no-access')
   actor.permissions.push('contracts.read')
   await expect(requireAdminPageAccess(CUSTOMER_DETAIL_LAYOUT_READ)).resolves.toMatchObject({ companyId: companyA })
 })
@@ -73,7 +73,7 @@ it('preserves the invoice route read guard for an ordinary customer-only reader'
   actor.permissions = ['customers.read']
   await expect(requireAdminPageAccess(CUSTOMER_DETAIL_LAYOUT_READ)).resolves.toMatchObject({ companyId: companyA })
   await expect(requireAdminPageAccess(CUSTOMER_DETAIL_PAGE_READ)).resolves.toMatchObject({ companyId: companyA })
-  await expect(requirePermissionServer('billing_underlay.read')).rejects.toThrow('REDIRECT /admin')
+  await expect(requirePermissionServer('billing_underlay.read')).rejects.toThrow('REDIRECT /no-access')
   actor.permissions.push('billing_underlay.read')
   await expect(requirePermissionServer('billing_underlay.read')).resolves.toMatchObject({ companyId: companyA })
 })
