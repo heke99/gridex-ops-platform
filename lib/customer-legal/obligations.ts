@@ -1,4 +1,4 @@
-import { disclosureYearMatches } from '@/lib/billing/invoiceCadence'
+import { disclosureYearMatches } from '@/lib/customer-legal/disclosureYear'
 // Kund- och lagkrav utanför Ediel (rättningsplanen 2026-12-07, steg 13).
 // Rena funktioner: ingen klocka och ingen I/O; datum är svenska kalenderdatum
 // (ÅÅÅÅ-MM-DD). Registreringen av utskick, samtycken, socialnämndsmeddelanden

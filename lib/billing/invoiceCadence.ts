@@ -1,5 +1,7 @@
 import { addMonthsIso } from '@/lib/customer-contracts/commitment'
-import { strictIsoDate } from '@/lib/time/stockholm'
+import { disclosureYearMatches, E54_EFFECTIVE, validDisclosureDate as valid } from '@/lib/customer-legal/disclosureYear'
+
+export { disclosureYearMatches }
 
 export type EvidenceScope = {
   role: string, issuer: string, company: string, customer: string, contract: string, point: string, environment: 'test' | 'production'
@@ -19,9 +21,6 @@ const present = (v: unknown) => typeof v === 'string' && v.trim().length > 0
 function matches(scope: EvidenceScope, proof: Proof) {
   return scope?.role === 'DDQ' && present(proof?.source) && ['test', 'production'].includes(scope.environment)
     && keys.every(key => present(scope[key]) && scope[key] === proof.scope?.[key])
-}
-function valid(value: unknown): value is string {
-  try { return strictIsoDate(value) === value } catch { return false }
 }
 const edition = (on: string) => on < '2027-01-01' ? 'FL' : 'FJAN'
 
@@ -58,18 +57,6 @@ export function reviewFrequency(scope: EvidenceScope, on: string, b: FrequencyBa
     usage: period('actual_usage', b.usageWindow, informationMonths),
     monthlyOfferMissing: b.ek && !b.monthlyOffered,
   }
-}
-
-const E54_EFFECTIVE = '2026-02-01'
-
-// A10 concerns the first invoice AFTER July 1 and subsequent invoices.
-// Without the actual date, a two-year-old disclosure cannot be qualified.
-export function disclosureYearMatches(year: number | null, invoiceYear: number, invoiceOn?: string) {
-  if (!Number.isInteger(invoiceYear) || invoiceYear < 2026 || invoiceYear > 9999) return false
-  if (invoiceYear === 2026 && invoiceOn === undefined) return false
-  if (invoiceOn !== undefined && (!valid(invoiceOn) || invoiceOn < E54_EFFECTIVE || !invoiceOn.startsWith(invoiceYear + '-'))) return false
-  return year === invoiceYear - 1
-    || (year === invoiceYear - 2 && invoiceOn !== undefined && invoiceOn <= invoiceYear + '-07-01')
 }
 
 type AnnualProof = Proof & {

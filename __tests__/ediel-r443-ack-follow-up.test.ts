@@ -21,7 +21,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 } } }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.event }))
 
-import { type AckObservation, reviewZ01 } from '@/lib/ediel/sla/ackFollowUp'
+import { deriveEdielProcessNextAction, type EdielProcessNextAction } from '@/lib/ediel/operations/processNextAction'
+import { type AckObservation, senderFollowUp, reviewZ01, exceptionalContact, withdrawalReview } from '@/lib/ediel/sla/ackFollowUp'
 const start = '2026-12-04T10:00:00Z'
 const checked = '2026-12-04T10:40:00Z'
 const scope = { company: 'A', environment: 'test', original: 'origin', transaction: 'T', principal: '54321', counterparty: '12345' } as const
@@ -108,6 +109,75 @@ it('KQ4 preserves ingress microseconds before internal queueing across DST and r
   for (const at of ['2027-02-30T00:00:00Z', '2027-03-28T02:30:00']) {
     await expect(run(at)).rejects.toThrow('ack_timer_anchor_invalid')
   }
+})
+
+const watch: EdielProcessNextAction = { version: 1, sourceMessageId: 'origin', responsibility: 'counterparty',
+  blockers: [], summary: '', authorizesProviderEntry: false, automaticResendAllowed: false, cause: 'business_response_received', waitingFor: ['CONTRL'], allowedActions: ['read_source'],
+  timeBasis: { anchor: 'actual_accepted_smtp_observed_at', anchorAt: start, businessDueAt: null, timerKind: 'internal_sender_watch', remoteReceiptKnown: false,
+    technicalDueAt: '2026-12-04T10:30:00Z' } }
+it('KQ5 KQ13 keeps an independent watch after business response with no implied contact', () => {
+  for (const minute of [25, 29]) {
+    expect(senderFollowUp(watch, '2026-12-04T10:' + minute + ':00Z')).toMatchObject({
+      state: 'warning', contactAt: null, automaticResend: false, dueAt: '2026-12-04T10:30:00.000Z',
+    })
+  }
+  expect(senderFollowUp(watch, checked)).toMatchObject({ state: 'follow_up', sentAt: start,
+    dueAt: '2026-12-04T10:30:00.000Z', checkedAt: checked, contactAt: null, automaticResend: false })
+  expect(senderFollowUp({ ...watch, waitingFor: ['Z02_or_negative_APERAK'] }, checked)).toBeNull()
+  expect(senderFollowUp({ ...watch, allowedActions: [] }, checked)).toBeNull()
+  expect(senderFollowUp({ ...watch, cause: 'source_context_held' }, checked)).toBeNull()
+  expect(senderFollowUp({ ...watch, timeBasis: { ...watch.timeBasis, anchorAt: null } }, checked)?.state).toBe('uncertain')
+  expect(senderFollowUp({ ...watch, timeBasis: { ...watch.timeBasis, technicalDueAt: checked } }, checked)?.state).toBe('uncertain')
+})
+it.each(['later_error', 'cannot_send_in_time'] as const)('KQ14 and KQ15 preserve the original obligation on %s', trigger => {
+  expect(exceptionalContact({ scope, trigger, finding: receipt })).toMatchObject({ separateContact: true, replaceAck: false, authorizeSend: false,
+    rule: trigger === 'later_error' ? 'KQ14' : 'KQ15', reviewCancellation: trigger === 'later_error' })
+})
+it('a finding cannot be transferred to another transaction', () => {
+  expect(exceptionalContact({ scope: { ...scope, transaction: 'other' }, trigger: 'later_error', finding: receipt })).toBeNull()
+})
+it('KQ16 checks the actual agreement deadline independently of KQ13 and the internal clock', () => {
+  const c = { scope, expiry: receipt, checkedAt: receipt.at, delivery: 'missing', prescribed: true } as const
+  expect(withdrawalReview(c)).toMatchObject({ state: 'review_now', channel: 'prescribed_message', authorizeSend: false })
+  expect(withdrawalReview({ ...c, delivery: 'late' })).toMatchObject({ state: 'review_now',
+    authorizeSend: false, bindingContinuesWithoutTimelyWithdrawal: true })
+  expect(withdrawalReview({ ...c, expiry: { ...receipt, verified: false } }).state).toBe('uncertain')
+  expect(withdrawalReview({ ...c, checkedAt: '2026-12-04T10:04:00.000119Z' }).state).toBe('waiting')
+  expect(withdrawalReview({ ...c, prescribed: false })).toMatchObject({ state: 'review_now', channel: 'email' })
+  expect(withdrawalReview({ ...c, checkedAt: start }).state).toBe('waiting')
+  expect(withdrawalReview({ ...c, delivery: 'in_time' }).state).toBe('not_applicable')
+  expect(withdrawalReview({ ...c, delivery: 'unknown' }).state).toBe('uncertain')
+  expect(withdrawalReview({ ...c, prescribed: null }).state).toBe('uncertain')
+  expect(withdrawalReview({ ...c, expiry: null }).state).toBe('uncertain')
+  expect(withdrawalReview({ ...c, scope: { ...scope, original: 'foreign' } }).state).toBe('uncertain')
+})
+it('KQ5 retains submillisecond precision when available', () => {
+  const d = { ...watch, timeBasis: { ...watch.timeBasis, anchorAt: '2026-12-04T10:00:00.000999Z', technicalDueAt: '2026-12-04T10:30:00.000999Z' } }
+  expect(senderFollowUp(d, '2026-12-04T10:25:00.000000Z')).toBeNull()
+  expect(senderFollowUp(d, '2026-12-04T10:25:00.000999Z')?.state).toBe('warning')
+  expect(senderFollowUp(d, '2026-12-04T10:30:00.000000Z')?.state).toBe('warning')
+  expect(senderFollowUp(d, '2026-12-04T10:30:00.000999Z')).toMatchObject({ state: 'follow_up', dueAt: d.timeBasis.technicalDueAt })
+})
+it('flags an ambiguous technical watch after negative APERAK in the actual projection', () => {
+  const d = deriveEdielProcessNextAction({
+    companyId: 'A', access: { canRead: true, canPrepare: false, canReview: true }, evaluatedAt: checked,
+    message: { company_id: 'A', environment: 'test', id: 'origin', direction: 'outbound', message_family: 'PRODAT',
+      message_code: 'Z13', requires_aperak: true, aperak_status: 'failed', requires_contrl: true,
+      contrl_status: 'pending', contrl_due_at: watch.timeBasis.technicalDueAt, status: 'sent' },
+    expectation: { id: 'w', source_message_id: 'origin', expected_code: 'Z14', status: 'pending',
+      due_at: watch.timeBasis.technicalDueAt, metadata: { anchorType: watch.timeBasis.anchor, anchorAt: start,
+        timerKind: 'internal_sender_watch', remoteReceiptKnown: false, automaticResendAllowed: false,
+        preparedPolicy: { guideRevision: '26-A', referenceDate: '2026-12-04' } } },
+  })
+  expect(d.cause).toBe('technical_rejection')
+  expect(senderFollowUp(d, checked)?.state).toBe('uncertain')
+})
+it('a millisecond-only projection holds at both ambiguous boundaries', () => {
+  const d = { ...watch, timeBasis: { ...watch.timeBasis, anchorAt: '2026-12-04T10:00:00.000Z' } }
+  for (const minute of [25, 30]) {
+    expect(senderFollowUp(d, '2026-12-04T10:' + minute + ':00.000Z')?.state).toBe('uncertain')
+  }
+  expect(senderFollowUp(d, '2026-12-04T10:30:00.001Z')?.state).toBe('follow_up')
 })
 
 // R44.3 TGT 5 pp. 83–85, 90, 92–96. Transaction grouping requires a verified portal test.

@@ -1,7 +1,9 @@
 import { canonicalAckRequirementsForFamilyCode } from '@/lib/ediel/rulebook/canonicalEdielFacade'
+import { prodatCustomerNadSegment } from '@/lib/ediel/prodat/render/segments'
+import { localEdifactDateTimeToUtc } from '@/lib/ediel/utilts/timezone'
 import { instant } from '@/lib/ediel/rules/tid'
 import { instantMicros } from '@/lib/time/instantMicros'
-import { present, validScope, type ReviewScope } from './statutoryReview'
+import { boundDay, boundTime, present, validScope, type ReviewEvent, type ReviewScope } from './deadlineEvidence'
 
 function strictTime(value: string) {
   if (!present(value)) return null
@@ -50,4 +52,47 @@ export function reviewSeriesAgreement(series: Series, terms: readonly Terms[]) {
   if (!term || term.verified !== true || !present(term.reference)
     || (series.role === 'DGI' && !present(term.permission))) return held
   return { ...held, status: 'matched' as const }
+}
+
+// K06/K07. The wall labels here are Swedish standard time, not civil
+// Stockholm time. Keep the separately evidenced report instant unchanged.
+export function measurementQuarter(scope: ReviewScope, localStart: string, report: ReviewEvent) {
+  try {
+    boundTime(scope, report)
+    if (!/^\d{4}-\d\d-\d\dT\d\d:(00|15|30|45):00$/.test(localStart)) return null
+    const start = localEdifactDateTimeToUtc(localStart, { raw: '+0100', offsetMinutes: 60, format: '406' })
+    if (!start || instant(localStart + '+01:00').iso !== start) return null
+    return { start, end: new Date(instant(start).epochMs + 900_000).toISOString(), reportedAt: report.at }
+  } catch { return null }
+}
+
+type Customer = { customer: string, grid: string }
+// T.09. Return only the protected wire segment to the caller. No fallback
+// to a birth date or unverified ordinary ID, no ID in errors or review logs.
+export function protectedCustomerNad(
+  scope: ReviewScope & Customer & { variant: 'Z03L' | 'Z03LK', alternateAllowed: boolean, ordinaryAbsent: boolean },
+  proof: ReviewEvent & Customer & { value: string, verified: boolean }, name: string,
+) {
+  try {
+    boundTime(scope, proof)
+    if (!['Z03L', 'Z03LK'].includes(scope.variant) || scope.alternateAllowed !== true || scope.ordinaryAbsent !== true
+      || !present(scope.customer) || !present(scope.grid) || proof.customer !== scope.customer || proof.grid !== scope.grid
+      || proof.verified !== true || !present(proof.value) || !present(name)) return null
+    return prodatCustomerNadSegment({ customerName: name, customerId: proof.value, idAgency: '89' })
+  } catch { return null }
+}
+
+// J13. The caller must establish the issuance event independently from
+// validity, lookup time and CRL evidence. Never calculate a replacement expiry.
+export function reviewSystemCertificate(scope: ReviewScope, issue: ReviewEvent & {
+  kind: 'PRODAT-system', verified: boolean, notBefore: string, notAfter: string
+}) {
+  try {
+    const issued = boundDay(scope, issue)
+    const start = strictTime(issue.notBefore), end = strictTime(issue.notAfter)
+    if (issue.kind !== 'PRODAT-system' || issue.verified !== true || start === null || end === null
+      || end <= start || end <= boundTime(scope, issue)) return null
+    return { nominalYears: issued < '2027-01-07' ? 5 : 2, notBefore: issue.notBefore,
+      notAfter: issue.notAfter, authorizesUse: false }
+  } catch { return null }
 }

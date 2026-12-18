@@ -1,4 +1,4 @@
-import { compareEnvelope, preflight, previousEditionWindow, type Transaction, type Evidence } from '@/lib/ediel/rulebook/r443'
+import { compareEnvelope, preflight, previousEditionWindow, type Transaction, type Evidence, type Grant, intervalAccess, switchTimeline } from '@/lib/ediel/rulebook/r443'
 import { expect, it } from 'vitest'
 const at = '2026-12-13T10:00:00Z'
 const tx: Transaction = {
@@ -114,3 +114,54 @@ it.each(['authority','registration','route','certificate','customer','mandate','
       expect(preflight(t, invalid, at)).toMatchObject({ disclosure: false, fields: null, reason: kind })
     }
   })
+
+it('P4 requires a separate current grant for onward disclosure of each interval', () => {
+  const grant: Grant = { tenant: 'beta', holder: 'G', point: 'point', purpose: 'report',
+    actor: 'user', channel: 'api', agreement: 'supply', environment: 'test', series: 's', direction: 'in', recipient: 'G', kind: 'network', source: 'confirmed',
+    start: '2026-10-25T02:00:00+02:00', end: '2026-10-25T02:00:00+01:00',
+    from: '2026-10-01T00:00:00Z', until: '2027-01-01T00:00:00Z' }
+  const query = { ...grant, recipient: 'B' }
+  const onward: Grant = { ...query, kind: 'onward' }
+  expect(intervalAccess(query, [grant], at)).toBe(false)
+  expect(intervalAccess(query, [grant, onward], at)).toBe(true)
+  for (const change of [{ tenant: 'other' }, { holder: 'B' }, { series: 'x' }, { purpose: 'billing' },
+    { end: '2026-10-25T02:00:01+01:00' }, { start: grant.end }]) {
+    expect(intervalAccess({ ...query, ...change }, [grant, onward], at)).toBe(false)
+  }
+  expect(intervalAccess(query, [grant, { ...onward, revoked: at }], at)).toBe(false)
+  for (const change of [{ actor: 'other' }, { channel: 'export' }, { agreement: 'mandate' },
+    { environment: 'production' }, { start: 'invalid' }, { direction: 'out' }, { point: 'other' }]) {
+    expect(intervalAccess({ ...query, ...change }, [grant, onward], at)).toBe(false)
+  }
+  expect(intervalAccess(query, [grant, onward, onward], at)).toBe(false)
+  expect(intervalAccess(query, [grant, { ...onward, source: '' }], at)).toBe(false)
+  // The offset change makes the interval 00:00–01:00 UTC.
+  const split = '2026-10-25T00:30:00Z'
+  const first = { ...onward, end: split }
+  const next = { ...onward, holder: 'other', start: split }
+  expect(intervalAccess(query, [grant, first, next], at)).toBe(false)
+  expect(intervalAccess(query, [grant, { ...onward, revoked: split }], at)).toBe(false)
+  expect(intervalAccess(grant, [grant, { ...onward, revoked: at }], at)).toBe(true)
+})
+it('J01/J02 distinguish internal monitoring on 31 December from the T25 trigger', () => {
+  const snapshot = (received: string) => switchTimeline({ received, available: received, accepted: true })
+  expect(snapshot('2026-12-30T22:59:59Z').internalHours).toBeNull()
+  expect(snapshot('2026-12-30T23:00:00Z')).toMatchObject({ internalHours: 24, T25: null })
+  expect(snapshot('2026-12-31T22:59:59Z').T25).toBeNull()
+  expect(snapshot('2026-12-31T23:00:00Z').T25).toBe('2027-01-01T23:00:00.000Z')
+})
+it('keeps KQ7 separate from the Z03L business outcome and counts elapsed time across DST', () => {
+  const input = { available: '2027-03-27T09:00:00+01:00', received: '2027-03-27T09:03:00+01:00' }
+  expect(switchTimeline({ ...input, accepted: true })).toMatchObject({
+    KQ7: '2027-03-27T08:30:00.000Z', T25: '2027-03-28T08:03:00.000Z',
+  })
+  expect(switchTimeline({ ...input, accepted: false })).toMatchObject({
+    KQ7: '2027-03-27T08:30:00.000Z', T25: null,
+  })
+})
+
+it('keeps independent KQ7 and T25 anchors precise to the source microsecond', () => {
+  expect(switchTimeline({ available: '2027-01-01T10:00:00.012345Z', received: '2027-01-01T10:03:00.999901Z',
+    accepted: true })).toMatchObject({ KQ7: '2027-01-01T10:30:00.012345Z', T25: '2027-01-02T10:03:00.999901Z',
+    separateReview: ['T05', 'T24'] })
+})
