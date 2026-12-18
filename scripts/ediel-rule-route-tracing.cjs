@@ -124,7 +124,7 @@ function check(root = ROOT) {
 
 module.exports = { TARGET, GENERATED_GLOB, FALT_GLOBS, LIST, routesReachingFaltkrav, check }
 
-if (require.main === module) {
+function runCli() {
   if (process.argv.includes('--write')) {
     fs.writeFileSync(path.join(ROOT, LIST), listText(ROOT))
     console.log(`${LIST}: ${routesReachingFaltkrav(ROOT).length} routes`)
@@ -137,3 +137,5 @@ if (require.main === module) {
   }
   console.log(`${LIST} är aktuell (${routesReachingFaltkrav(ROOT).length} routes når ${TARGET}).`)
 }
+
+if (require.main === module) runCli()
