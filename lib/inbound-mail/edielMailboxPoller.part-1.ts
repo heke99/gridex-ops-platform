@@ -342,12 +342,39 @@ export function metadataBool(
   return fallback;
 }
 
+type PollAccount = Pick<EdielMailboxRow, "company_id" | "environment" | "email_address" |
+  "is_shared_platform_mailbox" | "imap_host" | "username"> & { secret_reference?: string | null };
+
+function pollAccount(row: PollAccount) {
+  const email = stringOrNull(row.email_address);
+  const host = stringOrNull(row.imap_host);
+  const user = stringOrNull(row.username);
+  const environment = normalizeEnvironment(row.environment);
+  // Only an already registered platform identity may supply missing settings.
+  // Never mix an existing host or login with a different configured account.
+  if (row.company_id === null && row.is_shared_platform_mailbox === true && environment && email
+    && !host && !user && !stringOrNull(row.secret_reference)) {
+    const prefix = 'GRIDEX_SHARED_EDIEL_' + environment.toUpperCase() + '_';
+    const setting = (name: string) => stringOrNull(process.env[prefix + name]);
+    const address = setting('EMAIL') ?? setting('IMAP_EMAIL');
+    const configuredHost = setting('IMAP_HOST');
+    if (address?.toLowerCase() === email.toLowerCase() && configuredHost) {
+      return { host: configuredHost, user: setting('IMAP_USERNAME') ?? setting('IMAP_USER') ?? email, prefix };
+    }
+  }
+  return { host, user: user ?? email, prefix: null };
+}
+
 export function resolveEffectiveMailboxForPolling(mailbox: EdielMailboxRow): EdielMailboxRow {
-  // The account comes from this row, never another mailbox's environment defaults.
   const emailAddress = stringOrNull(mailbox.email_address);
-  const username = stringOrNull(mailbox.username) ?? emailAddress;
-  const imapHost = stringOrNull(mailbox.imap_host);
-  const secretReference = stringOrNull(mailbox.secret_reference);
+  const { host: imapHost, user: username, prefix } = pollAccount(mailbox);
+  let secretReference = stringOrNull(mailbox.secret_reference);
+  if (!secretReference && prefix) {
+    const boundKey = 'EDIEL_MAILBOX_' + mailbox.id.replace(/-/g, '_').toUpperCase() + '_PASSWORD';
+    const key = [boundKey, prefix + 'IMAP_PASS', prefix + 'IMAP_PASSWORD'].find(name => process.env[name]);
+    secretReference = key === boundKey ? 'env:' + key :
+      stringOrNull(process.env[prefix + 'IMAP_SECRET_REFERENCE']) ?? (key ? 'env:' + key : null);
+  }
 
   return {
     ...mailbox,
@@ -724,7 +751,7 @@ export async function listConfiguredEdielMailboxes(
 ): Promise<EdielMailboxRow[]> {
   // service-role-undantag PLATFORM: scheduled polling spans companies. Only
   // the ownership projection may include inactive rows or exceed the ID scope.
-  const projection = "id,environment,email_address,imap_host,imap_port,username";
+  const projection = "id,company_id,is_shared_platform_mailbox,environment,email_address,imap_host,imap_port,username";
   const mailboxQuery = <T extends "*" | typeof projection>(fields: T) => {
     const query = supabaseService.from("ediel_mailboxes")
       .select(fields, fields === "*" ? {} : { count: "exact" });
@@ -752,9 +779,12 @@ export async function listConfiguredEdielMailboxes(
 
   const identities = new Map<string, string | null>();
   const accounts = new Map<string, string | null>();
+  // Other owners need no secret references. Treat every potential alias as
+  // occupied, even when its own missing settings would prevent polling.
   const accountKey = (row: typeof owners.data[number]) => {
-    const host = stringOrNull(row.imap_host)?.toLowerCase().replace(/\.$/, "");
-    const user = stringOrNull(row.username) ?? stringOrNull(row.email_address);
+    const account = pollAccount(row);
+    const host = account.host?.toLowerCase().replace(/\.$/, "");
+    const user = account.user;
     return host && user ? JSON.stringify([host, row.imap_port ?? 993, user.toLowerCase()]) : null;
   };
   for (const owner of owners.data) {
