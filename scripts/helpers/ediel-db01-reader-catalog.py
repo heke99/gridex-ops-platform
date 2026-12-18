@@ -185,6 +185,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Metering direction coverage. Unchanged reader scope.
     'df15c43210d1b8a1ff195fa95a4e59e2823286723836accbb9460d7398369c3b':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # Metering watch supply recheck. Unchanged reader scope.
+    '65c6e895b21c98225712936951e642fc374198e8044decad3db8475bf3cbf177':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

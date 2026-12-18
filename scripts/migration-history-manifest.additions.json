@@ -547,6 +547,7 @@
     "20261216000722_ediel_e73_transport_expiry.sql": "73e9a9ae4d3dad6436883d1d0496e27c7aee759269e4d20b15eb88930c1ae90a",
     "20261218000100_ediel_ack_profile_validity.sql": "e57a4bdd3aeebc2c75ddf39932578cc50f93faf3c4a465dc2f4b370d655a60e7",
     "20261218000200_metering_fixed_day.sql": "d0e104e9b34addd7a77d8bea7ebd04a814e76c2ea18b9cb1ffa9265c51d590d5",
-    "20261218000300_metering_direction_coverage.sql": "b2ab1dad30783e6377c0b7394c198a46449af23112c23378281b3cff09dd7058"
+    "20261218000300_metering_direction_coverage.sql": "b2ab1dad30783e6377c0b7394c198a46449af23112c23378281b3cff09dd7058",
+    "20261218000400_metering_watch_supply_recheck.sql": "390ecc55395f40547961c1d85db845c2521d97638d85f831bae398baedfb727d"
   }
 }

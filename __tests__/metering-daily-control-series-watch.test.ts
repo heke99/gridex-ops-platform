@@ -63,7 +63,7 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     await db.exec(fixture)
     for (const file of ['20261211000100_data_attribution_poa_company_point.sql', '20261211000300_metering_value_supply_period_attribution.sql',
       '20261211000400_metering_daily_control_series_watch.sql', '20261218000200_metering_fixed_day.sql',
-      '20261218000300_metering_direction_coverage.sql']) await db.exec(read(file))
+      '20261218000300_metering_direction_coverage.sql', '20261218000400_metering_watch_supply_recheck.sql']) await db.exec(read(file))
   }, 30_000)
   afterAll(async () => { await db.close() })
 
@@ -248,4 +248,93 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
       await db.exec('ROLLBACK')
     }
   })
+  it('stoppar både ny och öppen bevakning vid delvis överlapp mitt i mätdygnet', async () => {
+    await db.exec('BEGIN')
+    try {
+      const day = '2028-07-07'
+      const checkpoint = async () => (await db.query(
+        `SELECT metering_point_id, status FROM public.metering_series_watch
+         WHERE company_id=$1 AND measurement_day IN ('2028-07-07', '2028-07-08') ORDER BY metering_point_id`,
+        [A])).rows
+      await control(A, day, '2028-07-08T06:30:00Z')
+      const before = await checkpoint()
+      expect(before).toHaveLength(2)
+      await db.query(`INSERT INTO public.customer_supply_periods
+        (company_id, customer_id, metering_point_id, start_date, market_start_at, market_end_at)
+        SELECT company_id, customer_id, id, '2028-07-07', '2028-07-07T22:30:00Z', '2028-07-08T10:00:00Z'
+        FROM public.metering_points WHERE company_id=$1`, [A])
+      await control(A, '2028-07-08', '2028-07-09T10:00:00Z')
+      expect(await checkpoint()).toEqual(before)
+    } finally {
+      await db.exec('ROLLBACK')
+    }
+  })
+
+  it('behåller en efterlyst rad oförändrad om leveransen förkortas innan värdena behandlas', async () => {
+    await db.exec('BEGIN')
+    try {
+      const day = '2027-02-19'
+      const watch = async () => (await db.query(
+        `SELECT supply_period_id, status, received_at, last_checked_at, request_due_since
+         FROM public.metering_series_watch WHERE company_id=$1 AND metering_point_id=$2 AND measurement_day=$3`,
+        [A, POINT_A, day])).rows
+      await control(A, day, '2027-02-20T12:00:00Z')
+      const before = await watch()
+      expect(before).toMatchObject([{ status: 'efterlys', received_at: null, request_due_since: expect.any(Date) }])
+      await storeDay(A, POINT_A, CUSTOMER_A, day)
+      await db.query(`UPDATE public.customer_supply_periods SET actual_end_date='2027-02-17', status='ended'
+        WHERE company_id=$1 AND metering_point_id=$2`, [A, POINT_A])
+      await control(A, day, '2027-02-20T13:00:00Z')
+      expect(await watch()).toEqual(before)
+    } finally {
+      await db.exec('ROLLBACK')
+    }
+  })
+
+  it.each(['förkortad', 'överlapp', 'ersatt', 'borttagen'])(
+    'låter en öppen bevakning vila när ursprunglig leverans är %s', async change => {
+      await db.exec('BEGIN')
+      try {
+        const day = '2028-01-03'
+        const readWatch = async () => (await db.query(
+          `SELECT supply_period_id, status, received_at, last_checked_at, request_due_since
+           FROM public.metering_series_watch WHERE company_id=$1 AND metering_point_id=$2 AND measurement_day=$3`,
+          [A, POINT_A, day])).rows
+        await control(A, day, '2028-01-04T07:30:00Z')
+        const before = await readWatch()
+        expect(before).toMatchObject([{ status: 'saknas', received_at: null }])
+        await db.exec('SAVEPOINT original_supply')
+        if (change === 'borttagen') {
+          await db.query('DELETE FROM public.customer_supply_periods WHERE company_id=$1 AND metering_point_id=$2', [A, POINT_A])
+        } else if (change !== 'överlapp') {
+          await db.query(`UPDATE public.customer_supply_periods SET actual_end_date='2028-01-01', status='ended'
+            WHERE company_id=$1 AND metering_point_id=$2`, [A, POINT_A])
+        }
+        if (change === 'överlapp' || change === 'ersatt') {
+          await db.query(`INSERT INTO public.customer_supply_periods (company_id, customer_id, metering_point_id, start_date)
+            VALUES ($1,$2,$3,'2028-01-02')`, [A, CUSTOMER_A, POINT_A])
+        }
+        await control(A, day, '2028-01-04T08:00:00Z')
+        expect(await readWatch()).toEqual(before)
+        await control(A, '2028-01-18', '2028-01-19T10:00:00Z')
+        expect(await readWatch()).toEqual(before)
+        await db.exec('ROLLBACK TO original_supply')
+        await storeDay(A, POINT_A, CUSTOMER_A, day)
+        await db.query(`UPDATE public.customer_supply_periods SET actual_end_date='2028-01-01', status='ended'
+          WHERE company_id=$1 AND metering_point_id=$2`, [A, POINT_A])
+        await control(A, '2028-01-18', '2028-01-19T10:00:00Z')
+        expect(await readWatch()).toEqual(before)
+        // Den avslutade leveransen täcker nu bevakningens dygn men inte körningens dygn.
+        await db.query(`UPDATE public.customer_supply_periods SET actual_end_date='2028-01-06'
+          WHERE company_id=$1 AND metering_point_id=$2`, [A, POINT_A])
+        await control(A, '2028-01-18', '2028-01-19T11:00:00Z')
+        const resolved = await readWatch()
+        expect(resolved).toMatchObject([{ status: 'mottagen', received_at: expect.any(Date) }])
+        await control(A, '2028-01-19', '2028-01-20T11:00:00Z')
+        expect(await readWatch()).toEqual(resolved)
+      } finally {
+        await db.exec('ROLLBACK')
+      }
+    },
+  )
 })
