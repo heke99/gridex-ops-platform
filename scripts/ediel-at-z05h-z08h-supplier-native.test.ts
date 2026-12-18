@@ -102,7 +102,7 @@ async function ackRoute(f:Ground){
 }
 class ExpectedPhysicalBirthRefusal extends Error{}
 async function receive(f:Ground,raw:string,actor=f.actorUserId,company=f.companyId,omittedField?:string){
- const mail=await seedOriginalMailboxNative(sql,literal,{companyId:company,environment:'test',raw,smtpFrom:edielSmtpConfig().from})
+ const mail=await seedOriginalMailboxNative(sql,literal,{companyId:company,environment:'test',raw,reuseCompanyMailbox:true,smtpFrom:edielSmtpConfig().from})
  const outboundMatch=await matchOutboundRequestForInbound({companyId:company,environment:mail.environment,parsed:mail.parsed,inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
  const meteringPointMatch=await matchMeteringPointForInbound({companyId:company,parsed:mail.parsed})
  let id:string|null
@@ -269,7 +269,14 @@ async function hEndGround(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'b
  expect(retained.bytes.byteLength).toBe(bytes.byteLength);expect(JSON.parse(Buffer.from(retained.bytes).toString('utf8'))).toEqual(ownEndAgreement)
  expect(await readBilateralProdatGroundArtifact(artifactScope)).toMatchObject({status:'authorized',profileVersionId:review.profileVersionId,sourceHash,
   scopeHash:current.scopeHash,scope:current.scope,sourceReference,sourceVersion:version,byteLength:bytes.byteLength,missing:[]})
- return{...f,bytes,sourceHash,ownEndAgreement,startSourceId:start.startSourceId,periodId:start.periodId,li,profileVersionId:String(review.profileVersionId),artifactId:String(artifact.artifactId)}
+ return{...f,bytes,sourceHash,ownEndAgreement,startMail:start.received,startSourceId:start.startSourceId,periodId:start.periodId,li,profileVersionId:String(review.profileVersionId),artifactId:String(artifact.artifactId)}
+}
+
+// The same tenant mailbox receives both originals. Neither message nor parse identity may be reused.
+function expectSeparateHMail(start:Awaited<ReturnType<typeof receive>>,end:Awaited<ReturnType<typeof receive>>){
+ expect(end.mailboxId).toBe(start.mailboxId)
+ expect(end.inboundEmailMessageId).not.toBe(start.inboundEmailMessageId)
+ expect(end.parseResultId).not.toBe(start.parseResultId)
 }
 
 // Full durable rows: no counters can hide rewritten history or foreign effects.
@@ -446,6 +453,7 @@ for(const reason of ['Z25','Z22'] as const)it('SOURCE_ONLY actual public Z05/'+r
 })
 it('public H05 reception commits the same supply/history and only its actual commercial end before exact physical ACKs; replay preserves originals and effects',async()=>{
  const f=await hEndGround(),m=await accepted(f,wire(f,'Z05',endBody(f,'Z25',f.li))),before=graph(),inputBefore=custody(m.sourceId),startBefore=custody(f.startSourceId),started=clock()
+ expectSeparateHMail(f.startMail,m)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
  const after=graph();commercialEnd(before,after,f,m.sourceId,started,clock())
  const physical=tokenizeEdifact(m.wire),end=physical.segments.filter(segment=>segment.tag==='DTM'&&segmentComposite(segment,1,physical.una)[0]==='93')
@@ -1078,6 +1086,7 @@ for(const kind of ['missing','malformed'] as const)it('public H05 '+kind+' physi
   ?kind==='missing'?['LIN','1']:['LIN','1','',['','','','9']]:p) as Parts[]
  // Do not pass omittedField: ExpectedPhysicalBirthRefusal is not proof.
  const m=await receive(f,wire(f,'Z05',body)),original=custody(m.sourceId),before=graph(),saved=rejectedIdentityEffects(),privateSaved=protectedOriginals(),calls=provider.mock.calls.length
+ expectSeparateHMail(f.startMail,m)
  expect(m.source).toMatchObject({company_id:f.companyId,environment:'test',direction:'inbound',raw_payload:m.wire})
  expect(m.source.execution_context_snapshot).toMatchObject({receivedProdatContext:{sourceMessageId:m.sourceId,companyId:f.companyId,payloadHash:hash(m.wire)}})
  const decision=await resolveCanonicalRuntimeDecisionWithRegistry(m.source,{actorUserId:f.actorUserId})
