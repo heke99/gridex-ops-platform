@@ -42,6 +42,8 @@ Filansvar utan refclaim (proxy 403 på `git/refs`), anmält i
 - Exempelfaktura (första månaden) i editorn: `lib/pricing/exampleInvoice.ts`,
   samma kalkylator och avrundning som fakturan, inkl. månads- och fakturaavgift
   från formuläret; test `__tests__/contract-example-invoice.test.ts`.
+- Avtalsformuläret har fem steg med stegnavigering överst: Grunduppgifter,
+  Pris, Avgifter, Egna rader och rabatter, Avtalsvillkor.
 - Användaren vill ha en PR och en CI-körning i slutet: committa lokalt, pusha
   först när allt är klart och Codex Ediel-arbete inte påverkas.
 
@@ -49,7 +51,7 @@ Filansvar utan refclaim (proxy 403 på `git/refs`), anmält i
 - PR2 (migration, efter #1499/#1505): `customer_invoice_lines` med spårning,
   manuella rader per avtal och per faktura, enhetsspärren i
   `gridex_create_or_version_contract_pricing` saknar `sek_site_month`/`sek_year`, brytavgift.
-- PR3 (UI) resten: femstegsguide, exempel­faktura, kundkortets rader,
+- PR3 (UI) resten: kundkortets rader,
   ta bort Prismotorns "Lägg till avgift" och legacy-extraavgifter. Meny efter #1511.
 - Senare: partner-API efter #1468/#1469, samlad fakturaavgift efter #1512,
   radering av gamla avtal efter lista och ja.
