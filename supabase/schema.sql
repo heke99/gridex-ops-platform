@@ -111613,8 +111613,8 @@ BEGIN
   IF p_company_id IS NULL OR p_measurement_day IS NULL THEN
     RAISE EXCEPTION 'company_and_measurement_day_required' USING ERRCODE = '22004';
   END IF;
-  v_from := p_measurement_day::timestamp AT TIME ZONE 'Europe/Stockholm';
-  v_to := (p_measurement_day + 1)::timestamp AT TIME ZONE 'Europe/Stockholm';
+  v_from := p_measurement_day::timestamp AT TIME ZONE INTERVAL '+01:00';
+  v_to := (p_measurement_day + 1)::timestamp AT TIME ZONE INTERVAL '+01:00';
 
   -- 1. Nya saknade dygn för leveransperioder som täcker hela mätdygnet.
   INSERT INTO public.metering_series_watch (company_id, metering_point_id, supply_period_id, measurement_day,
@@ -111638,10 +111638,10 @@ BEGIN
    WHERE w.company_id = p_company_id AND w.status <> 'mottagen'
      AND sp.id = w.supply_period_id AND sp.company_id = w.company_id
      AND public.gridex_metering_day_coverage_seconds_v1(w.company_id, w.metering_point_id, sp.customer_id,
-           w.measurement_day::timestamp AT TIME ZONE 'Europe/Stockholm',
-           (w.measurement_day + 1)::timestamp AT TIME ZONE 'Europe/Stockholm')
-         >= extract(epoch FROM ((w.measurement_day + 1)::timestamp AT TIME ZONE 'Europe/Stockholm')
-                              - (w.measurement_day::timestamp AT TIME ZONE 'Europe/Stockholm'));
+           w.measurement_day::timestamp AT TIME ZONE INTERVAL '+01:00',
+           (w.measurement_day + 1)::timestamp AT TIME ZONE INTERVAL '+01:00')
+         >= extract(epoch FROM ((w.measurement_day + 1)::timestamp AT TIME ZONE INTERVAL '+01:00')
+                              - (w.measurement_day::timestamp AT TIME ZONE INTERVAL '+01:00'));
   GET DIAGNOSTICS v_received = ROW_COUNT;
 
   UPDATE public.metering_series_watch w
