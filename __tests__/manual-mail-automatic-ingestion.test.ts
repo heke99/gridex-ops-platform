@@ -772,3 +772,8 @@ it('keeps the first ten distinct recipient suggestions in order without changing
   expect(assessManualReply('Fullmakt. Fel adress. <SVAR+0@EXEMPEL.INVALID> ' + addresses.join(', '))?.suggested_recipients)
     .toEqual(addresses.slice(0, 10))
 })
+
+it('does not turn a partial domain into a different suggested recipient', () => {
+  const reply = assessManualReply('Fullmakt. Fel adress. a@exempel.se1 b@exempel.se-test a@exempel.se_fel a@exempel.seå a@exempel.se@annan.se c@exempel.se. <D@sub.exempel.se>')
+  expect(reply?.suggested_recipients).toEqual(['c@exempel.se', 'd@sub.exempel.se'])
+})
