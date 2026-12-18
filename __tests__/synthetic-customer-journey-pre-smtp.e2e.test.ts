@@ -186,6 +186,7 @@ describe('synthetic customer journey stops immediately before external SMTP', ()
         // The supplier behind the ombud is the legal NAD+FR sender.
         legalSenderId: '12345',
         receiverEdielId: '99999',
+        legalReceiverId: '44444',
         customerName: 'Anna Andersson',
         customerId: '199001011234',
         customerIdCodeListQualifier: 'SE2',
@@ -214,6 +215,7 @@ describe('synthetic customer journey stops immediately before external SMTP', ()
     })
     expect(z03.issues.filter((issue) => issue.severity === 'error')).toEqual([])
     expect(z03.segments.some((segment) => segment.startsWith('BGM+Z03+'))).toBe(true)
+    expect(z03.segments.filter(segment => segment.startsWith('NAD+DO+'))).toEqual(['NAD+DO+44444:160:SVK+++++++SE'])
     expect(z03.segments).toContain('NAD+FR+12345:160:SVK+++++++SE')
     expect(z03.segments.some((segment) => segment.startsWith('NAD+FR+21660'))).toBe(false)
     expect(z03.segments.some((segment) => segment.includes('735999999999999999'))).toBe(true)

@@ -914,25 +914,25 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  </p>
 
  <div className="mt-3 grid gap-3">
- <input
+ <input aria-label="Kvantitet, t.ex. 1250"
  name="quantity"
  defaultValue="0"
  placeholder="Kvantitet, t.ex. 1250"
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
- <input
+ <input aria-label="Period från"
  name="periodStart"
  type="date"
  defaultValue={request.requested_period_start ?? ''}
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
- <input
+ <input aria-label="Period till"
  name="periodEnd"
  type="date"
  defaultValue={request.requested_period_end ?? ''}
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
- <input
+ <input aria-label="Registreringstid"
  name="registrationTime"
  type="datetime-local"
  defaultValue=""
@@ -962,7 +962,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  <input type="hidden" name="original_response_payload_note" value={adminNote} />
  <input type="hidden" name="original_failure_reason" value={request.failure_reason ?? ''} />
 
- <select
+ <select aria-label="Status"
  name="status"
  defaultValue={request.status}
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
@@ -974,28 +974,28 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  <option value="cancelled">Cancelled</option>
  </select>
 
- <input
+ <input aria-label="Extern referens"
  name="external_reference"
  defaultValue={request.external_reference ?? ''}
  placeholder="Extern referens"
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input
+ <input aria-label="Svar / intern notering"
  name="response_payload_note"
  defaultValue={adminNote}
  placeholder="Svar / intern notering"
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input
+ <input aria-label="Felorsak"
  name="failure_reason"
  defaultValue={request.failure_reason ?? ''}
  placeholder="Felorsak"
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input
+ <input aria-label="Notering"
  name="notes"
  defaultValue={request.notes ?? ''}
  placeholder="Notering"
@@ -1026,7 +1026,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  <input type="hidden" name="original_failure_reason" value={outbound.failure_reason ?? ''} />
  <input type="hidden" name="original_response_payload_note" value="" />
  <input type="hidden" name="original_dispatch_step" value="" />
- <select
+ <select aria-label="Status för utskick"
  name="status"
  defaultValue={outbound.status}
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
@@ -1040,26 +1040,26 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  <option value="cancelled">Cancelled</option>
  </select>
 
- <input
+ <input aria-label="Extern referens"
  name="external_reference"
  defaultValue={outbound.external_reference ?? ''}
  placeholder="Extern referens"
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input
+ <input aria-label="Svar / intern notering"
  name="response_payload_note"
  placeholder="Svar / intern notering"
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input
+ <input aria-label="Dispatch step"
  name="dispatch_step"
  placeholder="Dispatch step"
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input
+ <input aria-label="Felorsak"
  name="failure_reason"
  defaultValue={outbound.failure_reason ?? ''}
  placeholder="Felorsak"

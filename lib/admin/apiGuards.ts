@@ -1,3 +1,5 @@
+import { errorCode } from '@/lib/http/apiError'
+import { userFacingMessage } from '@/lib/http/userMessage'
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -106,7 +108,10 @@ export function jsonError(message: string, status: number) {
 }
 
 export function apiErrorResponse(error: unknown, fallbackStatus = 500) {
-  const message = error instanceof Error ? error.message : 'Internt serverfel'
+  // An id that is not a uuid reaches Postgres as 22P02; answer it as bad input
+  // instead of passing the database text on (F008).
+  if (errorCode(error) === '22P02') return jsonError('Ogiltigt id.', 400)
+  const message = userFacingMessage(error, { context: 'admin_api_error', fallback: 'Internt serverfel' })
   const status =
     /behörighet|forbidden|åtkomst/i.test(message) ? 403 :
     /hittades inte|not found/i.test(message) ? 404 :

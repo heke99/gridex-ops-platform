@@ -29,7 +29,7 @@ vi.mock('@/components/admin/ui/AdminActionsMenu', async () => {
   const React = await import('react')
   return { default: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children) }
 })
-vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: ports.canExport }))
+vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: ports.canExport, canPresentAdminAction: ports.canExport }))
 vi.mock('@/lib/admin/guards', () => ({
   requireAdminActionAccess: ports.requireAction,
   requireAdminPageKeyAccess: vi.fn(async () => ({

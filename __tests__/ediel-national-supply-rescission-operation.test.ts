@@ -3,7 +3,8 @@ import {beforeEach,expect,it,vi} from 'vitest'
 const rpc=vi.hoisted(()=>vi.fn())
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
 // Socialnämndsspärren (steg 13) prövas i customer-legal-flow-wiring.test.ts.
-vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:async()=>[]}))
+const noticeGaps=vi.hoisted(()=>vi.fn<()=>Promise<string[]>>())
+vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:noticeGaps}))
 import {readSupplyRescissionMandate,isQualifiedSupplyRescissionBasis} from '@/lib/ediel/production/supplyRescissionOperation'
 import {requiresNationalSupplyRescissionOwner,qualifyBilateralProdatOutboundDraft,bilateralProdatOutboundDraftQualified,createAtomicBilateralProdatOriginal,qualifyPersistedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import type {CreateEdielMessageInput} from '@/lib/ediel/types'
@@ -13,7 +14,7 @@ const draft:CreateEdielMessageInput={actorUserId:input.actorUserId,companyId:inp
 const basis=()=>({status:'authorized',version:1,owner:'immutable-national-supply-rescission-mandate-v1',...input,environment:'test',periodId:id(4),rulePackId:id(5),customerId:id(6),siteId:id(7),pointId:id(8),contractId:id(9),contractHash:'a'.repeat(64),externalPoint:'735123456789012345',identityAgency:'9',gridArea:'TES',legalActorId:id(10),legalSenderId:'12345',legalReceiverId:'54321',balanceResponsibleId:'33333',sourceHash:'b'.repeat(64),sourceGrammarHash:'c'.repeat(64),effectiveAt:'2026-10-16T12:30:00Z',lineItemReference:reference,documentReference:reference,customerIdentity:{id:'199001011234',qualifier:'SE2',agency:'260'}})
 const capability=()=>({version:1,owner:'immutable-national-supply-rescission-original-v1',...input,environment:'test',payloadHash:createHash('sha256').update(raw).digest('hex'),messageCode:'Z08',objects:[{objectId:'735123456789012345',identityAgency:'9',firstLineIndex:0,lineItemReference:reference,mandateId:input.mandateId,process:'national_supply_rescission',sourceHash:'a'.repeat(64),sourceGrammarHash:'b'.repeat(64),rulePackId:id(4),messageProfileId:id(5),pointId:id(6),customerId:id(7),siteId:id(8),contractId:id(9),contractHash:'c'.repeat(64),eventAt:'2026-10-16T12:30:00Z'}]})
 // Finite RPC decoder contracts. No fixture data qualify native legal authority.
-beforeEach(()=>rpc.mockReset())
+beforeEach(()=>{rpc.mockReset();noticeGaps.mockReset().mockResolvedValue([])})
 it('missing current legal mandate holds, and caller copies cannot mint a renderer capability',async()=>{rpc.mockResolvedValueOnce({data:null,error:null});expect((await readSupplyRescissionMandate(input)).status).toBe('held');rpc.mockResolvedValueOnce({data:basis(),error:null});const b=await readSupplyRescissionMandate(input);expect(isQualifiedSupplyRescissionBasis(b)).toBe(true);expect(isQualifiedSupplyRescissionBasis({...b})).toBe(false);expect(Object.isFrozen(b)).toBe(true)})
 it.each([{companyId:id(20)},{actorUserId:id(20)},{mandateId:id(20)},{owner:'approved'},{rulePackId:null},{lineItemReference:'OTHER'},{effectiveAt:'2026-10-16T12:30:01Z'},{customerIdentity:{id:'199001011234',qualifier:'SE2',agency:'9'}},{balanceResponsibleId:null},{balanceResponsibleId:''}])('rejects malformed or foreign legal scope %j',async change=>{rpc.mockResolvedValue({data:{...basis(),...change},error:null});await expect(readSupplyRescissionMandate(input)).rejects.toThrow('supply_rescission_operation_result_invalid')})
 it('selects national owner from physical Z08/Z25 and fails before a native call when mandate selector is absent',async()=>{expect(requiresNationalSupplyRescissionOwner(draft)).toBe(true);expect(requiresNationalSupplyRescissionOwner({...draft,rawPayload:raw.replace('Z25','Z23')})).toBe(false);await expect(qualifyBilateralProdatOutboundDraft({draft:{...draft,sourceOperationId:undefined},actorUserId:input.actorUserId})).rejects.toThrow('actual_mandate_required');expect(rpc).not.toHaveBeenCalled()})
@@ -35,4 +36,57 @@ it('native prepare replay keeps immutable historic creator while requiring the a
  const current=id(30),message={id:id(11),company_id:input.companyId,environment:'test',direction:'outbound',message_family:'PRODAT',message_code:'Z08',raw_payload:raw,created_by:input.actorUserId,immutable_payload_hash:createHash('sha256').update(raw).digest('hex')}
  rpc.mockResolvedValue({data:{version:1,message,replayed:true},error:null});expect(await createAtomicBilateralProdatOriginal(draft,current)).toEqual(message)
  rpc.mockResolvedValue({data:{version:1,message,replayed:false},error:null});await expect(createAtomicBilateralProdatOriginal(draft,current)).rejects.toThrow('atomic_original_receipt_unqualified')
+})
+
+const queued = {
+  id:id(11), company_id:input.companyId, environment:'test', direction:'outbound', message_standard:'edifact',
+  message_family:'PRODAT', message_code:'Z08', raw_payload:raw, created_by:input.actorUserId, source_operation_id:input.mandateId,
+  parsed_payload:{customerId:id(60),contractId:id(61),pointId:id(62),noticeApproved:true},
+}
+const executor=id(30)
+const original=()=>({...capability(),actorUserId:executor,originalActorUserId:input.actorUserId})
+
+it('rechecks the protected Z08H customer, contract and point on every send attempt',async()=>{
+  rpc.mockResolvedValue({data:original(),error:null})
+  const qualify=()=>qualifyPersistedBilateralProdatOutboundOriginal(queued as never,executor)
+  expect(bilateralProdatOutboundDraftQualified(await qualify())).toBe(true)
+  noticeGaps.mockResolvedValueOnce(['betalningsuppmaning_ej_styrkt'])
+  await expect(qualify()).rejects.toThrow('betalningsuppmaning_ej_styrkt')
+  expect(noticeGaps).toHaveBeenCalledTimes(2)
+  expect(noticeGaps).toHaveBeenLastCalledWith(input.companyId,id(7),{contractId:id(9),pointId:id(6)})
+})
+
+it('stops without issuing Z08H send authority when the notice read fails',async()=>{
+  rpc.mockResolvedValueOnce({data:original(),error:null})
+  noticeGaps.mockRejectedValueOnce(Error('notice read failed'))
+  await expect(qualifyPersistedBilateralProdatOutboundOriginal(queued as never,executor)).rejects.toThrow('notice read failed')
+})
+
+it('refuses another company before consulting its notice data',async()=>{
+  rpc.mockResolvedValueOnce({data:{...original(),companyId:id(88)},error:null})
+  await expect(qualifyPersistedBilateralProdatOutboundOriginal(queued as never,executor)).rejects.toThrow('profile_receipt_unqualified')
+  expect(noticeGaps).not.toHaveBeenCalled()
+})
+
+it('keeps physical Z08LK on the bilateral path without Z08H customer checks',async()=>{
+  const lk=raw.replace('Z25','Z23')
+  const data={...original(),owner:'immutable-bilateral-prodat-outbound-profile-v1',
+    payloadHash:createHash('sha256').update(lk).digest('hex'),
+    objects:[{...original().objects[0],process:'closure_request_lk',profileVersionId:id(32)}]}
+  rpc.mockResolvedValueOnce({data,error:null})
+  const result=await qualifyPersistedBilateralProdatOutboundOriginal({...queued,raw_payload:lk} as never,executor)
+  expect(bilateralProdatOutboundDraftQualified(result)).toBe(true)
+  expect(noticeGaps).not.toHaveBeenCalled()
+})
+
+it('applies the same notice hold when qualifying a fresh national draft directly',async()=>{
+  rpc.mockResolvedValueOnce({data:capability(),error:null})
+  noticeGaps.mockResolvedValueOnce(['socialnamnd_ej_underrattad'])
+  await expect(qualifyBilateralProdatOutboundDraft({draft,actorUserId:input.actorUserId})).rejects.toThrow('socialnamnd_ej_underrattad')
+})
+
+it('requires the sealed original creator to match the row independently of the current sender',async()=>{
+  rpc.mockResolvedValueOnce({data:{...original(),originalActorUserId:executor},error:null})
+  await expect(qualifyPersistedBilateralProdatOutboundOriginal(queued as never,executor)).rejects.toThrow('original_actor_provenance_required')
+  expect(noticeGaps).not.toHaveBeenCalled()
 })

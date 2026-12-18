@@ -3,7 +3,6 @@ import { NextResponse } from 'next/server'
 import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { internalApiError } from '@/lib/http/apiError'
 import { requireAdminApiAccess } from '@/lib/admin/apiGuards'
-import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import { lockSpotSettlementMonth } from '@/lib/pricing/spot/settlementLocker'
 import { isPriceArea } from '@/lib/pricing/types'
 import { parseBillingMonth } from '@/lib/time/stockholm'
@@ -35,9 +34,13 @@ export async function POST(request: Request) {
   const access = await requireAdminApiAccess(['pricing.write'])
   if ('response' in access) return access.response
   const guard = access.guard
+  // Locking makes the month immutable billing evidence for every company, so
+  // only a Gridex platform administrator may do it (F004).
+  if (!guard.isPlatformAdmin) {
+    return NextResponse.json({ error: 'Spotpriset gäller alla bolag. Bara Gridex kan importera eller låsa en månad.', error_code: 'platform_admin_required', correlation_id: correlationId, retryable: false }, { status: 403 })
+  }
 
   try {
-    await requireOperationalCompanyId(guard.userId)
     const body = (await request.json().catch(() => null) ?? {}) as Record<string, unknown>
     if (hasConflictingBillingMonthAliases(body)) {
       return NextResponse.json({ error: billingMonthAliasConflictMessage, error_code: 'invalid_spot_settlement_period', correlation_id: correlationId, retryable: false }, { status: 400 })

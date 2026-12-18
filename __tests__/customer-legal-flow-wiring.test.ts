@@ -81,7 +81,7 @@ import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 
 const db = () => port.db as PGlite
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const A = id(1), B = id(2), cust = id(6), biz = id(16), custB = id(26), contract = id(9), point = id(8), actor = id(3)
+const A = id(1), B = id(2), cust = id(6), biz = id(16), custB = id(26), contract = id(9), point = id(8), actor = id(3), portalOwner = id(41)
 
 beforeAll(async () => {
   port.db = new PGlite()
@@ -142,18 +142,45 @@ describe('hävning: socialnämnden före avbrott', () => {
     externalPoint: '735123456789012345', identityAgency: '9', gridArea: 'TES', legalActorId: id(10), legalSenderId: '12345', legalReceiverId: '54321',
     balanceResponsibleId: '33333', sourceHash: 'b'.repeat(64), sourceGrammarHash: 'c'.repeat(64), effectiveAt: '2026-10-16T12:30:00Z',
     lineItemReference: 'H' + id(30).replaceAll('-', ''), documentReference: 'H' + id(30).replaceAll('-', ''), customerIdentity: { id: '199001011234', qualifier: 'SE2', agency: '260' } })
-  const mandate = () => { port.rpcOverride = (name) => name === 'ediel_read_supply_rescission_mandate_v1' ? { data: basis(), error: null } : undefined; return readSupplyRescissionMandate({ companyId: A, actorUserId: actor, mandateId: id(30) }) }
+  const input = { companyId: A, actorUserId: actor, mandateId: id(30) }
+  async function mandate(customerId = cust) {
+    port.rpcOverride = name => name === 'ediel_read_supply_rescission_mandate_v1'
+      ? { data: { ...basis(), customerId }, error: null } : undefined
+    try {
+      return await readSupplyRescissionMandate(input)
+    } finally {
+      port.rpcOverride = null
+    }
+  }
 
-  it('hålls för en konsument utan underrättelse och släpps när avbrott är vald åtgärd', async () => {
+  it('håller konsumentärendet tills avtal, mätpunkt och rätt uppmaning kan styrkas', async () => {
     expect(await mandate()).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad'] })
-    port.rpcOverride = null
-    await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-01',
+    const record = await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-01',
       details: { municipalityCode: '0180', paymentDemandReference: 'BET-1', paymentDemandSentOn: '2027-02-01', protectedCustomer: false, chosenMeasure: 'avvaktan' }, actorUserId: actor })
     expect(await mandate()).toEqual({ status: 'held', missing: ['vald_atgard_ar_inte_avbrott'] })
-    port.rpcOverride = null
-    await db().query(`UPDATE customer_legal_records SET details = details || '{"chosenMeasure":"avbrott"}' WHERE kind = 'social_services_notice'`)
-    expect((await mandate()).status).toBe('authorized')
-    port.rpcOverride = null
+    await db().query(`UPDATE customer_legal_records SET details = details || '{"chosenMeasure":"avbrott"}' WHERE id = $1`, [record])
+    const mismatch = { status: 'held', missing: ['underrattelse_avtal_eller_matpunkt_avviker'] }
+    expect(await mandate()).toEqual(mismatch)
+    for (const [k, m] of [[id(60), point], [contract, id(61)]]) {
+      await db().query('UPDATE customer_legal_records SET contract_id=$1, metering_point_id=$2 WHERE id=$3', [k, m, record])
+      expect(await mandate()).toEqual(mismatch)
+    }
+    await db().query('UPDATE customer_legal_records SET contract_id=$1, metering_point_id=$2 WHERE id=$3', [contract, point, record])
+    expect(await mandate()).toEqual({ status: 'held', missing: ['betalningsuppmaning_ej_styrkt'] })
+    await recordCustomerLegalEvent({ companyId: A, kind: 'social_services_notice', customerId: cust, occurredOn: '2027-02-02',
+      contractId: contract, meteringPointId: point,
+      details: { municipalityCode: '0180', paymentDemandReference: 'BET-2', paymentDemandSentOn: '2027-02-02', protectedCustomer: false, chosenMeasure: 'avbrott' }, actorUserId: actor })
+    expect(await mandate()).toEqual({ status: 'held', missing: ['flera_oppna_underrattelser'] })
+  })
+
+  it('bevarar företagsmandatet men godtar inte ett annat bolags företagskund', async () => {
+    expect(await mandate(biz)).toMatchObject({ status: 'authorized', companyId: A, customerId: biz })
+    await db().query("UPDATE customers SET customer_type='business' WHERE id=$1", [custB])
+    try {
+      expect(await mandate(custB)).toEqual({ status: 'held', missing: ['socialnamnd_ej_underrattad'] })
+    } finally {
+      await db().query("UPDATE customers SET customer_type='private' WHERE id=$1", [custB])
+    }
   })
 })
 
@@ -171,12 +198,39 @@ describe('ångerfunktionen i kundportalen', () => {
   it('registrerar ånger med kvitto inom fristen, och bara för kundens egna avtal', async () => {
     const own = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, withdrawal_deadline_at, actual_start_at)
       VALUES ($1,$2,'2027-03-14T22:59:59Z','2027-03-05T00:00:00Z') RETURNING id`, [A, biz])).rows[0].id
-    const receipt = await submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: own, now: new Date('2027-03-10T10:00:00Z') })
+    const receipt = await submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: own, actorUserId: portalOwner, now: new Date('2027-03-10T10:00:00Z') })
     expect(receipt).toMatchObject({ contractId: own, receivedOn: '2027-03-10', withinDeadline: true })
     const row = (await db().query<{ details: Row }>(`SELECT details FROM customer_legal_records WHERE kind = 'withdrawal_request'`)).rows[0]
     expect(row.details).toMatchObject({ receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: true, withinDeadline: true })
-    await expect(submitPortalWithdrawal({ companyId: A, customerIds: [cust], contractId: own })).rejects.toThrow('portal_withdrawal_contract_not_found')
-    await expect(submitPortalWithdrawal({ companyId: B, customerIds: [biz], contractId: own })).rejects.toThrow('portal_withdrawal_contract_not_found')
+    await expect(submitPortalWithdrawal({ companyId: A, customerIds: [cust], contractId: own, actorUserId: portalOwner })).rejects.toThrow('portal_withdrawal_contract_not_found')
+    await expect(submitPortalWithdrawal({ companyId: B, customerIds: [biz], contractId: own, actorUserId: portalOwner })).rejects.toThrow('portal_withdrawal_contract_not_found')
+  })
+
+  // Huvudplan H32 — F005
+  it('sparar vem som ångrade, och ett nytt tryck ger samma kvitto i stället för en ny ånger', async () => {
+    const pending = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, withdrawal_deadline_at)
+      VALUES ($1,$2,'2027-04-14T21:59:59Z') RETURNING id`, [A, biz])).rows[0].id
+    const first = await submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: pending, actorUserId: portalOwner, now: new Date('2027-04-10T10:00:00Z') })
+    const again = await submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: pending, actorUserId: portalOwner, now: new Date('2027-04-11T10:00:00Z') })
+    expect(again).toMatchObject({ reference: first.reference, withinDeadline: true })
+    const rows = (await db().query<{ created_by: string | null }>(`SELECT created_by FROM customer_legal_records WHERE kind = 'withdrawal_request' AND contract_id = $1`, [pending])).rows
+    expect(rows).toEqual([{ created_by: portalOwner }])
+  })
+
+  it('registrerar ingen ny ånger när personalen redan har en öppen ånger för avtalet', async () => {
+    const staffOpen = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, withdrawal_deadline_at)
+      VALUES ($1,$2,'2027-05-14T21:59:59Z') RETURNING id`, [A, biz])).rows[0].id
+    await recordCustomerLegalEvent({ companyId: A, kind: 'withdrawal_request', customerId: biz, contractId: staffOpen, occurredOn: '2027-05-02', details: { channel: 'phone' }, actorUserId: actor })
+    await expect(submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: staffOpen, actorUserId: portalOwner, now: new Date('2027-05-03T10:00:00Z') }))
+      .rejects.toThrow('portal_withdrawal_already_registered')
+    const rows = (await db().query(`SELECT 1 FROM customer_legal_records WHERE kind = 'withdrawal_request' AND contract_id = $1`, [staffOpen])).rows
+    expect(rows).toHaveLength(1)
+  })
+
+  it('kräver en inloggad användare som aktör', async () => {
+    const pending = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, withdrawal_deadline_at)
+      VALUES ($1,$2,'2027-04-14T21:59:59Z') RETURNING id`, [A, biz])).rows[0].id
+    await expect(submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: pending, actorUserId: '' })).rejects.toThrow('portal_withdrawal_actor_required')
   })
 })
 

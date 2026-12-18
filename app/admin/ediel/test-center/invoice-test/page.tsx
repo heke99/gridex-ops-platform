@@ -245,8 +245,8 @@ export default async function InvoiceTestCenterPage({ searchParams }: PageProps)
           <form action={rerunInvoiceTestMessageAction} className="mt-4 grid gap-3 md:grid-cols-4">
             <input type="hidden" name="companyId" value={selectedCompanyId} />
             <input type="hidden" name="customerId" value={selectedCustomerId} />
-            <select name="edielMessageId" required className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2"><option value="">Välj testmeddelande</option>{selectedMessages.map((row) => <option key={String(row.id)} value={String(row.id)}>{text(row.message_code) ?? 'UTILTS'} · {text(row.status) ?? '—'} · {text(row.file_name) ?? String(row.id)}</option>)}</select>
-            <input type="month" name="billingMonth" required defaultValue="2026-07" className="rounded-xl border border-slate-300 px-3 py-2" />
+            <select aria-label="Ediel-meddelande" name="edielMessageId" required className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2"><option value="">Välj testmeddelande</option>{selectedMessages.map((row) => <option key={String(row.id)} value={String(row.id)}>{text(row.message_code) ?? 'UTILTS'} · {text(row.status) ?? '—'} · {text(row.file_name) ?? String(row.id)}</option>)}</select>
+            <input aria-label="Faktureringsmånad" type="month" name="billingMonth" required defaultValue="2026-07" className="rounded-xl border border-slate-300 px-3 py-2" />
             <button disabled={!selectedCustomerId || selectedMessages.length === 0} className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white disabled:bg-slate-400">Kör om</button>
           </form>
         </section>

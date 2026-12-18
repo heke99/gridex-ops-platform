@@ -32,7 +32,7 @@ export default async function PlatformEdielRulesPage() {
 
   return (
     <div className="min-h-screen">
-      <AdminHeader title="Globala Ediel-regler" subtitle="Gemensamma regler för meddelandeversioner och riktning. Visas bara för plattformsadmin." userEmail={admin.email} />
+      <AdminHeader workspaceMode="platform" title="Globala Ediel-regler" subtitle="Gemensamma regler för meddelandeversioner och riktning. Visas bara för plattformsadmin." userEmail={admin.email} />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-950">Meddelanderegler</h2>

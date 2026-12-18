@@ -205,12 +205,20 @@ export function socialServicesNoticeGaps(input: { consumer: boolean; notice: Soc
   if (!input.notice) return ['socialnamnd_ej_underrattad']
   const gaps: string[] = []
   if (!/^\d{4}$/.test(input.notice.municipalityCode)) gaps.push('kommunkod_ogiltig')
-  if (input.notice.notifiedOn > input.notice.paymentDemandSentOn) gaps.push('underrattelse_ej_samtidig')
+  // Both source fields are calendar dates. Matching dates are necessary,
+  // but do not by themselves attest to an exact simultaneous delivery.
+  try {
+    if (day(input.notice.notifiedOn, 'notifiedOn') !== day(input.notice.paymentDemandSentOn, 'paymentDemandSentOn')) {
+      gaps.push('underrattelse_ej_samtidig')
+    }
+  } catch {
+    gaps.push('underrattelse_ej_samtidig')
+  }
   if (input.notice.protectedCustomer && input.notice.chosenMeasure === 'avbrott') gaps.push('avbrott_for_skyddad_kund')
   return gaps
 }
 
-/** Avbrottsbegäran (Z09/hävning) får bara skickas när underrättelsen är gjord. */
+/** Bedömer bara underrättelsen. Utskick kräver även ett styrkt mandat. */
 export function rescissionMayProceed(input: { consumer: boolean; notice: SocialServicesNotice | null }): boolean {
   return socialServicesNoticeGaps(input).length === 0 && (!input.consumer || input.notice?.chosenMeasure === 'avbrott')
 }

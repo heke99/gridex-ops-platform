@@ -690,6 +690,7 @@ export type CustomerGraphResult = CustomerGraphRow & {
   __createdNewCustomer: boolean
   __reusedExistingSite: boolean
   __createdSiteId: string | null
+  __createdContractId?: string | null
   __createdMeteringPointId: string | null
   __createdGridOwnerId: string | null
   __createdPowerOfAttorneyId: string | null
@@ -1141,6 +1142,7 @@ export async function createCustomerGraph(
     __reusedExistingSite: !result.created_new_customer && Boolean(result.site_id),
     __uploadedDocumentLabels: documentUpload.uploadedLabels,
     __createdSiteId: result.site_id,
+    __createdContractId: result.contract_id ?? null,
     __createdMeteringPointId: result.metering_point_id,
     __createdGridOwnerId: normalizedGridOwnerId,
     __createdPowerOfAttorneyId: result.power_of_attorney_id,

@@ -1,6 +1,7 @@
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { bulkQueueMissingMeterValuesAction } from '@/app/admin/cis/actions'
 import { canQueueMissingMetering, loadBulkMeteringCoverage } from '@/lib/cis/bulkMeteringCoverage'
@@ -35,6 +36,8 @@ export default async function MissingMeterValuesPage({
  searchParams,
 }: PageProps) {
  const context = await requireAdminPageKeyAccess('outbound.missing_meter_values')
+ // Same requirement as the queue action; read-only roles only see the preview.
+ const canQueue = await canPresentAdminAction({ allOf: ['metering.write', 'communication.write'] })
  const tenantScope = await resolveAdminSelectedCompanyReadScope(context)
  const companyId = tenantScope.companyId
 
@@ -58,7 +61,7 @@ export default async function MissingMeterValuesPage({
  <div className="space-y-6 p-8">
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <form className="grid gap-4 xl:grid-cols-[260px_210px_auto]">
- <input
+ <input aria-label="Period"
  type="month"
  name="period"
  defaultValue={selectedPeriod}
@@ -105,6 +108,7 @@ export default async function MissingMeterValuesPage({
  </div>
  </div>
 
+ {canQueue ? (
  <form action={queueMissingMeterValuesFormAction} className="mt-6">
  <input type="hidden" name="period_month" value={selectedPeriod} />
  <label>
@@ -119,6 +123,7 @@ export default async function MissingMeterValuesPage({
  Köa saknade mätvärden för {selectedPeriod}
  </button>
  </form>
+ ) : null}
  </section>
 
  <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm ">

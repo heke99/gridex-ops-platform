@@ -20,7 +20,7 @@ export default async function CertificateTrustPage() {
   return (
     <main className="mx-auto max-w-4xl space-y-8 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
-      <p><a className="underline" href="/admin/ediel/certificate-trust/certificates">Lagrade certifikat och CRL-källor (endast läsning)</a></p>
+      {guard.isPlatformAdmin ? <p><a className="underline" href="/admin/ediel/certificate-trust/certificates">Lagrade certifikat och CRL-källor</a></p> : null}
 
       <section className="space-y-2" aria-labelledby="proposals">
         <h2 id="proposals" className="text-xl font-semibold">Förslag som väntar på godkännande</h2>
@@ -47,7 +47,7 @@ export default async function CertificateTrustPage() {
         <p className="text-sm">Föregående CRL används tills den går ut. Därefter stoppas krypterad sändning, men kvittenser går över TLS.</p>
         {data.crlAlarms.length === 0 ? <p>Inga CRL-larm.</p> : (
           <ul className="divide-y rounded border" aria-label="CRL-larm">
-            {data.crlAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.failedAt} · {a.code} · {a.url} · föregående CRL gäller till {a.previousNextUpdate ?? 'saknas'}</li>)}
+            {data.crlAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.failedAt} · {a.code} · <span className="break-all">{a.url}</span> · föregående CRL gäller till {a.previousNextUpdate ?? 'saknas'}</li>)}
           </ul>
         )}
       </section>

@@ -101,22 +101,22 @@ export default async function EdielReadinessPage() {
             AGT startar bara när readiness är komplett, TGT är godkänd och ingen aktiv AGT-lock finns.
           </p>
           <form action={saveAgtReadinessAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <select name="companyId" required className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Bolag" name="companyId" required className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="">Välj bolag</option>
               {companies.map((company) => <option key={company.id} value={company.id}>{company.name ?? company.id}</option>)}
             </select>
-            <select name="actorRole" required defaultValue="" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Aktörsroll" name="actorRole" required defaultValue="" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="">Välj aktörsroll</option>
               <option value="supplier">supplier / DDQ</option>
               <option value="esco">energy_service_company / DGI</option>
             </select>
-            <select name="messageFamily" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+            <select aria-label="Meddelandefamilj" name="messageFamily" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="PRODAT">PRODAT</option>
               <option value="UTILTS">UTILTS</option>
             </select>
-            <input name="currentApprovalVersion" placeholder="Approval version" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input name="testResourceName" placeholder="Testresurs namn" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-            <input name="testResourceEmail" type="email" placeholder="Testresurs e-post" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="Approval version" name="currentApprovalVersion" placeholder="Approval version" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="Testresurs namn" name="testResourceName" placeholder="Testresurs namn" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input aria-label="Testresurs e-post" name="testResourceEmail" type="email" placeholder="Testresurs e-post" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
             {[
               ['testResourceConfirmed', 'Testresurs bekräftad'],
               ['edielPortalLoginConfirmed', 'Edielportalen-login bekräftad'],
@@ -168,7 +168,7 @@ export default async function EdielReadinessPage() {
               <p className="mt-2 text-sm text-slate-700">Senaste kontroll: {latestHealth ? `${latestHealth.status} · ${latestHealth.measured_offset_ms ?? 'okänd'} ms · ${formatDate(latestHealth.checked_at)}` : 'saknas'}</p>
             </div>
             <form action={runEdielClockHealthCheckAction} className="flex flex-wrap gap-2">
-              <select name="environmentType" defaultValue="production" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+              <select aria-label="Miljötyp" name="environmentType" defaultValue="production" className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
                 <option value="production">production</option>
                 <option value="agt_test">agt_test</option>
                 <option value="tgt_test">tgt_test</option>
