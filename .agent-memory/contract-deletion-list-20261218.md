@@ -61,3 +61,28 @@ Ingen av de sex publika raderna är publicerad på webben.
 
 Före radering: läs främmande nycklar och skyddstriggers, kör i en transaktion
 med räkning före/efter, och bara efter ägarens ja.
+
+## Ägarens ja och varför inget raderades (2026-12-18)
+
+Ägaren sa ja till att radera i Gridex El AB. Läsning före radering visade att
+databasens skydd stoppar det:
+
+- `contract_offers_closed_delete_guard`: stängda avtal är slutliga
+  (`contract_closed_terminal`), utan någon tillåten väg förbi. 10 av 12 är stängda.
+- `contract_product_versions_immutable`, `contract_publication_versions_immutable`,
+  `price_plan_versions_locked_immutable`, `price_components_locked_immutable`,
+  `base_price_components_locked_immutable`, `contract_price_option*_locked`:
+  låsta versioner får inte tas bort utom vid versionsbyte
+  (`gridex.version_transition` / `gridex.pricing_version_write`).
+- `legal_bundle_versions` (14) pekar på produktversionerna med RESTRICT och
+  måste bort samtidigt.
+- `canonical_energy_flow_events` (429) pekar på webboffertarna och får NULL.
+
+Att stänga av triggers eller missbruka flaggorna i produktion vore att kringgå
+skydden. Plan: en kontrollerad databasfunktion "radera oanvänt avtal" (inga
+kundavtal, ansökningar, prissnapshots, fakturor) i PR2 efter #1499/#1505,
+testad i CI, och sedan en arkivera-knapp för använda avtal. Därefter körs
+funktionen på de 12 avtalen.
+
+Ägarens önskan 2026-12-18: man ska enkelt kunna radera ett avtal eller
+arkivera det, och UI:t ska vara enkelt.
