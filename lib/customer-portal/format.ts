@@ -33,7 +33,7 @@ export function portalInvoiceCreditLine(invoice: {
 }
 
 export const PORTAL_CONSUMPTION_BOUNDARY_NOTICE =
-  'Summan för månaden kan inte räknas ut exakt eftersom ett mätvärde gäller över månadsskiftet.'
+  'Summan för månaden kan inte räknas ut exakt eftersom ett mätvärde gäller över månadsskiftet eller över start eller slut för vår leverans.'
 
 export const PORTAL_CONSUMPTION_REVIEW_NOTICES: Record<CustomerConsumptionReviewReason, string> = {
   coverage_gap: 'Mätvärden saknas för delar av månaden.',
