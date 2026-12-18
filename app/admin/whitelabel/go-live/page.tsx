@@ -14,7 +14,7 @@ export default async function WhiteLabelGoLivePage() {
 
   return (
     <div className="min-h-screen">
-      <AdminHeader title="Produktionsstatus" subtitle="White-label-vy för go-live-status. Slutlig live-aktivering görs av superadmin." userEmail={admin.email} workspaceName="Min plattform" />
+      <AdminHeader title="Driftstart" subtitle="White-label-vy för go-live-status. Slutlig live-aktivering görs av superadmin." userEmail={admin.email} workspaceName="Min plattform" />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         <ActorTestingStats summaries={summaries} />
         <ActorTestingCompanyTable summaries={summaries} basePath="/admin/whitelabel/actor-testing" />

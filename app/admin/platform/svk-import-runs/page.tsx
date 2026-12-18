@@ -52,7 +52,7 @@ export default async function SvkImportRunsPage({
   return (
     <div className="min-h-screen">
       <AdminHeader
-        title="SVK-geometriimporter"
+        title="Nätområden från Svenska kraftnät"
         subtitle="Skrivskyddad översikt över SVK-importkörningar och avstämning mot nätägare."
         userEmail={admin.email}
         workspaceMode="platform"

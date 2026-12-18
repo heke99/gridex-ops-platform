@@ -58,7 +58,7 @@ export default async function GdprErasurePage({
   if (!companyId) {
     return (
       <>
-        <AdminHeader title="GDPR-rättigheter" subtitle="Välj ett bolag för att hantera radering och begränsning." userEmail={access.email} />
+        <AdminHeader title="Radering av kunduppgifter" subtitle="Välj ett bolag för att hantera radering och begränsning." userEmail={access.email} />
         <p className="p-6 text-sm text-slate-700">Radering och begränsning hanteras alltid inom ett valt bolag.</p>
       </>
     )

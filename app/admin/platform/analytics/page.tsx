@@ -27,7 +27,7 @@ function volumeValue(value: number | null): string {
 export default async function PlatformAnalyticsPage() {
   const admin = await requirePlatformAdminAccess()
   const rows = await readPlatformOverview()
-  const header = <AdminHeader title="Platform analytics" subtitle="Plattformsöversikt per company_id för volym, prognos och datakvalitet." userEmail={admin.email} workspaceMode="platform" />
+  const header = <AdminHeader title="Plattformsanalys" subtitle="Plattformsöversikt per company_id för volym, prognos och datakvalitet." userEmail={admin.email} workspaceMode="platform" />
   return (
     <div className="min-h-screen">
       {header}

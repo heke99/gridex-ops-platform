@@ -345,7 +345,7 @@ export default async function AdminOperationsSwitchesPage({
  return (
  <div className="min-h-screen">
  <AdminHeader
- title="Leverantörsbyten och flyttar"
+ title="Byten och flyttar"
  subtitle="Sök leveransärenden och följ bekräftelse, startdatum och nästa steg."
  userEmail={context.email}
  />

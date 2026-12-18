@@ -184,7 +184,7 @@ export default async function SystemHealthPage() {
   return (
     <main className="space-y-6">
       <AdminHeader
-        title="Driftstatus"
+        title="Systemstatus"
         subtitle="Fel och blockeringar i API, webhooks, Ediel, e-post och fakturering."
         userEmail={context.email}
         workspaceName={isPlatformAdmin ? 'Gridex Platform' : scope.companyName}

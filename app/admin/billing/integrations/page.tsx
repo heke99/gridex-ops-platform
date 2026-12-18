@@ -104,7 +104,7 @@ export default async function BillingIntegrationsPage({
   if (!isPlatformAdmin) {
     return (
       <div className="min-h-screen">
-        <AdminHeader title="Fakturainställningar" subtitle="Fakturaleverantör, anslutning och automatiska utskick." userEmail={admin.email} workspaceName={companyName} />
+        <AdminHeader title="Fakturapartner" subtitle="Fakturaleverantör, anslutning och automatiska utskick." userEmail={admin.email} workspaceName={companyName} />
         <BillingIntegrationBusinessView
           catalog={catalog}
           selection={selection}
