@@ -1,6 +1,3 @@
-import { createHash } from 'node:crypto'
-import { readPersistedEdielTechnicalContrlBasis, technicalSyntaxAckQualification } from '@/lib/ediel/ack/technicalSyntaxAuthority'
-import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'
 import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { processInboundUtiltsMessage, type DurableE66RequestBasis } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
@@ -119,27 +116,6 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
     edielMessageId: sourceId,
     holdDurableE66MissingPeakReview: holdPeak('missing_peak_review'),
     holdDurableE66PeakEnergyReview: holdPeak('peak_energy_review'),
-    async queueDurablePeakContrl(ackMessageId, expectedRawPayload, rawSource) {
-      // The protected read independently requires current send authority over
-      // this exact technical original. A preparation grant cannot queue mail.
-      const { companyId, environment, actorUserId } = scope
-      const { ackMessage, evidence } = await readPersistedEdielTechnicalContrlBasis({
-        companyId, environment, actorUserId, ackMessageId, expectedRawPayload, phase: 'send',
-      })
-      const syntax = technicalSyntaxAckQualification({ evidence, companyId, environment, sourceMessageId: sourceId })
-      if (syntax?.syntaxDecision !== 'accepted' || syntax.sourceHash !== createHash('sha256').update(rawSource).digest('hex') ||
-          ackMessage.related_message_id !== sourceId || ackMessage.ack_outcome !== 'positive') {
-        throw new Error('e66_peak_queue_basis_invalid')
-      }
-      if (ackMessage.status !== 'draft') return
-      // An existing transport state, including failure or a hold, belongs to
-      // the outbox worker. Never reset it on a qualification retry.
-      await createOutboxItem({
-        actorUserId, message: ackMessage, sourceMessageId: sourceId, status: 'queued', queueOnlyIfInserted: true,
-        payload: { createdBy: 'inbound_backend_automation', ackFamily: 'CONTRL', outcome: 'positive',
-          sourceMessageId: sourceId, messageFamily: 'UTILTS', messageCode: 'E66' },
-      })
-    },
     async tryDurableE66TechnicalRejection(message) {
       technicalAckId = await prepareDurableE66TechnicalRejection({ ...scope, message, sourceId })
       return technicalAckId

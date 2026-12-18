@@ -211,7 +211,6 @@ async function processInboundUtiltsMessageOnce(params: {
   canonicalDecision?: CanonicalRuntimeDecision | null
   polledE66RequestScope?: PolledE66RequestScope
   holdDurableE66Sg11FormatReview?: () => Promise<void>
-  queueDurablePeakContrl?: (ackId: string, rawAck: string, rawSource: string) => Promise<void>
   holdDurableE66MissingPeakReview?: (assessmentId: string, transactionId: string) => Promise<void>
   holdDurableE66PeakEnergyReview?: (assessmentId: string, transactionId: string) => Promise<void>
   commitDurableE66MixedQualification?: (
@@ -517,18 +516,14 @@ async function processInboundUtiltsMessageOnce(params: {
       if (!timers || timers.anchorCertainty !== 'observed') throw new Error('e66_peak_review_ingress_required')
       const ackIds: string[] = []
       if (positive) {
-        // Only the durable worker supplies an authorized outbox handoff.
-        // Finish it before releasing the claim so a failed insert can be retried.
+        // The qualification worker retains a technical original only. Dispatch
+        // belongs to the transport owner, as for durable syntax rejections.
         const prepared = retained ? { kind: 'existing' as const, message: retained } : await prepareSourceAckDraft(reply)
         const ack = prepared.kind === 'existing' ? prepared.message : await createCanonicalAckMessage({ ...reply, draft: prepared.draft })
         if (!ack.id || ack.company_id !== companyId || ack.environment !== message.environment ||
             ack.direction !== 'outbound' || ack.related_message_id !== message.id ||
             ack.message_family !== 'CONTRL' || ack.ack_outcome !== 'positive' || !ack.raw_payload) {
           throw new Error('e66_peak_review_ack_unqualified')
-        }
-        if (ack.status === 'draft' && params.queueDurablePeakContrl) {
-          if (!message.raw_payload) throw new Error('e66_peak_queue_basis_invalid')
-          await params.queueDurablePeakContrl(ack.id, ack.raw_payload, message.raw_payload)
         }
         ackIds.push(ack.id)
       }
