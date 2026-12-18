@@ -29,9 +29,8 @@ import {
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './helpers/utiltsPersistenceCatalogFixture'
 const forgedRefusal /* canonical transaction owner refuses a forged payload first */ = (specific: string) => new RegExp(`utilts_(${specific}|transaction_owner_(evidence_required|outcome_mismatch))`), ownIdentity /* a derived source is a new original: own field 505 per issuer */ = (raw: string) => raw.replaceAll('GRIDEX2607E66001', `D${randomUUID().replaceAll('-', '').slice(0, 15)}`)
 
-// Real parser, canonical policy, preparation, service HTTP RPC, SQL, stored
-// contract validation and both sink adapters. Only final external writes are
-// observed, allowing the crash boundary between persistence and consumption.
+// Use real parsing, policy, preparation, RPC, SQL and both sink adapters. Observe final
+// writes to test crashes between persistence and consumption.
 const effects = vi.hoisted(() => ({ meter: vi.fn(), bill: vi.fn(), ack: vi.fn(), complete: vi.fn(), outbound: vi.fn(), status: vi.fn(), readRaw: null as string | null }))
 vi.mock('@/lib/metering/normalizeMeteringValues', () => ({ normalizeAndStoreMeteringValue: effects.meter }))
 vi.mock('@/lib/billing/meterValueBillingMatcher', () => ({ updateMeterValueBillingReadiness: vi.fn() }))
@@ -600,7 +599,6 @@ it.each(['E30', 'S07'])('native %s control keeps the actual prepared consumption
   }
 })
 it.each([{ resolution: '15:806', end: '202607010030', second: '202607010015', boundary: '2026-06-30T23:15:00.000Z' }, // U p36: E30 energy is quarter, month or year
-
   { resolution: '1:802', end: '202609010000', second: '202608010000', boundary: '2026-07-31T23:00:00.000Z' }])('native E30 $resolution creates two distinct stored intervals, or is held without approved structure', async fixture => {
   const f = await seed()
   const lines = f.original.raw_payload!.replace('BGM+E66', 'BGM+E30').replace('23-DDQ-E66-T', '23-MDR-E30-T').replace('15:806', fixture.resolution)
@@ -898,13 +896,10 @@ it('private storage and old unbound function are unavailable to service callers'
   }
 })
 
-// Run this only against the frozen, completely replayed native database. OID
-// dependencies and effective role ACLs are database observations; untracked
-// string-body/dynamic calls are a separate installed-source inventory below.
-// The SC046 forward changes only this wrapper's prosrc. Derive its installed
-// expectation from the exact committed predecessor and immutable forward; the
-// installed catalog itself must never supply the expected body.
-
+// Use a frozen, fully replayed database. Observe OID dependencies and role ACLs directly.
+// Inventory dynamic and string-body calls separately from the installed source.
+// Only the wrapper prosrc changes in SC046. Derive its expected body from the committed
+// predecessor and forward migration, never from the installed catalog.
 it('native catalog binds preserved UTILTS OIDs to the only actor-protected callable chain', () => {
   // Pure SOURCE controls also run in this existing native catalog case, with no new case identity.
   for (const [label, source, wanted] of scannerCases) {
