@@ -116,7 +116,7 @@ export async function activatedAdditionalSite(base: Ground, startDate: string, o
 /** The grid owner's Z04 (L) for the fixture's sent Z03, received through the mailbox and the product inbound chain, then activated. */
 async function activateSeededSupply(f: Ground, startDate: string): Promise<string> {
   const smtp = assertEdielSmtpReadiness()
-  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: buildCancellationProspectiveZ04(f), receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
+  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, reuseCompanyMailbox: true, environment: 'test', raw: buildCancellationProspectiveZ04(f), receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
   const ackRoute = randomUUID(), ackProfile = randomUUID()
   // One ACK route per company and grid owner (an additional site reuses it).
   if (!sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM public.communication_routes WHERE company_id=${literal(f.companyId)} AND grid_owner_id=${literal(f.gridId)} AND route_scope='ediel_ack'))`)) sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,is_active,target_email)
@@ -156,7 +156,7 @@ export async function endSupplyBySwitchZ05(f: Ground, endDate: string): Promise<
   const interchange = `I${randomUUID().replaceAll('-', '').slice(0, 12)}`
   const wire = guideOrderedFixtureRaw(own, 'Z05').replace('+S+R+', `+${f.receiver}:14+${f.sender}:14+`).replace("++23-DDQ-PRODAT'", "++23-DDQ-PRODAT++1++1'")
     .replace(/\+I(\+\+23-DDQ-PRODAT\+\+1\+\+1')([\s\S]*UNZ\+1\+)I'/, (_, unb: string, mid: string) => `+${interchange}${unb}${mid}${interchange}'`)
-  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw: wire, receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
+  const mail = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, reuseCompanyMailbox: true, environment: 'test', raw: wire, receivedAt: new Date().toISOString(), smtpFrom: smtp.from })
   const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: mail.environment, parsed: mail.parsed, inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId })
   const meteringPointMatch = await matchMeteringPointForInbound({ companyId: f.companyId, parsed: mail.parsed })
   const sourceId = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment: 'test', inboundEmailMessageId: mail.inboundEmailMessageId, parseResultId: mail.parseResultId, parsed: mail.parsed, outboundMatch, meteringPointMatch })
