@@ -36,3 +36,14 @@ it('PROV.A29 leaves calendar dates unchanged across local midnight and omits abs
     ['2027-06-30T22:00:00Z', '2027-07-01 00:00'], ['2027-06-30', '2027-06-30'],
   ])
 })
+
+it('R18 distinguishes a quarter spanning the repeated Stockholm hour and both occurrences of 02:00', () => {
+  const first = '2027-10-31T00:00:00Z'
+  const start = '2027-10-31T00:45:00Z'
+  const second = '2027-10-31T01:00:00Z'
+  expect(renderReading(first, start, second)).toEqual([
+    [first, '2027-10-31 02:00 UTC+02:00'],
+    [start, '2027-10-31 02:45 UTC+02:00'],
+    [second, '2027-10-31 02:00 UTC+01:00'],
+  ])
+})
