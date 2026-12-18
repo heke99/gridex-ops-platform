@@ -86,6 +86,34 @@ describe('D43 DGI component review', () => {
     expect(check('Z13S', { ...request, 321: end }, { fixedEnd: end }).status).toBe('continue_checks')
     expect(check('Z13S', { ...request, 302: '202703310000' }, { requested: '202703310000' })).toMatchObject({ reason: 'Sak.S07', deadline: null })
   })
+  it('R21 binds two fresh sharing requests to their own evidence across Stockholm midnight', () => {
+    const march = { ...scope, reference: 'march31' }
+    const april = { ...scope, reference: 'april1' }
+    const before = '2027-03-31T21:59:59Z'
+    const first: SharingTransaction = {
+      at: before, profile: 'Z13V', fields: { ...request, 223: 'S17', 226: march.reference },
+    }
+    const second: SharingTransaction = {
+      at, profile: 'Z13S', fields: { ...request, 223: 'S19', 226: april.reference },
+    }
+    const prior: SharingProof = {
+      ...proof, scope: march, source: 'march record', at: before, profile: 'Z13V', original: 'Z13V', edition: 'P26',
+    }
+    const current: SharingProof = { ...proof, scope: april, source: 'april record' }
+    const advisory = { canSend: false, grantAccess: false, monitorEnd: false, externalCode: null }
+    const accepted = { ...advisory, status: 'continue_checks', reason: 'D43.1' }
+    expect(reviewSharingProfile(march, first, prior)).toMatchObject(accepted)
+    expect(reviewSharingProfile(april, second, current)).toMatchObject(accepted)
+
+    const held = { ...advisory, status: 'investigate', reason: 'basis' }
+    expect(reviewSharingProfile(april, second, prior)).toMatchObject(held)
+    expect(reviewSharingProfile(april, second, { ...current, scope: march })).toMatchObject(held)
+    expect(reviewSharingProfile(april, second, { ...current, at: before })).toMatchObject(held)
+    expect(reviewSharingProfile(april, second, { ...current, scope: { ...april, principal: '33333' } })).toMatchObject(held)
+    expect(reviewSharingProfile(april, second, { ...current, partyAndMandateVerified: false })).toMatchObject(held)
+    expect(reviewSharingProfile(march, { ...first, at }, { ...prior, at, previousAllowed: true }))
+      .toMatchObject({ ...held, reason: 'edition' })
+  })
   it('D43.1 checks actor direction and measurement point type', () => {
     expect(check('Z13S', { ...request, ...incoming }).status).toBe('investigate')
     expect(check('Z13S', { ...request, 513: undefined }).status).toBe('investigate')
