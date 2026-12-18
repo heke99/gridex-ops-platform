@@ -68,7 +68,7 @@ import { createExternalContractIntake } from '@/lib/external-contracts/intake'
 const input = (overrides: Record<string, unknown> = {}) => ({
   companySlug: 'bolag-a', offerReference: 'OFFER-1', customerType: 'private' as const,
   firstName: 'Test', lastName: 'Person', companyName: null, email: 'annan@example.test', phone: '0700000000',
-  personalNumber: '19121212-1212', orgNumber: null, facilityId: '735999000000000001', meterPointId: null,
+  personalNumber: '19121212-1212', orgNumber: null, facilityId: '735999000000000006', meterPointId: null,
   street: 'Gata 1', postalCode: '11111', city: 'Stad', moveInDate: null, priceAreaCode: 'SE3', requestedStartDate: null,
   ...overrides,
 })
@@ -126,6 +126,12 @@ describe('public intake validates identity numbers', () => {
     expect(state.intakeInserts[0]?.issues).toContain('Organisationsnumret är inte giltigt.')
   })
 
+  it('a facility ID without a valid check digit is recorded as an issue', async () => {
+    await createExternalContractIntake(input({ facilityId: '735999000000000001' }))
+
+    expect(state.intakeInserts[0]?.issues).toContain('Anläggnings-ID ska vara 18 siffror som börjar med 735999 och har en giltig kontrollsiffra.')
+  })
+
   it('valid numbers give no identity issue', async () => {
     await createExternalContractIntake(input())
     await createExternalContractIntake(input({ customerType: 'business', companyName: 'AB', personalNumber: null, orgNumber: '556036-0793' }))
@@ -133,6 +139,7 @@ describe('public intake validates identity numbers', () => {
     for (const insert of state.intakeInserts) {
       expect(insert.issues).not.toContain('Personnumret är inte giltigt.')
       expect(insert.issues).not.toContain('Organisationsnumret är inte giltigt.')
+      expect(insert.issues).toEqual([])
     }
   })
 })

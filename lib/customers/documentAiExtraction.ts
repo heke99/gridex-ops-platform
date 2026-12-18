@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
-import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber } from '@/lib/validation/customerFields'
+import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber, isValidSwedishFacilityId } from '@/lib/identity/swedish'
 
 export type DocumentExtractionResult = {
   extractedFields: Record<string, unknown>
@@ -38,6 +38,7 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
   const identityValid = personalOrOrg
     ? Boolean(canonicalSwedishPersonalNumber(personalOrOrg) ?? canonicalSwedishOrganizationNumber(personalOrOrg))
     : true
+  const facilityValid = facilityId ? isValidSwedishFacilityId(facilityId) : true
 
   return {
     extractedFields: {
@@ -53,7 +54,7 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
       personalOrOrgNumber: confidence(personalOrOrg, identityValid ? 0.78 : 0.2),
       email: confidence(email, 0.9),
       phone: confidence(phone, 0.72),
-      facilityId: confidence(facilityId, 0.74),
+      facilityId: confidence(facilityId, facilityValid ? 0.74 : 0.2),
       meteringPointId: confidence(meteringPointId, 0.82),
       invoiceAddress: confidence(invoiceAddress, 0.6),
     },
@@ -61,9 +62,10 @@ export function extractContractOrAuthorizationFields(rawText: string): DocumentE
     detectedAuthorizations: authorizationDetected ? [{ type: 'authorization_text_marker', confidence: 0.68 }] : [],
     detectedSites: facilityId || meteringPointId ? [{ facilityId, meteringPointId, confidence: 0.7 }] : [],
     detectedInvoiceAddress: invoiceAddress ? { raw: invoiceAddress, confidence: 0.6 } : {},
-    parserWarnings: identityValid
-      ? []
-      : [{ field: 'personalOrOrgNumber', code: 'identity_check_digit_invalid', message: 'Person- eller organisationsnumret har ingen giltig kontrollsiffra och är troligen feltolkat.' }],
+    parserWarnings: [
+      ...(identityValid ? [] : [{ field: 'personalOrOrgNumber', code: 'identity_check_digit_invalid', message: 'Person- eller organisationsnumret har ingen giltig kontrollsiffra och är troligen feltolkat.' }]),
+      ...(facilityValid ? [] : [{ field: 'facilityId', code: 'facility_id_invalid', message: 'Anläggnings-ID:t är inte ett giltigt svenskt GSRN (18 siffror, 735999, kontrollsiffra) och är troligen feltolkat.' }]),
+    ],
   }
 }
 

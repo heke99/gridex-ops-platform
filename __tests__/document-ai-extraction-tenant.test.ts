@@ -36,7 +36,7 @@ vi.mock('@/lib/supabase/service', () => ({
 
 import { createDocumentAiExtraction, extractContractOrAuthorizationFields } from '@/lib/customers/documentAiExtraction'
 
-const TEXT = 'Fullmakt. Namn: Test Person. Personnummer: 19121212-1212. Anläggnings-ID: 735999000000000001. Signerad med BankID.'
+const TEXT = 'Fullmakt. Namn: Test Person. Personnummer: 19121212-1212. Anläggnings-ID: 735999000000000006. Signerad med BankID.'
 
 beforeEach(() => {
   state.customers = [{ id: 'customer-a', company_id: 'company-a' }, { id: 'customer-b', company_id: 'company-b' }]

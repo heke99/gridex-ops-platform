@@ -26,7 +26,8 @@ import {
 import {
   canonicalSwedishOrganizationNumber,
   canonicalSwedishPersonalNumber,
-} from "@/lib/validation/customerFields";
+  isValidSwedishFacilityId,
+} from "@/lib/identity/swedish";
 
 type ExternalContractInput = {
   companySlug: string;
@@ -90,6 +91,9 @@ function validate(input: ExternalContractInput): string[] {
   }
   if (input.orgNumber && !canonicalSwedishOrganizationNumber(input.orgNumber)) {
     issues.push("Organisationsnumret är inte giltigt.");
+  }
+  if (input.facilityId && !isValidSwedishFacilityId(input.facilityId)) {
+    issues.push("Anläggnings-ID ska vara 18 siffror som börjar med 735999 och har en giltig kontrollsiffra.");
   }
   if (!input.facilityId && !input.meterPointId) {
     issues.push("Anläggnings-ID eller mätpunkts-ID krävs för att starta flödet säkert.");
