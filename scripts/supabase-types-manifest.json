@@ -1,10 +1,10 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-18T17:50:04.380494+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50351042528",
+  "generated_at": "2026-12-18T21:11:41.426089+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 50384457635",
   "sha256": "b178d98a75052aad9c7724744223ac124aa5f145ece19c0f0c9f3e791552ee67",
-  "latest_migration": "20261218000300_metering_direction_coverage.sql",
-  "latest_migration_schema_effect": "Ediel R44.3 M01 M02 distinct metering direction coverage for new and open daily watches.",
+  "latest_migration": "20261218000400_metering_watch_supply_recheck.sql",
+  "latest_migration_schema_effect": "Ediel R44.3 M01 M02 recheck original full-day supply on open watches and hold partial overlaps.",
   "composition_capture_pending": false,
   "capture": {
     "purpose": "capture_only",
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "d8982d645d7f9fdc44eff0b512f10b8ba2731220",
-    "source_tree": "03c41cbf9328233ae5a08aad3b8efde2ae0ed677",
+    "source_head": "e2595f39505eae1a6109260a50e1cf3076e4ee94",
+    "source_tree": "233fc67d1792d409a6c877447a15366ab49be369",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 50351042528,
-    "workflow_job_id": 155328068601,
+    "workflow_run_id": 50384457635,
+    "workflow_job_id": 155445696301,
     "attempt": 1,
-    "artifact_id": 17252243299,
-    "artifact_name": "staff-schema-capture-d8982d645d7f9fdc44eff0b512f10b8ba2731220",
-    "artifact_archive_sha256": "6a3ee719a632ebe1528cdb8fe171c4c2d99ab0ada0412f1317d55db8c5d3a3c5",
-    "artifact_archive_bytes": 2441490,
-    "capture_receipt_sha256": "101c130c143e16ae3c0044e03f610c165b8fe13968c6d44285d599ca54361d06",
+    "artifact_id": 17266853458,
+    "artifact_name": "staff-schema-capture-e2595f39505eae1a6109260a50e1cf3076e4ee94",
+    "artifact_archive_sha256": "0f632f4cc1bc20e7a828face480934fade1e9197f09bd0249bc4bc9947bccf92",
+    "artifact_archive_bytes": 2441933,
+    "capture_receipt_sha256": "65a5d889e7a4dc748e2661385a9848567868d66fe9e1bc3b32850521356cf503",
     "raw_output_sha256": {
       "database.types.ts": "b178d98a75052aad9c7724744223ac124aa5f145ece19c0f0c9f3e791552ee67",
-      "schema.sql": "df15c43210d1b8a1ff195fa95a4e59e2823286723836accbb9460d7398369c3b",
-      "schema.fingerprint.json": "1c5c6f9f691ec47ad5043dd38928f1106a0d62289008161927f52ceb3f8fa991"
+      "schema.sql": "65c6e895b21c98225712936951e642fc374198e8044decad3db8475bf3cbf177",
+      "schema.fingerprint.json": "bb32b2f079647407beee4264238c9bbcb5fda7aafac13222d6063bc52c255460"
     },
-    "schema_fingerprint": "3c59085e585faf0bfd3caac5ff880862d7f4f0cef2bd6f97aa40571718149cdb",
-    "actual_capture_completed_at": "2026-12-18T17:50:04.380494+00:00",
+    "schema_fingerprint": "6a01947b86ec7eef779a8a2fd5b4b7d0cbb248561919d6c6fa68c8d701dbc711",
+    "actual_capture_completed_at": "2026-12-18T21:11:41.426089+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 1920,
-      "sha256": "982d4953fc49de54192c3c82cb16fb66bd2c1700680c72e3cc19a9b63170f9b9"
+      "count": 1921,
+      "sha256": "1c5c8ec51fbea7684a69d8c44e9099b81b4d6bd1391d2baffac771865f58cecc"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {

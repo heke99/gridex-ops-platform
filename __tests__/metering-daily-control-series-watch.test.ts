@@ -270,6 +270,27 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     }
   })
 
+  it('behåller en efterlyst rad oförändrad om leveransen förkortas innan värdena behandlas', async () => {
+    await db.exec('BEGIN')
+    try {
+      const day = '2027-02-19'
+      const watch = async () => (await db.query(
+        `SELECT supply_period_id, status, received_at, last_checked_at, request_due_since
+         FROM public.metering_series_watch WHERE company_id=$1 AND metering_point_id=$2 AND measurement_day=$3`,
+        [A, POINT_A, day])).rows
+      await control(A, day, '2027-02-20T12:00:00Z')
+      const before = await watch()
+      expect(before).toMatchObject([{ status: 'efterlys', received_at: null, request_due_since: expect.any(Date) }])
+      await storeDay(A, POINT_A, CUSTOMER_A, day)
+      await db.query(`UPDATE public.customer_supply_periods SET actual_end_date='2027-02-17', status='ended'
+        WHERE company_id=$1 AND metering_point_id=$2`, [A, POINT_A])
+      await control(A, day, '2027-02-20T13:00:00Z')
+      expect(await watch()).toEqual(before)
+    } finally {
+      await db.exec('ROLLBACK')
+    }
+  })
+
   it.each(['förkortad', 'överlapp', 'ersatt', 'borttagen'])(
     'låter en öppen bevakning vila när ursprunglig leverans är %s', async change => {
       await db.exec('BEGIN')

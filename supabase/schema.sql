@@ -111626,36 +111626,79 @@ BEGIN
    WHERE sp.company_id = p_company_id
      AND sp.status IN ('active', 'confirmed_by_grid_owner', 'ending', 'ended')
      AND public.gridex_metering_supply_period_match_v1(sp.company_id, sp.metering_point_id, v_from, v_to) ->> 'supplyPeriodId' = sp.id::text
+     AND NOT EXISTS (
+       SELECT 1 FROM public.customer_supply_periods other
+        WHERE other.company_id = sp.company_id AND other.metering_point_id = sp.metering_point_id
+          AND other.id <> sp.id AND other.status IN ('active', 'confirmed_by_grid_owner', 'ending', 'ended')
+          AND coalesce(other.market_start_at,
+                coalesce(other.actual_start_date, other.start_date)::timestamp AT TIME ZONE 'Europe/Stockholm') < v_to
+          AND coalesce(other.market_end_at,
+                (coalesce(other.actual_end_date, other.end_date) + 1)::timestamp AT TIME ZONE 'Europe/Stockholm',
+                'infinity'::timestamptz) > v_from
+     )
      AND public.gridex_metering_day_coverage_seconds_v1(sp.company_id, sp.metering_point_id, sp.customer_id, v_from, v_to)
          < extract(epoch FROM v_to - v_from)
   ON CONFLICT (company_id, metering_point_id, measurement_day) DO NOTHING;
   GET DIAGNOSTICS v_created = ROW_COUNT;
 
-  -- 2. Öppna dygn: mottagna, efterlysta eller försenade.
-  UPDATE public.metering_series_watch w
-     SET status = 'mottagen', received_at = p_now, last_checked_at = p_now
-    FROM public.customer_supply_periods sp
-   WHERE w.company_id = p_company_id AND w.status <> 'mottagen'
-     AND sp.id = w.supply_period_id AND sp.company_id = w.company_id
-     AND public.gridex_metering_day_coverage_seconds_v1(w.company_id, w.metering_point_id, sp.customer_id,
-           w.measurement_day::timestamp AT TIME ZONE INTERVAL '+01:00',
-           (w.measurement_day + 1)::timestamp AT TIME ZONE INTERVAL '+01:00')
-         >= extract(epoch FROM ((w.measurement_day + 1)::timestamp AT TIME ZONE INTERVAL '+01:00')
-                              - (w.measurement_day::timestamp AT TIME ZONE INTERVAL '+01:00'));
-  GET DIAGNOSTICS v_received = ROW_COUNT;
-
-  UPDATE public.metering_series_watch w
-     SET status = 'forsenad', last_checked_at = p_now, request_due_since = coalesce(w.request_due_since, w.preliminary_due_at)
-   WHERE w.company_id = p_company_id AND w.status IN ('saknas', 'efterlys') AND v_today > w.final_due_date;
-  GET DIAGNOSTICS v_overdue = ROW_COUNT;
-
-  UPDATE public.metering_series_watch w
-     SET status = 'efterlys', last_checked_at = p_now, request_due_since = w.preliminary_due_at
-   WHERE w.company_id = p_company_id AND w.status = 'saknas' AND p_now >= w.preliminary_due_at;
-  GET DIAGNOSTICS v_requested = ROW_COUNT;
-
-  UPDATE public.metering_series_watch w SET last_checked_at = p_now
-   WHERE w.company_id = p_company_id AND w.status <> 'mottagen' AND w.last_checked_at < p_now;
+  -- Bind alla övergångar till den ursprungliga leveransen för bevakningens
+  -- eget mätdygn. Vid rättelse, överlapp eller bortfall lämnas raden orörd.
+  WITH eligible AS MATERIALIZED (
+    SELECT w.id, w.status AS prior_status, w.preliminary_due_at, w.final_due_date,
+           w.company_id, w.metering_point_id, sp.customer_id, bounds.day_start, bounds.day_end
+      FROM public.metering_series_watch w
+      JOIN public.customer_supply_periods sp
+        ON sp.id = w.supply_period_id AND sp.company_id = w.company_id
+       AND sp.metering_point_id = w.metering_point_id
+      CROSS JOIN LATERAL (
+        SELECT w.measurement_day::timestamp AT TIME ZONE INTERVAL '+01:00' AS day_start,
+               (w.measurement_day + 1)::timestamp AT TIME ZONE INTERVAL '+01:00' AS day_end
+      ) bounds
+     WHERE w.company_id = p_company_id AND w.status <> 'mottagen'
+       AND public.gridex_metering_supply_period_match_v1(
+             w.company_id, w.metering_point_id, bounds.day_start, bounds.day_end
+           ) ->> 'supplyPeriodId' = w.supply_period_id::text
+       AND NOT EXISTS (
+         SELECT 1 FROM public.customer_supply_periods other
+          WHERE other.company_id = sp.company_id AND other.metering_point_id = sp.metering_point_id
+            AND other.id <> sp.id AND other.status IN ('active', 'confirmed_by_grid_owner', 'ending', 'ended')
+            AND coalesce(other.market_start_at,
+                  coalesce(other.actual_start_date, other.start_date)::timestamp AT TIME ZONE 'Europe/Stockholm') < bounds.day_end
+            AND coalesce(other.market_end_at,
+                  (coalesce(other.actual_end_date, other.end_date) + 1)::timestamp AT TIME ZONE 'Europe/Stockholm',
+                  'infinity'::timestamptz) > bounds.day_start
+       )
+     ORDER BY w.id
+     FOR UPDATE OF w
+  ), decisions AS MATERIALIZED (
+    SELECT e.id, e.prior_status,
+           CASE
+             WHEN public.gridex_metering_day_coverage_seconds_v1(
+                    e.company_id, e.metering_point_id, e.customer_id, e.day_start, e.day_end
+                  ) >= extract(epoch FROM e.day_end - e.day_start) THEN 'mottagen'
+             WHEN e.prior_status IN ('saknas', 'efterlys') AND v_today > e.final_due_date THEN 'forsenad'
+             WHEN e.prior_status = 'saknas' AND p_now >= e.preliminary_due_at THEN 'efterlys'
+             ELSE e.prior_status
+           END AS next_status
+      FROM eligible e
+  ), changed AS (
+    UPDATE public.metering_series_watch w
+       SET status = d.next_status,
+           last_checked_at = greatest(w.last_checked_at, p_now),
+           received_at = CASE WHEN d.next_status = 'mottagen' THEN p_now ELSE w.received_at END,
+           request_due_since = CASE WHEN d.next_status IN ('efterlys', 'forsenad')
+                                     THEN coalesce(w.request_due_since, w.preliminary_due_at)
+                                     ELSE w.request_due_since END
+      FROM decisions d
+     WHERE w.company_id = p_company_id AND w.id = d.id AND w.status = d.prior_status
+       AND (w.status <> d.next_status OR w.last_checked_at < p_now)
+    RETURNING d.prior_status, w.status
+  )
+  SELECT count(*) FILTER (WHERE status = 'mottagen'),
+         count(*) FILTER (WHERE status = 'forsenad'),
+         count(*) FILTER (WHERE status = 'efterlys')
+    INTO v_received, v_overdue, v_requested
+    FROM changed WHERE prior_status <> status;
 
   RETURN jsonb_build_object(
     'companyId', p_company_id, 'measurementDay', p_measurement_day,
