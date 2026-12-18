@@ -530,7 +530,12 @@ export async function resolveInboundTenantFromIdentifiers(input: ResolveInboundT
         legalEdielId: identity.legalEdielId, transportActorId: identity.transportActorId, transportEdielId: identity.transportEdielId,
         representedByTransportAgent: identity.representedByTransportAgent, transportRelationId: identity.transportRelationId,
         roleCodes: identity.roleCodes, identityEvidence: evidence } })
-    } catch { /* Missing/ambiguous local identity is held, never a sender error. */ }
+    } catch {
+      // A failed lookup cannot rule out a second eligible receiver. Neither a
+      // mailbox hint nor the order of the candidates can establish uniqueness.
+      return { ...held, candidateCompanyIds: candidates,
+        reasons: ['Alla möjliga mottagares identiteter kunde inte verifieras. Meddelandet hålls utan bolagstilldelning.'] }
+    }
   }
   const companies = unique(verified.map(row => row.companyId))
   const conflictingHint = [normalized.existingCompanyId, normalized.mailboxCompanyId].some(id => id && !companies.includes(id))
