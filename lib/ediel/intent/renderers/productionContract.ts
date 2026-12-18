@@ -1,3 +1,4 @@
+import { assertZ09Object } from '@/lib/ediel/prodat/z09Object'
 import { renderProdat } from '@/lib/ediel/prodat/engine'
 import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
 import { resolveCanonicalOutboundVersion } from '@/lib/ediel/core/versionRegistry'
@@ -13,6 +14,7 @@ export async function buildProductionContractDraft(input: { actorUserId: string;
   routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>; outboundRequestId: string }) {
   const { basis: b, intent: i, routeContext: route } = input
   const context = productionContractDateContext(b, route)
+  assertZ09Object(b)
   const version = await resolveCanonicalOutboundVersion({ family: 'PRODAT', code: 'Z09', standard: 'edifact', environment: b.environment, routeDefaultMessageVersion: route.defaultMessageVersion })
   if (!version || !i.transactionReference) throw new Error('production_contract_canonical_version_reference_required')
   const facts = { market: 'electricity' as const, dateEventSource: context.source, dateEventObjects: context.objects }
