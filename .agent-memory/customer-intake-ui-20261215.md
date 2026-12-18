@@ -236,3 +236,9 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - 2026-12-18 (forts.): #1551 granskat i tre rundor. Rättat: 2 tester med gammal omdirigering, inlåsning för personal med flera bolag, integrationskonto med flera medlemskap kom in, bolagsbyte saknades på /no-access. Huvud nu c571708d3. Båda granskarna GODKÄND (kvitto issuecomment-7844589733). Inaktuella CI-körningar på 4e4ebdac7, f844c5e4f och d78438706 avbröts (egna). CI på c571708d3 köad.
   Nästa: när alla kontroller är gröna och clean → merge fäst vid c571708d3 (merge_method=merge). Uppföljning (ej nu): B10 i apiGuards.ts (öppna PR), test för hela bolagsbytet.
 - 2026-12-18 16:35Z: #1551 c571708d3: clean-migration-replay FAIL efter 10 s i replay-steget (main 44702388c: samma steg 70 min, exit=0). PR rör inga migrationer → tydlig infraorsak (stacken startade aldrig). Planerat: EN omkörning av felade jobb i run 50323740585 (OPS hardening) när körningen är klar (quality-release-gates och upgrade-migration-replay pågår). Övrigt köat/grönt.
+
+## 2026-12-18 17:10Z – #1551 utökad i samma gren
+- Nya commits på `claude/happy-albattani-uq13mu-h26-h30`: a040f4ee2 (H61 sidrubriker), f204a5fc7 (granskningsuppföljning, "(valt nu)"), b0f4a2e1c (H68 portaltexter + test/e2e-resor).
+- Lokalt: portal 96 filer/867 test, etikettläsare 48/428, tsc 0, eslint 0 fel. Ingen fil i andra öppna PR (lista uppdaterad).
+- Pushat en gång (head b0f4a2e1c); PR-texten uppdaterad. Två granskare (add42e8, ae9a737) granskar c571708d3..b0f4a2e1c.
+- Nästa: vänta på båda GODKÄND + grön CI → kvitto på #1551 → merge pinnad på head (merge). Replay: max en omkörning bara vid snabbt infrafel.
