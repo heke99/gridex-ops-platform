@@ -44,7 +44,7 @@ vi.mock('@/lib/inbound-mail/manualInboundCorrelation', async (original) => ({
 } }))
 
 import { ingestManualInboundEmail, type ManualInboundEmail } from '@/lib/inbound-mail/manualInboundIngestion'
-import { assessManualReply } from '@/lib/inbound-mail/manualReplyAssessment'
+import { assessManualReply, authoredManualReply, stripQuotedManualReplyHtml } from '@/lib/inbound-mail/manualReplyAssessment'
 const request = { id: 'request-a', company_id: 'tenant-a', customer_id: 'customer-a', customer_site_id: 'site-a', created_by: 'actor-a',
   request_type: 'current_supplier_contract_information_request', status: 'waiting_manual_response', metadata: {}, case_reference: 'GX-FIR-ABCDEF12' }
 const email = (bodyText: string, patch: Partial<ManualInboundEmail> = {}): ManualInboundEmail => ({
@@ -744,4 +744,31 @@ it('IN.05 keeps negations, quoted reports, questions and old subjects out of the
     'Om fullmakten är återkallad.', 'Fullmakten är godkänd.']) {
     expect(assessManualReply(body, 'Fullmakten är återkallad.')).toBeNull()
   }
+})
+
+it('stops at a Swedish reply header with a clock but retains an ordinary dated sentence', () => {
+  const opening = 'Den 2 maj skrev vi ett nytt avtal.'
+  expect(authoredManualReply(opening + '\nDen 2 maj 12:05 skrev Eva:\nÄldre text')).toBe(opening)
+  expect(authoredManualReply('Den 2 maj 12:05 skrev vi ett nytt avtal.')).toBe('Den 2 maj 12:05 skrev vi ett nytt avtal.')
+})
+
+it('preserves the authored response after a spaced closing quote tag', () => {
+  expect(stripQuotedManualReplyHtml('< blockquote>Äldre svar< / blockquote>Ny text')).toEqual({ html: '\nNy text', requiresReview: true })
+})
+
+it('keeps acceptance, negation, and missing facts within their original statements', () => {
+  expect(assessManualReply('Fullmakten är godkänd.', 'Fullmakten är nekad')).toBeNull()
+  expect(assessManualReply('Fullmakten finns. Inkom i går. Ny adress.')).toBeNull()
+  expect(assessManualReply('Fullmakt. BankID krävs inte. Organisationsnummer saknas.')).toMatchObject({
+    evidence: [{ code: 'tenant_organization_number_missing', excerpt: 'Organisationsnummer saknas' }],
+  })
+  expect(assessManualReply('Fullmakt. Bank\nID krävs.')).toMatchObject({
+    evidence: [{ code: 'poa_bankid_signature_missing', excerpt: 'Bank\nID krävs' }],
+  })
+})
+
+it('keeps the first ten distinct recipient suggestions in order without changing their local parts', () => {
+  const addresses = Array.from({ length: 11 }, (_, i) => 'svar+' + i + '@exempel.invalid')
+  expect(assessManualReply('Fullmakt. Fel adress. <SVAR+0@EXEMPEL.INVALID> ' + addresses.join(', '))?.suggested_recipients)
+    .toEqual(addresses.slice(0, 10))
 })
