@@ -1,5 +1,6 @@
 // Extracted from edielMailboxPoller.ts; keep public imports on the facade module.
 
+import { z } from "zod"
 import { createHash, randomUUID } from "crypto"
 import { inspectMimeStructure, isEncryptedMimePart } from './mimeStructure'
 import { parseUna, stripUna } from '@/lib/ediel/core/una'
@@ -13,6 +14,7 @@ import { supabaseService } from "@/lib/supabase/service"
 export type EdielMailboxRow = {
   id: string;
   company_id: string | null;
+  is_shared_platform_mailbox?: boolean | null;
   mailbox_name: string;
   email_address: string | null;
   imap_host: string | null;
@@ -226,8 +228,10 @@ export function stringOrNull(value: unknown): string | null {
 }
 
 export function isPlatformSharedMailbox(
-  mailbox: Pick<EdielMailboxRow, "company_id" | "environment" | "metadata">,
+  mailbox: Pick<EdielMailboxRow, "company_id" | "environment" | "metadata" | "is_shared_platform_mailbox">,
 ): boolean {
+  if (mailbox.is_shared_platform_mailbox === true) return mailbox.company_id === null;
+  // Preserve inbound compatibility without granting legacy rows outbound authority.
   const scope =
     typeof mailbox.metadata?.scope === "string" ? mailbox.metadata.scope : null;
   if (scope === "platform_shared") return mailbox.company_id === null;
@@ -239,201 +243,6 @@ export function normalizeEnvironment(
 ): "test" | "production" | null {
   if (value === "test" || value === "production") return value;
   return null;
-}
-
-export function envValue(...names: string[]): string | null {
-  for (const name of names) {
-    const value = stringOrNull(process.env[name]);
-    if (value) return value;
-  }
-  return null;
-}
-
-export function envIntValue(fallback: number, ...names: string[]): number {
-  for (const name of names) {
-    const value = Number.parseInt(process.env[name] ?? "", 10);
-    if (Number.isFinite(value) && value > 0) return value;
-  }
-  return fallback;
-}
-
-export function envSecretReference(environment: "test" | "production"): string | null {
-  const envKey = environment.toUpperCase();
-  const explicit = envValue(
-    `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_SECRET_REFERENCE`,
-    "GRIDEX_SHARED_EDIEL_IMAP_SECRET_REFERENCE",
-  );
-  if (explicit) return explicit;
-
-  const passwordEnvName = [
-    `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_PASS`,
-    `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_PASSWORD`,
-    "GRIDEX_SHARED_EDIEL_IMAP_PASS",
-    "GRIDEX_SHARED_EDIEL_IMAP_PASSWORD",
-    `EDIEL_${envKey}_IMAP_PASS`,
-    `EDIEL_${envKey}_IMAP_PASSWORD`,
-    "EDIEL_IMAP_PASS",
-    "EDIEL_IMAP_PASSWORD",
-  ].find((name) => stringOrNull(process.env[name]));
-
-  return passwordEnvName ? `env:${passwordEnvName}` : null;
-}
-
-export async function bootstrapSharedMailboxFromEnv(
-  environmentInput: string | null | undefined,
-): Promise<EdielMailboxRow | null> {
-  const environment = normalizeEnvironment(environmentInput) ?? "test";
-  const envKey = environment.toUpperCase();
-  const emailAddress = envValue(
-    `GRIDEX_SHARED_EDIEL_${envKey}_EMAIL`,
-    `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_EMAIL`,
-    "GRIDEX_SHARED_EDIEL_EMAIL",
-    "GRIDEX_SHARED_EDIEL_IMAP_EMAIL",
-    "EDIEL_INBOUND_EMAIL",
-    `EDIEL_${envKey}_IMAP_EMAIL`,
-    "EDIEL_IMAP_EMAIL",
-    `EDIEL_${envKey}_IMAP_USER`,
-    "EDIEL_IMAP_USER",
-  );
-  const imapHost =
-    envValue(
-      `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_HOST`,
-      `GRIDEX_SHARED_${envKey}_EDIEL_IMAP_HOST`,
-      "GRIDEX_SHARED_EDIEL_IMAP_HOST",
-      "EDIEL_INBOUND_IMAP_HOST",
-      `EDIEL_${envKey}_IMAP_HOST`,
-      "EDIEL_IMAP_HOST",
-    ) ?? (emailAddress ? "imap.strato.de" : null);
-  const username =
-    envValue(
-      `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_USERNAME`,
-      `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_USER`,
-      "GRIDEX_SHARED_EDIEL_IMAP_USERNAME",
-      "GRIDEX_SHARED_EDIEL_IMAP_USER",
-      "EDIEL_INBOUND_IMAP_USERNAME",
-      "EDIEL_INBOUND_IMAP_USER",
-      `EDIEL_${envKey}_IMAP_USERNAME`,
-      `EDIEL_${envKey}_IMAP_USER`,
-      "EDIEL_IMAP_USERNAME",
-      "EDIEL_IMAP_USER",
-    ) ?? emailAddress;
-  const secretReference = envSecretReference(environment);
-
-  if (!emailAddress || !imapHost || !username || !secretReference) return null;
-
-  const payload = {
-    company_id: null,
-    environment,
-    mailbox_name: `Gridex shared ${environment} Ediel`,
-    email_address: emailAddress,
-    imap_host: imapHost,
-    imap_port: envIntValue(
-      993,
-      `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_PORT`,
-      "GRIDEX_SHARED_EDIEL_IMAP_PORT",
-      "EDIEL_INBOUND_IMAP_PORT",
-      `EDIEL_${envKey}_IMAP_PORT`,
-      "EDIEL_IMAP_PORT",
-    ),
-    smtp_host:
-      envValue(
-        `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_HOST`,
-        "GRIDEX_SHARED_EDIEL_SMTP_HOST",
-        `EDIEL_${envKey}_SMTP_HOST`,
-        "EDIEL_SMTP_HOST",
-      ) ?? "smtp.strato.de",
-    smtp_port: envIntValue(
-      465,
-      `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_PORT`,
-      "GRIDEX_SHARED_EDIEL_SMTP_PORT",
-      `EDIEL_${envKey}_SMTP_PORT`,
-      "EDIEL_SMTP_PORT",
-    ),
-    smtp_from:
-      envValue(
-        `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_FROM`,
-        "GRIDEX_SHARED_EDIEL_SMTP_FROM",
-        `EDIEL_${envKey}_SMTP_FROM`,
-        "EDIEL_SMTP_FROM",
-      ) ?? emailAddress,
-    username,
-    secret_reference: secretReference,
-    is_active: true,
-    poll_interval_minutes: 5,
-    metadata: {
-      scope: "platform_shared",
-      imap_folder:
-        envValue(
-          `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_FOLDER`,
-          "GRIDEX_SHARED_EDIEL_IMAP_FOLDER",
-          "EDIEL_INBOUND_IMAP_FOLDER",
-          `EDIEL_${envKey}_IMAP_FOLDER`,
-          "EDIEL_IMAP_FOLDER",
-        ) ?? "INBOX",
-      imap_secure:
-        (envValue(
-          `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_SECURE`,
-          "GRIDEX_SHARED_EDIEL_IMAP_SECURE",
-          `EDIEL_${envKey}_IMAP_SECURE`,
-          "EDIEL_IMAP_SECURE",
-        ) ?? "true") !== "false",
-      smtp_username:
-        envValue(
-          `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_USERNAME`,
-          `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_USER`,
-          "GRIDEX_SHARED_EDIEL_SMTP_USERNAME",
-          "GRIDEX_SHARED_EDIEL_SMTP_USER",
-          `EDIEL_${envKey}_SMTP_USERNAME`,
-          `EDIEL_${envKey}_SMTP_USER`,
-          "EDIEL_SMTP_USERNAME",
-          "EDIEL_SMTP_USER",
-        ) ?? emailAddress,
-      smtp_secret_reference:
-        envValue(
-          `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_SECRET_REFERENCE`,
-          "GRIDEX_SHARED_EDIEL_SMTP_SECRET_REFERENCE",
-        ) ??
-        (envValue(
-          `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_PASS`,
-          `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_PASSWORD`,
-          "GRIDEX_SHARED_EDIEL_SMTP_PASS",
-          "GRIDEX_SHARED_EDIEL_SMTP_PASSWORD",
-          `EDIEL_${envKey}_SMTP_PASS`,
-          `EDIEL_${envKey}_SMTP_PASSWORD`,
-          "EDIEL_SMTP_PASS",
-          "EDIEL_SMTP_PASSWORD",
-        )
-          ? `env:${[
-              `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_PASS`,
-              `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_PASSWORD`,
-              "GRIDEX_SHARED_EDIEL_SMTP_PASS",
-              "GRIDEX_SHARED_EDIEL_SMTP_PASSWORD",
-              `EDIEL_${envKey}_SMTP_PASS`,
-              `EDIEL_${envKey}_SMTP_PASSWORD`,
-              "EDIEL_SMTP_PASS",
-              "EDIEL_SMTP_PASSWORD",
-            ].find((name) => stringOrNull(process.env[name]))}`
-          : null),
-      smtp_secure:
-        (envValue(
-          `GRIDEX_SHARED_EDIEL_${envKey}_SMTP_SECURE`,
-          "GRIDEX_SHARED_EDIEL_SMTP_SECURE",
-          `EDIEL_${envKey}_SMTP_SECURE`,
-          "EDIEL_SMTP_SECURE",
-        ) ?? "true") !== "false",
-      bootstrappedFromEnv: true,
-    },
-    updated_at: nowIso(),
-  };
-
-  const { data, error } = await supabaseService
-    .from("ediel_mailboxes")
-    .insert(payload)
-    .select("*")
-    .single();
-
-  if (error) throw error;
-  return data as EdielMailboxRow;
 }
 
 export function parseInboundDedupeFacts(rawPayload: string | null | undefined): {
@@ -499,36 +308,17 @@ export function resolveMailboxPasswordFromSecretReference(
 ): string | null {
   const reference = stringOrNull(mailbox.secret_reference);
 
-  if (reference?.startsWith("env:")) {
-    const fromReference = process.env[reference.slice(4)] ?? null;
-    if (fromReference) return fromReference;
-  } else if (reference) {
-    const direct = process.env[reference];
-    if (direct) return direct;
+  if (reference) {
+    // An explicitly bound account must never borrow a different mailbox's fallback.
+    const key = reference.startsWith("env:") ? reference.slice(4) : reference;
+    return process.env[key] || null;
   }
 
   const mailboxSpecific =
     process.env[
       `EDIEL_MAILBOX_${mailbox.id.replace(/-/g, "_").toUpperCase()}_PASSWORD`
     ];
-  if (mailboxSpecific) return mailboxSpecific;
-
-  const fallbackReference = envSecretReference(
-    normalizeEnvironment(mailbox.environment) ?? "test",
-  );
-  if (fallbackReference?.startsWith("env:")) {
-    const fallback = process.env[fallbackReference.slice(4)] ?? null;
-    if (fallback) return fallback;
-  }
-
-  return (
-    envValue(
-      "EDIEL_IMAP_PASS",
-      "EDIEL_IMAP_PASSWORD",
-      "GRIDEX_SHARED_EDIEL_IMAP_PASS",
-      "GRIDEX_SHARED_EDIEL_IMAP_PASSWORD",
-    ) ?? null
-  );
+  return mailboxSpecific || null;
 }
 
 export function metadataText(
@@ -553,57 +343,19 @@ export function metadataBool(
 }
 
 export function resolveEffectiveMailboxForPolling(mailbox: EdielMailboxRow): EdielMailboxRow {
-  const environment = normalizeEnvironment(mailbox.environment) ?? "test";
-  const envKey = environment.toUpperCase();
-  const emailAddress =
-    stringOrNull(mailbox.email_address) ??
-    envValue(
-      `GRIDEX_SHARED_EDIEL_${envKey}_EMAIL`,
-      `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_EMAIL`,
-      "GRIDEX_SHARED_EDIEL_EMAIL",
-      "GRIDEX_SHARED_EDIEL_IMAP_EMAIL",
-      "EDIEL_INBOUND_EMAIL",
-      `EDIEL_${envKey}_IMAP_EMAIL`,
-      "EDIEL_IMAP_EMAIL",
-      `EDIEL_${envKey}_IMAP_USER`,
-      "EDIEL_IMAP_USER",
-    );
-  const imapHost =
-    stringOrNull(mailbox.imap_host) ??
-    envValue(
-      `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_HOST`,
-      `GRIDEX_SHARED_${envKey}_EDIEL_IMAP_HOST`,
-      "GRIDEX_SHARED_EDIEL_IMAP_HOST",
-      "EDIEL_INBOUND_IMAP_HOST",
-      `EDIEL_${envKey}_IMAP_HOST`,
-      "EDIEL_IMAP_HOST",
-    ) ??
-    (emailAddress ? "imap.strato.de" : null);
-  const username =
-    stringOrNull(mailbox.username) ??
-    envValue(
-      `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_USERNAME`,
-      `GRIDEX_SHARED_EDIEL_${envKey}_IMAP_USER`,
-      "GRIDEX_SHARED_EDIEL_IMAP_USERNAME",
-      "GRIDEX_SHARED_EDIEL_IMAP_USER",
-      "EDIEL_INBOUND_IMAP_USERNAME",
-      "EDIEL_INBOUND_IMAP_USER",
-      `EDIEL_${envKey}_IMAP_USERNAME`,
-      `EDIEL_${envKey}_IMAP_USER`,
-      "EDIEL_IMAP_USERNAME",
-      "EDIEL_IMAP_USER",
-    ) ??
-    emailAddress;
-  const secretReference =
-    stringOrNull(mailbox.secret_reference) ?? envSecretReference(environment);
+  // The account comes from this row, never another mailbox's environment defaults.
+  const emailAddress = stringOrNull(mailbox.email_address);
+  const username = stringOrNull(mailbox.username) ?? emailAddress;
+  const imapHost = stringOrNull(mailbox.imap_host);
+  const secretReference = stringOrNull(mailbox.secret_reference);
 
   return {
     ...mailbox,
     email_address: emailAddress ?? mailbox.email_address,
     imap_host: imapHost,
     imap_port: mailbox.imap_port ?? 993,
-    username: username ?? mailbox.username,
-    secret_reference: secretReference ?? mailbox.secret_reference,
+    username,
+    secret_reference: secretReference,
     metadata: {
       ...(mailbox.metadata ?? {}),
       imap_folder: metadataText(mailbox, "imap_folder") ?? "INBOX",
@@ -970,13 +722,17 @@ export async function listConfiguredEdielMailboxes(
     sharedOnly?: boolean;
   } = {},
 ): Promise<EdielMailboxRow[]> {
-  let query = supabaseService
-    .from("ediel_mailboxes")
-    .select("*")
-    .eq("is_active", true);
-
+  // service-role-undantag PLATFORM: scheduled polling spans companies. Only
+  // the ownership projection may include inactive rows or exceed the ID scope.
+  const projection = "id,environment,email_address,imap_host,imap_port,username";
+  const mailboxQuery = <T extends "*" | typeof projection>(fields: T) => {
+    const query = supabaseService.from("ediel_mailboxes")
+      .select(fields, fields === "*" ? {} : { count: "exact" });
+    return options.environment ? query.eq("environment", options.environment) : query;
+  };
+  let query = mailboxQuery("*").eq("is_active", true);
   if (options.companyId) query = query.eq("company_id", options.companyId);
-  if (options.environment) query = query.eq("environment", options.environment);
+
   if (options.mailboxId) query = query.eq("id", options.mailboxId);
 
   const { data, error } = await query.order("last_polled_at", {
@@ -986,17 +742,36 @@ export async function listConfiguredEdielMailboxes(
   if (error) throw error;
 
   const rows = (data ?? []) as EdielMailboxRow[];
-  if (!options.sharedOnly) return rows;
+  const candidates = options.sharedOnly ? rows.filter(isPlatformSharedMailbox) : rows;
+  if (!candidates.length) return [];
 
-  const shared = rows.filter(isPlatformSharedMailbox);
-  if (shared.length > 0) return shared;
+  // A scoped or manual replay must see conflicts with inactive owners too.
+  const owners = await mailboxQuery(projection);
+  if (owners.error) throw owners.error;
+  if (!owners.data || owners.count !== owners.data.length) return [];
 
-  const bootstrapped = await bootstrapSharedMailboxFromEnv(options.environment);
-  if (bootstrapped) return [bootstrapped];
-
-  return rows.filter(
-    (mailbox) => mailbox.company_id === null && mailbox.environment === "test",
-  );
+  const identities = new Map<string, string | null>();
+  const accounts = new Map<string, string | null>();
+  const accountKey = (row: typeof owners.data[number]) => {
+    const host = stringOrNull(row.imap_host)?.toLowerCase().replace(/\.$/, "");
+    const user = stringOrNull(row.username) ?? stringOrNull(row.email_address);
+    return host && user ? JSON.stringify([host, row.imap_port ?? 993, user.toLowerCase()]) : null;
+  };
+  for (const owner of owners.data) {
+    const account = accountKey(owner);
+    if (account) accounts.set(account, accounts.has(account) ? null : owner.id);
+    const address = stringOrNull(owner.email_address)?.toLowerCase();
+    if (!address) continue;
+    const key = owner.environment + ":" + address;
+    identities.set(key, identities.has(key) ? null : owner.id);
+  }
+  return candidates.filter(row => {
+    const address = stringOrNull(row.email_address)?.toLowerCase();
+    const account = accountKey(row);
+    return !!row.id && address && z.email().safeParse(address).success && normalizeEnvironment(row.environment)
+      && account && accounts.get(account) === row.id
+      && identities.get(row.environment + ":" + address) === row.id;
+  });
 }
 
 export async function listDueEdielMailboxes(

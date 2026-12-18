@@ -636,7 +636,7 @@ export async function processInboundEmailMessage(input: {
     const reviewReason = felMottagare?.status === 'held' && felMottagare.reason === 'prodat_recipient_code_review'
       ? 'B.Q22 – Eskalera kodval för negativ APERAK omedelbart till Edieljouren. Fel juridisk mottagare i PRODAT. Vidarebefordra inte. Pröva A26 §4.3 omedelbart för underrättelse och radering med loggundantag.'
       : null
-    await createUnresolvedInboundEdielMessage({
+    const technicalSource = await createUnresolvedInboundEdielMessage({
       companyId: tenant.companyId,
       actorUserId: input.actorUserId ?? null,
       inboundEmailMessageId: input.inboundEmailMessageId,
@@ -648,12 +648,15 @@ export async function processInboundEmailMessage(input: {
       environment,
       tenantResolution: tenant.shared,
     })
+    const reviewMessage = technicalSource === null && ['PRODAT', 'UTILTS'].includes(parsed.messageFamily)
+      ? [reviewReason, 'Teknisk incidentregistrering kunde inte bekräftas. Kontrollera original och händelselogg före omtag.'].filter(Boolean).join(' ')
+      : reviewReason
     await updateInboundEmailProcessingStatus({
       inboundEmailMessageId: input.inboundEmailMessageId,
       companyId: tenant.companyId,
       status: 'manual_review',
       matchStatus: tenant.status,
-      ...(reviewReason ? { errorMessage: reviewReason } : {}),
+      ...(reviewMessage ? { errorMessage: reviewMessage } : {}),
       matchPayload: { tenant, parsed },
     })
     await createInboundMailTask({

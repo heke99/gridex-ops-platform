@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { markMailboxPollStarted } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
+import { resolveEffectiveMailboxForPolling, type EdielMailboxRow, resolveMailboxPasswordFromSecretReference, listConfiguredEdielMailboxes, markMailboxPollStarted } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
 
 const { fetch } = vi.hoisted(() => ({ fetch: vi.fn<typeof globalThis.fetch>() }))
 
@@ -150,4 +150,130 @@ describe('conditional mailbox poll claim representation', () => {
     await expect(markMailboxPollStarted(mailboxId, 'scheduled')).rejects.toEqual(databaseError)
     expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(method === 'PATCH' ? ['PATCH'] : ['PATCH', 'GET'])
   })
+})
+
+describe('shared Ediel mailbox bootstrap', () => {
+  const email = 'shared@example.invalid'
+  const environment = 'production'
+  const options = { environment, sharedOnly: true }
+
+  beforeEach(() => {
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_EMAIL', undefined)
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_EMAIL', undefined)
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_SECRET_REFERENCE', 'env:FIXTURE')
+  })
+
+  it('keeps company accounts independent of shared environment credentials', () => {
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_USERNAME', 'other@example.invalid')
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_PASSWORD', 'unrelated-fixture')
+    vi.stubEnv('EDIEL_IMAP_PASS', 'unrelated-fixture')
+    vi.stubEnv('EDIEL_MAILBOX_A_PASSWORD', 'bound-fixture')
+    for (const id of ['a', 'b']) {
+      const row = resolveEffectiveMailboxForPolling({
+        id, company_id: id, environment, email_address: id + '@example.invalid',
+      } as EdielMailboxRow)
+      expect(row.username).toBe(id + '@example.invalid')
+      expect(resolveMailboxPasswordFromSecretReference(row)).toBe(id === 'a' ? 'bound-fixture' : null)
+    }
+  })
+
+  it('holds a mailbox when its explicit reference cannot be resolved', () => {
+    vi.stubEnv('MISSING_FIXTURE', undefined)
+    vi.stubEnv('EDIEL_IMAP_PASSWORD', 'unrelated-fixture')
+    expect(resolveMailboxPasswordFromSecretReference({
+      id: mailboxId, environment, secret_reference: 'env:MISSING_FIXTURE',
+    })).toBeNull()
+  })
+
+  it.each([{ rows: [] }, { rows: [{ company_id: 'a', environment, email_address: email }] }])(
+    'does not provision a shared address while polling %j', async ({ rows }) => {
+      vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_EMAIL', email)
+      fetch.mockImplementation(async () => Response.json(rows))
+      await expect(Promise.all([listConfiguredEdielMailboxes(options), listConfiguredEdielMailboxes(options)]))
+        .resolves.toEqual([[], []])
+      expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'GET'])
+    },
+  )
+
+  const shared = { imap_host: 'imap.example.invalid', username: 'shared', id: mailboxId, company_id: null, environment, email_address: email, is_shared_platform_mailbox: true }
+  it.each([[true,true], [true,false], [false,true], [false,false]])('holds conflicting address active=%s sharedOnly=%s', async (active, sharedOnly) => {
+    fetch.mockImplementationOnce(async () => Response.json([shared]))
+    fetch.mockImplementationOnce(async () => Response.json([shared, {
+      id: 'other', environment, company_id: 'a', email_address: ' SHARED@example.invalid ', is_active: active,
+    }], { headers: { 'Content-Range': '0-1/2' } }))
+    await expect(listConfiguredEdielMailboxes({ ...options, mailboxId, sharedOnly })).resolves.toEqual([])
+    const query = params(fetch.mock.calls[1][0])
+    expect(query.get('environment')).toBe('eq.production')
+    for (const key of ['company_id', 'id', 'is_active']) expect(query.has(key)).toBe(false)
+  })
+
+  it('holds two aliases of one physical account even with different company identifiers', async () => {
+    fetch.mockImplementationOnce(async () => Response.json([shared]))
+    fetch.mockImplementationOnce(async () => Response.json([shared, {
+      ...shared, id: 'other', company_id: 'a', email_address: 'alias@example.invalid', imap_port: 993,
+    }], { headers: { 'Content-Range': '0-1/2' } }))
+    await expect(listConfiguredEdielMailboxes(options)).resolves.toEqual([])
+  })
+
+  it('holds shared polling on incomplete ownership results', async () => {
+    fetch.mockImplementationOnce(async () => Response.json([shared]))
+    fetch.mockImplementationOnce(async () => Response.json([shared], { headers: { 'Content-Range': '0-0/2' } }))
+    await expect(listConfiguredEdielMailboxes(options)).resolves.toEqual([])
+  })
+
+  it.each([{ companyId: 'company-a' }, { mailboxId }])('never escapes a scoped query %o', async filter => {
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_EMAIL', email)
+    fetch.mockImplementation(async () => Response.json([]))
+    await expect(listConfiguredEdielMailboxes({ ...options, ...filter })).resolves.toEqual([])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch.mock.calls[0][1]?.method).toBe('GET')
+  })
+
+  it('leaves legacy rows unchanged and excludes company-owned mailboxes even if flagged', async () => {
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_EMAIL', email)
+    const legacy = { imap_host: 'imap.example.invalid', username: 'legacy', id: 'legacy', email_address: 'legacy@example.invalid', company_id: null, environment, metadata: { scope: 'platform_shared' }, is_shared_platform_mailbox: false }
+    const flagged = { ...shared, company_id: null, environment, metadata: {}, is_shared_platform_mailbox: true }
+    fetch.mockImplementationOnce(async () => Response.json([legacy, flagged, { ...flagged, company_id: 'company-a' }]))
+    fetch.mockImplementationOnce(async () => Response.json([legacy, flagged], { headers: { 'Content-Range': '0-1/2' } }))
+    await expect(listConfiguredEdielMailboxes(options)).resolves.toEqual([legacy, flagged])
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch.mock.calls[0][1]?.method).toBe('GET')
+  })
+})
+
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: 'admin' }) }))
+vi.mock('@/lib/inbound-mail/edielInboundProcessor', () => ({}))
+vi.mock('@/lib/inbound-mail/edielMailboxPoller', () => ({
+  listConfiguredEdielMailboxes: vi.fn(async () => []),
+  pollEdielMailbox: vi.fn(),
+}))
+
+describe('administrative mailbox boundaries', () => {
+  it('rechecks ownership before resuming a UID', async () => {
+    const { resumeEdielImapUidAction } = await import('@/app/admin/inbound-mail/actions')
+    const service = await import('@/lib/inbound-mail/edielMailboxPoller')
+    const form = new FormData()
+    form.set('mailbox_id', mailboxId)
+    form.set('scope', 'a'.repeat(64))
+    form.set('uid', '1')
+    await expect(resumeEdielImapUidAction(form)).rejects.toThrow('Den aktiva')
+    expect(service.listConfiguredEdielMailboxes).toHaveBeenCalledWith({ mailboxId })
+    expect(service.pollEdielMailbox).not.toHaveBeenCalled()
+  })
+
+  it.each(['deactivateSharedMailboxProfileAction', 'deleteSharedMailboxProfileAction'] as const)(
+    'limits %s to platform rows and requires confirmation before audit', async action => {
+      const actions = await import('@/app/admin/inbound-mail/actions')
+      const form = new FormData()
+      form.set('mailbox_id', mailboxId)
+      form.set('confirm_delete', 'DELETE')
+      fetch.mockImplementationOnce(async () => Response.json(databaseError, { status: 406 }))
+      await expect(actions[action](form)).rejects.toMatchObject({ code: databaseError.code })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      const query = params(fetch.mock.calls[0][0])
+      expect(query.get('company_id')).toBe('is.null')
+      expect(query.get('select')).toBe('id')
+    },
+  )
 })
