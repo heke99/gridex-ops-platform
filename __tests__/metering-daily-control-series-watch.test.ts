@@ -24,7 +24,7 @@ CREATE TABLE public.platform_table_classification (table_name text PRIMARY KEY, 
 CREATE TABLE public.companies (id uuid PRIMARY KEY);
 CREATE TABLE public.customers (id uuid PRIMARY KEY, company_id uuid);
 CREATE TABLE public.customer_sites (id uuid PRIMARY KEY, company_id uuid, customer_id uuid);
-CREATE TABLE public.metering_points (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid, updated_at timestamptz);
+CREATE TABLE public.metering_points (id uuid PRIMARY KEY, product_direction text, measurement_type text NOT NULL DEFAULT 'consumption', company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid, updated_at timestamptz);
 CREATE UNIQUE INDEX metering_points_company_id_id_uidx ON public.metering_points (company_id, id);
 CREATE TABLE public.powers_of_attorney (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid, metering_point_id uuid, status text, revoked_at timestamptz);
 CREATE TABLE public.authorization_scopes (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, status text, revoked_at timestamptz, metadata jsonb, updated_at timestamptz);
@@ -32,7 +32,7 @@ CREATE TABLE public.customer_supply_periods (id uuid PRIMARY KEY DEFAULT gen_ran
   metering_point_id uuid NOT NULL, start_date date NOT NULL, end_date date, actual_start_date date, actual_end_date date,
   market_start_at timestamptz, market_end_at timestamptz, status text NOT NULL DEFAULT 'active');
 CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid,
-  metering_point_id uuid NOT NULL, period_start timestamptz NOT NULL, period_end timestamptz NOT NULL, quantity_kwh numeric NOT NULL DEFAULT 1,
+  metering_point_id uuid NOT NULL, period_start timestamptz NOT NULL, period_end timestamptz NOT NULL, quantity_kwh numeric NOT NULL DEFAULT 1, direction text NOT NULL DEFAULT 'consumption',
   status text NOT NULL DEFAULT 'stored', revision_status text NOT NULL DEFAULT 'current', billing_status text NOT NULL DEFAULT 'pending_match',
   billing_gate_status text NOT NULL DEFAULT 'pending_match', billing_gate_reasons jsonb NOT NULL DEFAULT '[]', supply_period_id uuid,
   updated_at timestamptz NOT NULL DEFAULT now());
@@ -62,7 +62,8 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     db = new PGlite()
     await db.exec(fixture)
     for (const file of ['20261211000100_data_attribution_poa_company_point.sql', '20261211000300_metering_value_supply_period_attribution.sql',
-      '20261211000400_metering_daily_control_series_watch.sql', '20261218000200_metering_fixed_day.sql']) await db.exec(read(file))
+      '20261211000400_metering_daily_control_series_watch.sql', '20261218000200_metering_fixed_day.sql',
+      '20261218000300_metering_direction_coverage.sql']) await db.exec(read(file))
   }, 30_000)
   afterAll(async () => { await db.close() })
 
@@ -185,6 +186,64 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
       const rows = await db.query(`SELECT supply_period_id, status FROM public.metering_series_watch
         WHERE company_id=$1 AND metering_point_id=$2 AND measurement_day=$3`, [A, point, day])
       expect(rows.rows).toEqual(coversDay ? [{ supply_period_id: previous, status: 'efterlys' }] : [])
+    } finally {
+      await db.exec('ROLLBACK')
+    }
+  })
+  it.each([
+    { open: false, product: 'production' }, { open: true, product: 'production' },
+    { open: false, product: null }, { open: true, product: null },
+  ])('skiljer uttag från produktion (öppen: $open, produktriktning: $product)', async ({ open, product }) => {
+    await db.exec('BEGIN')
+    try {
+      const day = '2027-02-23'
+      const run = () => control(A, day, '2027-02-24T10:00:00Z')
+      const states = async () => (await db.query<{ status: string }>(
+        'SELECT status FROM public.metering_series_watch WHERE company_id=$1 AND measurement_day=$2 ORDER BY metering_point_id',
+        [A, day])).rows.map(row => row.status)
+      await db.query("UPDATE public.metering_points SET product_direction=$2, measurement_type='production' WHERE id=$1", [POINT_A2, product])
+      if (open) await run()
+      await db.query(`INSERT INTO public.normalized_metering_values
+        (company_id, customer_id, metering_point_id, period_start, period_end, direction)
+        SELECT company_id, customer_id, id, h, h + interval '15 minutes',
+               CASE WHEN h < $2::timestamptz + interval '12 hours' THEN 'consumption' ELSE 'production' END
+          FROM public.metering_points CROSS JOIN generate_series($2::timestamptz,
+            $2::timestamptz + interval '23 hours 45 minutes', interval '15 minutes') h
+         WHERE company_id=$1`, [A, day + 'T00:00:00+01'])
+      await run()
+      expect(await states()).toEqual(['efterlys', 'efterlys'])
+      // Full täckning i fel riktning får inte stänga en produktionsbevakning.
+      await db.query(`UPDATE public.normalized_metering_values SET direction='consumption' WHERE company_id=$1
+        AND period_start >= $2::timestamptz AND period_start < $2::timestamptz + interval '24 hours'`,
+      [A, day + 'T00:00:00+01'])
+      await run()
+      expect(await states()).toEqual(['mottagen', 'efterlys'])
+      await db.query(`UPDATE public.normalized_metering_values SET direction='production'
+        WHERE company_id=$1 AND metering_point_id=$2 AND period_start >= $3::timestamptz AND period_start < $3::timestamptz + interval '24 hours'`,
+      [A, POINT_A2, day + 'T00:00:00+01'])
+      await run()
+      expect(await states()).toEqual(['mottagen', 'mottagen'])
+    } finally {
+      await db.exec('ROLLBACK')
+    }
+  })
+  it('håller isär netto och brutto även på blandade punkter', async () => {
+    await db.exec('BEGIN')
+    try {
+      await db.query("UPDATE public.metering_points SET product_direction='mixed' WHERE id=$1", [POINT_A])
+      const from = '2027-02-24T00:00:00+01'
+      const coverage = async () => Number((await db.query<{ s: string }>(
+        `SELECT public.gridex_metering_day_coverage_seconds_v1($1, $2, $3, $4, $4::timestamptz + interval '24 hours') AS s`,
+        [A, POINT_A, CUSTOMER_A, from])).rows[0].s)
+      await db.query(`INSERT INTO public.normalized_metering_values
+        (company_id, customer_id, metering_point_id, period_start, period_end, direction)
+        VALUES ($1,$2,$3,$4,$4::timestamptz + interval '12 hours','net_consumption'),
+               ($1,$2,$3,$4::timestamptz + interval '12 hours',$4::timestamptz + interval '24 hours','consumption')`,
+      [A, CUSTOMER_A, POINT_A, from])
+      expect(await coverage()).toBe(43200)
+      await db.query(`UPDATE public.normalized_metering_values SET direction='consumption'
+        WHERE company_id=$1 AND metering_point_id=$2 AND period_start=$3`, [A, POINT_A, from])
+      expect(await coverage()).toBe(86400)
     } finally {
       await db.exec('ROLLBACK')
     }
