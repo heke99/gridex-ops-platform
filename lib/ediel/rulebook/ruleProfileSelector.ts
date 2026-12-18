@@ -172,6 +172,15 @@ function prodatPermissionVariant(code: string | null, facts: CanonicalFacts, fie
   if (purposes.length > 0) signals.push(`Z24=${purposes.join(',')}`)
   if (endReasons.length > 0) signals.push(`Z25=${endReasons.join(',')}`)
 
+  // P 27.A field 223. A single S19 object precludes a message-wide V/VH
+  // decision. The dated capability gate owns admission and DGI evidence.
+  if (['Z13', 'Z14', 'Z15', 'Z18'].includes(code ?? '') && facts.cciCavCodes.Z13?.includes('S19')) {
+    return {
+      variant: 'unknown', businessResult: 'unknown', validity: 'uncertain', signals,
+      manualReviewReason: 'S19 kräver separat prövning av energidelning och DGI-behörighet.',
+    }
+  }
+
   if (code === 'Z13') {
     const historical = hasCanonicalScalarToken(facts, 'Z13VH') || hasCanonicalScalarToken(facts, 'S18')
     return {
