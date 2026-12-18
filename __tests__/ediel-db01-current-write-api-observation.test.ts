@@ -112,7 +112,7 @@ const capturedWorkspaceSchema = 'd2c01e0d262bb82bec3fdb76b5b7959393c5c98df12826c
 const capturedInitialInviteSchema = '7ee83e7f7f692930114950b87918d567654f81c9d97c6c95754cabcbba2dc01f'
 // DB176 capture 49776992196, migrations 709–722. The 259 writer definitions and ACLs are unchanged.
 const capturedDb176Schema = '9503280fe5aa967f69564860efa7f3837e58d4ab42274d585f2692717cd69f78'
-// ACK profile validity, upgrade artifact 17236096321. No change to the DB01 writer closure.
+// ACK profile validity, upgrade artifact 17236096321. Same 259 names and ACLs, only the ACK route selector body changes.
 const capturedAckValiditySchema = 'de11cac777e8df22ac1ce409b3efb0641ef3ce030b37f65cf8c8ea34f4148773'
 const capturedNoticeCalendarSchema = '9b1839478838f131dc91671f1e193456f1cd28383e6c4115e96c36d34e27e66a'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
@@ -1217,7 +1217,11 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    's21ModifiedExistingCount':len([key for key in changed_objects(s20,s21) if tuple(key) in s20['catalog']]),
    's21ChangedList':changed_objects(s20,s21),
    's21ChangedKinds':sorted({key[1] for key in changed_objects(s20,s21)}),
-   's21WriterUnchanged':s21['names']==s20['names'] and s21['definitions']==s20['definitions'] and s21['acl']==s20['acl'],
+   's21WriterNamesAndAclUnchanged':s21['names']==s20['names'] and s21['acl']==s20['acl'],
+   's21OnlySelectorBodyChanged':s21['definitions']==[
+     {**d,'body_sha256':'82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2'}
+     if list(d['identity'])==['gridex_ediel_technical_ack','FUNCTION','select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)']
+     else d for d in s20['definitions']],
    's21ContrlUnchanged':all(s21['catalog'][key]==s20['catalog'][key] for key in (contrl,contrl_acl)),
    's21WriterNamesAdded':sorted(s21['names']-s20['names']),'s21WriterNamesRemoved':sorted(s20['names']-s21['names']),
    's21WriterDefinitionsChanged':sorted(d['identity'] for d in s21['definitions'] if d not in s20['definitions'] and d['identity'] in [x['identity'] for x in s20['definitions']]),
@@ -2413,15 +2417,16 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     s21ContrlUnchanged: true,
     s21ModifiedExistingCount: 1,
     s21Schema: capturedAckValiditySchema,
-    s21WriterDefinitionsChanged: [],
+    s21WriterDefinitionsChanged: [['gridex_ediel_technical_ack', 'FUNCTION', 'select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)']],
     s21WriterNamesAdded: [],
     s21WriterNamesRemoved: [],
     s21WriterProfile: false,
     s21WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
-      canonical_definitions_sha256: '2ae0dd783e1773c90ddd5be46565db9c36409accee003c229c3bdf3a15d73d81',
+      canonical_definitions_sha256: '2b8d023e8137a35c58c7ffaa9aa6a84b7624396a3150144a414a7a033ecd53e7',
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
-      before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
-    s21WriterUnchanged: true,
+      before_catalog_sha256: '2bcc1d0a576aa5a32adefc7c81e26a65b334b154ba3e206b98216d6e2b16add5' } },
+    s21WriterNamesAndAclUnchanged: true,
+    s21OnlySelectorBodyChanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
 })
