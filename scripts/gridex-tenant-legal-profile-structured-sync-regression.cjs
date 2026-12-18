@@ -38,7 +38,7 @@ for (const token of [
 assert(!exists('components/admin/legal/TenantLegalProfileForm.tsx'), 'Parallel legal-profile editor still exists')
 assert(!contractAction.includes('tenant_legal_profiles'), 'Contracts action still writes tenant_legal_profiles directly')
 assert(!contractPage.includes('TenantLegalProfileForm'), 'Contracts page still renders a separate legal editor')
-assert(contractPage.includes('Juridikprofil · read-only'), 'Contracts page does not expose read-only legal status')
+assert(contractPage.includes('Juridikprofil · endast läsning'), 'Contracts page does not expose read-only legal status')
 assert(contractPage.includes('Redigera bolagsuppgifter'), 'Contracts page does not route users to company settings')
 
 for (const source of [companyAction, tenantAction]) {
