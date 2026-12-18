@@ -34,10 +34,10 @@ const INFO_REQUEST_STATUS: Record<string, string> = {
   ready_to_send: 'Förbereds',
   z01_prepared: 'Förbereds',
   route_missing: 'Under handläggning',
-  sent_to_grid_owner: 'Skickad till nätägaren',
-  waiting_for_contrl: 'Väntar på svar från nätägaren',
-  waiting_for_aperak: 'Väntar på svar från nätägaren',
-  waiting_for_z02: 'Väntar på svar från nätägaren',
+  sent_to_grid_owner: 'Skickad till nätbolaget',
+  waiting_for_contrl: 'Väntar på svar från nätbolaget',
+  waiting_for_aperak: 'Väntar på svar från nätbolaget',
+  waiting_for_z02: 'Väntar på svar från nätbolaget',
   z02_received: 'Svar mottaget',
   negative_aperak: 'Under handläggning',
   manual_review_required: 'Under handläggning',
@@ -63,7 +63,7 @@ const INFO_REQUEST_TYPE: Record<string, string> = {
 }
 
 export function portalInfoRequestTypeLabel(type: string | null | undefined): string {
-  return lookup(INFO_REQUEST_TYPE, type, 'Uppgiftsbegäran')
+  return lookup(INFO_REQUEST_TYPE, type, 'Fråga från oss')
 }
 
 const SITE_STATUS: Record<string, string> = {
@@ -113,7 +113,7 @@ const CONTRACT_STATUS: Record<string, ContractStatusPresentation> = {
 export function portalContractStatus(status: string | null | undefined): ContractStatusPresentation {
   return status && Object.hasOwn(CONTRACT_STATUS, status)
     ? CONTRACT_STATUS[status]
-    : { label: 'Status behöver kontrolleras', tone: 'neutral' }
+    : { label: 'Uppgift saknas – kontakta kundservice om du har frågor', tone: 'neutral' }
 }
 
 const INVOICE_LINE_TYPE: Record<string, string> = {
@@ -145,7 +145,7 @@ export function portalInvoiceLineTypeLabel(type: string | null | undefined): str
 
 const COMPLETION_TYPE: Record<string, string> = {
   missing_information: 'Saknad uppgift',
-  metering_point_update: 'Mätpunktsuppgift',
+  metering_point_update: 'Uppgift om elmätare',
   contact_update: 'Kontaktuppgift',
   case_reply: 'Svar på ärende',
   move_out: 'Utflyttningsanmälan',

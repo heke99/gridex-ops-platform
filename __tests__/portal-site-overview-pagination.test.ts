@@ -122,7 +122,7 @@ it('rejects a continuation issued to another customer scope before reading any r
   fixture.reads = []
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const markup = await render(next!)
-  expect(markup).toContain('Anläggningarna kunde inte läsas.')
+  expect(markup).toContain('Anläggningarna kan inte visas just nu. Försök igen.')
   expect(markup).toContain('Visa första sidan')
   expect(markup).not.toContain('Inga anläggningar är kopplade')
   expect(fixture.reads).toEqual([])
@@ -137,7 +137,7 @@ it('keeps sites visible and marks meter data unavailable if a transport page rep
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const markup = await render()
   expect(markup).toContain('Plats 1')
-  expect(markup).toContain('Mätpunkterna kunde inte läsas.')
+  expect(markup).toContain('Elmätarna kan inte visas just nu.')
   expect(markup).not.toContain('Inga mätpunkter är kopplade')
   expect(fixture.reads.filter(row => row.table === 'metering_points')).toHaveLength(2)
 })

@@ -132,7 +132,7 @@ describe('Utflyttningskvittot på den ordinarie ärendedetaljen', () => {
   it('utelämnar det tidigare kvittot om ärendelänken ändras före den slutliga ärendekontrollen', async () => {
     changeCaseAfterReceipt = true
     const html = await renderCase()
-    expect(html).toContain('Kvittot för utflyttningsanmälan kunde inte verifieras.')
+    expect(html).toContain('Vi kan inte visa kvittot just nu. Din anmälan är inte borttagen.')
     expect(html).toContain('Senaste svar från supporten')
     expect(html).not.toContain('completion_move_out_synthetic')
   })
@@ -140,7 +140,7 @@ describe('Utflyttningskvittot på den ordinarie ärendedetaljen', () => {
   it('visar ett neutralt besked om läsningen inte lyckas och behåller den ordinarie konversationen', async () => {
     receiptReadFailure = true
     const html = await renderCase()
-    expect(html).toContain('Kvittot för utflyttningsanmälan kunde inte verifieras.')
+    expect(html).toContain('Vi kan inte visa kvittot just nu. Din anmälan är inte borttagen.')
     expect(html).toContain('Senaste svar från supporten')
     expect(html).not.toContain('Intern testmarkör')
   })
@@ -160,7 +160,7 @@ describe('Utflyttningskvittot på den ordinarie ärendedetaljen', () => {
   ])('visar inget kvitto när %s', async (_title, change) => {
     change()
     const html = await renderCase()
-    expect(html).toContain('Kvittot för utflyttningsanmälan kunde inte verifieras.')
+    expect(html).toContain('Vi kan inte visa kvittot just nu. Din anmälan är inte borttagen.')
     expect(html).not.toContain('completion_move_out_synthetic')
     expect(html).not.toContain('2027-01-23')
   })
@@ -176,7 +176,7 @@ describe('Utflyttningskvittot på den ordinarie ärendedetaljen', () => {
   it('behåller vanlig konversationsvy utan extra kvittoläsning för andra ärenden', async () => {
     cases[0].reason_category = 'kundfraga'
     const html = await renderCase()
-    expect(html).toContain('Ärendets konversation')
+    expect(html).toContain('Ditt ärende')
     expect(html).not.toContain('completion_move_out_synthetic')
     expect(requests.some(url => url.pathname.endsWith('/customer_portal_completions'))).toBe(false)
   })

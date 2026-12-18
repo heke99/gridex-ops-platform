@@ -68,7 +68,7 @@ export default async function PortalSitesPage({
       <section className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm">
         <h1 className="text-3xl font-bold tracking-tight text-slate-950">Mina anläggningar</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-          Här visas de anläggningar och mätpunkter som är kopplade till ditt kundkonto.
+          Här ser du adresserna där du har el från oss.
         </p>
         {selection !== undefined ? (
           <Link href="/portal/anlaggningar" className="mt-4 inline-block text-sm font-semibold text-slate-900 underline underline-offset-4">
@@ -79,8 +79,8 @@ export default async function PortalSitesPage({
 
       <section className="space-y-4">
         {moveOutBlocked ? <p role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">{moveOutBlocked}</p> : null}
-        {sitePage?.kind === 'unavailable' ? <p role="alert">Anläggningarna kunde inte läsas.</p> : null}
-        {meterRead.kind === 'unavailable' ? <p role="alert">Mätpunkterna kunde inte läsas. Försök igen.</p> : null}
+        {sitePage?.kind === 'unavailable' ? <p role="alert">Anläggningarna kan inte visas just nu. Försök igen.</p> : null}
+        {meterRead.kind === 'unavailable' ? <p role="alert">Elmätarna kan inte visas just nu. Försök igen.</p> : null}
         {sites.map((site) => {
           const points = pointsBySite.get(site.id) ?? []
           const siteMoveOutBlockReason = getPortalMoveOutBlockReason(context, companyId, site.customer_id)
@@ -102,9 +102,9 @@ export default async function PortalSitesPage({
               </div>
 
               <div className="mt-5 grid gap-3 text-sm text-slate-600 md:grid-cols-2 xl:grid-cols-4">
-                <div>Prisområde: <strong>{site.price_area_code ?? '—'}</strong></div>
+                <div>Elområde: <strong>{site.price_area_code ?? '—'}</strong></div>
                 <div>Anläggnings-ID: <strong>{site.facility_id ?? '—'}</strong></div>
-                <div>Nätägare: <strong>{(site.grid_owner_id && gridOwnerNames.get(site.grid_owner_id)) || '—'}</strong></div>
+                <div>Nätbolag: <strong>{(site.grid_owner_id && gridOwnerNames.get(site.grid_owner_id)) || '—'}</strong></div>
                 <div>Årsförbrukning: <strong>{site.annual_consumption_kwh ?? '—'} kWh</strong></div>
               </div>
 
@@ -119,7 +119,7 @@ export default async function PortalSitesPage({
                 </p>
               ) : site.status === 'moved_out' ? null : siteMoveOutBlockReason === null && existingCase === null ? (
                 <p role="status" className="mt-4 text-sm">
-                  Utflyttningsstatus kunde inte bekräftas. <Link href="/portal/arenden" className="underline">Kontrollera dina ärenden</Link>.
+                  Vi kan inte visa om du redan har anmält flytt. <Link href="/portal/arenden" className="underline">Kontrollera dina ärenden</Link>.
                 </p>
               ) : companyId && siteMoveOutBlockReason === null && !activeConflict ? (
                 <details className="mt-4 rounded-2xl border border-slate-200 p-4">
@@ -153,12 +153,12 @@ export default async function PortalSitesPage({
                   {points.map((point) => (
                     <div key={point.id} className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
                       <div className="font-medium text-slate-950">{point.meter_point_id ?? 'Mätpunkt (ID saknas ännu)'}</div>
-                      <div className="mt-1 text-xs text-slate-500">Status {portalSiteStatusLabel(point.status)} · Prisområde {point.price_area_code ?? '—'}</div>
+                      <div className="mt-1 text-xs text-slate-500">Status {portalSiteStatusLabel(point.status)} · Elområde {point.price_area_code ?? '—'}</div>
                     </div>
                   ))}
 
                   {points.length === 0 && meterRead.kind === 'ready' ? (
-                    <div className="text-sm text-slate-500">Inga mätpunkter är kopplade ännu.</div>
+                    <div className="text-sm text-slate-500">Inga elmätare är kopplade ännu.</div>
                   ) : null}
                 </div>
               </div>
@@ -171,7 +171,7 @@ export default async function PortalSitesPage({
             {selection !== undefined
               ? 'Anläggningen kunde inte öppnas. Välj en anläggning från listan.'
               : continued ? 'Inga fler anläggningar att visa.'
-                : <>Inga anläggningar är kopplade till ditt konto ännu. När vi har fått uppgifterna från din nätägare visas de här. Saknar du en anläggning kan du skicka in anläggnings-ID under <Link href="/portal/komplettera" className="font-semibold text-slate-900 underline underline-offset-4">Komplettera</Link>.</>}
+                : <>Inga anläggningar är kopplade till ditt konto ännu. När vi har fått uppgifterna från ditt nätbolag visas de här. Saknar du en anläggning kan du skicka in anläggnings-ID under <Link href="/portal/komplettera" className="font-semibold text-slate-900 underline underline-offset-4">Komplettera</Link>.</>}
           </div>
         ) : null}
       </section>

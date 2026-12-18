@@ -1,7 +1,7 @@
 // scenario: E16, E18, E23, E24
 // Coordinator product decision: the portal status model shows the power-of-attorney
 // archive state (E16), a neutral customer text for a held switch without internal
-// reasons (E18), "Flytten avbröts" (E23) and "Kund- och leverantörsbyte pågår" (E24),
+// reasons (E18), "Flytten avbröts" (E23) and "Flytt och byte av elavtal pågår" (E24),
 // each with who acts next. Built on buildPortalSiteSupplyStatuses.
 import { expect, it } from 'vitest'
 import { buildPortalSiteSupplyStatuses } from '@/lib/customer-portal/status'
@@ -48,7 +48,7 @@ it('E23: a cancelled move reads "Flytten avbröts" and the customer decides the 
 
 it('E24: a combined customer and supplier switch has its own label and owner', () => {
   const [preparing] = build([request({ status: 'queued', process_type: 'move_in' })])
-  expect(preparing).toMatchObject({ state: 'combined_switch', label: 'Kund- och leverantörsbyte pågår', responsible: 'company' })
+  expect(preparing).toMatchObject({ state: 'combined_switch', label: 'Flytt och byte av elavtal pågår', responsible: 'company' })
   const [sent] = build([request({ status: 'submitted', process_type: 'move_in' })])
   expect(sent).toMatchObject({ state: 'combined_switch', responsible: 'grid_owner' })
   expect(sent.message).toContain('10 december 2026')

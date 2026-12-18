@@ -33,12 +33,12 @@ export function portalInvoiceCreditLine(invoice: {
 }
 
 export const PORTAL_CONSUMPTION_BOUNDARY_NOTICE =
-  'Ett mätvärde sträcker sig över ett månadsskifte eller en leveransgräns. Finare mätvärden behövs för att beräkna summan.'
+  'Vi kan inte räkna ut summan för månaden ännu. Vi väntar på fler mätvärden från nätbolaget.'
 
 export const PORTAL_CONSUMPTION_REVIEW_NOTICES: Record<CustomerConsumptionReviewReason, string> = {
   coverage_gap: 'Mätvärden saknas för delar av månaden.',
-  reading_overlap: 'Mätvärden överlappar. Förbrukningssumman behöver kontrolleras.',
-  supply_unconfirmed: 'Alla leveransperioder kunde inte verifieras. Endast mätvärden från verifierade leveranser visas.',
+  reading_overlap: 'Några mätvärden behöver kontrolleras. Summan kan ändras.',
+  supply_unconfirmed: 'Vi visar bara förbrukning för den tid vi har levererat el till dig.',
 }
 
 export function formatKwh(value: number | null | undefined): string {

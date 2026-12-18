@@ -42,7 +42,7 @@ export default async function PortalCasesPage({
         </h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
           Här visas pågående och historiska ärenden kopplade till dina avtal,
-          anläggningar, mätvärden och fakturaunderlag.
+          anläggningar, din förbrukning och dina fakturor.
         </p>
       </section>
 
