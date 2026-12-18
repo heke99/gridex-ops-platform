@@ -1,7 +1,9 @@
 import Link from 'next/link'
+import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { getVerifiedAuthUser } from '@/lib/auth/currentUser'
 import { logoutAction } from '@/lib/auth/logoutAction'
+import { ADMIN_SELECTED_COMPANY_COOKIE } from '@/lib/admin/navigationPreferences'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 
 export const dynamic = 'force-dynamic'
@@ -25,6 +27,8 @@ export default async function NoAccessPage() {
   if (!user) redirect('/login')
 
   const memberships = await listOperationalCompaniesForUser(user.id).catch(() => [])
+  // Only used to mark which of the user's own companies is selected now; never trusted for access.
+  const selectedCompanyId = (await cookies()).get(ADMIN_SELECTED_COMPANY_COOKIE)?.value?.trim() || null
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-6 py-16 text-slate-900">
@@ -43,9 +47,14 @@ export default async function NoAccessPage() {
             <ul className="mt-2 space-y-2">
               {memberships.map((membership) => (
                 <li key={membership.companyId}>
-                  <a href={companySwitchHref(membership.companyId)} className="text-sm font-semibold text-emerald-700 underline">
+                  <a
+                    href={companySwitchHref(membership.companyId)}
+                    aria-current={membership.companyId === selectedCompanyId ? 'true' : undefined}
+                    className="text-sm font-semibold text-emerald-700 underline"
+                  >
                     {membership.companyName}
                   </a>
+                  {membership.companyId === selectedCompanyId ? <span className="ml-2 text-xs text-slate-500">(valt nu)</span> : null}
                 </li>
               ))}
             </ul>

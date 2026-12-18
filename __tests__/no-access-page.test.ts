@@ -7,13 +7,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const A = '00000000-0000-4000-8000-0000000000c1'
 const B = '00000000-0000-4000-8000-0000000000c2'
-const io = vi.hoisted(() => ({ user: null as { id: string } | null, memberships: [] as string[], asked: [] as string[] }))
+const io = vi.hoisted(() => ({ user: null as { id: string } | null, memberships: [] as string[], asked: [] as string[], selected: null as string | null }))
 
 vi.mock('server-only', () => ({}))
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT ${url}`)
   },
+}))
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => (io.selected ? { value: io.selected } : undefined) }),
 }))
 vi.mock('@/lib/auth/currentUser', () => ({ getVerifiedAuthUser: async () => io.user }))
 vi.mock('@/lib/auth/logoutAction', () => ({ logoutAction: async () => undefined }))
@@ -42,6 +45,7 @@ beforeEach(() => {
   io.user = { id: 'user-1' }
   io.memberships = [A]
   io.asked = []
+  io.selected = null
 })
 
 describe('refusal page', () => {
@@ -70,5 +74,14 @@ describe('refusal page', () => {
     for (const company of [A, B]) {
       expect(html).toContain(`href="/admin/navigation-mode?mode=company_view&amp;company_id=${company}&amp;next=%2Fadmin"`)
     }
+    expect(html).not.toContain('(valt nu)')
+  })
+
+  it('marks the company selected now', async () => {
+    io.memberships = [A, B]
+    io.selected = A
+    const html = await render()
+    expect(html.match(/\(valt nu\)/g)).toHaveLength(1)
+    expect(html).toContain('aria-current="true"')
   })
 })
