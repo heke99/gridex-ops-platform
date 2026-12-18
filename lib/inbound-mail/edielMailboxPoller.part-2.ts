@@ -434,6 +434,7 @@ export async function pollEdielMailbox(input: {
     workerId,
     input.resumeUid ? false : input.forceLock ?? false,
     Boolean(input.resumeUid),
+    input.mailbox,
   );
   if (!locked) {
     result.skippedLocked = true;

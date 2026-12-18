@@ -48,6 +48,32 @@ afterEach(() => {
 })
 
 describe('conditional mailbox poll claim representation', () => {
+  it('binds a forced poll to the selected tenant and version, then reads the new lease without leaking credentials', async () => {
+    const selected = {
+      mailbox_name: 'unit', smtp_host: null, smtp_port: null, poll_interval_minutes: 5,
+      last_polled_at: null, last_successful_poll_at: null, last_error: null,
+      locked_at: null, locked_by: null, created_at: cutoff,
+      id: mailboxId, company_id: 'company', environment: 'test', is_active: true,
+      is_shared_platform_mailbox: false, updated_at: cutoff, email_address: 'unit@example.invalid',
+      imap_host: 'imap.example.invalid', imap_port: 993, username: 'unit',
+      secret_reference: 'env:SYNTHETIC_IMAP_PASS', metadata: { imap_folder: 'INBOX' },
+    } satisfies EdielMailboxRow
+    fetch.mockImplementationOnce(async () => Response.json([]))
+    fetch.mockImplementationOnce(async () => Response.json([{ ...selected, updated_at: now, ...patchReceipt(fetch.mock.calls[0][1]) }]))
+    const receipt = await markMailboxPollStarted(mailboxId, 'manual', true, false, selected)
+    expect(receipt).toMatchObject({ id: mailboxId, locked_at: now })
+    const [[patch], [read]] = fetch.mock.calls
+    expect(Object.fromEntries(params(patch))).toMatchObject({
+      is_active: 'eq.true', company_id: 'eq.company', environment: 'eq.test', updated_at: 'eq.' + cutoff,
+    })
+    expect(params(read).has('updated_at')).toBe(false)
+    expect(params(read).get('locked_by')).toBe('eq.' + receipt!.locked_by)
+    for (const request of [patch, read]) {
+      expect(params(request).toString()).not.toContain('SYNTHETIC_IMAP_PASS')
+      expect(params(request).get('select')).toContain('secret_reference')
+    }
+  })
+
   it('reads back the exact receipt after a successful PATCH returns an empty representation', async () => {
     fetch.mockImplementationOnce(async () => Response.json([]))
     fetch.mockImplementationOnce(async () => {
@@ -68,6 +94,7 @@ describe('conditional mailbox poll claim representation', () => {
     expect(new Headers(patchInit?.headers).get('prefer')).toBe('return=representation')
     expect(Object.fromEntries(params(patch))).toEqual({
       id: `eq.${mailboxId}`,
+      is_active: 'eq.true',
       or: `(locked_at.is.null,and(locked_at.lt.${cutoff},or(lock_heartbeat_at.is.null,lock_heartbeat_at.lt.${cutoff})))`,
       select: 'id,locked_by,locked_at',
     })

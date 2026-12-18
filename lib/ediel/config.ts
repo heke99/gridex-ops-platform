@@ -430,7 +430,8 @@ export function matchesAckBusinessCode(family: string, code: string, profileCode
 
 // A route profile is distinct from a transport profile. As for outbound
 // E73, only a legacy NULL or explicit outbound direction qualifies.
-function currentAckProfile(profile: { direction: string | null; valid_from: string | null; valid_to: string | null }) {
+export function currentAckProfile(profile: EdielRouteProfileRow | { direction: string | null; valid_from: string | null; valid_to: string | null }) {
+  if (!('direction' in profile) || !('valid_from' in profile) || !('valid_to' in profile)) return false
   const now = BigInt(Date.now()) * BigInt(1000)
   const start = typeof profile.valid_from === 'string' ? instantMicros(profile.valid_from) : null
   const end = typeof profile.valid_to === 'string' ? instantMicros(profile.valid_to) : null
