@@ -176,6 +176,9 @@ READER_SCOPE_BY_SCHEMA = {
     # DB176 capture 49776992196 retains the exact reader scope.
     '9503280fe5aa967f69564860efa7f3837e58d4ab42274d585f2692717cd69f78':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # ACK route validity, OPS upgrade 17236096321. Reader scope unchanged.
+    'de11cac777e8df22ac1ce409b3efb0641ef3ce030b37f65cf8c8ea34f4148773':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
