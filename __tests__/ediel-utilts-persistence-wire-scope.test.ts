@@ -1,4 +1,12 @@
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {MeteringValuesTable} from '@/app/admin/metering/_components'
+import type {MeteringValueRow} from '@/lib/cis/types'
+
+vi.mock('@/app/admin/cis/actions', () => ({ ingestMeteringValueAction: vi.fn(), updateGridOwnerDataRequestStatusAction: vi.fn() }))
+vi.mock('@/app/admin/ediel/actions', () => ({ prepareUtiltsE73Action: vi.fn() }))
+vi.mock('@/lib/admin/meteringBusinessData', () => ({ METERING_REQUEST_ROW_LIMIT: 80 }))
 import {recountEdifactUnt} from './helpers/recountEdifactUnt'
 import {resolveCanonicalMessagePolicy, resolveEdielMessageTimeAnchors} from '@/lib/ediel/core/messagePolicy'
 import {prepareUtiltsConsumptionContracts} from '@/lib/ediel/utilts/consumptionPreparation'
@@ -102,6 +110,20 @@ it.each(['2027-03-28', '2027-10-31'])('R18 preserves adjacent E66 quarters and r
      { periodStart: boundary, periodEnd: end, readAt: end },
    ] },
  }])
+ if (date === '2027-03-28') {
+   // Feed the prepared intervals to the view. A separate native test is needed for DB round-tripping.
+   const values: MeteringValueRow[] = command.p_transactions[0].consumptionContract.observations.map((observation, index) => ({
+     id: String(index), customer_id: fallback.customerId, site_id: fallback.siteId, metering_point_id: fallback.meteringPointId,
+     source_request_id: null, grid_owner_id: fallback.gridOwnerId, reading_type: 'consumption' as const,
+     value_kwh: Number(observation.quantity), quality_code: null, read_at: observation.readAt,
+     period_start: observation.periodStart, period_end: observation.periodEnd,
+     source_system: 'ediel', raw_payload: {}, created_at: observation.readAt, created_by: null,
+   }))
+   const html = renderToStaticMarkup(createElement(MeteringValuesTable, { values }))
+   const times = Array.from(html.matchAll(/<time datetime="([^"]+)">([^<]+)<\/time>/gi), match => match.slice(1))
+   const before = [start, date + ' 01:45'], after = [boundary, date + ' 03:00'], last = [end, date + ' 03:15']
+   expect(times).toEqual([after, before, after, last, after, last])
+ }
  expect(command.p_raw_payload).toBe(rawPayload)
  expect(resolveEdielMessageTimeAnchors({ ...message, raw_payload: command.p_raw_payload }).documentTimestamp)
    .toMatchObject({ value: day + '0245', format: '203', originalOffset: '+0100', timeBasis: 'fixed_UTC_plus_1' })
