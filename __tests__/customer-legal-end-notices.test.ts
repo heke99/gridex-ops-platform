@@ -87,6 +87,23 @@ it.each(['done', 'in_progress', 'open', 'blocked'])('A01 recovers the handoff fo
   expect(io.send).not.toHaveBeenCalled()
 })
 
+it.each(['contract_id', 'contract_ends_on', 'task_type'])('R02 refuses a same-customer retry with mismatched %s', async field => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  io.insert.mockResolvedValueOnce({ error: { code: '23505' } })
+  io.find.mockResolvedValueOnce({ data: {
+    customer_id: row.customer_id, status: 'open',
+    task_type: field === 'task_type' ? 'other' : 'contract_end_notice_manual',
+    metadata: {
+      contract_id: field === 'contract_id' ? 'other' : row.contract_id,
+      contract_ends_on: field === 'contract_ends_on' ? '2027-07-01' : row.ends_on,
+    },
+  }, error: null })
+  expect(await run()).toMatchObject({ failed: 1, manual: 0, sent: 0 })
+  expect(io.find).toHaveBeenCalledTimes(1)
+  expect(io.record).not.toHaveBeenCalled()
+  expect(io.send).not.toHaveBeenCalled()
+})
+
 it('A01 cannot claim cancelled work as a handoff', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   io.insert.mockResolvedValueOnce({ error: { code: '23505' } })

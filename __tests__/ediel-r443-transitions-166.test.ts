@@ -39,6 +39,31 @@ it('J12 retains the applicable regulation only on documented transfer and checks
   expect(reviewDelegation(scope,{ ...input,checked:event('checked','2026-12-31T22:59:59Z') })).toBe('outside')
 })
 
+it('C07 keeps overlapping certificate orders in their own cases at the Stockholm deadline', () => {
+  function renewal(caseId:string, certificate:string) {
+    const own = { ...scope, caseId }
+    const input = {
+      certificate, handler:'user', edition:'T', address:'a@example.org', nextAddress:'a@example.org',
+      issued:{ ...own, reference:certificate, at:'2026-01-01T12:00:00Z' },
+      expiresAt:'2027-04-01T12:00:00Z',
+      opened:{ ...own, reference:caseId, at:'2027-03-17T10:00:00Z' },
+      ordered:{ ...own, reference:'order-' + certificate, at:'2027-03-18T22:59:59Z' },
+    }
+    return { own, input }
+  }
+  const first = renewal('case-a','cert-a')
+  const second = renewal('case-b','cert-b')
+  for (const [current,other] of [[first,second],[second,first]] as const) {
+    const { own,input } = current
+    expect(reviewRenewal(own,input)).toMatchObject({
+      status:'install_promptly', certificate:input.certificate, lastOrderDay:'2027-03-18', orderedOn:'2027-03-18',
+    })
+    expect(reviewRenewal(own,{ ...input, ordered:other.input.ordered })).toEqual({ status:'held' })
+    expect(reviewRenewal(own,{ ...input, ordered:{ ...input.ordered, at:'2027-03-18T23:00:00Z' } }))
+      .toMatchObject({ status:'escalate', orderedOn:'2027-03-19' })
+  }
+})
+
 it('C07 separates renewal cases and uses actual expiry across DST without carrying key material', () => {
   const input = { issued:event('cert','2026-01-01T12:00:00Z'), expiresAt:'2027-04-01T12:00:00Z',
     opened:event('case','2027-03-17T10:00:00Z'), ordered:event('order','2027-03-18T10:00:00Z'),

@@ -189,7 +189,21 @@ describe('OPS-04 controlled live readiness (synthetic)', () => {
     expect(r).toEqual(expect.arrayContaining(['clock_invalid', 'certificate_validity_invalid', 'counterparty_agreement_validity_invalid']))
   })
 
-  it('rejects reversed intervals and accepts exact boundaries', () => {
+  it('includes certificate notBefore and excludes the exact S/MIME expiry instant', () => {
+    const i = base()
+    i.certificate!.notBefore = new Date(NOW.getTime() - 1)
+    i.certificate!.notAfter = new Date(NOW.getTime() + 1)
+    i.now = new Date(NOW.getTime() - 1)
+    expect(evaluateControlledLiveReadiness(i).ready).toBe(true)
+    i.now = NOW
+    expect(evaluateControlledLiveReadiness(i).ready).toBe(true)
+    i.now = new Date(NOW.getTime() + 1)
+    expect(evaluateControlledLiveReadiness(i)).toMatchObject({
+      ready: false, productionApproved: false, reasons: ['certificate_not_valid_now'],
+    })
+  })
+
+  it('rejects reversed intervals and accepts exact agreement boundaries', () => {
     expect(reasonsOf((i) => {
       i.certificate!.notBefore = new Date('2027-02-01T00:00:00Z')
     })).toContain('certificate_validity_invalid')

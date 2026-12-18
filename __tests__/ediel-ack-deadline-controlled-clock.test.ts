@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildAckTimerPlan } from '@/lib/ediel/sla/createAckTimers'
+import { buildAckTimerPlan, createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
 import { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -35,6 +35,10 @@ vi.mock('@/lib/supabase/service', () => ({
         return { data: rows.map(row => ({ ...row })), error: null }
       }
       const query = {
+        upsert: async (rows: Row[]) => {
+          port.rows[table] = rows.map(row => ({ ...row, id: row.timer_type }))
+          return { error: null }
+        },
         select: () => query,
         order: (field: string) => { orderBy.push(field); return query },
         limit: (count: number) => { limit = count; return query },
@@ -92,6 +96,43 @@ beforeEach(() => {
 })
 
 describe('ACK deadlines use the same evaluation clock for the timer and sent receipts', () => {
+  it('R-ALLM-X-063 keeps sender and ingress alarms independent without extending normal CONTRL time', async () => {
+    // The UNB is declared Swedish winter time. Local ingress is observed, not proof of legal receipt.
+    const message = { ...source, message_standard: 'edifact', message_code: 'Z04',
+      raw_payload: "UNB+UNOC:3+11111:ZZ+22222:ZZ+261118:1100+X'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+X+9'UNT+3+1'UNZ+1+X'",
+      message_received_at: '2026-11-18T10:04:00.000500Z',
+    } as EdielMessageRow
+    port.rows.ediel_messages = [message]
+    port.rows.ediel_message_events = []
+    await createAckTimersForMessage({ message, actorUserId: 'actor' })
+    const clock = (type: string) => port.rows.ediel_sla_timers.find(row => row.timer_type === type)
+    const sweep = (time: string) => settle(`2026-11-18T10:${time}Z`)
+    await sweep('07:00.000500')
+    expect(clock('contrl_normal_due')).toMatchObject({ status: 'expired', due_at: '2026-11-18T10:07:00.000500Z' })
+    await sweep('24:00.000499')
+    expect(clock('contrl_due')?.status).toBe('open')
+    await sweep('24:00.000500')
+    expect(clock('contrl_due')?.status).toBe('warning')
+    expect(clock('contrl_sender_due')?.status).toBe('warning')
+    await sweep('25:00.000000')
+    expect(clock('contrl_sender_due')?.status).toBe('critical')
+    expect(clock('contrl_due')?.status).toBe('warning')
+    await sweep('29:00.000499')
+    expect(clock('contrl_due')?.status).toBe('warning')
+    await sweep('29:00.000500')
+    expect(clock('contrl_due')?.status).toBe('critical')
+    await sweep('34:00.000499')
+    expect(clock('aperak_due')?.status).toBe('critical')
+    await sweep('34:00.000500')
+    expect(clock('aperak_due')?.status).toBe('expired')
+  })
+
+  it('does not promote a timer with unreadable thresholds', async () => {
+    Object.assign(timer(), { warning_at: null, critical_at: 'invalid', due_at: null })
+    await expect(settle(beforeDue)).resolves.toMatchObject({ updated: 0 })
+    expect(timer().status).toBe('open')
+  })
+
   it('records a late CONTRL found by the first post-deadline sweep (OPS-1811-19)', async () => {
     await expect(settle(later)).resolves.toMatchObject({ updated: 1, expired: 1 })
     expect(timer()).toMatchObject({ status: 'resolved', payload: { ...anchor, lateContrl } })

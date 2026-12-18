@@ -72,3 +72,38 @@ it('K08 outside the calendar never assumes the nominal date', () => {
   expect(run({ payment: { ...payment, servedOn: '2030-12-20' } }, '2031-02-01'))
     .toMatchObject({ status: 'held', reason: 'K08', nominal: '2031-01-10' })
 })
+
+it('C01 requires separate complaint and dispute exceptions and a fresh assessment before LJAN', () => {
+  const on = '2026-12-09'
+  const open = { cause: 'other', payment: null, firstWarning: true, complaint: 'unanswered', resolution: 'pending' } as const
+  const hold = { actionRule: 'C01', reason: 'C01', status: 'held' }
+  expect(run({ ...open, complaintAbuseEstablished: true }, on)).toMatchObject(hold)
+  expect(run({ ...open, resolutionAbuseEstablished: true }, on)).toMatchObject(hold)
+  const reviewed = { ...open, complaintAbuseEstablished: true, resolutionAbuseEstablished: true }
+  expect(run(reviewed, on)).toMatchObject({ actionRule: 'C01', status: 'manual_review' })
+  expect(run({ ...reviewed, assessedOn: on }, '2026-12-10')).toMatchObject({ reason: 'basis', status: 'held' })
+})
+
+it('C06 checks the first warning, individual remedy period and risk for a 2027 breach unrelated to payment', () => {
+  const other = { cause: 'other', payment: null, requestedOn: '2027-01-31', remedyBy: '2027-03-04', firstWarning: true } as const
+  const hold = { reason: 'C06', status: 'held' }
+  expect(run(other, other.remedyBy)).toMatchObject(hold)
+  for (const patch of [{ firstWarning: false }, { individualPeriodVerified: false }, { remedied: true }, { seriousHarmRisk: true }]) {
+    expect(run({ ...other, ...patch }, '2027-03-05')).toMatchObject(hold)
+  }
+  expect(run(other, '2027-03-05')).toMatchObject({ reason: 'C06', status: 'manual_review' })
+})
+
+it('C08 holds a written municipal undertaking or unverified simultaneous dispatch even after the 2027 deadline', () => {
+  const next = { ...payment, servedOn: '2027-03-07',
+    notice: { ...notice, paymentDemandSentOn: '2027-03-05', notifiedOn: '2027-03-05' } }
+  const check = (patch: Partial<NonNullable<ConsumerReview['payment']>>) => run({
+    requestedOn: '2027-01-31', remedyBy: '2027-03-04', payment: { ...next, ...patch },
+  }, '2027-03-31')
+  const hold = { reason: 'C08', noticeRule: 'C08', status: 'held', deadline: '2027-03-30' }
+  expect(check({ municipalResponse: 'written_undertaking' })).toMatchObject(hold)
+  expect(check({ municipalResponse: 'unknown' })).toMatchObject(hold)
+  expect(check({ simultaneousDispatchVerified: false })).toMatchObject(hold)
+  expect(check({ notice: { ...next.notice, notifiedOn: '2027-03-06' } })).toMatchObject(hold)
+  expect(check({})).toMatchObject({ noticeRule: 'C08', status: 'manual_review' })
+})

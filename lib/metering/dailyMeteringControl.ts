@@ -1,13 +1,13 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { shiftToBusinessDay } from '@/lib/ediel/rules/calendar/sfs1930_173'
 import { stockholmToday } from '@/lib/customers/poaReadiness'
+import { addCalendarDays } from '@/lib/time/stockholm'
 import { createDashboardAlert } from '@/lib/analytics/alerts'
 
 // Daglig mätvärdeskontroll och bevakning av saknade serier (steg 9,
 // G2-ELHANDEL-KONTROLLER och G2-SAKNADE-SERIER; matris v55 H-7.4.3-01).
-// Mätdygnet är gårdagen i svensk tid. Preliminära värden ska ha kommit
-// kl. 09.00 dagen efter mätdygnet (ingen helgflytt); slutgiltiga senast den
-// tolfte dagen efter mätdygnet, med helgflytt enligt lag (1930:173) 2 §.
+// Följ SQL-funktionens civila dygn tills båda intervallen stöder K06. Jobbets
+// interna tolvdagarsgräns med helgflytt avgör inte enskilda fall M05/M06.
 
 export type DailyMeteringControlResult = {
   companyId: string
@@ -55,18 +55,29 @@ async function alarmUnavailable(companyId: string, rpc: string): Promise<never> 
   throw new MeteringControlUnavailableError(rpc)
 }
 
-function addDays(isoDate: string, days: number): string {
-  const [year, month, day] = isoDate.split('-').map(Number)
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+function checkedReceipt(data: unknown, companyId: string, measurementDay?: string) {
+  if (!data || typeof data !== 'object' || Array.isArray(data) ||
+    !('companyId' in data) || data.companyId !== companyId ||
+    (measurementDay !== undefined && (!('measurementDay' in data) || data.measurementDay !== measurementDay))) {
+    throw new Error('Mätkontrollens svar stämmer inte med anropet.')
+  }
+  return (key: string): number => {
+    const value = (data as Record<string, unknown>)[key]
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new Error('Ogiltigt antal i mätkontrollens svar.')
+    }
+    return value
+  }
 }
 
 /** Mätdygnet som kontrolleras vid `now` och den sista dagen för slutgiltiga värden. */
 export function dailyMeteringControlDays(now: Date): { measurementDay: string; finalDueDate: string } {
-  const measurementDay = addDays(stockholmToday(now), -1)
-  return { measurementDay, finalDueDate: shiftToBusinessDay(addDays(measurementDay, 12)) }
+  const measurementDay = addCalendarDays(stockholmToday(now), -1)
+  return { measurementDay, finalDueDate: shiftToBusinessDay(addCalendarDays(measurementDay, 12)) }
 }
 
 export async function runDailyMeteringControl(input: { companyId: string; now?: Date }): Promise<DailyMeteringControlResult> {
+  if (!input.companyId?.trim() || input.companyId !== input.companyId.trim()) throw new Error('Ogiltigt bolag')
   const now = input.now ?? new Date()
   const { measurementDay, finalDueDate } = dailyMeteringControlDays(now)
   const rpc = 'gridex_metering_daily_control_v1'
@@ -78,7 +89,12 @@ export async function runDailyMeteringControl(input: { companyId: string; now?: 
   })
   if (isMissingRpc(error)) return alarmUnavailable(input.companyId, rpc)
   if (error) throw error
-  return data as DailyMeteringControlResult
+  const count = checkedReceipt(data, input.companyId, measurementDay)
+  return {
+    companyId: input.companyId, measurementDay, created: count('created'), received: count('received'),
+    requested: count('requested'), overdue: count('overdue'), open: count('open'),
+    quarantinedValues: count('quarantinedValues'), openAttributionAnomalies: count('openAttributionAnomalies'),
+  }
 }
 
 /**
@@ -86,6 +102,7 @@ export async function runDailyMeteringControl(input: { companyId: string; now?: 
  * Raderingen per tillstånd körs i gdpr-gallringsjobbet (lib/gdpr/dataAttributionRetention.ts).
  */
 export async function runPermissionDayBoundarySweep(input: { companyId: string; now?: Date }): Promise<PermissionDayBoundaryResult> {
+  if (!input.companyId?.trim() || input.companyId !== input.companyId.trim()) throw new Error('Ogiltigt bolag')
   const now = input.now ?? new Date()
   const rpc = 'gridex_close_permissions_at_day_boundary_v1'
   const { data, error } = await supabaseService.rpc(rpc, {
@@ -94,5 +111,6 @@ export async function runPermissionDayBoundarySweep(input: { companyId: string; 
   })
   if (isMissingRpc(error)) return alarmUnavailable(input.companyId, rpc)
   if (error) throw error
-  return data as PermissionDayBoundaryResult
+  const count = checkedReceipt(data, input.companyId)
+  return { companyId: input.companyId, closedSites: count('closedSites'), closedPermissions: count('closedPermissions') }
 }
