@@ -171,15 +171,11 @@ class FakeQueryBuilder implements PromiseLike<QueryResult> {
         return ascending ? left.localeCompare(right) : right.localeCompare(left)
       })
     }
+    // PostgREST counts all filtered matches, even when only one page is returned.
+    const count = this.countMode ? rows.length : null
+    if (this.headMode) return { data: null, error: null, count }
     if (this.limitCount !== null) rows = rows.slice(0, this.limitCount)
-
-    if (this.countMode && this.headMode) {
-      return { data: null, error: null, count: rows.length }
-    }
-    if (this.singleMode) {
-      return { data: rows[0] ?? null, error: null, count: null }
-    }
-    return { data: rows, error: null, count: rows.length }
+    return { data: this.singleMode ? (rows[0] ?? null) : rows, error: null, count }
   }
 
   then<TResult1 = QueryResult, TResult2 = never>(

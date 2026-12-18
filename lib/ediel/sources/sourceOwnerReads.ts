@@ -31,7 +31,7 @@ export async function readSelectedFacilityEvidence(input:{companyId:string;envir
   if (point.site_id !== site.id || (point.customer_site_id !== null && point.customer_site_id !== site.id)
     || point.meter_point_id !== input.objectId || site.facility_id !== input.objectId
     || !isEvidenceUuid(point.grid_owner_id) || site.grid_owner_id !== point.grid_owner_id) throw new Error('source_owner_facility_mismatch')
-  const gridOwner = await getGridOwner(point.grid_owner_id, input.signal)
+  const gridOwner = await getGridOwner(point.grid_owner_id, input, input.signal)
   if (!gridOwner || gridOwner.id !== point.grid_owner_id || gridOwner.is_active !== true || gridOwner.lifecycle_status !== 'active'
     || gridOwner.environment !== input.environment || typeof gridOwner.ediel_id !== 'string'
     || !/^[^\x00-\x20\x7f]{1,128}$/.test(gridOwner.ediel_id)

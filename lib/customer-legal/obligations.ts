@@ -1,8 +1,10 @@
+import { disclosureYearMatches } from '@/lib/billing/invoiceCadence'
 // Kund- och lagkrav utanför Ediel (rättningsplanen 2026-12-07, steg 13).
 // Rena funktioner: ingen klocka och ingen I/O; datum är svenska kalenderdatum
 // (ÅÅÅÅ-MM-DD). Registreringen av utskick, samtycken, socialnämndsmeddelanden
 // och dödsbo/konkursbo sker per bolag via gridex_record_customer_legal_event_v1
 // (lib/customer-legal/records.ts) med revisionslogg och gallring.
+import { instant } from '@/lib/ediel/rules/tid'
 import { addMonthsIso } from '@/lib/customer-contracts/commitment'
 import { addCalendarDays, strictIsoDate } from '@/lib/time/stockholm'
 
@@ -99,12 +101,14 @@ export function dynamicPriceConsentGap(contractType: string | null | undefined, 
 // ---------------------------------------------------------------------------
 export type InvoiceInformationInput = {
   dynamicPrice: boolean
+  intervalPeriod?: { start: string; end: string; minutes: 15 | 60 }
   intervalCosts: ReadonlyArray<{ start: string; kwh: number; costOre: number }>
   consumptionKwh: number
   sameMonthLastYearKwh: number | null
   energyMix: ReadonlyArray<{ source: string; percent: number }> | null
   energyMixYear: number | null
   invoiceYear: number
+  invoiceOn?: string
   history: ReadonlyArray<{ year: number; kwh: number }>
 }
 
@@ -113,25 +117,52 @@ export type InvoiceInformation = {
   missing: string[]
 }
 
+// A17. A complete series needs an independent, end-exclusive billing period.
+function completeIntervalCosts({ intervalPeriod: period, intervalCosts: rows }: InvoiceInformationInput): boolean {
+  if (!period || ![15, 60].includes(period.minutes) || !Array.isArray(rows) || !rows.length) return false
+  const step = period.minutes * 60_000
+  function boundary(value: string) {
+    // instant() truncates microseconds. Reject any nonzero fraction before parsing.
+    if (typeof value !== 'string' || /[.]0*[1-9]/.test(value)) return null
+    try {
+      const ms = instant(value).epochMs
+      return ms % step === 0 ? ms : null
+    } catch { return null }
+  }
+  const start = boundary(period.start)
+  const end = boundary(period.end)
+  if (start === null || end === null || end - start !== rows.length * step) return false
+  const seen = new Set<number>()
+  for (const row of rows) {
+    if (!Number.isFinite(row?.kwh) || !Number.isFinite(row?.costOre)) return false
+    const ms = boundary(row.start)
+    if (ms === null || ms < start || ms >= end || seen.has(ms)) return false
+    seen.add(ms)
+  }
+  return true
+}
+
 export function invoiceInformation(input: InvoiceInformationInput): InvoiceInformation {
   const missing: string[] = []
-  if (input.dynamicPrice && input.intervalCosts.length === 0) missing.push('kostnad_per_intervall')
+  const intervalCosts = completeIntervalCosts(input)
+  if (input.dynamicPrice && !intervalCosts) missing.push('kostnad_per_intervall')
   const yearComparison = input.sameMonthLastYearKwh === null ? null : {
     lastYearKwh: input.sameMonthLastYearKwh,
     changePercent: input.sameMonthLastYearKwh > 0 ? Math.round(((input.consumptionKwh - input.sameMonthLastYearKwh) / input.sameMonthLastYearKwh) * 1000) / 10 : null,
   }
   const mixSum = (input.energyMix ?? []).reduce((sum, row) => sum + row.percent, 0)
-  // Energimixen för år N ska finnas senast 1 juli år N+1: före dess godtas år N-2.
-  const mixOk = input.energyMix !== null && Math.abs(mixSum - 100) < 0.5 && input.energyMixYear !== null && input.energyMixYear >= input.invoiceYear - 2
+  // A10. Föregående uppgiftsår krävs från första fakturan efter 1 juli.
+  const mixOk = input.energyMix !== null && Math.abs(mixSum - 100) < 0.5 && input.energyMix.every(row =>
+    typeof row.source === 'string' && row.source.trim().length > 0 && Number.isFinite(row.percent) && row.percent >= 0 && row.percent <= 100)
+    && disclosureYearMatches(input.energyMixYear, input.invoiceYear, input.invoiceOn)
   if (!mixOk) missing.push('energimix')
   const historyYears = [...new Set(input.history.map((row) => row.year))].filter((year) => year >= input.invoiceYear - 3 && year < input.invoiceYear).sort()
-  return { sections: { intervalCosts: input.intervalCosts.length > 0, yearComparison, energyMix: mixOk, historyYears }, missing }
+  return { sections: { intervalCosts, yearComparison, energyMix: mixOk, historyYears }, missing }
 }
 
 // ---------------------------------------------------------------------------
-// G2-PRELFAKT-8M. Elhandel 2025 K (H 26B s. 185): preliminär fakturering högst
-// 8 månader i följd; därefter sänks den preliminära förbrukningen med 15 %.
-// ---------------------------------------------------------------------------
+// G2-PRELFAKT-8M. Internal review signal from the first estimated period.
+// The percentage is conditional. This watch cannot determine entitlement.
 export function preliminaryBillingAdjustment(firstPreliminaryPeriodStart: string, periodStart: string): { consecutiveMonths: number; reductionPercent: 0 | 15; exceeded: boolean } {
   const first = day(firstPreliminaryPeriodStart, 'firstPreliminaryPeriodStart')
   const current = day(periodStart, 'periodStart')
@@ -142,8 +173,39 @@ export function preliminaryBillingAdjustment(firstPreliminaryPeriodStart: string
   return { consecutiveMonths, reductionPercent: exceeded ? 15 : 0, exceeded }
 }
 
-export function reducedPreliminaryKwh(estimatedKwh: number, reductionPercent: 0 | 15): number {
-  return Math.round(estimatedKwh * (100 - reductionPercent)) / 100
+// R44.3 A13 / EK 3.5. Inputs are already priced for the same agreement
+// and scope, with the applicable price of each subperiod. No volume changes,
+// rounding rule or actual posting is inferred here.
+export function preliminarySettlementReview(input: {
+  applicable: boolean | null
+  lastMeasuredInvoiceOn: string | null
+  reconciledOn: string
+  periodsPriced: boolean
+  directionVerified: boolean
+  finalOre: number
+  preliminaryOre: number
+}) {
+  const unknown = { status: 'unknown', post: false } as const
+  if (input.applicable === false) return { ...unknown, status: 'not_applicable' }
+  if (input.applicable !== true || !input.lastMeasuredInvoiceOn) return unknown
+  let start: string
+  let end: string
+  try {
+    start = day(input.lastMeasuredInvoiceOn, 'lastMeasuredInvoiceOn')
+    end = day(input.reconciledOn, 'reconciledOn')
+  } catch {
+    return unknown
+  }
+  if (end < start) return unknown
+  if (end <= addMonthsIso(start, 8)) return { ...unknown, status: 'threshold_not_exceeded' }
+  if (input.periodsPriced !== true || input.directionVerified !== true ||
+      ![input.finalOre, input.preliminaryOre].every(value => Number.isSafeInteger(value) && value >= 0)) return unknown
+  const differenceOre = input.finalOre - input.preliminaryOre
+  if (differenceOre <= 0) return unknown
+  return {
+    status: 'review', differenceOre, reductionHundredthsOfOre: (BigInt(differenceOre) * BigInt(15)).toString(),
+    reviewInterestFreePlan: true, reviewFeeFreePlan: true, post: false,
+  } as const
 }
 
 // ---------------------------------------------------------------------------
@@ -205,12 +267,20 @@ export function socialServicesNoticeGaps(input: { consumer: boolean; notice: Soc
   if (!input.notice) return ['socialnamnd_ej_underrattad']
   const gaps: string[] = []
   if (!/^\d{4}$/.test(input.notice.municipalityCode)) gaps.push('kommunkod_ogiltig')
-  if (input.notice.notifiedOn > input.notice.paymentDemandSentOn) gaps.push('underrattelse_ej_samtidig')
+  // Both source fields are calendar dates. Matching dates are necessary,
+  // but do not by themselves attest to an exact simultaneous delivery.
+  try {
+    if (day(input.notice.notifiedOn, 'notifiedOn') !== day(input.notice.paymentDemandSentOn, 'paymentDemandSentOn')) {
+      gaps.push('underrattelse_ej_samtidig')
+    }
+  } catch {
+    gaps.push('underrattelse_ej_samtidig')
+  }
   if (input.notice.protectedCustomer && input.notice.chosenMeasure === 'avbrott') gaps.push('avbrott_for_skyddad_kund')
   return gaps
 }
 
-/** Avbrottsbegäran (Z09/hävning) får bara skickas när underrättelsen är gjord. */
+/** Bedömer bara underrättelsen. Utskick kräver även ett styrkt mandat. */
 export function rescissionMayProceed(input: { consumer: boolean; notice: SocialServicesNotice | null }): boolean {
   return socialServicesNoticeGaps(input).length === 0 && (!input.consumer || input.notice?.chosenMeasure === 'avbrott')
 }
@@ -228,4 +298,45 @@ export function estateRecipient(estate: EstateCase | null): { recipient: 'kund' 
   if (!estate.representativeRole || !estate.representativeVerified) return { recipient, mayCreateContractForSurvivor: false, nextAction: 'verifiera_behorig_foretradare' }
   if (!estate.contractDecision) return { recipient, mayCreateContractForSurvivor: false, nextAction: 'begar_besked_om_avtalet' }
   return { recipient, mayCreateContractForSurvivor: estate.contractDecision === 'overtas', nextAction: null }
+}
+
+type FinalInvoiceScope = { company: string; customer: string; contract: string; invoice: string; meteringPoint: string }
+
+// A05/A14. The caller establishes the applicable terms and supplies qualified
+// evidence. Issuance and dispatch alone never prove receipt or authorize billing.
+export function reviewFinalInvoiceReceipt(input: {
+  scope: FinalInvoiceScope
+  endedOn: string
+  today: string
+  issuedOn: string | null
+  sentOn: string | null
+  receipt: (FinalInvoiceScope & { endedOn: string; verified: boolean; receivedOn: string }) | null
+  ekApplicable: boolean
+  readings: 'collected' | 'exceptionVerified' | 'unverified'
+}) {
+  const { scope, receipt } = input
+  const ended = day(input.endedOn, 'endedOn')
+  const today = day(input.today, 'today')
+  const issued = input.issuedOn === null ? null : day(input.issuedOn, 'issuedOn')
+  const sent = input.sentOn === null ? null : day(input.sentOn, 'sentOn')
+  const due = finalInvoiceDueDate(ended)
+  const facts = {
+    due, issueStatus: finalInvoiceStatus(ended, today, issued),
+    blockFurtherEkBilling: input.ekApplicable && sent !== null && sent <= today,
+    needsReadingReview: input.ekApplicable && !['collected', 'exceptionVerified'].includes(input.readings),
+  }
+  const keys = ['company', 'customer', 'contract', 'invoice', 'meteringPoint'] as const
+  const investigate = { ...facts, receiptStatus: 'investigate' as const }
+  if (!keys.every(k => typeof scope[k] === 'string' && scope[k].trim())
+    || (issued && (issued < ended || issued > today)) || (sent && (!issued || sent < issued || sent > today))) return investigate
+  if (!receipt) return { ...facts, receiptStatus: today > due ? 'overdue_unconfirmed' : 'pending' } as const
+  if (!sent || receipt.endedOn !== ended || receipt.verified !== true || !keys.every(k => receipt[k] === scope[k])) return investigate
+  let received: string
+  try {
+    received = day(receipt.receivedOn, 'receivedOn')
+  } catch {
+    return investigate
+  }
+  if (received < sent || received > today) return investigate
+  return { ...facts, receiptStatus: received <= due ? 'on_time' : 'late' } as const
 }

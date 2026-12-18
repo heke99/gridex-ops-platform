@@ -14,6 +14,7 @@ import { renderAperakEdiel, usesUtiltsAperakProfile } from '@/lib/ediel/aperakEn
 import { inferEdielFileName } from '@/lib/ediel/classify'
 import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { buildCanonicalAckReferences,buildEdielTransactionReference } from '@/lib/ediel/core/referenceRegistry'
+import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import { readPhysicalUtiltsDocumentIdentity } from '@/lib/ediel/core/physicalDocumentReference'
 import {
   defaultAckStatuses,
@@ -27,7 +28,7 @@ import {
   type AckPolicy,
   type EdielCanonicalAckState,
 } from '@/lib/ediel/core/ackPolicy'
-import { resolveUtiltsSubordinateNadSegment } from '@/lib/ediel/utiltsSubordinateRole'
+import { UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS } from '@/lib/ediel/utilts/headerIdentityGuide'
 import {canonicalBusinessSemanticsProjection} from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { originalAckPartyIdentities, originalAckLegalNadSegment } from '@/lib/ediel/core/originalAckPartyIdentities'
 import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact, observeCompletedEdifactSegments } from '@/lib/ediel/core/edifactTokenizer'
@@ -226,6 +227,8 @@ function parseEdifactRefs(sourceMessage: EdielMessageRow): ParsedEdifactRefs {
   return { messageReference, documentReference, interchangeReference, lineItemReference, meteringPointId }
 }
 
+const receivedErrResponseLimit = 'Inkommande UTILTS-ERR får endast besvaras med CONTRL och APERAK.'
+
 function ensureInboundEdifactSource(sourceMessage: EdielMessageRow, ackFamily: AckFamily) {
   if (sourceMessage.direction !== 'inbound') {
     throw new Error(
@@ -252,7 +255,7 @@ function ensureInboundEdifactSource(sourceMessage: EdielMessageRow, ackFamily: A
     ackFamily !== 'CONTRL' &&
     ackFamily !== 'APERAK'
   ) {
-    throw new Error('Inkommande UTILTS-ERR får endast besvaras med CONTRL och APERAK.')
+    throw new Error(receivedErrResponseLimit)
   }
 }
 
@@ -374,6 +377,11 @@ function buildAperakSegments(params: {
   if (usesUtiltsAperakProfile(params.sourceMessage.message_family) && !sourceDocument) {
     throw new Error('aperak_utilts_original_document_scope_unavailable')
   }
+  // A positive receipt for one ERR IDE also accepts its shared physical header.
+  if (params.outcome === 'positive' && sourceDocument?.messageCode === 'ERR'
+    && resolveUtiltsHeaderGuideIssues(params.sourceMessage, 'ERR').some(issue => issue.severity === 'error')) {
+    throw new Error('utilts_header_aperak_scope_invalid')
+  }
   const refs = sourceDocument ? { documentReference: sourceDocument.reference } : parseEdifactRefs(params.sourceMessage)
   const originalParties = originalAckPartyIdentities({ rawPayload: params.sourceMessage.raw_payload, expectedFamily: params.sourceMessage.message_family })
   const rendered = renderAperakEdiel({
@@ -425,18 +433,19 @@ function segmentByPrefix(segments: readonly string[], prefix: string): string | 
   return segments.find((segment) => segment.toUpperCase().startsWith(prefix.toUpperCase())) ?? null
 }
 
-function sourceSg2SubordinateNadSegment(sourceMessage: EdielMessageRow, segments: readonly string[]): string {
-  const selected = resolveUtiltsSubordinateNadSegment({
-    segments,
-    applicationReference: sourceMessage.application_reference,
-  })
-
-  if (!selected) {
-    throw new Error(
-      'Kan inte skapa UTILTS_ERR: inbound UTILTS saknar giltig SG2/NAD-roll och Application Reference kan inte härleda DDQ/DGI/PQ.'
-    )
+function sourceSg2SubordinateNadSegment(segments: readonly string[]): string {
+  // U p66 F509. The role belongs to the original header. Never infer it
+  // from routing metadata or borrow a party from an IDE.
+  const firstIde = segments.findIndex(segment => segment.startsWith('IDE+'))
+  const roles = segments.slice(0, Math.max(firstIde, 0)).filter(segment =>
+    segment.startsWith('NAD+') && !/^NAD\+(MS|MR)(?:\+|$)/.test(segment))
+  // Copy the physical role only. The ability to initiate a new exchange
+  // for that role is checked separately and cannot be inferred from an ERR.
+  const selected = roles[0]
+  const role = /^NAD\+([A-Z]+)\+*$/.exec(selected ?? '')?.[1]
+  if (roles.length !== 1 || !role || !UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS.ancillaryRoles.includes(role)) {
+    throw new Error('Kan inte skapa UTILTS_ERR: F509 kräver en entydig SG2/NAD-roll utan parts-id.')
   }
-
   return selected
 }
 
@@ -685,11 +694,12 @@ function buildUtiltsErrSegments(params: {
   if (documents.length !== 1) throw new Error('utilts_err_source_document_scope_unavailable')
   const document = { ...documents[0], raw: segmentUntrimmedRaw(documents[0]) }
   const sourceCode = segmentComposite(document, 1, wire.una)[0]
+  if (sourceCode?.trim().toUpperCase() === 'ERR') throw new Error(receivedErrResponseLimit)
   const sourceDocumentReference = segmentComposite(document, 2, wire.una)[0]
   if (!sourceCode || !sourceDocumentReference) throw new Error('utilts_err_source_document_reference_unavailable')
   const sourceSegments = edifactSegmentsFromRaw(params.sourceMessage.raw_payload)
   const sourceMks = segmentByPrefix(sourceSegments, 'MKS+')
-  const sourceSubordinateNad = sourceSg2SubordinateNadSegment(params.sourceMessage, sourceSegments)
+  const sourceSubordinateNad = sourceSg2SubordinateNadSegment(sourceSegments)
   const rawCodes = params.messageText || 'E14'
   const codes = rawCodes.split(/[|,;\s]+/).map(token => token.split('@')[0]).map(code => code.toUpperCase())
     .filter(code => /^E[0-9A-Z]+$/.test(code))
@@ -716,6 +726,11 @@ function buildUtiltsErrSegments(params: {
     sourceSubordinateNad,
   ]
 
+  // U p67 allows two STS per IDE including the response status below.
+  const copied = utiltsErrOriginalCopySegments(params.sourceMessage.raw_payload!, sourceGroups[0].transactionId!)
+  if (copied.filter(segment => /^STS\+7(?:[:+]|$)/.test(segment)).length > 1) {
+    throw new Error('Kan inte skapa UTILTS_ERR: F223 har flera STS+7 i vald originaltransaktion.')
+  }
   const usedMeterPointIds = new Set<string>()
 
   uniqueCodes.forEach((rawCode, index) => {
@@ -741,7 +756,7 @@ function buildUtiltsErrSegments(params: {
     // U §3.7.4 pp66–68: copy only the rejected original's own SG5
     // identity fields. Source-qualified groups never borrow another IDE,
     // nested SEQ fields, parsed projections or synthetic TGT identities.
-    segments.push(...utiltsErrOriginalCopySegments(params.sourceMessage.raw_payload!,sourceGroups[0].transactionId!))
+    segments.push(...copied)
 
     segments.push(`STS+E01::260+41+${code}::260`)
 
@@ -810,8 +825,19 @@ function buildAckDraft(params: {
   const originalEnvelope = contrlSourceEnvelope(params.sourceMessage.raw_payload)
   parties.senderEdielId = originalEnvelope.receiverComponents[0]
   parties.senderSubAddress = originalEnvelope.receiverComponents[2] || null
+  // A stored address or portal fallback belongs only to its recorded sender.
+  if (parties.receiverEdielId && parties.receiverEdielId !== originalEnvelope.senderComponents[0]) {
+    parties.receiverEmail = null
+    parties.receiverName = null
+  }
   parties.receiverEdielId = originalEnvelope.senderComponents[0]
   parties.receiverSubAddress = originalEnvelope.senderComponents[2] || null
+  // T 24.A r7 pp. 24–25, UNB 0008/0014. Do not silently drop a return
+  // address to produce a UTILTS reply. CONTRL mirrors the original route.
+  if (params.ackFamily !== 'CONTRL' && usesUtiltsAperakProfile(params.sourceMessage.message_family)
+    && (parties.senderSubAddress || parties.receiverSubAddress)) {
+    throw new Error('Kontrollera originalets returväg. UTILTS-svar får inte skickas med subadress.')
+  }
 
   const sourceWire = params.ackFamily==='CONTRL'?observeCompletedEdifactSegments(params.sourceMessage.raw_payload):tokenizeEdifact(params.sourceMessage.raw_payload)
   const originalApplication = segmentComposite(sourceWire.segments.find(segment => segment.tag === 'UNB'), 7, sourceWire.una)

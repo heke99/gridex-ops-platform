@@ -14193,6 +14193,242 @@ END
 $_$;
 
 --
+-- Name: hold_missing_peak_v1(uuid, text, uuid, uuid, uuid, uuid, uuid, text); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_e66_intake.hold_missing_peak_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_assessment uuid, p_tx text) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  w gridex_e66_intake.work;
+  src public.ediel_messages;
+  saved gridex_e66_intake.missing_peak_holds;
+  basis jsonb;
+  ctx jsonb;
+  answer jsonb;
+  reason CONSTANT text := 'UTILTS_MISSING_PEAK_REVIEW';
+BEGIN
+  PERFORM gridex_utilts_binding.lock_storage_graph_v1();
+  PERFORM gridex_e66_intake.require_dispatch_scope(p_company,p_environment,p_mailbox,p_actor);
+  SELECT * INTO STRICT w FROM gridex_e66_intake.work
+    WHERE (source_id,company_id,environment,mailbox_id)=(p_source,p_company,p_environment,p_mailbox)
+    FOR UPDATE;
+  SELECT * INTO saved FROM gridex_e66_intake.missing_peak_holds WHERE source_id=p_source;
+  IF saved.source_id IS NULL THEN
+    w:=gridex_e66_intake.require_registration_rejection_claim_v1(
+      p_company,p_environment,p_mailbox,p_source,p_actor,p_lease);
+  ELSIF w.phase IS DISTINCT FROM 'missing_peak_review' OR w.lease_token IS NOT NULL
+    OR (saved.company_id,saved.environment,saved.mailbox_id,saved.reception_id,saved.payload_sha256,
+        saved.actor_id,saved.lease_token,saved.assessment_id,saved.transaction_id) IS DISTINCT FROM
+       (p_company,p_environment,p_mailbox,w.reception_id,w.payload_sha256,p_actor,p_lease,p_assessment,p_tx)
+  THEN RAISE EXCEPTION 'e66_missing_peak_replay_changed' USING ERRCODE='55000'; END IF;
+
+  SELECT * INTO STRICT src FROM public.ediel_messages
+    WHERE (id,company_id,environment)=(p_source,p_company,p_environment) AND message_standard='edifact'
+    FOR UPDATE;
+  ctx:=gridex_ediel_inbound_context.require_v1(p_company,p_source);
+  IF ctx->>'applicationReference' IS DISTINCT FROM src.application_reference
+    OR NOT coalesce(CASE split_part(src.application_reference,'-',2)
+      WHEN 'DDQ' THEN ctx->>'actorRole' IN ('electricity_supplier','supplier')
+      WHEN 'DGI' THEN ctx->>'actorRole' IN ('energy_service_company','esco')
+      END,false)
+  THEN RAISE EXCEPTION 'e66_missing_peak_context_changed' USING ERRCODE='55000'; END IF;
+  basis:=gridex_ediel_source_rules.require_v1(p_company,p_source);
+  IF basis->>'version' IS DISTINCT FROM '25-A-5:r5'
+    OR basis#>>'{snapshot,version}' IS DISTINCT FROM '25-A-5:r5'
+    OR basis#>>'{snapshot,rulePack,market}' IS DISTINCT FROM 'electricity'
+    OR basis#>>'{snapshot,rulePack,family}' IS DISTINCT FROM 'UTILTS'
+    OR basis#>>'{snapshot,rulePack,guide_version}' IS DISTINCT FROM '25-A-5'
+    OR basis#>>'{snapshot,rulePack,guide_revision}' IS DISTINCT FROM '5'
+    OR coalesce(basis->>'sourceHash','') !~ '^[a-f0-9]{64}$'
+    OR NOT EXISTS(SELECT FROM jsonb_array_elements(basis#>'{snapshot,guideSources}') s
+      WHERE s->>'source_type'='technical_guide' AND s->>'revision'='25-A-5'
+        AND s->>'source_hash'='b76a61b9aa6f136771e5db4948296d1b632b8d775314eb6c93783595ae419db2')
+    OR gridex_e66_intake.is_missing_peak_v1(src.raw_payload,src.application_reference,p_tx) IS NOT TRUE
+  THEN RAISE EXCEPTION 'e66_missing_peak_source_unverified' USING ERRCODE='55000'; END IF;
+
+  -- Bind the worker's assessment to the current canonical decision and
+  -- original guide. Refuse mixed sources even if just one IDE was held.
+  PERFORM 1 FROM gridex_received_sources.validation_assessments a
+  JOIN gridex_received_sources.utilts_transaction_validations t
+    ON (t.assessment_id,t.source_message_id,t.company_id,t.environment,t.source_payload_hash)
+      =(a.id,a.source_message_id,a.company_id,a.environment,a.source_payload_hash)
+  WHERE (a.id,a.source_message_id,a.company_id,a.environment,a.source_payload_hash)
+    =(p_assessment,p_source,p_company,p_environment,w.payload_sha256)
+    AND a.facts_text::jsonb->>'syntaxDecision'='accepted'
+    AND a.facts_text::jsonb->>'applicationDecision'='manual_review'
+    AND a.facts_text::jsonb->>'functionalDecision'='manual_review'
+    AND (a.facts_text::jsonb#>>'{rulePackEvidence,rulePackId}',
+         a.facts_text::jsonb#>>'{rulePackEvidence,messageProfileId}',
+         a.facts_text::jsonb#>>'{rulePackEvidence,version}',
+         a.facts_text::jsonb#>>'{rulePackEvidence,sourceHash}')
+      =(basis->>'rulePackId',basis->>'messageProfileId',basis->>'version',basis->>'sourceHash')
+    AND jsonb_array_length(t.transaction_facts_text::jsonb->'transactions')=1
+    AND t.transaction_facts_text::jsonb#>>'{transactions,0,transactionId}'=p_tx
+    AND NOT EXISTS (SELECT FROM gridex_received_sources.validation_assessments child
+                    WHERE child.previous_assessment_id=a.id)
+  FOR SHARE OF a,t;
+  IF NOT FOUND THEN RAISE EXCEPTION 'e66_missing_peak_assessment_changed' USING ERRCODE='55000'; END IF;
+  PERFORM gridex_received_sources.require_utilts_transaction_v1(
+    p_company,p_source,p_tx,'internal_review','none',jsonb_build_array(reason));
+
+  -- A pending registration rejection can still be claimable. It has a
+  -- different owner and must never be replaced with this review.
+  IF EXISTS (SELECT FROM gridex_e66_intake.registration_rejections WHERE source_id=p_source)
+    OR EXISTS (SELECT FROM public.ediel_messages a WHERE a.company_id=p_company AND a.environment=p_environment
+      AND a.related_message_id=p_source AND a.direction='outbound'
+      AND a.message_family IN ('APERAK','UTILTS_ERR'))
+  THEN RAISE EXCEPTION 'e66_missing_peak_prior_effect' USING ERRCODE='55000'; END IF;
+
+  answer:=jsonb_build_object('kind','missing_peak_review','sourceId',p_source,
+    'assessmentId',p_assessment,'transactionId',p_tx,'reason',reason,'replayed',saved.source_id IS NOT NULL);
+  IF saved.source_id IS NOT NULL THEN
+    IF saved.profile_checksum IS DISTINCT FROM basis->>'sourceHash'
+      OR gridex_e66_intake.request_upgrade_state_v1(p_source) IS DISTINCT FROM 'hold_qualification_unverified'
+    THEN RAISE EXCEPTION 'e66_missing_peak_replay_changed' USING ERRCODE='55000'; END IF;
+    RETURN answer;
+  END IF;
+  IF gridex_e66_intake.request_upgrade_state_v1(p_source) IS DISTINCT FROM 'qualify_normally'
+  THEN RAISE EXCEPTION 'e66_missing_peak_prior_effect' USING ERRCODE='55000'; END IF;
+
+  INSERT INTO gridex_e66_intake.missing_peak_holds
+    (source_id,company_id,environment,mailbox_id,reception_id,payload_sha256,profile_checksum,
+     actor_id,lease_token,assessment_id,transaction_id)
+  VALUES (p_source,p_company,p_environment,p_mailbox,w.reception_id,w.payload_sha256,basis->>'sourceHash',
+          p_actor,p_lease,p_assessment,p_tx);
+  INSERT INTO public.ediel_message_events
+    (company_id,ediel_message_id,message_id,event_type,event_status,message,payload,event_payload,created_by)
+  VALUES (p_company,p_source,p_source,'validated','warning',
+          'E66 väntar på granskning av saknad maxeffekt i fält 521.',answer,answer,p_actor);
+  UPDATE gridex_e66_intake.work
+    SET phase='missing_peak_review',lease_actor=NULL,lease_token=NULL,lease_until=NULL
+    WHERE source_id=p_source AND phase='qualification' AND lease_actor=p_actor AND lease_token=p_lease
+      AND lease_until>clock_timestamp();
+  IF NOT FOUND THEN RAISE EXCEPTION 'e66_missing_peak_stale_claim' USING ERRCODE='55000'; END IF;
+  RETURN answer;
+END
+$_$;
+
+--
+-- Name: hold_peak_energy_v1(uuid, text, uuid, uuid, uuid, uuid, uuid, text); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_e66_intake.hold_peak_energy_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_assessment uuid, p_tx text) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  w gridex_e66_intake.work;
+  src public.ediel_messages;
+  saved gridex_e66_intake.missing_peak_holds;
+  basis jsonb;
+  ctx jsonb;
+  answer jsonb;
+  reason CONSTANT text := 'UTILTS_MISSING_PEAK_REVIEW';
+BEGIN
+  PERFORM gridex_utilts_binding.lock_storage_graph_v1();
+  PERFORM gridex_e66_intake.require_dispatch_scope(p_company,p_environment,p_mailbox,p_actor);
+  SELECT * INTO STRICT w FROM gridex_e66_intake.work
+    WHERE (source_id,company_id,environment,mailbox_id)=(p_source,p_company,p_environment,p_mailbox)
+    FOR UPDATE;
+  SELECT * INTO saved FROM gridex_e66_intake.missing_peak_holds WHERE source_id=p_source;
+  IF saved.source_id IS NULL THEN
+    w:=gridex_e66_intake.require_registration_rejection_claim_v1(
+      p_company,p_environment,p_mailbox,p_source,p_actor,p_lease);
+  ELSIF w.phase IS DISTINCT FROM 'peak_energy_review' OR w.lease_token IS NOT NULL
+    OR (saved.company_id,saved.environment,saved.mailbox_id,saved.reception_id,saved.payload_sha256,
+        saved.actor_id,saved.lease_token,saved.assessment_id,saved.transaction_id) IS DISTINCT FROM
+       (p_company,p_environment,p_mailbox,w.reception_id,w.payload_sha256,p_actor,p_lease,p_assessment,p_tx)
+  THEN RAISE EXCEPTION 'e66_missing_peak_replay_changed' USING ERRCODE='55000'; END IF;
+
+  SELECT * INTO STRICT src FROM public.ediel_messages
+    WHERE (id,company_id,environment)=(p_source,p_company,p_environment) AND message_standard='edifact'
+    FOR UPDATE;
+  ctx:=gridex_ediel_inbound_context.require_v1(p_company,p_source);
+  IF ctx->>'applicationReference' IS DISTINCT FROM src.application_reference
+    OR NOT coalesce(CASE split_part(src.application_reference,'-',2)
+      WHEN 'DDQ' THEN ctx->>'actorRole' IN ('electricity_supplier','supplier')
+      WHEN 'DGI' THEN ctx->>'actorRole' IN ('energy_service_company','esco')
+      END,false)
+  THEN RAISE EXCEPTION 'e66_missing_peak_context_changed' USING ERRCODE='55000'; END IF;
+  basis:=gridex_ediel_source_rules.require_v1(p_company,p_source);
+  IF basis->>'version' IS DISTINCT FROM '25-A-5:r5'
+    OR basis#>>'{snapshot,version}' IS DISTINCT FROM '25-A-5:r5'
+    OR basis#>>'{snapshot,rulePack,market}' IS DISTINCT FROM 'electricity'
+    OR basis#>>'{snapshot,rulePack,family}' IS DISTINCT FROM 'UTILTS'
+    OR basis#>>'{snapshot,rulePack,guide_version}' IS DISTINCT FROM '25-A-5'
+    OR basis#>>'{snapshot,rulePack,guide_revision}' IS DISTINCT FROM '5'
+    OR coalesce(basis->>'sourceHash','') !~ '^[a-f0-9]{64}$'
+    OR NOT EXISTS(SELECT FROM jsonb_array_elements(basis#>'{snapshot,guideSources}') s
+      WHERE s->>'source_type'='technical_guide' AND s->>'revision'='25-A-5'
+        AND s->>'source_hash'='b76a61b9aa6f136771e5db4948296d1b632b8d775314eb6c93783595ae419db2')
+    OR gridex_e66_intake.is_peak_energy_v1(src.raw_payload,src.application_reference,p_tx) IS NOT TRUE
+  THEN RAISE EXCEPTION 'e66_missing_peak_source_unverified' USING ERRCODE='55000'; END IF;
+
+  -- Bind the worker's assessment to the current canonical decision and
+  -- original guide. Refuse mixed sources even if just one IDE was held.
+  PERFORM 1 FROM gridex_received_sources.validation_assessments a
+  JOIN gridex_received_sources.utilts_transaction_validations t
+    ON (t.assessment_id,t.source_message_id,t.company_id,t.environment,t.source_payload_hash)
+      =(a.id,a.source_message_id,a.company_id,a.environment,a.source_payload_hash)
+  WHERE (a.id,a.source_message_id,a.company_id,a.environment,a.source_payload_hash)
+    =(p_assessment,p_source,p_company,p_environment,w.payload_sha256)
+    AND a.facts_text::jsonb->>'syntaxDecision'='accepted'
+    AND a.facts_text::jsonb->>'applicationDecision'='manual_review'
+    AND a.facts_text::jsonb->>'functionalDecision'='manual_review'
+    AND (a.facts_text::jsonb#>>'{rulePackEvidence,rulePackId}',
+         a.facts_text::jsonb#>>'{rulePackEvidence,messageProfileId}',
+         a.facts_text::jsonb#>>'{rulePackEvidence,version}',
+         a.facts_text::jsonb#>>'{rulePackEvidence,sourceHash}')
+      =(basis->>'rulePackId',basis->>'messageProfileId',basis->>'version',basis->>'sourceHash')
+    AND jsonb_array_length(t.transaction_facts_text::jsonb->'transactions')=1
+    AND t.transaction_facts_text::jsonb#>>'{transactions,0,transactionId}'=p_tx
+    AND NOT EXISTS (SELECT FROM gridex_received_sources.validation_assessments child
+                    WHERE child.previous_assessment_id=a.id)
+  FOR SHARE OF a,t;
+  IF NOT FOUND THEN RAISE EXCEPTION 'e66_missing_peak_assessment_changed' USING ERRCODE='55000'; END IF;
+  PERFORM gridex_received_sources.require_utilts_transaction_v1(
+    p_company,p_source,p_tx,'internal_review','none',jsonb_build_array(reason));
+
+  -- A pending registration rejection can still be claimable. It has a
+  -- different owner and must never be replaced with this review.
+  IF EXISTS (SELECT FROM gridex_e66_intake.registration_rejections WHERE source_id=p_source)
+    OR EXISTS (SELECT FROM public.ediel_messages a WHERE a.company_id=p_company AND a.environment=p_environment
+      AND a.related_message_id=p_source AND a.direction='outbound'
+      AND a.message_family IN ('APERAK','UTILTS_ERR'))
+  THEN RAISE EXCEPTION 'e66_missing_peak_prior_effect' USING ERRCODE='55000'; END IF;
+
+  answer:=jsonb_build_object('kind','peak_energy_review','sourceId',p_source,
+    'assessmentId',p_assessment,'transactionId',p_tx,'reason',reason,'replayed',saved.source_id IS NOT NULL);
+  IF saved.source_id IS NOT NULL THEN
+    IF saved.profile_checksum IS DISTINCT FROM basis->>'sourceHash'
+      OR gridex_e66_intake.request_upgrade_state_v1(p_source) IS DISTINCT FROM 'hold_qualification_unverified'
+    THEN RAISE EXCEPTION 'e66_missing_peak_replay_changed' USING ERRCODE='55000'; END IF;
+    RETURN answer;
+  END IF;
+  IF gridex_e66_intake.request_upgrade_state_v1(p_source) IS DISTINCT FROM 'qualify_normally'
+  THEN RAISE EXCEPTION 'e66_missing_peak_prior_effect' USING ERRCODE='55000'; END IF;
+
+  INSERT INTO gridex_e66_intake.missing_peak_holds
+    (source_id,company_id,environment,mailbox_id,reception_id,payload_sha256,profile_checksum,
+     actor_id,lease_token,assessment_id,transaction_id)
+  VALUES (p_source,p_company,p_environment,p_mailbox,w.reception_id,w.payload_sha256,basis->>'sourceHash',
+          p_actor,p_lease,p_assessment,p_tx);
+  INSERT INTO public.ediel_message_events
+    (company_id,ediel_message_id,message_id,event_type,event_status,message,payload,event_payload,created_by)
+  VALUES (p_company,p_source,p_source,'validated','warning',
+          'E66 väntar på granskning av saknad maxeffekt i fält 521.',answer,answer,p_actor);
+  UPDATE gridex_e66_intake.work
+    SET phase='peak_energy_review',lease_actor=NULL,lease_token=NULL,lease_until=NULL
+    WHERE source_id=p_source AND phase='qualification' AND lease_actor=p_actor AND lease_token=p_lease
+      AND lease_until>clock_timestamp();
+  IF NOT FOUND THEN RAISE EXCEPTION 'e66_missing_peak_stale_claim' USING ERRCODE='55000'; END IF;
+  RETURN answer;
+END
+$_$;
+
+--
 -- Name: hold_prelinked_mixed_v1(uuid, text, uuid, uuid, uuid, uuid, uuid); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
 --
 
@@ -14333,6 +14569,168 @@ CREATE FUNCTION gridex_e66_intake.is_historical_completion_v1(p_source uuid) RET
       AND NOT EXISTS (SELECT FROM gridex_e66_request_retry.commands r WHERE r.source_id=w.source_id)
   )
 $$;
+
+--
+-- Name: is_missing_peak_v1(text, text, text); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_e66_intake.is_missing_peak_v1(p_raw text, p_application text, p_tx text) RETURNS boolean
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  tokens jsonb := gridex_utilts_binding.wire_tokens_v1(p_raw);
+  t jsonb;
+  pos integer;
+  ide integer;
+  seq integer;
+  qty integer;
+  stamp text;
+BEGIN
+  IF jsonb_typeof(tokens) IS DISTINCT FROM 'array'
+    OR nullif(btrim(p_tx),'') IS NULL
+    OR (p_application ~ '^23-(DDQ|DGI)-E66-(S|T)$') IS NOT TRUE
+    OR tokens#>>'{0,tag}' IS DISTINCT FROM 'UNB'
+    OR tokens#>'{0,elements,7}' IS DISTINCT FROM jsonb_build_array(p_application)
+    OR tokens#>>'{1,tag}' IS DISTINCT FROM 'UNH'
+    OR tokens#>'{1,elements,2}' IS DISTINCT FROM '["UTILTS","D","02B","UN","E5SE5A"]'::jsonb
+    OR tokens#>>'{2,tag}' IS DISTINCT FROM 'BGM'
+    OR tokens#>>'{2,elements,1,0}' IS DISTINCT FROM 'E66'
+    OR tokens#>>'{-2,tag}' IS DISTINCT FROM 'UNT'
+    OR tokens#>>'{-1,tag}' IS DISTINCT FROM 'UNZ'
+  THEN RETURN false; END IF;
+
+  FOR t IN SELECT value FROM jsonb_array_elements(tokens) LOOP
+    pos := (t->>'index')::integer;
+    CASE t->>'tag'
+      WHEN 'UNB' THEN IF pos<>0 THEN RETURN false; END IF;
+      WHEN 'UNH' THEN IF pos<>1 THEN RETURN false; END IF;
+      WHEN 'BGM' THEN IF pos<>2 THEN RETURN false; END IF;
+      WHEN 'UNT' THEN IF pos<>jsonb_array_length(tokens)-2 THEN RETURN false; END IF;
+      WHEN 'UNZ' THEN IF pos<>jsonb_array_length(tokens)-1 THEN RETURN false; END IF;
+      WHEN 'IDE' THEN
+        IF ide IS NOT NULL OR t#>'{elements,1}' IS DISTINCT FROM '["24"]'::jsonb
+          OR t#>'{elements,2}' IS DISTINCT FROM jsonb_build_array(p_tx)
+        THEN RETURN false; END IF;
+        ide := pos;
+      WHEN 'SEQ' THEN
+        IF ide IS NULL OR seq IS NOT NULL OR nullif(btrim(t#>>'{elements,2,0}'),'') IS NULL
+        THEN RETURN false; END IF;
+        seq := pos;
+      WHEN 'QTY' THEN
+        IF seq IS NULL OR qty IS NOT NULL
+          OR t->'elements' IS DISTINCT FROM '[["QTY"],["42","NULL"]]'::jsonb
+        THEN RETURN false; END IF;
+        qty := pos;
+      WHEN 'DTM' THEN
+        -- U 25.A-5 p.94: optional F530b belongs directly to its SG11 QTY.
+        -- Registration time F512 before the first SEQ is independent.
+        IF (seq IS NOT NULL AND t#>>'{elements,1,0}'='597') OR qty IS NOT NULL THEN
+          stamp := t#>>'{elements,1,1}';
+          IF qty IS NULL OR pos<>qty+1 OR (stamp ~ '^[0-9]{12}$') IS NOT TRUE
+            OR t->'elements' IS DISTINCT FROM jsonb_build_array(jsonb_build_array('DTM'),jsonb_build_array('597',stamp,'203'))
+            OR substr(stamp,9,2)::integer>23 OR right(stamp,2)::integer>59
+          THEN RETURN false; END IF;
+          PERFORM make_date(left(stamp,4)::integer,substr(stamp,5,2)::integer,substr(stamp,7,2)::integer);
+        END IF;
+      ELSE NULL;
+    END CASE;
+  END LOOP;
+  RETURN qty IS NOT NULL;
+EXCEPTION WHEN datetime_field_overflow OR invalid_text_representation THEN RETURN false;
+END
+$_$;
+
+--
+-- Name: is_peak_energy_v1(text, text, text); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_e66_intake.is_peak_energy_v1(p_raw text, p_application text, p_tx text) RETURNS boolean
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  tokens jsonb := gridex_utilts_binding.wire_tokens_v1(p_raw);
+  mark text := CASE WHEN left(p_raw,3)='UNA' THEN substr(p_raw,6,1) ELSE '.' END;
+  t jsonb;
+  pos integer;
+  ide integer;
+  seq_ids text[] := ARRAY[]::text[];
+  seq_id text;
+  qty integer;
+  peak integer;
+  energy integer;
+  amount text;
+  stamp text;
+BEGIN
+  IF mark NOT IN ('.',',') OR jsonb_typeof(tokens) IS DISTINCT FROM 'array'
+    OR nullif(btrim(p_tx),'') IS NULL
+    OR (p_application ~ '^23-(DDQ|DGI)-E66-(S|T)$') IS NOT TRUE
+    OR tokens#>>'{0,tag}' IS DISTINCT FROM 'UNB'
+    OR tokens#>'{0,elements,7}' IS DISTINCT FROM jsonb_build_array(p_application)
+    OR tokens#>>'{1,tag}' IS DISTINCT FROM 'UNH'
+    OR tokens#>'{1,elements,2}' IS DISTINCT FROM '["UTILTS","D","02B","UN","E5SE5A"]'::jsonb
+    OR tokens#>>'{2,tag}' IS DISTINCT FROM 'BGM'
+    OR tokens#>>'{2,elements,1,0}' IS DISTINCT FROM 'E66'
+    OR tokens#>>'{-2,tag}' IS DISTINCT FROM 'UNT'
+    OR tokens#>>'{-1,tag}' IS DISTINCT FROM 'UNZ'
+  THEN RETURN false; END IF;
+
+  FOR t IN SELECT value FROM jsonb_array_elements(tokens) LOOP
+    pos := (t->>'index')::integer;
+    CASE t->>'tag'
+      WHEN 'UNB' THEN IF pos<>0 THEN RETURN false; END IF;
+      WHEN 'UNH' THEN IF pos<>1 THEN RETURN false; END IF;
+      WHEN 'BGM' THEN IF pos<>2 THEN RETURN false; END IF;
+      WHEN 'UNT' THEN IF pos<>jsonb_array_length(tokens)-2 THEN RETURN false; END IF;
+      WHEN 'UNZ' THEN IF pos<>jsonb_array_length(tokens)-1 THEN RETURN false; END IF;
+      WHEN 'IDE' THEN
+        IF ide IS NOT NULL OR t#>'{elements,1}' IS DISTINCT FROM '["24"]'::jsonb
+          OR t#>'{elements,2}' IS DISTINCT FROM jsonb_build_array(p_tx)
+        THEN RETURN false; END IF;
+        ide := pos;
+      WHEN 'SEQ' THEN
+        seq_id := t#>>'{elements,2,0}';
+        IF ide IS NULL OR nullif(btrim(seq_id),'') IS NULL OR seq_id=ANY(seq_ids)
+          OR cardinality(seq_ids)>=2 OR (cardinality(seq_ids)>0 AND qty IS NULL)
+        THEN RETURN false; END IF;
+        seq_ids := array_append(seq_ids,seq_id);
+        qty := NULL;
+      WHEN 'QTY' THEN
+        IF cardinality(seq_ids)=0 OR qty IS NOT NULL THEN RETURN false; END IF;
+        qty := pos;
+        IF peak IS NULL AND t->'elements'='[["QTY"],["42","NULL"]]'::jsonb THEN
+          peak := pos;
+        ELSE
+          amount := t#>>'{elements,1,1}';
+          IF energy IS NOT NULL OR amount IS NULL OR length(amount)>35
+            OR t->'elements' IS DISTINCT FROM jsonb_build_array(jsonb_build_array('QTY'),jsonb_build_array('136',amount))
+            OR amount !~ (CASE mark WHEN ',' THEN '^-?[0-9]+(,[0-9]+)?$' ELSE '^-?[0-9]+([.][0-9]+)?$' END)
+          THEN RETURN false; END IF;
+          energy := pos;
+        END IF;
+      WHEN 'DTM' THEN
+        -- SG5 registration precedes both observations. F530b is optional
+        -- for the peak. An unused inbound energy time is never its time.
+        IF (cardinality(seq_ids)>0 AND t#>>'{elements,1,0}'='597') OR qty IS NOT NULL THEN
+          IF qty IS NULL OR pos<>qty+1 OR t#>>'{elements,1,0}' IS DISTINCT FROM '597'
+          THEN RETURN false; END IF;
+          IF qty=peak THEN
+            stamp := t#>>'{elements,1,1}';
+            IF (stamp ~ '^[0-9]{12}$') IS NOT TRUE
+              OR t->'elements' IS DISTINCT FROM jsonb_build_array(jsonb_build_array('DTM'),jsonb_build_array('597',stamp,'203'))
+              OR substr(stamp,9,2)::integer>23 OR right(stamp,2)::integer>59
+            THEN RETURN false; END IF;
+            PERFORM make_date(left(stamp,4)::integer,substr(stamp,5,2)::integer,substr(stamp,7,2)::integer);
+          END IF;
+        END IF;
+      ELSE NULL;
+    END CASE;
+  END LOOP;
+  RETURN cardinality(seq_ids)=2 AND peak IS NOT NULL AND energy IS NOT NULL;
+EXCEPTION WHEN datetime_field_overflow OR invalid_text_representation THEN RETURN false;
+END
+$_$;
 
 --
 -- Name: matched_request_ack_eligible_v1(uuid); Type: FUNCTION; Schema: gridex_e66_intake; Owner: -
@@ -15644,6 +16042,10 @@ CREATE FUNCTION gridex_e66_intake.read_mixed_e73_evidence_v1(p_company uuid, p_e
     SET "TimeZone" TO 'UTC'
     AS $$
 DECLARE
+  proof jsonb;
+  ctx jsonb;
+  source_app text;
+  own_ide jsonb;
   source_payload text;
   source_sender text;
   source_receiver text;
@@ -15671,9 +16073,13 @@ BEGIN
     WHERE source_id=p_source AND actor_id=p_actor
   )
   SELECT m.raw_payload,m.sender_ediel_id,m.receiver_ediel_id,c.contract,n.ordered_effects,c.contract_hash,
-         w.payload_sha256,child.assessment_id,child.command_hash,t.transaction_index
+         w.payload_sha256,child.assessment_id,child.command_hash,t.transaction_index,m.application_reference,
+         jsonb_build_object('transactionId',a.source_transaction_id,'disposition',a.disposition,
+           'responseType',a.planned_response_type,'issueCodes',a.issue_codes,'seriesKind',series.series_kind,
+           'externalMeteringPointId',series.external_metering_point_id,'productId',series.product_id,
+           'periodStart',series.period_start,'periodEnd',series.period_end,'consumptionContract',c.contract)
     INTO source_payload,source_sender,source_receiver,child_contract,child_effects,child_contract_hash,
-         inbound_hash,inbound_assessment,qualification_hash,transaction_index
+         inbound_hash,inbound_assessment,qualification_hash,transaction_index,source_app,own_ide
   FROM gridex_e66_intake.work w
   JOIN child ON true
   JOIN gridex_e66_intake.mixed_accepted_transactions t ON t.source_id=w.source_id
@@ -15699,12 +16105,16 @@ BEGIN
       =(w.company_id,t.series_id,w.source_id) AND series.is_current
   WHERE (w.source_id,w.company_id,w.environment,t.transaction_id)=(p_source,p_company,p_environment,p_transaction)
     AND w.phase='mixed_qualified' AND m.grid_owner_data_request_id IS NULL
+    AND m.direction='inbound' AND m.message_standard='edifact' AND m.message_family='UTILTS' AND m.message_code='E66'
+    AND m.immutable_payload_hash=w.payload_sha256
     AND w.payload_sha256=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')
     AND c.contract_hash=encode(sha256(convert_to(c.contract::text,'UTF8')),'hex')
     AND c.contract#>>'{metering,sourceRequestId}' IS NULL
     AND NOT EXISTS (SELECT FROM gridex_received_sources.validation_assessments a
                     WHERE a.previous_assessment_id=child.assessment_id)
-  FOR SHARE OF m;
+  -- The current context reader also locks this row FOR UPDATE. Acquire
+  -- that mode directly so concurrent readers do not both upgrade a share.
+  FOR UPDATE OF m;
   IF NOT FOUND THEN RETURN NULL; END IF;
 
   WITH segments AS MATERIALIZED (
@@ -15746,6 +16156,50 @@ BEGIN
 
   IF child_contract->>'transactionId' IS DISTINCT FROM p_transaction
     OR child_contract->>'environment' IS DISTINCT FROM p_environment THEN RETURN NULL; END IF;
+  -- Keep the stricter single ACW and transport reversal above. The
+  -- technical sender/receiver may be agents rather than the SG2 parties.
+  proof:=public.gridex_read_sent_e73_period_v1(p_company,request.id,p_environment,p_actor)->'replyBinding';
+  IF proof IS NULL OR (proof->>'sourceId')::uuid IS DISTINCT FROM outbound.id
+    OR proof->>'sourceHash' IS DISTINCT FROM outbound.immutable_payload_hash
+    OR proof->>'applicationReference' IS DISTINCT FROM source_app
+    OR gridex_utilts_binding.e66_reply_reference_v1(source_payload,p_environment,proof) IS DISTINCT FROM reference
+    OR NOT EXISTS (
+      SELECT FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(outbound.raw_payload)) t
+      WHERE (t->>'tag' IN ('BGM','IDE') AND t#>>'{elements,2,0}'=reference)
+         OR (t->>'tag'='RFF' AND t#>>'{elements,1,0}'='TN' AND t#>>'{elements,1,1}'=reference)
+    )
+  THEN RETURN NULL; END IF;
+  BEGIN
+    ctx:=gridex_ediel_ack_replay.require_current_source_role_v2(p_company,p_environment,p_source);
+  EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+    IF SQLERRM NOT IN ('ediel_ack_current_captured_role_unavailable','ediel_technical_endpoint_unqualified',
+       'ediel_inbound_legal_context_required','ediel_historical_identity_basis_unavailable') THEN RAISE; END IF;
+    RETURN NULL;
+  END;
+  IF ctx->>'transportEdielId' IS DISTINCT FROM source_receiver
+    OR ctx->>'legalEdielId' IS DISTINCT FROM proof->>'legalSender'
+    OR ctx->>'applicationReference' IS DISTINCT FROM source_app
+    OR NOT coalesce(CASE proof->>'role'
+       WHEN 'DDQ' THEN ctx->>'actorRole' IN ('electricity_supplier','supplier')
+       WHEN 'DGI' THEN ctx->>'actorRole' IN ('energy_service_company','esco')
+       END,false)
+  THEN RETURN NULL; END IF;
+  IF proof->>'role'='DGI' THEN
+    -- Authorize this entire IDE, not its overlap with the requested
+    -- window or the union of grants available to its siblings.
+    BEGIN
+      PERFORM gridex_utilts_binding.require_current_esco_storage_v1(
+        p_company,p_environment,p_source,jsonb_build_array(own_ide));
+    EXCEPTION WHEN insufficient_privilege THEN
+      RETURN NULL;
+    WHEN SQLSTATE 'P0U01' THEN
+      -- The private transaction check precedes the final reason check.
+      -- Only this changed outcome means the sealed basis is unavailable.
+      IF SQLERRM <> 'utilts_periodic_own_source_outcome_unqualified' THEN RAISE; END IF;
+      RETURN NULL;
+    END;
+  END IF;
+
   contract_digest:=decode(child_contract_hash,'hex');
 
   WITH effects AS MATERIALIZED (
@@ -17175,10 +17629,12 @@ BEGIN
         WHERE source_id=cmd.source_id;
         RETURN jsonb_build_object('status','deferred','sourceId',cmd.source_id);
       END IF;
-      IF SQLERRM NOT IN ('e66_current_request_underlay_scope_invalid','e66_current_request_receipt_set_changed') THEN RAISE; END IF;
+      IF SQLERRM NOT IN ('e66_current_request_underlay_scope_invalid','e66_current_request_receipt_set_changed',
+        'e66_current_request_reply_binding_invalid') THEN RAISE; END IF;
       scope_held := true;
       result := jsonb_build_object('status','held','reason',CASE SQLERRM
         WHEN 'e66_current_request_underlay_scope_invalid' THEN 'underlay_scope_changed'
+        WHEN 'e66_current_request_reply_binding_invalid' THEN 'reply_binding_invalid'
         ELSE 'receipt_set_changed' END);
     END;
     IF NOT scope_held AND (result->>'status' IN ('received','partial','replaced','cancelled')) IS NOT TRUE THEN
@@ -17421,7 +17877,7 @@ CREATE FUNCTION gridex_ediel_ack_guide.message_reference_profile_violation_v1(p_
     LANGUAGE plpgsql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
-DECLARE cfg jsonb:='{"version":1,"field":"0062","maximumDecodedLength":14,"profiles":[{"technicalProfile":["PRODAT","D","97A","UN","E2SE6A"],"source":{"id":"P","filename":"260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B(6).pdf","sha256":"83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95","pages":[41,84]}},{"technicalProfile":["APERAK","D","96A","UN","E2SE6A"],"source":{"id":"P","filename":"260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B(6).pdf","sha256":"83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95","pages":[97,105]}},{"technicalProfile":["PRODAT","D","97A","UN","E2SE6B"],"source":{"id":"P","filename":"260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B(6).pdf","sha256":"83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95","pages":[41,84]}},{"technicalProfile":["APERAK","D","96A","UN","E2SE6B"],"source":{"id":"P","filename":"260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B(6).pdf","sha256":"83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95","pages":[97,105]}},{"technicalProfile":["UTILTS","D","02B","UN","E5SE5A"],"source":{"id":"U","filename":"260331_Ediel_UTILTS-APERAK_Anvisning_version_25-A-4.pdf","sha256":"0524c18f38864ebe081dec9d3d53f1797b224ef0af7b01986627e895f47d99be","pages":[71,100]}},{"technicalProfile":["APERAK","D","04A","UN","E5SE5A"],"source":{"id":"U","filename":"260331_Ediel_UTILTS-APERAK_Anvisning_version_25-A-4.pdf","sha256":"0524c18f38864ebe081dec9d3d53f1797b224ef0af7b01986627e895f47d99be","pages":[112,120]}}]}'::jsonb;tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);token jsonb;profile jsonb;maximum integer;reference jsonb;
+DECLARE cfg jsonb:='{"version":1,"field":"0062","maximumDecodedLength":14,"profiles":[{"technicalProfile":["PRODAT","D","97A","UN","E2SE6A"],"source":{"id":"P","filename":"260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B(6).pdf","sha256":"83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95","pages":[41,84]}},{"technicalProfile":["APERAK","D","96A","UN","E2SE6A"],"source":{"id":"P","filename":"260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B(6).pdf","sha256":"83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95","pages":[97,105]}},{"technicalProfile":["PRODAT","D","97A","UN","E2SE6B"],"source":{"id":"P","filename":"260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B(6).pdf","sha256":"83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95","pages":[41,84]}},{"technicalProfile":["APERAK","D","96A","UN","E2SE6B"],"source":{"id":"P","filename":"260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B(6).pdf","sha256":"83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95","pages":[97,105]}},{"technicalProfile":["UTILTS","D","02B","UN","E5SE5A"],"source":{"id":"U","filename":"260331_Ediel_UTILTS-APERAK_Anvisning_version_25-A-4.pdf","sha256":"0524c18f38864ebe081dec9d3d53f1797b224ef0af7b01986627e895f47d99be","pages":[71,100]}},{"technicalProfile":["APERAK","D","04A","UN","E5SE5A"],"source":{"id":"U","filename":"260331_Ediel_UTILTS-APERAK_Anvisning_version_25-A-4.pdf","sha256":"0524c18f38864ebe081dec9d3d53f1797b224ef0af7b01986627e895f47d99be","pages":[112,120]}},{"technicalProfile":["PRODAT","D","97A","UN","E2SE7A"],"source":{"id":"P27","filename":"Version_27-A_261104_Ediel_PRODAT_APERAK_Anvisning_version_27-A_16-B (1).pdf","sha256":"ef2e066f307bce0ece2190cade990ea19bacb2f58b56f0cf8071edceebd4376e","pages":[42,86]}},{"technicalProfile":["APERAK","D","96A","UN","E2SE7A"],"source":{"id":"P27","filename":"Version_27-A_261104_Ediel_PRODAT_APERAK_Anvisning_version_27-A_16-B (1).pdf","sha256":"ef2e066f307bce0ece2190cade990ea19bacb2f58b56f0cf8071edceebd4376e","pages":[99,107]}}]}'::jsonb;tokens jsonb:=gridex_utilts_binding.wire_tokens_v1(p_raw);token jsonb;profile jsonb;maximum integer;reference jsonb;
 BEGIN
  IF tokens IS NULL THEN RETURN false;END IF; -- Existing syntax owner handles unreadable wire.
  FOR token IN SELECT t FROM jsonb_array_elements(tokens)t LOOP
@@ -22510,7 +22966,7 @@ BEGIN RAISE EXCEPTION 'ediel_scoped_evidence_immutable'; END $$;
 CREATE FUNCTION gridex_ediel_readiness.source_scope(m public.ediel_messages) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'public', 'extensions'
-    AS $$
+    AS $_$
 DECLARE ai_parties jsonb;tokens jsonb; own_projection jsonb; family text; code text; reason text; wire_sender text; legal_actor uuid; legal_id text;
  transport_id text; transport_identifiers jsonb; relation public.tenant_counterparty_relations%rowtype; role text; role_count integer; reasons jsonb; assignment uuid;
 BEGIN
@@ -22549,13 +23005,104 @@ BEGIN
   SELECT * INTO relation FROM public.tenant_counterparty_relations t WHERE t.company_id=m.company_id AND t.environment='production' AND t.relation_type='ediel_transport_agent' AND t.is_enabled AND t.valid_from<=now() AND (t.valid_to IS NULL OR t.valid_to>now());
   transport_id:=legal_id;
   IF FOUND THEN
-   IF relation.counterparty_actor_id=legal_actor OR (SELECT count(DISTINCT btrim(i.identifier_value)) FROM public.platform_actor_identifiers i WHERE i.actor_id=relation.counterparty_actor_id AND i.identifier_type='EdielId' AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date))<>1 THEN RAISE EXCEPTION 'ediel_scoped_capability_evidence_required'; END IF;
-   SELECT btrim(i.identifier_value) INTO transport_id FROM public.platform_actor_identifiers i WHERE i.actor_id=relation.counterparty_actor_id AND i.identifier_type='EdielId' AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date) LIMIT 1;
-   SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) INTO transport_identifiers FROM public.platform_actor_identifiers i WHERE i.actor_id=relation.counterparty_actor_id AND i.identifier_type='EdielId' AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date);
+   IF relation.counterparty_actor_id=legal_actor OR (SELECT count(DISTINCT btrim(i.identifier_value)) FROM public.platform_actor_identifiers i WHERE i.actor_id=relation.counterparty_actor_id AND i.identifier_type='EdielId' AND
+    CASE WHEN family='UTILTS' AND code='E73' THEN
+      (i.valid_from IS NULL OR i.valid_from<=(now() AT TIME ZONE 'Europe/Stockholm')::date)
+      AND (i.valid_to IS NULL OR i.valid_to>(now() AT TIME ZONE 'Europe/Stockholm')::date)
+    ELSE (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date) END)<>1 THEN RAISE EXCEPTION 'ediel_scoped_capability_evidence_required'; END IF;
+   SELECT btrim(i.identifier_value) INTO transport_id FROM public.platform_actor_identifiers i WHERE i.actor_id=relation.counterparty_actor_id AND i.identifier_type='EdielId' AND
+    CASE WHEN family='UTILTS' AND code='E73' THEN
+      (i.valid_from IS NULL OR i.valid_from<=(now() AT TIME ZONE 'Europe/Stockholm')::date)
+      AND (i.valid_to IS NULL OR i.valid_to>(now() AT TIME ZONE 'Europe/Stockholm')::date)
+    ELSE (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date) END LIMIT 1;
+   SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) INTO transport_identifiers FROM public.platform_actor_identifiers i WHERE i.actor_id=relation.counterparty_actor_id AND i.identifier_type='EdielId' AND
+    CASE WHEN family='UTILTS' AND code='E73' THEN
+      (i.valid_from IS NULL OR i.valid_from<=(now() AT TIME ZONE 'Europe/Stockholm')::date)
+      AND (i.valid_to IS NULL OR i.valid_to>(now() AT TIME ZONE 'Europe/Stockholm')::date)
+    ELSE (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date) END;
    IF transport_id=legal_id THEN RAISE EXCEPTION 'ediel_scoped_capability_evidence_required'; END IF;
   END IF;
   IF nullif(transport_id,'') IS NULL OR wire_sender IS DISTINCT FROM transport_id THEN RAISE EXCEPTION 'ediel_scoped_capability_evidence_required'; END IF;
  END IF;
+ IF family='UTILTS' AND code='E73' THEN
+  DECLARE
+   app text := tokens#>>'{0,elements,7,0}';
+   qualifier text := split_part(app,'-',2);
+   target text := split_part(app,'-',3);
+   parties jsonb;
+   markers jsonb;
+   recipient text;
+   binding jsonb;
+   today date := (now() AT TIME ZONE 'Europe/Stockholm')::date;
+  BEGIN
+   IF app IS NULL OR app NOT IN ('23-DDQ-E66-S','23-DDQ-E66-T','23-DDQ-S02-S','23-DGI-E66-T')
+      OR m.message_standard IS DISTINCT FROM 'edifact'
+      OR m.application_reference IS DISTINCT FROM app
+      OR tokens#>'{0,elements,7}' IS DISTINCT FROM jsonb_build_array(app)
+      OR m.sender_ediel_id IS DISTINCT FROM wire_sender
+      OR coalesce(m.receiver_ediel_id,'') !~ '^[0-9]{5}$'
+      OR tokens#>'{0,elements,2}' IS DISTINCT FROM jsonb_build_array(m.sender_ediel_id,'ZZ')
+      OR tokens#>'{0,elements,3}' IS DISTINCT FROM jsonb_build_array(m.receiver_ediel_id,'ZZ') THEN
+    RAISE EXCEPTION 'ediel_scoped_capability_evidence_required';
+   END IF;
+
+   SELECT jsonb_agg(t->'elements' ORDER BY ord) FILTER (WHERE t->>'tag'='NAD'),
+          jsonb_agg(t->'elements' ORDER BY ord) FILTER (WHERE t->>'tag' IN ('MKS','RFF','STS'))
+     INTO parties,markers FROM jsonb_array_elements(tokens) WITH ORDINALITY AS x(t,ord)
+     HAVING count(*) FILTER (WHERE t->>'tag'='IDE')=1
+        AND max(ord) FILTER (WHERE t->>'tag'='MKS') < min(ord) FILTER (WHERE t->>'tag'='NAD')
+        AND max(ord) FILTER (WHERE t->>'tag'='NAD') < min(ord) FILTER (WHERE t->>'tag'='IDE')
+        AND max(ord) FILTER (WHERE t->>'tag'='IDE') < min(ord) FILTER (WHERE t->>'tag'='STS');
+   recipient := parties#>>'{1,2,0}';
+   IF coalesce(recipient,'') !~ '^[0-9]{5}$' OR coalesce(legal_id,'') !~ '^[0-9]{5}$'
+      OR parties IS DISTINCT FROM jsonb_build_array(
+       jsonb_build_array(ARRAY['NAD'],ARRAY['MS'],ARRAY[legal_id,'SVK','260']),
+       jsonb_build_array(ARRAY['NAD'],ARRAY['MR'],ARRAY[recipient,'SVK','260']),
+       jsonb_build_array(ARRAY['NAD'],ARRAY[qualifier]))
+      OR markers IS DISTINCT FROM jsonb_build_array(
+       jsonb_build_array(ARRAY['MKS'],ARRAY['23'],ARRAY[CASE target WHEN 'S02' THEN 'E04' ELSE 'E02' END,'','260']),
+       jsonb_build_array(ARRAY['STS'],ARRAY['7'],ARRAY[''],
+         CASE WHEN target='S02' THEN ARRAY['Z01','SVK','260']
+              WHEN qualifier='DGI' THEN ARRAY['E23','','260'] ELSE ARRAY['E88','','260'] END),
+       jsonb_build_array(ARRAY['RFF'],ARRAY[target])) THEN
+    RAISE EXCEPTION 'ediel_scoped_capability_evidence_required';
+   END IF;
+
+   role := CASE qualifier WHEN 'DDQ' THEN 'electricity_supplier' ELSE 'energy_service_company' END;
+   IF (own_projection->'senderRoles' ? CASE qualifier WHEN 'DDQ' THEN 'supplier' ELSE role END) IS NOT TRUE
+      OR NOT EXISTS (SELECT FROM public.tenant_actor_roles a WHERE a.company_id=m.company_id
+        AND a.environment='production' AND a.actor_id=legal_actor AND a.role_code=role
+        AND a.valid_from<=now() AND (a.valid_to IS NULL OR a.valid_to>now())) THEN
+    RAISE EXCEPTION 'ediel_scoped_capability_evidence_required';
+   END IF;
+   IF relation.id IS NOT NULL AND (
+      nullif(btrim(relation.edi_agreement_reference),'') IS NULL
+      OR (relation.edi_agreement_signed_on<=today AND relation.svk_approved_on<=today) IS NOT TRUE
+      OR NOT EXISTS (SELECT FROM unnest(relation.mandate_roles) AS r(val) WHERE lower(val)=role)
+      OR jsonb_array_length(transport_identifiers) IS DISTINCT FROM 1
+      OR transport_identifiers#>'{0,is_verified}' IS DISTINCT FROM 'true'::jsonb
+      OR (transport_identifiers#>>'{0,valid_to}')::date<=today) THEN
+    RAISE EXCEPTION 'ediel_scoped_capability_evidence_required';
+   END IF;
+
+   IF qualifier='DGI' THEN
+    binding := gridex_utilts_binding.dgi_e73_binding_v1(m);
+    assignment := (binding->>'mandateId')::uuid;
+    IF assignment IS NULL OR binding->>'sender' IS DISTINCT FROM legal_id
+       OR binding->>'receiver' IS DISTINCT FROM recipient
+       OR m.parsed_payload#>>'{structuralSource,kind}' IS DISTINCT FROM 'z14'
+       OR m.parsed_payload#>>'{structuralSource,assignmentId}' IS DISTINCT FROM assignment::text
+       OR (m.parsed_payload ? 'serviceAssignmentId' AND
+           m.parsed_payload->>'serviceAssignmentId' IS DISTINCT FROM assignment::text) THEN
+     RAISE EXCEPTION 'ediel_scoped_capability_evidence_required';
+    END IF;
+   ELSIF m.parsed_payload#>>'{structuralSource,kind}'='z14'
+      OR m.parsed_payload#>>'{structuralSource,assignmentId}' IS NOT NULL
+      OR m.parsed_payload->>'serviceAssignmentId' IS NOT NULL THEN
+    RAISE EXCEPTION 'ediel_scoped_capability_evidence_required';
+   END IF;
+  END;
+ ELSE
  SELECT count(DISTINCT a.role_code),min(a.role_code) INTO role_count,role FROM public.tenant_actor_roles a WHERE a.company_id=m.company_id AND a.environment='production' AND a.actor_id=legal_actor AND a.valid_from<=now() AND (a.valid_to IS NULL OR a.valid_to>now())
   AND own_projection->'senderRoles' ? CASE a.role_code WHEN 'electricity_supplier' THEN 'supplier' WHEN 'energy_service_company' THEN 'esco' ELSE a.role_code END;
  IF role_count<>1 THEN RAISE EXCEPTION 'ediel_scoped_capability_evidence_required'; END IF;
@@ -22563,13 +23110,14 @@ BEGIN
   BEGIN assignment:=nullif(m.parsed_payload->>'serviceAssignmentId','')::uuid; EXCEPTION WHEN invalid_text_representation THEN RAISE EXCEPTION 'ediel_scoped_capability_evidence_required'; END;
   IF assignment IS NULL THEN RAISE EXCEPTION 'ediel_scoped_capability_evidence_required'; END IF;
  END IF;
+ END IF;
  IF family='AI_LIST' THEN
   ai_parties:=gridex_ai_processing.party_source_v1(m.company_id,m.intent_id);PERFORM gridex_ai_processing.require_party_wire_v1(m.raw_payload,ai_parties);
   IF m.sender_ediel_id IS DISTINCT FROM ai_parties->>'technicalSender' OR m.receiver_ediel_id IS DISTINCT FROM ai_parties->>'technicalReceiver' THEN RAISE EXCEPTION 'ai_list_readiness_technical_party_source_mismatch';END IF;
   transport_id:=ai_parties->>'technicalSender';transport_identifiers:=ai_parties#>'{sourceBasis,transportIdentifiers}';
  END IF;
  RETURN jsonb_build_object('actorId',legal_actor,'actorRole',role,'family',family,'code',code,'subtype',own_projection->'subtype','assignmentId',assignment,'canonicalProjection',own_projection,'canonicalProjectionHash',encode(digest(convert_to(own_projection::text,'UTF8'),'sha256'),'hex'),'transportRelation',CASE WHEN family='AI_LIST' THEN ai_parties#>'{sourceBasis,transportRelation}' WHEN relation.id IS NULL THEN NULL ELSE to_jsonb(relation) END,'transportEdielId',transport_id,'transportIdentifiers',transport_identifiers);
-END $$;
+END $_$;
 
 --
 -- Name: actor_v1(uuid, uuid, text); Type: FUNCTION; Schema: gridex_ediel_retention; Owner: -
@@ -50017,7 +50565,8 @@ BEGIN
   value:=t#>>'{elements,1,1}';qualifier:=t#>>'{elements,1,0}';max_dec:=NULL;
   field:=CASE t->>'tag' WHEN 'MOA' THEN CASE qualifier WHEN '9' THEN '522' END WHEN 'PRI' THEN CASE qualifier WHEN 'CAL' THEN '523' END WHEN 'QTY' THEN CASE qualifier WHEN '135' THEN '515' WHEN '136' THEN '516' WHEN '220' THEN '517' WHEN '42' THEN '521' END END;
   IF field IS NULL THEN CONTINUE; END IF;
-  IF value='NULL' AND field IN('516','517') THEN CONTINUE; END IF;
+  IF value='NULL' AND (field IN('516','517')
+   OR (code='S02' AND field='515' AND qualifier='135')) THEN CONTINUE; END IF;
   IF decimal_mark NOT IN('.',',') OR value IS NULL OR value='' OR replace(value,decimal_mark,'.') !~ '^-?[0-9]+([.][0-9]+)?$'
    OR length(value)>(CASE field WHEN '523' THEN 15 ELSE 35 END) THEN guide:=guide||jsonb_build_array(field);CONTINUE; END IF;
   decimals:=CASE WHEN strpos(value,decimal_mark)>0 THEN length(value)-strpos(value,decimal_mark) ELSE 0 END;
@@ -50034,6 +50583,509 @@ BEGIN
  RETURN jsonb_build_object('guide',guide,'functional',functional);
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN NULL;
 END $_$;
+
+--
+-- Name: dgi_e73_authorized_v1(public.ediel_messages, uuid); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.dgi_e73_authorized_v1(m public.ediel_messages, actor uuid) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE
+  b jsonb; src jsonb:=m.parsed_payload->'structuralSource'; proof jsonb; own jsonb; original jsonb;
+  pt text; span tstzrange; mode_code text; external_id text; line_no integer;
+  a public.ediel_service_assignments; g public.ediel_data_access_grants;
+  p public.metering_permissions; site public.metering_permission_sites;
+  z public.ediel_messages; r public.tenant_counterparty_relations;
+  checked_at timestamptz; today date; previous_at timestamptz; k text;
+BEGIN
+  IF actor IS NULL OR public.gridex_actor_has_company_permission(actor,m.company_id,'communication.write') IS NOT TRUE
+     OR m.communication_route_id IS NULL OR m.route_profile_id IS NULL
+     OR src->>'kind' IS DISTINCT FROM 'z14' OR m.parsed_payload->>'requestedMessageCode' IS DISTINCT FROM 'E66'
+     OR m.parsed_payload->'bilateralCapabilityVerified' IS DISTINCT FROM 'true'::jsonb
+  THEN RETURN false; END IF;
+  b:=gridex_utilts_binding.dgi_e73_binding_v1(m);
+  IF b IS NULL THEN RETURN false; END IF;
+  pt:=b->>'point'; span:=(b->>'period')::tstzrange;
+  -- Acquire the existing assessment graph lock before consulting the grants.
+  proof:=public.ediel_service_assignment_assessment_v1(m.company_id,(b->>'mandateId')::uuid);
+  IF proof->>'status' IS DISTINCT FROM 'authorized' THEN RETURN false; END IF;
+  checked_at:=clock_timestamp(); today:=(checked_at AT TIME ZONE 'Europe/Stockholm')::date;
+  -- Route certificate selection is checked again by the S/MIME resolver before I/O.
+  PERFORM 1 FROM public.communication_routes cr
+    JOIN public.ediel_route_profiles rp ON rp.company_id=cr.company_id AND rp.communication_route_id=cr.id
+    JOIN public.ediel_certificates cert ON cert.id=rp.receiver_certificate_id
+    JOIN public.tenant_message_capabilities cap ON cap.company_id=rp.company_id AND cap.environment=rp.environment
+    WHERE cr.company_id=m.company_id AND cr.id=m.communication_route_id AND cr.grid_owner_id=m.grid_owner_id
+      AND cr.is_active AND rp.id=m.route_profile_id AND rp.environment=m.environment AND rp.is_enabled AND rp.is_active
+      AND ((m.environment='production' AND cr.environment_type='production') OR
+        (m.environment='test' AND cr.environment_type IN ('tgt_test','agt_test','bilateral_test')))
+      AND (rp.environment_type IS NULL OR rp.environment_type=cr.environment_type)
+      AND (cr.counterparty_ediel_id IS NULL OR cr.counterparty_ediel_id=m.receiver_ediel_id)
+      AND (cr.target_email IS NULL OR cr.target_email=m.receiver_email)
+      AND rp.sender_ediel_id=m.sender_ediel_id AND rp.receiver_ediel_id=m.receiver_ediel_id
+      AND rp.receiver_email=m.receiver_email AND nullif(btrim(m.receiver_email),'') IS NOT NULL
+      AND (rp.smtp_to IS NULL OR rp.smtp_to=m.receiver_email)
+      AND (rp.direction IS NULL OR rp.direction='outbound') AND (rp.message_family IS NULL OR rp.message_family='UTILTS')
+      AND (rp.message_code IS NULL OR rp.message_code='E73') AND (rp.business_code IS NULL OR rp.business_code='E73')
+      AND (rp.application_reference IS NULL OR rp.application_reference=m.application_reference)
+      AND (rp.valid_from IS NULL OR rp.valid_from<=checked_at) AND (rp.valid_to IS NULL OR rp.valid_to>checked_at)
+      AND (m.expected_receiver_certificate_id IS NULL OR cert.id=m.expected_receiver_certificate_id)
+      AND (cert.company_id=m.company_id OR (cert.company_id IS NULL AND cert.scope='platform_shared'))
+      AND cert.environment=m.environment AND cert.status IN ('active','renewal_available')
+      AND (cert.owner_ediel_id IS NULL OR cert.owner_ediel_id=m.receiver_ediel_id)
+      AND coalesce(cert.valid_from,cert.certificate_valid_from)<=checked_at
+      AND coalesce(cert.valid_to,cert.certificate_valid_to)>checked_at
+      AND cap.id::text=m.parsed_payload->>'bilateralCapabilityId' AND cap.bilateral AND cap.is_enabled
+      AND upper(cap.message_family)='UTILTS' AND upper(cap.message_code)='E73' AND cap.direction='outbound'
+      AND cap.valid_from<=checked_at AND (cap.valid_to IS NULL OR cap.valid_to>checked_at)
+    FOR SHARE OF cr,rp,cert,cap;
+  IF NOT FOUND THEN RETURN false; END IF;
+  SELECT * INTO STRICT a FROM public.ediel_service_assignments x
+    WHERE x.company_id=m.company_id AND x.id=(b->>'mandateId')::uuid AND x.environment=m.environment
+      AND x.customer_id=m.customer_id AND x.dso_actor_id=(b->>'networkActorId')::uuid
+      AND x.status='active' AND x.mode IN ('V','VH') AND x.scope_basis_version>0
+      AND x.valid_from<=checked_at AND (x.valid_to IS NULL OR x.valid_to>checked_at) FOR SHARE;
+  IF (proof @> jsonb_build_object('providerCompanyId',a.company_id,'providerActorId',a.provider_actor_id,
+     'assignmentId',a.id,'assignmentVersion',a.version,'beneficiaryCompanyId',a.beneficiary_company_id,
+     'customerId',a.customer_id,'dsoActorId',a.dso_actor_id,'purpose',a.purpose,'mode',a.mode,
+     'environment',a.environment)) IS NOT TRUE THEN RETURN false; END IF;
+
+  SELECT * INTO r FROM public.tenant_counterparty_relations x
+    WHERE x.company_id=m.company_id AND x.environment=m.environment AND x.is_enabled
+      AND x.relation_type='ediel_transport_agent' AND x.valid_from<=checked_at
+      AND (x.valid_to IS NULL OR x.valid_to>checked_at) ORDER BY x.id FOR SHARE;
+  IF FOUND THEN
+    IF (SELECT count(*) FROM public.tenant_counterparty_relations x WHERE x.company_id=m.company_id
+        AND x.environment=m.environment AND x.is_enabled AND x.relation_type='ediel_transport_agent'
+        AND x.valid_from<=checked_at AND (x.valid_to IS NULL OR x.valid_to>checked_at))<>1
+      OR r.counterparty_actor_id=a.provider_actor_id OR m.sender_ediel_id=b->>'sender'
+      OR nullif(btrim(r.edi_agreement_reference),'') IS NULL
+      OR (r.edi_agreement_signed_on<=today AND r.svk_approved_on<=today) IS NOT TRUE
+      OR NOT EXISTS(SELECT FROM unnest(r.mandate_roles) role_code WHERE lower(role_code)='energy_service_company')
+      OR (SELECT array_agg(CASE WHEN i.is_verified THEN i.identifier_value END)
+          FROM public.platform_actor_identifiers i WHERE i.actor_id=r.counterparty_actor_id
+          AND lower(i.identifier_type) IN ('edielid','ediel_id') AND (i.valid_from IS NULL OR i.valid_from<=today)
+          AND (i.valid_to IS NULL OR i.valid_to>today)) IS DISTINCT FROM ARRAY[m.sender_ediel_id]
+      OR NOT EXISTS(SELECT FROM public.ediel_service_evidence e WHERE e.company_id=a.company_id
+        AND e.assignment_id=a.id AND e.kind='transport_mandate' AND e.transport_relation_id=r.id
+        AND e.transport_actor_id=r.counterparty_actor_id AND gridex_ediel_services.review_current_v1(e) IS TRUE)
+      THEN RETURN false; END IF;
+  ELSIF m.sender_ediel_id IS DISTINCT FROM b->>'sender' THEN RETURN false; END IF;
+
+  SELECT * INTO STRICT g FROM public.ediel_data_access_grants x
+    WHERE x.assignment_id=a.id AND x.company_id=a.company_id AND x.beneficiary_company_id=a.beneficiary_company_id
+      AND x.status='active' AND x.revoked_at IS NULL AND x.purpose=a.purpose
+      AND pt=ANY(x.object_ids) AND '8716867000030'=ANY(x.product_ids) AND 'quantity'=ANY(x.fields)
+      AND x.valid_from<=checked_at AND (x.valid_to IS NULL OR checked_at<x.valid_to)
+      AND tstzrange(x.data_start,x.data_end,'[)') @> span FOR SHARE;
+  IF (g.object_ids <@ a.object_ids AND g.product_ids <@ a.product_ids AND g.fields <@ a.field_sets
+    AND tstzrange(a.data_start,a.data_end,'[)') @> tstzrange(g.data_start,g.data_end,'[)')
+    AND tstzrange(a.valid_from,a.valid_to,'[)') @> tstzrange(g.valid_from,g.valid_to,'[)')) IS NOT TRUE
+  THEN RETURN false; END IF;
+  SELECT x.* INTO STRICT p FROM public.metering_permissions x
+    JOIN public.ediel_assignment_permission_links l ON l.company_id=x.company_id AND l.permission_id=x.id
+    WHERE x.company_id=a.company_id AND l.assignment_id=a.id AND l.id=g.permission_link_id
+      AND x.customer_id=a.customer_id AND x.status IN ('active','approved','partially_approved')
+      AND x.grid_owner_ediel_id=b->>'receiver' AND x.metadata#>>'{marketPermission,legalActor}'=b->>'sender'
+      AND (x.product_code IS NULL OR x.product_code='8716867000030')
+      AND (x.grid_owner_id IS NULL OR x.grid_owner_id=m.grid_owner_id)
+      AND (x.site_id IS NULL OR x.site_id=m.site_id) AND (x.customer_site_id IS NULL OR x.customer_site_id=m.site_id)
+      AND (x.metering_point_id IS NULL OR x.metering_point_id=m.metering_point_id)
+      AND tstzrange(x.approved_start_at,x.approved_end_at,'[)') @> span FOR SHARE;
+  IF gridex_service_administration.permission_matches_assignment_v1(a,p) IS NOT TRUE THEN RETURN false; END IF;
+  SELECT * INTO STRICT site FROM public.metering_permission_sites x
+    WHERE x.company_id=a.company_id AND x.customer_id=a.customer_id AND x.metering_permission_id=p.id
+      AND x.facility_id=pt FOR SHARE;
+  mode_code:=CASE a.mode WHEN 'V' THEN 'S17' ELSE 'S18' END;
+  external_id:=site.metadata->>'permissionId';
+  SELECT * INTO STRICT z FROM public.ediel_messages x
+    WHERE x.company_id=a.company_id AND x.environment=a.environment AND x.message_family='PRODAT'
+      AND x.message_code='Z14' AND x.direction='inbound' AND x.message_standard='edifact'
+      AND x.id=coalesce(p.inbound_z14_message_id,p.source_z14_message_id) FOR SHARE;
+  IF site.status NOT IN ('approved','active') OR site.grid_area_code IS DISTINCT FROM b->>'area'
+     OR site.site_id<>m.site_id OR site.metering_point_id<>m.metering_point_id OR site.start_at IS NULL
+     OR NOT tstzrange(site.start_at,site.end_at,'[)') @> tstzrange(g.data_start,g.data_end,'[)')
+     OR site.permission_end_at<upper(span) OR p.source_z14_message_id<>z.id
+     OR p.permission_id<>external_id OR p.permission_reference<>external_id
+     OR (site.metadata @> jsonb_build_object('mode',mode_code,'source','inbound_prodat_z14',
+        'edielMessageId',z.id,'product','8716867000030')) IS NOT TRUE
+     OR p.metadata#>>'{marketPermission,sourceZ14}' IS DISTINCT FROM z.id::text THEN RETURN false; END IF;
+  SELECT x INTO STRICT own FROM jsonb_array_elements(p.metadata#>'{marketPermission,objects}') x WHERE x->>'point'=pt;
+  IF (own @> jsonb_build_object('status','A74','identityAgency','9','reason',mode_code,'product','8716867000030',
+      'li',p.rff_li_reference,'gridArea',b->>'area','permissionId',external_id)) IS NOT TRUE
+      OR coalesce(own->'projectionHeld','false'::jsonb)<>'false'::jsonb THEN RETURN false; END IF;
+  IF (gridex_received_sources.permission_partition_wire_v1(z.raw_payload) @>
+     jsonb_build_object('sender',b->>'receiver','receiver',b->>'sender')) IS NOT TRUE THEN RETURN false; END IF;
+  proof:=public.gridex_ediel_received_z14_reporting_source_basis_v1(z.id,actor);
+  IF (proof @> jsonb_build_object('status','qualified','companyId',m.company_id,'environment',m.environment,
+      'actorUserId',actor,'sourceMessageId',z.id,'sourcePayloadHash',encode(sha256(convert_to(z.raw_payload,'UTF8')),'hex')))
+      IS NOT TRUE OR jsonb_typeof(proof->'heldObjects') IS DISTINCT FROM 'array'
+      OR (proof->>'sourceReceivedAt')::timestamptz IS DISTINCT FROM z.message_received_at
+  THEN RETURN false; END IF;
+  line_no:=(src->>'lineIndex')::integer;
+  SELECT x INTO STRICT own FROM jsonb_array_elements(proof->'objects') x
+    WHERE x#>>'{scope,objectId}'=pt OR x#>>'{scope,lineIndex}'=line_no::text;
+  IF EXISTS(SELECT FROM jsonb_array_elements(proof->'heldObjects') x
+    WHERE x#>>'{scope,objectId}'=pt OR x#>>'{scope,lineIndex}'=line_no::text) THEN RETURN false; END IF;
+  original:=own->'original'; previous_at:=z.message_received_at;
+  FOREACH k IN ARRAY ARRAY['acceptedObservedAt','sealedAt','originCreatedAt','evidenceReviewedAt','evidenceArchivedAt'] LOOP
+    IF (isfinite((original->>k)::timestamptz) AND (original->>k)::timestamptz<=previous_at) IS NOT TRUE
+    THEN RETURN false; END IF;
+    previous_at:=(original->>k)::timestamptz;
+  END LOOP;
+  IF (original @> jsonb_build_object('assignmentId',a.id,'scopeBasisVersion',a.scope_basis_version,'permissionId',p.id))
+     IS NOT TRUE OR NOT EXISTS(SELECT FROM public.ediel_messages x WHERE x.company_id=m.company_id
+      AND x.environment=m.environment AND x.id=coalesce(p.outbound_z13_message_id,p.source_z13_message_id)
+      AND (p.source_z13_message_id IS NULL OR x.id=p.source_z13_message_id)
+      AND x.id::text=original->>'messageId' AND x.immutable_payload_hash=original->>'payloadHash'
+      AND x.customer_id=m.customer_id AND x.message_code='Z13' AND x.message_family='PRODAT' AND x.direction='outbound')
+     OR src IS DISTINCT FROM jsonb_build_object('kind','z14','sourceMessageId',z.id,
+        'sourceHash',proof->>'sourcePayloadHash','originMessageId',original->>'messageId','originHash',original->>'payloadHash',
+        'assignmentId',a.id,'assignmentVersion',a.version,'permissionId',p.id,'scopeBasisVersion',a.scope_basis_version,
+        'grantId',g.id,'lineIndex',line_no)
+  THEN RETURN false; END IF;
+  RETURN gridex_utilts_binding.dgi_z14_facts_v1(z.raw_payload,pt,b->>'area',b->>'installation',span,
+      mode_code,p.rff_li_reference,external_id,line_no,m.parsed_payload,own);
+EXCEPTION WHEN no_data_found OR too_many_rows OR data_exception THEN RETURN false;
+END
+$$;
+
+--
+-- Name: dgi_e73_binding_v1(public.ediel_messages); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.dgi_e73_binding_v1(m public.ediel_messages) RETURNS jsonb
+    LANGUAGE plpgsql STRICT
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $_$
+DECLARE
+  q public.grid_owner_data_requests%rowtype;
+  mp public.metering_points%rowtype;
+  s public.customer_sites%rowtype;
+  dso public.grid_owners%rowtype;
+  agreement public.tenant_bilateral_agreements%rowtype;
+  parties jsonb; tokens jsonb; tags text; doc text; tx text;
+  gsrn text; area_code text; installation text; mandate uuid;
+  start_at timestamptz; end_at timestamptz; month_key text; first_day date;
+  period_range tstzrange; checked_at timestamptz; payload jsonb;
+BEGIN
+  IF m.direction IS DISTINCT FROM 'outbound' OR m.message_standard IS DISTINCT FROM 'edifact'
+    OR m.message_family IS DISTINCT FROM 'UTILTS' OR m.message_code IS DISTINCT FROM 'E73'
+    OR m.application_reference IS DISTINCT FROM '23-DGI-E66-T'
+    OR (m.environment IN ('test','production')) IS NOT TRUE OR m.raw_payload IS NULL
+    OR (left(m.raw_payload,3)='UNA' AND left(m.raw_payload,9)<>'UNA:+.? ''')
+    OR (m.sender_ediel_id ~ '^[0-9]{5}$') IS NOT TRUE THEN RETURN NULL; END IF;
+  SELECT * INTO STRICT q FROM public.grid_owner_data_requests r
+    WHERE r.company_id=m.company_id AND r.id=m.grid_owner_data_request_id
+      AND r.request_scope='meter_values' AND r.status='pending' AND r.sent_at IS NULL
+      AND r.customer_id=m.customer_id AND r.site_id=m.site_id
+      AND r.metering_point_id=m.metering_point_id AND r.grid_owner_id=m.grid_owner_id FOR SHARE;
+  payload:=q.request_payload;
+  IF jsonb_typeof(payload) IS DISTINCT FROM 'object'
+    OR q.requested_period_start IS NULL OR q.requested_period_end IS NULL
+    OR ((payload ? 'ediel_environment' OR q.automation_origin IN ('customer_document_e73_calendar_v1','staff_bulk_metering_v1'))
+        AND payload->>'ediel_environment' IS DISTINCT FROM m.environment)
+    OR EXISTS(SELECT FROM jsonb_each_text(payload) AS p(k,v)
+      WHERE k IN ('requestedMessageCode','requested_message_code','requestedApplication')
+        AND upper(btrim(v)) IS DISTINCT FROM 'E66') THEN RETURN NULL; END IF;
+
+  -- Mirror requestedDeliveryPeriod. Only calendar requests use inclusive
+  -- final dates. Monthly jobs carry absolute instants and UTC date keys.
+  IF q.automation_origin='customer_document_e73_calendar_v1' THEN
+    start_at:=q.requested_period_start::timestamp AT TIME ZONE 'Europe/Stockholm';
+    end_at:=(q.requested_period_end+1)::timestamp AT TIME ZONE 'Europe/Stockholm';
+    IF q.authorization_document_id IS NULL
+      OR payload->>'delivery_period_start' IS DISTINCT FROM to_char(start_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      OR payload->>'delivery_period_end' IS DISTINCT FROM to_char(end_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    THEN RETURN NULL; END IF;
+  ELSIF q.automation_origin IN ('metering_market_data_autopilot_v1','staff_bulk_metering_v1') THEN
+    month_key:=payload->>'billing_month';
+    IF (month_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$') IS NOT TRUE OR month_key<'2000-01' OR month_key>'2200-12'
+      OR q.automation_key IS DISTINCT FROM 'meter-values:'||q.company_id::text||':'||q.metering_point_id::text||':'||month_key
+      OR payload->>'time_zone' IS DISTINCT FROM 'Europe/Stockholm' THEN RETURN NULL; END IF;
+    first_day:=make_date(left(month_key,4)::int,right(month_key,2)::int,1);
+    start_at:=first_day::timestamp AT TIME ZONE 'Europe/Stockholm';
+    end_at:=(first_day+interval '1 month') AT TIME ZONE 'Europe/Stockholm';
+    IF q.requested_period_start<>start_at::date OR q.requested_period_end<>end_at::date
+      OR payload->>'requested_period_start' IS DISTINCT FROM to_char(start_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      OR payload->>'requested_period_end' IS DISTINCT FROM to_char(end_at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    THEN RETURN NULL; END IF;
+  ELSE
+    start_at:=q.requested_period_start::timestamp AT TIME ZONE interval '+01:00';
+    end_at:=q.requested_period_end::timestamp AT TIME ZONE interval '+01:00';
+  END IF;
+  IF NOT isfinite(start_at) OR NOT isfinite(end_at) OR start_at>=end_at THEN RETURN NULL; END IF;
+
+  SELECT * INTO STRICT s FROM public.customer_sites x
+    WHERE x.company_id=q.company_id AND x.customer_id=q.customer_id AND x.id=q.site_id
+      AND x.grid_owner_id=q.grid_owner_id FOR SHARE;
+  SELECT * INTO STRICT mp FROM public.metering_points x
+    WHERE x.company_id=q.company_id AND x.customer_id=q.customer_id AND x.id=q.metering_point_id
+      AND x.grid_owner_id=q.grid_owner_id AND x.site_id=q.site_id FOR SHARE;
+  SELECT * INTO STRICT dso FROM public.grid_owners x
+    WHERE x.company_id=q.company_id AND x.id=q.grid_owner_id AND x.environment=m.environment
+      AND x.is_active AND x.platform_market_actor_id IS NOT NULL AND x.ediel_id=m.receiver_ediel_id FOR SHARE;
+
+  gsrn:=mp.meter_point_id;
+  area_code:=upper(btrim(s.grid_area_code));
+  installation:=CASE WHEN lower(btrim(s.site_type)) IN ('production','produktion') THEN 'E18'
+                     WHEN lower(btrim(s.site_type)) IN ('consumption','förbrukning') THEN 'E17' END;
+  IF installation IS NULL OR (area_code ~ '^[A-Z0-9]{3}$') IS NOT TRUE
+    OR (gsrn ~ '^[0-9]{18}$') IS NOT TRUE OR mp.ediel_metering_point_id<>gsrn
+    OR mp.customer_site_id<>s.id OR mp.grid_area_code<>area_code OR mp.grid_owner_ediel_id<>dso.ediel_id
+  THEN RETURN NULL; END IF;
+  IF (SELECT sum(substr(gsrn,n,1)::int * CASE WHEN n%2=1 THEN 3 ELSE 1 END)
+      FROM generate_series(1,18) AS seq(n))%10<>0 THEN RETURN NULL; END IF;
+
+  doc:='E73'||upper(replace(q.id::text,'-',''));
+  tx:='T'||substr(doc,2);
+  parties:=gridex_utilts_binding.e73_reply_parties_v1(m.raw_payload,m.environment);
+  IF m.transaction_reference IS DISTINCT FROM tx OR parties->>'role' IS DISTINCT FROM 'DGI'
+    OR parties->>'applicationReference' IS DISTINCT FROM m.application_reference
+    OR parties->>'legalReceiver' IS DISTINCT FROM dso.ediel_id THEN RETURN NULL; END IF;
+  period_range:=gridex_utilts_binding.e73_request_wire_range_v1(m.raw_payload,m.environment,gsrn);
+  IF period_range IS DISTINCT FROM tstzrange(start_at,end_at,'[)') THEN RETURN NULL; END IF;
+  tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload);
+  SELECT string_agg(t->>'tag',' ' ORDER BY (t->>'index')::int) INTO tags FROM jsonb_array_elements(tokens) t;
+  -- Only the canonical outgoing profile. The range proof checks DTM+735,
+  -- DTM+324 and RFF+E66. The party proof checks all three NADs.
+  IF (tags ~ '^UNB UNH BGM DTM DTM MKS NAD NAD NAD IDE LOC LOC LIN DTM STS( FTX)* RFF CCI CAV UNT UNZ$') IS NOT TRUE
+    OR tokens#>'{0,elements,1}' IS DISTINCT FROM '["UNOC","3"]'::jsonb
+    OR tokens#>'{0,elements,2}' IS DISTINCT FROM jsonb_build_array(m.sender_ediel_id,'ZZ')
+    OR tokens#>'{0,elements,3}' IS DISTINCT FROM jsonb_build_array(dso.ediel_id,'ZZ')
+    OR tokens#>'{2,elements}' IS DISTINCT FROM jsonb_build_array(ARRAY['BGM'],ARRAY['E73','','260'],ARRAY[doc],ARRAY['9'],ARRAY['AB'])
+    OR nullif(btrim(m.message_version),'') IS NULL
+    OR tokens#>'{1,elements,2}' IS DISTINCT FROM jsonb_build_array('UTILTS','D','02B','UN',m.message_version)
+    OR tokens#>'{3,elements}' IS DISTINCT FROM jsonb_build_array(ARRAY['DTM'],ARRAY['137',tokens#>>'{3,elements,1,1}','203'])
+    OR gridex_received_sources.permission_time_v1(tokens#>>'{3,elements,1,1}') IS NULL
+    OR tokens#>'{5,elements}' IS DISTINCT FROM '[["MKS"],["23"],["E02","","260"]]'::jsonb
+    OR tokens#>'{9,elements}' IS DISTINCT FROM jsonb_build_array(ARRAY['IDE'],ARRAY['24'],ARRAY[tx])
+    OR tokens#>'{10,elements}' IS DISTINCT FROM jsonb_build_array(ARRAY['LOC'],ARRAY['172'],ARRAY[gsrn,'','9'])
+    OR tokens#>'{11,elements}' IS DISTINCT FROM jsonb_build_array(ARRAY['LOC'],ARRAY['239'],ARRAY[area_code,'SVK','260'])
+    OR tokens#>'{12,elements}' IS DISTINCT FROM '[["LIN"],[""],[""],["8716867000030","","","9"]]'::jsonb
+    OR tokens#>'{14,elements}' IS DISTINCT FROM '[["STS"],["7"],[""],["E23","","260"]]'::jsonb
+    OR tokens#>'{-4,elements}' IS DISTINCT FROM '[["CCI"],[""],[""],["E12","","260"]]'::jsonb
+    OR tokens#>'{-3,elements}' IS DISTINCT FROM jsonb_build_array(ARRAY['CAV'],ARRAY[installation,'','260'])
+  THEN RETURN NULL; END IF;
+
+  -- Require exactly one current AV07 row before comparing all its terms.
+  checked_at:=clock_timestamp();
+  SELECT * INTO STRICT agreement FROM public.tenant_bilateral_agreements x
+    WHERE x.company_id=q.company_id AND x.environment=m.environment
+      AND x.counterparty_actor_id=dso.platform_market_actor_id AND x.capability_code='utilts_e73'
+      AND x.is_enabled AND x.valid_from<=checked_at AND (x.valid_to IS NULL OR checked_at<x.valid_to)
+      AND x.terms->>'seriesId'=mp.id::text AND x.terms->>'requestedType'='E66'
+      AND x.terms->>'senderRole'='DGI' FOR SHARE;
+  mandate:=(agreement.terms->>'mandateId')::uuid;
+  IF mandate IS NULL OR nullif(btrim(agreement.source_reference),'') IS NULL
+    OR agreement.source_reference<>btrim(agreement.source_reference) OR agreement.source_reference ~ '[[:cntrl:]]'
+    OR agreement.terms IS DISTINCT FROM jsonb_build_object(
+      'agreementId',agreement.id,'mandateId',mandate,'seriesId',mp.id,
+      'legalEdielId',parties->>'legalSender','networkEdielId',dso.ediel_id,
+      'senderRole','DGI','receiverRole','MDR','requestedType','E66','queryRight',true,'receiveRight',true,
+      'series',jsonb_build_object('objectKind','point','objectId',gsrn,'agency','9','installation',installation,
+        'area',area_code,'areaIn',NULL,'areaOut',NULL,'periodStart',to_char(start_at,'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'periodEnd',to_char(end_at,'YYYY-MM-DD"T"HH24:MI:SS"Z"')))
+  THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('point',gsrn,'area',area_code,'installation',installation,'period',period_range::text,
+    'mandateId',mandate,'sender',parties->>'legalSender','receiver',dso.ediel_id,'networkActorId',dso.platform_market_actor_id);
+EXCEPTION WHEN no_data_found OR too_many_rows OR data_exception THEN RETURN NULL;
+END
+$_$;
+
+--
+-- Name: dgi_e73_guard_v1(); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.dgi_e73_guard_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE actor uuid; receipt jsonb;
+BEGIN
+  IF TG_OP='UPDATE' AND OLD.raw_payload IS NOT NULL AND NEW.raw_payload IS NULL AND
+    public.ediel_is_qualified_retention_transition_v1(OLD,NEW) THEN RETURN NEW; END IF;
+  IF TG_OP='UPDATE' AND OLD.application_reference='23-DGI-E66-T' AND OLD.direction='outbound'
+    AND OLD.message_family='UTILTS' AND OLD.message_code='E73' THEN
+    IF (NEW.raw_payload,NEW.parsed_payload,NEW.application_reference,NEW.company_id,NEW.environment,
+        NEW.grid_owner_data_request_id,NEW.direction,NEW.message_family,NEW.message_code,NEW.communication_route_id,
+        NEW.route_profile_id,NEW.sender_ediel_id,NEW.receiver_ediel_id,NEW.customer_id,NEW.site_id,NEW.grid_owner_id,
+        NEW.metering_point_id,NEW.transaction_reference,NEW.process_type,NEW.message_standard,
+        NEW.message_version,NEW.receiver_email,NEW.sender_email,NEW.sender_sub_address,NEW.receiver_sub_address)
+      IS DISTINCT FROM
+       (OLD.raw_payload,OLD.parsed_payload,OLD.application_reference,OLD.company_id,OLD.environment,
+        OLD.grid_owner_data_request_id,OLD.direction,OLD.message_family,OLD.message_code,OLD.communication_route_id,
+        OLD.route_profile_id,OLD.sender_ediel_id,OLD.receiver_ediel_id,OLD.customer_id,OLD.site_id,OLD.grid_owner_id,
+        OLD.metering_point_id,OLD.transaction_reference,OLD.process_type,OLD.message_standard,
+        OLD.message_version,OLD.receiver_email,OLD.sender_email,OLD.sender_sub_address,OLD.receiver_sub_address)
+    THEN RAISE EXCEPTION 'utilts_e73_agreement_required'; END IF;
+    -- The S/MIME worker records the actual recipient after journal repair.
+    -- Only a single matching, accepted projection may fill an empty value.
+    IF OLD.message_sent_at IS NOT NULL AND NEW.message_sent_at IS NULL
+      THEN RAISE EXCEPTION 'utilts_e73_agreement_required'; END IF;
+    IF NEW.expected_receiver_certificate_id IS DISTINCT FROM OLD.expected_receiver_certificate_id THEN
+      IF OLD.expected_receiver_certificate_id IS NOT NULL OR OLD.message_sent_at IS NULL
+        OR OLD.status NOT IN ('sent','delivered','acknowledged') OR NEW.status IS DISTINCT FROM OLD.status
+        OR NEW.was_smime_encrypted IS NOT TRUE OR NEW.cms_expected_receiver_present IS NOT TRUE
+        OR (current_setting('role',true) IS DISTINCT FROM 'service_role' AND session_user<>'service_role')
+        OR NOT EXISTS(SELECT FROM public.ediel_route_profiles rp
+          JOIN public.ediel_certificates c ON c.id=rp.receiver_certificate_id
+          WHERE rp.company_id=OLD.company_id AND rp.environment=OLD.environment AND rp.id=OLD.route_profile_id
+            AND rp.communication_route_id=OLD.communication_route_id AND rp.receiver_ediel_id=OLD.receiver_ediel_id
+            AND rp.receiver_email=OLD.receiver_email AND c.id=NEW.expected_receiver_certificate_id
+            AND c.environment=OLD.environment AND (c.owner_ediel_id IS NULL OR c.owner_ediel_id=OLD.receiver_ediel_id)
+            AND (c.company_id=OLD.company_id OR (c.company_id IS NULL AND c.scope='platform_shared')))
+        THEN RAISE EXCEPTION 'utilts_e73_agreement_required'; END IF;
+    END IF;
+    IF NEW.status IN ('sent','provider_accepted','delivered','acknowledged') OR NEW.message_sent_at IS DISTINCT FROM OLD.message_sent_at THEN
+      receipt:=gridex_ediel_transport.accepted_source_basis_v1(OLD);
+      IF receipt->>'status' IS DISTINCT FROM 'accepted_projection'
+        OR (NEW.status IN ('sent','delivered','acknowledged') AND NEW.message_sent_at IS NULL)
+        OR (NEW.message_sent_at IS NOT NULL AND NEW.message_sent_at IS DISTINCT FROM (receipt->>'observedAt')::timestamptz)
+      THEN RAISE EXCEPTION 'utilts_e73_agreement_required'; END IF;
+    END IF;
+    IF NEW.status NOT IN ('draft','prepared','validated','queued','dispatching') THEN RETURN NEW; END IF;
+    IF OLD.status IN ('sent','provider_accepted','delivered','acknowledged')
+      OR gridex_ediel_transport.accepted_source_basis_v1(OLD) IS NOT NULL
+    THEN RAISE EXCEPTION 'utilts_e73_agreement_required'; END IF;
+  ELSIF NEW.application_reference IS DISTINCT FROM '23-DGI-E66-T' OR NEW.direction IS DISTINCT FROM 'outbound'
+     OR upper(NEW.message_family)<>'UTILTS' OR upper(NEW.message_code)<>'E73' THEN RETURN NEW;
+  ELSIF TG_OP='UPDATE' OR NEW.status IS DISTINCT FROM 'draft' OR NEW.message_sent_at IS NOT NULL THEN RAISE EXCEPTION 'utilts_e73_agreement_required';
+  END IF;
+  actor:=CASE WHEN TG_OP='INSERT' THEN NEW.created_by ELSE NEW.updated_by END;
+  IF (current_setting('role',true) IS DISTINCT FROM 'service_role' AND session_user<>'service_role')
+    OR NEW.process_type IS DISTINCT FROM 'meter_values_request'
+    OR gridex_utilts_binding.dgi_e73_authorized_v1(NEW,actor) IS NOT TRUE
+  THEN RAISE EXCEPTION 'utilts_e73_agreement_required'; END IF;
+  RETURN NEW;
+END
+$$;
+
+--
+-- Name: dgi_z14_facts_v1(text, text, text, text, tstzrange, text, text, text, integer, jsonb, jsonb); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.dgi_z14_facts_v1(raw text, point_id text, area text, installation text, requested tstzrange, mode_code text, li text, external_id text, line_no integer, payload jsonb, own jsonb) RETURNS boolean
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  wire jsonb; tokens jsonb; obj jsonb; customer jsonb; seg jsonb; e jsonb;
+  expected jsonb; dates jsonb; refs jsonb; key_code text; tag_code text;
+  freq text; method text; resolution_minutes text; purpose text;
+  first_seg integer; last_seg integer; segment_no integer; lin_count integer;
+  begins_at timestamptz; ends_at timestamptz; term_end timestamptz;
+BEGIN
+  IF (line_no >= 0 AND point_id ~ '^[0-9]{18}$' AND area ~ '^[A-Z0-9]{3}$'
+      AND installation IN ('E17','E18') AND mode_code IN ('S17','S18')
+      AND li <> '' AND li = btrim(li) AND external_id <> '' AND external_id = btrim(external_id)
+      AND jsonb_typeof(payload) = 'object' AND own->>'classification' IN ('private','nonprivate')
+      AND NOT isempty(requested) AND lower_inc(requested) AND NOT upper_inc(requested)
+      AND isfinite(lower(requested)) AND isfinite(upper(requested))
+      AND date_trunc('minute', lower(requested) AT TIME ZONE 'UTC') = lower(requested) AT TIME ZONE 'UTC'
+      AND date_trunc('minute', upper(requested) AT TIME ZONE 'UTC') = upper(requested) AT TIME ZONE 'UTC'
+     ) IS NOT TRUE THEN RETURN false; END IF;
+  IF (SELECT sum(substr(point_id,i,1)::int * CASE WHEN i%2=1 THEN 3 ELSE 1 END)
+      FROM generate_series(1,18) i) % 10 <> 0 THEN RETURN false; END IF;
+
+  -- line_no counts objects from zero. firstLineIndex counts wire segments.
+  wire := gridex_received_sources.permission_partition_wire_v1(raw);
+  obj := wire->'objects'->line_no;
+  IF wire->>'code' IS DISTINCT FROM 'Z14' OR obj->>'projectionHeld' = 'true'
+     OR (SELECT count(*) FROM jsonb_array_elements(wire->'objects') x WHERE x->>'point'=point_id) <> 1
+     OR (obj @> jsonb_build_object('point',point_id,'identityAgency','9','li',li,
+         'permissionId',external_id,'gridArea',area,'reason',mode_code,'status','A74',
+         'product','8716867000030') AND jsonb_array_length(obj->'lineIndexes')=1) IS NOT TRUE
+     THEN RETURN false; END IF;
+
+  begins_at := gridex_received_sources.permission_time_v1(obj->>'reportStart');
+  ends_at := gridex_received_sources.permission_time_v1(obj->>'reportEnd');
+  IF begins_at IS NULL OR begins_at > lower(requested)
+     OR (ends_at IS NULL AND (mode_code='S18' OR obj ? 'reportEnd'))
+     OR ends_at < upper(requested) THEN RETURN false; END IF;
+  IF own#>>'{term,kind}' = 'bounded' THEN
+    term_end := gridex_received_sources.permission_time_v1(own#>>'{term,endMinute}');
+    IF ends_at IS NULL OR term_end IS NULL OR ends_at > term_end
+       OR jsonb_typeof(own#>'{term,endMinute}') IS DISTINCT FROM 'string' THEN RETURN false; END IF;
+  ELSIF own#>>'{term,kind}' IS DISTINCT FROM 'indefinite' THEN RETURN false;
+  END IF;
+
+  freq := obj->>'frequency';
+  method := payload->>'measurementMethod';
+  resolution_minutes := CASE method WHEN 'Z04' THEN '15' WHEN 'Z02' THEN '60' END;
+  IF resolution_minutes IS NULL OR (freq IN ('D','W','M','Q','Y')) IS NOT TRUE
+     OR NOT (payload @> jsonb_build_object('measurementMethod',method,'resolution',resolution_minutes,
+         'readingFrequency',freq,'timeSeriesProduct','8716867000030')) THEN RETURN false; END IF;
+  expected := jsonb_build_object('Z04',jsonb_build_array(method),'Z12',jsonb_build_array('','','',freq),
+      'Z13',jsonb_build_array(mode_code),'Z14',jsonb_build_array('','','','','8716867000030'),
+      'Z22',jsonb_build_array(installation),'Z23',jsonb_build_array('A74'));
+  IF own#>>'{purpose,kind}' = 'present' THEN
+    purpose := own#>>'{purpose,code}';
+    IF (purpose ~ '^B7[1-6]$' AND obj->>'purpose'=purpose) IS NOT TRUE THEN RETURN false; END IF;
+    expected := expected || jsonb_build_object('Z24',jsonb_build_array(purpose));
+  ELSIF own#>>'{purpose,kind}' IS DISTINCT FROM 'absent' OR own->>'classification'='private'
+        OR obj ? 'purpose' THEN RETURN false;
+  END IF;
+
+  tokens := gridex_received_sources.closure_wire_tokens_v2(raw);
+  IF tokens#>>'{0,tag}' IS DISTINCT FROM 'UNB' OR tokens#>'{0,elements,7}' IS DISTINCT FROM '["23-DGI-PRODAT"]'::jsonb
+     OR tokens#>>'{1,tag}' IS DISTINCT FROM 'UNH' OR tokens#>>'{2,tag}' IS DISTINCT FROM 'BGM'
+     OR tokens#>>'{-2,tag}' IS DISTINCT FROM 'UNT' OR tokens#>>'{-1,tag}' IS DISTINCT FROM 'UNZ'
+     OR (SELECT count(*) FROM jsonb_array_elements(tokens) x WHERE x->>'tag' IN ('UNB','UNH','UNT','UNZ')) <> 4
+     THEN RETURN false; END IF;
+  first_seg := (obj->>'firstLineIndex')::integer;
+  SELECT count(*) FILTER (WHERE (t->>'index')::int <= first_seg),
+         min((t->>'index')::int) FILTER (WHERE (t->>'index')::int > first_seg)
+    INTO lin_count,last_seg FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='LIN';
+  e := tokens->first_seg->'elements';
+  IF (e->3 = jsonb_build_array(point_id,'','','9') AND jsonb_array_length(e)=4
+      AND jsonb_array_length(e->1)=1 AND e#>>'{1,0}' ~ '^[0-9]{1,6}$'
+      AND (e#>>'{1,0}')::int=lin_count) IS NOT TRUE THEN RETURN false; END IF;
+
+  dates := jsonb_build_object('354',jsonb_build_array('354',resolution_minutes,'806'),
+       '90',jsonb_build_array('90',obj->>'reportStart','203'));
+  IF ends_at IS NOT NULL THEN
+    dates := dates || jsonb_build_object('91',jsonb_build_array('91',obj->>'reportEnd','203'));
+  END IF;
+  refs := jsonb_build_object('LI',li,'Z05',area,'Z09',external_id);
+  -- Consume each required CCI only once, including empty competing CCIs.
+  FOR segment_no IN first_seg+1 .. coalesce(last_seg,jsonb_array_length(tokens)-2)-1 LOOP
+    seg := tokens->segment_no;
+    tag_code := seg->>'tag';
+    e := seg->'elements';
+    key_code := e#>>'{1,0}';
+    IF tag_code='CCI' THEN
+      key_code := upper(btrim(e#>>'{2,0}'));
+      IF key_code IN ('Z04','Z12','Z13','Z14','Z22','Z23','Z24') THEN
+        IF NOT (expected ? key_code) OR e->2 IS DISTINCT FROM jsonb_build_array(key_code)
+           OR tokens->(segment_no+1)->'elements' IS DISTINCT FROM jsonb_build_array(
+              jsonb_build_array('CAV'),expected->key_code) THEN RETURN false; END IF;
+        expected := expected - key_code;
+      END IF;
+    ELSIF tag_code='CAV' AND tokens->(segment_no-1)->>'tag' IS DISTINCT FROM 'CCI' THEN RETURN false;
+    ELSIF tag_code='DTM' AND key_code IN ('90','91','354') THEN
+      IF NOT (dates ? key_code) OR jsonb_array_length(e)<>2 OR e->1 IS DISTINCT FROM dates->key_code THEN RETURN false; END IF;
+      dates := dates - key_code;
+    ELSIF tag_code='RFF' AND key_code IN ('LI','Z05','Z09') THEN
+      IF NOT (refs ? key_code) OR e->1 IS DISTINCT FROM jsonb_build_array(key_code,refs->>key_code) THEN RETURN false; END IF;
+      refs := refs - key_code;
+    ELSIF tag_code='NAD' AND key_code='UD' THEN
+      IF customer IS NOT NULL OR e->1 IS DISTINCT FROM '["UD"]'::jsonb
+         OR (jsonb_array_length(e->2)=3 AND nullif(e#>>'{2,0}','') IS NOT NULL
+           AND e#>>'{2,1}' IN ('SE1','SE2') AND e#>>'{2,2}'='260') IS NOT TRUE THEN RETURN false; END IF;
+      customer := jsonb_build_object('id',e#>>'{2,0}','qualifier',e#>>'{2,1}','agency','260');
+    END IF;
+  END LOOP;
+  RETURN (expected='{}'::jsonb AND dates='{}'::jsonb AND refs='{}'::jsonb AND customer IS NOT NULL
+      AND own->'scope'=jsonb_build_object('objectId',point_id,'identityAgency','9','lineIndex',line_no,
+        'lineItemReference',li,'reason',mode_code,'customer',customer)) IS TRUE;
+EXCEPTION WHEN data_exception THEN RETURN false;
+END;
+$_$;
 
 --
 -- Name: e66_protected_request_coverage_v1(uuid, uuid, text, tstzrange); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
@@ -50122,6 +51174,269 @@ CREATE FUNCTION gridex_utilts_binding.e66_protected_request_coverage_v1(p_compan
 $$;
 
 --
+-- Name: e66_reply_reference_v1(text, text, jsonb); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.e66_reply_reference_v1(raw text, env text, proof jsonb) RETURNS text
+    LANGUAGE plpgsql IMMUTABLE STRICT
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  tokens jsonb := gridex_utilts_binding.wire_tokens_v1(raw);
+  wire jsonb := gridex_ack_authority.wire_v1(raw);
+  first_ide integer;
+  bgm integer;
+  parties jsonb;
+  refs text[];
+BEGIN
+  IF wire->>'code' IS DISTINCT FROM 'E66' OR wire->>'family' IS DISTINCT FROM 'UTILTS'
+    OR wire->>'environment' IS DISTINCT FROM env
+    OR tokens#>>'{0,tag}' IS DISTINCT FROM 'UNB' OR tokens#>>'{1,tag}' IS DISTINCT FROM 'UNH'
+    OR tokens#>>'{-2,tag}' IS DISTINCT FROM 'UNT' OR tokens#>>'{-1,tag}' IS DISTINCT FROM 'UNZ'
+    OR jsonb_array_length(tokens#>'{0,elements}')>12
+    OR coalesce(tokens#>'{0,elements,11}','[""]'::jsonb) IS DISTINCT FROM
+       (CASE env WHEN 'test' THEN '["1"]'::jsonb WHEN 'production' THEN '[""]'::jsonb END)
+    OR tokens#>'{0,elements,7}' IS DISTINCT FROM jsonb_build_array(proof->>'applicationReference')
+  THEN RETURN NULL; END IF;
+  SELECT min((t->>'index')::integer) FILTER (WHERE t->>'tag'='IDE'),
+         min((t->>'index')::integer) FILTER (WHERE t->>'tag'='BGM'),
+         jsonb_agg(t->'elements' ORDER BY (t->>'index')::integer) FILTER (WHERE t->>'tag'='NAD')
+    INTO first_ide,bgm,parties FROM jsonb_array_elements(tokens) t;
+  IF first_ide IS NULL OR bgm IS NULL OR bgm<2 OR bgm>=first_ide
+    OR parties IS DISTINCT FROM jsonb_build_array(
+       jsonb_build_array(ARRAY['NAD'],ARRAY['MS'],ARRAY[proof->>'legalReceiver','SVK','260']),
+       jsonb_build_array(ARRAY['NAD'],ARRAY['MR'],ARRAY[proof->>'legalSender','SVK','260']),
+       jsonb_build_array(ARRAY['NAD'],ARRAY[proof->>'role']))
+    OR EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='NAD'
+      AND (t->>'index')::integer NOT BETWEEN bgm+1 AND first_ide-1)
+  THEN RETURN NULL; END IF;
+  -- Like the original matcher, only consider header references, never
+  -- transaction references or transport addresses as legal identities.
+  SELECT array_agg(DISTINCT t#>>'{elements,1,1}') INTO refs
+    FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='RFF'
+      AND t#>>'{elements,1,0}'='ACW' AND (t->>'index')::integer BETWEEN bgm+1 AND first_ide-1;
+  IF cardinality(refs) IS DISTINCT FROM 1 OR coalesce(length(btrim(refs[1])),0)=0 OR length(refs[1])>70
+  THEN RETURN NULL; END IF;
+  RETURN refs[1];
+END
+$$;
+
+--
+-- Name: grid_owner_data_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.grid_owner_data_requests (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    customer_id uuid,
+    site_id uuid,
+    metering_point_id uuid,
+    grid_owner_id uuid,
+    authorization_document_id uuid,
+    request_scope text DEFAULT 'customer_masterdata'::text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    requested_period_start date,
+    requested_period_end date,
+    external_reference text,
+    request_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    response_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    notes text,
+    requested_at timestamp with time zone DEFAULT now() NOT NULL,
+    sent_at timestamp with time zone,
+    received_at timestamp with time zone,
+    failed_at timestamp with time zone,
+    failure_reason text,
+    readiness_status text DEFAULT 'not_checked'::text,
+    readiness_issues jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    updated_by uuid,
+    automation_origin text,
+    automation_key text,
+    metadata jsonb DEFAULT '{}'::jsonb,
+    operation_id uuid,
+    partner_response_log jsonb DEFAULT '[]'::jsonb NOT NULL,
+    last_partner_response_at timestamp with time zone
+);
+
+--
+-- Name: e66_sync_sources_match_v1(public.grid_owner_data_requests, text, uuid, uuid, uuid, uuid[]); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.e66_sync_sources_match_v1(q public.grid_owner_data_requests, env text, actor uuid, source_id uuid, outbound_id uuid, value_ids uuid[]) RETURNS boolean
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  proof jsonb;
+  original public.ediel_messages%ROWTYPE;
+  reply public.ediel_messages%ROWTYPE;
+  context jsonb;
+  ref text;
+  sent_refs text[];
+  source_seen boolean := false;
+  transactions jsonb;
+BEGIN
+  proof:=public.gridex_read_sent_e73_period_v1(q.company_id,q.id,env,actor)->'replyBinding';
+  IF proof IS NULL OR proof->>'role' IS NULL OR proof->>'role' NOT IN ('DDQ','DGI') THEN RETURN false; END IF;
+  SELECT * INTO original FROM public.ediel_messages m
+    WHERE (m.id,m.company_id,m.environment,m.grid_owner_data_request_id)
+      =((proof->>'sourceId')::uuid,q.company_id,env,q.id) FOR SHARE NOWAIT;
+  IF NOT FOUND OR original.immutable_payload_hash IS DISTINCT FROM proof->>'sourceHash'
+     OR (outbound_id IS NOT NULL AND original.outbound_request_id IS DISTINCT FROM outbound_id)
+  THEN RETURN false; END IF;
+
+  -- All contributing replies must reference this exact locked original.
+  -- Indexed request fields only suggest possible candidates.
+  SELECT array_agg(CASE WHEN t->>'tag' IN ('BGM','IDE') THEN t#>>'{elements,2,0}'
+                        ELSE t#>>'{elements,1,1}' END)
+    INTO sent_refs FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(original.raw_payload)) t
+    WHERE t->>'tag' IN ('BGM','IDE') OR (t->>'tag'='RFF' AND t#>>'{elements,1,0}'='TN');
+
+  -- A receipt may reference an earlier primary value. Do not lose that
+  -- primary when filtering contributors by tenant, environment or request.
+  IF EXISTS (
+    SELECT FROM public.metering_values v
+    WHERE v.company_id=q.company_id AND v.id=ANY(value_ids) AND (
+      v.customer_id IS DISTINCT FROM q.customer_id OR NOT EXISTS (
+        SELECT FROM public.ediel_messages m
+        WHERE (m.company_id,m.environment,m.grid_owner_data_request_id,m.id)=
+          (q.company_id,env,q.id,v.source_ediel_message_id)
+          AND m.direction='inbound' AND m.message_standard='edifact'
+          AND m.message_family='UTILTS' AND m.message_code='E66'
+      )
+    )
+  ) THEN RETURN false; END IF;
+
+  -- Include the submitted envelope, earlier envelopes supplying chronology
+  -- and primary plus retained sources supplying protected coverage. Never
+  -- infer sources from the capped list returned to the user.
+  FOR reply IN
+    WITH request_values AS MATERIALIZED (
+      SELECT v.id,v.source_ediel_message_id,v.is_current FROM public.metering_values v
+        WHERE (v.company_id,v.source_request_id,v.metering_point_id)=(q.company_id,q.id,q.metering_point_id)
+          AND v.customer_id IS NOT DISTINCT FROM q.customer_id
+    ), contributors AS (
+      SELECT source_id AS id
+      UNION SELECT v.source_ediel_message_id FROM request_values v WHERE v.is_current
+      UNION SELECT l.source_ediel_message_id FROM request_values v
+        JOIN public.metering_value_sources l ON (l.company_id,l.metering_value_id)=(q.company_id,v.id)
+        WHERE l.source_type='ediel_utilts'
+    )
+    SELECT s.* FROM public.ediel_messages s JOIN contributors c ON c.id=s.id
+     WHERE (s.company_id,s.environment,s.grid_owner_data_request_id)=(q.company_id,env,q.id)
+       AND s.direction='inbound' AND s.message_standard='edifact' AND s.message_family='UTILTS' AND s.message_code='E66'
+     ORDER BY s.id FOR UPDATE OF s NOWAIT
+  LOOP
+    IF reply.id=source_id THEN source_seen:=true; END IF;
+    IF reply.customer_id IS DISTINCT FROM q.customer_id OR reply.site_id IS DISTINCT FROM q.site_id
+      OR reply.metering_point_id IS DISTINCT FROM q.metering_point_id
+      OR reply.application_reference IS DISTINCT FROM proof->>'applicationReference'
+      OR reply.raw_payload IS NULL OR reply.immutable_payload_hash IS DISTINCT FROM
+        encode(sha256(convert_to(reply.raw_payload,'UTF8')),'hex')
+    THEN RETURN false; END IF;
+    ref:=gridex_utilts_binding.e66_reply_reference_v1(reply.raw_payload,env,proof);
+    IF (ref=ANY(sent_refs)) IS NOT TRUE OR public.gridex_match_e66_to_sent_e73_reference_v1(q.company_id,env,actor,ref)
+      IS DISTINCT FROM ARRAY[q.id] THEN RETURN false; END IF;
+
+    BEGIN
+      context:=gridex_ediel_ack_replay.require_current_source_role_v2(q.company_id,env,reply.id);
+    EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
+      IF SQLERRM NOT IN ('ediel_ack_current_captured_role_unavailable','ediel_technical_endpoint_unqualified',
+        'ediel_inbound_legal_context_required','ediel_historical_identity_basis_unavailable') THEN RAISE; END IF;
+      RETURN false;
+    END;
+    IF context->>'transportEdielId' IS DISTINCT FROM
+        (gridex_utilts_binding.wire_tokens_v1(reply.raw_payload)#>>'{0,elements,3,0}')
+      OR context->>'legalEdielId' IS DISTINCT FROM proof->>'legalSender'
+      OR context->>'applicationReference' IS DISTINCT FROM proof->>'applicationReference'
+      OR NOT coalesce(CASE proof->>'role'
+        WHEN 'DDQ' THEN context->>'actorRole' IN ('electricity_supplier','supplier')
+        WHEN 'DGI' THEN context->>'actorRole' IN ('energy_service_company','esco')
+      END,false)
+    THEN RETURN false; END IF;
+    IF proof->>'role'='DGI' THEN
+      -- Reuse the same own-IDE authorization, current agreement, grant and
+      -- periodic-reason checks as storage. Never consume a caller projection.
+      BEGIN
+        SELECT jsonb_agg(jsonb_build_object(
+            'transactionId',a.source_transaction_id,'disposition',a.disposition,
+            'responseType',a.planned_response_type,'issueCodes',a.issue_codes,
+            'seriesKind',h.series_kind,'externalMeteringPointId',h.external_metering_point_id,
+            'productId',h.product_id,'periodStart',h.period_start,'periodEnd',h.period_end,
+            'consumptionContract',gridex_utilts_binding.stored_contract_v1(
+              q.company_id,reply.id,a.source_transaction_id)) ORDER BY a.source_transaction_id)
+        INTO transactions
+        FROM public.ediel_ack_transaction_results a
+        LEFT JOIN public.meter_reading_series h ON (h.company_id,h.id,h.source_ediel_message_id)=
+          (q.company_id,a.persisted_series_id,reply.id)
+        WHERE (a.company_id,a.environment,a.source_message_id)=(q.company_id,env,reply.id)
+          AND a.disposition='accepted' AND a.persistence_status='persisted';
+        IF transactions IS NULL THEN RETURN false; END IF;
+        PERFORM gridex_utilts_binding.require_current_esco_storage_v1(q.company_id,env,reply.id,transactions);
+      EXCEPTION WHEN insufficient_privilege THEN
+        RETURN false;
+      WHEN SQLSTATE 'P0U01' THEN
+        IF SQLERRM <> 'utilts_periodic_own_source_outcome_unqualified' THEN RAISE; END IF;
+        RETURN false;
+      END;
+    END IF;
+  END LOOP;
+  RETURN source_seen AND gridex_utilts_binding.e73_request_candidate_ids_v1(q.company_id,q.id,env)
+    IS NOT DISTINCT FROM ARRAY[original.id];
+END
+$$;
+
+--
+-- Name: e73_reply_parties_v1(text, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.e73_reply_parties_v1(raw text, environment text) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE STRICT
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+  tokens jsonb := gridex_utilts_binding.wire_tokens_v1(raw);
+  parties jsonb;
+  app text;
+  sender text;
+  receiver text;
+  first_ide integer;
+  bgm integer;
+BEGIN
+  SELECT min((t->>'index')::integer) INTO first_ide FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='IDE';
+  SELECT min((t->>'index')::integer) INTO bgm FROM jsonb_array_elements(tokens) t
+    WHERE t->>'tag'='BGM' HAVING count(*)=1;
+  app := tokens#>>'{0,elements,7,0}';
+  IF first_ide IS NULL OR bgm IS NULL OR bgm<2 OR bgm>=first_ide
+    OR tokens#>>'{1,tag}' IS DISTINCT FROM 'UNH'
+    OR (tokens->bgm)#>>'{elements,1,0}' IS DISTINCT FROM 'E73'
+    OR environment NOT IN ('test','production')
+    OR jsonb_array_length(tokens#>'{0,elements}')>12
+    OR coalesce(tokens#>'{0,elements,11}', '[""]'::jsonb) IS DISTINCT FROM
+      (CASE WHEN environment='test' THEN '["1"]'::jsonb ELSE '[""]'::jsonb END)
+    OR tokens#>>'{0,tag}' IS DISTINCT FROM 'UNB'
+    OR tokens#>'{0,elements,7}' IS DISTINCT FROM jsonb_build_array(app)
+    OR app IS NULL OR app NOT IN ('23-DDQ-E66-S','23-DDQ-E66-T','23-DGI-E66-S','23-DGI-E66-T')
+  THEN RETURN NULL; END IF;
+  SELECT jsonb_agg(t->'elements' ORDER BY (t->>'index')::integer) INTO parties
+    FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='NAD';
+  sender := parties#>>'{0,2,0}';
+  receiver := parties#>>'{1,2,0}';
+  IF coalesce(sender,'') !~ '^[0-9]{5}$' OR coalesce(receiver,'') !~ '^[0-9]{5}$'
+     OR parties IS DISTINCT FROM jsonb_build_array(
+       jsonb_build_array(ARRAY['NAD'],ARRAY['MS'],ARRAY[sender,'SVK','260']),
+       jsonb_build_array(ARRAY['NAD'],ARRAY['MR'],ARRAY[receiver,'SVK','260']),
+       jsonb_build_array(ARRAY['NAD'],ARRAY[split_part(app,'-',2)]))
+     OR EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='NAD' AND (t->>'index')::integer NOT BETWEEN bgm+1 AND first_ide-1)
+  THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('legalSender',sender,'legalReceiver',receiver,
+    'applicationReference',app,'role',split_part(app,'-',2));
+END
+$_$;
+
+--
 -- Name: e73_request_candidate_ids_v1(uuid, uuid, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
 --
 
@@ -50166,9 +51481,12 @@ BEGIN
   wire:=gridex_ack_authority.wire_v1(raw);
   IF wire->>'code' IS DISTINCT FROM 'E73' OR wire->>'family' IS DISTINCT FROM 'UTILTS'
      OR wire->>'environment' IS DISTINCT FROM environment
-     OR NOT coalesce(wire->>'app' IN (
-        '23-DDQ-E66-'||CASE environment WHEN 'test' THEN 'T' ELSE 'S' END,
-        '23-DGI-E66-'||CASE environment WHEN 'test' THEN 'T' ELSE 'S' END),false)
+     -- F311 is a series profile. UNB 0035 establishes the environment.
+     -- Require the exact E66 profile, subordinate role and two legal parties
+     -- even for private callers that do not project a reply binding.
+     OR wire->>'app' IS NULL
+     OR gridex_utilts_binding.e73_reply_parties_v1(raw,environment)->>'applicationReference'
+        IS DISTINCT FROM wire->>'app'
      OR jsonb_array_length(wire->'ide') IS DISTINCT FROM 1
      OR wire->'ideQualifierInvalid'='true'::jsonb
      OR jsonb_array_length(wire#>'{refs,E66}') IS DISTINCT FROM 1
@@ -50179,17 +51497,21 @@ BEGIN
   unt_index:=(wire->>'untIndex')::integer;
   SELECT jsonb_agg(t) INTO period_segments FROM jsonb_array_elements(tokens) t
   WHERE t->>'tag'='DTM' AND t#>>'{elements,1,0}'='324';
-  IF NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) t
-      WHERE t->>'tag'='RFF' AND t#>'{elements,1}'='["E66"]'::jsonb
+  -- F503 applies to one requested type after the object's DTM+324.
+  IF (SELECT count(*) FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='RFF')<>1
+    OR NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) t
+      WHERE t->'elements'='[["RFF"],["E66"]]'::jsonb
+        AND (t->>'index')::integer > (period_segments#>>'{0,index}')::integer
         AND (t->>'index')::integer BETWEEN ide_index+1 AND unt_index-1)
     OR (SELECT count(*) FROM jsonb_array_elements(tokens) t
         WHERE t->>'tag'='DTM' AND t#>>'{elements,1,0}'='735')<>1
     OR NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='DTM'
-         AND t#>'{elements,1}'='["735","+0100","406"]'::jsonb
+         AND t->'elements'='[["DTM"],["735","+0100","406"]]'::jsonb
          AND (t->>'index')::integer BETWEEN (wire->>'unhIndex')::integer+1 AND ide_index-1)
     THEN RETURN NULL; END IF;
   IF jsonb_array_length(period_segments) IS DISTINCT FROM 1
      OR (period_segments#>>'{0,index}')::integer NOT BETWEEN ide_index+1 AND unt_index-1
+     OR jsonb_array_length(period_segments#>'{0,elements}') IS DISTINCT FROM 2
      OR jsonb_array_length(period_segments#>'{0,elements,1}') IS DISTINCT FROM 3
      OR period_segments#>>'{0,elements,1,2}' IS DISTINCT FROM '719' THEN RETURN NULL; END IF;
   compact:=period_segments#>>'{0,elements,1,1}';
@@ -52031,12 +53353,15 @@ BEGIN
   ), scopes AS (
    SELECT *,
     max(pos) FILTER (WHERE tag='QTY') OVER (PARTITION BY seq_pos ORDER BY pos) AS qty_pos,
+    max(pos) FILTER (WHERE tag<>'DTM') OVER (PARTITION BY seq_pos ORDER BY pos
+      ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING) AS parent_pos,
     bool_or(tag='MEA' AND (token#>>'{elements,1,0}' IS DISTINCT FROM 'AAZ'
       OR token#>>'{elements,3,0}' IS DISTINCT FROM unit)) OVER (PARTITION BY seq_pos) AS bad_mea
    FROM sequences
   ), qualities AS (
    SELECT seq_pos,qty_pos,count(*) AS quality_count,
     max(token#>>'{elements,2,0}') AS quality_code,
+    bool_and(parent_pos=qty_pos) AS own_status,
     bool_or(token#>>'{elements,2,0}'='46') AS has_missing_quality
    FROM scopes
    WHERE tag='STS' AND token#>>'{elements,1,0}'='8' AND qty_pos IS NOT NULL
@@ -52051,7 +53376,7 @@ BEGIN
     AND qty_pos IS NOT NULL
    GROUP BY seq_pos,qty_pos
   )
-  SELECT s.token,s.seq_pos,s.bad_mea,q.quality_count,q.quality_code,q.has_missing_quality,
+  SELECT s.token,s.seq_pos,s.bad_mea,q.quality_count,q.quality_code,q.has_missing_quality,q.own_status,
    d.date_count,d.date_stamp,d.date_format,d.part_count,
    (row_number() OVER (ORDER BY s.pos)-1)::integer AS ordinal
   FROM scopes s LEFT JOIN qualities q ON q.seq_pos=s.seq_pos AND q.qty_pos=s.pos
@@ -52063,7 +53388,13 @@ BEGIN
   IF supplied->>'qualifier' IS DISTINCT FROM source_quantity#>>'{elements,1,0}'
    OR nullif(source_quantity#>>'{elements,1,2}','') IS NOT NULL
    OR quantity_scope.seq_pos IS NULL OR quantity_scope.bad_mea THEN RETURN false; END IF;
-  IF source_quantity#>>'{elements,1,0}' IN ('136','220') AND source_quantity#>>'{elements,1,1}'='NULL' THEN
+  IF code='S02' AND source_quantity#>>'{elements,1,0}'='135'
+    AND source_quantity#>>'{elements,1,1}'='NULL' THEN
+   IF quantity_scope.quality_count IS DISTINCT FROM 1 OR quantity_scope.own_status IS NOT TRUE
+     OR quantity_scope.quality_code IS DISTINCT FROM '46'
+     OR supplied->'quality' IS DISTINCT FROM '"46"'::jsonb
+     OR supplied->'value' IS DISTINCT FROM 'null'::jsonb THEN RETURN false; END IF;
+  ELSIF source_quantity#>>'{elements,1,0}' IN ('136','220') AND source_quantity#>>'{elements,1,1}'='NULL' THEN
    IF (source_quantity#>>'{elements,1,0}'='136' OR code='E30')
     AND NOT coalesce(quantity_scope.has_missing_quality,false) THEN RETURN false; END IF;
    IF supplied->'value' IS DISTINCT FROM 'null'::jsonb THEN RETURN false; END IF;
@@ -70111,45 +71442,6 @@ CREATE TABLE public.external_contract_intakes (
 COMMENT ON TABLE public.external_contract_intakes IS 'Legacy/external intake source. Admin must treat rows with matching idempotency_key as secondary mirror data to website_customer_applications.';
 
 --
--- Name: grid_owner_data_requests; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.grid_owner_data_requests (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    customer_id uuid,
-    site_id uuid,
-    metering_point_id uuid,
-    grid_owner_id uuid,
-    authorization_document_id uuid,
-    request_scope text DEFAULT 'customer_masterdata'::text NOT NULL,
-    status text DEFAULT 'pending'::text NOT NULL,
-    requested_period_start date,
-    requested_period_end date,
-    external_reference text,
-    request_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    response_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    notes text,
-    requested_at timestamp with time zone DEFAULT now() NOT NULL,
-    sent_at timestamp with time zone,
-    received_at timestamp with time zone,
-    failed_at timestamp with time zone,
-    failure_reason text,
-    readiness_status text DEFAULT 'not_checked'::text,
-    readiness_issues jsonb DEFAULT '[]'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_by uuid,
-    updated_by uuid,
-    automation_origin text,
-    automation_key text,
-    metadata jsonb DEFAULT '{}'::jsonb,
-    operation_id uuid,
-    partner_response_log jsonb DEFAULT '[]'::jsonb NOT NULL,
-    last_partner_response_at timestamp with time zone
-);
-
---
 -- Name: gridex_data_quality_rule_catalog_v; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -80716,6 +82008,26 @@ CREATE FUNCTION public.gridex_commit_e66_qualification_v1(p_company uuid, p_envi
 DECLARE w gridex_e66_intake.work%rowtype; q gridex_e66_intake.qualified%rowtype;
  source public.ediel_messages%rowtype; command_hash text; tx_id text; series uuid; contract_hash text; native_results jsonb;
 BEGIN
+ IF p_transactions->>'operation'='hold_peak_energy_review' THEN
+  IF jsonb_typeof(p_transactions->'transactionId') IS DISTINCT FROM 'string'
+    OR jsonb_typeof(p_transactions->'assessmentId') IS DISTINCT FROM 'string'
+    OR (p_transactions->>'assessmentId')::uuid::text IS DISTINCT FROM p_transactions->>'assessmentId'
+    OR p_transactions - ARRAY['operation','assessmentId','transactionId'] <> '{}'::jsonb
+  THEN RAISE EXCEPTION 'e66_peak_energy_command_invalid' USING ERRCODE='22023'; END IF;
+  RETURN gridex_e66_intake.hold_peak_energy_v1(
+    p_company,p_environment,p_mailbox,p_source,p_actor,p_lease,
+    (p_transactions->>'assessmentId')::uuid,p_transactions->>'transactionId');
+ END IF;
+ IF p_transactions->>'operation'='hold_missing_peak_review' THEN
+  IF jsonb_typeof(p_transactions->'transactionId') IS DISTINCT FROM 'string'
+    OR jsonb_typeof(p_transactions->'assessmentId') IS DISTINCT FROM 'string'
+    OR (p_transactions->>'assessmentId')::uuid::text IS DISTINCT FROM p_transactions->>'assessmentId'
+    OR p_transactions - ARRAY['operation','assessmentId','transactionId'] <> '{}'::jsonb
+  THEN RAISE EXCEPTION 'e66_missing_peak_command_invalid' USING ERRCODE='22023'; END IF;
+  RETURN gridex_e66_intake.hold_missing_peak_v1(
+    p_company,p_environment,p_mailbox,p_source,p_actor,p_lease,
+    (p_transactions->>'assessmentId')::uuid,p_transactions->>'transactionId');
+ END IF;
  IF p_transactions = '{"operation":"hold_sg11_format_review"}'::jsonb THEN
   RETURN gridex_e66_intake.hold_sg11_format_v1(
     p_company,p_environment,p_mailbox,p_source,p_actor,p_lease)
@@ -94951,6 +96263,11 @@ BEGIN IF TG_OP='UPDATE' AND OLD.raw_payload IS NOT NULL AND NEW.raw_payload IS N
     raise exception 'utilts_supplier_operational_outbound_not_allowed:%', v_code;
   end if;
 
+  -- Accepted journal evidence in the companion trigger remains valid
+  -- even when the capability was revoked after the provider accepted.
+  if tg_op='UPDATE' and old.application_reference='23-DGI-E66-T' and old.direction='outbound'
+    and old.message_family='UTILTS' and old.message_code='E73'
+    and new.status in ('sent','provider_accepted','delivered','acknowledged') then return new; end if;
   v_requested := upper(coalesce(
     new.parsed_payload->>'requestedMessageCode',
     new.parsed_payload->>'requested_message_code',
@@ -94988,7 +96305,10 @@ BEGIN IF TG_OP='UPDATE' AND OLD.raw_payload IS NOT NULL AND NEW.raw_payload IS N
     new.parsed_payload->>'readingFrequency',
     ''
   ));
-  if v_requested = 'S02' then
+  if new.application_reference='23-DGI-E66-T' and v_requested='E66' and v_resolution in ('15','60') then
+    -- The companion trigger independently checks DGI authority in this transaction.
+    v_expected_appref := '23-DGI-E66-T';
+  elsif v_requested = 'S02' then
     v_expected_appref := '23-DDQ-S02-S';
   elsif v_resolution in ('15','PT15M','QUARTER_HOUR','QUARTER-HOURLY','QUARTER_HOURLY','KVART') then
     v_expected_appref := '23-DDQ-E66-T';
@@ -106234,6 +107554,7 @@ $$;
 CREATE FUNCTION public.gridex_list_due_contract_end_notices_v1(p_today date, p_limit integer) RETURNS jsonb
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'pg_temp'
+    SET "TimeZone" TO 'Europe/Stockholm'
     AS $$
   SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY d.ends_on, d.contract_id), '[]'::jsonb) FROM (
     SELECT c.company_id, c.customer_id, c.id AS contract_id, (c.ends_at AT TIME ZONE 'Europe/Stockholm')::date AS ends_on, cu.email,
@@ -108459,7 +109780,7 @@ BEGIN
     LIMIT 3
   )
   SELECT CASE WHEN (SELECT count(*) FROM hints)=3 THEN
-    (SELECT array_agg(DISTINCT request_id) FROM hints)
+    (SELECT array_agg(request_id) FROM hints)
     ELSE coalesce(array_agg(DISTINCT candidate.request_id),'{}'::uuid[]) END INTO candidates
   FROM hints candidate
   WHERE candidate.source_id=ANY(gridex_utilts_binding.e73_request_candidate_ids_v1(p_company_id,candidate.request_id,p_environment))
@@ -123495,6 +124816,9 @@ CREATE FUNCTION public.gridex_read_sent_e73_period_v1(p_company_id uuid, p_reque
     AS $$
 DECLARE
   sent_range tstzrange;
+  ids uuid[];
+  sent public.ediel_messages%ROWTYPE;
+  binding jsonb;
 BEGIN
   IF current_setting('role', true) IS DISTINCT FROM 'service_role'
     OR public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'metering.write') IS DISTINCT FROM true
@@ -123504,9 +124828,30 @@ BEGIN
   IF p_request_id IS NULL OR p_environment IS NULL OR p_environment NOT IN ('test', 'production') THEN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'ediel_sent_e73_period_invalid_scope';
   END IF;
+  -- Do not filter by expected role or reference before counting candidates.
+  ids := gridex_utilts_binding.e73_request_candidate_ids_v1(p_company_id,p_request_id,p_environment);
+  IF cardinality(ids) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
+  SELECT * INTO sent FROM public.ediel_messages m
+    WHERE (m.company_id,m.environment,m.grid_owner_data_request_id,m.id)
+          =(p_company_id,p_environment,p_request_id,ids[1])
+      AND m.direction='outbound' AND m.message_code='E73' AND m.message_family='UTILTS'
+      AND m.message_standard='edifact' AND m.status IN ('sent','acknowledged')
+      AND m.message_sent_at IS NOT NULL FOR SHARE;
+  IF NOT FOUND OR sent.raw_payload IS NULL OR sent.immutable_payload_hash IS DISTINCT FROM
+    encode(sha256(convert_to(sent.raw_payload,'UTF8')),'hex') THEN RETURN NULL; END IF;
+
+  -- Reuse the owner, current acceptance, point and period checks on that locked original.
   sent_range := gridex_utilts_binding.e73_sent_request_range_v1(p_company_id, p_request_id, p_environment);
-  IF sent_range IS NULL THEN RETURN NULL; END IF;
-  RETURN jsonb_build_object('requestedFrom', lower(sent_range), 'requestedUntil', upper(sent_range));
+  IF sent_range IS NULL OR ids IS DISTINCT FROM
+     gridex_utilts_binding.e73_request_candidate_ids_v1(p_company_id,p_request_id,p_environment)
+  THEN RETURN NULL; END IF;
+  binding := gridex_utilts_binding.e73_reply_parties_v1(sent.raw_payload,p_environment);
+  IF binding IS NULL THEN RETURN NULL; END IF;
+
+  RETURN jsonb_build_object('requestedFrom',lower(sent_range),'requestedUntil',upper(sent_range),
+    'replyBinding',binding || jsonb_build_object(
+      'companyId',p_company_id,'environment',p_environment,'requestId',p_request_id,
+      'sourceId',sent.id,'sourceHash',sent.immutable_payload_hash));
 END
 $$;
 
@@ -139347,6 +140692,10 @@ BEGIN
       );
     END IF;
   END;
+  IF gridex_utilts_binding.e66_sync_sources_match_v1(
+      owner_request,source.environment,p_actor_id,source.id,outbound.id,p_meter_value_ids) IS NOT TRUE THEN
+    RAISE EXCEPTION 'e66_current_request_reply_binding_invalid' USING ERRCODE='23514';
+  END IF;
   PERFORM set_config('lock_timeout',previous_lock_timeout,true);
   IF jsonb_typeof(history->'coverage')='object' THEN
     protected_coverage := history->'coverage';
@@ -149519,6 +150868,29 @@ CREATE TABLE gridex_e66_intake.matched_request_basis (
     parsed_digest bytea NOT NULL,
     actor_id uuid NOT NULL,
     response_base jsonb
+);
+
+--
+-- Name: missing_peak_holds; Type: TABLE; Schema: gridex_e66_intake; Owner: -
+--
+
+CREATE TABLE gridex_e66_intake.missing_peak_holds (
+    source_id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    environment text NOT NULL,
+    mailbox_id uuid NOT NULL,
+    reception_id uuid NOT NULL,
+    payload_sha256 text NOT NULL,
+    profile_checksum text NOT NULL,
+    actor_id uuid NOT NULL,
+    lease_token uuid NOT NULL,
+    assessment_id uuid NOT NULL,
+    transaction_id text NOT NULL,
+    held_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT missing_peak_holds_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
+    CONSTRAINT missing_peak_holds_payload_sha256_check CHECK ((payload_sha256 ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT missing_peak_holds_profile_checksum_check CHECK ((profile_checksum ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT missing_peak_holds_transaction_id_check CHECK (((length(transaction_id) >= 1) AND (length(transaction_id) <= 35)))
 );
 
 --
@@ -178566,6 +179938,13 @@ ALTER TABLE ONLY gridex_e66_intake.handoffs
 
 ALTER TABLE ONLY gridex_e66_intake.matched_request_basis
     ADD CONSTRAINT matched_request_basis_pkey PRIMARY KEY (source_id);
+
+--
+-- Name: missing_peak_holds missing_peak_holds_pkey; Type: CONSTRAINT; Schema: gridex_e66_intake; Owner: -
+--
+
+ALTER TABLE ONLY gridex_e66_intake.missing_peak_holds
+    ADD CONSTRAINT missing_peak_holds_pkey PRIMARY KEY (source_id);
 
 --
 -- Name: mixed_accepted_transactions mixed_accepted_transactions_pkey; Type: CONSTRAINT; Schema: gridex_e66_intake; Owner: -
@@ -210648,6 +212027,12 @@ CREATE TRIGGER trg_gridex_customer_contracts_set_company_id BEFORE INSERT OR UPD
 CREATE TRIGGER trg_gridex_customer_site_current_supplier_unknown_v1 BEFORE INSERT OR UPDATE OF current_supplier_id, current_supplier_name, current_supplier_org_number, current_supplier_ediel_id, current_supplier_unknown ON public.customer_sites FOR EACH ROW EXECUTE FUNCTION public.gridex_normalize_customer_site_current_supplier_unknown_v1();
 
 --
+-- Name: ediel_messages trg_gridex_dgi_e73_guard_v1; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trg_gridex_dgi_e73_guard_v1 AFTER INSERT OR UPDATE ON public.ediel_messages FOR EACH ROW EXECUTE FUNCTION gridex_utilts_binding.dgi_e73_guard_v1();
+
+--
 -- Name: ediel_messages trg_gridex_enforce_supplier_utilts_outbound_v1; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -212797,6 +214182,13 @@ ALTER TABLE ONLY gridex_e66_intake.customer_import_failures
 
 ALTER TABLE ONLY gridex_e66_intake.matched_request_basis
     ADD CONSTRAINT matched_request_basis_source_id_fkey FOREIGN KEY (source_id) REFERENCES gridex_e66_intake.qualified(source_id);
+
+--
+-- Name: missing_peak_holds missing_peak_holds_source_id_fkey; Type: FK CONSTRAINT; Schema: gridex_e66_intake; Owner: -
+--
+
+ALTER TABLE ONLY gridex_e66_intake.missing_peak_holds
+    ADD CONSTRAINT missing_peak_holds_source_id_fkey FOREIGN KEY (source_id) REFERENCES gridex_e66_intake.work(source_id);
 
 --
 -- Name: mixed_accepted_transactions mixed_accepted_transactions_series_id_fkey; Type: FK CONSTRAINT; Schema: gridex_e66_intake; Owner: -
@@ -251346,6 +252738,18 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.has_retained_e66_primary_v1(j gridex_e6
 REVOKE ALL ON FUNCTION gridex_e66_intake.hold_compatible_sg11_format_v1(original public.ediel_messages, actor uuid) FROM PUBLIC;
 
 --
+-- Name: FUNCTION hold_missing_peak_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_assessment uuid, p_tx text); Type: ACL; Schema: gridex_e66_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_e66_intake.hold_missing_peak_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_assessment uuid, p_tx text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION hold_peak_energy_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_assessment uuid, p_tx text); Type: ACL; Schema: gridex_e66_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_e66_intake.hold_peak_energy_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_assessment uuid, p_tx text) FROM PUBLIC;
+
+--
 -- Name: FUNCTION hold_prelinked_mixed_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_assessment uuid); Type: ACL; Schema: gridex_e66_intake; Owner: -
 --
 
@@ -251362,6 +252766,18 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.hold_sg11_format_v1(p_company uuid, p_e
 --
 
 REVOKE ALL ON FUNCTION gridex_e66_intake.is_historical_completion_v1(p_source uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION is_missing_peak_v1(p_raw text, p_application text, p_tx text); Type: ACL; Schema: gridex_e66_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_e66_intake.is_missing_peak_v1(p_raw text, p_application text, p_tx text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION is_peak_energy_v1(p_raw text, p_application text, p_tx text); Type: ACL; Schema: gridex_e66_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_e66_intake.is_peak_energy_v1(p_raw text, p_application text, p_tx text) FROM PUBLIC;
 
 --
 -- Name: FUNCTION matched_request_ack_eligible_v1(p_source uuid); Type: ACL; Schema: gridex_e66_intake; Owner: -
@@ -257834,10 +259250,59 @@ REVOKE ALL ON FUNCTION gridex_utilts_binding.check_metering_result_v1(p_result p
 REVOKE ALL ON FUNCTION gridex_utilts_binding.decimal_rules_v1(tokens jsonb, tx text, decimal_mark text) FROM PUBLIC;
 
 --
+-- Name: FUNCTION dgi_e73_authorized_v1(m public.ediel_messages, actor uuid); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.dgi_e73_authorized_v1(m public.ediel_messages, actor uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION dgi_e73_binding_v1(m public.ediel_messages); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.dgi_e73_binding_v1(m public.ediel_messages) FROM PUBLIC;
+
+--
+-- Name: FUNCTION dgi_e73_guard_v1(); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.dgi_e73_guard_v1() FROM PUBLIC;
+
+--
+-- Name: FUNCTION dgi_z14_facts_v1(raw text, point_id text, area text, installation text, requested tstzrange, mode_code text, li text, external_id text, line_no integer, payload jsonb, own jsonb); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.dgi_z14_facts_v1(raw text, point_id text, area text, installation text, requested tstzrange, mode_code text, li text, external_id text, line_no integer, payload jsonb, own jsonb) FROM PUBLIC;
+
+--
 -- Name: FUNCTION e66_protected_request_coverage_v1(p_company_id uuid, p_request_id uuid, p_environment text, p_sent_range tstzrange); Type: ACL; Schema: gridex_utilts_binding; Owner: -
 --
 
 REVOKE ALL ON FUNCTION gridex_utilts_binding.e66_protected_request_coverage_v1(p_company_id uuid, p_request_id uuid, p_environment text, p_sent_range tstzrange) FROM PUBLIC;
+
+--
+-- Name: FUNCTION e66_reply_reference_v1(raw text, env text, proof jsonb); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.e66_reply_reference_v1(raw text, env text, proof jsonb) FROM PUBLIC;
+
+--
+-- Name: TABLE grid_owner_data_requests; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_data_requests TO authenticated;
+GRANT ALL ON TABLE public.grid_owner_data_requests TO service_role;
+
+--
+-- Name: FUNCTION e66_sync_sources_match_v1(q public.grid_owner_data_requests, env text, actor uuid, source_id uuid, outbound_id uuid, value_ids uuid[]); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.e66_sync_sources_match_v1(q public.grid_owner_data_requests, env text, actor uuid, source_id uuid, outbound_id uuid, value_ids uuid[]) FROM PUBLIC;
+
+--
+-- Name: FUNCTION e73_reply_parties_v1(raw text, environment text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.e73_reply_parties_v1(raw text, environment text) FROM PUBLIC;
 
 --
 -- Name: FUNCTION e73_request_candidate_ids_v1(p_company_id uuid, p_request_id uuid, p_environment text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
@@ -261308,13 +262773,6 @@ GRANT ALL ON TABLE public.ediel_business_errors TO service_role;
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.external_contract_intakes TO authenticated;
 GRANT ALL ON TABLE public.external_contract_intakes TO service_role;
-
---
--- Name: TABLE grid_owner_data_requests; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.grid_owner_data_requests TO authenticated;
-GRANT ALL ON TABLE public.grid_owner_data_requests TO service_role;
 
 --
 -- Name: TABLE gridex_data_quality_rule_catalog_v; Type: ACL; Schema: public; Owner: -

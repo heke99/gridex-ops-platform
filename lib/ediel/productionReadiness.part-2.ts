@@ -1,17 +1,20 @@
 // Extracted from productionReadiness.ts; keep public imports on the facade module.
+import type { Tables } from "@/supabase/database.types"
+import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service"
 import { getEdielCertificationEvidenceReadiness } from '@/lib/ediel/certificationEvidence'
 
 
 import { ACTOR_TEST_CASES } from "@/lib/ediel/actorTesting"
 import { evaluateCanonicalActorTestReadiness, type CanonicalGoLiveReadinessSnapshot } from '@/lib/ediel/productionReadinessTestAuthority'
-import { evaluateCertificateStatus } from "@/lib/ediel/security/certificateStatus"
+import { resolveOutboundRecipientCertificate, routeReceiverSubaddress } from "@/lib/ediel/security/outboundRecipientCertificate"
 import { getLatestSystemClockHealth } from "@/lib/ediel/operations/runtimeHealth"
 import { readEdielRuleEditionReadiness } from "@/lib/ediel/ruleEditionReadiness"
 
 
-import type { ActorSettingRow, BrpSettingRow, MailboxRow, ProductionReadinessIssue, ProductionReadinessResult, RouteProfileRow, SendLockRow } from './productionReadiness.part-1'
-import { addIssue, bool, deriveProductionReadinessStatus, getCompany, getLatestGoLiveEvents, getLatestMessage, isActiveCompanyStatus, isDynamicReceiverRoute, isEnabled, isFixedReceiverRoute, isKnownTestEdielId, pickPrimary, routeMatchesMessageFamily, safeCount, safeSelect, text, upper } from './productionReadiness.part-1'
+import type { ActorSettingRow, BrpSettingRow, ProductionReadinessIssue, ProductionReadinessResult, RouteProfileRow, SendLockRow } from './productionReadiness.part-1'
+import { activeProductionProfile } from "./productionMailboxScope"
+import { DYNAMIC_RECEIVER_SOURCES, addIssue, bool, deriveProductionReadinessStatus, getCompany, getLatestGoLiveEvents, getLatestMessage, isActiveCompanyStatus, isDynamicReceiverRoute, isEnabled, isFixedReceiverRoute, isKnownTestEdielId, pickPrimary, productionMailboxForRoute, readProductionMailboxes, routeMatchesMessageFamily, safeCount, safeSelect, text, upper } from './productionReadiness.part-1'
 
 /** Aggregate operations dashboard only. Sending authority is the independently
  * versioned tenant/actor/role/capability evidence in scopedCapabilityReadiness. */
@@ -114,13 +117,7 @@ export async function getCompanyProductionReadiness(
         .eq("company_id", companyId)
         .order("updated_at", { ascending: false }),
     ),
-    safeSelect<MailboxRow>("ediel_mailboxes", (query) =>
-      query
-        .select("*")
-        .eq("environment", "production")
-        .order("updated_at", { ascending: false })
-        .limit(200),
-    ),
+    readProductionMailboxes(companyId),
     safeSelect<BrpSettingRow>("ediel_brp_settings", (query) =>
       query
         .select("*")
@@ -179,7 +176,7 @@ export async function getCompanyProductionReadiness(
     text(company.ediel_primary_test_route_profile_id),
   );
   const activeProductionRoutes = routes.filter(
-    (row) => row.environment === "production" && isEnabled(row),
+    (row) => activeProductionProfile(companyId, row),
   );
   const productionProdatRoute = pickPrimary(
     activeProductionRoutes.filter((row) =>
@@ -205,48 +202,10 @@ export async function getCompanyProductionReadiness(
     ) ??
     brps.find((row) => isEnabled(row) && text(row.brp_ediel_id)) ??
     null;
-  const productionMailbox =
-    mailboxes.find((mailbox) => {
-      const ownsMailbox =
-        !mailbox.company_id || mailbox.company_id === companyId;
-      if (
-        !ownsMailbox ||
-        mailbox.environment !== "production" ||
-        mailbox.is_active === false
-      )
-        return false;
-      if (
-        productionRoute?.mailbox_id &&
-        mailbox.id === productionRoute.mailbox_id
-      )
-        return true;
-      const mailboxText = upper(mailbox.email_address ?? mailbox.mailbox_name);
-      return Boolean(
-        mailboxText &&
-        [company.production_mailbox, productionRoute?.mailbox]
-          .map(upper)
-          .includes(mailboxText),
-      );
-    }) ??
-    mailboxes.find(
-      (mailbox) =>
-        !mailbox.company_id &&
-        mailbox.environment === "production" &&
-        mailbox.is_active !== false,
-    ) ??
-    null;
+  const productionMailbox = productionMailboxForRoute(company, productionRoute, mailboxes, actors);
+  const separateUtiltsBindingMissing = productionUtiltsRoute && productionUtiltsRoute !== productionRoute &&
+    !productionMailboxForRoute(company, productionUtiltsRoute, mailboxes, actors);
   const sendLock = locks[0] ?? null;
-  const certificateId =
-    text(productionRoute?.certificate_id) ??
-    text(productionMailbox?.certificate_id);
-  const certificateRows = certificateId
-    ? await safeSelect<Record<string, unknown>>("ediel_certificates", (query) =>
-        query.select("*").eq("id", certificateId).limit(1),
-      )
-    : [];
-  const certificateStatus = certificateRows[0]
-    ? evaluateCertificateStatus(certificateRows[0])
-    : null;
   const latestClockHealth = (await getLatestSystemClockHealth({
     companyId,
     environmentType: "production",
@@ -425,11 +384,36 @@ export async function getCompanyProductionReadiness(
 
   const prodatEncryptionMode = text(productionProdatRoute?.encryption_mode) ?? text(productionRoute?.encryption_mode);
   const prodatHasDynamicReceiver =
-    text(productionProdatRoute?.receiver_source) !== "fixed_counterparty" &&
+    DYNAMIC_RECEIVER_SOURCES.has(text(productionProdatRoute?.receiver_source) ?? "") &&
     !text(productionProdatRoute?.receiver_ediel_id);
   const prodatReceiverCertificateId =
-    text(productionProdatRoute?.receiver_certificate_id) ??
-    text((productionProdatRoute as Record<string, unknown> | null)?.certificate_id);
+    text(productionProdatRoute?.receiver_certificate_id) ?? text(productionProdatRoute?.certificate_id);
+  const receiverId = text(productionProdatRoute?.receiver_ediel_id);
+  const senderId = text(productionProdatRoute?.own_ediel_id) ?? text(productionProdatRoute?.sender_ediel_id);
+  const receiverSource = text(productionProdatRoute?.receiver_source);
+  const fixedRecipient = receiverId && (receiverSource === "fixed_counterparty" || receiverSource === "manual_superadmin_only");
+  const routeId = text(productionProdatRoute?.communication_route_id);
+  const channel = fixedRecipient && routeId
+    ? await tenantSelect(companyId, "communication_routes", "id,company_id,environment_type,is_active,target_email").eq("id", routeId).eq("environment_type", "production").eq("is_active", true)
+        .maybeSingle<Pick<Tables<"communication_routes">, "id" | "company_id" | "environment_type" | "is_active" | "target_email">>()
+    : null;
+  const addresses = new Set([productionProdatRoute?.smtp_to, productionProdatRoute?.receiver_email,
+    channel?.data?.target_email].map(value => text(value)?.toLowerCase()).filter(Boolean));
+  const recipientAddress = addresses.size === 1 && (!channel || (!channel.error && channel.data?.id === routeId &&
+    channel.data.company_id === companyId && channel.data.environment_type === "production" && channel.data.is_active === true))
+    ? [...addresses][0] : null;
+  // A mailbox certificate is for the local endpoint. Only the outbound
+  // verifier can establish trust in a fixed counterparty's certificate.
+  const verifiedRecipient = productionProdatRoute && productionMailbox && fixedRecipient && recipientAddress &&
+    prodatReceiverCertificateId && receiverId && senderId && prodatEncryptionMode === "smime"
+    ? await resolveOutboundRecipientCertificate({
+        companyId, certificateId: prodatReceiverCertificateId, routeProfileId: productionProdatRoute.id,
+        receiverEdielId: receiverId, ownEdielId: senderId, receiverSubaddress: routeReceiverSubaddress(productionProdatRoute),
+        environment: "production", certificateEnvironment: "production", messageFamily: "PRODAT",
+        businessCode: text(productionProdatRoute.business_code) ?? text(productionProdatRoute.message_code),
+        smtpTo: recipientAddress,
+      }).catch(() => null)
+    : null;
 
   if (!productionProdatRoute) {
     block(
@@ -463,20 +447,19 @@ export async function getCompanyProductionReadiness(
       "Mottagarcertifikat löses vid sändning",
       "Dynamisk production-route använder kundens verifierade nätägare och mottagarens certifikat vid faktisk PRODAT-send. Tenant behöver inget eget mailbox-certifikat för shared transport.",
     );
-  } else if (prodatReceiverCertificateId || certificateStatus?.isUsableForSmime) {
+  } else if (verifiedRecipient) {
     pass(
       "safety",
       "production_certificate_active",
       "Mottagarcertifikat är kopplat",
-      certificateStatus?.message ??
-        "Production PRODAT-route har kopplat mottagarcertifikat för fast motpart.",
+      "Mottagarcertifikatet för den fasta PRODAT-motparten har verifierats.",
     );
   } else {
     block(
       "safety",
       "production_recipient_certificate_missing",
-      "Mottagarcertifikat saknas",
-      "Fast PRODAT-motpart kräver kopplat mottagarcertifikat. För normal production ska route istället använda dynamisk mottagare från nätägare.",
+      "Mottagarcertifikatet kunde inte verifieras",
+      "Kontrollera den fasta motpartens Ediel-adress, certifikat och giltighet för bolaget i produktion.",
     );
   }
 
@@ -812,7 +795,7 @@ export async function getCompanyProductionReadiness(
       "Test och production delar route",
       "Test route får inte återanvändas för production.",
     );
-  if (productionMailbox)
+  if (productionMailbox && !separateUtiltsBindingMissing)
     pass(
       "mailbox",
       "production_mailbox_exists",
@@ -823,8 +806,8 @@ export async function getCompanyProductionReadiness(
     block(
       "mailbox",
       "production_mailbox_missing",
-      "Production mailbox saknas",
-      "Konfigurera production mailbox eller shared platform mailbox med environment=production.",
+      separateUtiltsBindingMissing ? "UTILTS saknar en verifierad produktionsbrevlåda" : "Produktionsbrevlådan kunde inte verifieras",
+      "Kontrollera att brevlådans id och adress pekar på en enda aktiv produktionsbrevlåda för bolaget eller en uttryckligen delad plattformsbrevlåda.",
     );
   if (productionMailbox && productionMailbox.environment === "production")
     pass(
