@@ -415,6 +415,23 @@ it.each(['V','VH'] as const)('checks a rendered DGI against AV07 and Z14 %s at i
   await db.exec("UPDATE ediel_messages SET status='queued' WHERE message_code='E73'")
 },variant))
 const denied='utilts_e73_agreement_required'
+// A projected multi-point permission may omit local IDs. Any supplied ID
+// must still agree with the request, independently of the other column.
+for (const site of [null, subject.site_id, id(91)]) {
+  for (const meter of [null, subject.metering_point_id, id(92)]) {
+    it(`rechecks DGI site ${site} and point ${meter} independently at queue`, () => trial(async row => {
+      await insert('ediel_messages', row)
+      const update = await db.query('UPDATE metering_permission_sites SET site_id=$1, metering_point_id=$2 RETURNING facility_id', [site, meter])
+      expect(update.rows).toEqual([{ facility_id: point }])
+      const queue = db.query("UPDATE ediel_messages SET status='queued' WHERE message_code='E73' RETURNING status")
+      if ((site !== null && site !== subject.site_id) || (meter !== null && meter !== subject.metering_point_id)) {
+        await expect(queue).rejects.toThrow(denied)
+      } else {
+        expect((await queue).rows).toEqual([{ status: 'queued' }])
+      }
+    }))
+  }
+}
 for(const change of [
   "UPDATE ediel_certificates SET owner_ediel_id='99999'","UPDATE ediel_certificates SET valid_to=now()",
   "UPDATE ediel_certificates SET environment='production'","UPDATE ediel_certificates SET company_id=gen_random_uuid()",
@@ -432,6 +449,8 @@ for(const change of [
   "INSERT INTO ediel_data_access_grants SELECT * FROM ediel_data_access_grants",
   "UPDATE ediel_assignment_permission_links SET company_id=gen_random_uuid()",
   "UPDATE metering_permissions SET status='revoked'","UPDATE metering_permissions SET site_id=gen_random_uuid()",
+  "UPDATE metering_permission_sites SET facility_id=null","UPDATE metering_permission_sites SET facility_id='other'",
+  "UPDATE metering_permission_sites SET company_id=gen_random_uuid()","UPDATE metering_permission_sites SET customer_id=gen_random_uuid()",
   "UPDATE metering_permission_sites SET grid_area_code='ALT'","UPDATE metering_permission_sites SET end_at=start_at",
   "UPDATE grid_owner_data_requests SET status='cancelled'","UPDATE grid_owner_data_requests SET requested_period_end=requested_period_start",
   "UPDATE grid_owners SET is_active=false","UPDATE customer_sites SET site_type='production'",
