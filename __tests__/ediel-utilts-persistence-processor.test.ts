@@ -1349,6 +1349,43 @@ const peakDetail = "QTY+42:NULL'CCI+++E07::260'CAV+E12::260'"
 const peakWithEnergy = peakDetail + "SEQ++2'QTY+136:500'"
 const energyWithPeak = "QTY+136:500'SEQ++2'" + peakDetail
 
+// Keep the real tenant wrapper, actor-scoped technical reader and insert-only outbox.
+function modelPeakQueue(message: EdielMessageRow, mode: 'ok'|'denied'|'wrongSource'|'insertError' = 'ok') {
+ const from = io.from.getMockImplementation()!
+ const rpc = io.rpc.getMockImplementation()!
+ const rows: Record<string,unknown>[] = []
+ let failInsert = mode === 'insertError'
+ const insert = vi.fn((row: Record<string,unknown>, options:unknown) => {
+  expect(options).toEqual({onConflict:'lock_key',ignoreDuplicates:true})
+  return {select:()=>({maybeSingle:async()=>{
+   if(failInsert) { failInsert=false; return {data:null,error:new Error('outbox unavailable')} }
+   const created = {...row,id:'outbox-id'}
+   rows.push(created)
+   return {data:created,error:null}
+  }})}
+ })
+ io.from.mockImplementation(table=>{
+  if(table!=='ediel_outbox')return from(table)
+  const filters: Record<string,string> = {}
+  const q = {select:()=>q,eq:(key:string,value:string)=>{filters[key]=value;return q},limit:async()=>{
+   expect(filters).toEqual({company_id:message.company_id,environment:message.environment,
+     ediel_message_id:'77777777-7777-4777-8777-777777777779'})
+   return {data:rows,error:null}
+  },upsert:insert}
+  return q
+ })
+ io.rpc.mockImplementation((name,args)=>{
+  if(name!=='ediel_read_persisted_technical_contrl_basis_v2')return rpc(name,args)
+  expect(args).toEqual({p_company_id:message.company_id,p_environment:message.environment,
+   p_ack_message_id:'77777777-7777-4777-8777-777777777779',p_actor_user_id:UTILTS_FIXTURE_ACTOR,p_phase:'send'})
+  if(mode==='denied')return {data:null,error:{code:'42501'}}
+  const {data:evidence}=rpc('ediel_capture_technical_syntax_ack_basis_v2',{})
+  return Promise.resolve(io.ack.mock.results[0].value).then(ackMessage=>({data:{version:2,executionActorUserId:UTILTS_FIXTURE_ACTOR,executionPhase:'send',ackMessage,
+   technicalSyntaxAckEvidence:mode==='wrongSource'?{...evidence,sourceHash:'0'.repeat(64)}:evidence}}))
+ })
+ return {insert,rows}
+}
+
 for (const combined of [false,true]) {
  const kind = combined ? 'peak_energy_review' : 'missing_peak_review'
  it.each(['first', 'replay', 'sourceId', 'assessmentId', 'transactionId', 'kind', 'reason', 'replayed', 'error'])(
@@ -1356,6 +1393,7 @@ for (const combined of [false,true]) {
    const { qualifyNextDurableE66 } = await import('@/lib/inbound-mail/qualifyDurableE66')
    const detail = mode === 'replay' ? energyWithPeak : peakWithEnergy
    const message = missingPeakSource(false,false,combined ? detail : undefined)
+   const queue = modelPeakQueue(message)
    const sourceId = message.id, leaseToken = '77777777-7777-4777-8777-777777777777'
    const scope = { actorUserId: UTILTS_FIXTURE_ACTOR, companyId: message.company_id!, environment: message.environment,
      mailboxId: '55555555-5555-4555-8555-555555555555' }
@@ -1371,6 +1409,8 @@ for (const combined of [false,true]) {
    const run = qualifyNextDurableE66(scope)
    if (mode === 'first' || mode === 'replay') await expect(run).resolves.toEqual({state:kind,sourceId})
    else await expect(run).rejects.toThrow(mode === 'error' ? `e66_${kind}_failed` : `e66_${kind}_receipt_invalid`)
+   expect(queue.rows).toMatchObject([{company_id:scope.companyId,environment:scope.environment,source_message_id:sourceId,
+    ediel_message_id:'77777777-7777-4777-8777-777777777779',status:'queued',message_family:'CONTRL',ack_outcome:'positive'}])
    expect(io.rpc).toHaveBeenCalledWith('gridex_commit_e66_qualification_v1',{
     p_source:sourceId,p_lease:leaseToken,p_company:scope.companyId,p_environment:scope.environment,
     p_mailbox:scope.mailboxId,p_actor:scope.actorUserId,
@@ -1618,4 +1658,43 @@ it.each([
  expect(io.timers).not.toHaveBeenCalled()
  expect(hold).not.toHaveBeenCalled()
  expect(io.rpc.mock.calls.some(([name])=>name==='ediel_record_technical_syntax_facet_v2')).toBe(false)
+})
+
+it.each(['denied','wrongSource','insertError','holdError'] as const)('F521 queue handoff %s', async mode => {
+ const { qualifyNextDurableE66 } = await import('@/lib/inbound-mail/qualifyDurableE66')
+ const message = missingPeakSource()
+ const queue = modelPeakQueue(message, mode==='holdError'?'ok':mode)
+ const scope = {actorUserId:UTILTS_FIXTURE_ACTOR,companyId:message.company_id!,environment:message.environment,
+  mailboxId:'55555555-5555-4555-8555-555555555555'}
+ const original = io.rpc.getMockImplementation()!
+ let holds=0
+ io.rpc.mockImplementation((name,args)=>{
+  if(name==='gridex_claim_e66_qualification_v1')return {data:{kind:'claimed',phase:'qualification',
+    sourceId:message.id,leaseToken:'77777777-7777-4777-8777-777777777777'}}
+  if(name==='gridex_commit_e66_qualification_v1'){
+   expect(queue.rows).toHaveLength(1)
+   if(++holds===1&&mode==='holdError')return {error:{message:'hold interrupted'}}
+   const {assessmentId,transactionId}=args.p_transactions
+   return {data:{kind:'missing_peak_review',sourceId:message.id,assessmentId,transactionId,
+    reason:'UTILTS_MISSING_PEAK_REVIEW',replayed:false}}
+  }
+  const reply=original(name,args)
+  if(name!=='gridex_read_outbound_acks_for_source_v2'||args.p_ack_family!=='CONTRL'||!io.ack.mock.results.length)return reply
+  return Promise.all([reply,io.ack.mock.results[0].value]).then(([row,retained])=>({
+   data:{...row.data,originals:[{status:'qualified',message:retained,payloadHash:hash(retained.raw_payload)}]}}))
+ })
+ await expect(qualifyNextDurableE66(scope)).rejects.toThrow(
+  mode==='denied'?'ediel_technical_ack_basis_required':mode==='wrongSource'?'e66_peak_queue_basis_invalid':
+  mode==='insertError'?'outbox unavailable':'hold interrupted')
+ expect(holds).toBe(mode==='holdError'?1:0)
+ if(mode==='denied'||mode==='wrongSource')expect(queue.insert).not.toHaveBeenCalled()
+ else {
+  if(mode==='holdError')queue.rows[0].status='sending'
+  await expect(qualifyNextDurableE66(scope)).resolves.toEqual({state:'missing_peak_review',sourceId:message.id})
+  expect(queue.rows).toMatchObject([{status:mode==='holdError'?'sending':'queued'}])
+  expect(queue.insert).toHaveBeenCalledTimes(mode==='holdError'?1:2)
+ }
+ expect(io.ack).toHaveBeenCalledTimes(1)
+ expect(io.meter).not.toHaveBeenCalled()
+ expect(io.bill).not.toHaveBeenCalled()
 })
