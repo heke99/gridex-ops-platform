@@ -47,6 +47,14 @@ Filansvar utan refclaim (proxy 403 på `git/refs`), anmält i
 - Användaren vill ha en PR och en CI-körning i slutet: committa lokalt, pusha
   först när allt är klart och Codex Ediel-arbete inte påverkas.
 
+- Två oberoende granskningar av UI-delen (2026-12-18): båda APPROVE efter
+  rättningarna i `b8db692da` (exempelfälten utanför formuläret, sparat
+  prisalternativ öppnas i avancerat läge, procent på saknad prisdel nekas vid
+  sparning, ingen ny "kr per händelse"-rad, radtyp återställs). Kvar som nit:
+  exemplet läser avtalstyp, inte andelar, för mixavtal med 0 % spot/portfölj.
+  Releasenotering: befintliga avtal med procentrad på saknad prisdel måste
+  rättas innan de kan sparas igen.
+
 ## Samlad fakturaavgift (bekräftat fel, 2026-12-18)
 
 - Varje anläggnings prissättning körs med `invoiceCreated: true`
