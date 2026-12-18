@@ -59,7 +59,7 @@ async function login(page, who = 'linked') {
     await step('K09', async () => {
       await page.goto(base + '/portal/forbrukning', { timeout: 240000 })
       const text = await main(page).innerText()
-      assert.ok(text.includes('Saknas en period betyder det att mätvärden ännu inte har kommit in'))
+      assert.ok(text.includes('Saknas en period har vi inte fått värdena eller inte kopplat dem till ditt konto ännu'))
       assert.ok(/2026-11[\s\S]*månaden är inte komplett ännu[\s\S]*Mätvärden saknas för delar av månaden[\s\S]*2026-10/.test(text), 'incomplete month is labelled')
     })
     await step('K10', async () => {

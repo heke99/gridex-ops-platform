@@ -192,7 +192,7 @@ export default async function PortalCaseConversationPage({
               </div>
               <div><dt className="font-semibold">Status för anmälan</dt><dd>{currentMoveOutReceipt.status}</dd></div>
             </dl>
-          ) : <p className="mt-2 text-sm text-slate-600">Vi kan inte visa kvittot just nu. Din anmälan är inte borttagen.</p>}
+          ) : <p className="mt-2 text-sm text-slate-600">Vi kan inte visa kvittot just nu. Kontakta kundservice om du är osäker.</p>}
         </section>
       ) : null}
 
@@ -215,7 +215,7 @@ export default async function PortalCaseConversationPage({
 
       {!cursor ? (
         <section className="rounded-3xl border border-slate-200 bg-white p-6">
-          <h2 className="mb-3 text-lg font-semibold text-slate-950">Senaste svar från supporten</h2>
+          <h2 className="mb-3 text-lg font-semibold text-slate-950">Senaste svar från kundservice</h2>
           {latest ? <SupportMessage item={latest} /> : <p className="text-sm text-slate-600">Inget svar ännu.</p>}
         </section>
       ) : null}

@@ -138,7 +138,7 @@ it('keeps sites visible and marks meter data unavailable if a transport page rep
   const markup = await render()
   expect(markup).toContain('Plats 1')
   expect(markup).toContain('Elmätarna kan inte visas just nu.')
-  expect(markup).not.toContain('Inga mätpunkter är kopplade')
+  expect(markup).not.toContain('Inga elmätare är kopplade')
   expect(fixture.reads.filter(row => row.table === 'metering_points')).toHaveLength(2)
 })
 

@@ -218,7 +218,7 @@ export default async function CustomerPortalPage({
         </article>
 
         <article className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-sm font-medium text-slate-500">Mätpunkter</p>
+          <p className="text-sm font-medium text-slate-500">Elmätare</p>
           <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
             {meteringPoints.length}
           </p>

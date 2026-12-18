@@ -47,8 +47,8 @@ export default async function PortalConsumptionPage() {
         <h1 className="text-3xl font-bold tracking-tight text-slate-950">Min förbrukning</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
           Förbrukningen baseras på mätvärden som {context.branding.brandName} har tagit emot
-          från ditt nätbolag. Saknas en period har vi inte fått värdena
-          ännu.
+          från ditt nätbolag. Saknas en period har vi inte fått värdena eller inte kopplat dem
+          till ditt konto ännu.
         </p>
       </section>
 
@@ -115,7 +115,7 @@ export default async function PortalConsumptionPage() {
                     <div className="text-xs text-slate-500">Intervall {interval.minutes} {interval.minutes === 1 ? 'minut' : 'minuter'}</div>
                   ) : null}
                 </div>
-                <div className="text-sm text-slate-600">{value.meter_point_id ? `Mätpunkt ${value.meter_point_id}` : 'Mätpunktsuppgifter saknas'}</div>
+                <div className="text-sm text-slate-600">{value.meter_point_id ? `Elmätare ${value.meter_point_id}` : 'Uppgift om elmätare saknas'}</div>
                 <div className="text-sm text-slate-500">Mottaget {formatDate(value.created_at)}</div>
               </div>
             )
@@ -123,7 +123,7 @@ export default async function PortalConsumptionPage() {
 
           {values.length === 0 ? (
             <div className="px-6 py-12 text-center text-sm text-slate-500">
-              Vi har inte fått någon förbrukning från ditt nätbolag ännu.
+              Vi har inte fått eller kopplat någon förbrukning till ditt konto ännu.
             </div>
           ) : null}
         </div>

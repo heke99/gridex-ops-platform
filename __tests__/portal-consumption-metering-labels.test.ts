@@ -34,7 +34,7 @@ it('labels known reading types and quality codes in Swedish', async () => {
   for (const label of ['Förbrukning', 'Produktion', 'Uppmätt värde', 'Uppskattat värde', 'Beräknat värde', 'Preliminärt värde']) {
     expect(html).toContain(label)
   }
-  expect(html).toContain('Mätpunkt 735999000000000001')
+  expect(html).toContain('Elmätare 735999000000000001')
 })
 
 it('never exposes unknown or missing raw codes', async () => {

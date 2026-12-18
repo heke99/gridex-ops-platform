@@ -148,11 +148,11 @@ export default async function PortalSitesPage({
               ) : null}
 
               <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <div className="text-sm font-semibold text-slate-950">Mätpunkter</div>
+                <div className="text-sm font-semibold text-slate-950">Elmätare</div>
                 <div className="mt-3 space-y-2">
                   {points.map((point) => (
                     <div key={point.id} className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
-                      <div className="font-medium text-slate-950">{point.meter_point_id ?? 'Mätpunkt (ID saknas ännu)'}</div>
+                      <div className="font-medium text-slate-950">{point.meter_point_id ?? 'Elmätare (ID saknas ännu)'}</div>
                       <div className="mt-1 text-xs text-slate-500">Status {portalSiteStatusLabel(point.status)} · Elområde {point.price_area_code ?? '—'}</div>
                     </div>
                   ))}

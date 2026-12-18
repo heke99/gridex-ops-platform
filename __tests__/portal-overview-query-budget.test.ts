@@ -351,7 +351,7 @@ describe('actual portal overview query budget and preserved detail consumers', (
     const html = renderToStaticMarkup(await ConsumptionPage())
     expect(html).toContain('Senaste 500 aktuella värden.')
     expect(html).toContain('700 kWh')
-    expect(html).toContain(`Mätpunkt ${meterPointNumber}`)
+    expect(html).toContain(`Elmätare ${meterPointNumber}`)
     expect(html).not.toContain(point)
     const obsoleteReads = ['metering_values', 'gridex_portal_current_metering_values_v1', 'gridex_portal_monthly_consumption_v2']
     expect(io.reads.some(read => obsoleteReads.includes(read.resource))).toBe(false)

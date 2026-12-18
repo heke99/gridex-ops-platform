@@ -417,8 +417,8 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
       code: 'needs_facility_data',
       label: 'Ansökan behandlas',
       message: hasPower
-        ? 'Vi har registrerat ansökan och fullmakten. Vi hämtar uppgifter om din anläggning från ditt nätbolag och hör av oss om vi behöver något från dig.'
-        : 'Ansökan är mottagen. Fullmakt och anläggningsuppgifter behöver kompletteras innan leverantörsbytet kan starta.',
+        ? 'Vi har registrerat ansökan och fullmakten. Vi kontrollerar uppgifterna om din anläggning och hör av oss om vi behöver något från dig.'
+        : 'Ansökan är mottagen. Fullmakt och anläggningsuppgifter behöver kompletteras innan bytet av elavtal kan starta.',
       severity: 'blocking',
       issues,
     })
@@ -827,7 +827,7 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
         ...base,
         state: 'rejected',
         label: 'Bytet kunde inte genomföras – vi utreder',
-        message: `Nätbolaget kunde inte genomföra leverantörsbytet för ${address}. Vi går igenom orsaken och kontaktar dig om vi behöver fler uppgifter från dig.`,
+        message: `Nätbolaget kunde inte genomföra bytet av elavtal för ${address}. Vi går igenom orsaken och kontaktar dig om vi behöver fler uppgifter från dig.`,
         responsible: 'company',
       })
     } else if (requestStatus === 'failed' || requestStatus === 'manual_followup_required') {

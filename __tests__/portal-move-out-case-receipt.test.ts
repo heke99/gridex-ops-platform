@@ -132,16 +132,16 @@ describe('Utflyttningskvittot på den ordinarie ärendedetaljen', () => {
   it('utelämnar det tidigare kvittot om ärendelänken ändras före den slutliga ärendekontrollen', async () => {
     changeCaseAfterReceipt = true
     const html = await renderCase()
-    expect(html).toContain('Vi kan inte visa kvittot just nu. Din anmälan är inte borttagen.')
-    expect(html).toContain('Senaste svar från supporten')
+    expect(html).toContain('Vi kan inte visa kvittot just nu. Kontakta kundservice om du är osäker.')
+    expect(html).toContain('Senaste svar från kundservice')
     expect(html).not.toContain('completion_move_out_synthetic')
   })
 
   it('visar ett neutralt besked om läsningen inte lyckas och behåller den ordinarie konversationen', async () => {
     receiptReadFailure = true
     const html = await renderCase()
-    expect(html).toContain('Vi kan inte visa kvittot just nu. Din anmälan är inte borttagen.')
-    expect(html).toContain('Senaste svar från supporten')
+    expect(html).toContain('Vi kan inte visa kvittot just nu. Kontakta kundservice om du är osäker.')
+    expect(html).toContain('Senaste svar från kundservice')
     expect(html).not.toContain('Intern testmarkör')
   })
 
@@ -160,7 +160,7 @@ describe('Utflyttningskvittot på den ordinarie ärendedetaljen', () => {
   ])('visar inget kvitto när %s', async (_title, change) => {
     change()
     const html = await renderCase()
-    expect(html).toContain('Vi kan inte visa kvittot just nu. Din anmälan är inte borttagen.')
+    expect(html).toContain('Vi kan inte visa kvittot just nu. Kontakta kundservice om du är osäker.')
     expect(html).not.toContain('completion_move_out_synthetic')
     expect(html).not.toContain('2027-01-23')
   })

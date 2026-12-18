@@ -63,7 +63,7 @@ const INFO_REQUEST_TYPE: Record<string, string> = {
 }
 
 export function portalInfoRequestTypeLabel(type: string | null | undefined): string {
-  return lookup(INFO_REQUEST_TYPE, type, 'Ärende om dina uppgifter')
+  return lookup(INFO_REQUEST_TYPE, type, 'Kontroll av uppgifter')
 }
 
 const SITE_STATUS: Record<string, string> = {
@@ -113,7 +113,7 @@ const CONTRACT_STATUS: Record<string, ContractStatusPresentation> = {
 export function portalContractStatus(status: string | null | undefined): ContractStatusPresentation {
   return status && Object.hasOwn(CONTRACT_STATUS, status)
     ? CONTRACT_STATUS[status]
-    : { label: 'Status visas inte just nu – kontakta kundservice om du har frågor', tone: 'neutral' }
+    : { label: 'Okänd status – kontakta kundservice', tone: 'neutral' }
 }
 
 const INVOICE_LINE_TYPE: Record<string, string> = {
