@@ -28351,6 +28351,54 @@ BEGIN
 END $$;
 
 --
+-- Name: guard_queue_profile_v1(); Type: FUNCTION; Schema: gridex_ediel_technical_ack; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_technical_ack.guard_queue_profile_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  m public.ediel_messages%ROWTYPE;
+  p public.ediel_route_profiles%ROWTYPE;
+  checked_at timestamptz;
+BEGIN
+  -- Do not roll back an SMTP observation or a batch recovery when the
+  -- same attempt is returned to the queue. Dispatch rechecks the profile.
+  IF TG_OP='UPDATE' AND NEW.status='queued' AND OLD.status IN ('sending','delivery_uncertain')
+     AND NEW.ediel_message_id IS NOT DISTINCT FROM OLD.ediel_message_id
+     AND NEW.company_id IS NOT DISTINCT FROM OLD.company_id
+     AND NEW.environment IS NOT DISTINCT FROM OLD.environment
+     AND NEW.route_profile_id IS NOT DISTINCT FROM OLD.route_profile_id
+     AND NEW.id=OLD.id AND OLD.current_send_attempt_id IS NOT NULL
+     AND NEW.current_send_attempt_id=OLD.current_send_attempt_id THEN
+    RETURN NEW;
+  END IF;
+  -- The existing tenant and snapshot triggers still enforce the message
+  -- contract for every family. Only lock the additional ACK rows here.
+  SELECT * INTO m FROM public.ediel_messages
+    WHERE id=NEW.ediel_message_id AND company_id=NEW.company_id
+      AND (message_family IN ('CONTRL','APERAK','UTILTS_ERR')
+        OR (message_family='UTILTS' AND message_code='ERR')) FOR SHARE;
+  IF NOT FOUND THEN RETURN NEW; END IF;
+  SELECT * INTO p FROM public.ediel_route_profiles
+    WHERE id=m.route_profile_id AND company_id=m.company_id
+      AND communication_route_id=m.communication_route_id AND environment=m.environment FOR SHARE;
+  IF NOT FOUND OR m.direction IS DISTINCT FROM 'outbound'
+      OR NEW.environment IS DISTINCT FROM m.environment
+      OR NEW.route_profile_id IS DISTINCT FROM m.route_profile_id
+      OR p.is_enabled IS NOT TRUE OR p.is_active IS FALSE
+      OR (p.direction IS NOT NULL AND p.direction<>'outbound') THEN
+    RAISE EXCEPTION 'ediel_ack_route_profile_scope_mismatch' USING ERRCODE='23514';
+  END IF;
+  checked_at:=clock_timestamp();
+  IF p.valid_from>checked_at OR p.valid_to<=checked_at THEN
+    RAISE EXCEPTION 'ediel_ack_route_profile_scope_mismatch' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$;
+
+--
 -- Name: immutable(); Type: FUNCTION; Schema: gridex_ediel_technical_ack; Owner: -
 --
 
@@ -28640,7 +28688,7 @@ CREATE FUNCTION gridex_ediel_technical_ack.select_configured_reply_route_v2(c uu
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $_$
-DECLARE u jsonb;msg uuid:=(e->>'sourceMessageId')::uuid;route public.communication_routes%rowtype;profile public.ediel_route_profiles%rowtype;runtime jsonb;candidate_ids uuid[];candidate_profile_ids uuid[];env text;original public.ediel_messages%rowtype;reception gridex_ediel_inbound_receptions.receptions%rowtype;original_box public.ediel_mailboxes%rowtype;birth_smtp text;technical_birth record;smtp_birth gridex_ediel_inbound_receptions.technical_mailbox_births%rowtype;common_basis jsonb;
+DECLARE u jsonb;msg uuid:=(e->>'sourceMessageId')::uuid;route public.communication_routes%rowtype;profile public.ediel_route_profiles%rowtype;runtime jsonb;candidate_ids uuid[];candidate_profile_ids uuid[];env text;original public.ediel_messages%rowtype;reception gridex_ediel_inbound_receptions.receptions%rowtype;original_box public.ediel_mailboxes%rowtype;birth_smtp text;technical_birth record;smtp_birth gridex_ediel_inbound_receptions.technical_mailbox_births%rowtype;common_basis jsonb;checked_at timestamptz;
 BEGIN
  IF reply_family IS NULL OR reply_family NOT IN('CONTRL','APERAK') OR e->>'companyId' IS DISTINCT FROM c::text THEN RAISE EXCEPTION 'ediel_prescribed_reply_route_basis_required';END IF;
  PERFORM gridex_ediel_technical_ack.require_current_endpoint_v1(e);u:=e->'originalUNB';env:=e->>'environment';
@@ -28728,10 +28776,14 @@ BEGIN
  IF original_box.id IS NULL THEN RAISE EXCEPTION 'ediel_original_mailbox_source_required';END IF;
  END IF;
  LOCK TABLE public.communication_routes,public.ediel_route_profiles,public.ediel_transport_profiles IN SHARE MODE;
+ checked_at:=clock_timestamp();
  SELECT array_agg(r.id),array_agg(p.id) INTO candidate_ids,candidate_profile_ids FROM public.communication_routes r JOIN public.ediel_route_profiles p ON p.communication_route_id=r.id AND p.company_id=r.company_id
  LEFT JOIN public.ediel_transport_profiles tp ON tp.id=p.transport_profile_id AND tp.company_id=c AND tp.environment=env
  WHERE r.company_id=c AND r.is_active AND r.route_scope='ediel_ack'
   AND ((env='production' AND r.environment_type::text='production') OR(env='test' AND r.environment_type::text IN('tgt_test','agt_test','bilateral_test')))
+  AND (p.direction IS NULL OR p.direction='outbound')
+  AND (p.valid_from IS NULL OR p.valid_from<=checked_at)
+  AND (p.valid_to IS NULL OR p.valid_to>checked_at)
   AND p.environment=env AND p.is_enabled AND p.is_active AND p.message_standard='edifact' AND p.payload_format='edifact'
   AND (p.message_family IS NULL OR p.message_family=reply_family) AND (p.business_code IS NULL OR p.business_code=reply_family)
   AND p.sender_ediel_id=u#>>'{receiver,0}' AND p.receiver_ediel_id=u#>>'{sender,0}'
@@ -208181,6 +208233,12 @@ CREATE TRIGGER ediel_outbound_requeues_no_mutation BEFORE DELETE OR UPDATE ON pu
 CREATE TRIGGER ediel_outbox_canonical_contract_biu BEFORE INSERT OR UPDATE OF ediel_message_id, company_id ON public.ediel_outbox FOR EACH ROW EXECUTE FUNCTION public.gridex_validate_ediel_outbox_contract();
 
 --
+-- Name: ediel_outbox ediel_outbox_reply_profile_admission; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ediel_outbox_reply_profile_admission AFTER INSERT OR UPDATE OF status, ediel_message_id, company_id, route_profile_id, environment ON public.ediel_outbox FOR EACH ROW WHEN ((new.status = ANY (ARRAY['prepared'::text, 'queued'::text]))) EXECUTE FUNCTION gridex_ediel_technical_ack.guard_queue_profile_v1();
+
+--
 -- Name: ediel_outbox ediel_outbox_tenant_snapshot_trg; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -255515,6 +255573,12 @@ REVOKE ALL ON FUNCTION gridex_ediel_technical_ack.capture_source() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION gridex_ediel_technical_ack.envelope(p_raw text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION guard_queue_profile_v1(); Type: ACL; Schema: gridex_ediel_technical_ack; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_technical_ack.guard_queue_profile_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION immutable(); Type: ACL; Schema: gridex_ediel_technical_ack; Owner: -
