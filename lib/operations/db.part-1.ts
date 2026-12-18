@@ -9,6 +9,7 @@ import { mintPublicResourceReference } from '@/lib/supabase/publicResourceRefere
 
 
 import { OPEN_SUPPLIER_SWITCH_STATUSES } from "@/lib/operations/switchLifecycleBlocks"
+import { derivePowerOfAttorneyLifecycleStatus } from "@/lib/customers/poaReadiness"
 import type { CustomerAuthorizationDocumentRow, CustomerBlockerRow, CustomerOperationTaskRow, PowerOfAttorneyRow, SupplierSwitchRequestRow } from "@/lib/operations/types"
 
 export async function getActorId(supabase: SupabaseClient): Promise<string | null> {
@@ -339,6 +340,45 @@ export async function revokePowerOfAttorney(
   return data as PowerOfAttorneyRow;
 }
 
+const TERMINAL_POWER_OF_ATTORNEY_LIFECYCLES = new Set([
+  "revoked",
+  "replaced",
+  "expired",
+]);
+
+/**
+ * A revoked, expired, rejected or replaced fullmakt is final. It is never put
+ * back into force; a new fullmakt is required instead.
+ */
+function terminalPowerOfAttorneyState(
+  poa: PowerOfAttorneyRow,
+  now: Date = new Date(),
+): string | null {
+  if (String(poa.status ?? "").trim().toLowerCase() === "rejected") {
+    return "rejected";
+  }
+  const lifecycle = derivePowerOfAttorneyLifecycleStatus(poa, { now });
+  return TERMINAL_POWER_OF_ATTORNEY_LIFECYCLES.has(lifecycle) ? lifecycle : null;
+}
+
+export function powerOfAttorneyIsTerminal(
+  poa: PowerOfAttorneyRow,
+  now: Date = new Date(),
+): boolean {
+  return terminalPowerOfAttorneyState(poa, now) !== null;
+}
+
+function terminalPowerOfAttorneyError(poa: PowerOfAttorneyRow): Error {
+  const state = terminalPowerOfAttorneyState(poa) ?? String(poa.status ?? "");
+  return new Error(
+    `Fullmakten är avslutad (${state}) och kan inte återaktiveras. En ny fullmakt krävs.`,
+  );
+}
+
+/**
+ * Kept for its existing callers. It never restores: a fullmakt that has ended
+ * is refused, any other fullmakt is returned unchanged.
+ */
 export async function restorePowerOfAttorneyIfRevoked(
   supabase: SupabaseClient,
   params: {
@@ -346,7 +386,6 @@ export async function restorePowerOfAttorneyIfRevoked(
     note?: string | null;
   },
 ): Promise<PowerOfAttorneyRow> {
-  const actorId = await getActorId(supabase);
   const existing = await getPowerOfAttorneyById(
     supabase,
     params.powerOfAttorneyId,
@@ -356,29 +395,11 @@ export async function restorePowerOfAttorneyIfRevoked(
     throw new Error("Fullmakten hittades inte");
   }
 
-  if (existing.status !== "revoked") {
-    return existing;
+  if (powerOfAttorneyIsTerminal(existing)) {
+    throw terminalPowerOfAttorneyError(existing);
   }
 
-  const restoredStatus: PowerOfAttorneyRow["status"] = existing.signed_at
-    ? "signed"
-    : "sent";
-
-  const { data, error } = await supabase
-    .from("powers_of_attorney")
-    .update({
-      status: restoredStatus,
-      notes: params.note
-        ? appendNote(existing.notes, params.note)
-        : (existing.notes ?? null),
-      updated_by: actorId,
-    })
-    .eq("id", params.powerOfAttorneyId)
-    .select("*")
-    .single();
-
-  if (error) throw error;
-  return data as PowerOfAttorneyRow;
+  return existing;
 }
 
 export async function listCustomerAuthorizationDocumentsByCustomerId(
@@ -983,6 +1004,21 @@ export async function setCustomerAuthorizationDocumentAsActive(
     throw new Error("Dokumentet hittades inte");
   }
 
+  // A document linked to a fullmakt that has ended must not become the active
+  // document. Refuse before any other document is archived.
+  if (targetBefore.power_of_attorney_id) {
+    const linkedPowerOfAttorney = await getPowerOfAttorneyById(
+      supabase,
+      targetBefore.power_of_attorney_id,
+    );
+    if (!linkedPowerOfAttorney) {
+      throw new Error("Fullmakten hittades inte");
+    }
+    if (powerOfAttorneyIsTerminal(linkedPowerOfAttorney)) {
+      throw terminalPowerOfAttorneyError(linkedPowerOfAttorney);
+    }
+  }
+
   const archivedDocuments: CustomerAuthorizationDocumentRow[] = [];
   const revokedPowerOfAttorneyIds: string[] = [];
 
@@ -999,7 +1035,10 @@ export async function setCustomerAuthorizationDocumentAsActive(
       const archived = await archiveCustomerAuthorizationDocument(supabase, {
         documentId: conflict.id,
         reason: `Arkiverat automatiskt eftersom dokument ${targetBefore.id} sattes som aktivt standarddokument.`,
-        revokeLinkedPowerOfAttorney: true,
+        // The fullmakt shared with the document being activated stays in force.
+        revokeLinkedPowerOfAttorney:
+          !targetBefore.power_of_attorney_id ||
+          conflict.power_of_attorney_id !== targetBefore.power_of_attorney_id,
       });
 
       archivedDocuments.push(archived.documentAfter);
@@ -1019,21 +1058,13 @@ export async function setCustomerAuthorizationDocumentAsActive(
     },
   );
 
-  let restoredPowerOfAttorney: PowerOfAttorneyRow | null = null;
-
-  if (targetAfter.power_of_attorney_id) {
-    restoredPowerOfAttorney = await restorePowerOfAttorneyIfRevoked(supabase, {
-      powerOfAttorneyId: targetAfter.power_of_attorney_id,
-      note: "Fullmakten återaktiverades eftersom dokumentet sattes som aktivt standarddokument.",
-    });
-  }
-
+  // Activating a document never changes the fullmakt itself.
   return {
     targetBefore,
     targetAfter,
     archivedDocuments,
     revokedPowerOfAttorneyIds,
-    restoredPowerOfAttorney,
+    restoredPowerOfAttorney: null,
   };
 }
 
