@@ -1,3 +1,8 @@
+import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import { readExistingAckBeforeDraft } from '@/lib/ediel/core/ackDraftSource'
+import { technicalSyntaxAckQualification } from '@/lib/ediel/ack/technicalSyntaxAuthority'
+import { prepareSourceAckDraft } from '@/lib/ediel/ack/prepareSourceAckDraft'
+import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
 import { createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
 import { prepareMixedDurableE66 } from '@/lib/inbound-mail/prepareMixedDurableE66'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
@@ -479,16 +484,51 @@ async function processInboundUtiltsMessageOnce(params: {
     const review = singleMissingPeakReview(runtime, finalDecision.decision, message.raw_payload)
     const hold = review?.kind === 'peak_energy' ? params.holdDurableE66PeakEnergyReview : params.holdDurableE66MissingPeakReview
     if (review && hold) {
-      if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
-        await captureOwnedE66TechnicalSyntax(message, actorUserId)
+      const positive = ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive'
+      const reply = { actorUserId, sourceMessage: message, ackFamily: 'CONTRL' as const, outcome: 'positive' as const }
+      const retained = positive ? await readExistingAckBeforeDraft({ ...reply, ackScope: 'interchange' }) : null
+      if (positive && !retained) {
+        const wire = tokenizeEdifact(message.raw_payload ?? '')
+        const unb = wire.segments.find(segment => segment.tag === 'UNB')
+        if (!unb || !message.inbound_email_message_id ||
+            segmentComposite(unb, 2, wire.una)[0] !== message.sender_ediel_id ||
+            segmentComposite(unb, 5, wire.una)[0] !== message.interchange_reference) {
+          throw new Error('e66_peak_review_interchange_scope_required')
+        }
+        const reuse = await findInterchangeReferenceReuse({
+          requireOwnReception: true, inboundEmailMessageId: message.inbound_email_message_id,
+          environment: message.environment, senderEdielId: message.sender_ediel_id,
+          interchangeReference: message.interchange_reference,
+        }).catch(cause => { throw new Error('e66_peak_review_interchange_unproven', { cause }) })
+        if (reuse.length) throw new Error('e66_peak_review_interchange_reused')
+        const captured = await captureOwnedE66TechnicalSyntax(message, actorUserId)
+        const evidence = technicalSyntaxAckQualification({
+          evidence: captured.evidence, companyId, environment: message.environment, sourceMessageId: message.id,
+        })
+        if (evidence?.syntaxDecision !== 'accepted' || evidence.sourceHash !== captured.hash) {
+          throw new Error('e66_peak_review_syntax_unqualified')
+        }
       }
       // Durable sources bypass the mail pipeline. Establish the clocks
       // before releasing the claim, anchored to the original ingress.
       if (!message.message_received_at) throw new Error('e66_peak_review_ingress_required')
       const timers = await createAckTimersForMessage({ actorUserId, message })
       if (!timers || timers.anchorCertainty !== 'observed') throw new Error('e66_peak_review_ingress_required')
+      const ackIds: string[] = []
+      if (positive) {
+        // The qualification worker retains a technical original only. Dispatch
+        // belongs to the transport owner, as for durable syntax rejections.
+        const prepared = retained ? { kind: 'existing' as const, message: retained } : await prepareSourceAckDraft(reply)
+        const ack = prepared.kind === 'existing' ? prepared.message : await createCanonicalAckMessage({ ...reply, draft: prepared.draft })
+        if (!ack.id || ack.company_id !== companyId || ack.environment !== message.environment ||
+            ack.direction !== 'outbound' || ack.related_message_id !== message.id ||
+            ack.message_family !== 'CONTRL' || ack.ack_outcome !== 'positive' || !ack.raw_payload) {
+          throw new Error('e66_peak_review_ack_unqualified')
+        }
+        ackIds.push(ack.id)
+      }
       await hold(canonicalAssessmentId, review.transactionId)
-      return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true,
+      return { message, matchedDataRequest: null, ackIds, internalReviewRequired: true,
         outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
     }
   }

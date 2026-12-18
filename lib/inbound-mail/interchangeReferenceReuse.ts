@@ -6,11 +6,15 @@ import type { InboundServiceFinding } from '@/lib/ediel/core/inboundServiceCheck
 import { supabaseService } from '@/lib/supabase/service'
 
 export async function findInterchangeReferenceReuse(input: {
+  requireOwnReception?: boolean
   inboundEmailMessageId: string
   environment: 'test' | 'production'
   senderEdielId: string | null
   interchangeReference: string | null
 }): Promise<InboundServiceFinding[]> {
+  if (input.requireOwnReception && (!input.inboundEmailMessageId || !input.senderEdielId || !input.interchangeReference)) {
+    throw new Error('interchange_reception_scope_required')
+  }
   if (!input.senderEdielId || !input.interchangeReference) return []
   // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: överföringens UNB/0020 prövas på ombudsnivå innan bolaget är känt; bara id läses.
   const { data, error } = await supabaseService.from('inbound_email_messages').select('id')
@@ -18,6 +22,11 @@ export async function findInterchangeReferenceReuse(input: {
     .eq('sender_ediel_id', input.senderEdielId)
     .eq('interchange_reference', input.interchangeReference)
     .limit(2)
+  if (input.requireOwnReception && (error || !Array.isArray(data) ||
+      !data.some(row => row?.id === input.inboundEmailMessageId) ||
+      data.some(row => typeof row?.id !== 'string' || !row.id))) {
+    throw new Error('interchange_reception_unproven')
+  }
   if (error || !Array.isArray(data)) return []
   const earlier = (data as Array<{ id?: unknown }>).some(row => typeof row.id === 'string' && row.id !== input.inboundEmailMessageId)
   return earlier ? [Object.freeze({ defectId: 'A-UNB-DUBBLETT', code: 'interchange_reference_reused',

@@ -14,7 +14,7 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import {segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import type { UtiltsBoundPersistenceInput } from '@/lib/ediel/utilts/transactionPersistence'
 
-const io = vi.hoisted(() => ({ timers: vi.fn(), get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), bill: vi.fn(), complete: vi.fn(), findOutbound: vi.fn() }))
+const io = vi.hoisted(() => ({ reuse: vi.fn(), timers: vi.fn(), get: vi.fn(), update: vi.fn(), event: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), bill: vi.fn(), complete: vi.fn(), findOutbound: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: async(...args:unknown[])=>{const message=await io.get(...args);if(!message)return message;if(args[0]!==message.id||message.execution_context_snapshot.receivedUtiltsContext.payloadHash!==hash(message.raw_payload))throw Error('fixture_actual_immutable_source_scope_required');return message}, updateEdielMessageStatus: io.update, createEdielMessageEvent: io.event, linkEdielMessage: vi.fn(), listEdielTestRuns: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/lib/ediel/core/kernel', () => ({ createCanonicalAckMessage: io.ack }))
@@ -1265,7 +1265,25 @@ function missingPeakSource(mixed = false, wrongCompany = false, detail?: string,
   message.raw_payload = message.raw_payload!.replace('23-DDQ-', '23-DGI-').replace('NAD+DDQ','NAD+DGI')
     .replace('STS+7++E88::260','STS+7++E23::260')
  }
+ message.inbound_email_message_id='44444444-4444-4444-8444-444444444444'
+ message.interchange_reference='260831181101'
+ const from = io.from.getMockImplementation()!
+ io.from.mockImplementation(table => {
+  if (table !== 'inbound_email_messages') return from(table)
+  const filters: Record<string,string> = {}
+  const q = {select:()=>q,eq:(key:string,value:string)=>{filters[key]=value;return q},limit:()=>{
+   expect(filters).toEqual({environment:message.environment,sender_ediel_id:'91100',interchange_reference:'260831181101'})
+   return io.reuse()
+  }}
+  return q
+ })
+ io.reuse.mockResolvedValue({data:[{id:message.inbound_email_message_id}],error:null})
  io.get.mockResolvedValue(declaredTestSource(message,undefined,undefined,dgi ? 'DGI' : 'DDQ'))
+ io.ack.mockImplementation(async ({ackFamily,outcome,draft}) => ({
+  id:'77777777-7777-4777-8777-777777777779',company_id:message.company_id,environment:message.environment,
+  related_message_id:message.id,direction:'outbound',message_family:ackFamily,ack_outcome:outcome,
+  raw_payload:draft.rawPayload,status:'draft',
+ }))
  const original = io.rpc.getMockImplementation()!
  const originalUNB = {sender:['91100','ZZ'],receiver:['21660','ZZ'],
     interchangeReference:'260831181101',uciReference:'260831181101',applicationReference:message.application_reference,testIndicator:'1'}
@@ -1359,7 +1377,9 @@ for (const combined of [false,true]) {
     p_transactions:{operation:`hold_${kind}`,transactionId:'GRIDEX2607E66001',assessmentId:expect.any(String)},
    })
    expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
-   expect(io.ack).not.toHaveBeenCalled()
+   expect(io.ack).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    ackFamily:'CONTRL',outcome:'positive',sourceMessage:expect.objectContaining({id:sourceId}),
+   }))
    expect(io.meter).not.toHaveBeenCalled()
    expect(io.bill).not.toHaveBeenCalled()
   })
@@ -1447,7 +1467,7 @@ it.each([peakWithEnergy,energyWithPeak])('F521 combined DGI requires its own ass
 it.each([false,true])('F521 deadline persists before the queue hold, combined=%s', async combined => {
  const message = missingPeakSource(false,false,combined ? peakWithEnergy : undefined)
  const hold = vi.fn()
- await processInboundUtiltsMessage({
+ const result = await processInboundUtiltsMessage({
   actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
   commitDurableE66Qualification:vi.fn(),holdDurableE66MissingPeakReview:hold,holdDurableE66PeakEnergyReview:hold,
  })
@@ -1456,7 +1476,10 @@ it.each([false,true])('F521 deadline persists before the queue hold, combined=%s
   timer_type:'contrl_normal_due',status:'open',due_at:new Date(Date.parse(message.message_received_at!)+180000).toISOString(),
   payload:expect.objectContaining({anchorKind:'local_ingress_at',anchorCertainty:'observed'}),
  })]),{onConflict:'ediel_message_id,timer_type',ignoreDuplicates:true})
- expect(io.timers).toHaveBeenCalledBefore(hold)
+ expect(io.timers).toHaveBeenCalledBefore(io.ack)
+ expect(io.ack).toHaveBeenCalledBefore(hold)
+ expect(result.ackIds).toEqual(['77777777-7777-4777-8777-777777777779'])
+ expect(io.from.mock.calls.some(([name])=>name==='ediel_outbox')).toBe(false)
  expect(hold).toHaveBeenCalledTimes(1)
 })
 
@@ -1523,4 +1546,76 @@ it('F521 combined keeps the peak timestamp with the second observation', async (
  expect(result.internalReviewRequired).toBe(true)
  expect(combined).toHaveBeenCalledWith(expect.any(String),'GRIDEX2607E66001')
  expect(io.timers).toHaveBeenCalledBefore(combined)
+})
+
+it.each(['company_id','environment','direction','related_message_id','message_family','ack_outcome','raw_payload','id'])(
+ 'F521 refuses a mismatched technical original (%s) before parking', async key => {
+  const message = missingPeakSource()
+  const original = io.ack.getMockImplementation()!
+  io.ack.mockImplementationOnce(async input => ({...await original(input),[key]:null}))
+  const hold = vi.fn(), commit = vi.fn()
+  await expect(processInboundUtiltsMessage({
+   actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+   commitDurableE66Qualification:commit,holdDurableE66MissingPeakReview:hold,
+  })).rejects.toThrow('e66_peak_review_ack_unqualified')
+  expect(hold).not.toHaveBeenCalled()
+  expect(commit).not.toHaveBeenCalled()
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+ })
+
+it('F521 does not park a combined source on technical draft failure', async () => {
+ const message = missingPeakSource(false,false,energyWithPeak)
+ io.ack.mockRejectedValueOnce(new Error('technical_route_unavailable'))
+ const hold = vi.fn()
+ await expect(processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:vi.fn(),holdDurableE66PeakEnergyReview:hold,
+ })).rejects.toThrow('technical_route_unavailable')
+ expect(hold).not.toHaveBeenCalled()
+ expect(io.meter).not.toHaveBeenCalled()
+ expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('F521 reuses the physical CONTRL if the hold failed after storing the original', async () => {
+ const message = missingPeakSource()
+ const hold = vi.fn().mockRejectedValueOnce(new Error('interrupted hold')).mockResolvedValue(undefined)
+ const run = () => processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:vi.fn(),holdDurableE66MissingPeakReview:hold,
+ })
+ await expect(run()).rejects.toThrow('interrupted hold')
+ const retained = await io.ack.mock.results[0].value
+ const original = io.rpc.getMockImplementation()!
+ io.rpc.mockImplementation((name,args) => {
+  const reply = original(name,args)
+  if (name !== 'gridex_read_outbound_acks_for_source_v2' || args.p_ack_family !== 'CONTRL') return reply
+  return Promise.resolve(reply).then(row=>({data:{...row.data, originals:[{status:'qualified',message:retained,payloadHash:hash(retained.raw_payload)}]}}))
+ })
+ const retry = await run()
+ expect(io.reuse).toHaveBeenCalledTimes(1)
+ expect(retry.ackIds).toEqual([retained.id])
+ expect(io.ack).toHaveBeenCalledTimes(1)
+ expect(hold).toHaveBeenCalledTimes(2)
+ expect(io.timers.mock.calls[1]).toEqual(io.timers.mock.calls[0])
+ expect(io.meter).not.toHaveBeenCalled()
+ expect(io.bill).not.toHaveBeenCalled()
+})
+
+it.each([
+ ['same UNB in a different mail',{data:[{id:'44444444-4444-4444-8444-444444444444'},{id:'other'}],error:null}],
+ ['missing original',{data:[],error:null}],
+ ['unavailable lookup',{data:null,error:{message:'unavailable'}}],
+] as const)('F521 withholds a new positive CONTRL for %s', async (_,response) => {
+ const message = missingPeakSource()
+ io.reuse.mockResolvedValueOnce(response)
+ const hold = vi.fn()
+ await expect(processInboundUtiltsMessage({
+  actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id,
+  commitDurableE66Qualification:vi.fn(),holdDurableE66MissingPeakReview:hold,
+ })).rejects.toThrow('e66_peak_review_interchange')
+ expect(io.ack).not.toHaveBeenCalled()
+ expect(io.timers).not.toHaveBeenCalled()
+ expect(hold).not.toHaveBeenCalled()
+ expect(io.rpc.mock.calls.some(([name])=>name==='ediel_record_technical_syntax_facet_v2')).toBe(false)
 })
