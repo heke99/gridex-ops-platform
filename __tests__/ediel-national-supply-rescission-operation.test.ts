@@ -96,6 +96,31 @@ it.each([
     {p_company_id:input.companyId,p_actor_user_id:executor,p_message_id:queued.id}]))
 })
 
+it.each(['customers','customer_legal_records'])('refuses queued Z08H send authority on a %s read error after a successful check',async table=>{
+  const {socialServicesGaps}=await vi.importActual<typeof import('@/lib/customer-legal/gates')>('@/lib/customer-legal/gates')
+  noticeGaps.mockImplementation(socialServicesGaps)
+  rpc.mockResolvedValue({data:original(),error:null})
+  const qualify=()=>qualifyPersistedBilateralProdatOutboundOriginal(queued as never,executor)
+  const error={code:'57014',message:'synthetic read failure'}
+  const failure={data:null,error}
+  const customer=(customer_type:string)=>({data:{customer_type},error:null})
+  const customerQuery=(result:typeof failure|ReturnType<typeof customer>)=>({
+    eq:vi.fn().mockReturnThis(),maybeSingle:async()=>result,
+  })
+  scopedSelect.mockReset().mockReturnValueOnce(customerQuery(customer('business')))
+    .mockReturnValueOnce(customerQuery(table==='customers'?failure:customer('private')))
+    .mockReturnValueOnce({
+      eq:vi.fn().mockReturnThis(),is:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),
+      limit:async()=>failure,
+    })
+  expect(bilateralProdatOutboundDraftQualified(await qualify())).toBe(true)
+  await expect(qualify()).rejects.toBe(error)
+  const tables=table==='customers'?['customers','customers']:['customers','customers','customer_legal_records']
+  expect(scopedSelect.mock.calls.map(([company,name])=>[company,name])).toEqual(tables.map(name=>[input.companyId,name]))
+  expect(rpc.mock.calls).toEqual(Array.from({length:2},()=>['ediel_qualify_persisted_prodat_outbound_source_v1',
+    {p_company_id:input.companyId,p_actor_user_id:executor,p_message_id:queued.id}]))
+})
+
 it('stops without issuing Z08H send authority when the notice read fails',async()=>{
   rpc.mockResolvedValueOnce({data:original(),error:null})
   noticeGaps.mockRejectedValueOnce(Error('notice read failed'))
