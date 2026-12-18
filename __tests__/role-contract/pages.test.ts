@@ -30,7 +30,7 @@ import {
 const USER = '00000000-0000-4000-8000-0000000000a1'
 const COMPANY = '00000000-0000-4000-8000-0000000000c1'
 
-const io = vi.hoisted(() => ({ role: '' as string, platform: false, permissions: [] as string[] }))
+const io = vi.hoisted(() => ({ role: '' as string, platform: false, permissions: [] as string[], otherCompanies: [] as string[] }))
 
 class RedirectSignal extends Error {
   constructor(readonly url: string) {
@@ -72,6 +72,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@/lib/tenant/scope', () => ({
   listOperationalCompaniesForUser: async () => [
     { companyId: COMPANY, companyName: 'Synthetic', companyStatus: 'active', membershipRole: io.role },
+    ...io.otherCompanies.map((companyId) => ({ companyId, companyName: 'Other', companyStatus: 'active', membershipRole: 'member' })),
   ],
 }))
 
@@ -120,6 +121,7 @@ beforeEach(() => {
   io.role = ''
   io.platform = false
   io.permissions = []
+  io.otherCompanies = []
 })
 
 describe('role contract: inventory', () => {
@@ -247,5 +249,13 @@ describe('role contract: page paths (real page guards)', () => {
     await expect(guards.requireAdminPageKeyAccess('dashboard')).rejects.toMatchObject({ url: '/no-access' })
     await expect(guards.requirePlatformAdminAccess()).rejects.toMatchObject({ url: '/no-access' })
     await expect(guards.requireAdminActionAccess(['partner_exports.read'])).rejects.toThrow('Unauthorized')
+  })
+
+  it('B10/H26: a user who also works in another company is not locked out, and can still switch company', async () => {
+    // Roles are resolved for the selected company only; shutting this user out would also
+    // block the company switcher (it runs requireAdminAccess) and strand them.
+    signInAs('partner_api_user')
+    io.otherCompanies = ['00000000-0000-4000-8000-0000000000c2']
+    await expect(guards.requireAdminAccess()).resolves.toMatchObject({ userId: USER })
   })
 })

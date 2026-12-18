@@ -186,8 +186,7 @@ const loadBaseAdminContext = cache(async function loadBaseAdminContext(): Promis
   // roles and permissions are empty; the server-validated flag still admits it.
   const isAdmin =
     (isPlatformAdmin || permissions.length > 0 || roles.some(isPlatformAdminRole)) &&
-    !(roles.length === 1 && roles[0] === 'customer') &&
-    !isStaffUiExcludedIdentity({ roles, isPlatformAdmin })
+    !(roles.length === 1 && roles[0] === 'customer')
 
   return {
     userId: user.id,
@@ -203,6 +202,18 @@ const loadBaseAdminContext = cache(async function loadBaseAdminContext(): Promis
   }
 })
 
+/**
+ * B10/H26: true when the signed-in identity may not use the staff UI at all. Roles are resolved
+ * for the selected company only, so a user who also works in another company is not shut out:
+ * they keep the company switcher and the ordinary permission checks. Only an identity with a
+ * single operational membership, holding only technical roles there, is refused.
+ */
+async function isShutOutOfStaffUi(base: GuardResult): Promise<boolean> {
+  if (!isStaffUiExcludedIdentity(base)) return false
+  const memberships = await listOperationalCompaniesForUser(base.userId)
+  return memberships.length <= 1
+}
+
 export async function requireAdminAccess(): Promise<GuardResult> {
   const base = await loadBaseAdminContext().catch((error: unknown) => {
     if (error instanceof AdminIdentityInactiveError) redirect('/login')
@@ -210,7 +221,7 @@ export async function requireAdminAccess(): Promise<GuardResult> {
     throw error
   })
 
-  if (isStaffUiExcludedIdentity(base)) {
+  if (await isShutOutOfStaffUi(base)) {
     // Not '/login': a signed-in user is sent straight back from the login page.
     redirect(ADMIN_ACCESS_DENIED_PATH)
   }
@@ -282,7 +293,7 @@ export async function requireAdminActionAccess(
 ): Promise<GuardResult> {
   const base = await loadBaseAdminContext()
 
-  if (!base.isAdmin) {
+  if (!base.isAdmin || await isShutOutOfStaffUi(base)) {
     throw new Error('Unauthorized')
   }
 

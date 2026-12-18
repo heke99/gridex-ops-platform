@@ -255,18 +255,18 @@ export default async function CompanyUsersPage({
                 <input name="full_name" aria-label="Namn för inbjudan" placeholder="Namn" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 <select name="membership_role" aria-label="Bolagsroll för inbjudan" defaultValue="admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
                   <option value="owner">Ägare</option>
-                  <option value="admin">Admin</option>
+                  <option value="admin">Administratör</option>
                   <option value="operations">Operations</option>
                   <option value="support">Kundnära drift</option>
-                  <option value="viewer">Viewer</option>
+                  <option value="viewer">Läsroll</option>
                 </select>
                 <select name="role_key" aria-label="Systemroll för inbjudan" defaultValue="company_admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
                   <option value="company_admin">Bolagsansvarig</option>
                   <option value="operations_manager">Driftchef</option>
-                  <option value="operations_agent">Operations</option>
+                  <option value="operations_agent">Handläggare drift</option>
                   <option value="customer_service_agent">Kundtjänst</option>
-                  <option value="finance_readonly">Ekonomi läs</option>
-                  <option value="executive_readonly">Ledning läs</option>
+                  <option value="finance_readonly">Ekonomi (läsa)</option>
+                  <option value="executive_readonly">Ledning (läsa)</option>
                 </select>
                 <button className="rounded-2xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
                   Lägg till
@@ -346,18 +346,18 @@ export default async function CompanyUsersPage({
                           <input type="hidden" name="user_id" value={user.userId} />
                           <select name="membership_role" aria-label={`Bolagsroll för ${user.email || user.invitedEmail || user.fullName || user.userId}`} defaultValue={user.membershipRole} className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
                             <option value="owner">Ägare</option>
-                            <option value="admin">Admin</option>
+                            <option value="admin">Administratör</option>
                             <option value="operations">Operations</option>
                             <option value="support">Kundnära drift</option>
-                            <option value="viewer">Viewer</option>
+                            <option value="viewer">Läsroll</option>
                           </select>
                           <select name="role_key" aria-label={`Systemroll för ${user.email || user.invitedEmail || user.fullName || user.userId}`} defaultValue={user.roleKey ?? 'company_admin'} className="min-w-[150px] rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
                             <option value="company_admin">Bolagsansvarig</option>
                             <option value="operations_manager">Driftchef</option>
-                            <option value="operations_agent">Operations</option>
+                            <option value="operations_agent">Handläggare drift</option>
                             <option value="customer_service_agent">Kundtjänst</option>
-                            <option value="finance_readonly">Ekonomi läs</option>
-                            <option value="executive_readonly">Ledning läs</option>
+                            <option value="finance_readonly">Ekonomi (läsa)</option>
+                            <option value="executive_readonly">Ledning (läsa)</option>
                           </select>
                           <button className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800">
                             Spara
