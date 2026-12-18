@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   COMPONENT_SELECTION_POLICIES,
@@ -26,6 +26,7 @@ import {
   rowKindPatch,
   signedAmountForKind,
 } from "@/lib/pricing/commercialComponentLabels";
+import { exampleInvoiceForRows } from "@/lib/pricing/exampleInvoice";
 
 const AREAS = ["SE1", "SE2", "SE3", "SE4"] as const;
 type PriceArea = (typeof AREAS)[number];
@@ -40,6 +41,154 @@ function RequiredBadge({ conditional = false }: { conditional?: boolean }) {
 
 const editorControlClass =
   "w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100";
+
+const kronor = new Intl.NumberFormat("sv-SE", {
+  style: "currency",
+  currency: "SEK",
+});
+
+function ExampleInvoice({
+  components,
+}: {
+  components: CommercialPriceComponent[];
+}) {
+  const [quantityKwh, setQuantityKwh] = useState(1000);
+  const [energyPrice, setEnergyPrice] = useState(100);
+  const container = useRef<HTMLDivElement>(null);
+  const [standardFees, setStandardFees] = useState<{
+    monthlyFeeSek: number | null;
+    invoiceFeeSek: number | null;
+  }>({ monthlyFeeSek: null, invoiceFeeSek: null });
+
+  // The contract's monthly and invoice fee are plain form fields above this
+  // editor; read them from the surrounding form so the example is complete.
+  useEffect(() => {
+    const form = container.current?.closest("form");
+    if (!form) return;
+    const fee = (name: string) => {
+      const value = new FormData(form).get(name);
+      if (typeof value !== "string" || value.trim() === "") return null;
+      const amount = Number(value.replace(",", "."));
+      return Number.isFinite(amount) ? amount : null;
+    };
+    const read = () =>
+      setStandardFees({
+        monthlyFeeSek: fee("monthly_fee_sek"),
+        invoiceFeeSek: fee("invoice_fee_sek"),
+      });
+    read();
+    form.addEventListener("input", read);
+    return () => form.removeEventListener("input", read);
+  }, []);
+
+  const result = useMemo(() => {
+    try {
+      return exampleInvoiceForRows({
+        components,
+        quantityKwh,
+        energyPriceOrePerKwh: energyPrice,
+        standardFees,
+      });
+    } catch {
+      return null;
+    }
+  }, [components, quantityKwh, energyPrice, standardFees]);
+
+  return (
+    <div
+      ref={container}
+      className="mt-6 rounded-2xl border border-emerald-200 bg-white p-4"
+    >
+      <h4 className="font-black text-slate-950">Exempelfaktura, första månaden</h4>
+      <p className="mt-1 text-xs leading-5 text-slate-600">
+        Räknas med samma motor som den riktiga faktureringen. Visar raderna som
+        är förvalda; villkor som faktureringssätt och kundtyp tillämpas inte här.
+        Månads- och fakturaavgiften ovan ingår; övriga avtalsavgifter och
+        avtalets kampanjrabatt ingår inte.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <label className="grid gap-1 text-xs font-bold text-slate-700">
+          Förbrukning, kWh
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={quantityKwh}
+            onChange={(event) => setQuantityKwh(Number(event.target.value) || 0)}
+            className={`${editorControlClass} w-32`}
+          />
+        </label>
+        <label className="grid gap-1 text-xs font-bold text-slate-700">
+          Antaget elpris, öre/kWh ex moms
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={energyPrice}
+            onChange={(event) => setEnergyPrice(Number(event.target.value) || 0)}
+            className={`${editorControlClass} w-32`}
+          />
+        </label>
+      </div>
+      {result === null ? (
+        <p role="alert" className="mt-3 text-sm text-rose-700">
+          Exemplet kan inte räknas förrän raderna är ifyllda.
+        </p>
+      ) : (
+        <>
+          <table className="mt-3 w-full text-xs">
+            <thead>
+              <tr className="text-left text-slate-500">
+                <th className="py-1 font-bold">Rad</th>
+                <th className="py-1 text-right font-bold">Ex moms</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.lines.map((line) => (
+                <tr
+                  key={`${line.sortOrder}-${line.description}`}
+                  className="border-t border-slate-100"
+                >
+                  <td className="py-1">{line.description}</td>
+                  <td className="py-1 text-right tabular-nums">
+                    {kronor.format(line.amountExVat)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="font-bold">
+              <tr className="border-t border-slate-300">
+                <td className="py-1">Summa ex moms</td>
+                <td className="py-1 text-right tabular-nums">
+                  {kronor.format(result.totalExVat)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1">Moms</td>
+                <td className="py-1 text-right tabular-nums">
+                  {kronor.format(result.vatAmount)}
+                </td>
+              </tr>
+              <tr>
+                <td className="py-1">Att betala</td>
+                <td className="py-1 text-right tabular-nums">
+                  {kronor.format(result.totalIncVat)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+          {result.errors.length > 0 ? (
+            <ul role="alert" className="mt-2 list-disc pl-5 text-xs text-rose-700">
+              {result.errors.map((error) => (
+                <li key={error}>{error}</li>
+              ))}
+            </ul>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
 
 const RESERVED_COMPONENT_CODE_MESSAGE =
   "Den här komponentkoden tillhör ett avtalsgemensamt fält ovan och får inte skapas som ett extra tillval.";
@@ -1108,6 +1257,7 @@ export default function CommercialPricingEditor({
       >
         Lägg till rad
       </button>
+      <ExampleInvoice components={components} />
     </section>
   );
 }

@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  commercialComponentSchema,
+  type CommercialPriceComponent,
+} from "@/lib/pricing/commercialModel";
+import { exampleInvoiceForRows } from "@/lib/pricing/exampleInvoice";
+
+// The contract editor shows an example first month computed with the billing
+// calculator, so what the admin sees is what the invoice does.
+
+function row(patch: Partial<CommercialPriceComponent>): CommercialPriceComponent {
+  return commercialComponentSchema.parse({
+    component_reference: `ref_${patch.component_code ?? "row"}`,
+    component_code: "row",
+    internal_name: "Rad",
+    customer_name: "Rad",
+    internal_description: null,
+    customer_description: null,
+    component_type: "commercial_fee",
+    amount: 0,
+    unit: "sek_month",
+    calculation_type: "per_month",
+    calculation_base: null,
+    vat_treatment: "standard",
+    selection_policy: "mandatory",
+    default_selected: true,
+    customer_can_deselect: false,
+    admin_must_select: false,
+    informational_only: false,
+    lifecycle: "recurring",
+    periodization_rule: "full_month",
+    invoice_line_name: "Rad",
+    accounting_classification: "electricity_revenue",
+    sort_order: 500,
+    valid_from: null,
+    valid_to: null,
+    conditions: {},
+    website_published: true,
+    metadata: {},
+    ...patch,
+  });
+}
+
+describe("example invoice in the contract editor", () => {
+  it("shows energy and every default row under its invoice name", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 1_000,
+      energyPriceOrePerKwh: 100,
+      components: [
+        row({ component_code: "service", invoice_line_name: "Serviceavgift", amount: 29 }),
+        row({
+          component_code: "start",
+          invoice_line_name: "Startavgift kampanj",
+          amount: 50,
+          unit: "sek_once",
+          calculation_type: "fixed_once",
+          lifecycle: "once_per_contract",
+        }),
+        row({
+          component_code: "app",
+          invoice_line_name: "Appavgift",
+          amount: 10,
+          selection_policy: "customer_optional",
+          default_selected: false,
+          customer_can_deselect: true,
+        }),
+        row({
+          component_code: "callout",
+          invoice_line_name: "Utryckning",
+          amount: 500,
+          unit: "sek_event",
+          calculation_type: "event_only",
+          lifecycle: "event_only",
+        }),
+      ],
+    });
+    expect(result.errors).toEqual([]);
+    const byName = new Map(result.lines.map((line) => [line.description, line.amountExVat]));
+    expect(byName.get("Elenergi (exempelpris)")).toBe(1_000);
+    expect(byName.get("Serviceavgift")).toBe(29);
+    expect(byName.get("Startavgift kampanj")).toBe(50);
+    expect(byName.has("Appavgift")).toBe(false);
+    expect(byName.has("Utryckning")).toBe(false);
+    expect(result.totalExVat).toBe(1_079);
+    expect(result.totalIncVat).toBe(1_348.75);
+  });
+
+  it("stops a large discount at 0 kr, as the invoice does", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 100,
+      energyPriceOrePerKwh: 100,
+      components: [
+        row({ component_code: "fee", invoice_line_name: "Avgift", amount: 20 }),
+        row({
+          component_code: "welcome",
+          invoice_line_name: "Välkomstrabatt",
+          component_type: "custom_discount",
+          amount: -500,
+        }),
+      ],
+    });
+    expect(result.totalExVat).toBe(0);
+    expect(result.totalIncVat).toBe(0);
+    const discount = result.lines.find((line) => line.description === "Välkomstrabatt");
+    expect(discount?.amountExVat).toBe(-120);
+  });
+
+  it("applies a percentage row to the energy cost", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 1_000,
+      energyPriceOrePerKwh: 100,
+      components: [
+        row({
+          component_code: "green",
+          invoice_line_name: "Grön andel",
+          amount: 10,
+          unit: "percent",
+          calculation_type: "percentage",
+          calculation_base: "energy_cost_ex_vat",
+        }),
+      ],
+    });
+    expect(result.errors).toEqual([]);
+    const green = result.lines.find((line) => line.description === "Grön andel");
+    expect(green?.amountExVat).toBe(100);
+  });
+});
+
+describe("example invoice with the contract's own fees", () => {
+  it("adds the monthly and invoice fee fields when filled in", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 0,
+      energyPriceOrePerKwh: 0,
+      components: [],
+      standardFees: { monthlyFeeSek: 39, invoiceFeeSek: null },
+    });
+    const byName = new Map(result.lines.map((line) => [line.description, line.amountExVat]));
+    expect(byName.get("Månadsavgift")).toBe(39);
+    expect(byName.has("Fakturaavgift")).toBe(false);
+    expect(result.totalIncVat).toBe(48.75);
+  });
+});

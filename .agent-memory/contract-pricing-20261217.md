@@ -39,7 +39,11 @@ Filansvar utan refclaim (proxy 403 på `git/refs`), anmält i
 - Nya rader får `periodization_rule: full_month` (ägarbeslut hel månad).
 - Etiketter och radhjälpare: `lib/pricing/commercialComponentLabels.ts`;
   test `__tests__/contract-component-row-editor.test.ts`.
-- Pushas inte medan #1544 är öppen (varje push startar ~20 CI-körningar).
+- Exempelfaktura (första månaden) i editorn: `lib/pricing/exampleInvoice.ts`,
+  samma kalkylator och avrundning som fakturan, inkl. månads- och fakturaavgift
+  från formuläret; test `__tests__/contract-example-invoice.test.ts`.
+- Användaren vill ha en PR och en CI-körning i slutet: committa lokalt, pusha
+  först när allt är klart och Codex Ediel-arbete inte påverkas.
 
 
 - PR2 (migration, efter #1499/#1505): `customer_invoice_lines` med spårning,
