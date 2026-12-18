@@ -1,5 +1,6 @@
 import {
   commercialComponentAsPriceComponent,
+  type CanonicalContractType,
   type CommercialPriceComponent,
 } from "@/lib/pricing/commercialModel";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
@@ -23,6 +24,8 @@ export function exampleInvoiceForRows(input: {
   energyPriceOrePerKwh: number;
   /** The contract's own monthly and invoice fee fields, when filled in. */
   standardFees?: { monthlyFeeSek: number | null; invoiceFeeSek: number | null };
+  /** Which shares of the energy price exist, as real billing has them. */
+  contractType?: CanonicalContractType;
   vatRate?: number;
 }): PricingPreviewResult {
   const vatRate = input.vatRate ?? 0.25;
@@ -87,8 +90,10 @@ export function exampleInvoiceForRows(input: {
     underlay,
     components,
     baseAmountExVat: energyExVat,
-    spotAmountExVat: energyExVat,
-    portfolioAmountExVat: energyExVat,
+    // Real billing has no spot or portfolio amount without that share, and a
+    // percent row on a missing base is an error there; show the same.
+    spotAmountExVat: hasSpotShare(input.contractType) ? energyExVat : null,
+    portfolioAmountExVat: hasPortfolioShare(input.contractType) ? energyExVat : null,
     vatRate,
     rounding: "invoice_decimal_v1",
   });
@@ -152,4 +157,12 @@ function standardFeeRow(
     website_published: true,
     metadata: {},
   };
+}
+
+function hasSpotShare(contractType: CanonicalContractType | undefined): boolean {
+  return contractType === undefined || contractType.startsWith("variable_") || contractType === "mixed";
+}
+
+function hasPortfolioShare(contractType: CanonicalContractType | undefined): boolean {
+  return contractType === undefined || contractType === "portfolio" || contractType === "mixed";
 }

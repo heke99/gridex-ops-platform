@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   COMPONENT_SELECTION_POLICIES,
-  COMPONENT_UNITS,
   INVOICE_DELIVERY_METHODS,
   commercialModelFromSnapshot,
   isReservedStandardComponentCode,
@@ -23,6 +22,8 @@ import {
   componentRowKind,
   lifecycleForUnit,
   lifecyclesForUnit,
+  priceOptionMatchesSimpleDefaults,
+  unitsForRow,
   rowKindPatch,
   signedAmountForKind,
 } from "@/lib/pricing/commercialComponentLabels";
@@ -49,8 +50,10 @@ const kronor = new Intl.NumberFormat("sv-SE", {
 
 function ExampleInvoice({
   components,
+  contractType,
 }: {
   components: CommercialPriceComponent[];
+  contractType: CanonicalContractType;
 }) {
   const [quantityKwh, setQuantityKwh] = useState(1000);
   const [energyPrice, setEnergyPrice] = useState(100);
@@ -88,11 +91,12 @@ function ExampleInvoice({
         quantityKwh,
         energyPriceOrePerKwh: energyPrice,
         standardFees,
+        contractType,
       });
     } catch {
       return null;
     }
-  }, [components, quantityKwh, energyPrice, standardFees]);
+  }, [components, quantityKwh, energyPrice, standardFees, contractType]);
 
   return (
     <div
@@ -101,20 +105,24 @@ function ExampleInvoice({
     >
       <h4 className="font-black text-slate-950">Exempelfaktura, första månaden</h4>
       <p className="mt-1 text-xs leading-5 text-slate-600">
-        Räknas med samma motor som den riktiga faktureringen. Visar raderna som
-        är förvalda; villkor som faktureringssätt och kundtyp tillämpas inte här.
-        Månads- och fakturaavgiften ovan ingår; övriga avtalsavgifter och
-        avtalets kampanjrabatt ingår inte.
+        Ett ungefärligt exempel räknat med samma motor som faktureringen. Visar
+        raderna som är förvalda; villkor som faktureringssätt och kundtyp
+        tillämpas inte här, och rader per händelse kommer bara med när händelsen
+        inträffar. Månads- och fakturaavgiften ovan ingår; övriga avtalsavgifter
+        och avtalets kampanjrabatt ingår inte.
       </p>
       <div className="mt-3 flex flex-wrap gap-3">
         <label className="grid gap-1 text-xs font-bold text-slate-700">
           Förbrukning, kWh
+          {/* Not part of the contract form: a preview value must never block saving. */}
           <input
             type="number"
-            min="0"
-            step="1"
+            step="any"
+            form="exempelfaktura-utanfor-avtalsformularet"
             value={quantityKwh}
-            onChange={(event) => setQuantityKwh(Number(event.target.value) || 0)}
+            onChange={(event) =>
+              setQuantityKwh(Math.max(0, Number(event.target.value) || 0))
+            }
             className={`${editorControlClass} w-32`}
           />
         </label>
@@ -122,10 +130,12 @@ function ExampleInvoice({
           Antaget elpris, öre/kWh ex moms
           <input
             type="number"
-            min="0"
-            step="0.01"
+            step="any"
+            form="exempelfaktura-utanfor-avtalsformularet"
             value={energyPrice}
-            onChange={(event) => setEnergyPrice(Number(event.target.value) || 0)}
+            onChange={(event) =>
+              setEnergyPrice(Math.max(0, Number(event.target.value) || 0))
+            }
             className={`${editorControlClass} w-32`}
           />
         </label>
@@ -179,8 +189,8 @@ function ExampleInvoice({
           </table>
           {result.errors.length > 0 ? (
             <ul role="alert" className="mt-2 list-disc pl-5 text-xs text-rose-700">
-              {result.errors.map((error) => (
-                <li key={error}>{error}</li>
+              {result.errors.map((error, index) => (
+                <li key={`${index}-${error}`}>{error}</li>
               ))}
             </ul>
           ) : null}
@@ -339,9 +349,21 @@ export default function CommercialPricingEditor({
   const [deliveryMethods, setDeliveryMethods] = useState<
     InvoiceDeliveryMethod[]
   >(() => existing?.invoice_delivery_methods ?? ["email", "e_invoice", "paper"]);
-  const [advancedOpen, setAdvancedOpen] = useState(
-    () => (existing?.price_options.length ?? 0) > 1,
-  );
+  // Standard mode saves one option rebuilt from the contract fields. Open in
+  // advanced mode when that would change a stored option, so saving never
+  // silently rewrites it.
+  const [advancedOpen, setAdvancedOpen] = useState(() => {
+    const stored =
+      existing?.price_options.filter(
+        (option) => option.contract_type === contractType,
+      ) ?? [];
+    if (stored.length > 1) return true;
+    return (
+      stored.length === 1 &&
+      simpleDefaults !== undefined &&
+      !priceOptionMatchesSimpleDefaults(stored[0], simpleDefaults)
+    );
+  });
   const hasAdvancedConfiguration = options.length > 1;
 
   const [blockedOptionRemoval, setBlockedOptionRemoval] = useState<string | null>(
@@ -921,7 +943,7 @@ export default function CommercialPricingEditor({
                   }}
                   className={editorControlClass}
                 >
-                  {COMPONENT_UNITS.map((unit) => (
+                  {unitsForRow(component.unit).map((unit) => (
                     <option key={unit} value={unit}>
                       {UNIT_LABELS[unit]}
                     </option>
@@ -1257,7 +1279,7 @@ export default function CommercialPricingEditor({
       >
         Lägg till rad
       </button>
-      <ExampleInvoice components={components} />
+      <ExampleInvoice components={components} contractType={contractType} />
     </section>
   );
 }

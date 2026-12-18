@@ -247,6 +247,12 @@ async function saveContractOfferActionImpl(
     discountCalculationBase: input.discountCalculationBase,
     discountMonths: input.discountMonths,
     discountStartsOnMode: input.discountStartsOnMode,
+    customPercentRows: input.commercialComponents
+      .filter((component) => component.unit === "percent")
+      .map((component) => ({
+        name: component.customer_name,
+        calculationBase: component.calculation_base,
+      })),
     vatRate: input.vatRate,
     spotWeightPercent: input.spotWeightPercent,
     portfolioWeightPercent: input.portfolioWeightPercent,

@@ -141,3 +141,45 @@ describe("example invoice with the contract's own fees", () => {
     expect(result.totalIncVat).toBe(48.75);
   });
 });
+
+describe("example invoice follows the contract's price shares", () => {
+  it("cannot price a spot-based percent row on a fixed contract, as billing cannot", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 1_000,
+      energyPriceOrePerKwh: 100,
+      contractType: "fixed",
+      components: [
+        row({
+          component_code: "spot_share",
+          invoice_line_name: "Spotandel",
+          amount: 10,
+          unit: "percent",
+          calculation_type: "percentage",
+          calculation_base: "spot_cost",
+        }),
+      ],
+    });
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.lines.some((line) => line.description === "Spotandel")).toBe(false);
+  });
+
+  it("prices it on a variable contract", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 1_000,
+      energyPriceOrePerKwh: 100,
+      contractType: "variable_monthly",
+      components: [
+        row({
+          component_code: "spot_share",
+          invoice_line_name: "Spotandel",
+          amount: 10,
+          unit: "percent",
+          calculation_type: "percentage",
+          calculation_base: "spot_cost",
+        }),
+      ],
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.lines.find((line) => line.description === "Spotandel")?.amountExVat).toBe(100);
+  });
+});

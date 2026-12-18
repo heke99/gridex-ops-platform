@@ -1,8 +1,10 @@
 import {
   COMPONENT_LIFECYCLES,
+  COMPONENT_UNITS,
   unitLifecycleConflict,
   type CommercialComponentLifecycle,
   type CommercialPriceComponent,
+  type ContractPriceOption,
   type ComponentSelectionPolicy,
   type InvoiceDeliveryMethod,
 } from "@/lib/pricing/commercialModel";
@@ -87,6 +89,47 @@ export function lifecyclesForUnit(unit: Unit): CommercialComponentLifecycle[] {
   );
 }
 
+/**
+ * Units offered for a row. A row per event bills only when its event is set,
+ * which the editor cannot do, so it is offered only to rows that already have it.
+ */
+export function unitsForRow(current: Unit): Unit[] {
+  return COMPONENT_UNITS.filter(
+    (unit) => unit !== "sek_event" || current === "sek_event",
+  );
+}
+
+/** Whether standard mode would save a stored option unchanged. */
+export function priceOptionMatchesSimpleDefaults(
+  option: Pick<
+    ContractPriceOption,
+    | "customer_name"
+    | "customer_type"
+    | "binding_months"
+    | "notice_months"
+    | "auto_renew_enabled"
+    | "renewal_term_months"
+  >,
+  defaults: {
+    customerName: string;
+    customerType: ContractPriceOption["customer_type"];
+    bindingMonths: number;
+    noticeMonths: number;
+    autoRenewEnabled: boolean;
+    renewalTermMonths: number | null;
+  },
+): boolean {
+  return (
+    option.customer_name === (defaults.customerName.trim() || "Standardpris") &&
+    option.customer_type === defaults.customerType &&
+    option.binding_months === defaults.bindingMonths &&
+    option.notice_months === defaults.noticeMonths &&
+    option.auto_renew_enabled === defaults.autoRenewEnabled &&
+    option.renewal_term_months ===
+      (defaults.autoRenewEnabled ? (defaults.renewalTermMonths ?? 12) : null)
+  );
+}
+
 export type ComponentRowKind = "fee" | "discount";
 
 export function componentRowKind(
@@ -103,23 +146,33 @@ export function componentRowKind(
  * the schema accepts and what the invoice caps at 0 kr.
  */
 export function rowKindPatch(
-  component: Pick<CommercialPriceComponent, "component_type" | "amount">,
+  component: Pick<CommercialPriceComponent, "component_type" | "amount"> & {
+    metadata?: Record<string, unknown>;
+  },
   kind: ComponentRowKind,
-): Pick<CommercialPriceComponent, "component_type" | "amount"> {
+): Pick<CommercialPriceComponent, "component_type" | "amount" | "metadata"> {
   const magnitude = Math.abs(component.amount);
+  const metadata = component.metadata ?? {};
   if (kind === "discount") {
+    if (component.component_type.includes("discount"))
+      return { component_type: component.component_type, amount: -magnitude || 0, metadata };
+    // Remember the fee type so switching back restores it.
     return {
-      component_type: component.component_type.includes("discount")
-        ? component.component_type
-        : "custom_discount",
+      component_type: "custom_discount",
       amount: magnitude === 0 ? 0 : -magnitude,
+      metadata: { ...metadata, fee_component_type: component.component_type },
     };
   }
+  if (!component.component_type.includes("discount"))
+    return { component_type: component.component_type, amount: magnitude, metadata };
+  const { fee_component_type: previous, ...rest } = metadata;
   return {
-    component_type: component.component_type.includes("discount")
-      ? "commercial_fee"
-      : component.component_type,
+    component_type:
+      typeof previous === "string" && previous && !previous.includes("discount")
+        ? previous
+        : "commercial_fee",
     amount: magnitude,
+    metadata: rest,
   };
 }
 

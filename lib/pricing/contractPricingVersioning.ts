@@ -65,6 +65,8 @@ export type ContractPricingInput = {
   discountCalculationBase?: unknown;
   discountMonths?: unknown;
   discountStartsOnMode?: unknown;
+  /** Percent rows the admin added, checked against the contract's shares. */
+  customPercentRows?: Array<{ name: string; calculationBase: string | null }>;
   vatRate?: unknown;
   spotWeightPercent?: unknown;
   portfolioWeightPercent?: unknown;
@@ -795,6 +797,16 @@ export function normalizeContractPricing(
     throw new Error(
       "Rabatt på portföljkostnaden kräver att avtalet har en portföljandel.",
     );
+  for (const row of input.customPercentRows ?? []) {
+    if (row.calculationBase === "spot_cost" && spotWeight <= 0)
+      throw new Error(
+        `${row.name}: procent på spotkostnaden kräver att avtalet har en rörlig spotandel.`,
+      );
+    if (row.calculationBase === "portfolio_cost" && portfolioWeight <= 0)
+      throw new Error(
+        `${row.name}: procent på portföljkostnaden kräver att avtalet har en portföljandel.`,
+      );
+  }
   const discountStartsOnMode =
     input.discountStartsOnMode === "calendar_month"
       ? "calendar_month"

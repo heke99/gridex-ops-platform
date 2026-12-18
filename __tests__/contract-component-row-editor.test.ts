@@ -18,9 +18,12 @@ import {
   componentRowKind,
   lifecycleForUnit,
   lifecyclesForUnit,
+  priceOptionMatchesSimpleDefaults,
   rowKindPatch,
   signedAmountForKind,
+  unitsForRow,
 } from "@/lib/pricing/commercialComponentLabels";
+import { normalizeContractPricing } from "@/lib/pricing/contractPricingVersioning";
 
 // The admin row editor offers a fee/discount choice, Swedish labels and only
 // the billing frequencies admin save accepts for the chosen unit.
@@ -114,7 +117,7 @@ describe("component row editor", () => {
 
   it("keeps an existing discount type and stores what the admin types with the right sign", () => {
     const loyalty = component({ component_type: "loyalty_discount", amount: -10 });
-    expect(rowKindPatch(loyalty, "discount")).toEqual({
+    expect(rowKindPatch(loyalty, "discount")).toMatchObject({
       component_type: "loyalty_discount",
       amount: -10,
     });
@@ -125,5 +128,69 @@ describe("component row editor", () => {
 
   it("rejects a negative fee, so a discount must be chosen as a discount", () => {
     expect(() => component({ amount: -5 })).toThrow();
+  });
+});
+
+describe("component row editor after review", () => {
+  it("restores the original fee type when a row goes to discount and back", () => {
+    const paper = component({ component_type: "paper_invoice_fee" });
+    const discount = component(rowKindPatch(paper, "discount"));
+    expect(discount.component_type).toBe("custom_discount");
+    const back = component(rowKindPatch(discount, "fee"));
+    expect(back.component_type).toBe("paper_invoice_fee");
+    expect(back.metadata).not.toHaveProperty("fee_component_type");
+  });
+
+  it("offers a per-event unit only to rows that already have it", () => {
+    expect(unitsForRow("sek_month")).not.toContain("sek_event");
+    expect(unitsForRow("sek_event")).toContain("sek_event");
+  });
+
+  it("opens advanced mode when standard mode would rewrite a stored option", () => {
+    const defaults = {
+      customerName: "Rörligt",
+      customerType: "private" as const,
+      bindingMonths: 12,
+      noticeMonths: 1,
+      autoRenewEnabled: false,
+      renewalTermMonths: null,
+    };
+    const stored = {
+      customer_name: "Rörligt",
+      customer_type: "private" as const,
+      binding_months: 12,
+      notice_months: 1,
+      auto_renew_enabled: false,
+      renewal_term_months: null,
+    };
+    expect(priceOptionMatchesSimpleDefaults(stored, defaults)).toBe(true);
+    expect(
+      priceOptionMatchesSimpleDefaults({ ...stored, binding_months: 24 }, defaults),
+    ).toBe(false);
+    expect(
+      priceOptionMatchesSimpleDefaults({ ...stored, customer_type: "both" }, defaults),
+    ).toBe(false);
+  });
+
+  it("refuses a percent row on a price share the contract does not have", () => {
+    const base = {
+      name: "Fast",
+      contractType: "fixed",
+      customerType: "private",
+      fixedPriceOrePerKwh: 100,
+      vatRate: 25,
+    };
+    expect(() =>
+      normalizeContractPricing({
+        ...base,
+        customPercentRows: [{ name: "Spotpåslag", calculationBase: "spot_cost" }],
+      }),
+    ).toThrow(/Spotpåslag/);
+    expect(() =>
+      normalizeContractPricing({
+        ...base,
+        customPercentRows: [{ name: "Andel", calculationBase: "energy_cost_ex_vat" }],
+      }),
+    ).not.toThrow();
   });
 });
