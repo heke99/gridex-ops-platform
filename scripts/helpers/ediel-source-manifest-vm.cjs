@@ -56,6 +56,7 @@ function sourceRuntimeBoundary(request, modules, parent) {
       createHash: require('node:crypto').createHash,
       randomUUID: require('node:crypto').randomUUID,
       randomBytes: require('node:crypto').randomBytes,
+      randomInt: require('node:crypto').randomInt,
       X509Certificate: require('node:crypto').X509Certificate,
     },
     '@/lib/ediel/mailReadiness': {assertEdielSmtpReadiness:deny,edielSmtpConfig:deny,resendEventsConfig:deny,getMailReadiness:deny,STRATO_EDIEL_DNS_RECORDS:[],RESEND_EVENTS_DNS_GUIDANCE:[]},
