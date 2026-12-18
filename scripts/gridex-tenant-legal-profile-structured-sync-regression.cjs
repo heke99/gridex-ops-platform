@@ -67,7 +67,7 @@ for (const field of fields) {
 }
 
 assert(companyPage.includes('Juridisk status · read-only'), 'Company card lacks read-only legal status')
-assert(tenantPage.includes('Juridisk status · read-only'), 'Tenant settings lacks read-only legal status')
+assert(tenantPage.includes('>Juridisk status</p>') && tenantPage.includes('Det finns inget separat juridikformulär'), 'Tenant settings lacks read-only legal status')
 assert(companyPage.includes('Postadress') || helper.includes('Postadress'), 'Swedish postal-address guidance is missing')
 assert(helper.includes('Fyll i gatuadress, postnummer, ort och land'), 'Technical postal_address code is not translated')
 
