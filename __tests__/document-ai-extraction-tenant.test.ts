@@ -39,21 +39,27 @@ import { createDocumentAiExtraction, extractContractOrAuthorizationFields } from
 const TEXT = 'Fullmakt. Namn: Test Person. Personnummer: 19121212-1212. Anläggnings-ID: 735999000000000006. Signerad med BankID.'
 
 beforeEach(() => {
-  state.customers = [{ id: 'customer-a', company_id: 'company-a' }, { id: 'customer-b', company_id: 'company-b' }]
+  state.customers = [{ id: '00000000-0000-4000-8000-00000000000a', company_id: 'company-a' }, { id: '00000000-0000-4000-8000-00000000000b', company_id: 'company-b' }]
   state.inserts = []
 })
 
 describe('staged document extraction', () => {
   it("refuses a customer from another company and stores nothing", async () => {
-    await expect(createDocumentAiExtraction({ companyId: 'company-a', actorUserId: 'staff-a', customerId: 'customer-b', rawText: TEXT }))
+    await expect(createDocumentAiExtraction({ companyId: 'company-a', actorUserId: 'staff-a', customerId: '00000000-0000-4000-8000-00000000000b', rawText: TEXT }))
       .rejects.toThrow('Kunden hittades inte i bolaget.')
     expect(state.inserts).toEqual([])
   })
 
   it('stores the extraction for a customer in the company', async () => {
-    await createDocumentAiExtraction({ companyId: 'company-a', actorUserId: 'staff-a', customerId: 'customer-a', rawText: TEXT })
+    await createDocumentAiExtraction({ companyId: 'company-a', actorUserId: 'staff-a', customerId: '00000000-0000-4000-8000-00000000000a', rawText: TEXT })
     expect(state.inserts).toHaveLength(1)
-    expect(state.inserts[0]).toMatchObject({ company_id: 'company-a', customer_id: 'customer-a', status: 'needs_review', parser_warnings: [] })
+    expect(state.inserts[0]).toMatchObject({ company_id: 'company-a', customer_id: '00000000-0000-4000-8000-00000000000a', status: 'needs_review', parser_warnings: [] })
+  })
+
+  it('refuses a customer reference that is not an id, without a database error', async () => {
+    await expect(createDocumentAiExtraction({ companyId: 'company-a', actorUserId: 'staff-a', customerId: 'not-an-id', rawText: TEXT }))
+      .rejects.toThrow('Kunden hittades inte i bolaget.')
+    expect(state.inserts).toEqual([])
   })
 
   it('stores an extraction without a customer', async () => {

@@ -45,6 +45,13 @@ describe('GSRN and Swedish facility IDs', () => {
     }
   })
 
+  it('accepts facility IDs from the Ediel test data and refuses them with one digit changed', () => {
+    for (const id of ['735999888000000017', '735999888000000208']) {
+      expect(isValidSwedishFacilityId(id)).toBe(true)
+      expect(isValidSwedishFacilityId(`${id.slice(0, 17)}${(Number(id[17]) + 5) % 10}`)).toBe(false)
+    }
+  })
+
   it('a valid GSRN outside the Swedish facility prefix is not a Swedish facility ID', () => {
     const foreign = withCheckDigit('40000000000000000')
     expect(isValidGsrn(foreign)).toBe(true)

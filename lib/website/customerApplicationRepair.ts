@@ -589,6 +589,8 @@ export async function continueWebsiteCustomerApplication(input: {
     // No standalone fullmakt signing link exists yet (owner decision B1), so the
     // request email cannot be rendered: it is withheld and the operator
     // collects the fullmakt manually (see websitePoaCompletionPlan).
+    // Placeholder until B1: no signing link exists, so the email branch below
+    // is not reached in production yet.
     const completion = websitePoaCompletionPlan({ powerOfAttorneyId, powerOfAttorneyUrl: null });
     const email = normalizedEmail(body.customer.email) ?? normalizedEmail(customer.email);
     if (completion.sendRequestEmail && email) {
@@ -635,7 +637,10 @@ export async function continueWebsiteCustomerApplication(input: {
       idempotencyKey: `workflow.power_of_attorney_completion_required:${input.applicationId}`,
       snapshotPatch: {
         next_action: completion.nextAction,
-        ...(completion.sendRequestEmail ? {} : { power_of_attorney_request_email: completion.requestEmailWithheldReason }),
+        ...(completion.sendRequestEmail ? {} : {
+          power_of_attorney_request_email: completion.requestEmailWithheldReason,
+          operator_action: completion.operatorAction,
+        }),
       },
     });
     const result = {

@@ -5,8 +5,8 @@
 // standalone fullmakt signing yet (owner decision B1), so no such link exists.
 // Sending the email without one always fails to render, and the application
 // sat in retries. Until a link exists the email is not sent: the application
-// still waits for the fullmakt with the same public status and reason, and the
-// internal next action tells the operator to collect the fullmakt manually.
+// still waits for the fullmakt with the same public status, reason and next
+// step, and an internal marker tells the operator to collect it manually.
 
 export type WebsitePoaCompletionReason =
   | "power_of_attorney_missing"
@@ -14,16 +14,18 @@ export type WebsitePoaCompletionReason =
 
 export type WebsitePoaCompletionPlan = {
   reasonCode: WebsitePoaCompletionReason
+  // Public: returned as next_step by the website status API, so it never
+  // changes with the internal handling.
+  nextAction: "request_power_of_attorney_completion"
 } & (
   | {
       sendRequestEmail: true
       powerOfAttorneyUrl: string
-      nextAction: "request_power_of_attorney_completion"
     }
   | {
       sendRequestEmail: false
       powerOfAttorneyUrl: null
-      nextAction: "collect_power_of_attorney_manually"
+      operatorAction: "collect_power_of_attorney_manually"
       requestEmailWithheldReason: "power_of_attorney_request_link_unavailable"
     }
 )
@@ -43,7 +45,8 @@ export function websitePoaCompletionPlan(input: {
     reasonCode,
     sendRequestEmail: false,
     powerOfAttorneyUrl: null,
-    nextAction: "collect_power_of_attorney_manually",
+    nextAction: "request_power_of_attorney_completion",
+    operatorAction: "collect_power_of_attorney_manually",
     requestEmailWithheldReason: "power_of_attorney_request_link_unavailable",
   }
 }

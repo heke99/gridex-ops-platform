@@ -238,7 +238,7 @@ describe('V2: confirmation and withdrawal information without a known start date
     expect(rendered.text).toContain('Önskat startdatum: meddelas när leveransen är bekräftad.')
   })
 
-  it('queues the withdrawal information even when the confirmation fails, and retries only what is missing', async () => {
+  it('queues the withdrawal information with its stable key even when the confirmation fails, and keeps the delivery pending', async () => {
     h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
     h.send.mockImplementation(async (input: Record<string, unknown>) => ({ ok: input.eventKey !== 'contract.confirmation_sent' }))
 

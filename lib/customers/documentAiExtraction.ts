@@ -88,6 +88,9 @@ export async function createDocumentAiExtraction(input: {
   await requireCompanyOperationalForWrites(input.companyId)
   // The customer comes from the form, so it must belong to the company.
   if (input.customerId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.customerId)) {
+      throw new Error('Kunden hittades inte i bolaget.')
+    }
     const { data: customer, error: customerError } = await supabaseService
       .from('customers')
       .select('id')

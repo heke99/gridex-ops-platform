@@ -29,7 +29,8 @@ describe('a website application that still needs a fullmakt', () => {
         reasonCode,
         sendRequestEmail: false,
         powerOfAttorneyUrl: null,
-        nextAction: 'collect_power_of_attorney_manually',
+        nextAction: 'request_power_of_attorney_completion',
+        operatorAction: 'collect_power_of_attorney_manually',
         requestEmailWithheldReason: 'power_of_attorney_request_link_unavailable',
       })
     }
