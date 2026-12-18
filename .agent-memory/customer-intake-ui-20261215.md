@@ -242,3 +242,4 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
 - Lokalt: portal 96 filer/867 test, etikettläsare 48/428, tsc 0, eslint 0 fel. Ingen fil i andra öppna PR (lista uppdaterad).
 - Pushat en gång (head b0f4a2e1c); PR-texten uppdaterad. Två granskare (add42e8, ae9a737) granskar c571708d3..b0f4a2e1c.
 - Nästa: vänta på båda GODKÄND + grön CI → kvitto på #1551 → merge pinnad på head (merge). Replay: max en omkörning bara vid snabbt infrafel.
+- 17:40Z: båda granskarna begärde ändringar (A: "Vi levererar el" kunde vara fel; B: e2e K09 rad 62, svagt negativt test, kvittotext). Rättat i f93808b98 + ce06fd8e3 (även elmätare/kundservice/byte av elavtal genomgående). Portal 101 filer/926 test gröna, tsc 0. Pushat en gång (head ce06fd8e3); gamla CI på b0f4a2e1c avbruten. Omgranskning pågår. komplettera/page.tsx (öppen PR) orörd – säger fortfarande "Mätpunktsuppgift".
