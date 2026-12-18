@@ -2,6 +2,7 @@
 // Component TDD only: real wire/parser/grammar/matcher; declared public DB I/O.
 // No admission, assessment, custody, actor permission or business-effect proof.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { postgrestOrTerms } from './fixtures/postgrest-or'
 import { parseEdifactPayload, type ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import { validateEdifactEnvelope, validateUnsmGrammar } from '@/lib/ediel/core/edifactValidation'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
@@ -47,10 +48,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
             const rows = source.filter(row => query.equals.every(([key, value]) => row[key] === value)
               && (!query.included || query.included[1].includes(row[query.included[0]]))
               && !query.excluded.includes(String(row.message_family))
-              && (query.or === null || query.or.split(',').some(term => {
-                const separator = term.indexOf('.eq.')
-                return separator > 0 && row[term.slice(0, separator)] === term.slice(separator + 4)
-              })))
+              && (query.or === null || postgrestOrTerms(query.or).some(([key, op, value]) => op === 'eq' && row[key] === value)))
             return Promise.resolve(resolve({ data: query.limit === null ? rows : rows.slice(0, query.limit), error: null }))
           },
         }
@@ -229,7 +227,7 @@ describe('outside qualified physical own-adjacent L/LK branch retains legacy can
   const noPhysicalQuery = () => {
     for (const query of port.queries) {
       expect(query.equals.every(([, value]) => value !== point)).toBe(true)
-      expect(query.or?.includes(`.eq.${point}`) ?? false).toBe(false)
+      expect(postgrestOrTerms(query.or ?? '').some(([, op, value]) => op === 'eq' && value === point)).toBe(false)
     }
   }
   it.each(outsideCases)('preserves exact legacy LI candidate for %s', async (_name, build) => {

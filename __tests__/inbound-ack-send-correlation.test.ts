@@ -3,6 +3,7 @@
 // that the ACK reference hit, and the transport guard verifies against that send rather
 // than a request-level choice among its sends. Older match paths without such an id keep behaviour.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { postgrestOrTerms } from './fixtures/postgrest-or'
 
 type Row = Record<string, unknown>
 const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]> }))
@@ -22,8 +23,8 @@ vi.mock('@/lib/supabase/service', () => ({
         in: (key: string, values: unknown[]) => { filters.push((row) => values.includes(row[key])); return q },
         not: (key: string, _op: string, value: string) => { filters.push((row) => !list(value).includes(String(row[key]))); return q },
         or: (expr: string) => {
-          const clauses = expr.split(',').map((clause) => clause.split('.'))
-          filters.push((row) => clauses.some(([key, op, ...rest]) => op === 'eq' && row[key] === rest.join('.')))
+          const clauses = postgrestOrTerms(expr)
+          filters.push((row) => clauses.some(([key, op, value]) => op === 'eq' && row[key] === value))
           return q
         },
         order: (key: string, options?: { ascending?: boolean }) => { orders.push([key, options?.ascending !== false]); return q },
@@ -74,6 +75,19 @@ beforeEach(() => {
 })
 
 describe('exact outbound send correlation for ACKs', () => {
+  // Review 2026-12-16, finding E2: sender references are quoted data. A crafted
+  // reference cannot add a filter condition and match another send.
+  it('a reference with filter punctuation is compared as one literal value', async () => {
+    const crafted = await matchOutboundRequestForInbound({ companyId: 'company', environment: 'test', parsed: contrl('X,interchange_reference.eq.I-1') })
+    expect(crafted).toMatchObject({ status: 'missing', entityId: null })
+    expect(crafted.correlatedOutboundMessageId ?? null).toBeNull()
+
+    db.tables.ediel_messages.push(send('send-3', 'I-3,(odd)."ref"', '2026-11-04T10:00:00.000Z'))
+    db.tables.outbound_requests[0].external_reference = 'none'
+    const literal = await matchOutboundRequestForInbound({ companyId: 'company', environment: 'test', parsed: contrl('I-3,(odd)."ref"') })
+    expect(literal).toMatchObject({ status: 'matched', entityId: 'request-1', correlatedOutboundMessageId: 'send-3' })
+  })
+
   it('the matcher keeps the outbound message the reference hit, scoped to the tenant', async () => {
     const first = await matchOutboundRequestForInbound({ companyId: 'company', environment: 'test', parsed: contrl('I-1') })
     expect(first).toMatchObject({ status: 'matched', entityType: 'outbound_request', entityId: 'request-1', correlatedOutboundMessageId: 'send-1' })

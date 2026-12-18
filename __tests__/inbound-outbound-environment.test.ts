@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { postgrestOrTerms } from './fixtures/postgrest-or'
 
 const io = vi.hoisted(() => ({
   mail: {} as Record<string, unknown>, requests: [] as Record<string, unknown>[], originals: [] as Record<string, unknown>[],
@@ -29,8 +30,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
         return query
       }),
       or: vi.fn().mockImplementation(function (expression: string) {
-        const conditions = expression.split(',').map(condition => condition.split('.eq.'))
-        predicates.push(row => conditions.some(([column, value]) => row[column] === value)); return query
+        const conditions = postgrestOrTerms(expression).filter(([, op]) => op === 'eq')
+        predicates.push(row => conditions.some(([column, , value]) => row[column] === value)); return query
       }),
       limit: vi.fn().mockImplementation(function (limit: number) {
         maxRows = limit
