@@ -268,6 +268,36 @@ describe('steg 2: en avslutad fullmakt kan inte sparas tillbaka i kraft', () => 
   })
 })
 
+describe('slutgranskning: en återkallelse mellan läsning och sparande vinner', () => {
+  it('sparandet träffar ingen rad och fullmakten förblir återkallad med sin tidpunkt', async () => {
+    seed({ status: 'signed', signed_at: '2026-10-01T10:00:00Z', valid_from: '2026-10-01', valid_to: '2099-12-31', revoked_at: null })
+    const base = client()
+    let reads = 0
+    const racing = {
+      ...base,
+      from: (table: string) => {
+        const q = base.from(table) as unknown as Record<string, unknown>
+        if (table !== 'powers_of_attorney') return q
+        const maybeSingle = q.maybeSingle as () => Promise<{ data: Row | null }>
+        q.maybeSingle = async () => {
+          // A real read returns a copy of the row as it was at that moment.
+          const result = { ...(await maybeSingle()) }
+          result.data = result.data ? structuredClone(result.data) : null
+          // The first read is the pre-read; a revocation commits right after it.
+          if (++reads === 1) Object.assign(poaRow()!, { status: 'revoked', revoked_at: '2026-12-18T12:00:00Z' })
+          return result
+        }
+        return q
+      },
+    } as unknown as SupabaseClient
+
+    await expect(savePowerOfAttorney(racing, formSave({ notes: 'Uppdaterad anteckning' }))).rejects.toThrow(/ändrades samtidigt/)
+
+    expect(writes).toEqual([])
+    expect(poaRow()).toMatchObject({ status: 'revoked', revoked_at: '2026-12-18T12:00:00Z' })
+  })
+})
+
 describe('steg 2: signeringsbevisen i en signerad fullmakt skrivs inte över', () => {
   it('formuläret behåller signeringstid, dokument, omfattning, referens och undertecknare', async () => {
     seed(SIGNED)

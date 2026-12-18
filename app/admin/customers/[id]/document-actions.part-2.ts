@@ -643,11 +643,11 @@ Verifierad manuellt från kundkortet.`
     // reads the reasons from the stored row, records metadata.poa_verification,
     // sets status signed and writes the audit entry in one transaction; no
     // other path can sign it (trigger powers_of_attorney_verified_before_signed_tg).
-    // The verification RPC does not check validity, so an ended fullmakt is
-    // refused here before anything is written. (A revoked one is refused by
-    // the review below with its own message.)
+    // The verification RPC does not check validity or revocation, so an ended
+    // fullmakt (revoked, replaced or expired) is refused here before anything
+    // is written.
     const pendingLifecycle = derivePowerOfAttorneyLifecycleStatus(linkedPowerOfAttorney)
-    if (pendingLifecycle === 'replaced' || pendingLifecycle === 'expired') {
+    if (pendingLifecycle === 'revoked' || pendingLifecycle === 'replaced' || pendingLifecycle === 'expired') {
       throw new Error(`Fullmakten är avslutad (${pendingLifecycle}) och kan inte verifieras. En ny fullmakt krävs.`)
     }
     const pendingRow = linkedPowerOfAttorney as unknown as Record<string, unknown>
