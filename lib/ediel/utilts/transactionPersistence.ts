@@ -425,7 +425,7 @@ export function prepareUtiltsPersistenceRpcArguments(input: UtiltsBoundPersisten
       consumptionConflict('observation_interval_unresolved')
   })
   // Check after field-specific diagnostics. Never infer the edition from
-  // E5SE5A. Older guides retain their own register timestamp rules.
+  // the association code. Older guides retain their own register timestamp rules.
   if (input.messageCode === 'E66') for (const [index, contract] of input.contracts.entries()) {
     const prepared = preparedE66.get(contract)
     if (!prepared) continue
