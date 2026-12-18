@@ -48,11 +48,23 @@ async function observeBasis({ companyId, customerIds }: Scope): Promise<Basis> {
   return unverified
 }
 
-function applyBasis(status: PortalCustomerStatus, basis: Basis): PortalCustomerStatus {
+// Customers and staff see the same outcome in different words: staff keep the technical terms.
+const BASIS_MESSAGES = {
+  customer: {
+    ready: 'Vi förbereder bytet av elavtal. Du behöver inte göra något.',
+    review: 'Vi kontrollerar uppgifterna för bytet av elavtal. Vi hör av oss om något saknas.',
+  },
+  staff: {
+    ready: 'Underlaget för leverantörsbytet är verifierat för avtalet.',
+    review: 'Underlaget för leverantörsbytet behöver kontrolleras för rätt avtal och anläggning.',
+  },
+} as const
+
+function applyBasis(status: PortalCustomerStatus, basis: Basis, audience: keyof typeof BASIS_MESSAGES): PortalCustomerStatus {
   if (basis.ready) {
     return {
       ...status,
-      message: 'Underlaget för leverantörsbytet är verifierat för avtalet.',
+      message: BASIS_MESSAGES[audience].ready,
       issues: [],
       supplier_switch: { can_create_request: true, can_dispatch: true, blockers: [], next_action: 'dispatch_request' },
       can_start_switch: true,
@@ -63,7 +75,7 @@ function applyBasis(status: PortalCustomerStatus, basis: Basis): PortalCustomerS
     code: 'needs_review',
     label: 'Behöver granskas',
     severity: 'warning',
-    message: 'Underlaget för leverantörsbytet behöver kontrolleras för rätt avtal och anläggning.',
+    message: BASIS_MESSAGES[audience].review,
     supplier_switch: {
       ...status.supplier_switch,
       can_create_request: false,
@@ -76,7 +88,7 @@ function applyBasis(status: PortalCustomerStatus, basis: Basis): PortalCustomerS
 
 export async function readPortalCustomerStatus(scope: Scope, input: StatusInput): Promise<PortalCustomerStatus> {
   const status = buildPortalCustomerStatus(input)
-  return status.code === 'pending_supplier_switch' ? applyBasis(status, await observeBasis(scope)) : status
+  return status.code === 'pending_supplier_switch' ? applyBasis(status, await observeBasis(scope), 'customer') : status
 }
 
 export async function readAdminCustomerDataChain(scope: Scope, input: StatusInput) {
@@ -87,7 +99,7 @@ export async function readAdminCustomerDataChain(scope: Scope, input: StatusInpu
     : basis.fullmakt === 'signed_unverified' ? 'Signerad. Giltigheten för leverantörsbyte behöver kontrolleras.'
     : 'Fullmaktens giltighet för leverantörsbyte behöver kontrolleras.'
   return {
-    status: pending ? applyBasis(chain.status, basis) : chain.status,
+    status: pending ? applyBasis(chain.status, basis, 'staff') : chain.status,
     rows: chain.rows.map(row => row.label === 'Fullmakt'
       ? { ...row, ok: basis.fullmakt === 'effective', detail } : row),
   }
