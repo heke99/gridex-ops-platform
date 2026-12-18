@@ -17,7 +17,7 @@ const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
   energy_sharing_metering_point_invalid: 'Anläggnings-id måste vara 18 siffror och tillhöra bolaget.',
   energy_sharing_note_required: 'Skriv en anteckning om varför ärendet ändras.',
   energy_sharing_note_too_long: 'Anteckningen får vara högst 1 000 tecken.',
-  energy_sharing_notified_at_invalid: 'Ange när anmälan togs emot.',
+  energy_sharing_notified_at_invalid: 'Kontrollera datum och klockslag. Om tiden inträffar två gånger behöver du välja sommartid eller vintertid.',
   energy_sharing_point_type_invalid: 'Välj om punkten tar ut eller matar in el.',
   energy_sharing_share_invalid: 'Andelen måste vara större än 0 och högst 1, till exempel 0.25.',
   energy_sharing_start_date_invalid: 'Startdatumet är inte giltigt.',
@@ -107,6 +107,13 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
         <label>Anläggnings-id (18 siffror)<input name="metering_point_id" required pattern="[0-9]{18}" className="block w-full rounded border px-2 py-1" /></label>
         <label>Kund-id (valfritt)<input name="customer_id" className="block w-full rounded border px-2 py-1" /></label>
         <label>Anmälan mottagen (svensk tid)<input name="notified_at" type="datetime-local" required className="block w-full rounded border px-2 py-1" /></label>
+        <label>Tidsval vid omställning till vintertid
+          <select name="notified_offset" defaultValue="" className="block w-full rounded border px-2 py-1">
+            <option value="">Automatiskt för entydiga tider</option>
+            <option value="120">Första gången – sommartid (UTC+02)</option>
+            <option value="60">Andra gången – vintertid (UTC+01)</option>
+          </select>
+        </label>
         <label>Delning från (valfritt)<input name="sharing_start_date" type="date" className="block w-full rounded border px-2 py-1" /></label>
         <label className="sm:col-span-2">Anteckning (inga personnummer)<textarea name="note" maxLength={1000} className="block w-full rounded border px-2 py-1" /></label>
         <button type="submit" className="rounded border px-3 py-1 sm:col-span-2">Registrera</button>
