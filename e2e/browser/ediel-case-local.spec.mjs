@@ -86,7 +86,8 @@ test('tenant writer changes only case status; read-only and no-case-read actors 
   await expect(summary).toContainText(fixture.recent.title)
   await expect(summaryOnly.getByRole('link', { name: new RegExp(fixture.recent.title) })).toHaveCount(0)
   await summaryOnly.goto(detail(fixture.old.id))
-  await expect(summaryOnly).toHaveURL(/\/admin(?:\?|$)/)
+  await expect(summaryOnly).toHaveURL(/\/no-access(?:\?|$)/)
+  await expect(summaryOnly.getByRole('heading', { level: 1, name: 'Du har inte behörighet till sidan', exact: true })).toBeVisible()
   await summaryOnly.close()
 
   const writer = await browser.newPage()
