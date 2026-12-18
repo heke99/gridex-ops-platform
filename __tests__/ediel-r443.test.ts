@@ -1,4 +1,4 @@
-import { compareEnvelope, preflight, previousEditionWindow, type Transaction, type Evidence, type Grant, intervalAccess, switchTimeline } from '@/lib/ediel/rulebook/r443'
+import { compareEnvelope, preflight, previousEditionWindow, type Transaction, type Evidence, type Grant, intervalAccess, switchTimeline, fieldDecision, type Field } from '@/lib/ediel/rulebook/r443'
 import { expect, it } from 'vitest'
 const at = '2026-12-13T10:00:00Z'
 const tx: Transaction = {
@@ -164,4 +164,28 @@ it('keeps independent KQ7 and T25 anchors precise to the source microsecond', ()
   expect(switchTimeline({ available: '2027-01-01T10:00:00.012345Z', received: '2027-01-01T10:03:00.999901Z',
     accepted: true })).toMatchObject({ KQ7: '2027-01-01T10:30:00.012345Z', T25: '2027-01-02T10:03:00.999901Z',
     separateReview: ['T05', 'T24'] })
+})
+
+const field: Field = {
+  id: 'FK-PF-Z03L-207', profile: 'PR-9c51c651e9e9', requirement: 'R',
+  limits: [999, 4, 1], format: 'an..35', handling: 'Krävs i grupp',
+}
+const sample = { active: true, ordinal: [999, 4, 1], value: '0', direction: 'outbound' as const }
+
+it.each([
+  ['323','B76','B77'],
+] as const)('compares the decoded PRODAT value for F%s in the selected conditional branch', (number, good, bad) => {
+  const descriptor = { ...field, requirement: 'D' as const, conditionalField: number }
+  const input = { ...sample, resolved: 'R' as const }
+  expect(fieldDecision(descriptor, { ...input, value: good })).toBe('present')
+  expect(fieldDecision(descriptor, { ...input, value: bad })).toBe('stop')
+  expect(fieldDecision(descriptor, { ...input, value: bad, direction: 'inbound' })).toBe('review')
+  expect(fieldDecision(descriptor, { ...input, resolved: 'X', value: null })).toBe('omit')
+  expect(fieldDecision(descriptor, { ...sample, value: good })).toBe('review')
+})
+
+it('compares F323 against the original purpose even when another code is valid', () => {
+  const descriptor: Field = { ...field, conditionalField: '323', expectedValue: 'B72' }
+  expect(fieldDecision(descriptor, { ...sample, value:'B71' })).toBe('stop')
+  expect(fieldDecision(descriptor, { ...sample, value:'B72' })).toBe('present')
 })
