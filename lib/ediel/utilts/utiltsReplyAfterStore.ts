@@ -8,6 +8,7 @@
 // on the source and marks the original error, so the operator action can
 // report "stored, reply missing" instead of an opaque 500. The original error
 // is rethrown unchanged for every other caller.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createEdielMessageEvent } from '@/lib/ediel/db'
 
 const MARK = Symbol.for('gridex.ediel.utiltsReplyFailedAfterStore')
@@ -38,6 +39,28 @@ export function readUtiltsReplyFailedAfterStore(error: unknown): UtiltsReplyFail
   return value && typeof value === 'object' ? (value as UtiltsReplyFailedAfterStore) : null
 }
 
+// The operator must only observe failures from its own invocation, even when
+// the same Error instance is reused by concurrent or consecutive attempts.
+const attempts = new AsyncLocalStorage<WeakMap<object, UtiltsReplyFailedAfterStore>>()
+
+export function utiltsReplyAttempt(sourceMessageId: string) {
+  const failures = new WeakMap<object, UtiltsReplyFailedAfterStore>()
+  return {
+    run: <T>(processMessage: () => Promise<T>) => attempts.run(failures, processMessage),
+    summary(error: unknown) {
+      if (!error || typeof error !== 'object') return null
+      const failure = failures.get(error)
+      if (!failure || failure.sourceMessageId !== sourceMessageId) return null
+      return {
+        status: 'reply_failed_after_store' as const,
+        reason: failure.error,
+        storedMeterValueCount: failure.storedMeterValueIds.length,
+        billingUnderlayId: failure.billingUnderlayId,
+      }
+    },
+  }
+}
+
 /**
  * Runs the reply creation that follows stored values. Without stored values or
  * billing underlay, a failure is rethrown untouched (nothing was stored).
@@ -58,6 +81,7 @@ export async function createUtiltsRepliesAfterStore<T>(params: {
     const failure: UtiltsReplyFailedAfterStore = {
       sourceMessageId: params.sourceMessageId, storedMeterValueIds, billingUnderlayId, error: describeUtiltsReplyError(caught),
     }
+    attempts.getStore()?.set(error, failure)
     try {
       Object.defineProperty(error, MARK, { value: failure, enumerable: false, configurable: true })
     } catch { /* a frozen error keeps the old behaviour: the action reports a plain failure */ }

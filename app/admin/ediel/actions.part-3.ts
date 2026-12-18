@@ -39,7 +39,7 @@ import { attachAperakErrorDetailsToMessage, resolveAndStoreProdatAperakErrors } 
 
 
 import { processEdielOperationalMessage } from "@/lib/ediel/operationalBridge"
-import { readUtiltsReplyFailedAfterStore } from "@/lib/ediel/utilts/utiltsReplyAfterStore"
+import { utiltsReplyAttempt } from "@/lib/ediel/utilts/utiltsReplyAfterStore"
 import { isHeldDgiE66PendingApproval, noteHeldDgiE66StillPendingFromFinalDecision, withHeldDgiE66Claim } from "@/lib/ediel/services/heldDgiE66Reprocess"
 
 
@@ -197,11 +197,12 @@ async function runOperationalMessageEngine(
     });
   }
 
+  const replyAttempt = utiltsReplyAttempt(edielMessageId);
   try {
-    const processed = await processEdielOperationalMessage({
+    const processed = await replyAttempt.run(() => processEdielOperationalMessage({
       actorUserId: context.userId,
       edielMessageId,
-    });
+    }));
     // Steg 8 (PR-F): read this invocation's final decision instead of evaluating again.
     if (heldClaim && sourceMessage.company_id) await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: sourceMessage.company_id, actorUserId: context.userId, edielMessageId, result: processed,
       phase: "dgi_e66_engine_action_still_pending" });
@@ -209,16 +210,11 @@ async function runOperationalMessageEngine(
     // F107: the flow stored values and only the application reply failed. The
     // flow already recorded that durably on the source; report it instead of an
     // opaque 500. A failure before any store still throws unchanged.
-    const storedWithoutReply = readUtiltsReplyFailedAfterStore(error);
+    const storedWithoutReply = replyAttempt.summary(error);
     if (!storedWithoutReply) throw error;
     await revalidateRelatedMessage(edielMessageId);
     revalidateEdiel(edielMessageId);
-    return {
-      status: "reply_failed_after_store",
-      reason: storedWithoutReply.error,
-      storedMeterValueCount: storedWithoutReply.storedMeterValueIds.length,
-      billingUnderlayId: storedWithoutReply.billingUnderlayId,
-    };
+    return storedWithoutReply;
   }
 
   await revalidateRelatedMessage(edielMessageId);

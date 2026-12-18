@@ -13,7 +13,7 @@ import { prodatRegisterGroups, prodatRegisterRuleScopes, prodatRegisterMessageSe
 import { prodatDateExcludedBySubtype, prodatDateField, prodatDateRuleScopes, prodatDateState, prodatDateValue, prodatDateSyntaxIssues } from '@/lib/ediel/prodat/prodatDateFields'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
-import { prodatPartyField, prodatPartyRuleScopes, prodatPartyState, prodatPartySegmentFromSource, readProdatParty } from '@/lib/ediel/prodat/prodatPartyFields'
+import { prodatPartyField, prodatPartyRuleScopes, prodatPartyState, prodatPartySegmentFromSource } from '@/lib/ediel/prodat/prodatPartyFields'
 import { prodatDocumentField, prodatDocumentState, prodatDocumentValue } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { prodatReferenceField, prodatReferencePresent, prodatReferenceValues } from '@/lib/ediel/prodat/prodatReferenceFields'
 import { prodatCharacteristicField, prodatCharacteristicPresent, prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
@@ -774,22 +774,37 @@ export function validateFieldMatrixPayload(
       }
       const party = family === 'PRODAT' ? prodatPartyField(rule.fieldNumber ?? rule.fieldKey) : null
       const partyState = party ? prodatPartyState(party.fieldNumber, scopedSegments, input.una) : null
-      const forbiddenDateOfBirth = party?.fieldNumber === '227' && code === 'Z13'
-        && readProdatParty('UD', scopedSegments, input.una).idQualifier === '1'
-      const invalidPostcode = input.direction === 'outbound' && party?.fieldNumber === '235' && partyState?.present &&
-        /\s/.test(segmentComposite(prodatPartySegmentFromSource('IT', scopedSegments, input.una), 8, input.una)[0])
-      if (invalidPostcode || partyState?.malformed || partyState?.tooLong || forbiddenDateOfBirth) {
-        const row=forbiddenDateOfBirth?prodatPartySegmentFromSource('UD',scopedSegments,input.una):null
-        const evidence=row?prodatComponentEvidence(row.raw,'NAD/C082',segmentComposite(row,2,input.una),!partyState?.malformed&&!partyState?.tooLong?[1]:undefined):undefined
+      // Z13 checks each UD in this LIN. Keep each diagnostic tied to its own
+      // C082 without changing the customer chosen by the business flow.
+      const customers = party?.fieldNumber === '227' && code === 'Z13'
+        && prodatPartySegmentFromSource('UD', scopedSegments, input.una)
+        ? prodatPartyRuleScopes('UD', scopedSegments, input.una)[0]?.filter(row => {
+          if (row.tag !== 'NAD') return false
+          const role = segmentComposite(row, 1, input.una)
+          return role.length === 1 && role[0]?.trim() === 'UD'
+        })
+        : undefined
+      let invalidParty = false
+      if (party && partyState) for (const [index, row] of (customers?.length ? customers : [null]).entries()) {
+        const state = row && index > 0 ? prodatPartyState(party.fieldNumber, [row], input.una) : partyState
+        const components = row ? segmentComposite(row, 2, input.una) : []
+        const forbiddenDateOfBirth = components[1]?.trim() === '1'
+        const invalidPostcode = input.direction === 'outbound' && party.fieldNumber === '235' && state.present &&
+          /\s/.test(segmentComposite(prodatPartySegmentFromSource('IT', scopedSegments, input.una), 8, input.una)[0])
+        if (!invalidPostcode && !state.malformed && !state.tooLong && !forbiddenDateOfBirth) continue
+        invalidParty = true
+        const evidence = row && forbiddenDateOfBirth
+          ? prodatComponentEvidence(row.raw, 'NAD/C082', components, !state.malformed && !state.tooLong ? [1] : undefined)
+          : row ? state.failureEvidence : undefined
         emit({
           severity: rule.severity ?? 'error',
-          code: rule.errorCodeIfInvalid ?? (partyState?.tooLong ? 'FIELD_MATRIX_FIELD_LENGTH_INVALID' : 'FIELD_MATRIX_FIELD_FORMAT_INVALID'),
+          code: rule.errorCodeIfInvalid ?? (state.tooLong ? 'FIELD_MATRIX_FIELD_LENGTH_INVALID' : 'FIELD_MATRIX_FIELD_FORMAT_INVALID'),
           title: `${rule.label} följer inte NAD-fältets struktur`,
           description: `${rule.segmentPath}: kontrollera komponent, kodlista, längd och part enligt PRODAT 26.A s.45–46,79–83.`,
           fieldPath: rule.segmentPath,
-        },'invalid',evidence)
-        continue
+        }, 'invalid', evidence)
       }
+      if (invalidParty) continue
       const document = family === 'PRODAT' ? prodatDocumentField(rule.fieldNumber ?? rule.fieldKey) : null
       const documentState = document ? prodatDocumentState(document.fieldNumber, scopedSegments, input.una) : null
       if (documentState?.malformed) {

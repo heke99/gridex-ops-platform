@@ -157,6 +157,36 @@ describe('F107 "Kör UTILTS engine" after values are stored', () => {
     expect(io.process).toHaveBeenCalledTimes(2)
   })
 
+  it('does not report a billing underlay from another source on a reused error', async () => {
+    const error = new Error('reply unavailable')
+    await expect(createUtiltsRepliesAfterStore({
+      actorUserId: ACTOR, sourceMessageId: '44444444-4444-4444-8444-444444444444',
+      storedMeterValueIds: [], billingUnderlayId: 'other-underlay',
+    }, async () => { throw error })).rejects.toBe(error)
+    io.process.mockRejectedValueOnce(error)
+    await expect(runEdielOperationalMessageAction(form())).rejects.toBe(error)
+  })
+
+  it('reports a billing-only store for the selected source', async () => {
+    io.process.mockImplementationOnce(() => createUtiltsRepliesAfterStore({
+      actorUserId: ACTOR, sourceMessageId: SOURCE, storedMeterValueIds: [], billingUnderlayId: 'own-underlay',
+    }, async () => { throw new Error('reply unavailable') }))
+    await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({
+      status: 'reply_failed_after_store', reason: 'reply unavailable',
+      storedMeterValueCount: 0, billingUnderlayId: 'own-underlay',
+    })
+  })
+
+  it('does not reuse a store from a previous attempt on the same source', async () => {
+    const error = new Error('reply unavailable')
+    const attempt = (ids: string[]) => createUtiltsRepliesAfterStore({
+      actorUserId: ACTOR, sourceMessageId: SOURCE, storedMeterValueIds: ids,
+    }, async () => { throw error })
+    io.process.mockImplementationOnce(() => attempt(['v1'])).mockImplementationOnce(() => attempt([]))
+    await expect(runEdielOperationalMessageAction(form())).resolves.toMatchObject({ storedMeterValueCount: 1 })
+    await expect(runEdielOperationalMessageAction(form())).rejects.toBe(error)
+  })
+
   it('a failure with nothing stored still surfaces', async () => {
     io.process.mockRejectedValueOnce({ code: 'P0001', message: 'ediel_ack_atomic_foreign_source_resource' })
     await expect(runEdielOperationalMessageAction(form())).rejects.toMatchObject({ message: 'ediel_ack_atomic_foreign_source_resource' })
