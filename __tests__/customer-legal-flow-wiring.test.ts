@@ -64,7 +64,7 @@ async function rpc(name: string, args: Row) {
       keys.map((k) => (args[k] && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k])))
     return { data: r.rows[0].result, error: null }
   } catch (error) {
-    return { data: null, error: { message: error instanceof Error ? error.message : String(error) } }
+    return { data: null, error: { code: (error as { code?: string })?.code, message: error instanceof Error ? error.message : String(error) } }
   }
 }
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from, rpc } }))
@@ -106,6 +106,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261212520000_customer_legal_flow_gates.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212530000_customer_legal_signing_notices_grid.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261212540000_grid_agreement_rejection_structured_code.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20261216000713_ediel_contract_notice_calendar.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -272,24 +273,87 @@ describe('dynamiskt pris: personalen bekräftar samtycket vid import av signerat
 })
 
 describe('information före avtalets slut (cronsteg)', () => {
-  it('skickar 90-60 dagar före slut en gång per avtal och registrerar utskicket', async () => {
+  it('A01 behåller tjänsterollens exklusiva anrop och låst sökväg för urvalet', async () => {
+    const access = await db().query(`SELECT prosecdef, 'search_path=pg_catalog, pg_temp' = ANY(proconfig) AS fixed_path,
+        has_function_privilege('service_role', oid, 'EXECUTE') AS service,
+        has_function_privilege('authenticated', oid, 'EXECUTE') AS signed_in,
+        has_function_privilege('anon', oid, 'EXECUTE') AS guest
+      FROM pg_proc WHERE oid = 'public.gridex_list_due_contract_end_notices_v1(date,integer)'::regprocedure`)
+    expect(access.rows).toEqual([{ prosecdef: true, fixed_path: true, service: true, signed_in: false, guest: false }])
+  })
+
+  it.each(['date', 'timestamptz'].flatMap(type =>
+    ['Asia/Tokyo', 'UTC', 'Europe/Stockholm'].map(zone => ({ type, zone })),
+  ))('A01 bevarar svensk slutdag och uppgiftsfrist för $type i $zone', async ({ type, zone }) => {
+    await db().exec('BEGIN')
+    try {
+      await db().query("SELECT set_config('TimeZone', $1, true)", [zone])
+      if (type === 'date') {
+        await db().exec("ALTER TABLE customer_contracts ALTER COLUMN ends_at TYPE date USING (ends_at AT TIME ZONE 'Europe/Stockholm')::date")
+      }
+      const endDay = "date '2027-01-30' + $4::integer"
+      const endValue = type === 'date' ? endDay : `(${endDay})::timestamp AT TIME ZONE 'Europe/Stockholm'`
+      for (const days of [59, 60, 90, 91]) {
+        await db().query(`INSERT INTO customer_contracts (id, company_id, customer_id, status, contract_type, ends_at)
+          VALUES ($1, $2, $3, 'active', 'fixed', ${endValue})`,
+          [id(1000 + days), B, custB, days])
+      }
+      // A contract referring to another company's customer must not be handed off.
+      await db().query(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type, ends_at)
+        VALUES ($1, $2, 'active', 'fixed', '2027-04-15')`, [A, custB])
+      const input = { today: '2027-01-30', limit: 50 }
+      expect(await runContractEndNotices(input)).toMatchObject({ scanned: 2, manual: 2, failed: 0, sent: 0 })
+      const tasks = await db().query(`SELECT t.company_id, t.customer_id, r.contract_id, t.metadata->>'contract_ends_on' AS ends_on,
+          (t.due_at AT TIME ZONE 'Europe/Stockholm')::date::text AS task_by, r.due_by::text
+        FROM customer_operation_tasks t JOIN customer_legal_records r
+          ON r.company_id = t.company_id AND r.customer_id = t.customer_id AND r.contract_id::text = t.metadata->>'contract_id'
+        WHERE t.task_type = 'contract_end_notice_manual' AND r.kind = 'contract_end_notice' ORDER BY r.due_by`)
+      expect(tasks.rows).toEqual([
+        { company_id: B, customer_id: custB, contract_id: id(1060), ends_on: '2027-03-31', task_by: '2027-01-30', due_by: '2027-01-30' },
+        { company_id: B, customer_id: custB, contract_id: id(1090), ends_on: '2027-04-30', task_by: '2027-03-01', due_by: '2027-03-01' },
+      ])
+      expect(await runContractEndNotices(input)).toMatchObject({ scanned: 0, manual: 0, failed: 0 })
+      expect((await db().query('SHOW TimeZone')).rows).toEqual([{ TimeZone: zone }])
+    } finally {
+      await db().exec('ROLLBACK')
+    }
+  })
+
+  it('A01 återanvänder endast exakt samma öppna överlämning vid upprepad registrering', async () => {
+    try {
+      const details = { contractEndsOn: '2027-05-01', channel: 'manual_review_required', noticeReference: id(1070) }
+      const event = { companyId: B, customerId: custB, contractId: id(1071), kind: 'contract_end_notice' as const,
+        occurredOn: '2027-02-15', dueBy: '2027-03-02', actorUserId: null, details }
+      const first = await recordCustomerLegalEvent(event)
+      await expect(recordCustomerLegalEvent(event)).resolves.toBe(first)
+      await expect(recordCustomerLegalEvent({ ...event, details: { ...details, noticeReference: id(1072) } })).rejects.toThrow()
+      await expect(recordCustomerLegalEvent({ ...event, companyId: A })).rejects.toThrow()
+      await expect(recordCustomerLegalEvent({ ...event, dueBy: '2027-03-03' })).rejects.toThrow()
+      await db().query('UPDATE customer_legal_records SET closed_at = now() WHERE id = $1', [first])
+      await expect(recordCustomerLegalEvent(event)).rejects.toThrow()
+    } finally {
+      await db().query('DELETE FROM customer_legal_records WHERE company_id = $1 AND contract_id = $2', [B, id(1071)])
+    }
+  })
+
+  it('säkras för handläggning 90–60 dagar före slut även när en e-postadress finns', async () => {
     await db().query(`UPDATE customers SET email = 'kund@example.test', full_name = 'Kund B' WHERE id = $1`, [custB])
     const due = (await db().query<{ id: string }>(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type, ends_at) VALUES
       ($1,$2,'active','fixed','2027-04-30T22:00:00Z') RETURNING id`, [B, custB])).rows[0].id
     await db().query(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type, ends_at) VALUES ($1,$2,'active','fixed','2027-08-30T22:00:00Z')`, [B, custB])
     mail.sent.length = 0
-    expect(await runContractEndNotices({ today: '2027-02-15', limit: 50 })).toEqual({ scanned: 1, sent: 1, withoutEmail: 0, failed: 0 })
-    expect(mail.sent[0]).toMatchObject({ companyId: B, eventKey: 'contract.end_information', to: 'kund@example.test', variables: { contract_end_date: '2027-05-01' } })
-    const row = (await db().query<Row>(`SELECT contract_id, due_by::text FROM customer_legal_records WHERE kind = 'contract_end_notice'`)).rows
-    expect(row).toEqual([{ contract_id: due, due_by: '2027-03-02' }])
-    expect(await runContractEndNotices({ today: '2027-02-16', limit: 50 })).toEqual({ scanned: 0, sent: 0, withoutEmail: 0, failed: 0 })
+    expect(await runContractEndNotices({ today: '2027-02-15', limit: 50 })).toEqual({ scanned: 1, sent: 0, manual: 1, withoutEmail: 0, failed: 0 })
+    expect(mail.sent).toEqual([])
+    const row = (await db().query<Row>(`SELECT contract_id, due_by::text, details->>'channel' AS channel FROM customer_legal_records WHERE kind = 'contract_end_notice'`)).rows
+    expect(row).toEqual([{ contract_id: due, due_by: '2027-03-02', channel: 'manual_review_required' }])
+    expect(await runContractEndNotices({ today: '2027-02-16', limit: 50 })).toEqual({ scanned: 0, sent: 0, manual: 0, withoutEmail: 0, failed: 0 })
     // Utan e-post: en operatörsuppgift per avtal, en gång.
     await db().query(`UPDATE customers SET email = NULL WHERE id = $1`, [custB])
     await db().query(`INSERT INTO customer_contracts (company_id, customer_id, status, contract_type, ends_at) VALUES ($1,$2,'active','fixed','2027-05-10T22:00:00Z')`, [B, custB])
-    expect(await runContractEndNotices({ today: '2027-02-16', limit: 50 })).toEqual({ scanned: 1, sent: 0, withoutEmail: 1, failed: 0 })
-    expect(await runContractEndNotices({ today: '2027-02-17', limit: 50 })).toEqual({ scanned: 0, sent: 0, withoutEmail: 0, failed: 0 })
-    const manual = (await db().query<Row>(`SELECT company_id, status, metadata->>'contract_ends_on' AS ends FROM customer_operation_tasks WHERE task_type = 'contract_end_notice_manual'`)).rows
-    expect(manual).toEqual([{ company_id: B, status: 'action_required', ends: '2027-05-11' }])
+    expect(await runContractEndNotices({ today: '2027-02-16', limit: 50 })).toEqual({ scanned: 1, sent: 0, manual: 1, withoutEmail: 1, failed: 0 })
+    expect(await runContractEndNotices({ today: '2027-02-17', limit: 50 })).toEqual({ scanned: 0, sent: 0, manual: 0, withoutEmail: 0, failed: 0 })
+    const manual = (await db().query<Row>(`SELECT company_id, status, metadata->>'contract_ends_on' AS ends FROM customer_operation_tasks WHERE task_type = 'contract_end_notice_manual' ORDER BY ends`)).rows
+    expect(manual).toEqual([{ company_id: B, status: 'open', ends: '2027-05-01' }, { company_id: B, status: 'open', ends: '2027-05-11' }])
   })
 })
 
