@@ -159,6 +159,24 @@ it.each([
   }))
 })
 it.each([
+  ['DGI', serviceRole, supplierRole, assignmentId],
+  ['DDQ', supplierRole, serviceRole, null],
+] as const)('E73 rechecks the represented %s role before retrying the same saved message', async (role, required, replacement, assignment) => {
+  const saved = e73(role)
+  const scope = { ...result().scope, family: 'UTILTS', code: 'E73', subtype: null, actorRole: required, assignmentId: assignment }
+  represented([required])
+  io.rpc.mockResolvedValue({ data: { ...result(), scope }, error: null })
+  await expect(assertScopedEdielProductionCapability(saved)).resolves.toBeUndefined()
+  expect(io.rpc).toHaveBeenCalledWith('ediel_scoped_capability_readiness_v1', expect.objectContaining({
+    p_company_id: company, p_legal_actor_id: actor, p_actor_role: required, p_assignment_id: assignment,
+  }))
+
+  represented([replacement])
+  await expect(assertScopedEdielProductionCapability(saved)).rejects.toThrow('ediel_scoped_capability_evidence_required')
+  expect(io.identity).toHaveBeenNthCalledWith(2, { companyId: company, environment: 'production', requireVerifiedTransport: true })
+  expect(io.rpc).toHaveBeenCalledTimes(1)
+})
+it.each([
   ['mandate excludes DGI', { ...e73('DGI') }, [supplierRole]],
   ['DDQ cannot borrow DGI', e73('DDQ'), [serviceRole]],
   ['missing Z14', { ...e73('DGI'), parsed_payload: { serviceAssignmentId: assignmentId } }, [serviceRole]],
