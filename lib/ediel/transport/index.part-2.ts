@@ -37,7 +37,7 @@ import {assertRulebookAllowsSend, assertRegistryRulebookAllowsSend} from '@/lib/
 import { prepareEdielBusinessExpectationPlan, prepareEdielTechnicalExpectationPlan } from '@/lib/ediel/businessExpectations'
 import {prepareEdielMeteringMethodExpectationPlan} from '@/lib/ediel/meteringMethodExpectationPolicy'
 import {assertEdielSendLock} from './sendLock'
-import { isBoundEdielAck, originalEdielAckSmtpFrom, resolveQueuedEdielAckRoute } from '@/lib/ediel/config'
+import { currentAckProfile, isBoundEdielAck, originalEdielAckSmtpFrom, resolveQueuedEdielAckRoute } from '@/lib/ediel/config'
 import {raiseSmtpFromFallbackAlarm,resolveBoundAckSmtpFrom,resolveEdielSmtpFrom} from './smtpFromMailbox'
 import { inspectCmsRecipientCertificateSet } from './cmsRecipientSet'
 import { resolveSourceQualifiedNegativeFixtureForMessage } from '@/lib/ediel/testing/negativeFixtureAuthority'
@@ -718,6 +718,10 @@ export async function sendEdielMessageViaSmtp(
         }
         if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
         await assertStillCurrent?.()
+        // The unchanged profile can expire while the last mailbox, certificate or guard read is pending.
+        if (boundAck && (!routeProfile || ackIdentity() !== boundAck || !currentAckProfile(routeProfile))) {
+          throw new Error('ediel_ack_transport_binding_changed')
+        }
       },
     } : input, {
       message, actorUserId, owner: params?.dispatchOwner, mimeMode,

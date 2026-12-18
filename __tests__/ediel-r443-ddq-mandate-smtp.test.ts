@@ -129,6 +129,11 @@ describe.each([
   })
   afterEach(() => { vi.useRealTimers() })
   it.each([
+    ...(requested === 'E66' ? [
+      ['missing direction','customer_sites','site_type',null],
+      ['unknown direction','customer_sites','site_type','unknown'],
+    ] as const : []),
+    ['changed direction','customer_sites','site_type','production'],
     ['mandate','tenant_counterparty_relations','mandate_roles',['energy_service_company']],
     ['receiver','ediel_route_profiles','receiver_email','changed@example.invalid'],
     ['SMTP recipient','ediel_route_profiles','smtp_to','other@example.invalid'],

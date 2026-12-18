@@ -545,6 +545,7 @@
     "20261216000720_ediel_e73_dgi_authority.sql": "12893eda7c0c3307683c498cda17ab233ade49f8c9c258cdf7a2d34c0b19278e",
     "20261216000721_ediel_e73_readiness_scope.sql": "fce787b12ae40a332ff1a71d289f0799f720333c4b6813ab13727b1bcf459d70",
     "20261216000722_ediel_e73_transport_expiry.sql": "73e9a9ae4d3dad6436883d1d0496e27c7aee759269e4d20b15eb88930c1ae90a",
-    "20261218000100_ediel_ack_profile_validity.sql": "e57a4bdd3aeebc2c75ddf39932578cc50f93faf3c4a465dc2f4b370d655a60e7"
+    "20261218000100_ediel_ack_profile_validity.sql": "e57a4bdd3aeebc2c75ddf39932578cc50f93faf3c4a465dc2f4b370d655a60e7",
+    "20261218000200_metering_fixed_day.sql": "d0e104e9b34addd7a77d8bea7ebd04a814e76c2ea18b9cb1ffa9265c51d590d5"
   }
 }

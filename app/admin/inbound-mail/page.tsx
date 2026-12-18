@@ -26,6 +26,7 @@ type MailboxRow = {
   email_address: string | null;
   environment: string | null;
   is_active: boolean | null;
+  is_shared_platform_mailbox: boolean;
   imap_host?: string | null;
   imap_port?: number | null;
   smtp_host?: string | null;
@@ -193,7 +194,7 @@ export default async function InboundMailPage(props: {
   ] = await Promise.all([
     supabaseService
       .from("ediel_mailboxes")
-      .select("id, mailbox_name, company_id, email_address, environment, is_active, imap_host, imap_port, smtp_host, smtp_port, smtp_from, smtp_to, username, secret_reference, poll_interval_minutes, last_polled_at, last_successful_poll_at, locked_at, metadata, last_error, updated_at")
+      .select("id, mailbox_name, company_id, email_address, environment, is_active, is_shared_platform_mailbox, imap_host, imap_port, smtp_host, smtp_port, smtp_from, smtp_to, username, secret_reference, poll_interval_minutes, last_polled_at, last_successful_poll_at, locked_at, metadata, last_error, updated_at")
       .order("updated_at", { ascending: false })
       .limit(50),
     supabaseService
@@ -225,18 +226,23 @@ export default async function InboundMailPage(props: {
   if (parseResult.error) throw parseResult.error;
 
   const mailboxes = (mailboxesResult.data ?? []) as MailboxRow[];
-  const sharedTestMailbox = mailboxes.find(
-    (mailbox) =>
-      mailbox.company_id === null &&
-      mailbox.environment === "test" &&
-      mailbox.metadata?.scope === "platform_shared",
-  );
-  const sharedProductionMailbox = mailboxes.find(
-    (mailbox) =>
-      mailbox.company_id === null &&
-      mailbox.environment === "production" &&
-      mailbox.metadata?.scope === "platform_shared",
-  );
+  const sharedMailboxStatus = (environment: "test" | "production") => {
+    const rows = mailboxes.filter((row) =>
+      row.company_id === null && row.environment === environment &&
+      (row.is_shared_platform_mailbox || row.metadata?.scope === "platform_shared"),
+    );
+    const mailbox = rows.find((row) => row.is_active && row.is_shared_platform_mailbox)
+      ?? rows.find((row) => row.is_active) ?? rows[0];
+    return {
+      activeShared: Boolean(mailbox?.is_active && mailbox.is_shared_platform_mailbox),
+      label: mailbox
+        ? `${mailbox.is_active ? "Aktiv" : "Inaktiv"} · ${mailbox.is_shared_platform_mailbox ? "delning godkänd" : "delning ej godkänd"}`
+        : "Ingen registrerad brevlåda i listan",
+      address: mailbox?.email_address,
+    };
+  };
+  const sharedTestMailbox = sharedMailboxStatus("test");
+  const sharedProductionMailbox = sharedMailboxStatus("production");
   const pollRunsUnavailable = Boolean(pollRunsResult.error);
   const pollRuns = pollRunsUnavailable
     ? []
@@ -347,26 +353,26 @@ export default async function InboundMailPage(props: {
 
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <div
-              className={`rounded-2xl border p-4 text-sm ${sharedTestMailbox ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}
+              className={`rounded-2xl border p-4 text-sm ${sharedTestMailbox.activeShared ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}
             >
               <p className="font-semibold">
-                Test mailbox: {sharedTestMailbox ? "konfigurerad" : "saknas"}
+                Testbrevlåda · {sharedTestMailbox.label}
               </p>
               <p className="mt-1">
-                {sharedTestMailbox?.email_address ??
-                  "Skapa en shared mailbox för environment=test."}
+                {sharedTestMailbox.address ??
+                  "Ingen testadress visas."}
               </p>
             </div>
             <div
-              className={`rounded-2xl border p-4 text-sm ${sharedProductionMailbox ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-900"}`}
+              className={`rounded-2xl border p-4 text-sm ${sharedProductionMailbox.activeShared ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-900"}`}
             >
               <p className="font-semibold">
-                Production mailbox:{" "}
-                {sharedProductionMailbox ? "konfigurerad" : "saknas"}
+                Produktionsbrevlåda ·{" "}
+                {sharedProductionMailbox.label}
               </p>
               <p className="mt-1">
-                {sharedProductionMailbox?.email_address ??
-                  "Krävs innan produktionscron kan pollas säkert."}
+                {sharedProductionMailbox.address ??
+                  "Ingen produktionsadress visas."}
               </p>
             </div>
           </div>

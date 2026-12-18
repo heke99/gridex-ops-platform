@@ -62,7 +62,7 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     db = new PGlite()
     await db.exec(fixture)
     for (const file of ['20261211000100_data_attribution_poa_company_point.sql', '20261211000300_metering_value_supply_period_attribution.sql',
-      '20261211000400_metering_daily_control_series_watch.sql']) await db.exec(read(file))
+      '20261211000400_metering_daily_control_series_watch.sql', '20261218000200_metering_fixed_day.sql']) await db.exec(read(file))
   }, 30_000)
   afterAll(async () => { await db.close() })
 
@@ -129,5 +129,64 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
        WHERE x.indrelid = 'public.metering_series_watch'::regclass AND x.indisunique AND NOT x.indisprimary
          AND pg_get_indexdef(x.indexrelid) NOT LIKE '%company_id%'`)).rows
     expect(rows).toEqual([])
+  })
+
+  it.each([
+    ['2027-03-28', '2027-03-29T07:00:00Z'],
+    ['2027-07-14', '2027-07-15T07:00:00Z'],
+    ['2027-10-31', '2027-11-01T08:00:00Z'],
+  ])('K06 mäter 96 kvartar i fast UTC+01 och bevakar från svensk kl 09 för %s', async (day, due) => {
+    const add = (point: string, first: number, last: number) => db.query(
+      `INSERT INTO public.normalized_metering_values (company_id, customer_id, metering_point_id, period_start, period_end)
+       SELECT $1, $2, $3, $4::timestamptz + n * interval '15 minutes', $4::timestamptz + (n+1) * interval '15 minutes'
+       FROM generate_series($5::int, $6::int) n`, [A, CUSTOMER_A, point, day + 'T00:00:00+01:00', first, last])
+    const states = async () => (await db.query(
+      'SELECT metering_point_id, status FROM public.metering_series_watch WHERE company_id=$1 AND measurement_day=$2',
+      [A, day])).rows
+    await add(POINT_A, 0, 95)
+    await add(POINT_A2, 0, 91)
+    await control(A, day, new Date(Date.parse(due) - 1).toISOString())
+    expect(await states()).toEqual([{ metering_point_id: POINT_A2, status: 'saknas' }])
+    await control(A, day, due)
+    expect(await states()).toEqual([{ metering_point_id: POINT_A2, status: 'efterlys' }])
+    await add(POINT_A2, 92, 95)
+    await control(A, day, due)
+    expect(await states()).toEqual([{ metering_point_id: POINT_A2, status: 'mottagen' }])
+  })
+
+  it.each([
+    { end: '2027-07-14T23:00:00Z', coversDay: true },
+    { end: '2027-07-14T22:00:00Z', coversDay: false },
+    { end: null, coversDay: false },
+  ])('skiljer K06 från leveransslut $end vid kundbyte under sommaren', async ({ end, coversDay }) => {
+    const nextCustomer = id(44)
+    const day = '2027-07-14'
+    await db.exec('BEGIN')
+    try {
+      // Use a point without earlier watches, with the same company but two successive customers.
+      const point = id(45)
+      const previous = id(46)
+      const next = id(47)
+      await db.query('INSERT INTO public.customers VALUES ($1, $2)', [nextCustomer, A])
+      await db.query('INSERT INTO public.metering_points (id, company_id, customer_id) VALUES ($1, $2, $3)', [point, A, nextCustomer])
+      await db.query(`INSERT INTO public.customer_supply_periods
+        (id, company_id, metering_point_id, customer_id, start_date, end_date, market_start_at, market_end_at, status)
+        VALUES ($1, $2, $3, $4, '2027-01-01', '2027-07-14', NULL, $5, 'ended'),
+               ($6, $2, $3, $7, '2027-07-15', NULL, $5, NULL, 'active')`,
+      [previous, A, point, CUSTOMER_A, end, next, nextCustomer])
+      const match = async (start: string) => (await db.query<{ result: unknown }>(
+        `SELECT public.gridex_metering_supply_period_match_v1($1, $2, $3, '2027-07-14T23:00:00Z') AS result`,
+        [A, point, start])).rows[0].result
+      const oldOwner = { status: 'matched', supplyPeriodId: previous, customerId: CUSTOMER_A }
+      expect(await match('2027-07-13T23:00:00Z')).toEqual(coversDay ? oldOwner : { status: 'none' })
+      expect(await match('2027-07-14T22:00:00Z')).toEqual(coversDay ? oldOwner :
+        { status: 'matched', supplyPeriodId: next, customerId: nextCustomer })
+      await control(A, day, '2027-07-15T07:00:00Z')
+      const rows = await db.query(`SELECT supply_period_id, status FROM public.metering_series_watch
+        WHERE company_id=$1 AND metering_point_id=$2 AND measurement_day=$3`, [A, point, day])
+      expect(rows.rows).toEqual(coversDay ? [{ supply_period_id: previous, status: 'efterlys' }] : [])
+    } finally {
+      await db.exec('ROLLBACK')
+    }
   })
 })

@@ -1,5 +1,6 @@
 // Extracted from edielMailboxPoller.ts; keep public imports on the facade module.
 
+import { isDeepStrictEqual } from "node:util"
 import { z } from "zod"
 import { createHash, randomUUID } from "crypto"
 import { inspectMimeStructure, isEncryptedMimePart } from './mimeStructure'
@@ -844,7 +845,9 @@ export async function markMailboxPollStarted(
   workerId = "inbound-mail-engine",
   forceLock = false,
   preserveLastPoll = false,
+  selected?: EdielMailboxRow,
 ): Promise<InboundLeaseReceipt | null> {
+  if (selected && (selected.id !== mailboxId || !selected.is_active || !selected.updated_at)) return null;
   const owner = makeWorkerId(workerId);
   const lockedAt = nowIso();
   const staleCutoff = new Date(Date.now() - edielMailboxLeaseMs()).toISOString();
@@ -857,7 +860,16 @@ export async function markMailboxPollStarted(
       lock_heartbeat_at: null,
       updated_at: nowIso(),
     })
-    .eq("id", mailboxId);
+    .eq("id", mailboxId)
+    .eq("is_active", true);
+
+  // A forced poll may replace a lease, never the selected account or tenant.
+  if (selected) {
+    query = query.eq("environment", selected.environment).eq("updated_at", selected.updated_at);
+    query = selected.company_id === null
+      ? query.is("company_id", null)
+      : query.eq("company_id", selected.company_id);
+  }
 
   if (!forceLock) {
     query = query.or(
@@ -865,15 +877,19 @@ export async function markMailboxPollStarted(
     );
   }
 
-  const { data, error } = await query.select("id,locked_by,locked_at").maybeSingle();
+  // Compare account fields in the response to keep secret references out of URLs.
+  const projection = selected
+    ? "id,locked_by,locked_at,is_active,company_id,environment,is_shared_platform_mailbox,email_address,imap_host,imap_port,username,secret_reference,metadata"
+    : "id,locked_by,locked_at";
+  const { data, error } = await query.select(projection).maybeSingle();
 
   if (error) throw error;
   let claimed = data;
-  const needsReadback = !claimed && !forceLock;
+  const needsReadback = !claimed && (!forceLock || !!selected);
   if (needsReadback) {
-    // PostgREST can reapply the pre-update OR predicate to the returned row.
+    // PostgREST can reapply the pre-update lease or version predicates to the returned row.
     const readback = await supabaseService.from("ediel_mailboxes")
-      .select("id,locked_by,locked_at")
+      .select(projection)
       .eq("id", mailboxId)
       .eq("locked_by", owner)
       .eq("locked_at", lockedAt)
@@ -889,6 +905,15 @@ export async function markMailboxPollStarted(
     (needsReadback && Date.parse(receipt.locked_at) !== Date.parse(lockedAt))
   )) {
     throw new Error("mailbox_poll_claim_invalid");
+  }
+  if (selected && receipt && claimed) {
+    const current = claimed as Partial<EdielMailboxRow>;
+    const fields = ["is_active", "company_id", "environment", "is_shared_platform_mailbox",
+      "email_address", "imap_host", "imap_port", "username", "secret_reference", "metadata"] as const;
+    if (fields.some(field => !isDeepStrictEqual(current[field], selected[field]))) {
+      await markMailboxPollFinished({ claim: receipt, ok: false, preserveLastError: true });
+      return null;
+    }
   }
   return receipt;
 }

@@ -1,12 +1,11 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { shiftToBusinessDay } from '@/lib/ediel/rules/calendar/sfs1930_173'
-import { stockholmToday } from '@/lib/customers/poaReadiness'
 import { addCalendarDays } from '@/lib/time/stockholm'
 import { createDashboardAlert } from '@/lib/analytics/alerts'
 
 // Daglig mätvärdeskontroll och bevakning av saknade serier (steg 9,
 // G2-ELHANDEL-KONTROLLER och G2-SAKNADE-SERIER; matris v55 H-7.4.3-01).
-// Följ SQL-funktionens civila dygn tills båda intervallen stöder K06. Jobbets
+// Mätintervallet använder UTC+01 enligt K06. Kl 09 följer svensk civil tid. Jobbets
 // interna tolvdagarsgräns med helgflytt avgör inte enskilda fall M05/M06.
 
 export type DailyMeteringControlResult = {
@@ -72,7 +71,9 @@ function checkedReceipt(data: unknown, companyId: string, measurementDay?: strin
 
 /** Mätdygnet som kontrolleras vid `now` och den sista dagen för slutgiltiga värden. */
 export function dailyMeteringControlDays(now: Date): { measurementDay: string; finalDueDate: string } {
-  const measurementDay = addCalendarDays(stockholmToday(now), -1)
+  // K06. At 00:30 CEST the previous civil date is still an open measurement day.
+  const currentMeteringDate = new Date(now.getTime() + 3_600_000).toISOString().slice(0, 10)
+  const measurementDay = addCalendarDays(currentMeteringDate, -1)
   return { measurementDay, finalDueDate: shiftToBusinessDay(addCalendarDays(measurementDay, 12)) }
 }
 
