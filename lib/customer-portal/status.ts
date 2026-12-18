@@ -475,7 +475,7 @@ export function buildAdminDataChain(input: StatusInput) {
       { label: 'Fullmakt', ok: hasPower, detail: hasPower ? 'Signerad' : 'Saknas' },
       { label: 'Juridik', ok: hasLegalAcceptance(legalAcceptances), detail: hasLegalAcceptance(legalAcceptances) ? 'Villkor sparade' : 'Godkännanden saknas' },
       { label: 'Adress', ok: sites.length > 0, detail: sites.length > 0 ? `${sites.length} anläggningsplats` : 'Saknas' },
-      { label: 'Elmätare', ok: meteringPoints.length > 0, detail: meteringPoints.length > 0 ? `${meteringPoints.length} elmätare` : 'Saknas' },
+      { label: 'Mätpunkt', ok: meteringPoints.length > 0, detail: meteringPoints.length > 0 ? `${meteringPoints.length} mätpunkt(er)` : 'Saknas' },
     ],
   }
 }
