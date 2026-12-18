@@ -67,7 +67,7 @@ const required = [
   ],
   [
     "legal profile is read-only on contracts page",
-    page.includes("Juridikprofil · read-only") &&
+    page.includes("Juridikprofil · endast läsning") &&
       page.includes("Redigera bolagsuppgifter") &&
       !page.includes("TenantLegalProfileForm"),
   ],
@@ -117,7 +117,7 @@ const required = [
   ],
   [
     "tenant legal profile uses company single source",
-    page.includes("Juridikprofil · read-only") &&
+    page.includes("Juridikprofil · endast läsning") &&
       !page.includes("saveTenantLegalProfileAction") &&
       !actions.includes("tenant_legal_profiles"),
   ],
