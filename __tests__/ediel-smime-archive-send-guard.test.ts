@@ -32,7 +32,7 @@ vi.mock('@/lib/ediel/transport/rawMimeArchive', () => ({ archiveTransportRawMime
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 
-import { restrictSmtpFromToAuthenticatedSender } from '@/lib/ediel/transport/smtpFromMailbox'
+import { mailboxRelayPolicy, selectRelaySender } from '@/lib/ediel/transport/smtpFromMailbox'
 import { sendEdielEmail } from '@/lib/email/sendEdielEmail'
 
 const rawSmime = Buffer.from(
@@ -62,7 +62,7 @@ describe('Exact MIME archive pre-send guard', () => {
     const configured = 'sender@example.test'
     const user = matches ? mailbox : configured
     mocks.smtpUser.mockReturnValueOnce(user)
-    const { from } = restrictSmtpFromToAuthenticatedSender({ from: mailbox, source: 'company_mailbox' }, configured, user)
+    const { from } = selectRelaySender({ from: mailbox, source: 'company_mailbox' }, configured, mailboxRelayPolicy(user))
     expect(from).toBe(user)
     const to = 'receiver@example.test'
     const finalProviderGate = vi.fn().mockResolvedValue(undefined)

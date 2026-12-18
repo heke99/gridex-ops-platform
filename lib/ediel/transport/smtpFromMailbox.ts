@@ -54,21 +54,22 @@ export function chooseEdielSmtpFrom(message: SmtpFromMessage, mailboxes: readonl
  * address is therefore used as From only when it is the authenticated sender;
  * otherwise the configured sender stays, and production raises smtp_from_fallback.
  */
-function relayAllowsMailbox(candidate: string, authenticatedSender: string | null | undefined): boolean {
+export function mailboxRelayPolicy(authenticatedSender: string | null | undefined): (candidate: string) => boolean {
   const account = normalized(authenticatedSender)
-  return !account || normalized(candidate) === account
+  return candidate => !account || normalized(candidate) === account
 }
 
-// The relay supplies only a permission decision. The address itself always
-// comes from the registered mailbox or configured From, never account data.
-function projectSender(decision: SmtpFromDecision, configuredFrom: string, allowed: boolean): SmtpFromDecision {
-  return allowed || decision.source === 'configured_default'
-    ? { from: decision.from, source: decision.source }
-    : { from: configuredFrom, source: 'configured_default' }
-}
-
-export function restrictSmtpFromToAuthenticatedSender(decision: SmtpFromDecision, configuredFrom: string, authenticatedSender: string | null | undefined): SmtpFromDecision {
-  return projectSender(decision, configuredFrom, relayAllowsMailbox(decision.from, authenticatedSender))
+// The relay can approve a mailbox, never supply a header value. Rebuild a
+// default decision from current configuration even if the candidate is stale.
+export function selectRelaySender(
+  decision: SmtpFromDecision,
+  configuredFrom: string,
+  allowsMailbox: (candidate: string) => boolean,
+): SmtpFromDecision {
+  if (decision.source === 'configured_default' || !allowsMailbox(decision.from)) {
+    return { from: configuredFrom, source: 'configured_default' }
+  }
+  return { from: decision.from, source: decision.source }
 }
 
 // Mirror gridex_ediel_transport.dsn_sending_mailbox_v1. Count registrations,
@@ -106,7 +107,8 @@ export async function resolveEdielSmtpFrom(message: SmtpFromMessage, configuredF
     .eq('is_active', true)
     .or(`company_id.eq.${message.company_id},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`)
   if (error) throw error
-  return restrictSmtpFromToAuthenticatedSender(chooseEdielSmtpFrom(message, (data ?? []) as MailboxRow[], configuredFrom), configuredFrom, authenticatedSender)
+  const candidate = chooseEdielSmtpFrom(message, (data ?? []) as MailboxRow[], configuredFrom)
+  return selectRelaySender(candidate, configuredFrom, mailboxRelayPolicy(authenticatedSender))
 }
 
 /**

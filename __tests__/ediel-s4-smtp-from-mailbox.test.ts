@@ -54,7 +54,7 @@ vi.mock('@/lib/supabase/service', () => ({
   },
 }))
 
-import { chooseEdielSmtpFrom, resolveEdielSmtpFrom, restrictSmtpFromToAuthenticatedSender } from '@/lib/ediel/transport/smtpFromMailbox'
+import { chooseEdielSmtpFrom, resolveEdielSmtpFrom, mailboxRelayPolicy, selectRelaySender } from '@/lib/ediel/transport/smtpFromMailbox'
 
 const message = { company_id: 'company-a', environment: 'test', sender_email: 'Ediel-A@Example.se' }
 
@@ -109,11 +109,11 @@ describe('A-SMTP-FROM: From is the mailbox address', () => {
 
   it('uses a mailbox address only when the SMTP account authenticates as it; a relay refuses any other MAIL FROM', async () => {
     const mailbox = { from: 'ediel-a@example.se', source: 'message_mailbox' as const }
-    expect(restrictSmtpFromToAuthenticatedSender(mailbox, 'global@gridex.se', ' Ediel-A@example.se ')).toEqual(mailbox)
-    expect(restrictSmtpFromToAuthenticatedSender(mailbox, 'global@gridex.se', 'global@gridex.se')).toEqual({ from: 'global@gridex.se', source: 'configured_default' })
-    expect(restrictSmtpFromToAuthenticatedSender({ from: 'shared@x.se', source: 'shared_mailbox' }, 'global@gridex.se', 'other@x.se')).toEqual({ from: 'global@gridex.se', source: 'configured_default' })
+    expect(selectRelaySender(mailbox, 'global@gridex.se', mailboxRelayPolicy(' Ediel-A@example.se '))).toEqual(mailbox)
+    expect(selectRelaySender(mailbox, 'global@gridex.se', mailboxRelayPolicy('global@gridex.se'))).toEqual({ from: 'global@gridex.se', source: 'configured_default' })
+    expect(selectRelaySender({ from: 'shared@x.se', source: 'shared_mailbox' }, 'global@gridex.se', mailboxRelayPolicy('other@x.se'))).toEqual({ from: 'global@gridex.se', source: 'configured_default' })
     // Without a known authenticated sender the decision is unchanged.
-    expect(restrictSmtpFromToAuthenticatedSender(mailbox, 'global@gridex.se', null)).toEqual(mailbox)
+    expect(selectRelaySender(mailbox, 'global@gridex.se', mailboxRelayPolicy(null))).toEqual(mailbox)
     db.rows = [{ company_id: 'company-a', email_address: 'ediel-a@example.se' }]
     await expect(resolveEdielSmtpFrom(message, 'global@gridex.se', 'global@gridex.se')).resolves.toEqual({ from: 'global@gridex.se', source: 'configured_default' })
     await expect(resolveEdielSmtpFrom(message, 'global@gridex.se', 'ediel-a@example.se')).resolves.toEqual({ from: 'ediel-a@example.se', source: 'message_mailbox' })
@@ -189,8 +189,16 @@ it('projects only the sender address and its source across the relay check', () 
   const selected = { from: 'sender@example.se', source: 'company_mailbox' as const }
   const extended = { ...selected, accountMetadata: 'synthetic-only' }
   for (const user of [null, 'sender@example.se']) {
-    expect(restrictSmtpFromToAuthenticatedSender(extended, 'fallback@example.se', user)).toStrictEqual(selected)
+    expect(selectRelaySender(extended, 'fallback@example.se', mailboxRelayPolicy(user))).toStrictEqual(selected)
   }
-  expect(restrictSmtpFromToAuthenticatedSender(extended, 'fallback@example.se', 'other@example.se'))
+  expect(selectRelaySender(extended, 'fallback@example.se', mailboxRelayPolicy('other@example.se')))
     .toStrictEqual({ from: 'fallback@example.se', source: 'configured_default' })
+})
+
+it('uses only the configured address for a default decision even if the relay matches a stale address', () => {
+  const stale = { from: 'old@example.se', source: 'configured_default' as const }
+  for (const account of [null, stale.from, 'other@example.se']) {
+    expect(selectRelaySender(stale, 'current@example.se', mailboxRelayPolicy(account)))
+      .toStrictEqual({ from: 'current@example.se', source: 'configured_default' })
+  }
 })
