@@ -22,7 +22,7 @@ const build = (requests: object[], periods: object[] = [], today = '2026-12-01')
 
 it('E19: queued is prepared by the company and does not claim the grid owner has it', () => {
   const [status] = build([request('queued')])
-  expect(status).toMatchObject({ state: 'preparing', responsible: 'company', label: 'Leverantörsbytet förbereds' })
+  expect(status).toMatchObject({ state: 'preparing', responsible: 'company', label: 'Bytet av elavtal förbereds' })
   expect(status.message).not.toContain('skickad till nätägaren')
   const [sent] = build([request('submitted')])
   expect(sent).toMatchObject({ state: 'waiting_grid_owner', responsible: 'grid_owner' })
