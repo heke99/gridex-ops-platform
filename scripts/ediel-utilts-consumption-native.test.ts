@@ -145,7 +145,13 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
     else expect(runtime.validation.ok, JSON.stringify(runtime.validation.issues)).toBe(true)
     if (held) runtime.transactionDispositions = runtime.transactionDispositions.map(d => ({ ...d, disposition: 'internal_review', responseType: 'none', issueCodes: ['UTILTS_STRUCTURE_UNAVAILABLE'] }))
     const matches = runtime.facts.transactions.map(t => ({ transactionReference: t.transactionId, meteringPointId: ids.point, customerId: ids.customer, siteId: ids.site, gridOwnerId: ids.grid, externalMeteringPointId: t.meterPointId, externalGridAreaId: t.gridAreaId, matchStatus: 'matched' as const }))
-    const contracts = await prepareUtiltsConsumptionContracts({ message: source, runtime, policy, matches, dataRequest: allowConsumption ? dataRequest : null,       fallback: { customerId: ids.customer, siteId: ids.site, meteringPointId: ids.point, gridOwnerId: ids.grid }, allowConsumption })
+    // The isolated persistence probes supply the same synthetic request window
+    // as seedSentE73ForUtiltsConsumption (00:00–00:15 at +0100). Never infer it from the response.
+    const sentRequestPeriod = policy.code === 'E66' && allowConsumption && withDataRequest
+      ? { from: '2026-06-30T23:00:00.000Z', until: '2026-06-30T23:15:00.000Z' } : null
+    const contracts = await prepareUtiltsConsumptionContracts({ message: source, runtime, policy, matches,
+      dataRequest: allowConsumption ? dataRequest : null, sentRequestPeriod,
+      fallback: { customerId: ids.customer, siteId: ids.site, meteringPointId: ids.point, gridOwnerId: ids.grid }, allowConsumption })
     return { actorUserId: ids.actor, companyId: ids.company, environment: source.environment, sourceMessageId: source.id, messageCode: source.message_code!, rawPayload: source.raw_payload!, contracts,       transactions: buildUtiltsTransactionPersistencePayload({ messageCode: source.message_code, transactions: runtime.facts.transactions, rawSegments: runtime.facts.rawSegments, dispositions: runtime.transactionDispositions, matches }) }   }
   return { ids, original, insertSource, prepare, dataRequest }
 }
