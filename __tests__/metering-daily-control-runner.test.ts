@@ -34,12 +34,15 @@ describe('daglig mätvärdeskontroll i jobbet', () => {
     })
   })
 
-  it('matchar SQL-kalenderns civila dag även under sommartid', async () => {
-    const data = { companyId: 'c1', measurementDay: '2027-06-30', created: 1, received: 0, requested: 0, overdue: 0,
+  it.each([
+    ['2027-06-30T22:59:59Z', '2027-06-29'],
+    ['2027-06-30T23:00:00Z', '2027-06-30'],
+  ])('väljer senast avslutade mätdygn i fast UTC+01 vid %s', async (instant, expectedDay) => {
+    const data = { companyId: 'c1', measurementDay: expectedDay, created: 1, received: 0, requested: 0, overdue: 0,
       open: 1, quarantinedValues: 0, openAttributionAnomalies: 0 }
     io.rpc.mockResolvedValue({ data, error: null })
-    await runDailyMeteringControl({ companyId: 'c1', now: new Date('2027-06-30T22:59:59Z') })
-    expect(io.rpc).toHaveBeenCalledWith('gridex_metering_daily_control_v1', expect.objectContaining({ p_measurement_day: '2027-06-30' }))
+    await runDailyMeteringControl({ companyId: 'c1', now: new Date(instant) })
+    expect(io.rpc).toHaveBeenCalledWith('gridex_metering_daily_control_v1', expect.objectContaining({ p_measurement_day: expectedDay }))
   })
 
   it.each([{ companyId: 'c2' }, { measurementDay: '2027-02-02' }, { open: -1 }, { received: null }])('stoppar felaktigt resultat %j', async patch => {
