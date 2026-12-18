@@ -1,4 +1,4 @@
-import {segmentElementCount,segmentComposite,tokenizeEdifact,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
+import {segmentElementCount,segmentComposite,segmentUntrimmedRaw,tokenizeEdifact,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {UtiltsValidationIssue} from '@/lib/ediel/utiltsEngine.part-1'
 import {type CanonicalUtiltsTransaction, canonicalUtiltsTransactions, isUtiltsE5SE5A, inUtiltsHeaderSlot, utiltsHeaderDtm} from './canonicalObservationScope'
@@ -146,4 +146,57 @@ export function utiltsPrecisionFunctionalIssues(raw:string,eligible:ReadonlySet<
     }
   }
   return issues
+}
+
+export type E31HourlyPrecisionReview = {
+  transactionIndex: number
+  transactionId: string | null
+  observationIndex: number
+  sequence: string | null
+  segmentIndex: number
+  field: '516'
+  decimalCount: number
+  exceedsStandardPrecision: boolean
+}
+
+/** One source-qualified E31 IDE. U pp.36,61,82,125 specify the standard
+ * precision for hourly aggregated energy. The E51 row on p.132 explicitly
+ * lists quarterly aggregates. Report hourly evidence without inferring the
+ * agreement, changing the original, or deciding an acknowledgement. */
+export function reviewE31HourlyPrecision(
+  segments: readonly EdifactTokenizedSegment[],
+  transactionIndex: number,
+  una: EdifactServiceStringAdvice,
+): E31HourlyPrecisionReview[] {
+  const transactions = canonicalUtiltsTransactions(segments, una, 0)
+  if (transactions.length !== 1) return []
+  const [tx] = transactions
+  const resolution = utiltsHeaderDtm(tx, '354', una)
+  if (resolution?.value !== '60' || resolution.format !== '806') return []
+  const units = tx.segments.filter(s => s.tag === 'MEA')
+  if (units.length !== 1) return []
+  const [mea] = units
+  if (!inUtiltsHeaderSlot(tx, mea) || segmentUntrimmedRaw(mea).trimStart() !== mea.raw) return []
+  if (mea.elements.length !== 4 || mea.elements[1] !== 'AAZ' || mea.elements[2] || mea.elements[3] !== 'KWH') return []
+
+  const rows: E31HourlyPrecisionReview[] = []
+  for (const obs of tx.observations) {
+    for (const qty of obs.quantities) {
+      if (qty.qualifier !== '136' || qty.components.length !== 2 || segmentElementCount(qty, una) !== 1) continue
+      if (!qty.value || qty.value.length > 35) continue
+      const decimalCount = decimals(qty.value, una)
+      if (decimalCount === null) continue
+      rows.push({
+        transactionIndex,
+        transactionId: tx.transactionId,
+        observationIndex: obs.observationIndex,
+        sequence: obs.observationId,
+        segmentIndex: qty.segmentIndex,
+        field: '516',
+        decimalCount,
+        exceedsStandardPrecision: decimalCount > 3,
+      })
+    }
+  }
+  return rows
 }

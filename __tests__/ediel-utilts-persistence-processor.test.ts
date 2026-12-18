@@ -1,3 +1,4 @@
+import { s02PlanningFixture, s02PlanningPair } from './helpers/utiltsS02PlanningFixture'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 import { createUtiltsFinalValidationIo, qualifyUtiltsFixtureSource as registerFixtureSource, currentUtiltsActorQuery, declareFixtureE66Request, declaredFixtureE73Rpc, declaredFixtureE73RequestQuery, absentFixtureMeteringPermissionQuery, UTILTS_FIXTURE_ACTOR } from './helpers/utiltsCurrentOwnerFixture'
@@ -153,7 +154,7 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
 // R44.3 E16, U 25.A-5 pp.20 n.8,53. SG2 is the recipient role. The DDK
 // and DDQ identities after IDE belong to the product, not to that role.
 function e31Receipt(app: string, role: string, qty?: string, counts = false,
-  rows?: { id: string; values: readonly string[] }[]) {
+  rows?: { id: string; values: readonly string[] }[], hourly = false) {
   const tim = app.endsWith('-T')
   const transactions = rows ?? [{ id: 'OWN', values: ['QTY+136:' + (qty ?? (tim ? '2' : '-1204'))] }]
   const raw = EdifactEnvelopeCodec.encode({
@@ -167,8 +168,8 @@ function e31Receipt(app: string, role: string, qty?: string, counts = false,
         'LIN+++8716867000030:::9',
         tim ? 'PIA+1+Z01:PC:SVK:260+U65:PT:SVK:260+Z06:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'
           : 'PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z04:BAP:SVK:260',
-        tim ? 'DTM+324:202610010000202610010015:719' : 'DTM+324:202610010000202611010000:719',
-        tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
+        hourly ? 'DTM+324:202610010000202610010100:719' : tim ? 'DTM+324:202610010000202610010015:719' : 'DTM+324:202610010000202611010000:719',
+        hourly ? 'DTM+354:60:806' : tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
         tim ? 'STS+7++E44::260' : 'STS+7++E43::260', 'MEA+AAZ++KWH', 'CCI+++E02::260',
         tim ? 'CAV+E02::260' : 'CAV+E01::260', 'CCI+++E12::260', tim ? 'CAV+E18::260' : 'CAV+E17::260',
         ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::17'] : []),
@@ -1250,6 +1251,42 @@ it('records only S05 product and unit diagnostics without a meter or billing wri
   expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.pointCountReview).toEqual([
     { transactionIndex: 0, defaultPresent: false, overrides: 0, wire: 'absent', comparison: 'unknown' },
   ])
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('records E31 hourly F516 scale by position without retaining the value or authorizing billing', async () => {
+  const message = e31Receipt('23-DDQ-E31-T', 'DDQ', '2.3450', false, undefined, true)
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const report = io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime
+  expect(report.e31HourlyPrecision).toEqual([{
+    transactionIndex: 0, observationIndex: 0, segmentIndex: tokenizeEdifact(String(message.raw_payload)).segments.find(s => s.tag === 'QTY')?.index,
+    decimalCount: 4, exceedsStandardPrecision: true,
+  }])
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('records only the S02 missing forecast status positions, own first %s', async first => {
+  const source = s02PlanningFixture({ company: 'forecast-test', transactions: s02PlanningPair('clean', first) })
+  const raw = recountEdifactUnt(source.raw_payload!.replace("QTY+135:111'", "QTY+135:NULL'STS+8+46'"))
+  const message = registerFixtureSource(receivedUtiltsOwnerFixture({
+    ...source, raw_payload: raw, grid_owner_id: '00000000-0000-4000-8000-000000000003',
+    message_received_at: '2026-10-21T11:00:00Z', created_at: '2026-10-21T11:00:00Z',
+  }))
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const tokens = tokenizeEdifact(raw).segments
+  expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime.s02ForecastQuality).toEqual([{
+    transactionIndex: first ? 0 : 1, observationIndex: 0, status: 'own',
+    quantitySegmentIndex: tokens.find(s => s.raw === 'QTY+135:NULL')!.index,
+    statusSegmentIndexes: [tokens.find(s => s.raw === 'STS+8+46')!.index],
+  }])
   expect(io.meter).not.toHaveBeenCalled()
   expect(io.bill).not.toHaveBeenCalled()
 })

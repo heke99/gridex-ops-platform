@@ -3,7 +3,7 @@ import { s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
-import { pointCountReceiptReview, s05ReceiptReview, utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
+import { utiltsReceiptFields, pointCountReceiptReview, s05ReceiptReview, utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, updateEdielMessageStatus } from '@/lib/ediel/db'
 import { ensureActorUserId } from '@/lib/ediel/flows/shared'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -184,6 +184,14 @@ async function processExplicitNonBillingOutcome(params: {
     transactionDispositions: persisted.dispositions,
     testCaseCode: runtimeTestCaseCode,
   })
+  const quantityFields = runtime.validation.syntaxOk && (policy.code === 'E31'
+    || (policy.code === 'S02' && runtime.facts.messageCode === 'S02' && !runtime.ackPlan.utiltsHeaderRejection))
+    ? utiltsReceiptFields({
+        rawPayload: params.message.raw_payload, messageCode: policy.code,
+        at: utiltsRegelTidpunkt(params.message), selectedGuideRevision: policy.guide.guideRevision,
+        applicationReference: policy.applicationReference,
+      })
+    : {}
   const pointCountReview = runtime.validation.syntaxOk && ['E31', 'S03', 'S05'].includes(policy.code)
     ? pointCountReceiptReview({
         rawPayload: params.message.raw_payload, messageCode: policy.code,
@@ -238,6 +246,7 @@ async function processExplicitNonBillingOutcome(params: {
         ...(s02Review ? { s02Review: compared.length ? { ...s02Review, matchedAgreementIndices: compared } : s02Review } : {}),
         ackPlan,
         createdAckMessageIds: ackIds,
+        ...quantityFields,
         ...(pointCountReview ? { pointCountReview } : {}),
         ...(s05Review ? { s05Review } : {}),
         businessOutcome: outcome,

@@ -15,10 +15,12 @@ import type { Regel } from '@/lib/ediel/rules/defineRule'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromComponents, type EdifactTimezoneOffset } from '@/lib/ediel/utilts/timezone'
 import { evaluateRule, periodAt, rulesForStage } from '@/lib/ediel/rules/registry'
 import type { UtiltsValidationIssue } from '@/lib/ediel/utiltsEngine.part-1'
+import { canonicalUtiltsTransactions, reviewS02ForecastQuality, type S02ForecastQuality } from './canonicalObservationScope'
+import { reviewE31HourlyPrecision, type E31HourlyPrecisionReview } from './quantityPrecision'
 import { pointCountReference, readPointCounts, reviewPointCounts, type PointCountReview, type PointCountResult } from './pointCounts'
 import { isValidUtiltsTransactionReference } from './physicalReference'
 import { resolveUtiltsTransactionId } from '@/lib/ediel/utilts/transactionIdentity'
-import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE, type UtiltsProductTuple } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
+import { findUtiltsTimeSeriesProducts, UTILTS_TSP_SOURCE } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 
 import { resolveEdielGuideAcceptance } from '@/lib/ediel/rulebook/guideRegistry'
 import { stockholmDatum } from '@/lib/ediel/rules/tid'
@@ -76,6 +78,10 @@ export type UtiltsRegisterKontroll = {
   readonly s05Fields?: readonly S05ProductReview[]
   /** Jämförelse med matchat underlag. Påverkar inte kvittensen. */
   readonly pointCounts?: readonly PointCountResult[]
+  /** F516 för E31. Observerad skala, utan antagande om avtal. */
+  readonly e31HourlyPrecision?: readonly E31HourlyPrecisionReview[]
+  /** F515/F520 per fysisk prognos. Påverkar inte kvittensen. */
+  readonly s02ForecastQuality?: readonly S02ForecastQuality[]
   /** Regler i läge logg som prövades mot meddelandet (med eller utan underkänt utfall). */
   readonly bedomdaLogg?: readonly string[]
 }
@@ -503,10 +509,12 @@ export function utiltsRegisterKontroll(input: {
     }
   }
   const review = input.pointCountReview
-  const single = (meddelande === 'S05' || !!review) && singleCurrentMessage(wire, meddelande, omfangTransaktion, input)
+  const single = (['S02', 'S05', 'E31'].includes(meddelande) || !!review) && singleCurrentMessage(wire, meddelande, omfangTransaktion, input)
   const units = meddelande === 'S05' && single ? utiltsRegelKoder('UTILTS-MOTT-264-KOD', input.at) : null
   const diagnostics = units ? { s05Fields: omfangTransaktion.map((o, i) => reviewS05Fields(o, las, i, units)) } : {}
-  const result = { ...diagnostics, aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
+  const hourly = meddelande === 'E31' && single ? hourlyPrecision(omfangTransaktion, wire) : []
+  const forecast = meddelande === 'S02' && single ? { s02ForecastQuality: forecastQuality(wire) } : {}
+  const result = { ...forecast, ...(hourly.length ? { e31HourlyPrecision: hourly } : {}), ...diagnostics, aktivaHuvud, aktivaTransaktion, loggade, bedomdaLogg: [...bedomdaLogg] }
   if (!review) return result
   const pointCounts = omfangTransaktion.map((o, i) => reviewPointCounts(
     review, raw, meddelande, o.segment, wire.una, i, single ? produktRaderForMatning(o, las) : [],
@@ -772,4 +780,39 @@ export function s05ReceiptReview(input: {
     const matches = matchesS05Product(reference, product)
     return { transactionIndex, product: matches ? product : null, fields: { '264': matches ? fields['264'] : 'unknown' } }
   })
+}
+
+function hourlyPrecision(scopes: Omfang[], wire: Wire) {
+  return scopes.flatMap((scope, index) => reviewE31HourlyPrecision(scope.segment, index, wire.una))
+}
+
+function forecastQuality(wire: Wire) {
+  const start = wire.segments.findIndex(s => s.tag === 'UNH')
+  return reviewS02ForecastQuality(canonicalUtiltsTransactions(wire.segments.slice(start), wire.una, 0), wire.una)
+}
+
+// Keep positions and diagnostics only. No raw identifiers, values or agreement decisions.
+export function utiltsReceiptFields(input: AggregateSource & {
+  messageCode: string
+  rawPayload: string | null | undefined
+}) {
+  if (!['E31', 'S02'].includes(input.messageCode) || !input.applicationReference || !input.selectedGuideRevision || !input.rawPayload) return {}
+  let wire: Wire
+  try {
+    wire = tokenizeEdifact(input.rawPayload)
+  } catch {
+    return {}
+  }
+  const scopes = aggregateScopes(wire, input, input.messageCode)
+  if (!scopes) return {}
+  if (input.messageCode === 'S02') {
+    const rows = forecastQuality(wire)
+    if (!rows.length) return {}
+    return { s02ForecastQuality: rows.map(({ transactionIndex, observationIndex, quantitySegmentIndex, statusSegmentIndexes, status }) =>
+      ({ transactionIndex, observationIndex, quantitySegmentIndex, statusSegmentIndexes, status })) }
+  }
+  const rows = hourlyPrecision(scopes, wire)
+  if (!rows.length) return {}
+  return { e31HourlyPrecision: rows.map(({ transactionIndex, observationIndex, segmentIndex, decimalCount, exceedsStandardPrecision }) =>
+    ({ transactionIndex, observationIndex, segmentIndex, decimalCount, exceedsStandardPrecision })) }
 }

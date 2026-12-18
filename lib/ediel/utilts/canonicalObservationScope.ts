@@ -350,3 +350,48 @@ export function observationTimezone({ segments, una }: EdifactTokenizeResult) {
   if (segments.some((s) => s.index > bgm[0].index && s.index < zone.index && s.tag !== 'DTM')) return null
   return parseEdifactTimezoneOffsetFromComponents(segmentComposite({ ...zone, raw: segmentUntrimmedRaw(zone) }, 1, una))
 }
+
+/** U 25-A-5 pp.52,95,97. Physical field 520 evidence for a literal missing
+ * forecast (515). The IDE label is descriptive only. No disposition or ERC. */
+export type S02ForecastQuality = {
+  transactionIndex: number
+  transactionId: string | null
+  observationIndex: number
+  sequence: string | null
+  quantitySegmentIndex: number
+  statusSegmentIndexes: number[]
+  status: 'own' | 'missing' | 'ambiguous' | 'other' | 'misplaced'
+}
+
+export function reviewS02ForecastQuality(
+  transactions: readonly CanonicalUtiltsTransaction[],
+  una: EdifactServiceStringAdvice,
+): S02ForecastQuality[] {
+  const rows: S02ForecastQuality[] = []
+  for (const transaction of transactions) {
+    for (const observation of transaction.observations) {
+      let ordinal = 0
+      for (const [start, segment] of observation.segments.entries()) {
+        if (segment.tag !== 'QTY') continue
+        const quantity = observation.quantities[ordinal++]
+        if (quantity.qualifier !== '135' || quantity.value !== 'NULL') continue
+        const statuses = quantityStatuses(observation.segments, start, una)
+        let status: S02ForecastQuality['status']
+        if (statuses.length > 1) status = 'ambiguous'
+        else if (!statuses.length) status = 'missing'
+        else if (statuses[0].quality !== '46') status = 'other'
+        else status = statuses[0].own ? 'own' : 'misplaced'
+        rows.push({
+          transactionIndex: transaction.transactionIndex,
+          transactionId: transaction.transactionId,
+          observationIndex: observation.observationIndex,
+          sequence: observation.observationId,
+          quantitySegmentIndex: quantity.segmentIndex,
+          statusSegmentIndexes: statuses.map(candidate => candidate.segment.index),
+          status,
+        })
+      }
+    }
+  }
+  return rows
+}
