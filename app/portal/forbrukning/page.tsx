@@ -115,7 +115,7 @@ export default async function PortalConsumptionPage() {
                     <div className="text-xs text-slate-500">Intervall {interval.minutes} {interval.minutes === 1 ? 'minut' : 'minuter'}</div>
                   ) : null}
                 </div>
-                <div className="text-sm text-slate-600">{value.meter_point_id ? `Elmätare ${value.meter_point_id}` : 'Uppgift om elmätare saknas'}</div>
+                <div className="text-sm text-slate-600">{value.meter_point_id ? `Mätpunkts-ID ${value.meter_point_id}` : 'Mätpunkts-ID saknas'}</div>
                 <div className="text-sm text-slate-500">Mottaget {formatDate(value.created_at)}</div>
               </div>
             )
