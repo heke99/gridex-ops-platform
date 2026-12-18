@@ -12,8 +12,9 @@ vi.mock('@/lib/supabase/service', () => ({
     rpc: () => { throw new Error('service client is not used by document activation') },
   },
 }))
+vi.mock('@/lib/supabase/publicResourceReference', () => ({ mintPublicResourceReference: async () => 'poa_ref_new' }))
 
-import { restorePowerOfAttorneyIfRevoked, setCustomerAuthorizationDocumentAsActive } from '@/lib/operations/db.part-1'
+import { restorePowerOfAttorneyIfRevoked, savePowerOfAttorney, setCustomerAuthorizationDocumentAsActive } from '@/lib/operations/db.part-1'
 
 type Row = Record<string, unknown>
 type Write = { table: string; op: 'update' | 'insert'; id: unknown; payload: Row }
@@ -48,7 +49,11 @@ function client(): SupabaseClient {
       update: (payload: Row) => { pending = { op: 'update', payload }; return q },
       insert: (payload: Row) => {
         writes.push({ table, op: 'insert', id: null, payload })
-        return { then: (resolve: (value: unknown) => void) => resolve({ data: null, error: null }) }
+        const result = { data: payload, error: null }
+        return {
+          select: () => ({ single: async () => result }),
+          then: (resolve: (value: unknown) => void) => resolve({ data: null, error: null }),
+        }
       },
       maybeSingle: async () => ({ data: apply()[0] ?? null, error: null }),
       single: async () => {
@@ -198,5 +203,200 @@ describe('F1: restorePowerOfAttorneyIfRevoked återställer aldrig', () => {
 
     expect(poa.status).toBe('signed')
     expect(writes).toEqual([])
+  })
+})
+
+// Steg 2: alla vägar som sparar en befintlig fullmakt (formuläret "Spara
+// fullmakt", "Verifiera" och uppladdning) går genom savePowerOfAttorney.
+type SaveInput = Parameters<typeof savePowerOfAttorney>[1]
+
+const SIGNED = {
+  status: 'signed', signed_at: '2026-10-01T10:00:00Z', valid_from: '2026-10-01', valid_to: '2099-12-31',
+  scope: 'supplier_switch', document_path: 'customer-a/poa.pdf', reference: 'poa_ref_1', site_id: 'site-a',
+  method: 'pdf_upload', signer_name: 'Signerare', signer_identity_number: '191212121212',
+  accepted_at: '2026-10-01T10:00:00Z', accepted_source: 'admin_manual',
+}
+
+// Så som formuläret i app/admin/customers/[id]/actions.part-1.ts bygger sitt anrop.
+const formSave = (overrides: Partial<SaveInput> = {}): SaveInput => ({
+  id: POA, customer_id: 'customer-a', site_id: 'site-a', scope: 'supplier_switch', status: 'signed',
+  signed_at: '2026-12-18T09:00:00Z', valid_from: null, valid_to: null, document_path: null,
+  reference: null, notes: 'Ny anteckning', companyId: 'company-a', ...overrides,
+})
+
+const poaWrites = () => writes.filter((w) => w.table === 'powers_of_attorney')
+
+describe('steg 2: en avslutad fullmakt kan inte sparas tillbaka i kraft', () => {
+  it.each([
+    ['återkallad', { status: 'revoked', signed_at: '2026-10-01T10:00:00Z', revoked_at: '2026-11-15T10:00:00Z' }, {}],
+    ['utgången', { status: 'expired', signed_at: '2025-10-01T10:00:00Z' }, {}],
+    ['avvisad', { status: 'rejected', signed_at: null }, { status: 'sent' as const, signed_at: null }],
+    ['passerad giltighetstid som förlängs', { ...SIGNED, valid_from: '2024-01-01', valid_to: '2024-12-31' }, { valid_to: '2099-12-31' }],
+  ])('%s fullmakt: sparandet stoppas och ingenting skrivs', async (_label, poa, overrides) => {
+    seed(poa)
+    const before = structuredClone(tables)
+
+    await expect(savePowerOfAttorney(client(), formSave(overrides))).rejects.toThrow(/ny fullmakt krävs/i)
+
+    expect(writes).toEqual([])
+    expect(tables).toEqual(before)
+  })
+
+  it('en återkallad fullmakt kan få en anteckning men förblir återkallad', async () => {
+    seed({ status: 'revoked', signed_at: '2026-10-01T10:00:00Z', revoked_at: '2026-11-15T10:00:00Z' })
+
+    const saved = await savePowerOfAttorney(client(), formSave({ status: 'revoked', signed_at: null }))
+
+    expect(saved.status).toBe('revoked')
+    expect(poaRow()?.notes).toBe('Ny anteckning')
+    expect(poaRow()?.signed_at).toBe('2026-10-01T10:00:00Z')
+  })
+
+  it('en signerad fullmakt kan återkallas från formuläret', async () => {
+    seed(SIGNED)
+
+    const saved = await savePowerOfAttorney(client(), formSave({ status: 'revoked', signed_at: null }))
+
+    expect(saved.status).toBe('revoked')
+  })
+
+  it('en fullmakt i ett annat bolag hittas inte och ändras inte', async () => {
+    seed({ ...SIGNED, company_id: 'company-b' })
+
+    await expect(savePowerOfAttorney(client(), formSave())).rejects.toThrow(/fullmakten hittades inte/i)
+    expect(writes).toEqual([])
+  })
+})
+
+describe('steg 2: signeringsbevisen i en signerad fullmakt skrivs inte över', () => {
+  it('formuläret behåller signeringstid, dokument, omfattning, referens och undertecknare', async () => {
+    seed(SIGNED)
+
+    await savePowerOfAttorney(client(), formSave({ scope: 'meter_data', valid_to: '2027-09-30' }))
+
+    expect(poaRow()).toMatchObject({
+      status: 'signed', signed_at: '2026-10-01T10:00:00Z', document_path: 'customer-a/poa.pdf',
+      scope: 'supplier_switch', reference: 'poa_ref_1', method: 'pdf_upload', signer_name: 'Signerare',
+      signer_identity_number: '191212121212', accepted_at: '2026-10-01T10:00:00Z', accepted_source: 'admin_manual',
+      notes: 'Ny anteckning', valid_to: '2027-09-30',
+    })
+    const payload = poaWrites()[0]?.payload ?? {}
+    for (const field of ['signed_at', 'document_path', 'scope', 'reference']) {
+      expect(payload[field]).toBe((SIGNED as Row)[field])
+    }
+  })
+
+  it('en uppgift som saknas i den signerade fullmakten får fyllas i', async () => {
+    seed({ ...SIGNED, document_path: null, reference: null })
+
+    await savePowerOfAttorney(client(), formSave({ document_path: 'customer-a/arkiv.pdf', reference: 'poa_ref_2' }))
+
+    expect(poaRow()).toMatchObject({ document_path: 'customer-a/arkiv.pdf', reference: 'poa_ref_2', signed_at: '2026-10-01T10:00:00Z' })
+  })
+
+  it('en skickad fullmakt som verifieras får sin första signeringstid', async () => {
+    seed({ status: 'sent', signed_at: null, scope: 'supplier_switch', site_id: 'site-a', document_path: null, reference: 'poa_ref_1' })
+
+    const saved = await savePowerOfAttorney(client(), formSave({ document_path: 'customer-a/poa.pdf', reference: 'poa_ref_1' }))
+
+    expect(saved).toMatchObject({ status: 'signed', signed_at: '2026-12-18T09:00:00Z', document_path: 'customer-a/poa.pdf' })
+  })
+})
+
+describe('steg 2: granskningens tillägg', () => {
+  it('alla undertecknaruppgifter behålls även när andra värden skickas', async () => {
+    seed(SIGNED)
+
+    await savePowerOfAttorney(client(), formSave({
+      method: 'bankid', signer_name: 'Annan', signer_identity_number: '190101010101',
+      accepted_at: '2026-12-18T09:00:00Z', accepted_source: 'portal',
+    }))
+
+    expect(poaRow()).toMatchObject({
+      method: 'pdf_upload', signer_name: 'Signerare', signer_identity_number: '191212121212',
+      accepted_at: '2026-10-01T10:00:00Z', accepted_source: 'admin_manual',
+    })
+  })
+
+  it.each([
+    ['status accepted', { ...SIGNED, status: 'accepted' }],
+    ['status active', { ...SIGNED, status: 'active' }],
+    ['skickad men med signeringstid', { ...SIGNED, status: 'sent' }],
+    ['skickad men med acceptanstid', { ...SIGNED, status: 'sent', signed_at: null }],
+  ])('bevisen skyddas för %s', async (_label, poa) => {
+    seed(poa)
+
+    await savePowerOfAttorney(client(), formSave({ scope: 'meter_data', document_path: 'customer-a/annan.pdf', signer_name: 'Annan' }))
+
+    expect(poaRow()).toMatchObject({ scope: 'supplier_switch', document_path: 'customer-a/poa.pdf', signer_name: 'Signerare' })
+  })
+
+  it('en ersatt fullmakt kan inte sparas tillbaka i kraft', async () => {
+    seed({ ...SIGNED, replaced_by_id: 'poa-2' })
+
+    await expect(savePowerOfAttorney(client(), formSave())).rejects.toThrow(/ny fullmakt krävs/i)
+    expect(writes).toEqual([])
+  })
+
+  it('en återkallad fullmakt kan inte bytas till utgången', async () => {
+    seed({ status: 'revoked', signed_at: '2026-10-01T10:00:00Z', revoked_at: '2026-11-15T10:00:00Z' })
+
+    await expect(savePowerOfAttorney(client(), formSave({ status: 'expired', signed_at: null }))).rejects.toThrow(/ny fullmakt krävs/i)
+    expect(writes).toEqual([])
+  })
+
+  it('en fullmakt för en annan kund hittas inte och ändras inte', async () => {
+    seed({ ...SIGNED, customer_id: 'customer-b' })
+
+    await expect(savePowerOfAttorney(client(), formSave())).rejects.toThrow(/fullmakten hittades inte/i)
+    expect(writes).toEqual([])
+  })
+
+  it('ett tomt slutdatum gör inte en signerad fullmakt tillsvidare', async () => {
+    seed(SIGNED)
+
+    await savePowerOfAttorney(client(), formSave({ valid_from: null, valid_to: null }))
+
+    expect(poaRow()).toMatchObject({ valid_from: '2026-10-01', valid_to: '2099-12-31' })
+  })
+
+  it('giltighetstiden får krympas men inte förlängas eller flyttas bakåt', async () => {
+    seed({ ...SIGNED, valid_to: '2027-12-31' })
+
+    await savePowerOfAttorney(client(), formSave({ valid_from: '2025-01-01', valid_to: '2030-12-31' }))
+    expect(poaRow()).toMatchObject({ valid_from: '2026-10-01', valid_to: '2027-12-31' })
+
+    await savePowerOfAttorney(client(), formSave({ valid_from: '2026-11-01', valid_to: '2027-06-30' }))
+    expect(poaRow()).toMatchObject({ valid_from: '2026-11-01', valid_to: '2027-06-30' })
+  })
+
+  it('en signerad fullmakt utan slutdatum får ett slutdatum', async () => {
+    seed({ ...SIGNED, valid_to: null })
+
+    await savePowerOfAttorney(client(), formSave({ valid_to: '2028-12-31' }))
+
+    expect(poaRow()?.valid_to).toBe('2028-12-31')
+  })
+
+  it('en utkastfullmakt får fritt ändrad giltighetstid', async () => {
+    seed({ status: 'draft', signed_at: null, valid_from: '2026-10-01', valid_to: '2027-12-31', scope: 'supplier_switch' })
+
+    await savePowerOfAttorney(client(), formSave({ status: 'draft', signed_at: null, valid_from: '2026-01-01', valid_to: null }))
+
+    expect(poaRow()).toMatchObject({ valid_from: '2026-01-01', valid_to: null })
+  })
+
+  it('en ny fullmakt sparas utan något extra uppslag', async () => {
+    seed(null)
+    tables.customers = [{ id: 'customer-a', company_id: 'company-a' }]
+    const reads: string[] = []
+    const base = client()
+    const tracking = { ...base, from: (table: string) => { reads.push(table); return base.from(table) } } as unknown as SupabaseClient
+
+    await savePowerOfAttorney(tracking, formSave({ id: undefined }))
+
+    // Endast själva insättningen; ingen läsning av en befintlig fullmakt.
+    expect(reads.filter((t) => t === 'powers_of_attorney')).toHaveLength(1)
+    expect(writes.some((w) => w.op === 'insert' && w.table === 'powers_of_attorney')).toBe(true)
   })
 })

@@ -9,7 +9,7 @@ import { mintPublicResourceReference } from '@/lib/supabase/publicResourceRefere
 
 
 import { OPEN_SUPPLIER_SWITCH_STATUSES } from "@/lib/operations/switchLifecycleBlocks"
-import { derivePowerOfAttorneyLifecycleStatus } from "@/lib/customers/poaReadiness"
+import { derivePowerOfAttorneyLifecycleStatus, poaStatusIsAccepted } from "@/lib/customers/poaReadiness"
 import type { CustomerAuthorizationDocumentRow, CustomerBlockerRow, CustomerOperationTaskRow, PowerOfAttorneyRow, SupplierSwitchRequestRow } from "@/lib/operations/types"
 
 export async function getActorId(supabase: SupabaseClient): Promise<string | null> {
@@ -272,6 +272,57 @@ export async function savePowerOfAttorney(
   if (input.signedScopes !== undefined) payload.signed_scope_snapshot = input.signedScopes ?? [];
 
   if (input.id) {
+    // Read the stored fullmakt in the customer's company first. A fullmakt that
+    // has ended stays ended, and a signed fullmakt keeps its signing evidence.
+    const { data: existingData, error: existingError } = await supabase
+      .from("powers_of_attorney")
+      .select("*")
+      .eq("id", input.id)
+      .eq("company_id", companyId)
+      .eq("customer_id", input.customer_id)
+      .maybeSingle();
+    if (existingError) throw existingError;
+    const existing = existingData as PowerOfAttorneyRow | null;
+    if (!existing) {
+      throw new Error("Fullmakten hittades inte");
+    }
+
+    const existingTerminal = powerOfAttorneyIsTerminal(existing);
+    const existingStatus = String(existing.status ?? "").trim().toLowerCase();
+    const savedStatus = String(payload.status ?? "").trim().toLowerCase();
+
+    // An ended fullmakt may only be saved in its own ended status (for example
+    // a note on a revoked fullmakt). Anything else would put it back in force
+    // or, for a revoked one, drop the time of revocation.
+    if (existingTerminal) {
+      const allowedStatus = TERMINAL_POWER_OF_ATTORNEY_STATUSES.has(existingStatus)
+        ? savedStatus === existingStatus
+        : TERMINAL_POWER_OF_ATTORNEY_STATUSES.has(savedStatus);
+      if (
+        !allowedStatus ||
+        !powerOfAttorneyIsTerminal({ ...existing, ...payload } as PowerOfAttorneyRow)
+      ) {
+        throw terminalPowerOfAttorneyError(existing);
+      }
+    }
+
+    if (
+      poaStatusIsAccepted(existing as Record<string, unknown>) ||
+      existingTerminal ||
+      existing.signed_at ||
+      (existing as Record<string, unknown>).accepted_at
+    ) {
+      for (const field of SIGNED_POWER_OF_ATTORNEY_EVIDENCE_FIELDS) {
+        const stored = (existing as Record<string, unknown>)[field];
+        if (stored !== null && stored !== undefined && stored !== "") {
+          if (field in payload) payload[field] = stored;
+        }
+      }
+      // The period the customer signed for may be narrowed, never widened.
+      payload.valid_from = narrowedValidFrom(existing.valid_from, payload.valid_from);
+      payload.valid_to = narrowedValidTo(existing.valid_to, payload.valid_to);
+    }
+
     // Tenant guard: an update by id must stay inside the customer's company so
     // a mistaken/forged id can never mutate another tenant's power of attorney.
     let updateQuery = supabase
@@ -366,6 +417,47 @@ export function powerOfAttorneyIsTerminal(
   now: Date = new Date(),
 ): boolean {
   return terminalPowerOfAttorneyState(poa, now) !== null;
+}
+
+const TERMINAL_POWER_OF_ATTORNEY_STATUSES = new Set([
+  "revoked",
+  "expired",
+  "rejected",
+]);
+
+// Recorded when the fullmakt was signed. A later save may fill in a value that
+// is missing, but never replaces one.
+const SIGNED_POWER_OF_ATTORNEY_EVIDENCE_FIELDS = [
+  "signed_at",
+  "scope",
+  "document_path",
+  "reference",
+  "method",
+  "signer_name",
+  "signer_identity_number",
+  "accepted_at",
+  "accepted_source",
+] as const;
+
+function validityDate(value: unknown): string | null {
+  const text = typeof value === "string" ? value.trim().slice(0, 10) : "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+}
+
+function narrowedValidFrom(stored: unknown, requested: unknown): unknown {
+  const storedDate = validityDate(stored);
+  const requestedDate = validityDate(requested);
+  if (!requestedDate) return stored ?? null;
+  if (!storedDate) return requested;
+  return requestedDate >= storedDate ? requested : stored;
+}
+
+function narrowedValidTo(stored: unknown, requested: unknown): unknown {
+  const storedDate = validityDate(stored);
+  const requestedDate = validityDate(requested);
+  if (!requestedDate) return stored ?? null;
+  if (!storedDate) return stored == null || stored === "" ? requested : stored;
+  return requestedDate <= storedDate ? requested : stored;
 }
 
 function terminalPowerOfAttorneyError(poa: PowerOfAttorneyRow): Error {
