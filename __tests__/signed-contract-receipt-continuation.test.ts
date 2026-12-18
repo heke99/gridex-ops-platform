@@ -64,6 +64,8 @@ vi.mock('@/lib/supabase/service', () => ({
 
 import { finalizeOnlineContractSignature, processPendingContractConfirmations, type OnlineSignatureReceipt } from '@/lib/customer-contracts/onlineSigning'
 import {attemptContractConfirmationDelivery,recordContractConfirmationFailure} from '@/lib/customer-contracts/confirmationDelivery'
+import { DEFAULT_EMAIL_TEMPLATES, type CompanyEmailTemplate } from '@/lib/email/emailTemplates'
+import { renderEmailTemplate } from '@/lib/email/templateRenderer'
 
 const receipt: OnlineSignatureReceipt = { used_at: '2026-10-07T09:00:00Z', customer_number: 'SYNTHETIC-1', starts_at: null, ends_at: null, price_area: null, request_id: 'request-1', company_id: 'tenant-a', customer_id: 'customer-1', contract_id: 'contract-1', contract_number: 'C-1', contract_name: 'Variable', contract_type: 'spot', status: 'signed', signed_at: '2026-10-07T09:00:00Z', expires_at: '2026-10-08T09:00:00Z', channel: 'internal', customer_name: 'Synthetic', customer_email: 'test@example.invalid', company_name: 'Tenant A', offer_reference: 'offer-1', pricing_snapshot: {}, pricing_snapshot_sha256: 'a'.repeat(64), legal_versions: [{ id: 'legal-1', module_key: 'terms', title: 'Terms', version: '1' }], legal_bundle_version_id: 'bundle-1', contract_publication_version_id: 'pub-1', price_plan_version_id: 'price-1', signature_snapshot_sha256: 'b'.repeat(64) }
 
@@ -218,3 +220,35 @@ describe('F27: continuation is created inside the signing transaction (native)',
     await db.close()
   })
 })
+
+// Review 2026-12-16 round 2, section 5 (V2, step 9 of the serial plan): a
+// contract may be signed before its delivery start is known. The confirmation
+// still renders, and the withdrawal information is queued even when the
+// confirmation could not be.
+describe('V2: confirmation and withdrawal information without a known start date', () => {
+  const sentFor = (eventKey: string) => h.send.mock.calls.map(([input]) => input as Record<string, any>).filter((input) => input.eventKey === eventKey)
+
+  it('the confirmation renders with a written-out start date when the start is unknown', async () => {
+    const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+    expect(result.confirmationState).toBe('queued')
+    const [confirmation] = sentFor('contract.confirmation_sent')
+    expect(confirmation.variables.start_date).toBe('meddelas när leveransen är bekräftad')
+    const template = DEFAULT_EMAIL_TEMPLATES.find((row) => row.template_key === 'contract.confirmation_sent') as unknown as CompanyEmailTemplate
+    const rendered = renderEmailTemplate(template, confirmation.variables, { eventKey: 'contract.confirmation_sent' })
+    expect(rendered.text).toContain('Önskat startdatum: meddelas när leveransen är bekräftad.')
+  })
+
+  it('queues the withdrawal information even when the confirmation fails, and retries only what is missing', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    h.send.mockImplementation(async (input: Record<string, unknown>) => ({ ok: input.eventKey !== 'contract.confirmation_sent' }))
+
+    const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+
+    expect(result.confirmationState).toBe('pending')
+    expect(sentFor('contract.cooling_off_sent')).toEqual([
+      expect.objectContaining({ idempotencyKey: 'online_signature:request-1:cooling_off', legalOrCritical: true }),
+    ])
+    expect(h.deliveries.get('request-1')).toMatchObject({ state: 'pending', last_error: 'signed_contract_confirmation_queue_failed' })
+  })
+})
+

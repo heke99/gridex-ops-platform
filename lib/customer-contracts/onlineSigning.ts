@@ -1,4 +1,5 @@
 import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
+import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { tenantDb } from '@/lib/supabase/tenantDb';
 import "server-only";
@@ -687,7 +688,7 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
     legal_versions_summary: legalVersionsSummary(receipt),
     agreement_pdf_note:
       "En PDF med den frysta avtals-, pris-, juridik- och bevisinformationen bifogas detta mejl.",
-    start_date: receipt.starts_at ?? "",
+    start_date: contractStartDateForEmail(receipt.starts_at),
     support_email: company.supportEmail ?? company.replyTo ?? customerEmail,
     cancellation_deadline: cancellationDeadline,
     portal_url: company.portalUrl ?? getBaseAppUrl(),
@@ -716,10 +717,9 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
       source: "canonical_online_signature",
     },
   });
-  if (!confirmation.ok) {
-    throw new Error("signed_contract_confirmation_queue_failed");
-  }
-
+  // The withdrawal information is a legal notice of its own: it is queued even
+  // when the confirmation could not be, and a retry repeats neither (stable
+  // idempotency keys).
   if (withdrawalDeadline) {
     const coolingOff = await sendCompanyEmail({
       companyId: receipt.company_id,
@@ -738,9 +738,12 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
         source: "canonical_online_signature",
       },
     });
-    if (!coolingOff.ok) {
+    if (!coolingOff.ok && confirmation.ok) {
       throw new Error("signed_contract_cooling_off_queue_failed");
     }
+  }
+  if (!confirmation.ok) {
+    throw new Error("signed_contract_confirmation_queue_failed");
   }
 
   return { documentSha256, confirmationQueued: true };
