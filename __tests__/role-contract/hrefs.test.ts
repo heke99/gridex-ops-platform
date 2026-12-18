@@ -2,7 +2,7 @@
 // Calls the real link helper (lib/admin/hrefAccess.ts) and menu; the page outcome per role comes
 // from PAGE_PATH_ACCESS, which pages.test.ts proves against the real page guards.
 import { describe, expect, it } from 'vitest'
-import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
+import { getRoleProfilePermissions, isStaffUiExcludedIdentity } from '@/lib/admin/accessModel'
 import { canOpenAdminHref } from '@/lib/admin/hrefAccess'
 import { getAdminNavigationGroups, type AdminNavigationMode } from '@/lib/admin/navigation'
 import {
@@ -25,6 +25,9 @@ const MENU_HREFS = [
 ].sort()
 
 function linkOpens(role: RoleKey, href: string): boolean {
+  // B10/H26: an identity shut out of the staff UI never reaches a page that renders links; the
+  // link helper judges permissions only, so the shut-out rule is applied here as the guard does.
+  if (isStaffUiExcludedIdentity({ roles: [role] })) return false
   return canOpenAdminHref({ permissions: getRoleProfilePermissions(role), isPlatformAdmin: isPlatformAdminRole(role) }, href)
 }
 
@@ -72,7 +75,8 @@ describe('role contract: links to menu pages', () => {
     expect(DATABASE_DECIDED.length).toBeGreaterThan(0)
     for (const href of DATABASE_DECIDED) {
       expect(href.startsWith('/retention/'), href).toBe(true)
-      expect(Object.values(linkRow(href)).every(Boolean), href).toBe(true)
+      const judged = ROLE_KEYS.filter((role) => !isStaffUiExcludedIdentity({ roles: [role] }))
+      expect(judged.every((role) => linkOpens(role, href)), href).toBe(true)
     }
   })
 })

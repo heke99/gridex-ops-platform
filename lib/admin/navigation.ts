@@ -2,6 +2,7 @@ import {
   getAdminPageRequirement,
   hasPermissionRequirement,
   isPlatformOnlyPageKey,
+  isStaffUiExcludedIdentity,
   type AdminPageKey,
 } from '@/lib/admin/accessModel'
 import { normalizeRoleKey } from '@/lib/rbac/roleKeys'
@@ -282,6 +283,7 @@ export function canAccessAdminNavigationItem(
   item: AdminNavigationItem,
   context: AdminNavigationContext
 ): boolean {
+  if (isStaffUiExcludedIdentity(context)) return false
   if (item.platformOnly && !context.isPlatformAdmin) return false
   if (item.pageKey && isPlatformOnlyPageKey(item.pageKey) && !context.isPlatformAdmin) return false
   if (item.requiresLiveCompany && !context.isPlatformAdmin && !context.isCompanyLiveEnabled) return false

@@ -585,6 +585,19 @@ export const ROLE_PERMISSION_PROFILES: Record<string, RolePermissionProfile> = {
   },
 }
 
+/**
+ * B10/H26: technical identities that use the integration (API keys), never the staff UI.
+ * A user whose only roles are these is refused every staff page, menu item and action,
+ * although the role profile carries a read permission for its integration.
+ */
+export const STAFF_UI_EXCLUDED_ROLE_KEYS: readonly string[] = ['partner_api_user']
+
+export function isStaffUiExcludedIdentity(input: { roles?: readonly string[]; isPlatformAdmin?: boolean }): boolean {
+  if (input.isPlatformAdmin === true) return false
+  const roles = input.roles ?? []
+  return roles.length > 0 && roles.every((role) => STAFF_UI_EXCLUDED_ROLE_KEYS.includes(role.trim().toLowerCase()))
+}
+
 export function hasPermissionRequirement(
   currentPermissions: string[],
   requirement?: PermissionRequirement

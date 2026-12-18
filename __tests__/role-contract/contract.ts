@@ -208,8 +208,8 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
 // ---------------------------------------------------------------------------------------------
 
 export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
-  // B10: partner_api_user (TI) is to be shut out of the staff UI entirely.
-  'dashboard': row('x x x x x x x x x x x x x x x x'),
+  // B10/H26: partner_api_user (TI) is shut out of the staff UI entirely: every page sends it to /no-access.
+  'dashboard': row('x x x x x x x x x x x x x x . x'),
   'customers.list': row('x x x x x x x x x . x x x . . x'),
   // B16 changes the invoice tab inside the customer card, not who opens the card.
   'customers.detail': row('x x x x x x x x x . x x x . . x'),
@@ -227,8 +227,8 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
   // H39: platform-only key; only the platformOnly menu item "Alla bolag" uses it.
   'companies.manage': row('. . . . . . . . . . . . . . . x'),
   'company.settings': row('x x . . x . x . . . x . x x . x'),
-  // B10: TI.
-  'company.actor_status': row('x x x x x x x x x . x x x x x x'),
+  // B10: TI shut out (H26) shut out (H26).
+  'company.actor_status': row('x x x x x x x x x . x x x x . x'),
   'platform.actor_testing': row('. . . . . . . . . . . . . . . x'),
   'platform.go_live': row('. . . . . . . . . . . . . . . x'),
   'platform.svk_import_runs': row('. . . . . . . . . . . . . . . x'),
@@ -247,19 +247,19 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
   'platform.ediel.runtime': row('. . . . . . . . . . . . . . . x'),
   // H39: the Gridex-only pricing items (Prismotor, Portfölj) no longer rest on pricing.engine.
   'platform.pricing': row('. . . . . . . . . . . . . . . x'),
-  // B10: TI.
-  'operations.control_tower': row('x x x x x x x x . . x x x x x x'),
+  // B10: TI shut out (H26) shut out (H26).
+  'operations.control_tower': row('x x x x x x x x . . x x x x . x'),
   'operations.sync': row('x x x x x x x x x x x x x x . x'),
-  // B10: TI.
-  'operations.integrity': row('x x x x x x x x . . x x x . x x'),
+  // B10: TI shut out (H26) shut out (H26).
+  'operations.integrity': row('x x x x x x x x . . x x x . . x'),
   'operations.tasks': row('x x x x x x x x . . x x x . . x'),
   'operations.automation': row('x x x x x x x . . . . . . . . x'),
   // B18: sales (SÄ) will see switches.
   'operations.switches': row('x x x x x x . x . . x . x . . x'),
   'operations.ready_to_execute': row('x x x x x x . x . . x . x . . x'),
   'operations.grid_owner_request_detail': row('x x x x x x x x . . x x x x . x'),
-  // B10: TI.
-  'outbound.queue': row('x x x x x x x x . . x x x x x x'),
+  // B10: TI shut out (H26) shut out (H26).
+  'outbound.queue': row('x x x x x x x x . . x x x x . x'),
   'outbound.unresolved': row('x x x x x x x x . . x x x x . x'),
   'outbound.ready_switches': row('x x x x x x . x . . x . x . . x'),
   // B2/B14: drift runs this queue and gets the right to prepare messages.
@@ -275,8 +275,8 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
   'billing.workspace': row('x x x x x x . x . . x x x . . x'),
   'billing.export_center': row('x x x x x x . x . . x x x . . x'),
   'billing.import': row('x x x x x x . x . . x x x . . x'),
-  // B10: TI. B18: partner manager keeps exports.
-  'partner_exports.workspace': row('x x x x x . . x . . x x x . x x'),
+  // B10: TI shut out (H26) shut out (H26). B18: partner manager keeps exports.
+  'partner_exports.workspace': row('x x x x x . . x . . x x x . . x'),
   // B4: technical routing pages close for company roles.
   'integrations.routes': row('x x x x x x x x . . x x x x . x'),
   // H39: platform-only key (PLATFORM_ONLY_PAGE_KEYS), like its page.
@@ -300,7 +300,7 @@ export const PAGE_KEY_ACCESS: Readonly<Record<AdminPageKey, AccessRow>> = {
 // ---------------------------------------------------------------------------------------------
 
 export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
-  '/admin': row('x x x x x x x x x x x x x x x x'), // B10: TI
+  '/admin': row('x x x x x x x x x x x x x x . x'), // B10: TI shut out (H26)
   '/admin/agreements/grid-owners': row('. . . . . . . . . . . . . . . x'),
   '/admin/analytics': row('x x x x x x x x x x x x x x . x'),
   '/admin/analytics/portfolio': row('x x x x x x x x x x x x x x . x'),
@@ -318,7 +318,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/customers': row('x x x x x x x x x . x x x . . x'),
   // H38: the page uses its page key customers.intake (customers.write); KT, PN and EF lack it.
   '/admin/customers/intake': row('x x x x x . x . . . . . . . . x'),
-  '/admin/data-quality': row('x x x x x x x x . . x x x . x x'), // B10: TI
+  '/admin/data-quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
   '/admin/ediel': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/actors': row('. . . . . . . . . . . . . . . x'),
   '/admin/ediel/agt': row('. . . . . . . . . . . . . . . x'),
@@ -364,9 +364,9 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/network-owners': row('. . . . . . . . . . . . . . . x'),
   '/admin/operations/lagkrav': row('x x x x x x x x . . x x x . . x'),
   '/admin/operations/switches': row('x x x x x x . x . . x . x . . x'), // B18: SÄ sees switches
-  '/admin/outbound': row('x x x x x x x x . . x x x x x x'), // B10: TI
+  '/admin/outbound': row('x x x x x x x x . . x x x x . x'), // B10: TI shut out (H26)
   '/admin/outbound/unresolved': row('x x x x x x x x . . x x x x . x'),
-  '/admin/partner-exports': row('x x x x x . . x . . x x x . x x'), // B10: TI. B18: PN in the menu
+  '/admin/partner-exports': row('x x x x x . . x . . x x x . . x'), // B10: TI shut out (H26) shut out (H26). B18: PN in the menu
   '/admin/platform/analytics': row('. . . . . . . . . . . . . . . x'),
   '/admin/platform/api-clients': row('. . . . . . . . . . . . . . . x'),
   '/admin/platform/data-cleanup': row('. . . . . . . . . . . . . . . x'),
@@ -406,7 +406,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
 // ---------------------------------------------------------------------------------------------
 
 export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
-  'dashboard': row('x x x x x x x x x x x x x x x x'), // B10: TI
+  'dashboard': row('x x x x x x x x x x x x x x . x'), // B10: TI shut out (H26)
   'work_queue': row('x x x x x x x x . . x x x . . x'),
   'lagkrav': row('x x x x x x x x . . x x x . . x'),
   'events': row('x x x x x x x x . . x x x . . x'),
@@ -426,8 +426,8 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'switches': row('x x x x x x . x . . x . x . . x'), // B18: SÄ
   'metering': row('x x x x x x . x . . x . x . . x'),
   'analytics': row('x x x x x x x x x x x x x x . x'),
-  'outbound': row('x x x x x x x x . . x x x x x x'), // B10: TI
-  'data_quality': row('x x x x x x x x . . x x x . x x'), // B10: TI
+  'outbound': row('x x x x x x x x . . x x x x . x'), // B10: TI shut out (H26)
+  'data_quality': row('x x x x x x x x . . x x x . . x'), // B10: TI shut out (H26)
   'energy_sharing': row('x x x x . . . . . . . . . . . x'),
   // See MENU_ITEMS_NO_COMPANY_ROLE_SEES.
   'transport_exception_alarms': row('. . . . . . . . . . . . . . . x'),

@@ -8,6 +8,7 @@ import {
   getAdminPageRequirement,
   hasPermissionRequirement,
   isPlatformOnlyPageKey,
+  isStaffUiExcludedIdentity,
   type AdminPageKey,
   type PermissionRequirement,
 } from '@/lib/admin/accessModel'
@@ -86,6 +87,9 @@ const COMPANY_READ_MEMBERSHIP_ROLES = new Set([
   'viewer',
   'member',
 ])
+
+/** H30: where a staff page sends a signed-in user it refuses. The page explains why. */
+export const ADMIN_ACCESS_DENIED_PATH = '/no-access'
 
 function roleFromRpcRow(row: UserRoleRpcRow): string | null {
   if (typeof row === 'string') return normalizeRoleKey(row)
@@ -182,7 +186,8 @@ const loadBaseAdminContext = cache(async function loadBaseAdminContext(): Promis
   // roles and permissions are empty; the server-validated flag still admits it.
   const isAdmin =
     (isPlatformAdmin || permissions.length > 0 || roles.some(isPlatformAdminRole)) &&
-    !(roles.length === 1 && roles[0] === 'customer')
+    !(roles.length === 1 && roles[0] === 'customer') &&
+    !isStaffUiExcludedIdentity({ roles, isPlatformAdmin })
 
   return {
     userId: user.id,
@@ -204,6 +209,11 @@ export async function requireAdminAccess(): Promise<GuardResult> {
     if (error instanceof AdminContextDeniedError) redirect('/portal')
     throw error
   })
+
+  if (isStaffUiExcludedIdentity(base)) {
+    // Not '/login': a signed-in user is sent straight back from the login page.
+    redirect(ADMIN_ACCESS_DENIED_PATH)
+  }
 
   if (!base.isAdmin) {
     redirect('/login')
@@ -251,7 +261,7 @@ export async function requireAdminPageAccess(
   const requirement = normalizeRequirement(requiredPermissions)
 
   if (!hasPermissionRequirement(base.permissions, requirement)) {
-    redirect('/admin')
+    redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
   return base
@@ -312,7 +322,7 @@ export async function requireCompanyScopedAdminAccess(
   )
 
   if (!allowed) {
-    redirect('/admin')
+    redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
   return base

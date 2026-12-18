@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import {
+  ADMIN_ACCESS_DENIED_PATH,
   isPlatformAdminContext,
   requireAdminAccess,
   type GuardResult,
@@ -19,7 +20,7 @@ export async function requirePermissionServer(permission: string) {
   }
 
   if (!context.permissions.includes(permission)) {
-    redirect('/admin')
+    redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
   return context
@@ -33,7 +34,7 @@ export async function requireAnyPermissionServer(permissions: string[]) {
   }
 
   if (!permissions.some((permission) => context.permissions.includes(permission))) {
-    redirect('/admin')
+    redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
   return context
@@ -47,7 +48,7 @@ export async function requireAllPermissionsServer(permissions: string[]) {
   }
 
   if (!permissions.every((permission) => context.permissions.includes(permission))) {
-    redirect('/admin')
+    redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
   return context

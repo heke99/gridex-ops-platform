@@ -144,7 +144,7 @@ it.each([
   for (const [requirement, allowed] of [[CUSTOMER_DETAIL_LAYOUT_READ, layout], [CUSTOMER_DETAIL_PAGE_READ, page]] as const) {
     const guard = requireAdminPageAccess(requirement)
     if (allowed) await expect(guard).resolves.toMatchObject({ companyId: 'company' })
-    else await expect(guard).rejects.toThrow('REDIRECT /admin')
+    else await expect(guard).rejects.toThrow('REDIRECT /no-access')
   }
   expect(html.includes('href="/admin/customers/customer"')).toBe(layout && page)
 })
