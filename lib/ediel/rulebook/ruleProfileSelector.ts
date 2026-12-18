@@ -80,6 +80,8 @@ export type EdielClassifiedMessage = {
   forbiddenFields: string[]
   expectedResponses: Array<'CONTRL' | 'APERAK' | 'UTILTS_ERR'>
   errorMapping: string[]
+  /** A legacy ACK decision has no evidence to activate energy sharing. */
+  requiresSharingReview?: true
   matchedSignals: string[]
 }
 
@@ -163,6 +165,7 @@ function prodatPermissionVariant(code: string | null, facts: CanonicalFacts, fie
   validity: EdielApplicationValidity
   signals: string[]
   manualReviewReason: string | null
+  requiresSharingReview?: true
 } {
   const statuses = facts.cciCavCodes.Z23 ?? []
   const purposes = facts.cciCavCodes.Z24 ?? []
@@ -177,6 +180,7 @@ function prodatPermissionVariant(code: string | null, facts: CanonicalFacts, fie
   if (['Z13', 'Z14', 'Z15', 'Z18'].includes(code ?? '') && facts.cciCavCodes.Z13?.includes('S19')) {
     return {
       variant: 'unknown', businessResult: 'unknown', validity: 'uncertain', signals,
+      requiresSharingReview: true,
       manualReviewReason: 'S19 kräver separat prövning av energidelning och DGI-behörighet.',
     }
   }
@@ -271,6 +275,7 @@ export function classifyProdatPermissionMessage(input: ClassifyEdielMessageInput
     forbiddenFields: [],
     expectedResponses: ['CONTRL', 'APERAK'],
     errorMapping: isPermissionCode ? ['facility_not_identified', 'permission_flow_not_found', 'permission_status_invalid', 'permission_end_reason_invalid'] : ['field_matrix_by_profile'],
+    ...(permission.requiresSharingReview ? { requiresSharingReview: true as const } : {}),
     matchedSignals: permission.signals,
   }
 }
