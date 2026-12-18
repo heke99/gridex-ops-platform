@@ -459,7 +459,7 @@ export async function resolveBackendAperakDecision(params: {
   }
 
   // Assess selected wire fields before prior lookup, TGT selection or events.
-  const permissionFields = validateProdatPermissionMessage({ message: params.sourceMessage });
+  const permissionFields = validateProdatPermissionMessage({ message: params.sourceMessage, ackFamily: "APERAK" });
   try { assertIncomingProdatEnergyProductReview(params.sourceMessage.raw_payload); } catch(error) {
     // E-A903-KODER: hållningen före TGT gäller, men operatörens beslut slutar alltid i en
     // negativ APERAK byggd ur regelns vidFel (PRODAT-MOTT-506-SAKNAS / -FEL).
