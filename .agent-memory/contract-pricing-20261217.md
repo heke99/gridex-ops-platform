@@ -47,6 +47,24 @@ Filansvar utan refclaim (proxy 403 på `git/refs`), anmält i
 - Användaren vill ha en PR och en CI-körning i slutet: committa lokalt, pusha
   först när allt är klart och Codex Ediel-arbete inte påverkas.
 
+## Samlad fakturaavgift (bekräftat fel, 2026-12-18)
+
+- Varje anläggnings prissättning körs med `invoiceCreated: true`
+  (`lib/pricing/engine.ts`, ca rad 332), så varje körning får avtalets
+  fakturaavgift (`lifecycle per_invoice`).
+- `gridex_prepare_consolidated_invoice_v1` (senast i
+  `supabase/migrations/20261129215200_apply_invoice_rounding_and_test_correction_basis.sql`)
+  lägger ihop alla källors rader (`native_lines || money->'lines'`) och
+  projicerar dem utan att ta bort dubbletter. En samlad faktura för N
+  anläggningar får därför N fakturaavgifter.
+- Rättningen hör till PR2 (migration efter #1499/#1505): behåll en
+  fakturaavgift per samlad faktura i gruppens pengar och dokumentrader.
+  Totalen räknas redan om från `grouped_money`, så de förseglade körningarna
+  behöver inte ändras. Kräver databastest hos befintlig producent eller i CI.
+- Ägarbeslut 2026-12-18: när avtalen har olika fakturaavgift gäller den
+  högsta; övriga fakturaavgiftsrader tas bort från den samlade fakturan.
+
+## Kvar
 
 - PR2 (migration, efter #1499/#1505): `customer_invoice_lines` med spårning,
   manuella rader per avtal och per faktura, enhetsspärren i
