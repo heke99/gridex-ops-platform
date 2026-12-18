@@ -29,12 +29,23 @@ Filansvar utan refclaim (proxy 403 på `git/refs`), anmält i
 - Tester: `__tests__/contract-pricing-chain.test.ts`,
   `__tests__/contract-discount-billing.test.ts`.
 
-## Kvar
+## PR3 del 1 (lokal commit, ej pushad 2026-12-18)
+
+- Egna rader kan läggas till i standardläget; avancerat läge behövs bara för
+  flera prisalternativ. Varje rad: Typ (Avgift/Rabatt), Namn på fakturan,
+  belopp (positivt på skärmen, rabatt lagras negativ med `custom_discount`),
+  enhet, "Hur ofta" (endast frekvenser som admin-sparning godtar), "När raden
+  kommer med". Kod, kundnamn i offert och bokföringsklass under "Tekniska fält".
+- Nya rader får `periodization_rule: full_month` (ägarbeslut hel månad).
+- Etiketter och radhjälpare: `lib/pricing/commercialComponentLabels.ts`;
+  test `__tests__/contract-component-row-editor.test.ts`.
+- Pushas inte medan #1544 är öppen (varje push startar ~20 CI-körningar).
+
 
 - PR2 (migration, efter #1499/#1505): `customer_invoice_lines` med spårning,
   manuella rader per avtal och per faktura, enhetsspärren i
   `gridex_create_or_version_contract_pricing` saknar `sek_site_month`/`sek_year`, brytavgift.
-- PR3 (UI): femstegsguide, en radmodell, exempel­faktura, kundkortets rader,
+- PR3 (UI) resten: femstegsguide, exempel­faktura, kundkortets rader,
   ta bort Prismotorns "Lägg till avgift" och legacy-extraavgifter. Meny efter #1511.
 - Senare: partner-API efter #1468/#1469, samlad fakturaavgift efter #1512,
   radering av gamla avtal efter lista och ja.
