@@ -233,3 +233,5 @@ H160 klar 2026-12-16: ägaren sa till API-agenten "låt UI-agenten göra allting
   - Avstått pga öppna PR: kundsidor (#1489/#1522/#1174), company-settings (#1489/#1522), hrefAccess.ts/apiGuards.ts (öppna PR), operations/sync (H29).
   - Lokalt: rollkontrakt 549/549, 262 berörda testfiler gröna, tsc 0, eslint 0, RBAC-audit 0. Två oberoende granskare startade.
   - Nästa: vänta CI (en körning) + två GODKÄND; merge fäst vid huvudet när allt grönt och clean. Inga omkörningar utan tydligt infrafel.
+- 2026-12-18 (forts.): #1551 granskat i tre rundor. Rättat: 2 tester med gammal omdirigering, inlåsning för personal med flera bolag, integrationskonto med flera medlemskap kom in, bolagsbyte saknades på /no-access. Huvud nu c571708d3. Båda granskarna GODKÄND (kvitto issuecomment-7844589733). Inaktuella CI-körningar på 4e4ebdac7, f844c5e4f och d78438706 avbröts (egna). CI på c571708d3 köad.
+  Nästa: när alla kontroller är gröna och clean → merge fäst vid c571708d3 (merge_method=merge). Uppföljning (ej nu): B10 i apiGuards.ts (öppna PR), test för hela bolagsbytet.
