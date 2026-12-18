@@ -719,7 +719,8 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   });
   // The withdrawal information is a legal notice of its own: it is queued even
   // when the confirmation could not be, and a retry repeats neither (stable
-  // idempotency keys).
+  // idempotency keys). The delivery's last_error names every email that failed.
+  let coolingOffFailed = false;
   if (withdrawalDeadline) {
     const coolingOff = await sendCompanyEmail({
       companyId: receipt.company_id,
@@ -738,12 +739,15 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
         source: "canonical_online_signature",
       },
     });
-    if (!coolingOff.ok && confirmation.ok) {
-      throw new Error("signed_contract_cooling_off_queue_failed");
-    }
+    coolingOffFailed = !coolingOff.ok;
   }
   if (!confirmation.ok) {
-    throw new Error("signed_contract_confirmation_queue_failed");
+    throw new Error(coolingOffFailed
+      ? "signed_contract_confirmation_and_cooling_off_queue_failed"
+      : "signed_contract_confirmation_queue_failed");
+  }
+  if (coolingOffFailed) {
+    throw new Error("signed_contract_cooling_off_queue_failed");
   }
 
   return { documentSha256, confirmationQueued: true };

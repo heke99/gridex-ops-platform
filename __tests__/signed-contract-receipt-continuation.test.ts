@@ -250,5 +250,19 @@ describe('V2: confirmation and withdrawal information without a known start date
     ])
     expect(h.deliveries.get('request-1')).toMatchObject({ state: 'pending', last_error: 'signed_contract_confirmation_queue_failed' })
   })
+
+  it('records both failures when neither the confirmation nor the withdrawal information can be queued', async () => {
+    h.contracts.get('contract-1')!.withdrawal_deadline_at = '2026-10-21T21:59:59Z'
+    h.send.mockImplementation(async () => ({ ok: false }))
+
+    const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
+
+    expect(result.confirmationState).toBe('pending')
+    expect(sentFor('contract.cooling_off_sent')).toHaveLength(1)
+    expect(h.deliveries.get('request-1')).toMatchObject({
+      state: 'pending',
+      last_error: 'signed_contract_confirmation_and_cooling_off_queue_failed',
+    })
+  })
 })
 
