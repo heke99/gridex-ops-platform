@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { assertSwitchRouteOwner } from '../prodat/legalReceiver'
 import { bilateralSwitchMatches, switchPointIdentifier } from '../prodat/bilateralSwitchScope'
 import { readContractRequestedMethodSource } from '../production/contractRequestedMethodSource'
@@ -75,7 +76,7 @@ function defaultExternalReference(switchRequestId: string): string {
 
 function makeTgtRetryReference(switchRequestId: string): string {
   const compact = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
-  const random = Math.random().toString(36).slice(2, 7).toUpperCase()
+  const random = randomInt(36 ** 5).toString(36).padStart(5, '0').toUpperCase()
   return `TGT-Z03-${switchRequestId.slice(0, 8).toUpperCase()}-${compact}-${random}`
 }
 

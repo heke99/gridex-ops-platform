@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { switchGridArea, switchLegalReceiver } from './legalReceiver'
 import {switchPointIdentifier} from './bilateralSwitchScope'
 import {qualifyBilateralProdatSwitchPreparation,bilateralProdatSwitchPreparationQualified,type QualifiedBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
@@ -298,7 +299,7 @@ function prodatShortTimestamp(): string {
 function prodatRandomToken(length = 3): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   let out = ''
-  for (let i = 0; i < length; i += 1) out += chars[Math.floor(Math.random() * chars.length)]
+  for (let i = 0; i < length; i += 1) out += chars[randomInt(chars.length)]
   return out
 }
 

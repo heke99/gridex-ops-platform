@@ -146,15 +146,23 @@ function bankEvidence(text: string): string | undefined {
 function suggestedRecipients(text: string): string[] {
   const addresses = new Set<string>()
   const local = /[A-Z0-9.!#$%&'*+/=?^_`{|}~-]/i
-  const domain = /[A-Z0-9.-]+\.[A-Z]{2,}/iy
+  const domain = /[A-Z0-9.-]+/iy
   let consumed = 0
   for (let at = text.indexOf('@'); at >= 0; at = text.indexOf('@', at + 1)) {
     let start = at
     while (start > consumed && local.test(text[start - 1])) start--
-    if (start === at) continue
+    if (start === at || (start > 0 && /[@\p{L}\p{M}\p{N}]/u.test(text[start - 1]))) continue
     domain.lastIndex = at + 1
     if (!domain.test(text)) continue
-    consumed = domain.lastIndex
+    // Validate the entire domain before suggesting a recipient. Never
+    // silently shorten a malformed ending into a different address.
+    if (domain.lastIndex < text.length && !/[\s,;:!?<>"'()\[\]{}]/u.test(text[domain.lastIndex])) continue
+    let end = domain.lastIndex
+    while (end > at + 1 && text[end - 1] === '.') end--
+    const labels = text.slice(at + 1, end).split('.')
+    if (labels.length < 2 || !/^[A-Z]{2,}$/i.test(labels[labels.length - 1]) ||
+        labels.some(label => !label || label.startsWith('-') || label.endsWith('-'))) continue
+    consumed = end
     addresses.add(text.slice(start, consumed).toLowerCase())
     if (addresses.size === 10) break
   }
