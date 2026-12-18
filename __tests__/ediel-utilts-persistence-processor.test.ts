@@ -1619,3 +1619,51 @@ it.each([
  expect(hold).not.toHaveBeenCalled()
  expect(io.rpc.mock.calls.some(([name])=>name==='ediel_record_technical_syntax_facet_v2')).toBe(false)
 })
+
+it.each([false,true])('F521 stale claim retains a draft for a new prepare-only claim, combined=%s', async combined => {
+ const { qualifyNextDurableE66 } = await import('@/lib/inbound-mail/qualifyDurableE66')
+ const message = missingPeakSource(false,false,combined ? peakWithEnergy : undefined)
+ const sourceId = message.id
+ const kind = combined ? 'peak_energy_review' : 'missing_peak_review'
+ const scope = {actorUserId:UTILTS_FIXTURE_ACTOR,companyId:message.company_id!,environment:message.environment,
+  mailboxId:'55555555-5555-4555-8555-555555555555'}
+ const stale = '77777777-7777-4777-8777-777777777777'
+ const fresh = '77777777-7777-4777-8777-777777777778'
+ const leases = [stale,fresh]
+ const attempts: string[] = []
+ const original = io.rpc.getMockImplementation()!
+ let reused = 0
+ io.rpc.mockImplementation((name,args)=>{
+  if(name==='gridex_claim_e66_qualification_v1')return {data:{kind:'claimed',phase:'qualification',sourceId,leaseToken:leases.shift()}}
+  if(args?.p_phase==='send')return {error:{code:'42501'}}
+  if(name==='gridex_commit_e66_qualification_v1'){
+   attempts.push(args.p_lease)
+   expect(args.p_transactions.operation).toBe(`hold_${kind}`)
+   if(args.p_lease!==fresh)return {error:{code:'55000',message:'e66_missing_peak_stale_claim'}}
+   const {assessmentId,transactionId}=args.p_transactions
+   return {data:{kind,sourceId,assessmentId,transactionId,reason:'UTILTS_MISSING_PEAK_REVIEW',replayed:false}}
+  }
+  const reply=original(name,args)
+  if(name!=='gridex_read_outbound_acks_for_source_v2'||args.p_ack_family!=='CONTRL'||!io.ack.mock.results.length)return reply
+  reused++
+  return Promise.all([reply,io.ack.mock.results[0].value]).then(([row,retained])=>({
+   data:{...row.data,originals:[{status:'qualified',message:retained,payloadHash:hash(retained.raw_payload)}]}}))
+ })
+ const assertDraftOnly = async () => {
+  expect(io.ack).toHaveBeenCalledTimes(1)
+  await expect(io.ack.mock.results[0].value).resolves.toMatchObject({
+   related_message_id:sourceId,status:'draft',message_family:'CONTRL',ack_outcome:'positive',
+  })
+  expect(io.from).not.toHaveBeenCalledWith('ediel_outbox')
+  expect(io.rpc.mock.calls.some(([,args])=>args?.p_phase==='send')).toBe(false)
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+ }
+ await expect(qualifyNextDurableE66(scope)).rejects.toThrow(`e66_${kind}_failed:e66_missing_peak_stale_claim`)
+ expect(attempts).toEqual([stale])
+ await assertDraftOnly()
+ await expect(qualifyNextDurableE66(scope)).resolves.toEqual({state:kind,sourceId})
+ expect(attempts).toEqual([stale,fresh])
+ expect(reused).toBe(1)
+ await assertDraftOnly()
+})
