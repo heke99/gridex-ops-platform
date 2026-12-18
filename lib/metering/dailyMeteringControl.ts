@@ -6,7 +6,7 @@ import { createDashboardAlert } from '@/lib/analytics/alerts'
 
 // Daglig mätvärdeskontroll och bevakning av saknade serier (steg 9,
 // G2-ELHANDEL-KONTROLLER och G2-SAKNADE-SERIER; matris v55 H-7.4.3-01).
-// Följ SQL-funktionens civila dygn tills båda intervallen stöder K06. Jobbets
+// Mätintervallet använder UTC+01 enligt K06. Kl 09 följer svensk civil tid. Jobbets
 // interna tolvdagarsgräns med helgflytt avgör inte enskilda fall M05/M06.
 
 export type DailyMeteringControlResult = {

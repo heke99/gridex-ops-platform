@@ -62,7 +62,7 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     db = new PGlite()
     await db.exec(fixture)
     for (const file of ['20261211000100_data_attribution_poa_company_point.sql', '20261211000300_metering_value_supply_period_attribution.sql',
-      '20261211000400_metering_daily_control_series_watch.sql']) await db.exec(read(file))
+      '20261211000400_metering_daily_control_series_watch.sql', '20261218000200_metering_fixed_day.sql']) await db.exec(read(file))
   }, 30_000)
   afterAll(async () => { await db.close() })
 
@@ -129,5 +129,28 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
        WHERE x.indrelid = 'public.metering_series_watch'::regclass AND x.indisunique AND NOT x.indisprimary
          AND pg_get_indexdef(x.indexrelid) NOT LIKE '%company_id%'`)).rows
     expect(rows).toEqual([])
+  })
+
+  it.each([
+    ['2027-03-28', '2027-03-29T07:00:00Z'],
+    ['2027-07-14', '2027-07-15T07:00:00Z'],
+    ['2027-10-31', '2027-11-01T08:00:00Z'],
+  ])('K06 mäter 96 kvartar i fast UTC+01 och bevakar från svensk kl 09 för %s', async (day, due) => {
+    const add = (point: string, first: number, last: number) => db.query(
+      `INSERT INTO public.normalized_metering_values (company_id, customer_id, metering_point_id, period_start, period_end)
+       SELECT $1, $2, $3, $4::timestamptz + n * interval '15 minutes', $4::timestamptz + (n+1) * interval '15 minutes'
+       FROM generate_series($5::int, $6::int) n`, [A, CUSTOMER_A, point, day + 'T00:00:00+01:00', first, last])
+    const states = async () => (await db.query(
+      'SELECT metering_point_id, status FROM public.metering_series_watch WHERE company_id=$1 AND measurement_day=$2',
+      [A, day])).rows
+    await add(POINT_A, 0, 95)
+    await add(POINT_A2, 0, 91)
+    await control(A, day, new Date(Date.parse(due) - 1).toISOString())
+    expect(await states()).toEqual([{ metering_point_id: POINT_A2, status: 'saknas' }])
+    await control(A, day, due)
+    expect(await states()).toEqual([{ metering_point_id: POINT_A2, status: 'efterlys' }])
+    await add(POINT_A2, 92, 95)
+    await control(A, day, due)
+    expect(await states()).toEqual([{ metering_point_id: POINT_A2, status: 'mottagen' }])
   })
 })
