@@ -37,21 +37,27 @@ export function utiltsDokumentIdentitet(raw: string | null | undefined): { dokum
 
 /** Räknar tidigare mottagna UTILTS hos samma bolag och miljö med samma dokument-id från samma
  * juridiska avsändare. En byteidentisk omsändning är en protokolldubblett och räknas inte. */
-export async function forhamtaUtiltsDokumentIdHistorik(message: Meddelande, klient: Klient = supabaseService): Promise<number | null> {
+export async function forhamtaUtiltsDokumentIdHistorik(message: Meddelande, klient: Klient = supabaseService, requireComplete = false): Promise<number | null> {
   const egen = utiltsDokumentIdentitet(message.raw_payload)
   if (!message.company_id || !message.environment || !egen) return null
+  // Never reuse log-only evidence for an agreement comparison.
+  if (requireComplete) forhamtade.delete(nyckel(message))
   const redan = forhamtade.get(nyckel(message))
   if (redan !== undefined) return redan
-  const svar = await klient.from('ediel_messages').select('id,raw_payload')
+  const svar = await klient.from('ediel_messages').select('id,raw_payload', requireComplete ? { count: 'exact' } : {})
     .eq('company_id', message.company_id).eq('environment', message.environment)
     .eq('direction', 'inbound').eq('message_family', 'UTILTS')
     .eq('external_reference', egen.dokumentId).neq('id', message.id).limit(GRANS)
   if (svar.error) throw svar.error
+  if (requireComplete && (!svar.data || svar.count !== svar.data.length)) return null
+  let unreadable = false
   const tidigare = ((svar.data ?? []) as { id: string; raw_payload: string | null }[]).filter(rad => {
     if (rad.raw_payload === message.raw_payload) return false
     const annan = utiltsDokumentIdentitet(rad.raw_payload)
+    if (!annan || annan.dokumentId !== egen.dokumentId) unreadable = true
     return annan?.dokumentId === egen.dokumentId && annan.avsandare === egen.avsandare
   }).length
+  if (requireComplete && unreadable) return null
   if (forhamtade.size >= MAX) forhamtade.delete(forhamtade.keys().next().value as string)
   forhamtade.set(nyckel(message), tidigare)
   return tidigare

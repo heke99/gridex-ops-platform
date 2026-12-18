@@ -59,11 +59,13 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
   }
   const canRegister = await canPresentOperationalAction({ allOf: ["customers.write"] }, companyId);
   const canReadCustomers = canPresentAdminLink(access, { anyOf: ["customers.read", "masterdata.read"] });
+  const canOpenContracts = canPresentAdminLink(access, { anyOf: ["contracts.read"] });
   const nextStepAccess = {
     canReadCustomer: canReadCustomers,
     canReadContracts: canReadCustomers && canPresentAdminLink(access, { anyOf: ["contracts.read"] }),
     canReadInfoRequests: canPresentAdminLink(access, { anyOf: ["customers.read", "poa.read", "metering.read"] }),
     canRequestData: canRegister && await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE]),
+    canUploadSignedContract: canRegister && canPresentAdminLink(access, { allOf: ["contracts.create"] }),
   };
   const notices: Record<string, string> = {
     blocked_missing_poa: "Begäran stoppades eftersom signerad fullmakt saknas.",
@@ -142,7 +144,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
       <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link href="/admin/customers" className="text-sm font-semibold text-slate-700 hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">← Kundregister</Link>
-          <CustomerActionsMenu ariaLabel="Fler alternativ"><Link href="/admin/contracts">Avtalsmallar</Link></CustomerActionsMenu>
+          {canOpenContracts ? <CustomerActionsMenu ariaLabel="Fler alternativ"><Link href="/admin/contracts">Avtalsmallar</Link></CustomerActionsMenu> : null}
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
           Registrerar i <span className="font-semibold text-slate-950">{companyScope.companyName ?? "Valt bolag"}</span>

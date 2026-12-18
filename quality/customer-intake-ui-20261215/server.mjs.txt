@@ -1,0 +1,19 @@
+import { createServer } from 'vite';
+import tailwind from '@tailwindcss/postcss';
+import path from 'node:path';
+const repo = '/home/user/gridex-ops-platform';
+const root = path.dirname(new URL(import.meta.url).pathname);
+const server = await createServer({
+  configFile: false, root, logLevel: 'warn',
+  esbuild: { jsx: 'automatic' },
+  css: { postcss: { plugins: [tailwind({ base: repo })] } },
+  resolve: { alias: [
+    { find: /^@\/app\/admin\/customers\/actions$/, replacement: root + '/actions-stub.ts' },
+    { find: /^@\/app\/admin\/customers\/\[id\]\/actions$/, replacement: root + '/actions-stub.ts' },
+    { find: /^next\/link$/, replacement: root + '/link-stub.tsx' },
+    { find: /^@\//, replacement: repo + '/' },
+  ] },
+  define: { 'process.env.NODE_ENV': '"development"' },
+  server: { host: '127.0.0.1', port: 4191, strictPort: true, fs: { allow: [root, repo] } },
+});
+await server.listen(); console.log('ready');

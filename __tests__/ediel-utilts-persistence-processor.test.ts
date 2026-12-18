@@ -1,3 +1,4 @@
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 import { createUtiltsFinalValidationIo, qualifyUtiltsFixtureSource as registerFixtureSource, currentUtiltsActorQuery, declareFixtureE66Request, declaredFixtureE73Rpc, declaredFixtureE73RequestQuery, absentFixtureMeteringPermissionQuery, UTILTS_FIXTURE_ACTOR } from './helpers/utiltsCurrentOwnerFixture'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -149,6 +150,279 @@ it('persists an own QTY unit guide rejection before drafting its negative ACK',a
   }))
   expect(io.meter).not.toHaveBeenCalled();expect(io.bill).not.toHaveBeenCalled()
 })
+// R44.3 E16, U 25.A-5 pp.20 n.8,53. SG2 is the recipient role. The DDK
+// and DDQ identities after IDE belong to the product, not to that role.
+function e31Receipt(app: string, role: string, qty?: string, counts = false,
+  rows?: { id: string; values: readonly string[] }[]) {
+  const tim = app.endsWith('-T')
+  const transactions = rows ?? [{ id: 'OWN', values: ['QTY+136:' + (qty ?? (tim ? '2' : '-1204'))] }]
+  const raw = EdifactEnvelopeCodec.encode({
+    sender: '91100', receiver: '21660', interchangeReference: 'E16TEST', applicationReference: app,
+    acknowledgementRequest: false, environment: 'test', createdAt: new Date('2026-11-07T15:07:00Z'),
+    messages: [{ messageReference: '1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A', businessSegments: [
+      'BGM+E31::260+DOC+9+AB', 'DTM+137:202611071603:203', 'DTM+735:?+0100:406', 'MKS+23+E02::260',
+      'NAD+MS+91100:SVK:260', 'NAD+MR+21660:SVK:260', 'NAD+' + role,
+      ...transactions.flatMap(({ id, values }) => [
+        'IDE+24+' + id, 'LOC+239+TES:SVK:260', 'NAD+DDK+77777:SVK:260', 'NAD+DDQ+21660:SVK:260',
+        'LIN+++8716867000030:::9',
+        tim ? 'PIA+1+Z01:PC:SVK:260+U65:PT:SVK:260+Z06:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'
+          : 'PIA+1+Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z04:BAP:SVK:260',
+        tim ? 'DTM+324:202610010000202610010015:719' : 'DTM+324:202610010000202611010000:719',
+        tim ? 'DTM+354:15:806' : 'DTM+354:1:802', 'DTM+368:202611010000:203',
+        tim ? 'STS+7++E44::260' : 'STS+7++E43::260', 'MEA+AAZ++KWH', 'CCI+++E02::260',
+        tim ? 'CAV+E02::260' : 'CAV+E01::260', 'CCI+++E12::260', tim ? 'CAV+E18::260' : 'CAV+E17::260',
+        ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::17'] : []),
+        'SEQ++1', ...values,
+        ...(counts ? ['CCI+++Z01:SVK:260', 'CAV+:::12'] : []),
+      ]),
+    ] }],
+  })
+  return registerFixtureSource(receivedUtiltsOwnerFixture({
+    ...observationHandoffMessage('2026-11-07'), message_code: 'E31', application_reference: app,
+    metering_point_id: null, grid_owner_id: '00000000-0000-4000-8000-000000000003',
+    sender_ediel_id: '91100', receiver_ediel_id: '21660', raw_payload: raw,
+  }))
+}
+
+// FK-U-F-061-1-06. Each SG11 needs its own energy, even beside a valid IDE.
+for (const badFirst of [true, false]) {
+  it.each([
+    ['missing', [], '41'],
+    ['other qualifier', ['QTY+135:1204'], '41'],
+    ['other SEQ', ['QTY+136:-1204', 'SEQ++2', 'QTY+135:1204'], '41'],
+    ['invalid', ['QTY+136:2.1.1'], '42'],
+  ] as const)(`E31 field 516 %s badFirst=${badFirst}`, (_label, values, ercCode) => {
+    const bad = { id: 'BAD', values }
+    const good = { id: 'GOOD', values: ['QTY+136:-1204'] }
+    const message = e31Receipt('23-DDQ-E31-S', 'DDQ', undefined, false, badFirst ? [bad, good] : [good, bad])
+    const result = runUtiltsRuntimeForMessage(message)
+    expect(result.transactionDispositions[badFirst ? 1 : 0]).toMatchObject({
+      transactionId: 'GOOD', disposition: 'accepted', responseType: 'positive_aperak', issueCodes: [],
+    })
+    expect(result.transactionDispositions[badFirst ? 0 : 1]).toMatchObject({
+      transactionId: 'BAD', disposition: 'guide_rejected', responseType: 'negative_aperak',
+    })
+    expect(result.ackPlan.aperakApplicationErrors).toEqual([
+      expect.objectContaining({ ercCode, fieldCode: '516', referenceQualifier: 'ACW', referenceNumber: 'BAD',
+        text: ercCode === '41' ? 'MANDATORY FIELD MISSING' : 'INCORRECT DATA 2.1.1' }),
+    ])
+    expect(result.ackPlan.utiltsErrCodes).toEqual([])
+  })
+}
+
+it('E31 counts only QTY+136 as interval energy in field 516', () => {
+  const message = e31Receipt('23-DDX-E31-T', 'DDX', undefined, false, [
+    { id: 'OWN', values: ['QTY+136:2', 'QTY+135:2'] },
+  ])
+  const result = runUtiltsRuntimeForMessage(message)
+  expect(result.transactionDispositions).toMatchObject([{ transactionId: 'OWN', disposition: 'accepted' }])
+  expect(result.ackPlan.utiltsErrCodes).toEqual([])
+})
+
+// FK-U-F-061-1-06, U pp.36,57,61. Sign monitoring is separate from application rejection.
+it.each(['-1204', '1204'])('E31 L917 keeps field 516 (%s) distinct from SG7 and SG12 point counts', qty => {
+  const message = e31Receipt('23-DDQ-E31-S', 'DDQ', qty, true)
+  const result = runUtiltsRuntimeForMessage(message)
+  expect(result.transactionDispositions).toMatchObject([
+    { transactionId: 'OWN', disposition: 'accepted', responseType: 'positive_aperak', issueCodes: [] },
+  ])
+  expect(result.ackPlan).toMatchObject({
+    aperakOutcome: 'positive', aperakApplicationErrors: [], shouldSendUtiltsErr: false, utiltsErrCodes: [],
+  })
+})
+
+it('E16 routes a proven unknown physical process to a separate field 311 review without an owned APERAK', async () => {
+  const message = e31Receipt('23-DDQ-E31-Z', 'DDQ')
+  io.get.mockResolvedValue(message)
+  const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+  expect(decision.applicationDecision).toBe('manual_review')
+  expect(decision.policy).toBeNull()
+  expect(decision.responsePlan).toEqual([expect.objectContaining({ family: 'CONTRL', outcome: 'positive' })])
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: decision,
+  })
+  expect(result).toMatchObject({ internalReviewRequired: true, manualReviewReason: 'E31_BPI', ackIds: [] })
+  expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({
+    edielMessageId: message.id, eventStatus: 'warning', payload: { reason: 'E31_BPI', field: '311', reviewRequired: true },
+  })
+  expect(io.ack).not.toHaveBeenCalled()
+  expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+  io.get.mockResolvedValue(e31Receipt('23-DDQ-E31-S', 'DDQ'))
+  await expect(processInboundUtiltsMessageByCanonicalPolicy({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: decision,
+  })).rejects.toThrow('utilts_initial_canonical_owner_context_mismatch')
+})
+
+it('rechecks identical E31 content on the current row before routing field 311', async () => {
+  const message = e31Receipt('23-DDQ-E31-Z', 'DDQ')
+  io.get.mockResolvedValue(message)
+  const registry = await import('@/lib/ediel/core/runtimeDecision')
+  const retained = await registry.resolveCanonicalRuntimeDecisionWithRegistry({
+    ...message, id: '22222222-2222-4222-8222-000000000022', company_id: '22222222-2222-4222-8222-000000000023',
+  })
+  expect(retained.policy).toBeNull()
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const resolver = vi.spyOn(registry, 'resolveCanonicalRuntimeDecisionWithRegistry')
+    .mockRejectedValueOnce(new Error('fresh_lookup_failed'))
+  try {
+    await expect(processInboundUtiltsMessageByCanonicalPolicy({
+      actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalDecision: retained,
+    })).rejects.toThrow('fresh_lookup_failed')
+    expect(resolver).toHaveBeenCalledWith(message, {}, { deferInitialUtiltsRuntime: true })
+    expect(io.event).not.toHaveBeenCalled()
+    expect(io.ack).not.toHaveBeenCalled()
+  } finally {
+    resolver.mockRestore()
+  }
+})
+
+it.each([
+  ['23-DDQ-E31-T', 'DDQ', true],
+  ['23-DDK-E31-T', 'DDK', true],
+  ['23-DDX-E31-T', 'DDQ', true],
+  ['23-DDQ-E31-T', 'DDX', true],
+  ['23-DDX-E31-T', 'DDX', false],
+  ['23-DDQ-E31-S', 'DDQ', false],
+] as const)('E16 routes %s with own SG2 %s before persistence and ACK', async (app, role, held) => {
+  const message = e31Receipt(app, role)
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const result = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  const rows = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')?.[1].p_transactions
+  const finalized = io.rpc.mock.calls.filter(([name]) => name === 'gridex_finalize_utilts_transaction_ack_v1')
+  const acks = io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])
+  expect(result.internalReviewRequired).toBe(held)
+  if (held) {
+    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'internal_review', responseType: 'none', quantities: [] }])
+    expect(acks).toEqual([['CONTRL', 'positive']])
+    expect(finalized).toEqual([])
+    expect(result.manualReviewReason).toBe('E16')
+    expect(io.update.mock.calls.at(-1)?.[0].validationReport.utiltsRuntime).toMatchObject({
+      internalReviewRequired: true, manualReviewReason: 'E16', ackPlan: { aperakApplicationErrors: [], shouldSendAperak: false },
+    })
+    expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({ eventStatus: 'warning', message: expect.stringContaining('mottagarroll') })
+  } else {
+    expect(rows).toMatchObject([{ transactionId: 'OWN', disposition: 'accepted', responseType: 'positive_aperak' }])
+    expect(acks).toEqual([['CONTRL', 'positive'], ['APERAK', 'positive']])
+    expect(finalized.map(([, args]) => args.p_response_type)).toEqual(['positive_aperak'])
+  }
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it.each([['23-DDQ-E31-S', false], ['23-DDQ-E31-T', true]] as const)(
+  'E16 resolves %s afresh when given a policy without an initial decision', async (app, held) => {
+    const message = e31Receipt(app, 'DDQ')
+    io.get.mockResolvedValue(message)
+    results = undefined
+    const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
+    const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+    const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+    const canonicalPolicy = resolveCanonicalMessagePolicy(message)
+    expect(canonicalPolicy?.code).toBe('E31')
+    const input = { actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, canonicalPolicy }
+    // A real retained decision must still own its exact policy object.
+    const canonicalDecision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+    expect(canonicalDecision.policy).not.toBe(canonicalPolicy)
+    await expect(processInboundUtiltsMessageByCanonicalPolicy({ ...input, canonicalDecision }))
+      .rejects.toThrow('utilts_initial_canonical_owner_context_mismatch')
+    expect(io.ack).not.toHaveBeenCalled()
+    const result = await processInboundUtiltsMessageByCanonicalPolicy(input)
+    expect(result.internalReviewRequired).toBe(held)
+    expect(io.ack.mock.calls.map(([a]) => [a.ackFamily, a.outcome])).toEqual(held
+      ? [['CONTRL', 'positive']] : [['CONTRL', 'positive'], ['APERAK', 'positive']])
+  },
+)
+
+it('E16 preserves a real syntax rejection before considering the TIM recipient', async () => {
+  const message = e31Receipt('23-DDQ-E31-T', 'DDQ', '')
+  // inboundProcessing returns on syntax rejection, before a business policy
+  // exists. The business dispatcher requires an admitted policy.
+  const { resolveCanonicalRuntimeDecisionWithRegistry } = await import('@/lib/ediel/core/runtimeDecision')
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(message)
+  expect(decision.syntaxDecision).toBe('rejected')
+  expect(decision.policy).toBeNull()
+  expect(decision.responsePlan).toEqual([expect.objectContaining({ family: 'CONTRL', outcome: 'negative' })])
+  expect(io.rpc.mock.calls.some(([name]) => name === 'gridex_persist_utilts_consumption_v1')).toBe(false)
+})
+
+it.each([['23-DDQ-E31-T', 'mottagarroll'], ['23-DDQ-E31-Z', '311']])(
+  'E16 operator sees the held E31 reason for %s instead of a processed billing notice', async (app, reason) => {
+    const message = e31Receipt(app, 'DDQ')
+    io.get.mockResolvedValue(message)
+    results = undefined
+    const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+    const result = await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+    expect(result).toMatchObject({ messageId: message.id, kind: 'inbound_utilts', processed: false,
+      summary: expect.stringContaining(reason) })
+    expect(io.ack.mock.calls.some(([a]) => a.ackFamily === 'APERAK')).toBe(false)
+    expect(io.from.mock.calls.some(([table]) => table === 'ediel_inbound_business_decisions')).toBe(false)
+    expect(io.meter).not.toHaveBeenCalled()
+    expect(io.bill).not.toHaveBeenCalled()
+  },
+)
+
+function directS07() {
+  const message = incoming(false, false, '2026-12-10')
+  message.message_code = 'S07'
+  message.application_reference = '23-DDQ-S07-T'
+  message.metering_point_id = 'point-a'
+  message.grid_owner_data_request_id = 'request-a'
+  message.raw_payload = message.raw_payload!.replace('BGM+E66::260', 'BGM+S07:SVK:260')
+    .replace('23-DDQ-E66-', '23-DDQ-S07-')
+  return declaredTestSource(message)
+}
+
+it('AV09 directs an S07 metering call to manual review without matching a permission or claiming a write', async () => {
+  const message = directS07()
+  io.get.mockResolvedValue(message)
+  results = undefined
+  const technical = vi.fn().mockResolvedValue(null)
+  const result = await processInboundUtiltsMessage({
+    actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id, tryDurableE66TechnicalRejection: technical,
+  })
+  expect(result).toMatchObject({
+    internalReviewRequired: true, matchedDataRequest: null, outboundRequestId: null,
+    ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null,
+  })
+  expect(io.update.mock.calls.at(-1)?.[0].validationReport).toMatchObject({
+    utiltsRuntime: {
+      internalReviewRequired: true, manualReviewReason: 'AV09',
+      s07Review: { transactions: [{ readingCount: 0, energyCount: 1, readingDates: [] }] },
+    },
+    utiltsSideEffectPolicy: { meteringValueIngestAllowed: false, billingConsumptionAllowed: false },
+  })
+  expect(io.event.mock.calls.at(-1)?.[0]).toMatchObject({
+    eventStatus: 'warning', message: expect.stringContaining('bilateral'),
+    payload: { meteringValuesCreated: false, billingUnderlayCreated: false },
+  })
+  expect(io.event.mock.calls.some(([event]) => event.message.includes('mätvärden sparades'))).toBe(false)
+  expect(io.ack.mock.calls.map(([call]) => call.ackFamily)).toEqual(['CONTRL', 'APERAK'])
+  expect(io.from.mock.calls.some(([table]) => ['metering_permission_sites', 'metering_permissions'].includes(table))).toBe(false)
+  expect(technical).not.toHaveBeenCalled()
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+  expect(io.findOutbound).not.toHaveBeenCalled()
+  expect(io.complete).not.toHaveBeenCalled()
+})
+
+it.each(['company_id', 'environment', 'message_code'] as const)(
+  'AV09 refuses a changed %s on the canonical S07 read', async field => {
+    const message = directS07()
+    io.get.mockResolvedValueOnce(message).mockResolvedValue({
+      ...message, [field]: field === 'environment' ? 'production' : field === 'message_code' ? 'E66' : 'other',
+    })
+    await expect(processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }))
+      .rejects.toThrow('utilts_inbound_policy_context_mismatch')
+    for (const effect of [io.update, io.ack, io.event, io.meter, io.bill, io.complete]) expect(effect).not.toHaveBeenCalled()
+  },
+)
+
 it('holds an S07 without BGM code-list qualifier SVK before business persistence', async () => {
   const message = observationHandoffMessage('2026-09-30')
   message.message_code = 'S07'; message.application_reference = '23-DDQ-S07-S'
@@ -888,4 +1162,72 @@ it('steg 8 measurement: the E66 data-request path runs its UTILTS runtime within
   // defers its evaluation (PR-E), so only the final pass on the business-matched
   // message runs. See also ediel-s8-utilts-runtime-budget.test.ts.
   expect(count).toBe(1)
+})
+
+it('keeps an E66 quality conflict under review through persistence and replies only to the valid IDE', async () => {
+  const message = incoming(false, true, '2026-10-21')
+  message.raw_payload = message.raw_payload!.replace("STS+7++21::260'", "STS+8+46'").replace("STS+7++21::260'", "STS+8+56'")
+  io.get.mockResolvedValue(declaredTestSource(message))
+  results = [
+    { transactionId: 'GRIDEX2607E66001', disposition: 'internal_review', responseType: 'none', persistenceStatus: 'not_applicable' },
+    accepted('GRIDEX2607E66002'),
+  ]
+  const result = await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  expect(result.internalReviewRequired).toBe(true)
+  const persisted = io.rpc.mock.calls.find(([name]) => name === 'gridex_persist_utilts_consumption_v1')![1]
+  expect(persisted.p_transactions).toMatchObject([
+    { disposition: 'internal_review', responseType: 'none', quantities: [] },
+    { disposition: 'accepted', responseType: 'positive_aperak', quantities: [{ value: '7' }] },
+  ])
+  const aperaks = io.ack.mock.calls.filter(([call]) => call.ackFamily === 'APERAK')
+  expect(aperaks).toHaveLength(1)
+  expect(JSON.stringify(aperaks[0][0].draft)).not.toContain('GRIDEX2607E66001')
+  expect(JSON.stringify(aperaks[0][0].draft)).toContain('GRIDEX2607E66002')
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.bill).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('F521 NULL direct reception, energy sibling %s',async mixed=>{
+ const message=incoming(false,mixed,'2026-10-21')
+ message.raw_payload=recountEdifactUnt(message.raw_payload!.replace('8716867000030','8716867000016')
+   .replace('++KWH','++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'\nSTS+7++21::260'","QTY+42:NULL'STS+7++21::260'CCI+++E07::260'CAV+E12::260'"))
+ io.get.mockResolvedValue(declaredTestSource(message))
+ results=[{transactionId:'GRIDEX2607E66001',disposition:'internal_review',responseType:'none',persistenceStatus:'not_applicable'},...(mixed?[accepted('GRIDEX2607E66002')]:[])]
+ const result=await processInboundUtiltsMessage({actorUserId:UTILTS_FIXTURE_ACTOR,edielMessageId:message.id})
+ expect(result.internalReviewRequired).toBe(true)
+ const persisted=io.rpc.mock.calls.find(([name])=>name==='gridex_persist_utilts_consumption_v1')![1]
+ expect(persisted.p_transactions[0]).toMatchObject({disposition:'internal_review',responseType:'none',quantities:[],issueCodes:expect.arrayContaining(['UTILTS_MISSING_PEAK_REVIEW'])})
+ const aperaks=io.ack.mock.calls.filter(([call])=>call.ackFamily==='APERAK')
+ expect(aperaks).toHaveLength(mixed?1:0)
+ if(mixed){
+  const draft=JSON.stringify(aperaks[0][0].draft)
+  expect(draft).not.toContain('GRIDEX2607E66001')
+  expect(draft).toContain('GRIDEX2607E66002')
+ }
+ if(mixed) expect(persisted.p_transactions[1]).toMatchObject({disposition:'accepted',responseType:'positive_aperak',quantities:[{value:'7'}]})
+ expect(io.ack.mock.calls.filter(([call])=>call.ackFamily==='UTILTS_ERR')).toHaveLength(0)
+ expect(io.meter).not.toHaveBeenCalled();expect(io.bill).not.toHaveBeenCalled()
+})
+
+it('limits F521 literal NULL to qualified inbound E66 without relaxing other decimal checks', async () => {
+  const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
+  const { utiltsDecimalGuideIssues } = await import('@/lib/ediel/utilts/quantityPrecision')
+  const { validateCanonicalPolicyFields } = await import('@/lib/ediel/rulebook/canonicalPolicyFieldValidator')
+  const message = incoming(false, false, '2026-10-21')
+  message.raw_payload = recountEdifactUnt(message.raw_payload!.replace('8716867000030', '8716867000016')
+    .replace('++KWH', '++KWT').replace("QTY+136:500'\nDTM+597:202607010000:203'", "QTY+42:NULL'"))
+  const policy = resolveCanonicalMessagePolicy(declaredTestSource(message))
+  if (!policy) throw new Error('expected qualified E66 policy')
+  const wire = message.raw_payload
+  expect(utiltsDecimalGuideIssues(wire, policy)).toEqual([])
+  expect(validateCanonicalPolicyFields({ policy, rawPayload: wire })).toContainEqual(
+    expect.objectContaining({ code: 'UTILTS_MISSING_PEAK_REVIEW', severity: 'warning', blocking: true, fieldPath: '521' }))
+  for (const other of [undefined, { ...policy, direction: 'outbound' as const },
+    { ...policy, guide: { ...policy.guide, guideRevision: '25-A-3' } }, { ...policy, applicationReference: 'OTHER' }]) {
+    expect(utiltsDecimalGuideIssues(wire, other)).toContainEqual(expect.objectContaining({ aperakFieldCode: '521' }))
+  }
+  for (const value of ['BAD', 'null', 'NULL:KWT', "NULL'QTY+220:1", 'NULL+EXTRA']) {
+    expect(utiltsDecimalGuideIssues(wire.replace('42:NULL', '42:' + value), policy)).toContainEqual(
+      expect.objectContaining({ aperakFieldCode: '521', aperakErcCode: '42' }))
+  }
 })

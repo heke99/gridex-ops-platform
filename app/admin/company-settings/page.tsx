@@ -9,6 +9,8 @@ import {
   listCompanyUsersForGovernance,
 } from "@/lib/tenant/governance";
 import {
+  disableCompanyUserAction,
+  reactivateCompanyUserAction,
   updateCompanyResponsibleUserAction,
   updateCompanySettingsAction,
 } from "./actions";
@@ -33,6 +35,23 @@ function getBrandingValue(
 
 function roleLabel(value: string) {
   return getCompanyMembershipRoleLabel(value);
+}
+
+const USER_STATUS_LABELS: Record<string, { label: string; tone: string }> = {
+  active: { label: "Aktiv", tone: "border-emerald-200 bg-emerald-50 text-emerald-800" },
+  invited: { label: "Inbjuden", tone: "border-sky-200 bg-sky-50 text-sky-800" },
+  pending: { label: "Inbjuden", tone: "border-sky-200 bg-sky-50 text-sky-800" },
+  disabled: { label: "Avstängd", tone: "border-rose-200 bg-rose-50 text-rose-800" },
+  suspended: { label: "Avstängd", tone: "border-rose-200 bg-rose-50 text-rose-800" },
+  locked_security: { label: "Avstängd", tone: "border-rose-200 bg-rose-50 text-rose-800" },
+  removed: { label: "Borttagen", tone: "border-slate-200 bg-slate-50 text-slate-700" },
+  removed_from_company: { label: "Borttagen", tone: "border-slate-200 bg-slate-50 text-slate-700" },
+  revoked: { label: "Inbjudan återkallad", tone: "border-slate-200 bg-slate-50 text-slate-700" },
+  invitation_revoked: { label: "Inbjudan återkallad", tone: "border-slate-200 bg-slate-50 text-slate-700" },
+};
+
+function userStatus(status: string | null | undefined) {
+  return (status && USER_STATUS_LABELS[status]) || { label: "Okänd status", tone: "border-slate-200 bg-slate-50 text-slate-700" };
 }
 
 export default async function CompanySettingsPage() {
@@ -504,7 +523,7 @@ export default async function CompanySettingsPage() {
                   Bolagets användare och roller
                 </h2>
                 <p className="mt-1 text-sm text-slate-700">
-                  {canManageUsers ? "Ändra namn, telefon, login-e-post och roll för alla användare i bolaget." : "Visa användare och roller i bolaget."}
+                  {canManageUsers ? "Ändra namn, login-e-post och roll för användarna i bolaget, eller stäng av den som inte längre ska ha åtkomst." : "Visa användare och roller i bolaget."}
                 </p>
               </div>
 
@@ -514,9 +533,16 @@ export default async function CompanySettingsPage() {
                     Ingen användare är kopplad till bolaget ännu.
                   </p>
                 ) : (
-                  users.map((user) => (
-                    <AdminDisclosurePanel key={user.membershipId} id={`company-user-${user.membershipId}`} title={`${user.fullName || user.email || user.invitedEmail || 'Användare'} · ${getCompanyUserRoleLabel(user.roleKey)}`} className="min-w-0 px-4 py-4 [&_summary]:break-words">
-                    <p className="text-sm text-slate-600">{user.email ?? user.invitedEmail ?? user.userId} · {roleLabel(user.membershipRole)}</p>
+                  users.map((user) => {
+                    const status = userStatus(user.status);
+                    const isViewer = user.userId === context.userId;
+                    const userName = user.fullName || user.email || user.invitedEmail || "Användare";
+                    return (
+                    <AdminDisclosurePanel key={user.membershipId} id={`company-user-${user.membershipId}`} title={`${userName} · ${getCompanyUserRoleLabel(user.roleKey)}${user.status && user.status !== "active" ? ` · ${status.label}` : ""}`} className="min-w-0 px-4 py-4 [&_summary]:break-words">
+                    <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                      <span>{user.email ?? user.invitedEmail ?? user.userId} · {roleLabel(user.membershipRole)}</span>
+                      {user.status ? <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${status.tone}`}>{status.label}</span> : null}
+                    </p>
                     <CompanySettingsActionForm
                       action={updateCompanyResponsibleUserAction}
                       canWrite={canManageUsers}
@@ -576,8 +602,55 @@ export default async function CompanySettingsPage() {
                         </button> : null}
                       </div>
                     </CompanySettingsActionForm>
+                    {canManageUsers && !isViewer && user.status === "active" ? (
+                      <details className="mt-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 text-sm">
+                        <summary className="cursor-pointer select-none font-semibold text-rose-900">Stäng av användaren</summary>
+                        <p className="mt-2 text-slate-700">
+                          {userName} kan inte längre logga in i bolaget. Inget raderas, och du kan återaktivera användaren senare.
+                        </p>
+                        <CompanySettingsActionForm
+                          action={disableCompanyUserAction}
+                          canWrite={canManageUsers}
+                          className="mt-3 grid min-w-0 grid-cols-1 gap-3"
+                        >
+                          <input type="hidden" name="company_id" value={companyId} />
+                          <input type="hidden" name="user_id" value={user.userId} />
+                          <label className="grid gap-2 text-sm">
+                            <span className="font-medium text-slate-700">Anledning</span>
+                            <textarea
+                              name="reason"
+                              required
+                              maxLength={500}
+                              rows={2}
+                              placeholder="Till exempel: slutat på bolaget"
+                              className="rounded-2xl border border-rose-200 bg-white px-4 py-3"
+                            />
+                          </label>
+                          <div className="flex justify-end">
+                            <button className="rounded-2xl bg-rose-700 px-5 py-3 text-sm font-semibold text-white hover:bg-rose-800">
+                              Bekräfta avstängning
+                            </button>
+                          </div>
+                        </CompanySettingsActionForm>
+                      </details>
+                    ) : null}
+                    {canManageUsers && !isViewer && user.status === "disabled" ? (
+                      <CompanySettingsActionForm
+                        action={reactivateCompanyUserAction}
+                        canWrite={canManageUsers}
+                        className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm"
+                      >
+                        <input type="hidden" name="company_id" value={companyId} />
+                        <input type="hidden" name="user_id" value={user.userId} />
+                        <span className="text-slate-700">{userName} är avstängd och kan inte logga in i bolaget.</span>
+                        <button className="rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800">
+                          Återaktivera
+                        </button>
+                      </CompanySettingsActionForm>
+                    ) : null}
                     </AdminDisclosurePanel>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </section>

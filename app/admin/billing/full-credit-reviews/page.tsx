@@ -24,7 +24,7 @@ export default async function FullCreditFinanceReviewPage({ searchParams }: Prop
       <AdminHeader title="Ekonomigranskning av helkredit" userEmail={admin.email} />
       <main className="mx-auto max-w-4xl space-y-4 p-4 lg:p-6">
         <Link href={canReadBilling ? '/admin/billing' : '/admin'} className="text-sm font-semibold underline">
-          {canReadBilling ? 'Till fakturor' : 'Till Staff'}
+          {canReadBilling ? 'Till fakturor' : 'Till översikten'}
         </Link>
         <form method="get" action="/admin/billing/full-credit-reviews"
           className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4">

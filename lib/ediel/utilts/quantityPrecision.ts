@@ -1,9 +1,43 @@
-import {segmentComposite,tokenizeEdifact,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
+import {segmentElementCount,segmentComposite,tokenizeEdifact,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import type {UtiltsValidationIssue} from '@/lib/ediel/utiltsEngine.part-1'
-import {canonicalUtiltsTransactions} from './canonicalObservationScope'
+import {type CanonicalUtiltsTransaction, canonicalUtiltsTransactions, isUtiltsE5SE5A, inUtiltsHeaderSlot, utiltsHeaderDtm} from './canonicalObservationScope'
 import {utiltsE30StandardEnergyUnit,utiltsPhysicalQuantityUnit} from './quantityUnitScope'
 import {utiltsMonetaryCodeGuideViolations} from './monetaryCodeGuide'
+import { isStaticUtiltsApplicationReferenceAllowed } from '@/lib/ediel/rulebook/utiltsApplicationReference'
+import { selectUtiltsFieldRules, type UtiltsFieldMatrixPolicy } from './fieldMatrixProjection'
+
+type DecimalPolicy = UtiltsFieldMatrixPolicy & { applicationReference?: string | null }
+export const MISSING_PEAK_REVIEW = 'UTILTS_MISSING_PEAK_REVIEW'
+
+/** U 25.A-5 p.127 permits literal NULL. Pages 60 and 97 do not
+ * establish its quality for a peak. Keep it out of automatic decisions. */
+export function missingPeakReviews(segments:readonly EdifactTokenizedSegment[], una:EdifactServiceStringAdvice, policy?:DecimalPolicy) {
+  const reviews = new Map<number,string>()
+  if (policy?.direction !== 'inbound' || policy.code !== 'E66' || !policy.applicationReference ||
+      !segments.some(s => s.tag === 'QTY' && s.raw.includes('NULL'))) return reviews
+  const headers = segments.filter(s => s.tag === 'UNH')
+  const envelopes = segments.filter(s => s.tag === 'UNB')
+  const bodies = segments.filter(s => s.tag === 'BGM')
+  if (headers.length !== 1 || envelopes.length !== 1 || bodies.length !== 1 ||
+      !isUtiltsE5SE5A(headers[0],una) || segmentComposite(bodies[0],1,una)[0] !== 'E66' ||
+      segmentComposite(envelopes[0],7,una)[0] !== policy.applicationReference ||
+      !isStaticUtiltsApplicationReferenceAllowed({ messageCode: 'E66', applicationReference: policy.applicationReference }) ||
+      !selectUtiltsFieldRules(policy).some(row => row.fieldNo === '521' && row.requirement === 'D')) return reviews
+  const txs = canonicalUtiltsTransactions(segments.slice(segments.indexOf(headers[0])),una,0)
+  const counts = new Map<string,number>()
+  for (const {transactionId: id} of txs) if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
+  for (const tx of txs) {
+    if (!tx.transactionId || counts.get(tx.transactionId) !== 1 || tx.identityQualifier !== '24') continue
+    const quantities = tx.observations.flatMap(obs => obs.quantities)
+    if (!quantities.some(q => q.qualifier === '42' && q.value === 'NULL') ||
+        quantities.length !== tx.segments.filter(segment => segment.tag === 'QTY').length ||
+        !quantities.every(q => q.qualifier === '136' ||
+          (q.qualifier === '42' && q.components.length === 2 && segmentElementCount(q,una) === 1))) continue
+    reviews.set(tx.transactionIndex,tx.transactionId)
+  }
+  return reviews
+}
 
 export type UtiltsDecimalGuideViolation={code:string;field:string;description:string;transactionId:string|null;missing:boolean;occurrence:{segmentIndex:number;elementIndex:number;componentIndex:number}}
 function decimals(value:string,una:EdifactServiceStringAdvice):number|null {
@@ -12,12 +46,46 @@ function decimals(value:string,una:EdifactServiceStringAdvice):number|null {
   return value.includes(mark) ? value.length-value.indexOf(mark)-1 : 0
 }
 
+// U §3.6.4 and D3. Inspect the literal scale before normalization.
+// Follow the existing functional check for 1:805. Individual 60:806
+// energy, meter-specific high resolution and peak power have no such cap.
+// Local hold only. The runtime owns guide eligibility and any response.
+export function e66PrecisionHolds(tx: CanonicalUtiltsTransaction, una: EdifactServiceStringAdvice) {
+  const held = new Map<number, 'excess_scale' | 'meter_review'>()
+  const resolution = utiltsHeaderDtm(tx, '354', una)
+  const monthly = resolution?.value === '1' && resolution.format === '802'
+  const annual = resolution?.value === '1' && resolution.format === '801'
+  const short = (resolution?.value === '15' && resolution.format === '806')
+    || (resolution?.value === '1' && resolution.format === '805')
+  if (!monthly && !annual && !short) return held
+  const stop = tx.observations[0]?.segmentIndex ?? Infinity
+  const units = tx.segments.filter(segment => segment.tag === 'MEA' && segment.index < stop)
+  const kwh = units.length === 1 && inUtiltsHeaderSlot(tx, units[0]) &&
+    segmentComposite(units[0], 1, una)[0] === 'AAZ' && segmentComposite(units[0], 3, una)[0] === 'KWH'
+  for (const obs of tx.observations) {
+    for (const qty of obs.quantities) {
+      if (!qty.value || qty.value === 'NULL') continue
+      const energy = qty.qualifier === '136' && kwh && utiltsPhysicalQuantityUnit(tx, obs, qty, una) === 'KWH'
+      const reading = qty.qualifier === '220' && (monthly || annual)
+      if (!energy && !reading) continue
+      const count = decimals(qty.value, una)
+      if (count === null || count <= (short ? 3 : 0)) continue
+      // U pp.36,132 explicitly cover annual energy. An annual period
+      // alone does not establish a monthly meter. Hold for review so
+      // replay cannot bypass the existing E51 decision for this case.
+      held.set(qty.segmentIndex, reading && annual ? 'meter_review' : 'excess_scale')
+    }
+  }
+  return held
+}
+
 /** U p36 and SG8/MOA p92, SG10/PRI p93. These are own supplied fields,
  * never a required monetary branch or a functional energy precision decision. */
-export function utiltsDecimalGuideViolations(segments:readonly EdifactTokenizedSegment[],una:EdifactServiceStringAdvice):UtiltsDecimalGuideViolation[] {
+export function utiltsDecimalGuideViolations(segments:readonly EdifactTokenizedSegment[],una:EdifactServiceStringAdvice,policy?:DecimalPolicy):UtiltsDecimalGuideViolation[] {
   const start=segments.findIndex(segment=>segment.tag==='UNH')
   const issues:UtiltsDecimalGuideViolation[]=[]
   if(start<0) return issues
+  const reviews = missingPeakReviews(segments,una,policy)
   for(const transaction of canonicalUtiltsTransactions(segments.slice(start),una,0)) for(const observation of transaction.observations) {
     const report=(field:string,value:string|undefined,maximum:number|null,length:number,segmentIndex:number)=>{
       if(value==='NULL' && ['515','516','517'].includes(field)) return
@@ -27,6 +95,7 @@ export function utiltsDecimalGuideViolations(segments:readonly EdifactTokenizedS
     }
     for(const quantity of observation.quantities) {
       const field=quantity.qualifier==='135' ? '515' : quantity.qualifier==='136' ? '516' : quantity.qualifier==='220' ? '517' : quantity.qualifier==='42' ? '521' : null
+      if (field === '521' && quantity.value === 'NULL' && reviews.has(transaction.transactionIndex)) continue
       if(field) report(field,quantity.value ?? undefined,null,35,quantity.segmentIndex)
     }
     for(const segment of observation.segments) {
@@ -38,9 +107,9 @@ export function utiltsDecimalGuideViolations(segments:readonly EdifactTokenizedS
   return issues
 }
 
-export function utiltsDecimalGuideIssues(raw:string):UtiltsValidationIssue[] {
+export function utiltsDecimalGuideIssues(raw:string,policy?:DecimalPolicy):UtiltsValidationIssue[] {
   const wire=tokenizeEdifact(raw)
-  return [...utiltsDecimalGuideViolations(wire.segments,wire.una),...utiltsMonetaryCodeGuideViolations(wire.segments,wire.una)].map(issue=>({severity:'error',kind:'application',code:issue.code,title:issue.code==='UTILTS_MONETARY_CODE_INVALID' ? 'Fel kod eller valuta för belopp/pris' : 'Felaktigt numeriskt fält',description:issue.description,
+  return [...utiltsDecimalGuideViolations(wire.segments,wire.una,policy),...utiltsMonetaryCodeGuideViolations(wire.segments,wire.una)].map(issue=>({severity:'error',kind:'application',code:issue.code,title:issue.code==='UTILTS_MONETARY_CODE_INVALID' ? 'Fel kod eller valuta för belopp/pris' : 'Felaktigt numeriskt fält',description:issue.description,
     aperakErcCode:issue.missing ? '41' : '42',aperakFieldCode:issue.field,aperakText:issue.missing ? 'MANDATORY FIELD MISSING' : 'INCORRECT DATA',
     aperakInvalidOccurrence:issue.occurrence,
     referenceQualifier:issue.transactionId ? 'ACW' : null,referenceNumber:issue.transactionId,lineItemReference:issue.transactionId}))

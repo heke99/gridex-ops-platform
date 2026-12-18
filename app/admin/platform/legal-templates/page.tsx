@@ -173,7 +173,7 @@ function BulkCopyForm({ companies }: { companies: LegalTemplateCompany[] }) {
             <tbody className="divide-y divide-slate-100 bg-white">
               {companies.map((company) => (
                 <tr key={company.id}>
-                  <td className="px-4 py-3"><input type="checkbox" name="company_ids" value={company.id} /></td>
+                  <td className="px-4 py-3"><input type="checkbox" name="company_ids" value={company.id} aria-label={`Välj ${company.name ?? "bolaget"}`} /></td>
                   <td className="px-4 py-3 font-bold text-slate-900">{company.name ?? company.id}</td>
                   <td className="px-4 py-3 text-slate-700">{company.org_number ?? '—'}</td>
                   <td className="px-4 py-3 text-slate-700">{company.support_email ?? company.primary_contact_email ?? '—'}</td>

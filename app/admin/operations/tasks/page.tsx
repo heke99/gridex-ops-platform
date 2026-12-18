@@ -337,14 +337,14 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <form className="grid gap-4 xl:grid-cols-[1.3fr_220px_220px_auto]">
- <input
+ <input aria-label="Sök på uppgift, typ, kund eller anläggning"
  name="q"
  defaultValue={query}
  placeholder="Sök på uppgift, typ, kund eller anläggning"
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm outline-none focus:border-emerald-700 "
  />
 
- <select
+ <select aria-label="Status"
  name="status"
  defaultValue={status}
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "
@@ -357,7 +357,7 @@ export default async function AdminOperationsTasksPage({
  <option value="cancelled">Avbruten</option>
  </select>
 
- <select
+ <select aria-label="Prioritet"
  name="priority"
  defaultValue={priority}
  className="h-11 rounded-2xl border border-slate-300 px-4 text-sm "

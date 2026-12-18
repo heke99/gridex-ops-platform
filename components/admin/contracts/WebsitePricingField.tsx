@@ -49,7 +49,7 @@ export default function WebsitePricingField({
           </span>
         ) : null}
       </label>
-      <input
+      <input aria-label={label ?? placeholder ?? name}
         name={name}
         defaultValue={defaultValue ?? undefined}
         placeholder={placeholder}

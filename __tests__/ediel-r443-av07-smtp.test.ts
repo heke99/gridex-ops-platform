@@ -88,13 +88,22 @@ describe('AV07 at E73 SMTP entry', () => {
     parsed_payload: { bilateralCapabilityVerified: true },
   } as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0])
 
+  const binding = (input: { to: string; raw?: Buffer; attachments?: {content: Buffer}[] }) => ({
+    to: input.to, from: 'sender@example.invalid',
+    ...(input.raw ? { mode: 'raw', rawBase64: input.raw.toString('base64') } : {
+      mode: 'attachment', replyTo: mailboxGate.replyTo,
+      attachments: input.attachments?.map(a => ({ ...a, content: undefined, contentBase64: a.content.toString('base64') })),
+    }),
+  })
+
   beforeEach(() => {
+    mailboxGate.replyTo = 'sender@example.invalid'
     attempt.accepted.mockReset().mockResolvedValue(null)
     attempt.route.mockReset().mockResolvedValue({})
     av07.profile.mockReset().mockResolvedValue({id:'profile',receiver_certificate_id:'cert'})
     av07.check.mockReset().mockRejectedValue(new Error('synthetic AV07 hold'))
     av07.fence.mockReset().mockImplementation(async input => {
-      await input.finalProviderGate?.({ to:input.to, from:'sender@example.invalid' })
+      await input.finalProviderGate?.(binding(input))
       throw new Error('synthetic provider boundary')
     })
     av07.repair.mockReset()
@@ -134,7 +143,7 @@ describe('AV07 at E73 SMTP entry', () => {
     av07.check.mockResolvedValueOnce(accepted).mockResolvedValueOnce(accepted)
       .mockResolvedValueOnce({...accepted,authority:{...original,...change}})
     av07.fence.mockImplementationOnce(async input => {
-      await input.finalProviderGate({ to:input.to, from:'sender@example.invalid' })
+      await input.finalProviderGate(binding(input))
       deliver()
     })
     await expect(sendEdielMessageViaSmtp(message('E73',raw), {actorUserId:'staff'}))
@@ -165,10 +174,42 @@ describe('AV07 at E73 SMTP entry', () => {
     expect(av07.check.mock.invocationCallOrder[2]).toBeGreaterThan(av07.fence.mock.invocationCallOrder[0])
   })
 
+  it.each(['nodemailer-attachment', 'ediel-singlepart-base64'])('accepts unchanged E73 return routing for %s', async smtpMimeMode => {
+    av07.check.mockResolvedValue(evidence)
+    await expect(sendEdielMessageViaSmtp(message('E73',raw), {actorUserId:'staff', smtpMimeMode}))
+      .rejects.toThrow('synthetic provider boundary')
+    expect(av07.check).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['attachment', 'raw', 'mailbox'])('holds E73 when the %s return route changes before delivery', async change => {
+    const deliver = vi.fn()
+    av07.check.mockResolvedValue(evidence)
+    av07.fence.mockImplementationOnce(async input => {
+      const actual = binding(input)
+      const other = 'changed@example.invalid'
+      if (change === 'attachment') Object.assign(actual, { replyTo: other })
+      if (change === 'raw') {
+        const mime = input.raw.toString('ascii')
+        expect(mime).toContain('sender@example.invalid')
+        const altered = mime.replace(/Reply-To:[^\r\n]+/i, 'Reply-To: ' + other)
+        expect(altered).not.toEqual(mime)
+        Object.assign(actual, { rawBase64: Buffer.from(altered, 'ascii').toString('base64') })
+      }
+      if (change === 'mailbox') mailboxGate.replyTo = other
+      await input.finalProviderGate(actual)
+      deliver()
+      throw new Error('unexpected provider entry')
+    })
+    await expect(sendEdielMessageViaSmtp(message('E73',raw), {actorUserId:'staff',
+      smtpMimeMode: change === 'attachment' ? 'nodemailer-attachment' : 'ediel-singlepart-base64'}))
+      .rejects.toThrow('utilts_e73_agreement_required')
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
   it.each(['from','to'])('rejects a changed SMTP %s before the provider', async field => {
     av07.check.mockResolvedValue(evidence)
     av07.fence.mockImplementationOnce(async input => {
-      await input.finalProviderGate({ to:input.to, from:'sender@example.invalid', [field]:'other@example.invalid' })
+      await input.finalProviderGate({ ...binding(input), [field]:'other@example.invalid' })
       throw new Error('unexpected provider entry')
     })
     await expect(sendEdielMessageViaSmtp(message('E73',raw), {actorUserId:'staff'}))

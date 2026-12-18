@@ -32,6 +32,7 @@ async function loadRuntime() {
   const effects = []
   const deny = name => () => { effects.push(name); throw new Error(`Unexpected external operation: ${name}`) }
   const context = createContext({ Date: FixedDate, console, Buffer, URL, TextEncoder, TextDecoder, structuredClone,
+    crypto: Object.freeze({ randomUUID: require('node:crypto').randomUUID }),
     // The rule register reads its generated data files lazily (lib/ediel/rules/generatedFs.ts):
     // read-only file access to the working directory, nothing else of the host process.
     process: { env: { NODE_ENV: 'test' }, cwd: () => process.cwd(),
@@ -46,6 +47,7 @@ async function loadRuntime() {
     ['@/lib/tenant/context', synthetic({ createTenantContext: deny('tenant-context') })],
     ['@/lib/supabase/tenantDb', synthetic({ tenantDb: deny('tenant-db') })],
   ])
+  const zod = synthetic({ z: require('zod').z })
   const crypto = synthetic({ randomUUID: require('node:crypto').randomUUID, createHash: require('node:crypto').createHash })
   const modules = new Map()
   const entry = new SourceTextModule(`
@@ -60,6 +62,7 @@ async function loadRuntime() {
     export { validateRulebookMessage } from '@/lib/ediel/rulebook/validator';
   `, { context, identifier: path.join(root, 'lib/ediel/unb-request-test.ts') })
   await entry.link((name, parent) => {
+    if (name === 'zod' && parent.identifier === path.join(root, 'lib/ediel/config.ts')) return zod
     const sourceBoundary = sourceRuntimeBoundary(name, modules, parent)
     if (sourceBoundary) return sourceBoundary
     const sourceData = loadEdielSourceTestData(name, root, modules, context)
@@ -119,6 +122,13 @@ function source(family = 'PRODAT', testFlag = 1, alphabet = alphabets[0]) {
     ['DTM',['137','202609201200','203']], ['DTM',['ZZZ','1','805']],
     ['NAD','FR',['12345','160','SVK'],'','','','','','','SE'], ['NAD','DO',['54321','160','SVK'],'','','','','','','SE'],
     ['LIN','1','',['735999888000000017','','','9']], ['RFF',['LI','SOURCE-LI']],
+  ] : family === 'UTILTS_ERR' ? [
+    ['UNH','SOURCE-M',['UTILTS','D','02B','UN','E5SE5A']], ['BGM',[code,'','260'],'SOURCE-DOC','9','AB'],
+    ['DTM',['137','202609201200','203']], ['DTM',['735','+0100','406']], ['MKS','23',['E02','','260']],
+    ['NAD','MS',['12345','SVK','260']], ['NAD','MR',['54321','SVK','260']], ['NAD','DDQ'],
+    ['IDE','24','SOURCE-TX'], ['LOC','172',['735999888000000017','','9']], ['LOC','239',['TES','SVK','260']],
+    ['DTM',['324','202609180000202609190000','719']], ['STS','7','',['E88','','260']],
+    ['STS',['E01','','260'],'41',['E49','','260']], ['RFF',['TN','ORIGINAL-TX']], ['RFF',['E66','ORIGINAL-DOC']],
   ] : [
     ['UNH','SOURCE-M',['UTILTS','D','02B','UN','E5SE5A']], ['BGM',code,'SOURCE-DOC','9','AB'],
     ['DTM',['137','202609201200','203']], ['MKS','23',['E02','','260']],
@@ -325,12 +335,23 @@ test('actual outbound route contract still selects ediel_ack for UTILTS_ERR',asy
   },{context})
   const unavailable=()=>{throw new Error('Unexpected route-side effect')}
   const boundaries=new Map([
-    ['@/lib/ediel/config',synthetic({getEdielRouteRuntimeByCommunicationRouteId:async(id,options)=>{
+    ['@/lib/ediel/config',synthetic({
+      isBoundEdielAck:message=>{
+        assert.equal(message.company_id,'tenant-A')
+        assert.equal(message.message_family,'UTILTS_ERR')
+        assert.equal(message.message_code,'ERR')
+        assert.equal(message.route_profile_id,undefined)
+        assert.equal(message.source_operation_id,undefined)
+        return false
+      },
+      matchesAckBusinessCode:unavailable,resolveQueuedEdielAckRoute:unavailable,
+      getEdielRouteRuntimeByCommunicationRouteId:async(id,options)=>{
       assert.equal(id,'route-A');assert.equal(options.companyId,'tenant-A')
       return {is_enabled:true,communication_route_active:true,environment:'test',receiver_ediel_id:'12345',
         message_family:'UTILTS_ERR',target_email:'synthetic@example.invalid'}
     },evaluateProductionTransportSecurity:unavailable})],
-    ['@/lib/ediel/certificateScope',synthetic({certificateMessageScopeBlocker:unavailable})],
+    ['@/lib/ediel/systemTestPackages',synthetic({EDIEL_SYSTEM_TEST_PACKAGES:{find:unavailable}})],
+    ['@/lib/ediel/security/outboundRecipientCertificate',synthetic({outboundRecipientCertificateScopeBlocker:unavailable})],
     ['@/lib/supabase/service',synthetic({supabaseService:{from:unavailable,rpc:unavailable}})],
     ['@/lib/routes/routeReadiness',synthetic({expectedApplicationReference:requestType=>{captured.push(requestType);throw stop}})],
   ])

@@ -28,7 +28,7 @@ export default async function PlatformEdielRoutesPage() {
 
   return (
     <div className="min-h-screen">
-      <AdminHeader title="Platform Ediel routes" subtitle="Global route-governance för Ediel och kommunikation. Company admins använder sin tenant-scopade route-yta." userEmail={admin.email} />
+      <AdminHeader workspaceMode="platform" title="Platform Ediel routes" subtitle="Global route-governance för Ediel och kommunikation. Company admins använder sin tenant-scopade route-yta." userEmail={admin.email} />
       <div className="grid gap-4 p-4 sm:p-6 xl:grid-cols-2 xl:p-8">
         {routes.map((route) => (
           <article key={route.id} className="min-w-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">

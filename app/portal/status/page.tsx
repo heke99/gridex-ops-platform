@@ -105,8 +105,6 @@ export default async function PortalStatusPage({
                       Svara på uppgiftsbegäran
                     </Link>
                   </div>
-                ) : request.notes ? (
-                  <p className="mt-2 text-sm text-slate-600">{request.notes}</p>
                 ) : null}
               </div>
             ))}

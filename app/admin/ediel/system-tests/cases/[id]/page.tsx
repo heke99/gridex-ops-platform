@@ -1220,7 +1220,7 @@ export default async function SystemTestCasePage({
           {latest?.testRun.status === "running" ? (
             <input type="hidden" name="testRunId" value={latest.testRun.id} />
           ) : null}
-          <textarea
+          <textarea aria-label="Klistra in EDIFACT/XML/AI-lista här"
             name="rawPayload"
             rows={8}
             placeholder="Klistra in EDIFACT/XML/AI-lista här"
