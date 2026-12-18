@@ -54,10 +54,21 @@ export function chooseEdielSmtpFrom(message: SmtpFromMessage, mailboxes: readonl
  * address is therefore used as From only when it is the authenticated sender;
  * otherwise the configured sender stays, and production raises smtp_from_fallback.
  */
+function relayAllowsMailbox(candidate: string, authenticatedSender: string | null | undefined): boolean {
+  const account = normalized(authenticatedSender)
+  return !account || normalized(candidate) === account
+}
+
+// The relay supplies only a permission decision. The address itself always
+// comes from the registered mailbox or configured From, never account data.
+function projectSender(decision: SmtpFromDecision, configuredFrom: string, allowed: boolean): SmtpFromDecision {
+  return allowed || decision.source === 'configured_default'
+    ? { from: decision.from, source: decision.source }
+    : { from: configuredFrom, source: 'configured_default' }
+}
+
 export function restrictSmtpFromToAuthenticatedSender(decision: SmtpFromDecision, configuredFrom: string, authenticatedSender: string | null | undefined): SmtpFromDecision {
-  const authenticated = normalized(authenticatedSender)
-  if (decision.source === 'configured_default' || !authenticated || normalized(decision.from) === authenticated) return decision
-  return { from: configuredFrom, source: 'configured_default' }
+  return projectSender(decision, configuredFrom, relayAllowsMailbox(decision.from, authenticatedSender))
 }
 
 // Mirror gridex_ediel_transport.dsn_sending_mailbox_v1. Count registrations,

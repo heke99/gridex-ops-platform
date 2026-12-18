@@ -184,3 +184,13 @@ describe('A-SMTP-FROM: combined registration, company and environment filters', 
     await expect(resolve(own, own)).resolves.toEqual({ from: own, source: 'message_mailbox' })
   })
 })
+
+it('projects only the sender address and its source across the relay check', () => {
+  const selected = { from: 'sender@example.se', source: 'company_mailbox' as const }
+  const extended = { ...selected, accountMetadata: 'synthetic-only' }
+  for (const user of [null, 'sender@example.se']) {
+    expect(restrictSmtpFromToAuthenticatedSender(extended, 'fallback@example.se', user)).toStrictEqual(selected)
+  }
+  expect(restrictSmtpFromToAuthenticatedSender(extended, 'fallback@example.se', 'other@example.se'))
+    .toStrictEqual({ from: 'fallback@example.se', source: 'configured_default' })
+})
