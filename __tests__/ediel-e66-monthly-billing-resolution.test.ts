@@ -653,3 +653,38 @@ it.each(['valid', 'point', 'customer', 'site', 'company', 'fallback', 'no sent p
     else expect(write().p_transactions[0].consumptionContract.billing).toMatchObject({ capability: 'write', customerId: owner.customerId })
   } else await expect(prepared).rejects.toThrow(mode === 'grid owner' ? 'utilts_partial_request_scope_conflict' : 'identity_unsupported')
 })
+
+it.each([
+  ["RFF+AES:202'", 'NULL'], ['', 'NULL'], ["RFF+AES:202'", '500'], ['', '500'],
+])('preserves both E66 quarters through RPC when AES 201 is followed by %s and the first value is %s', async (ref, first) => {
+  const message = energyHandoffMessage('2026-10-15')
+  const lines = message.raw_payload!.split('\n')
+  const header = lines.slice(0, lines.findIndex(line => line.startsWith('SEQ+'))).map(line => line
+    .replace('202607010015:719', '202607010030:719')
+    .replace('202607010020:203', '202607010040:203'))
+  const detail = [
+    "SEQ++1'", "RFF+AES:201'", `QTY+136:${first}'`, first === 'NULL' ? "STS+8+46'" : "STS+8+21'",
+    "SEQ++2'", ref, "QTY+136:0'", "STS+8+21'",
+  ]
+  const rawPayload = recountEdifactUnt([...header, ...detail.filter(Boolean), "UNT+0+1'", lines[lines.length - 1]].join('\n'))
+  message.raw_payload = rawPayload
+  const runtime = runUtiltsRuntimeForMessage(message)
+  expect(runtime.transactionDispositions).toMatchObject([{ disposition: 'accepted' }])
+  const fallback = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'owner' }
+  const matches = [{ ...fallback, transactionReference: tx, externalMeteringPointId: point,
+    externalGridAreaId: 'TES', matchStatus: 'matched' as const }]
+  const contracts = await prepareUtiltsConsumptionContracts({
+    message, runtime, policy: resolveCanonicalMessagePolicy(message)!, matches, dataRequest: null,
+    fallback, allowConsumption: true,
+  })
+  const transactions = buildUtiltsTransactionPersistencePayload({
+    messageCode: 'E66', transactions: runtime.facts.transactions, dispositions: runtime.transactionDispositions, matches, rawPayload,
+  })
+  const command = prepareUtiltsPersistenceRpcArguments({
+    actorUserId: '11111111-1111-4111-8111-111111111111', companyId: message.company_id!,
+    sourceMessageId: message.id, environment: message.environment, messageCode: 'E66', rawPayload, transactions, contracts,
+  })
+  const starts = ['2026-06-30T22:00:00.000Z', '2026-06-30T22:15:00.000Z']
+  expect(contracts[0].observations.map(o => o.periodStart)).toEqual(first === 'NULL' ? starts.slice(1) : starts)
+  expect(command.p_transactions[0].quantities).toMatchObject(starts.map(readingAt => ({ readingAt })))
+})

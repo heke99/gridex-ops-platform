@@ -294,7 +294,8 @@ export function buildUtiltsTransactionPersistencePayload(input: {
 
 /** SC-053: an E30/E66 energy value's own interval start, from the same
  * declared-offset positional arithmetic that prepared the contract (one step
- * per QTY 136 of the same register). Returned only when it reproduces every
+ * per QTY 136 within an E66 IDE, or per register for E30). Returned only
+ * when it reproduces every
  * consumed observation's contract start; otherwise no time is invented. */
 function positionalEnergyStarts(contract: UtiltsConsumptionContract, transaction: ReturnType<typeof canonicalUtiltsTransactions>[number], wire: ReturnType<typeof tokenizeEdifact>): Map<number, string> {
   const starts = new Map<number, string>()
@@ -307,7 +308,10 @@ function positionalEnergyStarts(contract: UtiltsConsumptionContract, transaction
   transaction.observations.flatMap(observation => observation.quantities.map(quantity => ({ observation, quantity })))
     .forEach(({ observation, quantity }, sourceOrdinal) => {
       if (quantity.qualifier !== '136') return
-      const register = observation.references.find(reference => reference.qualifier === 'AES' && reference.directReferenceSlot)?.value ?? null
+      // E66 advances one interval even for NULL. AES identifies the register,
+      // and changing it does not restart this IDE's delivery period.
+      const register = contract.messageCode === 'E66' ? null :
+        observation.references.find(reference => reference.qualifier === 'AES' && reference.directReferenceSlot)?.value ?? null
       const ordinal = ordinals.get(register) ?? 0
       ordinals.set(register, ordinal + 1)
       const start = addNormalizedResolution(localStart, resolution, ordinal)
