@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { canonicalSwedishOrganizationNumber, canonicalSwedishPersonalNumber, isValidSwedishFacilityId } from '@/lib/identity/swedish'
 
@@ -91,11 +92,8 @@ export async function createDocumentAiExtraction(input: {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.customerId)) {
       throw new Error('Kunden hittades inte i bolaget.')
     }
-    const { data: customer, error: customerError } = await supabaseService
-      .from('customers')
-      .select('id')
+    const { data: customer, error: customerError } = await tenantSelect(input.companyId, 'customers', 'id')
       .eq('id', input.customerId)
-      .eq('company_id', input.companyId)
       .maybeSingle()
     if (customerError) throw customerError
     if (!customer) throw new Error('Kunden hittades inte i bolaget.')
