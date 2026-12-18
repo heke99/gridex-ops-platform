@@ -728,7 +728,7 @@ export async function listConfiguredEdielMailboxes(
   const mailboxQuery = <T extends "*" | typeof projection>(fields: T) => {
     const query = supabaseService.from("ediel_mailboxes")
       .select(fields, fields === "*" ? {} : { count: "exact" });
-    return options.environment ? query.eq("environment", options.environment) : query;
+    return fields === "*" && options.environment ? query.eq("environment", options.environment) : query;
   };
   let query = mailboxQuery("*").eq("is_active", true);
   if (options.companyId) query = query.eq("company_id", options.companyId);

@@ -203,7 +203,8 @@ describe('shared Ediel mailbox bootstrap', () => {
     }], { headers: { 'Content-Range': '0-1/2' } }))
     await expect(listConfiguredEdielMailboxes({ ...options, mailboxId, sharedOnly })).resolves.toEqual([])
     const query = params(fetch.mock.calls[1][0])
-    expect(query.get('environment')).toBe('eq.production')
+    expect(params(fetch.mock.calls[0][0]).get('environment')).toBe('eq.production')
+    expect(query.has('environment')).toBe(false)
     for (const key of ['company_id', 'id', 'is_active']) expect(query.has(key)).toBe(false)
   })
 
@@ -212,6 +213,17 @@ describe('shared Ediel mailbox bootstrap', () => {
     fetch.mockImplementationOnce(async () => Response.json([shared, {
       ...shared, id: 'other', company_id: 'a', email_address: 'alias@example.invalid', imap_port: 993,
     }], { headers: { 'Content-Range': '0-1/2' } }))
+    await expect(listConfiguredEdielMailboxes(options)).resolves.toEqual([])
+  })
+
+  it('holds a production account also registered under an inactive test alias', async () => {
+    fetch.mockImplementationOnce(async () => Response.json([shared]))
+    fetch.mockImplementationOnce(async input => {
+      const inventory = params(input).has('environment') ? [shared] : [shared, {
+        ...shared, id: 'test', environment: 'test', email_address: 'test@example.invalid', is_active: false,
+      }]
+      return Response.json(inventory, { headers: { 'Content-Range': '0-' + (inventory.length - 1) + '/' + inventory.length } })
+    })
     await expect(listConfiguredEdielMailboxes(options)).resolves.toEqual([])
   })
 
