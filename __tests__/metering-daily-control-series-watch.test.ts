@@ -28,7 +28,10 @@ CREATE TABLE public.metering_points (id uuid PRIMARY KEY, product_direction text
 CREATE UNIQUE INDEX metering_points_company_id_id_uidx ON public.metering_points (company_id, id);
 CREATE TABLE public.powers_of_attorney (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, site_id uuid, customer_site_id uuid, metering_point_id uuid, status text, revoked_at timestamptz);
 CREATE TABLE public.authorization_scopes (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, status text, revoked_at timestamptz, metadata jsonb, updated_at timestamptz);
-CREATE TABLE public.customer_supply_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid NOT NULL,
+CREATE TABLE public.customer_contracts (id uuid PRIMARY KEY, company_id uuid, customer_id uuid, metering_point_id uuid,
+  status text, energy_direction text, actual_start_date date, actual_start_at date, confirmed_start_date date, confirmed_start_at date,
+  grid_owner_confirmed_start_at date, ediel_confirmed_start_at date, ends_at date);
+CREATE TABLE public.customer_supply_periods (contract_id uuid, customer_contract_id uuid, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid NOT NULL,
   metering_point_id uuid NOT NULL, start_date date NOT NULL, end_date date, actual_start_date date, actual_end_date date,
   market_start_at timestamptz, market_end_at timestamptz, status text NOT NULL DEFAULT 'active');
 CREATE TABLE public.normalized_metering_values (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, customer_id uuid,
@@ -63,7 +66,8 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     await db.exec(fixture)
     for (const file of ['20261211000100_data_attribution_poa_company_point.sql', '20261211000300_metering_value_supply_period_attribution.sql',
       '20261211000400_metering_daily_control_series_watch.sql', '20261218000200_metering_fixed_day.sql',
-      '20261218000300_metering_direction_coverage.sql', '20261218000400_metering_watch_supply_recheck.sql']) await db.exec(read(file))
+      '20261218000300_metering_direction_coverage.sql', '20261218000400_metering_watch_supply_recheck.sql',
+      '20261219000200_metering_mixed_contract_direction.sql']) await db.exec(read(file))
   }, 30_000)
   afterAll(async () => { await db.close() })
 
@@ -227,10 +231,116 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
       await db.exec('ROLLBACK')
     }
   })
+  const mixedStatus = async (day: string) => (await db.query<{ status: string }>(
+    'SELECT status FROM public.metering_series_watch WHERE company_id=$1 AND metering_point_id=$2 AND measurement_day=$3',
+    [A, POINT_A, day])).rows[0]?.status
+
+  async function mixedContract(direction: 'consumption' | 'production') {
+    await db.query("UPDATE public.metering_points SET product_direction='mixed' WHERE id=$1", [POINT_A])
+    await db.query(`WITH contract AS (
+      INSERT INTO public.customer_contracts (id, company_id, customer_id, metering_point_id, status, energy_direction)
+      VALUES (gen_random_uuid(), $1, $2, $3, 'active', $4) RETURNING id)
+      UPDATE public.customer_supply_periods SET contract_id=contract.id FROM contract
+      WHERE company_id=$1 AND customer_id=$2 AND metering_point_id=$3`, [A, CUSTOMER_A, POINT_A, direction])
+  }
+
+  it.each(['consumption', 'production'] as const)('blandad punkt kräver avtalets riktning %s för ny och öppen bevakning', async direction => {
+    await db.exec('BEGIN')
+    try {
+      await mixedContract(direction)
+      const day = '2027-02-24'
+      const run = () => control(A, day, '2027-02-25T09:00:00Z')
+      await storeDay(A, POINT_A, CUSTOMER_A, day)
+      const setDirection = (value: string) => db.query(
+        'UPDATE public.normalized_metering_values SET direction=$1 WHERE company_id=$2 AND metering_point_id=$3',
+        [value, A, POINT_A])
+      await setDirection(direction === 'production' ? 'consumption' : 'production')
+      await run()
+      expect(await mixedStatus(day)).toBe('efterlys')
+      await run()
+      expect(await mixedStatus(day)).toBe('efterlys')
+      await setDirection(direction)
+      await db.exec('UPDATE normalized_metering_values SET supply_period_id=gen_random_uuid()')
+      await run()
+      expect(await mixedStatus(day)).toBe('efterlys')
+      // Äldre värden utan period-ID kräver fortfarande exakt kund, punkt, avtal och riktning.
+      await db.exec('UPDATE normalized_metering_values SET supply_period_id=NULL')
+      await run()
+      expect(await mixedStatus(day)).toBe('mottagen')
+    } finally { await db.exec('ROLLBACK') }
+  })
+
+  it('låter inte oklart eller felaktigt avtal avsluta en öppen bevakning på blandad punkt', async () => {
+    await db.exec('BEGIN')
+    try {
+      await mixedContract('consumption')
+      const day = '2027-02-24'
+      const run = () => control(A, day, '2027-02-25T07:00:00Z')
+      await run()
+      await storeDay(A, POINT_A, CUSTOMER_A, day)
+      for (const change of [
+        'UPDATE customer_supply_periods SET contract_id=NULL',
+        'UPDATE customer_supply_periods SET customer_contract_id=gen_random_uuid()',
+        "UPDATE customer_contracts SET status='cancelled'",
+        "UPDATE customer_contracts SET status='terminated'",
+        "UPDATE customer_contracts SET status='expired'",
+        "UPDATE customer_contracts SET actual_start_date='2027-02-25'",
+        "UPDATE customer_contracts SET ends_at='2027-02-23'",
+        'UPDATE customer_contracts SET company_id=gen_random_uuid()',
+        'UPDATE customer_contracts SET customer_id=gen_random_uuid()',
+        'UPDATE customer_contracts SET metering_point_id=gen_random_uuid()',
+      ]) {
+        await db.exec('SAVEPOINT mismatch')
+        await db.exec(change)
+        await control(A, day, '2027-02-25T09:00:00Z')
+        expect(await mixedStatus(day), change).toBe('saknas')
+        await control(A, day, '2027-03-15T12:00:00Z')
+        expect(await mixedStatus(day), change).toBe('saknas')
+        await db.exec('ROLLBACK TO mismatch; RELEASE mismatch')
+      }
+      await db.exec('UPDATE customer_supply_periods SET customer_contract_id=contract_id, contract_id=NULL')
+      await run()
+      expect(await mixedStatus(day)).toBe('mottagen')
+    } finally { await db.exec('ROLLBACK') }
+  })
+
+  it('behåller tidigare efterlysning utan ny eskalering om avtalet blir oklart', async () => {
+    await db.exec('BEGIN')
+    try {
+      await mixedContract('consumption')
+      const day = '2027-02-24'
+      await control(A, day, '2027-02-25T09:00:00Z')
+      const evidence = async () => (await db.query(
+        'SELECT status, request_due_since, received_at FROM metering_series_watch WHERE company_id=$1 AND metering_point_id=$2 AND measurement_day=$3',
+        [A, POINT_A, day])).rows[0]
+      const before = await evidence()
+      expect(before).toMatchObject({ status: 'efterlys', received_at: null })
+      await db.exec('UPDATE customer_supply_periods SET customer_contract_id=gen_random_uuid()')
+      await storeDay(A, POINT_A, CUSTOMER_A, day)
+      await control(A, day, '2027-03-15T12:00:00Z')
+      expect(await evidence()).toEqual(before)
+    } finally { await db.exec('ROLLBACK') }
+  })
+
+  it('håller ny blandad punkt under utredning tills rätt riktning kan fastställas', async () => {
+    await db.exec('BEGIN')
+    try {
+      const day = '2027-02-24'
+      await db.query("UPDATE public.metering_points SET measurement_type='mixed' WHERE id=$1", [POINT_A])
+      await storeDay(A, POINT_A, CUSTOMER_A, day)
+      await control(A, day, '2027-02-25T09:00:00Z')
+      expect(await mixedStatus(day)).toBe('saknas')
+      await mixedContract('consumption')
+      await db.exec("UPDATE customer_contracts SET status='terminated', ends_at='2027-02-24'")
+      await control(A, day, '2027-03-15T12:00:00Z')
+      expect(await mixedStatus(day)).toBe('mottagen')
+    } finally { await db.exec('ROLLBACK') }
+  })
+
   it('håller isär netto och brutto även på blandade punkter', async () => {
     await db.exec('BEGIN')
     try {
-      await db.query("UPDATE public.metering_points SET product_direction='mixed' WHERE id=$1", [POINT_A])
+      await mixedContract('consumption')
       const from = '2027-02-24T00:00:00+01'
       const coverage = async () => Number((await db.query<{ s: string }>(
         `SELECT public.gridex_metering_day_coverage_seconds_v1($1, $2, $3, $4, $4::timestamptz + interval '24 hours') AS s`,
