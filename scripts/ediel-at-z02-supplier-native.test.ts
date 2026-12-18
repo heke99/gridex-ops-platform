@@ -1440,7 +1440,16 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
       .rejects.toThrow(`tenant_market_roles_missing:${f.companyId}:test`)
     expect(baseline.supplier.identity.legalEdielId).toBe(original.wire.parties.legalSender.id)
     const before = protectedEffects(f, original), sealed = frozen(original.originalZ01.id), staged = await stage(f, rawPayload)
-    assertUnattributedMailboxConflict(f, staged)
+    // An expired role leaves a known candidate unverified, not two competing legal receivers.
+    expect(staged.tenant).toMatchObject({
+      status: 'unresolved', companyId: null, source: null, confidence: 0,
+      candidateCompanyIds: expect.arrayContaining([f.companyId]),
+      reasons: ['Alla möjliga mottagares identiteter kunde inte verifieras. Meddelandet hålls utan bolagstilldelning.'],
+    })
+    expect(staged.tenant.legalReceiverUnknown).toBeUndefined()
+    expect(staged.tenant.evidence.filter(evidence => evidence.source === 'verified_legal_identity')).toEqual([])
+    expect(sql<Row>(`SELECT to_jsonb(m) FROM public.ediel_mailboxes m WHERE id=${literal(staged.mailbox.mailboxId)}`))
+      .toMatchObject({ company_id: f.companyId, environment: 'test' })
     if (staged.id) {
       expect(staged.id).not.toBe(baseline.baseline.id)
       expect(sql<Row>(`SELECT to_jsonb(r) FROM gridex_ediel_inbound_context.receipts r WHERE source_message_id=${literal(staged.id)}`))
