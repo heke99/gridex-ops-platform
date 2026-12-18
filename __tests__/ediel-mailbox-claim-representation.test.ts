@@ -188,7 +188,7 @@ describe('shared Ediel mailbox bootstrap', () => {
     const resolved = resolveEffectiveMailboxForPolling(row)
     expect(resolved).toMatchObject({ imap_host: 'imap.example.invalid', username: 'test-login' })
     expect(resolveMailboxPasswordFromSecretReference(resolved)).toBe('synthetic')
-    for (const change of [{ company_id: 'a' }, { is_shared_platform_mailbox: false },
+    for (const change of [{ company_id: 'a' }, { is_shared_platform_mailbox: false }, { secret_reference: 'env:OTHER_FIXTURE' },
       { email_address: 'different@example.invalid' }, { environment: 'production' }]) {
       expect(resolveEffectiveMailboxForPolling({ ...row, ...change }).imap_host).toBeNull()
     }

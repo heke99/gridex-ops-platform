@@ -343,7 +343,7 @@ export function metadataBool(
 }
 
 type PollAccount = Pick<EdielMailboxRow, "company_id" | "environment" | "email_address" |
-  "is_shared_platform_mailbox" | "imap_host" | "username">;
+  "is_shared_platform_mailbox" | "imap_host" | "username"> & { secret_reference?: string | null };
 
 function pollAccount(row: PollAccount) {
   const email = stringOrNull(row.email_address);
@@ -352,7 +352,8 @@ function pollAccount(row: PollAccount) {
   const environment = normalizeEnvironment(row.environment);
   // Only an already registered platform identity may supply missing settings.
   // Never mix an existing host or login with a different configured account.
-  if (row.company_id === null && row.is_shared_platform_mailbox === true && environment && email && !host && !user) {
+  if (row.company_id === null && row.is_shared_platform_mailbox === true && environment && email
+    && !host && !user && !stringOrNull(row.secret_reference)) {
     const prefix = 'GRIDEX_SHARED_EDIEL_' + environment.toUpperCase() + '_';
     const setting = (name: string) => stringOrNull(process.env[prefix + name]);
     const address = setting('EMAIL') ?? setting('IMAP_EMAIL');
@@ -778,6 +779,8 @@ export async function listConfiguredEdielMailboxes(
 
   const identities = new Map<string, string | null>();
   const accounts = new Map<string, string | null>();
+  // Other owners need no secret references. Treat every potential alias as
+  // occupied, even when its own missing settings would prevent polling.
   const accountKey = (row: typeof owners.data[number]) => {
     const account = pollAccount(row);
     const host = account.host?.toLowerCase().replace(/\.$/, "");
