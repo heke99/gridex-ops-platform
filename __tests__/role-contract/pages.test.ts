@@ -258,4 +258,14 @@ describe('role contract: page paths (real page guards)', () => {
     io.otherCompanies = ['00000000-0000-4000-8000-0000000000c2']
     await expect(guards.requireAdminAccess()).resolves.toMatchObject({ userId: USER })
   })
+
+  it('B10/H26: with several memberships a technical-only identity still opens no page and runs no action', async () => {
+    signInAs('partner_api_user')
+    io.otherCompanies = ['00000000-0000-4000-8000-0000000000c2']
+    for (const pageKey of Object.keys(ADMIN_PAGE_ACCESS) as AdminPageKey[]) {
+      await expect(guards.requireAdminPageKeyAccess(pageKey), pageKey).rejects.toMatchObject({ url: '/no-access' })
+    }
+    await expect(permissionServer.requirePermissionServer('partner_exports.read')).rejects.toMatchObject({ url: '/no-access' })
+    await expect(guards.requireAdminActionAccess(['partner_exports.read'])).rejects.toThrow('Unauthorized')
+  })
 })

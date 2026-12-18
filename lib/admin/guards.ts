@@ -203,10 +203,10 @@ const loadBaseAdminContext = cache(async function loadBaseAdminContext(): Promis
 })
 
 /**
- * B10/H26: true when the signed-in identity may not use the staff UI at all. Roles are resolved
- * for the selected company only, so a user who also works in another company is not shut out:
- * they keep the company switcher and the ordinary permission checks. Only an identity with a
- * single operational membership, holding only technical roles there, is refused.
+ * B10/H26: true when the signed-in identity is sent away from the whole staff area. Roles are
+ * resolved for the selected company only; an identity with another operational membership is
+ * admitted to the layout so the company switcher works, but every page and action guard still
+ * refuses it while the selected company gives it only technical roles.
  */
 async function isShutOutOfStaffUi(base: GuardResult): Promise<boolean> {
   if (!isStaffUiExcludedIdentity(base)) return false
@@ -244,7 +244,7 @@ export async function requirePlatformAdminAccess(): Promise<GuardResult> {
   const base = await requireAdminAccess()
 
   if (!isPlatformAdminContext(base)) {
-    redirect('/admin/company-settings')
+    redirect(isStaffUiExcludedIdentity(base) ? ADMIN_ACCESS_DENIED_PATH : '/admin/company-settings')
   }
 
   return base
@@ -271,7 +271,9 @@ export async function requireAdminPageAccess(
 
   const requirement = normalizeRequirement(requiredPermissions)
 
-  if (!hasPermissionRequirement(base.permissions, requirement)) {
+  // B10/H26: in the selected company a technical-only identity opens no staff page, whatever it
+  // holds. requireAdminAccess still admits it when it has another membership, so it can switch.
+  if (isStaffUiExcludedIdentity(base) || !hasPermissionRequirement(base.permissions, requirement)) {
     redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
@@ -293,7 +295,8 @@ export async function requireAdminActionAccess(
 ): Promise<GuardResult> {
   const base = await loadBaseAdminContext()
 
-  if (!base.isAdmin || await isShutOutOfStaffUi(base)) {
+  // B10/H26: a technical-only identity runs no staff action in the selected company.
+  if (!base.isAdmin || isStaffUiExcludedIdentity(base)) {
     throw new Error('Unauthorized')
   }
 

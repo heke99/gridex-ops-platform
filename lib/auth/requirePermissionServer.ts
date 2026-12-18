@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { isStaffUiExcludedIdentity } from '@/lib/admin/accessModel'
 import {
   ADMIN_ACCESS_DENIED_PATH,
   isPlatformAdminContext,
@@ -19,7 +20,7 @@ export async function requirePermissionServer(permission: string) {
     return context
   }
 
-  if (!context.permissions.includes(permission)) {
+  if (isStaffUiExcludedIdentity(context) || !context.permissions.includes(permission)) {
     redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
@@ -33,7 +34,7 @@ export async function requireAnyPermissionServer(permissions: string[]) {
     return context
   }
 
-  if (!permissions.some((permission) => context.permissions.includes(permission))) {
+  if (isStaffUiExcludedIdentity(context) || !permissions.some((permission) => context.permissions.includes(permission))) {
     redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
@@ -47,7 +48,7 @@ export async function requireAllPermissionsServer(permissions: string[]) {
     return context
   }
 
-  if (!permissions.every((permission) => context.permissions.includes(permission))) {
+  if (isStaffUiExcludedIdentity(context) || !permissions.every((permission) => context.permissions.includes(permission))) {
     redirect(ADMIN_ACCESS_DENIED_PATH)
   }
 
