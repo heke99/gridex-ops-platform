@@ -781,7 +781,7 @@ export async function listConfiguredEdielMailboxes(
   const accounts = new Map<string, string | null>();
   // Other owners need no secret references. Treat every potential alias as
   // occupied, even when its own missing settings would prevent polling.
-  const accountKey = (row: typeof owners.data[number]) => {
+  const accountKey = (row: PollAccount & Pick<EdielMailboxRow, "imap_port">) => {
     const account = pollAccount(row);
     const host = account.host?.toLowerCase().replace(/\.$/, "");
     const user = account.user;
