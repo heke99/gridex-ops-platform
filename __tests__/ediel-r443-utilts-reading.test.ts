@@ -1,3 +1,11 @@
+import { qualifyUtiltsFixtureSource } from './helpers/utiltsFinalValidationFixture'
+import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
+import {
+  buildUtiltsTransactionPersistencePayload,
+  prepareUtiltsPersistenceRpcArguments,
+} from '@/lib/ediel/utilts/transactionPersistence'
+import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { expect, it, vi } from 'vitest'
 import { utiltsRegisterKontroll } from '@/lib/ediel/utilts/registerKontroll'
 import { observationHandoffMessage } from './helpers/utiltsObservationHandoff'
@@ -58,3 +66,90 @@ for (const [field, qual] of [
     }
   })
 }
+
+const uid = (n: number) => '56000000-0000-4000-8000-00000000000' + n
+function runtimeFor(date: string, first: string, last: string, withReceipt = false) {
+  const template = observationHandoffMessage(date, uid(1))
+  const raw = template
+    .raw_payload!.replace('23-DDQ-E66-S++1', '23-DDQ-E66-T++1++1')
+    .replace('220:10000', '220:' + first)
+    .replace('220:11000', '220:' + last)
+  const message = {
+    ...template,
+    id: uid(2),
+    application_reference: '23-DDQ-E66-T',
+    raw_payload: raw,
+    customer_id: uid(3),
+    site_id: uid(4),
+    metering_point_id: uid(5),
+  }
+  if (withReceipt) qualifyUtiltsFixtureSource(message)
+  const policy = resolveCanonicalMessagePolicy(message)!
+  return { message, policy, runtime: runUtiltsRuntimeForMessage(message, { canonicalPolicy: policy }) }
+}
+// Simulated source receipt. No live actor, database or dispatch.
+it('keeps register NULL, zero and timestamps apart from the one energy interval', async ({ task }) => {
+  const samples = []
+  for (const [first, last] of [
+    ['0', '500'],
+    ['NULL', '500'],
+    ['999750', '000250'],
+  ]) {
+    const { message, runtime, policy } = runtimeFor('2026-10-21', first, last, true)
+    expect(policy.guide.guideRevision).toBe('25-A-5')
+    expect(runtime.validation.issues.filter((issue) => issue.utiltsErrCode === 'E19')).toEqual([])
+    expect(runtime.transactionDispositions[0], JSON.stringify(runtime.validation.issues)).toMatchObject({
+      disposition: 'accepted',
+    })
+    const match = {
+      transactionReference: tx,
+      externalMeteringPointId: '735999260731000007',
+      externalGridAreaId: 'TES',
+      customerId: uid(3),
+      siteId: uid(4),
+      meteringPointId: uid(5),
+      gridOwnerId: uid(6),
+      matchStatus: 'matched' as const,
+    }
+    const contracts = await prepareUtiltsConsumptionContracts({
+      message,
+      runtime,
+      policy,
+      matches: [match],
+      dataRequest: null,
+      fallback: { customerId: uid(3), siteId: uid(4), meteringPointId: uid(5), gridOwnerId: uid(6) },
+      allowConsumption: true,
+    })
+    expect(contracts[0].observations).toMatchObject([{ sourceOrdinal: 2, quantity: '500' }])
+    const transactions = buildUtiltsTransactionPersistencePayload({
+      messageCode: 'E66',
+      transactions: runtime.facts.transactions,
+      dispositions: runtime.transactionDispositions,
+      rawPayload: message.raw_payload,
+      matches: [match],
+    })
+    const command = prepareUtiltsPersistenceRpcArguments({
+      actorUserId: uid(7),
+      sourceMessageId: message.id,
+      companyId: uid(1),
+      environment: 'test',
+      messageCode: 'E66',
+      rawPayload: message.raw_payload,
+      contracts,
+      transactions,
+    })
+    const quantities = command.p_transactions[0].quantities
+    expect(quantities).toMatchObject([
+      {
+        qualifier: '220',
+        value: first === 'NULL' ? null : first,
+        quality: null,
+        readingAt: '2026-06-30T22:00:00.000Z',
+      },
+      { qualifier: '220', value: String(Number(last)), quality: null, readingAt: '2026-07-31T22:00:00.000Z' },
+      { qualifier: '136', value: '500', readingAt: '2026-06-30T22:00:00.000Z' },
+    ])
+    samples.push(quantities)
+  }
+  Object.assign(task.meta, { samples })
+})

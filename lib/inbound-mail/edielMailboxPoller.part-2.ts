@@ -454,7 +454,7 @@ export async function pollEdielMailbox(input: {
     const password = resolveMailboxPasswordFromSecretReference(mailbox);
     if (!password) {
       throw new Error(
-        `Mailbox saknar giltig secret_reference/env-lösenord. Testade ${mailbox.secret_reference ?? "ingen reference"} samt EDIEL_IMAP_PASS/EDIEL_IMAP_PASSWORD.`,
+        "Brevlådans lösenordsreferens kunde inte lösas.",
       );
     }
 

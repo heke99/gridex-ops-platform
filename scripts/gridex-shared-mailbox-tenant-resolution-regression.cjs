@@ -21,7 +21,8 @@ const assert = (condition, message) => {
   console.log(`\u2705 ${message}`)
 }
 
-const poller = read('lib/inbound-mail/edielMailboxPoller.ts')
+const poller = ['edielMailboxPoller', 'edielMailboxPoller.part-1', 'edielMailboxPoller.part-2']
+  .map(name => read('lib/inbound-mail/' + name + '.ts')).join('\n')
 const resolver = read('lib/ediel/tenant/resolveInboundTenant.ts')
 const processor = read('lib/inbound-mail/edielInboundProcessor.ts')
 
@@ -42,7 +43,7 @@ for (const signal of ['ediel_id', 'subaddress', 'application_reference', 'messag
 }
 assert(
   /ediel_route_profiles/.test(resolver) && /ediel_actor_settings/.test(resolver),
-  'resolveInboundTenant.ts: resolves tenant from route profiles + actor settings (not mailbox)',
+  'resolveInboundTenant.ts: collects route and actor hints before legal identity verification',
 )
 
 // ---- 3. Environment is never mixed ----
@@ -60,5 +61,26 @@ assert(
   /manual_review/.test(processor),
   'edielInboundProcessor.ts: routes unresolved/ambiguous inbound to manual_review',
 )
+
+// Exercise the real decision paths with local fixtures and no external network.
+const suites = [
+  '__tests__/ediel-smime-no-tenant-preattribution.test.ts',
+  '__tests__/ediel-inbound-processor-mailbox-hint.test.ts',
+  '__tests__/ediel-inbound-verified-tenant-context.test.ts',
+  '__tests__/ediel-inbound-mail-legal-receiver.test.ts',
+  '__tests__/ediel-ack-tenant-ombud-mail-path.test.ts',
+  '__tests__/ediel-s8-test-environment-gate.test.ts',
+  '__tests__/ediel-unresolved-inbound-mailbox-selector.test.ts',
+]
+for (const suite of suites) {
+  if (!fs.statSync(path.join(root, suite)).isFile()) throw new Error('Missing required suite: ' + suite)
+}
+require('node:child_process').execFileSync(process.execPath, [
+  path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--maxWorkers=2', ...suites,
+], {
+  cwd: root,
+  stdio: 'inherit',
+  env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, '--require=./scripts/lib/unit-loopback-network-boundary.cjs'].filter(Boolean).join(' ') },
+})
 
 console.log('\n\u2713 Shared mailbox tenant resolution regression passed.')

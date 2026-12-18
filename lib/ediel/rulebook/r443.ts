@@ -1,3 +1,5 @@
+import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
+import { param } from '@/lib/ediel/rules/registry'
 import { assertEdifactUnocSyntax3 } from '@/lib/ediel/core/edifactEncoding'
 import { validateEdifactEnvelope } from '@/lib/ediel/core/edifactValidation'
 import { registeredAssociation } from '@/lib/ediel/rulebook/registeredAssociation'
@@ -252,4 +254,49 @@ export function compareEnvelope(raw: string, t: Transaction, evidence: readonly 
     version.length === 5 && version[0] === 'PRODAT' && version[1] === 'D' && version[2] === '97A' &&
     version[3] === 'UN' && version[4] === (registeredAssociation('PRODAT', t.edition === 'P26' ? '26-A' : '27-A')) &&
     party('FR', fields.F207) && party('DO', fields.F208)
+}
+
+const intervalKeys = ['tenant','holder','point','purpose','series','direction','actor','channel','agreement','environment'] as const
+type Interval = Record<typeof intervalKeys[number], string> & { recipient: string; start: string; end: string }
+export type Grant = Interval & Pick<Evidence, 'source' | 'from' | 'until' | 'revoked'> & {
+  kind: 'network' | 'onward'
+}
+
+// M07/M09: the metering interval and the time of access are independent.
+export function intervalAccess(query: Interval, grants: readonly Grant[], now: string): boolean {
+  try {
+    if (query.environment !== 'test' || !query.recipient.trim() || intervalKeys.some(k => !query[k]?.trim())) return false
+    const at = micros(now)
+    const start = micros(query.start)
+    const end = micros(query.end)
+    if (start >= end) return false
+    const covers = (kind: Grant['kind'], recipient: string) => grants.filter(g =>
+      g.kind === kind && recipient === g.recipient && intervalKeys.every(k => query[k] === g[k]) &&
+      current(g, at) && micros(g.start) <= start && end <= micros(g.end)).length === 1
+    return covers('network', query.holder) &&
+      (query.recipient === query.holder || covers('onward', query.recipient))
+  } catch {
+    return false
+  }
+}
+
+// Keep the source precision without coupling this comparison to the billing layer.
+function deadlineIso(due: Date, anchor: string) {
+  const tail = /\.(\d{4,6})(?:Z|[+-]\d\d:\d\d)$/.exec(anchor)?.[1].slice(3) ?? ''
+  return due.toISOString().replace(/Z$/, tail + 'Z')
+}
+
+// Accepted Z03L only. J01/T24 depends on a different event, and T05 on calendar evidence.
+// The internal 31 December monitor is not evidence that J02/T25 is already effective.
+export function switchTimeline(input: { received: string; available: string; accepted: boolean }) {
+  const received = instant(input.received)
+  const internalHours = param('Z04L-FRIST', 'enhet', received) === 'timmar'
+    ? param('Z04L-FRIST', 'langd', received) : null
+  return {
+    KQ7: deadlineIso(addEdielAckDeadline(new Date(instant(input.available).epochMs)), input.available),
+    internalHours,
+    T25: input.accepted === true && stockholmDatum(received) >= '2027-01-01'
+      ? deadlineIso(new Date(received.epochMs + 24 * 3600_000), input.received) : null,
+    separateReview: ['T05', 'T24'],
+  }
 }

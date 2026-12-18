@@ -76,6 +76,17 @@ describe('mottagningen sparar prövningsbehovet i teknisk förvaring utan affär
       shared: { status: 'unresolved', companyId: null, legalReceiverUnknown: true } })
   })
 
+  it('behåller manuell granskning och B.Q22 vid obekräftad incidentregistrering', async () => {
+    io.raw = z04()
+    mocks.unresolved.mockResolvedValueOnce(null)
+    expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1', actorUserId: 'actor1' }))
+      .toMatchObject({ status: 'manual_review', companyId: null })
+    expect(mocks.status).toHaveBeenCalledWith(expect.objectContaining({ companyId: null,
+      status: 'manual_review', errorMessage: expect.stringMatching(/B.Q22.*Edieljouren.*A26.*incidentregistrering/) }))
+    expect(mocks.link).not.toHaveBeenCalled()
+    expect(mocks.safe).not.toHaveBeenCalled()
+  })
+
   it('B.Q22 eskaleras direkt utan svarsbytes; inget bolag, inget original med affärseffekt', async () => {
     io.raw = z04()
     expect(await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })).toMatchObject({ status: 'manual_review', companyId: null })

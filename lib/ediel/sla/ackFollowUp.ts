@@ -1,3 +1,6 @@
+import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
+import type { EdielProcessNextAction } from '@/lib/ediel/operations/processNextAction'
+import { kvittensPatalUtfall } from './bevakning'
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
 import { parseEdifactMessageFacts } from '@/lib/ediel/core/edifactSegments'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
@@ -98,5 +101,81 @@ export function reviewZ01(input: {
     return { expected, dueAt, status: actual <= limit ? 'on_time' : 'late' }
   } catch {
     return unknown
+  }
+}
+
+// KQ5 is the sender's internal watch. A business response or DSN cannot close it.
+export function senderFollowUp(d: EdielProcessNextAction, checkedAt: string) {
+  const pending = d.waitingFor.filter(code => code === 'CONTRL' || code === 'APERAK')
+  if (!d.allowedActions.includes('read_source') || d.cause === 'source_context_held') return null
+  const basis = d.timeBasis
+  const sentAt = basis.anchor === 'z09_validity_day' ? basis.actualAcceptedAt : basis.anchorAt
+  const uncertain = { state: 'uncertain' as const, automaticResend: false }
+  // The rejection projection can omit a still pending CONTRL.
+  if (!pending.length) return d.blockers?.includes('application_response_rejected') &&
+    basis.technicalDueAt ? uncertain : null
+  if (!sentAt || basis.remoteReceiptKnown !== false) return uncertain
+  try {
+    const start = instant(sentAt).epochMs
+    instant(checkedAt)
+    const now = instantMicros(checkedAt)
+    const sent = instantMicros(sentAt)
+    if (now === null || sent === null || now < sent) return uncertain
+    const due = addEdielAckDeadline(new Date(start))
+    const limit = sent + BigInt(due.getTime() - start) * BigInt(1000)
+    if (pending.includes('CONTRL') && (!basis.technicalDueAt || instantMicros(basis.technicalDueAt) !== limit)) return uncertain
+    const dueAt = preserveFraction(due, sentAt)
+    const info = { pending, sentAt, dueAt, checkedAt, automaticResend: false, contactAt: null }
+    const warning = sent + BigInt(25 * 60_000_000)
+    // The existing source projection serializes to milliseconds. At the exact
+    // displayed boundary it cannot rule out a later instant in that millisecond.
+    if (/\.\d{3}Z$/.test(sentAt) && [warning, limit].some(t => now >= t && now < t + BigInt(1000))) return uncertain
+    if (now < limit) {
+      // E44 / KQ5. The warning never extends the original deadline.
+      return now >= warning ? { ...info, state: 'warning' as const } : null
+    }
+    // KQ13 is a separate internal estimate. No contact history or agreement
+    // is inferred from this projection, even after three working days.
+    const estimate = kvittensPatalUtfall({ kvittensFristAt: dueAt, kontrolleradAt: checkedAt })
+    return { ...info, state: 'follow_up' as const, contactEstimate: estimate?.utfall.detalj?.fristTill ?? null }
+  } catch {
+    return uncertain
+  }
+}
+
+export function exceptionalContact(input: {
+  scope: Scope, trigger: 'later_error' | 'cannot_send_in_time', finding: AckObservation
+}) {
+  if (!bound(input.scope, input.finding) || !['later_error', 'cannot_send_in_time'].includes(input.trigger)) return null
+  try { instant(input.finding.at) } catch { return null }
+  const later = input.trigger === 'later_error'
+  return { rule: later ? 'KQ14' : 'KQ15', scope: { ...input.scope }, raisedAt: input.finding.at,
+    separateContact: true, replaceAck: false, authorizeSend: false, useOtherChannel: !later,
+    reviewCancellation: later, preserveOriginalDeadline: true }
+}
+
+// KQ16: the caller has checked applicability and the actual expiry of the
+// agreed/statutory period. A KQ5 alarm alone supplies neither observation.
+export function withdrawalReview(input: {
+  scope: Scope, expiry: AckObservation | null, checkedAt: string,
+  delivery: 'in_time' | 'missing' | 'late' | 'unknown', prescribed: boolean | null
+}) {
+  const held = { state: 'uncertain', channel: null, authorizeSend: false } as const
+  const { scope, expiry, checkedAt, delivery, prescribed } = input
+  if (!expiry || !bound(scope, expiry)) return held
+  try {
+    instant(checkedAt)
+    instant(expiry.at)
+    const limit = instantMicros(expiry.at)
+    const now = instantMicros(checkedAt)
+    if (limit === null || now === null) return held
+    if (delivery === 'in_time') return { ...held, state: 'not_applicable' }
+    if (!['missing', 'late'].includes(delivery)) return held
+    if (now < limit) return { ...held, state: 'waiting' }
+    if (typeof prescribed !== 'boolean') return held
+    return { state: 'review_now', channel: prescribed ? 'prescribed_message' : 'email',
+      authorizeSend: false, bindingContinuesWithoutTimelyWithdrawal: true }
+  } catch {
+    return held
   }
 }

@@ -578,7 +578,7 @@ export function effectiveTgtTestCaseCodeForMessageRow(
   }
 
   const explicitCase = rawText.match(/\b(?:U\d\.\d\.\d+b?|\d\.\d\.\d+B?)\b/i)?.[0]
-  if (explicitCase) return explicitCase.toUpperCase().replace(/B$/, 'B')
+  if (explicitCase) return explicitCase.toUpperCase()
 
   if (family === 'PRODAT' && code === 'Z09') {
     if (textLooksLikeZ09D(rawText)) return '2.5.3'
@@ -878,7 +878,7 @@ export function inferTgtTestCaseCodeForInboundTestData(params: {
   // Z14N can require opposite APERAK outcomes in E6 and 8.1.2. Only a
   // deliberately selected case may override the original envelope here.
   if (!(family === 'PRODAT' && code === 'Z14') && explicitCase && tgtCaseCodeMatchesMessage(message, explicitCase)) {
-    return explicitCase.toUpperCase().replace(/B$/, 'B')
+    return explicitCase.toUpperCase()
   }
 
   if (family === 'PRODAT') {
