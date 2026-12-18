@@ -135,7 +135,7 @@ export async function checkAckDeadlines(params: {
       transactionResults = results.data ?? []
     }
     const observedAcks = (acknowledgements ?? []).filter(ack => typeof ack.message_sent_at === 'string'
-      && (technicalContrl ? compareAckTime(ack.message_sent_at, now) <= 0 : Date.parse(ack.message_sent_at) <= nowMs))
+      && compareAckTime(ack.message_sent_at, now) <= 0)
     const completion = inboundAckTimerCompletion({
       source: source as EdielMessageRow, timerType: String(row.timer_type),
       acknowledgements: observedAcks,
@@ -147,14 +147,15 @@ export async function checkAckDeadlines(params: {
       && compareAckTime(firstContrl.message_sent_at, deadline) > 0
       ? { dueAt: deadline, sentAt: firstContrl.message_sent_at, acknowledgementId: firstContrl.id }
       : null
-    const deadlineReached = technicalContrl ? compareAckTime(deadline, now) <= 0 : Date.parse(deadline) <= nowMs
-    const criticalAt = Date.parse(String(row.critical_at ?? ''))
-    const warningAt = Date.parse(String(row.warning_at ?? ''))
+    // Use the same precision for pre-alerts and expiry. Invalid instants compare as NaN.
+    const deadlineReached = compareAckTime(deadline, now) <= 0
+    const criticalReached = compareAckTime(String(row.critical_at ?? ''), now) <= 0
+    const warningReached = compareAckTime(String(row.warning_at ?? ''), now) <= 0
     const status = completion ?? (deadlineReached
       ? 'expired'
-      : Number.isFinite(criticalAt) && criticalAt <= nowMs
+      : criticalReached
         ? 'critical'
-        : Number.isFinite(warningAt) && warningAt <= nowMs
+        : warningReached
           ? 'warning'
           : String(row.status ?? 'open'))
 
