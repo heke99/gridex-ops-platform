@@ -1,3 +1,5 @@
+import { EDIFACT_UNB_POSITIONS as UNB } from '@/lib/ediel/core/edifactEnvelopeCodec'
+import { EDIEL_TGT_TESTSYSTEM_EDIEL_ID } from '@/lib/ediel/fileEngineConstants'
 import {commonHeaderOriginalSource,commonHeaderRejectionField,commonHeaderReplyApplicationReference,prodatCommonHeaderRejectionQualification,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import {sourceQualifiedOutboundAck,type SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
 import type {ProdatAperakText} from '@/lib/ediel/prodat/prodatAperakText'
@@ -507,66 +509,78 @@ export function utiltsTransactionAckReferencesForSource(sourceMessage: EdielMess
   return getUtiltsAckTransactionTargets(sourceMessage).map((target) => target.reference)
 }
 
-function utiltsTgtContextText(message: EdielMessageRow): string {
-  return JSON.stringify({
-    parsedPayload: message.parsed_payload,
-    validationReport: message.validation_report,
-    failureReason: message.failure_reason,
-    subject: message.subject,
-    fileName: message.file_name,
-    applicationReference: message.application_reference,
-    senderEdielId: message.sender_ediel_id,
-    receiverEdielId: message.receiver_ediel_id,
-    senderSubAddress: message.sender_sub_address,
-    receiverSubAddress: message.receiver_sub_address,
-    environment: message.environment,
-    testFlag: message.test_flag,
-    rawPayload: message.raw_payload,
-  }).toUpperCase()
+// TGT 5 pp.83–85,90,92–96. This table selects grouping only.
+// Neither the business outcome nor permission to send comes from a test case.
+const utiltsTgtVariants = {
+  positive_aperak: new Map([['U1.3.1B', '23-DDQ-S03-S'], ['U2.1.4B', '23-DDQ-E66-S'], ['U2.1.8B', '23-DDQ-E66-T']]),
+  negative_aperak: new Map([['U1.2.1B', '23-DDQ-S02-S'], ['U2.2.1B', '23-DDQ-E66-S']]),
+  utilts_err: new Map([['U1.2.2B', '23-DDQ-S02-S'], ['U2.2.3B', '23-DDQ-E66-S'], ['U2.2.4B', '23-DDQ-E66-T']]),
+}
+
+function portalUtiltsApplication(message: EdielMessageRow): string | null {
+  if (message.message_family !== 'UTILTS' || message.message_standard !== 'edifact' ||
+    message.direction !== 'inbound' || !message.company_id?.trim() ||
+    message.environment !== 'test' || message.test_flag !== 1 ||
+    message.sender_ediel_id !== EDIEL_TGT_TESTSYSTEM_EDIEL_ID || !message.receiver_ediel_id) return null
+
+  let wire: ReturnType<typeof tokenizeEdifact>
+  try {
+    wire = tokenizeEdifact(message.raw_payload)
+  } catch {
+    // Invalid wire cannot select test grouping. Syntax handling is upstream.
+    return null
+  }
+  const unbs = wire.segments.filter(segment => segment.tag === 'UNB')
+  const unzs = wire.segments.filter(segment => segment.tag === 'UNZ')
+  if (unbs.length !== 1 || unzs.length !== 1 || unbs[0] !== wire.segments[0] ||
+    unzs[0] !== wire.segments.at(-1)) return null
+  const unb = { ...unbs[0], raw: segmentUntrimmedRaw(unbs[0]) }
+  const read = (index: number) => segmentComposite(unb, index, wire.una)
+  const [app, ...extra] = read(UNB.APPLICATION_REFERENCE)
+  const indicator = read(UNB.TEST_INDICATOR)
+  if (indicator.length !== 1 || indicator[0] !== '1' || extra.length || !app ||
+    app !== message.application_reference || app.split('-')[2] !== message.message_code ||
+    read(UNB.SENDER)[0] !== message.sender_ediel_id || read(UNB.RECEIVER)[0] !== message.receiver_ediel_id ||
+    readPhysicalUtiltsDocumentIdentity(message.raw_payload)?.messageCode !== message.message_code) return null
+  return app
 }
 
 export function isEdielPortalUtiltsE66TgtMessage(message: EdielMessageRow): boolean {
-  if (String(message.message_family ?? '').toUpperCase() !== 'UTILTS') return false
-  if (String(message.message_code ?? '').toUpperCase() !== 'E66') return false
+  return portalUtiltsApplication(message) === '23-DDQ-E66-T'
+}
 
-  const context = utiltsTgtContextText(message)
-  const sender = String(message.sender_ediel_id ?? '').trim()
-  const receiver = String(message.receiver_ediel_id ?? '').trim()
-  const hasEdielPortalParty = sender === '91100' || receiver === '91100' || context.includes('91100')
-  const hasTgtApplicationReference =
-    context.includes('23-DDQ-E66-T') ||
-    context.includes('E66-T') ||
-    context.includes('DDQ-E66-T')
-  const isTestRuntime =
-    String(message.environment ?? '').toLowerCase() === 'test' ||
-    message.test_flag === 1 ||
-    hasTgtApplicationReference
+export function utiltsTgtSelections(...payloads: unknown[]): Set<string> {
+  // Match structured run selections used by utiltsDataRequest. No substring
+  // search in customer data, filenames, diagnostic text or the EDIFACT body.
+  const selected = new Set<string>()
+  for (const payload of payloads) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) continue
+    for (const key of ['testCaseCode', 'test_case_code', 'requestedTestCaseCode', 'requested_test_case_code',
+      'selectedTgtCaseCode', 'selected_tgt_case_code', 'tgtTestCaseCode', 'tgt_test_case_code',
+      'activeTgtCaseCode', 'active_tgt_case_code']) {
+      const value = (payload as Record<string, unknown>)[key]
+      if (typeof value === 'string' && value.trim()) selected.add(value.trim().toUpperCase())
+    }
+  }
+  return selected
+}
 
-  return hasEdielPortalParty && hasTgtApplicationReference && isTestRuntime
+export function utiltsTgtReplyCase(source: EdielMessageRow, reply: keyof typeof utiltsTgtVariants, explicit?: string | null): string | null {
+  const app = portalUtiltsApplication(source)
+  if (!app) return null
+  const selections = utiltsTgtSelections(source.parsed_payload, source.validation_report, { testCaseCode: explicit })
+  if (selections.size !== 1) return null
+  const [selected] = selections
+  if (utiltsTgtVariants[reply].get(selected) !== app) return null
+  const targets = getUtiltsAckTransactionTargets(source)
+  return targets.length === (selected === 'U1.3.1B' ? 3 : 2) ? selected : null
 }
 
 export function shouldUseTransactionScopedPositiveAperak(params: {
   sourceMessage: EdielMessageRow
   testCaseCode?: string | null
 }): boolean {
-  if (String(params.sourceMessage.message_family ?? '').toUpperCase() !== 'UTILTS') return false
-
-  const hasMultipleTransactions = getUtiltsAckTransactionTargets(params.sourceMessage).length > 1
-  if (!hasMultipleTransactions) return false
-
-  const explicitCase = String(params.testCaseCode ?? '').toUpperCase()
-  if (/U\d+\.\d+\.\d+B/.test(explicitCase)) return true
-
-  const storedContext = utiltsTgtContextText(params.sourceMessage)
-  if (/U\d+\.\d+\.\d+B/.test(storedContext)) return true
-
-  // TGT fallback: the Ediel portal does not always include the test case id in
-  // the inbound UTILTS payload. For the portal E66-T flow, multiple UTILTS
-  // transactions are the practical b-test signal and must be answered with one
-  // positive APERAK per transaction. This fallback is deliberately limited to
-  // the Ediel portal/test application reference so production routes keep the
-  // normal one-APERAK-per-message default.
-  return isEdielPortalUtiltsE66TgtMessage(params.sourceMessage)
+  return !!utiltsTgtReplyCase(params.sourceMessage, 'positive_aperak', params.testCaseCode)
 }
 
 function copiedUtiltsSegment(segment: string | null, allowedPrefix: string): string | null {
