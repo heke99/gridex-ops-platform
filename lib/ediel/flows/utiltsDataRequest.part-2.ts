@@ -1,5 +1,16 @@
+import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import { readExistingAckBeforeDraft } from '@/lib/ediel/core/ackDraftSource'
+import { technicalSyntaxAckQualification } from '@/lib/ediel/ack/technicalSyntaxAuthority'
+import { prepareSourceAckDraft } from '@/lib/ediel/ack/prepareSourceAckDraft'
+import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
+import { createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
 import { prepareMixedDurableE66 } from '@/lib/inbound-mail/prepareMixedDurableE66'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
+import { MISSING_PEAK_REVIEW } from '@/lib/ediel/utilts/quantityPrecision'
+import { segmentComposite, segmentElementCount, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { observationTimezone } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { localEdifactDateTimeToUtc } from '@/lib/ediel/utilts/timezone'
+import { canonicalUtiltsDecimal } from '@/lib/ediel/utilts/exactDecimal'
 import { supabaseService } from '@/lib/supabase/service'
 import { E66RequestDeferred, submitPolledE66Request, type PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
@@ -103,6 +114,84 @@ async function holdE66Sg11FormatReview(input: {
     outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
 }
 
+/** Keep the two physical SG8s independent. In particular a time on the
+ * energy quantity cannot establish the time of the missing peak. */
+function matchesPeakReviewWire(
+  facts: ReturnType<typeof runUtiltsRuntimeForMessage>['facts'],
+  raw: string | null,
+  count: 1 | 2,
+): boolean {
+  const [tx] = facts.utiltsObservedTransactions ?? []
+  if (!raw || !/^23-(DDQ|DGI)-E66-(S|T)$/.test(facts.applicationReference ?? '') ||
+      facts.utiltsObservedTransactions?.length !== 1 || tx.transactionId !== facts.transactions[0].transactionId ||
+      tx.observations.length !== count || facts.quantities.length !== count || facts.transactions[0].quantities.length !== count) return false
+  const wire = tokenizeEdifact(raw)
+  const { una } = wire
+  const sequences = new Set<string>()
+  let peak = false
+  let energy = false
+  for (const obs of tx.observations) {
+    if (!obs.observationId?.trim() || sequences.has(obs.observationId) || obs.quantities.length !== 1) return false
+    sequences.add(obs.observationId)
+    const [qty] = obs.quantities
+    if (qty.components.length !== 2 || segmentElementCount(qty, una) !== 1) return false
+    const dates = obs.segments.filter(segment => segment.tag === 'DTM' &&
+      (segment.index > qty.segmentIndex || segmentComposite(segment, 1, una)[0] === '597'))
+    if (dates.length > 1 || dates.some(date => date.index !== qty.segmentIndex + 1 ||
+        segmentComposite(date, 1, una)[0] !== '597')) return false
+    if (qty.qualifier === '42' && qty.value === 'NULL') {
+      if (dates.length) {
+        const [, stamp, format, ...rest] = segmentComposite(dates[0], 1, una)
+        const zone = observationTimezone(wire)
+        if (!zone || segmentElementCount(dates[0], una) !== 1 || format !== '203' || rest.length ||
+            !/^\d{12}$/.test(stamp)) return false
+        const local = stamp.slice(0, 4) + '-' + stamp.slice(4, 6) + '-' + stamp.slice(6, 8) +
+          'T' + stamp.slice(8, 10) + ':' + stamp.slice(10)
+        if (!localEdifactDateTimeToUtc(local, zone)) return false
+      }
+      peak = true
+    } else if (qty.qualifier === '136' && qty.value && qty.value.length <= 35) {
+      try { canonicalUtiltsDecimal(qty.value, una.decimalMark) } catch { return false }
+      energy = true
+    }
+  }
+  return peak && (count === 1 || energy)
+}
+
+/** Both queue holds cover the whole source. Only the final owner of a
+ * single physical IDE with no other rejection or hold may select one. */
+function singleMissingPeakReview(
+  runtime: ReturnType<typeof runUtiltsRuntimeForMessage>,
+  decision: CanonicalRuntimeDecision,
+  raw: string | null,
+): { transactionId: string; kind: 'peak' | 'peak_energy' } | null {
+  const { facts, validation, transactionDispositions, ackPlan } = runtime
+  const members = decision.utiltsTransactionValidation?.transactions
+  if (facts.messageCode !== 'E66' || facts.transactions.length !== 1 ||
+      transactionDispositions.length !== 1 || members?.length !== 1) return null
+  const [tx] = facts.transactions
+  const [item] = transactionDispositions
+  const [member] = members
+  if (!tx.transactionId || tx.transactionId.length > 35 || member.transactionIndex !== 0 ||
+      ![item, member].every(row => row.transactionId === tx.transactionId &&
+        row.disposition === 'internal_review' && row.responseType === 'none' &&
+        row.issueCodes.length === 1 && row.issueCodes[0] === MISSING_PEAK_REVIEW)) return null
+  if (!validation.syntaxOk || validation.classification !== 'internal_review' ||
+      validation.issues.some(issue => issue.severity === 'error') ||
+      !validation.issues.some(issue => issue.code === MISSING_PEAK_REVIEW &&
+        issue.severity === 'warning' && issue.referenceNumber === tx.transactionId)) return null
+  if (!decision.validationReport.rulePackEvidence || decision.validationReport.failureDisposition ||
+      decision.syntaxDecision !== 'accepted' || decision.applicationDecision !== 'manual_review' ||
+      decision.functionalDecision !== 'manual_review' || decision.issues.some(issue => issue.severity === 'error') ||
+      decision.responsePlan.some(reply => reply.family !== 'CONTRL' || reply.outcome !== 'positive')) return null
+  if (ackPlan.contrlOutcome === 'negative' || ackPlan.shouldSendAperak || ackPlan.aperakOutcome !== null ||
+      ackPlan.aperakApplicationErrors.length || ackPlan.aperakSourceTextUnavailable || ackPlan.utiltsHeaderRejection ||
+      ackPlan.shouldSendUtiltsErr || ackPlan.utiltsErrCodes.length || ackPlan.utiltsErrDetails.length) return null
+  if (facts.quantities.length === 1 && tx.quantities.length === 1 && tx.quantities[0].qualifier === '42' &&
+      tx.quantities[0].value === null && matchesPeakReviewWire(facts, raw, 1)) return { transactionId: tx.transactionId, kind: 'peak' }
+  return matchesPeakReviewWire(facts, raw, 2) ? { transactionId: tx.transactionId, kind: 'peak_energy' } : null
+}
+
 type FinalDecisionSink = { decision?: CanonicalRuntimeDecision; companyId?: string | null; messageId?: string }
 type ProcessInboundUtiltsParams = Parameters<typeof processInboundUtiltsMessageOnce>[0]
 
@@ -122,6 +211,8 @@ async function processInboundUtiltsMessageOnce(params: {
   canonicalDecision?: CanonicalRuntimeDecision | null
   polledE66RequestScope?: PolledE66RequestScope
   holdDurableE66Sg11FormatReview?: () => Promise<void>
+  holdDurableE66MissingPeakReview?: (assessmentId: string, transactionId: string) => Promise<void>
+  holdDurableE66PeakEnergyReview?: (assessmentId: string, transactionId: string) => Promise<void>
   commitDurableE66MixedQualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
   ) => Promise<void>
@@ -387,6 +478,59 @@ async function processInboundUtiltsMessageOnce(params: {
     }
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,
       outboundRequestId:null,ingestedMeterValueId:null,ingestedMeterValueIds:[],billingUnderlayId:null}
+  }
+  if (params.commitDurableE66Qualification && (params.holdDurableE66MissingPeakReview || params.holdDurableE66PeakEnergyReview) && companyId &&
+      messageCode === 'E66' && structuralQualification.hasInternalReview && !structuralQualification.hasNationalMismatch) {
+    const review = singleMissingPeakReview(runtime, finalDecision.decision, message.raw_payload)
+    const hold = review?.kind === 'peak_energy' ? params.holdDurableE66PeakEnergyReview : params.holdDurableE66MissingPeakReview
+    if (review && hold) {
+      const positive = ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive'
+      const reply = { actorUserId, sourceMessage: message, ackFamily: 'CONTRL' as const, outcome: 'positive' as const }
+      const retained = positive ? await readExistingAckBeforeDraft({ ...reply, ackScope: 'interchange' }) : null
+      if (positive && !retained) {
+        const wire = tokenizeEdifact(message.raw_payload ?? '')
+        const unb = wire.segments.find(segment => segment.tag === 'UNB')
+        if (!unb || !message.inbound_email_message_id ||
+            segmentComposite(unb, 2, wire.una)[0] !== message.sender_ediel_id ||
+            segmentComposite(unb, 5, wire.una)[0] !== message.interchange_reference) {
+          throw new Error('e66_peak_review_interchange_scope_required')
+        }
+        const reuse = await findInterchangeReferenceReuse({
+          requireOwnReception: true, inboundEmailMessageId: message.inbound_email_message_id,
+          environment: message.environment, senderEdielId: message.sender_ediel_id,
+          interchangeReference: message.interchange_reference,
+        }).catch(cause => { throw new Error('e66_peak_review_interchange_unproven', { cause }) })
+        if (reuse.length) throw new Error('e66_peak_review_interchange_reused')
+        const captured = await captureOwnedE66TechnicalSyntax(message, actorUserId)
+        const evidence = technicalSyntaxAckQualification({
+          evidence: captured.evidence, companyId, environment: message.environment, sourceMessageId: message.id,
+        })
+        if (evidence?.syntaxDecision !== 'accepted' || evidence.sourceHash !== captured.hash) {
+          throw new Error('e66_peak_review_syntax_unqualified')
+        }
+      }
+      // Durable sources bypass the mail pipeline. Establish the clocks
+      // before releasing the claim, anchored to the original ingress.
+      if (!message.message_received_at) throw new Error('e66_peak_review_ingress_required')
+      const timers = await createAckTimersForMessage({ actorUserId, message })
+      if (!timers || timers.anchorCertainty !== 'observed') throw new Error('e66_peak_review_ingress_required')
+      const ackIds: string[] = []
+      if (positive) {
+        // The qualification worker retains a technical original only. Dispatch
+        // belongs to the transport owner, as for durable syntax rejections.
+        const prepared = retained ? { kind: 'existing' as const, message: retained } : await prepareSourceAckDraft(reply)
+        const ack = prepared.kind === 'existing' ? prepared.message : await createCanonicalAckMessage({ ...reply, draft: prepared.draft })
+        if (!ack.id || ack.company_id !== companyId || ack.environment !== message.environment ||
+            ack.direction !== 'outbound' || ack.related_message_id !== message.id ||
+            ack.message_family !== 'CONTRL' || ack.ack_outcome !== 'positive' || !ack.raw_payload) {
+          throw new Error('e66_peak_review_ack_unqualified')
+        }
+        ackIds.push(ack.id)
+      }
+      await hold(canonicalAssessmentId, review.transactionId)
+      return { message, matchedDataRequest: null, ackIds, internalReviewRequired: true,
+        outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
+    }
   }
   if (params.commitDurableE66Qualification && !persistRegistrationRejection && (
     !companyId || messageCode !== 'E66' || structuralDecisionRequired || !runtime.validation.ok ||
