@@ -1,11 +1,27 @@
 import { expect, it, vi } from 'vitest'
+import { createUtiltsRuntimeAcks, isUtiltsBTestCaseMessage, resolveUtiltsRuntimeTestCaseCode } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
+import { shouldUseTransactionScopedPositiveAperak, isEdielPortalUtiltsE66TgtMessage } from '@/lib/ediel/ack'
+import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { type AckObservation, reviewZ01 } from '@/lib/ediel/sla/ackFollowUp'
 import { createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
-const io = vi.hoisted(() => ({ event: vi.fn(), upsert: vi.fn(async () => ({ error: null })) }))
-vi.mock("@/lib/supabase/service", () => ({ supabaseService: { from: () => ({ upsert: io.upsert }) } }))
+
+const io = vi.hoisted(() => ({ total: null as number | null, prepare: vi.fn(), runs: vi.fn().mockResolvedValue([]), event: vi.fn(), upsert: vi.fn(async () => ({ error: null })) }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
+  if (table !== 'ediel_test_runs') return { upsert: io.upsert }
+  const filters: Record<string, unknown> = {}
+  const q = {
+    select: (_: string, opts: unknown) => { expect(opts).toEqual({ count: 'exact' }); return q },
+    eq: (key: string, value: string) => { filters[key] = value; return q },
+    in: async (key: string, values: string[]) => {
+      const data = await io.runs({ ...filters, [key]: values })
+      return { data, count: io.total ?? data.length, error: null }
+    },
+  }
+  return q
+} } }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: io.event }))
 
+import { type AckObservation, reviewZ01 } from '@/lib/ediel/sla/ackFollowUp'
 const start = '2026-12-04T10:00:00Z'
 const checked = '2026-12-04T10:40:00Z'
 const scope = { company: 'A', environment: 'test', original: 'origin', transaction: 'T', principal: '54321', counterparty: '12345' } as const
@@ -92,4 +108,217 @@ it('KQ4 preserves ingress microseconds before internal queueing across DST and r
   for (const at of ['2027-02-30T00:00:00Z', '2027-03-28T02:30:00']) {
     await expect(run(at)).rejects.toThrow('ack_timer_anchor_invalid')
   }
+})
+
+// R44.3 TGT 5 pp. 83–85, 90, 92–96. Transaction grouping requires a verified portal test.
+function portalSource(code = 'E66', application = '23-DDQ-E66-T', count = 2): EdielMessageRow {
+  const raw = EdifactEnvelopeCodec.encode({
+    environment: 'test', sender: '91100', receiver: '21660', interchangeReference: 'OWN',
+    applicationReference: application, acknowledgementRequest: true,
+    messages: [{ messageReference: '1', messageTypeToken: 'UTILTS:D:02B:UN:E5SE5A',
+      businessSegments: [`BGM+${code}:${code.startsWith('S') ? 'SVK' : ''}:260+DOC+9+AB`, 'NAD+DDQ',
+        ...Array.from({ length: count }, (_, n) => 'IDE+24+TX' + n)] }],
+  })
+  return { company_id: 'company-a', direction: 'inbound', environment: 'test', test_flag: 1, raw_payload: raw,
+    message_family: 'UTILTS', message_standard: 'edifact', message_code: code, sender_ediel_id: '91100',
+    receiver_ediel_id: '21660', application_reference: application } as EdielMessageRow
+}
+
+it.each([
+  ['E66', '23-DDQ-E66-T', 'U2.1.8b', 2],
+  ['E66', '23-DDQ-E66-S', 'U2.1.4b', 2],
+  ['S03', '23-DDQ-S03-S', 'U1.3.1b', 3],
+] as const)('TGT %s %s splits only the chosen variant %s', (code, app, variant, count) => {
+  const sourceMessage = portalSource(code, app, count)
+  const split = (testCaseCode?: string) => shouldUseTransactionScopedPositiveAperak({ sourceMessage, testCaseCode })
+  expect(split(variant)).toBe(true)
+  expect(split(variant.slice(0, -1))).toBe(false)
+  expect(split()).toBe(false)
+  expect(split('U9.9.9b')).toBe(false)
+  expect(split(variant + '-copy')).toBe(false)
+  expect(split(code === 'E66' ? 'U1.3.1b' : 'U2.1.8b')).toBe(false)
+  expect(shouldUseTransactionScopedPositiveAperak({ sourceMessage: portalSource(code, app, 1), testCaseCode: variant })).toBe(false)
+  const selected = { ...sourceMessage, parsed_payload: { selected_tgt_case_code: variant } }
+  expect(shouldUseTransactionScopedPositiveAperak({ sourceMessage: selected })).toBe(true)
+  expect(shouldUseTransactionScopedPositiveAperak({ sourceMessage: selected, testCaseCode: variant.slice(0, -1) })).toBe(false)
+})
+
+it('isolates the portal acknowledgement policy from production, other technical parties and unrelated text', () => {
+  const source = portalSource()
+  expect(isEdielPortalUtiltsE66TgtMessage(source)).toBe(true)
+  const raw = source.raw_payload!
+  for (const patch of [
+    { environment: 'production' }, { test_flag: 0 }, { direction: 'outbound' }, { company_id: null },
+    { sender_ediel_id: '12345' }, { receiver_ediel_id: '12345' }, { application_reference: '23-DGI-E66-T' },
+    { raw_payload: raw.replace('91100', '12345') }, { raw_payload: raw.replace('21660', '12345') },
+    { raw_payload: raw.replace('23-DDQ-E66-T', '23-DGI-E66-T') },
+    { raw_payload: raw.replace('++1++1', '++1++0') },
+    { raw_payload: raw.replace('BGM+E66', 'BGM+E31') }, { raw_payload: raw + raw },
+  ] as Partial<EdielMessageRow>[]) {
+    const sourceMessage = { ...source, ...patch, subject: '91100 U2.1.8b 23-DDQ-E66-T' }
+    expect(isEdielPortalUtiltsE66TgtMessage(sourceMessage)).toBe(false)
+    expect(shouldUseTransactionScopedPositiveAperak({ sourceMessage, testCaseCode: 'U2.1.8b' })).toBe(false)
+  }
+  expect(shouldUseTransactionScopedPositiveAperak({ sourceMessage: {
+    ...source, failure_reason: 'U2.1.8b', subject: 'U2.1.8b', validation_report: { notes: 'U2.1.8b' },
+    raw_payload: raw.replace('TX0', 'U2.1.8b'),
+  } })).toBe(false)
+})
+
+vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', () => ({ prepareSourceAckDraft: io.prepare }))
+
+const run = { id: 'run', completed_at: null, is_stale: false, company_id: 'company-a', test_suite: 'UTILTS', environment: 'test', status: 'running', test_case_code: 'U2.1.8b' }
+it('resolves only one active UTILTS case of the same company and ignores free text', async () => {
+  const sourceMessage = { ...portalSource(), failure_reason: 'U2.1.8b' }
+  const resolve = () => resolveUtiltsRuntimeTestCaseCode({ sourceMessage })
+  for (const patch of [{ company_id: 'company-b' }, { environment: 'production' }, { status: 'passed' }, { status: 'unknown' }]) {
+    io.runs.mockResolvedValue([{ ...run, ...patch }])
+    expect(await resolve()).toBeNull()
+  }
+  io.runs.mockResolvedValue([run, { ...run, id: 'other', test_case_code: 'U2.1.8' }])
+  expect(await resolve()).toBeNull()
+  io.runs.mockResolvedValue([run])
+  expect(await resolve()).toBe('U2.1.8B')
+  expect(io.runs).toHaveBeenLastCalledWith({ company_id: 'company-a', environment: 'test', test_suite: 'UTILTS', status: ['draft', 'running'] })
+})
+
+it('rejects production or conflicting run selections even when a case was explicitly provided', async () => {
+  const sourceMessage = { ...portalSource(), validation_report: { testCaseCode: 'U2.1.8' } }
+  io.runs.mockClear()
+  for (const message of [sourceMessage, { ...portalSource(), environment: 'production' as const }]) {
+    expect(await resolveUtiltsRuntimeTestCaseCode({ sourceMessage: message, explicitTestCaseCode: 'U2.1.8b' })).toBeNull()
+  }
+  expect(io.runs).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['S02', '23-DDQ-S02-S', 'U1.2.2b'], ['E66', '23-DDQ-E66-S', 'U2.2.3b'], ['E66', '23-DDQ-E66-T', 'U2.2.4b'],
+])('TGT %s %s uses %s for ERR only and binds both IDE references', async (code, app, variant) => {
+  const sourceMessage = { ...portalSource(code, app), id: 'source', validation_report: { testCaseCode: variant } }
+  expect(isUtiltsBTestCaseMessage(sourceMessage)).toBe(true)
+  expect(shouldUseTransactionScopedPositiveAperak({ sourceMessage })).toBe(false)
+  io.runs.mockResolvedValue([{ ...run, test_case_code: variant }])
+  io.prepare.mockClear().mockResolvedValue({ kind: 'existing', message: { id: 'ack' } })
+  await createUtiltsRuntimeAcks({ sourceMessage, actorUserId: 'user', testCaseCode: variant, ackPlan: {
+    shouldSendUtiltsErr: true, utiltsErrCodes: ['E10'], utiltsErrDetails: [{ code: 'E10', referenceNumber: null, lineItemReference: null }],
+  } as never })
+  expect(io.prepare.mock.calls.map(([p]) => [p.ackFamily, p.ackScope, p.relatedTransactionReference, p.messageText])).toEqual([
+    ['UTILTS_ERR', 'transaction', 'TX0', 'E10'], ['UTILTS_ERR', 'transaction', 'TX1', 'E10'],
+  ])
+})
+
+it('creates separate APERAK drafts only with an active run for the selected case', async () => {
+  const sourceMessage = { ...portalSource(), id: 'source' }
+  const create = () => createUtiltsRuntimeAcks({ sourceMessage, actorUserId: 'user', testCaseCode: 'U2.1.8b',
+    ackPlan: { shouldSendAperak: true, aperakOutcome: 'positive' } as never })
+  io.prepare.mockClear().mockResolvedValue({ kind: 'existing', message: { id: 'ack' } })
+  io.runs.mockResolvedValue([])
+  await create()
+  expect(io.prepare).toHaveBeenCalledTimes(1)
+  io.prepare.mockClear()
+  io.runs.mockResolvedValue([run])
+  await create()
+  expect(io.prepare.mock.calls.map(([p]) => [p.ackScope, p.relatedTransactionReference])).toEqual([
+    ['transaction', 'TX0'], ['transaction', 'TX1'],
+  ])
+})
+
+it.each([['S02','23-DDQ-S02-S','U1.2.1b'], ['E66','23-DDQ-E66-S','U2.2.1b']])(
+  'TGT %s %s binds negative APERAK %s to its own errors in original order', async (code, app, variant) => {
+    const sourceMessage = { ...portalSource(code, app), id: 'source' }
+    io.runs.mockResolvedValue([{ ...run, test_case_code: variant }])
+    io.prepare.mockClear().mockResolvedValue({ kind: 'existing', message: { id: 'ack' } })
+    const errors = ['TX1', 'TX0'].map(referenceNumber => ({ referenceNumber, ercCode: '41', fieldCode: '512' }))
+    await createUtiltsRuntimeAcks({ sourceMessage, actorUserId: 'user', testCaseCode: variant, ackPlan: {
+      shouldSendAperak: true, aperakOutcome: 'negative', aperakApplicationErrors: errors,
+    } as never })
+    expect(io.prepare.mock.calls.map(([p]) => [p.ackScope, p.relatedTransactionReference, p.applicationErrors])).toEqual([
+      ['transaction', 'TX0', [errors[1]]], ['transaction', 'TX1', [errors[0]]],
+    ])
+  })
+
+it('does not infer an active run from a truncated response', async () => {
+  io.runs.mockResolvedValue([run])
+  io.total = 2
+  try {
+    expect(await resolveUtiltsRuntimeTestCaseCode({ sourceMessage: portalSource() })).toBeNull()
+  } finally {
+    io.total = null
+  }
+})
+
+it('never recovers a rejected selection from metadata when drafting APERAK', async () => {
+  const sourceMessage = { ...portalSource(), id: 'source', validation_report: { testCaseCode: run.test_case_code } }
+  io.prepare.mockClear().mockResolvedValue({ kind: 'existing', message: { id: 'ack' } })
+  io.runs.mockResolvedValue([run])
+  const testCaseCode = await resolveUtiltsRuntimeTestCaseCode({ sourceMessage, explicitTestCaseCode: 'U2.1.8' })
+  expect(testCaseCode).toBeNull()
+  await createUtiltsRuntimeAcks({ sourceMessage, actorUserId: 'user', testCaseCode,
+    ackPlan: { shouldSendAperak: true, aperakOutcome: 'positive' } as never })
+  expect(io.prepare).toHaveBeenCalledTimes(1)
+})
+
+it('requires a unique active match for an explicit selection', async () => {
+  for (const runs of [[], [{ ...run, is_stale: true }], [{ ...run, completed_at: start }], [run, { ...run, id: 'duplicate' }], [{ ...run, test_suite: 'PRODAT' }]]) {
+    io.runs.mockResolvedValue(runs)
+    expect(await resolveUtiltsRuntimeTestCaseCode({ sourceMessage: portalSource(), explicitTestCaseCode: run.test_case_code })).toBeNull()
+  }
+})
+
+it.each([
+  ['', ['E10', 'E14'], ['E10', 'E14']],
+  ['TX1', ['E10', 'E14'], ['E10|E14']],
+  ['TX0', ['E10'], ['E10']],
+] as const)('checks ERR attribution for reference "%s" and codes %j', async (referenceNumber, utiltsErrCodes, expected) => {
+  const testCaseCode = 'U2.2.3b'
+  const sourceMessage = { ...portalSource('E66', '23-DDQ-E66-S'), id: 'source' }
+  io.runs.mockResolvedValue([{ ...run, test_case_code: testCaseCode }])
+  io.prepare.mockClear().mockResolvedValue({ kind: 'existing', message: { id: 'ack' } })
+  await createUtiltsRuntimeAcks({ sourceMessage, actorUserId: 'user', testCaseCode, ackPlan: {
+    shouldSendUtiltsErr: true, utiltsErrCodes, utiltsErrDetails: [
+      { code: 'E10', referenceNumber, lineItemReference: 'TX0' },
+      { code: 'E14', referenceNumber: 'TX1' },
+    ],
+  } as never })
+  expect(io.prepare.mock.calls.map(([p]) => p.messageText)).toEqual(expected)
+})
+
+it.each([
+  ['no run', [], false], ['one active run', [run], true],
+  ['duplicate', [run, { ...run, id: 'other' }], false],
+  ['stale', [{ ...run, is_stale: true }], false],
+  ['already completed', [{ ...run, completed_at: start }], false],
+  ['incorrect suite', [{ ...run, test_suite: 'PRODAT' }], false],
+  ['foreign company', [{ ...run, company_id: 'company-b' }], false],
+] as const)('admin APERAK preview binds transaction drafts only with a verified run (%s)', async (_label, runs, active) => {
+  const { readFileSync } = await import('node:fs')
+  const ts = await import('typescript')
+  const path = 'app/admin/ediel/actions.part-3.ts'
+  const file = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true)
+  const entry = file.statements.find(s => ts.isFunctionDeclaration(s) && s.name?.text === 'createAndSendRecommendedAckAction')!
+  const sourceMessage = { ...portalSource(), id: 'source' }
+  const createAckDraftForMessage = vi.fn<(draft: Record<string, unknown>) => Promise<{ id: string }>>().mockResolvedValue({ id: 'preview' })
+  const { verifyUtiltsTestRunForAckOverride } = await import('@/lib/ediel/rulebook/utiltsAckPolicy')
+  io.runs.mockClear().mockResolvedValue(runs)
+  const deps = {
+    requireEdielSendActionAccess: () => ({ userId: 'operator', companyId: run.company_id }),
+    formString: String, parseEdielTestSuite: vi.fn(), parseEdielTestRoleCode: vi.fn(),
+    requireScopedEdielMessageForAction: () => sourceMessage, listBusinessAckMessagesForSource: () => [],
+    resolveTgtTestDataForAckAction: () => ({ testData: null }),
+    resolveRecommendedAckForInboundMessage: () => ({ action: { ackFamily: 'APERAK', outcome: 'positive' } }),
+    resolveBackendAperakDecision: () => ({ outcome: 'positive', backendRuleKeys: [] }),
+    assertNoExistingAckForSource: vi.fn(), createAckDraftForMessage, verifyUtiltsTestRunForAckOverride,
+    validateAckPreflight: () => ({ ok: true, issues: [] }), createEdielMessageEvent: vi.fn(),
+    revalidateEdiel: vi.fn(), revalidateRelatedMessage: vi.fn(),
+    ...await import('@/lib/ediel/ack'),
+  }
+  const js = ts.transpileModule(entry.getText(file).replace(/^export /, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
+  const action = new Function(...Object.keys(deps), js.outputText + ';return createAndSendRecommendedAckAction')(...Object.values(deps))
+  const form = new FormData()
+  form.set('sourceMessageId', sourceMessage.id)
+  form.set('testCaseCode', run.test_case_code)
+  await action(form)
+  expect(createAckDraftForMessage.mock.calls.map(([p]) => [p.ackScope, p.relatedTransactionReference]))
+    .toEqual(active ? [['transaction', 'TX0'], ['transaction', 'TX1']] : [[undefined, undefined]])
+  expect(io.runs).toHaveBeenCalledWith({ company_id: run.company_id, environment: 'test', test_suite: 'UTILTS', status: ['draft', 'running'] })
 })
