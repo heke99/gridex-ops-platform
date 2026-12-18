@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   sendMail: vi.fn(),
   archive: vi.fn(),
   transport: vi.fn(),
+  smtpUser: vi.fn(),
+  marker: 'SYNTHETIC_AUTH_ONLY_548',
 }))
 
 vi.mock('nodemailer', () => ({
@@ -19,8 +21,8 @@ vi.mock('@/lib/ediel/mailReadiness', () => ({
     host: 'smtp.example.test',
     port: 465,
     secure: true,
-    user: 'user',
-    password: 'password',
+    user: mocks.smtpUser() ?? 'user',
+    password: mocks.marker,
     from: 'sender@example.test',
     replyTo: null,
   }),
@@ -28,6 +30,9 @@ vi.mock('@/lib/ediel/mailReadiness', () => ({
 
 vi.mock('@/lib/ediel/transport/rawMimeArchive', () => ({ archiveTransportRawMime: mocks.archive }))
 
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+
+import { restrictSmtpFromToAuthenticatedSender } from '@/lib/ediel/transport/smtpFromMailbox'
 import { sendEdielEmail } from '@/lib/email/sendEdielEmail'
 
 const rawSmime = Buffer.from(
@@ -47,6 +52,43 @@ describe('Exact MIME archive pre-send guard', () => {
       messageId: '<smtp@example.test>',
       response: '250 queued',
     })
+  })
+
+  it.each([
+    ['raw', true], ['raw', false], ['attachment', true], ['attachment', false],
+  ] as const)('keeps SMTP authentication out of %s MIME and delivery evidence (mailbox match %s)', async (mode, matches) => {
+    const { marker } = mocks
+    const mailbox = 'mailbox@example.test'
+    const configured = 'sender@example.test'
+    const user = matches ? mailbox : configured
+    mocks.smtpUser.mockReturnValueOnce(user)
+    const { from } = restrictSmtpFromToAuthenticatedSender({ from: mailbox, source: 'company_mailbox' }, configured, user)
+    expect(from).toBe(user)
+    const to = 'receiver@example.test'
+    const finalProviderGate = vi.fn().mockResolvedValue(undefined)
+    await sendEdielEmail(mode === 'raw'
+      ? { to, envelopeFrom: from, raw: Buffer.concat([Buffer.from(`From: ${from}\r\n`), rawSmime]), finalProviderGate }
+      : { to, from, subject: 'Ediel', attachments: [{ filename: 'payload.edi', content: Buffer.from("UNB+test'") }], finalProviderGate }, entry)
+
+    expect(mocks.transport).toHaveBeenCalledTimes(1)
+    const { auth, ...options } = mocks.transport.mock.calls[0][0]
+    expect(auth).toEqual({ user, pass: marker })
+    const raw = mocks.archive.mock.calls[0][0] as Buffer
+    expect(raw.toString().split('\r\n')).toContain(`From: ${user}`)
+    expect(raw.includes(marker)).toBe(false)
+    expect(raw.includes(Buffer.from(marker).toString('base64'))).toBe(false)
+    expect(mocks.archive).toHaveBeenCalledWith(raw, entry.archiveContext)
+    expect(mocks.sendMail).toHaveBeenCalledWith({ envelope: { from: user, to: [to] }, raw })
+    for (const gate of [entry.beforeProviderCall, finalProviderGate]) {
+      expect(gate).toHaveBeenCalledTimes(1)
+      const binding = gate.mock.calls[0][0]
+      expect(binding).toMatchObject({ mode, from: user, to })
+      expect(Buffer.from(binding.rawBase64, 'base64')).toEqual(raw)
+    }
+    const evidence = JSON.stringify([options, mocks.archive.mock.calls, entry.beforeProviderCall.mock.calls,
+      finalProviderGate.mock.calls, mocks.sendMail.mock.calls])
+    expect(evidence).not.toContain(marker)
+    expect(evidence).not.toContain(Buffer.from(marker).toString('base64'))
   })
 
   it('performs zero SMTP calls when exact MIME archival cannot be persisted', async () => {
