@@ -5,7 +5,7 @@
 // Only external SMTP is injected by the caller; no private ready/accepted row
 // is seeded. Synthetic contract/POA acceptance is not an external issuer proof.
 import {execFileSync} from 'node:child_process'
-import {closeSync,mkdtempSync,openSync,readFileSync,rmSync} from 'node:fs'
+import {closeSync,fstatSync,mkdtempSync,openSync,readSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createHmac,createHash,randomUUID} from 'node:crypto'
@@ -32,21 +32,32 @@ export function fixtureOrganizationNumber(){
  return body+String((10-sum%10)%10)
 }
 export const literal=(v:unknown):string=>v===null?'NULL':"'"+String(typeof v==='object'?JSON.stringify(v):v).replaceAll("'","''")+"'"
+// The child advances the shared file offset. Read the original descriptor
+// from position zero and decode only after the entire output is available.
+function readNativeOutput(fd:number):string{
+ const bytes=Buffer.alloc(fstatSync(fd).size)
+ for(let offset=0;offset<bytes.length;){
+  const count=readSync(fd,bytes,offset,bytes.length-offset,offset)
+  if(count===0)throw Error('native_sql_output_truncated')
+  offset+=count
+ }
+ return bytes.toString('utf8')
+}
 export function nativeSql<T>(input:string):T{
  if(process.env.NEXT_PUBLIC_SUPABASE_URL!=='http://127.0.0.1:54321')throw Error('owned_local_only')
  const directory=mkdtempSync(join(tmpdir(),'gridex-h-native-sql-'))
  const stdoutPath=join(directory,'stdout'),stderrPath=join(directory,'stderr')
  let stdoutFd:number|undefined,stderrFd:number|undefined
  try{
-  stdoutFd=openSync(stdoutPath,'wx',0o600)
-  stderrFd=openSync(stderrPath,'wx',0o600)
+  stdoutFd=openSync(stdoutPath,'wx+',0o600)
+  stderrFd=openSync(stderrPath,'wx+',0o600)
   let failed=false,processError:unknown
   try{
    execFileSync('psql',['postgresql://postgres:postgres@127.0.0.1:54322/postgres','-XAtq','-v','ON_ERROR_STOP=1'],{
     input,encoding:'utf8',timeout:10000,stdio:['pipe',stdoutFd,stderrFd],
    })
   }catch(error){failed=true;processError=error}
-  const stdout=readFileSync(stdoutPath,'utf8'),stderr=readFileSync(stderrPath,'utf8')
+  const stdout=readNativeOutput(stdoutFd),stderr=readNativeOutput(stderrFd)
   // execFileSync without an explicit stdio option forwards stderr as well.
   if(stderr)process.stderr.write(stderr)
   if(failed){
