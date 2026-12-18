@@ -1,3 +1,4 @@
+import { instantMicros } from '@/lib/time/instantMicros'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
 // lib/ediel/config.ts
@@ -427,6 +428,17 @@ export function matchesAckBusinessCode(family: string, code: string, profileCode
   return profileCode === null || (profileCode !== undefined && ackBusinessCodes(family, code).includes(profileCode))
 }
 
+// A route profile is distinct from a transport profile. As for outbound
+// E73, only a legacy NULL or explicit outbound direction qualifies.
+function currentAckProfile(profile: { direction: string | null; valid_from: string | null; valid_to: string | null }) {
+  const now = BigInt(Date.now()) * BigInt(1000)
+  const start = typeof profile.valid_from === 'string' ? instantMicros(profile.valid_from) : null
+  const end = typeof profile.valid_to === 'string' ? instantMicros(profile.valid_to) : null
+  return (profile.direction === null || profile.direction === 'outbound')
+    && (profile.valid_from === null || (start !== null && start <= now))
+    && (profile.valid_to === null || (end !== null && end > now))
+}
+
 async function resolveAckRoute(
   communicationRouteId: string,
   scopedCompanyId: string | null,
@@ -446,8 +458,12 @@ async function resolveAckRoute(
   // NULL family/code rows as competitors; maybeSingle refuses ambiguity.
   // Legacy NULL-active profiles remain eligible alongside explicit true;
   // explicit false is disabled and every compatible row competes.
+  const at = new Date().toISOString()
   const { data: profile, error: profileError } = await supabaseService
     .from('ediel_route_profiles').select('*')
+    .or('direction.is.null,direction.eq.outbound')
+    .or(`valid_from.is.null,valid_from.lte.${at}`)
+    .or(`valid_to.is.null,valid_to.gt.${at}`)
     .eq('company_id', scopedCompanyId).eq('communication_route_id', communicationRouteId)
     .eq('environment', selection.environment).eq('application_reference', selection.applicationReference)
     .eq('is_enabled', true).or('is_active.is.null,is_active.eq.true')
@@ -456,7 +472,7 @@ async function resolveAckRoute(
     .maybeSingle()
   if (profileError) throw profileError
   if (!profile) throw new Error('ediel_ack_route_profile_required')
-  if (typeof profile.id !== 'string' || !profile.id || profile.company_id !== scopedCompanyId
+  if (!currentAckProfile(profile) || typeof profile.id !== 'string' || !profile.id || profile.company_id !== scopedCompanyId
     || profile.communication_route_id !== communicationRouteId || profile.environment !== selection.environment
     || profile.application_reference !== selection.applicationReference || profile.is_enabled !== true
     || !(profile.is_active === null || profile.is_active === true)
@@ -471,7 +487,7 @@ async function resolveAckRoute(
     .eq('route_profile_id', profile.id).eq('environment', selection.environment)
     .maybeSingle()
   if (error) throw error
-  if (!data || data.route_profile_id !== profile.id || data.company_id !== scopedCompanyId
+  if (!data || !currentAckProfile(profile) || data.route_profile_id !== profile.id || data.company_id !== scopedCompanyId
     || data.communication_route_id !== communicationRouteId || data.environment !== selection.environment
     || data.application_reference !== selection.applicationReference || data.is_enabled !== true
     || !(data.message_family === null || data.message_family === selection.family)
