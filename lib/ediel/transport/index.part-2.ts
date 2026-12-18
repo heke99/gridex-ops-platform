@@ -542,7 +542,7 @@ export async function sendEdielMessageViaSmtp(
   const edielMail = assertEdielSmtpReadiness()
   // A-SMTP-FROM: From is the Ediel mailbox address of this message lane.
   // The mailbox address is used only when the SMTP account authenticates as it.
-  const fromDecision = await resolveTransportSmtpFrom(message, edielMail)
+  const fromDecision = await resolveTransportSmtpFrom(message, { from: edielMail.from, user: edielMail.user })
   const from = fromDecision.from
   await raiseSmtpFromFallbackAlarm(message, fromDecision).catch(() => false)
   const replyTo = edielMail.replyTo
@@ -671,7 +671,7 @@ export async function sendEdielMessageViaSmtp(
     const fresh = await resolveQueuedEdielAckRoute(message)
     if (JSON.stringify(fresh.profile) !== ackProfile) throw new Error(changed)
     const currentMail = assertEdielSmtpReadiness()
-    const current = await resolveTransportSmtpFrom(message, currentMail)
+    const current = await resolveTransportSmtpFrom(message, { from: currentMail.from, user: currentMail.user })
     if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error(changed)
     if (verifyAckRecipients && !await verifyAckRecipients()) throw new Error(changed)
     if (ackIdentity() !== boundAck) throw new Error(changed)
@@ -713,7 +713,7 @@ export async function sendEdielMessageViaSmtp(
           }
           await recheckE73()
           const currentMail = assertEdielSmtpReadiness()
-          const current = await resolveTransportSmtpFrom(message, currentMail)
+          const current = await resolveTransportSmtpFrom(message, { from: currentMail.from, user: currentMail.user })
           if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error('utilts_e73_agreement_required')
         }
         if (customerMasterdataContext) await assertOrdinaryExportStillAllowed(customerMasterdataContext)
