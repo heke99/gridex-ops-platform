@@ -177,6 +177,31 @@ describe('shared Ediel mailbox bootstrap', () => {
     }
   })
 
+  it('binds an existing test mailbox only to its own explicitly matched platform account', async () => {
+    const row = { id: mailboxId, company_id: null, environment: 'test', email_address: email,
+      is_shared_platform_mailbox: true, username: null, imap_host: null, secret_reference: null } as EdielMailboxRow
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_TEST_EMAIL', email)
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_TEST_IMAP_HOST', 'imap.example.invalid')
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_TEST_IMAP_USERNAME', 'test-login')
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_TEST_IMAP_SECRET_REFERENCE', 'env:TEST_BOUND_FIXTURE')
+    vi.stubEnv('TEST_BOUND_FIXTURE', 'synthetic')
+    const resolved = resolveEffectiveMailboxForPolling(row)
+    expect(resolved).toMatchObject({ imap_host: 'imap.example.invalid', username: 'test-login' })
+    expect(resolveMailboxPasswordFromSecretReference(resolved)).toBe('synthetic')
+    for (const change of [{ company_id: 'a' }, { is_shared_platform_mailbox: false },
+      { email_address: 'different@example.invalid' }, { environment: 'production' }]) {
+      expect(resolveEffectiveMailboxForPolling({ ...row, ...change }).imap_host).toBeNull()
+    }
+    const alias = { ...row, id: 'foreign', environment: 'production', email_address: 'other@example.invalid',
+      company_id: 'a', imap_host: 'IMAP.EXAMPLE.INVALID', username: 'test-login', is_active: false }
+    fetch.mockImplementationOnce(async () => Response.json([row]))
+    fetch.mockImplementationOnce(async () => Response.json([row, alias], { headers: { 'Content-Range': '0-1/2' } }))
+    await expect(listConfiguredEdielMailboxes({ ...options, environment: 'test' })).resolves.toEqual([])
+    fetch.mockImplementationOnce(async () => Response.json([row]))
+    fetch.mockImplementationOnce(async () => Response.json([row], { headers: { 'Content-Range': '0-0/1' } }))
+    await expect(listConfiguredEdielMailboxes({ ...options, environment: 'test' })).resolves.toEqual([row])
+  })
+
   it('holds a mailbox when its explicit reference cannot be resolved', () => {
     vi.stubEnv('MISSING_FIXTURE', undefined)
     vi.stubEnv('EDIEL_IMAP_PASSWORD', 'unrelated-fixture')
