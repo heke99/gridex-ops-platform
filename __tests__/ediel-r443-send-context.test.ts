@@ -55,6 +55,9 @@ vi.mock('@/lib/supabase/service', () => ({
 }))
 
 const profile = {
+  direction: 'outbound',
+  valid_from: null,
+  valid_to: null,
   id: 'bound',
   communication_route_id: 'route',
   company_id: 'tenant',
@@ -91,6 +94,7 @@ beforeEach(() => {
 
 it.each([
   { is_active: false },
+  { direction: 'inbound' },
   { is_enabled: false },
   { company_id: 'other' },
   { environment: 'test' },

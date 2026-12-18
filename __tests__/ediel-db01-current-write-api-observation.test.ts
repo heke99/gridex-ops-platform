@@ -112,6 +112,8 @@ const capturedWorkspaceSchema = 'd2c01e0d262bb82bec3fdb76b5b7959393c5c98df12826c
 const capturedInitialInviteSchema = '7ee83e7f7f692930114950b87918d567654f81c9d97c6c95754cabcbba2dc01f'
 // DB176 capture 49776992196, migrations 709–722. The 259 writer definitions and ACLs are unchanged.
 const capturedDb176Schema = '9503280fe5aa967f69564860efa7f3837e58d4ab42274d585f2692717cd69f78'
+// ACK profile validity, upgrade artifact 17236096321. Same 259 names and ACLs, only the ACK route selector body changes.
+const capturedAckValiditySchema = 'de11cac777e8df22ac1ce409b3efb0641ef3ce030b37f65cf8c8ea34f4148773'
 const capturedNoticeCalendarSchema = '9b1839478838f131dc91671f1e193456f1cd28383e6c4115e96c36d34e27e66a'
 const post949Schema = 'a0f788f2517b919c91dc4c655565da04a456548a25692f0de7fb25bcd4046afc'
 
@@ -377,6 +379,7 @@ describe('DB01 closed current write API source projection', () => {
     { schema: capturedNoticeCalendarSchema, observedSchema: capturedWorkspaceSchema },
     { schema: capturedInitialInviteSchema, observedSchema: capturedNoticeCalendarSchema },
     { schema: capturedDb176Schema, observedSchema: capturedInitialInviteSchema },
+    { schema: capturedAckValiditySchema, observedSchema: capturedDb176Schema },
   ])('refuses an unreviewed or mismatched schema before writer DDL: %j', input => {
     expect(installProbe(input)).toMatchObject({ error: 'db01_current_write_api_unqualified_preimage', runs: 0 })
   })
@@ -614,7 +617,7 @@ describe('DB01 current CONTRL source installation on the historical qualified ca
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(capturedDb176Schema)
+    expect(schemaSha256).toBe(capturedAckValiditySchema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -764,10 +767,11 @@ s16src=subprocess.check_output(['git','show','caaa9dcb6633e15c6ffaf579518a60e321
 s17src=subprocess.check_output(['git','show','6d1bf8f81fb2f7ae441a843341ec8661a02f7eef:supabase/schema.sql'],text=True)
 s18src=subprocess.check_output(['git','show','6fdd1e5fb884ff9cc24d84323288892b3e90d481:supabase/schema.sql'],text=True)
 s19src=subprocess.check_output(['git','show','cd2a1d4953dc33c3d407d053ab51611f2bb91c98:supabase/schema.sql'],text=True)
+s20src=subprocess.check_output(['git','show','027852d54a8e4c2f721e84c3e1908a4c59a84d07:supabase/schema.sql'],text=True)
 historical,current=json.load(sys.stdin)
 with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder:
  path=pathlib.Path(folder)/'receipt.json'
- for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,ac0048c2,t3017,followup836,rc800,p9src,p11src,p12src,p13src,p14src,portalsrc,fiscalsrc,sysactorsrc,wipesrc,termsrc,batchsrc,creditsrc,b1319src,s1src,s2src,s3src,s4src,s5src,s6src,s7src,s8src,s9src,s10src,s11src,s12src,s13src,s14src,s15src,s16src,s17src,s18src,s19src,(repo/'supabase/schema.sql').read_text()]:
+ for source in [old,post949,historical,current,previous,billneg,invoice,customer_sync,classification_read,findings,matched_e66,mixed_e66,session_ack,ac0048c2,t3017,followup836,rc800,p9src,p11src,p12src,p13src,p14src,portalsrc,fiscalsrc,sysactorsrc,wipesrc,termsrc,batchsrc,creditsrc,b1319src,s1src,s2src,s3src,s4src,s5src,s6src,s7src,s8src,s9src,s10src,s11src,s12src,s13src,s14src,s15src,s16src,s17src,s18src,s19src,s20src,(repo/'supabase/schema.sql').read_text()]:
   catalog=namespace['blocks'](source);receipt={'checkout_sha':'source-only','root_source':{'blobs':{'supabase/schema.sql':{'sha256':sha(source)}}}}
   namespace.update(expected=catalog,source_functions=namespace['functions'](catalog),receipt=receipt,receipt_path=path,sql=lambda query:'[]')
   namespace['observe_current_write_api']();observation=receipt['current_write_api_observation']
@@ -775,9 +779,9 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
   acl={key:body for key,body in catalog.items() if key[1]=='ACL' and key[2].startswith('FUNCTION ')
       and key[0]+'.'+key[2][len('FUNCTION '):].split('(')[0] in names}
   results.append({'schema':sha(source),'definitions':observation['canonical_function_definitions'],'names':names,'acl':acl,'catalog':catalog})
- old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9, p11, p12, p13, p14, portal, fiscal, sysactor, wipe, term, batch, credit, b1319, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20=results
+ old_result, post949_result, frozen_result, current_result, previous_result, billneg_result, invoice_result, customer_sync_result, classification_read_result, findings_result, matched_e66_result, mixed_e66_result, session_ack_result, ac0048c2_result, role_profile, followup, rc, p9, p11, p12, p13, p14, portal, fiscal, sysactor, wipe, term, batch, credit, b1319, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21=results
  successor=ac0048c2_result
- del results[-42:]
+ del results[-43:]
  def revoke_api_truncate(body):
   # 20261214100000: anon/authenticated keep every table privilege except TRUNCATE; other grantees are untouched.
   full='SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE'
@@ -1207,6 +1211,23 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
    's20WriterProfileCheck':{'count':len(s20['names'])==namespace['current_write_api_schema_profile'](s20['schema'])['function_count'],
      'canonical':sha(json.dumps(s20['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s20['schema'])['canonical_definitions_sha256'],
      'profile':namespace['current_write_api_schema_profile'](s20['schema'])},
+   's21WriterProfile':namespace['current_write_api_schema_profile'](s21['schema'])==namespace['current_write_api_schema_profile'](successor['schema']),
+   's21Schema':s21['schema'],'s21ChangedCount':len(changed_objects(s20,s21)),
+   's21ChangedListSha256':sha(json.dumps(changed_objects(s20,s21),separators=(',',':'))),
+   's21ModifiedExistingCount':len([key for key in changed_objects(s20,s21) if tuple(key) in s20['catalog']]),
+   's21ChangedList':changed_objects(s20,s21),
+   's21ChangedKinds':sorted({key[1] for key in changed_objects(s20,s21)}),
+   's21WriterNamesAndAclUnchanged':s21['names']==s20['names'] and s21['acl']==s20['acl'],
+   's21OnlySelectorBodyChanged':s21['definitions']==[
+     {**d,'body_sha256':'82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2'}
+     if list(d['identity'])==['gridex_ediel_technical_ack','FUNCTION','select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)']
+     else d for d in s20['definitions']],
+   's21ContrlUnchanged':all(s21['catalog'][key]==s20['catalog'][key] for key in (contrl,contrl_acl)),
+   's21WriterNamesAdded':sorted(s21['names']-s20['names']),'s21WriterNamesRemoved':sorted(s20['names']-s21['names']),
+   's21WriterDefinitionsChanged':sorted(d['identity'] for d in s21['definitions'] if d not in s20['definitions'] and d['identity'] in [x['identity'] for x in s20['definitions']]),
+   's21WriterProfileCheck':{'count':len(s21['names'])==namespace['current_write_api_schema_profile'](s21['schema'])['function_count'],
+     'canonical':sha(json.dumps(s21['definitions'],sort_keys=True,separators=(',',':')))==namespace['current_write_api_schema_profile'](s21['schema'])['canonical_definitions_sha256'],
+     'profile':namespace['current_write_api_schema_profile'](s21['schema'])},
    'baselineRowsPins':sorted({namespace['current_write_api_schema_profile'](x)['baseline_observed_rows_sha256'] for x in spec['reviewed_schema_hashes']}),
    '949InWriter':any('gridex_ack_authority.read_outbound_originals_v1' in x['names'] for x in results),'beforeCatalogPin':spec['before_catalog_sha256']}))
 `
@@ -1214,7 +1235,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 75_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -2384,6 +2405,28 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
       before_catalog_sha256: '5e2330fe59b140e1ec4ba805240f9bd1406e02583113b5fd85541d1314f4197e' } },
     s20WriterUnchanged: true,
+    s21ChangedCount: 4,
+    s21ChangedKinds: ['ACL', 'FUNCTION', 'TRIGGER'],
+    s21ChangedList: [
+      ['gridex_ediel_technical_ack', 'ACL', 'FUNCTION guard_queue_profile_v1()'],
+      ['gridex_ediel_technical_ack', 'FUNCTION', 'guard_queue_profile_v1()'],
+      ['gridex_ediel_technical_ack', 'FUNCTION', 'select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)'],
+      ['public', 'TRIGGER', 'ediel_outbox ediel_outbox_reply_profile_admission'],
+    ],
+    s21ChangedListSha256: 'de165c0ef34081672d27f384969fd09b7c12fd8c37c7f90c814fea69f217407b',
+    s21ContrlUnchanged: true,
+    s21ModifiedExistingCount: 1,
+    s21Schema: capturedAckValiditySchema,
+    s21WriterDefinitionsChanged: [['gridex_ediel_technical_ack', 'FUNCTION', 'select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)']],
+    s21WriterNamesAdded: [],
+    s21WriterNamesRemoved: [],
+    s21WriterProfile: false,
+    s21WriterProfileCheck: { count: true, canonical: true, profile: { function_count: 259,
+      canonical_definitions_sha256: '2b8d023e8137a35c58c7ffaa9aa6a84b7624396a3150144a414a7a033ecd53e7',
+      baseline_observed_rows_sha256: '96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8',
+      before_catalog_sha256: '2bcc1d0a576aa5a32adefc7c81e26a65b334b154ba3e206b98216d6e2b16add5' } },
+    s21WriterNamesAndAclUnchanged: true,
+    s21OnlySelectorBodyChanged: true,
     baselineRowsPins: ['96e5dbbc7f9ac327814a040a217d01119231002a232f1a831fb39eae90aef7d8'],
   })
 })
