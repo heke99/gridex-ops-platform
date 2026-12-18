@@ -100,10 +100,12 @@ export function prodatInstallationNadSegment(params: {
   idAgency?: '9' | '89'
 }): string {
   const id = partyText(params.meterPointId, 25)
-  const address = partyLines(params.address, params.addressLines, 3)
+  // P26/P27 appendix 3. Format only the wire copy after validating all source slots.
+  const lines = params.addressLines?.map(line => partyText(line, 35))
+  const address = partyLines(params.address, lines && prodatEndUserAddressWireLines(lines), 3)
   const city = escapeEdifactValue(partyText(params.city, 35))
-  const postalCode = escapeEdifactValue(partyText(params.postalCode, 9))
-  const country = partyText(params.country ?? 'SE', 3)
+  const postalCode = escapeEdifactValue(partyText(params.postalCode?.replace(/\p{Zs}/gu, ''), 9))
+  const country = partyText(params.country, 3)
   if (country && !/^[A-Z]{2,3}$/.test(country)) throw new Error('prodat_party_country_invalid')
   // Missing source identity stays absent; never manufacture an installation.
   const partyId = id ? `${escapeEdifactValue(id)}::${params.idAgency ?? '9'}` : ''

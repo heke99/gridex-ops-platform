@@ -377,6 +377,12 @@ export function validateCanonicalPolicyFields(input: {
     if (register.handledFields.has(fieldNumber) || prodatSourceSubtypeRule(input.policy.code, fieldNumber)
       || isSourceBoundEndUserField(input.policy.code, fieldNumber)
       || isSourceBoundOptionalInstallationField(input.policy.code, fieldNumber)) continue
+    // P27 p23, R44.3 D02/D03. Only the sender knows availability.
+    // The receiver checks supplied values on their own NAD+IT in baseRules.
+    // Missing postal information alone is not a reason for a negative ACK.
+    if (input.policy.direction === 'inbound' && input.policy.guide?.guideRevision === '27-A'
+      && (fieldNumber === '235' || fieldNumber === '236')
+      && ['Z02', 'Z04', 'Z05', 'Z06', 'Z14'].includes(input.policy.code)) continue
     const condition = dependentByField.get(fieldNumber)
 
     if (!condition) {

@@ -1,3 +1,4 @@
+import { matchesZ08Scope } from './z08Scope'
 import {renderProdat} from '@/lib/ediel/prodat/engine'
 import {prodatMessageTypeToken} from '@/lib/ediel/prodat/registry'
 import {resolveCanonicalOutboundVersion} from '@/lib/ediel/core/versionRegistry'
@@ -14,7 +15,7 @@ import type {CreateEdielMessageInput} from '@/lib/ediel/types'
 
 export async function buildBilateralClosureDraft(input:{actorUserId:string;basis:BilateralClosureBasis;intent:EdielMessageIntent;routeContext:Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>;outboundRequestId:string}){
  const{basis:b,intent:i,routeContext:route}=input;assertBilateralClosureRoute(b,route)
- if(i.operationId!==b.operationId||i.companyId!==b.companyId||i.environment!==b.environment||i.transactionReference!==b.lineItemReference||i.messageCode!=='Z08')throw Error('bilateral_closure_render_intent_mismatch')
+ if(!matchesZ08Scope(input))throw Error('bilateral_closure_render_intent_mismatch')
  const version=await resolveCanonicalOutboundVersion({family:'PRODAT',code:'Z08',standard:'edifact',environment:b.environment,routeDefaultMessageVersion:route.defaultMessageVersion});if(!version)throw Error('bilateral_closure_canonical_version_required')
  const customer=await prepareCustomerMasterdataSource({companyId:b.companyId,customerId:b.customerId,actorUserId:input.actorUserId,environment:b.environment})
  if(JSON.stringify(customer.customerIdentity)!==JSON.stringify(b.customerIdentity))throw Error('bilateral_closure_actual_customer_changed')

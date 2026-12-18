@@ -1,8 +1,8 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
-const state=vi.hoisted(()=>({customer:{} as Record<string,unknown>, customerLifeEvent:null as Record<string,unknown>|null, customerMasterdata:null as Record<string,unknown>|null, envelope:null as Record<string,unknown>|null,sourceRpc:vi.fn(),receiverSource:vi.fn(),realEnvelope:false}))
+const state=vi.hoisted(()=>({siteCountry:'SE' as string|null,customer:{} as Record<string,unknown>, customerLifeEvent:null as Record<string,unknown>|null, customerMasterdata:null as Record<string,unknown>|null, envelope:null as Record<string,unknown>|null,sourceRpc:vi.fn(),receiverSource:vi.fn(),realEnvelope:false}))
 vi.mock('@/lib/actor-registry/registryMarketSource',()=>({requireRegistryDispatchSource:state.receiverSource}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:state.sourceRpc}}))
-vi.mock('@/lib/cis/db-shared',()=>({getCustomerExportContext:vi.fn(async()=>({customer:state.customer,customerLifeEvent:state.customerLifeEvent,customerMasterdata:state.customerMasterdata,site:{company_id:'COMPANY',facility_id:'735123456789012345',street:'Installation Street',postal_code:'99999',city:'Installation City',country:'SE',move_in_date:'2026-10-01'}})),requireContextCompanyId:()=> 'COMPANY'}))
+vi.mock('@/lib/cis/db-shared',()=>({getCustomerExportContext:vi.fn(async()=>({customer:state.customer,customerLifeEvent:state.customerLifeEvent,customerMasterdata:state.customerMasterdata,site:{company_id:'COMPANY',facility_id:'735123456789012345',street:'Installation Street',postal_code:'99999',city:'Installation City',country:state.siteCountry,move_in_date:'2026-10-01'}})),requireContextCompanyId:()=> 'COMPANY'}))
 vi.mock('@/lib/customer-operations/customerSiteProcessContext',()=>({resolveCustomerSiteProcessContext:async()=>({processType:'supplier_switch',requestedStartDate:'2026-10-01'}),resolveProdatCustomerProcessVariant:()=>({supported:true,z01Variant:'L',z01Reason:'Z22',expectedZ02Variant:'L'})}))
 vi.mock('@/lib/ediel/core/versionRegistry',()=>({resolveCanonicalOutboundVersion:vi.fn(async()=> 'E2SE6A')}))
 vi.mock('@/lib/ediel/messages',async(importActual)=>{const actual=await importActual<typeof import('@/lib/ediel/messages')>();return {buildEdifactEnvelope:vi.fn((input)=>{state.envelope=input;return state.realEnvelope?actual.buildEdifactEnvelope(input):{raw:'WIRE',interchangeReference:'I',payloadPreflight:{}}})}})
@@ -22,7 +22,7 @@ async function qualifiedMasterdata(data:Record<string,unknown>){
 const masterdataInput={wireReferences:input.wireReferences,actorUserId:'ACTOR',routeContext:input.routeContext,
   dataRequest:{id:'REQUEST',company_id:'COMPANY',customer_id:'CUSTOMER',site_id:'SITE',metering_point_id:null,grid_owner_id:'DSO'},
   gridOwner:{owner_code:'NET'},externalReference:'DOC',transactionReference:'LI',messageVersion:'E2SE6A'}
-beforeEach(()=>{vi.clearAllMocks();state.customer={};state.envelope=null;state.customerMasterdata=null;state.realEnvelope=false;state.receiverSource.mockImplementation(async scope=>({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',selectedApplicationReference:scope.applicationReference,market:'EL',legalEdielId:'54321',countryCode:'SE',wire:{interchangePartyId:'54321',subaddress:null,family:'PRODAT',environment:'test'}}));state.customerLifeEvent={effectiveVersionCount:1,endUserMasterdata:{street:['Street'],postCode:'12345',city:'City',country:'FI'}}})
+beforeEach(()=>{vi.clearAllMocks();state.siteCountry='SE';state.customer={};state.envelope=null;state.customerMasterdata=null;state.realEnvelope=false;state.receiverSource.mockImplementation(async scope=>({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',selectedApplicationReference:scope.applicationReference,market:'EL',legalEdielId:'54321',countryCode:'SE',wire:{interchangePartyId:'54321',subaddress:null,family:'PRODAT',environment:'test'}}));state.customerLifeEvent={effectiveVersionCount:1,endUserMasterdata:{street:['Street'],postCode:'12345',city:'City',country:'FI'}}})
 describe('facility lookup uses the shared source-owned customer identity',()=>{
   it.each([{customer_number:'INTERNAL',full_name:'Name'},{personal_number:'198112189876',customer_number:'INTERNAL'}])('blocks incomplete legal identity before constructing a draft',async customer=>{
     state.customer=customer
@@ -173,3 +173,18 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
   })
 
 })
+
+for (const kind of ['facility','masterdata']) {
+  it.each([null,'SE'])('renders only installation F237 from the site in '+kind+' Z01, country=%s',async country=>{
+    state.siteCountry=country
+    state.realEnvelope=true
+    state.customerMasterdata=await qualifiedMasterdata({customerIdentity:{id:'198112189876',qualifier:'SE2',agency:'260'},
+      endUserMasterdata:{nameParts:['Test Person'],streetParts:['Street'],postalCode:'12345',city:'City',country:'FI'}})
+    const draft=kind==='facility'?(await buildFacilityLookupZ01Draft(input)).draft:await buildCustomerMasterdataZ01Draft(masterdataInput)
+    const segments=tokenizeEdifact(draft.rawPayload!).segments
+    const party=(role:string)=>segments.find(s=>s.tag==='NAD'&&segmentComposite(s,1)[0]===role)!
+    expect(party('IT')).toBeDefined()
+    expect(segmentComposite(party('IT'),9)[0]??'').toBe(country??'')
+    expect(segmentComposite(party('UD'),9)).toEqual(['FI'])
+  })
+}
