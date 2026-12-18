@@ -11,10 +11,21 @@ import { prepareUtiltsE73Action } from '@/app/admin/ediel/actions'
 import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
 import { METERING_REQUEST_ROW_LIMIT } from '@/lib/admin/meteringBusinessData'
 
+const stockholmOffset = new Intl.DateTimeFormat('en-GB', {
+ timeZone: 'Europe/Stockholm', timeZoneName: 'longOffset',
+})
+
 function formatDateTime(value: string | null | undefined) {
  if (!value) return '—'
- const label = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : formatAdminDateTime(value)
- return label === '—' ? label : <time dateTime={value}>{label}</time>
+ if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return <time dateTime={value}>{value}</time>
+ const instant = new Date(value)
+ const label = formatAdminDateTime(instant)
+ if (label === '—') return label
+ // At the autumn transition two instants an hour apart share the same local minute.
+ const repeated = [-1, 1].some(hours => formatAdminDateTime(new Date(instant.getTime() + hours * 3_600_000)) === label)
+ const offset = repeated ? stockholmOffset.formatToParts(instant)
+   .find(part => part.type === 'timeZoneName')?.value.replace(/^GMT/, 'UTC') : null
+ return <time dateTime={value}>{label}{offset ? ' ' + offset : ''}</time>
 }
 
 function statusTone(status: string): string {
