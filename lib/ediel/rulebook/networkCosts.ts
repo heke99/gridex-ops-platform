@@ -101,10 +101,35 @@ function allocate(line: InvoiceLine, gridex: string): Share[] | null {
     .map(({ company, amount }) => ({ company, amount: String(net < zero ? -amount : amount) }))
 }
 
+// A new transport reference does not change the invoice. Retain the original
+// line and compare the underlying activities independently of their order.
+function samePosting(original: InvoiceLine, next: InvoiceLine): boolean {
+  if (!same(original, next) || original.currency !== next.currency || original.net !== next.net || original.tax !== next.tax ||
+    !decimal(next.total) || quantityKey(original.total) !== quantityKey(next.total) ||
+    original.creditOf?.invoice !== next.creditOf?.invoice || original.creditOf?.row !== next.creditOf?.row ||
+    (original.creditOf === undefined) !== (next.creditOf === undefined) ||
+    !Array.isArray(next.items)) return false
+  return sameActivities(original, next)
+}
+
+function sameActivities(original: InvoiceLine, next: InvoiceLine): boolean {
+  if (original.items.length !== next.items.length) return false
+  const activities = new Map(original.items.map(item => [item.event, item]))
+  for (const item of next.items) {
+    const prior = item && activities.get(item.event)
+    if (!prior || !same(prior, item) || prior.company !== item.company || prior.authorized !== item.authorized ||
+      prior.evidence !== item.evidence || !decimal(item.quantity) || quantityKey(prior.quantity) !== quantityKey(item.quantity) ||
+      !item.service || Object.keys(prior.service).length !== Object.keys(item.service).length ||
+      !Object.entries(prior.service).every(([key, value]) => Object.hasOwn(item.service, key) && Reflect.get(item.service, key) === value)) return false
+    activities.delete(item.event)
+  }
+  return activities.size === 0
+}
+
 export function networkCostReview(payer: string, gridex: string) {
   const originals = new Map<string, { line: InvoiceLine; shares: Share[]; events: string[] }>()
   const used = new Set<string>()
-  const posted = new Set<string>()
+  const posted = new Map<string, InvoiceLine>()
   return (line: InvoiceLine): Result => {
     const hold: Result = { status: 'investigate', shares: [] }
     if (!line || !valid(gridex) || line.payer !== payer || line.verified !== true || !keys.every(k => valid(line[k])) ||
@@ -112,7 +137,11 @@ export function networkCostReview(payer: string, gridex: string) {
       !integer(line.net) || !integer(line.tax)) return hold
     const key = (r: Reference) => JSON.stringify([payer, line.network, r.invoice, r.row])
     const id = key(line)
-    if (posted.has(id)) return { status: 'duplicate', shares: [] }
+    const prior = posted.get(id)
+    if (prior) return samePosting(prior, line) ? { status: 'duplicate', shares: [] } : hold
+    if (!Array.isArray(line.items)) return hold
+    let snapshot: InvoiceLine
+    try { snapshot = structuredClone(line) } catch { return hold }
     if (line.creditOf !== undefined) {
       if (!line.creditOf || !valid(line.creditOf.invoice) || !valid(line.creditOf.row)) return hold
       const ref = key(line.creditOf)
@@ -120,9 +149,10 @@ export function networkCostReview(payer: string, gridex: string) {
       if (!original || !same(line, original.line) || original.line.currency !== line.currency ||
         !decimal(line.total) || quantityKey(line.total) !== quantityKey(original.line.total) ||
         BigInt(line.net) !== -BigInt(original.line.net) || BigInt(line.tax) !== -BigInt(original.line.tax)) return hold
+      if (line.items.length && !sameActivities(original.line, line)) return hold
       for (const event of original.events) used.delete(event)
       originals.delete(ref)
-      posted.add(id)
+      posted.set(id, snapshot)
       return { status: 'reversed', shares: original.shares.map(s => ({ company: s.company, amount: String(-BigInt(s.amount)) })) }
     }
     const shares = allocate(line, gridex)
@@ -138,8 +168,8 @@ export function networkCostReview(payer: string, gridex: string) {
     })
     if (new Set(events).size !== events.length || events.some(e => used.has(e))) return hold
     for (const event of events) used.add(event)
-    posted.add(id)
-    originals.set(id, { events, line: { ...line, items: [] }, shares: shares.map(s => ({ ...s })) })
+    posted.set(id, snapshot)
+    originals.set(id, { events, line: snapshot, shares: shares.map(s => ({ ...s })) })
     return { status: 'allocated', shares }
   }
 }
