@@ -53,7 +53,7 @@ Filansvar utan refclaim (proxy 403 på `git/refs`), anmält i
   `gridex_create_or_version_contract_pricing` saknar `sek_site_month`/`sek_year`, brytavgift.
 - PR3 (UI) resten: kundkortets rader,
   ta bort Prismotorns "Lägg till avgift" och legacy-extraavgifter. Meny efter #1511.
-- Senare: partner-API efter #1468/#1469, samlad fakturaavgift efter #1512,
+- Senare: partner-API efter #1468/#1469, samlad fakturaavgift i PR2,
   radering av gamla avtal efter lista och ja.
 - Offerten räknar anläggningsrader × `siteCount`, fakturan per avtal (`siteCount: 1`);
   korrekt så länge ett avtal gäller en anläggning — verifieras i PR2.
