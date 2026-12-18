@@ -1,5 +1,6 @@
 import type {QualifiedCustomerStructure} from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import { supabaseService } from '@/lib/supabase/service'
+import { isProdatCalendarDate } from '@/lib/ediel/prodat/render/dates'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import type {
   CommunicationRouteRow,
@@ -115,12 +116,31 @@ async function getCustomerRow(customerId:string,companyId?:string):Promise<Custo
  // G2-SKYDDAD-ID: skyddad folkbokföring läses ur sin egen källa (samma bolag och kund);
  // PRODAT-identiteten väljs i resolveSwedishProdatCustomerIdentity.
  const row=data as CustomerRow&{company_id:string}
- const skydd=await (tenantDb(row.company_id).from('customer_protected_identities').select('grid_owner_customer_id,birth_date,revoked_at') as unknown as {eq:(k:string,v:string)=>PromiseLike<{data:unknown;error:unknown}>})
-  .eq('customer_id',row.id)
- if(skydd.error)throw skydd.error
- const gallande=((skydd.data??[]) as {grid_owner_customer_id:string|null;birth_date:string|null;revoked_at:string|null}[]).filter(r=>r.revoked_at===null)
- if(gallande.length>1)throw new Error('customer_protected_identity_ambiguous')
- return (gallande.length?{...row,protected_identity:gallande[0]}:row) as CustomerRow
+ if(row.id!==customerId || !row.company_id || (companyId && row.company_id!==companyId)) throw new Error('customer_export_tenant_scope_mismatch')
+ // T.09: filter before PostgREST caps the result. A history of revoked
+ // records must never hide the one active row allowed by the partial index.
+ type ProtectionQuery = {
+   eq(key:'customer_id', value:string):ProtectionQuery
+   is(key:'revoked_at', value:null):ProtectionQuery
+   limit(n:number):PromiseLike<{data:unknown,error:unknown}>
+ }
+ const query=tenantDb(row.company_id).from('customer_protected_identities')
+   .select('company_id,customer_id,grid_owner_customer_id,birth_date,revoked_at') as ProtectionQuery
+ const protection=await query.eq('customer_id',row.id).is('revoked_at',null).limit(2)
+ if(protection.error)throw protection.error
+ const invalid=new Error('customer_protected_identity_invalid')
+ if(!Array.isArray(protection.data))throw invalid
+ if(protection.data.length>1)throw new Error('customer_protected_identity_ambiguous')
+ if(protection.data.length===0)return row
+ const active:unknown=protection.data[0]
+ if(!active || typeof active!=='object' || Array.isArray(active))throw invalid
+ const proof=active as Record<string,unknown>
+ if(proof.company_id!==row.company_id || proof.customer_id!==row.id || proof.revoked_at!==null)throw invalid
+ const id=proof.grid_owner_customer_id, birth=proof.birth_date
+ if(id===null && birth===null)throw invalid
+ if(id!==null && (typeof id!=='string' || !id || id.trim()!==id || [...id].length>35 || /[\p{Cc}]/u.test(id)))throw invalid
+ if(birth!==null && (typeof birth!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(birth) || !isProdatCalendarDate(birth.replaceAll('-',''))))throw invalid
+ return {...row,protected_identity:{grid_owner_customer_id:id,birth_date:birth,revoked_at:null}} as CustomerRow
 }
 async function getCustomerContacts(customerId:string,companyId?:string):Promise<CustomerContactRow[]>{
  let q=supabaseService.from('customer_contacts').select('*').eq('customer_id',customerId)
@@ -218,7 +238,7 @@ export function requireContextCompanyId(
   return context.companyId
 }
 
-export async function getCustomerExportContext(params: {
+export async function getCustomerExportContext(request: {
   edielStructure?:{companyId:string;actorUserId:string;environment:'test'|'production';periodStart:string;periodEnd:string}
   companyId?: string | null
   customerId: string
@@ -229,6 +249,8 @@ export async function getCustomerExportContext(params: {
   environment?:'test'|'production'
   requireCustomerMasterdata?:boolean
 }): Promise<CustomerExportContext> {
+  // Preserve the authorized selection across every asynchronous read.
+  const params = { ...request, edielStructure: request.edielStructure && { ...request.edielStructure } }
   const explicitCompanyId = normalizeCompanyId(params.companyId)
   const explicitActorUserId = normalizeCompanyId(params.actorUserId)
   if (params.companyId !== undefined && params.companyId !== null && !explicitCompanyId) throw new Error('customer_export_company_required')

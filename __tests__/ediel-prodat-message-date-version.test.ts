@@ -29,10 +29,11 @@ it('reads the interchange date from UNB/S004 and refuses an impossible date',()=
 })
 
 it('field requirements: 26.A through 2027-03-31, 27.A field rules apply from 2027-04-01',()=>{
- expect(requirement('Z02','311','2027-04-01')).toBe('forbidden')
+ // P27 p.17 requires Application Reference and the Z14 acknowledgement request.
+ expect(requirement('Z02','311','2027-04-01')).toBe('required')
  expect(requirement('Z02','311','2027-03-31')).toBe('required')
- expect(requirement('Z02','311','2027-04-15')).toBe('forbidden')
- expect(requirement('Z14','313','2027-04-15')).toBe('forbidden')
+ expect(requirement('Z02','311','2027-04-15')).toBe('required')
+ expect(requirement('Z14','313','2027-04-15')).toBe('required')
  // Utan datum: oförändrat (referensdatumet för 26.A).
  expect(requirement('Z02','311')).toBe('required')
  expect(requirement('Z02','311')).toBe(requirement('Z02','311','2026-09-17'))
@@ -49,9 +50,12 @@ it('send version and APERAK version follow the date through the version selector
 
 it('in the transition window the received version selects the field rules, otherwise the date',()=>{
  const at=(v:string|null,d:string|null)=>prodatFieldRuleDate(v,d)??undefined
+ expect(at('E2SE6A','2027-04-07')).toBe('2027-03-31')
+ expect(at('E2SE7A','2027-04-07')).toBe('2027-04-07')
+ expect(at(null,'2027-04-07')).toBe('2027-04-07')
  expect(requirement('Z02','311',at('E2SE6A','2027-04-07'))).toBe('required')
- expect(requirement('Z02','311',at('E2SE7A','2027-04-07'))).toBe('forbidden')
- expect(requirement('Z02','311',at(null,'2027-04-07'))).toBe('forbidden')
+ expect(requirement('Z02','311',at('E2SE7A','2027-04-07'))).toBe('required')
+ expect(requirement('Z02','311',at(null,'2027-04-07'))).toBe('required')
  expect(requirement('Z02','311',at('E2SE6A','2027-03-31'))).toBe('required')
  // Utan datum eller före första anvisningen: referensdatumet (oförändrat).
  expect(prodatFieldRuleDate('E2SE6A',null)).toBeNull()
@@ -87,4 +91,16 @@ it('Z04 H receive engines recognise the version valid at the UNB date',()=>{
  expect(engines(dated('270415','E2SE7A'))).toEqual({scope:true,structural:true})
  // Läge logg: föregående version godtas fortfarande.
  expect(engines(dated('270415','E2SE6A'))).toEqual({scope:true,structural:true})
+})
+
+it('selects exact Z09 presence in P27 without changing the general or earlier matrix',()=>{
+ const at='2027-04-01'
+ const method=(variant:string)=>canonicalProdat26AFieldRules('Z09',{at,variant})
+   .find(r=>r.fieldNumber==='217')?.requirement
+ expect(method('Z09F')).toBe('required')
+ expect(method('Z09B')).toBe('forbidden')
+ expect(method('Z09G')).toBe('required')
+ expect(requirement('Z09','217',at)).toBe('dependent')
+ expect(requirement('Z09','217','2027-03-31')).toBe('dependent')
+ expect(()=>method('Z03L')).toThrow()
 })

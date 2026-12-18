@@ -66,6 +66,14 @@ export function renderContrl2Ediel2(params: {
 }): ContrlEngineResult {
   if(params.outcome==='positive'){try{tokenizeEdifact(params.source.rawPayload)}catch{throw new EdielExecutionFailure({kind:'internal_failure',code:'EDIEL_CONTRL_POSITIVE_SOURCE_SYNTAX_UNQUALIFIED'},'EDIEL_CONTRL_POSITIVE_SOURCE_SYNTAX_UNQUALIFIED: positiv CONTRL kräver att originalets hela syntax kan prövas.')}}
   const original = contrlSourceEnvelope(params.source.rawPayload)
+  // T 24.A r7, UNB/S002/0008 and S003/0014. Both decoded addresses
+  // become reply routing data. Never truncate them to make a reply fit.
+  if ([original.senderComponents, original.receiverComponents].some(parts => Array.from(parts[2] ?? '').length > 14)) {
+    throw new EdielExecutionFailure(
+      { kind: 'internal_failure', code: 'EDIEL_CONTRL_SOURCE_ENVELOPE_UNQUALIFIED' },
+      'CONTRL kräver att båda underadresserna i UNB ryms inom 14 tecken.',
+    )
+  }
   const originalSenderComposite = original.senderComponents.map(value => escapeEdifactData(value)).join(':')
   const originalReceiverComposite = original.receiverComponents.map(value => escapeEdifactData(value)).join(':')
   const syntaxActionCode = params.outcome === 'positive' ? '1' : '4'

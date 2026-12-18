@@ -133,7 +133,10 @@ async function productionContrl(encrypted: boolean) {
     AND s.evidence#>>'{originalUNB,testIndicator}'='' AND r.environment='production' AND r.payload_sha256=s.payload_sha256
     AND r.evidence=${literal(evidence)}::jsonb) FROM gridex_ediel_technical_ack.sources s
     JOIN gridex_ediel_technical_ack.replies r USING(source_message_id) WHERE s.source_message_id=${literal(sourceId)}`)).toBe(true)
+  // CONTRL must retain custody of the original reception mailbox. The new
+  // PRODAT profile gets its own unique, synthetic address in this company.
   const prospectiveTransport = {receiver: '99001', recipientEmail: 'prodat-recipient@example.invalid',
+    mailboxAddress: 'tr09-prodat@example.invalid',
     routeId: randomUUID(), profileId: randomUUID(), mailboxId: randomUUID(), certificateId: randomUUID(),
     testRouteId: randomUUID(), testRouteProfileId: randomUUID()}
   const fixture = {f, source: source!, ack, evidence, trust, certificateId, routeId, profileId, prospective: prospectiveTransport}
@@ -195,14 +198,14 @@ async function configureProspectiveTransport(s: Fixture) {
     VALUES(${literal(p.routeId)},${literal(s.f.companyId)},'Synthetic prospective PRODAT endpoint','supplier_switch','production',true,${literal(p.recipientEmail)});
     INSERT INTO public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,username,secret_reference,mailbox_type,
       tls_required,smtp_from,is_shared_platform_mailbox)
-    VALUES(${literal(p.mailboxId)},${literal(s.f.companyId)},'production','Synthetic own prospective mailbox',${literal(smtp.from)},
-      ${literal(process.env.EDIEL_SMTP_USER)},'env:EDIEL_SMTP_PASS','company',true,${literal(smtp.from)},false);
+    VALUES(${literal(p.mailboxId)},${literal(s.f.companyId)},'production','Synthetic own prospective mailbox',${literal(p.mailboxAddress)},
+      ${literal(process.env.EDIEL_SMTP_USER)},'env:EDIEL_SMTP_PASS','company',true,${literal(p.mailboxAddress)},false);
     INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,
       sender_ediel_id,receiver_ediel_id,receiver_source,application_reference,is_enabled,is_active,transport_security_mode,encryption_mode,tls_required,
       smtp_to,receiver_email,message_family,mailbox_id,mailbox,smtp_host,smtp_port,receiver_certificate_id,actor_setting_id)
     VALUES(${literal(p.profileId)},${literal(s.f.companyId)},${literal(p.routeId)},'Synthetic prospective PRODAT profile','production','edifact','edifact',
       ${literal(s.f.sender)},${literal(p.receiver)},'fixed_counterparty','23-DDQ-PRODAT',true,true,'required_encrypted','smime',true,
-      ${literal(p.recipientEmail)},${literal(p.recipientEmail)},'PRODAT',${literal(p.mailboxId)},${literal(smtp.from)},
+      ${literal(p.recipientEmail)},${literal(p.recipientEmail)},'PRODAT',${literal(p.mailboxId)},${literal(p.mailboxAddress)},
       ${literal(smtp.host)},${literal(smtp.port)},${literal(p.certificateId)},${literal(String(productionActorProfile.id))});
     INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,target_email,grid_owner_id)
     VALUES(${literal(p.testRouteId)},${literal(s.f.companyId)},'Synthetic supplier-bound bilateral test endpoint','supplier_switch',
@@ -212,7 +215,7 @@ async function configureProspectiveTransport(s: Fixture) {
       smtp_to,receiver_email,message_family,business_code,mailbox,smtp_host,smtp_port,actor_setting_id)
     VALUES(${literal(p.testRouteProfileId)},${literal(s.f.companyId)},${literal(p.testRouteId)},'Synthetic supplier-bound test PRODAT profile',
       'test','edifact','edifact',${literal(s.f.sender)},${literal(s.f.receiver)},'23-DDQ-PRODAT',true,true,'unencrypted','none',true,
-      'recipient@example.invalid','recipient@example.invalid','PRODAT','Z03',${literal(smtp.from)},${literal(smtp.host)},
+      'recipient@example.invalid','recipient@example.invalid','PRODAT','Z03',${literal(p.mailboxAddress)},${literal(smtp.host)},
       ${literal(smtp.port)},${literal(String(testActorProfile.id))});`)
   const next = configurationImage(s.f.companyId)
   const added = (table: string) => next[table].filter(row => !old[table].some(previous => previous.id === row.id))
@@ -231,7 +234,11 @@ async function configureProspectiveTransport(s: Fixture) {
     'canonical_audit_events', 'company_capabilities', 'ediel_certification_evidence', 'tenant_legal_profiles']) expect(next[table]).toEqual(old[table])
   expect(company()).toEqual(oldCompany)
   const mailbox = added('ediel_mailboxes')[0]
-  expect(mailbox).toMatchObject({company_id: s.f.companyId, environment: 'production', secret_reference: 'env:EDIEL_SMTP_PASS',
+  expect(p.mailboxAddress).not.toBe(smtp.from.trim().toLowerCase())
+  expect(next.ediel_mailboxes.filter(row => row.environment === 'production' && row.is_active === true &&
+    String(row.email_address).trim().toLowerCase() === p.mailboxAddress).map(row => row.id)).toEqual([p.mailboxId])
+  expect(mailbox).toMatchObject({email_address: p.mailboxAddress, smtp_from: p.mailboxAddress,
+    company_id: s.f.companyId, environment: 'production', secret_reference: 'env:EDIEL_SMTP_PASS',
     security_status: 'not_checked', last_polled_at: null, is_shared_platform_mailbox: false, tls_required: true})
   expect(resolveMailboxPasswordFromSecretReference({id: p.mailboxId, environment: 'production', secret_reference: String(mailbox.secret_reference)}))
     .toBe(process.env.EDIEL_SMTP_PASS)
@@ -310,7 +317,7 @@ async function configureProspectiveProfiles(s: Fixture) {
   expect(profiles).toHaveLength(2)
   const testProfile = profiles.find(p => p.environment === 'test'), productionProfile = profiles.find(p => p.environment === 'production')
   expect(testProfile?.actor_ediel_id).toBe(s.f.sender); expect(productionProfile?.actor_ediel_id).toBe(s.f.sender)
-  const idempotencyKey = `TR09-profile-${randomUUID()}`, mailbox = assertEdielSmtpReadiness().from
+  const idempotencyKey = `TR09-profile-${randomUUID()}`, mailbox = s.prospective.mailboxAddress
   const command = {company_id: s.f.companyId, actor_user_id: s.f.actorUserId, idempotency_key: idempotencyKey,
     actor_role: 'supplier', ediel_id: s.f.sender, test_profile_id: testProfile!.id, production_profile_id: productionProfile!.id,
     test_ediel_id: s.f.sender, production_ediel_id: s.f.sender,

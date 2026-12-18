@@ -1,3 +1,4 @@
+import { supplierAgtComplete, type SupplierAgtRow } from '../rulebook/companyLifecycle'
 // Steg 12 (rättningsplanen 2026-12-07): ny elhandlare bakom ombudet.
 // onboardEdielSupplier anropar den atomiska RPC:n som skriver profil,
 // identifierare, roller, ombudsrelation (avtal, mandat, Svk-kvitto), BRP,
@@ -6,6 +7,7 @@
 // skapas avstängt; go-live sker per bolag via grindarna från steg 4.
 // onboardingChecklist är en ren funktion över bolagets läge och används av
 // adminsidan "Ny elhandlare bakom ombud".
+import { transportAgentAgreementGaps, type TransportAgentAgreement } from './transportAgentAgreement'
 import { supabaseService } from '@/lib/supabase/service'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
@@ -80,45 +82,49 @@ export async function onboardEdielSupplier(input: SupplierOnboardingInput): Prom
 }
 
 export type OnboardingState = {
+  companyId: string
   profile: { is_enabled: boolean } | null
   identifiers: Array<{ identifier_type: string; identifier_value: string }>
   roles: string[]
-  relation: {
-    is_enabled: boolean
-    edi_agreement_reference: string | null
-    mandate_roles: string[] | null
-    svk_approved_on: string | null
-    svk_approval_reference: string | null
-  } | null
+  relation: (TransportAgentAgreement & { is_enabled: boolean; svk_approval_reference: string | null }) | null
   brp: { brp_ediel_id: string } | null
   /** Ombudets verifierade rutter i aktörsregistret (delade rutter). */
   agentVerifiedRoutes: number
   /** Ombudets certifikat godkänt i förtroendelistan (delat förtroende). */
-  agentTrusted: boolean
+  agentTrusted: boolean | null
+  agentCertificateListed?: boolean
   /** AGT-rader för bolaget: godkänd och utan omtest. */
-  agt: Array<{ readiness_status: string; needs_retest: boolean }>
+  agt: SupplierAgtRow[]
   /** Bolag i samma miljö bakom samma ombud som klarat provkörningen. */
-  trialRunCompanies: number
+  trialRunCompanies: number | null
 }
 
-export type ChecklistItem = { key: string; label: string; done: boolean; detail?: string }
+export type ChecklistItem = { key: string; label: string; done: boolean; unverified?: boolean; detail?: string }
 
 export function onboardingChecklist(state: OnboardingState): ChecklistItem[] {
-  const ediel = state.identifiers.find((row) => row.identifier_type === 'EdielId')
+  const identities = state.identifiers.filter(row => row.identifier_type === 'EdielId')
+  const ediel = identities.length === 1 ? identities[0] : null
   const relation = state.relation
-  const agtPassed = state.agt.length > 0 && state.agt.every((row) => !row.needs_retest && ['approved', 'passed', 'ready'].includes(row.readiness_status))
-  return [
-    { key: 'identity', label: 'Identitet (profil och Ediel-id)', done: Boolean(state.profile && ediel), detail: ediel?.identifier_value },
-    { key: 'relation', label: 'Relation till ombudet med EDI-avtal och mandat', done: Boolean(relation?.edi_agreement_reference && relation.mandate_roles?.length) },
-    { key: 'roles', label: 'Marknadsroller', done: state.roles.length > 0, detail: state.roles.join(', ') || undefined },
-    { key: 'brp', label: 'Balansansvarig (BRP)', done: Boolean(state.brp), detail: state.brp?.brp_ediel_id },
+  const supplier = state.roles.includes('electricity_supplier')
+  const prerequisites: ChecklistItem[] = [
+    { key: 'identity', label: 'Identitet (profil och Ediel-id)', done: Boolean(state.profile && ediel?.identifier_value.trim()), detail: ediel?.identifier_value },
+    { key: 'relation', label: 'Relation till ombudet med EDI-avtal och mandat', done: Boolean(relation?.edi_agreement_reference?.trim() &&
+      relation.edi_agreement_signed_on?.trim() && relation.mandate_roles?.includes('electricity_supplier')) },
+    { key: 'roles', label: 'Elhandlarroll', done: supplier, detail: state.roles.join(', ') || undefined },
+    { key: 'brp', label: 'Balansansvarig (BRP)', done: Boolean(state.brp?.brp_ediel_id.trim()), detail: state.brp?.brp_ediel_id },
     { key: 'shared_routes', label: 'Delade rutter via ombudet', done: state.agentVerifiedRoutes > 0 },
-    { key: 'shared_trust', label: 'Delat förtroende (ombudets certifikat)', done: state.agentTrusted },
-    { key: 'svk', label: 'Svk-anmälan med kvitto', done: Boolean(relation?.svk_approved_on && relation.svk_approval_reference), detail: relation?.svk_approval_reference ?? undefined },
-    { key: 'agt', label: 'AGT via ombudets kuvert (21660)', done: agtPassed },
-    { key: 'trial_run', label: 'Provkörning med två bolag', done: state.trialRunCompanies >= 2 },
-    { key: 'go_live', label: 'Go-live per bolag via grindarna (steg 4)', done: Boolean(state.profile?.is_enabled && relation?.is_enabled) },
+    { key: 'shared_trust', label: 'Delat förtroende (ombudets certifikat)', done: state.agentTrusted === true, unverified: state.agentTrusted === null,
+      detail: state.agentCertificateListed && !state.agentTrusted
+        ? 'Certifikat finns i registret. Förtroende behöver styrkas för rätt miljö och mottagare.' : undefined },
+    { key: 'svk', label: 'Svk-anmälan med kvitto', done: Boolean(relation?.svk_approved_on?.trim() && relation.svk_approval_reference?.trim()), detail: relation?.svk_approval_reference ?? undefined },
+    { key: 'agt', label: 'Elhandlarens AGT-underlag för PRODAT och UTILTS', done: supplier && supplierAgtComplete(state.companyId, state.agt) },
+    { key: 'trial_run', label: 'Provkörning med två bolag', done: (state.trialRunCompanies ?? 0) >= 2,
+      unverified: state.trialRunCompanies === null,
+      detail: state.trialRunCompanies === null ? 'Körbevis krävs för båda bolagen via samma ombud i vald miljö.' : undefined },
   ]
+  const enabled = state.profile?.is_enabled === true && relation?.is_enabled === true &&
+    transportAgentAgreementGaps(relation).length === 0 && prerequisites.every(item => item.done)
+  return [...prerequisites, { key: 'go_live', label: 'Samtliga förutsättningar i checklistan styrkta och aktiverade', done: enabled }]
 }
 
 /** Nästa ej klara punkt; go-live får inte begäras innan alla tidigare är klara. */

@@ -13,7 +13,7 @@ import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
 import { resolveCanonicalRuntimeDecisionWithRegistry } from '@/lib/ediel/core/runtimeDecision'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
-import { buildUtiltsTransactionPersistencePayload, finalizeUtiltsTransactionAck, persistUtiltsTransactionResults, type UtiltsBoundPersistenceInput } from '@/lib/ediel/utilts/transactionPersistence'
+import { buildUtiltsTransactionPersistencePayload, finalizeUtiltsTransactionAck, persistUtiltsTransactionResults, prepareUtiltsPersistenceRpcArguments, validateUtiltsPersistenceResults, type UtiltsBoundPersistenceInput } from '@/lib/ediel/utilts/transactionPersistence'
 import { ingestBoundUtiltsMetering, createBoundUtiltsBilling } from '@/lib/ediel/utilts/consumptionSinks'
 import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdater'
 import { recordInboundReception } from '@/lib/ediel/inbound/receptions'
@@ -24,14 +24,7 @@ import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
 import { recordUtiltsFinalRuntime, recordUtiltsTechnicalReception, seedUtiltsConsumptionParties, setUtiltsReceiverRole, seedUtiltsIssuerHistoryGround, receiveUtiltsRetry, receiveObservedUtilts, seedSentE73ForUtiltsConsumption } from './helpers/utiltsConsumptionParties'
 import {
-  committedDurableE66WrapperBody,
-  committedMixedE66SealBody,
-  committedPatchedBody,
-  committedPersistenceBody,
-  committedS01AreaPrecisionBody,
-  committedSc046ReturnStateBody,
-  committedSg11E66WrapperBody,
-  type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, type PersistenceCatalogReceipt,
 } from './helpers/utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './helpers/utiltsPersistenceCatalogFixture'
 const forgedRefusal /* canonical transaction owner refuses a forged payload first */ = (specific: string) => new RegExp(`utilts_(${specific}|transaction_owner_(evidence_required|outcome_mismatch))`), ownIdentity /* a derived source is a new original: own field 505 per issuer */ = (raw: string) => raw.replaceAll('GRIDEX2607E66001', `D${randomUUID().replaceAll('-', '').slice(0, 15)}`)
@@ -52,6 +45,18 @@ vi.mock('@/lib/ediel/db', async original => {   const actual = await original<ty
 // Exact seven-argument prospective RPC until genuine regenerated metadata is
 // imported. This leaves every poisoned raw/contract payload unchanged.
 const nativePersistenceRpc = supabaseService.rpc.bind(supabaseService) as unknown as (  name: 'gridex_persist_utilts_consumption_v1', args: { p_company_id: string; p_environment: string; p_source_message_id: string;  p_message_code: string; p_raw_payload: string; p_transactions: unknown; p_actor_user_id?: string | null }, ) => PromiseLike<{ data: unknown; error: { message: string; code: string } | null }>
+type NativeInput = UtiltsBoundPersistenceInput & { actorUserId: string }
+// Check the application guard first. Independently submit the altered scope to SQL,
+// retaining the genuine wire-derived quantities and the original execution actor.
+async function nativeAfterScopeRefusal(original: NativeInput, changed: NativeInput) {
+  await expect(persistUtiltsTransactionResults(changed)).rejects.toThrow('utilts_consumption_binding_conflict:prepared_contract_scope')
+  const args = prepareUtiltsPersistenceRpcArguments(original)
+  return nativePersistenceRpc('gridex_persist_utilts_consumption_v1', {
+    ...args, p_company_id: changed.companyId, p_environment: changed.environment, p_message_code: changed.messageCode,
+    p_source_message_id: changed.sourceMessageId, p_raw_payload: changed.rawPayload,
+    p_transactions: args.p_transactions.map((t, i) => ({ ...t, consumptionContract: changed.contracts[i] })),
+  })
+}
 import { DB, lit, sql, persistAckRow, type AckCall } from './helpers/utiltsConsumptionNativeSql'
 async function seed({ matchSentRequest = false, withImapReceipt = false, withDataRequest = true } = {}) {   const ids = { source: randomUUID(), company: randomUUID(), customer: randomUUID(), point: randomUUID(), site: randomUUID(), grid: randomUUID(), request: randomUUID(), actor: randomUUID(), ediel: '', issuer: '' }
   const { ediel, issuer } = seedUtiltsConsumptionParties(sql, lit, ids.actor)
@@ -146,8 +151,8 @@ async function seed({ matchSentRequest = false, withImapReceipt = false, withDat
 }
 beforeEach(() => {   vi.clearAllMocks()
   effects.readRaw = null
-  effects.status.mockResolvedValue(null); effects.complete.mockResolvedValue(null); effects.outbound.mockResolvedValue(null)
-  effects.ack.mockImplementation(async (call: AckCall) => persistAckRow(call))
+  effects.status.mockReset().mockResolvedValue(null); effects.complete.mockResolvedValue(null); effects.outbound.mockResolvedValue(null)
+  effects.ack.mockReset().mockImplementation(async (call: AckCall) => persistAckRow(call))
   effects.meter.mockResolvedValue({ status: 'stored', meteringValue: { id: 'observed-meter' } })
   effects.bill.mockResolvedValue({ id: 'observed-underlay' }) })
 it.each(['quantity', 'timezone', 'resolution-format'])('full processor persisted interruption rejects actual runtime %s retry before ACK/completion or sinks', async kind => {
@@ -182,6 +187,10 @@ it.each(['quantity', 'timezone', 'resolution-format'])('full processor persisted
   expect(effects.bill).toHaveBeenCalledWith(expect.objectContaining({ totalKwh: '500', underlayMonth: 6 }))
   expect(e66Completion).toHaveBeenCalledTimes(1)
   expect(effects.ack.mock.calls.some(([call]) => call.ackFamily === 'APERAK')).toBe(true) })
+function expectNoReservation(id: string) {
+  expect(snapshot(id)).toEqual({ acks: null, series: null, contracts: null })
+  expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(id)}`)).toBe(0)
+}
 function snapshot(source: string) {   return sql(`SELECT jsonb_build_object('acks',(SELECT jsonb_agg(to_jsonb(a)) FROM public.ediel_ack_transaction_results a WHERE source_message_id=${lit(source)}),
    'series',(SELECT jsonb_agg(to_jsonb(s)) FROM public.meter_reading_series s WHERE source_ediel_message_id=${lit(source)}),
    'contracts',(SELECT jsonb_agg(to_jsonb(c)) FROM gridex_utilts_binding.contracts c WHERE source_message_id=${lit(source)}))`) }
@@ -254,9 +263,8 @@ it.each(['before', 'after'] as const)('mixed physical LOC+175 %s LOC+172 cannot 
   // The service RPC is a separate authority boundary. A caller can supply a
   // previously prepared point contract despite the application's LOC+175 hold.
   const forged = { ...supported, sourceMessageId: source.id, rawPayload: source.raw_payload! }
-  for (let attempt = 0; attempt < 2; attempt++) {     await expect(persistUtiltsTransactionResults(forged)).rejects.toThrow(forgedRefusal('consumption_identity_unsupported'))
-    expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-    expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)   }
+  for (let attempt = 0; attempt < 2; attempt++) {     expect((await nativeAfterScopeRefusal(supported, forged)).error?.message).toMatch(forgedRefusal('consumption_identity_unsupported'))
+    expectNoReservation(source.id)   }
   expect(effects.ack).not.toHaveBeenCalled()
   expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled()
   expect((await persistUtiltsTransactionResults(supported))[0].persistenceStatus).toBe('persisted') })
@@ -269,9 +277,8 @@ it('a misplaced LOC+175 after SEQ cannot acquire a point or object-shaped positi
   expect(sql<string | null>(`SELECT coalesce(to_jsonb(gridex_utilts_binding.supported_point_v1(${tokens},'GRIDEX2607E66001')),'null'::jsonb)`)).toBeNull()
   expect(sql<boolean>(`SELECT gridex_utilts_binding.unowned_regulating_object_v1(${tokens},'GRIDEX2607E66001')`)).toBe(true)
   const forged = { ...supported, sourceMessageId: source.id, rawPayload: source.raw_payload! }
-  for (let attempt = 0; attempt < 2; attempt++) {     await expect(persistUtiltsTransactionResults(forged)).rejects.toThrow(forgedRefusal('consumption_identity_unsupported|regulating_object_owner_unavailable'))
-    expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-    expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)   }
+  for (let attempt = 0; attempt < 2; attempt++) {     expect((await nativeAfterScopeRefusal(supported, forged)).error?.message).toMatch(forgedRefusal('consumption_identity_unsupported|regulating_object_owner_unavailable'))
+    expectNoReservation(source.id)   }
   // LOC after SEQ breaks the full-directory segment order: syntax-rejected at
   // reception, so the business processor refuses it and no market ACK exists.
   expect((await resolveCanonicalRuntimeDecisionWithRegistry(source)).syntaxDecision).toBe('rejected')
@@ -291,9 +298,8 @@ it('a second physical LOC+172 after SEQ cannot reserve a point or link its sourc
   expect(sql<string | null>(`SELECT coalesce(to_jsonb(gridex_utilts_binding.supported_point_v1(${tokens},'GRIDEX2607E66001')),'null'::jsonb)`)).toBeNull()
   const forged = { ...supported, sourceMessageId: source.id, rawPayload: source.raw_payload! }
   for (let attempt = 0; attempt < 2; attempt++) {
-    await expect(persistUtiltsTransactionResults(forged)).rejects.toThrow(forgedRefusal('consumption_identity_unsupported'))
-    expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-    expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)   }
+    expect((await nativeAfterScopeRefusal(supported, forged)).error?.message).toMatch(forgedRefusal('consumption_identity_unsupported'))
+    expectNoReservation(source.id)   }
   // LOC after SEQ breaks the full-directory segment order: reception answers it
   // with a negative CONTRL and never routes it to the business processor.
   expect((await resolveCanonicalRuntimeDecisionWithRegistry(source)).syntaxDecision).toBe('rejected')
@@ -351,8 +357,7 @@ it.each(['object-first', 'point-first'] as const)(
   const { processInboundUtiltsMessageByCanonicalPolicy } = await import('../lib/ediel/flows/utiltsInboundPolicyProcessor')
   for (let attempt = 0; attempt < 2; attempt++) {
     await expect(processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: f.ids.actor, edielMessageId: source.id })).rejects.toThrow('utilts_initial_canonical_owner_context_mismatch')
-    expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-    expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)   }
+    expectNoReservation(source.id)   }
   expect(effects.ack).not.toHaveBeenCalled()
   expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled(); expect(effects.complete).not.toHaveBeenCalled() })
 it('native unqualified S01 X50 object cannot reserve a point series or positive ACK through a forged service RPC', async () => {
@@ -370,11 +375,10 @@ it('native unqualified S01 X50 object cannot reserve a point series or positive 
   forged.transactions[0].meteringPointId = f.ids.point
   forged.transactions[0].externalMeteringPointId = '735999260731000007'
   const wrongTenant = { ...forged, companyId: randomUUID() }
-  await expect(persistUtiltsTransactionResults(wrongTenant)).rejects.toThrow('utilts_transaction_persistence_failed:utilts_source_binding_conflict')
+  expect((await nativeAfterScopeRefusal(forged, wrongTenant)).error?.message).toBe('utilts_source_binding_conflict')
   for (let attempt = 0; attempt < 2; attempt++) {
     await expect(persistUtiltsTransactionResults(forged)).rejects.toThrow(forgedRefusal('regulating_object_owner_unavailable'))
-    expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-    expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)   }
+    expectNoReservation(source.id)   }
   expect(effects.ack).not.toHaveBeenCalled(); expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled()
   setUtiltsReceiverRole(sql, lit, f.ids.company, f.ids.actor, 'E66')
   expect((await persistUtiltsTransactionResults(await f.prepare()))[0]).toMatchObject({ disposition: 'accepted', persistenceStatus: 'persisted' }) })
@@ -415,11 +419,10 @@ it('native E72 empty request refuses unowned agency 89 atomically and preserves 
   expect(input.contracts[0].observations).toEqual([])
   const tokens = `gridex_utilts_binding.wire_tokens_v1(${lit(source.raw_payload)})`
   expect(sql<string | null>(`SELECT coalesce(to_jsonb(gridex_utilts_binding.supported_point_v1(${tokens},${lit(input.transactions[0].transactionId)})),'null'::jsonb)`)).toBeNull()
-  await expect(persistUtiltsTransactionResults({ ...input, companyId: randomUUID() })).rejects.toThrow('utilts_transaction_persistence_failed:utilts_source_binding_conflict') // tenant-scoped source before actor
+  expect((await nativeAfterScopeRefusal(input, { ...input, companyId: randomUUID() })).error?.message).toBe('utilts_source_binding_conflict')
   for (let attempt = 0; attempt < 2; attempt++) {
     await expect(persistUtiltsTransactionResults(input)).rejects.toThrow(forgedRefusal('consumption_identity_unsupported'))
-    expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-    expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)
+    expectNoReservation(source.id)
     expect(consumedCount(f.ids.company)).toEqual({ meter: 0, billing: 0 })   }
   const { processInboundUtiltsMessageByCanonicalPolicy } = await import('../lib/ediel/flows/utiltsInboundPolicyProcessor')
   const run = (id: string) => processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: f.ids.actor, edielMessageId: id })
@@ -500,7 +503,7 @@ it('native inbound E73 (outbound-only in the source catalog) is held before rece
 it('internal SQL storage failure rolls back receipt and ACK reservation, then permits an unchanged original retry', async () => {
   const f = await seed(), input = await f.prepare()
   const before = snapshot(f.original.id)
-  const broken = structuredClone(input)
+  const broken = { ...input, transactions: structuredClone(input.transactions) }
   broken.transactions[0].periodStart = 'invalid-internal-timestamp'
   await expect(persistUtiltsTransactionResults(broken)).rejects.toThrow('utilts_transaction_persistence_failed')
   expect(snapshot(f.original.id)).toEqual(before)
@@ -622,10 +625,12 @@ it.each([{ resolution: '15:806', end: '202607010030', second: '202607010015', bo
 it('JSONB key order is immaterial and wrong source code/environment fail internally', async () => {
   const f = await seed(), input = await f.prepare(), first = await persistUtiltsTransactionResults(input)
   const reordered = { ...input, contracts: input.contracts.map(c => Object.fromEntries(Object.entries(c).reverse()) as typeof c) }
-  expect((await persistUtiltsTransactionResults(reordered))[0].seriesId).toBe(first[0].seriesId)
-  await expect(persistUtiltsTransactionResults({ ...input, messageCode: 'E30' })).rejects.toThrow('utilts_consumption_binding_conflict:physical_quantity_unit'); expect((await nativePersistenceRpc('gridex_persist_utilts_consumption_v1', { p_company_id: f.ids.company, p_environment: 'test', p_source_message_id: f.original.id, p_message_code: 'E30', p_raw_payload: f.original.raw_payload!, p_actor_user_id: f.ids.actor, p_transactions: input.transactions.map((t, i) => ({ ...t, consumptionContract: input.contracts[i] })) })).error?.message).toMatch(/utilts_source_binding_conflict/)
-  await expect(persistUtiltsTransactionResults({ ...input, environment: 'production' })).rejects.toThrow('utilts_source_binding_conflict')
-  await expect(persistUtiltsTransactionResults({ ...input, companyId: randomUUID() })).rejects.toThrow('utilts_transaction_persistence_failed:utilts_source_binding_conflict') // tenant-scoped source before actor
+  const replay = await nativeAfterScopeRefusal(input, reordered)
+  expect(replay.error).toBeNull()
+  expect(validateUtiltsPersistenceResults(input, replay.data)[0]).toMatchObject({ seriesId: first[0].seriesId, idempotentReplay: true })
+  for (const change of [{ messageCode: 'E30' }, { environment: 'production' as const }, { companyId: randomUUID() }]) {
+    expect((await nativeAfterScopeRefusal(input, { ...input, ...change })).error?.message).toBe('utilts_source_binding_conflict')
+  }
 })
 it('distinguishable observation order is immutable, not a set comparison', async () => {
   const f = await seed()
@@ -641,7 +646,7 @@ it('distinguishable observation order is immutable, not a set comparison', async
   await persistUtiltsTransactionResults(input); const before = snapshot(source.id)
   const changed = structuredClone(input)
   changed.contracts[0].observations.reverse().forEach((o, i) => { o.ordinal = i })
-  await expect(persistUtiltsTransactionResults(changed)).rejects.toThrow('utilts_consumption_raw_conflict')
+  expect((await nativeAfterScopeRefusal(input, changed)).error?.message).toBe('utilts_consumption_raw_conflict')
   expect(snapshot(source.id)).toEqual(before)
 })
 it('equivalent valid hour/minute wire spellings cannot replace a bound source', async () => {
@@ -696,8 +701,7 @@ it('two physical IDE+24 occurrences with the same 505 stop before receipt, ACK a
   for (let attempt = 0; attempt < 2; attempt++) {
     await expect(processInboundUtiltsMessage({ actorUserId: f.ids.actor, edielMessageId: source.id }))
       .rejects.toThrow()
-    expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-    expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)
+    expectNoReservation(source.id)
     expect(consumedCount(f.ids.company)).toEqual({ meter: 0, billing: 0 })
     expect(effects.ack).not.toHaveBeenCalled(); expect(effects.outbound).not.toHaveBeenCalled()
     expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled()
@@ -870,8 +874,7 @@ it('dedupe conflict after an earlier sibling insert rolls the entire batch back,
   const before = snapshot(f.original.id)
   await expect(persistUtiltsTransactionResults(incoming)).rejects.toThrow(forgedRefusal('consumption_raw_conflict'))
   expect(snapshot(f.original.id)).toEqual(before)
-  expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-  expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)
+  expectNoReservation(source.id)
 })
 it('private storage and old unbound function are unavailable to service callers', async () => {
   const f = await seed(), input = await f.prepare()
@@ -1544,8 +1547,7 @@ it.each(['object-first', 'point-first'] as const)(
    EXECUTE FUNCTION public.native_mixed_s01_fail_${suffix}();`)
   try {
     await expect(run()).rejects.toThrow('synthetic_mixed_s01_point_storage_failure')
-    expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-    expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)
+    expectNoReservation(source.id)
     expect(effects.ack).not.toHaveBeenCalled(); expect(effects.outbound).not.toHaveBeenCalled()
     expect(effects.meter).not.toHaveBeenCalled(); expect(effects.bill).not.toHaveBeenCalled(); expect(effects.complete).not.toHaveBeenCalled()
   } finally {
@@ -1724,8 +1726,7 @@ it('R3 direct persistence HTTP cannot mint agency89 authority from forged plain-
   const { error } = await nativePersistenceRpc('gridex_persist_utilts_consumption_v1', {
     p_company_id: f.ids.company, p_environment: 'test', p_source_message_id: source.id, p_message_code: 'E66', p_raw_payload: source.raw_payload!, p_actor_user_id: f.ids.actor,     p_transactions: supported.transactions.map((t, i) => ({ ...t, consumptionContract: supported.contracts[i] })),   })
   expect(error?.message).toMatch(forgedRefusal('consumption_identity_unsupported'))
-  expect(snapshot(source.id)).toEqual({ acks: null, series: null, contracts: null })
-  expect(sql(`SELECT count(*) FROM gridex_utilts_binding.receipts WHERE source_message_id=${lit(source.id)}`)).toBe(0)
+  expectNoReservation(source.id)
 })
 it.each([false, true])('R4 real permission/no-request processor holds failed write, earlier sibling committed=%s', async sibling => {
   const f = await seed(), permission = randomUUID()
@@ -1775,7 +1776,6 @@ it('C1 restored case history is tenant-classified with real RLS and client acces
   }
   expect(sql(`SELECT count(*) FROM pg_constraint WHERE conrelid='public.customer_case_events'::regclass AND conname IN ('customer_case_events_case_owner_fk','customer_case_events_customer_company_fk') AND convalidated`)).toBe(2)
 })
-
 
 it('native prospective persistence and immutable replay require a current own operator', async () => {
   const f = await seed(), foreign = await seed(), input = await f.prepare()

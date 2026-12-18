@@ -111,7 +111,18 @@ export function stripQuotedManualReplyHtml(html: string): { html: string; requir
 export function assessManualReply(text: string, subject?: string | null): ManualReplyAssessment | null {
   const body = authoredManualReply(text)
   const explicitAcceptance = /fullmakt\w*[^\n.!?]*(?:är godkänd|är accepterad)|(?:vi )?godkänner (?:er |din )?fullmakt/i.test(body)
-  const authored = [!explicitAcceptance ? subject : null, body].filter(Boolean).join('\n')
+  // IN.05. Only an explicit authored statement triggers this review. A
+  // counterparty report cannot itself revoke a mandate or establish a Z15.
+  let statement = body.replace(/^hej[,!]?[ \t]*\n+/iu, '')
+  // Inspect the final line once, then remove only its adjacent line breaks.
+  const separator = statement.lastIndexOf('\n')
+  if (separator >= 0 && /^(?:mvh[.!]?|kontakta oss[.!])$/iu.test(statement.slice(separator + 1))) {
+    let end = separator
+    while (end > 0 && statement[end - 1] === '\n') end--
+    statement = statement.slice(0, end)
+  }
+  const declaration = /^fullmakten (?:är |har blivit )?(återkallad|ofullständig)[.!]?$/iu.exec(statement)
+  const authored = [!explicitAcceptance && !declaration ? subject : null, body].filter(Boolean).join('\n')
   if (!/fullmakt/i.test(authored)) return null
   const evidence: ManualReplyAssessment['evidence'] = []
   const add = (code: string, pattern: RegExp) => {
@@ -126,7 +137,11 @@ export function assessManualReply(text: string, subject?: string | null): Manual
   add('tenant_organization_number_missing', /[^\n.!?]*(?:(?:sakna[rs]|inte|ej)[^\n.!?]*organisationsnummer|organisationsnummer[^\n.!?]*(?:sakna[rs]|inte|ej))[^\n.!?]*/i)
   add('poa_verification_missing', /[^\n.!?]*(?:(?:sakna[rs]|inte|ej)[^\n.!?]*(?:verifikationsnummer|verikafikationsnummer|verifikat|transaktionsnummer)|(?:verifikationsnummer|verikafikationsnummer|verifikat|transaktionsnummer)[^\n.!?]*(?:sakna[rs]|inte|ej))[^\n.!?]*/i)
   add('recipient_correction_requested', /[^\n.!?]*(?:inte till (?:vår |er )?leverantörsbytesgrupp|(?:fel|rätt) (?:adress|mottagare)|till (?:ovan|denna|följande) adress[^\n.!?]*(?:sänd|skick))[^\n.!?]*/i)
-  const rejected = /(?:nekar|avvisar|underkänner)\s+(?:vi\s+)?(?:din|er|denna|bifogad|fullmakten|fullmakt)|fullmakt[^\n.!?]*(?:nekad|avvisad|underkänd|inte godkänd)|(?:kan (?:vi )?inte|inte kan) godkänna/i.test(authored)
+  if (declaration) evidence.push({
+    code: declaration[1].toLowerCase() === 'återkallad' ? 'poa_rejected' : 'poa_completion_required',
+    excerpt: statement,
+  })
+  const rejected = declaration?.[1].toLowerCase() === 'återkallad' || /(?:nekar|avvisar|underkänner)\s+(?:vi\s+)?(?:din|er|denna|bifogad|fullmakten|fullmakt)|fullmakt[^\n.!?]*(?:nekad|avvisad|underkänd|inte godkänd)|(?:kan (?:vi )?inte|inte kan) godkänna/i.test(authored)
   if (!rejected && evidence.length === 0 && !/(?:ni behöver|återkom|inkom|komplettera)[^\n.!?]*(?:korrekt|ny|komplett|fullmakt)/i.test(authored)) return null
   if (evidence.length === 0) evidence.push({ code: rejected ? 'poa_rejected' : 'poa_completion_required', excerpt: authored.slice(0, 500) })
   const reasonMessages: Record<string, string> = {

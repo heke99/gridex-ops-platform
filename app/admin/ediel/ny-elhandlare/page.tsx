@@ -1,3 +1,4 @@
+import { stockholmDatum } from '@/lib/ediel/rules/tid'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
@@ -14,54 +15,64 @@ const ROLES = ['electricity_supplier', 'energy_service_company']
 
 type Env = 'test' | 'production'
 
-async function loadState(companyId: string, environment: Env): Promise<{ state: OnboardingState; readError: boolean }> {
+function checklistClock() {
+  const at = new Date().toISOString()
+  const day = stockholmDatum(at)
+  return {
+    at,
+    activeEnd: 'valid_to.is.null,valid_to.gt.' + at,
+    dayStart: 'valid_from.is.null,valid_from.lte.' + day,
+    dayEnd: 'valid_to.is.null,valid_to.gte.' + day,
+  }
+}
+
+async function loadState(companyId: string, environment: Env, clock: ReturnType<typeof checklistClock>): Promise<{ state: OnboardingState; readError: boolean; scheduled: boolean }> {
   const db = tenantDb(companyId)
+  const agtColumns = 'company_id,invalidated_at,blocking_issues,actor_role,message_family,readiness_status,needs_retest,current_approval_version,test_resource_confirmed,ediel_portal_login_confirmed,application_system_selected,edi_system_selected'
   // tenantDb applies company_id = companyId to every read below.
   const scoped = (table: string, columns: string) =>
     db.from(table).select(columns) as ReturnType<ReturnType<typeof supabaseService.from>['select']>
-  const [profile, identifiers, roles, relation, brp, agt] = await Promise.all([
-    scoped('tenant_ediel_profiles', 'is_enabled').eq('environment', environment).is('valid_to', null).maybeSingle(),
-    scoped('tenant_actor_identifiers', 'identifier_type,identifier_value').eq('environment', environment).is('valid_to', null),
-    scoped('tenant_actor_roles', 'role_code').eq('environment', environment).is('valid_to', null),
-    scoped('tenant_counterparty_relations', 'counterparty_actor_id,is_enabled,edi_agreement_reference,mandate_roles,svk_approved_on,svk_approval_reference')
-      .eq('environment', environment).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).is('valid_to', null)
-      .order('valid_from', { ascending: false }).limit(1).maybeSingle(),
-    scoped('ediel_brp_settings', 'brp_ediel_id').eq('environment', environment).eq('is_active', true).limit(1).maybeSingle(),
-    scoped('ediel_agt_readiness', 'readiness_status,needs_retest'),
+  const [profile, identifiers, roles, relation, brp, agt, planned] = await Promise.all([
+    scoped('tenant_ediel_profiles', 'is_enabled').eq('environment', environment).lte('valid_from', clock.at).or(clock.activeEnd).maybeSingle(),
+    scoped('tenant_actor_identifiers', 'identifier_type,identifier_value').eq('environment', environment).lte('valid_from', clock.at).or(clock.activeEnd),
+    scoped('tenant_actor_roles', 'role_code').eq('environment', environment).lte('valid_from', clock.at).or(clock.activeEnd),
+    scoped('tenant_counterparty_relations', 'counterparty_actor_id,is_enabled,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on,svk_approval_reference')
+      .eq('environment', environment).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).lte('valid_from', clock.at).or(clock.activeEnd)
+      .maybeSingle(),
+    scoped('ediel_brp_settings', 'brp_ediel_id').eq('environment', environment).eq('is_active', true)
+      .eq('is_default', true).or(clock.dayStart).or(clock.dayEnd).limit(2),
+    scoped('ediel_agt_readiness', agtColumns).eq('actor_role', 'supplier'),
+    scoped('tenant_ediel_profiles', 'id').eq('environment', environment).gt('valid_from', clock.at).limit(1),
   ])
   const agentId = (relation.data as { counterparty_actor_id?: string } | null)?.counterparty_actor_id ?? null
-  const [routes, certificates, peers] = agentId
+  const [routes, certificates] = agentId
     ? await Promise.all([
-        supabaseService.from('platform_actor_routes').select('id').eq('actor_id', agentId).eq('environment', environment).eq('is_verified', true),
-        supabaseService.from('platform_actor_certificates').select('status').eq('actor_id', agentId).in('status', ['valid', 'expires_soon']).limit(1),
-        supabaseService.from('tenant_counterparty_relations').select('company_id').eq('counterparty_actor_id', agentId).eq('environment', environment)
-          .eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).is('valid_to', null).limit(500),
+        supabaseService.from('platform_actor_routes').select('id').eq('actor_id', agentId).eq('environment', environment).eq('is_verified', true)
+          .eq('registry_market', 'EL').eq('status', 'active').or(clock.dayStart).or(clock.dayEnd),
+        supabaseService.from('platform_actor_certificates').select('status').eq('actor_id', agentId)
+          .eq('environment', environment).eq('purpose', 'encryption')
+          .lte('valid_from', clock.at).gt('valid_to', clock.at).in('status', ['valid', 'expires_soon']).limit(1),
       ])
-    : [null, null, null]
-  const peerIds = [...new Set(((peers?.data ?? []) as Array<{ company_id: string }>).map((row) => row.company_id))]
-  const peerAgt = peerIds.length
-    ? await supabaseService.from('ediel_agt_readiness').select('company_id,readiness_status,needs_retest').in('company_id', peerIds)
-    : null
-  const passedPeers = new Set<string>()
-  const failedPeers = new Set<string>()
-  for (const row of (peerAgt?.data ?? []) as Array<{ company_id: string; readiness_status: string; needs_retest: boolean }>) {
-    if (!row.needs_retest && ['approved', 'passed', 'ready'].includes(row.readiness_status)) passedPeers.add(row.company_id)
-    else failedPeers.add(row.company_id)
-  }
-  const readError = Boolean(profile.error || identifiers.error || roles.error || relation.error || brp.error || agt.error
-    || routes?.error || certificates?.error || peers?.error || peerAgt?.error)
+    : [null, null]
+  const readError = Boolean(planned.error || profile.error || identifiers.error || roles.error || relation.error || brp.error || agt.error
+    || routes?.error || certificates?.error)
   return {
     readError,
+    scheduled: Boolean(planned.data?.length),
     state: {
+      companyId,
       profile: (profile.data as { is_enabled: boolean } | null) ?? null,
       identifiers: (identifiers.data ?? []) as OnboardingState['identifiers'],
       roles: ((roles.data ?? []) as Array<{ role_code: string }>).map((row) => row.role_code),
       relation: (relation.data as OnboardingState['relation']) ?? null,
-      brp: (brp.data as { brp_ediel_id: string } | null) ?? null,
+      brp: brp.data?.length === 1 ? brp.data[0] as { brp_ediel_id: string } : null,
       agentVerifiedRoutes: (routes?.data ?? []).length,
-      agentTrusted: (certificates?.data ?? []).length > 0,
+      // Inventory status alone does not establish a trusted chain for a specific recipient.
+      agentCertificateListed: (certificates?.data ?? []).length > 0,
+      agentTrusted: null,
       agt: (agt.data ?? []) as OnboardingState['agt'],
-      trialRunCompanies: [...passedPeers].filter((id) => !failedPeers.has(id)).length,
+      // AGT records have no environment, transport agent or trial-run identity.
+      trialRunCompanies: null,
     },
   }
 }
@@ -72,13 +83,15 @@ export default async function NyElhandlarePage({ searchParams }: { searchParams:
   const companyId = typeof params.company === 'string' && isUuid(params.company) ? params.company : null
   const environment: Env = params.environment === 'production' ? 'production' : 'test'
 
+  const clock = checklistClock()
   const [companies, actors] = await Promise.all([
     supabaseService.from('companies').select('id,name').order('name', { ascending: true }).limit(500),
-    supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId').order('identifier_value').limit(2000),
+    supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId')
+      .or(clock.dayStart).or(clock.dayEnd).order('identifier_value').limit(2000),
   ])
   const actorOptions = (actors.data ?? []) as Array<{ actor_id: string; identifier_value: string }>
-  const loaded = companyId ? await loadState(companyId, environment) : null
-  const items = loaded ? onboardingChecklist(loaded.state) : []
+  const loaded = companyId ? await loadState(companyId, environment, clock) : null
+  const items = loaded && !loaded.readError ? onboardingChecklist(loaded.state) : []
   const next = onboardingNextStep(items)
   const onboarded = Boolean(loaded?.state.profile)
 
@@ -101,15 +114,19 @@ export default async function NyElhandlarePage({ searchParams }: { searchParams:
         <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Visa</button>
       </form>
       {!companyId && <p>Välj ett bolag.</p>}
-      {loaded?.readError && <p role="alert">Bolagets Ediel-uppgifter kunde inte läsas helt; checklistan kan visa punkter som ej klara.</p>}
+      {loaded?.readError && <p role="alert">Bolagets uppgifter kunde inte läsas entydigt. Kontrollera uppgifterna innan registrering.</p>}
 
       {companyId && (
         <section aria-labelledby="checklista" className="space-y-2 rounded border border-slate-300 p-4">
-          <h2 id="checklista" className="font-semibold">Checklista</h2>
+          <h2 id="checklista" className="font-semibold">Checklista för elhandel</h2>
+          <p className="text-sm">Checklistan visar registrerade uppgifter. Behörighet och godkännande kontrolleras per funktion före sändning. Portalberedskap är inget aktörsgodkännande. Energitjänster prövas separat.</p>
+          {loaded && !loaded.readError && (
+            <p className="text-sm">Elhandlarprofil {loaded.state.profile?.is_enabled ? 'aktiverad' : 'ej aktiverad'}. Ombudsrelation {loaded.state.relation?.is_enabled ? 'aktiverad' : 'ej aktiverad'}.</p>
+          )}
           <ol className="list-decimal space-y-1 pl-6 text-sm">
             {items.map((item) => (
               <li key={item.key}>
-                <span className={item.done ? 'text-emerald-800' : 'text-slate-900'}>{item.done ? 'Klar' : 'Ej klar'}: {item.label}</span>
+                <span className={item.done ? 'text-emerald-800' : 'text-slate-900'}>{item.unverified ? 'Ej styrkt' : item.done ? 'Klar' : 'Ej klar'}: {item.label}</span>
                 {item.detail ? <span className="text-slate-600"> ({item.detail})</span> : null}
               </li>
             ))}
@@ -118,7 +135,10 @@ export default async function NyElhandlarePage({ searchParams }: { searchParams:
         </section>
       )}
 
-      {companyId && !onboarded && (
+      {loaded?.scheduled && !loaded.readError && !onboarded && (
+        <p role="status">En framtida profil är redan registrerad. Kontrollera starttiden innan fler ändringar görs.</p>
+      )}
+      {companyId && !loaded?.readError && !loaded?.scheduled && !onboarded && (
         <section aria-labelledby="registrera" className="space-y-3 rounded border border-dashed border-slate-400 p-4">
           <h2 id="registrera" className="font-semibold">Registrera elhandlaren</h2>
           <form action={onboardSupplierAction} className="grid gap-3 sm:grid-cols-2">

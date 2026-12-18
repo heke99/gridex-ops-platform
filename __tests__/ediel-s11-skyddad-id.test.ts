@@ -5,7 +5,7 @@
 // matrisrader GA7-02, GA7-02-SVAR, VP-10).
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { resolveSwedishProdatCustomerIdentity } from '@/lib/ediel/prodat/customerIdentity'
+import { resolveSwedishProdatCustomerIdentity, resolveSwedishProdatEndUserExport } from '@/lib/ediel/prodat/customerIdentity'
 import { prodatCustomerNadSegment } from '@/lib/ediel/prodat/render/segments'
 
 const kund = { personal_number: '199001011234', first_name: 'Anna', last_name: 'Svensson' }
@@ -34,4 +34,38 @@ describe('skyddad identitet genom renderingen (G2-SKYDDAD-ID)', () => {
     expect(sql).toMatch(/AS RESTRICTIVE FOR ALL TO authenticated/)
     expect(sql).toMatch(/platform_table_classification/)
   })
+})
+
+describe('F227 med datum som kundidentitet', () => {
+  it.each(['1900-02-29', '2026-02-30', '2026-04-31', '0000-01-01', '2026-13-01'])(
+    'avvisar %s utan att falla tillbaka på ordinarie personnummer', birth_date => {
+      expect(() => resolveSwedishProdatCustomerIdentity({
+        ...kund, protected_identity: { grid_owner_customer_id: null, birth_date },
+      })).toThrow('prodat_protected_identity_source_required')
+    },
+  )
+  it('godtar skottdagen år 2000 och prioriterar nätets identitet även vid ogiltigt reservdatum', () => {
+    const identity = (grid_owner_customer_id: string | null, birth_date: string) =>
+      resolveSwedishProdatCustomerIdentity({ ...kund, protected_identity: { grid_owner_customer_id, birth_date } })
+    expect(identity(null, '2000-02-29')).toMatchObject({ id: '20000229', qualifier: '1', agency: '260' })
+    expect(identity('19000229', '1900-02-29')).toMatchObject({ id: '19000229', qualifier: null, agency: '89' })
+  })
+})
+
+it.each([true, { grid_owner_customer_id:42 }, 'invalid', { grid_owner_customer_id: ' GRID' }, { grid_owner_customer_id:'X'.repeat(36) },
+  { grid_owner_customer_id:'GRID', revoked_at:'2026-01-01' }])('holds malformed protection without ordinary fallback %j', protected_identity => {
+  expect(() => resolveSwedishProdatCustomerIdentity({ ...kund, protected_identity })).toThrow()
+})
+
+it('does not replace protected identity with ordinary customer masterdata', () => {
+  expect(() => resolveSwedishProdatEndUserExport({
+    customer: { ...kund, protected_identity: { grid_owner_customer_id:'GRID-77' } },
+    customerLifeEvent: null,
+    customerMasterdata: {
+      status:'authorized', companyId:'tenant', customerId:'person', environment:'test', asOf:'2026-06-01T00:00:00Z',
+      sourceKind:'registered_customer_address', sourceReference:'ref', sourceDigest:'digest', sourceContextId:'context',
+      customerIdentity:{id:kund.personal_number,qualifier:'SE2',agency:'260'},
+      endUserMasterdata:{nameParts:['Synthetic'],streetParts:['Street'],postalCode:'12345',city:'City',country:'SE'}
+    }
+  })).toThrow('prodat_protected_identity_source_required')
 })

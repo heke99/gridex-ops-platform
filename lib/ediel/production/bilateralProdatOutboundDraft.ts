@@ -1,3 +1,4 @@
+import {socialServicesGaps} from '@/lib/customer-legal/gates'
 import {supabaseService} from '@/lib/supabase/service'
 import type {CreateEdielMessageInput,EdielMessageRow} from '@/lib/ediel/types'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -36,7 +37,7 @@ export function requiresNationalSupplyRescissionOwner(draft:Pick<CreateEdielMess
 }
 /** Read-only qualification. Native persistence independently derives the
  * profile under the current authorization graph in its INSERT transaction. */
-async function qualifyNative(input:{draft:CreateEdielMessageInput;actorUserId:string;sourceMessageId?:string;purpose?:'read'}):Promise<QualifiedBilateralProdatOutboundDraft|null>{
+async function qualifyNative(input:{draft:CreateEdielMessageInput;actorUserId:string;sourceMessageId?:string;sourceCreatorId?:string;purpose?:'read'}):Promise<QualifiedBilateralProdatOutboundDraft|null>{
  const {draft,actorUserId}=input
  if(!requiresBilateralProdatOutboundOwner(draft))return null
  if(draft.direction!=='outbound'||draft.messageFamily!=='PRODAT'||!uuid(draft.companyId)||!uuid(actorUserId)||!['test','production'].includes(draft.environment??''))throw Error('bilateral_prodat_outbound_actual_scope_required')
@@ -48,7 +49,7 @@ async function qualifyNative(input:{draft:CreateEdielMessageInput;actorUserId:st
  const r=record(data)
  if(!r)throw Error('bilateral_prodat_outbound_current_profile_required')
  if(r.version!==1||r.owner!==(national?'immutable-national-supply-rescission-original-v1':'immutable-bilateral-prodat-outbound-profile-v1')||r.companyId!==draft.companyId||r.actorUserId!==actorUserId||r.environment!==draft.environment||r.payloadHash!==evidenceHash(draft.rawPayload!)||r.messageCode!==draft.messageCode||!Array.isArray(r.objects))throw Error('bilateral_prodat_outbound_profile_receipt_unqualified')
- if(input.sourceMessageId&&!uuid(r.originalActorUserId))throw Error('supply_rescission_original_actor_provenance_required')
+ if(input.sourceMessageId&&(!uuid(r.originalActorUserId)||(input.purpose!=='read'&&r.originalActorUserId!==input.sourceCreatorId)))throw Error('supply_rescission_original_actor_provenance_required')
  if(national&&(r.mandateId!==draft.sourceOperationId||r.objects.length!==1||record(r.objects[0])?.mandateId!==draft.sourceOperationId))throw Error('supply_rescission_actual_mandate_receipt_unqualified')
  const wire=tokenizeEdifact(draft.rawPayload!),groups=prodatRegisterGroups(wire.segments,wire.una).groups.filter(g=>g.validRegisterChain&&g.firstLineIndex===g.lineIndex)
  if(!groups.length||groups.length!==r.objects.length)throw Error('bilateral_prodat_outbound_whole_physical_scope_required')
@@ -58,7 +59,17 @@ async function qualifyNative(input:{draft:CreateEdielMessageInput;actorUserId:st
  }
  const q=Object.freeze({...r,objects:Object.freeze(r.objects.map(o=>Object.freeze({...record(o)!})))}) as unknown as QualifiedBilateralProdatOutboundDraft
  // A READ projection must never redeem at the outbound sender/draft boundary.
- if(input.purpose!=='read')issued.set(q,{raw:draft.rawPayload!});return q
+ if(input.purpose==='read')return q
+ const raw=draft.rawPayload!
+ if(national){
+  // A queued original can outlive the review made at creation. Recheck the
+  // protected object's scope before issuing any new draft or send authority.
+  const {customerId,contractId,pointId}=q.objects[0]
+  const gaps=await socialServicesGaps(q.companyId,customerId,{contractId,pointId})
+  if(gaps.length)throw Error(gaps.join(' | '))
+ }
+ issued.set(q,{raw})
+ return q
 }
 export const qualifyBilateralProdatOutboundDraft=(input:{draft:CreateEdielMessageInput;actorUserId:string})=>qualifyNative(input)
 export async function qualifyPersistedBilateralProdatOutboundOriginal(message:EdielMessageRow,executionActorUserId?:string){
@@ -66,7 +77,7 @@ export async function qualifyPersistedBilateralProdatOutboundOriginal(message:Ed
  const actorUserId=executionActorUserId
  if(!uuid(actorUserId))throw Error('supply_rescission_current_execution_actor_required')
  const draft:CreateEdielMessageInput={actorUserId,companyId:message.company_id,environment:message.environment,direction:message.direction,messageStandard:message.message_standard,messageFamily:message.message_family,messageCode:message.message_code,rawPayload:message.raw_payload??'',sourceOperationId:message.source_operation_id??undefined}
- return {draft,actorUserId,qualification:await qualifyNative({draft,actorUserId,sourceMessageId:message.id})}
+ return {draft,actorUserId,qualification:await qualifyNative({draft,actorUserId,sourceMessageId:message.id,sourceCreatorId:message.created_by})}
 }
 /** Current READ qualification of the recorded immutable original. Reuse the
  * existing actor-bound reader RPC and the exact same source/wire checks. */

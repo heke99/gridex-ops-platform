@@ -1,3 +1,4 @@
+import { isProdatCalendarDate, prodatDate102 } from '@/lib/ediel/prodat/render/dates'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   EDIEL_TGT_PRODAT_APPLICATION_REFERENCE,
@@ -206,11 +207,20 @@ function digits(value: unknown): string | null {
   return only || null
 }
 
-function toNumber(value: unknown): number | null {
-  const token = digits(value)
+function annualQuantity(value: string | null | undefined): number | null {
+  const token = value?.trim()
   if (!token) return null
-  const parsed = Number(token)
-  return Number.isFinite(parsed) ? parsed : null
+  if (!/^\d{1,15}$/.test(token)) {
+    throw new Error('F213 kräver ett icke-negativt heltal med högst 15 siffror i kWh.')
+  }
+  return Number(token)
+}
+
+// The TGT sheet annotates F213 with "(optional)". Never strip arbitrary
+// punctuation or comments from quantities before validating them.
+function importedField(code: string, value: string | undefined): string | null {
+  if (code !== '213') return clean(value)
+  return value?.trim().replace(/\s+\(optional\)$/i, '') || null
 }
 
 function normalizeAgreementDateTime(value: string | null | undefined): string | null {
@@ -241,21 +251,17 @@ function getFieldValue(
       : group.columns
 
     for (const column of selectedColumns) {
-      const value = clean(field.values[column.name])
+      const value = importedField(fieldCode, field.values[column.name])
       if (value) return value
     }
 
     for (const value of Object.values(field.values)) {
-      const cleaned = clean(value)
+      const cleaned = importedField(fieldCode, value)
       if (cleaned) return cleaned
     }
   }
 
   return null
-}
-
-function optionalNumber(value: string | null | undefined): number | null {
-  return toNumber(value)
 }
 
 function valueOrTest(inputValue: unknown, testValue: unknown): string | null {
@@ -278,7 +284,7 @@ function normalizeReasonForTransaction(value: unknown): string | null {
   if (token === 'F' || token === 'Z09F') return 'E64'
   if (token === 'G' || token === 'Z09G') return 'E32'
   if (token === 'D' || token === 'Z09D') return 'Z70'
-  if (['Z22', 'Z23', 'E64', 'E32', 'Z70'].includes(token)) return token
+  if (['Z22', 'Z23', 'E34', 'E64', 'E32', 'Z70'].includes(token)) return token
   return null
 }
 
@@ -329,13 +335,13 @@ function buildManualRegisters(input: CreateEdielPortalTestCustomerInput): Portal
   ]
 
   for (const candidate of candidates) {
-    const annualEnergyKwh = optionalNumber(candidate.annualEnergyKwh)
+    const annualEnergyKwh = annualQuantity(candidate.annualEnergyKwh)
     const meterConstant = firstToken(candidate.meterConstant)
     const meterDigits = firstToken(candidate.meterDigits)
     const meterTimeInterval = firstToken(candidate.meterTimeInterval)
     const resolution = firstToken(candidate.resolution)
 
-    if (!annualEnergyKwh && !meterConstant && !meterDigits && !meterTimeInterval && !resolution) continue
+    if (annualEnergyKwh === null && !meterConstant && !meterDigits && !meterTimeInterval && !resolution) continue
 
     registers.push({
       label: candidate.label,
@@ -365,16 +371,16 @@ function buildRegisters(
 
       const byCode = (code: string) => {
         const field = group.fields.find((candidate) => candidate.fieldCode === code)
-        return field ? clean(field.values[column.name]) : null
+        return field ? importedField(code, field.values[column.name]) : null
       }
 
-      const annualEnergyKwh = toNumber(byCode('213'))
+      const annualEnergyKwh = annualQuantity(byCode('213'))
       const meterTimeInterval = firstToken(byCode('259'))
       const meterConstant = firstToken(byCode('214'))
       const meterDigits = firstToken(byCode('218'))
       const resolution = firstToken(byCode('508b')) ?? firstToken(byCode('508'))
 
-      if (!annualEnergyKwh && !meterTimeInterval && !meterConstant && !meterDigits) continue
+      if (annualEnergyKwh === null && !meterTimeInterval && !meterConstant && !meterDigits) continue
 
       registers.push({
         label: column.name,
@@ -389,7 +395,7 @@ function buildRegisters(
 
   return registers.length > 0
     ? registers
-    : [{ label: 'register_1', annualEnergyKwh: toNumber(getFieldValue(data, '213')), meterConstant: null, meterDigits: null, meterTimeInterval: null, resolution: null }]
+    : [{ label: 'register_1', annualEnergyKwh: annualQuantity(getFieldValue(data, '213')), meterConstant: null, meterDigits: null, meterTimeInterval: null, resolution: null }]
 }
 
 function splitName(fullName: string): { firstName: string | null; lastName: string | null } {
@@ -417,7 +423,7 @@ function normalizeReadingFrequency(value: string | null): 'hourly' | 'daily' | '
   return 'manual'
 }
 
-function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalTestCustomerData {
+export function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalTestCustomerData {
   const testData = getEdielTgtTestDataForCase(input.testSuite, input.roleCode, input.testCaseCode)
   const testCaseOverrides = getPortalTestCaseOverrides(input)
   const agreementStartDateTime = normalizeAgreementDateTime(input.agreementStartDateTime)
@@ -435,8 +441,11 @@ function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalT
   const customerName = manualFullName ?? clean(manualNameFromParts) ?? clean(getFieldValue(testData, '228'))
   const customerContactEmail = clean(input.customerEmail)
   const customerContactPhone = clean(input.customerPhone)
+  const rawCustomerId = input.customerPersonalNumber?.trim() ? input.customerPersonalNumber : getFieldValue(testData, '227')
   const customerId = digitsOrTest(input.customerPersonalNumber, getFieldValue(testData, '227'))
-  const birthDate = digitsOrTest(input.customerBirthDate, getFieldValue(testData, '249'))
+  const rawBirthDate = input.customerBirthDate?.trim() ? input.customerBirthDate : getFieldValue(testData, '249')
+  const birthDate = prodatDate102(rawBirthDate)
+  if (rawBirthDate && !birthDate) throw new Error('F249 kräver ett giltigt födelsedatum.')
   const reasonForTransaction =
     normalizeReasonForTransaction(input.reasonForTransaction) ??
     normalizeReasonForTransaction(testCaseOverrides.reasonForTransaction) ??
@@ -446,6 +455,9 @@ function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalT
     normalizeCustomerIdCodeListQualifier(input.customerIdCodeListQualifier) ??
     normalizeCustomerIdCodeListQualifier(testCaseOverrides.customerIdCodeListQualifier) ??
     inferCustomerIdCodeListQualifier(customerId, birthDate)
+  if (customerIdCodeListQualifier === '1' && rawCustomerId && !isProdatCalendarDate(rawCustomerId)) {
+    throw new Error('F227 kräver ett giltigt datum för kvalificerare 1.')
+  }
   const facilityId = digitsOrTest(input.facilityId, getFieldValue(testData, '209')) ?? digits(getFieldValue(testData, '233'))
   const gridAreaId = tokenOrTest(input.gridAreaId, getFieldValue(testData, '260'))
 
@@ -466,8 +478,8 @@ function buildPortalTestData(input: CreateEdielPortalTestCustomerInput): PortalT
     ? manualRegisters
     : importedRegisters.length > 0
       ? importedRegisters
-      : [{ label: 'register_1', annualEnergyKwh: toNumber(input.annualEnergyKwh), meterConstant: null, meterDigits: null, meterTimeInterval: null, resolution: null }]
-  const annualEnergyKwh = toNumber(input.annualEnergyKwh) ?? toNumber(getFieldValue(testData, '213', ['Z03'])) ?? registers[0]?.annualEnergyKwh ?? null
+      : [{ label: 'register_1', annualEnergyKwh: annualQuantity(input.annualEnergyKwh), meterConstant: null, meterDigits: null, meterTimeInterval: null, resolution: null }]
+  const annualEnergyKwh = annualQuantity(input.annualEnergyKwh) ?? annualQuantity(getFieldValue(testData, '213', ['Z03'])) ?? registers[0]?.annualEnergyKwh ?? null
 
   return {
     testLabel: testData?.title ?? `Manuellt skapad Edielportal-testkund ${input.testSuite}/${input.roleCode}/${input.testCaseCode}`,

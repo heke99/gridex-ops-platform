@@ -159,6 +159,27 @@ describe('E74 build — rejections', () => {
     expect(() => buildE74Request(input({ transactions: [{ ...s03Tx, installationType: 'E18' }] }))).toThrow('utilts_e74_s03_installation_type_must_be_e17')
   })
 
+  it.each([
+    ['gridArea', ' ZZQ', 'grid_area_code_invalid'],
+    ['gridArea', 'ZZQ\n', 'grid_area_code_invalid'],
+    ['balanceResponsible', ' 88001', '262_required'],
+    ['supplier', '12345\t', '510_required'],
+  ])('rejects padded %s before rendering %j', (field, value, reason) => {
+    expect(() => buildE74Request(input({ transactions: [{ ...s03Tx, [field]: value }] }))).toThrow('utilts_e74_' + reason)
+  })
+  it.each(['gridAreaOut', 'gridAreaIn'])('rejects padded %s on exchange', field => {
+    const tx: E74TransactionInput = { transactionId: 'T1', product: 'L120Q', reason: 'E44', gridAreaOut: 'ZZX',
+      gridAreaIn: 'ZZY', installationType: 'E20', periodStart: NOV, periodEnd: NOV2, [field]: 'ZZX ' }
+    expect(() => buildE74Request(input({ requestedType: 'E31', phase: 'E02', transactions: [tx] })))
+      .toThrow('utilts_e74_grid_area_code_invalid')
+  })
+  it('rejects padded documentId before rendering', () => {
+    expect(() => buildE74Request(input({ documentId: ' DOC' }))).toThrow('utilts_e74_document_id_charset')
+  })
+  it('rejects padded transactionId before rendering', () => {
+    expect(() => buildE74Request(input({ transactions: [{ ...s03Tx, transactionId: 'TX\n' }] })))
+      .toThrow('utilts_e74_transaction_id_charset')
+  })
   it('exchange needs both 232 and 233 and E20 (E31-ENDAST-232)', () => {
     const tx: E74TransactionInput = { transactionId: 'T1', product: 'L120Q', reason: 'E44', gridAreaOut: 'ZZX', gridAreaIn: 'ZZY', installationType: 'E20', periodStart: NOV, periodEnd: NOV2 }
     const e31 = { requestedType: 'E31', phase: 'E02' } as const
@@ -231,10 +252,143 @@ describe('E74 receive side (E36, 1a5, D1, Svk1)', () => {
 
 describe('E74 response correlation (V34-S-02, AGG-E74-RESPONSE, V43-REQ-G03)', () => {
   const request = parseE74(buildE74Request(input()).payload)
-  const reply = (bgm: string, id: string, ide: string) => parseE74(
-    `UNB+UNOC:3+54321:ZZ+12345:ZZ+261211:1000+R2++23-DDQ-S03-S'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+${bgm}+${id}+9+AB'IDE+24+${ide}'LOC+239+ZZQ:SVK:260'NAD+DDQ+88002:SVK:260'NAD+DDK+88001:SVK:260'`
-    + "PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'DTM+324:202611010000202612010000:719'UNT+8+1'UNZ+1+R2'")
+  const wire = (bgm: string, id: string, ide: string) => (
+    `UNB+UNOC:3+54321:ZZ+12345:ZZ+261211:1000+R2++23-DDQ-S03-S'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+${bgm}+${id}+9+AB'NAD+MS+54321:SVK:260'NAD+MR+12345:SVK:260'IDE+24+${ide}'LOC+239+ZZQ:SVK:260'NAD+DDQ+88002:SVK:260'NAD+DDK+88001:SVK:260'`
+    + "PIA+1+Z04:PC:SVK:260+U82:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z01:BAP:SVK:260'DTM+324:202611010000202612010000:719'UNT+10+1'UNZ+1+R2'")
 
+  const reply = (bgm: string, id: string, ide: string) => parseE74(wire(bgm,id,ide))
+  const valid = wire('S03:SVK:260', 'NEW-DOC', 'NEW-IDE')
+
+  it.each([
+    ["NAD+DDK+88001:SVK:260'", ''],
+    ["NAD+DDQ+88002:SVK:260'", ''],
+    ['U82:PT:', 'U99:PT:'],
+    ['LOC+239+', "LOC+232+AAA:SVK:260'LOC+239+"],
+  ])('does not equate two equally invalid product descriptions %s', (before, after) => {
+    const original = buildE74Request(input()).payload
+    expect(original).toContain(before)
+    expect(valid).toContain(before)
+    expect(matchE74DataResponse(parseE74(original.replace(before, after)), parseE74(valid.replace(before, after))).satisfied).toBe(false)
+  })
+
+  it.each([
+    ['IDE+24+V34-REQUEST-1', 'IDE+24+V34-REQUEST-1:EXTRA'],
+    ['MKS+23+E04', 'MKS+23+E02'],
+    ['STS+7++Z01:SVK:260', 'STS+7++E44::260'],
+  ])('requires the original request to have its own valid %s', (before, after) => {
+    const original = buildE74Request(input()).payload
+    expect(original).toContain(before)
+    expect(matchE74DataResponse(parseE74(original.replace(before, after)), parseE74(valid)).satisfied).toBe(false)
+  })
+
+  it('does not truncate a composite response IDE to a usable reference', () => {
+    expect(matchE74DataResponse(request, parseE74(valid.replace('NEW-IDE', 'NEW-IDE:EXTRA'))).satisfied).toBe(false)
+  })
+
+  it.each([
+    ["NAD+MS+54321:SVK:260'", ''], ["NAD+MR+12345:SVK:260'", ''],
+    ['NAD+MS+54321', 'NAD+MS+99999'], ['NAD+MR+12345', 'NAD+MR+11111'],
+    ['NAD+MS+54321:SVK:260', 'NAD+MS+54321::9'],
+    ['NAD+MR+', "NAD+MR+99999:SVK:260'NAD+MR+"],
+  ])('does not substitute transport for a missing or conflicting legal party %s', (before,after) => {
+    expect(matchE74DataResponse(request,parseE74(valid.replace(before,after))).satisfied).toBe(false)
+  })
+
+  it('keeps transport separate from legal parties and requires both legal identities on the request', () => {
+    const viaAgent = parseE74(valid.replace('54321:ZZ+12345:ZZ','99999:ZZ+88888:ZZ'))
+    expect(matchE74DataResponse(request,viaAgent).satisfied).toBe(true)
+    const incomplete = parseE74(buildE74Request(input()).payload.replace("NAD+MS+12345:SVK:260'",''))
+    expect(matchE74DataResponse(incomplete,viaAgent).satisfied).toBe(false)
+  })
+
+  it.each([
+    ['DDQ+88002:SVK:260','DDQ+88002::9'],
+    ['DDK+88001:SVK:260','DDK+88001:OTHER:260'],
+    ['239+ZZQ:SVK:260','239+ZZQ:SVK:9'],
+    ['239+ZZQ:SVK:260','239+ZZQ::260'],
+  ])('checks the identity scheme for %s on both sides', (before,after) => {
+    const malformed = parseE74(valid.replace(before,after))
+    expect(matchE74DataResponse(request,malformed).satisfied).toBe(false)
+    const wrongRequest = parseE74(buildE74Request(input()).payload.replace(before,after))
+    expect(matchE74DataResponse(wrongRequest,parseE74(valid)).satisfied).toBe(false)
+  })
+
+  it('does not accept an unrelated RFF component as part of F503', () => {
+    const wrong = parseE74(buildE74Request(input()).payload.replace('RFF+S03', 'RFF+S03:OTHER'))
+    expect(matchE74DataResponse(wrong,parseE74(valid)).satisfied).toBe(false)
+  })
+
+  it('does not complete the first message from a later UNH', () => {
+    const split = valid.replace('IDE+24', "UNT+3+1'UNH+2+UTILTS:D:02B:UN:E5SE5A'BGM+E31::260+OTHER+9+AB'IDE+24")
+    expect(matchE74DataResponse(request, parseE74(split)).satisfied).toBe(false)
+    expect(parseE74(valid + valid).transactions).toHaveLength(1)
+  })
+
+  it('does not borrow a missing BGM or MKS from another message', () => {
+    const first = "UNH+1+UTILTS:D:02B:UN:E5SE5A'UNT+2+1'"
+    const second = "UNH+2+UTILTS:D:02B:UN:E5SE5A'BGM+E74::260+DOC+9+AB'MKS+23+E04'UNT+4+2'"
+    expect(parseE74(first + second)).toMatchObject({ documentName:null, phase:null, transactions:[] })
+    expect(() => decideInboundE74(first + second)).toThrow()
+  })
+
+  it('never applies a CCI to another IDE or across an intervening segment', () => {
+    for (const boundary of ["IDE+24+NEXT'", "LOC+239+ABC:SVK:260'"]) {
+      const row = parseE74("UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E74::260+DOC+9+AB'IDE+24+ONE'CCI+++E12::260'" + boundary + "CAV+E20::260'")
+      expect(row.transactions.at(-1)?.installationType).toBeNull()
+    }
+  })
+
+  it.each(['', '   ', ' V34-REQUEST-1 '])('requires a new nonblank IDE reference %j', id => {
+    expect(matchE74DataResponse(request,reply('S03:SVK:260','NEW-DOC',id)).satisfied).toBe(false)
+  })
+
+  it('ignores observation references and does not infer a period from an observation', () => {
+    const moved = valid.replace('DTM+324:', "SEQ++1'DTM+324:")
+    expect(matchE74DataResponse(request,parseE74(moved)).satisfied).toBe(false)
+    const withObservation = valid.replace('UNT+', "SEQ++1'RFF+AES:123'UNT+")
+    expect(matchE74DataResponse(request,parseE74(withObservation)).satisfied).toBe(true)
+  })
+
+  it('does not let repeated response IDs satisfy two requested series', () => {
+    const two = parseE74(buildE74Request(input({ transactions: [s03Tx, { ...s03Tx, transactionId:'SECOND' }] })).payload)
+    const r = parseE74(valid)
+    expect(matchE74DataResponse(two, { ...r, transactions: [...r.transactions,{ ...r.transactions[0] }] }).satisfied).toBe(false)
+  })
+
+  it.each([
+    ['IDE+24+', 'IDE+99+'], ['BGM+S03:SVK:260+NEW-DOC','BGM+S03:SVK:260+   '],
+    ['LOC+239+', "LOC+239+BAD:SVK:260'LOC+239+"],
+    ['NAD+DDQ+', "NAD+DDQ+99999:SVK:260'NAD+DDQ+"],
+    ['PIA+1+', "PIA+1+BAD:PC:SVK:260'PIA+1+"],
+    ['DTM+324:', "DTM+324:OTHER:719'DTM+324:"],
+    ['U82:PT:', 'U82:OT:'], [':719', ':203'],
+  ])('does not let ambiguous or malformed %s satisfy the series', (before,after) => {
+    expect(matchE74DataResponse(request,parseE74(valid.replace(before,after))).satisfied).toBe(false)
+  })
+
+  it('requires the E74 request and each of its series to have matching requested type', () => {
+    const response = parseE74(valid)
+    expect(matchE74DataResponse({...request,documentName:'S03'},response).satisfied).toBe(false)
+    const two = { ...request, transactions:[...request.transactions,{ ...request.transactions[0],transactionId:'T2',requestedType:'E31' }] }
+    expect(matchE74DataResponse(two,{...response,transactions:[...response.transactions,{...response.transactions[0],transactionId:'Y'}]}).satisfied).toBe(false)
+  })
+
+  it.each(['documentId', 'transactionId'])('checks decoded %s on both sides before correlation', field => {
+    for (const length of [35, 36]) {
+      const value = 'X'.repeat(length)
+      const response = reply('S03:SVK:260', field === 'documentId' ? value : 'DOC', field === 'transactionId' ? value : 'TX')
+      const changed = field === 'documentId' ? { ...request, documentId: value }
+        : { ...request, transactions: [{ ...request.transactions[0], transactionId: value }] }
+      expect(matchE74DataResponse(request, response).satisfied).toBe(length === 35)
+      expect(matchE74DataResponse(changed, parseE74(valid)).satisfied).toBe(length === 35)
+    }
+  })
+  it.each([' DOC', 'DOC ', 'X'.repeat(36)])('holds ambiguous or overlong document reference %j', id => {
+    expect(matchE74DataResponse(request, reply('S03:SVK:260', id, 'TX')).satisfied).toBe(false)
+  })
+  it.each([' TX', 'TX ', 'X'.repeat(36)])('holds ambiguous or overlong transaction reference %j', id => {
+    expect(matchE74DataResponse(request, reply('S03:SVK:260', 'DOC', id)).satisfied).toBe(false)
+  })
   it('accepts a new S03 data message with new BGM/IDE for the requested series', () => {
     expect(matchE74DataResponse(request, reply('S03:SVK:260', 'NEW-DOC', 'NEW-IDE'))).toEqual({ satisfied: true, reason: 'ok' })
   })
@@ -263,5 +417,34 @@ describe('E74 response correlation (V34-S-02, AGG-E74-RESPONSE, V43-REQ-G03)', (
   it('reused request identities do not count as a data response', () => {
     expect(matchE74DataResponse(request, reply('S03:SVK:260', 'V34-REQUEST', 'NEW-IDE')).reason).toBe('response_reuses_request_document_id')
     expect(matchE74DataResponse(request, reply('S03:SVK:260', 'NEW-DOC', 'V34-REQUEST-1')).reason).toBe('response_reuses_request_transaction_id')
+  })
+})
+
+describe('E31 exchange correlation with E74', () => {
+  const request = parseE74(buildE74Request(input({
+    requestedType: 'E31', phase: 'E02',
+    transactions: [{ transactionId: 'T1', product: 'L120Q', reason: 'E44', gridAreaOut: 'ZZX',
+      gridAreaIn: 'ZZY', installationType: 'E20', periodStart: NOV, periodEnd: NOV2 }],
+  })).payload)
+  // Minimal correlation fixture, not a full validated market response.
+  const reply = (doc: string, tx: string, out = 'ZZX', into = 'ZZY') => parseE74(
+    `UNH+2+UTILTS:D:02B:UN:E5SE5A'BGM+E31::260+${doc}+9'NAD+MS+54321:SVK:260'NAD+MR+12345:SVK:260'`
+    + `IDE+24+${tx}'LOC+232+${out}:SVK:260'LOC+233+${into}:SVK:260'`
+    + "PIA+1+Z02:PC:SVK:260+U70:PT:SVK:260+Z07:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'"
+    + "DTM+324:202611010000202611020000:719'UNT+10+2'")
+  it.each([35, 36])('checks F203 and F505 independently at length %i', length => {
+    const id = 'A'.repeat(length)
+    expect(matchE74DataResponse(request, reply(id, 'T2')).satisfied).toBe(length === 35)
+    expect(matchE74DataResponse(request, reply('DOC', id)).satisfied).toBe(length === 35)
+  })
+  it.each([[' DOC', 'T2'], ['DOC', 'T2 '], ['V34-REQUEST', 'T2'], ['DOC', 'T1']])(
+    'holds padded or reused references %j %j', (doc, tx) => {
+      expect(matchE74DataResponse(request, reply(doc, tx)).satisfied).toBe(false)
+    })
+  it('compares both directed areas F260b and F260c', () => {
+    expect(matchE74DataResponse(request, reply('DOC', 'T2')).satisfied).toBe(true)
+    for (const [out, into] of [['ZZY', 'ZZX'], ['ZZQ', 'ZZY'], ['ZZX', 'ZZQ']]) {
+      expect(matchE74DataResponse(request, reply('DOC', 'T2', out, into)).satisfied).toBe(false)
+    }
   })
 })

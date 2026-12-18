@@ -1,3 +1,4 @@
+import { supplierReceiverForPersistence } from './registeredReceiverEvidence'
 import {ownProdatSourceFunctionAccepted} from '@/lib/ediel/prodat/prodatSourceFunctionValidation'
 import {qualifyReceivedProdatApplicationObject} from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import {takeReceivedSourceOwnerSeed, type ReceivedSourceValidationReceipt} from '@/lib/ediel/core/receivedSourceValidationLedger'
@@ -51,7 +52,7 @@ async function committedOwners(seed:Seed, commit:SourceSwitchCommit, object:Sour
       supply:{...common,id:sp.id,status:sp.status,startDate:sp.start_date}}}
   const party = {version:1,owner:'received-source-party-binding-v1',ruleVersion:'1',source:{...source,receivedAt:original.message_received_at},
     object,assessedAt,completedAt:new Date().toISOString(),historicalKnowledge:'not_established',authentication:'not_assessed',
-    disposition:'accepted',reasons:[],receiver,facility,parties:wire.parties}
+    disposition:'accepted',reasons:[],receiver:supplierReceiverForPersistence(receiver),facility,parties:wire.parties}
   return {business,party}
 }
 
