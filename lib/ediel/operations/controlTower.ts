@@ -1,5 +1,6 @@
 // lib/ediel/operations/controlTower.ts
 
+import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   listCanonicalAckConflictEvents,
@@ -243,10 +244,21 @@ function readinessCheck(
   }
 }
 
-function eventIncident(row: RawEdielEvent): EdielOpsIncident {
+// Undated rows without a database ID still need distinct React keys. Count
+// only identical display records so reordering unrelated rows leaves keys intact.
+function fallbackIncidentId(kind: 'event' | 'audit', fields: (string | null | undefined)[], counts: Map<string, number>) {
+  const digest = createHash('sha256').update(JSON.stringify([kind, ...fields])).digest('hex')
+  const occurrence = (counts.get(digest) ?? 0) + 1
+  counts.set(digest, occurrence)
+  return `${kind}-${digest}-${occurrence}`
+}
+
+function eventIncident(row: RawEdielEvent, counts: Map<string, number>): EdielOpsIncident {
   const messageId = row.ediel_message_id ?? null
   return {
-    id: row.id ?? `${messageId ?? 'event'}-${row.created_at ?? Math.random()}`,
+    id: row.id ?? (row.created_at != null
+      ? `${messageId ?? 'event'}-${row.created_at}`
+      : fallbackIncidentId('event', [messageId, row.event_type, row.event_status, row.message], counts)),
     title: `${row.event_type ?? 'Ediel-händelse'} · ${row.event_status ?? 'info'}`,
     description: row.message ?? 'Ediel-händelse kräver granskning.',
     tone: row.event_status === 'error' ? 'danger' : row.event_status === 'warning' ? 'warning' : 'info',
@@ -267,14 +279,16 @@ function messageIncident(row: RawEdielMessage): EdielOpsIncident {
   }
 }
 
-function auditIncident(row: RawAuditLog): EdielOpsIncident {
+function auditIncident(row: RawAuditLog, counts: Map<string, number>): EdielOpsIncident {
   const action = row.action ?? 'audit'
   const entity = row.entity_type ?? 'ediel'
+  const description = typeof row.metadata?.message === 'string' ? row.metadata.message : 'Audit-händelse registrerad.'
   return {
-    id: row.id ?? `${entity}-${action}-${row.created_at ?? Math.random()}`,
+    id: row.id ?? (row.created_at != null
+      ? `${entity}-${action}-${row.created_at}`
+      : fallbackIncidentId('audit', [entity, action, description], counts)),
     title: `${entity} · ${action}`,
-    description:
-      typeof row.metadata?.message === 'string' ? row.metadata.message : 'Audit-händelse registrerad.',
+    description,
     tone: 'info',
     createdAt: row.created_at ?? null,
   }
@@ -587,6 +601,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     })
   }
 
+  const incidentCounts = new Map<string, number>()
   const sendLockStatus = blockers.length > 0 ? 'blocked' : warnings.length > 0 ? 'warning' : 'ready'
 
   return {
@@ -598,9 +613,9 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     readiness,
     incidents: [
       ...recentFailedMessages.map(messageIncident),
-      ...recentFailedEvents.map(eventIncident),
+      ...recentFailedEvents.map(row => eventIncident(row, incidentCounts)),
     ].slice(0, 12),
-    auditTimeline: recentAudit.map(auditIncident),
+    auditTimeline: recentAudit.map(row => auditIncident(row, incidentCounts)),
     sendLock: {
       status: sendLockStatus,
       title:
