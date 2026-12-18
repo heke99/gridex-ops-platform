@@ -1,4 +1,4 @@
-// masterplan: F005 (huvudplan H32)
+// Huvudplan H32 — F005
 // Ånger i kundportalen: bara ett aktivt ägarkonto får ångra, och den inloggade
 // användaren skickas med som aktör.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
