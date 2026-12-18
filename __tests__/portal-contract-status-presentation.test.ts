@@ -47,6 +47,6 @@ describe('OPS-1711-60 portal contract status badge', () => {
   it('unknown status is neutral with a check label', async () => {
     const b = await badge('weird')
     expect(b.classes).not.toContain('emerald')
-    expect(b.label).toBe('Uppgift saknas – kontakta kundservice om du har frågor')
+    expect(b.label).toBe('Status visas inte just nu – kontakta kundservice om du har frågor')
   })
 })

@@ -396,7 +396,7 @@ export function buildPortalCustomerStatus(input: StatusInput): PortalCustomerSta
     return status({
       code: 'active',
       label: 'Aktivt avtal',
-      message: 'Ditt avtal är aktivt. Vi levererar el till dig.',
+      message: 'Ditt avtal är aktivt och dina uppgifter är kontrollerade.',
       severity: 'success',
       issues,
     })
@@ -797,8 +797,8 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
         state: 'combined_switch',
         label: 'Flytt och byte av elavtal pågår',
         message: (sent
-          ? `Anmälan om kund- och leverantörsbyte för ${address} är skickad till nätbolaget. Du behöver inte göra något just nu.`
-          : `Vi förbereder anmälan om kund- och leverantörsbyte för ${address}. Du behöver inte göra något just nu.`) + desired,
+          ? `Anmälan om flytt och byte av elavtal för ${address} är skickad till nätbolaget. Du behöver inte göra något just nu.`
+          : `Vi förbereder anmälan om flytt och byte av elavtal för ${address}. Du behöver inte göra något just nu.`) + desired,
         responsible: sent ? 'grid_owner' : 'company',
       })
       continue

@@ -38,7 +38,7 @@ export const PORTAL_CONSUMPTION_BOUNDARY_NOTICE =
 export const PORTAL_CONSUMPTION_REVIEW_NOTICES: Record<CustomerConsumptionReviewReason, string> = {
   coverage_gap: 'Mätvärden saknas för delar av månaden.',
   reading_overlap: 'Några mätvärden behöver kontrolleras. Summan kan ändras.',
-  supply_unconfirmed: 'Vi visar bara förbrukning för den tid vi har levererat el till dig.',
+  supply_unconfirmed: 'Vi har inte kunnat bekräfta alla perioder då vi levererat el till dig. Vi visar bara förbrukning för de perioder som är bekräftade.',
 }
 
 export function formatKwh(value: number | null | undefined): string {
