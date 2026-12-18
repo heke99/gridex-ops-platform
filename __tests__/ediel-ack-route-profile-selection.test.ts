@@ -2,6 +2,7 @@
 // Finite consumer proof only. Query IO models configured profiles; this does
 // not qualify a native source, ACK witness, whole contract or market activation.
 import {beforeEach,describe,expect,it,vi} from 'vitest'
+import {instantMicros} from '@/lib/time/instantMicros'
 import {supabaseService} from '@/lib/supabase/service'
 import {resolveSmtpRouteProfile,resolveTransportSmtpFrom} from '@/lib/ediel/transport/index.part-2'
 import {evaluateEdielRouteContract} from '@/lib/ediel/outbox/routeContract'
@@ -10,7 +11,7 @@ import {getEdielRouteRuntimeByCommunicationRouteId} from '@/lib/ediel/config'
 import {resolveCanonicalOutboundContext} from '@/lib/ediel/core/kernelLegacy'
 
 const io=vi.hoisted(()=>({certificates:[] as Record<string,unknown>[],mailboxes:[] as Record<string,unknown>[],mailboxError:false,profiles:[] as Record<string,unknown>[],views:[] as Record<string,unknown>[],
- reads:[] as string[],actor:vi.fn(),route:vi.fn(),override:null as Record<string,unknown>|null}))
+ beforeView:null as (()=>void)|null,reads:[] as string[],actor:vi.fn(),route:vi.fn(),override:null as Record<string,unknown>|null}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
  io.reads.push(table)
  const filters:((row:Record<string,unknown>)=>boolean)[]=[]
@@ -37,9 +38,17 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
      data:io.mailboxes.filter(row=>((row.company_id===null&&(!sharedOnly||row.is_shared_platform_mailbox===true))||row.company_id===company.split('.eq.')[1])&&filters.every(f=>f(row)))})
    }
    const [absent,...conditions]=expression.split(',');const key=absent.split('.')[0]
+   if(key==='valid_from'||key==='valid_to'){
+    const op=key==='valid_from'?'lte':'gt'
+    const prefix=key+'.'+op+'.'
+    if(absent!==key+'.is.null'||conditions.length!==1||!conditions[0].startsWith(prefix))throw new Error('invalid validity filter')
+    const at=instantMicros(conditions[0].slice(prefix.length))!
+    filters.push(row=>row[key]===null||(op==='lte'?instantMicros(String(row[key]))!<=at:instantMicros(String(row[key]))!>at));return query
+   }
    const values=conditions.map(condition=>condition.split('.eq.')[1])
    filters.push(row=>row[key]===null||values.includes(String(row[key])));return query},
   maybeSingle:async()=>{const rows=(table==='ediel_certificates'?io.certificates:table==='ediel_route_profiles'?io.profiles:io.views).filter(row=>filters.every(f=>f(row)))
+   if(table==='ediel_route_runtime_v')io.beforeView?.()
    if(rows.length>1)return {data:null,error:{code:'PGRST116',message:'Multiple rows cannot be returned as one JSON object'}}
    return {data:table==='ediel_route_runtime_v'&&rows[0]&&io.override?{...rows[0],...io.override}:rows[0]??null,error:null}},
   then:(resolve:(value:unknown)=>unknown,reject:(reason:unknown)=>unknown)=>Promise.resolve({data:(table==='ediel_route_profiles'?io.profiles:io.views).filter(row=>filters.every(f=>f(row))),error:null}).then(resolve,reject)}
@@ -54,6 +63,7 @@ const selection=()=>({companyId:company,ackProfile:{family:'APERAK' as const,cod
 function profile(id:string,family:string|null='APERAK',applicationReference=app,code:string|null='APERAK'){
  return {id,company_id:company,communication_route_id:route,environment:'test',message_family:family,
   business_code:code,application_reference:applicationReference,is_active:true,is_enabled:true,
+  direction:null,valid_from:null,valid_to:null,
   sender_ediel_id:'OWN',receiver_ediel_id:'COUNTERPART',message_standard:'edifact',payload_format:'edifact',
   mailbox:'synthetic@example.invalid'}
 }
@@ -62,7 +72,7 @@ function view(row:Record<string,unknown>){return {...row,route_profile_id:row.id
  target_system:'counterparty',target_email:'synthetic@example.invalid',receiver_ediel_id:'COUNTERPART',sender_ediel_id:'OWN',
  ack_mode:'default',default_message_version:null}}
 function configure(rows:Record<string,unknown>[]){io.profiles=rows;io.views=rows.map(view)}
-beforeEach(()=>{vi.clearAllMocks();io.reads=[];io.certificates=[];io.override=null;io.mailboxes=[];io.mailboxError=false
+beforeEach(()=>{vi.clearAllMocks();io.reads=[];io.beforeView=null;io.certificates=[];io.override=null;io.mailboxes=[];io.mailboxError=false
  configure([profile('old-e66',null,'23-DGI-E66-T',null),profile('contrl','CONTRL',app,'CONTRL'),profile('aperak')])
  io.actor.mockResolvedValue({senderEdielId:'OWN',senderName:'Synthetic',senderSubAddress:null,mailbox:'synthetic@example.invalid',defaultApplicationReference:app})
  io.route.mockResolvedValue({id:route,company_id:company,is_active:true,route_name:'Synthetic',route_scope:'ediel_ack',environment_type:'bilateral_test',target_email:'synthetic@example.invalid'})
@@ -158,6 +168,40 @@ function queued(family='APERAK',applicationReference=app,code=family) {
 }
 
 describe('queued ACK keeps the unique active return profile',()=>{
+  it.each([
+    {direction:'inbound'}, {direction:'unknown'}, {valid_to:'2020-01-01T00:00:00Z'}, {valid_from:'2100-01-01T00:00:00Z'},
+  ])('excludes an unusable reply profile %o before resolving ambiguity',async delta=>{
+    const invalid={...profile('selected'),...delta}
+    configure([invalid])
+    await expect(resolveSmtpRouteProfile(queued())).rejects.toThrow('ediel_ack_route_profile_required')
+    expect(io.reads).not.toContain('ediel_route_runtime_v')
+    const current={...profile('selected'),direction:'outbound'}
+    configure([{...invalid,id:'old'},current])
+    await expect(resolveSmtpRouteProfile(queued())).resolves.toEqual(current)
+  })
+  it('preserves microseconds and rejects expiry while the runtime view is loading',async()=>{
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2027-01-01T00:00:00Z'))
+      const current={...profile('selected'),valid_to:'2027-01-01T00:00:00.000001Z'}
+      configure([current,{...profile('future'),valid_from:current.valid_to}])
+      await expect(resolveSmtpRouteProfile(queued())).resolves.toEqual(current)
+      io.beforeView=()=>vi.setSystemTime(new Date('2027-01-01T00:00:00.001Z'))
+      await expect(resolveSmtpRouteProfile(queued())).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+    } finally {vi.useRealTimers()}
+  })
+  it('rechecks the same profile at the inclusive start and exclusive expiry before sending',async()=>{
+    vi.useFakeTimers()
+    try {
+      const current={...profile('selected'),direction:'outbound',valid_from:'2027-01-01T00:00:00Z',valid_to:'2027-01-01T00:00:01Z'}
+      configure([current])
+      vi.setSystemTime(new Date(current.valid_from))
+      await expect(evaluateEdielRouteContract(queued())).resolves.toMatchObject({ok:true})
+      vi.setSystemTime(new Date(current.valid_to))
+      await expect(resolveSmtpRouteProfile(queued())).rejects.toThrow('ediel_ack_route_profile_required')
+    } finally {vi.useRealTimers()}
+  })
+
   it.each([
     ['APERAK',app,'APERAK'],['CONTRL','23-DDQ-PRODAT','CONTRL'],['UTILTS_ERR','23-DGI-E66-T','UTILTS_ERR'],
     ['UTILTS','23-DDQ-E66-S','ERR'],
