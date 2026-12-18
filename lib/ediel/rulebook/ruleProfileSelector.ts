@@ -1,8 +1,9 @@
 import {permissionAckFieldsFromPayload} from '@/lib/ediel/prodat/prodatPermissionAckFields'
+import { requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { parseEdifactMessageFacts } from '@/lib/ediel/core/edifactSegments'
 import {
-  canonicalMessageFacts,
+  canonicalMessageFacts, canonicalComposite, parseCanonicalEdifactAst,
   hasCanonicalScalarToken,
 } from '@/lib/ediel/core/canonicalEdifactAst'
 
@@ -159,7 +160,17 @@ function utiltsProfileForCode(code: string | null, variant: EdielMessageVariant)
   return 'manual_review_unknown'
 }
 
-function prodatPermissionVariant(code: string | null, facts: CanonicalFacts, fields: ReturnType<typeof permissionAckFieldsFromPayload>): {
+// Bind the legacy decision to the UNH edition, even in a transition window.
+// A P26 S19 must still pass through ordinary field 223 error handling.
+function sharingReviewRequired(input: ClassifyEdielMessageInput, facts: CanonicalFacts): boolean {
+  if (input.message && requestedEdielCapability(input.message) === 'energy_sharing') return true
+  if (!facts.cciCavCodes.Z13?.includes('S19')) return false
+  const ast = parseCanonicalEdifactAst(input.rawPayload ?? input.message?.raw_payload)
+  const header = ast.messages[0]?.segments.find(segment => segment.tag === 'UNH')
+  return canonicalComposite(header, 2, ast.una)[4] === 'E2SE7A'
+}
+
+function prodatPermissionVariant(input: ClassifyEdielMessageInput, code: string | null, facts: CanonicalFacts, fields: ReturnType<typeof permissionAckFieldsFromPayload>): {
   variant: EdielMessageVariant
   businessResult: EdielBusinessResult
   validity: EdielApplicationValidity
@@ -177,11 +188,13 @@ function prodatPermissionVariant(code: string | null, facts: CanonicalFacts, fie
 
   // P 27.A field 223. A single S19 object precludes a message-wide V/VH
   // decision. The dated capability gate owns admission and DGI evidence.
-  if (['Z13', 'Z14', 'Z15', 'Z18'].includes(code ?? '') && facts.cciCavCodes.Z13?.includes('S19')) {
+  if (['Z13', 'Z14', 'Z15', 'Z18'].includes(code ?? '') && sharingReviewRequired(input, facts)) {
     return {
       variant: 'unknown', businessResult: 'unknown', validity: 'uncertain', signals,
       requiresSharingReview: true,
-      manualReviewReason: 'S19 kräver separat prövning av energidelning och DGI-behörighet.',
+      manualReviewReason: facts.cciCavCodes.Z13?.includes('S19')
+        ? 'S19 kräver separat prövning av energidelning och DGI-behörighet.'
+        : 'Energidelning kräver separat prövning av DGI-behörighet.',
     }
   }
 
@@ -255,7 +268,7 @@ export function classifyProdatPermissionMessage(input: ClassifyEdielMessageInput
   const facts = factsFor(rawPayload)
   const fields=permissionAckFieldsFromPayload(rawPayload)
   const code = ['Z13','Z14','Z15','Z18'].includes(fields.code) ? fields.code : inferMessageCode(input, facts)
-  const permission = prodatPermissionVariant(code, facts, fields)
+  const permission = prodatPermissionVariant(input, code, facts, fields)
   const profile = prodatProfileForCode(code)
   const isPermissionCode = ['Z13', 'Z14', 'Z15', 'Z18'].includes(code ?? '')
 
@@ -437,6 +450,7 @@ export function summarizeRuleProfile(classification: EdielClassifiedMessage): Re
     optionalFields: classification.optionalFields,
     expectedResponses: classification.expectedResponses,
     errorMapping: classification.errorMapping,
+    ...(classification.requiresSharingReview ? { requiresSharingReview: true } : {}),
     matchedSignals: classification.matchedSignals,
   }
 }

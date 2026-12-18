@@ -1,3 +1,4 @@
+import { decideProdatAperakOutcome } from '@/lib/ediel/prodat/prodatAperak'
 import { expect, it, vi } from 'vitest'
 import { decideProdatAperak } from '@/lib/ediel/decisionEngine'
 import { resolveSystemTestAckDecision } from '@/app/admin/ediel/system-tests/actions.part-2'
@@ -69,4 +70,26 @@ it.each(incoming)('%s system test cannot turn an empty error list into S19 appro
   for (const reasons of [['S19'], ['S17', 'S19']]) {
     await expect(decide(reasons)).rejects.toThrow('PRODAT_PERMISSION_ACK_REVIEW_REQUIRED')
   }
+})
+
+it.each(incoming)('%s never converts a held P27 decision into a legacy 40/105 rejection', code => {
+  const message = source(code, ['S19'])
+  expect(() => decideProdatAperakOutcome(message.raw_payload!, { message, testKind: 'AGT' }))
+    .toThrow('PRODAT_PERMISSION_ACK_REVIEW_REQUIRED')
+})
+
+it('P26 validates the unsupported S19 transaction reason under the original edition', () => {
+  const message = permissionAckMessage('Z14', 'S19', 'A74', null)
+  for (const received of ['2026-09-17T12:00:00Z', '2027-04-01T00:01:00Z']) {
+    const decision = decideProdatAperak({ message: { ...message, message_received_at: received }, testKind: 'AGT' })
+    expect(decision.outcome).toBe('negative')
+    expect(decision.applicationErrors).toContainEqual(expect.objectContaining({ fieldCode: '223', ercCode: '42' }))
+  }
+})
+
+it('P26 holds an explicitly declared sharing request without holding ordinary S17', () => {
+  const message = permissionAckMessage('Z14', 'S17', 'A74', null)
+  expect(selectRuleProfile({ message }).requiresSharingReview).toBeUndefined()
+  const sharing = { ...message, message_intent: 'energy_sharing' }
+  expect(decideProdatAperak({ message: sharing, testKind: 'AGT' })).toMatchObject({kind:'manual_review',outcome:null})
 })
