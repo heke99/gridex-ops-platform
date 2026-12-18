@@ -86,3 +86,8 @@ funktionen på de 12 avtalen.
 
 Ägarens önskan 2026-12-18: man ska enkelt kunna radera ett avtal eller
 arkivera det, och UI:t ska vara enkelt.
+
+Ägarbeslut 2026-12-18: ja, via PR2. Den kontrollerade funktionen
+"radera oanvänt avtal" byggs i PR2 (efter #1499/#1505, testad i CI) och körs
+sedan på de 12 avtalen i Gridex El AB. Juridiska paketversioner som pekar på
+avtalens versioner tas bort samtidigt; prisböcker lämnas kvar.
