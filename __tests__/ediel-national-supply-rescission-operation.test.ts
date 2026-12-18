@@ -3,7 +3,9 @@ import {beforeEach,expect,it,vi} from 'vitest'
 const rpc=vi.hoisted(()=>vi.fn())
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc}}))
 // Socialnämndsspärren (steg 13) prövas i customer-legal-flow-wiring.test.ts.
-const noticeGaps=vi.hoisted(()=>vi.fn<()=>Promise<string[]>>())
+const noticeGaps=vi.hoisted(()=>vi.fn<typeof import('@/lib/customer-legal/gates').socialServicesGaps>())
+const scopedSelect=vi.hoisted(()=>vi.fn())
+vi.mock('@/lib/customer-legal/db',()=>({scopedSelect}))
 vi.mock('@/lib/customer-legal/gates',()=>({socialServicesGaps:noticeGaps}))
 import {readSupplyRescissionMandate,isQualifiedSupplyRescissionBasis} from '@/lib/ediel/production/supplyRescissionOperation'
 import {requiresNationalSupplyRescissionOwner,qualifyBilateralProdatOutboundDraft,bilateralProdatOutboundDraftQualified,createAtomicBilateralProdatOriginal,qualifyPersistedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
@@ -54,6 +56,44 @@ it('rechecks the protected Z08H customer, contract and point on every send attem
   await expect(qualify()).rejects.toThrow('betalningsuppmaning_ej_styrkt')
   expect(noticeGaps).toHaveBeenCalledTimes(2)
   expect(noticeGaps).toHaveBeenLastCalledWith(input.companyId,id(7),{contractId:id(9),pointId:id(6)})
+})
+
+it.each([
+  ['C04','2026-12-31','2027-01-01'],
+  ['C08','2027-01-01','2027-01-02'],
+])('%s rechecks queued Z08H after customer reclassification and refuses self-attested dispatch',async(_,sentOn,nextDay)=>{
+  const {socialServicesGaps}=await vi.importActual<typeof import('@/lib/customer-legal/gates')>('@/lib/customer-legal/gates')
+  noticeGaps.mockImplementation(socialServicesGaps)
+  rpc.mockResolvedValue({data:original(),error:null})
+  const qualify=()=>qualifyPersistedBilateralProdatOutboundOriginal(queued as never,executor)
+  const customer=(customer_type:string)=>({
+    eq:vi.fn().mockReturnThis(),maybeSingle:async()=>({data:{customer_type},error:null}),
+  })
+  const notice=(occurred_on:string)=>({
+    eq:vi.fn().mockReturnThis(),is:vi.fn().mockReturnThis(),order:vi.fn().mockReturnThis(),
+    limit:async()=>({data:[{
+      id:id(90),contract_id:id(9),metering_point_id:id(6),occurred_on,closed_at:null,
+      details:{municipalityCode:'0180',paymentDemandReference:'BET-1',paymentDemandSentOn:sentOn,
+        protectedCustomer:false,chosenMeasure:'avbrott',simultaneousDispatchVerified:true,municipalResponse:'no_undertaking'},
+    }],error:null}),
+  })
+  const business=customer('business'),consumer=customer('private'),retry=customer('private')
+  const sameDay=notice(sentOn),late=notice(nextDay)
+  scopedSelect.mockReset().mockReturnValueOnce(business).mockReturnValueOnce(consumer)
+    .mockReturnValueOnce(sameDay).mockReturnValueOnce(retry).mockReturnValueOnce(late)
+  expect(bilateralProdatOutboundDraftQualified(await qualify())).toBe(true)
+  await expect(qualify()).rejects.toThrow('betalningsuppmaning_ej_styrkt')
+  await expect(qualify()).rejects.toThrow('underrattelse_ej_samtidig')
+  expect(scopedSelect.mock.calls.map(([company,table])=>[company,table])).toEqual(
+    ['customers','customers','customer_legal_records','customers','customer_legal_records'].map(table=>[input.companyId,table]))
+  for(const row of [business,consumer,retry])expect(row.eq).toHaveBeenCalledWith('id',id(7))
+  for(const row of [sameDay,late]){
+    expect(row.eq).toHaveBeenCalledWith('customer_id',id(7))
+    expect(row.eq).toHaveBeenCalledWith('kind','social_services_notice')
+    expect(row.is).toHaveBeenCalledWith('closed_at',null)
+  }
+  expect(rpc.mock.calls).toEqual(Array.from({length:3},()=>['ediel_qualify_persisted_prodat_outbound_source_v1',
+    {p_company_id:input.companyId,p_actor_user_id:executor,p_message_id:queued.id}]))
 })
 
 it('stops without issuing Z08H send authority when the notice read fails',async()=>{
