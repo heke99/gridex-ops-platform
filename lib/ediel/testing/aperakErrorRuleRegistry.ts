@@ -1,3 +1,4 @@
+import { recordScopedEdielManualNote } from '@/lib/ediel/scopedManualNote'
 import {prodatDateState} from '@/lib/ediel/prodat/prodatDateFields'
 import {segmentComposite,segmentElementCount,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatRegisterGroups,prodatRegisterMessageSegments} from '@/lib/ediel/prodat/prodatRegisterGroups'
@@ -1356,7 +1357,7 @@ async function tableExistsSafe(table: string): Promise<boolean> {
 }
 
 async function insertValidationIssue(params: {
-  messageId: string;
+  message: Pick<EdielMessageRow, "id" | "company_id">;
   issue: EdielAperakValidationIssue;
 }): Promise<string | null> {
   if (!(await tableExistsSafe("ediel_message_validation_issues"))) return null;
@@ -1365,7 +1366,7 @@ async function insertValidationIssue(params: {
     .from("ediel_message_validation_issues")
     .upsert(
       {
-        message_id: params.messageId,
+        message_id: params.message.id,
         rule_key: params.issue.ruleKey,
         severity: params.issue.severity,
         field_path: params.issue.fieldPath,
@@ -1384,9 +1385,7 @@ async function insertValidationIssue(params: {
     .maybeSingle();
 
   if (error) {
-    await supabaseService.from("ediel_message_events").insert({
-      ediel_message_id: params.messageId,
-      event_type: "manual_note",
+    await recordScopedEdielManualNote(params.message, {
       event_status: "warning",
       message:
         "Kunde inte spara APERAK validation issue. Fortsätter med transient backend-beslut.",
@@ -1597,7 +1596,7 @@ export async function resolveAndStoreProdatAperakErrors(params: {
 
   for (const item of issues) {
     const validationIssueId = await insertValidationIssue({
-      messageId: message.id,
+      message,
       issue: item,
     });
     const owned=item.selectedApplicationError??item.permissionApplicationError??sourceOwnedLegacyMeterNumberError(message,item);
