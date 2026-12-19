@@ -9,6 +9,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { companyEmailContext } from '@/lib/website/customerApplicationCommunication'
 import { ensurePoaPdfArchive } from './poaDocuments'
+import { unblockWorkWaitingForPoaSigningLink } from './poaSigningLinkUnblock'
 import {
   POA_SIGNING_LINK_TOKEN_PATTERN,
   PoaSigningLinkInputError,
@@ -269,6 +270,20 @@ function stockholmDateTime(value: string | null): string {
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(date)
 }
 
+/** Never undoes or fails the follow-up: a failure is retried by the scheduled follow-up. */
+export async function unblockAfterArchive(view: PoaSigningLinkView, poa: Row | null): Promise<boolean> {
+  const siteId = clean(poa?.customer_site_id) ?? clean(poa?.site_id)
+  if (!view.powerOfAttorneyId || !view.acceptedAt || !siteId) return false
+  try {
+    await unblockWorkWaitingForPoaSigningLink({ companyId: view.companyId, customerId: view.customerId, siteId,
+      contractId: view.contractId, powerOfAttorneyId: view.powerOfAttorneyId, acceptedAt: view.acceptedAt })
+    return true
+  } catch {
+    console.error('[poa-signing-link] unblock_pending', { linkId: view.linkId })
+    return false
+  }
+}
+
 /**
  * Archives the private PDF of the accepted fullmakt, registers its
  * authorization document, then queues the confirmation e-mail with the PDF.
@@ -279,6 +294,7 @@ export async function completePoaSigningLinkFollowUp(view: PoaSigningLinkView): 
   const scope = { companyId: view.companyId, customerId: view.customerId, powerOfAttorneyId: view.powerOfAttorneyId }
   let attachment: { filename: string; content: string; contentType: string } | null = null
   let poa: Row | null = null
+  let firstArchive = false
   try {
     const found = await tenantSelect(view.companyId, 'powers_of_attorney', '*').eq('customer_id', view.customerId)
       .eq('id', view.powerOfAttorneyId).eq('source', 'ops_poa_signing_link').maybeSingle()
@@ -297,6 +313,7 @@ export async function completePoaSigningLinkFollowUp(view: PoaSigningLinkView): 
     })
     if (completed.error) throw completed.error
     if (record(completed.data).power_of_attorney_id !== view.powerOfAttorneyId) throw new Error('poa_signing_link_archive_receipt_invalid')
+    firstArchive = record(completed.data).replayed === false
     attachment = { filename: `fullmakt-${clean(poa.reference) ?? view.powerOfAttorneyId}.pdf`, content: archived.pdf.toString('base64'),
       contentType: 'application/pdf' }
   } catch {
@@ -304,6 +321,11 @@ export async function completePoaSigningLinkFollowUp(view: PoaSigningLinkView): 
     console.error('[poa-signing-link] archive_pending', { linkId: view.linkId })
     return { archive: 'pending', confirmation: 'pending' }
   }
+
+  // Gap L4: the first time the archive completes, work for this customer,
+  // facility and contract that waited only for a fullmakt continues. The
+  // scheduled follow-up repeats this for links whose run failed here.
+  if (firstArchive) await unblockAfterArchive(view, poa)
 
   const terms = view.terms
   try {
