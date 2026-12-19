@@ -15,6 +15,8 @@
 //
 // A legally accepted POA is NOT automatically externally sendable.
 
+import { lastDayAfterMonths, POA_VALIDITY_DEFAULT_MONTHS } from '@/lib/customers/poaValidity'
+
 type PoaLike = Record<string, unknown>
 
 export type SitePoaScope = 'facility_information_lookup' | 'supplier_switch'
@@ -276,25 +278,23 @@ export function stockholmToday(now: Date = new Date()): string {
 }
 
 /** Months a fullmakt accepted without an end date stays valid (owner decision D5). */
-export const POA_DEFAULT_VALIDITY_MONTHS = 12
+export const POA_DEFAULT_VALIDITY_MONTHS = POA_VALIDITY_DEFAULT_MONTHS
 
 /**
  * Last valid day (inclusive, YYYY-MM-DD) of a fullmakt accepted without an end
- * date: the Europe/Stockholm calendar date of the acceptance plus 12 months, or
- * the last day of that month when it is shorter. The same rule as the database
- * trigger gridex_power_of_attorney_default_validity_v1 (20261219180000).
+ * date: the day before the same Europe/Stockholm calendar date 12 months after
+ * the acceptance (2027-01-15 -> 2028-01-14; 2028-02-29 -> 2029-02-27). The
+ * same rule as an explicit 12-month validity choice (lastDayAfterMonths) and
+ * the database trigger gridex_power_of_attorney_default_validity_v1
+ * (20261219310000). Rows that got the earlier same-date rule keep their stored
+ * end and validity_default marker.
  */
 export function defaultPowerOfAttorneyLastValidDay(acceptedAt: unknown): string | null {
   const accepted = toDateOrNull(acceptedAt)
   if (!accepted) return null
-  const parts = DATE_ONLY.exec(stockholmToday(accepted))
-  if (!parts) return null
-  const year = Number(parts[1]) + Math.floor(POA_DEFAULT_VALIDITY_MONTHS / 12)
-  const month = Number(parts[2]) + (POA_DEFAULT_VALIDITY_MONTHS % 12)
-  const targetYear = year + Math.floor((month - 1) / 12), targetMonth = ((month - 1) % 12) + 1
-  const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate()
-  const day = Math.min(Number(parts[3]), lastDay)
-  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+  const acceptedOn = stockholmToday(accepted)
+  if (!DATE_ONLY.test(acceptedOn)) return null
+  return lastDayAfterMonths(acceptedOn, POA_DEFAULT_VALIDITY_MONTHS)
 }
 
 /** Exclusive end of an inclusive date-only day, or an exact timestamp. */

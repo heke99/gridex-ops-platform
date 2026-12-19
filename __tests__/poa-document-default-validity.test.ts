@@ -1,5 +1,6 @@
 // Owner decision D5 (2026-12-19): a fullmakt without an end date is valid for 12
-// months from the acceptance, and the PDF prints that last valid day. Calls the
+// months from the acceptance, through the day before the same date 12 months
+// later (one standard with the explicit validity choice), and the PDF prints that last valid day. Calls the
 // real rule, the evidence helpers and the archive/renderer over the in-memory
 // Supabase port.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,7 +11,8 @@ const io = vi.hoisted(() => ({ db: null as unknown as FakeDb }))
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return io.db.client } }))
 
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
-import { defaultPowerOfAttorneyLastValidDay } from '@/lib/customers/poaReadiness'
+import { defaultPowerOfAttorneyLastValidDay, POA_DEFAULT_VALIDITY_MONTHS } from '@/lib/customers/poaReadiness'
+import { lastDayAfterMonths, normalizePoaValidityChoice, resolvePoaValidity } from '@/lib/customers/poaValidity'
 import { buildFullmaktPdfLines } from '@/lib/email/fullmaktPdf'
 import { poaApprovedValidity, poaEvidenceFingerprintV2, poaPrintedValidity } from '@/lib/email/poaMailEvidence'
 
@@ -18,7 +20,7 @@ const A = '11111111-1111-4111-8111-111111111111'
 const B = '55555555-5555-4555-8555-555555555555'
 const P = '33333333-3333-4333-8333-333333333333'
 const acceptedAt = '2026-10-01T10:00:00Z'
-const RULE = { schema: 'gridex_poa_default_validity_v1', rule: '12_months_from_acceptance', calendar: 'Europe/Stockholm', accepted_at: acceptedAt, valid_to: '2027-10-01' }
+const RULE = { schema: 'gridex_poa_default_validity_v1', rule: '12_months_from_acceptance_inclusive', calendar: 'Europe/Stockholm', accepted_at: acceptedAt, valid_to: '2027-09-30' }
 
 function frozen(validity: Row): Row {
   return {
@@ -50,31 +52,46 @@ beforeEach(() => { io.db = seed(poaRow()) })
 
 describe('the 12-month rule', () => {
   it('counts from the Stockholm acceptance day, like the database trigger', () => {
-    expect(defaultPowerOfAttorneyLastValidDay('2026-10-01T10:00:00Z')).toBe('2027-10-01')
-    expect(defaultPowerOfAttorneyLastValidDay('2026-12-31T23:30:00Z')).toBe('2028-01-01')
-    expect(defaultPowerOfAttorneyLastValidDay('2028-02-29T10:00:00Z')).toBe('2029-02-28')
-    expect(defaultPowerOfAttorneyLastValidDay('2026-03-31T21:59:00Z')).toBe('2027-03-31')
+    expect(defaultPowerOfAttorneyLastValidDay('2026-10-01T10:00:00Z')).toBe('2027-09-30')
+    expect(defaultPowerOfAttorneyLastValidDay('2026-12-31T23:30:00Z')).toBe('2027-12-31')
+    // Clamp first, then the day before: 2028-02-29 + 12 months = 2029-02-28.
+    expect(defaultPowerOfAttorneyLastValidDay('2028-02-29T10:00:00Z')).toBe('2029-02-27')
+    expect(defaultPowerOfAttorneyLastValidDay('2026-03-31T21:59:00Z')).toBe('2027-03-30')
+    expect(defaultPowerOfAttorneyLastValidDay('2027-01-15T10:00:00Z')).toBe('2028-01-14')
     expect(defaultPowerOfAttorneyLastValidDay(null)).toBeNull()
     expect(defaultPowerOfAttorneyLastValidDay('not a date')).toBeNull()
   })
 })
 
+describe('one standard for 12 months', () => {
+  it('the default and an explicit 12-month choice end on the same last day for the same start', () => {
+    for (const [acceptedAt, start] of [['2027-01-15T10:00:00Z', '2027-01-15'], ['2028-02-29T10:00:00Z', '2028-02-29'],
+      ['2026-03-31T21:59:00Z', '2026-03-31'], ['2026-12-31T23:30:00Z', '2027-01-01'], ['2026-10-25T00:30:00Z', '2026-10-25']] as const) {
+      const explicit = resolvePoaValidity(normalizePoaValidityChoice({ starts: 'on_signing', ends: 'months', months: 12 }, start), start).validTo
+      expect(defaultPowerOfAttorneyLastValidDay(acceptedAt), acceptedAt).toBe(explicit)
+      expect(resolvePoaValidity(null, start).validTo, start).toBe(explicit)
+      expect(lastDayAfterMonths(start, POA_DEFAULT_VALIDITY_MONTHS)).toBe(explicit)
+    }
+    expect(defaultPowerOfAttorneyLastValidDay('2027-01-15T10:00:00Z')).toBe('2028-01-14')
+  })
+})
+
 describe('the PDF prints the last valid day', () => {
   it('prints the day stored by the database rule and says it is the 12-month rule', async () => {
-    io.db = seed(poaRow({ valid_to: '2027-10-01', valid_until: '2027-10-01' },
-      { validity_default: RULE, acceptance_parties: frozen({ valid_from: null, valid_to: '2027-10-01', valid_until: '2027-10-01' }) }))
-    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-10-01 (12 m\xe5nader fr\xe5n godk\xe4nnandet, ingen sista dag angavs)')
+    io.db = seed(poaRow({ valid_to: '2027-09-30', valid_until: '2027-09-30' },
+      { validity_default: RULE, acceptance_parties: frozen({ valid_from: null, valid_to: '2027-09-30', valid_until: '2027-09-30' }) }))
+    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-09-30 (12 m\xe5nader fr\xe5n godk\xe4nnandet, ingen sista dag angavs)')
   })
 
   it('computes the day for an acceptance frozen without an end date', async () => {
     io.db = seed(poaRow({}, { acceptance_parties: frozen({ valid_from: '2026-10-01', valid_to: null, valid_until: null }) }))
-    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-10-01 (12 m\xe5nader')
+    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-09-30 (12 m\xe5nader')
   })
 
   it('computes the day for a legacy capture and a signing snapshot without an end', async () => {
-    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-10-01 (12 m\xe5nader')
+    expect(await printedLine()).toContain('Sista giltighetsdag: 2027-09-30 (12 m\xe5nader')
     const snapshot = poaRow({ fullmakt_snapshot: { valid_from: '2026-10-01', legal_text: { body: 'Text.', title: 'Fullmakt', version: 'v1' } } })
-    expect(poaPrintedValidity(snapshot)).toEqual({ validFrom: '2026-10-01', validTo: '2027-10-01', validToRule: 'default_12_months' })
+    expect(poaPrintedValidity(snapshot)).toEqual({ validFrom: '2026-10-01', validTo: '2027-09-30', validToRule: 'default_12_months' })
   })
 
   it('prints an approved end date as approved', async () => {
