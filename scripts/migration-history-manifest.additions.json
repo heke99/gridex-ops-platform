@@ -536,6 +536,7 @@
     "20261219120000_customer_match_review_decision.sql": "7c8dcf50bc5870c3bd4911b4f457d3d58b00d06de702d89086862cb0a257df1c",
     "20261219160000_dynamic_price_consent_evidence_binding.sql": "a774a5f194b12e64dd38453704deb1001d78d6b7fc84cd4db61ca42fe7c8ba88",
     "20261219130000_freeze_poa_acceptance_parties.sql": "a9f6a2e6c185fed2aee7de46002be8e1fb3ee788740a9296069b66894d99a3e6",
-    "20261219150000_manual_outbox_fullmakt_binding_guard.sql": "13a001948e1d8494fe72238b8f6b3bf74c2c70b56d8ff79d4f26e60e34c29fbf"
+    "20261219150000_manual_outbox_fullmakt_binding_guard.sql": "13a001948e1d8494fe72238b8f6b3bf74c2c70b56d8ff79d4f26e60e34c29fbf",
+    "20261219200000_manual_supplier_send_fullmakt_contact_types.sql": "670223d601200c19bab860b7db8a48bc7fd9c8bbdfd87b46cda5bf0dde4685f1"
   }
 }
