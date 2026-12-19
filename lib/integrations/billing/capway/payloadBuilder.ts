@@ -41,6 +41,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
+// FK-14: a person's first and last name come from the customer's own fields. Splitting the full name
+// on its last word is kept only for customers that have neither field.
+function personName(customer: Record<string, unknown>, name: string | null): { firstname: string | null; lastname: string | null } {
+  const firstname = stringValue(customer.first_name)
+  const lastname = stringValue(customer.last_name)
+  if (firstname || lastname) return { firstname, lastname }
+  return splitName(name)
+}
+
 function splitName(name: string | null): { firstname: string | null; lastname: string | null } {
   if (!name) return { firstname: null, lastname: null }
   const parts = name.trim().split(/\s+/)
@@ -53,14 +62,34 @@ function customerName(customer: Record<string, unknown>): string | null {
   return stringValue(customer.company_name) ?? (personalName || null) ?? stringValue(customer.name) ?? stringValue(customer.full_name)
 }
 
-function vatCodeForRate(rate: number): string {
+// FK-14: only the Swedish rates map to a code. SE0 is sent only for a 0 % row without VAT; any other
+// rate stops the export instead of being sent as VAT-free.
+function vatCodeForRate(rate: number, vatOre: number, description: string): string {
   const normalizedRate = rate > 1 ? rate / 100 : rate
-  const percent = Math.round(normalizedRate * 100)
-  if (percent === 25) return 'SE25'
-  if (percent === 12) return 'SE12'
-  if (percent === 6) return 'SE6'
-  return 'SE0'
+  const percent = normalizedRate * 100
+  if (Math.abs(percent - 25) < 1e-9) return 'SE25'
+  if (Math.abs(percent - 12) < 1e-9) return 'SE12'
+  if (Math.abs(percent - 6) < 1e-9) return 'SE6'
+  if (percent === 0 && vatOre === 0) return 'SE0'
+  throw new Error(`Capway-export blockerad: ${description} har en momssats som inte kan skickas.`)
 }
+
+// FK-14, owner decision B1a: itemCount is the quantity (kWh for energy) and itemNetAmount the price per
+// unit ex. VAT. The row amount stays in rowPrincipalAmount. The stored unit price is used when quantity
+// times unit price is the row amount to the öre; otherwise the price is the row amount per unit, so Capway's
+// count times price always reproduces the row. Rows without a positive quantity are one item at the row amount.
+function itemCountAndPrice(line: Record<string, unknown>, netOre: number): { itemCount: number; itemNetAmount: number } {
+  const quantity = numberValue(line.quantity)
+  if (!(quantity > 0)) return { itemCount: 1, itemNetAmount: netOre / 100 }
+  const unitPrice = line.unit_price_ex_vat ?? line.unit_price
+  if (unitPrice !== null && unitPrice !== undefined && unitPrice !== '') {
+    const stored = numberValue(unitPrice)
+    if (Number.isFinite(stored) && Math.round(quantity * stored * 100) === netOre) return { itemCount: quantity, itemNetAmount: stored }
+  }
+  return { itemCount: quantity, itemNetAmount: Math.round((netOre / 100 / quantity) * 1e6) / 1e6 }
+}
+
+const MAX_ROUNDING_ORE = 50
 
 function invoiceLineDescription(line: Record<string, unknown>): string | null {
   const description = stringValue(line.description)
@@ -92,7 +121,8 @@ function assertCapwayDebtRowsAreExVat(input: {
     const vatOre = amountInOre(line.vat_amount)
     if (!row.vatCode) throw new Error(`Capway-export blockerad: debtRow ${description} saknar vatCode.`)
     if (row.includingVAT !== false) throw new Error(`Capway-export blockerad: debtRow ${description} måste skickas exkl. moms.`)
-    if (amountInOre(row.rowPrincipalAmount) !== netOre || amountInOre(row.itemNetAmount) !== netOre) {
+    if (amountInOre(row.rowPrincipalAmount) !== netOre ||
+        Math.abs(Number(row.itemCount) * Number(row.itemNetAmount) * 100 - netOre) >= 0.5 + Math.abs(Number(row.itemCount)) * 5e-5) {
       throw new Error(`Capway-export blockerad: debtRow ${description} matchar inte amount_ex_vat.`)
     }
     if (amountInOre(row.vatAmount) !== vatOre) {
@@ -141,8 +171,10 @@ export function buildCapwayInvoicePayload(input: {
   const paymentConditionDays = Math.max(1, input.paymentConditionDays ?? 20)
   const dueDate = input.dueDate ?? new Date(Date.now() + paymentConditionDays * 86_400_000).toISOString()
   const name = customerName(input.customer)
-  const { firstname, lastname } = splitName(name)
-  const juridicalType = stringValue(input.customer.customer_type) === 'business' || stringValue(input.customer.org_number) ? 1 : 0
+  const { firstname, lastname } = personName(input.customer, name)
+  // FK-14: associations (föreningar) are legal persons, as are businesses and anyone with an organisation number.
+  const customerType = stringValue(input.customer.customer_type)
+  const juridicalType = customerType === 'business' || customerType === 'association' || stringValue(input.customer.org_number) ? 1 : 0
   const metadata = isObject(input.underlay?.payload) ? input.underlay?.payload as Record<string, unknown> : {}
   const priceArea = stringValue(input.underlay?.price_area) ?? stringValue(metadata.price_area)
   if (!priceArea || !['SE1', 'SE2', 'SE3', 'SE4'].includes(priceArea)) {
@@ -158,19 +190,21 @@ export function buildCapwayInvoicePayload(input: {
   })
   const rowLines = describedLines
     .map((line, index) => {
-      const amountExVat = amountInOre(line.amount_ex_vat) / 100
-      const vatAmount = amountInOre(line.vat_amount) / 100
+      const netOre = amountInOre(line.amount_ex_vat)
+      const amountExVat = netOre / 100
+      const vatOre = amountInOre(line.vat_amount)
+      const vatAmount = vatOre / 100
       const vatRate = numberValue(line.vat_rate)
+      const description = invoiceLineDescription(line)
       return {
         rowReference: stringValue(line.id) ?? `ROW-${index + 1}`,
         itemReference: stringValue(line.line_type) ?? null,
-        description: invoiceLineDescription(line),
-        itemCount: numberValue(line.quantity) || 1,
-        itemNetAmount: amountExVat,
+        description,
+        ...itemCountAndPrice(line, netOre),
         rowPrincipalAmount: amountExVat,
         includingVAT: false,
         vatAmount,
-        vatCode: vatCodeForRate(vatRate),
+        vatCode: vatCodeForRate(vatRate, vatOre, `fakturarad ${description ?? index + 1}`),
         extraFields: [
           { name: 'gridex_line_type', value: [stringValue(line.line_type) ?? 'unknown'] },
           { name: 'gridex_unit', value: [stringValue(line.unit) ?? ''] },
@@ -193,7 +227,7 @@ export function buildCapwayInvoicePayload(input: {
       rowPrincipalAmount: amountExVat,
       includingVAT: false,
       vatAmount: amountInOre(row.vatAmount) / 100,
-      vatCode: vatCodeForRate(row.vatRate),
+      vatCode: vatCodeForRate(row.vatRate, amountInOre(row.vatAmount), `kreditnota ${note.creditNumber}`),
       extraFields: [
         { name: 'gridex_line_type', value: ['credit_note'] },
         { name: 'gridex_credit_note_id', value: [note.creditNoteId] },
@@ -209,7 +243,12 @@ export function buildCapwayInvoicePayload(input: {
   const invoiceSubtotalOre = checkedOre(invoiceTotals.principalOre + invoiceTotals.vatOre)
   // Preserve the existing zero-total fallback to the sum of the rows.
   const invoiceTotalOre = amountInOre(input.pricingRun.total_inc_vat) || invoiceSubtotalOre
-  const rounding = checkedOre(invoiceTotalOre - invoiceSubtotalOre) / 100
+  // FK-14: the rounding is only the öre adjustment to the invoice total, never a hidden difference.
+  const roundingOre = checkedOre(invoiceTotalOre - invoiceSubtotalOre)
+  if (Math.abs(roundingOre) > MAX_ROUNDING_ORE) {
+    throw new Error('Capway-export blockerad: fakturans totalbelopp skiljer sig från radernas summa med mer än 50 öre.')
+  }
+  const rounding = roundingOre / 100
   const totals = creditRows.reduce((sum, row) => ({
     principalOre: checkedOre(sum.principalOre + amountInOre(row.rowPrincipalAmount)),
     vatOre: checkedOre(sum.vatOre + amountInOre(row.vatAmount)),

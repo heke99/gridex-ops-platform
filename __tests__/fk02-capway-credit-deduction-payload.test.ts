@@ -20,12 +20,12 @@ const rawNote = {
   ],
 }
 
-function build(creditDeductions: CapwayCreditDeduction[], total = 500.01) {
+function build(creditDeductions: CapwayCreditDeduction[], total = 500.01, net = 400, vat = 100) {
   return buildCapwayInvoicePayload({
     config, seller: syntheticCapwaySeller, customer: { id: 'synthetic-customer' }, underlay: { price_area: 'SE3' },
     pricingRun: { id: 'synthetic-pricing-run', total_inc_vat: total },
     invoiceDate: '2026-12-19T12:00:00.000Z', dueDate: '2027-01-28T12:00:00.000Z',
-    pricingLines: [{ id: 'line-1', description: 'Energi', amount_ex_vat: 400, vat_rate: 0.25, vat_amount: 100, amount_inc_vat: 500 }],
+    pricingLines: [{ id: 'line-1', description: 'Energi', amount_ex_vat: net, vat_rate: 0.25, vat_amount: vat, amount_inc_vat: net + vat }],
     delivery: { recipient: 'Kund', email: 'kund@example.invalid', reference: null, street: 'Kundgatan 1', postalCode: '11122',
       city: 'Stockholm', country: 'SE', channelCode: 'Email' },
     creditDeductions,
@@ -53,7 +53,7 @@ describe('FK-02 kreditnotans avdrag i Capway-fakturan', () => {
   })
 
   it('stoppar när avdraget inte lämnar något att betala', () => {
-    expect(() => build(parseCapwayCreditDeductions([rawNote]), 145)).toThrow(/avdrag är större än fakturans belopp/)
+    expect(() => build(parseCapwayCreditDeductions([rawNote]), 145, 116, 29)).toThrow(/avdrag är större än fakturans belopp/)
   })
 
   it.each([
