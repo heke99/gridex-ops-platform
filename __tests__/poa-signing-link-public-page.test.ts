@@ -24,6 +24,7 @@ import {
   fullmaktSignerStatement,
   fullmaktSubmitErrorText,
   fullmaktTermRows,
+  fullmaktValidityText,
 } from '@/app/sign/fullmakt/[token]/fullmaktTerms'
 
 const token = 'a'.repeat(64)
@@ -65,8 +66,18 @@ describe('the fullmakt text', () => {
       { label: 'Mätpunkt', value: '735999000000000017' },
       { label: 'Avtal', value: 'A-1 · Rörligt elavtal' },
       { label: 'Ändamål', value: 'Byte av elleverantör och inhämtning av anläggnings- och mätuppgifter.' },
-      { label: 'Giltighet', value: '12 månader från den dag du godkänner fullmakten' },
+      { label: 'Giltighet', value: 'Fullmakten gäller från den dag du signerar och 12 månader framåt.' },
     ])
+  })
+
+  it('states the validity staff froze in the link (owner decision 2026-12-19)', () => {
+    const choice = { schema: 'gridex_poa_validity_choice_v1', starts: 'fixed_date', start_date: '2027-01-15', ends: 'months', months: 12, end_date: null }
+    expect(fullmaktValidityText({ ...terms, validity: choice })).toBe('Fullmakten gäller från och med 2027-01-15 till och med 2028-01-14. '
+      + 'Signerar du senare än startdagen gäller den från den dag du signerar.')
+    expect(fullmaktValidityText({ ...terms, validity: { ...choice, starts: 'on_signing', start_date: null, ends: 'end_date', months: null,
+      end_date: '2027-06-30' } })).toBe('Fullmakten gäller från den dag du signerar till och med 2027-06-30.')
+    expect(fullmaktValidityText({ ...terms, validity: { ...choice, start_date: null } })).toBe('Giltighetstiden kunde inte läsas. Kontakta din elhandlare.')
+    expect(fullmaktSubmitErrorText('validity_elapsed')).toMatch(/sista giltighetsdag har redan passerat/)
   })
 
   it('states who signs for a company, a sole trader and a consumer', () => {

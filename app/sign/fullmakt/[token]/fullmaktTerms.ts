@@ -1,6 +1,7 @@
 // What the customer reads before accepting the fullmakt. Pure: built only from
 // the terms frozen when the link was created, never from today's registry.
 import { maskPersonalIdentity, type PoaSigningLinkTerms } from '@/lib/customers/poaSigningLinkModel'
+import { poaValidityCustomerText, storedPoaValidityChoice } from '@/lib/customers/poaValidity'
 
 export type FullmaktTermRow = { label: string; value: string }
 
@@ -20,8 +21,15 @@ export function fullmaktTermRows(terms: PoaSigningLinkTerms): FullmaktTermRow[] 
     { label: 'Mätpunkt', value: terms.metering_point?.metering_point_id?.trim() || 'Hämtas från nätägaren med fullmakten' },
     { label: 'Avtal', value: [terms.contract_number, terms.contract_name].filter(Boolean).join(' · ') || '—' },
     { label: 'Ändamål', value: dash(terms.purpose) },
-    { label: 'Giltighet', value: `${terms.validity?.months ?? 12} månader från den dag du godkänner fullmakten` },
+    { label: 'Giltighet', value: fullmaktValidityText(terms) },
   ]
+}
+
+/** The validity frozen in the link terms. An unreadable value makes no claim. */
+export function fullmaktValidityText(terms: PoaSigningLinkTerms): string {
+  if (terms.validity === undefined || terms.validity === null) return poaValidityCustomerText(null)
+  const choice = storedPoaValidityChoice(terms.validity)
+  return choice ? poaValidityCustomerText(choice) : 'Giltighetstiden kunde inte läsas. Kontakta din elhandlare.'
 }
 
 /** Who signs, stated in the fullmakt itself. */
@@ -42,7 +50,7 @@ export const FULLMAKT_METHOD_NOTICE = 'Fullmakten godkänns via den personliga l
   + 'Ångerrätt gäller inte för en fullmakt, men du kan när som helst återkalla den genom att kontakta din elhandlare.'
 
 export type FullmaktPageError = 'not_found' | 'expired' | 'revoked' | 'superseded' | 'terms_mismatch' | 'terms_changed'
-  | 'tenant_not_operational' | 'contract_not_signed' | 'valid_poa_exists' | 'signer_ip_required' | 'consent_required' | 'outcome_unknown'
+  | 'tenant_not_operational' | 'contract_not_signed' | 'valid_poa_exists' | 'signer_ip_required' | 'validity_elapsed' | 'consent_required' | 'outcome_unknown'
 
 /** A link that can no longer be used: why, and what to do. */
 export function fullmaktRefusalText(code: string): { title: string; body: string } {
@@ -69,6 +77,7 @@ export function fullmaktSubmitErrorText(code: string | undefined): string | null
     case 'consent_required': return 'Markera rutan för att bekräfta att du har läst och godkänner fullmakten.'
     case 'terms_mismatch': return 'Fullmaktstexten har uppdaterats sedan du öppnade sidan. Läs igenom den igen innan du godkänner.'
     case 'terms_changed': return 'Uppgifterna i fullmakten stämmer inte längre. Kontakta din elhandlare för en ny länk.'
+    case 'validity_elapsed': return 'Fullmaktens sista giltighetsdag har redan passerat. Kontakta din elhandlare för en ny länk.'
     case 'signer_ip_required': return 'Godkännandet kunde inte registreras säkert. Försök igen från en annan uppkoppling eller kontakta din elhandlare.'
     case 'outcome_unknown': return 'Vi kunde inte bekräfta om godkännandet sparades. Läs in sidan igen med samma länk innan du försöker på nytt.'
     default: return null

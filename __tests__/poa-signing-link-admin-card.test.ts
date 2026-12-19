@@ -35,7 +35,9 @@ beforeEach(() => {
   ], error: null }
   tables.power_of_attorney_signing_links = { data: [
     { id: 'l1', customer_contract_id: 'k2', status: 'pending', signer_kind: 'authorized_representative', recipient_email: 'r@example.invalid',
-      created_at: '2026-12-01T00:00:00Z', expires_at: '2026-12-08T00:00:00Z', delivery: { outcome: 'sent' } },
+      created_at: '2026-12-01T00:00:00Z', expires_at: '2026-12-08T00:00:00Z', delivery: { outcome: 'sent' },
+      terms_snapshot: { validity: { schema: 'gridex_poa_validity_choice_v1', starts: 'fixed_date', start_date: '2027-01-15', ends: 'months',
+        months: 24, end_date: null } } },
   ], error: null }
   mocks.tenantSelect.mockImplementation((_company: string, table: string) => query(tables[table]))
 })
@@ -53,7 +55,8 @@ describe('customer card fullmakt link data', () => {
       { id: 'k1', label: 'A-1 · Avtal 1', siteId: 's1', hasValidPoa: true },
       { id: 'k2', label: 'A-2 · Avtal 2', siteId: 's2', hasValidPoa: false },
     ])
-    expect(card?.links[0]).toMatchObject({ id: 'l1', status: 'pending', expired: true, delivery: 'sent' })
+    expect(card?.links[0]).toMatchObject({ id: 'l1', status: 'pending', expired: true, delivery: 'sent',
+      validityLabel: 'från 2027-01-15, 24 månader' })
   })
 
   it('returns nothing for a customer outside the company', async () => {

@@ -2,6 +2,7 @@ import 'server-only'
 import type { PermissionRequirement } from '@/lib/admin/accessModel'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { poaSigningLinkSignerKind } from './poaSigningLinkModel'
+import { poaValidityStaffLabel, storedPoaValidityChoice } from './poaValidity'
 
 /** Starting or revoking a fullmakt signing link (owner decision 3). */
 export const POA_SIGNING_LINK_PERMISSIONS: PermissionRequirement = { allOf: ['poa.write', 'customers.read'] }
@@ -28,6 +29,8 @@ export type PoaSigningLinkCardLink = {
   acceptedAt: string | null
   powerOfAttorneyId: string | null
   delivery: string | null
+  /** The fullmakt validity frozen in the link terms, as a short label; null when unreadable. */
+  validityLabel: string | null
   /** A pending link past its expiry: refused by the database, shown as expired. */
   expired: boolean
 }
@@ -38,6 +41,11 @@ export type PoaSigningLinkCard = {
   customerEmail: string | null
   contracts: PoaSigningLinkCardContract[]
   links: PoaSigningLinkCardLink[]
+}
+
+function validityLabel(value: unknown): string | null {
+  const choice = storedPoaValidityChoice(value)
+  return choice ? poaValidityStaffLabel(choice) : null
 }
 
 function poaInForce(poa: Row, now: Date): boolean {
@@ -60,7 +68,7 @@ export async function loadPoaSigningLinkCard(companyId: string, customerId: stri
     tenantSelect(companyId, 'powers_of_attorney', 'id,status,revoked_at,accepted_at,signed_at,expires_at,customer_site_id,site_id')
       .eq('customer_id', customerId),
     tenantSelect(companyId, 'power_of_attorney_signing_links',
-      'id,customer_contract_id,status,signer_kind,recipient_email,created_at,expires_at,opened_at,accepted_at,power_of_attorney_id,delivery')
+      'id,customer_contract_id,status,signer_kind,recipient_email,created_at,expires_at,opened_at,accepted_at,power_of_attorney_id,delivery,terms_snapshot')
       .eq('customer_id', customerId).order('created_at', { ascending: false }).limit(10),
   ])
   for (const result of [contracts, poas, links]) if (result.error) throw result.error
@@ -85,6 +93,7 @@ export async function loadPoaSigningLinkCard(companyId: string, customerId: stri
       expiresAt: String(link.expires_at), openedAt: clean(link.opened_at), acceptedAt: clean(link.accepted_at),
       powerOfAttorneyId: clean(link.power_of_attorney_id),
       delivery: clean((link.delivery as Row | null)?.outcome),
+      validityLabel: validityLabel((link.terms_snapshot as Row | null)?.validity),
       expired: link.status === 'pending' && Date.parse(String(link.expires_at)) <= now.getTime(),
     })),
   }

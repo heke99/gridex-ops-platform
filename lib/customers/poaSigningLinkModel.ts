@@ -2,6 +2,7 @@
 // No server or database access: shared by the server library, the staff form
 // and the public token page.
 import { canonicalSwedishPersonalNumber } from '@/lib/validation/customerFields'
+import { poaValidityErrorMessage } from './poaValidity'
 
 export const POA_SIGNING_LINK_TOKEN_PATTERN = /^[0-9a-f]{64}$/
 
@@ -100,7 +101,8 @@ export type PoaSigningLinkTerms = {
     signs_for?: string | null; signs_for_organization_number?: string | null } | null
   scopes?: string[]
   purpose?: string | null
-  validity?: { months?: number; starts?: string } | null
+  /** The frozen validity choice (read with storedPoaValidityChoice); older links stored {months, starts: 'on_acceptance'}. */
+  validity?: unknown
   legal_text?: { title?: string | null; version?: string | null; body?: string | null } | null
 }
 
@@ -129,5 +131,5 @@ const ERRORS: Record<string, string> = {
 
 /** A staff-safe message for a database refusal; unknown errors stay generic. */
 export function poaSigningLinkErrorMessage(code: string): string {
-  return ERRORS[code] ?? 'Fullmaktslänken kunde inte hanteras. Läs om kundkortet och försök igen.'
+  return ERRORS[code] ?? poaValidityErrorMessage(code) ?? 'Fullmaktslänken kunde inte hanteras. Läs om kundkortet och försök igen.'
 }

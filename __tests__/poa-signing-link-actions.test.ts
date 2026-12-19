@@ -66,8 +66,17 @@ describe('starting a link from the customer card', () => {
     expect(mocks.tenantSelect).toHaveBeenCalledWith(COMPANY, 'customers', 'id')
     expect(mocks.createAndSendPoaSigningLink).toHaveBeenCalledWith({ companyId: COMPANY, customerId: CUSTOMER, contractId: CONTRACT,
       actorUserId: USER, recipientEmail: null,
-      representative: { name: 'Rita R', role: 'firmatecknare', email: 'rita@b.example.invalid', personalNumber: null } })
+      representative: { name: 'Rita R', role: 'firmatecknare', email: 'rita@b.example.invalid', personalNumber: null },
+      validity: { starts: null, start_date: null, ends: null, months: null, end_date: null } })
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/admin/customers/${CUSTOMER}`)
+  })
+
+  it('passes the staff validity choice from the form to be validated and frozen with the link', async () => {
+    mocks.createAndSendPoaSigningLink.mockResolvedValue({ delivery: 'sent', recipientEmail: 'kund@example.invalid' })
+    await startPoaSigningLinkAction(idle, form({ customer_id: CUSTOMER, contract_id: CONTRACT, poa_validity_starts: 'fixed_date',
+      poa_validity_start_date: '2027-01-15', poa_validity_ends: 'end_date', poa_validity_months: '12', poa_validity_end_date: '2027-12-31' }))
+    expect(mocks.createAndSendPoaSigningLink).toHaveBeenCalledWith(expect.objectContaining({
+      validity: { starts: 'fixed_date', start_date: '2027-01-15', ends: 'end_date', months: '12', end_date: '2027-12-31' } }))
   })
 
   it('refuses another company’s customer and a missing permission without creating a link', async () => {

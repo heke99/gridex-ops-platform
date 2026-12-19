@@ -9,6 +9,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { companyEmailContext } from '@/lib/website/customerApplicationCommunication'
 import { ensurePoaPdfArchive } from './poaDocuments'
+import { PoaValidityInputError, normalizePoaValidityChoice, type PoaValidityInput } from './poaValidity'
 import { unblockWorkWaitingForPoaSigningLink } from './poaSigningLinkUnblock'
 import {
   POA_SIGNING_LINK_TOKEN_PATTERN,
@@ -77,12 +78,21 @@ export async function createAndSendPoaSigningLink(input: {
   actorUserId: string
   recipientEmail?: string | null
   representative?: PoaSigningLinkRepresentativeInput | null
-  expiresInHours?: number
+  /** Staff choice of fullmakt validity; none = signing day and 12 months. Frozen in the link terms. */
+  validity?: PoaValidityInput | null
 }): Promise<PoaSigningLinkCreated> {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId })
   const representative = input.representative ? normalizePoaSigningLinkRepresentative(input.representative) : null
+  let validity
+  try {
+    validity = normalizePoaValidityChoice(input.validity)
+  } catch (error) {
+    if (error instanceof PoaValidityInputError) throw new PoaSigningLinkInputError(error.message)
+    throw error
+  }
   const token = randomBytes(32).toString('hex')
-  const { data, error } = await rpc()('gridex_create_poa_signing_link_v1', {
+  // The database validates the choice again and always gives the link 7 days.
+  const { data, error } = await rpc()('gridex_create_poa_signing_link_v2', {
     p_company_id: input.companyId,
     p_customer_id: input.customerId,
     p_contract_id: input.contractId,
@@ -90,7 +100,7 @@ export async function createAndSendPoaSigningLink(input: {
     p_token_hash: hashPoaSigningLinkToken(token),
     p_recipient_email: clean(input.recipientEmail)?.toLowerCase() ?? null,
     p_representative: representative,
-    p_expires_in_hours: input.expiresInHours ?? 168,
+    p_validity: validity,
   })
   if (error) throw failure(error, 'poa_signing_link_create_failed')
   const created = record(data)
@@ -171,14 +181,14 @@ export type PoaSigningLinkView = {
 }
 
 export type PoaSigningLinkRefusal = 'not_found' | 'expired' | 'revoked' | 'superseded' | 'terms_mismatch' | 'terms_changed'
-  | 'tenant_not_operational' | 'contract_not_signed' | 'valid_poa_exists' | 'signer_ip_required'
+  | 'tenant_not_operational' | 'contract_not_signed' | 'valid_poa_exists' | 'signer_ip_required' | 'validity_elapsed'
 
 export type PoaSigningLinkRead =
   | { ok: true; view: PoaSigningLinkView; alreadyAccepted: boolean }
   | { ok: false; code: PoaSigningLinkRefusal }
 
 const REFUSALS = new Set<PoaSigningLinkRefusal>(['not_found', 'expired', 'revoked', 'superseded', 'terms_mismatch', 'terms_changed',
-  'tenant_not_operational', 'contract_not_signed', 'valid_poa_exists', 'signer_ip_required'])
+  'tenant_not_operational', 'contract_not_signed', 'valid_poa_exists', 'signer_ip_required', 'validity_elapsed'])
 
 function parseRead(data: unknown): PoaSigningLinkRead {
   const row = record(data)
@@ -251,10 +261,10 @@ async function ensureConfirmationTemplate(companyId: string) {
     name: 'Bekräftelse på signerad fullmakt',
     subject: 'Din fullmakt till {{company_name}} är mottagen',
     body_html: '<p>Hej {{customer_name}},</p><p>Vi har tagit emot fullmakten för avtalet {{contract_name}} ({{contract_number}}). '
-      + 'Den godkändes {{signed_at}} och gäller i 12 månader.</p><p>{{agreement_pdf_note}}</p>'
+      + 'Den godkändes {{signed_at}}. {{poa_validity_text}}</p><p>{{agreement_pdf_note}}</p>'
       + '<p>Fullmakten kan återkallas när som helst genom att kontakta oss på {{support_email}}.</p>',
     body_text: 'Hej {{customer_name}}, vi har tagit emot fullmakten för avtalet {{contract_name}} ({{contract_number}}). '
-      + 'Den godkändes {{signed_at}} och gäller i 12 månader. {{agreement_pdf_note}} '
+      + 'Den godkändes {{signed_at}}. {{poa_validity_text}} {{agreement_pdf_note}} '
       + 'Fullmakten kan återkallas när som helst via {{support_email}}.',
     language: 'sv',
     is_active: true,
@@ -268,6 +278,14 @@ function stockholmDateTime(value: string | null): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat('sv-SE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Stockholm' }).format(date)
+}
+
+/** The stored validity of the signed fullmakt, as in its PDF. */
+export function poaValidityConfirmationText(poa: Row | null): string {
+  const snapshot = record(poa?.fullmakt_snapshot)
+  const from = clean(snapshot.valid_from) ?? clean(poa?.valid_from)
+  const to = clean(snapshot.valid_to) ?? clean(poa?.valid_to) ?? clean(poa?.valid_until)
+  return from && to ? `Fullmakten gäller från och med ${from} till och med ${to}.` : ''
 }
 
 /** Never undoes or fails the follow-up: a failure is retried by the scheduled follow-up. */
@@ -350,6 +368,7 @@ export async function completePoaSigningLinkFollowUp(view: PoaSigningLinkView): 
         contract_name: terms.contract_name ?? 'Elavtal',
         contract_number: terms.contract_number ?? view.contractId,
         signed_at: stockholmDateTime(view.acceptedAt),
+        poa_validity_text: poaValidityConfirmationText(poa),
         facility_id: terms.facility?.facility_id ?? '',
         metering_point_id: terms.metering_point?.metering_point_id ?? '',
         agreement_pdf_note: 'Din fullmakt bifogas som PDF.',
