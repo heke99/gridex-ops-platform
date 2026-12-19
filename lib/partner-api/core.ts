@@ -819,7 +819,7 @@ async function createContract(request: NextRequest) {
     const poa = record(body.power_of_attorney)
     if (Object.keys(poa).length) {
       if (bool(poa.accepted) !== true) throw new PartnerApiError('power_of_attorney.accepted must be true.', 'power_of_attorney_not_accepted', 422)
-      // The registration stores SWITCH as supplier_switch and MOVE_OUT as move_out; facility lookup only with a switch.
+      // The registration stores SWITCH as supplier_switch and MOVE_OUT as move_out; facility lookup adds metering data to either.
       poaTransaction = partnerPoaTransactionType(poa.transaction_type, 'power_of_attorney.transaction_type')
       poaFacilityLookup = partnerPoaScopes(poaTransaction, poa.facility_information_lookup, 'power_of_attorney.facility_information_lookup').facilityLookup
       if (!text(poa.signer_name) || !text(poa.evidence_reference)) {

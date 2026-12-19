@@ -14,15 +14,21 @@
 // The bytes record the approval only: parties, facility, approved validity,
 // text and consent proof. Today's lifecycle status never enters the document.
 //
-// Layout 3 (owner decision 2026-12-19 on AVT-026/AVT-067, the default) lists
-// what the fullmakt covers, from the shared purpose labels
-// (lib/customers/poaPurposes): the switch, information from the grid owner
-// including the anläggnings-id, and information about the current contract
-// from the current supplier. Layout 2 states the approved period in words
-// ("Fullmakten gäller från och med ... till och med ...") and who signed for a
-// company customer. Layouts 1 and 2 are the earlier texts, byte for byte: they
-// are kept only so an archive made with them can still be compared with the
-// record it was made from (rebind). An archived original is never changed.
+// Layout 4 (owner decision 2026-12-19 on move-out fullmakter, the default) is
+// layout 3 where a move-out list (scope move_out) names its purposes: the
+// move-out, information from the grid owner including the anläggnings-id, and
+// the current contract including when the customer can move. For any list
+// without move_out it prints exactly what layout 3 prints.
+// Layout 3 (owner decision 2026-12-19 on AVT-026/AVT-067) lists what the
+// fullmakt covers, from the shared purpose labels (lib/customers/poaPurposes):
+// the switch, information from the grid owner including the anläggnings-id,
+// and information about the current contract from the current supplier; it
+// read move_out as no named purpose. Layout 2 states the approved period in
+// words ("Fullmakten gäller från och med ... till och med ...") and who signed
+// for a company customer. Layouts 1, 2 and 3 are the earlier texts, byte for
+// byte: they are kept only so an archive made with them can still be compared
+// with the record it was made from (rebind). An archived original is never
+// changed.
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -32,9 +38,9 @@ import { POA_PURPOSE_INTRO, poaCounterpartiesText, poaPurposeLabels } from '@/li
  * customer approved; `registry` marks a legacy capture read at archiving time. */
 export type FullmaktPdfProvenance = 'acceptance' | 'registry'
 
-export type FullmaktPdfLayout = 1 | 2 | 3
+export type FullmaktPdfLayout = 1 | 2 | 3 | 4
 /** Newest first: the default, then every earlier layout an archive may have been made with. */
-export const FULLMAKT_PDF_LAYOUTS: readonly FullmaktPdfLayout[] = [3, 2, 1]
+export const FULLMAKT_PDF_LAYOUTS: readonly FullmaktPdfLayout[] = [4, 3, 2, 1]
 
 export type FullmaktPdfInput = {
   caseReference?: string | null
@@ -67,7 +73,7 @@ export type FullmaktPdfInput = {
   signerRoleLabel?: string | null
   signerSignsFor?: string | null
   signerSignsForOrganizationNumber?: string | null
-  /** 3 (default) for every new document; 1 and 2 reproduce earlier originals. */
+  /** 4 (default) for every new document; 1, 2 and 3 reproduce earlier originals. */
   layout?: FullmaktPdfLayout
   provenance?: Partial<Record<'holder' | 'customer' | 'facility' | 'validity', FullmaktPdfProvenance>>
   legalTextTitle?: string | null
@@ -154,12 +160,19 @@ function wrap(line: string, maxChars = 90): string[] {
   return out
 }
 
-const KNOWN_SCOPES = new Set(['supplier_switch', 'facility_information_lookup', 'grid_owner_data', 'current_supplier_contract', 'metering_data'])
+const LAYOUT_3_KNOWN_SCOPES = new Set(['supplier_switch', 'facility_information_lookup', 'grid_owner_data', 'current_supplier_contract', 'metering_data'])
+const KNOWN_SCOPES = new Set([...LAYOUT_3_KNOWN_SCOPES, 'move_out'])
 
-/** Layout 3: every purpose the signed scopes give, in the shared wording. */
-function purposeLines(scopes: readonly string[]): string[] {
-  const labels = poaPurposeLabels(scopes)
-  const other = scopes.some((scope) => !KNOWN_SCOPES.has(scope.trim().toLowerCase()))
+/** The list as a layout read it: layout 3 predates the move-out rights, where move_out named no purpose. */
+function scopesForLayout(scopes: readonly string[], layout: FullmaktPdfLayout): string[] {
+  return layout >= 4 ? [...scopes] : scopes.filter((scope) => scope.trim().toLowerCase() !== 'move_out')
+}
+
+/** Layouts 3 and 4: every purpose the signed scopes give, in the shared wording. */
+function purposeLines(scopes: readonly string[], layout: FullmaktPdfLayout): string[] {
+  const labels = poaPurposeLabels(scopesForLayout(scopes, layout))
+  const known = layout >= 4 ? KNOWN_SCOPES : LAYOUT_3_KNOWN_SCOPES
+  const other = scopes.some((scope) => !known.has(scope.trim().toLowerCase()))
   if (!labels.length) {
     return [other ? '  Ytterligare behörighet enligt godkänd fullmaktstext.' : '  Omfattning framgår av den godkända fullmaktstexten.']
   }
@@ -177,7 +190,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
   const meteringPointId = input.meteringPointId?.trim() || null
   const hasFacility = Boolean(address || facilityId || meteringPointId || input.facilityReference?.trim())
   const executor = input.executorName?.trim() || null
-  const layout: FullmaktPdfLayout = input.layout ?? 3
+  const layout: FullmaktPdfLayout = input.layout ?? 4
   const role = input.signerRoleLabel?.trim() || null, signsFor = input.signerSignsFor?.trim() || null
   const signsForNumber = input.signerSignsForOrganizationNumber?.trim() || null
   const representative = role
@@ -206,7 +219,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     ] : ['  Ingen enskild anläggning angavs vid godkännandet.']),
     '',
     'Befullmäktigad (ombud):',
-    `  ${val(input.representativeName)} företräder kunden gentemot ${layout >= 3 ? poaCounterpartiesText(input.signedScopes ?? []) ?? 'nätägaren' : 'nätägaren'}.`,
+    `  ${val(input.representativeName)} företräder kunden gentemot ${layout >= 3 ? poaCounterpartiesText(scopesForLayout(input.signedScopes ?? [], layout)) ?? 'nätägaren' : 'nätägaren'}.`,
     `  Organisationsnummer: ${val(input.representativeOrganizationNumber)}`,
     ...(executor ? [`  Utförs av: ${executor}${input.executorOrganizationNumber?.trim() ? ` (org.nr ${input.executorOrganizationNumber.trim()})` : ''} för fullmaktshavarens räkning.`] : []),
     '',
@@ -220,7 +233,7 @@ export function buildFullmaktPdfLines(input: FullmaktPdfInput): string[] {
     ]),
     '',
     'Omfattning:',
-    ...(layout >= 3 ? purposeLines(input.signedScopes ?? []) : input.signedScopes?.length
+    ...(layout >= 3 ? purposeLines(input.signedScopes ?? [], layout) : input.signedScopes?.length
       ? input.signedScopes.map((scope) => `  ${scope === 'facility_information_lookup' ? 'Inhämtning av anläggningsuppgifter'
         : scope === 'supplier_switch' ? 'Hantering av leverantörsbyte' : 'Ytterligare behörighet enligt godkänd fullmaktstext'}`)
       : ['  Omfattning framgår av den godkända fullmaktstexten.']),

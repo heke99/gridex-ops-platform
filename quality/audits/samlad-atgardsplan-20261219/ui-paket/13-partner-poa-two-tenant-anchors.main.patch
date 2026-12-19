@@ -1,5 +1,5 @@
 diff --git a/quality/assurance/two-tenant-fixtures.json b/quality/assurance/two-tenant-fixtures.json
-index 8549a13e66..0dcdde6d76 100644
+index 8549a13e668c53883993192cce895e45aa298d34..f7e5a003495b26cd31daf5baad4149cf365cd62f 100644
 --- a/quality/assurance/two-tenant-fixtures.json
 +++ b/quality/assurance/two-tenant-fixtures.json
 @@ -1078,8 +1078,8 @@
@@ -9,7 +9,7 @@ index 8549a13e66..0dcdde6d76 100644
 -    "lib/partner-api/core.ts:141#const result = await requireIntegrationApiAccess(request, sc",
 -    "lib/partner-api/core.ts:929#.eq('company_id', context.client.company_id)"
 +    "lib/partner-api/core.ts:145#const result = await requireIntegrationApiAccess(request, sc",
-+    "lib/partner-api/core.ts:982#.eq('company_id', context.client.company_id)"
++    "lib/partner-api/core.ts:1003#.eq('company_id', context.client.company_id)"
     ],
     "coverage": "COVERED",
     "tests": [

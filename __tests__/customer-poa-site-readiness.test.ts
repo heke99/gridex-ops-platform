@@ -318,3 +318,20 @@ describe('actual SDK actor-company eligibility consumed by the POA caller', () =
     expect(markup).not.toContain('Bolaget är pausat eller inte operativt')
   })
 })
+
+describe('owner decision 2026-12-19: a move-out fullmakt on the customer card', () => {
+  const moveOut = (extra: Row = {}) => poa({ scope: 'move_out', signed_scope_snapshot: ['move_out'], scope_summary: { scopes: ['move_out'] }, ...extra })
+  it('is ready for facility information from the grid owner, never for the supplier switch', () => {
+    const rows = [moveOut()]
+    expect(decisions(rows).facility).toMatchObject({ kind: 'ready', usableNow: true, powerOfAttorneyId: uuid(10) })
+    expect(decisions(rows).supplierSwitch.usableNow).not.toBe(true)
+    expect(evaluateSiteSwitchReadiness({ site: site(), meteringPoints: [point()], powersOfAttorney: rows, now: NOW }).isReady).toBe(false)
+    expect(businessHtml(rows)).toContain('data-operation="customer_data"')
+  })
+  it('names the move-out scope in the legal card instead of asking for a check; another company\'s row gives nothing', () => {
+    const html = legalHtml([moveOut()])
+    expect(html).toContain('Omfattning: Flytt (utflyttning)')
+    expect(html).not.toContain('Omfattning behöver kontrolleras')
+    expect(decisions([moveOut({ company_id: uuid(99) })]).facility).toMatchObject({ kind: 'unknown', usableNow: null, powerOfAttorneyId: null })
+  })
+})
