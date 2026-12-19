@@ -445,6 +445,9 @@ async function prepareManualCanonicalBinding(
     value: input.discountValue,
     unit: input.discountUnit,
     months: input.discountMonths,
+    campaignName: input.campaignName,
+    campaignCode: input.campaignCode,
+    campaignVersion: input.campaignVersion,
   });
   if (discount) priceComponents.push(discount);
 

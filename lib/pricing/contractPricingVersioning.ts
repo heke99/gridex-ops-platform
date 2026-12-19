@@ -71,6 +71,13 @@ export type ContractPricingInput = {
   discountCalculationBase?: unknown;
   discountMonths?: unknown;
   discountStartsOnMode?: unknown;
+  /**
+   * Plan row 15 (owner decision 2026-12-19): a campaign is the offer's
+   * discount. Name, code and version label the frozen discount row.
+   */
+  campaignName?: string | null;
+  campaignCode?: string | null;
+  campaignVersion?: string | null;
   /** Percent rows the admin added, checked against the contract's shares. */
   customPercentRows?: Array<{ name: string; calculationBase: string | null }>;
   vatRate?: unknown;
@@ -375,6 +382,11 @@ function normalizeWebsiteVisibility(
       booleanFlag(input?.[key], true),
     ]),
   ) as Record<WebsitePricingVisibilityKey, boolean>;
+}
+
+function campaignText(value: string | null | undefined): string | null {
+  const text = typeof value === "string" ? value.trim() : "";
+  return text ? text : null;
 }
 
 function addComponent(
@@ -883,6 +895,7 @@ export function normalizeContractPricing(
         `${row.name}: procent på portföljkostnaden kräver att avtalet har en portföljandel.`,
       );
   }
+  const campaignName = campaignText(input.campaignName);
   const discountStartsOnMode =
     input.discountStartsOnMode === "calendar_month"
       ? "calendar_month"
@@ -1102,7 +1115,7 @@ export function normalizeContractPricing(
     addComponent(components, {
       component_code: "campaign_discount",
       component_type: "campaign_discount",
-      name: "Kampanjrabatt",
+      name: campaignName ? `Kampanjrabatt ${campaignName}` : "Kampanjrabatt",
       amount: discountValue,
       calculation_type:
         discountUnit === "ore_per_kwh"
@@ -1116,6 +1129,9 @@ export function normalizeContractPricing(
       website_card_visible: websiteVisibility.campaign_discount,
       metadata: {
         duration_months: discountMonths,
+        campaign_name: campaignName,
+        campaign_code: campaignText(input.campaignCode),
+        campaign_version: campaignText(input.campaignVersion),
         calculation_base: discountCalculationBase,
         percentage_representation:
           discountUnit === "percent" ? "0_to_100" : null,

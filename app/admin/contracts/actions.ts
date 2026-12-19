@@ -251,6 +251,9 @@ async function saveContractOfferActionImpl(
     discountCalculationBase: input.discountCalculationBase,
     discountMonths: input.discountMonths,
     discountStartsOnMode: input.discountStartsOnMode,
+    campaignName: input.campaignName,
+    campaignCode: input.campaignCode,
+    campaignVersion: input.campaignVersion,
     customPercentRows: input.commercialComponents
       .filter((component) => component.unit === "percent")
       .map((component) => ({

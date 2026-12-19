@@ -343,6 +343,15 @@ export function parseAdminContractForm(formData: FormData): ParsedAdminContractF
   if (discountValue !== null && discountValue < 0) throw new Error("Rabatt får inte vara negativ.");
   if (discountValue !== null && (discountMonths === null || discountMonths < 1))
     throw new Error("Rabatt kräver en rabattperiod på minst en månad.");
+  // Plan row 15 (owner decision 2026-12-19): a campaign is a real discount.
+  // The version label alone is not a campaign; the form always posts "v1".
+  if (
+    discountValue === null &&
+    (raw(formData, "campaign_name") || raw(formData, "campaign_code"))
+  )
+    throw new Error(
+      "En kampanj kräver en rabatt. Ange rabatt och rabattperiod, eller ta bort kampanjnamn och kampanjkod.",
+    );
 
   const bindingMonths = nullableInteger(raw(formData, "default_binding_months"), "Bindningstid");
   const noticeMonths = nullableInteger(raw(formData, "default_notice_months"), "Uppsägningstid");

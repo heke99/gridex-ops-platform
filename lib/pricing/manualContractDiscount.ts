@@ -17,10 +17,18 @@ function isManualDiscountUnit(value: unknown): value is ManualDiscountUnit {
   return (MANUAL_DISCOUNT_UNITS as readonly unknown[]).includes(value);
 }
 
+function text(value: string | null | undefined): string | null {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed ? trimmed : null;
+}
+
 export function manualContractDiscountComponent(input: {
   value: number | null | undefined;
   unit: string | null | undefined;
   months?: number | null;
+  campaignName?: string | null;
+  campaignCode?: string | null;
+  campaignVersion?: string | null;
 }): Record<string, unknown> | null {
   if (input.value === null || input.value === undefined || input.value === 0) return null;
   if (!Number.isFinite(input.value) || input.value < 0)
@@ -33,10 +41,11 @@ export function manualContractDiscountComponent(input: {
   if (months === null || !Number.isInteger(months) || months < 1)
     throw new Error("Rabattens längd anges i hela månader, minst 1.");
   const calculationBase = input.unit === "percent" ? "energy_cost_ex_vat" : null;
+  const campaignName = text(input.campaignName);
   return {
     component_code: "customer_discount",
     component_type: "campaign_discount",
-    name: "Rabatt",
+    name: campaignName ? `Rabatt ${campaignName}` : "Rabatt",
     amount: input.value,
     unit: input.unit,
     calculation_type:
@@ -52,6 +61,9 @@ export function manualContractDiscountComponent(input: {
     priority: 300,
     metadata: {
       duration_months: months,
+      campaign_name: campaignName,
+      campaign_code: text(input.campaignCode),
+      campaign_version: text(input.campaignVersion),
       calculation_base: calculationBase,
       percentage_representation: input.unit === "percent" ? "0_to_100" : null,
       starts_on: null,
