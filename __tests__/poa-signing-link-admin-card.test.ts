@@ -1,0 +1,63 @@
+// masterplan: owner decisions D4 (B1) and D7 (AVT-043), 2026-12-19
+// Customer card data for the fullmakt link: company-bound reads, contracts
+// without a valid fullmakt, signer kind and expired links.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({ tenantSelect: vi.fn() }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: mocks.tenantSelect }))
+
+import { loadPoaSigningLinkCard, POA_SIGNING_LINK_PERMISSIONS } from '@/lib/customers/poaSigningLinkAdmin'
+
+const COMPANY = '00000000-0000-4000-8000-0000000000a1'
+const CUSTOMER = '00000000-0000-4000-8000-0000000000c1'
+const now = new Date('2026-12-19T12:00:00Z')
+
+function query(result: unknown) {
+  const chain: Record<string, unknown> = {}
+  for (const method of ['eq', 'in', 'order', 'limit']) chain[method] = vi.fn(() => chain)
+  chain.maybeSingle = vi.fn(async () => result)
+  chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve)
+  return chain
+}
+
+const tables: Record<string, unknown> = {}
+beforeEach(() => {
+  vi.clearAllMocks()
+  tables.customers = { data: { id: CUSTOMER, customer_type: 'business', company_name: 'B AB', org_number: '5566778899', email: 'b@example.invalid' }, error: null }
+  tables.customer_contracts = { data: [
+    { id: 'k1', contract_number: 'A-1', contract_name: 'Avtal 1', status: 'signed', customer_site_id: 's1' },
+    { id: 'k2', contract_number: 'A-2', contract_name: 'Avtal 2', status: 'active', site_id: 's2' },
+  ], error: null }
+  tables.powers_of_attorney = { data: [
+    { id: 'p1', status: 'signed', accepted_at: '2026-01-01T00:00:00Z', expires_at: '2027-01-01T00:00:00Z', customer_site_id: 's1' },
+    { id: 'p2', status: 'revoked', accepted_at: '2026-01-01T00:00:00Z', revoked_at: '2026-02-01T00:00:00Z', customer_site_id: 's2' },
+  ], error: null }
+  tables.power_of_attorney_signing_links = { data: [
+    { id: 'l1', customer_contract_id: 'k2', status: 'pending', signer_kind: 'authorized_representative', recipient_email: 'r@example.invalid',
+      created_at: '2026-12-01T00:00:00Z', expires_at: '2026-12-08T00:00:00Z', delivery: { outcome: 'sent' } },
+  ], error: null }
+  mocks.tenantSelect.mockImplementation((_company: string, table: string) => query(tables[table]))
+})
+
+describe('customer card fullmakt link data', () => {
+  it('needs poa.write and customers.read together', () => {
+    expect(POA_SIGNING_LINK_PERMISSIONS).toEqual({ allOf: ['poa.write', 'customers.read'] })
+  })
+
+  it('reads only within the company and marks contracts that already have a valid fullmakt', async () => {
+    const card = await loadPoaSigningLinkCard(COMPANY, CUSTOMER, now)
+    expect(mocks.tenantSelect.mock.calls.every(([company]) => company === COMPANY)).toBe(true)
+    expect(card).toMatchObject({ customerName: 'B AB', signerKind: 'authorized_representative', customerEmail: 'b@example.invalid' })
+    expect(card?.contracts).toEqual([
+      { id: 'k1', label: 'A-1 · Avtal 1', siteId: 's1', hasValidPoa: true },
+      { id: 'k2', label: 'A-2 · Avtal 2', siteId: 's2', hasValidPoa: false },
+    ])
+    expect(card?.links[0]).toMatchObject({ id: 'l1', status: 'pending', expired: true, delivery: 'sent' })
+  })
+
+  it('returns nothing for a customer outside the company', async () => {
+    tables.customers = { data: null, error: null }
+    expect(await loadPoaSigningLinkCard(COMPANY, CUSTOMER, now)).toBeNull()
+  })
+})
