@@ -124,6 +124,29 @@ describe('canonical customer onboarding client', () => {
     }))
   })
 
+  // masterplan: samlad-atgardsplan-20261219 4.2 (begripligt besked vid unikhetskrock)
+  it.each([
+    'duplicate key value violates unique constraint "customers_company_legal_identity_uidx"',
+    'duplicate key value violates unique constraint "ux_customers_company_personal_number"',
+    'duplicate key value violates unique constraint "ux_customers_company_org_number"',
+    'customer_legal_identity_already_registered',
+  ])('turns a legal identity collision into a clear correlated message (%s)', async (message) => {
+    state.error = { code: '23505', message }
+    const failure = await onboardCustomerGraph({
+      company_id: 'company-1',
+      channel: 'admin',
+      idempotency_key: 'admin:collision',
+      correlation_id: success.correlation_id,
+      customer: { full_name: 'Test' },
+    }, tenantContext()).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(CanonicalOnboardingError)
+    expect(failure).toMatchObject({ code: 'customer_legal_identity_already_registered', correlationId: success.correlation_id })
+    expect((failure as Error).message).toBe(
+      `Det finns redan en kund med samma personnummer eller organisationsnummer i bolaget. Sök fram kunden och koppla ärendet till den. Referens: ${success.correlation_id}.`,
+    )
+    expect((failure as Error).message).not.toMatch(/duplicate key|uidx|constraint/)
+  })
+
   it('does not mislabel a missing dependency inside an existing RPC', async () => {
     state.error = {
       code: '42883',

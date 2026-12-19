@@ -113,6 +113,10 @@ export class CanonicalOnboardingError extends Error {
   }
 }
 
+/** A unique-index collision on the customer's legal identity, in words staff can act on. */
+const LEGAL_IDENTITY_COLLISION_MESSAGE =
+  'Det finns redan en kund med samma personnummer eller organisationsnummer i bolaget. Sök fram kunden och koppla ärendet till den.'
+
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
@@ -127,6 +131,12 @@ function dbErrorCode(error: unknown): string {
   const message = clean(record?.message)?.toLowerCase() ?? ''
   const code = String(record?.code ?? '')
   if (message.includes('customer_number_assignment_failed')) return 'customer_number_assignment_failed'
+  if (
+    message.includes('customer_legal_identity_already_registered') ||
+    (code === '23505' && /customers_company_legal_identity_uidx|ux_customers_company_personal_number|ux_customers_company_org_number/.test(message))
+  ) {
+    return 'customer_legal_identity_already_registered'
+  }
   if (message.includes('facility_id_owned_by_another_customer')) return 'facility_identity_conflict'
   if (message.includes('metering_point_owned_by_another_customer')) return 'metering_point_identity_conflict'
   if (message.includes('canonical onboarding')) return 'canonical_onboarding_invalid_command'
@@ -219,9 +229,12 @@ export async function onboardCustomerGraph(
 
   if (error) {
     const code = dbErrorCode(error)
+    const message = code === 'customer_legal_identity_already_registered'
+      ? LEGAL_IDENTITY_COLLISION_MESSAGE
+      : clean((error as { message?: unknown } | null)?.message) ?? 'Kundregistreringen misslyckades.'
     throw new CanonicalOnboardingError({
       code,
-      message: `${clean((error as { message?: unknown } | null)?.message) ?? 'Kundregistreringen misslyckades.'} Referens: ${correlationId}.`,
+      message: `${message} Referens: ${correlationId}.`,
       correlationId,
       cause: error,
     })
