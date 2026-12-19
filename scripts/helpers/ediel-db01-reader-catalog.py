@@ -197,6 +197,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Approval dates and mandate coverage. Unchanged reader scope.
     'd29add1353ca888def181dad565ccd4aca97a2f65e84052b5bb22511a2800a83':
         '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
+    # AGT freshness after representation changes. Unchanged reader scope.
+    '06ac24eef732247727011b7ce40846effe4154097d86d16088a9844bc863b403':
+        '24dc443b9ea80eb2213ebca98d85364dcd6c250c1672f6e06a337505eb635e18',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'

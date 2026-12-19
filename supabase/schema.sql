@@ -23320,6 +23320,30 @@ CREATE FUNCTION gridex_ediel_outbox_claim.claim_v1(p_environment text, p_company
   $$;
 
 --
+-- Name: agt_current_for_agent_change(uuid, text, text, timestamp with time zone); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_readiness.agt_current_for_agent_change(p_company uuid, p_role text, p_family text, p_tested timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+ SELECT p_tested IS NOT NULL AND isfinite(p_tested) AND NOT EXISTS (
+  SELECT FROM public.ediel_retest_invalidations e
+  WHERE e.company_id=p_company AND e.created_at>=p_tested
+   AND e.source_type='production_transport_agent_change' AND e.actor_role=p_role
+   AND (e.message_family IS NULL OR e.message_family=p_family)
+ ) AND NOT EXISTS (
+  -- Scheduled starts and ends can take effect without a write at the boundary.
+  SELECT FROM public.tenant_counterparty_relations r
+  WHERE r.company_id=p_company AND r.environment='production'
+   AND r.relation_type='ediel_transport_agent' AND r.is_enabled
+   AND EXISTS (SELECT FROM unnest(r.mandate_roles) x(role_name) WHERE lower(btrim(x.role_name))=p_role)
+   AND ((r.valid_from>=p_tested AND r.valid_from<=now())
+     OR (r.valid_to>=p_tested AND r.valid_to<=now()))
+ )
+$$;
+
+--
 -- Name: capability_fingerprint_v1(jsonb); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
 --
 
@@ -23460,6 +23484,62 @@ BEGIN
   'certificates',certificate_rows,'assignments',assignment_rows,'permissions',permission_rows);
  RETURN jsonb_build_object('authorityVersion',1,'scope',scope,'dependencies',deps,'dependencyHash',encode(digest(convert_to(jsonb_build_object('scope',scope,'dependencies',deps)::text,'UTF8'),'sha256'),'hex'));
 END $_$;
+
+--
+-- Name: record_agent_change(); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_readiness.record_agent_change() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+ previous public.tenant_counterparty_relations%rowtype;
+ following public.tenant_counterparty_relations%rowtype;
+ observed timestamptz := clock_timestamp();
+BEGIN
+ IF TG_OP <> 'INSERT' THEN previous := OLD; END IF;
+ IF TG_OP <> 'DELETE' THEN following := NEW; END IF;
+
+ -- Preserve an elapsed scheduled boundary before edits or removal hide it.
+ -- A late cleanup must not invalidate a fresh test made after the actual end.
+ IF previous.environment='production' AND previous.relation_type='ediel_transport_agent'
+    AND previous.is_enabled AND previous.valid_from<=observed THEN
+  INSERT INTO public.ediel_retest_invalidations(company_id,source_id,actor_role,source_type,reason,created_at)
+  SELECT DISTINCT previous.company_id,previous.id,lower(btrim(r.val)),
+    'production_transport_agent_change','Tidigare giltighetsgräns för Ediel-ombud.',b.boundary
+  FROM unnest(previous.mandate_roles) r(val)
+  CROSS JOIN LATERAL (SELECT CASE WHEN previous.valid_to<=observed THEN previous.valid_to
+                                ELSE previous.valid_from END AS boundary) b
+  WHERE nullif(btrim(r.val),'') IS NOT NULL
+   AND (previous.valid_to<=observed OR previous.valid_from IS DISTINCT FROM following.valid_from)
+   AND NOT EXISTS (
+    SELECT FROM public.ediel_retest_invalidations e
+    WHERE e.company_id=previous.company_id AND e.source_id=previous.id
+     AND e.actor_role=lower(btrim(r.val)) AND e.source_type='production_transport_agent_change'
+     AND e.created_at>=b.boundary AND e.message_family IS NULL
+   );
+ END IF;
+
+ -- An unchanged role with the same agent is unaffected by a different role
+ -- being added or removed. Only compare currently effective relationships.
+ WITH sides AS (
+  SELECT * FROM (VALUES (1,previous), (2,following)) AS snapshots(side,item)
+ ), roles AS (
+  SELECT DISTINCT side,(item).company_id AS company_id, (item).id AS relation_id,
+         (item).counterparty_actor_id AS agent, lower(btrim(r.val)) AS actor_role
+  FROM sides CROSS JOIN LATERAL unnest((item).mandate_roles) r(val)
+  WHERE (item).relation_type='ediel_transport_agent' AND (item).environment='production'
+   AND (item).is_enabled AND (item).valid_from<=observed
+   AND ((item).valid_to IS NULL OR (item).valid_to>observed)
+   AND nullif(btrim(r.val),'') IS NOT NULL
+ )
+ INSERT INTO public.ediel_retest_invalidations(company_id,source_id,actor_role,source_type,reason,created_at)
+ SELECT company_id,relation_id,actor_role,'production_transport_agent_change',
+        'Ändrad ombudsroll för Ediel i produktion. Ny AGT krävs.',observed
+ FROM roles GROUP BY company_id,relation_id,actor_role,agent HAVING count(*)=1;
+ RETURN NULL;
+END $$;
 
 --
 -- Name: reject_mutation(); Type: FUNCTION; Schema: gridex_ediel_readiness; Owner: -
@@ -68211,7 +68291,8 @@ BEGIN
  IF EXISTS(SELECT FROM public.ediel_messages WHERE company_id=p_company_id AND environment='production' AND direction='outbound' AND message_family=p_family AND message_code=p_code AND status='sent') THEN required:=required||'LIMITED_PILOT'::text; END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(e) ORDER BY e.id),'[]') INTO records FROM public.ediel_certification_evidence e
   WHERE e.id=ANY(p_certification_evidence_ids) AND e.company_id=p_company_id AND e.environment='production' AND e.status='passed'
-   AND e.external_reference IS NOT NULL AND e.evidence_document_reference IS NOT NULL AND e.approved_by IS NOT NULL AND e.approved_at BETWEEN e.tested_at AND clock_timestamp()
+   AND e.external_reference IS NOT NULL AND e.evidence_document_reference IS NOT NULL AND e.approved_by IS NOT NULL AND (e.evidence_type<>'AGT' OR gridex_ediel_readiness.agt_current_for_agent_change(p_company_id,p_actor_role,p_family,e.tested_at))
+   AND e.approved_at BETWEEN e.tested_at AND clock_timestamp()
    AND isfinite(e.tested_at) AND isfinite(e.approved_at)
    AND (e.valid_until IS NULL OR isfinite(e.valid_until))
    AND e.tested_at IS NOT NULL AND e.tested_at<=clock_timestamp() AND (e.valid_until IS NULL OR e.valid_until>=p_expires_at)
@@ -70163,6 +70244,7 @@ BEGIN
  -- Evidence revocation/expiry is re-read, not cached in the immutable proof.
  IF FOUND AND NOT EXISTS(SELECT FROM jsonb_array_elements(proof.certification_records) old LEFT JOIN public.ediel_certification_evidence live ON live.id=(old->>'id')::uuid AND live.company_id=p_company_id
     WHERE live.id IS NULL OR to_jsonb(live) IS DISTINCT FROM old OR live.status<>'passed'
+      OR (live.evidence_type='AGT' AND gridex_ediel_readiness.agt_current_for_agent_change(p_company_id,p_actor_role,p_family,live.tested_at) IS NOT TRUE)
       OR (live.approved_at BETWEEN live.tested_at AND clock_timestamp()) IS NOT TRUE
       OR NOT isfinite(live.tested_at) OR NOT isfinite(live.approved_at)
       OR NOT isfinite(live.valid_until)
@@ -209000,6 +209082,12 @@ CREATE TRIGGER ediel_production_state_sync_company_projection AFTER INSERT OR UP
 CREATE TRIGGER ediel_reconciliation_worker_uncertain AFTER UPDATE OF status ON public.ediel_outbox FOR EACH ROW EXECUTE FUNCTION gridex_ediel_transport.reconciliation_worker_uncertain_v1();
 
 --
+-- Name: tenant_counterparty_relations ediel_record_agent_change; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ediel_record_agent_change AFTER INSERT OR DELETE OR UPDATE ON public.tenant_counterparty_relations FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.record_agent_change();
+
+--
 -- Name: ediel_send_locks ediel_requeue_outbox_after_send_lock_release; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -254893,6 +254981,12 @@ GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.ed
 GRANT ALL ON TABLE public.ediel_outbox TO service_role;
 
 --
+-- Name: FUNCTION agt_current_for_agent_change(p_company uuid, p_role text, p_family text, p_tested timestamp with time zone); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.agt_current_for_agent_change(p_company uuid, p_role text, p_family text, p_tested timestamp with time zone) FROM PUBLIC;
+
+--
 -- Name: FUNCTION capability_fingerprint_v1(p_components jsonb); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
 --
 
@@ -254915,6 +255009,12 @@ REVOKE ALL ON FUNCTION gridex_ediel_readiness.capture_before_registry_markets_v1
 --
 
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.capture_before_route_dependencies_v1(p_company_id uuid, p_message_id uuid, p_legal_actor_id uuid, p_actor_role text, p_family text, p_code text, p_subtype text, p_assignment_id uuid, p_release_sha text, p_rulepack_hash text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION record_agent_change(); Type: ACL; Schema: gridex_ediel_readiness; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.record_agent_change() FROM PUBLIC;
 
 --
 -- Name: FUNCTION reject_mutation(); Type: ACL; Schema: gridex_ediel_readiness; Owner: -

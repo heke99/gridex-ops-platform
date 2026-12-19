@@ -33,10 +33,23 @@ it('M03–04 separate fifth weekday and actual availability with no calendar fal
   expect(assess({ ...monthly, day: '2030-12-31' }).status).toBe('investigate')
   expect(assess({ rule: 'M04', day: '2026-12-01', availableOn: '2026-12-30', calendar: 'K05' }).date).toBe('2027-01-04')
 })
-it.each([[true, 63, 'M06', '2027-01-31'], [false, 63, 'M05', '2027-01-13'], [true, 64, 'M05', '2027-01-13']] as const)(
+it.each([[true, 63, 'M06', '2027-02-01'], [false, 63, 'M05', '2027-01-13'], [true, 64, 'M05', '2027-01-13']] as const)(
   'M05/06 use both facts, visit %s fuse %s', (visit, fuse, rule, date) => {
     expect(assess({ rule: 'M05', day: '2027-01-01', visit, fuse, dailyQuarter: true })).toMatchObject({ rule, date })
   })
+it.each([
+  ['2027-01-04', false, null, 'M05', '2027-01-16', '2027-01-18'],
+  ['2027-01-01', true, 63, 'M06', '2027-01-31', '2027-02-01'],
+  ['2026-12-12', true, 64, 'M05', '2026-12-24', '2026-12-28'],
+  ['2026-11-24', true, 35, 'M06', '2026-12-24', '2026-12-28'],
+  ['2027-01-01', false, null, 'M05', '2027-01-13', '2027-01-13'],
+] as const)('M05/06 keep nominal and effective deadlines for %s visit %s fuse %s', (day, visit, fuse, rule, nominalDate, date) => {
+  expect(assess({ rule, day, visit, fuse, dailyQuarter: true })).toMatchObject({ rule, nominalDate, date, status: 'watch' })
+})
+it('M05/06 hold when the calendar does not cover the next business day', () => {
+  expect(assess({ rule: 'M06', day: '2030-12-01', visit: true, fuse: 63, dailyQuarter: true }))
+    .toMatchObject({ rule: 'M06', nominalDate: '2030-12-31', date: null, status: 'investigate' })
+})
 it('M05–08 preserve uncertainty, next occasion and advice', () => {
   expect(assess({ rule: 'M05', day: '2027-01-01', visit: true, fuse: null, dailyQuarter: true }).status).toBe('investigate')
   expect(assess({ rule: 'M07', day: '2027-02-28', nextAt: '2027-03-05T08:00:00Z', monthly: true }).at).toBe('2027-03-05T08:00:00Z')
