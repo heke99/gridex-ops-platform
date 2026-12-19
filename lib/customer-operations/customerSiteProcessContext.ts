@@ -444,14 +444,15 @@ export async function resolveAuthorizationForOperation(input: {
   // Filter before choosing: no row cap may hide an older relevant fullmakt
   // behind newer rows for other contracts or purposes. Every status is read
   // so a newer revoked/replaced/expired version governs the chain.
-  let poaRequest = supabaseService
+  // The contract link is decided below in code (both contract fields, conflict
+  // detection), so the query only narrows to company, customer and site; the
+  // row cap with an explicit stop still prevents choosing from a partial list.
+  const poaQuery = await supabaseService
     .from('powers_of_attorney')
     .select('id,company_id,customer_id,site_id,customer_site_id,contract_id,customer_contract_id,metering_point_id,scope,status,signed_at,accepted_at,valid_from,valid_to,valid_until,expires_at,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,created_at')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
-  if (contractId) poaRequest = poaRequest.or(`contract_id.eq.${contractId},customer_contract_id.eq.${contractId}`)
-  const poaQuery = await poaRequest
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(SELECTION_ROW_CAP + 1)

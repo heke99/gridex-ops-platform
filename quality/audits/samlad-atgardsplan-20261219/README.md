@@ -357,6 +357,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Delspår 8 (kundkort och prissamtycke: AVT-032, 033, 085, 086, migration `20261219160000`) klart och sammanslaget. Migrationen registrerad. 11 testfiler, 178 tester gröna |
 | 2026-12-19 | Delspår 5 (fullmaktsdokument: AVT-061, 062, 064, 065/024, 068, migration `20261219130000`) klart och sammanslaget. Migrationen registrerad. Samordnaren uppdaterade två befintliga tester till att GET bara läser och återställning görs med POST, samt ett flyttat ankare i tvåbolagsmatrisen |
 | 2026-12-19 | Delspår 6 (manuella mejl: AVT-075–084, migration `20261219150000`) klart och sammanslaget. Migrationen registrerad. Fyra befintliga tester skärpta till ny regel (fel anläggning väljs aldrig, bara signerad omfattningslista ger rätt). 81 testfiler, 2056 tester gröna. Alla åtta delspår klara |
+| 2026-12-19 | Hela testsviten på grenen: 2312 filer gröna, 10 röda (alla Ediel). Nio av dem faller likadant på main `05604050` (114 tester) och är inte orsakade här. Den tionde (`ediel-at-z01l-z01lk-supplier-profile`, 4 tester) orsakades av delspår 7. Avtalsfiltret i fullmaktsfrågan flyttat till koden (beteendet oförändrat). Kvar är en verklig konflikt med Codex, se avsnitt 13. Lint: 0 fel |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
@@ -399,3 +400,4 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 6 | Grenen för bolagsmejl sväljer fel i adminloggen | `app/admin/system-health/actions.ts:68-75` | Kö |
 | 6 | Databasregeln för leverantörsutskick godtar fortfarande `general`-kontakter | `20261018183448_manual_mail_automatic_application.sql:596-611` | Kö. Framåtmigrering |
 | 6 | Beredskapsvyn visar "behöver granskning" som "kan inte användas" | `lib/customers/sitePoaReadiness.server.ts` | Kö |
+| 7 | **Blockerar main för delspår 7.** Codex-testet kräver gamla urvalet (nyaste öppna förfrågan på anläggningen, `limit 1`) och fixturens bytesförfrågan saknar avtalskoppling, så startdatum blir avtalets (07-16) i stället för förfrågans (07-15) | `__tests__/ediel-at-z01l-z01lk-supplier-profile.test.ts:144-149,377` | Codex zon. Fixturen ska koppla förfrågan till avtalet och frågeformen uppdateras; Z01-byggaren ska respektera `selectionReady` |
