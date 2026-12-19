@@ -90,6 +90,17 @@ export function unitLifecycleConflict(
   return null;
 }
 
+// Owner decision B2 (2026-12-19): a monthly fee is always billed for the whole
+// month. "active_days" stays readable so stored offers keep working (they have
+// always billed a full month, see priceComponentCalculator), but a new or
+// edited offer may not choose it. Checked on save only, like the lifecycle.
+export const ACTIVE_DAYS_MONTHLY_FEE_REMOVED =
+  "Månadsavgift för aktiva dagar går inte längre att välja. Välj hel månad; månadsavgiften debiteras för hela månaden.";
+
+export function periodizationRuleSaveProblem(rule: string): string | null {
+  return rule === "active_days" ? ACTIVE_DAYS_MONTHLY_FEE_REMOVED : null;
+}
+
 export const INVOICE_DELIVERY_METHODS = [
   "email",
   "e_invoice",

@@ -1,3 +1,4 @@
+import { spotIntervalResolution } from "@/lib/pricing/spotIntervalResolution";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
 import { resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import { supabaseService } from "@/lib/supabase/service";
@@ -607,17 +608,19 @@ export async function calculatePricingPreviewForUnderlay(input: {
   }
 
   const pricingSnapshot = underlay.pricingSnapshot ?? {};
-  const nestedPricing = isObject(pricingSnapshot.pricing)
-    ? pricingSnapshot.pricing
-    : {};
-  const intervalResolution =
-    stringValue(pricingSnapshot.interval_resolution) ??
-    stringValue(nestedPricing.interval_resolution) ??
-    (stringValue(contract?.contract_type) === "variable_quarterly"
-      ? "quarterly"
-      : stringValue(contract?.contract_type) === "variable_hourly"
-        ? "hourly"
-        : "monthly");
+  // FK-12 P6: an older hourly_spot contract is priced per hour; a resolution
+  // that cannot be priced stops a spot run instead of using the monthly mean.
+  // Without a spot share the resolution is not used (fixed snapshots may say
+  // interval_resolution "fixed").
+  const resolvedResolution = spotIntervalResolution({
+    contractType: stringValue(contract?.contract_type),
+    pricingSnapshot,
+  });
+  if (spotWeighted && !resolvedResolution)
+    errors.push(
+      "Avtalets prisupplösning för spotpris kan inte läsas. Ange tim-, kvarts- eller månadspris i avtalets prisversion.",
+    );
+  const intervalResolution = resolvedResolution ?? "monthly";
   let intervalEvidence: IntervalPriceEvidence[] = [];
   let intervalInputSnapshot: IntervalInputSnapshot | undefined;
   if (

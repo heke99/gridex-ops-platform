@@ -54,7 +54,7 @@ function commercialComponent(input: {
     admin_must_select: false,
     informational_only: false,
     lifecycle,
-    periodization_rule: unit === "sek_month" ? "active_days" : "none",
+    periodization_rule: unit === "sek_month" ? "full_month" : "none",
     invoice_line_name: input.code,
     accounting_classification: "electricity_revenue",
     sort_order: 500,
@@ -237,6 +237,28 @@ describe("admin contract canonical form", () => {
     expect(parsed.startFeeSek).toBe(99);
     expect(parsed.adminFeeSek).toBe(25);
     expect(parsed.breakFeeSek).toBe(495);
+  });
+
+  // masterplan: FK-12 P4 (owner decision B2, 2026-12-19)
+  it("refuses a new monthly fee billed only for active days", () => {
+    const row = {
+      ...commercialComponent({ code: "service_fee", amount: 29 }),
+      periodization_rule: "active_days",
+    };
+    expect(() =>
+      parseAdminContractForm(
+        baseForm({ commercial_components_json: JSON.stringify([row]) }),
+      ),
+    ).toThrow(/aktiva dagar går inte längre att välja/i);
+
+    const fullMonth = parseAdminContractForm(
+      baseForm({
+        commercial_components_json: JSON.stringify([
+          commercialComponent({ code: "service_fee", amount: 29 }),
+        ]),
+      }),
+    );
+    expect(fullMonth.commercialComponents[0]?.periodization_rule).toBe("full_month");
   });
 
   it("requires an explicit invoice fee, including zero", () => {

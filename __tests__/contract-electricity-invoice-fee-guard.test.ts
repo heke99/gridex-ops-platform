@@ -20,8 +20,9 @@ import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator
 import type { BillingUnderlayInput, PriceComponent } from "@/lib/pricing/types";
 
 // Avtalsgranskning 2026-12-17, AVT-059: an electricity supplier may not charge
-// for the invoice (12 kap. 28 § elmarknadslagen), nor charge more for a
-// delivery or payment method (30 §). A fixed monthly fee stays allowed.
+// for the invoice (9 kap. 27 § ellagen (1997:857)), and a payment-method fee
+// may not exceed the cost (9 kap. 29 §); the guard blocks delivery- and
+// payment-method fees entirely. A fixed monthly fee stays allowed.
 
 const underlay: BillingUnderlayInput = {
   companyId: "company-1",

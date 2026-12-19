@@ -383,3 +383,33 @@ describe("OPS-1811C-01 interval-weighted spot line carries its own source", () =
     expect(spot.metadata).not.toHaveProperty("sek_per_kwh");
   });
 });
+
+// masterplan: FK-12 P6 (2026-12-19)
+describe("older hourly_spot contract without a resolution in its snapshot", () => {
+  beforeEach(() => {
+    fixture.contract.contract_type = "hourly_spot";
+    fixture.underlay.total_kwh = 5;
+    fixture.underlay.pricing_snapshot = { contract_type: "hourly_spot", vat_rate: 0.25 };
+    fixture.baseComponents = [{ sourceType: "spot", weightPercent: 100 }];
+    fixture.priceComponents = [];
+    // The monthly mean would be 0.80 kr/kWh; the hours cost 1.50 kr/kWh.
+    fixture.sourceValues = { spotSekPerKwh: 0.8 };
+    fixture.intervalSnapshot = hourlySnapshot([2, 3]);
+  });
+
+  it("is priced hour by hour, not on the monthly mean", async () => {
+    const result = await preview();
+    expect(result.errors).toEqual([]);
+    expect(result.status).toBe("success");
+    expect(result.totalExVat).toBeCloseTo(7.5, 2);
+  });
+
+  it("stops a spot run whose frozen resolution cannot be priced", async () => {
+    fixture.underlay.pricing_snapshot = { contract_type: "hourly_spot", vat_rate: 0.25, interval_resolution: "daily" };
+    const result = await preview();
+    expect(result.status).not.toBe("success");
+    expect(result.errors).toContain(
+      "Avtalets prisupplösning för spotpris kan inte läsas. Ange tim-, kvarts- eller månadspris i avtalets prisversion.",
+    );
+  });
+});

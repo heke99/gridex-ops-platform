@@ -2,6 +2,7 @@ import { resolveContractStartDate } from "./operationalDates";
 import { createHash, randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import { tenantDb } from "@/lib/supabase/tenantDb";
+import { manualContractDiscountComponent } from "@/lib/pricing/manualContractDiscount";
 import type {
   ContractOfferRow,
   ContractType,
@@ -264,6 +265,8 @@ type ManualBindingInput = {
   vatRate?: number | null;
   discountValue?: number | null;
   discountUnit?: string | null;
+  /** Whole months the discount lasts; required when a discount is set. */
+  discountMonths?: number | null;
   greenFeeMode?: GreenFeeMode | null;
   greenFeeValue?: number | null;
   bindingMonths?: number | null;
@@ -438,6 +441,16 @@ async function prepareManualCanonicalBinding(
     priority: 80,
   });
 
+  const discount = manualContractDiscountComponent({
+    value: input.discountValue,
+    unit: input.discountUnit,
+    months: input.discountMonths,
+    campaignName: input.campaignName,
+    campaignCode: input.campaignCode,
+    campaignVersion: input.campaignVersion,
+  });
+  if (discount) priceComponents.push(discount);
+
   for (const [index, line] of (input.optionalFeeLines ?? []).entries()) {
     const amount = Number(line.amount ?? line.value);
     const unit = String(line.unit ?? "sek_month");
@@ -484,8 +497,9 @@ async function prepareManualCanonicalBinding(
     variable_fee_ore_per_kwh: input.variableFeeOrePerKwh ?? null,
     monthly_fee_sek: input.monthlyFeeSek ?? null,
     invoice_fee_sek: input.invoiceFeeSek ?? null,
-    discount_value: input.discountValue ?? null,
-    discount_unit: input.discountUnit ?? null,
+    discount_value: discount ? input.discountValue ?? null : null,
+    discount_unit: discount ? input.discountUnit ?? null : null,
+    discount_months: discount ? input.discountMonths ?? null : null,
     green_fee_mode: input.greenFeeMode ?? "none",
     green_fee_value: input.greenFeeValue ?? null,
     base_components: baseComponents,
@@ -514,8 +528,9 @@ async function prepareManualCanonicalBinding(
         invoice_fee_sek: input.invoiceFeeSek ?? null,
         green_fee_mode: input.greenFeeMode ?? "none",
         green_fee_value: input.greenFeeValue ?? null,
-        discount_value: input.discountValue ?? null,
-        discount_unit: input.discountUnit ?? null,
+        discount_value: discount ? input.discountValue ?? null : null,
+        discount_unit: discount ? input.discountUnit ?? null : null,
+        discount_months: discount ? input.discountMonths ?? null : null,
         start_fee_sek: input.startFeeSek ?? null,
         admin_fee_sek: input.adminFeeSek ?? null,
         break_fee_sek: input.breakFeeSek ?? null,
@@ -832,6 +847,7 @@ export async function createCustomerContract(input: {
   termsVersion?: string | null;
   discountValue?: number | null;
   discountUnit?: string | null;
+  discountMonths?: number | null;
   startFeeSek?: number | null;
   adminFeeSek?: number | null;
   breakFeeSek?: number | null;
@@ -916,6 +932,7 @@ export async function createCustomerContract(input: {
           vatRate: input.vatRate,
           discountValue: input.discountValue,
           discountUnit: input.discountUnit,
+          discountMonths: input.discountMonths,
           greenFeeMode: input.greenFeeMode,
           greenFeeValue: input.greenFeeValue,
           bindingMonths: input.bindingMonths,
@@ -1074,6 +1091,7 @@ export async function updateCustomerContract(input: {
   termsVersion?: string | null;
   discountValue?: number | null;
   discountUnit?: string | null;
+  discountMonths?: number | null;
   startFeeSek?: number | null;
   adminFeeSek?: number | null;
   breakFeeSek?: number | null;
@@ -1145,6 +1163,7 @@ export async function updateCustomerContract(input: {
           vatRate: input.vatRate,
           discountValue: input.discountValue,
           discountUnit: input.discountUnit,
+          discountMonths: input.discountMonths,
           greenFeeMode: input.greenFeeMode,
           greenFeeValue: input.greenFeeValue,
           bindingMonths: input.bindingMonths,
