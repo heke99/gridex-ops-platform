@@ -76,7 +76,7 @@ const offerRow = () => ({
   website_enabled: true,
   is_archived: false,
   sort_order: 1,
-  invoice_fee_sek: 39,
+  invoice_fee_sek: 0,
   price_areas: ['SE1', 'SE2', 'SE3', 'SE4'],
   canonical_offer_reference: 'offer_fast_12',
   contract_product_version_id: productVersionId,
@@ -85,7 +85,7 @@ const offerRow = () => ({
   legal_bundle_version_id: bundleId,
   canonical_pricing_snapshot: {
     price_components: [
-      { component_code: 'invoice_fee', status: 'active', amount: 39, unit: 'sek_invoice', calculation_type: 'per_invoice' },
+      { component_code: 'invoice_fee', status: 'active', amount: 0, unit: 'sek_invoice', calculation_type: 'per_invoice' },
     ],
   },
 })

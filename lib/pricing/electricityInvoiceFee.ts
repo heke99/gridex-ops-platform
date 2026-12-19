@@ -185,7 +185,8 @@ function recordValue(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function isStoredInvoiceFeeRow(value: unknown): boolean {
+/** True for a stored price row (any key style) that is the invoice fee. */
+export function isStoredInvoiceFeeRow(value: unknown): boolean {
   const row = recordValue(value);
   if (!row) return false;
   const metadata = recordValue(row.metadata) ?? {};
@@ -218,4 +219,25 @@ export function snapshotWithoutInvoiceFee(
   delete copy.invoice_fee_sek;
   delete copy.invoiceFeeSek;
   return copy;
+}
+
+/** The rows without the invoice fee, for anything a customer or partner sees. */
+export function withoutInvoiceFeeRows<T>(rows: readonly T[]): T[] {
+  return rows.filter((row) => !isStoredInvoiceFeeRow(row));
+}
+
+/**
+ * A stored public price text without the invoice fee part that offers saved
+ * before the removal still carry, e.g. "…, fakturaavgift 0 kr/faktura, …".
+ */
+export function priceTextWithoutInvoiceFee(text: string): string;
+export function priceTextWithoutInvoiceFee(text: string | null): string | null;
+export function priceTextWithoutInvoiceFee(text: string | null): string | null {
+  if (text === null) return null;
+  return text
+    .replace(/(^|,\s*)fakturaavgift\s+[0-9][0-9\s.,]*\s*kr\/faktura(?=\s*(,|\.|$))/gi, "$1")
+    .replace(/^,\s*/, "")
+    .replace(/,\s*(?=,|\.|$)/g, "")
+    .replace(/^\s*\.\s*/, "")
+    .trim();
 }

@@ -3,6 +3,7 @@ import {
   serializePublicContractPriceOptions,
 } from '@/lib/external-contracts/publicContractModel'
 import { WEBSITE_INTEGRATION_CONTRACT_VERSION } from '@/lib/integrations/websiteIntegrationContract'
+import { priceTextWithoutInvoiceFee, withoutInvoiceFeeRows } from '@/lib/pricing/electricityInvoiceFee'
 
 export const API_CONTRACT_RESPONSE_SCHEMA_VERSION =
   WEBSITE_INTEGRATION_CONTRACT_VERSION
@@ -219,6 +220,22 @@ function pricingFrom(
       ? source.summary_price_components
       : []
   result.calculation_contract ??= record(source.calculation_contract)
+
+  // Owner decision 2026-12-19: an electricity contract has no invoice fee
+  // (9 kap. 27 § ellagen). The key stays for compatibility but is always
+  // null, and the hidden 0 kr marker the database keeps is never listed.
+  result.invoice_fee = null
+  if (typeof result.public_price_text === 'string')
+    result.public_price_text = priceTextWithoutInvoiceFee(result.public_price_text)
+  for (const key of [
+    'calculation_components',
+    'components',
+    'display_components',
+    'summary_components',
+  ] as const) {
+    const rows = result[key]
+    if (Array.isArray(rows)) result[key] = withoutInvoiceFeeRows(rows)
+  }
 
   return sanitize(result, removeIdentifierKeys) as Record<string, unknown>
 }
