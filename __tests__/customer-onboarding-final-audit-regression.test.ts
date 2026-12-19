@@ -84,6 +84,8 @@ function load(file: string) {
     if (name === '@/app/admin/customers/actionState') return { initialIntakeActionState: { status: 'idle', values: {}, fieldErrors: {} } }
     if (name === './actions') return { sendContractSignatureLinkAction: inertAction }
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
+    if (name === '@/components/admin/customers/PoaValidityFields') return { default: () => null }
+    if (name === '@/lib/time/stockholm') return { currentStockholmCalendarDate: () => '2026-12-19' }
     throw new Error(`Unexpected test dependency ${name}`)
   }
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: requireModule, React, Error, Date, Intl, console, URLSearchParams }, { filename: file })
