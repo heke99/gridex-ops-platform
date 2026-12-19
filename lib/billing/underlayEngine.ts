@@ -40,6 +40,8 @@ import {
   type MonthBoundaryWindows,
 } from "./underlayIntervals";
 
+import { contractBillingEnd, earliestMoveOutDay } from "./contractBillingEnd";
+import { loadContractNoticeFacts } from "./contractNoticeFacts";
 import {
   contractCoversSegment,
   fixedPriceBindingEndedReview,
@@ -273,19 +275,13 @@ async function loadSupplyPeriods(
   });
 }
 
-function civilDate(value: unknown): string | null {
-  const raw = text(value);
-  if (!raw) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  return Number.isFinite(Date.parse(raw)) ? stockholmCivilDate(raw) : null;
-}
-
 /**
  * Owner decision 2026-12-19: the billing caps for each period whose confirmed
- * market end is later than its civil end. The contract's last day (the earlier
- * of ends_at and ended_at of the contract terminated with supply_end; the same
- * rule as contractCoversSegment) caps the extension: billing never runs past
- * the contract end, and any other contract gives no extension. A move-out is read from the supply period's planned end, the
+ * market end is later than its civil end. The contract's last day
+ * (contractBillingEnd: fixed term = earlier of ends_at and ended_at; tillsvidare
+ * = the notice-period end of the latest registered notice, or no cap without a
+ * notice) caps the extension of the contract terminated with supply_end: billing
+ * never runs past the contract end, and any other contract gives no extension. A move-out is read from the supply period's planned end, the
  * contract's move-out termination, the site and the customer; the earliest day
  * counts. Everything is read within the company.
  */
@@ -310,7 +306,7 @@ async function loadSupplyEndCaps(companyId: string, periods: JsonRecord[]): Prom
     }
     return rows;
   };
-  const contracts = await read("customer_contracts", "id,customer_id,status,termination_reason,ends_at,ended_at,site_id,customer_site_id",
+  const contracts = await read("customer_contracts", "id,customer_id,status,termination_reason,ends_at,ended_at,site_id,customer_site_id,binding_months,notice_months,actual_start_date,actual_start_at",
     extended.map((period) => text(period.contract_id)).filter((id): id is string => Boolean(id)));
   const siteOf = (period: JsonRecord) => {
     const contract = contracts.get(String(period.contract_id));
@@ -320,24 +316,23 @@ async function loadSupplyEndCaps(companyId: string, periods: JsonRecord[]): Prom
     extended.map(siteOf).filter((id): id is string => Boolean(id)));
   const customers = await read("customers", "id,moved_out_at",
     extended.map((period) => text(period.customer_id)).filter((id): id is string => Boolean(id)));
+  const notices = await loadContractNoticeFacts(companyId, [...contracts.values()]
+    .map((contract) => ({ id: String(contract.id), customerId: text(contract.customer_id) })));
   for (const period of extended) {
     const contract = contracts.get(String(period.contract_id));
-    const candidates = [
-      object(period.metadata).planned_end_reason === "move_out" ? civilDate(period.end_date) : null,
-      contract && text(contract.customer_id) === text(period.customer_id) && contract.termination_reason === "move_out"
-        ? civilDate(contract.ended_at) ?? civilDate(contract.ends_at) ?? civilDate(period.end_date) : null,
-      civilDate(sites.get(siteOf(period) ?? "")?.move_out_date),
-      civilDate(customers.get(String(period.customer_id))?.moved_out_at),
-    ].filter((date): date is string => Boolean(date)).sort();
+    const moveOutDate = earliestMoveOutDay({
+      period, contract, site: sites.get(siteOf(period) ?? ""), customer: customers.get(String(period.customer_id)),
+    });
     // Only an ordinary supply end (terminated with supply_end) is extended past
     // the civil end, as in gridex_billing_source.ordinary_ended_supply_v1.
     const ownContract = contract && text(contract.customer_id) === text(period.customer_id)
       && contract.status === "terminated" && contract.termination_reason === "supply_end" ? contract : null;
-    const contractEnds = ownContract
-      ? [civilDate(ownContract.ends_at), civilDate(ownContract.ended_at)]
-        .filter((date): date is string => Boolean(date)).sort()
-      : [];
-    result.set(String(period.id), { moveOutDate: candidates[0] ?? null, contractEndDate: contractEnds[0] ?? null });
+    const contractEnd = ownContract ? contractBillingEnd(ownContract, notices.get(String(ownContract.id))) : { kind: "none" as const };
+    result.set(String(period.id), {
+      moveOutDate,
+      contractEndDate: contractEnd.kind === "date" ? contractEnd.date : null,
+      openEndedContract: contractEnd.kind === "open",
+    });
   }
   return result;
 }
