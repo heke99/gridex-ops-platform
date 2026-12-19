@@ -77,6 +77,25 @@ describe('daglig mätvärdeskontroll och bevakning av saknade serier', () => {
     expect(dailyMeteringControlDays(new Date('2027-02-03T12:00:00Z'))).toEqual({ measurementDay: '2027-02-02', finalDueDate: '2027-02-15' })
   })
 
+  it('räknar interna bevakningsdygn även före en månadsrapporterad punkts månadsslut', async () => {
+    await db.exec('BEGIN')
+    try {
+      await db.exec("ALTER TABLE public.metering_points ADD COLUMN IF NOT EXISTS reading_frequency text DEFAULT 'hourly'")
+      await db.query("UPDATE public.metering_points SET reading_frequency='monthly' WHERE company_id=$1 AND id=$2", [A, POINT_A2])
+      await control(A, '2027-02-01', '2027-02-02T09:00:00+01:00')
+      await control(A, '2027-02-02', '2027-02-03T09:00:00+01:00')
+      const result = await db.query(`SELECT w.measurement_day::text AS day
+        FROM public.metering_series_watch w JOIN public.metering_points p
+          ON p.company_id=w.company_id AND p.id=w.metering_point_id
+        WHERE w.company_id=$1 AND p.id=$2 AND p.reading_frequency='monthly'
+          AND w.status IN ('saknas','efterlys','forsenad') ORDER BY 1`, [A, POINT_A2])
+      expect(result.rows).toEqual([{ day: '2027-02-01' }, { day: '2027-02-02' }])
+      expect((await watch()).every(row => row.company_id === A)).toBe(true)
+    } finally {
+      await db.exec('ROLLBACK')
+    }
+  })
+
   it('bevakar bara dygn som saknar serie, per bolag', async () => {
     await storeDay(A, POINT_A, CUSTOMER_A, '2027-02-01')
     const result = await control(A, '2027-02-01', '2027-02-02T03:25:00+01:00', '2027-02-15')

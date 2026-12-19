@@ -137,7 +137,7 @@ it('counts only current non-quarantined values using the exclusive end across th
     'Mätvärden för perioden (aktuella versioner)': 3,
     'Preliminära eller beräknade mätvärden': 1,
     'Reviderade mätvärden': 1,
-    'Saknade mätserier för perioden, öppna nu': 3,
+    'Bevakningsdygn per mätpunkt under perioden, öppna nu': 3,
   })
   expect(select).toHaveBeenCalledWith('A', 'normalized_metering_values', 'id', { head: true, count: 'exact' })
 })
@@ -213,4 +213,20 @@ it('counts one final exit for multiple supply points for the same customer', asy
   const result = await readActivityMetrics('A', period)
   expect(result).toMatchObject({ Avslut: 1, 'Aktiva kunder vid periodstart': 2, 'Kundbortfall (%)': 50 })
   expect(Object.keys(result).filter((k) => /utflytt|leverantörsbyte|uppsagda/i.test(k))).toEqual([])
+})
+
+it('counts open point-days, including repeated days for one point, without counting resolved or foreign rows', async () => {
+  const watch = { company_id: 'A', metering_point_id: 'P1', measurement_day: period.from, status: 'saknas' }
+  tables.metering_series_watch = [
+    watch,
+    { ...watch, measurement_day: period.to, status: 'efterlys' },
+    { ...watch, metering_point_id: 'P2', status: 'forsenad' },
+    { ...watch, metering_point_id: 'P3', status: 'mottagen' },
+    { ...watch, company_id: 'B' },
+    { ...watch, measurement_day: '2027-02-28' },
+    { ...watch, measurement_day: '2027-04-01' },
+  ]
+  const result = await readActivityMetrics('A', period)
+  expect(result['Bevakningsdygn per mätpunkt under perioden, öppna nu']).toBe(3)
+  expect(result).not.toHaveProperty('Saknade mätserier för perioden, öppna nu')
 })

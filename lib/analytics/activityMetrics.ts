@@ -154,7 +154,7 @@ export async function readActivityMetrics(
     ],
     ['Reviderade mätvärden', 'normalized_metering_values', (q) => values(q).gt('revision_number', 1)],
     [
-      'Saknade mätserier för perioden, öppna nu',
+      'Bevakningsdygn per mätpunkt under perioden, öppna nu',
       'metering_series_watch',
       (q) => day(q, 'measurement_day').in('status', ['saknas', 'efterlys', 'forsenad']),
     ],
