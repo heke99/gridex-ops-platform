@@ -24,6 +24,11 @@ type Settlement = Parameters<typeof reviewS02Settlement>
 // mandate and terms. Neither a saved report nor transport IDs grant authority.
 export async function reviewReferredS02(message: Receipt[0], dispositions: Receipt[1], results: Receipt[2],
   index: number, context: Settlement[0], terms: Settlement[2]) {
+  return reviewQualifiedS02(message, dispositions, results, index, context, terms)
+}
+
+async function reviewQualifiedS02(message: Receipt[0], dispositions: Receipt[1], results: Receipt[2],
+  index: number, context: Settlement[0], terms: Settlement[2], onConflict?: (index: number) => void) {
   const held = { status: 'held', importAllowed: false, externalCode: null } as const
   if (context.companyId !== message.company_id || context.environment !== message.environment ||
     context.caseId !== message.id || context.identityAgency !== '9' || context.role !== 'DDQ' ||
@@ -89,6 +94,19 @@ export async function reviewReferredS02(message: Receipt[0], dispositions: Recei
         if (active.length !== 1 || active[0].is_verified !== true || active[0].identifier_value !== receiver) return held
       }
     }
+    // R18. Only inspect the verified DDQ party and current source IDE. A switch
+    // inside the interval can itself preclude a single covering supply period.
+    if (onConflict) {
+      const request = {
+        companyId: scope.companyId, environment: scope.environment, actorUserId: scope.actorUserId,
+        customerId: scope.customerId, siteId: scope.siteId, meteringPointId: scope.meteringPointId,
+        objectId: point.point, identityAgency: scope.identityAgency, legalNetwork: scope.actor,
+        legalSupplier: scope.legalPartyId, receivedAt: received, periodStart: tx.periodStart, periodEnd: tx.periodEnd,
+      }
+      const conflict = await import('./s02SwitchDates')
+        .then(({ hasConflictingS02Dates }) => hasConflictingS02Dates(request)).catch(() => false)
+      if (conflict === true) onConflict(index)
+    }
     return await reviewS02Settlement(scope, tx, agreements)
   } catch { return held }
 }
@@ -111,7 +129,8 @@ const forecastTerms = z.strictObject({
 })
 
 export async function reviewRegisteredS02(original: Receipt[0], dispositions: Receipt[1], results: Receipt[2],
-  actorUserId: string, policy: Issuer['policy'], authority: Issuer['authority']): Promise<number[]> {
+  actorUserId: string, policy: Issuer['policy'], authority: Issuer['authority'],
+  onConflict?: (index: number) => void): Promise<number[]> {
   try {
     const message = { ...original }
     const { company_id: companyId, environment, raw_payload: raw } = message
@@ -175,8 +194,8 @@ export async function reviewRegisteredS02(original: Receipt[0], dispositions: Re
         s.start === tx.periodStart && s.end === tx.periodEnd)
       if (series.length !== 1) continue
       const scope = { ...series[0], actor, legalPartyId, companyId, environment, actorUserId, caseId: message.id, role: terms.role }
-      const review = await reviewReferredS02(message, dispositions, results, index, scope,
-        [{ ...scope, purpose: terms.purpose, verified: terms.verified, reference: row.source_reference, permission: null }])
+      const review = await reviewQualifiedS02(message, dispositions, results, index, scope,
+        [{ ...scope, purpose: terms.purpose, verified: terms.verified, reference: row.source_reference, permission: null }], onConflict)
       if (review.status === 'matched') matches.push(index)
     }
     return matches

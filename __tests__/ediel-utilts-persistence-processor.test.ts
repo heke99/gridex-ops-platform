@@ -1917,19 +1917,28 @@ it('R18 keeps ambiguous supply periods out of date comparisons regardless of row
   }
 })
 
-it.each([true, false])('R18 flags only the conflicting S02 transaction, own first %s', async first => {
+it.each([[true, true], [false, true], [true, false]])('R18 trusts only registered conflicts, own first %s, conflict %s', async (first, conflict) => {
   const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
-  const source = s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', first) })
-  const match = { transactionReference: 'S02-OWN', meteringPointId: 'POINT', supplyFrom: '2026-10-01T00:00:00+02:00' }
-  source.parsed_payload = { utiltsTransactionMatches: [match, { ...match, supplyFrom: '2026-10-02T00:00:00+02:00' }] }
-  io.get.mockResolvedValue(declaredTestSource(source))
-  results = undefined
-  await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
-  expect(io.event.mock.calls.filter(([row]) => row.payload?.s02ConflictingSupplyIndices).map(([row]) => row.payload))
-    .toEqual([{ s02ConflictingSupplyIndices: [first ? 0 : 1] }])
-  expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([
-    ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
-  ])
-  expect(io.bill).not.toHaveBeenCalled()
-  expect(io.meter).not.toHaveBeenCalled()
+  const agreements = await import('@/lib/ediel/operations/reviewReferredS02')
+  const history = vi.spyOn(await import('@/lib/ediel/utilts/dokumentIdHistorik'), 'forhamtaUtiltsDokumentIdHistorik').mockResolvedValue(0)
+  const lookup = vi.spyOn(agreements, 'reviewRegisteredS02').mockImplementation(async (...args) => {
+    if (conflict) args[6]?.(first ? 0 : 1)
+    return []
+  })
+  try {
+    const source = s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', first) })
+    const match = { transactionReference: 'S02-OWN', meteringPointId: 'POINT', supplyFrom: '2026-10-01T00:00:00+02:00' }
+    source.parsed_payload = { utiltsTransactionMatches: [match, { ...match, supplyFrom: '2026-10-02T00:00:00+02:00' }] }
+    io.get.mockResolvedValue(declaredTestSource(source))
+    results = undefined
+    await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
+    expect(io.event.mock.calls.filter(([row]) => row.payload?.s02ConflictingSupplyIndices).map(([row]) => row.payload))
+      .toEqual(conflict ? [{ s02ConflictingSupplyIndices: [first ? 0 : 1] }] : [])
+    expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([
+      ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
+    ])
+    expect(io.bill).not.toHaveBeenCalled()
+    expect(io.meter).not.toHaveBeenCalled()
+    expect(lookup).toHaveBeenCalledOnce()
+  } finally { lookup.mockRestore(); history.mockRestore() }
 })

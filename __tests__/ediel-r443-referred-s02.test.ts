@@ -37,7 +37,7 @@ it('cannot rebind a forecast by replacing the visible source hash', async () => 
   expect(s02ReceiptReview(message, dispositions, results)).toBeUndefined()
 })
 
-const mocks = vi.hoisted(() => ({ tenant: vi.fn(), issuer: vi.fn(), actor: vi.fn(), read: vi.fn(), identity: vi.fn() }))
+const mocks = vi.hoisted(() => ({ conflicts: vi.fn(), tenant: vi.fn(), issuer: vi.fn(), actor: vi.fn(), read: vi.fn(), identity: vi.fn() }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/ediel/tenant/tenantEdielIdentity')>(),
   resolveCanonicalTenantEdielIdentityWithEvidence: mocks.identity,
@@ -98,6 +98,7 @@ it.each([true, false])('reviews only the bound DDQ forecast, own first %s', asyn
   expect(mocks.read).not.toHaveBeenCalled()
 })
 
+vi.mock('@/lib/ediel/operations/s02SwitchDates', () => ({ hasConflictingS02Dates: mocks.conflicts }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: mocks.tenant }))
 vi.mock('@/lib/ediel/utilts/issuerIdentityAuthority', () => ({ utiltsIssuerIdentityFacts: mocks.issuer }))
 it('compares registered terms only for a qualified own IDE without recording customer links or changing ACK', async () => {
@@ -125,7 +126,8 @@ it('compares registered terms only for a qualified own IDE without recording cus
   mocks.read.mockResolvedValue({ status: 'selected', periodStart: tx.periodStart, periodEnd: tx.periodEnd,
     objectId: tx.externalMeteringPointId, identityAgency: '9', legalNetwork: '91100', legalSupplier: '21660',
     fields: { settlementMethod: 'Z32' } })
-  const review = () => reviewRegisteredS02(message, dispositions, results, uuid(1), policy!, {} as never)
+  const warn = vi.fn()
+  const review = () => reviewRegisteredS02(message, dispositions, results, uuid(1), policy!, {} as never, warn)
   for (const change of [{ status: 'held' }, { messageReferenceCollision: true }]) {
     mocks.issuer.mockReturnValueOnce({ ...evidence, ...change })
     expect(await review()).toEqual([])
@@ -134,8 +136,18 @@ it('compares registered terms only for a qualified own IDE without recording cus
   const respond = (data: unknown, error: unknown = null) => {
     query.maybeSingle.mockResolvedValueOnce({ data: owner }).mockResolvedValueOnce({ data, error })
   }
+  expect(mocks.conflicts).not.toHaveBeenCalled()
   respond(row)
+  mocks.conflicts.mockResolvedValueOnce(true)
   expect(await review()).toEqual([1])
+  expect(mocks.conflicts).toHaveBeenCalledExactlyOnceWith({
+    companyId: uuid(2), environment: 'test', actorUserId: uuid(1),
+    customerId: uuid(3), siteId: uuid(4), meteringPointId: uuid(5),
+    objectId: tx.externalMeteringPointId, identityAgency: '9',
+    legalNetwork: '91100', legalSupplier: '21660', receivedAt: message.message_received_at,
+    periodStart: tx.periodStart, periodEnd: tx.periodEnd,
+  })
+  expect(warn).toHaveBeenCalledExactlyOnceWith(1)
   expect(query.lte).toHaveBeenCalledWith('valid_from', '2026-10-10T12:00:00.000Z')
   expect(query.or).toHaveBeenCalledWith('valid_to.is.null,valid_to.gt.' + message.message_received_at)
   expect(mocks.tenant).toHaveBeenCalledWith(uuid(2))
@@ -157,6 +169,15 @@ it('compares registered terms only for a qualified own IDE without recording cus
   }
   respond(null, new Error('ambiguous'))
   expect(await review()).toEqual([])
+  expect(mocks.conflicts).toHaveBeenCalledTimes(1)
+  respond(row)
+  mocks.conflicts.mockRejectedValueOnce(new Error('unavailable'))
+  expect(await review()).toEqual([1])
+  respond(row)
+  mocks.read.mockResolvedValueOnce({ status: 'unavailable' })
+  mocks.conflicts.mockResolvedValueOnce(true)
+  expect(await review()).toEqual([])
+  expect(warn.mock.calls).toEqual([[1], [1]])
   vi.useRealTimers()
   expect(dispositions).toEqual(before)
 })
