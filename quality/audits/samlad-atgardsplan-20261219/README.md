@@ -301,6 +301,24 @@ Migreringar läggs efter senaste tidsstämpel i öppna PR:er (`20261219000600`).
 | D16 | Delspår 5: ska fullmakter fångade före migrationen blockeras i stället för att visas med markerade registeruppgifter; Unicode-typsnitt (`@pdf-lib/fontkit` + Noto Sans, nytt beroende); ska personal kunna binda om när godkännandet ändrats i fält som inte syns på PDF:en | Avsnitt 13 |
 | D14 | Läsfrågor (bara antal) i produktion för efterhanteringen. Produktion saknar kunder enligt avtalsplanen, så kontrollen bör vara snabb | Avsnitt 9 |
 
+### 8.1 Ägarens svar 2026-12-19
+
+| Fråga | Svar |
+|---|---|
+| D1, D2, D9, D14 | Klara (lås släppta, #1546 mergad, kvitto i #840, läsfrågor gjorda) |
+| D6 / D16 typsnitt | Ja, `@pdf-lib/fontkit` och Noto Sans om det behövs |
+| D4 fullmakt efter signerat avtal | Separat signeringslänk till kunden |
+| D5 fullmakt utan slutdatum | Gäller 12 månader från godkännandet |
+| D7 företagskund | Fullmakten skickas direkt till behörig företrädare |
+| D8 köpknapp | Ägaren vill ha "Teckna elavtal"/"Teckna avtal". Samordnaren har föreslagit "Teckna elavtal med betalningsskyldighet" på grund av 3 kap. 2 § distansavtalslagen. Väntar på bekräftelse |
+| D15 utlämnad kopia | Syften och kanaler godkända. Utlämning till tredje part stoppas när fullmakten är ogiltig |
+| D16 omkoppling | Ja, personal får koppla om arkivet uttryckligen, med skäl och logg |
+| Behörighet "Kontrollera kund" | Godkänd |
+| Ånger | Alltid 14 dagar från tecknandet, för konsumenter och enskild firma. Ingen förlängning till ett år |
+| Tidig start | Ja, uttrycklig begäran vid signering |
+| D3 #1544 | Skickas när Codex är klar |
+| Öppna | Gammal textkolumn för ändamål, fullmakt för flera anläggningar, radering av övrig testdata i ops-dev |
+
 ---
 
 ## 9. Efterhantering av data
