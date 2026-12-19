@@ -39,24 +39,33 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-button,
-a,
-input,
-select,
-textarea {
-  font: inherit;
+/* Element defaults live in cascade layers so that a page's own Tailwind
+   utilities (layer "utilities") always win. Unlayered rules beat every
+   layered rule regardless of specificity, which made the old rules here
+   override page colours, borders, radii, font sizes and grids (H210). */
+@layer base {
+  input,
+  select,
+  textarea {
+    accent-color: var(--gridex-brand);
+  }
 }
 
-input,
-select,
-textarea {
-  accent-color: var(--gridex-brand);
+/* Focus indicator for keyboard users (WCAG 2.4.7, 1.4.11). Deliberately
+   unlayered so it also shows where a page sets outline-none. Solid
+   #047857 is 5.5:1 against white and >=3:1 against the dark surfaces used
+   in the app; the 2px offset keeps the page background between the ring
+   and filled buttons. Programmatic focus targets (tabindex="-1", such as
+   the skip-link target <main>) are left without a ring. */
+:where(:focus-visible:not([tabindex="-1"])) {
+  outline: 2px solid var(--gridex-brand);
 }
 
-:where(input, select, textarea):focus-visible,
-:where(button, a):focus-visible {
-  outline: 3px solid rgba(16, 185, 129, 0.22);
-  outline-offset: 2px;
+/* Default ring offset; layered so a page's outline-offset-* utility wins. */
+@layer base {
+  :focus-visible {
+    outline-offset: 2px;
+  }
 }
 
 ::selection {
@@ -73,185 +82,165 @@ textarea {
   --admin-muted: #f8fafc;
 }
 
-.admin-saas-shell :where(table) {
-  border-color: #e2e8f0;
+/* Admin defaults: apply only where a page sets nothing itself. */
+@layer components {
+  .admin-saas-shell :where(table) {
+    border-color: #e2e8f0;
+  }
+
+  .admin-saas-shell :where(input, select, textarea) {
+    border-color: #cbd5e1;
+  }
+
+  .admin-saas-shell :where(input, select, textarea):focus {
+    border-color: var(--admin-brand);
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
+  }
+
+  /* Long Swedish compounds, hashes and e-mail addresses must wrap instead of
+     widening the page at mobile width and 200 % zoom (WCAG 1.4.10 reflow). */
+  .admin-saas-content :where(h1, h2, h3, p, dd, dt, label, li) {
+    overflow-wrap: anywhere;
+  }
+
+  .admin-saas-content > :where(div) {
+    animation: adminFadeIn 160ms ease-out;
+  }
+
+  .admin-saas-content :where(.rounded-2xl, .rounded-3xl, .rounded-\[2rem\]),
+  .admin-saas-content :where([class*="rounded-"][class*="bg-white"], [class*="rounded-"][class*="bg-slate-50"], [class*="rounded-"][class*="bg-emerald-50"], [class*="rounded-"][class*="bg-amber-50"], [class*="rounded-"][class*="bg-red-50"]) {
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .admin-saas-content :where(table) {
+    background: #ffffff;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .admin-saas-content :where(thead) {
+    background: #f8fafc;
+    color: #475569;
+  }
+
+  .admin-saas-content :where(th) {
+    font-weight: 650;
+  }
+
+  .admin-saas-content :where(button, a) {
+    transition-property: color, background-color, border-color, box-shadow, transform;
+    transition-duration: 150ms;
+  }
+
+  /* Neutral default border for cards that set a border but no colour
+     (Tailwind 4 would otherwise use currentColor). */
+  .admin-saas-content :where([class*="rounded-"][class*="border"]) {
+    border-color: #e2e8f0;
+  }
+
+  .admin-saas-content :where(tbody tr:hover) {
+    background-color: #f8fafc;
+  }
+
+  /* Text-like fields only: checkboxes, radios, files and ranges keep their own size. */
+  .admin-saas-content :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"]), select, textarea) {
+    min-height: 2.5rem;
+    border-radius: 1rem;
+  }
+
+  .admin-saas-content :where(input, select, textarea) {
+    background-color: #ffffff;
+    color: #0f172a;
+    border-color: #cbd5e1;
+  }
+
+  /* slate-500: 4.8:1 on white. */
+  .admin-saas-content :where(input::placeholder, textarea::placeholder) {
+    color: #64748b;
+  }
+
+  /* Standalone retention workspace: long Swedish labels and IDs wrap at 375px and 200% zoom. */
+  .retention-workspace,
+  .retention-workspace :where(main, section, form, div) {
+    min-width: 0;
+  }
+  .retention-workspace :where(h1, h2, h3, p, dd, dt, label, li, a, button, legend) {
+    overflow-wrap: anywhere;
+  }
+  .retention-workspace :where(select, input, textarea) {
+    max-width: 100%;
+    min-width: 0;
+  }
 }
 
-.admin-saas-shell :where(input, select, textarea) {
-  border-color: #cbd5e1;
-}
+/* Contrast floors for the admin area (WCAG 1.4.3 text, 1.4.11 controls).
+   They sit in the utilities layer after Tailwind's own utilities with
+   class-level specificity (0,1,0): they beat the plain colour class but
+   lose to state variants such as hover: and disabled: (0,2,0). Elements
+   with a responsive text colour (sm:/md:/lg:/xl:text-*) are skipped so
+   the page's breakpoint colour still applies. Text floors only darken, so
+   they are skipped on and inside dark surfaces (-800 and darker). */
+@layer utilities {
+  /* text-slate-400 is 2.6:1 on white; slate-500 gives 4.8:1. */
+  .admin-saas-content :where(.text-slate-400:not([class*="sm:text-"], [class*="md:text-"], [class*="lg:text-"], [class*="xl:text-"])):not(:where(
+    [class*="bg-slate-8"], [class*="bg-gray-8"], [class*="bg-zinc-8"], [class*="bg-neutral-8"],
+    [class*="bg-stone-8"], [class*="bg-red-8"], [class*="bg-orange-8"], [class*="bg-amber-8"],
+    [class*="bg-yellow-8"], [class*="bg-lime-8"], [class*="bg-green-8"], [class*="bg-emerald-8"],
+    [class*="bg-teal-8"], [class*="bg-cyan-8"], [class*="bg-sky-8"], [class*="bg-blue-8"],
+    [class*="bg-indigo-8"], [class*="bg-violet-8"], [class*="bg-purple-8"], [class*="bg-fuchsia-8"],
+    [class*="bg-pink-8"], [class*="bg-rose-8"], [class*="bg-slate-9"], [class*="bg-gray-9"],
+    [class*="bg-zinc-9"], [class*="bg-neutral-9"], [class*="bg-stone-9"], [class*="bg-red-9"],
+    [class*="bg-orange-9"], [class*="bg-amber-9"], [class*="bg-yellow-9"], [class*="bg-lime-9"],
+    [class*="bg-green-9"], [class*="bg-emerald-9"], [class*="bg-teal-9"], [class*="bg-cyan-9"],
+    [class*="bg-sky-9"], [class*="bg-blue-9"], [class*="bg-indigo-9"], [class*="bg-violet-9"],
+    [class*="bg-purple-9"], [class*="bg-fuchsia-9"], [class*="bg-pink-9"], [class*="bg-rose-9"],
+    [class*="bg-black"], [class*="bg-slate-7"], [class*="bg-emerald-7"]
+  ), :where(
+    [class*="bg-slate-8"], [class*="bg-gray-8"], [class*="bg-zinc-8"], [class*="bg-neutral-8"],
+    [class*="bg-stone-8"], [class*="bg-red-8"], [class*="bg-orange-8"], [class*="bg-amber-8"],
+    [class*="bg-yellow-8"], [class*="bg-lime-8"], [class*="bg-green-8"], [class*="bg-emerald-8"],
+    [class*="bg-teal-8"], [class*="bg-cyan-8"], [class*="bg-sky-8"], [class*="bg-blue-8"],
+    [class*="bg-indigo-8"], [class*="bg-violet-8"], [class*="bg-purple-8"], [class*="bg-fuchsia-8"],
+    [class*="bg-pink-8"], [class*="bg-rose-8"], [class*="bg-slate-9"], [class*="bg-gray-9"],
+    [class*="bg-zinc-9"], [class*="bg-neutral-9"], [class*="bg-stone-9"], [class*="bg-red-9"],
+    [class*="bg-orange-9"], [class*="bg-amber-9"], [class*="bg-yellow-9"], [class*="bg-lime-9"],
+    [class*="bg-green-9"], [class*="bg-emerald-9"], [class*="bg-teal-9"], [class*="bg-cyan-9"],
+    [class*="bg-sky-9"], [class*="bg-blue-9"], [class*="bg-indigo-9"], [class*="bg-violet-9"],
+    [class*="bg-purple-9"], [class*="bg-fuchsia-9"], [class*="bg-pink-9"], [class*="bg-rose-9"],
+    [class*="bg-black"], [class*="bg-slate-7"], [class*="bg-emerald-7"]
+  ) *) {
+    color: var(--color-slate-500);
+  }
 
-.admin-saas-shell :where(input, select, textarea):focus {
-  border-color: var(--admin-brand) !important;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
-}
+  /* slate-400/500 fall below 4.5:1 on the -100 tints (for example a
+     bg-slate-100 table head); slate-600 gives 6.2:1 or better there. */
+  .admin-saas-content :where(.bg-slate-100, .bg-slate-200, .bg-emerald-100, .bg-amber-100, .bg-red-100):where(.text-slate-400, .text-slate-500):where(:not([class*="sm:text-"], [class*="md:text-"], [class*="lg:text-"], [class*="xl:text-"])),
+  .admin-saas-content :where(.bg-slate-100, .bg-slate-200, .bg-emerald-100, .bg-amber-100, .bg-red-100) :where(.text-slate-400, .text-slate-500):where(:not([class*="sm:text-"], [class*="md:text-"], [class*="lg:text-"], [class*="xl:text-"])) {
+    color: var(--color-slate-600);
+  }
 
-/* Long Swedish compounds, hashes and e-mail addresses must wrap instead of
-   widening the page at mobile width and 200 % zoom (WCAG 1.4.10 reflow). */
-.admin-saas-content :where(h1, h2, h3, p, dd, dt, label, li) {
-  overflow-wrap: anywhere;
-}
+  /* White text on emerald/amber -500/-600 is 2.2-3.7:1; the -700 shade gives
+     5.4:1 (emerald) and 5.1:1 (amber). Hover and disabled variants still win. */
+  .admin-saas-content :where(.bg-emerald-500, .bg-emerald-600):where(.text-white) {
+    background-color: var(--color-emerald-700);
+  }
+  .admin-saas-content :where(.bg-amber-500, .bg-amber-600):where(.text-white) {
+    background-color: var(--color-amber-700);
+  }
 
-.admin-saas-content > :where(div) {
-  animation: adminFadeIn 160ms ease-out;
+  /* iOS Safari zooms the page when a field under 16px gets focus. On small
+     or touch screens text-like fields are at least 16px unless the page
+     already set a larger size. Specificity (0,1,1) beats text-xs/text-sm. */
+  @media (max-width: 40rem), (pointer: coarse) {
+    input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [type="submit"], [type="button"], [type="reset"], [type="image"]):not([class*="text-base"], [class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"]),
+    select:not([class*="text-base"], [class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"]),
+    textarea:not([class*="text-base"], [class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"]) {
+      font-size: 1rem;
+    }
+  }
 }
 
 @keyframes adminFadeIn {
   from { opacity: 0.72; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-/* Admin product polish: make legacy admin pages feel like the same SaaS surface even when older pages use local markup. */
-.admin-saas-content :where(.rounded-2xl, .rounded-3xl, .rounded-\[2rem\]) {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-.admin-saas-content :where(table) {
-  background: #ffffff;
-}
-
-.admin-saas-content :where(thead) {
-  background: #f8fafc;
-  color: #475569;
-}
-
-.admin-saas-content :where(th) {
-  font-weight: 650;
-}
-
-.admin-saas-content :where(button, a) {
-  transition-property: color, background-color, border-color, box-shadow, transform;
-  transition-duration: 150ms;
-}
-
-.admin-saas-content :where(.bg-gradient-to-br.from-emerald-50.via-white.to-emerald-50) {
-  background-image: linear-gradient(135deg, #ecfdf5 0%, #ffffff 48%, #f8fafc 100%) !important;
-}
-
-
-/* Shared internal admin surfaces: cards, tables, forms and badges should feel consistent on every admin page. */
-.admin-saas-content :where(.rounded-xl.border, .rounded-2xl.border, .rounded-3xl.border, .rounded-\[2rem\].border) {
-  border-color: #e2e8f0;
-}
-
-.admin-saas-content :where(.rounded-xl.bg-white, .rounded-2xl.bg-white, .rounded-3xl.bg-white) {
-  background-color: rgba(255, 255, 255, 0.96);
-}
-
-.admin-saas-content :where(input, select, textarea) {
-  background-color: #ffffff;
-  color: #0f172a;
-  border-color: #cbd5e1;
-}
-
-.admin-saas-content :where(input::placeholder, textarea::placeholder) {
-  color: #94a3b8;
-}
-
-.admin-saas-content :where(button) {
-  border-radius: 0.9rem;
-}
-
-.admin-saas-content :where(table) {
-  border-collapse: separate;
-  border-spacing: 0;
-}
-
-.admin-saas-content :where(tbody tr:hover) {
-  background-color: #f8fafc;
-}
-
-.admin-saas-content :where(.bg-emerald-50) {
-  background-color: #ecfdf5;
-}
-
-.admin-saas-content :where(.border-emerald-100, .border-emerald-200, .border-emerald-300) {
-  border-color: #a7f3d0;
-}
-
-.admin-saas-content :where(.text-emerald-700, .text-emerald-800, .text-emerald-900) {
-  color: #047857;
-}
-
-.admin-saas-content :where(.bg-amber-50) {
-  background-color: #fffbeb;
-}
-
-.admin-saas-content :where(.border-amber-100, .border-amber-200, .border-amber-300) {
-  border-color: #fde68a;
-}
-
-.admin-saas-content :where(.text-amber-700, .text-amber-800, .text-amber-900) {
-  color: #92400e;
-}
-
-.admin-saas-content :where(.bg-red-50) {
-  background-color: #fef2f2;
-}
-
-.admin-saas-content :where(.border-red-100, .border-red-200, .border-red-300) {
-  border-color: #fecaca;
-}
-
-.admin-saas-content :where(.text-red-700, .text-red-800, .text-red-900) {
-  color: #b91c1c;
-}
-
-/* Strict admin contrast guard. This prevents hidden/light text and secondary buttons in all admin subsections. */
-.admin-saas-content :where(.text-slate-400, .text-slate-500, .text-slate-600) {
-  color: #334155 !important;
-}
-
-.admin-saas-content :where(.text-slate-300, .text-slate-200, .text-slate-100) {
-  color: #475569 !important;
-}
-
-.admin-saas-content :where(button[class*="bg-slate-50"][class*="text-white"], a[class*="bg-slate-50"][class*="text-white"]) {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-  border: 1px solid #cbd5e1 !important;
-}
-
-.admin-saas-content :where(button[class*="bg-emerald-700"], a[class*="bg-emerald-700"], input[type="submit"][class*="bg-emerald-700"]) {
-  background-color: #047857 !important;
-  color: #ffffff !important;
-}
-
-.admin-saas-content :where(button[class*="bg-emerald-700"]:hover, a[class*="bg-emerald-700"]:hover, input[type="submit"][class*="bg-emerald-700"]:hover) {
-  background-color: #065f46 !important;
-}
-
-.admin-saas-content :where([class*="rounded-"][class*="border"]) {
-  border-color: #e2e8f0;
-}
-
-.admin-saas-content :where([class*="rounded-"][class*="bg-white"], [class*="rounded-"][class*="bg-slate-50"], [class*="rounded-"][class*="bg-emerald-50"], [class*="rounded-"][class*="bg-amber-50"], [class*="rounded-"][class*="bg-red-50"]) {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-.admin-saas-content :where(input, select, textarea) {
-  min-height: 2.5rem;
-  border-radius: 1rem;
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-}
-
-.admin-saas-content :where(input::placeholder, textarea::placeholder) {
-  color: #64748b !important;
-}
-
-/* Standalone retention workspace: long Swedish labels and IDs wrap at 375px and 200% zoom. */
-.retention-workspace,
-.retention-workspace :where(main, section, form, div) {
-  min-width: 0;
-}
-.retention-workspace :where(h1, h2, h3, p, dd, dt, label, li, a, button, legend) {
-  overflow-wrap: anywhere;
-}
-.retention-workspace :where(select, input, textarea) {
-  max-width: 100%;
-  min-width: 0;
-}
-.retention-workspace :where(.grid) {
-  grid-template-columns: minmax(0, 1fr);
 }
