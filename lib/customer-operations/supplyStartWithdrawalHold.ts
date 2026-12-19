@@ -93,12 +93,10 @@ export async function resolveSupplyStartWithdrawalFloor(input: {
 }): Promise<SupplyStartWithdrawalFloor> {
   const now = input.now ?? new Date()
   const evaluatedOn = stockholmDateForInstant(now)
-  const contractId = isUuid(input.contractId) ? String(input.contractId).toLowerCase() : null
-  if (!isUuid(input.companyId) || !isUuid(input.customerId) || (input.siteId != null && !isUuid(input.siteId))) {
-    return unavailable(evaluatedOn, contractId)
-  }
-  const db = tenantDb(input.companyId)
+  const contractId = typeof input.contractId === 'string' && input.contractId.trim() ? input.contractId.trim() : null
+  if (!input.companyId?.trim() || !input.customerId?.trim()) return unavailable(evaluatedOn, contractId)
   try {
+    const db = tenantDb(input.companyId)
     const customerRead = await (db.from('customers').select('id,customer_type,org_number') as SelectBuilder)
       .eq('id', input.customerId).maybeSingle()
     if (customerRead.error || !customerRead.data) return unavailable(evaluatedOn, contractId)
@@ -157,6 +155,8 @@ async function readContracts(companyId: string, customerId: string, scope: { con
     .eq('customer_id', customerId).in('status', SUPPLY_CONTRACT_STATUSES)
   if (scope.contractId) query = query.eq('id', scope.contractId)
   else if (scope.siteId) {
+    // The site id is placed in a PostgREST or-filter, so only a UUID is accepted.
+    if (!isUuid(scope.siteId)) throw new Error('supply_start_site_id_invalid')
     query = query.or(`customer_site_id.eq.${scope.siteId},site_id.eq.${scope.siteId},and(customer_site_id.is.null,site_id.is.null)`)
   }
   const { data, error } = await query

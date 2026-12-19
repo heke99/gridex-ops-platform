@@ -20,6 +20,14 @@ import { currentSupplierCustomerMessage, currentSupplierInformationNotices, grid
 import { enqueueCustomerLifecycleNotification } from '@/lib/customer-notifications/notificationOrchestrator'
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { strictIsoDate } from '@/lib/time/stockholm'
+import {
+  resolveSupplyStartWithdrawalFloor,
+  supplyStartInsideWithdrawalPeriod,
+  supplyStartWithdrawalEvidence,
+  supplyStartWithdrawalRefusal,
+  SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD,
+  SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
+} from '@/lib/customer-operations/supplyStartWithdrawalHold'
 
 type JsonRecord = Record<string, unknown>
 
@@ -89,7 +97,21 @@ const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
   'gridex_customer_review_required',
   'current_supplier_poa_rejected',
   'current_supplier_poa_completion_required',
+  // Withdrawal-period holds (ägarbeslut 2026-12-19): released by the next
+  // reconcile once the start is moved or the facts can be read again.
+  SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD,
+  SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
 ])
+
+/** Statuses whose start date has not been sent to the market and may still be moved. */
+const UNSENT_SWITCH_STATUSES = new Set(['draft', 'queued', 'manual_followup_required'])
+
+function switchStartStillMovable(request: SupplierSwitchRequestRow): boolean {
+  // outbound_z03_message_id is a column the row type does not list; read it defensively.
+  const sentMessage = (request as unknown as JsonRecord).outbound_z03_message_id
+  return UNSENT_SWITCH_STATUSES.has(String(request.status)) && !request.submitted_at
+    && !sentMessage && !request.completed_at
+}
 
 const SUPPLIER_SWITCH_CREATION_BLOCKER_CODES = new Set<string>([
   'power_of_attorney_missing',
@@ -498,7 +520,35 @@ export async function ensureSupplierSwitchRequestForReadySite(
     const missingDate = reviewBlockers.findIndex(blocker => blocker.code === 'move_in_date_missing')
     if (missingDate >= 0) reviewBlockers.splice(missingDate, 1)
   }
+  // Ägarbeslut 2026-12-19 (samlad åtgärdsplan 8.1): without an explicit
+  // early-start request at signing, a consumer's or sole trader's supply starts
+  // no earlier than the day after the withdrawal period. An unsent request's
+  // start is moved (and the reason recorded); a sent one is never rewritten
+  // here, staff are told to act instead. The dispatch gate's refusal for the
+  // old date is then handled and does not hold the request.
+  let plannedStart = existing ? existing.requested_start_date ?? requestedStartDate : requestedStartDate
+  let withdrawalHold: { previous: string; next: string; evidence: JsonRecord } | null = null
+  let sentInsideWithdrawal: { evidence: JsonRecord; message: string } | null = null
+  if (existing && plannedStart) {
+    const floor = await resolveSupplyStartWithdrawalFloor({ companyId, customerId, siteId, contractId: exactContractId })
+    if (!floor.unavailable && floor.earliestStartDay && supplyStartInsideWithdrawalPeriod(plannedStart, floor)) {
+      if (switchStartStillMovable(existing)) {
+        withdrawalHold = {
+          previous: plannedStart,
+          next: floor.earliestStartDay,
+          evidence: supplyStartWithdrawalEvidence({ floor, requestedStartDate: plannedStart, effectiveStartDate: floor.earliestStartDay }),
+        }
+        plannedStart = floor.earliestStartDay
+      } else {
+        sentInsideWithdrawal = {
+          evidence: supplyStartWithdrawalEvidence({ floor, requestedStartDate: plannedStart, effectiveStartDate: plannedStart }),
+          message: supplyStartWithdrawalRefusal(plannedStart, floor),
+        }
+      }
+    }
+  }
   for (const blocker of canonicalReadiness.blockers) {
+    if (blocker.code === SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD && (withdrawalHold || sentInsideWithdrawal)) continue
     if (!reviewBlockers.some((item) => item.code === blocker.code)) {
       reviewBlockers.push({ code: blocker.code, message: blocker.message })
     }
@@ -574,13 +624,15 @@ export async function ensureSupplierSwitchRequestForReadySite(
         context,
         site,
         meteringPoint: candidate,
-        requestedStartDate: existing.requested_start_date ?? requestedStartDate,
+        requestedStartDate: plannedStart,
       }),
       contract_id: exactContractId,
       supplier_switch_blockers: reviewBlockers,
       supplier_switch_information: currentSupplierInformation,
       pending_review_reason: reviewBlockers[0]?.code ?? null,
     }
+    const withdrawalEvidence = withdrawalHold?.evidence ?? sentInsideWithdrawal?.evidence ?? null
+    if (withdrawalEvidence) nextMetadata.supply_start_withdrawal_hold = withdrawalEvidence
 
     const updatePayload: JsonRecord = {
       status: nextStatus,
@@ -588,7 +640,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
       customer_contract_id: exactContractId,
       metering_point_id: candidate.id,
       customer_site_id: site.id,
-      requested_start_date: existing.requested_start_date ?? requestedStartDate,
+      requested_start_date: plannedStart,
       current_supplier_id: site.current_supplier_id ?? null,
       current_supplier_name: site.current_supplier_name ?? null,
       current_supplier_org_number: site.current_supplier_org_number ?? null,
@@ -609,6 +661,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
         latestPowerOfAttorneyId: readiness.latestPowerOfAttorneyId,
         businessBlockers: reviewBlockers,
         currentSupplierInformation,
+        ...(withdrawalEvidence ? { supplyStartWithdrawalHold: withdrawalEvidence } : {}),
         currentSupplier: {
           id: site.current_supplier_id ?? null,
           name: site.current_supplier_name ?? null,
@@ -653,6 +706,52 @@ export async function ensureSupplierSwitchRequestForReadySite(
       customerMessage: customerMessageUnlessGridexHold(site, reviewBlockers, updated), contractId: exactContractId,
     })
 
+    if (withdrawalHold) {
+      await emitCustomerOperationEvent({
+        companyId,
+        customerId,
+        actorUserId: input.actorUserId ?? null,
+        eventType: 'supplier_switch.start_held_for_withdrawal_period',
+        title: 'Startdatum flyttat till efter ångerfristen',
+        message: `Startdatumet ${withdrawalHold.previous} låg inom kundens ångerfrist och flyttades till ${withdrawalHold.next}. ${String(withdrawalHold.evidence.reason)}`,
+        customerSiteId: siteId,
+        meteringPointId: candidate.id,
+        operationId: normalizeUuidOrNull(input.operationId, 'operation_id'),
+        status: 'queued',
+        severity: 'info',
+        actionRequired: false,
+        source: input.source,
+        actionUrl: `/admin/customers/${customerId}?tab=supplier-switch`,
+        payload: {
+          supplier_switch_request_id: updated.id,
+          previous_start_date: withdrawalHold.previous,
+          start_date: withdrawalHold.next,
+          supply_start_withdrawal_hold: withdrawalHold.evidence,
+        },
+        idempotencyKey: `supplier_switch.start_held_for_withdrawal_period:${companyId}:${updated.id}:${withdrawalHold.next}`,
+      })
+    }
+    if (sentInsideWithdrawal) {
+      await emitCustomerOperationEvent({
+        companyId,
+        customerId,
+        actorUserId: input.actorUserId ?? null,
+        eventType: 'supplier_switch.sent_start_inside_withdrawal_period',
+        title: 'Skickat startdatum ligger inom ångerfristen',
+        message: `${sentInsideWithdrawal.message} Bytet är redan skickat; kontrollera om det ska makuleras och skickas om med ett senare datum.`,
+        customerSiteId: siteId,
+        meteringPointId: candidate.id,
+        operationId: normalizeUuidOrNull(input.operationId, 'operation_id'),
+        status: 'in_progress',
+        severity: 'warning',
+        actionRequired: true,
+        source: input.source,
+        actionUrl: `/admin/customers/${customerId}?tab=supplier-switch`,
+        payload: { supplier_switch_request_id: updated.id, supply_start_withdrawal_hold: sentInsideWithdrawal.evidence },
+        idempotencyKey: `supplier_switch.sent_start_inside_withdrawal_period:${companyId}:${updated.id}`,
+      })
+    }
+
     if (shouldClearManagedBusinessBlock) {
       await emitCustomerOperationEvent({
         companyId,
@@ -672,7 +771,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
         payload: {
           supplier_switch_request_id: updated.id,
           resolved_block_source: lifecycleBlockSource,
-          requested_start_date: updated.requested_start_date ?? requestedStartDate,
+          requested_start_date: updated.requested_start_date ?? plannedStart,
         },
         idempotencyKey: `supplier_switch.unblocked:${updated.id}:${lifecycleBlockSource ?? 'business_review'}`,
       })
@@ -686,7 +785,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
       site,
       meteringPoint: candidate,
       readiness,
-      requestedStartDate: updated.requested_start_date ?? requestedStartDate,
+      requestedStartDate: updated.requested_start_date ?? plannedStart,
       blockers: effectiveBlockers,
     }
   }
@@ -739,9 +838,11 @@ export async function ensureSupplierSwitchRequestForReadySite(
     title: 'Leverantörsbyte skapat',
     message: reviewBlockers.length > 0
       ? `Leverantörsbyte är skapat men väntar på komplettering: ${reviewBlockers.map((blocker) => blocker.message).join(', ')}.`
-      : requestedStartDate
-        ? `Leverantörsbyte är skapat och planeras utifrån önskat startdatum ${requestedStartDate}.`
-        : 'Leverantörsbyte är skapat och planeras utifrån tidigast möjliga startdatum.',
+      : request.requested_start_date && request.requested_start_date !== requestedStartDate
+        ? `Leverantörsbyte är skapat och planeras till ${request.requested_start_date}${requestedStartDate ? ` (önskat startdatum ${requestedStartDate})` : ''}.`
+        : requestedStartDate
+          ? `Leverantörsbyte är skapat och planeras utifrån önskat startdatum ${requestedStartDate}.`
+          : 'Leverantörsbyte är skapat och planeras utifrån tidigast möjliga startdatum.',
     customerSiteId: siteId,
     meteringPointId: candidate.id,
     operationId,
@@ -755,7 +856,8 @@ export async function ensureSupplierSwitchRequestForReadySite(
       blockers: reviewBlockers,
       automation_origin: input.automationOrigin,
       automation_key: input.automationKey,
-      requested_start_date: requestedStartDate,
+      requested_start_date: request.requested_start_date ?? requestedStartDate,
+      customer_requested_start_date: requestedStartDate,
       application_id: clean(context.applicationId),
       external_customer_id: clean(context.externalCustomerId),
       site_id: siteId,

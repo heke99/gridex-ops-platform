@@ -18,6 +18,14 @@ import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { isUuid } from '@/lib/validation/uuid'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { customerIdentityChecksumValid } from '@/lib/ediel/prodat/customerIdentity'
+import {
+  resolveSupplyStartWithdrawalFloor,
+  supplyStartInsideWithdrawalPeriod,
+  supplyStartWithdrawalEvidence,
+  supplyStartWithdrawalRefusal,
+  SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD,
+  SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE,
+} from '@/lib/customer-operations/supplyStartWithdrawalHold'
 
 /**
  * Unified supplier switch readiness.
@@ -111,6 +119,8 @@ const NEXT_ACTION_BY_CODE: Record<string, string> = {
   unresolved_negative_ack: 'Hantera den negativa kvittensen innan nytt utskick.',
   lifecycle_blocked: 'Hantera kundens ånger/blockering innan byte.',
   route_not_ready: 'Färdigställ Ediel-rutten (PRODAT Z03) för nätägaren.',
+  [SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD]: 'Flytta startdatumet till efter kundens ångerfrist, eller registrera kundens uttryckliga begäran om tidig start.',
+  [SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE]: 'Kontrollera kundens ångerrätt och begäran om tidig start innan bytet skickas.',
 }
 
 function nextActionForBlockers(blockers: SupplierSwitchReadinessBlocker[]): string {
@@ -434,6 +444,36 @@ export async function checkSupplierSwitchReadiness(
     })
   }
 
+  // 4b. Withdrawal period (ägarbeslut 2026-12-19, samlad åtgärdsplan 8.1) ------
+  // An existing request is checked before it is sent: without an explicit
+  // early-start request at signing, a consumer's or sole trader's supply may
+  // not start inside the withdrawal period. Creation moves the date
+  // (createSupplierSwitchRequest); here, at dispatch, it is refused instead.
+  let supplyStartWithdrawalSnapshot: Record<string, unknown> | null = null
+  if (selectedSwitch) {
+    const floor = await resolveSupplyStartWithdrawalFloor({
+      companyId: input.companyId,
+      customerId: input.customerId,
+      siteId: input.siteId,
+      contractId: contractScopeUnverified ? null : exactRequestContractId ?? effectiveContractId,
+      now: input.now,
+    })
+    supplyStartWithdrawalSnapshot = supplyStartWithdrawalEvidence({
+      floor,
+      requestedStartDate: selectedSwitch.requested_start_date,
+      effectiveStartDate: selectedSwitch.requested_start_date,
+    })
+    if (floor.unavailable) {
+      blockers.push({ code: SUPPLY_START_WITHDRAWAL_CHECK_UNAVAILABLE, message: floor.reason, source: 'legal' })
+    } else if (supplyStartInsideWithdrawalPeriod(selectedSwitch.requested_start_date, floor)) {
+      blockers.push({
+        code: SUPPLY_START_INSIDE_WITHDRAWAL_PERIOD,
+        message: supplyStartWithdrawalRefusal(selectedSwitch.requested_start_date, floor),
+        source: 'legal',
+      })
+    }
+  }
+
   // 5. Grid owner verification ---------------------------------------------------
   const gridOwnerId = candidateMeteringPoint?.grid_owner_id ?? site.grid_owner_id ?? null
   let gridOwnerVerification: Record<string, unknown> | null = null
@@ -580,6 +620,7 @@ export async function checkSupplierSwitchReadiness(
     grid_owner_verification: gridOwnerVerification,
     route_readiness: routeReadinessSnapshot,
     schedule: scheduleSnapshot,
+    supply_start_withdrawal_hold: supplyStartWithdrawalSnapshot,
     open_switch_request_id: openSwitchRequestId,
   }
 
