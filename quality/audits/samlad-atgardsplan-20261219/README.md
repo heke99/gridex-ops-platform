@@ -308,7 +308,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | Efter | Åtgärd |
 |---|---|
 | Delspår 1 | Ompröva ånger som markerats sen trots att den var i tid. Lista ärenden där tidig start bara styrks av leveransdatum |
-| Delspår 3 | Lista fullmakter som återaktiverats efter återkallelse. Återställ med audit och kontrollera vilka meddelanden som gått under tiden |
+| Delspår 3 | Produktion (ops-dev) har inga fullmakter kvar, så inget att återställa där. Staging kan rensas fritt |
 | Steg 3, 5, 6 | Lista Z01 och Z03 som skickats utan giltig fullmakt eller efter ånger |
 | Delspår 4 | Ta upp intag som fastnat i `needs_review` |
 | #1546 steg 9 och J1 | Kör om bekräftelser och slutbesked som fastnat |
@@ -348,6 +348,9 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Avsnitt 3.2 tillagt: relaterade fel och det som påverkas rättas i samma arbete. Instruktionen skickad till alla fem delspår |
 | 2026-12-19 | Ägaren: #1546 mergad (`05604050`). Tolv gamla lås frisläppta skriftligt i #840 (proxyn nekar borttagning av taggar). Delspår 6–8 startade: manuella mejl, fullmakt och ärende per avtal, kundkort och samtycke |
 | 2026-12-19 | Delspår 2 klart och sammanslaget (5 commits, 649 tester gröna, typkontroller gröna) |
+| 2026-12-19 | Ägaren bekräftar ordningen: ångerinformation får gå före bekräftelse-PDF:en när arkivsteget fallerar |
+| 2026-12-19 | Ägaren: bara gridex-ops-dev är produktion (web-pilot, ops-staging och commerce-pilot är staging). I ops-dev fanns inga fullmakter, inga omfattningar och inga kunder; de fyra kvarvarande raderna i `power_of_attorney_events` (testhändelser från augusti) raderades på ägarens order. Lagringen innehåller inga fullmaktsdokument |
+| 2026-12-19 | Delspår 7 klart och sammanslaget (AVT-097, 098, 102 plus relaterat fel, 3 commits). Delspår 3 klart och sammanslaget (7 commits, migration `20261219110000` registrerad i manifestet). 15 testfiler, 291 tester gröna på grenen |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
@@ -363,3 +366,11 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 2 | Webbens mejl påstår att PDF:en innehåller bevisinformation | `lib/website/customerApplicationCommunication.ts:83-84` | Kö. Samma text som i `onlineSigning.ts` |
 | 2 | Bekräftelsemejlet visar teknisk referens och rubriken "Juridiska versioner:" | `lib/email/emailTemplates.ts:49-50`, standardmall i `20260716223000…sql:855` | Kö. Föreslås "Villkor och information:" |
 | 2 | Redan arkiverade PDF:er visar avböjd fullmakt som lämnad och rak frist | Arkiverade original | Beslut: rättad information till berörda kunder. Original ändras aldrig |
+| 3 | Ediels testkund-seed skickar om `signed_at` och ändrar avslutade fullmakter; nya databasspärren stoppar en omkörning | `lib/ediel/portalTestCustomer.ts:1038-1050` | Codex zon. Måste rättas före eller med migration `20261219110000` innan den når main |
+| 3 | Test förväntar att återställd återkallelse rensar `revoked_at` | `__tests__/data-attribution-poa-company-point-sql.test.ts:177-181` | Kö. Uppdateras eller noteras |
+| 3 | OpenAPI saknar 409-koderna `POWER_OF_ATTORNEY_REFERENCE_CONFLICT` och `POWER_OF_ATTORNEY_IMMUTABLE` | `docs/openapi/customer-portal-v1.json` | Kö (valfritt) |
+| 3 | `gridex-aud-003-clean-replay-cleanup.test.ts` faller (4 tester) även utan migrationen | Test | Fanns före. Ej orsakat av delspåret |
+| 7 | Z01-byggaren läser bara `processType` och ignorerar blockeringar och `selectionReady` | `lib/ediel/intent/renderers/customerMasterdataZ01.ts:97-105` | Codex zon. Föreslås: skicka avtalet och neka när urvalet inte är klart |
+| 7 | "Anläggning klar" om någon mätpunkt på platsen har identitet, även om avtalets egen saknar | `customerIntakeOrchestrator.ts:182-234` | Kö. Kräver att anroparna skickar avtalet |
+| 7 | Anropare utan avtal stannar nu för granskning när platsen har två avtal | `facilityResponseOrchestrator.ts:69`, `automation.part-1.ts:608,740`, `automation.part-2.ts:138`, `app/admin/customers/actions.part-2.ts:1103` | Kö. Skicka avtalet för att ta bort falska stopp |
+| 7 | Syfteskontrollen godtar bredare omfattning än Z03-spärren | `customerSiteProcessContext.ts` | Kö. Gemensamt syftesvillkor |
