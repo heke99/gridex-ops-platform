@@ -137,6 +137,13 @@ describe('documentation releases preserve the business wire revision', () => {
           expect((actual as { required?: string[] }).required ?? []).not.toContain('validity')
           delete actual.properties!.validity
         }
+        // The same optional validity choice on POST /api/v1/customer/sync (owner decision 2026-12-19).
+        if (name === 'customer-portal-v1' && schema === 'CustomerSyncRequest') {
+          const poa = actual.properties!.power_of_attorney as { properties: Record<string, unknown>; required: string[] }
+          expect(poa.properties.validity).toEqual({ $ref: '#/components/schemas/CustomerSyncPowerOfAttorneyValidityInput' })
+          expect(poa.required).not.toContain('validity')
+          delete poa.properties.validity
+        }
         if (name === 'website-integration-v1' && schema === 'WebsiteCustomerApplicationData') {
           const poa = actual.properties!.power_of_attorney as { properties: Record<string, unknown>; required: string[] }
           for (const field of ['valid_from', 'valid_until']) {

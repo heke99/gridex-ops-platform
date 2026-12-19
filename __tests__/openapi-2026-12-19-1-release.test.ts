@@ -114,6 +114,14 @@ describe('Customer Portal invoice amount to pay (2026-12-19.1)', () => {
     properties.remaining_amount.description = previous.components.schemas.CustomerInvoice.properties.remaining_amount.description
     // The fullmakt validity documentation of the same release (asserted in its own describe below).
     delete normalized.components.schemas.CustomerPowerOfAttorney
+    // The sync validity of the same release (asserted in its own describe below).
+    delete normalized.components.schemas.CustomerSyncPowerOfAttorneyValidityInput
+    const syncPoa = normalized.components.schemas.CustomerSyncRequest.properties.power_of_attorney
+    delete syncPoa.properties.validity
+    for (const key of ['valid_from', 'valid_to']) delete syncPoa.properties[key].description
+    const sync422 = normalized.paths['/api/v1/customer/sync'].post.responses['422']
+    expect(sync422.description.startsWith(previous.paths['/api/v1/customer/sync'].post.responses['422'].description)).toBe(true)
+    sync422.description = previous.paths['/api/v1/customer/sync'].post.responses['422'].description
     for (const path of ['/api/v1/customer-portal/sync', '/api/v1/customer/sync']) {
       expect(normalized.paths[path].post.responses['409'].description.startsWith(previous.paths[path].post.responses['409'].description)).toBe(true)
       normalized.paths[path].post.responses['409'].description = previous.paths[path].post.responses['409'].description
@@ -214,5 +222,55 @@ describe('fullmakt validity (2026-12-19.1)', () => {
     const fallback = publicPortalPowerOfAttorney('00000000-0000-4000-8000-000000000001', { id: '00000000-0000-4000-8000-000000000005', status: 'draft' })
     expect(fallback.validity_status).toBeNull()
     expect(validateSchema(portal, fallback, schema)).toEqual([])
+  })
+})
+
+// Sync fullmakt validity (owner decision 2026-12-19): POST /api/v1/customer/sync accepts the same
+// optional validity object as the website and partner APIs, with the sync's upper-case 422 codes.
+describe('customer sync fullmakt validity (2026-12-19.1)', () => {
+  const website = release(VERSION, 'website-integration-v1')
+  const portal = release(VERSION, 'customer-portal-v1')
+  const previous = release(PREVIOUS, 'customer-portal-v1')
+  const syncPoa = (spec: Json) => spec.components.schemas.CustomerSyncRequest.properties.power_of_attorney as Json
+  // The sub-schema itself: the repository validator stops at the request's top-level anyOf.
+  const body = (poa: Json) => ({ document_reference: 'legal_document_synthetic_reference_0001', scope: ['supplier_switch'],
+    accepted: true, accepted_at: '2026-12-18T10:00:00+01:00', ...poa })
+
+  it('documents validity as an optional property of the closed sync power_of_attorney', () => {
+    const poa = syncPoa(portal)
+    expect(poa.additionalProperties).toBe(false)
+    expect(poa.required).not.toContain('validity')
+    expect(poa.properties.validity).toEqual({ $ref: '#/components/schemas/CustomerSyncPowerOfAttorneyValidityInput' })
+    expect(Object.keys(poa.properties)).toEqual(expect.arrayContaining(['valid_from', 'valid_to', 'validity']))
+    expect(syncPoa(previous).properties.validity).toBeUndefined()
+  })
+
+  it('has exactly the shape of the website and partner validity object', () => {
+    const sync = portal.components.schemas.CustomerSyncPowerOfAttorneyValidityInput as Json
+    const shared = website.components.schemas.PowerOfAttorneyValidityInput as Json
+    expect(sync.additionalProperties).toBe(false)
+    expect(sync.properties).toEqual(shared.properties)
+    expect(sync.description).toContain('422 POWER_OF_ATTORNEY_VALIDITY_INVALID')
+    expect(sync.description).toContain('422 POWER_OF_ATTORNEY_VALIDITY_ELAPSED')
+    expect(sync.description).toContain('Europe/Stockholm')
+  })
+
+  it('validates sync bodies with and without validity, and refuses a malformed one', () => {
+    expect(validateSchema(portal, body({ validity: { starts: 'fixed_date', start_date: '2027-01-01', ends: 'months', months: 6 } }), syncPoa(portal))).toEqual([])
+    expect(validateSchema(portal, body({ valid_from: '2026-12-18', valid_to: '2027-02-28' }), syncPoa(portal))).toEqual([])
+    expect(validateSchema(portal, body({ validity: { months: 40 } }), syncPoa(portal))).not.toEqual([])
+    expect(validateSchema(portal, body({ validity: { forever: true } }), syncPoa(portal))).not.toEqual([])
+    // The previous closed schema refuses the field: it belongs to this release.
+    expect(validateSchema(previous, body({ validity: { months: 6 } }), syncPoa(previous))).not.toEqual([])
+  })
+
+  it('documents the 422 codes on the sync endpoint that takes a power of attorney', () => {
+    const unprocessable = portal.paths['/api/v1/customer/sync'].post.responses['422'].description as string
+    expect(unprocessable).toContain('POWER_OF_ATTORNEY_VALIDITY_INVALID')
+    expect(unprocessable).toContain('POWER_OF_ATTORNEY_VALIDITY_ELAPSED')
+    expect(unprocessable).toContain('disagrees with valid_from/valid_to')
+    // The portal account sync takes no power of attorney and is unchanged.
+    expect(portal.paths['/api/v1/customer-portal/sync'].post.responses['422'])
+      .toEqual(previous.paths['/api/v1/customer-portal/sync'].post.responses['422'])
   })
 })
