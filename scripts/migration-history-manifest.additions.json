@@ -565,6 +565,9 @@
     "20261219411000_fixed_term_supply_end_bills_to_agreed_end.sql": "830c929e69d982bc5d9f85a1dda2cae30a0c7828831f1b90744778d8b415974b",
     "20261219412000_final_invoice_task_states_last_billing_day.sql": "c755d4a3ffa510ce2e8e458365678bc5d833694f8ea27d359a11e8c27bae3440",
     "20261219460000_portal_completion_owner_only.sql": "0006c00527e961aeceea34406d3b59d297e888db4766550e4e53c16a48f69a93",
-    "20261219461000_contract_permission_company_bound.sql": "6e8818f92294b91565ffd2fd6e66b58900d6950d8cafc13599ca9662300a9437"
+    "20261219461000_contract_permission_company_bound.sql": "6e8818f92294b91565ffd2fd6e66b58900d6950d8cafc13599ca9662300a9437",
+    "20261219450000_customer_match_review_company_bound_resolver.sql": "ac95113613da105ccbc17a552d81884abf477cf7a0d8f59fe36b43d5e9b68fa2",
+    "20261219451000_onboarding_core_legal_identity_match.sql": "fedd711c3f4b45c6b596dc49358af26b7167f58afbbfdd20516c38e93d4c474c",
+    "20261219452000_customers_external_customer_id_unique.sql": "1ebaa783a15e2635782bdbb4978fad1c6399571a454e18232065f947b9852d34"
   }
 }
