@@ -15,6 +15,7 @@ vi.mock('@/lib/customer-contracts/onlineSigning', () => ({
   finalizeOnlineContractSignature: io.finalize,
   loadOnlineSignatureReceipt: io.receipt,
   loadOnlineSignaturePoaTerms: io.poa,
+  loadOnlineSignaturePoaValidity: vi.fn(async () => null),
   onlineSignatureFailureCode: () => 'unit',
   frozenPriceSummary: vi.fn(() => 'pris'),
   ONLINE_POA_TERMS_VERSION: 'unit',

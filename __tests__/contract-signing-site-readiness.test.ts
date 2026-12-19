@@ -104,6 +104,13 @@ describe('ordinary OPS signature sends require the contract exact site',()=>{
     expect(io.sent).toHaveLength(1)
     expect(io.sent[0]).toMatchObject({command:{id:commandId,expectedRequestId}})
   })
+  it('passes the staff fullmakt validity choice from the send form to the signing request',async()=>{
+    const f=signatureForm()
+    f.set('poa_validity_starts','fixed_date');f.set('poa_validity_start_date','2027-01-15')
+    f.set('poa_validity_ends','months');f.set('poa_validity_months','24')
+    await expect(sendContractSignatureLinkAction(f)).rejects.toThrow(/REDIRECT:.*sent=1/)
+    expect(io.sent[0]).toMatchObject({poaValidity:{starts:'fixed_date',start_date:'2027-01-15',ends:'months',months:'24',end_date:null}})
+  })
   it('declines a stale form without the command identity before any signing request',async()=>{
     const f=signatureForm();f.delete('signature_command_id')
     await expect(sendContractSignatureLinkAction(f)).rejects.toThrow(/REDIRECT:.*error=.*Formul%C3%A4ret/)

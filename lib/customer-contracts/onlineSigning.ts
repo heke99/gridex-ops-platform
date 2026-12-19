@@ -23,6 +23,7 @@ import { companyEmailContext } from "@/lib/website/customerApplicationCommunicat
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
 import { customerWithdrawalRight, readEarlyStartChoice, recordSigningEarlyStartChoice } from '@/lib/customer-legal/portalWithdrawal';
 import { poaMailEvidenceFingerprint, poaMailEvidenceIssues } from '@/lib/email/poaMailEvidence';
+import { normalizePoaValidityChoice, poaValidityErrorMessage, storedPoaValidityChoice, type PoaValidityChoice, type PoaValidityInput } from '@/lib/customers/poaValidity';
 
 const SIGNATURE_TEMPLATE_KEY = "contract.signature_requested";
 const SIGNATURE_EVENT_KEY = "contract.signature_requested";
@@ -367,10 +368,14 @@ export async function sendOnlineContractSignatureRequest(input: {
   channel?: OnlineSignatureChannel;
   expiresInHours?: number;
   command?: { id: string; expectedRequestId: string | null };
+  /** Staff choice of fullmakt validity; none = signing day and 12 months. Frozen on the request. */
+  poaValidity?: PoaValidityInput | null;
 }) {
   await requireContractRecordsAvailable({ companyId: input.companyId, contractId: input.contractId });
+  // Throws a Swedish staff message for an invalid choice; the database checks it again.
+  const poaValidity = normalizePoaValidityChoice(input.poaValidity);
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
-    name: 'gridex_queue_customer_contract_signature_command_v1',
+    name: 'gridex_queue_customer_contract_signature_command_v2',
     args: Record<string, unknown>,
   ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
   const args = {
@@ -383,9 +388,12 @@ export async function sendOnlineContractSignatureRequest(input: {
     p_expires_in_hours: Math.min(Math.max(input.expiresInHours ?? 72, 1), 336),
     p_command_id: input.command?.id ?? null,
     p_expected_request_id: input.command?.expectedRequestId ?? null,
+    p_poa_validity: poaValidity,
   };
   async function command(mail: Record<string, unknown> | null) {
-    const { data, error } = await rpc('gridex_queue_customer_contract_signature_command_v1', { ...args, p_mail: mail });
+    const { data, error } = await rpc('gridex_queue_customer_contract_signature_command_v2', { ...args, p_mail: mail });
+    const validityMessage = poaValidityErrorMessage(error?.message);
+    if (validityMessage) throw new Error(validityMessage);
     if (error?.message === 'signature_command_stale' || error?.message === 'signature_command_scope_conflict') {
       throw new Error('Signeringsläget har ändrats. Ladda om sidan innan du skapar en ny länk.');
     }
@@ -580,6 +588,23 @@ export async function recoverPendingOnlineSignaturePoas(limit = 20) {
     }
   }
   return { processed: results.length, results };
+}
+
+/**
+ * The fullmakt validity staff froze on the signing request behind this token
+ * (null: signing day and 12 months). Read through the service-role function;
+ * an unreadable stored value is an error, never a silent default.
+ */
+export async function loadOnlineSignaturePoaValidity(token: string): Promise<PoaValidityChoice | null> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+    name: 'gridex_signature_request_poa_validity_v1', args: { p_token_hash: string },
+  ) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+  const { data, error } = await rpc('gridex_signature_request_poa_validity_v1', { p_token_hash: hashOnlineSignatureToken(token) });
+  if (error) throw new Error('poa_validity_read_failed');
+  if (data === null || data === undefined) return null;
+  const choice = storedPoaValidityChoice(data);
+  if (!choice) throw new Error('poa_validity_unreadable');
+  return choice;
 }
 
 export async function loadOnlineSignaturePoaTerms(receipt: Pick<OnlineSignatureReceipt,

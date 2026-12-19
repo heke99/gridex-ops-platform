@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false }))
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, sent: [] as Row[], mail: [] as Row[], markedSent: [] as Row[], failTable: '', providerError: false, tenantAllowed: true, resendTransport: 'current', resendChecks: [] as Row[], completeBeforeProviderError: false, commandCommitted: false, loseCommandReply: false, commandArgs: [] as Row[], commandError: '' }))
 
 function query(table: string) {
   const filters: Array<(row: Row) => boolean> = []
@@ -37,7 +37,9 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
     if (io.resendTransport === 'recipient_not_current') io.tables.tenant_email_outbox[0].status = 'cancelled'
     return { data: io.resendTransport, error: null }
   }
-  if (name !== 'gridex_queue_customer_contract_signature_command_v1') throw new Error('unexpected RPC')
+  if (name !== 'gridex_queue_customer_contract_signature_command_v2') throw new Error('unexpected RPC')
+  io.commandArgs.push(args)
+  if (io.commandError) return { data: null, error: { message: io.commandError } }
   const mail = args.p_mail as Row | null
   if (!mail && !io.commandCommitted) return { data: null, error: null }
   if (mail) {
@@ -81,7 +83,7 @@ const row = () => io.tables.tenant_email_outbox[0]
 beforeEach(() => {
   io.sent = []; io.mail = []; io.markedSent = []; io.failTable = ''; io.providerError = false;io.tenantAllowed=true
   io.resendTransport = 'current'; io.resendChecks = []; io.completeBeforeProviderError = false
-  io.commandCommitted = false; io.loseCommandReply = false
+  io.commandCommitted = false; io.loseCommandReply = false; io.commandArgs = []; io.commandError = ''
   vi.stubGlobal('fetch', () => { throw Error('network_forbidden_signature_dispatch_fixture') })
   io.tables = {
     customer_contracts: [{ id: 'contract-a', company_id: 'company-a', customer_id: 'customer-a', contract_name: 'Agreement', contract_number: 'C1', status: 'pending_signature', signed_at: null }],
@@ -225,6 +227,30 @@ describe('current signature-link delivery through the real durable outbox', () =
     expect(row().status).toBe('delivery_uncertain')
     await processTenantEmailOutbox()
     expect(io.sent).toHaveLength(1)
+  })
+})
+
+describe('fullmakt validity chosen by staff (owner decision 2026-12-19)', () => {
+  const input = { companyId: 'company-a', customerId: 'customer-a', contractId: 'contract-a', recipientEmail: 'signer@example.invalid', actorUserId: 'staff-a' }
+  it('sends the validated choice with every command call, so the request is stored with it', async () => {
+    await sendOnlineContractSignatureRequest({ ...input, poaValidity: { starts: 'on_signing', ends: 'months', months: '6' } })
+    expect(io.commandArgs.length).toBeGreaterThan(0)
+    for (const args of io.commandArgs) {
+      expect(args.p_poa_validity).toEqual({ schema: 'gridex_poa_validity_choice_v1', starts: 'on_signing', start_date: null,
+        ends: 'months', months: 6, end_date: null })
+    }
+  })
+  it('defaults to the signing day and 12 months and refuses an invalid choice before the database', async () => {
+    await sendOnlineContractSignatureRequest(input)
+    expect(io.commandArgs[0].p_poa_validity).toMatchObject({ starts: 'on_signing', months: 12 })
+    io.commandArgs = []
+    await expect(sendOnlineContractSignatureRequest({ ...input, poaValidity: { months: 40 } })).rejects.toThrow('Ange antal månader mellan 1 och 36.')
+    expect(io.commandArgs).toEqual([])
+  })
+  it('shows a database validity refusal as a staff message', async () => {
+    io.commandError = 'poa_validity_start_in_past'
+    await expect(sendOnlineContractSignatureRequest(input)).rejects.toThrow('Startdatumet kan inte ligga bakåt i tiden.')
+    expect(io.sent).toHaveLength(0)
   })
 })
 
