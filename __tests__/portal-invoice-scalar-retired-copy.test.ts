@@ -86,7 +86,7 @@ vi.mock('@/lib/supabase/service', async () => {
                 return { document_id: documentId, retired: io.retired.has(JSON.stringify(Object.values(check))) }
               }))
             }
-            if (resource === 'gridex_invoice_credit_totals_v1') {
+            if (resource === 'gridex_invoice_credit_totals_v1' || resource === 'gridex_invoice_credit_totals_v2') {
               const ids = args.p_invoice_ids as string[]
               return reply((io.tables.customer_invoices ?? [])
                 .filter(row => row.company_id === args.p_company_id && ids.includes(String(row.id)))

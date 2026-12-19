@@ -1,4 +1,5 @@
 // masterplan: FK-02 (C3), owner decision B1d 2026-12-19
+// finding: QB6-5 (zero amount to pay is sent)
 import { describe, expect, it } from 'vitest'
 import { syntheticCapwaySeller } from './helpers/capwaySellerFixture'
 import { buildCapwayInvoicePayload } from '@/lib/integrations/billing/capway/payloadBuilder'
@@ -52,8 +53,11 @@ describe('FK-02 kreditnotans avdrag i Capway-fakturan', () => {
     expect(build([]).debtRows).toHaveLength(1)
   })
 
-  it('stoppar när avdraget inte lämnar något att betala', () => {
-    expect(() => build(parseCapwayCreditDeductions([rawNote]), 145, 116, 29)).toThrow(/avdrag är större än fakturans belopp/)
+  // QB6-5 (ägarbeslut 2026-12-19): en faktura som blir 0 kr skickas som besked; ett avdrag större än fakturan stoppas.
+  it('skickar en faktura med 0 kr att betala som en fordran, men stoppar ett avdrag större än fakturan', () => {
+    const debt = build(parseCapwayCreditDeductions([rawNote]), 145, 116, 29)
+    expect(debt).toMatchObject({ originalPrincipal: -4, originalVat: 4, rounding: 0, debtPrincipalType: 1 })
+    expect(() => build(parseCapwayCreditDeductions([rawNote]), 144.99, 116, 28.99)).toThrow(/avdrag är större än fakturans belopp/)
   })
 
   it.each([

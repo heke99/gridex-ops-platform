@@ -202,8 +202,7 @@ export function evaluateContractBillingAccountReadiness(input: {
     })
   }
 
-  // Legacy mode (default) falls back to the contact email; shared mode does not (OPS-1811B-01,
-  // docs/billing/invoice-delivery-contact-email-fallback.md).
+  // Never the contact email (QB6-7): the same e-mail rule as the invoice document dispatch reads.
   const invoiceEmail = delivery.email
   const sameAsSite = contract?.billing_address_same_as_site === true
   // Callers that do not load the site address keep the earlier contract-level trust in the flag.

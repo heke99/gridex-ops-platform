@@ -656,15 +656,14 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
         });
         expect(args.p_enrichment.invoice_export_item_id).toBe(args.p_items[0].id);
     });
-    // OPS-1811B-01 owner decision: in legacy mode the contact email reaches the frozen invoice email.
-    it('freezes the tenant contact email as the legacy invoice email when no invoice email exists', async () => {
+    // QB6-7 owner decision 2026-12-19 (supersedes OPS-1811B-01): the contact email never reaches the invoice.
+    it('never freezes the tenant contact email as the legacy invoice email', async () => {
         vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', '');
         // The same customer ID under another company is never read.
-        state.tables.customers.unshift({ id: 'customer-A', company_id: 'company-B', full_name: 'Foreign', email: 'foreign@example.invalid' });
+        state.tables.customers.unshift({ id: 'customer-A', company_id: 'company-B', full_name: 'Foreign', email: 'foreign@example.invalid', invoice_email: 'foreign-invoice@example.invalid' });
         const result = await run();
         expect(result.created).toBe(1);
-        expect(snapshot().email).toBe('contact-only@example.invalid');
-        expect(state.queries.find(q => q.table === 'customers')?.cols).toContain('email');
+        expect(snapshot().email).toBeNull();
     });
     it('keeps the contract invoice email ahead of the legacy contact fallback', async () => {
         vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', '');
@@ -853,13 +852,13 @@ describe('DELIVERY01.04 public prepare with projection-correct reads and real sh
         await run();
         expect(state.resolverInputs[0][1].customer!.invoice_email).toBeUndefined();
     });
-    // OPS-1811B-01: recipient and address stay contract-only; the email falls back to the contact email.
+    // Recipient and address stay contract-only; the contact email is never used (QB6-7).
     it.each(['legacy', undefined])('keeps legacy/default %s document recipient and address contract-only', async (mode) => {
         vi.stubEnv('GRIDEX_INVOICE_DELIVERY_RESOLVER', mode);
         await run();
         expect(snapshot()).toMatchObject({
             recipient: null,
-            email: 'contact-only@example.invalid',
+            email: null,
             street: null,
             postal_code: null,
             city: null

@@ -104,7 +104,7 @@ beforeEach(() => {
   io.rest = createRestHarness()
   io.rest.rpc = (name: string) => {
     if (name === 'ediel_require_invoice_file_copy_available_v1') return null
-    if (name === 'gridex_invoice_credit_totals_v1') return []
+    if (name === 'gridex_invoice_credit_totals_v1' || name === 'gridex_invoice_credit_totals_v2') return []
     throw new Error(`Unexpected rpc ${name}`)
   }
   io.rest.tables = {

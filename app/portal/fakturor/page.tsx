@@ -14,6 +14,7 @@ import {
   invoiceStatusTone,
   isCancelledOrCreditedInvoice,
   portalInvoiceCreditLine,
+  portalInvoiceDeductionSummary,
 } from '@/lib/customer-portal/format'
 
 export const dynamic = 'force-dynamic'
@@ -86,6 +87,9 @@ export default async function PortalInvoicesPage({
                   {formatInvoiceMoney(invoice.amount_inc_vat, invoice.currency)}
                   {portalInvoiceCreditLine(invoice) ? (
                     <div className="mt-1 text-xs font-normal text-slate-500">{portalInvoiceCreditLine(invoice)}</div>
+                  ) : null}
+                  {portalInvoiceDeductionSummary(invoice) ? (
+                    <div data-testid="invoice-deduction-summary" className="mt-1 text-xs font-normal text-slate-500">{portalInvoiceDeductionSummary(invoice)}</div>
                   ) : null}
                 </div>
                 <div className="flex items-center gap-3">

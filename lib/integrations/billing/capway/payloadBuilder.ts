@@ -161,7 +161,7 @@ export function buildCapwayInvoicePayload(input: {
   paymentConditionDays?: number | null
   /** FK-01: the frozen, validated delivery (capwayInvoiceDelivery); never read from live customer columns. */
   delivery: CapwayInvoiceDelivery
-  /** FK-02: credit notes deducted on this invoice, as listed by gridex_capway_credit_deductions_v1. */
+  /** FK-02: credit notes deducted on this invoice, as listed by gridex_capway_credit_deductions_v2 (partial rows included). */
   creditDeductions?: CapwayCreditDeduction[]
 }): CapwayPutInvoice {
   const financingMode = input.financingMode ?? input.config.defaultFinancingMode
@@ -253,7 +253,10 @@ export function buildCapwayInvoicePayload(input: {
     principalOre: checkedOre(sum.principalOre + amountInOre(row.rowPrincipalAmount)),
     vatOre: checkedOre(sum.vatOre + amountInOre(row.vatAmount)),
   }), invoiceTotals)
-  if (creditRows.length > 0 && checkedOre(invoiceTotalOre + creditOre) <= 0) {
+  // QB6-5: the deduction may bring the amount to pay to exactly 0 kr (the invoice is still sent, as a
+  // notice); it can never go below 0, since the database splits the last credit row and carries the rest.
+  const toPayOre = checkedOre(invoiceTotalOre + creditOre)
+  if (creditRows.length > 0 && toPayOre < 0) {
     throw new Error('Capway-export blockerad: kreditnotornas avdrag är större än fakturans belopp.')
   }
   const principal = totals.principalOre / 100
@@ -308,7 +311,9 @@ export function buildCapwayInvoicePayload(input: {
     },
     debts: [
       {
-        debtPrincipalType: principal < 0 ? 2 : 1,
+        // With deducted credit notes the debt is a claim of the amount to pay (>= 0), even when a 0 % credit
+        // row leaves the principal below zero and the VAT above it.
+        debtPrincipalType: (creditRows.length > 0 ? toPayOre < 0 : principal < 0) ? 2 : 1,
         description: `Elhandel ${String(input.pricingRun.billing_period_start ?? '').slice(0, 7)} · Elområde: ${priceArea}`,
         originalReferenceNumber: externalReference,
         ledgerReference: externalReference,

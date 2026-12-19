@@ -148,12 +148,12 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     writes.push({ table: 'invoice_export_items', status: 'sent' })
     return Response.json({ id: ids.item, status: 'sent', invoiceGuid: ids.partner })
   }
-  if (url.pathname === '/rest/v1/rpc/gridex_capway_credit_deductions_v1') {
+  if (url.pathname === '/rest/v1/rpc/gridex_capway_credit_deductions_v2') {
     const body = JSON.parse(String(init?.body)) as Row
     port.creditDeductionReads.push(body)
     return Response.json(port.creditDeductions)
   }
-  if (['/rest/v1/rpc/gridex_reserve_direct_capway_invoice_v1', '/rest/v1/rpc/gridex_reserve_direct_capway_invoice_v2'].includes(url.pathname)) {
+  if (['/rest/v1/rpc/gridex_reserve_direct_capway_invoice_v1', '/rest/v1/rpc/gridex_reserve_direct_capway_invoice_v3'].includes(url.pathname)) {
     port.directReservations.push(url.pathname.slice('/rest/v1/rpc/'.length))
     if (port.directReservationError) return Response.json({ code: '40001', message: port.directReservationError }, { status: 400 })
     const body = JSON.parse(String(init?.body)) as Row
@@ -971,13 +971,13 @@ it('bolagsisolering: an older approval never reads another company\'s distributi
 })
 
 // masterplan: FK-02 (C3), owner decision B1d. A credit note on an earlier Capway invoice is deducted on the
-// next direct invoice; the database lists the notes and v2 settles them in the reservation.
+// next direct invoice; the database lists the notes and v3 allocates them in the reservation (QB6-5).
 const deduction = { creditNoteId: 'a1000000-0000-4000-8000-0000000000c1', creditNumber: 'KR-000001',
   originalInvoiceId: 'a1000000-0000-4000-8000-0000000000c2', originalInvoiceNumber: 'F-1001',
   amountExVat: '-100.00', vatAmount: '-25.00', amountIncVat: '-125.00',
   rows: [{ rowReference: 'KR-000001-1', vatRate: '0.25', amountExVat: '-100.00', vatAmount: '-25.00' }] }
 
-it('deducts the listed credit notes on a direct invoice and reserves through the settling v2 reservation', async () => {
+it('deducts the listed credit notes on a direct invoice and reserves through the allocating v3 reservation', async () => {
   useDirectDeliveryFixture('email')
   port.creditDeductions = [deduction]
   await expect((await send()).json()).resolves.toMatchObject({ data: { sent: 1, failed: 0 } })
@@ -985,7 +985,7 @@ it('deducts the listed credit notes on a direct invoice and reserves through the
   expect(port.payloads[0].creditDeductions).toEqual([{ creditNoteId: deduction.creditNoteId, creditNumber: 'KR-000001',
     originalInvoiceId: deduction.originalInvoiceId, originalInvoiceNumber: 'F-1001', amountIncVat: '-125.00',
     rows: [{ rowReference: 'KR-000001-1', vatRate: 0.25, amountExVat: '-100.00', vatAmount: '-25.00' }] }])
-  expect(port.directReservations).toEqual(['gridex_reserve_direct_capway_invoice_v2'])
+  expect(port.directReservations).toEqual(['gridex_reserve_direct_capway_invoice_v3'])
 })
 
 it('keeps the canonical v1 reservation when there is nothing to deduct', async () => {
@@ -1000,7 +1000,7 @@ it('does not send when the deductions changed before the reservation', async () 
   port.creditDeductions = [deduction]
   port.directReservationError = 'capway_credit_deduction_changed'
   await send()
-  expect(port.directReservations).toEqual(['gridex_reserve_direct_capway_invoice_v2'])
+  expect(port.directReservations).toEqual(['gridex_reserve_direct_capway_invoice_v3'])
   expect(providerCalls.filter(call => call.method === 'PUT')).toHaveLength(0)
   expect(tables.invoice_export_items[0].status).not.toBe('sent')
 })

@@ -37,7 +37,8 @@ describe('withInvoiceCreditTotals', () => {
     const rows = await withInvoiceCreditTotals(company, [
       { id: invoiceA, amount_inc_vat: 375 }, { id: invoiceB, amount_inc_vat: 375 }, { id: invoiceA, amount_inc_vat: 375 },
     ])
-    expect(io.calls).toEqual([{ name: 'gridex_invoice_credit_totals_v1', args: { p_company_id: company, p_invoice_ids: [invoiceA, invoiceB] } }])
+    // QB6-4: the v2 read function returns the same totals (plus deductions) in one call.
+    expect(io.calls).toEqual([{ name: 'gridex_invoice_credit_totals_v2', args: { p_company_id: company, p_invoice_ids: [invoiceA, invoiceB] } }])
     expect(rows.map(({ credited_amount, remaining_amount }) => ({ credited_amount, remaining_amount }))).toEqual([
       { credited_amount: 0, remaining_amount: 375 },
       { credited_amount: 125, remaining_amount: 250 },
