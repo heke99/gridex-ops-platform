@@ -597,9 +597,9 @@ async function seedSc046(shape: Sc046Shape) {
     expect(new Date(sentPeriod.requestedFrom).toISOString()).toBe('2026-06-30T22:00:00.000Z')
     expect(new Date(sentPeriod.requestedUntil).toISOString()).toBe('2026-06-30T22:15:00.000Z')
   } else {
-    // Synthetic eSett -> BRP receiver, qualified through ordinary fixture admission.
-    sql(`UPDATE public.tenant_actor_roles SET valid_to=clock_timestamp() WHERE company_id=${literal(f.ids.company)} AND actor_id=${literal(f.ids.actor)} AND valid_to IS NULL;
-     INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
+    // Keep the supplier role backing the active operational profile. The
+    // immutable S01 context must independently select the BRP role below.
+    sql(`INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
      SELECT ${literal(f.ids.company)},e,${literal(f.ids.actor)},'balance_responsible',clock_timestamp() FROM unnest(ARRAY['test','production']) e;`)
     sql(`UPDATE public.ediel_route_profiles SET application_reference='23-DDK-S01-S' WHERE id=${literal(f.ids.profile)} AND company_id=${literal(f.ids.company)}`)
   }
@@ -674,6 +674,10 @@ it.each(['E66-512', 'S01-532'] as const)('SC046 %s older-last keeps newer data, 
       company_id: f.ids.company, customer_id: f.ids.customer, site_id: f.ids.site, metering_point_id: f.ids.point, grid_owner_id: f.ids.grid })
     expect(businessBefore.billing[0]).toMatchObject({ id: first.billingUnderlayId, total_kwh: 500, company_id: f.ids.company })
   } else {
+    await expect(requireEdielInboundLegalContext(f.ids.company, newer.source.id)).resolves.toMatchObject({
+      companyId: f.ids.company, environment: 'test', direction: 'inbound', legalActorId: f.ids.actor,
+      legalEdielId: newer.source.receiver_ediel_id, actorRole: 'balance_responsible',
+    })
     expect(businessBefore.meter).toEqual([]); expect(businessBefore.billing).toEqual([])
     expect(first.ingestedMeterValueIds ?? []).toEqual([]); expect(first.billingUnderlayId ?? null).toBeNull()
   }

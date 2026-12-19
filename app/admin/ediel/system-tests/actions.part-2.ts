@@ -424,6 +424,9 @@ export async function resolveSystemTestAckDecision(params: {
         ? "AGT"
         : "TGT",
     });
+    if (classification.requiresSharingReview) {
+      throw new Error("PRODAT_PERMISSION_ACK_REVIEW_REQUIRED");
+    }
     const resolvedErrors = await resolveAndStoreProdatAperakErrors({
       message: sourceMessage,
       testData: null,

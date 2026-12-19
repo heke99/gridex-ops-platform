@@ -10,7 +10,7 @@ const io = vi.hoisted(() => ({
   switch: {} as Row, site: {} as Row, point: {} as Row, route: {} as Row,
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
-vi.mock('@/lib/masterdata/db', () => ({ getGridOwnerById: async () => null,
+vi.mock('@/lib/masterdata/db', () => ({ getGridOwnerById: async () => ({ id: uid(55), company_id: uid(1), ediel_id: '54321', environment: 'test', is_active: true, lifecycle_status: 'active' }),
   getCustomerSiteById: async () => io.site, getMeteringPointById: async () => io.point }))
 vi.mock('@/lib/operations/db', () => ({ getSupplierSwitchRequestById: async () => io.switch, createSupplierSwitchEvent: vi.fn() }))
 vi.mock('@/lib/ediel/prodat', () => ({ allocateProdatSwitchWireReferences: io.allocate }))
@@ -20,13 +20,14 @@ vi.mock('@/lib/ediel/db', () => ({ linkEdielMessage: vi.fn() }))
 vi.mock('@/lib/legal/authorizationChain', () => ({ resolveAuthorizationDocumentIdForPowerOfAttorney: vi.fn() }))
 vi.mock('@/lib/ediel/core/productionGuards', () => ({ isEdielPortalParty: () => false }))
 vi.mock('@/lib/ediel/flows/routeDecisionContext', () => ({ resolveDecisionBackedOutboundContext: async () => io.route }))
-vi.mock('@/lib/ediel/production/bilateralProdatSwitchPreparation', () => ({ qualifyBilateralProdatSwitchPreparation: vi.fn() }))
+
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', () => ({ resolveCanonicalRulePack: async () => ({
-  originalVersion: '26.A', fieldMatrixVersion: '26.A', rulePackId: 'pack', messageProfileId: 'profile', profileKey: 'key',
+  originalVersion: '26.A:r3', unhAssociationCode: 'E2SE6A', fieldMatrixVersion: '26.A', rulePackId: uid(20), messageProfileId: uid(21), profileKey: 'key',
 }) }))
 vi.mock('@/lib/ediel/flows/shared', () => ({ ensureActorUserId: (actor: string) => actor,
-  makeServerClient: async () => ({}), findOrCreateSwitchOutbound: async () => ({ id: 'outbound' }) }))
+  makeServerClient: async () => ({}), findOrCreateSwitchOutbound: vi.fn(async () => ({ id: 'outbound' })) }))
 
+import { findOrCreateSwitchOutbound } from '@/lib/ediel/flows/shared'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
 
@@ -94,11 +95,19 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('No provider calls in this finite SDK test') }))
   vi.clearAllMocks(); io.rows = []; io.writes = []; io.firstWinner = null; io.readMisses = 0; io.readCount = 0
   io.barrierSize = 0; io.waiters = []; io.promoteWinner = false; io.insertError = null; io.loseWinner = false; io.lifecycleWrites = 0
-  io.from.mockImplementation((table: string) => { expect(table).toBe('ediel_message_intents'); return query() })
+  io.from.mockImplementation((table: string) => {
+    if (table === 'customer_contracts') {
+      const contract = { id: uid(6), company_id: uid(1), customer_id: uid(2), site_id: uid(3),
+        metering_point_id: uid(5), status: 'signed', requested_start_mode: 'earliest_possible', requested_start_date: null, expected_start_at: '2027-01-31' }
+      return { select() { return this }, eq() { return this }, async maybeSingle() { return { data: contract, error: null } } }
+    }
+    expect(table).toBe('ediel_message_intents')
+    return query()
+  })
   io.rpc.mockResolvedValue({ data: { ok: true }, error: null })
-  io.site = { id: uid(3), company_id: uid(1), normalized_facility_id: '735123456789012345', grid_area_code: 'TES' }
-  io.point = { id: uid(5), company_id: uid(1), meter_point_id: '735123456789012345' }
-  io.switch = { id: uid(4), company_id: uid(1), customer_id: uid(2), site_id: uid(3), metering_point_id: uid(5),
+  io.site = { grid_owner_id: uid(55), id: uid(3), company_id: uid(1), customer_id: uid(2), normalized_facility_id: '735123456789012345', grid_area_code: 'TES' }
+  io.point = { grid_owner_id: uid(55), id: uid(5), company_id: uid(1), customer_id: uid(2), site_id: uid(3), grid_area_code: 'TES', meter_point_id: '735123456789012345' }
+  io.switch = { grid_owner_id: uid(55), id: uid(4), company_id: uid(1), customer_id: uid(2), site_id: uid(3), metering_point_id: uid(5),
     customer_contract_id: uid(6), authorization_document_id: uid(12), requested_start_date: '2027-02-01', request_type: 'switch', prodat_variant: 'L' }
   io.route = { environment: 'test', senderEdielId: '12345', receiverEdielId: '54321', applicationReference: '23-DDQ-PRODAT',
     route: { id: uid(11) }, routeDecision: { edielRouteProfileId: uid(10) } }
@@ -128,6 +137,14 @@ describe('normal switch insert-only intent source', () => {
     expect(results.map(result => result.interchangeReference)).toEqual([winner.interchange_reference, winner.interchange_reference])
     expect(results.map(result => result.id)).toEqual([uid(90), uid(90)])
     expect(io.lifecycleWrites).toBe(0)
+  })
+
+  it.each(['company_id', 'customer_id', 'site_id'])('rejects another point %s before persisting a switch intent', async key => {
+    io.point[key] = uid(99)
+    await expect(prepareAndQueueEdielZ03({ actorUserId: uid(9), switchRequestId: uid(4) }))
+      .rejects.toThrow('prodat_selected_customer_site_point_scope_mismatch')
+    expect(io.rows).toHaveLength(0)
+    expect(io.gateway).not.toHaveBeenCalled()
   })
 
   it('selects insert-only semantics from the real normal-switch producer, not just a direct engine caller', async () => {
@@ -258,4 +275,42 @@ describe('normal switch insert-only intent source', () => {
     expect(io.writes).toEqual([{ onConflict: 'company_id,environment,idempotency_key' }])
     expect(io.rows).toHaveLength(1)
   })
+})
+
+it.each([{ legacy: 'missing' }, { legacy: 'stale' }, { objectId: '735123456789012346' }, { gridAreaCode: 'ABC' }, { contractHash: 'f'.repeat(64) },
+  { senderEdielId: '21660' }, { receiverEdielId: '67890' }, { rulePackId: uid(29) }, { sourceVersion: '27.A:r1' }])
+('Z03H checks receipt %j before creating outbound or intent', async change => {
+  vi.mocked(findOrCreateSwitchOutbound).mockClear()
+  Object.assign(io.point, { ediel_metering_point_id: '735123456789012345', ediel_reference: null, meter_point_id: null })
+  if ('legacy' in change && change.legacy === 'stale') {
+    Object.assign(io.point, { ediel_reference: '735123456789012346', meter_point_id: '735123456789012347' })
+  }
+  Object.assign(io.switch, { prodat_variant: 'H', prodat_reason: 'Z25' })
+  Object.assign(io.route, { senderEdielId: '21660', receiverEdielId: '67890' })
+  const common = { companyId: uid(1), customerId: uid(2), siteId: uid(3), contractId: uid(6), environment: 'test' }
+  const receipt = { ...common, actorUserId: uid(9), switchId: uid(4), pointId: uid(5), requestedStartDate: '2027-02-01',
+    version: 1, owner: 'immutable-bilateral-prodat-switch-preparation-v1', objectId: '735123456789012345',
+    contractHash: 'a'.repeat(64), senderEdielId: '12345', receiverEdielId: '54321', gridAreaCode: 'TES',
+    profileVersionId: uid(19), rulePackId: uid(20), messageProfileId: uid(21), sourceVersion: '26.A:r3',
+    sourceHash: 'b'.repeat(64), sourceGrammarHash: 'c'.repeat(64), ...change }
+  const basis = { ...common, status: 'authorized', declarationId: uid(22), meteringPointId: uid(5),
+    pointId: '735123456789012345', identityAgency: '9', legalActorId: uid(23), legalSenderId: '12345',
+    legalReceiverId: '54321', requestedMethod: 'Z03', gridArea: 'TES', protectedContractHash: 'a'.repeat(64) }
+  io.rpc.mockImplementation(async (name: string) => {
+    if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true } }
+    if (name === 'ediel_qualify_bilateral_prodat_switch_preparation_v1') return { data: receipt }
+    if (name === 'ediel_contract_metering_request_source_v1') return { data: basis }
+    throw Error('Unexpected RPC')
+  })
+  if ('legacy' in change) {
+    await expect(prepareAndQueueEdielZ03({ actorUserId: uid(9), switchRequestId: uid(4) })).rejects.toThrow('AV05')
+    expect(io.rpc).toHaveBeenCalledWith('ediel_contract_metering_request_source_v1', expect.anything())
+    expect(findOrCreateSwitchOutbound).not.toHaveBeenCalled()
+    expect(io.writes).toEqual([])
+    return
+  }
+  await expect(prepareAndQueueEdielZ03({ actorUserId: uid(9), switchRequestId: uid(4) }))
+    .rejects.toThrow('sourceVersion' in change ? 'receipt_unqualified' : 'bilateral_profile_scope_changed')
+  expect(findOrCreateSwitchOutbound).not.toHaveBeenCalled()
+  expect(io.writes).toEqual([])
 })

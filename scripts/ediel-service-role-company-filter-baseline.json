@@ -816,6 +816,13 @@
       "note": "Läser den brevlåda som pollaren redan har låst (id + lås)."
     },
     {
+      "file": "lib/inbound-mail/unattributedPackagingHold.ts",
+      "table": "inbound_email_messages",
+      "kommenterade": 1,
+      "reason": "COMPANY_ID_NULL_UTTRYCKLIGT",
+      "note": "Teknisk spärr före fördelning av UTILTS. Endast originalet med samma id, oförändrad version och company_id IS NULL får hållas."
+    },
+    {
       "file": "lib/inbound-mail/edielInboundProcessor.ts",
       "table": "inbound_email_attachments",
       "count": 1,

@@ -255,7 +255,8 @@ export function buildProdatLineSegments(params: {
   segments.push(...buildProdatDateSegments(step.code, variant, {
     contractStartDate: portalData.agreementStartDateTime || undefined, contractEndDate: portalData.agreementEndDateTime,
     validityStartDate: portalData.validityDateTime, firstMeterReadingDate: portalData.firstMeterReadingDate,
-    birthDate: portalData.birthDate, reportStartDate: portalData.reportStartDate, reportEndDate: portalData.reportEndDate,
+    birthDate: step.code === "Z06" && reasonForTransaction !== "E34" ? null : portalData.birthDate,
+    reportStartDate: portalData.reportStartDate, reportEndDate: portalData.reportEndDate,
     observationLength: portalData.observationLength, observationLengthFormat: portalData.observationLengthFormat,
   }).line);
 

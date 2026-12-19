@@ -202,7 +202,15 @@ describe('verifying a website fullmakt on the customer card', () => {
   it('refuses to sign a revoked fullmakt whose website claim was never verified', async () => {
     db.getPowerOfAttorneyById.mockReset()
     db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa(['signature_not_verified']), status: 'revoked' })
-    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(/väntar på verifiering/)
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form())).rejects.toThrow(/avslutad \(revoked\)/)
+    expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
+    expect(state.rpcCalls).toEqual([])
+  })
+
+  it('never calls the verification RPC for a pending fullmakt that carries a revocation time', async () => {
+    db.getPowerOfAttorneyById.mockReset()
+    db.getPowerOfAttorneyById.mockResolvedValue({ ...pendingPoa(['signature_not_verified']), revoked_at: '2026-11-15T10:00:00Z' })
+    await expect(verifyCustomerAuthorizationDocumentAndRequestDataAction(form({ verification_override_reason: 'Kontrollerat mot fullmaktsoriginalet och firmatecknaren.' }))).rejects.toThrow(/avslutad \(revoked\)/)
     expect(db.savePowerOfAttorney).not.toHaveBeenCalled()
     expect(state.rpcCalls).toEqual([])
   })

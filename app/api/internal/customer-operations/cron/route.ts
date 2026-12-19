@@ -237,6 +237,11 @@ async function run(request: NextRequest) {
   // hard requirement: when it cannot run, the run is degraded, not green.
   const degradedSteps = coreStepUnavailable(customerOperations) ? ['customerOperations'] : []
 
+  if (('readFailures' in inboundAckSla && inboundAckSla.readFailures.length > 0) ||
+      ('historyFailures' in inboundAckSla && inboundAckSla.historyFailures?.length)) {
+    degradedSteps.push('inboundAckSla')
+  }
+
   if (failedSteps.length > 0) {
     // All steps were attempted; report which ones failed.
     return NextResponse.json(

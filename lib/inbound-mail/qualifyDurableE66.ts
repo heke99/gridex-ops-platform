@@ -12,9 +12,12 @@ export type DurableE66Scope = {
   mailboxId: string
 }
 
+type PeakReview = 'missing_peak_review' | 'peak_energy_review'
+
 type QualificationResult =
   | { state: 'idle' }
-  | { state: 'qualified' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected'; sourceId: string }
+  | { state: 'separate_energy_review'; sourceId: string; meterValueId: string }
+  | { state: 'qualified' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected'; sourceId: string }
 
 type NativeScope = {
   p_company: string
@@ -44,7 +47,8 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as {
     (name: 'gridex_claim_e66_qualification_v1', args: NativeScope): Outcome
     (name: 'gridex_commit_e66_qualification_v1', args: NativeCommit | (Omit<NativeCommit, 'p_transactions'> & {
-      p_transactions: { operation: 'hold_sg11_format_review' }
+      p_transactions: { operation: 'apply_separate_energy_review'; assessmentId: string; transactionId: string; energyTransactionId: string; transactions: NativeCommit['p_transactions'] }
+        | { operation: 'hold_sg11_format_review' } | { operation: `hold_${PeakReview}`; assessmentId: string; transactionId: string }
     })): Outcome
     (name: 'gridex_commit_mixed_e66_qualification_v1', args: NativeCommit & {p_assessment:string}): Outcome
     (name: 'gridex_hold_prelinked_mixed_e66_v1', args: Omit<NativeCommit,'p_transactions'> & {p_assessment:string}): Outcome
@@ -75,6 +79,8 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
   let technicalAckId: string | null = null
   let rejectedRegistration = false
   let rejectedDeliveryEnd = false
+  let peakReview: PeakReview | null = null
+  let separateReview: QualificationResult | null = null
   let heldForRequestReview = false
   let heldForSg11FormatReview = false
   let mixedResult: 'mixed_qualified' | 'mixed_prelinked_review' | null = null
@@ -94,9 +100,50 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
         typeof result.data.replayed !== 'boolean') throw new Error('e66_mixed_qualification_receipt_invalid')
     mixedResult = expected
   }
+  const holdPeak = (kind: PeakReview) => async (assessmentId: string, transactionId: string) => {
+    if (!uuid.test(assessmentId) || !transactionId.trim()) throw new Error(`e66_${kind}_scope_invalid`)
+    const reply = await rpc('gridex_commit_e66_qualification_v1', {
+      ...claimedSource, p_transactions: { operation: `hold_${kind}`, assessmentId, transactionId },
+    })
+    if (reply.error) throw new Error(`e66_${kind}_failed:${reply.error.message}`)
+    const receipt = reply.data
+    if (!isRecord(receipt) || receipt.kind !== kind || receipt.sourceId !== sourceId ||
+        receipt.assessmentId !== assessmentId || receipt.transactionId !== transactionId ||
+        receipt.reason !== 'UTILTS_MISSING_PEAK_REVIEW' || typeof receipt.replayed !== 'boolean') {
+      throw new Error(`e66_${kind}_receipt_invalid`)
+    }
+    peakReview = kind
+  }
   const applicationResult = await processInboundUtiltsMessage({
     actorUserId: scope.actorUserId,
     edielMessageId: sourceId,
+    holdDurableE66MissingPeakReview: holdPeak('missing_peak_review'),
+    holdDurableE66PeakEnergyReview: holdPeak('peak_energy_review'),
+    async holdDurableE66SeparatePeakReview(assessmentId, transactionId, energyTransactionId, transactions) {
+      if (!uuid.test(assessmentId) || !transactionId.trim() || !energyTransactionId.trim() || transactionId === energyTransactionId) {
+        throw new Error('e66_separate_peak_review_scope_invalid')
+      }
+      const reply = await rpc('gridex_commit_e66_qualification_v1', {
+        ...claimedSource, p_transactions: { operation: 'apply_separate_energy_review', assessmentId, transactionId, energyTransactionId, transactions },
+      })
+      if (reply.error) throw new Error(`e66_separate_peak_review_failed:${reply.error.message}`)
+      const receipt = reply.data
+      if (!isRecord(receipt) || (receipt.kind !== 'separate_peak_review' && receipt.kind !== 'separate_energy_review') || receipt.sourceId !== sourceId ||
+          receipt.assessmentId !== assessmentId || receipt.transactionId !== transactionId ||
+          receipt.energyTransactionId !== energyTransactionId || typeof receipt.replayed !== 'boolean') {
+        throw new Error('e66_separate_peak_review_receipt_invalid')
+      }
+      if (receipt.kind === 'separate_energy_review') {
+        if (typeof receipt.meterValueId !== 'string' || !uuid.test(receipt.meterValueId)) {
+          throw new Error('e66_separate_peak_review_receipt_invalid')
+        }
+        separateReview = { state: 'separate_energy_review', sourceId, meterValueId: receipt.meterValueId }
+        return receipt.meterValueId
+      }
+      if ('meterValueId' in receipt) throw new Error('e66_separate_peak_review_receipt_invalid')
+      separateReview = { state: 'separate_peak_review', sourceId }
+      return null
+    },
     async tryDurableE66TechnicalRejection(message) {
       technicalAckId = await prepareDurableE66TechnicalRejection({ ...scope, message, sourceId })
       return technicalAckId
@@ -172,6 +219,8 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
       }
     },
   })
+  if (separateReview) return separateReview
+  if (peakReview) return { state: peakReview, sourceId }
   if (heldForSg11FormatReview) return { state: 'sg11_format_review', sourceId }
   if (mixedResult) return { state: mixedResult, sourceId }
   if (technicalAckId) {

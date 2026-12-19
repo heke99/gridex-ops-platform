@@ -73,9 +73,9 @@ beforeEach(() => {
   io.assertEdielTenantActor.mockResolvedValue(undefined)
   io.resolveCanonicalTenantEdielIdentity.mockResolvedValue(ombudIdentity)
   io.readContractRequestedMethodSource.mockResolvedValue({ status: 'authorized', companyId: 'company', environment: 'test', contractId: 'contract', customerId: 'customer', siteId: 'site',
-    meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', requestedMethod: 'Z04' })
+    meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', gridArea: 'TES', requestedMethod: 'Z04' })
   io.prepareQualifiedBrpSource.mockResolvedValue({ status: 'authorized', sourceKind: 'signed_contract_brp_declaration', companyId: 'company', environment: 'test', contractId: 'contract',
-    customerId: 'customer', siteId: 'site', meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', brpEdielId: '11111' })
+    customerId: 'customer', siteId: 'site', meteringPointId: 'meter', pointId: point, identityAgency: '9', legalSenderId: SUPPLIER, legalReceiverId: GRID_OWNER, legalActorId: 'legal', gridArea: 'TES', brpEdielId: '11111' })
   const p = input({})
   io.getCustomerExportContext.mockResolvedValue({ companyId: 'company', tenantIssues: [], customer: { id: 'customer', company_id: 'company', personal_number: PERSON, full_name: 'Source Customer' },
     site: { ...p.site, country: 'SE' }, meteringPoint: { ...p.meteringPoint, grid_area_code: 'TES' }, contacts: [], contract: null,
@@ -87,6 +87,7 @@ describe('switch path for a supplier behind the ombud', () => {
   it('sends NAD+FR with the supplier legal id while UNB carries the ombud', async () => {
     const draft = await buildProdatZ09FromSwitch(input(portal({ reasonForTransaction: 'E32', meteringMethod: 'Z03' })))
     const wire = segments(draft.rawPayload)
+    expect(wire).toContain(`NAD+DO+${GRID_OWNER}:160:SVK+++++++SE`)
     expect(wire.find(segment => segment.startsWith('UNB+'))).toMatch(/^UNB\+UNOC:3\+21660:ZZ:DDQ\+54321:ZZ:DDQ\+/)
     expect(wire).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
     expect(wire).not.toContain(`NAD+FR+${OMBUD}:160:SVK+++++++SE`)
@@ -95,8 +96,11 @@ describe('switch path for a supplier behind the ombud', () => {
   })
 
   it('keeps the signed source legal sender on Z03 behind the ombud', async () => {
-    const draft = await buildProdatZ03FromSwitch(input(portal({ reasonForTransaction: 'Z22' })))
+    const draft = await buildProdatZ03FromSwitch(input(portal({ reasonForTransaction: 'Z22', gridAreaId: 'ERR' })))
     const wire = segments(draft.rawPayload)
+    expect(wire).toContain(`NAD+DO+${GRID_OWNER}:160:SVK+++++++SE`)
+    expect(wire).toContain('RFF+Z05:TES')
+    expect(wire).not.toContain('RFF+Z05:ERR')
     expect(wire.find(segment => segment.startsWith('UNB+'))).toMatch(/^UNB\+UNOC:3\+21660:ZZ:DDQ\+/)
     expect(wire).toContain(`NAD+FR+${SUPPLIER}:160:SVK+++++++SE`)
     expect(wire).not.toContain(`NAD+FR+${OMBUD}:160:SVK+++++++SE`)
@@ -148,7 +152,7 @@ describe('PRODAT renderer legal sender', () => {
     const input = (legalSenderId?: string) => ({ companyId: 'company', role: 'supplier', businessCode: 'Z03', sender: { edielId: OMBUD }, receiver: { edielId: GRID_OWNER },
       ...(legalSenderId === undefined ? {} : { legalSenderId }),
       meteringPoint: { id: 'OBJECT' }, customer: { id: 'CUSTOMER', idAgency: '89' as const, name: 'Customer' }, dates: { createdAt: '2026-09-17T12:00:00Z', startDate: '2026-10-01' },
-      codedAttributes: { Z13: 'Z22' }, references: { documentReference: 'DOC1', LI: 'CASE' }, environment: 'test' as const,
+      codedAttributes: { Z13: 'Z22' }, references: { documentReference: 'DOC1', LI: 'CASE', Z05: 'TES', ANJ: 'AUTH' }, environment: 'test' as const,
       dependentConditionFacts: { market: 'electricity' as const, endUserAddressObjects: [selectedAddressFact('OBJECT', 'company', '9', 'CUSTOMER')],
         invoiceeObjects: [selectedInvoiceeFact('OBJECT', 'company', '9', 'CUSTOMER')] } }) as Parameters<typeof buildProdatMessage>[0]
     const built = buildProdatMessage(input(SUPPLIER))

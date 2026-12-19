@@ -8,7 +8,29 @@ import { saveCertificationEvidenceAction } from '@/app/admin/platform/go-live/ac
 function formatDate(value: string | null | undefined) {
   if (!value) return '–'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('sv-SE')
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm', timeZoneName: 'shortOffset' })
+}
+
+function EvidenceTime({ field }: { field: 'tested_at' | 'valid_until' }) {
+  const test = field === 'tested_at'
+  const label = test ? 'Testdatum' : 'Giltig till'
+  const control = 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium'
+  return (
+    <div className="grid min-w-0 gap-3">
+      <label className="grid gap-1 text-xs font-bold text-slate-700">
+        {label} (svensk tid{test ? '' : ', valfritt'})
+        <input type="datetime-local" name={field} className={control} required={test} />
+      </label>
+      <label className="grid gap-1 text-xs font-bold text-slate-700">
+        Tidsval vid omställning till vintertid för {label.toLowerCase()}
+        <select name={test ? 'tested_offset' : 'valid_until_offset'} defaultValue="" className={control}>
+          <option value="">Automatiskt för entydiga tider</option>
+          <option value="120">Första gången – sommartid (UTC+02)</option>
+          <option value="60">Andra gången – vintertid (UTC+01)</option>
+        </select>
+      </label>
+    </div>
+  )
 }
 
 function currentFor(
@@ -135,23 +157,10 @@ export function CertificationEvidencePanel({
                   </label>
                 ) : null}
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-1 text-xs font-bold text-slate-700">
-                    Testdatum
-                    <input
-                      type="datetime-local"
-                      name="tested_at"
-                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
-                      required
-                    />
-                  </label>
-                  <label className="grid gap-1 text-xs font-bold text-slate-700">
-                    Giltig till, valfritt
-                    <input
-                      type="datetime-local"
-                      name="valid_until"
-                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
-                    />
-                  </label>
+                  {evidenceType === 'LIMITED_PILOT'
+                    ? <p className="text-sm text-slate-700">Pilotens testtid registreras automatiskt vid attest.</p>
+                    : <EvidenceTime field="tested_at" />}
+                  <EvidenceTime field="valid_until" />
                 </div>
                 <label className="grid gap-1 text-xs font-bold text-slate-700">
                   Bekräftelse

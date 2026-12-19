@@ -1,3 +1,4 @@
+import { checkedLookup, updateInventoryCertificate, InventoryRun, inventoryDate, inventoryStatus, matchesSharedCertificate, sharedCertificateColumns, type ExistingEdielCertificateRow } from '@/lib/ediel/certificates/inventoryStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { refreshProductionRouteProfileReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
@@ -51,19 +52,6 @@ type CertificateLookupRoute = {
   certificate_fingerprint_sha256?: string | null
 }
 
-function parseDateToIso(value: string | null | undefined): string | null {
-  if (!value) return null
-  const parsed = Date.parse(value)
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null
-}
-
-function certificateStatus(value: string | null | undefined): 'valid' | 'expires_soon' | 'expired' | 'invalid' | 'unknown' {
-  if (value === 'valid') return 'valid'
-  if (value === 'expired') return 'expired'
-  if (value === 'not_yet_valid' || value === 'invalid') return 'invalid'
-  return 'unknown'
-}
-
 function nextCertificateCheck(status: string, validTo?: string | null): string {
   const validToMs = validTo ? Date.parse(validTo) : NaN
   const soon = Number.isFinite(validToMs) && validToMs <= Date.now() + 45 * 24 * 60 * 60 * 1000
@@ -71,17 +59,7 @@ function nextCertificateCheck(status: string, validTo?: string | null): string {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
 }
 
-function platformCertificateStatus(value: string | null | undefined, validTo?: string | null): 'valid' | 'expires_soon' | 'expired' | 'invalid' | 'unknown' {
-  const base = certificateStatus(value)
-  const validToMs = validTo ? Date.parse(validTo) : NaN
-  if (Number.isFinite(validToMs)) {
-    if (validToMs <= Date.now()) return 'expired'
-    if (validToMs <= Date.now() + 45 * 24 * 60 * 60 * 1000) return 'expires_soon'
-  }
-  return base
-}
-
-async function upsertPlatformActorCertificate(input: {
+async function upsertPlatformActorCertificate(run: InventoryRun, input: {
   actorId: string
   edielId: string | null
   environment: string
@@ -100,7 +78,8 @@ async function upsertPlatformActorCertificate(input: {
   metadata?: Record<string, unknown>
 }) {
   const now = new Date().toISOString()
-  const fingerprint = input.fingerprintSha256.toUpperCase()
+  const fingerprint = input.fingerprintSha256.trim().toUpperCase()
+  if (!fingerprint) return false
   const payload = {
     actor_id: input.actorId,
     ediel_id: input.edielId,
@@ -111,8 +90,8 @@ async function upsertPlatformActorCertificate(input: {
     issuer: input.issuer ?? null,
     serial_number: input.serialNumber ?? null,
     fingerprint_sha256: fingerprint,
-    valid_from: input.validFrom ?? null,
-    valid_to: input.validTo ?? null,
+    valid_from: inventoryDate(input.validFrom),
+    valid_to: inventoryDate(input.validTo),
     status: input.status,
     source: input.source,
     source_url: input.sourceUrl ?? null,
@@ -125,7 +104,7 @@ async function upsertPlatformActorCertificate(input: {
 
   const existing = await supabaseService
     .from('platform_actor_certificates')
-    .select('id')
+    .select('id,status,metadata,updated_at')
     .eq('actor_id', input.actorId)
     .eq('environment', input.environment)
     .eq('purpose', input.purpose ?? 'encryption')
@@ -135,9 +114,8 @@ async function upsertPlatformActorCertificate(input: {
   if (existing.error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(existing.error.code ?? '')) throw existing.error
 
   if (existing.data?.id) {
-    const update = await supabaseService.from('platform_actor_certificates').update(payload).eq('id', existing.data.id)
-    if (update.error && !['42P01', '42703', 'PGRST204', 'PGRST205'].includes(update.error.code ?? '')) throw update.error
-    return true
+    const updated = await updateInventoryCertificate(supabaseService, run, existing.data, payload)
+    return updated
   }
 
   const insert = await supabaseService.from('platform_actor_certificates').insert(payload)
@@ -145,48 +123,20 @@ async function upsertPlatformActorCertificate(input: {
   return !insert.error
 }
 
-type ExistingEdielCertificateRow = {
-  id: string
-  owner_ediel_id: string | null
-  owner_party_id: string | null
-  environment: string | null
-  purpose: string | null
-  certificate_type: string | null
-  subject: string | null
-  issuer: string | null
-  serial_number: string | null
-  fingerprint_sha256: string | null
-  certificate_fingerprint: string | null
-  valid_from: string | null
-  valid_to: string | null
-  certificate_valid_from: string | null
-  certificate_valid_to: string | null
-  status: string | null
-  encryption_status: string | null
-  source: string | null
-  public_certificate_pem: string | null
-  metadata: Record<string, unknown> | null
-}
-
-async function syncExistingEdielCertificatesForRoutes(routes: CertificateLookupRoute[]) {
+async function syncExistingEdielCertificatesForRoutes(routes: CertificateLookupRoute[], run: InventoryRun) {
   const edielIds = Array.from(new Set(routes.map((route) => route.ediel_id).filter((value): value is string => Boolean(value))))
   if (edielIds.length === 0) return { synced: 0, candidates: 0 }
 
-  const selectColumns = 'id,owner_ediel_id,owner_party_id,environment,purpose,certificate_type,subject,issuer,serial_number,fingerprint_sha256,certificate_fingerprint,valid_from,valid_to,certificate_valid_from,certificate_valid_to,status,encryption_status,source,public_certificate_pem,metadata'
   const rowsById = new Map<string, ExistingEdielCertificateRow>()
 
   const queries = [
     supabaseService
       .from('ediel_certificates')
-      .select(selectColumns)
+      .select(sharedCertificateColumns, { count: 'exact' })
+      .is('company_id', null)
+      .eq('scope', 'platform_shared')
+      .eq('usage', 'outbound_recipient')
       .in('owner_ediel_id', edielIds)
-      .eq('purpose', 'encryption')
-      .eq('environment', 'production')
-      .order('certificate_valid_to', { ascending: false, nullsFirst: false }),
-    supabaseService
-      .from('ediel_certificates')
-      .select(selectColumns)
-      .in('owner_party_id', edielIds)
       .eq('purpose', 'encryption')
       .eq('environment', 'production')
       .order('certificate_valid_to', { ascending: false, nullsFirst: false }),
@@ -198,16 +148,16 @@ async function syncExistingEdielCertificatesForRoutes(routes: CertificateLookupR
       if (['42P01', '42703', 'PGRST204', 'PGRST205'].includes(result.error.code ?? '')) continue
       throw result.error
     }
-    for (const cert of (result.data ?? []) as ExistingEdielCertificateRow[]) {
+    if (!result.data || result.count !== result.data.length) throw new Error('Ofullständigt underlag för certifikatinventering')
+    for (const cert of result.data as ExistingEdielCertificateRow[]) {
       if (cert.id) rowsById.set(cert.id, cert)
     }
   }
 
   const byEdiel = new Map<string, ExistingEdielCertificateRow[]>()
   for (const cert of rowsById.values()) {
-    const keys = [cert.owner_ediel_id, cert.owner_party_id, cert.metadata?.ownerEdielId as string | undefined, cert.metadata?.owner_ediel_id as string | undefined]
-    for (const key of keys) {
-      if (!key || !edielIds.includes(key)) continue
+    const key = cert.owner_ediel_id
+    if (key && edielIds.includes(key)) {
       byEdiel.set(key, [...(byEdiel.get(key) ?? []), cert])
     }
   }
@@ -216,14 +166,16 @@ async function syncExistingEdielCertificatesForRoutes(routes: CertificateLookupR
   let candidates = 0
   for (const route of routes) {
     const certs = route.ediel_id ? byEdiel.get(route.ediel_id) ?? [] : []
-    candidates += certs.length
     for (const cert of certs) {
+      if (!matchesSharedCertificate(cert, route)) continue
+      candidates += 1
       const fingerprint = cert.fingerprint_sha256 ?? cert.certificate_fingerprint
       if (!fingerprint) continue
       const validFrom = cert.valid_from ?? cert.certificate_valid_from
       const validTo = cert.valid_to ?? cert.certificate_valid_to
-      const status = platformCertificateStatus(cert.encryption_status ?? cert.status, validTo)
-      const ok = await upsertPlatformActorCertificate({
+      const status = run.observe(route, fingerprint,
+        inventoryStatus(cert.status, validFrom, validTo, cert.encryption_status, cert.metadata))
+      const ok = await upsertPlatformActorCertificate(run, {
         actorId: route.actor_id,
         edielId: route.ediel_id,
         environment: route.environment ?? 'production',
@@ -243,7 +195,7 @@ async function syncExistingEdielCertificatesForRoutes(routes: CertificateLookupR
           routeId: route.route_id,
           ownerEdielId: cert.owner_ediel_id,
           source: 'existing_ediel_certificates_sync',
-          existingCertificateMetadata: cert.metadata ?? {},
+          crlStatus: cert.metadata?.crlStatus ?? cert.metadata?.crl_status ?? null,
         },
       })
       if (ok) synced += 1
@@ -265,13 +217,13 @@ async function listCertificateLookupRoutes(limit = 1000): Promise<CertificateLoo
       ediel_id: (row.ediel_id as string | null) ?? null,
       route_id: String(row.route_id ?? ''),
       message_family: (row.message_family as string | null) ?? 'PRODAT',
-      environment: (row.environment as string | null) ?? 'production',
+      environment: (row.environment as string | null) ?? null,
       subaddress: (row.subaddress as string | null) ?? null,
       communication_address: (row.smtp_email as string | null) ?? null,
       certificate_status: (row.certificate_status as string | null) ?? null,
       certificate_next_check_at: (row.certificate_next_check_at as string | null) ?? null,
       certificate_fingerprint_sha256: (row.certificate_fingerprint_sha256 as string | null) ?? null,
-    })).filter((row) => Boolean(row.actor_id && row.route_id && row.communication_address))
+    })).filter((row) => Boolean(row.actor_id && row.route_id && row.communication_address && row.environment === 'production'))
   }
 
   if (!isMissingSchema(scopedResult.error)) throw scopedResult.error
@@ -306,7 +258,8 @@ async function listCertificateLookupRoutes(limit = 1000): Promise<CertificateLoo
 
 async function syncCertificateLookupRoutes(runType: 'certificate_refresh' | 'manual_actor_check' | 'manual' = 'certificate_refresh') {
   const routes = await listCertificateLookupRoutes()
-  const existingSync = await syncExistingEdielCertificatesForRoutes(routes)
+  const run = new InventoryRun()
+  const existingSync = await syncExistingEdielCertificatesForRoutes(routes, run)
   const routesAfterExistingSync = routes.filter((route) => !route.certificate_fingerprint_sha256 || ['missing', 'unknown', 'invalid', 'expired'].includes(String(route.certificate_status ?? '')))
   let lookedUp = 0
   let certificatesFound = 0
@@ -315,23 +268,26 @@ async function syncCertificateLookupRoutes(runType: 'certificate_refresh' | 'man
 
   for (const route of routesAfterExistingSync) {
     const smtpEmail = route.communication_address?.trim()
-    if (!smtpEmail) continue
+    if (!smtpEmail || route.environment !== 'production') continue
     try {
       const lookup = await fetchReceiverCertificatesFromExpisoft({
         smtpEmail,
+        platformMarketActorId: route.actor_id,
         edielId: route.ediel_id,
         subaddress: route.subaddress,
         partyId: route.ediel_id,
         forceRefresh: runType === 'manual_actor_check' || runType === 'manual',
       })
       lookedUp += 1
+      if (!checkedLookup(lookup)) throw new Error('Katalogsvaret saknar kontrollerad aktörskoppling')
       certificatesFound += lookup.certificatesFound
 
       for (const cert of lookup.certificates) {
-        const status = certificateStatus(cert.status)
-        const validFrom = parseDateToIso(cert.validFrom)
-        const validTo = parseDateToIso(cert.validTo)
-        await upsertPlatformActorCertificate({
+        const status = run.observe(route, cert.fingerprintSha256,
+          inventoryStatus(cert.status, cert.validFrom, cert.validTo, null, cert))
+        const validFrom = inventoryDate(cert.validFrom)
+        const validTo = inventoryDate(cert.validTo)
+        await upsertPlatformActorCertificate(run, {
           actorId: route.actor_id,
           edielId: route.ediel_id,
           environment: route.environment ?? 'production',
@@ -343,7 +299,7 @@ async function syncCertificateLookupRoutes(runType: 'certificate_refresh' | 'man
           fingerprintSha256: cert.fingerprintSha256,
           validFrom,
           validTo,
-          status: platformCertificateStatus(status, validTo),
+          status,
           source: 'expisoft_ldap',
           sourceUrl: lookup.ldapUrl,
           rawCertificatePem: cert.pem,

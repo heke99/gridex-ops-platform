@@ -201,7 +201,7 @@ beforeEach(() => {
     company_memberships: [{ company_id: company, user_id: actor, status: 'active', is_active: true, accepted_at: '2026-01-01T00:00:00Z' }],
     user_profiles: [{ id: actor, user_status: 'active' }],
     inbound_email_messages: [{ id: 'email-ops05', mailbox_id: 'mailbox-ops05', environment: 'test', ediel_mailboxes: { environment: 'test' }, internet_message_id: '<ops05-fixture@example.invalid>', raw_email: port.mime, body_text: raw, match_status: 'parsed' }],
-    ediel_mailboxes: [{ id: 'mailbox-ops05', company_id: company, mailbox_name: 'Synthetic OPS05', environment: 'test', is_active: true, imap_host: 'example.invalid', imap_port: 993, username: 'fixture', secret_reference: 'env:OPS05_SYNTHETIC_MAILBOX_PASSWORD', locked_at: null, last_polled_at: null, poll_interval_minutes: 1, metadata: {} }],
+    ediel_mailboxes: [{ id: 'mailbox-ops05', company_id: company, mailbox_name: 'Synthetic OPS05', updated_at: '2026-01-01T00:00:00.000Z', email_address: 'ops05@example.invalid', environment: 'test', is_active: true, imap_host: 'example.invalid', imap_port: 993, username: 'fixture', secret_reference: 'env:OPS05_SYNTHETIC_MAILBOX_PASSWORD', locked_at: null, last_polled_at: null, poll_interval_minutes: 1, metadata: {} }],
   }
   vi.stubEnv('OPS05_SYNTHETIC_MAILBOX_PASSWORD', 'synthetic-only')
 })

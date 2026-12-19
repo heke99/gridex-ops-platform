@@ -17,6 +17,7 @@ const smtp = 'configured@example.invalid'
 const wire = ownerSource().raw_payload!.replace('NAD+DO+54321:160:SVK', 'NAD+DO+98765:160:SVK')
 const hash = createHash('sha256').update(wire).digest('hex')
 const schema = readFileSync('supabase/schema.sql', 'utf8')
+const profileValidity = readFileSync('supabase/migrations/20261218000100_ediel_ack_profile_validity.sql', 'utf8')
 const intake = readFileSync('supabase/migrations/20261005043923_ediel_unattributed_technical_intake.sql', 'utf8')
 const forward = readFileSync('supabase/migrations/20261005130401_ediel_imp05_original_mailbox_return_route.sql', 'utf8')
 const headerNegativeForward = readFileSync('supabase/migrations/20261010102349_ediel_assigned_prodat_header_negative_birth.sql', 'utf8')
@@ -52,6 +53,15 @@ async function installForward() {
     .filter(match => match[0].includes("target_oid:='gridex_ediel_technical_ack.select_configured_reply_route_v2(uuid,jsonb,text,text,text,integer)'::regprocedure;"))
   expect(selectorUpgrades).toHaveLength(1)
   await db.exec(selectorUpgrades[0][0])
+  // Check the previous and migrated selector independently. Match the exact
+  // captured body at its replay step. CI separately requires a current dump.
+  const previous = 'e5ded00091d4cf50ff80ef6cc92ca1d352b2b19c7795e9491dcef874950a5fd1'
+  const readSelector = async () => (await db.query<{ prosrc: string }>(
+    'select prosrc from pg_proc where oid=$1::regprocedure', [forwardFunctions[0][1]])).rows[0].prosrc
+  const predecessor = await readSelector()
+  expect(createHash('sha256').update(predecessor).digest('hex')).toBe(previous)
+  const capturedUpgrade = schema.includes('CREATE TRIGGER ediel_outbox_reply_profile_admission ')
+  if (capturedUpgrade) await db.exec(profileValidity)
   // The modeled predecessor must migrate to the actual captured current body.
   // A stale snapshot or a different production correction fails this binding.
   for (const [name, identity] of forwardFunctions) {
@@ -61,6 +71,8 @@ async function installForward() {
     const actual = (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [identity])).rows[0].prosrc
     expect(actual).toBe(body)
   }
+  if (!capturedUpgrade) await db.exec(profileValidity)
+  expect(createHash('sha256').update(await readSelector()).digest('hex')).toBe('82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
 }
 async function rows(table: string) { return (await db.query<Row>(`select * from ${table}`)).rows }
 async function service<T>(work: () => Promise<T>) {
@@ -88,7 +100,7 @@ beforeEach(async () => {
   await db.exec(definition('TYPE', 'public.ediel_environment_type AS ENUM ('))
   for (const table of ['ediel_messages', 'inbound_email_messages', 'inbound_email_attachments', 'inbound_ediel_parse_results',
     'ediel_mailboxes', 'tenant_actor_identifiers', 'tenant_counterparty_relations', 'platform_actor_identifiers',
-    'ediel_actor_settings', 'ediel_route_profiles', 'companies', 'company_memberships', 'user_profiles',
+    'ediel_actor_settings', 'ediel_outbox', 'ediel_route_profiles', 'companies', 'company_memberships', 'user_profiles',
     'communication_routes', 'ediel_transport_profiles']) await db.exec(definition('TABLE', `public.${table} (`))
   // Install genuine empty private receipt readers used by current source guards.
   // These fixtures create no assigned negative birth or header authority.
@@ -212,6 +224,66 @@ describe('IMP05 protected unattributed original mailbox return route component',
     await db.query('update public.tenant_actor_identifiers set valid_to=now() where company_id=$1', [company])
     await expect(db.query('select gridex_ediel_common_header.read_negative_route_v1($1,$2,$3,$4,$5,$6)', [company, actor, source, smtp, 'smtp.example.invalid', 465])).rejects.toMatchObject({ message: 'ediel_common_header_current_identity_unavailable' })
     expect(await rows('public.ediel_messages')).toEqual(original)
+  })
+
+  it('filters inactive time windows and direction before counting reply profiles', async () => {
+    const source = await admit()
+    const set = (values: string) => db.exec('update public.ediel_route_profiles set ' + values)
+    for (const change of ["direction='inbound'", "direction='unknown'", "direction='outbound',valid_from=now()+interval '1 day'",
+      "valid_from=null,valid_to=now()"]) {
+      await set(change)
+      await expect(route(source)).rejects.toMatchObject({ message: 'ediel_technical_ack_route_count:0' })
+    }
+    await set("direction='outbound',valid_from=now()-interval '1 day',valid_to=now()+interval '1 day'")
+    expect(await route(source)).toMatchObject({ sourceMessageId: source })
+    await db.query(`insert into ediel_route_profiles select (jsonb_populate_record(null::ediel_route_profiles,
+      to_jsonb(p)||jsonb_build_object('id',$1::uuid,'valid_to',now()))).* from ediel_route_profiles p where id=$2`, [id(812),profileId])
+    expect(await route(source)).toMatchObject({ sourceMessageId: source })
+    await db.query('update ediel_route_profiles set valid_to=null where id=$1', [id(812)])
+    await expect(route(source)).rejects.toMatchObject({ message: 'ediel_technical_ack_route_count:2' })
+  })
+
+  it('guards ACK queue admission and repair without rewriting existing delivery history', async () => {
+    await installForward()
+    // Only the queue admission boundary is under test. The synthetic rule IDs
+    // are not evidence of a published rule pack or a provider delivery.
+    await db.exec(definition('FUNCTION', 'public.gridex_validate_ediel_outbox_tenant_and_snapshot('))
+    const snapshot = schema.match(/^CREATE TRIGGER ediel_outbox_tenant_snapshot_trg .*;$/m)
+    if (!snapshot) throw Error('Missing outbox snapshot trigger')
+    await db.exec(snapshot[0])
+    const ack = id(813)
+    await db.query(`insert into ediel_messages(id,company_id,direction,message_family,message_code,environment,
+      communication_route_id,route_profile_id,application_reference,canonical_rule_pack_id,source_operation_id,rule_profile_version_id,rule_pack_checksum)
+      values($1,$2,'outbound','APERAK','APERAK','production',$3,$4,'23-DDQ-PRODAT',$5,'ediel_ack:fixture',$6,'fixture')`,[ack,company,routeId,profileId,id(814),id(815)])
+    await db.exec("update ediel_route_profiles set message_family='APERAK',business_code='APERAK',direction='outbound'")
+    const enqueue = (key:string,status='queued',profile=profileId) => service(()=>db.query(`insert into ediel_outbox
+      (company_id,ediel_message_id,status,lock_key,environment,route_profile_id) values($1,$2,$3,$4,'production',$5)`,
+      [company,ack,status,key,profile]))
+    await enqueue('prior')
+    await enqueue('repair','prepared')
+    await expect(enqueue('wrong','queued',id(999))).rejects.toMatchObject({code:'23514'})
+    await db.exec("update ediel_route_profiles set valid_from=now()+interval '1 day'")
+    await expect(enqueue('early')).rejects.toMatchObject({code:'23514'})
+    await db.exec('update ediel_route_profiles set valid_from=null,valid_to=clock_timestamp()')
+    await service(()=>db.exec("update ediel_outbox set status='sending' where lock_key='prior'"))
+    await expect(service(()=>db.exec("update ediel_outbox set status='queued' where lock_key='prior'"))).rejects.toMatchObject({code:'23514'})
+    await service(()=>db.query("update ediel_outbox set current_send_attempt_id=$1 where lock_key='prior'",[id(816)]))
+    await expect(service(()=>db.query("update ediel_outbox set status='queued',current_send_attempt_id=$1 where lock_key='prior'",[id(817)]))).rejects.toMatchObject({code:'23514'})
+    await service(()=>db.exec("update ediel_outbox set status='queued',last_error='ediel_smtp_transient_refusal_retry_wait' where lock_key='prior'"))
+    await service(()=>db.exec("update ediel_outbox set status='delivery_uncertain' where lock_key='prior'"))
+    await service(()=>db.exec("update ediel_outbox set status='queued' where lock_key='prior'"))
+    await expect(db.exec("update ediel_outbox set status='sending' where lock_key='prior'")).resolves.toBeDefined()
+    await expect(db.query("update ediel_outbox set status='queued',route_profile_id=$1 where lock_key='prior'",[id(999)])).rejects.toMatchObject({code:'23514'})
+    await db.exec("update ediel_outbox set status='queued' where lock_key='prior'")
+    await expect(enqueue('expired-prepared','prepared')).rejects.toMatchObject({code:'23514'})
+    await expect(enqueue('late')).rejects.toMatchObject({code:'23514'})
+    await expect(db.exec("update ediel_outbox set status='queued' where lock_key='repair'")).rejects.toMatchObject({code:'23514'})
+    expect((await rows('ediel_outbox')).map(row=>[row.lock_key,row.status]).sort()).toEqual([['prior','queued'],['repair','prepared']])
+    await db.exec("update ediel_route_profiles set valid_to=null,direction='inbound'")
+    await expect(enqueue('inward')).rejects.toMatchObject({code:'23514'})
+    await db.exec("update ediel_route_profiles set direction=null")
+    await db.exec("update ediel_outbox set status='queued' where lock_key='repair'")
+    expect((await rows('ediel_outbox')).every(row=>row.status==='queued')).toBe(true)
   })
 
   it('routes a real prospective NULL birth to its original SMTP without ordinary reception or legal context', async () => {

@@ -33,3 +33,41 @@ it('separate native review preserves exact source/scope hashes and a missing act
  rpc.mockResolvedValueOnce({data:null,error:Error('regulated_supply_review_actor_forbidden')} as never);await expect(reviewRegulatedSupplyGround({...scope,...command})).rejects.toThrow('actor_forbidden')
 })
 it.each([{groundId:'caller-ready',missing:[]},{groundId:id,missing:['actual_current_issuer_required']}])('malformed native authorized return %j grants no wrapper authority',async extra=>{rpc.mockResolvedValueOnce(result('authorized',extra) as never);await expect(reviewRegulatedSupplyGround({...scope,sourceHash,scopeHash,decision:'approve',reason:'Review'})).rejects.toThrow('review_result_unqualified')})
+
+it('binds the production receipt to its exact supply period and timestamp', async () => {
+ const selector = {
+  companyId: scope.companyId, actorUserId: scope.actorUserId, environment: submission.environment,
+  kind: 'production_receipt_obligation' as const, contractId: id, meteringPointId: id,
+  identityAgency: submission.identityAgency, bilateralAgreementId: id, consumptionSupplyPeriodId: id,
+  startAt: '2027-07-01T00:00:00+02:00',
+ }
+ const actual = { ...selector, startAt: '2027-06-30T22:00:00.000000Z' }
+ rpc.mockResolvedValueOnce(result('scoped', { scope: actual }) as never)
+ await expect(readRegulatedSupplyGroundScope(selector)).resolves.toMatchObject({ status: 'scoped' })
+ for (const patch of [{ consumptionSupplyPeriodId: null }, { startAt: '2027-06-30T22:00:00.000001Z' },
+  { startAt: '2027-02-29T22:00:00Z' }, { bilateralAgreementId: undefined }, { identityAgency: undefined }]) {
+  rpc.mockResolvedValueOnce(result('scoped', { scope: { ...actual, ...patch } }) as never)
+  await expect(readRegulatedSupplyGroundScope(selector)).rejects.toThrow('regulated_supply_scope_result_unqualified')
+ }
+})
+
+it('accepts equivalent UUID spelling and exact decimal padding without rounding', async () => {
+ const key = 'aaaa0000-0000-4111-8111-000000000005'
+ const actual = { ...submission, companyId: scope.companyId, contractId: key, bilateralAgreementId: key,
+  meteringPointId: key, consumptionSupplyPeriodId: key, kind: 'production_receipt_obligation' as const }
+ const selector = { ...actual, actorUserId: scope.actorUserId, contractId: key.toUpperCase(),
+  bilateralAgreementId: key.toUpperCase(), meteringPointId: key.toUpperCase(), consumptionSupplyPeriodId: key.toUpperCase() }
+ rpc.mockResolvedValueOnce(result('scoped', { scope: actual }) as never)
+ await expect(readRegulatedSupplyGroundScope({ ...selector, startAt: '2026-10-01T14:00:00.0000000+02:00' })).resolves.toMatchObject({ status: 'scoped' })
+ rpc.mockResolvedValueOnce(result('scoped', { scope: actual }) as never)
+ await expect(readRegulatedSupplyGroundScope({ ...selector, startAt: '2026-10-01T14:00:00.0000001+02:00' })).rejects.toThrow('scope_result_unqualified')
+})
+
+it.each([
+ { kind: 'production_receipt_obligation', consumptionSupplyPeriodId: null },
+ { kind: 'assigned_supply', consumptionSupplyPeriodId: id },
+] as const)('rejects invalid period even if returned unchanged for $kind', async selection => {
+ const selector = { ...submission, ...selection, companyId: scope.companyId, actorUserId: scope.actorUserId }
+ rpc.mockResolvedValueOnce(result('scoped', { scope: selector }) as never)
+ await expect(readRegulatedSupplyGroundScope(selector)).rejects.toThrow('scope_result_unqualified')
+})

@@ -86,7 +86,9 @@ async function seed() {
     const runtime = recorded.get(source.id)!
     expect(runtime.validation.ok, JSON.stringify(runtime.validation.issues)).toBe(true)
     const matches = runtime.facts.transactions.map(t => ({ transactionReference: t.transactionId, meteringPointId: ids.point, customerId: ids.customer, siteId: ids.site, gridOwnerId: ids.grid, externalMeteringPointId: t.meterPointId, externalGridAreaId: t.gridAreaId, matchStatus: 'matched' as const }))
-    const contracts = await prepareUtiltsConsumptionContracts({ message: source, runtime, policy, matches, dataRequest, fallback: { customerId: ids.customer, siteId: ids.site, meteringPointId: ids.point, gridOwnerId: ids.grid }, allowConsumption: true })
+    // The synthetic request is for the first quarter on 1 July at +0100, across every revision.
+    const sentRequestPeriod = { from: '2026-06-30T23:00:00.000Z', until: '2026-06-30T23:15:00.000Z' }
+    const contracts = await prepareUtiltsConsumptionContracts({ message: source, runtime, policy, matches, dataRequest, sentRequestPeriod, fallback: { customerId: ids.customer, siteId: ids.site, meteringPointId: ids.point, gridOwnerId: ids.grid }, allowConsumption: true })
     return { actorUserId: ids.actor, companyId: ids.company, environment: source.environment, sourceMessageId: source.id, messageCode: source.message_code!, rawPayload: source.raw_payload!, contracts,
       transactions: buildUtiltsTransactionPersistencePayload({ messageCode: source.message_code, transactions: runtime.facts.transactions, rawSegments: runtime.facts.rawSegments, dispositions: runtime.transactionDispositions, matches }) }
   }

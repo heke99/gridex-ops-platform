@@ -15,6 +15,7 @@ import {reviewPeriodicDgiE66Reason} from '@/lib/ediel/services/periodicReason'
 import {sendEdielMessageViaSmtp} from '@/lib/ediel/transport'
 import {nativeEscoExternal} from './fixtures/ediel-service-evidence-native'
 import {projectEdielSeriesToBeneficiary} from '@/lib/ediel/services/projection'
+import {queueBeneficiaryExport,readBeneficiaryExport,runBeneficiaryExports} from '@/lib/ediel/services/beneficiaryExport'
 import {renderProdat} from '@/lib/ediel/prodatEngine'
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {processInboundEdielMessage} from '@/lib/ediel/flows/inboundProcessing'
@@ -309,14 +310,33 @@ it('received Z15V/S17 stops distribution: the grant that projected before the en
  const series=sql<{id:string;start:string;end:string}>(`SELECT jsonb_build_object('id',id,'start',period_start,'end',period_end) FROM public.meter_reading_series WHERE company_id=${lit(f.ids.company)} AND source_ediel_message_id=${lit(incoming.source.id)}`)
  sql(`INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,accepted_at,role,is_active,role_key) VALUES(${lit(f.ids.beneficiary)},${lit(f.ids.actor)},'operations','active',now(),'member',true,'operations');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key) SELECT ${lit(f.ids.actor)},${lit(f.ids.beneficiary)},id,key FROM public.permissions WHERE key='metering.read'`)
  const grantVersion=()=>sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE id=${lit(a.grantId)}`)
- const read=()=>projectEdielSeriesToBeneficiary({beneficiaryCompanyId:f.ids.beneficiary,actorUserId:f.ids.actor,grantId:a.grantId,expectedGrantVersion:grantVersion(),purpose:f.fields.purpose,seriesId:series.id,fields:['quantity'] as const,startInclusive:series.start,endExclusive:series.end})
- // Precondition: the active V permission really distributes before the end.
- expect((await read()).grantId).toBe(a.grantId)
- const source=await receive(f,z15v(a),'Z15',V15_PROFILE)
+ // R44.3 E20: this historical quarter precedes the B79 end. Recheck access
+ // at delivery, including a completed export. Customer identity stays fixed.
+ expect(Date.parse(series.end)).toBeLessThan(Date.parse(end))
+ const actor={beneficiaryCompanyId:f.ids.beneficiary,actorUserId:f.ids.actor}
+ const request=()=>({...actor,grantId:a.grantId,expectedGrantVersion:grantVersion(),purpose:f.fields.purpose,seriesId:series.id,
+  fields:['quantity'] as const,startInclusive:series.start,endExclusive:series.end})
+ const page=await projectEdielSeriesToBeneficiary(request())
+ expect(page.grantId).toBe(a.grantId)
+ expect(page.rows.length).toBeGreaterThan(0)
+ const {jobId}=await queueBeneficiaryExport(request(),randomUUID())
+ expect(await runBeneficiaryExports(actor)).toEqual({claimed:1,completed:1,blocked:0})
+ const readExport=()=>readBeneficiaryExport({...actor,jobId})
+ expect(await readExport()).toMatchObject({status:'completed',page:{grantId:a.grantId,seriesId:series.id,rows:page.rows}})
+ const source=await receive(f,z15v(a,{permissionEndReason:'B79'}),'Z15',V15_PROFILE)
+ const wire=tokenizeEdifact(source.raw_payload!)
+ const endReasons=wire.segments.filter((segment,index)=>segment.tag==='CAV' && index>0 &&
+  wire.segments[index-1].tag==='CCI' && segmentComposite(wire.segments[index-1],2,wire.una)[0]==='Z25')
+ expect(endReasons.map(segment=>segmentComposite(segment,1,wire.una)[0])).toEqual(['B79'])
  await processed(f,source)
- expect(market(f,a.permissionId).permission.status).toBe('ended')
- const refusal=await read().then(()=>null,(e:unknown)=>e as {message?:string;code?:string})
- expect(refusal,'projection after Z15V must be refused').not.toBeNull()
+ const ended=market(f,a.permissionId)
+ expect(ended.permission).toMatchObject({status:'ended',inbound_z15_message_id:source.id})
+ const refusal={message:'ediel_market_permission_not_approved'}
+ await expect(projectEdielSeriesToBeneficiary(request())).rejects.toMatchObject(refusal)
+ await expect(queueBeneficiaryExport(request(),randomUUID())).rejects.toMatchObject(refusal)
+ await expect(readExport()).rejects.toMatchObject(refusal)
+ expect(await runBeneficiaryExports(actor)).toEqual({claimed:0,completed:0,blocked:0})
+ expect(market(f,a.permissionId)).toEqual(ended)
 })
 
 it('received Z15V/S17 ends exactly its V permission and objects, versions the end, sends own CONTRL+APERAK and no new Z13',async()=>{

@@ -12,10 +12,13 @@ const L917 = 'Z04:PC:SVK:260+U85:PT:SVK:260+Z06:OT:SVK:260+Z58:LOD:SVK:260+Z04:B
 const M904Q = 'Z04:PC:SVK:260+Z51:PT:SVK:260+Z02:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'
 const mätt = (raw: string, id: string) => utiltsRegisterKontroll({ rawPayload: raw, messageCode: 'E31', at }).loggade.filter((m) => m.ruleId === id)
 
-describe('F-516-AGG: negativt aggregat mäts som UTILTS-ERR E98 (läge logg)', () => {
-  it('positivt aggregat ger inget utfall, negativt mäts', () => {
-    expect(mätt(e31(M904Q, []), 'UTILTS-MOTT-E98-AGGREGAT')).toEqual([])
-    expect(mätt(e31(M904Q, [], '-3'), 'UTILTS-MOTT-E98-AGGREGAT')).toEqual([expect.objectContaining({ vidFel: '531 E98', varde: 'NEGATIV', transaktion: 'T1' })])
+describe('F-516-AGG: fel tecken för aggregat mäts som UTILTS-ERR E98 (läge logg)', () => {
+  const L633Q = 'Z01:PC:SVK:260+U65:PT:SVK:260+Z06:OT:SVK:260+Z54:LOD:SVK:260+Z04:BAP:SVK:260'
+  it('produktion och förbrukning har motsatta tecken enligt TSP kolumn 38', () => {
+    expect(mätt(e31(M904Q, [], '-3'), 'UTILTS-MOTT-E98-AGGREGAT')).toEqual([])
+    expect(mätt(e31(M904Q, []), 'UTILTS-MOTT-E98-AGGREGAT')).toEqual([expect.objectContaining({ vidFel: '531 E98', varde: 'POSITIV', transaktion: 'T1' })])
+    expect(mätt(e31(L633Q, []), 'UTILTS-MOTT-E98-AGGREGAT')).toEqual([])
+    expect(mätt(e31(L633Q, [], '-3'), 'UTILTS-MOTT-E98-AGGREGAT')).toEqual([expect.objectContaining({ vidFel: '531 E98', varde: 'NEGATIV', transaktion: 'T1' })])
     expect(periodAt('UTILTS-MOTT-E98-AGGREGAT', at).lage).toBe('logg')
   })
 })
