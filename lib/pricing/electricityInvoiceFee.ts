@@ -1,7 +1,12 @@
 /**
  * AVT-059: an electricity supplier may not charge for providing the invoice
- * (12 kap. 28 § elmarknadslagen from 2027-01-01) and may not put a customer at
- * a disadvantage for the payment or delivery method they choose (30 §).
+ * and the information under 25 § (9 kap. 27 § ellagen (1997:857)). A fee for a
+ * payment method may not exceed the supplier's cost for it (9 kap. 29 §).
+ * The guard below is stricter than 29 § and blocks every fee that depends on
+ * the delivery or payment method; the owner has not yet decided on 29 §.
+ *
+ * The invoice fee stays its own contract field (invoice_fee_sek), separate
+ * from the fixed monthly fee, so it can be enabled later if the owner decides.
  *
  * A separate invoice fee is therefore blocked in every place a contract price
  * is written (contract form, custom rows, optional fees) and, as the final
