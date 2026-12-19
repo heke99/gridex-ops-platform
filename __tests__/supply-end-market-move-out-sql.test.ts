@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { functionBody, functionDdl, readMigration } from './helpers/canonicalPgliteSchema'
 
-const MIGRATION = '20261219350000_bill_supply_to_market_end.sql'
+const MIGRATION = '20261219341000_bill_supply_to_market_end.sql'
 const id = (value: number) => `35000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
 const company = id(1), otherCompany = id(2), customer = id(10), supply = id(12), contract = id(13), site = id(14)
 // Civil end 10 November 2026 (to 10 Nov 23:00Z); market end 16 November 00:00 local (15 Nov 23:00Z).
