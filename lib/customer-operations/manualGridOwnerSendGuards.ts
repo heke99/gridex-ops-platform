@@ -369,6 +369,30 @@ export async function readManualSupplierSendContext(input: {
 
 export type ManualSendIssue = { code: string; message: string; detail?: JsonRecord }
 
+// Samlad åtgärdsplan 2026-12-19, avsnitt 13 punkt 5: an archive failure with a
+// known cause keeps its own status on the case instead of the generic
+// poa_document_archive_required, so staff see what has to be resolved.
+// Matched on the error class's stable code (PoaAcceptanceIdentityUncertainError
+// in lib/customers/poaDocuments.ts, FullmaktPdfUnsupportedCharactersError in
+// lib/email/fullmaktPdf.ts) together with its list field. Any other failure
+// returns null and the caller keeps its generic status.
+export function poaArchiveFailureIssue(error: unknown): ManualSendIssue | null {
+  if (!(error instanceof Error)) return null
+  const failure = error as Error & { code?: unknown; uncertain?: unknown; codePoints?: unknown }
+  const strings = (value: unknown) => Array.isArray(value) && value.every((entry) => typeof entry === 'string') ? value as string[] : null
+  if (failure.code === 'poa_acceptance_identity_uncertain') {
+    const uncertain = strings(failure.uncertain)
+    if (!uncertain) return null
+    return { code: 'poa_acceptance_identity_uncertain', message: failure.message.slice(0, 500), detail: { uncertain } }
+  }
+  if (failure.code === 'poa_pdf_unsupported_characters') {
+    const codePoints = strings(failure.codePoints)
+    if (!codePoints) return null
+    return { code: 'poa_pdf_unsupported_characters', message: failure.message.slice(0, 500), detail: { code_points: codePoints } }
+  }
+  return null
+}
+
 // AVT-076: positive state check per letter type, right before handover. A
 // first request may only leave while its case is still queued for exactly
 // this send; a reminder/escalation only while the case still waits for the

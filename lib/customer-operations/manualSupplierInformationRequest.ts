@@ -3,7 +3,7 @@ import { tenantSelect, tenantUpdate, tenantInsert } from '@/lib/supabase/tenantQ
 import { createHash, randomUUID } from 'node:crypto'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
-import { findCurrentSupplierManualContact, readManualSupplierSendContext, MANUAL_SUPPLIER_INFORMATION_REQUEST_TYPE } from './manualGridOwnerSendGuards'
+import { findCurrentSupplierManualContact, poaArchiveFailureIssue, readManualSupplierSendContext, MANUAL_SUPPLIER_INFORMATION_REQUEST_TYPE } from './manualGridOwnerSendGuards'
 import { hasExternallySendablePoa } from '@/lib/customers/poaReadiness'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
 import { ensurePoaPdfArchive, PoaArchiveChecksumMismatchError } from '@/lib/customers/poaDocuments'
@@ -184,6 +184,9 @@ export async function queueManualSupplierInformationRequest(input: {
   try { archive = await ensurePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: String(poa.id) }) }
   catch (error) {
     if (error instanceof PoaArchiveChecksumMismatchError) return documentEvidenceChanged()
+    // Known causes (identity at acceptance, unsupported characters) keep their own status.
+    const known = poaArchiveFailureIssue(error)
+    if (known) return fail(known.code, known.message)
     return fail('poa_document_archive_required', 'Fullmaktens godkända original kunde inte verifieras och arkiveras.')
   }
   const freshRequest = await tenantSelect(input.companyId, 'grid_owner_information_requests', '*')
