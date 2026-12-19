@@ -28,16 +28,22 @@ describe('recoverable contract fee save with existing authorized business comman
   expect(html).toContain('name="edit_request_id"')
  })
  it('routes an acknowledged unsigned price change through the atomic revision rather than the legacy full-row writer',async()=>{
-  io.row={...base(),status:'pending_signature',energy_direction:'consumption',contract_offer_id:'offer-a',contract_price_snapshot_id:'snapshot-a',updated_at:'2026-10-29T10:00:00.123456+00:00',invoice_fee_sek:19}
-  const f=form();f.set('edit_request_id','b91a82ea-a790-4623-b759-3aa9be558cac');f.set('expected_updated_at','2026-10-29T10:00:00.123456+00:00');f.set('invoice_fee_sek','25,50');f.set('override_reason','Customer-specific fee proposal');f.set('acknowledge_current_terms','on')
+  io.row={...base(),status:'pending_signature',energy_direction:'consumption',contract_offer_id:'offer-a',contract_price_snapshot_id:'snapshot-a',updated_at:'2026-10-29T10:00:00.123456+00:00',start_fee_sek:19}
+  const f=form();f.set('edit_request_id','b91a82ea-a790-4623-b759-3aa9be558cac');f.set('expected_updated_at','2026-10-29T10:00:00.123456+00:00');f.set('start_fee_sek','25,50');f.set('override_reason','Customer-specific fee proposal');f.set('acknowledge_current_terms','on')
   expect(await saveContractWithFeedbackAction(f)).toMatchObject({status:'saved',signingLinkNeedsRenewal:true})
   expect(io.calls).toBe(0);expect(io.rpcCalls).toHaveLength(1)
   expect(io.rpcCalls[0]).toMatchObject({name:'gridex_edit_unsigned_customer_contract_v1',args:{p_company_id:'company-a',p_customer_id:'customer-a',p_contract_id:'contract-a',p_actor_user_id:'staff-a',p_edit_id:'b91a82ea-a790-4623-b759-3aa9be558cac',p_expected_updated_at:'2026-10-29T10:00:00.123456+00:00'}})
  })
  it('requires a visible new-version acknowledgement before revising an unsigned bound fee',async()=>{
   io.row={...base(),status:'pending_signature',energy_direction:'consumption',contract_offer_id:'offer-a',updated_at:'2026-10-29T10:00:00.123456+00:00'}
-  const f=form();f.set('edit_request_id','b91a82ea-a790-4623-b759-3aa9be558cac');f.set('expected_updated_at','2026-10-29T10:00:00.123456+00:00');f.set('invoice_fee_sek','25');f.set('override_reason','Documented fee proposal')
+  const f=form();f.set('edit_request_id','b91a82ea-a790-4623-b759-3aa9be558cac');f.set('expected_updated_at','2026-10-29T10:00:00.123456+00:00');f.set('start_fee_sek','25');f.set('override_reason','Documented fee proposal')
   expect(await saveContractWithFeedbackAction(f)).toMatchObject({status:'invalid',field:'acknowledge_current_terms'});expect(io.rpcCalls).toHaveLength(0);expect(io.calls).toBe(0)
+ })
+ // Owner decision 2026-12-19: no invoice fee (9 kap. 27 § ellagen), even on an unsigned proposal.
+ it('refuses a new invoice fee on an unsigned contract before any write',async()=>{
+  io.row={...base(),status:'pending_signature',energy_direction:'consumption',contract_offer_id:'offer-a',contract_price_snapshot_id:'snapshot-a',updated_at:'2026-10-29T10:00:00.123456+00:00',invoice_fee_sek:0}
+  const f=form();f.set('edit_request_id','b91a82ea-a790-4623-b759-3aa9be558cac');f.set('expected_updated_at','2026-10-29T10:00:00.123456+00:00');f.set('invoice_fee_sek','25');f.set('override_reason','Documented fee proposal');f.set('acknowledge_current_terms','on')
+  expect(await saveContractWithFeedbackAction(f)).toMatchObject({status:'invalid',field:'invoice_fee_sek',message:expect.stringMatching(/avgift för fakturan/)});expect(io.rpcCalls).toHaveLength(0);expect(io.calls).toBe(0)
  })
  it('returns the production-observed expected validation and never retries the write',async()=>{
   io.error=Error('Ange orsak när katalogpriser ändras.')

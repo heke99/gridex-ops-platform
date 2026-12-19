@@ -172,3 +172,50 @@ export function newPriceRowInvoiceFeeProblem(row: {
     return ELECTRICITY_PER_INVOICE_UNIT_FORBIDDEN;
   return null;
 }
+
+const SNAPSHOT_ROW_KEYS = [
+  "price_components_snapshot",
+  "price_components",
+  "components",
+] as const;
+
+function recordValue(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function isStoredInvoiceFeeRow(value: unknown): boolean {
+  const row = recordValue(value);
+  if (!row) return false;
+  const metadata = recordValue(row.metadata) ?? {};
+  return [
+    row.component_code,
+    row.component_type,
+    row.componentCode,
+    row.componentType,
+    row.code,
+    metadata.component_code,
+    metadata.component_key,
+  ].some((candidate) => INVOICE_FEE_CODES.has(code(candidate)));
+}
+
+/**
+ * A copy of a frozen price snapshot for customer-facing text (signing page,
+ * agreement PDF, confirmation e-mail). The invoice fee rows and fields are
+ * left out, whatever their stored amount: the 0 kr marker is not a price and
+ * an older positive fee is never charged. The stored snapshot is unchanged.
+ */
+export function snapshotWithoutInvoiceFee(
+  snapshot: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...(snapshot ?? {}) };
+  for (const key of SNAPSHOT_ROW_KEYS) {
+    const rows = copy[key];
+    if (Array.isArray(rows))
+      copy[key] = rows.filter((row) => !isStoredInvoiceFeeRow(row));
+  }
+  delete copy.invoice_fee_sek;
+  delete copy.invoiceFeeSek;
+  return copy;
+}
