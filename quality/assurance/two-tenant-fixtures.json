@@ -1421,8 +1421,8 @@
    "table": "customer_invoices",
    "expected": "deny_403",
    "evidence": [
-    "app/api/internal/invoices/[id]/credit/route.ts:124#const companyId = await requireAdminOperationalCompany(acces",
-    "app/api/internal/invoices/[id]/credit/route.ts:208#const companyId = await requireAdminOperationalCompany(acces"
+    "app/api/internal/invoices/[id]/credit/route.ts:135#const companyId = await requireAdminOperationalCompany(acces",
+    "app/api/internal/invoices/[id]/credit/route.ts:229#const companyId = await requireAdminOperationalCompany(acces"
    ],
    "coverage": "COVERED",
    "tests": [
