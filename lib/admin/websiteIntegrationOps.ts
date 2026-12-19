@@ -365,9 +365,58 @@ function addReferenceIssues(row: WebsiteApplicationAdminRow, issues: string[]): 
   };
 }
 
+// Rows of `table` whose `column` is one of `values`, restricted to the given
+// companies (the companies of the rows being resolved) and optional equalities.
+async function readCompanyOwnedRows<T>(
+  table: string,
+  fields: string,
+  column: string,
+  values: string[],
+  companies: string[],
+  equals: Record<string, string> = {},
+): Promise<T[]> {
+  if (!values.length || !companies.length) return [];
+  let query = supabaseService.from(table).select(fields).in(column, values).in("company_id", companies);
+  for (const [key, value] of Object.entries(equals)) query = query.eq(key, value);
+  const { data, error } = await query.limit(values.length);
+  if (error) throw error;
+  return (data ?? []) as T[];
+}
+
+// created_case_id points at the review case only while it is open; after an
+// operator decision (gridex_decide_customer_match_review_case_v1) it points at the
+// operation task like any created application. The case stays reachable through
+// the intake's onboarding operation (channel external_contract, idempotency key
+// external_contract:<intake id>), each step bound to the intake's company.
+async function attachMatchReviewCases(rows: WebsiteApplicationAdminRow[]): Promise<WebsiteApplicationAdminRow[]> {
+  const pending = rows.filter((row) => row.source_table === "external_contract_intakes" && !row.customer_match_review_case_id);
+  const companies = [...new Set(pending.map((row) => row.company_id))];
+  const operations = await readCompanyOwnedRows<{ id: string; company_id: string; idempotency_key: string }>(
+    "customer_onboarding_operations", "id,company_id,idempotency_key", "idempotency_key",
+    [...new Set(pending.map((row) => `external_contract:${row.id}`))], companies, { channel: "external_contract" },
+  );
+  if (!operations.length) return rows;
+  const cases = await readCompanyOwnedRows<{ id: string; company_id: string; onboarding_operation_id: string }>(
+    "customer_match_review_cases", "id,company_id,onboarding_operation_id", "onboarding_operation_id",
+    [...new Set(operations.map((operation) => operation.id))], companies,
+  );
+  const operationByKey = new Map(operations.map((operation) => [`${operation.company_id}:${operation.idempotency_key}`, operation.id]));
+  const caseByOperation = new Map(cases.map((reviewCase) => [`${reviewCase.company_id}:${reviewCase.onboarding_operation_id}`, reviewCase.id]));
+  return rows.map((row) => {
+    if (row.source_table !== "external_contract_intakes" || row.customer_match_review_case_id) return row;
+    const operationId = operationByKey.get(`${row.company_id}:external_contract:${row.id}`);
+    const caseId = operationId ? caseByOperation.get(`${row.company_id}:${operationId}`) : undefined;
+    return caseId ? { ...row, customer_match_review_case_id: caseId } : row;
+  });
+}
+
 // Legacy info/case columns contain IDs from two different tables. Resolve only
 // a unique company-owned target; unknown or ambiguous IDs remain visible for review.
 async function resolveExternalIntakeReferences(rows: WebsiteApplicationAdminRow[]): Promise<WebsiteApplicationAdminRow[]> {
+  return attachMatchReviewCases(await resolveExternalIntakeIdColumns(rows));
+}
+
+async function resolveExternalIntakeIdColumns(rows: WebsiteApplicationAdminRow[]): Promise<WebsiteApplicationAdminRow[]> {
   const infoIds = [...new Set(rows.map((row) => row.response_payload?.created_info_request_id).filter((id): id is string => typeof id === "string" && Boolean(id)))];
   const caseIds = [...new Set(rows.map((row) => row.response_payload?.created_case_id).filter((id): id is string => typeof id === "string" && Boolean(id)))];
   if (!infoIds.length && !caseIds.length) return rows;
@@ -379,11 +428,8 @@ async function resolveExternalIntakeReferences(rows: WebsiteApplicationAdminRow[
     ["customer_operation_tasks", caseIds, "customer_operation_task_id"],
   ] as const;
   const owned = await Promise.all(targets.map(async ([table, ids]) => {
-    if (!ids.length) return new Set<string>();
-    const { data, error } = await supabaseService.from(table).select("id,company_id")
-      .in("id", ids).in("company_id", companies).limit(ids.length);
-    if (error) throw error;
-    return new Set(((data ?? []) as Array<{ id: string; company_id: string }>).map((row) => `${row.company_id}:${row.id}`));
+    const data = await readCompanyOwnedRows<{ id: string; company_id: string }>(table, "id,company_id", "id", ids, companies);
+    return new Set(data.map((row) => `${row.company_id}:${row.id}`));
   }));
   return rows.map((row) => {
     const resolved = { ...row };
