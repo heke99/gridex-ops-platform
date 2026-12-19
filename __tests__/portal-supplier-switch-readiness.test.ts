@@ -39,7 +39,9 @@ describe('supplier switch readiness from verified evidence', () => {
       can_start_switch: false,
       supplier_switch: { can_dispatch: false },
     })
-    expect(staff.status).toEqual(portal)
+    expect({ ...staff.status, message: '' }).toEqual({ ...portal, message: '' })
+    expect(portal.message).toBe('Vi kontrollerar uppgifterna för bytet av elavtal. Vi hör av oss om något saknas.')
+    expect(staff.status.message).toBe('Underlaget för leverantörsbytet behöver kontrolleras för rätt avtal och anläggning.')
     expect(staff.rows).toContainEqual({
       label: 'Fullmakt',
       ok: false,
@@ -59,7 +61,9 @@ describe('supplier switch readiness from verified evidence', () => {
       can_start_switch: true,
       supplier_switch: { can_dispatch: true, next_action: 'dispatch_request' },
     })
-    expect(staff.status).toEqual(portal)
+    expect({ ...staff.status, message: '' }).toEqual({ ...portal, message: '' })
+    expect(portal.message).toBe('Vi förbereder bytet av elavtal. Du behöver inte göra något.')
+    expect(staff.status.message).toBe('Underlaget för leverantörsbytet är verifierat för avtalet.')
     expect(staff.rows).toContainEqual({
       label: 'Fullmakt', ok: true, detail: 'Giltig för leverantörsbyte',
     })

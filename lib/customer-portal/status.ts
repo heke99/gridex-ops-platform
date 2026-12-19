@@ -809,7 +809,7 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
         ...base,
         state: 'waiting_grid_owner',
         label: 'Vi väntar på nätbolaget',
-        message: `Anmälan om leverantörsbyte för ${address} är skickad till nätbolaget. Du behöver inte göra något just nu.`
+        message: `Anmälan om byte av elavtal för ${address} är skickad till nätbolaget. Du behöver inte göra något just nu.`
           + (requested ? ` Önskat startdatum: ${dateLabel(requested)}.` : ''),
         responsible: 'grid_owner',
       })
@@ -817,8 +817,8 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
       result.push({
         ...base,
         state: 'preparing',
-        label: 'Leverantörsbytet förbereds',
-        message: `Vi förbereder anmälan om leverantörsbyte för ${address}. Du behöver inte göra något just nu.`
+        label: 'Bytet av elavtal förbereds',
+        message: `Vi förbereder anmälan om byte av elavtal för ${address}. Du behöver inte göra något just nu.`
           + (requested ? ` Önskat startdatum: ${dateLabel(requested)}.` : ''),
         responsible: 'company',
       })
@@ -835,7 +835,7 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
         ...base,
         state: 'needs_followup',
         label: 'Vi följer upp ditt byte',
-        message: `Leverantörsbytet för ${address} behöver en kontroll hos oss. Vi kontaktar dig om vi behöver något från dig.`,
+        message: `Bytet av elavtal för ${address} behöver en kontroll hos oss. Vi kontaktar dig om vi behöver något från dig.`,
         responsible: 'company',
       })
     }
