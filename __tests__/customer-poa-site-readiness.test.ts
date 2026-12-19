@@ -59,7 +59,7 @@ function point(id = siteA): MeteringPointRow {
   return { id: uuid(id === siteA ? 8 : 9), company_id: company, customer_id: customer, site_id: id, status: 'active', meter_point_id: '735999000000000001', grid_owner_id: uuid(7), grid_area_code: 'TEST', price_area_code: 'SE3' } as MeteringPointRow
 }
 function poa(extra: Row = {}): PowerOfAttorneyRow {
-  return { id: uuid(10), company_id: company, customer_id: customer, site_id: siteA, customer_site_id: null, scope: 'supplier_switch', signed_scope_snapshot: [], scope_summary: {}, status: 'signed', accepted_at: '2026-10-01T10:00:00Z', signed_at: '2026-10-01T10:00:00Z', legal_text_version_id: null, valid_from: '2026-10-01', valid_to: null, valid_until: null, expires_at: null, revoked_at: null, signer_name: 'Testperson', signer_identity_number: '200001010000', method: 'admin_recorded', document_id: uuid(11), document_path: 'synthetic/poa.pdf', fullmakt_snapshot: {}, evidence_payload: {}, source: 'admin_upload', created_at: '2026-10-01T10:00:00Z', reference: null, notes: null, updated_at: '2026-10-01T10:00:00Z', created_by: null, updated_by: null, ...extra } as PowerOfAttorneyRow
+  return { id: uuid(10), company_id: company, customer_id: customer, site_id: siteA, customer_site_id: null, scope: 'supplier_switch', signed_scope_snapshot: ['supplier_switch'], scope_summary: {}, status: 'signed', accepted_at: '2026-10-01T10:00:00Z', signed_at: '2026-10-01T10:00:00Z', legal_text_version_id: null, valid_from: '2026-10-01', valid_to: null, valid_until: null, expires_at: null, revoked_at: null, signer_name: 'Testperson', signer_identity_number: '200001010000', method: 'admin_recorded', document_id: uuid(11), document_path: 'synthetic/poa.pdf', fullmakt_snapshot: {}, evidence_payload: {}, source: 'admin_upload', created_at: '2026-10-01T10:00:00Z', reference: null, notes: null, updated_at: '2026-10-01T10:00:00Z', created_by: null, updated_by: null, ...extra } as PowerOfAttorneyRow
 }
 function context(extra: Partial<SitePoaReadContext> = {}): SitePoaReadContext {
   return { companyId: company, customerId: customer, asOf: NOW.toISOString(), parentCoverage: 'unknown', actor: { id: actor, companyId: company, isPlatformAdmin: false, canOperate: true }, ...extra }
@@ -236,6 +236,9 @@ describe('qualified server POA facts and current UI composition', () => {
     }
   })
   it('does not turn the manual all-scope rule into a supplier-switch capability', () => {
+    // AVT-079: a wildcard or default scope text without a signed list never grants a purpose.
+    expect(poaScopeAllows(poa({ scope: 'all', signed_scope_snapshot: [] }) as unknown as Row, 'facility_information_lookup')).toBe(false)
+    expect(poaScopeAllows(poa({ scope: 'supplier_switch', signed_scope_snapshot: [] }) as unknown as Row, 'facility_information_lookup')).toBe(false)
     const row = poa({ scope: 'all' })
     expect(poaScopeAllows(row as unknown as Row, 'facility_information_lookup')).toBe(true)
     expect(decisions([row]).facility.usableNow).toBe(true)

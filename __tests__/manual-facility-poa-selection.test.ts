@@ -119,8 +119,11 @@ it('falls back to the legacy site only when the primary site is null and keeps c
     poa(13, { customer_id: id(19), created_at: newerTime }),
   ])
   await expectSelected(id(10), db)
-  const primary = fixture([poa(14, { site_id: siteId, customer_site_id: otherSiteId })])
-  await expectSelected(id(14), primary.db)
+  // AVT-075: a row whose two facility columns disagree is never selected.
+  fixture([poa(14, { site_id: siteId, customer_site_id: otherSiteId })])
+  await expect(select()).resolves.toMatchObject({ status: 'blocked_missing_poa' })
+  const agreeing = fixture([poa(15, { site_id: siteId, customer_site_id: siteId })])
+  await expectSelected(id(15), agreeing.db)
 })
 
 it('uses an exact microsecond tuple and UUID tie-break across incomplete same-site pages', async () => {

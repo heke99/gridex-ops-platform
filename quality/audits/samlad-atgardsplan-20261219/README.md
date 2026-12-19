@@ -356,6 +356,7 @@ Ingen punkt är körd. Först torrkörning med rapport, sedan staging, sist prod
 | 2026-12-19 | Delspår 1 (ånger i portalen, migration `20261219100000`) och delspår 4 (kundmatchning, migration `20261219120000`) klara och sammanslagna. Båda migrationerna registrerade. Sökvägen `/admin/customers/match-reviews` lagd i `adminPathAccess.ts`. 24 testfiler, 832 tester gröna (4 tidsgränser under last gick igenom vid omkörning) |
 | 2026-12-19 | Delspår 8 (kundkort och prissamtycke: AVT-032, 033, 085, 086, migration `20261219160000`) klart och sammanslaget. Migrationen registrerad. 11 testfiler, 178 tester gröna |
 | 2026-12-19 | Delspår 5 (fullmaktsdokument: AVT-061, 062, 064, 065/024, 068, migration `20261219130000`) klart och sammanslaget. Migrationen registrerad. Samordnaren uppdaterade två befintliga tester till att GET bara läser och återställning görs med POST, samt ett flyttat ankare i tvåbolagsmatrisen |
+| 2026-12-19 | Delspår 6 (manuella mejl: AVT-075–084, migration `20261219150000`) klart och sammanslaget. Migrationen registrerad. Fyra befintliga tester skärpta till ny regel (fel anläggning väljs aldrig, bara signerad omfattningslista ger rätt). 81 testfiler, 2056 tester gröna. Alla åtta delspår klara |
 | 2026-12-19 | (äldre) Beslut D1, D2 och D9 obesvarade. Tills vidare: kundsynken stannar lokalt, inget pushas till #1546, ingen kommentar i #840 |
 
 ---
@@ -394,3 +395,7 @@ Fylls i av samordnaren när delspåren rapporterar.
 | 5 | Anropare av `ensurePoaPdfArchive` gör `poa_acceptance_identity_uncertain` och `poa_pdf_unsupported_characters` till generiska fel | `customerApplicationLegal.ts:1088,1329`, `customerApplicationOnboarding.ts:593`, `customerApplicationProcess.ts:456`, `tenantSync.ts:1267`, `onlineSigning.ts:467`, `requestMissingFacilityInformationCore.ts:476`, `manualSupplierInformationRequest.ts:179`, `actions.part-2.ts:125` | Kö. Tydliga statusar |
 | 5 | Verifierad webbfullmakt blev oläsbar i portalen eftersom bevishashen täckte `signed_at` | `poaDocuments.ts` | Rättat i delspåret (V2-hash) med test |
 | 5 | Kan skriva över `document_path` på befintlig fullmakt så gammal arkivsökväg tappas | `app/admin/customers/actions.part-2.ts:107-122` | Ej bekräftat. Förslag: neka när sökväg redan finns |
+| 6 | Systemhälsosidan saknar fälten kontrollresultat, beslut och skäl; återköning av manuella rader nekas tills dess | `app/admin/system-health/page.tsx:309` | Kö |
+| 6 | Grenen för bolagsmejl sväljer fel i adminloggen | `app/admin/system-health/actions.ts:68-75` | Kö |
+| 6 | Databasregeln för leverantörsutskick godtar fortfarande `general`-kontakter | `20261018183448_manual_mail_automatic_application.sql:596-611` | Kö. Framåtmigrering |
+| 6 | Beredskapsvyn visar "behöver granskning" som "kan inte användas" | `lib/customers/sitePoaReadiness.server.ts` | Kö |

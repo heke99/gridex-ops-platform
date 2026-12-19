@@ -1,6 +1,8 @@
 // poa-mail-review: #2, #4, #11, #14, #18
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
+import { poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 
 const port = vi.hoisted(() => ({
   db: null as unknown as { client: unknown },
@@ -35,32 +37,46 @@ const REQ = '22222222-2222-4222-8222-222222222222'
 const OUT = '33333333-3333-4333-8333-333333333333'
 const GO = '44444444-4444-4444-8444-444444444444'
 const PDF = Buffer.from('%PDF-1.4 fullmakt').toString('base64')
+// AVT-075..081: the fixture fullmakt is bound to the case facility, carries a
+// signed purpose list and an archive record; the queued row carries exactly the
+// archived extract with its locked hash and the bound sender identity.
+const SHA = createHash('sha256').update(Buffer.from(PDF, 'base64')).digest('hex')
+const ARCHIVE_PATH = `companies/${CO}/customers/cu-1/powers-of-attorney/poa-1/fullmakt-${SHA}.pdf`
+const SENDER_BINDING = { mailbox_id: 'mbx-1', channel_type: 'facility_information_request', environment: 'production', from_email: 'ops@gridex.example',
+  reply_to: 'ops@gridex.example', agent_company_id: CO, agent_organization_number: '559999-9984', agent_role: 'tenant_power_of_attorney_agent' }
 
 function seed(overrides: { poa?: Record<string, unknown>; contactEmail?: string } = {}): FakeDb {
+  const poa = {
+    id: 'poa-1', company_id: CO, customer_id: 'cu-1', site_id: 'site-1', customer_site_id: 'site-1', status: 'signed', accepted_at: '2026-09-01T10:00:00Z',
+    valid_from: '2026-09-01', valid_to: '2099-01-01', revoked_at: null, signed_scope_snapshot: ['facility_information_lookup'],
+    document_path: ARCHIVE_PATH, metadata: { document_archive: { path: ARCHIVE_PATH, sha256: SHA } }, ...overrides.poa,
+  }
   return createFakeDb({
     manual_email_outbox: [{
       id: OUT, company_id: CO, request_id: REQ, to_email: 'anlaggning@owner.example', actual_recipient_email: 'anlaggning@owner.example',
       from_email: 'ops@gridex.example', reply_to: 'ops@gridex.example', subject: 'S', body_html: '<p>x</p>', body_text: 'x',
-      attachments: [{ filename: 'fullmakt.pdf', content: PDF, contentType: 'application/pdf', kind: 'power_of_attorney_generated_pdf' }],
+      attachments: [{ filename: 'fullmakt.pdf', content: PDF, contentType: 'application/pdf', kind: 'power_of_attorney_archived_pdf', poa_id: 'poa-1',
+        poa_document_path: ARCHIVE_PATH, poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa), expected_sha256: SHA }],
       status: 'queued', external_delivery: true, next_attempt_at: '2000-01-01T00:00:00.000Z', queued_at: '2026-10-01T00:00:00.000Z',
       attempts: 0, idempotency_key: 'manual-facility-request:key', provider_idempotency_key: 'manual-facility-request:key',
-      recipient_resolution: { resolution_mode: 'real_grid_owner_contact', selected_to_email: 'anlaggning@owner.example' },
+      recipient_resolution: { resolution_mode: 'real_grid_owner_contact', selected_to_email: 'anlaggning@owner.example', sender_binding: SENDER_BINDING },
     }],
     grid_owner_information_requests: [{
       id: REQ, company_id: CO, customer_id: 'cu-1', customer_site_id: 'site-1', status: 'manual_email_queued', grid_owner_id: GO,
       poa_id: 'poa-1', requires_poa: true, recipient_email: 'anlaggning@owner.example', recipient_contact_channel_id: null,
       metadata: { channel_type: 'facility_information_request' },
     }],
-    powers_of_attorney: [{
-      id: 'poa-1', company_id: CO, customer_id: 'cu-1', status: 'signed', accepted_at: '2026-09-01T10:00:00Z',
-      valid_from: '2026-09-01', valid_to: '2099-01-01', revoked_at: null, ...overrides.poa,
-    }],
+    powers_of_attorney: [poa],
     grid_owner_contact_channels: [{
       id: 'cc-1', grid_owner_id: GO, company_id: null, channel_type: 'facility_information_request', email: overrides.contactEmail ?? 'anlaggning@owner.example',
       source: 'platform_default', is_enabled: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z',
     }],
-    customer_sites: [{ id: 'site-1', company_id: CO }],
+    customer_sites: [{ id: 'site-1', company_id: CO, customer_id: 'cu-1' }],
     customers: [{ id: 'cu-1', company_id: CO }],
+    companies: [{ id: CO, legal_name: 'Elbolaget AB', org_number: '559999-9984' }],
+    manual_communication_mailboxes: [{ id: 'mbx-1', company_id: null, mailbox_type: 'facility_information_request', environment: 'production',
+      from_email: 'ops@gridex.example', reply_to_email: 'ops@gridex.example', is_active: true, is_verified: true, verified_at: '2026-09-01T00:00:00Z' }],
+    metering_points: [], customer_contracts: [],
     ediel_mailboxes: [],
   })
 }
@@ -82,6 +98,7 @@ describe('#2 POA is re-checked right before the provider call', () => {
       const db = seed(); port.db = db
       request(db).status = status
       outbox(db).recipient_resolution = { ...(outbox(db).recipient_resolution as Record<string, unknown>), follow_up_kind: 'reminder' }
+      outbox(db).attachments = []
       await processManualEmailOutbox({ companyId: CO })
       expect(port.sends).toHaveLength(0)
       expect(outbox(db).last_error_code).toBe('manual_follow_up_no_longer_waiting')

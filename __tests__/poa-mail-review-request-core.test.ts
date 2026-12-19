@@ -197,8 +197,13 @@ describe('#12 scope_summary false is a denial', () => {
     expect(db.tables.manual_email_outbox).toHaveLength(0)
   })
 
-  it('accepts { facility_information_lookup: true }', async () => {
+  // AVT-079: an object flag alone is not a signed scope list.
+  it('does not accept { facility_information_lookup: true } without a signed list', async () => {
     port.db = seed({ poa: { scope: 'customer_portal', scope_summary: { facility_information_lookup: true } } })
+    expect((await run()).status).toBe('blocked_missing_poa')
+  })
+  it('accepts a signed list that covers grid data', async () => {
+    port.db = seed({ poa: { scope: 'customer_portal', signed_scope_snapshot: ['facility_information_lookup'], scope_summary: { facility_information_lookup: true } } })
     expect((await run()).status).toBe('manual_email_queued')
   })
 })
