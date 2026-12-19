@@ -1977,3 +1977,29 @@ it.each(['conflict', 'unavailable'] as const)('R18 preserves %s in the stored re
     expect(io.meter).not.toHaveBeenCalled()
   } finally { lookup.mockRestore(); history.mockRestore() }
 })
+
+it('R18 keeps internal structure holds ahead of S02 agreement and date reads', async () => {
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const structure = await import('@/lib/ediel/utilts/qualifyReceivedStructure')
+  const qualify = structure.qualifyReceivedUtiltsStructure
+  const qualification = vi.spyOn(structure, 'qualifyReceivedUtiltsStructure').mockImplementation(async input => {
+    const result = await qualify(input)
+    result.hasInternalReview = true
+    return result
+  })
+  const lookup = vi.spyOn(await import('@/lib/ediel/operations/reviewReferredS02'), 'reviewRegisteredS02')
+  try {
+    const source = declaredTestSource(s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', true) }))
+    io.get.mockResolvedValue(source)
+    results = undefined
+    await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
+    expect(lookup).not.toHaveBeenCalled()
+    const event = io.event.mock.calls.find(([row]) => row.eventType === 'validated' && row.payload?.canonicalPolicy)?.[0]
+    expect(event.eventStatus).toBe('warning')
+    expect(event.message).toContain('strukturunderlag')
+    expect(event.payload).not.toHaveProperty('s02ConflictingSupplyIndices')
+    expect(event.payload).not.toHaveProperty('s02UnavailableSupplyIndices')
+    expect(io.bill).not.toHaveBeenCalled()
+    expect(io.meter).not.toHaveBeenCalled()
+  } finally { qualification.mockRestore(); lookup.mockRestore() }
+})

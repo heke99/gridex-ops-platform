@@ -50,12 +50,18 @@ export async function hasConflictingS02Dates(input: DatedCustomerStructureReques
   }
   if (new Set(candidates.map(candidate => candidate.date)).size < 2) return false
   const confirmed: typeof candidates = []
+  let unavailable = false
   for (const candidate of candidates) {
     const { date, coverage } = candidate
     const { data: basis, error } = await supabaseService.rpc('ediel_read_source_supply_at_v1', {
       p_company_id: companyId, p_actor_user_id: actorUserId, p_period_id: coverage.supplyPeriodId, p_at: coverage.validFrom,
     }).abortSignal(AbortSignal.timeout(2000))
     if (error) throw new Error('s02_supply_basis_unconfirmed')
+    if (basis == null) {
+      // A later pair may still independently prove a conflict.
+      unavailable = true
+      continue
+    }
     if (!isEvidenceRecord(basis) || basis.qualified !== true || basis.companyId !== companyId
       || basis.customerId !== customerId || basis.siteId !== siteId || basis.meteringPointId !== meteringPointId
       || basis.dsoEdielId !== legalNetwork || basis.periodId !== coverage.supplyPeriodId
@@ -70,5 +76,6 @@ export async function hasConflictingS02Dates(input: DatedCustomerStructureReques
       && other.coverage.outboundSourceMessageId !== coverage.outboundSourceMessageId)) return true
     confirmed.push(candidate)
   }
+  if (unavailable) throw new Error('s02_supply_basis_unconfirmed')
   return false
 }

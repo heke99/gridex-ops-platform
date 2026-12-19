@@ -66,7 +66,7 @@ function z04(n: number, minute: string) {
   }
 }
 
-function provide(rows: ReturnType<typeof z04>[], failSupply = false, complete = true) {
+function provide(rows: ReturnType<typeof z04>[], failSupply: boolean | "empty" = false, complete = true) {
   const snapshot = timelineReceipt(timelineBody(rows.map(r => r.source), { complete, cutoffAt: input.receivedAt, capturedAt: input.receivedAt }))
   io.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
     if (name === 'gridex_source_object_snapshot_v1') return { data: snapshot, error: null }
@@ -76,6 +76,7 @@ function provide(rows: ReturnType<typeof z04>[], failSupply = false, complete = 
     }, error: null }
     if (name !== 'ediel_read_source_supply_at_v1') throw Error('unexpected RPC ' + name)
     const basis = rows.find(row => row.basis.periodId === args.p_period_id)?.basis
+    if (failSupply === "empty") return { data: null, error: null }
     return failSupply ? { error: { message: 'unavailable' }, data: null } : { data: basis, error: null }
   })
 }
@@ -110,8 +111,8 @@ it.each(['companyId', 'customerId', 'siteId', 'meteringPointId', 'initialSourceM
   expect(supplyReads()).toHaveLength(2)
 })
 
-it('R18 propagates a failed supply read instead of claiming no conflict', async () => {
-  provide([z04(101, '202610010000'), z04(102, '202610150000')], true)
+it.each([true, 'empty'] as const)('R18 propagates unavailable supply (%s) instead of claiming no conflict', async fault => {
+  provide([z04(101, '202610010000'), z04(102, '202610150000')], fault)
   await expect(hasConflictingS02Dates(input)).rejects.toThrow('s02_supply_basis_unconfirmed')
 })
 
