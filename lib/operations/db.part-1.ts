@@ -312,33 +312,55 @@ export async function savePowerOfAttorney(
       existing.signed_at ||
       (existing as Record<string, unknown>).accepted_at
     ) {
+      // Never replay a previous signature snapshot. A concurrent correction
+      // must survive a notes edit. Keep signer identity and document paths
+      // out of PostgREST filter URLs as well as the update body.
       for (const field of SIGNED_POWER_OF_ATTORNEY_EVIDENCE_FIELDS) {
         const stored = (existing as Record<string, unknown>)[field];
-        if (stored !== null && stored !== undefined && stored !== "") {
-          if (field in payload) payload[field] = stored;
-        }
+        // An absent site is part of the signed scope too. Editing notes
+        // must never turn a site-less signature into authority for Z03.
+        if (field === "site_id" || (stored != null && stored !== "")) delete payload[field];
       }
       // The period the customer signed for may be narrowed, never widened.
       payload.valid_from = narrowedValidFrom(existing.valid_from, payload.valid_from);
       payload.valid_to = narrowedValidTo(existing.valid_to, payload.valid_to);
     }
 
-    // Tenant guard: an update by id must stay inside the customer's company so
-    // a mistaken/forged id can never mutate another tenant's power of attorney.
-    // The update only applies to the row as it was read: a revocation (or any
-    // other status change) committed in between makes it match nothing, so it
-    // can never put a just-revoked fullmakt back in force.
+    // Bind the write to the same customer and lifecycle snapshot. A concurrent
+    // revocation, narrower validity period or customer reassignment must win.
     let updateQuery = supabase
       .from("powers_of_attorney")
       .update(payload)
-      .eq("id", input.id);
-    if (companyId) updateQuery = updateQuery.eq("company_id", companyId);
-    updateQuery = existing.status == null
-      ? updateQuery.is("status", null)
-      : updateQuery.eq("status", existing.status);
-    updateQuery = existing.revoked_at == null
-      ? updateQuery.is("revoked_at", null)
-      : updateQuery.eq("revoked_at", existing.revoked_at);
+      .eq("id", input.id)
+      .eq("company_id", companyId)
+      .eq("customer_id", input.customer_id);
+    for (const field of ["status", "revoked_at", "valid_from", "valid_to"] as const) {
+      const value = existing[field];
+      updateQuery = value == null
+        ? updateQuery.is(field, null)
+        : updateQuery.eq(field, value);
+    }
+
+    // Clearing the site is also a write. Neither site identifier may have
+    // changed since the form was checked, including on an unsigned row.
+    if ("site_id" in payload || existing.site_id == null) {
+      for (const field of ["site_id", "customer_site_id"] as const) {
+        const previous = (existing as Record<string, unknown>)[field];
+        updateQuery = previous == null
+          ? updateQuery.is(field, null)
+          : updateQuery.eq(field, previous);
+      }
+    }
+
+    // Fill a gap only while it is still empty. A new signature or
+    // acceptance protects the whole row even when status has not changed.
+    for (const field of SIGNED_POWER_OF_ATTORNEY_EVIDENCE_FIELDS) {
+      if (field === "site_id") continue;
+      if (!(field in payload) && field !== "signed_at" && field !== "accepted_at") continue;
+      const stored = (existing as Record<string, unknown>)[field];
+      if (stored == null) updateQuery = updateQuery.is(field, null);
+      else if (stored === "") updateQuery = updateQuery.eq(field, "");
+    }
 
     const { data, error } = await updateQuery.select("*").maybeSingle();
 
@@ -441,7 +463,10 @@ const TERMINAL_POWER_OF_ATTORNEY_STATUSES = new Set([
 // is missing, but never replaces one.
 const SIGNED_POWER_OF_ATTORNEY_EVIDENCE_FIELDS = [
   "signed_at",
+  "site_id",
   "scope",
+  "scope_summary",
+  "signed_scope_snapshot",
   "document_path",
   "reference",
   "method",
