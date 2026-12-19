@@ -53,6 +53,43 @@ export const COMPONENT_LIFECYCLES = [
 export type CommercialComponentLifecycle =
   (typeof COMPONENT_LIFECYCLES)[number];
 
+// A unit decides how often a row is charged. The lifecycle must agree with it,
+// otherwise a one-time or yearly amount would be charged on every invoice.
+// Checked when an admin saves an offer, not when stored offers are read, so a
+// published offer is never silently discarded by a stricter reader.
+const UNIT_LIFECYCLES: Partial<
+  Record<CommercialComponentUnit, readonly CommercialComponentLifecycle[]>
+> = {
+  sek_once: ["once_per_contract", "once_per_site"],
+  sek_contract: ["once_per_contract"],
+  sek_year: ["annual"],
+  sek_event: ["event_only"],
+  sek_invoice: ["per_invoice"],
+};
+
+const LIFECYCLE_UNITS: Partial<
+  Record<CommercialComponentLifecycle, readonly CommercialComponentUnit[]>
+> = {
+  once_per_contract: ["sek_once", "sek_contract"],
+  once_per_site: ["sek_once"],
+  annual: ["sek_year"],
+  event_only: ["sek_event"],
+  per_invoice: ["sek_invoice"],
+};
+
+export function unitLifecycleConflict(
+  unit: CommercialComponentUnit,
+  lifecycle: CommercialComponentLifecycle,
+): string | null {
+  const lifecycles = UNIT_LIFECYCLES[unit];
+  if (lifecycles && !lifecycles.includes(lifecycle))
+    return "Enheten och hur ofta raden debiteras stämmer inte överens.";
+  const units = LIFECYCLE_UNITS[lifecycle];
+  if (units && !units.includes(unit))
+    return "Enheten och hur ofta raden debiteras stämmer inte överens.";
+  return null;
+}
+
 export const INVOICE_DELIVERY_METHODS = [
   "email",
   "e_invoice",

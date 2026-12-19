@@ -73,61 +73,80 @@ function legacyComponentShape(row: Record<string, unknown>): {
   return { componentType: null, calculationType: null, unit: null };
 }
 
+/**
+ * Reads one frozen snapshot price component. Snapshot rows are stored as
+ * snake_case database rows, but rows chosen from the commercial model are
+ * frozen as PriceComponent objects (camelCase). Both shapes describe the same
+ * component and must reach the invoice, so every field falls back from the
+ * snake_case key to the camelCase key.
+ */
 export function normalizePriceComponent(
   row: Record<string, unknown>,
 ): PriceComponent | null {
   const legacy = legacyComponentShape(row);
+  const metadata = isObject(row.metadata) ? row.metadata : {};
+  const text = (snake: string, camel: string): string | null =>
+    stringValue(row[snake]) ?? stringValue(row[camel]);
+  const flag = (snake: string, camel: string): boolean | undefined =>
+    typeof row[snake] === "boolean"
+      ? (row[snake] as boolean)
+      : typeof row[camel] === "boolean"
+        ? (row[camel] as boolean)
+        : undefined;
   const name =
     stringValue(row.name) ??
     stringValue(row.component_label) ??
     stringValue(row.label);
   const amount = numberValue(row.amount) ?? numberValue(row.value_amount);
   const calculationType =
-    stringValue(row.calculation_type) ??
+    text("calculation_type", "calculationType") ??
     stringValue(row.calculation_unit) ??
     legacy.calculationType;
-  const componentType = stringValue(row.component_type) ?? legacy.componentType;
+  const componentType =
+    text("component_type", "componentType") ?? legacy.componentType;
   if (!name || amount === null || !calculationType || !componentType)
     return null;
-  const metadata = isObject(row.metadata) ? row.metadata : {};
   const selectionPolicy =
-    stringValue(row.selection_policy) ??
+    text("selection_policy", "selectionPolicy") ??
     stringValue(metadata.selection_policy);
   const calculationInclusion =
-    stringValue(row.calculation_inclusion) ??
+    text("calculation_inclusion", "calculationInclusion") ??
     stringValue(metadata.calculation_inclusion);
   const lifecycle =
     stringValue(row.lifecycle) ?? stringValue(metadata.lifecycle);
   const selectionSource =
-    stringValue(row.selection_source) ??
+    text("selection_source", "selectionSource") ??
     stringValue(metadata.selection_source);
+  const periodizationRule = text("periodization_rule", "periodizationRule");
+  const invoiceDeliveryMethod = text(
+    "invoice_delivery_method",
+    "invoiceDeliveryMethod",
+  );
+  const selected = flag("selected", "selected");
   return {
     componentReference:
-      stringValue(row.component_reference) ??
+      text("component_reference", "componentReference") ??
       stringValue(metadata.component_reference) ??
       stringValue(metadata.component_key),
     componentCode:
-      stringValue(row.component_code) ??
+      text("component_code", "componentCode") ??
       stringValue(metadata.component_code),
     componentType,
     name,
     description: stringValue(row.description),
     calculationType,
     calculationBase:
-      stringValue(row.calculation_base) ??
+      text("calculation_base", "calculationBase") ??
       stringValue(metadata.calculation_base),
     amount,
     unit: stringValue(row.unit) ?? legacy.unit ?? calculationType,
-    vatApplicable:
-      typeof row.vat_applicable === "boolean" ? row.vat_applicable : true,
+    vatApplicable: flag("vat_applicable", "vatApplicable") ?? true,
     invoiceLineVisible:
-      typeof row.invoice_line_visible === "boolean"
-        ? row.invoice_line_visible
-        : true,
-    periodizationMode: stringValue(row.periodization_mode),
+      flag("invoice_line_visible", "invoiceLineVisible") ?? true,
+    periodizationMode: text("periodization_mode", "periodizationMode"),
     priority: numberValue(row.priority),
-    validFrom: stringValue(row.valid_from),
-    validTo: stringValue(row.valid_to),
+    validFrom: text("valid_from", "validFrom"),
+    validTo: text("valid_to", "validTo"),
     selectionPolicy:
       selectionPolicy === "mandatory" ||
       selectionPolicy === "customer_optional" ||
@@ -142,11 +161,8 @@ export function normalizePriceComponent(
         ? calculationInclusion
         : undefined,
     selected:
-      typeof row.selected === "boolean"
-        ? row.selected
-        : typeof metadata.selected === "boolean"
-          ? metadata.selected
-          : undefined,
+      selected ??
+      (typeof metadata.selected === "boolean" ? metadata.selected : undefined),
     selectionSource:
       selectionSource === "mandatory" ||
       selectionSource === "customer" ||
@@ -175,25 +191,54 @@ export function normalizePriceComponent(
         ? lifecycle
         : undefined,
     periodizationRule:
-      stringValue(row.periodization_rule) === "active_days" ||
-      stringValue(row.periodization_rule) === "full_month" ||
-      stringValue(row.periodization_rule) === "anniversary"
-        ? (stringValue(row.periodization_rule) as
-            | "active_days"
-            | "full_month"
-            | "anniversary")
+      periodizationRule === "active_days" ||
+      periodizationRule === "full_month" ||
+      periodizationRule === "anniversary"
+        ? periodizationRule
         : "none",
     invoiceDeliveryMethod:
-      stringValue(row.invoice_delivery_method) === "email" ||
-      stringValue(row.invoice_delivery_method) === "e_invoice" ||
-      stringValue(row.invoice_delivery_method) === "paper" ||
-      stringValue(row.invoice_delivery_method) === "direct_debit"
-        ? (stringValue(row.invoice_delivery_method) as
-            | "email"
-            | "e_invoice"
-            | "paper"
-            | "direct_debit")
+      invoiceDeliveryMethod === "email" ||
+      invoiceDeliveryMethod === "e_invoice" ||
+      invoiceDeliveryMethod === "paper" ||
+      invoiceDeliveryMethod === "direct_debit"
+        ? invoiceDeliveryMethod
         : undefined,
-    metadata: isObject(row.metadata) ? row.metadata : {},
+    metadata,
   };
+}
+
+/**
+ * Legacy rows that only carried the scalar fixed price are priced from the base
+ * components, not as a price component. Every other unreadable row is a defect:
+ * billing must stop instead of silently leaving the row off the invoice.
+ */
+export function isSkippableLegacySnapshotComponent(
+  row: Record<string, unknown>,
+): boolean {
+  return (stringValue(row.code) ?? "").toLowerCase() === "fixed_price";
+}
+
+export function unreadableSnapshotComponentLabel(
+  row: Record<string, unknown>,
+): string {
+  return (
+    stringValue(row.name) ??
+    stringValue(row.component_label) ??
+    stringValue(row.label) ??
+    stringValue(row.component_reference) ??
+    stringValue(row.componentReference) ??
+    stringValue(row.code) ??
+    "namnlös rad"
+  );
+}
+
+export class UnreadableSnapshotComponentError extends Error {
+  readonly code = "price_component_unreadable";
+
+  constructor(row: Record<string, unknown>) {
+    super(
+      `Avtalets prisrad "${unreadableSnapshotComponentLabel(row)}" kan inte läsas och fakturan stoppas.`,
+    );
+    this.name = "UnreadableSnapshotComponentError";
+  }
 }
