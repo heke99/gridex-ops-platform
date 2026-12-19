@@ -223,7 +223,9 @@ export async function queueManualSupplierInformationRequest(input: {
   const queued = await tenantInsert(input.companyId, 'manual_email_outbox', { company_id: input.companyId, request_id: request.id,
     to_email: context.contact.email, actual_recipient_email: context.contact.email, from_email: mailbox.fromEmail, reply_to: mailbox.replyToEmail ?? mailbox.fromEmail,
     subject: rendered.subject, body_html: rendered.bodyHtml, body_text: rendered.bodyText,
-    attachments: [{ filename: `fullmakt-${request.case_reference}.pdf`, content: archive.pdf.toString('base64'), contentType: 'application/pdf', kind: 'power_of_attorney_archived_pdf', poa_id: poa.id, poa_document_path: archive.path, poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa) }],
+    attachments: [{ filename: `fullmakt-${request.case_reference}.pdf`, content: archive.pdf.toString('base64'), contentType: 'application/pdf', kind: 'power_of_attorney_archived_pdf', poa_id: poa.id, poa_document_path: archive.path, poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa),
+      // AVT-078: the exact archive bytes are locked here and verified at handover.
+      expected_sha256: createHash('sha256').update(archive.pdf).digest('hex'), size_bytes: archive.pdf.length }],
     status: 'queued', provider: 'resend', idempotency_key: idempotencyKey, provider_idempotency_key: idempotencyKey, external_delivery: true,
     next_attempt_at: new Date().toISOString(), queued_at: new Date().toISOString(), recipient_resolution: { ...recipient, supplier_id: contact.supplierId, supplier_actor_id: contact.actorId, supplier_contact_id: contact.contactChannelId, contact_channel_type: 'supplier_switch_manual',
       ...(review ? { review_resolution_key: review.key } : {}) },

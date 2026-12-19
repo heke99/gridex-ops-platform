@@ -46,6 +46,7 @@ import {
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
   poaScopeAllows,
+  manualPoaSiteFieldsIssue,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 
 type JsonRecord = Record<string, unknown>
@@ -297,7 +298,10 @@ async function findValidPowerOfAttorney(input: {
     if (!last) return null
     const match = rows.find((row) => {
       const rowSite = clean(row.site_id) ?? clean(row.customer_site_id)
-      return rowSite === siteId && manualPoaIsCurrentlyValid(row, now) && poaScopeAllows(row, input.requiredScope)
+      // AVT-075: both facility columns must agree with the case; a row whose
+      // site_id and customer_site_id disagree is never selected.
+      return rowSite === siteId && !manualPoaSiteFieldsIssue(siteId, row)
+        && manualPoaIsCurrentlyValid(row, now) && poaScopeAllows(row, input.requiredScope)
     })
     if (!cursor && match) return match
 
@@ -452,6 +456,8 @@ type ManualEmailAttachment = {
   poa_id: string | null
   poa_document_path?: string | null
   poa_evidence_fingerprint?: string
+  expected_sha256: string
+  size_bytes: number
 }
 
 // Builds the EXTERNAL fullmakt attachment. Never attaches raw JSON: attaches an
@@ -484,6 +490,10 @@ async function buildPoaAttachment(
       poa_id: clean(poa.id),
       poa_document_path: archived.path,
       poa_evidence_fingerprint: poaMailEvidenceFingerprint(poa),
+      // AVT-078: lock the exact archive bytes at queueing; the worker verifies
+      // them against this hash and the fullmakt's archive record at handover.
+      expected_sha256: createHash('sha256').update(archived.pdf).digest('hex'),
+      size_bytes: archived.pdf.length,
     },
   ]
 }

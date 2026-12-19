@@ -6,6 +6,7 @@
 // valid when the mail was queued is re-checked with the SAME rules right before
 // the provider is called.
 
+import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
@@ -35,7 +36,7 @@ export const MANUAL_POA_SELECT = [
   'valid_from', 'valid_to', 'valid_until', 'expires_at', 'revoked_at',
   'fullmakt_snapshot', 'evidence_payload', 'metadata', 'document_id', 'document_path', 'reference',
   'signer_name', 'signer_identity_number', 'method', 'accepted_at', 'signed_at', 'legal_text_version_id', 'source',
-  'signed_scope_snapshot',
+  'signed_scope_snapshot', 'metering_point_id', 'customer_contract_id', 'contract_id',
 ].join(',')
 
 function clean(value: unknown): string | null {
@@ -62,26 +63,109 @@ export function manualPoaIsCurrentlyValid(poa: JsonRecord | null | undefined, no
   return true
 }
 
-// Scope match against the scope text column and scope_summary. Object-shaped
-// summaries only grant a scope whose value is literally true:
-// { facility_information_lookup: false } is a denial, not a grant.
-export function poaScopeAllows(poa: JsonRecord, requiredScope: string): boolean {
-  const scopeText = clean(poa.scope)?.toLowerCase()
-  // supplier_switch implicitly covers facility_information_lookup for the switch.
-  const acceptable = new Set([requiredScope, 'supplier_switch', 'all'])
-  if (scopeText && acceptable.has(scopeText)) return true
+// AVT-079: ONE purpose decision rule, used by selection (queue), display
+// (site readiness) and the final send check.
+//
+// The purpose is read only from the signed scope list, in this order:
+//   1. signed_scope_snapshot (immutable, written at signing),
+//   2. fullmakt_snapshot.scopes (the signed attachment text),
+//   3. scope_summary.scopes (legacy list written by the same intake).
+// The first non-empty list is THE signed list. A later non-empty list that
+// grants a different coverage for the purpose is a contradiction.
+// The free scope text column is never a signed list: its database default is
+// 'supplier_switch'. It is only accepted as a single-scope list for a legacy
+// row with no list at all and an explicit, non-default purpose value. 'all' is
+// never a grant. Object flags such as { facility_information_lookup: false }
+// contradicting the list send the row to manual review.
+export type ManualPoaPurposeDecision = {
+  decision: 'allowed' | 'denied' | 'review'
+  reason: string
+  signedScopes: string[]
+  source: 'signed_scope_snapshot' | 'fullmakt_snapshot' | 'scope_summary' | 'legacy_scope_text' | 'none'
+}
+
+const PURPOSE_KEYS: Record<string, readonly string[]> = {
+  facility_information_lookup: ['facility_information_lookup', 'grid_owner_data', 'supplier_switch'],
+  grid_owner_data: ['facility_information_lookup', 'grid_owner_data', 'supplier_switch'],
+  metering_data: ['metering_data', 'facility_information_lookup'],
+  current_supplier_contract: ['current_supplier_contract', 'supplier_switch'],
+  supplier_switch: ['supplier_switch'],
+}
+
+function scopeList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null
+  const list = value.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim().toLowerCase()).filter(Boolean)
+  return list.length ? list : null
+}
+
+function listCovers(list: readonly string[], requiredScope: string): boolean {
+  const coverage = powerOfAttorneyCoverageFromScopes(list)
+  const set = new Set(list)
+  switch (requiredScope) {
+    case 'facility_information_lookup':
+    case 'grid_owner_data':
+      return coverage.coversGridOwnerData
+    case 'metering_data':
+      return coverage.coversMeteringData
+    case 'current_supplier_contract':
+      return coverage.coversCurrentSupplierContract
+    default:
+      return set.has(requiredScope)
+  }
+}
+
+export function manualPoaPurposeDecision(poa: JsonRecord | null | undefined, requiredScopeInput: string): ManualPoaPurposeDecision {
+  const requiredScope = requiredScopeInput.trim().toLowerCase()
+  if (!poa) return { decision: 'denied', reason: 'poa_missing', signedScopes: [], source: 'none' }
+  const snapshot = record(poa.fullmakt_snapshot)
   const summary = poa.scope_summary
-  if (!summary || typeof summary !== 'object') return false
-  if (Array.isArray(summary)) {
-    const values = summary.map((value) => String(value).toLowerCase())
-    return values.includes(requiredScope) || values.includes('supplier_switch')
+  const summaryRecord = record(summary)
+  const candidates: Array<[ManualPoaPurposeDecision['source'], string[] | null]> = [
+    ['signed_scope_snapshot', scopeList(poa.signed_scope_snapshot)],
+    ['fullmakt_snapshot', scopeList(snapshot.scopes)],
+    ['scope_summary', scopeList(Array.isArray(summary) ? summary : summaryRecord.scopes)],
+  ]
+  const lists = candidates.filter((entry): entry is [ManualPoaPurposeDecision['source'], string[]] => Boolean(entry[1]))
+  let source: ManualPoaPurposeDecision['source'] = 'none'
+  let signedScopes: string[] = []
+  if (lists.length) {
+    [source, signedScopes] = lists[0]
+  } else {
+    const text = clean(poa.scope)?.toLowerCase()
+    // The column default and a wildcard are never a signed purpose.
+    if (text && text !== 'supplier_switch' && text !== 'all' && Object.hasOwn(PURPOSE_KEYS, text)) {
+      source = 'legacy_scope_text'
+      signedScopes = [text]
+    }
   }
-  const record = summary as JsonRecord
-  if (Array.isArray(record.scopes)) {
-    const values = (record.scopes as unknown[]).map((value) => String(value).toLowerCase())
-    if (values.includes(requiredScope) || values.includes('supplier_switch')) return true
+  if (!signedScopes.length) {
+    return { decision: 'review', reason: 'poa_signed_scope_list_missing', signedScopes, source }
   }
-  return record[requiredScope] === true || record.supplier_switch === true
+  const covered = listCovers(signedScopes, requiredScope)
+  const contradictingList = lists.slice(1).some(([, list]) => listCovers(list, requiredScope) !== covered)
+  const purposeKeys = PURPOSE_KEYS[requiredScope] ?? [requiredScope]
+  const deniedFlag = !Array.isArray(summary) && purposeKeys.some((key) => summaryRecord[key] === false)
+  const grantedFlag = !Array.isArray(summary) && purposeKeys.some((key) => summaryRecord[key] === true)
+  if (contradictingList || (covered && deniedFlag) || (!covered && grantedFlag)) {
+    return { decision: 'review', reason: 'poa_scope_fields_contradict', signedScopes, source }
+  }
+  return covered
+    ? { decision: 'allowed', reason: 'signed_scope_covers_purpose', signedScopes, source }
+    : { decision: 'denied', reason: 'signed_scope_does_not_cover_purpose', signedScopes, source }
+}
+
+// Boolean view kept for selection and display callers. A review decision is
+// never usable: the caller shows/blocks it, the send path routes to review.
+export function poaScopeAllows(poa: JsonRecord, requiredScope: string): boolean {
+  return manualPoaPurposeDecision(poa, requiredScope).decision === 'allowed'
+}
+
+// The purpose a manual request is allowed to use the fullmakt for.
+export function requiredScopeForManualRequest(request: JsonRecord): string {
+  if (isManualSupplierInformationRequest(request)) return 'current_supplier_contract'
+  const type = clean(request.request_type)
+  if (type === 'supplier_switch_manual') return 'supplier_switch'
+  return 'facility_information_lookup'
 }
 
 export type ManualGridOwnerContact = {
@@ -265,4 +349,175 @@ export async function readManualSupplierSendContext(input: {
   }))
   if (!currentGrant) return null
   return { contact, poa }
+}
+
+export type ManualSendIssue = { code: string; message: string; detail?: JsonRecord }
+
+// AVT-076: positive state check per letter type, right before handover. A
+// first request may only leave while its case is still queued for exactly
+// this send; a reminder/escalation only while the case still waits for the
+// answer (or the same partial supplier reply). Cancelled, answered, missing
+// or held cases never reach the provider.
+export const MANUAL_FIRST_SEND_REQUEST_STATUSES: ReadonlySet<string> = new Set(['manual_email_queued', 'ready_to_send_manual_email'])
+
+export function manualRequestStateIssue(input: {
+  request: JsonRecord | null
+  followUpKind: string | null
+  followUpReplySourceHash?: string | null
+}): ManualSendIssue | null {
+  const request = input.request
+  if (!request) return { code: 'manual_request_missing', message: 'Det kopplade ärendet saknas i samma tenant. Utskicket stoppades.' }
+  if (record(record(request.metadata).counterparty_reply).requires_review === true) {
+    return { code: 'counterparty_reply_requires_review', message: 'Motparten har begärt komplettering eller nekat fullmakten. Granska ärendet innan nytt utskick.' }
+  }
+  const status = String(request.status ?? '')
+  if (input.followUpKind) {
+    const samePartialReply = isPartialManualSupplierReply(request)
+      && clean(input.followUpReplySourceHash) === clean(record(request.parsed_payload).sourceHash)
+    if (status !== 'waiting_manual_response' && !samePartialReply) {
+      return { code: 'manual_follow_up_no_longer_waiting', message: 'Ett nytt svar eller en åtgärd har registrerats. Den köade uppföljningen skickas inte.', detail: { status } }
+    }
+    return null
+  }
+  if (!MANUAL_FIRST_SEND_REQUEST_STATUSES.has(status)) {
+    return { code: 'manual_request_not_queued_for_send', message: 'Ärendet är inte längre köat för utskick (avbrutet, besvarat eller under granskning). Utskicket stoppades.', detail: { status } }
+  }
+  return null
+}
+
+// AVT-075: the fullmakt must belong to exactly this case. Pure part: tenant,
+// customer and both facility columns. Multi-facility fullmakter without a
+// single-site binding are never accepted implicitly (no signed per-facility
+// list exists yet): they go to manual review.
+export function manualPoaFacilityBindingIssue(input: { companyId: string; request: JsonRecord; poa: JsonRecord }): ManualSendIssue | null {
+  const { companyId, request, poa } = input
+  const requestSite = clean(request.customer_site_id)
+  const requestCustomer = clean(request.customer_id)
+  if (clean(request.company_id) !== companyId || clean(poa.company_id) !== companyId) {
+    return { code: 'poa_company_mismatch', message: 'Fullmakten eller ärendet tillhör inte samma bolag. Utskicket stoppades.' }
+  }
+  if (!requestCustomer || clean(poa.customer_id) !== requestCustomer) {
+    return { code: 'poa_customer_mismatch', message: 'Fullmakten gäller en annan kund än ärendet. Utskicket stoppades och ärendet ska granskas.' }
+  }
+  return manualPoaSiteFieldsIssue(requestSite, poa)
+}
+
+// Both facility columns of the fullmakt compared with the case's facility.
+export function manualPoaSiteFieldsIssue(requestSiteInput: string | null, poa: JsonRecord): ManualSendIssue | null {
+  const requestSite = clean(requestSiteInput)
+  const poaSite = clean(poa.site_id)
+  const poaCustomerSite = clean(poa.customer_site_id)
+  const detail = { request_site_id: requestSite, poa_site_id: poaSite, poa_customer_site_id: poaCustomerSite }
+  if (!requestSite) return { code: 'poa_facility_unbound', message: 'Ärendet saknar anläggning. Fullmakten kan inte kontrolleras mot rätt anläggning.', detail }
+  if (poaSite && poaCustomerSite && poaSite !== poaCustomerSite) {
+    return { code: 'poa_facility_fields_contradict', message: 'Fullmaktens två anläggningsfält pekar på olika anläggningar. Ärendet ska granskas.', detail }
+  }
+  const boundSite = poaSite ?? poaCustomerSite
+  if (!boundSite) {
+    return { code: 'poa_facility_unbound', message: 'Fullmakten är inte bunden till en enskild anläggning. Kontrollera uttryckligt anläggningsstöd i den signerade fullmakten manuellt.', detail }
+  }
+  if (boundSite !== requestSite) {
+    return { code: 'poa_facility_mismatch', message: 'Fullmakten gäller en annan anläggning än ärendet. Utskicket stoppades och ärendet ska granskas.', detail }
+  }
+  return null
+}
+
+// AVT-075 async part: re-read site, metering point and contract link right
+// before handover and compare them with the case.
+export async function readManualPoaBindingIssue(input: { companyId: string; request: JsonRecord; poa: JsonRecord }): Promise<ManualSendIssue | null> {
+  const pure = manualPoaFacilityBindingIssue(input)
+  if (pure) return pure
+  const { companyId, request, poa } = input
+  const customerId = String(request.customer_id)
+  const siteId = String(request.customer_site_id)
+  const site = await supabaseService.from('customer_sites').select('id,company_id,customer_id')
+    .eq('company_id', companyId).eq('customer_id', customerId).eq('id', siteId).maybeSingle()
+  if (site.error) throw site.error
+  if (!site.data) return { code: 'poa_facility_mismatch', message: 'Anläggningen hör inte längre till kunden i samma bolag. Utskicket stoppades.' }
+  const meteringPointId = clean(poa.metering_point_id)
+  if (meteringPointId) {
+    const point = await supabaseService.from('metering_points').select('id,company_id,customer_id,site_id')
+      .eq('company_id', companyId).eq('id', meteringPointId).maybeSingle()
+    if (point.error) throw point.error
+    const row = point.data as JsonRecord | null
+    if (!row || clean(row.customer_id) !== customerId || clean(row.site_id) !== siteId) {
+      return { code: 'poa_metering_point_mismatch', message: 'Fullmaktens mätpunkt hör inte till ärendets anläggning. Ärendet ska granskas.' }
+    }
+  }
+  const contractIds = [...new Set([clean(poa.customer_contract_id), clean(poa.contract_id)].filter((id): id is string => Boolean(id)))]
+  if (contractIds.length > 1) return { code: 'poa_contract_link_contradicts', message: 'Fullmakten pekar på två olika avtal. Ärendet ska granskas.' }
+  if (contractIds.length) {
+    const contract = await supabaseService.from('customer_contracts').select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id')
+      .eq('company_id', companyId).eq('id', contractIds[0]).maybeSingle()
+    if (contract.error) throw contract.error
+    const row = contract.data as JsonRecord | null
+    const contractSites = [clean(row?.site_id), clean(row?.customer_site_id)].filter((id): id is string => Boolean(id))
+    if (!row || clean(row.customer_id) !== customerId || contractSites.some((id) => id !== siteId)
+      || (meteringPointId && clean(row.metering_point_id) && clean(row.metering_point_id) !== meteringPointId)) {
+      return { code: 'poa_contract_link_mismatch', message: 'Fullmaktens avtalskoppling gäller en annan kund, anläggning eller mätpunkt. Ärendet ska granskas.' }
+    }
+  }
+  return null
+}
+
+export function manualPoaPurposeIssue(input: { request: JsonRecord; poa: JsonRecord }): ManualSendIssue | null {
+  const requiredScope = requiredScopeForManualRequest(input.request)
+  const decision = manualPoaPurposeDecision(input.poa, requiredScope)
+  if (decision.decision === 'allowed') return null
+  return decision.decision === 'review'
+    ? { code: 'poa_purpose_requires_review', message: 'Fullmaktens signerade ändamål är motstridigt eller saknas. Ärendet ska granskas manuellt.', detail: { required_scope: requiredScope, reason: decision.reason, source: decision.source } }
+    : { code: 'poa_purpose_not_covered', message: 'Den signerade fullmakten omfattar inte ärendets ändamål. Utskicket stoppades.', detail: { required_scope: requiredScope, signed_scopes: decision.signedScopes } }
+}
+
+export const MANUAL_POA_ATTACHMENT_KIND = 'power_of_attorney_archived_pdf'
+export const MANUAL_POA_ATTACHMENT_CONTENT_TYPE = 'application/pdf'
+
+export type VerifiedManualAttachment = { filename: string; content: string; contentType: string; sha256: string; sizeBytes: number }
+
+// AVT-077 + AVT-078: a first request says "Fullmakt bifogas" and therefore
+// carries exactly one attachment: the authorised archived extract of the
+// case's fullmakt. Its bytes must hash to the value locked at queueing AND to
+// the fullmakt's current archive record. A reminder/escalation refers to the
+// earlier send and carries no attachment at all.
+export function verifyManualAttachments(input: {
+  attachments: unknown
+  followUpKind: string | null
+  poa: JsonRecord | null
+  expectedEvidenceFingerprint?: string | null
+}): { ok: true; attachments: VerifiedManualAttachment[] } | { ok: false; issue: ManualSendIssue } {
+  const list = Array.isArray(input.attachments) ? input.attachments : []
+  if (!Array.isArray(input.attachments) && input.attachments != null) {
+    return { ok: false, issue: { code: 'attachment_list_invalid', message: 'Utskickets bilagelista är ogiltig. Utskicket stoppades.' } }
+  }
+  if (input.followUpKind) {
+    return list.length === 0 ? { ok: true, attachments: [] }
+      : { ok: false, issue: { code: 'follow_up_attachment_not_allowed', message: 'En påminnelse hänvisar till det tidigare utskicket och får inte ha bilagor. Utskicket stoppades.', detail: { attachment_count: list.length } } }
+  }
+  if (list.length !== 1) {
+    return { ok: false, issue: { code: 'poa_attachment_count_invalid', message: 'En första begäran ska ha exakt en bilaga: fullmaktens arkiverade utdrag. Utskicket stoppades.', detail: { attachment_count: list.length } } }
+  }
+  const poa = input.poa
+  const attachment = record(list[0])
+  const filename = clean(attachment.filename)
+  const content = clean(attachment.content)
+  const expected = clean(attachment.expected_sha256)
+  const archive = record(record(poa?.metadata).document_archive)
+  const archiveSha = clean(archive.sha256)
+  const archivePath = clean(archive.path)
+  if (!poa || attachment.kind !== MANUAL_POA_ATTACHMENT_KIND || clean(attachment.poa_id) !== clean(poa.id)
+    || (clean(attachment.contentType) ?? clean(attachment.content_type)) !== MANUAL_POA_ATTACHMENT_CONTENT_TYPE || !filename || !content) {
+    return { ok: false, issue: { code: 'poa_attachment_mismatch', message: 'Bilagan är inte det auktoriserade utdraget av ärendets fullmakt. Skapa om utskicket med den aktuella fullmakten.' } }
+  }
+  if (!input.expectedEvidenceFingerprint || clean(attachment.poa_evidence_fingerprint) !== input.expectedEvidenceFingerprint) {
+    return { ok: false, issue: { code: 'poa_attachment_mismatch', message: 'Bilagan hör till ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.' } }
+  }
+  const bytes = Buffer.from(content, 'base64')
+  const actual = createHash('sha256').update(bytes).digest('hex')
+  const hashDetail = { expected_sha256: expected, actual_sha256: actual, archive_sha256: archiveSha, archive_path: archivePath, attachment_path: clean(attachment.poa_document_path) }
+  if (!expected || !/^[a-f0-9]{64}$/.test(expected) || actual !== expected || archiveSha !== expected
+    || !archivePath || clean(attachment.poa_document_path) !== archivePath || clean(poa.document_path) !== archivePath
+    || (typeof attachment.size_bytes === 'number' && attachment.size_bytes !== bytes.length)) {
+    return { ok: false, issue: { code: 'poa_attachment_hash_mismatch', message: 'Bilagans innehåll matchar inte fullmaktens arkiverade fil. Utskicket stoppades.', detail: hashDetail } }
+  }
+  return { ok: true, attachments: [{ filename, content, contentType: MANUAL_POA_ATTACHMENT_CONTENT_TYPE, sha256: actual, sizeBytes: bytes.length }] }
 }

@@ -10,6 +10,11 @@ import {
   isManualSupplierInformationRequest,
   readManualSupplierSendContext,
   isPartialManualSupplierReply,
+  manualRequestStateIssue,
+  readManualPoaBindingIssue,
+  manualPoaPurposeIssue,
+  verifyManualAttachments,
+  type ManualSendIssue,
 } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
@@ -33,17 +38,6 @@ export type ProcessManualEmailOutboxResult = {
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
-}
-
-function toAttachments(value: unknown): EmailAttachment[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((entry) => {
-    const row = entry as JsonRecord
-    const filename = clean(row.filename)
-    const content = clean(row.content)
-    if (!filename || !content) return []
-    return [{ filename, content, contentType: clean(row.contentType) ?? clean(row.content_type) ?? null } as EmailAttachment]
-  })
 }
 
 function fairRows(rows: JsonRecord[], limit: number): JsonRecord[] {
@@ -251,11 +245,17 @@ export async function requeueUncertainManualEmail(input: {
 // linked request goes to needs_review with the reason code.
 export class PermanentManualSendError extends Error {
   readonly code: string
-  constructor(code: string, message: string) {
+  readonly detail: JsonRecord | null
+  constructor(code: string, message: string, detail: JsonRecord | null = null) {
     super(message)
     this.name = 'PermanentManualSendError'
     this.code = code
+    this.detail = detail
   }
+}
+
+function permanentFromIssue(issue: ManualSendIssue): PermanentManualSendError {
+  return new PermanentManualSendError(issue.code, issue.message, issue.detail ?? null)
 }
 
 function isCheckViolation(error: unknown): boolean {
@@ -300,6 +300,23 @@ export function manualOutboxRfcMessageId(input: { outboxId: string; requestId: s
   return requestHex ? `<GX-FIR-${requestHex}-${outboxHex}@${domain}>` : `<GX-MAIL-${outboxHex}@${domain}>`
 }
 
+// AVT-082: content fingerprint of one attempt. Recorded with the provider
+// acceptance so the audit says exactly which version left the platform.
+export function manualOutboxAttemptFingerprint(row: JsonRecord): string {
+  const attachments = (Array.isArray(row.attachments) ? row.attachments : []).map((entry) => {
+    const attachment = jsonObject(entry) ?? {}
+    const content = clean(attachment.content)
+    return {
+      filename: attachment.filename ?? null, kind: attachment.kind ?? null, poa_id: attachment.poa_id ?? null,
+      sha256: content ? createHash('sha256').update(Buffer.from(content, 'base64')).digest('hex') : attachment.sha256 ?? null,
+    }
+  })
+  return createHash('sha256').update(JSON.stringify({
+    from: row.from_email ?? null, reply_to: row.reply_to ?? null, to: row.to_email ?? null, subject: row.subject ?? null,
+    html: row.body_html ?? null, text: row.body_text ?? null, attachments,
+  })).digest('hex')
+}
+
 export function normalizeRfcMessageId(value: string): string {
   return value.replace(/^<|>$/g, '').trim().toLowerCase()
 }
@@ -334,11 +351,13 @@ async function markClaimedRowFailed(input: {
   attempts: number
   errorCode: string
   message: string
+  finalCheck?: JsonRecord | null
 }) {
   const now = new Date().toISOString()
   let query = supabaseService
     .from('manual_email_outbox')
     .update({
+      ...(input.finalCheck ? { recipient_resolution: { ...(jsonObject(input.row.recipient_resolution) ?? {}), final_check_failure: { ...input.finalCheck, at: now } } } : {}),
       status: 'failed',
       delivery_status: 'failed',
       attempts: input.attempts,
@@ -385,7 +404,10 @@ export async function processManualEmailOutbox(input?: {
   const provider = getEmailProvider()
   const environment = resolveManualMailboxEnvironment()
 
-  for (const row of rows) {
+  for (const scanned of rows) {
+    // AVT-082: the scan is only a candidate list. Everything sent below comes
+    // from the row returned by the atomic reservation.
+    let row: JsonRecord = scanned
     const id = String(row.id)
     const companyId = clean(row.company_id)
     if (!companyId) {
@@ -426,7 +448,7 @@ export async function processManualEmailOutbox(input?: {
       .eq('id', id)
       .eq('status', 'queued')
       .eq('external_delivery', true)
-      .select('id')
+      .select('*')
       .maybeSingle()
     if (claim.error) {
       const attempts = Number(row.attempts ?? 0) + 1
@@ -464,6 +486,10 @@ export async function processManualEmailOutbox(input?: {
       continue
     }
     result.claimed += 1
+    // Re-read: the reserved row is the version this attempt may send.
+    row = claim.data as JsonRecord
+    recipientResolution = jsonObject(row.recipient_resolution) ?? {}
+    const reservedVersion = { reserved_updated_at: clean(row.updated_at), attempt_fingerprint: manualOutboxAttemptFingerprint(row) }
 
     try {
       let toEmail = clean(row.to_email)
@@ -533,21 +559,21 @@ export async function processManualEmailOutbox(input?: {
         continue
       }
 
-      // Re-check the power of attorney right before the provider call: it may
-      // have been revoked, replaced or expired since the row was queued.
-      const request = requestId ? await readRequestForSend(companyId, requestId) : null
-      if (clean(recipientResolution.follow_up_kind)) {
-        const partial = request && isPartialManualSupplierReply(request)
-        const samePartialReply = partial && clean(recipientResolution.follow_up_reply_source_hash) === clean(jsonObject(request.parsed_payload)?.sourceHash)
-        if (request?.status !== 'waiting_manual_response' && !samePartialReply) {
-          throw new PermanentManualSendError('manual_follow_up_no_longer_waiting', 'Ett nytt svar eller en åtgärd har registrerats. Den köade uppföljningen skickas inte.')
-        }
-      }
-      let validatedPoa: JsonRecord | null = null
-      if (clean(recipientResolution.resolution_mode) === 'real_current_supplier_contact' && (!request || !isManualSupplierInformationRequest(request))) {
+      // Final check right before handover (AVT-075..079). Every queued row is
+      // bound to a case in this tenant; the case, its fullmakt, the fullmakt's
+      // facility/customer/contract binding, its signed purpose and the exact
+      // attachment bytes are re-read and compared now, never trusted from the
+      // queue row. A contradiction stops the row and puts the case on review.
+      const followUpKind = clean(recipientResolution.follow_up_kind)
+      if (!requestId) throw new PermanentManualSendError('manual_request_missing', 'Utskicket saknar kopplat ärende. Utskicket stoppades.')
+      const request = await readRequestForSend(companyId, requestId)
+      if (request && clean(recipientResolution.resolution_mode) === 'real_current_supplier_contact' && !isManualSupplierInformationRequest(request)) {
         throw new PermanentManualSendError('supplier_request_missing', 'Handelsutskicket saknar ett korrekt bundet kundärende.')
       }
-      if (request && isManualSupplierInformationRequest(request)) {
+      const stateIssue = manualRequestStateIssue({ request, followUpKind, followUpReplySourceHash: clean(recipientResolution.follow_up_reply_source_hash) })
+      if (stateIssue || !request) throw permanentFromIssue(stateIssue ?? { code: 'manual_request_missing', message: 'Det kopplade ärendet saknas.' })
+      let validatedPoa: JsonRecord | null = null
+      if (isManualSupplierInformationRequest(request)) {
         const supplierContext = await readManualSupplierSendContext({ companyId, request })
         if (!supplierContext) throw new PermanentManualSendError('supplier_authority_or_route_changed', 'Fullmakt, nuvarande elhandlare eller verifierad handelskontakt har ändrats. Utskicket stoppades.')
         validatedPoa = supplierContext.poa
@@ -565,26 +591,20 @@ export async function processManualEmailOutbox(input?: {
           toEmail = contact.email
         }
       }
-      if (request) {
-        const counterpartyReply = jsonObject(jsonObject(request.metadata)?.counterparty_reply)
-        if (counterpartyReply?.requires_review === true) {
-          throw new PermanentManualSendError('counterparty_reply_requires_review', 'Motparten har begärt komplettering eller nekat fullmakten. Granska ärendet innan nytt utskick.')
-        }
-        const poaId = clean(request.poa_id)
-        if (poaId) {
-          const poa = await readPowerOfAttorneyForSend({ companyId, poaId })
-          validatedPoa = poa
-          const sameCustomer = !clean(poa?.customer_id) || !clean(request.customer_id) || clean(poa?.customer_id) === clean(request.customer_id)
-          if (!poa || !sameCustomer || !manualPoaIsCurrentlyValid(poa)) {
-            throw new PermanentManualSendError(
-              'poa_not_valid',
-              'Fullmakten är inte längre giltig (återkallad, ersatt, utgången eller ännu inte giltig). Utskicket till nätägaren stoppades.',
-            )
-          }
-        } else if (request.requires_poa === true) {
-          throw new PermanentManualSendError('poa_missing', 'Fullmakt saknas på nätägarärendet. Utskicket till nätägaren stoppades.')
-        }
+      const poaId = clean(request.poa_id)
+      if (!poaId) throw new PermanentManualSendError('poa_missing', 'Fullmakt saknas på ärendet. Utskicket stoppades.')
+      const poa = await readPowerOfAttorneyForSend({ companyId, poaId })
+      if (!poa || !manualPoaIsCurrentlyValid(poa) || (validatedPoa && clean(validatedPoa.id) !== poaId)) {
+        throw new PermanentManualSendError(
+          'poa_not_valid',
+          'Fullmakten är inte längre giltig (återkallad, ersatt, utgången eller ännu inte giltig). Utskicket stoppades.',
+        )
       }
+      validatedPoa = poa
+      const bindingIssue = await readManualPoaBindingIssue({ companyId, request, poa })
+      if (bindingIssue) throw permanentFromIssue(bindingIssue)
+      const purposeIssue = manualPoaPurposeIssue({ request, poa })
+      if (purposeIssue) throw permanentFromIssue(purposeIssue)
 
       // Re-resolve the real grid-owner recipient: a contact change after
       // queueing must not send to the old address.
@@ -637,18 +657,20 @@ export async function processManualEmailOutbox(input?: {
         }
       }
 
-      if (validatedPoa) {
-        const issues = poaMailEvidenceIssues(validatedPoa)
-        if (issues.length) throw new PermanentManualSendError(issues[0].code, issues[0].message)
-        const attachments = Array.isArray(row.attachments) ? row.attachments as JsonRecord[] : []
-        const poaAttachments = attachments.filter((attachment) => String(attachment.kind ?? '').startsWith('power_of_attorney'))
-        const apiPoa = ['website_api', 'customer_portal_api'].includes(String(validatedPoa.source))
-        if (poaAttachments.some((attachment) => (attachment.poa_id && attachment.poa_id !== validatedPoa!.id)
-          || (attachment.poa_document_path && attachment.poa_document_path !== validatedPoa!.document_path)
-          || (attachment.poa_evidence_fingerprint && attachment.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(validatedPoa!))
-          || (apiPoa && !attachment.poa_evidence_fingerprint))) {
-          throw new PermanentManualSendError('poa_attachment_mismatch', 'Bilagan hör till ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.')
-        }
+      const evidenceIssues = poaMailEvidenceIssues(validatedPoa)
+      if (evidenceIssues.length) throw new PermanentManualSendError(evidenceIssues[0].code, evidenceIssues[0].message)
+      const verifiedAttachments = verifyManualAttachments({
+        attachments: row.attachments,
+        followUpKind,
+        poa: validatedPoa,
+        expectedEvidenceFingerprint: poaMailEvidenceFingerprint(validatedPoa),
+      })
+      if (!verifiedAttachments.ok) throw permanentFromIssue(verifiedAttachments.issue)
+      if (verifiedAttachments.attachments.length) {
+        // Evidence without content: which exact file was handed over.
+        console.info('[manual-email-outbox] attachment verified before handover', {
+          outboxId: id, requestId, sha256: verifiedAttachments.attachments.map((attachment) => attachment.sha256),
+        })
       }
       rfcMessageId = manualOutboxRfcMessageId({ outboxId: id, requestId, fromEmail })
       const sent = await provider.sendEmail({
@@ -658,7 +680,7 @@ export async function processManualEmailOutbox(input?: {
         subject: String(row.subject ?? ''),
         html: String(row.body_html ?? ''),
         text: clean(row.body_text) ?? undefined,
-        attachments: toAttachments(row.attachments),
+        attachments: verifiedAttachments.attachments.map(({ filename, content, contentType }) => ({ filename, content, contentType }) as EmailAttachment),
         // The provider key is bound to the actual recipient: after a contact
         // change at send time Resend must not return the earlier send.
         idempotencyKey: (() => {
@@ -682,7 +704,7 @@ export async function processManualEmailOutbox(input?: {
           sent_at: sentAt, attempts: Number(row.attempts ?? 0) + 1,
           last_error: null, last_error_code: null, delivery_uncertain_at: null,
           attachments: purgeAttachmentContent(row.attachments, sentAt),
-          recipient_resolution: { ...recipientResolution, rfc_message_id: normalizeRfcMessageId(rfcMessageId), rfc_message_id_header: rfcMessageId },
+          recipient_resolution: { ...recipientResolution, rfc_message_id: normalizeRfcMessageId(rfcMessageId), rfc_message_id_header: rfcMessageId, sent_version: reservedVersion },
           locked_at: null, locked_by: null, updated_at: sentAt,
         })
         .eq('company_id', companyId)
@@ -776,8 +798,12 @@ export async function processManualEmailOutbox(input?: {
         : isCheckViolation(sendError) ? 'outbox_guard_rejected' : null
       const permanentlyFailed = Boolean(permanentCode) || attempts >= MAX_ATTEMPTS || /inte verifierad|Ediel-brevlådan|fryst/i.test(message)
       const errorCode = permanentCode ?? (permanentlyFailed ? 'send_failed' : 'send_retry')
+      const finalCheck = sendError instanceof PermanentManualSendError
+        ? { code: sendError.code, ...(sendError.detail ? { detail: sendError.detail } : {}) }
+        : null
+      if (finalCheck?.detail) console.warn('[manual-email-outbox] final check stopped send', { outboxId: id, requestId, ...finalCheck })
       let failureUpdate = permanentlyFailed
-        ? await markClaimedRowFailed({ companyId, id, workerId, row, attempts, errorCode, message })
+        ? await markClaimedRowFailed({ companyId, id, workerId, row: { ...row, recipient_resolution: recipientResolution }, attempts, errorCode, message, finalCheck })
         : await supabaseService
           .from('manual_email_outbox')
           .update({
