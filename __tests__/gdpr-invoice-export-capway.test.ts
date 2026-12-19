@@ -117,7 +117,7 @@ async function databasePort(input: RequestInfo | URL, init?: RequestInit): Promi
     return Response.json({ heldItemIds: [ids.item], heldGroupInvoiceIds: [], restrictedTransferredItemIds: [] })
   }
   // FK-02: no credit notes to deduct in this fixture.
-  if (url.pathname === '/rest/v1/rpc/gridex_capway_credit_deductions_v1') {
+  if (url.pathname === '/rest/v1/rpc/gridex_capway_credit_deductions_v2') {
     expect(JSON.parse(String(init?.body))).toEqual({ p_company: ids.company, p_invoice: ids.invoice })
     return Response.json([])
   }

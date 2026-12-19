@@ -1,8 +1,9 @@
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
 // FK-02 (owner decision B1d 2026-12-19): a credit note on a Capway invoice is deducted on the
-// customer's next Capway invoice. The database decides which notes apply
-// (gridex_capway_credit_deductions_v1); the reservation re-derives the same list and settles it.
+// customer's next Capway invoice. QB6-5 (2026-12-19): rows are deducted until 0 kr is left to pay; the
+// last row may be used partly and its rest carries to the next invoice. The database decides what
+// applies (gridex_capway_credit_deductions_v2); the v3 reservation re-derives it and allocates it once.
 
 export type CapwayCreditDeductionRow = {
   rowReference: string
@@ -16,6 +17,7 @@ export type CapwayCreditDeduction = {
   creditNumber: string
   originalInvoiceId: string
   originalInvoiceNumber: string
+  /** The part of the note deducted on this invoice (negative). */
   amountIncVat: string
   rows: CapwayCreditDeductionRow[]
 }
@@ -71,7 +73,7 @@ export function parseCapwayCreditDeductions(value: unknown): CapwayCreditDeducti
 export async function loadCapwayCreditDeductions(companyId: string, invoiceId: string): Promise<CapwayCreditDeduction[]> {
   // The function is company-scoped by its arguments and only callable by the service role.
   const { data, error } = await tenantDb(companyId).unscoped()
-    .rpc('gridex_capway_credit_deductions_v1', { p_company: companyId, p_invoice: invoiceId })
+    .rpc('gridex_capway_credit_deductions_v2', { p_company: companyId, p_invoice: invoiceId })
   if (error) throw new Error('Capway-export blockerad: kreditnotornas avdrag kunde inte läsas.')
   return parseCapwayCreditDeductions(data)
 }

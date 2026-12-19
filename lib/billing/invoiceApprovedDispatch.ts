@@ -540,9 +540,10 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         const requiresWireBody = options.phase === 'create' && !purchaseAfterCreate
         const wireBody = options.wireBody
         if (requiresWireBody && !wireBody) throw new CapwayEntryUnavailable('capway_direct_invoice_request_unconfirmed')
-        // FK-02: v2 re-derives the deductions, checks the credit rows in the wire body and settles them.
+        // FK-02/QB6-5: v3 re-derives the deductions, checks the credit rows in the wire body and allocates
+        // each used (part of a) credit row to this invoice exactly once.
         const directReservation = creditDeductions.length > 0
-          ? 'gridex_reserve_direct_capway_invoice_v2' as const : 'gridex_reserve_direct_capway_invoice_v1' as const
+          ? 'gridex_reserve_direct_capway_invoice_v3' as const : 'gridex_reserve_direct_capway_invoice_v1' as const
         const { data, error } = requiresWireBody && wireBody
           ? await supabaseService.rpc(directReservation, { ...required, p_wire_body: wireBody })
           : await supabaseService.rpc('gridex_reserve_capway_dispatch_entry_v1', {
