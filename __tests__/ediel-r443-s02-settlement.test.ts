@@ -3,6 +3,7 @@ import { s02PlanningFixture, s02PlanningPair } from './helpers/utiltsS02Planning
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { resolveCanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import { buildUtiltsTransactionPersistencePayload } from '@/lib/ediel/utilts/transactionPersistence'
+import { s02AgreementWarning } from '@/lib/ediel/operations/s02ReceiptReview'
 import { reviewS02Settlement } from '@/lib/ediel/operations/s02SettlementReview'
 
 const read = vi.hoisted(() => vi.fn())
@@ -31,13 +32,22 @@ const held = { status: 'held', importAllowed: false, externalCode: null }
 it.each([true, false])('R11 separates monthly and daily points, own first %s', async first => {
   const rows = pair(first)
   const ack = []
+  const matched: number[] = []
   for (const row of rows) {
     const isDaily = row.transactionId === own.transactionId
     read.mockResolvedValueOnce({ ...source, objectId: row.externalMeteringPointId, fields: { settlementMethod: isDaily ? 'Z32' : 'Z31' } })
     const result = await reviewS02Settlement({ ...context, meteringPointId: id(isDaily ? 4 : 6) }, row, [monthly])
     expect(result).toMatchObject({ ...held, status: isDaily ? 'held' : 'matched', transactionId: row.transactionId })
+    if (result.status === 'matched') matched.push(ack.length)
     ack.push(result.ack)
   }
+  const referrals = rows.map((_, transactionIndex) => ({ transactionIndex }))
+  expect(s02AgreementWarning(referrals, matched)).toEqual({
+    eventStatus: 'warning', unmatchedAgreementIndices: [first ? 0 : 1],
+  })
+  expect(s02AgreementWarning(referrals, [])?.unmatchedAgreementIndices).toEqual([0, 1])
+  expect(s02AgreementWarning(referrals, [0, 1])).toBeNull()
+  expect(s02AgreementWarning(undefined, [])).toBeNull()
   expect(ack[0]).toEqual(ack[1])
   expect(ack[0]).toMatchObject({ requiresContrl: true, requiresAperak: true })
 })

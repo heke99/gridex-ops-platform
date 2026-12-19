@@ -40,3 +40,13 @@ export function s02ReceiptReview(message: EdielMessageRow, dispositions: readonl
   })
   return transactions.length ? { transactions } : undefined
 }
+
+// A missing match needs operator review even when the technical ACK succeeded.
+// Keep this event separate from the import decision and the original referrals.
+export function s02AgreementWarning(referrals: readonly { transactionIndex: number }[] | undefined,
+  matched: readonly number[]) {
+  if (!referrals?.length) return null
+  const confirmed = new Set(matched)
+  const unmatchedAgreementIndices = referrals.map(row => row.transactionIndex).filter(index => !confirmed.has(index))
+  return unmatchedAgreementIndices.length ? { eventStatus: 'warning' as const, unmatchedAgreementIndices } : null
+}

@@ -1,3 +1,4 @@
+import { s02PlanningFixture, s02PlanningPair } from './helpers/utiltsS02PlanningFixture'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 import { createUtiltsFinalValidationIo, qualifyUtiltsFixtureSource as registerFixtureSource, currentUtiltsActorQuery, declareFixtureE66Request, declaredFixtureE73Rpc, declaredFixtureE73RequestQuery, absentFixtureMeteringPermissionQuery, UTILTS_FIXTURE_ACTOR } from './helpers/utiltsCurrentOwnerFixture'
@@ -1666,4 +1667,28 @@ it.each([false,true])('F521 stale claim retains a draft for a new prepare-only c
  expect(attempts).toEqual([stale,fresh])
  expect(reused).toBe(1)
  await assertDraftOnly()
+})
+
+it.each([[true, false], [false, false], [true, true]])('S02 agreement review logs only unmatched indices, daily first %s, all matched %s', async (first, allMatched) => {
+  const { processInboundUtiltsMessageByCanonicalPolicy } = await import('@/lib/ediel/flows/utiltsInboundPolicyProcessor')
+  const agreements = await import('@/lib/ediel/operations/reviewReferredS02')
+  const history = vi.spyOn(await import('@/lib/ediel/utilts/dokumentIdHistorik'), 'forhamtaUtiltsDokumentIdHistorik').mockResolvedValue(0)
+  const lookup = vi.spyOn(agreements, 'reviewRegisteredS02').mockResolvedValue(allMatched ? [0, 1] : [first ? 1 : 0])
+  try {
+    const source = declaredTestSource(s02PlanningFixture({ company: 'fixture', transactions: s02PlanningPair('clean', first) }))
+    io.get.mockResolvedValue(source)
+    results = undefined
+    const response = await processInboundUtiltsMessageByCanonicalPolicy({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: source.id })
+    expect(lookup).toHaveBeenCalledOnce()
+    expect(io.ack.mock.calls.map(([call]) => [call.ackFamily, call.outcome])).toEqual([
+      ['CONTRL', 'positive'], ['APERAK', 'positive'], ['APERAK', 'positive'],
+    ])
+    const event = io.event.mock.calls.find(([row]) => row.eventType === 'validated' && row.payload?.canonicalPolicy)?.[0]
+    expect(event.eventStatus).toBe(allMatched ? 'success' : 'warning')
+    if (allMatched) expect(event.payload).not.toHaveProperty('s02UnmatchedAgreementIndices')
+    else expect(event.payload.s02UnmatchedAgreementIndices).toEqual([first ? 0 : 1])
+    expect(response.internalReviewRequired).toBe(false)
+    expect(io.meter).not.toHaveBeenCalled()
+    expect(io.bill).not.toHaveBeenCalled()
+  } finally { lookup.mockRestore(); history.mockRestore() }
 })
