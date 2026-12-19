@@ -374,6 +374,16 @@ export function tenantResolutionFromReferenceChoice(params: {
   }
 }
 
+// Only a row read from storage may establish diagnostic custody. A candidate
+// never authorizes processing and does not bring directory evidence with it.
+function heldForOwner(resolution: InboundTenantResolution, owner: string | null) {
+  return {
+    ...tenantResolutionForStorage(resolution),
+    candidateCompanyIds: owner && resolution.candidateCompanyIds.includes(owner) ? [owner] : [],
+    evidence: [],
+  }
+}
+
 async function createUnresolvedTenantItem(params: {
   message: EdielMessageRow
   issueType: 'tenant_not_found' | 'tenant_ambiguous'
@@ -416,7 +426,7 @@ async function createUnresolvedTenantItem(params: {
         bgmReference: params.snapshot.bgmReference,
         transactionReference: params.snapshot.transactionReference,
         businessReference: params.snapshot.businessReference,
-        tenantResolution: params.tenantResolution ? tenantResolutionForStorage(params.tenantResolution) : null,
+        tenantResolution: params.tenantResolution ? heldForOwner(params.tenantResolution, params.message.company_id ?? null) : null,
       },
       suggested_matches: params.evidence,
       status: 'open',
@@ -435,7 +445,20 @@ async function patchMessageTenant(params: {
   status: 'tenant_resolved' | 'tenant_not_found' | 'tenant_ambiguous'
   tenantResolution?: InboundTenantResolution | null
 }): Promise<EdielMessageRow> {
-  const storedTenantResolution = params.tenantResolution ? tenantResolutionForStorage(params.tenantResolution) : null
+  let storedTenantResolution = params.tenantResolution ? tenantResolutionForStorage(params.tenantResolution) : null
+  // A held receipt may retain its own sealed company as a diagnostic hint.
+  // Re-read ownership, then bind the write to it. Never copy raw candidates.
+  let diagnosticOwner: string | null = null
+  if (params.status !== 'tenant_resolved' && params.message.company_id && storedTenantResolution
+    && params.tenantResolution?.candidateCompanyIds.includes(params.message.company_id)) {
+    const { data: owner, error: readError } = await supabaseService.from('ediel_messages')
+      .select('company_id').eq('id', params.message.id).eq('company_id', params.message.company_id).maybeSingle()
+    if (readError) throw readError
+    if (owner?.company_id === params.message.company_id) {
+      diagnosticOwner = params.message.company_id
+      storedTenantResolution = heldForOwner(params.tenantResolution, diagnosticOwner)
+    }
+  }
   const parsedPayload = storedTenantResolution
     ? { ...(params.message.parsed_payload ?? {}), tenantResolution: storedTenantResolution }
     : params.message.parsed_payload
@@ -443,7 +466,7 @@ async function patchMessageTenant(params: {
     ? { ...(params.message.validation_report ?? {}), tenantResolution: storedTenantResolution }
     : params.message.validation_report
 
-  const { data, error } = await supabaseService
+  let update = supabaseService
     .from('ediel_messages')
     .update({
       // Existing sealed provenance is immutable. An attribution mismatch holds
@@ -469,6 +492,8 @@ async function patchMessageTenant(params: {
       updated_at: new Date().toISOString(),
     })
     .eq('id', params.message.id)
+  if (diagnosticOwner) update = update.eq('company_id', diagnosticOwner)
+  const { data, error } = await update
     .select('*')
     .single()
 
@@ -582,19 +607,24 @@ export async function resolveInboundTenantForMessage(params: {
     candidateCompanyIds: [],
     evidence: [],
   }
+  const diagnosticResolution = {
+    ...heldResolution,
+    candidateCompanyIds: params.message.company_id && sharedResolution.candidateCompanyIds.includes(params.message.company_id)
+      ? [params.message.company_id] : [],
+  }
   const message = await patchMessageTenant({
     message: params.message,
     snapshot,
     companyId: null,
     status: issueType,
-    tenantResolution: heldResolution,
+    tenantResolution: diagnosticResolution,
   })
   const issueId = await createUnresolvedTenantItem({
     message,
     issueType,
     snapshot,
     evidence,
-    tenantResolution: heldResolution,
+    tenantResolution: diagnosticResolution,
   })
 
   await createEdielMessageEvent({
