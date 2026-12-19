@@ -36,7 +36,7 @@ async function report(file: string): Promise<Row[][]> {
 beforeEach(async () => {
   db = await createMatchReviewDatabase({ withDecisionMigration: false })
   const schema = read(path.join('supabase', 'schema.sql'))
-  const anomalies = schema.match(/CREATE TABLE public\.data_attribution_anomalies \(.*?\n\);/s)
+  const anomalies = schema.match(/CREATE TABLE public\.data_attribution_anomalies \([\s\S]*?\n\);/)
   expect(anomalies).toBeTruthy()
   await db.exec(anomalies![0])
   await db.query(`INSERT INTO public.companies(id, name, slug, status) VALUES ($1, 'Ext A', 'ext-a', 'active'), ($2, 'Ext B', 'ext-b', 'active')`, [COMPANY, OTHER_COMPANY])

@@ -266,7 +266,7 @@ export async function evaluateSiteFacilityIdentity(input: {
     .order('created_at', { ascending: false })
     .limit(20)
   if (meter.error && !missingSchema(meter.error)) throw meter.error
-  const rows = (meter.data ?? []) as JsonRecord[]
+  const rows = (meter.data ?? []) as unknown as JsonRecord[]
   const candidate = contractId
     ? await contractMeteringPoint({ companyId: input.companyId, customerId: input.customerId, siteId, contractId, meters: rows })
     : rows.find((row) => meteringIdentity(row)) ?? null
