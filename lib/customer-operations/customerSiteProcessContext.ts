@@ -68,6 +68,8 @@ export type CustomerSiteProcessContext = {
   facilityReady: boolean
   gridOwnerReady: boolean
   routeReady: boolean
+  /** False when case, metering point or grid owner cannot be chosen unambiguously for the contract. */
+  selectionReady: boolean
   currentSupplier: {
     id: string | null
     name: string | null
@@ -116,6 +118,90 @@ function explicitProcessType(...sources: unknown[]): CustomerProcessType | null 
     if (candidate) return candidate
   }
   return null
+}
+
+// A selection query never truncates silently: above this many rows the
+// caller gets a review blocker instead of a choice made on a partial list.
+export const SELECTION_ROW_CAP = 1000
+
+// Rows that have not been signed yet do not end a pre-contract chain.
+const PRE_SIGNATURE_POA_STATUSES = new Set([
+  'draft', 'created', 'pending', 'pending_signature', 'awaiting_signature', 'sent', 'pending_verification',
+])
+
+type LinkedValue = { value: string | null; values: string[]; fields: string[]; conflict: boolean }
+
+/** All present link fields must agree; a single agreed value is the link. */
+export function linkedValue(row: JsonRecord, fields: readonly string[]): LinkedValue {
+  const present = fields
+    .map((field) => [field, clean(row[field])?.toLowerCase() ?? null] as const)
+    .filter((entry): entry is readonly [string, string] => entry[1] !== null)
+  const values = [...new Set(present.map(([, value]) => value))]
+  return {
+    value: values.length === 1 ? values[0] : null,
+    values,
+    fields: present.map(([field]) => field),
+    conflict: values.length > 1,
+  }
+}
+
+/** Tenant columns are compared when the row carries them (defence in depth). */
+function sameScopeValue(actual: unknown, expected: string): boolean {
+  const value = clean(actual)
+  return value === null || value.toLowerCase() === expected
+}
+
+function createdAtMs(row: JsonRecord): number {
+  const parsed = Date.parse(String(row.created_at ?? ''))
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY
+}
+
+/** created_at desc, id desc: deterministic on equal timestamps, as in SQL. */
+export function newestFirst(a: JsonRecord, b: JsonRecord): number {
+  const leftAt = createdAtMs(a)
+  const rightAt = createdAtMs(b)
+  if (leftAt !== rightAt) return rightAt > leftAt ? 1 : -1
+  const left = String(a.id ?? '').toLowerCase()
+  const right = String(b.id ?? '').toLowerCase()
+  return left === right ? 0 : left < right ? 1 : -1
+}
+
+function governingRejection(row: JsonRecord, now: Date, contractBound: boolean): string | null {
+  const status = String(row.status ?? '').trim().toLowerCase()
+  if (clean(row.revoked_at)) return 'revoked'
+  if (status !== 'signed') return `status_${status || 'missing'}`
+  if (contractBound) {
+    const acceptedAt = Date.parse(String(clean(row.accepted_at) ?? clean(row.signed_at) ?? ''))
+    if (!Number.isFinite(acceptedAt) || acceptedAt > now.getTime()) return 'not_accepted_at_check_time'
+  }
+  // One validity rule with read paths and SQL: Stockholm calendar days, earliest end wins.
+  if (!powerOfAttorneyIsWithinValidity(row, now)) return 'outside_validity'
+  return null
+}
+
+async function meteringPointsOnSite(input: {
+  companyId: string
+  customerId: string
+  siteId: string
+  ids: string[]
+}): Promise<Set<string> | null> {
+  const result = await supabaseService
+    .from('metering_points')
+    .select('id,company_id,customer_id,site_id,customer_site_id')
+    .eq('company_id', input.companyId)
+    .eq('customer_id', input.customerId)
+    .in('id', input.ids)
+  if (result.error) {
+    if (missingSchema(result.error)) return null
+    throw result.error
+  }
+  const onSite = new Set<string>()
+  for (const row of (result.data ?? []) as JsonRecord[]) {
+    if (!sameScopeValue(row.company_id, input.companyId) || !sameScopeValue(row.customer_id, input.customerId)) continue
+    const sites = [clean(row.site_id)?.toLowerCase(), clean(row.customer_site_id)?.toLowerCase()]
+    if (sites.includes(input.siteId)) onSite.add(String(row.id).toLowerCase())
+  }
+  return onSite
 }
 
 function poaAllowsOperation(row: JsonRecord, required: RequiredAuthorizationOperation): boolean {
@@ -199,6 +285,7 @@ export async function isContractOperationallyReadyForSite(input: {
   const siteId = requireUuid(input.siteId, 'customer_site_id')
   const blockers: ProcessBlocker[] = []
 
+  const requestedContractId = clean(input.contractId) ? requireUuid(input.contractId, 'customer_contract_id') : null
   let query = supabaseService
     .from('customer_contracts')
     .select('id,status,signed_at,requested_start_date,starts_at,customer_site_id,site_id,legal_readiness_status,metadata')
@@ -206,10 +293,13 @@ export async function isContractOperationallyReadyForSite(input: {
     .eq('customer_id', customerId)
     .or(`customer_site_id.eq.${siteId},site_id.eq.${siteId}`)
     .in('status', ['signed', 'active'])
+  if (requestedContractId) query = query.eq('id', requestedContractId)
+  // Without a caller-given contract, read two rows: a second signed/active
+  // contract on the same facility makes the choice ambiguous.
+  const candidate = await query
     .order('signed_at', { ascending: false, nullsFirst: false })
-    .limit(1)
-  if (input.contractId) query = query.eq('id', requireUuid(input.contractId, 'customer_contract_id'))
-  const candidate = await query.maybeSingle()
+    .order('id', { ascending: false })
+    .limit(requestedContractId ? 1 : 2)
   if (candidate.error) {
     if (missingSchema(candidate.error)) {
       return {
@@ -224,7 +314,8 @@ export async function isContractOperationallyReadyForSite(input: {
     throw candidate.error
   }
 
-  const contract = candidate.data as JsonRecord | null
+  const candidates = (candidate.data ?? []) as JsonRecord[]
+  const contract = candidates[0] ?? null
   const contractId = clean(contract?.id)
   if (!contractId) {
     return {
@@ -235,6 +326,15 @@ export async function isContractOperationallyReadyForSite(input: {
       blockers: [{ code: 'contract_missing', message: 'Inget signerat avtal är kopplat till exakt denna anläggning.', source: 'contract' }],
       evidence: { company_id: companyId, customer_id: customerId, site_id: siteId },
     }
+  }
+
+  if (!requestedContractId && candidates.length > 1) {
+    // The newest id is kept only as evidence/process input; the result is not ready.
+    blockers.push({ code: 'contract_ambiguous_for_site', message: 'Flera signerade/aktiva avtal finns på anläggningen. Ange vilket avtal ärendet gäller.', source: 'contract' })
+  }
+  const contractSite = linkedValue(contract ?? {}, ['customer_site_id', 'site_id'])
+  if (contractSite.conflict || contractSite.value !== siteId) {
+    blockers.push({ code: 'contract_site_link_conflict', message: 'Avtalets anläggningsfält är motstridiga.', source: 'contract' })
   }
 
   if (!clean(contract?.signed_at)) {
@@ -272,6 +372,7 @@ export async function isContractOperationallyReadyForSite(input: {
     blockers,
     evidence: {
       contract_id: contractId,
+      candidate_contract_ids: candidates.map((row) => clean(row.id)),
       contract_status: clean(contract?.status),
       site_id: siteId,
       agreement_ready: readiness.data ? (readiness.data as JsonRecord).agreement_ready === true : false,
@@ -290,68 +391,146 @@ export async function resolveAuthorizationForOperation(input: {
   const companyId = requireUuid(input.companyId, 'company_id')
   const customerId = requireUuid(input.customerId, 'customer_id')
   const siteId = requireUuid(input.siteId, 'customer_site_id')
+  const contractId = clean(input.contractId) ? requireUuid(input.contractId, 'customer_contract_id') : null
+  // With a target contract every check is contract-bound and must agree with
+  // the Z03 send gate (gridex_supplier_switch_power_of_attorney_v1): the
+  // fullmakt itself carries a proven link to the contract, every present link
+  // field agrees, and the newest relevant version governs.
+  const contractBound = contractId !== null
   const blockers: ProcessBlocker[] = []
   const now = new Date()
+  const denied = (code: string, message: string, evidence: JsonRecord): AuthorizationResolution => ({
+    allowed: false,
+    authorizationId: null,
+    powerOfAttorneyId: null,
+    scope: input.requiredScope,
+    validFrom: null,
+    validUntil: null,
+    evidence: { exact_site_only: true, site_id: siteId, contract_id: contractId, contract_bound: contractBound, required_scope: input.requiredScope, ...evidence },
+    blockers: [{ code, message, source: 'authorization' }],
+  })
+  const schemaUnavailable = () => ({
+    allowed: false,
+    authorizationId: null,
+    powerOfAttorneyId: null,
+    scope: input.requiredScope,
+    validFrom: null,
+    validUntil: null,
+    evidence: { schema_available: false },
+    blockers: [{ code: 'authorization_schema_unavailable', message: 'Fullmaktskedjan kan inte verifieras.', source: 'authorization' }],
+  })
 
-  const poaQuery = await supabaseService
+  let contractMeteringPointId: string | null = null
+  if (contractId) {
+    const contractQuery = await supabaseService
+      .from('customer_contracts')
+      .select('id,customer_site_id,site_id,metering_point_id')
+      .eq('company_id', companyId)
+      .eq('customer_id', customerId)
+      .eq('id', contractId)
+      .maybeSingle()
+    if (contractQuery.error) {
+      if (missingSchema(contractQuery.error)) return schemaUnavailable()
+      throw contractQuery.error
+    }
+    const contractRow = contractQuery.data as JsonRecord | null
+    const contractSite = linkedValue(contractRow ?? {}, ['customer_site_id', 'site_id'])
+    if (!contractRow || contractSite.conflict || contractSite.value !== siteId) {
+      return denied('authorization_contract_not_found_for_site', 'Avtalet finns inte för exakt denna tenant, kund och anläggning.', {})
+    }
+    contractMeteringPointId = clean(contractRow.metering_point_id)?.toLowerCase() ?? null
+  }
+
+  // Filter before choosing: no row cap may hide an older relevant fullmakt
+  // behind newer rows for other contracts or purposes. Every status is read
+  // so a newer revoked/replaced/expired version governs the chain.
+  let poaRequest = supabaseService
     .from('powers_of_attorney')
-    .select('id,site_id,customer_site_id,contract_id,customer_contract_id,scope,status,signed_at,valid_from,valid_to,valid_until,expires_at,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,created_at')
+    .select('id,company_id,customer_id,site_id,customer_site_id,contract_id,customer_contract_id,metering_point_id,scope,status,signed_at,accepted_at,valid_from,valid_to,valid_until,expires_at,revoked_at,document_id,scope_summary,signed_scope_snapshot,fullmakt_snapshot,created_at')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
-    .eq('status', 'signed')
-    .is('revoked_at', null)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
+  if (contractId) poaRequest = poaRequest.or(`contract_id.eq.${contractId},customer_contract_id.eq.${contractId}`)
+  const poaQuery = await poaRequest
     .order('created_at', { ascending: false })
-    .limit(20)
+    .order('id', { ascending: false })
+    .limit(SELECTION_ROW_CAP + 1)
   if (poaQuery.error) {
-    if (missingSchema(poaQuery.error)) {
-      return {
-        allowed: false,
-        authorizationId: null,
-        powerOfAttorneyId: null,
-        scope: input.requiredScope,
-        validFrom: null,
-        validUntil: null,
-        evidence: { schema_available: false },
-        blockers: [{ code: 'authorization_schema_unavailable', message: 'Fullmaktskedjan kan inte verifieras.', source: 'authorization' }],
-      }
-    }
+    if (missingSchema(poaQuery.error)) return schemaUnavailable()
     throw poaQuery.error
   }
+  const poaRows = (poaQuery.data ?? []) as JsonRecord[]
+  if (poaRows.length > SELECTION_ROW_CAP) {
+    return denied('authorization_candidates_truncated', 'För många fullmaktsrader för att säkert avgöra styrande version.', { candidate_count: poaRows.length })
+  }
 
-  const contractId = clean(input.contractId)
-  const candidates = ((poaQuery.data ?? []) as JsonRecord[]).filter((row) => {
-    const rowSite = clean(row.customer_site_id) ?? clean(row.site_id)
-    if (rowSite !== siteId) return false
-    const rowContract = clean(row.customer_contract_id) ?? clean(row.contract_id)
-    if (contractId && rowContract && rowContract !== contractId) return false
-    // One validity rule with read paths and SQL: Stockholm calendar days, earliest end wins.
-    if (!powerOfAttorneyIsWithinValidity(row, now)) return false
+  const inScope = poaRows.filter((row) => {
+    if (!sameScopeValue(row.company_id, companyId) || !sameScopeValue(row.customer_id, customerId)) return false
+    const rowSite = linkedValue(row, ['customer_site_id', 'site_id'])
+    if (rowSite.conflict || rowSite.value !== siteId) return false
     return poaAllowsOperation(row, input.requiredScope)
   })
-  const poa = candidates[0] ?? null
-  const poaId = clean(poa?.id)
-  if (!poaId) {
-    return {
-      allowed: false,
-      authorizationId: null,
-      powerOfAttorneyId: null,
-      scope: input.requiredScope,
-      validFrom: null,
-      validUntil: null,
-      evidence: { site_id: siteId, exact_site_only: true },
-      blockers: [{ code: 'valid_site_authorization_missing', message: 'Giltig site-specifik fullmakt med rätt scope saknas.', source: 'authorization' }],
+
+  let relevant = inScope
+  if (contractId) {
+    const conflicting = inScope.filter((row) => {
+      const link = linkedValue(row, ['customer_contract_id', 'contract_id'])
+      return link.conflict && link.values.includes(contractId)
+    })
+    if (conflicting.length > 0) {
+      return denied('authorization_contract_link_conflict', 'Fullmaktens avtalsfält är motstridiga. Inget avtalsbundet steg får fortsätta.', {
+        conflicting_power_of_attorney_ids: conflicting.map((row) => clean(row.id)),
+      })
+    }
+    const meteringPointIds = new Set<string>()
+    relevant = inScope.filter((row) => {
+      const link = linkedValue(row, ['customer_contract_id', 'contract_id'])
+      if (link.value !== contractId) return false
+      const rowMeteringPoint = clean(row.metering_point_id)?.toLowerCase() ?? null
+      if (rowMeteringPoint) {
+        if (contractMeteringPointId && rowMeteringPoint !== contractMeteringPointId) return false
+        meteringPointIds.add(rowMeteringPoint)
+      }
+      return true
+    })
+    if (meteringPointIds.size > 0) {
+      const siteMeteringPoints = await meteringPointsOnSite({ companyId, customerId, siteId, ids: [...meteringPointIds] })
+      if (siteMeteringPoints === null) return schemaUnavailable()
+      relevant = relevant.filter((row) => {
+        const rowMeteringPoint = clean(row.metering_point_id)?.toLowerCase() ?? null
+        return !rowMeteringPoint || siteMeteringPoints.has(rowMeteringPoint)
+      })
     }
   }
+  relevant = [...relevant].sort(newestFirst)
+
+  // Contract-bound: the newest relevant row governs whatever its status, as in
+  // the Z03 gate. Without a contract, rows still waiting for signature do not
+  // end the chain, but a newer revoked/replaced/expired version still does.
+  const governing = (contractBound
+    ? relevant[0]
+    : relevant.find((row) => !PRE_SIGNATURE_POA_STATUSES.has(String(row.status ?? '').trim().toLowerCase()))) ?? null
+  const governingId = clean(governing?.id)
+  const rejection = governing ? governingRejection(governing, now, contractBound) : 'no_relevant_power_of_attorney'
+  if (!governing || !governingId || rejection) {
+    return denied('valid_site_authorization_missing', 'Giltig site-specifik fullmakt med rätt scope saknas.', {
+      governing_power_of_attorney_id: governingId,
+      governing_rejection: rejection,
+    })
+  }
+  const poaLink = contractId
+    ? (['customer_contract_id', 'contract_id'] as const).filter((field) => clean(governing[field]))
+    : []
 
   const docs = await supabaseService
     .from('customer_authorization_documents')
-    .select('id,site_id,power_of_attorney_id,customer_contract_id,status')
+    .select('id,company_id,customer_id,site_id,power_of_attorney_id,customer_contract_id,status')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
     .eq('site_id', siteId)
-    .eq('power_of_attorney_id', poaId)
+    .eq('power_of_attorney_id', governingId)
     .in('status', ['active', 'signed'])
+    .order('id', { ascending: true })
   if (docs.error) {
     if (missingSchema(docs.error)) {
       blockers.push({ code: 'authorization_document_schema_unavailable', message: 'Authorization document kan inte verifieras.', source: 'authorization' })
@@ -359,11 +538,26 @@ export async function resolveAuthorizationForOperation(input: {
       throw docs.error
     }
   }
-  const documentRows = (docs.data ?? []) as JsonRecord[]
-  const document = documentRows.find((row) => {
-    const rowContract = clean(row.customer_contract_id)
-    return !contractId || !rowContract || rowContract === contractId
-  }) ?? null
+  const documentRows = ((docs.data ?? []) as JsonRecord[]).filter((row) =>
+    sameScopeValue(row.company_id, companyId) && sameScopeValue(row.customer_id, customerId) && clean(row.site_id)?.toLowerCase() === siteId)
+  let document: JsonRecord | null
+  if (contractId) {
+    const conflictingDocuments = documentRows.filter((row) => {
+      const rowContract = clean(row.customer_contract_id)?.toLowerCase()
+      return rowContract && rowContract !== contractId
+    })
+    if (conflictingDocuments.length > 0) {
+      return denied('authorization_contract_link_conflict', 'Fullmakten och dess authorization-document pekar på olika avtal. Inget avtalsbundet steg får fortsätta.', {
+        governing_power_of_attorney_id: governingId,
+        conflicting_authorization_document_ids: conflictingDocuments.map((row) => clean(row.id)),
+      })
+    }
+    document = documentRows.find((row) => clean(row.customer_contract_id)?.toLowerCase() === contractId)
+      ?? documentRows.find((row) => !clean(row.customer_contract_id))
+      ?? null
+  } else {
+    document = documentRows[0] ?? null
+  }
   const authorizationId = clean(document?.id)
   if (!authorizationId) {
     blockers.push({ code: 'authorization_document_missing_for_site', message: 'Fullmakten saknar canonical authorization-document för exakt denna site.', source: 'authorization' })
@@ -400,20 +594,176 @@ export async function resolveAuthorizationForOperation(input: {
   return {
     allowed: blockers.length === 0,
     authorizationId,
-    powerOfAttorneyId: poaId,
+    powerOfAttorneyId: governingId,
     scope: input.requiredScope,
-    validFrom: clean(poa?.valid_from),
-    validUntil: clean(poa?.valid_until) ?? clean(poa?.valid_to),
+    validFrom: clean(governing.valid_from),
+    validUntil: clean(governing.valid_until) ?? clean(governing.valid_to),
     evidence: {
       exact_site_only: true,
       site_id: siteId,
-      power_of_attorney_id: poaId,
+      power_of_attorney_id: governingId,
+      governing_power_of_attorney_id: governingId,
       authorization_document_id: authorizationId,
       contract_id: contractId,
+      contract_bound: contractBound,
+      contract_link: contractId
+        ? {
+            contract_id: contractId,
+            power_of_attorney_fields: poaLink,
+            authorization_document_field: clean(document?.customer_contract_id) ? 'customer_contract_id' : null,
+          }
+        : null,
       required_scope: input.requiredScope,
     },
     blockers,
   }
+}
+
+const SELECTION_SOURCE = 'site_process_selection'
+
+export const OPEN_SWITCH_REQUEST_STATUSES = [
+  'draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required',
+] as const
+
+const RETIRED_METERING_POINT_STATUSES = new Set(['closed', 'inactive', 'archived', 'ended', 'terminated', 'removed', 'cancelled'])
+
+export type SwitchRequestSelection = {
+  /** The contract's own open request, or (without a contract) the newest open request. */
+  request: JsonRecord | null
+  /** Newest open request on the site, whatever contract it belongs to. */
+  newestOpen: JsonRecord | null
+  blockers: ProcessBlocker[]
+  evidence: JsonRecord
+}
+
+/**
+ * Selects the open supplier-switch request that belongs to the proven
+ * contract. Requests for another contract, without a contract link or with
+ * contradictory link fields are never used; their presence, or more than one
+ * own request, is a review blocker.
+ */
+export function selectContractBoundSwitchRequest(rows: JsonRecord[], contractId: string | null): SwitchRequestSelection {
+  const sorted = [...rows].sort(newestFirst)
+  const newestOpen = sorted[0] ?? null
+  const ids = (list: JsonRecord[]) => list.map((row) => clean(row.id))
+  if (!contractId) {
+    return { request: newestOpen, newestOpen, blockers: [], evidence: { mode: 'site_without_contract', open_request_ids: ids(sorted) } }
+  }
+  const target = contractId.toLowerCase()
+  const own: JsonRecord[] = []
+  const foreign: JsonRecord[] = []
+  const unlinked: JsonRecord[] = []
+  const conflicting: JsonRecord[] = []
+  for (const row of sorted) {
+    const link = linkedValue(row, ['customer_contract_id', 'contract_id'])
+    if (link.conflict) conflicting.push(row)
+    else if (!link.value) unlinked.push(row)
+    else if (link.value === target) own.push(row)
+    else foreign.push(row)
+  }
+  const blockers: ProcessBlocker[] = []
+  if (own.length > 1) {
+    blockers.push({ code: 'switch_request_ambiguous_for_contract', message: 'Flera öppna ärenden finns för samma avtal och anläggning.', source: SELECTION_SOURCE })
+  }
+  if (foreign.length > 0) {
+    blockers.push({ code: 'other_contract_open_case_on_site', message: 'Ett öppet ärende för ett annat avtal finns på samma anläggning. Granskning krävs.', source: SELECTION_SOURCE })
+  }
+  if (conflicting.length > 0) {
+    blockers.push({ code: 'switch_request_contract_link_conflict', message: 'Ett öppet ärende på anläggningen har motstridiga avtalsfält.', source: SELECTION_SOURCE })
+  }
+  if (unlinked.length > 0) {
+    blockers.push({ code: 'switch_request_contract_link_missing', message: 'Ett öppet ärende på anläggningen saknar avtalslänk och kan inte knytas till avtalet.', source: SELECTION_SOURCE })
+  }
+  return {
+    request: own.length === 1 ? own[0] : null,
+    newestOpen,
+    blockers,
+    evidence: {
+      mode: 'contract_bound',
+      contract_id: target,
+      own_request_ids: ids(own),
+      other_contract_request_ids: ids(foreign),
+      unlinked_request_ids: ids(unlinked),
+      conflicting_request_ids: ids(conflicting),
+    },
+  }
+}
+
+function directionOf(value: unknown): string | null {
+  const normalized = clean(value)?.toLowerCase() ?? null
+  if (!normalized) return null
+  if (normalized.startsWith('consumption')) return 'consumption'
+  if (normalized.startsWith('production')) return 'production'
+  return normalized
+}
+
+function meteringPointRetired(row: JsonRecord): boolean {
+  return Boolean(clean(row.archived_at) || clean(row.closed_at) || RETIRED_METERING_POINT_STATUSES.has(String(row.status ?? '').trim().toLowerCase()))
+}
+
+export type MeteringPointSelection = {
+  meteringPoint: JsonRecord | null
+  source: string | null
+  blockers: ProcessBlocker[]
+  evidence: JsonRecord
+}
+
+/**
+ * The contract's metering point (or its own request's) decides. Without one,
+ * a single open candidate in the contract's direction may be used; several
+ * candidates or disagreeing sources are a review blocker. Never "the first
+ * active row returned".
+ */
+export function selectContractMeteringPoint(input: {
+  meters: JsonRecord[]
+  contract: JsonRecord | null
+  switchRequest: JsonRecord | null
+}): MeteringPointSelection {
+  const blocked = (code: string, message: string, evidence: JsonRecord): MeteringPointSelection => ({
+    meteringPoint: null,
+    source: null,
+    blockers: [{ code, message, source: SELECTION_SOURCE }],
+    evidence,
+  })
+  const contractPoint = clean(input.contract?.metering_point_id)?.toLowerCase() ?? null
+  const requestPoint = clean(input.switchRequest?.metering_point_id)?.toLowerCase() ?? null
+  const contractDirection = directionOf(input.contract?.energy_direction)
+  if (contractPoint && requestPoint && contractPoint !== requestPoint) {
+    return blocked('metering_point_source_conflict', 'Avtalet och ärendet pekar på olika mätpunkter.', {
+      contract_metering_point_id: contractPoint,
+      switch_request_metering_point_id: requestPoint,
+    })
+  }
+  const target = contractPoint ?? requestPoint
+  if (target) {
+    const source = contractPoint ? 'customer_contracts.metering_point_id' : `supplier_switch_requests.metering_point_id:${clean(input.switchRequest?.id)}`
+    const row = input.meters.find((meter) => clean(meter.id)?.toLowerCase() === target) ?? null
+    if (!row) {
+      return blocked('contract_metering_point_not_on_site', 'Avtalets mätpunkt finns inte på exakt denna anläggning.', { target_metering_point_id: target, source })
+    }
+    const meterDirection = directionOf(row.product_direction)
+    if (meteringPointRetired(row) || (contractDirection && meterDirection && contractDirection !== meterDirection)) {
+      return blocked('contract_metering_point_not_usable', 'Avtalets mätpunkt är avslutad eller har fel riktning.', { target_metering_point_id: target, source })
+    }
+    return { meteringPoint: row, source, blockers: [], evidence: { target_metering_point_id: target, source } }
+  }
+
+  const open = input.meters.filter((meter) => {
+    if (meteringPointRetired(meter)) return false
+    const meterDirection = directionOf(meter.product_direction)
+    return !contractDirection || !meterDirection || meterDirection === contractDirection
+  })
+  const active = open.filter((meter) => meter.status === 'active')
+  const pool = active.length > 0 ? active : open
+  const candidateIds = pool.map((meter) => clean(meter.id))
+  if (pool.length > 1) {
+    return blocked('metering_point_ambiguous', 'Flera möjliga mätpunkter finns på anläggningen och avtalet anger ingen.', { candidate_metering_point_ids: candidateIds })
+  }
+  if (pool.length === 1) {
+    const source = active.length === 1 ? 'metering_points.single_active_on_site' : 'metering_points.single_open_on_site'
+    return { meteringPoint: pool[0], source, blockers: [], evidence: { candidate_metering_point_ids: candidateIds, source } }
+  }
+  return { meteringPoint: null, source: null, blockers: [], evidence: { candidate_metering_point_ids: [] } }
 }
 
 function deriveProcessType(input: {
@@ -468,6 +818,7 @@ export async function resolveCustomerSiteProcessContext(input: {
     throw new Error('customer_site_not_found_or_wrong_scope')
   }
 
+  const selectionBlockers: ProcessBlocker[] = []
   const meterResult = await supabaseService
     .from('metering_points')
     .select('*')
@@ -475,10 +826,13 @@ export async function resolveCustomerSiteProcessContext(input: {
     .eq('customer_id', customerId)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
     .order('created_at', { ascending: false })
-    .limit(20)
+    .order('id', { ascending: false })
+    .limit(SELECTION_ROW_CAP + 1)
   if (meterResult.error && !missingSchema(meterResult.error)) throw meterResult.error
   const meters = ((meterResult.data ?? []) as JsonRecord[])
-  const meteringPoint = meters.find((row) => row.status === 'active') ?? meters[0] ?? null
+  if (meters.length > SELECTION_ROW_CAP) {
+    selectionBlockers.push({ code: 'metering_point_candidates_truncated', message: 'För många mätpunkter på anläggningen för ett säkert val.', source: SELECTION_SOURCE })
+  }
 
   const contractReady = await isContractOperationallyReadyForSite({
     companyId,
@@ -491,7 +845,7 @@ export async function resolveCustomerSiteProcessContext(input: {
   const contractResult = contractReady.contractId
     ? await supabaseService
         .from('customer_contracts')
-        .select('id,metadata,requested_start_date,starts_at')
+        .select('id,metadata,requested_start_date,starts_at,metering_point_id,energy_direction')
         .eq('company_id', companyId)
         .eq('customer_id', customerId)
         .eq('id', contractReady.contractId)
@@ -502,18 +856,39 @@ export async function resolveCustomerSiteProcessContext(input: {
 
   const switchResult = await supabaseService
     .from('supplier_switch_requests')
-    .select('id,request_type,status,requested_start_date,metadata')
+    .select('id,company_id,customer_id,site_id,customer_site_id,request_type,status,requested_start_date,metadata,contract_id,customer_contract_id,metering_point_id,created_at')
     .eq('company_id', companyId)
     .eq('customer_id', customerId)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
-    .in('status', ['draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required'])
+    .in('status', [...OPEN_SWITCH_REQUEST_STATUSES])
     .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .order('id', { ascending: false })
+    .limit(SELECTION_ROW_CAP + 1)
   if (switchResult.error && !missingSchema(switchResult.error)) throw switchResult.error
-  const switchRequest = switchResult.data as JsonRecord | null
+  const switchRows = (switchResult.data ?? []) as JsonRecord[]
+  if (switchRows.length > SELECTION_ROW_CAP) {
+    selectionBlockers.push({ code: 'switch_request_candidates_truncated', message: 'För många öppna ärenden på anläggningen för ett säkert val.', source: SELECTION_SOURCE })
+  }
+  const switchSelection = selectContractBoundSwitchRequest(switchRows, contractReady.contractId)
+  selectionBlockers.push(...switchSelection.blockers)
+  // Contract-bound case: only this contract's request may decide date or
+  // metering point. Another contract's open case is never reused because the
+  // facility is shared.
+  const switchRequest = switchSelection.request
 
-  const processType = deriveProcessType({ site, contract, switchRequest })
+  const meterSelection = selectContractMeteringPoint({
+    meters,
+    contract: contractReady.contractId ? contract : null,
+    switchRequest: contractReady.contractId ? switchRequest : null,
+  })
+  selectionBlockers.push(...meterSelection.blockers)
+  const meteringPoint = meterSelection.meteringPoint
+
+  // AVT-096 boundary: the switch-vs-move-in decision keeps its exact input
+  // (the newest open request on the site). When that request is not this
+  // contract's own, the selection blockers above stop the flow for review
+  // instead of silently choosing another market process.
+  const processType = deriveProcessType({ site, contract, switchRequest: switchSelection.newestOpen })
   const variant = resolveProdatCustomerProcessVariant(processType)
   if (!variant.supported) {
     blockers.push({
@@ -544,11 +919,23 @@ export async function resolveCustomerSiteProcessContext(input: {
   // Operational context may trust a facility-verified metering-point owner or
   // the canonical site owner. selected_grid_owner_id is review-only and must
   // never become route/supplier-switch authority.
-  const gridOwnerId = clean(meteringPoint?.grid_owner_id) ?? clean(site.grid_owner_id)
+  // Both trusted sources must agree; a disagreement is a review blocker, not
+  // a precedence choice.
+  const meteringPointOwner = clean(meteringPoint?.grid_owner_id)
+  const siteOwner = clean(site.grid_owner_id)
+  const gridOwnerConflict = Boolean(meteringPointOwner && siteOwner && meteringPointOwner.toLowerCase() !== siteOwner.toLowerCase())
+  if (gridOwnerConflict) {
+    selectionBlockers.push({ code: 'grid_owner_source_conflict', message: 'Mätpunktens och anläggningens nätägare skiljer sig. Granskning krävs.', source: SELECTION_SOURCE })
+  }
+  const gridOwnerId = gridOwnerConflict ? null : clean(meteringPoint?.grid_owner_id) ?? clean(site.grid_owner_id)
   let gridOwnerReady = false
   let routeReady = false
-  let gridOwnerEvidence: JsonRecord = {}
-  if (!gridOwnerId) {
+  let gridOwnerEvidence: JsonRecord = gridOwnerConflict
+    ? { metering_point_grid_owner_id: meteringPointOwner, site_grid_owner_id: siteOwner, conflict: true }
+    : {}
+  if (gridOwnerConflict) {
+    // Reported as a selection blocker above; no owner is chosen.
+  } else if (!gridOwnerId) {
     blockers.push({ code: 'grid_owner_missing', message: 'Verifierad nätägare saknas för anläggningen.', source: 'grid_owner' })
   } else {
     const owner = await supabaseService
@@ -593,6 +980,22 @@ export async function resolveCustomerSiteProcessContext(input: {
     warnings.push({ code: 'facility_information_required', message: 'Anläggnings-/mätpunktsidentitet saknas och måste hämtas för exakt site.', source: 'facility' })
   }
 
+  blockers.push(...selectionBlockers)
+
+  const requestStart = clean(switchRequest?.requested_start_date)
+  const contractStart = contractReady.requestedStartDate
+  const siteStart = clean(site.move_in_date)
+  const requestedStartDate = requestStart ?? contractStart ?? siteStart ?? null
+  const requestedStartDateSource = requestStart
+    ? `supplier_switch_requests.requested_start_date:${clean(switchRequest?.id)}`
+    : contractStart
+      ? (clean(contract?.requested_start_date) ? 'customer_contracts.requested_start_date' : 'customer_contracts.starts_at')
+      : siteStart
+        ? 'customer_sites.move_in_date'
+        : null
+  const gridAreaCode = clean(meteringPoint?.grid_area_code) ?? clean(site.grid_area_code)
+  const priceAreaCode = clean(meteringPoint?.price_area_code) ?? clean(site.price_area_code) ?? clean(site.bidding_zone_code)
+
   return {
     companyId,
     customerId,
@@ -601,8 +1004,8 @@ export async function resolveCustomerSiteProcessContext(input: {
     meteringPointId: clean(meteringPoint?.id),
     processType,
     gridOwnerId,
-    gridAreaCode: clean(meteringPoint?.grid_area_code) ?? clean(site.grid_area_code),
-    priceAreaCode: clean(meteringPoint?.price_area_code) ?? clean(site.price_area_code) ?? clean(site.bidding_zone_code),
+    gridAreaCode,
+    priceAreaCode,
     facilityId,
     meteringPointExternalId,
     contractReady: contractReady.ready,
@@ -610,6 +1013,7 @@ export async function resolveCustomerSiteProcessContext(input: {
     facilityReady,
     gridOwnerReady,
     routeReady,
+    selectionReady: selectionBlockers.length === 0,
     currentSupplier: {
       id: clean(site.current_supplier_id),
       name: clean(site.current_supplier_name),
@@ -617,11 +1021,7 @@ export async function resolveCustomerSiteProcessContext(input: {
       edielId: clean(site.current_supplier_ediel_id),
       explicitlyUnknown: site.current_supplier_unknown === true,
     },
-    requestedStartDate:
-      clean(switchRequest?.requested_start_date) ??
-      contractReady.requestedStartDate ??
-      clean(site.move_in_date) ??
-      null,
+    requestedStartDate,
     blockers,
     warnings,
     evidence: {
@@ -635,6 +1035,20 @@ export async function resolveCustomerSiteProcessContext(input: {
         facility_id: facilityId,
         metering_point_record_id: clean(meteringPoint?.id),
         metering_point_external_id: meteringPointExternalId,
+      },
+      selection: {
+        switch_request: switchSelection.evidence,
+        metering_point: meterSelection.evidence,
+      },
+      field_sources: {
+        contract: input.contractId ? 'caller' : contractReady.contractId ? 'newest_signed_contract_on_site' : null,
+        switch_request: switchRequest ? `supplier_switch_requests:${clean(switchRequest.id)}` : null,
+        process_type_input: switchSelection.newestOpen ? `supplier_switch_requests:${clean(switchSelection.newestOpen.id)}` : 'contract_or_site',
+        metering_point: meterSelection.source,
+        grid_owner_id: gridOwnerConflict ? null : meteringPointOwner ? 'metering_points.grid_owner_id' : siteOwner ? 'customer_sites.grid_owner_id' : null,
+        grid_area_code: clean(meteringPoint?.grid_area_code) ? 'metering_points.grid_area_code' : gridAreaCode ? 'customer_sites.grid_area_code' : null,
+        price_area_code: clean(meteringPoint?.price_area_code) ? 'metering_points.price_area_code' : priceAreaCode ? 'customer_sites' : null,
+        requested_start_date: requestedStartDateSource,
       },
     },
   }

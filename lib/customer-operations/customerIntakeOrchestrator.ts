@@ -1,7 +1,10 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { requestMissingFacilityInformation } from '@/lib/customer-operations/requestMissingFacilityInformation'
 import {
+  OPEN_SWITCH_REQUEST_STATUSES,
+  SELECTION_ROW_CAP,
   resolveCustomerSiteProcessContext,
+  selectContractBoundSwitchRequest,
   type ProcessBlocker,
 } from '@/lib/customer-operations/customerSiteProcessContext'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
@@ -111,22 +114,25 @@ async function openSupplierSwitch(input: {
   companyId: string
   customerId: string
   siteId: string
+  contractId: string | null
 }) {
   const { data, error } = await supabaseService
     .from('supplier_switch_requests')
-    .select('id,status,communication_route_id,ediel_route_profile_id')
+    .select('id,status,communication_route_id,ediel_route_profile_id,contract_id,customer_contract_id,created_at')
     .eq('company_id', input.companyId)
     .eq('customer_id', input.customerId)
     .or(`site_id.eq.${input.siteId},customer_site_id.eq.${input.siteId}`)
-    .in('status', ['draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required'])
+    .in('status', [...OPEN_SWITCH_REQUEST_STATUSES])
     .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .order('id', { ascending: false })
+    .limit(SELECTION_ROW_CAP + 1)
   if (error) {
     if (missingSchema(error)) return null
     throw error
   }
-  return (data as JsonRecord | null) ?? null
+  // Same contract-bound choice as the site process context: another
+  // contract's open case on the shared facility is never this contract's.
+  return selectContractBoundSwitchRequest((data ?? []) as JsonRecord[], input.contractId).request
 }
 
 async function persistDecision(input: {
@@ -287,7 +293,7 @@ export async function evaluateCustomerIntake(input: {
 
   const [gridOwnerInformationRequest, supplierSwitch] = await Promise.all([
     latestGridOwnerInformationRequest({ companyId: input.companyId, customerId: input.customerId, siteId }),
-    openSupplierSwitch({ companyId: input.companyId, customerId: input.customerId, siteId }),
+    openSupplierSwitch({ companyId: input.companyId, customerId: input.customerId, siteId, contractId: context.contractId }),
   ])
 
   const referencesBase: CustomerIntakeDecision['references'] = {
@@ -308,6 +314,23 @@ export async function evaluateCustomerIntake(input: {
       nextAction: 'review_blocker',
       customerMessage: 'Avtalet behöver vara signerat och kopplat till rätt anläggning innan processen kan fortsätta.',
       adminMessage: 'Canonical site-specifikt avtal är inte operationellt redo.',
+      blockers: intakeBlockers(blockers.length ? blockers : context.blockers),
+      warnings: intakeBlockers(context.warnings),
+      references: referencesBase,
+    })
+    if (input.apply) await persistDecision({ companyId: input.companyId, customerId: input.customerId, siteId, decision: result })
+    return result
+  }
+
+  // Case, metering point or grid owner could not be chosen unambiguously for
+  // the proven contract: nothing contract-bound may proceed on a guess.
+  if (!context.selectionReady) {
+    const blockers = context.blockers.filter((item) => item.source === 'site_process_selection')
+    const result = decision({
+      state: 'needs_admin_review',
+      nextAction: 'review_blocker',
+      customerMessage: 'Vi behöver kontrollera kopplingen mellan avtalet och anläggningen innan ärendet kan fortsätta.',
+      adminMessage: 'Ärende, mätpunkt eller nätägare kan inte väljas entydigt för avtalet. Granska källorna i site-processkontexten.',
       blockers: intakeBlockers(blockers.length ? blockers : context.blockers),
       warnings: intakeBlockers(context.warnings),
       references: referencesBase,
