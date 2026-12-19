@@ -12,8 +12,33 @@ import type { NormalizedStructuredPoa } from "./customerApplicationSchemas";
 import { WebsiteApplicationError, clean, isObject, isUuid, missingSchema, schemaErrorDetail } from "./customerApplicationShared";
 import type { RequestAuditMetadata } from "./customerApplicationShared";
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
+import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards';
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion';
 import { tenantSelect } from '@/lib/supabase/tenantQuery';
+
+/**
+ * Archives the private PDF of a website fullmakt. A known cause (uncertain
+ * signer identity, characters no font can draw) keeps its own code, message and
+ * detail instead of a generic error: the signed fullmakt stays, and an
+ * identical retry cannot succeed until staff resolve it.
+ */
+export async function ensureWebsitePoaPdfArchive(scope: { companyId: string; customerId: string; powerOfAttorneyId: string }) {
+  try {
+    return await ensurePoaPdfArchive(scope);
+  } catch (error) {
+    const issue = poaArchiveFailureIssue(error);
+    if (!issue) throw error;
+    throw new WebsiteApplicationError({
+      message: issue.message,
+      status: 409,
+      code: issue.code,
+      field: "powerOfAttorney",
+      stage: "power_of_attorney",
+      action: "manual_review_required",
+      details: { power_of_attorney_id: scope.powerOfAttorneyId, ...(issue.detail ?? {}) },
+    });
+  }
+}
 
 export type WebsiteLegalAcceptanceVersion = {
   id: string;
@@ -1089,7 +1114,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
           source: "website_api",
         },
       });
-      await ensurePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: existingPowerOfAttorneyId });
+      await ensureWebsitePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId: existingPowerOfAttorneyId });
       return existingPowerOfAttorneyId;
     }
   }
@@ -1333,7 +1358,7 @@ export async function ensureWebsitePowerOfAttorney(input: {
   }
 
   if (powerOfAttorneyId && externallySendableAtCapture) {
-    await ensurePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId });
+    await ensureWebsitePoaPdfArchive({ companyId: input.companyId, customerId: input.customerId, powerOfAttorneyId });
   }
   return powerOfAttorneyId;
 }

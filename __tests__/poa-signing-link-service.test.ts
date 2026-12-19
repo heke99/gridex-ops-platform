@@ -222,6 +222,17 @@ describe('the token link', () => {
     expect(mocks.sendCompanyEmail).not.toHaveBeenCalled()
   })
 
+  it('keeps the specific status when the archive fails for a known cause', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: acceptedView, error: null })
+    mocks.tenantSelect.mockImplementation(() => chain({ data: { id: POA }, error: null }))
+    mocks.ensurePoaPdfArchive.mockRejectedValue(Object.assign(new Error('Fullmaktens kund vid godkännandet kan inte fastställas.'),
+      { code: 'poa_acceptance_identity_uncertain', uncertain: ['kund'] }))
+    const result = await acceptPoaSigningLink({ token: 'e'.repeat(64), termsSha256: 't'.repeat(64), ipAddress: '203.0.113.7' })
+    expect(result.followUp).toEqual({ archive: 'pending', confirmation: 'pending', archiveIssue: {
+      code: 'poa_acceptance_identity_uncertain', message: 'Fullmaktens kund vid godkännandet kan inte fastställas.', detail: { uncertain: ['kund'] } } })
+    expect(mocks.sendCompanyEmail).not.toHaveBeenCalled()
+  })
+
   it('a refusal runs no follow-up', async () => {
     mocks.rpc.mockResolvedValueOnce({ data: { ok: false, code: 'superseded' }, error: null })
     expect(await acceptPoaSigningLink({ token: 'd'.repeat(64), termsSha256: 't'.repeat(64), ipAddress: '203.0.113.7' }))

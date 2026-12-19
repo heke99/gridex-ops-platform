@@ -18,6 +18,7 @@ import {
 import { ensureAuthorizationDocumentFromPowerOfAttorney } from '@/lib/legal/authorizationChain'
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
 import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments'
+import { poaArchiveFailureIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { completePoaCaptureEvidence } from '@/lib/customers/poaEvidenceCompletion'
 import { powerOfAttorneyHasEnded } from '@/lib/customers/poaReadiness'
 import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPointTransfer'
@@ -1292,7 +1293,15 @@ async function writePowerOfAttorney(input: {
         document_reference: input.poa.document_reference,
       },
     })
-    await ensurePoaPdfArchive({ companyId: input.client.company_id, customerId: input.identity.customer_id, powerOfAttorneyId })
+    try {
+      await ensurePoaPdfArchive({ companyId: input.client.company_id, customerId: input.identity.customer_id, powerOfAttorneyId })
+    } catch (error) {
+      // A known cause keeps its own code: the signed fullmakt stays, but no PDF
+      // can be made until staff resolve it, so an identical retry cannot succeed.
+      const issue = poaArchiveFailureIssue(error)
+      if (issue) throw new ApiInputError(issue.message, issue.code.toUpperCase(), 409, 'power_of_attorney')
+      throw error
+    }
   }
 
   return { result: resultKind, signed: externallySendable && persistedAsSigned }

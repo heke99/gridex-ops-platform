@@ -8,6 +8,7 @@ import { poaMailEvidenceFingerprint, poaPrintedValidityText } from '@/lib/email/
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
 import { companyEmailContext } from '@/lib/website/customerApplicationCommunication'
+import { poaArchiveFailureIssue, type ManualSendIssue } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { ensurePoaPdfArchive } from './poaDocuments'
 import { PoaValidityInputError, normalizePoaValidityChoice, type PoaValidityInput } from './poaValidity'
 import { unblockWorkWaitingForPoaSigningLink } from './poaSigningLinkUnblock'
@@ -220,7 +221,12 @@ export async function openPoaSigningLink(token: string): Promise<PoaSigningLinkR
   return parseRead(data)
 }
 
-export type PoaSigningLinkFollowUp = { archive: 'archived' | 'pending'; confirmation: 'queued' | 'pending' }
+export type PoaSigningLinkFollowUp = {
+  archive: 'archived' | 'pending'
+  confirmation: 'queued' | 'pending'
+  /** Why the archive is pending when the cause is known (uncertain signer identity, characters no font can draw). */
+  archiveIssue?: ManualSendIssue
+}
 
 /**
  * Accepts the link. The fullmakt is created atomically by the database; the
@@ -361,10 +367,12 @@ export async function completePoaSigningLinkFollowUp(view: PoaSigningLinkView): 
     firstArchive = record(completed.data).replayed === false
     attachment = { filename: `fullmakt-${clean(poa.reference) ?? view.powerOfAttorneyId}.pdf`, content: archived.pdf.toString('base64'),
       contentType: 'application/pdf' }
-  } catch {
+  } catch (error) {
     // The signed fullmakt stays; its archive hold stays visible and is retried.
-    console.error('[poa-signing-link] archive_pending', { linkId: view.linkId })
-    return { archive: 'pending', confirmation: 'pending' }
+    // A known cause keeps its own status so staff see what to resolve.
+    const issue = poaArchiveFailureIssue(error)
+    console.error('[poa-signing-link] archive_pending', { linkId: view.linkId, code: issue?.code ?? 'poa_archive_retry_pending' })
+    return { archive: 'pending', confirmation: 'pending', ...(issue ? { archiveIssue: issue } : {}) }
   }
 
   // Gap L4: the first time the archive completes, work for this customer,

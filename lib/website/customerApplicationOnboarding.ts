@@ -9,7 +9,7 @@ import { canonicalIdempotencyKey, onboardCustomerGraph } from "@/lib/customers/c
 import { createTenantContext } from "@/lib/tenant/context";
 import { publicReference } from "@/lib/integrations/publicReferences";
 import { createHash } from 'node:crypto';
-import { ensurePoaPdfArchive } from '@/lib/customers/poaDocuments';
+import { ensureWebsitePoaPdfArchive } from './customerApplicationLegal';
 import { type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
 import { selectBaseComponentsForPriceArea } from "@/lib/pricing/fixedAreaPricing";
 import { fullName, selectedOfferFields, websiteLegalVersionsSnapshot } from "./customerApplicationCommunication";
@@ -595,7 +595,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
   }
 
   if (result.power_of_attorney_id) {
-    await ensurePoaPdfArchive({ companyId, customerId: result.customer_id, powerOfAttorneyId: result.power_of_attorney_id });
+    await ensureWebsitePoaPdfArchive({ companyId, customerId: result.customer_id, powerOfAttorneyId: result.power_of_attorney_id });
   }
   const customerRow = await supabaseService
     .from("customers")
