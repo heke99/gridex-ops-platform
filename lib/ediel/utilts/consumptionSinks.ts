@@ -1,14 +1,80 @@
 import { createHash } from 'node:crypto'
-import { sumUtiltsDecimals, retainedV1NumberDecimal } from './exactDecimal'
+import { canonicalUtiltsDecimal, sumUtiltsDecimals, retainedV1NumberDecimal } from './exactDecimal'
 import { normalizeAndStoreMeteringValue } from '@/lib/metering/normalizeMeteringValues'
 import { updateMeterValueBillingReadiness } from '@/lib/billing/meterValueBillingMatcher'
 import { ingestBillingUnderlay } from '@/lib/cis/db'
 import { matchesStoredUtiltsSource, storedUtiltsConsumption, storedUtiltsConsumptionVersionState, type UtiltsTransactionPersistenceResult } from './transactionPersistence'
-import { consumptionConflict, consumptionEqual } from './consumptionContract'
+import { singleMessage } from './receivedStructuralSources'
+import { supportedUtiltsConsumptionIdentity } from './consumptionIdentity'
+import { outgoingE66MeasurementHeader } from './profiles'
+import { consumptionConflict, consumptionEqual, type UtiltsConsumptionContract, type UtiltsBillingContext } from './consumptionContract'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { MeteringValueRow } from '@/lib/cis/types'
 
 type BoundSinkInput = { actorUserId: string; message: EdielMessageRow; boundOutcomes?: readonly UtiltsTransactionPersistenceResult[] }
+// AV10 / R04. A numeric maximum demand has its own IDE and no energy
+// contribution. Keep the entire bill on hold. SQL requires all accepted
+// contracts for billing, so never submit just the energy subset.
+function separatePeak(raw: string, accepted: UtiltsConsumptionContract[], context: UtiltsBillingContext) {
+  const meterOnly = context.requestScope === 'meter_values' && context.capability === 'skip' && context.reason === 'billing_not_applicable'
+  if ((!meterOnly && context.requestScope !== 'billing_underlay') || !context.sourceRequestId || !context.customerId ||
+      !context.meteringPointId || !context.periodStart || !context.periodEnd) return false
+  const energy = accepted.find(c => c.billing === context)
+  const point = energy?.observations[0]?.externalPoint
+  if (!energy || !point) return false
+  const period = energy.interpretation
+  if (!period.localPeriodStart || !period.localPeriodEnd) return false
+  const ast = singleMessage(raw, 'UTILTS', true)
+  const transactions = ast?.messages[0].utiltsTransactions
+  if (!ast || !transactions || transactions.length !== accepted.length) return false
+  const byId = new Map(accepted.map(c => [c.transactionId, c]))
+  let peak = false
+  for (const [index, tx] of transactions.entries()) {
+    const contract = tx.transactionId && byId.get(tx.transactionId)
+    if (!contract || contract.version !== 2 || contract.messageCode !== 'E66') return false
+    const actual = contract.interpretation
+    if (actual.localPeriodStart !== period.localPeriodStart || actual.localPeriodEnd !== period.localPeriodEnd ||
+        actual.timezoneRaw !== period.timezoneRaw || actual.offsetMinutes !== period.offsetMinutes ||
+        actual.timestampPolicy !== period.timestampPolicy) return false
+    byId.delete(contract.transactionId)
+    if (contract.billing.capability === 'write' || (meterOnly && contract === energy)) {
+      if (!consumptionEqual(contract.billing, context) || !contract.observations.length ||
+          contract.observations.some(o => o.externalPoint !== point)) return false
+      continue
+    }
+    const header = outgoingE66MeasurementHeader(tx, ast.una)
+    if (!tx.observations.length || !header.peak || !header.validProduct || !header.validUnit ||
+        supportedUtiltsConsumptionIdentity(raw, index)?.point !== point ||
+        contract.metering.capability !== 'skip' || contract.metering.reason !== 'no_eligible_observations' ||
+        contract.observations.length || contract.billingContributionOrdinals.length ||
+        !consumptionEqual(contract.billing, { ...context, capability: 'skip', reason: 'e66_no_whole_requested_observation' })) return false
+    for (const observation of tx.observations) {
+      if (!observation.quantities.length) return false
+      for (const q of observation.quantities) {
+        if (q.qualifier !== '42' || !q.value) return false
+        try { canonicalUtiltsDecimal(q.value, ast.una.decimalMark) } catch { return false }
+      }
+    }
+    peak = true
+  }
+  return peak && !byId.size
+}
+
+// Qualification is a hold only. Do not expose these prepared contracts to
+// either sink before persistence and verification of the source receipts.
+export function separatePeakReviewPair(raw: string, prepared: UtiltsConsumptionContract[]) {
+  if (prepared.length !== 2) return null
+  const energy = prepared.find(c => c.metering.capability === 'write')
+  const peak = prepared.find(c => c.metering.capability === 'skip')
+  if (!energy || !peak || (energy.billing.requestScope === 'billing_underlay' && energy.billing.capability !== 'write') ||
+      energy.metering.sourceRequestId !== energy.billing.sourceRequestId ||
+      energy.metering.meteringPointId !== energy.billing.meteringPointId ||
+      energy.metering.customerId !== energy.billing.customerId ||
+      energy.observations.some(o => o.productCode !== '8716867000030') ||
+      !separatePeak(raw, prepared, energy.billing)) return null
+  return { transactionId: peak.transactionId, energyTransactionId: energy.transactionId }
+}
+
 function contracts(input: BoundSinkInput, sink: 'metering' | 'billing') {
   const results = input.boundOutcomes ?? []
   if (new Set(results.map(row => row.transactionId)).size !== results.length) consumptionConflict('sink_duplicate_outcome')
@@ -31,12 +97,20 @@ function contracts(input: BoundSinkInput, sink: 'metering' | 'billing') {
     if (storedUtiltsConsumptionVersionState(row, input.message.id) === 'late_older_history') return []
     return [contract]
   })
-  if (sink === 'metering' && input.message.message_code !== 'E66') return accepted
+  if (sink === 'metering' && input.message.message_code !== 'E66') return { accepted, hold: false }
   // Compare current E66 contexts before either sink can write. In particular,
   // a temporary value must never conceal a conflicting customer or request.
   const context = accepted.find(contract => contract.billing.capability === 'write')?.billing
-  if (context && accepted.some(contract => !consumptionEqual(contract.billing, context))) consumptionConflict('billing_context_mismatch')
-  return accepted
+  if (context && accepted.some(contract => !consumptionEqual(contract.billing, context))) {
+    if (!hash || !raw || !separatePeak(raw, accepted, context)) consumptionConflict('billing_context_mismatch')
+    return { accepted, hold: true }
+  }
+  return { accepted, hold: false }
+}
+
+export function needsSeparatePeakReview(input: BoundSinkInput) {
+  return input.message.message_code === 'E66' && (input.boundOutcomes?.length ?? 0) > 1 &&
+    contracts(input, 'billing').hold
 }
 export function ingestBoundUtiltsMetering(input: BoundSinkInput): Promise<MeteringValueRow[]>
 export function ingestBoundUtiltsMetering(input: BoundSinkInput, result: 'ids'): Promise<Array<Pick<MeteringValueRow, 'id'>>>
@@ -44,7 +118,7 @@ export async function ingestBoundUtiltsMetering(input: BoundSinkInput, result: '
   const rows: Array<Pick<MeteringValueRow, 'id'>> = []
   // The caller can reuse its message object while an earlier write is pending.
   const source = { actorUserId: input.actorUserId, message: { ...input.message }, boundOutcomes: input.boundOutcomes }
-  for (const contract of contracts(source, 'metering')) {
+  for (const contract of contracts(source, 'metering').accepted) {
     const a = contract.metering
     if (a.capability !== 'write') continue
     for (const o of contract.observations) {
@@ -69,7 +143,8 @@ export async function ingestBoundUtiltsMetering(input: BoundSinkInput, result: '
   return rows
 }
 export async function createBoundUtiltsBilling(input: BoundSinkInput & { existingBillingUnderlayId: string | null }) {
-  const accepted = contracts(input, 'billing')
+  const { accepted, hold } = contracts(input, 'billing')
+  if (hold) return null
   const contributors = accepted.filter(contract => contract.billing.capability === 'write')
   // The mutable response ID is diagnostic only. The database resolves and
   // verifies the source-owned underlay on every pass, including completed replay.

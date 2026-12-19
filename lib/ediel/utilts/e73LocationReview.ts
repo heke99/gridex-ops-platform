@@ -422,12 +422,14 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   const meter = point.data
   const area = e73GridAreaCode(site.data.grid_area_code)
   const { e73InstallationDirection } = await import('./e73RequestCodes')
+  // The renderer defaults unknown directions to E17. That fallback cannot
+  // establish a consumption series for a DDQ request for missing E66 values.
+  if ((role === 'DGI' || requested === 'E66') && !['consumption','production','förbrukning','produktion'].includes(
+    String(site.data.site_type ?? '').trim().toLowerCase())) throw denied
   const installation = e73InstallationDirection(site.data.site_type)
   const { requireDataRequestStructure } = await import('@/lib/ediel/sources/dataRequestStructure')
   // An ESCO is not the supplier in the supply baseline. Its own received
   // Z14 and the protected Z13 reporting basis must agree on this object.
-  if (role === 'DGI' && !['consumption','production','förbrukning','produktion'].includes(
-    String(site.data.site_type ?? '').trim().toLowerCase())) throw denied
   const dgi = role === 'DGI' ? await checkDgi({
     companyId, environment, actorId, actorUserId, networkActorId, mandateId, customerId, siteId, pointId, ownerId,
     objectId:meter.meter_point_id, area, product:'8716867000030', installation, legalSender, legalNetwork:receiver,

@@ -138,3 +138,31 @@ it('NK07 keeps a shared series unresolved even if there are distinct internal ca
     resolution: 'PT15M', direction: 'in', history: 'historical', delivery: 'delivery' } }))
   expect(review()({ ...line, items }).status).toBe('investigate')
 })
+
+it('NK04 distinguishes transport retries from a conflicting invoice row and preserves the credited evidence', () => {
+  const post = review()
+  const original = structuredClone(line)
+  expect(post(original).status).toBe('allocated')
+  original.items[0].event = 'mutated'
+  expect(post({ ...line, items: [...line.items].reverse(), source: 'transport-retry' })).toEqual({ status: 'duplicate', shares: [] })
+  for (const patch of [{ net: '20' }, { tax: '0' }, { currency: 'EUR' }, { period: '2027-02' }, { agreement: 'v2' },
+    { items: original.items }, { items: line.items.map(item => ({ ...item, company: 'other' })) }, { creditOf: { invoice: 'I', row: '1' } }]) {
+    expect(post({ ...line, ...patch })).toEqual({ status: 'investigate', shares: [] })
+  }
+  const credit = { ...line, invoice: 'K', net: '-10000', tax: '-2500', items: [], creditOf: { invoice: 'I', row: '1' } }
+  expect(post(credit).status).toBe('reversed')
+  expect(post({ ...credit, source: 'retry' }).status).toBe('duplicate')
+  expect(post({ ...credit, tax: '-2400' }).status).toBe('investigate')
+  expect(post(line).status).toBe('duplicate')
+})
+it('NK04 NK08 rejects malformed credits before consuming the original or the credit key', () => {
+  const post = review()
+  const credit = { ...line, invoice: 'K', net: '-10000', tax: '-2500', creditOf: { invoice: 'I', row: '1' } }
+  expect(post(line).status).toBe('allocated')
+  for (const items of [undefined, [null], [line.items[0], line.items[0]], [{ ...line.items[0], company: 'other' }]]) {
+    expect(post({ ...credit, items } as InvoiceLine).status).toBe('investigate')
+  }
+  expect(post({ ...credit, extra: () => false } as InvoiceLine).status).toBe('investigate')
+  expect(post(credit).status).toBe('reversed')
+  expect(post(credit).status).toBe('duplicate')
+})

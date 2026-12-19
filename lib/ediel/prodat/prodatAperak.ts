@@ -69,6 +69,9 @@ export function decideProdatAperakOutcome(rawPayload: string, context?: {
   // uncertain production decisions as a negative APERAK with a clear object/process
   // error instead of silently returning positive.
   if (decision.kind === 'manual_review') {
+    if (decision.classification?.requiresSharingReview === true) {
+      throw Object.assign(new Error('PRODAT_PERMISSION_ACK_REVIEW_REQUIRED'), { decision })
+    }
     if(decision.reason.includes('selectedFields')&&decision.reason.includes('internal_review'))throw Object.assign(new Error('PRODAT_SELECTED_ACK_REVIEW_REQUIRED'),{decision})
     return {
       outcome: 'negative',

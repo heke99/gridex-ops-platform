@@ -76,7 +76,7 @@ const T0 = Date.parse('2026-10-22T08:00:00.000Z')
 const tick = (ms = 1000) => vi.setSystemTime(Date.now() + ms)
 
 const mailboxRow = (): Row => ({
-  id: 'mb-1', company_id: null, environment: 'test', mailbox_name: 'unit', email_address: 'unit@example.test',
+  id: 'mb-1', is_active: true, is_shared_platform_mailbox: false, company_id: null, environment: 'test', mailbox_name: 'unit', email_address: 'unit@example.test',
   imap_host: 'imap.example.test', imap_port: 993, username: 'unit', secret_reference: 'env:UNIT_IMAP_PASS',
   metadata: {}, locked_at: null, locked_by: null, last_error: null, last_polled_at: null,
   last_successful_poll_at: null, updated_at: new Date(T0).toISOString(),
@@ -134,6 +134,26 @@ describe('mailbox lease receipt', () => {
     await expect(markMailboxPollFinished({ claim: { ...a, locked_at: new Date(T0 + 1).toISOString() }, ok: true })).resolves.toBe(false)
     await expect(markMailboxPollFinished({ claim: { ...a, locked_by: '' }, ok: true })).resolves.toBe(false)
     expect(mailbox().locked_by).toBe(a.locked_by)
+  })
+
+  it.each([
+    ['deactivated', { is_active: false }, {}],
+    ['other tenant', { company_id: 'other' }, { forceLock: true }],
+    ['other environment', { environment: 'production' }, { resumeUid: { scope: 'unit', uid: 3 } }],
+    ['new configuration', { updated_at: new Date(T0 + 1).toISOString() }, { forceLock: true }],
+    ['shared authority changed', { is_shared_platform_mailbox: true }, {}],
+    ['login changed without version bump', { username: 'other' }, {}],
+    ['secret reference changed without version bump', { secret_reference: 'env:OTHER' }, {}],
+    ['folder changed without version bump', { metadata: { imap_folder: 'Other' } }, {}],
+  ] as const)('does not open a stale account after selection: %s', async (_, change, options) => {
+    const selected = structuredClone(mailbox()) as unknown as EdielMailboxRow
+    const connect = vi.fn()
+    io.imap.onConnect = connect
+    Object.assign(mailbox(), change)
+    const result = await pollEdielMailbox({ mailbox: selected, ...options })
+    expect(connect).not.toHaveBeenCalled()
+    expect(result.skippedLocked).toBe(true)
+    expect(mailbox()).toMatchObject({ ...change, locked_by: null, last_successful_poll_at: null })
   })
 
   it('pollEdielMailbox reports a lost lease instead of clearing the thief lease', async () => {

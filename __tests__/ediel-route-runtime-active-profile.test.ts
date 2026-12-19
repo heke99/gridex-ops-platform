@@ -1,5 +1,6 @@
 // Sim finding 024: unselected route runtime lookup must resolve the single
 // active profile instead of failing with PGRST116 on retained inactive rows.
+import { instantMicros } from '@/lib/time/instantMicros'
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {getEdielRouteRuntimeByCommunicationRouteId} from '@/lib/ediel/config'
 import {evaluateEdielRouteContract} from '@/lib/ediel/outbox/routeContract'
@@ -17,6 +18,12 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>{
  }
  const query={select:()=>query,eq:(key:string,value:unknown)=>{filters.push(row=>row[key]===value);return query},
   or:(expression:string)=>{const [absent,equal]=expression.split(',');const key=absent.split('.')[0]
+   if(key==='valid_from'||key==='valid_to'){
+    const prefix=key==='valid_from'?'valid_from.lte.':'valid_to.gt.'
+    if(!equal.startsWith(prefix))throw Error('unexpected validity filter')
+    const at=instantMicros(equal.slice(prefix.length))!
+    filters.push(row=>row[key]===null||(key==='valid_from'?instantMicros(String(row[key]))!<=at:instantMicros(String(row[key]))!>at));return query
+   }
    const literal=equal.split('.eq.')[1],value=literal==='true'?true:literal==='false'?false:literal
    filters.push(row=>row[key]===null||row[key]===value);return query},
   maybeSingle:async()=>{const found=rows()
@@ -31,7 +38,7 @@ const company='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8
 const route='00000000-0000-4000-8000-000000000002',app='23-DGI-PRODAT'
 function profile(id:string,isActive:boolean|null,extra:Row={}):Row{
  return {id,company_id:company,communication_route_id:route,environment:'test',message_family:null,business_code:null,
-  application_reference:app,is_active:isActive,is_enabled:true,...extra}
+  direction:null,valid_from:null,valid_to:null,application_reference:app,is_active:isActive,is_enabled:true,...extra}
 }
 // The runtime view does not expose is_active (only rp.is_enabled).
 function view(row:Row):Row{const {is_active:_omit,...rest}=row;void _omit

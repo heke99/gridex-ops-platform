@@ -18,6 +18,20 @@ it('R03 Sak.S07 preserves the earlier F302, subtype, verification and original K
     f302: start, subtype: 'S19', verification: 'case-1', deadline: { rule: 'KQ7', due: '2027-04-04T08:30:00.000Z' }, externalCode: null })
   expect(check({ ...sharing, f302: later }).status).toBe('continue_checks')
 })
+// R14: a historic S19 start requires investigation on either side of the
+// three-year VH boundary. The event day itself can proceed to further checks.
+it.each([
+  ['202404032345', 'investigate'],
+  ['202404040000', 'investigate'],
+  ['202704032345', 'investigate'],
+  ['202704040000', 'continue_checks'],
+] as const)('nya_prov R14 Sak.S07 reviews Z13S F302 %s without importing the VH limit', (f302, status) => {
+  const request = Object.freeze({ ...sharing, f302 })
+  expect(check(request)).toMatchObject({
+    rule: 'Sak.S07', question: 'earlier_start', status, f302, subtype: 'S19', verification: 'case-1',
+    deadline: { rule: 'KQ7', due: '2027-04-04T08:30:00.000Z' }, route: null, externalCode: null,
+  })
+})
 it.each([{ day: '2027-03-31' }, { role: 'DDQ' }, { subtype: 'S17' }, { quarter: false },
   { purpose: 'other' }, { edition: 'P26' }, { verification: '' }, { f302: '202704310000' }])('S19 does not borrow conditions %j', patch => {
   expect(check({ ...sharing, f302: later, ...patch }).status).toBe('investigate')

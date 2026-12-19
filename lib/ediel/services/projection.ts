@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES } from '@/lib/ediel/rulebook/operationalGuideProjection'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielProjectionPage, EdielProjectionRequest } from './types'
@@ -76,7 +77,9 @@ export function parseBeneficiaryPage(data: unknown, input?: EdielProjectionReque
   const page = parsed.data
   const { fields, qualityOrigin, sourceMessageId, sourceApplicationReference, sourceRole, purpose } = page.provenance
   const allowed = new Set<string>(fields)
-  if (!validReadingWindow(page, input) || allowed.size !== fields.length || sourceApplicationReference.split('-')[1] !== sourceRole ||
+  if (!validReadingWindow(page, input) || allowed.size !== fields.length ||
+      !UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES.E66.includes(sourceApplicationReference) ||
+      sourceApplicationReference.split('-')[1] !== sourceRole ||
       (input && (page.grantId !== input.grantId || page.grantVersion !== input.expectedGrantVersion ||
         page.seriesId !== input.seriesId || purpose !== input.purpose || fields.length !== input.fields.length ||
         fields.some(key => !input.fields.includes(key)) || page.rows.length > (input.limit ?? 100))) ||

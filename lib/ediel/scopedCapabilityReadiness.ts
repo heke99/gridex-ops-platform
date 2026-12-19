@@ -1,6 +1,7 @@
 import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { legalParty, singleMessage } from '@/lib/ediel/utilts/receivedStructuralSources'
 import { isEvidenceRecord, isEvidenceUuid } from '@/lib/ediel/utilts/durableSourceDiscovery'
+import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { e73RequestCodes } from '@/lib/ediel/utilts/e73RequestCodes'
 import { canonicalVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { supabaseService } from '@/lib/supabase/service'
@@ -101,6 +102,14 @@ function e73Scope(message: EdielMessageRow, legalSender: string, senderRoles: re
   }
 }
 
+function validHash(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+}
+
+function currentExpiry(value: unknown): boolean {
+  return typeof value === 'string' && parseSourceReceiptInstant(value) !== null && Date.parse(value) > Date.now()
+}
+
 async function requestScope(message: EdielMessageRow) {
   if (!message.company_id || message.direction !== 'outbound' || !message.raw_payload) throw new Error(HELD)
   if (message.message_family === 'AI_LIST') {
@@ -112,7 +121,7 @@ async function requestScope(message: EdielMessageRow) {
       p_actor_role: 'electricity_supplier', p_family: 'AI_LIST', p_code: 'AI', p_subtype: null,
       p_assignment_id: null, p_release_sha: capabilityFingerprint(), p_rulepack_hash: AI_LIST_SOURCE_PROFILE.sourceSha256 }
   }
-  if (!message.rule_pack_checksum || !/^[0-9a-f]{64}$/.test(message.rule_pack_checksum)) throw new Error(HELD)
+  if (!validHash(message.rule_pack_checksum)) throw new Error(HELD)
   const parsed = parseRulebookMessage(message.raw_payload)
   if (parsed.family !== message.message_family || parsed.code !== message.message_code) throw new Error(HELD)
   const semantics = canonicalBusinessSemanticsProjection({ family: parsed.family, code: parsed.code!, subtype: parsed.subtype })
@@ -127,7 +136,7 @@ async function requestScope(message: EdielMessageRow) {
   const roles = identity.roleCodes.filter(role => e73 ? role === e73.role : semantics.senderRoles.includes(semanticRole(role)))
   if (roles.length !== 1) throw new Error(HELD)
   const assignment = e73 ? e73.assignment : message.parsed_payload?.serviceAssignmentId
-  if (assignment != null && (typeof assignment !== 'string' || !/^[0-9a-f-]{36}$/.test(assignment))) throw new Error(HELD)
+  if (assignment != null && !isEvidenceUuid(assignment)) throw new Error(HELD)
   if (semanticRole(roles[0]) === 'esco' && !assignment) throw new Error(HELD)
   return { p_company_id: message.company_id, p_message_id: message.id, p_legal_actor_id: identity.legalActorId,
     p_actor_role: roles[0], p_family: parsed.family, p_code: parsed.code, p_subtype: semantics.subtype,
@@ -150,7 +159,14 @@ async function readinessForSnapshot(message: EdielMessageRow): Promise<ScopedEdi
   if (!result || !result.scope || result.authorityVersion !== 1 || result.scope.companyId !== args.p_company_id || result.scope.actorId !== args.p_legal_actor_id ||
       result.scope.actorRole !== args.p_actor_role || result.scope.family !== args.p_family || result.scope.code !== args.p_code ||
       result.scope.subtype !== args.p_subtype || result.scope.assignmentId !== args.p_assignment_id ||
-      result.scope.environment !== 'production' || result.scope.market !== 'electricity' || !/^[0-9a-f]{64}$/.test(result.dependencyHash)) throw new Error(HELD)
+      !isEvidenceRecord(result.dependencies) || result.dependencies.deploymentCapabilityFingerprint !== args.p_release_sha ||
+      result.dependencies.rulepackHash !== args.p_rulepack_hash ||
+      result.scope.environment !== 'production' || result.scope.market !== 'electricity' || !validHash(result.dependencyHash)) throw new Error(HELD)
+  if (result.ready === true) {
+    if (!isEvidenceUuid(result.evidenceId) || !currentExpiry(result.expiresAt)) throw new Error(HELD)
+  } else if (result.ready !== false || result.evidenceId !== null || result.expiresAt !== null) {
+    throw new Error(HELD)
+  }
   return result
 }
 
@@ -160,18 +176,22 @@ export async function assertScopedEdielProductionCapability(message: EdielMessag
   if (!snapshot.company_id) throw new Error(HELD)
   await requireTenantOperationAllowed(snapshot.company_id, 'ediel.production.send')
   const result = await readinessForSnapshot(snapshot)
-  if (result.ready !== true || !result.evidenceId || !result.expiresAt || !Number.isFinite(Date.parse(result.expiresAt)) || Date.parse(result.expiresAt) <= Date.now()) throw new Error(HELD)
+  if (result.ready !== true || !currentExpiry(result.expiresAt)) throw new Error(HELD)
 }
 
 /** Future test-phase publication requires real approved, scope-bound evidence.
  * No migration seeds evidence and callers cannot supply an approved flag. */
 export async function recordScopedEdielProductionEvidence(input: { message: EdielMessageRow; expectedDependencyHash: string; certificationEvidenceIds: string[]; expiresAt: string }) {
   input = structuredClone(input)
+  const ids = input.certificationEvidenceIds
+  if (!validHash(input.expectedDependencyHash) || !Array.isArray(ids) || !ids.length ||
+      !Array.from(ids).every(isEvidenceUuid) || new Set(ids).size !== ids.length) throw new Error(HELD)
   const args = await requestScope(input.message)
+  if (!currentExpiry(input.expiresAt)) throw new Error(HELD)
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as Rpc
   const { data, error } = await rpc('ediel_record_scoped_capability_evidence_v1', { ...args,
     p_expected_dependency_hash: input.expectedDependencyHash, p_certification_evidence_ids: input.certificationEvidenceIds, p_expires_at: input.expiresAt })
   if (error) throw new Error(HELD, { cause: error })
-  if (typeof data !== 'string') throw new Error(HELD)
+  if (!isEvidenceUuid(data)) throw new Error(HELD)
   return data
 }

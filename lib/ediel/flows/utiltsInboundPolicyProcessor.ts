@@ -1,5 +1,5 @@
 import { s07ReceiptReview } from '@/lib/ediel/utilts/s07ReceiptReview'
-import { s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
+import { s02AgreementWarning, s02ReceiptReview } from '@/lib/ediel/operations/s02ReceiptReview'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import { forhamtaUtiltsDokumentIdHistorik, utiltsDokumentIdUnikMatning } from '@/lib/ediel/utilts/dokumentIdHistorik'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
@@ -209,6 +209,7 @@ async function processExplicitNonBillingOutcome(params: {
       .then(({ reviewRegisteredS02 }) => reviewRegisteredS02(params.message, persisted.dispositions,
         persisted.persistenceResults, params.actorUserId, policy, issuerIdentityAuthority)).catch(() => [])
     : []
+  const agreementWarning = s02AgreementWarning(s02Review?.transactions, compared)
   const failed = runtime.validation.classification === 'syntax_rejected'
   const bilateralReview = policy.code === 'S07' && !failed && (runtime.validation.ok || structuralQualification.hasInternalReview)
   const internalReviewRequired = structuralQualification.hasInternalReview || bilateralReview
@@ -258,13 +259,16 @@ async function processExplicitNonBillingOutcome(params: {
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'validated',
-    eventStatus: !runtime.validation.ok || internalReviewRequired ? 'warning' : 'success',
+    eventStatus: agreementWarning?.eventStatus ?? (!runtime.validation.ok || internalReviewRequired ? 'warning' : 'success'),
     message: manualReviewReason === 'E16' ? ackPlan.reason : bilateralReview
       ? 'Inbound UTILTS S07 väntar på manuell granskning av bilateral överenskommelse och strukturunderlag.'
       : structuralQualification.hasInternalReview
       ? `Inbound UTILTS ${policy.code} väntar på godkänt strukturunderlag utan mätvärdes- eller faktureringsskrivningar.`
+      : agreementWarning
+      ? 'Inkommande UTILTS S02 innehåller prognoser utan verifierad avtalsträff. Granska berörda transaktioner.'
       : `Inbound UTILTS ${policy.code} hanterades som ${outcome.kind} via canonical side-effect policy.`,
     payload: {
+      ...(agreementWarning ? { s02UnmatchedAgreementIndices: agreementWarning.unmatchedAgreementIndices } : {}),
       canonicalPolicy: {
         profileKey: policy.profileKey,
         guideRevision: policy.guide.guideRevision,

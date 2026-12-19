@@ -81,22 +81,26 @@ vi.mock('@/lib/ediel/transport/index.part-1', async importOriginal => ({
 
 describe('bound APERAK at the final SMTP gate', () => {
   afterEach(() => {
+    vi.useRealTimers()
     mailboxGate.active = true
     mailboxGate.replyTo = 'sender@example.invalid'
   })
-  it.each(['unchanged','profile','certificate','tls','to','from','source','sameSet','rotated','removed','replaced','revoked','replyChanged','rawReply','attachmentReply','attachmentOk','attachmentChanged','attachmentMissing'] as const)(
+  it.each(['unchanged','expiresDuringCert','validDuringCert','profile','certificate','tls','to','from','source','sameSet','rotated','removed','replaced','revoked','replyChanged','rawReply','attachmentReply','attachmentOk','attachmentChanged','attachmentMissing'] as const)(
     'checks the actual envelope and the fresh route after packaging: %s', async fault => {
       attempt.accepted.mockReset().mockResolvedValue(null)
       attempt.route.mockReset().mockResolvedValue({})
       mailboxGate.active = true
       mailboxGate.replyTo = 'returns@example.invalid'
       const attachment = fault.startsWith('attachment')
-      const encrypted = ['sameSet','rotated','removed','replaced'].includes(fault)
+      const timed = fault==='expiresDuringCert' || fault==='validDuringCert'
+      const expiry = '2026-12-14T12:00:01.000Z'
+      if (timed) vi.useFakeTimers({toFake:['Date'], now: Date.parse(expiry)-2})
+      const encrypted = timed || ['sameSet','rotated','removed','replaced'].includes(fault)
       const leaf = (id:string,hex:string) => ({id,serialNumber:'01',publicCertificatePem:'synthetic',fingerprintSha256:hex.repeat(64)})
       const primary = leaf('cert','a')
       let recipients = [primary,leaf('second','b')]
       selectRecipient.mockReset().mockImplementation(async () => ({...primary,raw:{},recipientCertificates:recipients}))
-      const profile = {id:'profile',metadata:{bilateralSmimeException:encrypted},transport_security_mode:encrypted ? 'encrypted' : 'unencrypted',tls_required:true,receiver_certificate_id:'cert'}
+      const profile = {id:'profile',direction:'outbound',valid_from:null,valid_to:timed ? expiry : null,metadata:{bilateralSmimeException:encrypted},transport_security_mode:encrypted ? 'encrypted' : 'unencrypted',tls_required:true,receiver_certificate_id:'cert'}
       ackRoute.mockReset().mockImplementation(async () => ({profile:{...profile}}))
       const row = {
         id:'m',company_id:'a',environment:'test',direction:'outbound',communication_route_id:'route',
@@ -107,6 +111,11 @@ describe('bound APERAK at the final SMTP gate', () => {
       } as unknown as Parameters<typeof sendEdielMessageViaSmtp>[0]
       const provider = vi.fn()
       av07.fence.mockReset().mockImplementation(async input => {
+        // Advance only during the last recipient lookup. The route and keys stay identical.
+        if (timed) selectRecipient.mockImplementationOnce(async () => {
+          vi.setSystemTime(Date.parse(expiry) - (fault==='validDuringCert' ? 1 : 0))
+          return {...primary,raw:{},recipientCertificates:recipients}
+        })
         if (fault==='rotated') recipients = [primary,leaf('second','c')]
         if (fault==='removed') recipients = [primary]
         if (fault==='replaced') recipients = [primary,leaf('other','b')]
@@ -131,7 +140,7 @@ describe('bound APERAK at the final SMTP gate', () => {
         provider()
         throw Error('synthetic provider boundary')
       })
-      const allowed = fault==='unchanged' || fault==='sameSet' || fault==='attachmentOk'
+      const allowed = fault==='validDuringCert' || fault==='unchanged' || fault==='sameSet' || fault==='attachmentOk'
       await expect(sendEdielMessageViaSmtp(row,{actorUserId:'staff',smtpMimeMode:attachment ? 'nodemailer-attachment' : undefined})).rejects.toThrow(
         fault==='revoked' ? 'ediel_original_mailbox_smtp_custody_required' : allowed ? 'synthetic provider boundary' : 'ediel_ack_transport_binding_changed')
       expect(av07.fence).toHaveBeenCalledOnce()

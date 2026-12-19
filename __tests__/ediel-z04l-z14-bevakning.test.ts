@@ -90,6 +90,7 @@ beforeAll(async () => {
     GRANT SELECT,INSERT,UPDATE ON outbound_requests,supplier_switch_requests,customer_operation_tasks TO service_role;`)
   await db().exec(migration('20261123204700_register_atomic_ediel_overdue_task.sql'))
   await db().exec(migration('20261208600000_ediel_z04l_registry_deadline_and_z14_internal_reminder.sql'))
+  await db().exec(migration('20261219000100_ediel_z04l_estimated_watch.sql'))
 }, 30_000)
 beforeEach(async () => { port.lage = null; await db().exec('BEGIN') })
 afterEach(async () => { await db().exec('ROLLBACK;RESET ROLE') })
@@ -124,7 +125,7 @@ describe('Z04L-FRIST i registret: tidsresan 2026-12-28 till 2027-01-04', () => {
     ['2026-12-30T09:00:00Z', '2027-01-04T22:59:59.999Z'],
     ['2026-12-31T09:00:00Z', '2027-01-01T09:00:00.000Z'],
     ['2027-01-04T09:00:00Z', '2027-01-05T09:00:00.000Z'],
-  ])('Z03L levererad %s har frist %s', (sentAt, due) => {
+  ])('Z03L skickad %s har frist %s', (sentAt, due) => {
     expect(fristTill(sentAt)).toEqual({ status: 'pending', detalj: { fristTill: due } })
   })
   it.each(['Z03LK', 'Z03C'])('%s bevakas inte', (variant) => {
@@ -139,13 +140,23 @@ describe('Z04L-bevakningen i drift', () => {
     ['2026-12-30T09:00:00Z', '2027-01-04T22:59:59.999Z', '2027-01-04T22:30:00Z', '2027-01-04T23:00:00Z'],
     ['2026-12-31T09:00:00Z', '2027-01-01T09:00:00.000Z', '2027-01-01T08:59:00Z', '2027-01-01T09:01:00Z'],
     ['2027-01-04T09:00:00Z', '2027-01-05T09:00:00.000Z', '2027-01-05T08:59:00Z', '2027-01-05T09:01:00Z'],
-  ])('Z03L levererad %s larmar först efter fristen %s', async (sentAt, due, before, after) => {
+  ])('Z03L skickad %s larmar först efter fristen %s', async (sentAt, due, before, after) => {
     const id = await z03({ sentAt })
     expect(await createInboundOverdueTasks({ checkedAt: before })).toMatchObject({ z04Overdue: 0, unavailable: [], failedWrites: 0 })
     expect(await tasks('ediel_z04_overdue')).toEqual([])
     expect(await createInboundOverdueTasks({ checkedAt: after })).toMatchObject({ z04Overdue: 1, unavailable: [], failedWrites: 0 })
     const [task] = await tasks('ediel_z04_overdue')
-    expect(task).toMatchObject({ company_id: companyA, status: 'open', title: 'Z04L saknas efter fristen' })
+    const estimated = sentAt >= '2026-12-31'
+    expect(task).toMatchObject({ company_id: companyA, status: 'open',
+      title: estimated ? 'Z04L saknas efter uppskattad frist' : 'Z04L saknas efter fristen' })
+    if (estimated) {
+      expect(task.description).toContain('Z03L skickades')
+      expect(task.description).toContain('uppskattad frist')
+      expect(task.description).not.toContain('levererad')
+      expect(task.metadata).toMatchObject({ estimated: true, anchorSource: 'outbound_requests.sent_at' })
+    } else {
+      expect(task.metadata).not.toHaveProperty('estimated')
+    }
     expect(iso(task.due_at)).toBe(due)
     expect(task.metadata).toMatchObject({ sourceId: id, ruleId: 'Z04L-FRIST', anchor: 'Z03L_LEVERANSTID', lage: 'aktiv' })
     expect((task.metadata as Row).editionHash).toMatch(/^[0-9a-f]{64}$/)
@@ -204,7 +215,7 @@ describe('Z04L-bevakningen i drift', () => {
   it('läge aktiv: uppgift och utskicket sätts till waiting_attention', async () => {
     const id = await z03({ sentAt: '2026-12-31T09:00:00Z' })
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z' })).toMatchObject({ z04Overdue: 1 })
-    expect(await request(id)).toMatchObject({ status: 'waiting_attention', failure_reason: 'Z04L saknas efter fristen' })
+    expect(await request(id)).toMatchObject({ status: 'waiting_attention', failure_reason: 'Z04L saknas efter uppskattad frist' })
     expect((await tasks('ediel_z04_overdue'))[0].metadata).toMatchObject({ lage: 'aktiv' })
   })
 
@@ -214,7 +225,7 @@ describe('Z04L-bevakningen i drift', () => {
     const before = await request(id)
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z' })).toMatchObject({ z04Overdue: 1, failedWrites: 0 })
     expect(await request(id)).toEqual(before)
-    expect((await tasks('ediel_z04_overdue'))[0]).toMatchObject({ status: 'open', priority: 'high', title: 'Z04L saknas efter fristen', metadata: { sourceId: id, lage: 'manuell' } })
+    expect((await tasks('ediel_z04_overdue'))[0]).toMatchObject({ status: 'open', priority: 'high', title: 'Z04L saknas efter uppskattad frist', metadata: { sourceId: id, lage: 'manuell' } })
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-02T09:01:00Z' })).toMatchObject({ z04Overdue: 0 })
     expect(await tasks('ediel_z04_overdue')).toHaveLength(1)
   })
@@ -225,18 +236,21 @@ describe('Z04L-bevakningen i drift', () => {
     const before = await request(id)
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T09:01:00Z' })).toMatchObject({ z04Overdue: 1, failedWrites: 0 })
     expect(await request(id)).toEqual(before)
-    expect(await tasks('ediel_z04_overdue')).toEqual([expect.objectContaining({ status: 'open', priority: 'low', title: 'Z04L-bevakning (logg)',
+    expect(await tasks('ediel_z04_overdue')).toEqual([expect.objectContaining({ status: 'open', priority: 'low', title: 'Z04L-bevakning (logg, uppskattad frist)',
       metadata: expect.objectContaining({ sourceId: id, lage: 'logg' }) })])
     // I logg läses raden igen men ger ingen ny uppgift och rör inte utskicket.
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T10:00:00Z' })).toMatchObject({ z04Overdue: 0, failedWrites: 0 })
     expect(await request(id)).toEqual(before)
     expect(await tasks('ediel_z04_overdue')).toHaveLength(1)
     // Perioden blir aktiv: utskicket sätts till waiting_attention och uppgiften lyfts.
+    await db().query(`UPDATE customer_operation_tasks SET description='Tidigare logg',
+      metadata=metadata-'estimated'-'anchorSource' WHERE metadata->>'sourceId'=$1`, [id])
     port.lage = null
     expect(await createInboundOverdueTasks({ checkedAt: '2027-01-01T11:00:00Z' })).toMatchObject({ z04Overdue: 0, failedWrites: 0 })
-    expect(await request(id)).toMatchObject({ status: 'waiting_attention', failure_reason: 'Z04L saknas efter fristen' })
-    expect(await tasks('ediel_z04_overdue')).toEqual([expect.objectContaining({ status: 'open', priority: 'high', title: 'Z04L saknas efter fristen',
-      metadata: expect.objectContaining({ sourceId: id, lage: 'aktiv', raisedFrom: 'logg' }) })])
+    expect(await request(id)).toMatchObject({ status: 'waiting_attention', failure_reason: 'Z04L saknas efter uppskattad frist' })
+    expect(await tasks('ediel_z04_overdue')).toEqual([expect.objectContaining({ status: 'open', priority: 'high', title: 'Z04L saknas efter uppskattad frist',
+      description: expect.stringContaining('uppskattad frist'),
+      metadata: expect.objectContaining({ sourceId: id, lage: 'aktiv', raisedFrom: 'logg', estimated: true, anchorSource: 'outbound_requests.sent_at' }) })])
   })
 
   it('svälter inte: fler återtagna Z03L än sidstorleken plus en förfallen rad', async () => {

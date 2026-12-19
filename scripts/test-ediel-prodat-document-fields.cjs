@@ -54,10 +54,13 @@ async function runtime(){
   if(name==='@/lib/supabase/service') return service
   if(blocked.has(name))return blocked.get(name)
   if(name==='crypto'||name==='node:crypto')return crypto
-  assert(name.startsWith('@/lib/ediel/')||name.startsWith('.')||name===headerNegativeIntake||name===pureStockholmTime,`Unexpected dependency:${name}`)
+  // Only route configuration may load this pure microsecond comparator.
+  const profileClock = name === '@/lib/time/instantMicros' && parent.identifier === path.join(root, 'lib/ediel/config.ts')
+  assert(name.startsWith('@/lib/ediel/')||name.startsWith('.')||name===headerNegativeIntake||name===pureStockholmTime || profileClock,`Unexpected dependency:${name}`)
   const base=name.startsWith('@/')?path.join(root,name.slice(2)):path.resolve(path.dirname(parent.identifier),name)
   const file=['.ts','/index.ts'].map(ext=>base+ext).find(fs.existsSync)
-  assert(file&&(file.startsWith(path.join(root,'lib/ediel/'))||file===pureStockholmTimeFile||file===headerNegativeIntakeFile),'Only actual Ediel source is loaded')
+  assert(file&&(file.startsWith(path.join(root,'lib/ediel/'))||file===pureStockholmTimeFile||
+    (profileClock && file === path.join(root, 'lib/time/instantMicros.ts')) ||file===headerNegativeIntakeFile),'Only actual Ediel source is loaded')
   if(!modules.has(file))modules.set(file,new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file,'utf8'),{mode:'transform',sourceUrl:file}),{identifier:file}))
   return modules.get(file)
  })

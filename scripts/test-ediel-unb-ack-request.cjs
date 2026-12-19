@@ -69,10 +69,13 @@ async function loadRuntime() {
     if (sourceData) return sourceData
     if (boundaries.has(name)) return boundaries.get(name)
     if (name === 'crypto' || name === 'node:crypto') return crypto
-    assert(name.startsWith('@/lib/ediel/') || name.startsWith('.') || name === headerNegativeIntake || name === customerFields || name === pureStockholmTime, `Unexpected dependency: ${name}`)
+    // Route validity compares microseconds. Only config may import this exact pure helper.
+    const profileClock = name === '@/lib/time/instantMicros' && parent.identifier === path.join(root, 'lib/ediel/config.ts')
+    assert(name.startsWith('@/lib/ediel/') || name.startsWith('.') || name === headerNegativeIntake || name === customerFields || name === pureStockholmTime || profileClock, `Unexpected dependency: ${name}`)
     const base = name.startsWith('@/') ? path.join(root, name.slice(2)) : path.resolve(path.dirname(parent.identifier), name)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === pureStockholmTimeFile || file === headerNegativeIntakeFile || file === customerFieldsFile), `Not a real Ediel source: ${name}`)
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === pureStockholmTimeFile ||
+      (profileClock && file === path.join(root, 'lib/time/instantMicros.ts')) || file === headerNegativeIntakeFile || file === customerFieldsFile), `Not a real Ediel source: ${name}`)
     if (!modules.has(file)) modules.set(file, new SourceTextModule(
       stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }),
       { context, identifier: file }))

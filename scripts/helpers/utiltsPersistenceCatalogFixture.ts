@@ -92,8 +92,10 @@ export function createUtiltsPersistenceCatalogFixture() {
   const scopedMetering = 'gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])'
   const mixedQualification = 'gridex_e66_intake.commit_mixed_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)'
   const mixedSeal = 'gridex_e66_intake.seal_mixed_billing_multisource_coverage_v1(uuid,uuid,uuid)'
+  const separateEnergy = 'gridex_e66_intake.apply_separate_energy_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)'
+  const separateWriter = 'apply_separate_energy_v1'
   const durableOwners = [ownedPersistence, ownedMetering]
-  const privateE66Owners = [...durableOwners, scopedMetering, mixedQualification]
+  const privateE66Owners = [...durableOwners, scopedMetering, mixedQualification, separateEnergy]
   // Each new callsite is paired with the committed migration that defines it.
   const actorCheck = 'require_execution_actor_v1'
   const writer = 'persist_owned_utilts_v1'
@@ -104,6 +106,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const mixedMeteringMigration = '20261124152320_normalize_mixed_e66_per_ide.sql'
   const mixedReplyMigration = '20261124152330_verify_mixed_e66_e73_reply_basis.sql'
   const laterCallers = [
+    [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
     [ownedMetering, mixedMeteringMigration, scopedMeter],
     [mixedQualification, mixedQualificationMigration, writer],
     [scopedMetering, mixedMeteringMigration, actorCheck],
@@ -132,16 +135,16 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['public.gridex_claim_e66_terminal_handoff_v1(uuid,text,uuid,uuid)', [actorCheck]],
     ['public.gridex_discover_e66_terminal_handoff_v1(uuid,text,uuid,uuid)', [actorCheck]],
     ['public.gridex_sync_current_e66_request_v1(uuid,uuid,uuid,uuid,uuid[],jsonb)', [actorCheck]],
-    ['public.gridex_commit_e66_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', [writer]],
+    ['public.gridex_commit_e66_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', [writer, separateWriter]],
     ['public.gridex_commit_e66_matched_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb,jsonb)', [writer]],
     ['public.gridex_commit_e66_registration_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', [writer]],
     ['public.gridex_consume_dispatched_e66_metering_v1(uuid,text,uuid,uuid,uuid,uuid,integer,integer)', [meter]],
     ['public.gridex_consume_utilts_metering_v1(uuid,uuid,text,integer,uuid,jsonb)', [meter]],
-    ...laterCallers.map(([signature, , callee]): [string, string[]] => [signature, [callee]]),
+    ...laterCallers.map(([signature, , callee]): [string, string[]] => [signature, typeof callee === 'string' ? [callee] : [...callee]]),
   ])
   return {
     signatures, publicEntry, ownedPersistence, ownedMetering, mixedSeal, durableOwners, privateE66Owners,
     laterCallers, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
-    durableProducerNames: [writer, meter, scopedMeter, mixedWriter],
+    durableProducerNames: [writer, meter, scopedMeter, mixedWriter, separateWriter],
   }
 }

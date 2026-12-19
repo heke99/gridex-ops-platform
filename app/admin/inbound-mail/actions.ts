@@ -152,7 +152,8 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
   const smtpSecretReference = optionalSecretReference(
     text(formData, "smtp_secret_reference") ?? "env:EDIEL_SMTP_PASS",
   );
-  const smtpTo = text(formData, "smtp_to");
+  // Reactivation omits the recipient. Only an explicit empty field restores route selection.
+  const recipientUpdate = formData.has("smtp_to") ? { smtp_to: text(formData, "smtp_to") } : {};
 
   const existing = mailboxId
     ? await supabaseService
@@ -188,7 +189,7 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
     smtp_host: smtpHost,
     smtp_port: smtpPort,
     smtp_from: smtpFrom,
-    smtp_to: smtpTo,
+    ...recipientUpdate,
     username,
     secret_reference: secretReference,
     is_active: true,
@@ -242,7 +243,7 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
         smtp_host: smtpHost,
         smtp_port: smtpPort,
         smtp_from: smtpFrom,
-        smtp_to: smtpTo,
+        ...recipientUpdate,
         username,
         secret_reference: secretReference,
         metadata: payload.metadata,

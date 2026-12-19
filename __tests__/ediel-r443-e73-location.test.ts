@@ -416,6 +416,15 @@ describe('AV07 live source selection with synthetic database ports', () => {
   })
   afterEach(() => { vi.useRealTimers() })
   const check = () => assertE73RequestAgreement({ ...input, stage: 'draft', raw })
+  it.each([null, '', '  ', 'unknown', 'both'])('holds DDQ E66 for an unproven site direction %j', async direction => {
+    const prepare = () => assertE73RequestAgreement({ ...input, stage: 'prepare' })
+    rows.customer_sites[0].site_type = direction
+    ports.certificate.mockClear()
+    await expect(prepare()).rejects.toThrow('utilts_e73_agreement_required')
+    expect(ports.certificate).not.toHaveBeenCalled()
+    rows.customer_sites[0].site_type = ' Förbrukning '
+    await expect(prepare()).resolves.toMatchObject({ authority: { agreementId: rows.tenant_bilateral_agreements[0].id } })
+  })
   it('rejects an otherwise identical bilateral agreement owned by another company at prepare', async () => {
     const prepare = () => assertE73RequestAgreement({ ...input, stage: 'prepare' })
     const agreements = rows.tenant_bilateral_agreements

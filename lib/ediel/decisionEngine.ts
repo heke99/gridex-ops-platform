@@ -292,6 +292,17 @@ export function decideProdatAperak(input: ProdatAperakDecisionInput): EdielEngin
     testKind: input.testKind ?? null,
   })
   const portalFeedback = parsePortalValidationFeedback(messageValidationReport(input))
+  // The legacy subtype validator cannot decide a sharing grant. Neither a
+  // portal expectation nor an empty application error list can activate it.
+  if (classification.requiresSharingReview) {
+    return {
+      kind: 'manual_review', ackFamily: 'APERAK', outcome: null,
+      messageText: 'PRODAT_PERMISSION_ACK_REVIEW_REQUIRED', applicationErrors: [],
+      reason: classification.manualReviewReason ?? 'PRODAT_PERMISSION_ACK_REVIEW_REQUIRED',
+      ruleKeys: ['PRODAT_PERMISSION_ACK_REVIEW_REQUIRED'],
+      classification: summarizeRuleProfile(classification), portalFeedback, expectedComparison: null,
+    }
+  }
   const businessErrors = validateProdatBusinessRules(rawPayload ?? '')
     .filter((item) => item.severity === 'error')
     .map((item) => prodatBusinessIssueToAperakError(rawPayload, item))

@@ -3,6 +3,7 @@
 // normal-switch original (the timer owner is outside this scenario); the clock is the sweep's own `now` argument.
 import {afterEach, describe, expect, it, vi} from 'vitest'
 vi.mock('server-only', () => ({}))
+import * as events from '@/lib/ediel/db'
 import {checkAckDeadlines} from '@/lib/ediel/sla/checkAckDeadlines'
 import {seedNormalSwitchNativeFixture, futureNativeSupplyDate, nativeSql as sql, literal} from './helpers/ediel-normal-switch-native-fixture'
 
@@ -39,6 +40,59 @@ describe('EDIEL03.05 deadline sweep', () => {
     expect(await sweep(f, '2026-12-02T13:30:00.000Z')).toMatchObject({warning: 1}); expect(timer(timerId).status).toBe('warning')
     expect(await sweep(f, '2026-12-02T14:30:00.000Z')).toMatchObject({critical: 1}); expect(timer(timerId).status).toBe('critical')
     expect(await sweep(f, '2026-12-02T15:30:00.000Z')).toMatchObject({expired: 1}); expect(timer(timerId).status).toBe('expired')
+  })
+
+  it('two concurrent recoveries return the same persisted expiry for this tenant and timer', async () => {
+    const {f, timerId} = await seedOverdue()
+    sql(`UPDATE public.ediel_sla_timers SET status='expired' WHERE id=${literal(timerId)} RETURNING to_jsonb(id)`)
+    expect(slaEvents(f)).toBe(0)
+
+    // Both sweeps must see missing history before either real INSERT can run.
+    const write = events.createEdielMessageEvent
+    const ids: string[] = []
+    let attempts = 0
+    let release!: () => void
+    let timeout!: ReturnType<typeof setTimeout>
+    let timedOut = false
+    const bothReady = new Promise<void>(resolve => {
+      release = resolve
+      timeout = setTimeout(() => { timedOut = true; resolve() }, 15_000)
+    })
+    const spy = vi.spyOn(events, 'createEdielMessageEvent').mockImplementation(async input => {
+      if (input.edielMessageId !== f.originalZ03.id || input.payload?.timerId !== timerId) return write(input)
+      attempts++
+      if (attempts === 2) release()
+      await bothReady
+      const event = await write(input)
+      ids.push(event.id)
+      return event
+    })
+    try {
+      const results = await Promise.allSettled([sweep(f), sweep(f)])
+      for (const result of results) {
+        if (result.status === 'rejected') throw result.reason
+        expect(result.value).toMatchObject({expired: 0, updated: 0, readFailures: []})
+        expect(result.value.historyFailures).toBeUndefined()
+      }
+    } finally {
+      clearTimeout(timeout)
+      spy.mockRestore()
+    }
+    expect(timedOut).toBe(false)
+    expect(attempts).toBe(2)
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toBe(ids[1])
+    expect(ids[0]).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-8[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+    const persisted = sql<string[]>(`SELECT coalesce(jsonb_agg(e.id), '[]'::jsonb)
+      FROM public.ediel_message_events e JOIN public.ediel_sla_timers t
+        ON e.company_id=t.company_id AND e.ediel_message_id=t.ediel_message_id
+      WHERE t.id=${literal(timerId)} AND t.company_id=${literal(f.companyId)} AND t.ediel_message_id=${literal(f.originalZ03.id)}
+        AND e.event_type='manual_note' AND e.event_status='error' AND e.event_payload->>'status'='expired'
+        AND e.event_payload->>'timerId'=t.id::text AND e.event_payload->>'timerType'=t.timer_type
+        AND (e.event_payload->>'dueAt')::timestamptz=t.due_at`)
+    expect(persisted).toEqual([ids[0]])
+    expect((await sweep(f)).historyFailures).toBeUndefined()
+    expect(slaEvents(f)).toBe(1)
   })
 
   it('a transient audit-write failure at expiry is recovered by a later sweep: the review event exists exactly once (F3)', async () => {

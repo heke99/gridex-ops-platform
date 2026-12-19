@@ -33,6 +33,20 @@ const held = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], assignme
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: (companyId: string) => ({ from: (table: string) => {
   const filters: [string, unknown][] = []
   held.reads.push(`${companyId}:${table}`)
+  if (table === 'ediel_test_runs') {
+    const query = {
+      select() { return query },
+      eq(key: string, value: string) {
+        expect([key, value]).toEqual(key === 'environment' ? ['environment', 'test'] : ['test_suite', 'UTILTS'])
+        return query
+      },
+      async in(key: string, values: string[]) {
+        expect([key, values]).toEqual(['status', ['draft', 'running']])
+        return { data: [], count: 0, error: null }
+      },
+    }
+    return query
+  }
   const source = table === 'ediel_service_assignments' ? [held.assignment] : table === 'ediel_message_events' ? held.events : held.rows
   const rows = () => source.filter(row => row && row.company_id === companyId && filters.every(([c, v]) => row[c] === v))
   const q: Record<string, unknown> = {}

@@ -1,4 +1,5 @@
 // masterplan: U-13, AT-U-13, SC-045, SC-047, SC-048
+import { instantMicros } from '@/lib/time/instantMicros'
 import { createHash, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { utiltsErrGatewayFixture } from './helpers/utiltsErrGatewayFixture'
@@ -44,6 +45,16 @@ vi.mock('@/lib/supabase/service', () => {
     }
     or(expression: string) {
       const options = expression.split(',').map(part => {
+        const time = /^(valid_from\.lte|valid_to\.gt)\.(.+)$/.exec(part)
+        if (time) {
+          const start = time[1] === 'valid_from.lte'
+          const at = instantMicros(time[2])
+          if (at === null) throw Error('Invalid validity filter')
+          return (row: Row) => {
+            const stamp = instantMicros(String(row[start ? 'valid_from' : 'valid_to']))
+            return stamp !== null && (start ? stamp <= at : stamp > at)
+          }
+        }
         const match = /^([^.]+)\.(eq|is)\.(.*)$/.exec(part)
         if (!match || match[2] === 'is' && match[3] !== 'null') throw Error(`unexpected_or:${expression}`)
         const [, key, operation, expected] = match
@@ -278,7 +289,7 @@ function seed(transactions: Parameters<typeof utiltsErrGatewayFixture>[0]['trans
     // Prospective external configuration, not source/ACK authority. One
     // explicitly generic profile can carry all reply families for this APP.
     ediel_route_profiles: [{ id: profile, communication_route_id: route, company_id: company, environment: 'test',
-      is_enabled: true, is_active: true, application_reference: source.application_reference, message_family: null, business_code: null }],
+      direction: null, valid_from: null, valid_to: null, is_enabled: true, is_active: true, application_reference: source.application_reference, message_family: null, business_code: null }],
     ediel_route_runtime_v: [{ communication_route_id: route, company_id: company, route_profile_id: profile, environment: 'test',
       is_enabled: true, application_reference: source.application_reference, message_family: null, business_code: null }],
   })) database.tables.set(table, rows as Row[])
