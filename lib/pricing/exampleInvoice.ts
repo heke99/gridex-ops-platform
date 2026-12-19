@@ -26,6 +26,12 @@ export function exampleInvoiceForRows(input: {
   standardFees?: { monthlyFeeSek: number | null; invoiceFeeSek: number | null };
   /** Which shares of the energy price exist, as real billing has them. */
   contractType?: CanonicalContractType;
+  /**
+   * The mix contract's spot and portfolio shares in percent, when known. A
+   * share of 0 % does not exist in billing, and a share below 100 % carries
+   * only its part of the energy.
+   */
+  shares?: { spotWeightPercent: number | null; portfolioWeightPercent: number | null };
   vatRate?: number;
 }): PricingPreviewResult {
   const vatRate = input.vatRate ?? 0.25;
@@ -92,8 +98,18 @@ export function exampleInvoiceForRows(input: {
     baseAmountExVat: energyExVat,
     // Real billing has no spot or portfolio amount without that share, and a
     // percent row on a missing base is an error there; show the same.
-    spotAmountExVat: hasSpotShare(input.contractType) ? energyExVat : null,
-    portfolioAmountExVat: hasPortfolioShare(input.contractType) ? energyExVat : null,
+    spotAmountExVat: shareAmount(
+      energyExVat,
+      hasSpotShare(input.contractType),
+      input.contractType,
+      input.shares?.spotWeightPercent,
+    ),
+    portfolioAmountExVat: shareAmount(
+      energyExVat,
+      hasPortfolioShare(input.contractType),
+      input.contractType,
+      input.shares?.portfolioWeightPercent,
+    ),
     vatRate,
     rounding: "invoice_decimal_v1",
   });
@@ -165,4 +181,23 @@ function hasSpotShare(contractType: CanonicalContractType | undefined): boolean 
 
 function hasPortfolioShare(contractType: CanonicalContractType | undefined): boolean {
   return contractType === undefined || contractType === "portfolio" || contractType === "mixed";
+}
+
+/** The energy amount of one share, or null when billing has no such share. */
+function shareAmount(
+  energyExVat: number,
+  typeHasShare: boolean,
+  contractType: CanonicalContractType | undefined,
+  weightPercent: number | null | undefined,
+): number | null {
+  if (!typeHasShare) return null;
+  if (
+    contractType !== "mixed" ||
+    weightPercent === null ||
+    weightPercent === undefined ||
+    !Number.isFinite(weightPercent)
+  )
+    return energyExVat;
+  if (weightPercent <= 0) return null;
+  return Math.round(energyExVat * Math.min(weightPercent, 100)) / 100;
 }

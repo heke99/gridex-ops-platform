@@ -183,3 +183,72 @@ describe("example invoice follows the contract's price shares", () => {
     expect(result.lines.find((line) => line.description === "Spotandel")?.amountExVat).toBe(100);
   });
 });
+
+// Plan item 17: a mix contract can have 0 % spot or 0 % portfolio. Billing then
+// has no such share, and a share below 100 % only carries its part of the energy.
+describe("example invoice for a mix contract follows the actual shares", () => {
+  const spotRow = row({
+    component_code: "spot_share",
+    invoice_line_name: "Spotandel",
+    amount: 10,
+    unit: "percent",
+    calculation_type: "percentage",
+    calculation_base: "spot_cost",
+  });
+  const portfolioRow = row({
+    component_code: "portfolio_share",
+    invoice_line_name: "Portföljandel",
+    amount: 10,
+    unit: "percent",
+    calculation_type: "percentage",
+    calculation_base: "portfolio_cost",
+  });
+
+  it("cannot price a spot row when the mix has 0 % spot", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 1_000,
+      energyPriceOrePerKwh: 100,
+      contractType: "mixed",
+      shares: { spotWeightPercent: 0, portfolioWeightPercent: 100 },
+      components: [spotRow, portfolioRow],
+    });
+    expect(result.errors).toEqual([expect.stringMatching(/Spotandel/)]);
+    expect(result.lines.some((line) => line.description === "Spotandel")).toBe(false);
+    expect(result.lines.find((line) => line.description === "Portföljandel")?.amountExVat).toBe(100);
+  });
+
+  it("cannot price a portfolio row when the mix has 0 % portfolio", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 1_000,
+      energyPriceOrePerKwh: 100,
+      contractType: "mixed",
+      shares: { spotWeightPercent: 100, portfolioWeightPercent: 0 },
+      components: [portfolioRow],
+    });
+    expect(result.errors).toEqual([expect.stringMatching(/Portföljandel/)]);
+  });
+
+  it("prices each share on its part of the energy", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 1_000,
+      energyPriceOrePerKwh: 100,
+      contractType: "mixed",
+      shares: { spotWeightPercent: 40, portfolioWeightPercent: 60 },
+      components: [spotRow, portfolioRow],
+    });
+    expect(result.errors).toEqual([]);
+    const byName = new Map(result.lines.map((line) => [line.description, line.amountExVat]));
+    expect(byName.get("Spotandel")).toBe(40);
+    expect(byName.get("Portföljandel")).toBe(60);
+  });
+
+  it("keeps the old behaviour when the shares are not known", () => {
+    const result = exampleInvoiceForRows({
+      quantityKwh: 1_000,
+      energyPriceOrePerKwh: 100,
+      contractType: "mixed",
+      components: [spotRow],
+    });
+    expect(result.lines.find((line) => line.description === "Spotandel")?.amountExVat).toBe(100);
+  });
+});

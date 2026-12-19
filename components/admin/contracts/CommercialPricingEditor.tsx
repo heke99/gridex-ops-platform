@@ -62,6 +62,10 @@ function ExampleInvoice({
     monthlyFeeSek: number | null;
     invoiceFeeSek: number | null;
   }>({ monthlyFeeSek: null, invoiceFeeSek: null });
+  const [shares, setShares] = useState<{
+    spotWeightPercent: number | null;
+    portfolioWeightPercent: number | null;
+  }>({ spotWeightPercent: null, portfolioWeightPercent: null });
 
   // The contract's monthly and invoice fee are plain form fields above this
   // editor; read them from the surrounding form so the example is complete.
@@ -74,11 +78,17 @@ function ExampleInvoice({
       const amount = Number(value.replace(",", "."));
       return Number.isFinite(amount) ? amount : null;
     };
-    const read = () =>
+    const read = () => {
       setStandardFees({
         monthlyFeeSek: fee("monthly_fee_sek"),
         invoiceFeeSek: fee("invoice_fee_sek"),
       });
+      // A mix contract's shares decide which percent rows billing can price.
+      setShares({
+        spotWeightPercent: fee("spot_weight_percent"),
+        portfolioWeightPercent: fee("portfolio_weight_percent"),
+      });
+    };
     read();
     form.addEventListener("input", read);
     return () => form.removeEventListener("input", read);
@@ -92,11 +102,12 @@ function ExampleInvoice({
         energyPriceOrePerKwh: energyPrice,
         standardFees,
         contractType,
+        shares,
       });
     } catch {
       return null;
     }
-  }, [components, quantityKwh, energyPrice, standardFees, contractType]);
+  }, [components, quantityKwh, energyPrice, standardFees, contractType, shares]);
 
   return (
     <div
