@@ -8,6 +8,7 @@ import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { prodatRegisterFieldState } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
+import { postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
 
 export type InboundEntityMatch = {
   status: 'matched' | 'missing' | 'ambiguous' | 'not_checked'
@@ -106,21 +107,16 @@ export async function matchOutboundRequestForInbound(input: {
     return rows.filter(row => typeof row.id === 'string' && inScope.has(row.id) && !outsideScope.has(row.id))
   }
 
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  const conditions = references.flatMap((reference) => {
-    const base = [
-      `external_reference.eq.${reference}`,
-      `dispatch_batch_key.eq.${reference}`,
-    ]
-    return uuidPattern.test(reference) ? [...base, `source_id.eq.${reference}`] : base
-  })
+  // Sender references are data: every value is quoted, so a `,`, `(` or `.`
+  // in a reference can neither break the filter nor add conditions.
+  const conditions = postgrestEqAny(['external_reference', 'dispatch_batch_key'], ['source_id'], references)
 
   if (!prodatAperak) {
     const { data, error, count } = await supabaseService
       .from('outbound_requests')
       .select('id, company_id, source_type, source_id, customer_id, site_id, metering_point_id, grid_owner_id, request_type, status, external_reference, dispatch_batch_key, message_family, message_code', { count: 'exact' })
       .eq('company_id', input.companyId)
-      .or(conditions.join(','))
+      .or(conditions)
       .limit(5)
     if (error) throw error
     const outboundRows = data && data.length === count ? await environmentQualifiedRequests(data) : []
@@ -151,13 +147,11 @@ export async function matchOutboundRequestForInbound(input: {
     edielData = [...new Map([...(external.data ?? []), ...(bgm.data ?? [])]
       .map(row => [row.id, row as Record<string, unknown>])).values()]
   } else {
-    const result = await edielQuery().or(references.flatMap((reference) => [
-      `interchange_reference.eq.${reference}`,
-      `transaction_reference.eq.${reference}`,
-      `external_reference.eq.${reference}`,
-      `correlation_reference.eq.${reference}`,
-      `original_message_id.eq.${reference}`,
-    ]).join(',')).limit(5)
+    const result = await edielQuery().or(postgrestEqAny(
+      ['interchange_reference', 'transaction_reference', 'external_reference', 'correlation_reference', 'original_message_id'],
+      [],
+      references,
+    )).limit(5)
     edielData = (result.data ?? []) as Array<Record<string, unknown>>
     edielError = result.error
   }
@@ -279,18 +273,13 @@ export async function matchMeteringPointForInbound(input: {
     return match
   }
 
-  const ors = candidates.flatMap((candidate) => [
-    `meter_point_id.eq.${candidate}`,
-    `metering_point_id.eq.${candidate}`,
-    `site_facility_id.eq.${candidate}`,
-    `ediel_reference.eq.${candidate}`,
-  ])
+  const ors = postgrestEqAny(['meter_point_id', 'metering_point_id', 'site_facility_id', 'ediel_reference'], [], candidates)
 
   const { data, error } = await supabaseService
     .from('metering_points')
     .select('id, company_id, customer_id, site_id, grid_owner_id, meter_point_id, metering_point_id, site_facility_id, ediel_reference')
     .eq('company_id', input.companyId)
-    .or(ors.join(','))
+    .or(ors)
     .limit(5)
 
   if (error) throw error

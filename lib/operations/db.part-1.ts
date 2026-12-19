@@ -9,6 +9,7 @@ import { mintPublicResourceReference } from '@/lib/supabase/publicResourceRefere
 
 
 import { OPEN_SUPPLIER_SWITCH_STATUSES } from "@/lib/operations/switchLifecycleBlocks"
+import { derivePowerOfAttorneyLifecycleStatus, poaStatusIsAccepted } from "@/lib/customers/poaReadiness"
 import type { CustomerAuthorizationDocumentRow, CustomerBlockerRow, CustomerOperationTaskRow, PowerOfAttorneyRow, SupplierSwitchRequestRow } from "@/lib/operations/types"
 
 export async function getActorId(supabase: SupabaseClient): Promise<string | null> {
@@ -271,17 +272,80 @@ export async function savePowerOfAttorney(
   if (input.signedScopes !== undefined) payload.signed_scope_snapshot = input.signedScopes ?? [];
 
   if (input.id) {
+    // Read the stored fullmakt in the customer's company first. A fullmakt that
+    // has ended stays ended, and a signed fullmakt keeps its signing evidence.
+    const { data: existingData, error: existingError } = await supabase
+      .from("powers_of_attorney")
+      .select("*")
+      .eq("id", input.id)
+      .eq("company_id", companyId)
+      .eq("customer_id", input.customer_id)
+      .maybeSingle();
+    if (existingError) throw existingError;
+    const existing = existingData as PowerOfAttorneyRow | null;
+    if (!existing) {
+      throw new Error("Fullmakten hittades inte");
+    }
+
+    const existingTerminal = powerOfAttorneyIsTerminal(existing);
+    const existingStatus = String(existing.status ?? "").trim().toLowerCase();
+    const savedStatus = String(payload.status ?? "").trim().toLowerCase();
+
+    // An ended fullmakt may only be saved in its own ended status (for example
+    // a note on a revoked fullmakt). Anything else would put it back in force
+    // or, for a revoked one, drop the time of revocation.
+    if (existingTerminal) {
+      const allowedStatus = TERMINAL_POWER_OF_ATTORNEY_STATUSES.has(existingStatus)
+        ? savedStatus === existingStatus
+        : TERMINAL_POWER_OF_ATTORNEY_STATUSES.has(savedStatus);
+      if (
+        !allowedStatus ||
+        !powerOfAttorneyIsTerminal({ ...existing, ...payload } as PowerOfAttorneyRow)
+      ) {
+        throw terminalPowerOfAttorneyError(existing);
+      }
+    }
+
+    if (
+      poaStatusIsAccepted(existing as Record<string, unknown>) ||
+      existingTerminal ||
+      existing.signed_at ||
+      (existing as Record<string, unknown>).accepted_at
+    ) {
+      for (const field of SIGNED_POWER_OF_ATTORNEY_EVIDENCE_FIELDS) {
+        const stored = (existing as Record<string, unknown>)[field];
+        if (stored !== null && stored !== undefined && stored !== "") {
+          if (field in payload) payload[field] = stored;
+        }
+      }
+      // The period the customer signed for may be narrowed, never widened.
+      payload.valid_from = narrowedValidFrom(existing.valid_from, payload.valid_from);
+      payload.valid_to = narrowedValidTo(existing.valid_to, payload.valid_to);
+    }
+
     // Tenant guard: an update by id must stay inside the customer's company so
     // a mistaken/forged id can never mutate another tenant's power of attorney.
+    // The update only applies to the row as it was read: a revocation (or any
+    // other status change) committed in between makes it match nothing, so it
+    // can never put a just-revoked fullmakt back in force.
     let updateQuery = supabase
       .from("powers_of_attorney")
       .update(payload)
       .eq("id", input.id);
     if (companyId) updateQuery = updateQuery.eq("company_id", companyId);
+    updateQuery = existing.status == null
+      ? updateQuery.is("status", null)
+      : updateQuery.eq("status", existing.status);
+    updateQuery = existing.revoked_at == null
+      ? updateQuery.is("revoked_at", null)
+      : updateQuery.eq("revoked_at", existing.revoked_at);
 
-    const { data, error } = await updateQuery.select("*").single();
+    const { data, error } = await updateQuery.select("*").maybeSingle();
 
     if (error) throw error;
+    if (!data) {
+      throw new Error("Fullmakten ändrades samtidigt av någon annan. Läs in den igen och försök på nytt.");
+    }
     return data as PowerOfAttorneyRow;
   }
 
@@ -339,6 +403,86 @@ export async function revokePowerOfAttorney(
   return data as PowerOfAttorneyRow;
 }
 
+const TERMINAL_POWER_OF_ATTORNEY_LIFECYCLES = new Set([
+  "revoked",
+  "replaced",
+  "expired",
+]);
+
+/**
+ * A revoked, expired, rejected or replaced fullmakt is final. It is never put
+ * back into force; a new fullmakt is required instead.
+ */
+function terminalPowerOfAttorneyState(
+  poa: PowerOfAttorneyRow,
+  now: Date = new Date(),
+): string | null {
+  if (String(poa.status ?? "").trim().toLowerCase() === "rejected") {
+    return "rejected";
+  }
+  const lifecycle = derivePowerOfAttorneyLifecycleStatus(poa, { now });
+  return TERMINAL_POWER_OF_ATTORNEY_LIFECYCLES.has(lifecycle) ? lifecycle : null;
+}
+
+export function powerOfAttorneyIsTerminal(
+  poa: PowerOfAttorneyRow,
+  now: Date = new Date(),
+): boolean {
+  return terminalPowerOfAttorneyState(poa, now) !== null;
+}
+
+const TERMINAL_POWER_OF_ATTORNEY_STATUSES = new Set([
+  "revoked",
+  "expired",
+  "rejected",
+]);
+
+// Recorded when the fullmakt was signed. A later save may fill in a value that
+// is missing, but never replaces one.
+const SIGNED_POWER_OF_ATTORNEY_EVIDENCE_FIELDS = [
+  "signed_at",
+  "scope",
+  "document_path",
+  "reference",
+  "method",
+  "signer_name",
+  "signer_identity_number",
+  "accepted_at",
+  "accepted_source",
+] as const;
+
+function validityDate(value: unknown): string | null {
+  const text = typeof value === "string" ? value.trim().slice(0, 10) : "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+}
+
+function narrowedValidFrom(stored: unknown, requested: unknown): unknown {
+  const storedDate = validityDate(stored);
+  const requestedDate = validityDate(requested);
+  if (!requestedDate) return stored ?? null;
+  if (!storedDate) return requested;
+  return requestedDate >= storedDate ? requested : stored;
+}
+
+function narrowedValidTo(stored: unknown, requested: unknown): unknown {
+  const storedDate = validityDate(stored);
+  const requestedDate = validityDate(requested);
+  if (!requestedDate) return stored ?? null;
+  if (!storedDate) return stored == null || stored === "" ? requested : stored;
+  return requestedDate <= storedDate ? requested : stored;
+}
+
+function terminalPowerOfAttorneyError(poa: PowerOfAttorneyRow): Error {
+  const state = terminalPowerOfAttorneyState(poa) ?? String(poa.status ?? "");
+  return new Error(
+    `Fullmakten är avslutad (${state}) och kan inte återaktiveras. En ny fullmakt krävs.`,
+  );
+}
+
+/**
+ * Kept for its existing callers. It never restores: a fullmakt that has ended
+ * is refused, any other fullmakt is returned unchanged.
+ */
 export async function restorePowerOfAttorneyIfRevoked(
   supabase: SupabaseClient,
   params: {
@@ -346,7 +490,6 @@ export async function restorePowerOfAttorneyIfRevoked(
     note?: string | null;
   },
 ): Promise<PowerOfAttorneyRow> {
-  const actorId = await getActorId(supabase);
   const existing = await getPowerOfAttorneyById(
     supabase,
     params.powerOfAttorneyId,
@@ -356,29 +499,11 @@ export async function restorePowerOfAttorneyIfRevoked(
     throw new Error("Fullmakten hittades inte");
   }
 
-  if (existing.status !== "revoked") {
-    return existing;
+  if (powerOfAttorneyIsTerminal(existing)) {
+    throw terminalPowerOfAttorneyError(existing);
   }
 
-  const restoredStatus: PowerOfAttorneyRow["status"] = existing.signed_at
-    ? "signed"
-    : "sent";
-
-  const { data, error } = await supabase
-    .from("powers_of_attorney")
-    .update({
-      status: restoredStatus,
-      notes: params.note
-        ? appendNote(existing.notes, params.note)
-        : (existing.notes ?? null),
-      updated_by: actorId,
-    })
-    .eq("id", params.powerOfAttorneyId)
-    .select("*")
-    .single();
-
-  if (error) throw error;
-  return data as PowerOfAttorneyRow;
+  return existing;
 }
 
 export async function listCustomerAuthorizationDocumentsByCustomerId(
@@ -983,6 +1108,21 @@ export async function setCustomerAuthorizationDocumentAsActive(
     throw new Error("Dokumentet hittades inte");
   }
 
+  // A document linked to a fullmakt that has ended must not become the active
+  // document. Refuse before any other document is archived.
+  if (targetBefore.power_of_attorney_id) {
+    const linkedPowerOfAttorney = await getPowerOfAttorneyById(
+      supabase,
+      targetBefore.power_of_attorney_id,
+    );
+    if (!linkedPowerOfAttorney) {
+      throw new Error("Fullmakten hittades inte");
+    }
+    if (powerOfAttorneyIsTerminal(linkedPowerOfAttorney)) {
+      throw terminalPowerOfAttorneyError(linkedPowerOfAttorney);
+    }
+  }
+
   const archivedDocuments: CustomerAuthorizationDocumentRow[] = [];
   const revokedPowerOfAttorneyIds: string[] = [];
 
@@ -999,7 +1139,10 @@ export async function setCustomerAuthorizationDocumentAsActive(
       const archived = await archiveCustomerAuthorizationDocument(supabase, {
         documentId: conflict.id,
         reason: `Arkiverat automatiskt eftersom dokument ${targetBefore.id} sattes som aktivt standarddokument.`,
-        revokeLinkedPowerOfAttorney: true,
+        // The fullmakt shared with the document being activated stays in force.
+        revokeLinkedPowerOfAttorney:
+          !targetBefore.power_of_attorney_id ||
+          conflict.power_of_attorney_id !== targetBefore.power_of_attorney_id,
       });
 
       archivedDocuments.push(archived.documentAfter);
@@ -1019,21 +1162,13 @@ export async function setCustomerAuthorizationDocumentAsActive(
     },
   );
 
-  let restoredPowerOfAttorney: PowerOfAttorneyRow | null = null;
-
-  if (targetAfter.power_of_attorney_id) {
-    restoredPowerOfAttorney = await restorePowerOfAttorneyIfRevoked(supabase, {
-      powerOfAttorneyId: targetAfter.power_of_attorney_id,
-      note: "Fullmakten återaktiverades eftersom dokumentet sattes som aktivt standarddokument.",
-    });
-  }
-
+  // Activating a document never changes the fullmakt itself.
   return {
     targetBefore,
     targetAfter,
     archivedDocuments,
     revokedPowerOfAttorneyIds,
-    restoredPowerOfAttorney,
+    restoredPowerOfAttorney: null,
   };
 }
 

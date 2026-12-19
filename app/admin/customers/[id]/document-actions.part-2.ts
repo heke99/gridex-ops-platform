@@ -15,6 +15,7 @@ import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutoma
 import { ensureAuthorizationScopeFromPowerOfAttorney, getSignedPowerOfAttorneyCoverage, powerOfAttorneyCoverageFromScopes, requeueCustomerApplicationContinuationAfterVerifiedPowerOfAttorney, resolveCustomerBlockersAfterSignedPowerOfAttorney } from '@/lib/operations/powerOfAttorneyWorkflow'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
 import { assertPoaStatusChangeAllowed, requirePoaVerificationDecision, reviewPoaVerification } from '@/lib/customers/poaVerificationReview'
+import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
 
 import type { CustomerDocumentActionContext, UploadCustomerAuthorizationDocumentActionState } from './document-actions.part-1'
 import { buildCustomerDocumentPath, buildFileChecksum, ensureSwitchRequestAndOutboundFromDocument, formValue, formatMessageLines, handleArchivedDocumentLinkedRecords, isIsoDateBefore, normalizeDateOrNull, normalizeSwitchRequestType, queueGridOwnerRequestsFromDocument, requireCustomerDocumentActionContext, resolveUploadAutomationDecision, toBoolean } from './document-actions.part-1'
@@ -642,6 +643,13 @@ Verifierad manuellt från kundkortet.`
     // reads the reasons from the stored row, records metadata.poa_verification,
     // sets status signed and writes the audit entry in one transaction; no
     // other path can sign it (trigger powers_of_attorney_verified_before_signed_tg).
+    // The verification RPC does not check validity or revocation, so an ended
+    // fullmakt (revoked, replaced or expired) is refused here before anything
+    // is written.
+    const pendingLifecycle = derivePowerOfAttorneyLifecycleStatus(linkedPowerOfAttorney)
+    if (pendingLifecycle === 'revoked' || pendingLifecycle === 'replaced' || pendingLifecycle === 'expired') {
+      throw new Error(`Fullmakten är avslutad (${pendingLifecycle}) och kan inte verifieras. En ny fullmakt krävs.`)
+    }
     const pendingRow = linkedPowerOfAttorney as unknown as Record<string, unknown>
     const verificationReview = reviewPoaVerification(pendingRow)
     const overrideReason = requirePoaVerificationDecision(verificationReview, formValue(formData, 'verification_override_reason'))
@@ -688,6 +696,14 @@ Verifierad manuellt från kundkortet.`
 
   if (!powerOfAttorneyId) {
     throw new Error('Fullmakten kunde inte kopplas till ett permanent ID.')
+  }
+
+  // A stored signed fullmakt is not saved again above, so its validity is
+  // checked here: an ended fullmakt never activates a document. A new
+  // fullmakt is required.
+  const linkedLifecycle = derivePowerOfAttorneyLifecycleStatus(linkedPowerOfAttorney)
+  if (linkedLifecycle === 'revoked' || linkedLifecycle === 'replaced' || linkedLifecycle === 'expired') {
+    throw new Error(`Fullmakten är avslutad (${linkedLifecycle}) och kan inte användas. En ny fullmakt krävs.`)
   }
 
   const { data: updatedDocument, error: updateError } = await supabase

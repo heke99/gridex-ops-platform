@@ -34,7 +34,7 @@ function userClient(): SupabaseClient {
     const record = (op: string) => (payload?: unknown) => { io.calls.push({ client: 'user', table, op, payload }); return q }
     Object.assign(q, {
       insert: record('insert'), update: record('update'),
-      eq: () => q, select: () => q,
+      eq: () => q, is: () => q, select: () => q,
       single: async () => ({ data: { id: 'row-1' }, error: null }),
       maybeSingle: async () => ({ data: { company_id: 'company-a' }, error: null }),
     })
