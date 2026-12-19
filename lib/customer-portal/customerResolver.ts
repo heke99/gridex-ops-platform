@@ -377,6 +377,34 @@ async function linkedByEmail(companyId: string, email: string): Promise<Resolved
 }
 
 
+async function hasConflictingIdentifier(
+  companyId: string,
+  identifiers: CustomerPortalIdentifiers,
+  resolved: ResolvedPortalCustomer,
+): Promise<boolean> {
+  const supplied = [identifiers.externalCustomerId, identifiers.customerNumber, identifiers.email].filter(Boolean)
+  if (supplied.length < 2) return false
+  // An identifier the resolved customer already carries names that customer; only the others are
+  // looked up on their own, so a consistent request costs no extra reads.
+  const lookups: Array<() => Promise<ResolvedPortalCustomer | null>> = []
+  const externalCustomerId = identifiers.externalCustomerId
+  if (externalCustomerId && externalCustomerId !== resolved.external_customer_id) {
+    lookups.push(() => linkedByExternal(companyId, externalCustomerId))
+  }
+  const customerNumber = identifiers.customerNumber
+  if (customerNumber && customerNumber !== resolved.customer_number) {
+    lookups.push(() => customerByField(companyId, 'customer_number', customerNumber, 'customers.customer_number'))
+  }
+  const email = identifiers.email
+  if (email && email !== normalizeEmail(resolved.email)) lookups.push(() => linkedByEmail(companyId, email))
+  // query-loop-budget: bounded-identifier-lookups max=3
+  for (const lookup of lookups) {
+    const match = await lookup()
+    if (match && match.customer_id !== resolved.customer_id) return true
+  }
+  return false
+}
+
 async function hasAmbiguousEmailMatch(companyId: string, email: string): Promise<boolean> {
   const identityRows = await selectPortalIdentities(companyId, 'email', email, 3)
   const identityCustomers = new Set(identityRows.map((row) => str(row, 'customer_id')).filter(Boolean))
@@ -831,6 +859,20 @@ export async function resolvePortalCustomer(input: {
         return { ok: false, status: 409, code: 'ambiguous_customer_match', error: 'Flera kunder matchar samma e-post inom tenant. Skicka customer_number eller external_customer_id.', identifiers }
       }
       return { ok: false, status: 404, code: 'customer_not_found', error: 'Kunden hittades inte eller är inte länkad till API-klienten.', identifiers }
+    }
+
+    // H25: several identifiers must all name the resolved customer. One that resolves on its own to
+    // another customer of the company makes the request ambiguous; it is refused, never attributed
+    // to whichever identifier the chain above tried first. An identifier that matches no customer
+    // on its own (for example a new e-mail address) is not a conflict.
+    if (await hasConflictingIdentifier(input.client.company_id, identifiers, resolved)) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'customer_identifier_conflict',
+        error: 'Kundidentifierarna pekar på olika kunder. Skicka uppgifter som hör till samma kund.',
+        identifiers,
+      }
     }
 
     const mayLinkUser = userId ? hasStrongFirstLinkFactors(identifiers, resolved) : false
