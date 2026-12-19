@@ -120,6 +120,16 @@ export async function buildCustomerMasterdataZ01Draft(input: {
     throw new Error('PRODAT Z01 kan inte byggas utan anläggnings-id/mätpunkt.')
   }
 
+  if ('selectionReady' in siteProcess && siteProcess.selectionReady !== true) {
+    throw new Error('Z01 kräver ett entydigt val av anläggning, mätpunkt och ärende.')
+  }
+  const requestedPoint = clean(input.dataRequest.metering_point_id)
+  const requestedOwner = clean(input.dataRequest.grid_owner_id)
+  if ((requestedPoint && requestedPoint !== clean(siteProcess.meteringPointId))
+    || (requestedOwner && requestedOwner !== clean(siteProcess.gridOwnerId))) {
+    throw new Error('Mätpunkten eller nätägaren i Z01-begäran stämmer inte med anläggningen.')
+  }
+
   const addressObjects=context.customerMasterdata?createCustomerMasterdataAddressFacts({projection:context.customerMasterdata,meteringPointId:meterPointId,identityAgency:'9'}):prodatAddressFactsFromExportContext({companyId,reference:`customer-export-context:${input.dataRequest.customer_id}/${input.dataRequest.site_id}`,
     meterPointId,identityAgency:'9',customer,addressLines:endUser.addressLines})
   const endUserAddressAvailable = addressObjects[0].availability==='available'

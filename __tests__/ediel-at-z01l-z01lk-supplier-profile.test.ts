@@ -146,7 +146,7 @@ class FiniteBoundary {
     this.rows.powers_of_attorney.push({ ...scope, id: ns.poa, site_id: ns.site, customer_site_id: ns.site, customer_contract_id: ns.contract, scope: 'supplier_switch', status: 'signed', signed_at: created, valid_from: '2026-01-01', valid_to: null, valid_until: null, revoked_at: null, document_id: ns.authorization, signed_scope_snapshot: { supplier_switch: true }, created_at: created })
     this.rows.customer_authorization_documents.push({ ...scope, id: ns.authorization, site_id: ns.site, power_of_attorney_id: ns.poa, customer_contract_id: ns.contract, status: 'active' })
     this.rows.authorization_scopes.push({ ...scope, id: ns.scope, authorization_document_id: ns.authorization, status: 'active', revoked_at: null, valid_from: '2026-01-01', valid_to: null, covers_grid_owner_data: true, covers_current_supplier_contract: true, covers_metering_data: false })
-    this.rows.supplier_switch_requests.push({ ...scope, id: ns.switch, site_id: ns.site, customer_site_id: ns.site, metering_point_id: ns.point, request_type: process === 'move_in' ? 'move_in' : 'switch', metadata, requested_start_date: requested, status: 'draft', confirmed_start_date: null, created_at: created })
+    this.rows.supplier_switch_requests.push({ ...scope, id: ns.switch, customer_contract_id: ns.contract, site_id: ns.site, customer_site_id: ns.site, metering_point_id: ns.point, request_type: process === 'move_in' ? 'move_in' : 'switch', metadata, requested_start_date: requested, status: 'draft', confirmed_start_date: null, created_at: created })
     this.rows.customer_supply_periods.push({ ...scope, id: ns.supply, customer_contract_id: ns.contract, metering_point_id: ns.point, status: 'draft', start_date: '2031-01-01', actual_start_date: null, market_start_at: null, market_state_version: 0, source_message_id: null })
   }
 
@@ -261,7 +261,8 @@ class FiniteQuery {
     this.filters.push({ kind: 'notNull', column, value }); return this
   }
   or(expression: string) {
-    if (!/^(customer_site_id|site_id)\.eq\.[a-f0-9-]+,(customer_site_id|site_id)\.eq\.[a-f0-9-]+$/i.test(expression)) this.boundary.deny(`or:${expression}`)
+    const customerWide = this.table === 'powers_of_attorney' && /^site_id\.eq\.([a-f0-9-]+),customer_site_id\.eq\.\1,and\(site_id\.is\.null,customer_site_id\.is\.null\)$/i.test(expression)
+    if (!customerWide && !/^(customer_site_id|site_id)\.eq\.[a-f0-9-]+,(customer_site_id|site_id)\.eq\.[a-f0-9-]+$/i.test(expression)) this.boundary.deny(`or:${expression}`)
     this.filters.push({ kind: 'or', column: '', value: expression }); return this
   }
   order(column: string, options: Row = {}) {
@@ -278,7 +279,11 @@ class FiniteQuery {
       if (filter.kind === 'is') return (row[filter.column] ?? null) === filter.value
       if (filter.kind === 'notNull') return row[filter.column] != null
       if (filter.kind === 'in') return (filter.value as unknown[]).includes(row[filter.column])
-      if (filter.kind === 'or') return String(filter.value).split(',').some(part => { const [column, , value] = part.split('.'); return row[column] === value })
+      if (filter.kind === 'or') {
+        const [sites, bothNull] = String(filter.value).split(',and(')
+        if (bothNull && row.site_id == null && row.customer_site_id == null) return true
+        return sites.split(',').some(part => { const [column, , value] = part.split('.'); return row[column] === value })
+      }
       return this.boundary.deny(`filter:${filter.kind}`)
     })
   }
@@ -374,22 +379,41 @@ function assertProcessReads() {
   const ownSite = boundary.trace.find(call => call.table === 'customer_sites' && call.filters.some(filter => filter.column === 'customer_id'))
   expect(ownSite?.filters).toEqual([{ kind: 'eq', column: 'id', value: n.site }, { kind: 'eq', column: 'company_id', value: n.company }, { kind: 'eq', column: 'customer_id', value: n.customer }])
   const selectedSwitch = boundary.trace.find(call => call.table === 'supplier_switch_requests')
-  expect(selectedSwitch).toMatchObject({ orders: [{ column: 'created_at', ascending: false, nullsFirst: true }], limit: 1, rows: [{ id: n.switch, requested_start_date: '2027-07-15' }] })
+  const contractBound = selectedSwitch?.columns.split(',').includes('customer_contract_id')
+  const tieBreak = contractBound ? [{ column: 'id', ascending: false, nullsFirst: true }] : []
+  expect(selectedSwitch).toMatchObject({ orders: [{ column: 'created_at', ascending: false, nullsFirst: true }, ...tieBreak], limit: contractBound ? 1001 : 1, rows: [{ id: n.switch, requested_start_date: '2027-07-15' }] })
   expect(selectedSwitch?.filters).toEqual([
     { kind: 'eq', column: 'company_id', value: n.company }, { kind: 'eq', column: 'customer_id', value: n.customer },
     { kind: 'or', column: '', value: `site_id.eq.${n.site},customer_site_id.eq.${n.site}` },
     { kind: 'in', column: 'status', value: ['draft', 'queued', 'validated', 'ready_to_send', 'submitted', 'waiting_response', 'manual_followup_required'] },
   ])
-  const pointRead = boundary.trace.find(call => call.table === 'metering_points' && call.limit === 20 && call.filters.some(filter => filter.kind === 'or'))
+  const pointRead = boundary.trace.find(call => call.table === 'metering_points' && call.limit === (contractBound ? 1001 : 20) && call.filters.some(filter => filter.kind === 'or'))
   expect(pointRead?.rows.map(row => row.id)).toEqual([n.point])
   const contractRead = boundary.trace.find(call => call.table === 'customer_contracts' && call.filters.some(filter => filter.kind === 'in'))
-  expect(contractRead).toMatchObject({ limit: 1, orders: [{ column: 'signed_at', ascending: false, nullsFirst: false }], rows: [{ id: n.contract }] })
+  expect(contractRead).toMatchObject({ limit: contractBound ? 2 : 1, orders: [{ column: 'signed_at', ascending: false, nullsFirst: false }, ...tieBreak], rows: [{ id: n.contract }] })
 }
 
 beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers(); vi.setSystemTime(new Date(asOf)) })
 afterEach(() => { vi.useRealTimers() })
 
 describe.each(profiles)('ordinary supplier Z01$variant finite coupled producer', profile => {
+  it('does not queue a request when the point belongs to another site', async () => {
+    setup(profile)
+    const request = boundary.rows.grid_owner_data_requests.find(row => row.id === boundary.own.request)!
+    request.metering_point_id = boundary.sibling.point
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
+  it('does not queue a request with conflicting grid owners', async () => {
+    setup(profile)
+    const point = boundary.rows.metering_points.find(row => row.id === boundary.own.point)!
+    point.grid_owner_id = boundary.sibling.grid
+    boundary.snapshot()
+    expect((await run()).prepared).toBe(false)
+    assertNoPhysicalEffects()
+  })
+
   it('stores its own physical tuple and queues the same source-bound message without business effects', async () => {
     setup(profile)
     const result = await run()
