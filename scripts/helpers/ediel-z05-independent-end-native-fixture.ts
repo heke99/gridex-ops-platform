@@ -126,7 +126,7 @@ function retainNationalSibling(f:NationalEndSibling){
  return()=>expect(read()).toEqual(before)
 }
 
-async function acceptOrdinaryStart(f: NormalSwitchStageNativeFixture & {caseReference:string;originalZ03:EdielMessageRow}, assertSiblingPreserved:()=>void) {
+export async function acceptOrdinaryStart(f: NormalSwitchStageNativeFixture & {caseReference:string;originalZ03:EdielMessageRow}, assertSiblingPreserved:()=>void) {
   const retained = ownerSource({ readingDeclarations: true, environment: 'test',
     sourceCodes: { installationStatus: 'Z12', settlementMethod: 'Z32' } }),
     sourceId = randomUUID(), document = `L${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`
@@ -170,7 +170,7 @@ async function acceptOrdinaryStart(f: NormalSwitchStageNativeFixture & {caseRefe
     pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
     FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.profile_key='PRODAT:Z04:L:26.A:r3' AND profile.is_enabled;`)
   await recordOriginalMailboxNativeReception({ ...mail, companyId: f.companyId, sourceMessageId: sourceId, actorUserId: f.actorUserId })
-  const { data, error } = await supabaseService.from('ediel_messages').select('*').eq('id', sourceId).single()
+  const { data, error } = await supabaseService.from('ediel_messages').select('*').eq('company_id', f.companyId).eq('id', sourceId).single()
   expect(error).toBeNull()
   const original = data as EdielMessageRow, decision = await resolveCanonicalRuntimeDecisionWithRegistry(original, { actorUserId: f.actorUserId })
   expect([decision.syntaxDecision, decision.applicationDecision, decision.functionalDecision], JSON.stringify(decision.issues)).toEqual(['accepted', 'accepted', 'accepted'])

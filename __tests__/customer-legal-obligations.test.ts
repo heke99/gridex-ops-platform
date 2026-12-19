@@ -91,6 +91,16 @@ describe('G2-NATAVTAL-ORDNING', () => {
 
 describe('G2-HAVNING-SOCIALNAMND', () => {
   const notice = { municipalityCode: '0180', paymentDemandSentOn: '2027-02-01', notifiedOn: '2027-02-01', protectedCustomer: false, chosenMeasure: 'avbrott' as const }
+  it.each([
+    ['2027-01-31', '2027-02-01'],
+    ['2027-02-29', '2027-02-29'],
+    ['', ''],
+    ['2027-02-01', '2027-02-01T10:00:00Z'],
+  ])('underkänner underrättelse %s och betalningsuppmaning %s', (notifiedOn, paymentDemandSentOn) => {
+    const input = { consumer: true, notice: { ...notice, notifiedOn, paymentDemandSentOn } }
+    expect(socialServicesNoticeGaps(input)).toEqual(['underrattelse_ej_samtidig'])
+    expect(rescissionMayProceed(input)).toBe(false)
+  })
   it('konsument kräver samtidig underrättelse före avbrott', () => {
     expect(socialServicesNoticeGaps({ consumer: true, notice: null })).toEqual(['socialnamnd_ej_underrattad'])
     expect(socialServicesNoticeGaps({ consumer: true, notice: { ...notice, notifiedOn: '2027-02-03' } })).toEqual(['underrattelse_ej_samtidig'])

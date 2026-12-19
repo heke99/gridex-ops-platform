@@ -1,11 +1,12 @@
-// Shared native chain: genuine H start, received H Z04, authenticated national
+// Shared native chain: ordinary L start or explicit bilateral H proof, authenticated national
 // legal original, independent review, mandate and real Z08 H rescission original.
 // Test files keep their own hoisted mocks (provider, session) and pass them in.
 import {expect,vi,type Mock} from 'vitest'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {createClient,type SupabaseClient} from '@supabase/supabase-js'
 
-import {seedNormalSwitchNativeFixture,nativeSql as sql,literal} from './ediel-normal-switch-native-fixture'
+import {acceptOrdinaryStart} from './ediel-z05-independent-end-native-fixture'
+import {type NormalSwitchStageNativeFixture,nativeActorRoleSql,seedNormalSwitchNativeFixture,nativeSql as sql,literal} from './ediel-normal-switch-native-fixture'
 import {createBilateralProdatGroundNativeFixture} from './ediel-bilateral-prodat-profile-native-fixture'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround} from '@/lib/ediel/production/bilateralProdatProfileIntake'
 import {prepareAndQueueEdielZ03} from '@/lib/ediel/flows/prodatSwitch'
@@ -51,25 +52,26 @@ export function nationalRescissionFixturePlan(databaseClock:string):NationalResc
   endWireMinute:market.slice(0,16).replace(/[-T:]/g,''),endDate:market.slice(0,10)})
 }
 
-/** G2-HAVNING-SOCIALNAMND (SFS 2026:1281 16 kap. 3 §): a consumer rescission is held
- * until the social-services notice is recorded with the payment demand and
- * avbrott as chosen measure. The synthetic legal prerequisites declared by this
- * fixture therefore include that notice, written as an ordinary tenant record. */
-export function declareNationalRescissionSocialServicesNotice(f:{companyId:string;customerId:string}){
- sql(`INSERT INTO public.customer_legal_records(company_id,customer_id,kind,occurred_on,details,legal_basis) VALUES(${literal(f.companyId)},${literal(f.customerId)},'social_services_notice',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,jsonb_build_object('municipalityCode','0180','paymentDemandReference','SYNTHETIC PAYMENT DEMAND','paymentDemandSentOn',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,'protectedCustomer',false,'chosenMeasure','avbrott'),'SFS 2026:1281 16 kap. 3 § (synthetic native prerequisite)')`)
+// A matching consumer notice is necessary but does not independently prove
+// payment demand or simultaneous dispatch. The private case must stay held.
+function declareNationalRescissionSocialServicesNotice(f:{companyId:string;customerId:string;contractId:string;pointId:string}){
+ sql(`INSERT INTO public.customer_legal_records(company_id,customer_id,contract_id,metering_point_id,kind,occurred_on,details,legal_basis) VALUES(${literal(f.companyId)},${literal(f.customerId)},${literal(f.contractId)},${literal(f.pointId)},'social_services_notice',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,jsonb_build_object('municipalityCode','0180','paymentDemandReference','SYNTHETIC PAYMENT DEMAND','paymentDemandSentOn',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,'protectedCustomer',false,'chosenMeasure','avbrott'),'SFS 2026:1281 16 kap. 3 § (synthetic native prerequisite)')`)
 }
 
 export function nationalRescissionNativeChain(deps:{provider:Mock;sourceSession:{client:SupabaseClient|null};customerName?:string}){
  const {provider,sourceSession}=deps
-async function stage(requestedStartDate='2026-10-15'){const f=await seedNormalSwitchNativeFixture({requestedStartDate,deferOriginal:true,initialSubtype:'H',customerName:deps.customerName});sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN('communication.read','communication.write','communication.send','contracts.read','metering.read','metering.write');`);return f}
-async function authorized(){
- const f=await createBilateralProdatGroundNativeFixture(await stage()),artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()}),review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Independent review of synthetic original; mechanism only'})
+async function stage(requestedStartDate='2026-10-15',customerType:'private'|'business'='private'){const f=await seedNormalSwitchNativeFixture({requestedStartDate,deferOriginal:true,initialSubtype:'H',customerName:deps.customerName,customerType});sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN('communication.read','communication.write','communication.send','contracts.read','metering.read','metering.write');`);return f}
+async function authorized(customerType:'private'|'business'='private'){
+ const f=await createBilateralProdatGroundNativeFixture(await stage(undefined,customerType)),artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()}),review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Independent review of synthetic original; mechanism only'})
  expect(review.status,JSON.stringify(review)).toBe('authorized');return {...f,profileVersionId:String(review.profileVersionId)}
 }
 const originate=(f:{actorUserId:string;switchId:string;routeId:string})=>prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,communicationRouteId:f.routeId,environment:'test'})
-async function receivedHStart(){
- const f=await authorized(),original=await originate(f)
+function configureStartMail(){
  for(const [name,value]of Object.entries({EDIEL_SHARED_MAILBOX_ADDRESS:'synthetic@example.invalid',EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_FROM:'synthetic@example.invalid',EDIEL_SMTP_USER:'synthetic@example.invalid',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(name,value)
+}
+async function receivedHStart(customerType:'private'|'business'='private'){
+ const f=await authorized(customerType),original=await originate(f)
+ configureStartMail()
  provider.mockReset();provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:'synthetic-H-start-original',response:'250 synthetic accepted'})
  const sent=await sendEdielMessageViaSmtp((await getEdielMessageById(original.id))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
  expect(sent.accepted).toEqual(['recipient@example.invalid']);expect(sent.rejected).toEqual([])
@@ -208,8 +210,38 @@ async function actualNationalSourceSession(actor:string){
  expect(signed.error).toBeNull();expect(signed.data.user?.id).toBe(actor);const current=await client.auth.getUser();expect(current.error).toBeNull();expect(current.data.user?.id).toBe(actor)
  return client
 }
-async function nationalRescissionArtifact(){
- const f=await receivedHStart();await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
+// Expose only common evidence. A subsequent Z05 may target a separate
+// ordinary period and must never inherit a bilateral profile as authority.
+async function supplyStart(customerType:'private'|'business',start:'L'|'H'):Promise<NormalSwitchStageNativeFixture & {
+ reviewer:string;sourceId:string;source:import('@/lib/ediel/types').EdielMessageRow;wire:string
+}>{
+ if(start==='H'){
+  const f=await receivedHStart(customerType)
+  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
+  return f
+ }
+ // No bilateral start permission is implied by a later national Z08H.
+ configureStartMail()
+ const f=await seedNormalSwitchNativeFixture({
+  initialSubtype:'L',requestedStartDate:'2026-10-15',customerType,customerName:deps.customerName,
+  provider(email){
+   provider.mockReset()
+   provider.mockResolvedValue({accepted:[email],rejected:[],messageId:'synthetic-L-start-original',response:'250 synthetic accepted'})
+  },
+ })
+ expect(provider).toHaveBeenCalledTimes(1)
+ const assertSent=()=>expect(sql(`SELECT to_jsonb(gridex_received_sources.sent_source_is_current_v1(m))
+  FROM public.ediel_messages m WHERE m.company_id=${literal(f.companyId)} AND m.id=${literal(f.originalZ03.id)}`)).toBe(true)
+ // The ordinary source owner already commits the period. Do not replay Z04.
+ const accepted=await acceptOrdinaryStart(f,assertSent)
+ expect(accepted.source.rule_profile_key).toBe('PRODAT:Z04:L:26.A:r3')
+ const reviewer=nationalNativeOperator(f.companyId,['communication.read','communication.write','contracts.read','metering.read','metering.write'])
+ sql(nativeActorRoleSql(f.companyId,reviewer))
+ return {...accepted,reviewer}
+}
+async function nationalRescissionArtifact(customerType:'private'|'business'='business',start:'L'|'H'='L'){
+ const f=await supplyStart(customerType,start)
+ expect(f.customerIdentity.qualifier).toBe(customerType==='business'?'SE1':'SE2')
  const archiverSession=await actualNationalSourceSession(f.actorUserId),reviewerSession=await actualNationalSourceSession(f.reviewer);sourceSession.client=archiverSession
  const nationalEndPlan=nationalRescissionFixturePlan(sql<string>('SELECT to_jsonb(clock_timestamp())'))
  const periodId=sql<string>(`SELECT to_jsonb(id) FROM public.customer_supply_periods WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.sourceId)}`),rulePackId=sql<string>(`SELECT to_jsonb(pack.id) FROM public.ediel_rule_packs pack WHERE pack.family='PRODAT' AND pack.guide_version='26.A' AND pack.guide_revision='3' AND pack.status='active' AND(SELECT count(*) FROM public.ediel_message_profiles profile WHERE profile.rule_pack_id=pack.id AND profile.is_enabled AND(profile.profile_key='PRODAT:Z08:H:26.A:r3' OR profile.profile_key='PRODAT:Z05:L:26.A:r3'))=2`),selector={environment:'test' as const,supplyPeriodId:periodId,effectiveAt:nationalEndPlan.effectiveAt,rulePackId},scope=await readSupplyRescissionScope({companyId:f.companyId,actorUserId:f.actorUserId,...selector})
@@ -217,11 +249,13 @@ async function nationalRescissionArtifact(){
  const bytes=Buffer.from('SYNTHETIC LEGAL ORIGINAL: actual prerequisites completed; requested own contract rescission. NOT REAL LEGAL CLAIM.'),source={bytesBase64:bytes.toString('base64'),mimeType:'text/plain' as const,reference:'SYNTHETIC NATIONAL RESCISSION ORIGINAL',version:'1'},keyId=randomUUID(),representationId=randomUUID(),key=Buffer.from('SYNTHETIC national rescission issuer configured native fixture only'),dso=sql<string>(`SELECT to_jsonb(actor_id) FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=${literal(f.receiver)} AND is_verified`)
  sql(`INSERT INTO gridex_supply_rescission.issuer_keys VALUES(${literal(keyId)},${literal(f.companyId)},'test','SYNTHETIC','DECLARED MECHANISM BOUNDARY NOT REAL LEGAL CLAIM',${literal('a'.repeat(64))},decode(${literal(key.toString('hex'))},'hex'),'2000-01-01','2100-01-01');INSERT INTO gridex_supply_rescission.issuer_representations VALUES(${literal(representationId)},${literal(f.companyId)},'test',${literal(keyId)},${literal(f.actorUserId)},${literal(dso)},${literal(f.gridAreaCode)},'SYNTHETIC REPRESENTATION',${literal('b'.repeat(64))},'2000-01-01','2100-01-01');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.reviewer)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key='ediel.supply_rescission.review';`)
  const issued=nationalEndPlan.issuedAt,payload=Buffer.from(JSON.stringify({format:'ediel_national_supply_rescission_receipt_v1',purpose:'national_prodat_z08h_legal_rescission',issuerCode:'SYNTHETIC',receiptId:randomUUID(),companyId:f.companyId,environment:'test',scope:scope.scope,sourceHash:createHash('sha256').update(bytes).digest('hex'),sourceReference:source.reference,sourceVersion:'1',legalCaseReference:'SYNTHETIC CASE',legalDecisionReference:'SYNTHETIC DECISION',legalPrerequisitesReference:'SYNTHETIC PREREQUISITES',legalPrerequisitesCompletedAt:nationalEndPlan.completedAt,issuedAt:issued,expiresAt:'2099-01-01T00:00:00Z'})),submission={...selector,source,issuerReceipt:{keyId,representationId,payloadBase64:payload.toString('base64'),signatureHex:createHmac('sha256',key).update(payload).digest('hex')}},artifact=await archiveSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,...submission}),review={sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve' as const,reason:'Independent review of actual synthetic original and completed legal prerequisites; no real legal approval',sourceClauseLocator:'Original sentence 1',sourceClauseQuote:'actual prerequisites completed; requested own contract rescission.'}
- expect(artifact.status,JSON.stringify(artifact)).toBe('archived');declareNationalRescissionSocialServicesNotice(f);sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review}
+ expect(artifact.status,JSON.stringify(artifact)).toBe('archived')
+ if(customerType==='private')declareNationalRescissionSocialServicesNotice(f)
+ sourceSession.client=reviewerSession;return{...f,periodId,nationalEndPlan,bytes,artifactId:String(artifact.artifactId),review}
 }
 function nationalNativeOperator(companyId:string,permissions:string[]){
  const actor=randomUUID(),email=`h-operator-${actor}@example.invalid`
- sql(`INSERT INTO auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES(${literal(actor)},'authenticated','authenticated',${literal(email)},now(),'{}','{}',now(),now(),false,false);INSERT INTO public.user_profiles(id,email,full_name,user_status) VALUES(${literal(actor)},${literal(email)},'Synthetic native H phase operator','active');INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,accepted_at,metadata,role,is_active,joined_at,role_key) VALUES(${literal(companyId)},${literal(actor)},'operations','active',now(),'{}','member',true,now(),'operations');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(actor)},${literal(companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN(${permissions.map(literal).join(',')});`)
+ sql(`INSERT INTO auth.users(instance_id,confirmation_token,recovery_token,email_change_token_new,email_change,id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous) VALUES('00000000-0000-0000-0000-000000000000','','','','',${literal(actor)},'authenticated','authenticated',${literal(email)},now(),'{}','{}',now(),now(),false,false);INSERT INTO public.user_profiles(id,email,full_name,user_status) VALUES(${literal(actor)},${literal(email)},'Synthetic native H phase operator','active');INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,accepted_at,metadata,role,is_active,joined_at,role_key) VALUES(${literal(companyId)},${literal(actor)},'operations','active',now(),'{}','member',true,now(),'operations');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(actor)},${literal(companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN(${permissions.map(literal).join(',')});`)
  return actor
 }
 async function nationalRescissionOperation(separatePrincipals=false){

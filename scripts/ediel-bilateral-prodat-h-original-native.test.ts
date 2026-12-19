@@ -141,8 +141,21 @@ it('last LK audit failure rolls back matched period end/version, captured origin
  try{await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(before)}finally{sql(`ALTER TABLE public.audit_logs DROP CONSTRAINT ${constraint}`)}
 },120000)
 
+it('a reviewed private mandate with a matching notice cannot prove its own payment demand or queue Z08H',async()=>{
+ const f=await nationalRescissionArtifact('private')
+ expect(f.customerIdentity.qualifier).toBe('SE2')
+ const approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,artifactId:f.artifactId,...f.review})
+ expect(approved.status,JSON.stringify(approved)).toBe('authorized')
+ const before=counts(f),calls=provider.mock.calls.length
+ const result=await prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(approved.mandateId),preferredRouteId:f.routeId})
+ expect(result).toEqual({status:'held',missing:['betalningsuppmaning_ej_styrkt']})
+ expect(counts(f)).toEqual(before)
+ expect(provider).toHaveBeenCalledTimes(calls)
+ expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_supply_rescission.outbound_operations WHERE company_id=${literal(f.companyId)}`)).toBe(0)
+},120000)
+
 it('genuine signed-contract/accepted H supply feeds a separate authenticated national legal original and independent source-clause review; a legal mandate itself neither originates Z08 nor ends supply',async()=>{
- const f=await nationalRescissionArtifact(),before=counts(f),approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,artifactId:f.artifactId,...f.review})
+ const f=await nationalRescissionArtifact('business','H'),before=counts(f),approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,artifactId:f.artifactId,...f.review})
  expect(approved.status,JSON.stringify(approved)).toBe('authorized');expect(counts(f)).toEqual(before)
  expect((await readSupplyRescissionBytes({companyId:f.companyId,actorUserId:f.reviewer,artifactId:f.artifactId})).bytes).toEqual(f.bytes)
  const basis=sql<{owner:string;periodId:string}>(`SELECT public.ediel_read_supply_rescission_mandate_v1(${literal(f.companyId)},${literal(f.actorUserId)},${literal(approved.mandateId)})`);expect(basis.owner).toBe('immutable-national-supply-rescission-mandate-v1');expect(basis.periodId).toBe(f.periodId)
@@ -168,6 +181,7 @@ function installNationalLastWriteDeny(companyId:string,actor:string,action:strin
 }
 it('national H original uses own current reviewed mandate and atomic witness/intent binding; current reviewer deny prevents fresh provider entry',async()=>{
  const f=await nationalRescissionOperation()
+ expect(f.source.rule_profile_key).toBe('PRODAT:Z04:L:26.A:r3')
  expect(sql(`SELECT jsonb_build_object('operations',(SELECT count(*) FROM gridex_supply_rescission.outbound_operations WHERE company_id=${literal(f.companyId)}),'receipts',(SELECT count(*) FROM gridex_supply_rescission.outbound_receipts WHERE company_id=${literal(f.companyId)}),'intent',(SELECT ediel_message_id FROM public.ediel_message_intents WHERE id=${literal(f.original.intent_id)}),'period',(SELECT source_end_message_id FROM public.customer_supply_periods WHERE id=${literal(f.periodId)}))`)).toEqual({operations:1,receipts:1,intent:f.original.id,period:null})
  expect((await qualifyPersistedBilateralProdatOutboundOriginal((await getEdielMessageById(f.original.id))!,f.actorUserId)).qualification?.objects[0].mandateId).toBe(f.mandateId)
  provider.mockReset();sql(`UPDATE public.user_permissions SET effect='deny' WHERE company_id=${literal(f.companyId)} AND user_id=${literal(f.reviewer)} AND permission_key='ediel.supply_rescission.review'`)
