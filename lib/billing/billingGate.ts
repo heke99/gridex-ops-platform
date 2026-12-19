@@ -268,6 +268,14 @@ export function evaluateBillingGate(input: {
   evaluatedAt?: string;
   /** The matcher always sends this provisional status through the native billing-gate RPC. */
   qualifyTerminatedSupplyOnWrite?: boolean;
+  /**
+   * Owner decisions 2026-12-19: the exclusive end up to which an ended supply is
+   * billed past its civil end (marketEndExtensionEnd: the earlier of the
+   * confirmed market end and the contract's last billable day, never after a
+   * move-out), or null when the supply is not extended. The database gate
+   * re-checks the same rule (market_end_extension_v1).
+   */
+  marketEndExtensionEnd?: string | null;
 }): BillingGateDecision {
   const value = input.normalizedValue ?? {};
   const supply = input.supplyPeriod ?? {};
@@ -381,6 +389,13 @@ export function evaluateBillingGate(input: {
         "Flera leveransperioder täcker samma mätvärde.",
       ),
     );
+  // A consumption value after the civil end of an ordinary ended supply, inside
+  // the market-end extension, is covered by the supply period.
+  const extensionEnd = supplyCount === 1 && contractCount === 1 ? exactInstant(input.marketEndExtensionEnd) : null;
+  const extendedPastCivilEnd = extensionEnd !== null && periodEnd !== null && periodEnd <= extensionEnd
+    && plannedEndedContract(supply, contract)
+    && (text(value.direction) ?? "consumption").toLowerCase() === "consumption"
+    && isCanonicalUtiltsDecimal(value.quantity_kwh) && !value.quantity_kwh.startsWith("-");
   if (supplyCount === 1) {
     const supplyStatus = (text(supply.status) ?? "").toLowerCase();
     const isEnding = supplyStatus === "ending";
@@ -417,7 +432,7 @@ export function evaluateBillingGate(input: {
     if (
       periodStart !== null &&
       periodEnd !== null &&
-      (!covers(supply.start_date, supply.end_date, periodStart, periodEnd) ||
+      (!covers(supply.start_date, extendedPastCivilEnd ? null : supply.end_date, periodStart, periodEnd) ||
         (marketStart !== null && periodStart < marketStart) ||
         (marketEnd !== null && periodEnd > marketEnd))
     ) {
@@ -577,6 +592,7 @@ export function evaluateBillingGate(input: {
       quality_status: quality || null,
       source_basis: basis ?? null,
       reason_codes: reasons.map((entry) => entry.code),
+      ...(extendedPastCivilEnd ? { market_end_extension_end: text(input.marketEndExtensionEnd) } : {}),
     },
   };
 }

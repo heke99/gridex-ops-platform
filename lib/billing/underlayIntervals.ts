@@ -79,6 +79,11 @@ export type SegmentEndCaps = {
   moveOutDate?: string | null;
   /** The contract's last day: an extension to the market end never runs past it. */
   contractEndDate?: string | null;
+  /**
+   * Tillsvidare contract without a registered notice (owner decision 2026-12-19):
+   * no contract cap, the extension runs to the confirmed market end.
+   */
+  openEndedContract?: boolean;
 };
 
 const civilDatePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -88,7 +93,9 @@ const civilDatePattern = /^\d{4}-\d{2}-\d{2}$/;
  * Ediel-confirmed market end when that is later than the civil end, but never
  * past the contract's end (billing end = min(market end, contract end)), and
  * nothing is billed after the customer's move-out day. Without a known
- * contract end the supply is not extended past its civil end.
+ * contract end the supply is not extended past its civil end, except for a
+ * tillsvidare contract without a notice (openEndedContract), which is billed
+ * to the confirmed market end. The caps come from contractBillingEnd.
  */
 export function segmentBounds(
   period: JsonRecord,
@@ -99,7 +106,8 @@ export function segmentBounds(
 ): SegmentBounds {
   const contractEnd = caps.contractEndDate && civilDatePattern.test(caps.contractEndDate)
     ? localDateBoundary(addDays(caps.contractEndDate, 1)) : null;
-  const raw = segmentBoundsBeforeMoveOut(period, monthStart, monthEnd, normalTime, contractEnd);
+  const raw = segmentBoundsBeforeMoveOut(period, monthStart, monthEnd, normalTime, contractEnd,
+    contractEnd === null && caps.openEndedContract === true);
   // A period loaded for a later month only because of its market end, but not
   // extended into it (contract or civil end earlier), has an empty segment.
   const bounded = Date.parse(raw.end) < Date.parse(raw.start) ? { ...raw, end: raw.start } : raw;
@@ -109,12 +117,40 @@ export function segmentBounds(
   return { ...bounded, end: Date.parse(moveOut) > Date.parse(bounded.start) ? moveOut : bounded.start };
 }
 
+/**
+ * The exclusive end of an ended supply's billing past its civil end (the same
+ * rule as segmentBounds and gridex_billing_source.market_end_extension_v1):
+ * the earlier of the confirmed market end and the contract's last billable
+ * day, and never after a move-out. Null when the supply is not extended.
+ * Used by the billing gate so the values of the extra days can be billed.
+ */
+export function marketEndExtensionEnd(period: JsonRecord, caps: SegmentEndCaps | null | undefined): string | null {
+  if (!caps || period.status !== "ended") return null;
+  const endDate = text(period.end_date);
+  const marketEnd = text(period.market_end_at);
+  if (!endDate || !civilDatePattern.test(endDate) || !marketEnd || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(marketEnd)) return null;
+  const civilEnd = instantMicros(localDateBoundary(addDays(endDate, 1)));
+  const candidates: Array<[string, bigint | null]> = [[new Date(Date.parse(marketEnd)).toISOString(), instantMicros(marketEnd)]];
+  if (caps.contractEndDate && civilDatePattern.test(caps.contractEndDate)) {
+    const contractEnd = localDateBoundary(addDays(caps.contractEndDate, 1));
+    candidates.push([contractEnd, instantMicros(contractEnd)]);
+  } else if (caps.openEndedContract !== true) return null;
+  if (caps.moveOutDate && civilDatePattern.test(caps.moveOutDate)) {
+    const moveOut = localDateBoundary(addDays(caps.moveOutDate, 1));
+    candidates.push([moveOut, instantMicros(moveOut)]);
+  }
+  if (civilEnd === null || candidates.some(([, micros]) => micros === null)) return null;
+  const [end, endMicros] = candidates.reduce((min, next) => (next[1]! < min[1]! ? next : min));
+  return endMicros! > civilEnd ? end : null;
+}
+
 function segmentBoundsBeforeMoveOut(
   period: JsonRecord,
   monthStart: string,
   monthEnd: string,
   normalTime: { start: string; end: string },
   contractEnd: string | null,
+  openEndedContract = false,
 ): SegmentBounds {
   const receivedStart = ongoingReceivedSupplyStart(period);
   if (receivedStart !== null) {
@@ -150,12 +186,14 @@ function segmentBoundsBeforeMoveOut(
     && startMicros !== null && marketStartMicros > startMicros ? marketStart : start;
   const endMicros = instantMicros(end);
   // A confirmed (ended) market end after the civil end extends the supply up
-  // to the earlier of the market end and the contract end (never past it).
+  // to the earlier of the market end and the contract end (never past it); an
+  // open-ended (tillsvidare) contract without a notice has no contract cap.
   const civilEndMicros = period.end_date ? instantMicros(civilEnd) : null;
   const contractEndMicros = contractEnd === null ? null : instantMicros(contractEnd);
-  if (period.status === "ended" && civilEndMicros !== null && contractEndMicros !== null
-    && marketEndMicros > civilEndMicros && contractEndMicros > civilEndMicros) {
-    const candidates: Array<[string, bigint]> = [[marketEnd, marketEndMicros], [contractEnd!, contractEndMicros]];
+  if (period.status === "ended" && civilEndMicros !== null && marketEndMicros > civilEndMicros
+    && (openEndedContract || (contractEndMicros !== null && contractEndMicros > civilEndMicros))) {
+    const candidates: Array<[string, bigint]> = [[marketEnd, marketEndMicros]];
+    if (contractEnd !== null && contractEndMicros !== null) candidates.push([contractEnd, contractEndMicros]);
     const monthEndMicros = instantMicros(monthEnd);
     if (monthEndMicros !== null) candidates.push([monthEnd, monthEndMicros]);
     const [extendedEnd, extendedEndMicros] = candidates.reduce((min, next) => (next[1] < min[1] ? next : min));

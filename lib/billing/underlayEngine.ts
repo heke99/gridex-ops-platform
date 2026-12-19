@@ -27,6 +27,7 @@ import {
   edielNormalTimeMonth,
   instantMicros,
   localDateBoundary,
+  marketEndExtensionEnd,
   monthBoundaryWindows,
   object,
   ongoingReceivedSupplyStart,
@@ -34,12 +35,12 @@ import {
   quantityKwh,
   segmentBounds,
   text,
-  type SegmentEndCaps,
   validateIntervalCoverage,
   type JsonRecord,
   type MonthBoundaryWindows,
 } from "./underlayIntervals";
 
+import { loadSupplyEndCaps } from "./supplyEndCaps";
 import {
   contractCoversSegment,
   fixedPriceBindingEndedReview,
@@ -271,75 +272,6 @@ async function loadSupplyPeriods(
       error: response.error,
     };
   });
-}
-
-function civilDate(value: unknown): string | null {
-  const raw = text(value);
-  if (!raw) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  return Number.isFinite(Date.parse(raw)) ? stockholmCivilDate(raw) : null;
-}
-
-/**
- * Owner decision 2026-12-19: the billing caps for each period whose confirmed
- * market end is later than its civil end. The contract's last day (the earlier
- * of ends_at and ended_at of the contract terminated with supply_end; the same
- * rule as contractCoversSegment) caps the extension: billing never runs past
- * the contract end, and any other contract gives no extension. A move-out is read from the supply period's planned end, the
- * contract's move-out termination, the site and the customer; the earliest day
- * counts. Everything is read within the company.
- */
-async function loadSupplyEndCaps(companyId: string, periods: JsonRecord[]): Promise<Map<string, SegmentEndCaps>> {
-  const result = new Map<string, SegmentEndCaps>();
-  const extended = periods.filter((period) => {
-    const marketEnd = text(period.market_end_at);
-    const endDate = text(period.end_date);
-    return period.status === "ended" && marketEnd !== null && endDate !== null && /^\d{4}-\d{2}-\d{2}$/.test(endDate) &&
-      Date.parse(marketEnd) > Date.parse(localDateBoundary(addDays(endDate, 1)));
-  });
-  if (extended.length === 0) return result;
-  const db = tenantDb(companyId);
-  const read = async (table: string, columns: string, ids: string[]): Promise<Map<string, JsonRecord>> => {
-    const rows = new Map<string, JsonRecord>();
-    const unique = [...new Set(ids)].sort();
-    for (let index = 0; index < unique.length; index += RECONCILIATION_PAGE_SIZE) {
-      const response = await (db.from(table).select(columns) as ReturnType<ReturnType<typeof supabaseService.from>["select"]>)
-        .in("id", unique.slice(index, index + RECONCILIATION_PAGE_SIZE));
-      if (response.error) throw response.error;
-      for (const row of (response.data ?? []) as unknown as JsonRecord[]) rows.set(String(row.id), row);
-    }
-    return rows;
-  };
-  const contracts = await read("customer_contracts", "id,customer_id,status,termination_reason,ends_at,ended_at,site_id,customer_site_id",
-    extended.map((period) => text(period.contract_id)).filter((id): id is string => Boolean(id)));
-  const siteOf = (period: JsonRecord) => {
-    const contract = contracts.get(String(period.contract_id));
-    return text(period.customer_site_id) ?? text(period.site_id) ?? text(contract?.customer_site_id) ?? text(contract?.site_id);
-  };
-  const sites = await read("customer_sites", "id,move_out_date",
-    extended.map(siteOf).filter((id): id is string => Boolean(id)));
-  const customers = await read("customers", "id,moved_out_at",
-    extended.map((period) => text(period.customer_id)).filter((id): id is string => Boolean(id)));
-  for (const period of extended) {
-    const contract = contracts.get(String(period.contract_id));
-    const candidates = [
-      object(period.metadata).planned_end_reason === "move_out" ? civilDate(period.end_date) : null,
-      contract && text(contract.customer_id) === text(period.customer_id) && contract.termination_reason === "move_out"
-        ? civilDate(contract.ended_at) ?? civilDate(contract.ends_at) ?? civilDate(period.end_date) : null,
-      civilDate(sites.get(siteOf(period) ?? "")?.move_out_date),
-      civilDate(customers.get(String(period.customer_id))?.moved_out_at),
-    ].filter((date): date is string => Boolean(date)).sort();
-    // Only an ordinary supply end (terminated with supply_end) is extended past
-    // the civil end, as in gridex_billing_source.ordinary_ended_supply_v1.
-    const ownContract = contract && text(contract.customer_id) === text(period.customer_id)
-      && contract.status === "terminated" && contract.termination_reason === "supply_end" ? contract : null;
-    const contractEnds = ownContract
-      ? [civilDate(ownContract.ends_at), civilDate(ownContract.ended_at)]
-        .filter((date): date is string => Boolean(date)).sort()
-      : [];
-    result.set(String(period.id), { moveOutDate: candidates[0] ?? null, contractEndDate: contractEnds[0] ?? null });
-  }
-  return result;
 }
 
 type NeighbourMonthClaims = {
@@ -1723,6 +1655,7 @@ async function generateBillingUnderlaysOnce(
             contractCandidateCount: contract ? 1 : 0,
             sourceMessage: row.billing_source_message as JsonRecord | null,
             allowEstimatedValues: false,
+            marketEndExtensionEnd: marketEndExtensionEnd(period, supplyEndCaps.get(String(period.id))),
           });
           if (neighbourClaims.sourceIds.has(String(row.id))) {
             warnings.push(`billing_source_in_other_month_underlay: Mätvärde ${text(row.id) ?? "utan id"} ingår redan i ett underlag för en annan månad.`);
